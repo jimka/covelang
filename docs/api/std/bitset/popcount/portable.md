@@ -51,4 +51,17 @@ Returns:
 Cost:  
 O(n) in `words.len`: a `__builtin_popcountll` and an add per word.
 
-[lib/std/bitset/popcount/portable.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/bitset/popcount/portable.cove#L45)
+Example:
+
+```cove
+import std::types;
+import std::libc::assert;
+import std::bitset::popcount::portable;
+
+// Counts as BitSet::count does, for bits that are already in words of the program's own.
+const uint64_t board[] = { 0b1011, 0, UINT64_MAX };
+
+assert(portable::count(board) == 3 + 0 + 64);
+```
+
+[lib/std/bitset/popcount/portable.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/bitset/popcount/portable.cove#L57)

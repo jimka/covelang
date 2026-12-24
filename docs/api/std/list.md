@@ -63,11 +63,23 @@ struct Cap4
 
 [`SmallList`](#SmallList) capacity: 4 elements inline, for short lists.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+
+SmallList<int, Cap4> children = {};    // most nodes of this tree have at most four
+defer children.free();
+
+assert(children.capacity() == 4);
+```
+
 Fields:
 
 - [`char n[4]`](#Cap4.n): its size, 4, is the capacity
 
-[lib/std/list.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L53)
+[lib/std/list.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L66)
 
 ### <a id="Cap4.n"></a>`Cap4.n`
 
@@ -77,7 +89,7 @@ char n[4]
 
 its size, 4, is the capacity
 
-[lib/std/list.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L54)
+[lib/std/list.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L67)
 
 ## <a id="Cap8"></a>`Cap8`
 
@@ -87,11 +99,26 @@ struct Cap8
 
 [`SmallList`](#SmallList) capacity: 8 elements inline, for short lists.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap8 };
+
+SmallList<const char *, Cap8> arguments = {};    // most commands take fewer than eight
+defer arguments.free();
+const char *given[] = { "-l", "-a", "notes" };
+list::Error e = arguments.extend(given);
+
+assert(!e.failed());
+assert(arguments.len() == 3 && arguments.capacity() == 8);
+```
+
 Fields:
 
 - [`char n[8]`](#Cap8.n): its size, 8, is the capacity
 
-[lib/std/list.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L58)
+[lib/std/list.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L87)
 
 ### <a id="Cap8.n"></a>`Cap8.n`
 
@@ -101,7 +128,7 @@ char n[8]
 
 its size, 8, is the capacity
 
-[lib/std/list.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L59)
+[lib/std/list.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L88)
 
 ## <a id="Cap16"></a>`Cap16`
 
@@ -111,11 +138,27 @@ struct Cap16
 
 [`SmallList`](#SmallList) capacity: 16 elements inline, for short lists of small elements.
 
+Example:
+
+```cove
+import std::types;
+import std::libc::assert;
+import std::list { SmallList, Cap16 };
+
+SmallList<uint16_t, Cap16> ports = {};
+defer ports.free();
+list::Error e = ports.push(8080);
+
+assert(!e.failed());
+assert(ports.capacity() == 16);
+assert(sizeof ports >= 16 * sizeof(uint16_t));    // the struct itself holds the 16 elements
+```
+
 Fields:
 
 - [`char n[16]`](#Cap16.n): its size, 16, is the capacity
 
-[lib/std/list.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L63)
+[lib/std/list.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L109)
 
 ### <a id="Cap16.n"></a>`Cap16.n`
 
@@ -125,7 +168,7 @@ char n[16]
 
 its size, 16, is the capacity
 
-[lib/std/list.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L64)
+[lib/std/list.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L110)
 
 ## <a id="Cap32"></a>`Cap32`
 
@@ -135,11 +178,26 @@ struct Cap32
 
 [`SmallList`](#SmallList) capacity: 32 elements inline, for short lists of small elements.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap32 };
+
+SmallList<char, Cap32> word = {};    // most words have at most 32 letters
+defer word.free();
+const char letters[] = { 'c', 'o', 'v', 'e' };
+list::Error e = word.extend(letters);
+
+assert(!e.failed());
+assert(word.len() == 4 && word.capacity() == 32);
+```
+
 Fields:
 
 - [`char n[32]`](#Cap32.n): its size, 32, is the capacity
 
-[lib/std/list.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L68)
+[lib/std/list.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L130)
 
 ### <a id="Cap32.n"></a>`Cap32.n`
 
@@ -149,7 +207,7 @@ char n[32]
 
 its size, 32, is the capacity
 
-[lib/std/list.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L69)
+[lib/std/list.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L131)
 
 ## <a id="List"></a>`List`
 
@@ -161,13 +219,34 @@ A growable array of `T` from an allocator. A zero-initialized `List` is empty an
 `List` has one owner, since a copy shares its block. It holds the elements, a length, a capacity and an allocator,
 32 bytes on 64-bit targets; its fields are private.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { List };
+
+const int readings[] = { 18, 23, 19, 25 };
+List<int> warm = {};    // how many there will be is not known yet
+defer warm.free();
+
+for (size_t i = 0; i < 4; i++) {
+    if (readings[i] > 20) {
+        list::Error e = warm.push(readings[i]);
+        assert(!e.failed());
+    }
+}
+
+assert(warm.len() == 2 && *warm.at(1) == 25);
+```
+
 Impls: [`impl<T> List<T>`](#impl-T-List-T).
 
-[lib/std/list.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L121)
+[lib/std/list.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L203)
 
 ## <a id="impl-T-List-T"></a>`impl<T> List<T>`
 
-[lib/std/list.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L128)
+[lib/std/list.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L210)
 
 ### <a id="List.make"></a>`List::make`
 
@@ -188,7 +267,28 @@ Returns:
 Cost:  
 A copy and a few stores.
 
-[lib/std/list.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L141)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::list { List };
+import std::mem;
+import std::mem::arena { Arena };
+
+Arena request, Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer request.release();    // gives back the list's block too
+
+mem::Allocator from_request = request.allocator();
+List<int> ids = List<int>::make(&from_request);
+e = ids.push(7);
+
+assert(!e.failed());
+assert(*ids.at(0) == 7);
+```
+
+[lib/std/list.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L243)
 
 ### <a id="List.len"></a>`List::len`
 
@@ -205,7 +305,24 @@ Returns:
 Cost:  
 A read of the length.
 
-[lib/std/list.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L154)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+List<int> scores = {};
+defer scores.free();
+list::Error e = scores.reserve(100);
+assert(!e.failed());
+assert(scores.len() == 0);    // the elements in use, not the room for them
+
+e = scores.push(90);
+assert(!e.failed());
+assert(scores.len() == 1);
+```
+
+[lib/std/list.cove:272](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L272)
 
 ### <a id="List.capacity"></a>`List::capacity`
 
@@ -222,7 +339,29 @@ Returns:
 Cost:  
 A read of the capacity.
 
-[lib/std/list.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L167)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+List<int> samples = {};
+defer samples.free();
+assert(samples.capacity() == 0);
+
+list::Error e = samples.reserve(1000);
+assert(!e.failed());
+const int *first = samples.data();
+
+while (samples.len() < samples.capacity()) {
+    e = samples.push(0);
+    assert(!e.failed());
+}
+
+assert(samples.data() == first);    // the block has not moved
+```
+
+[lib/std/list.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L306)
 
 ### <a id="List.data"></a>`List::data`
 
@@ -239,7 +378,24 @@ Returns:
 Cost:  
 A read of the pointer.
 
-[lib/std/list.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L180)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { memcmp };
+import std::list { List };
+
+const int expected[] = { 3, 1, 4 };
+List<int> digits = {};
+defer digits.free();
+assert(digits.data() == nullptr);
+
+list::Error e = digits.extend(expected);
+assert(!e.failed());
+assert(memcmp(digits.data(), expected, sizeof expected) == 0);    // for C that takes a pointer
+```
+
+[lib/std/list.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L335)
 
 ### <a id="List.data_mut"></a>`List::data_mut`
 
@@ -256,7 +412,23 @@ Returns:
 Cost:  
 As much as [`data()`](#List.data).
 
-[lib/std/list.cove:193](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L193)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { memset };
+import std::list { List };
+
+List<unsigned char> pixels = {};
+defer pixels.free();
+list::Error e = pixels.resize(64, 0);
+assert(!e.failed());
+
+memset(pixels.data_mut(), 0xff, pixels.len());    // C fills the elements in place
+assert(*pixels.at(0) == 0xff && *pixels.at(63) == 0xff);
+```
+
+[lib/std/list.cove:363](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L363)
 
 ### <a id="List.as_slice"></a>`List::as_slice`
 
@@ -273,7 +445,26 @@ Returns:
 Cost:  
 As much as [`data()`](#List.data) and a read of the length.
 
-[lib/std/list.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L206)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { List };
+import std::sort;
+
+const int limits[] = { 10, 50, 200 };
+List<int> sizes = {};
+defer sizes.free();
+list::Error e = sizes.extend(limits);
+assert(!e.failed());
+
+size_t at, bool found = sizes.as_slice().search(50);    // what works on a Slice works on a list
+assert(found && at == 1);
+assert(sizes.as_slice()[1:].len == 2);    // or on a part of one
+```
+
+[lib/std/list.cove:394](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L394)
 
 ### <a id="List.as_slice_mut"></a>`List::as_slice_mut`
 
@@ -290,7 +481,24 @@ Returns:
 Cost:  
 As much as [`as_slice()`](#List.as_slice).
 
-[lib/std/list.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L219)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+import std::sort;
+
+const int finish[] = { 31, 12, 25 };
+List<int> times = {};
+defer times.free();
+list::Error e = times.extend(finish);
+assert(!e.failed());
+
+times.as_slice_mut().sort();    // sorts the list's own elements
+assert(*times.at(0) == 12 && *times.at(2) == 31);
+```
+
+[lib/std/list.cove:423](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L423)
 
 ### <a id="List.iter"></a>`List::iter`
 
@@ -307,7 +515,29 @@ Returns:
 Cost:  
 As much as [`as_slice()`](#List.as_slice).
 
-[lib/std/list.cove:232](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L232)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const int lengths[] = { 4, 9, 2 };
+List<int> tracks = {};
+defer tracks.free();
+list::Error e = tracks.extend(lengths);
+assert(!e.failed());
+
+int longest = 0;
+auto walk = tracks.iter();
+
+for (const int *t = walk.next(); t != nullptr; t = walk.next()) {
+    longest = *t > longest ? *t : longest;
+}
+
+assert(longest == 9);
+```
+
+[lib/std/list.cove:457](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L457)
 
 ### <a id="List.iter_mut"></a>`List::iter_mut`
 
@@ -324,7 +554,28 @@ Returns:
 Cost:  
 As much as [`as_slice_mut()`](#List.as_slice_mut).
 
-[lib/std/list.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L245)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const int cents[] = { 100, 250 };
+List<int> prices = {};
+defer prices.free();
+list::Error e = prices.extend(cents);
+assert(!e.failed());
+
+auto walk = prices.iter_mut();
+
+for (int *p = walk.next(); p != nullptr; p = walk.next()) {
+    *p *= 2;
+}
+
+assert(*prices.at(0) == 200 && *prices.at(1) == 500);
+```
+
+[lib/std/list.cove:490](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L490)
 
 ### <a id="List.at"></a>`List::at`
 
@@ -345,7 +596,27 @@ Returns:
 Cost:  
 As much as [`data()`](#List.data) and an add; debug builds add a compare.
 
-[lib/std/list.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L261)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { List };
+
+const char *days[] = { "Mon", "Tue", "Wed" };
+List<const char *> open = {};
+defer open.free();
+list::Error e = open.extend(days);
+assert(!e.failed());
+
+size_t today = 1;
+
+if (today < open.len()) {    // the caller's test: a release build does not check the index
+    assert(*open.at(today) == days[1]);
+}
+```
+
+[lib/std/list.cove:525](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L525)
 
 ### <a id="List.at_mut"></a>`List::at_mut`
 
@@ -366,7 +637,22 @@ Returns:
 Cost:  
 As much as [`at()`](#List.at).
 
-[lib/std/list.cove:279](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L279)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+List<int> stock = {};
+defer stock.free();
+list::Error e = stock.resize(3, 10);
+assert(!e.failed());
+
+*stock.at_mut(2) -= 4;
+assert(*stock.at(2) == 6);
+```
+
+[lib/std/list.cove:557](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L557)
 
 ### <a id="List.reserve"></a>`List::reserve`
 
@@ -387,7 +673,27 @@ Returns:
 Cost:  
 A compare with [`capacity()`](#List.capacity) when it fits, else a call of the shared growth function.
 
-[lib/std/list.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L297)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+List<int> squares = {};
+defer squares.free();
+list::Error e = squares.reserve(50);    // one growth for all fifty
+assert(!e.failed());
+const int *block = squares.data();
+
+for (int i = 0; i < 50; i++) {
+    e = squares.push(i * i);
+    assert(!e.failed());
+}
+
+assert(squares.data() == block);    // no push had to grow
+```
+
+[lib/std/list.cove:594](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L594)
 
 ### <a id="List.grow_for"></a>`List::grow_for`
 
@@ -409,7 +715,23 @@ Returns:
 Cost:  
 A compare with [`capacity()`](#List.capacity) when it fits, else two selects and [`reserve`](#List.reserve).
 
-[lib/std/list.cove:327](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L327)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+List<int> log = {};
+defer log.free();
+list::Error e = log.reserve(100);
+assert(!e.failed());
+
+e = log.grow_for(101);    // reserve(101) would make room for exactly 101
+assert(!e.failed());
+assert(log.capacity() >= 200);    // twice what it had, as push grows
+```
+
+[lib/std/list.cove:639](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L639)
 
 ### <a id="List.push"></a>`List::push`
 
@@ -430,7 +752,24 @@ Returns:
 Cost:  
 A compare with [`capacity()`](#List.capacity), a store of `x` and an increment of the length; when full, [`grow_for`](#List.grow_for).
 
-[lib/std/list.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L349)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+List<int> bits = {};    // the binary digits of 6, the lowest first
+defer bits.free();
+
+for (int n = 6; n > 0; n /= 2) {
+    list::Error e = bits.push(n % 2);
+    assert(!e.failed());
+}
+
+assert(bits.len() == 3 && *bits.at(0) == 0 && *bits.at(1) == 1 && *bits.at(2) == 1);
+```
+
+[lib/std/list.cove:677](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L677)
 
 ### <a id="List.extend"></a>`List::extend`
 
@@ -452,7 +791,24 @@ Cost:
 A subtract and a compare with the room, a `memcpy` of `items.len` elements and an add; for an empty slice, a
 test instead of the copy; when they do not fit, [`grow_for`](#List.grow_for) and a compare.
 
-[lib/std/list.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L376)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const int morning[] = { 8, 9 };
+List<int> hours = {};
+defer hours.free();
+list::Error e = hours.extend(morning);
+assert(!e.failed());
+
+e = hours.extend(hours.as_slice());    // the list's own elements will do too
+assert(!e.failed());
+assert(hours.len() == 4 && *hours.at(2) == 8 && *hours.at(3) == 9);
+```
+
+[lib/std/list.cove:720](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L720)
 
 ### <a id="List.insert"></a>`List::insert`
 
@@ -474,7 +830,24 @@ Returns:
 Cost:  
 A compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, [`grow_for`](#List.grow_for).
 
-[lib/std/list.cove:415](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L415)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const int sorted[] = { 10, 20, 40 };
+List<int> marks = {};
+defer marks.free();
+list::Error e = marks.extend(sorted);
+assert(!e.failed());
+
+e = marks.insert(2, 30);    // before 40, which moves up
+assert(!e.failed());
+assert(*marks.at(2) == 30 && *marks.at(3) == 40);
+```
+
+[lib/std/list.cove:775](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L775)
 
 ### <a id="List.pop"></a>`List::pop`
 
@@ -492,7 +865,28 @@ Returns:
 Cost:  
 A test of the length, a decrement and a read of the last element.
 
-[lib/std/list.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L443)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const int pages[] = { 1, 5, 9 };
+List<int> history = {};
+defer history.free();
+list::Error e = history.extend(pages);
+assert(!e.failed());
+
+int page, bool found = history.pop();
+assert(found && page == 9);    // the last page visited
+assert(history.len() == 2);
+
+history.clear();
+_, found = history.pop();
+assert(!found);
+```
+
+[lib/std/list.cove:823](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L823)
 
 ### <a id="List.remove"></a>`List::remove`
 
@@ -513,7 +907,24 @@ Returns:
 Cost:  
 A read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
 
-[lib/std/list.cove:467](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L467)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const char *waiting[] = { "Ada", "Bob", "Cy", "Di" };
+List<const char *> queue = {};
+defer queue.free();
+list::Error e = queue.extend(waiting);
+assert(!e.failed());
+
+const char *left = queue.remove(1);
+assert(left == waiting[1]);
+assert(*queue.at(1) == waiting[2] && *queue.at(2) == waiting[3]);    // Cy and Di keep their order
+```
+
+[lib/std/list.cove:863](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L863)
 
 ### <a id="List.swap_remove"></a>`List::swap_remove`
 
@@ -534,7 +945,24 @@ Returns:
 Cost:  
 A read, a decrement and a copy of one element.
 
-[lib/std/list.cove:489](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L489)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const int enemies[] = { 40, 0, 75, 90 };    // the health of each; their order does not matter
+List<int> alive = {};
+defer alive.free();
+list::Error e = alive.extend(enemies);
+assert(!e.failed());
+
+int health = alive.swap_remove(1);
+assert(health == 0);
+assert(alive.len() == 3 && *alive.at(1) == 90);    // the last one took the gap
+```
+
+[lib/std/list.cove:901](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L901)
 
 ### <a id="List.last"></a>`List::last`
 
@@ -551,7 +979,29 @@ Returns:
 Cost:  
 A test of the length and an add.
 
-[lib/std/list.cove:508](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L508)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { List };
+
+List<int> balances = {};
+defer balances.free();
+assert(balances.last() == nullptr);
+
+const int changes[] = { 100, -30, 45 };
+
+for (size_t i = 0; i < 3; i++) {
+    const int *before = balances.last();
+    list::Error e = balances.push((before != nullptr ? *before : 0) + changes[i]);
+    assert(!e.failed());
+}
+
+assert(*balances.last() == 115);
+```
+
+[lib/std/list.cove:941](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L941)
 
 ### <a id="List.last_mut"></a>`List::last_mut`
 
@@ -568,7 +1018,30 @@ Returns:
 Cost:  
 As much as [`last()`](#List.last).
 
-[lib/std/list.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L521)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { List };
+
+const char text[] = { 'a', 'a', 'a', 'b' };
+List<int> runs = {};    // the length of each run of equal letters
+defer runs.free();
+
+for (size_t i = 0; i < sizeof text; i++) {
+    if (i > 0 && text[i] == text[i - 1]) {
+        *runs.last_mut() += 1;
+    } else {
+        list::Error e = runs.push(1);
+        assert(!e.failed());
+    }
+}
+
+assert(runs.len() == 2 && *runs.at(0) == 3 && *runs.at(1) == 1);
+```
+
+[lib/std/list.cove:976](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L976)
 
 ### <a id="List.truncate"></a>`List::truncate`
 
@@ -585,7 +1058,26 @@ Parameters:
 Cost:  
 A compare and a store.
 
-[lib/std/list.cove:534](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L534)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+const int results[] = { 98, 91, 84, 60, 42 };
+List<int> best = {};
+defer best.free();
+list::Error e = best.extend(results);
+assert(!e.failed());
+
+best.truncate(3);    // the first three stay
+assert(best.len() == 3 && *best.last() == 84);
+
+best.truncate(10);    // never lengthens
+assert(best.len() == 3);
+```
+
+[lib/std/list.cove:1007](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1007)
 
 ### <a id="List.resize"></a>`List::resize`
 
@@ -607,7 +1099,24 @@ Returns:
 Cost:  
 A compare and a store; when longer, [`grow_for`](#List.grow_for) and a store per new element, which clang turns into vector stores.
 
-[lib/std/list.cove:553](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L553)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+List<int> votes = {};
+defer votes.free();
+list::Error e = votes.resize(4, 0);    // a counter for each of four candidates
+assert(!e.failed());
+
+*votes.at_mut(2) += 1;
+e = votes.resize(6, -1);    // the first four keep their counts
+assert(!e.failed());
+assert(*votes.at(2) == 1 && *votes.at(5) == -1);
+```
+
+[lib/std/list.cove:1042](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1042)
 
 ### <a id="List.clear"></a>`List::clear`
 
@@ -620,7 +1129,29 @@ Empties the list, keeping its capacity.
 Cost:  
 A store.
 
-[lib/std/list.cove:577](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L577)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { List };
+
+List<int> line = {};    // one buffer for every line
+defer line.free();
+
+for (int width = 1; width <= 3; width++) {
+    line.clear();
+    list::Error e = line.resize(width, 7);
+    assert(!e.failed());
+}
+
+size_t room = line.capacity();
+line.clear();
+assert(line.len() == 0);
+assert(line.capacity() == room);    // kept for the next line
+```
+
+[lib/std/list.cove:1087](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1087)
 
 ### <a id="List.free"></a>`List::free`
 
@@ -633,7 +1164,25 @@ Gives the block back to the allocator and leaves the list empty and reusable; a 
 Cost:  
 [`Allocator::free`](mem.md#Allocator.free) when it holds a block, then two or three stores.
 
-[lib/std/list.cove:587](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L587)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+
+List<int> cache = {};
+list::Error e = cache.push(1);
+assert(!e.failed());
+
+cache.free();
+assert(cache.len() == 0 && cache.capacity() == 0);    // clear would keep the block
+
+e = cache.push(2);    // usable again
+assert(!e.failed());
+cache.free();
+```
+
+[lib/std/list.cove:1114](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1114)
 
 ## <a id="SmallList"></a>`SmallList`
 
@@ -645,13 +1194,32 @@ A growable array of `T` that keeps up to `sizeof(C)` elements inside the struct 
 allocator when more come. A zero-initialized `SmallList` is empty, inline, and allocates from [`mem::heap`](mem.md#heap). Its fields
 are private.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+// mem::failing has no memory, so only the inline elements can hold anything.
+SmallList<int, Cap4> path = SmallList<int, Cap4>::make(&mem::failing);
+defer path.free();
+const int turns[] = { 90, -90, 45, 180 };
+list::Error e = path.extend(turns);
+assert(!e.failed());
+
+e = path.push(0);    // a fifth would need a block
+assert(e.failed());
+assert(path.len() == 4 && *path.at(3) == 180);
+```
+
 Impls: [`impl<T, C> SmallList<T, C>`](#impl-T-C-SmallList-T-C).
 
-[lib/std/list.cove:603](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L603)
+[lib/std/list.cove:1148](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1148)
 
 ## <a id="impl-T-C-SmallList-T-C"></a>`impl<T, C> SmallList<T, C>`
 
-[lib/std/list.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L613)
+[lib/std/list.cove:1158](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1158)
 
 ### <a id="SmallList.make"></a>`SmallList::make`
 
@@ -672,7 +1240,31 @@ Returns:
 Cost:  
 A copy and a few stores, and zeroes the inline storage.
 
-[lib/std/list.cove:626](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L626)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::list { SmallList, Cap4 };
+import std::mem;
+import std::mem::arena { Arena };
+
+Arena frame, Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer frame.release();    // gives back the list's block too, if it got one
+
+mem::Allocator from_frame = frame.allocator();
+SmallList<int, Cap4> hits = SmallList<int, Cap4>::make(&from_frame);
+
+for (int i = 0; i < 5; i++) {
+    e = hits.push(i);    // the first four stay inline; the fifth moves all to the arena
+    assert(!e.failed());
+}
+
+assert(hits.capacity() > 4 && *hits.at(4) == 4);
+```
+
+[lib/std/list.cove:1194](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1194)
 
 ### <a id="SmallList.len"></a>`SmallList::len`
 
@@ -689,7 +1281,25 @@ Returns:
 Cost:  
 A read of the length.
 
-[lib/std/list.cove:639](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L639)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap8 };
+import std::mem;
+
+SmallList<char, Cap8> digits = SmallList<char, Cap8>::make(&mem::failing);    // eight are enough here
+defer digits.free();
+
+for (int n = 2024; n > 0; n /= 10) {
+    list::Error e = digits.push((char)('0' + n % 10));
+    assert(!e.failed());
+}
+
+assert(digits.len() == 4);    // the digits in use, of the eight inline places
+```
+
+[lib/std/list.cove:1224](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1224)
 
 ### <a id="SmallList.capacity"></a>`SmallList::capacity`
 
@@ -706,7 +1316,26 @@ Returns:
 Cost:  
 A read of the capacity and a test.
 
-[lib/std/list.cove:652](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L652)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+
+SmallList<int, Cap4> parts = {};
+defer parts.free();
+assert(parts.capacity() == 4);    // room before any block
+
+const int five[] = { 1, 2, 3, 4, 5 };
+list::Error e = parts.extend(five);
+assert(!e.failed());
+assert(parts.capacity() >= 5);
+
+parts.truncate(1);
+assert(parts.capacity() >= 5);    // it keeps the block, and does not move back inline
+```
+
+[lib/std/list.cove:1255](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1255)
 
 ### <a id="SmallList.data"></a>`SmallList::data`
 
@@ -723,7 +1352,25 @@ Returns:
 Cost:  
 A test, and a read of the pointer once on the heap.
 
-[lib/std/list.cove:665](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L665)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { memcmp };
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+const int origin[] = { 0, 0, 1 };
+SmallList<int, Cap4> point = SmallList<int, Cap4>::make(&mem::failing);
+defer point.free();
+assert(point.data() != nullptr);    // inline, where a List gives null before its first growth
+
+list::Error e = point.extend(origin);
+assert(!e.failed());
+assert(memcmp(point.data(), origin, sizeof origin) == 0);
+```
+
+[lib/std/list.cove:1285](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1285)
 
 ### <a id="SmallList.data_mut"></a>`SmallList::data_mut`
 
@@ -740,7 +1387,24 @@ Returns:
 Cost:  
 As much as [`data()`](#SmallList.data).
 
-[lib/std/list.cove:678](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L678)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { memcpy };
+import std::list { SmallList, Cap16 };
+import std::mem;
+
+SmallList<unsigned char, Cap16> packet = SmallList<unsigned char, Cap16>::make(&mem::failing);
+defer packet.free();
+list::Error e = packet.resize(6, 0);    // the elements C may write
+assert(!e.failed());
+
+memcpy(packet.data_mut() + 2, "ping", 4);
+assert(*packet.at(1) == 0 && *packet.at(2) == 'p' && *packet.at(5) == 'g');
+```
+
+[lib/std/list.cove:1314](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1314)
 
 ### <a id="SmallList.as_slice"></a>`SmallList::as_slice`
 
@@ -757,7 +1421,27 @@ Returns:
 Cost:  
 As much as [`data()`](#SmallList.data) and a read of the length.
 
-[lib/std/list.cove:691](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L691)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List, SmallList, Cap4 };
+import std::mem;
+
+const int neighbours[] = { 3, 8 };
+SmallList<int, Cap4> found = SmallList<int, Cap4>::make(&mem::failing);
+defer found.free();
+list::Error e = found.extend(neighbours);
+assert(!e.failed());
+
+List<int> all = {};
+defer all.free();
+e = all.extend(found.as_slice());    // copies the inline elements into the list
+assert(!e.failed());
+assert(all.len() == 2 && *all.at(1) == 8);
+```
+
+[lib/std/list.cove:1346](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1346)
 
 ### <a id="SmallList.as_slice_mut"></a>`SmallList::as_slice_mut`
 
@@ -774,7 +1458,25 @@ Returns:
 Cost:  
 As much as [`as_slice()`](#SmallList.as_slice).
 
-[lib/std/list.cove:704](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L704)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+import std::sort;
+
+const int dice[] = { 5, 2, 6, 3 };
+SmallList<int, Cap4> roll = SmallList<int, Cap4>::make(&mem::failing);
+defer roll.free();
+list::Error e = roll.extend(dice);
+assert(!e.failed());
+
+roll.as_slice_mut()[1:].sort();    // leaves the first die where it is
+assert(*roll.at(0) == 5 && *roll.at(1) == 2 && *roll.at(3) == 6);
+```
+
+[lib/std/list.cove:1376](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1376)
 
 ### <a id="SmallList.iter"></a>`SmallList::iter`
 
@@ -791,7 +1493,30 @@ Returns:
 Cost:  
 As much as [`as_slice()`](#SmallList.as_slice).
 
-[lib/std/list.cove:717](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L717)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap8 };
+import std::mem;
+
+const char typed[] = { '4', '0', '7' };
+SmallList<char, Cap8> keys = SmallList<char, Cap8>::make(&mem::failing);
+defer keys.free();
+list::Error e = keys.extend(typed);
+assert(!e.failed());
+
+int number = 0;
+auto walk = keys.iter();
+
+for (const char *key = walk.next(); key != nullptr; key = walk.next()) {
+    number = number * 10 + (*key - '0');
+}
+
+assert(number == 407);
+```
+
+[lib/std/list.cove:1411](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1411)
 
 ### <a id="SmallList.iter_mut"></a>`SmallList::iter_mut`
 
@@ -808,7 +1533,29 @@ Returns:
 Cost:  
 As much as [`as_slice_mut()`](#SmallList.as_slice_mut).
 
-[lib/std/list.cove:730](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L730)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+const double sides[] = { 1.5, 2.0, 2.5 };
+SmallList<double, Cap4> triangle = SmallList<double, Cap4>::make(&mem::failing);
+defer triangle.free();
+list::Error e = triangle.extend(sides);
+assert(!e.failed());
+
+auto walk = triangle.iter_mut();
+
+for (double *side = walk.next(); side != nullptr; side = walk.next()) {
+    *side *= 2;    // changes the inline elements themselves
+}
+
+assert(*triangle.at(0) == 3.0 && *triangle.at(2) == 5.0);
+```
+
+[lib/std/list.cove:1445](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1445)
 
 ### <a id="SmallList.at"></a>`SmallList::at`
 
@@ -829,7 +1576,24 @@ Returns:
 Cost:  
 As much as [`data()`](#SmallList.data) and an add; debug builds add a compare.
 
-[lib/std/list.cove:746](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L746)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+const int version[] = { 2, 11 };    // 2.11, where another may have three or four parts
+SmallList<int, Cap4> parts = SmallList<int, Cap4>::make(&mem::failing);
+defer parts.free();
+list::Error e = parts.extend(version);
+assert(!e.failed());
+
+int minor = parts.len() > 1 ? *parts.at(1) : 0;    // at takes only an index below len()
+assert(minor == 11);
+```
+
+[lib/std/list.cove:1477](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1477)
 
 ### <a id="SmallList.at_mut"></a>`SmallList::at_mut`
 
@@ -850,7 +1614,23 @@ Returns:
 Cost:  
 As much as [`at()`](#SmallList.at).
 
-[lib/std/list.cove:764](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L764)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+SmallList<int, Cap4> lives = SmallList<int, Cap4>::make(&mem::failing);
+defer lives.free();
+list::Error e = lives.resize(2, 3);    // two players with three lives each
+assert(!e.failed());
+
+*lives.at_mut(1) -= 1;
+assert(*lives.at(0) == 3 && *lives.at(1) == 2);
+```
+
+[lib/std/list.cove:1510](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1510)
 
 ### <a id="SmallList.reserve"></a>`SmallList::reserve`
 
@@ -871,7 +1651,25 @@ Returns:
 Cost:  
 A compare with [`capacity()`](#SmallList.capacity) when it fits, else a call of the shared growth function.
 
-[lib/std/list.cove:782](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L782)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap8 };
+import std::mem;
+
+SmallList<int, Cap8> tags = SmallList<int, Cap8>::make(&mem::failing);
+defer tags.free();
+
+list::Error e = tags.reserve(8);    // the inline elements are enough
+assert(!e.failed());
+
+e = tags.reserve(9);    // needs a block, which mem::failing never gives
+assert(e.failed());
+assert(tags.capacity() == 8);
+```
+
+[lib/std/list.cove:1545](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1545)
 
 ### <a id="SmallList.grow_for"></a>`SmallList::grow_for`
 
@@ -893,7 +1691,25 @@ Returns:
 Cost:  
 A compare with [`capacity()`](#SmallList.capacity) when it fits, else two selects and [`reserve`](#SmallList.reserve).
 
-[lib/std/list.cove:816](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L816)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+
+SmallList<int, Cap4> steps = {};
+defer steps.free();
+
+list::Error e = steps.grow_for(4);
+assert(!e.failed());
+assert(steps.capacity() == 4);    // they fit inline
+
+e = steps.grow_for(5);
+assert(!e.failed());
+assert(steps.capacity() >= 8);    // twice the inline capacity, as push grows
+```
+
+[lib/std/list.cove:1596](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1596)
 
 ### <a id="SmallList.push"></a>`SmallList::push`
 
@@ -914,7 +1730,31 @@ Returns:
 Cost:  
 A compare with [`capacity()`](#SmallList.capacity), a store of `x` and an increment of the length; when full, [`grow_for`](#SmallList.grow_for).
 
-[lib/std/list.cove:840](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L840)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+SmallList<int, Cap4> factors = SmallList<int, Cap4>::make(&mem::failing);
+defer factors.free();
+int n = 60;
+
+for (int f = 2; n > 1;) {
+    if (n % f == 0) {
+        list::Error e = factors.push(f);
+        assert(!e.failed());    // 60 is 2 * 2 * 3 * 5: four factors fit inline
+        n /= f;
+    } else {
+        f++;
+    }
+}
+
+assert(factors.len() == 4 && *factors.at(3) == 5);
+```
+
+[lib/std/list.cove:1643](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1643)
 
 ### <a id="SmallList.extend"></a>`SmallList::extend`
 
@@ -936,7 +1776,25 @@ Cost:
 A subtract and a compare with the room, a `memcpy` of `items.len` elements and an add; for an empty slice, a
 test instead of the copy; when they do not fit, [`grow_for`](#SmallList.grow_for) and a compare.
 
-[lib/std/list.cove:867](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L867)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+
+const int first[] = { 1, 2, 3 };
+const int second[] = { 4, 5 };
+SmallList<int, Cap4> joined = {};
+defer joined.free();
+
+list::Error e = joined.extend(first);
+assert(!e.failed());
+e = joined.extend(second);    // five no longer fit inline, so all move to a block
+assert(!e.failed());
+assert(joined.len() == 5 && *joined.at(0) == 1 && *joined.at(4) == 5);
+```
+
+[lib/std/list.cove:1687](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1687)
 
 ### <a id="SmallList.insert"></a>`SmallList::insert`
 
@@ -958,7 +1816,25 @@ Returns:
 Cost:  
 A compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, [`grow_for`](#SmallList.grow_for).
 
-[lib/std/list.cove:906](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L906)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+const char *command[] = { "copy", "notes" };
+SmallList<const char *, Cap4> words = SmallList<const char *, Cap4>::make(&mem::failing);
+defer words.free();
+list::Error e = words.extend(command);
+assert(!e.failed());
+
+e = words.insert(1, "--force");    // between the two; "notes" moves up within the struct
+assert(!e.failed());
+assert(words.len() == 3 && *words.at(2) == command[1]);
+```
+
+[lib/std/list.cove:1743](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1743)
 
 ### <a id="SmallList.pop"></a>`SmallList::pop`
 
@@ -976,7 +1852,25 @@ Returns:
 Cost:  
 A test of the length, a decrement and a read of the last element.
 
-[lib/std/list.cove:935](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L935)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap8 };
+import std::mem;
+
+const char closing[] = { ')', ']' };    // the closers that a text's open brackets wait for
+SmallList<char, Cap8> open = SmallList<char, Cap8>::make(&mem::failing);
+defer open.free();
+list::Error e = open.extend(closing);
+assert(!e.failed());
+
+char expected, bool found = open.pop();
+assert(found && expected == ']');    // the innermost one closes first
+assert(open.len() == 1);
+```
+
+[lib/std/list.cove:1789](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1789)
 
 ### <a id="SmallList.remove"></a>`SmallList::remove`
 
@@ -997,7 +1891,27 @@ Returns:
 Cost:  
 A read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
 
-[lib/std/list.cove:959](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L959)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+const int layers[] = { 10, 20, 30, 40 };    // drawn in this order
+SmallList<int, Cap4> visible = SmallList<int, Cap4>::make(&mem::failing);
+defer visible.free();
+list::Error e = visible.extend(layers);
+assert(!e.failed());
+
+visible.remove(0);
+assert(*visible.at(0) == 20 && *visible.at(1) == 30 && *visible.at(2) == 40);    // still in order
+
+e = visible.push(50);    // its place is free again
+assert(!e.failed());
+```
+
+[lib/std/list.cove:1832](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1832)
 
 ### <a id="SmallList.swap_remove"></a>`SmallList::swap_remove`
 
@@ -1018,7 +1932,25 @@ Returns:
 Cost:  
 A read, a decrement and a copy of one element.
 
-[lib/std/list.cove:982](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L982)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+const int sockets[] = { 5, 6, 7, 8 };
+SmallList<int, Cap4> ready = SmallList<int, Cap4>::make(&mem::failing);
+defer ready.free();
+list::Error e = ready.extend(sockets);
+assert(!e.failed());
+
+int served = ready.swap_remove(0);
+assert(served == 5);
+assert(*ready.at(0) == 8 && *ready.at(1) == 6);    // the last one comes first now
+```
+
+[lib/std/list.cove:1872](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1872)
 
 ### <a id="SmallList.last"></a>`SmallList::last`
 
@@ -1035,7 +1967,24 @@ Returns:
 Cost:  
 A test of the length and an add.
 
-[lib/std/list.cove:1002](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1002)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+SmallList<int, Cap4> indents = SmallList<int, Cap4>::make(&mem::failing);
+defer indents.free();
+assert(indents.last() == nullptr);
+
+const int columns[] = { 0, 4, 8 };
+list::Error e = indents.extend(columns);
+assert(!e.failed());
+assert(*indents.last() == 8);    // the indent of the innermost block
+```
+
+[lib/std/list.cove:1908](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1908)
 
 ### <a id="SmallList.last_mut"></a>`SmallList::last_mut`
 
@@ -1052,7 +2001,26 @@ Returns:
 Cost:  
 As much as [`last()`](#SmallList.last).
 
-[lib/std/list.cove:1015](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1015)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+SmallList<int, Cap4> counts = SmallList<int, Cap4>::make(&mem::failing);    // the entries of each open list
+defer counts.free();
+list::Error e = counts.push(0);
+assert(!e.failed());
+
+for (int entry = 0; entry < 3; entry++) {
+    *counts.last_mut() += 1;
+}
+
+assert(*counts.last() == 3);
+```
+
+[lib/std/list.cove:1939](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1939)
 
 ### <a id="SmallList.truncate"></a>`SmallList::truncate`
 
@@ -1069,7 +2037,24 @@ Parameters:
 Cost:  
 A compare and a store.
 
-[lib/std/list.cove:1028](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1028)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap8 };
+import std::mem;
+
+const char *folders[] = { "home", "ada", "music", "jazz" };
+SmallList<const char *, Cap8> path = SmallList<const char *, Cap8>::make(&mem::failing);
+defer path.free();
+list::Error e = path.extend(folders);
+assert(!e.failed());
+
+path.truncate(path.len() - 2);    // two folders up
+assert(path.len() == 2 && *path.last() == folders[1]);
+```
+
+[lib/std/list.cove:1968](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1968)
 
 ### <a id="SmallList.resize"></a>`SmallList::resize`
 
@@ -1091,7 +2076,25 @@ Returns:
 Cost:  
 A compare and a store; when longer, [`grow_for`](#SmallList.grow_for) and a store per new element, which clang turns into vector stores.
 
-[lib/std/list.cove:1047](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1047)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+import std::mem;
+
+SmallList<int, Cap4> shape = SmallList<int, Cap4>::make(&mem::failing);
+defer shape.free();
+const int image[] = { 640, 480 };
+list::Error e = shape.extend(image);
+assert(!e.failed());
+
+e = shape.resize(4, 1);    // four dimensions, the missing ones of size 1
+assert(!e.failed());
+assert(*shape.at(1) == 480 && *shape.at(2) == 1 && *shape.at(3) == 1);
+```
+
+[lib/std/list.cove:2004](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2004)
 
 ### <a id="SmallList.clear"></a>`SmallList::clear`
 
@@ -1104,7 +2107,26 @@ Empties the list, keeping its capacity.
 Cost:  
 A store.
 
-[lib/std/list.cove:1073](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1073)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+
+const int five[] = { 1, 2, 3, 4, 5 };
+SmallList<int, Cap4> batch = {};
+defer batch.free();
+list::Error e = batch.extend(five);
+assert(!e.failed());
+
+size_t room = batch.capacity();
+batch.clear();
+assert(batch.len() == 0);
+assert(batch.capacity() == room);    // the block stays for the next batch
+```
+
+[lib/std/list.cove:2048](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2048)
 
 ### <a id="SmallList.free"></a>`SmallList::free`
 
@@ -1118,7 +2140,24 @@ does nothing.
 Cost:  
 [`Allocator::free`](mem.md#Allocator.free) when it holds a block, then two or three stores.
 
-[lib/std/list.cove:1084](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1084)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SmallList, Cap4 };
+
+const int five[] = { 1, 2, 3, 4, 5 };
+SmallList<int, Cap4> batch = {};
+list::Error e = batch.extend(five);
+assert(!e.failed());
+assert(batch.capacity() > 4);
+
+batch.free();
+assert(batch.len() == 0);
+assert(batch.capacity() == 4);    // inline again, where clear would keep the block
+```
+
+[lib/std/list.cove:2075](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2075)
 
 ## <a id="SegmentedList"></a>`SegmentedList`
 
@@ -1133,9 +2172,35 @@ and at least one. Growing adds a shelf and copies nothing but the table of shelv
 cursor. It holds a cursor, its shelf's end, a length and the table of shelves, 56 bytes on 64-bit targets; its
 fields are private.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+struct Person {
+    const char *name;
+    const Person *parent;    // an element of the same list
+}
+
+int main() {
+    SegmentedList<Person> family = {};
+    defer family.free();
+    Person *ada, list::Error e = family.push((Person){ .name = "Ada" });
+    assert(!e.failed());
+
+    for (int i = 0; i < 100; i++) {
+        _, e = family.push((Person){ .name = "child", .parent = ada });
+        assert(!e.failed());
+    }
+
+    assert(family.at(0) == ada && family.at(100).parent == ada);    // Ada never moved
+}
+```
+
 Impls: [`impl<T> SegmentedList<T>`](#impl-T-SegmentedList-T).
 
-[lib/std/list.cove:1219](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1219)
+[lib/std/list.cove:2235](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2235)
 
 ## <a id="SegmentedIter"></a>`SegmentedIter`
 
@@ -1146,13 +2211,33 @@ struct SegmentedIter<E>
 A walk over a [`SegmentedList`](#SegmentedList)'s elements, first to last, shelf by shelf, from its `iter()` or `iter_mut()`; `E` is
 `const T` in a read-only walk. Valid until the list's next `push`, `pop`, `clear` or `free`. Its fields are private.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList, SegmentedIter };
+
+SegmentedList<int> laps = {};
+defer laps.free();
+
+for (int seconds = 60; seconds < 90; seconds++) {
+    _, list::Error e = laps.push(seconds);
+    assert(!e.failed());
+}
+
+SegmentedIter<const int> walk = laps.iter();
+int first = *walk.next();
+int second = *walk.next();    // the walk remembers its place
+assert(first == 60 && second == 61);
+```
+
 Impls: [`impl<E> SegmentedIter<E>`](#impl-E-SegmentedIter-E).
 
-[lib/std/list.cove:1230](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1230)
+[lib/std/list.cove:2265](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2265)
 
 ## <a id="impl-E-SegmentedIter-E"></a>`impl<E> SegmentedIter<E>`
 
-[lib/std/list.cove:1238](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1238)
+[lib/std/list.cove:2273](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2273)
 
 ### <a id="SegmentedIter.next"></a>`SegmentedIter::next`
 
@@ -1170,11 +2255,30 @@ Cost:
 A compare, a read and an increment; at the end of a shelf, a test of the elements left, a load of the next shelf
 from the table, a select and five field updates.
 
-[lib/std/list.cove:1249](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1249)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<char> letters = {};
+defer letters.free();
+_, list::Error e = letters.push('a');
+_, list::Error e2 = letters.push('b');
+assert(!e.failed() && !e2.failed());
+
+auto walk = letters.iter();
+const char *first = walk.next();
+const char *second = walk.next();
+const char *none = walk.next();    // after the last
+assert(*first == 'a' && *second == 'b' && none == nullptr);
+```
+
+[lib/std/list.cove:2302](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2302)
 
 ## <a id="impl-T-SegmentedList-T"></a>`impl<T> SegmentedList<T>`
 
-[lib/std/list.cove:1272](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1272)
+[lib/std/list.cove:2325](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2325)
 
 ### <a id="SegmentedList.make"></a>`SegmentedList::make`
 
@@ -1195,7 +2299,30 @@ Returns:
 Cost:  
 A few stores.
 
-[lib/std/list.cove:1285](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1285)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::list { SegmentedList };
+import std::mem;
+import std::mem::arena { Arena };
+
+Arena level, Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer level.release();    // gives back every shelf too
+
+mem::Allocator from_level = level.allocator();
+SegmentedList<int> doors = SegmentedList<int>::make(&from_level);
+int *first, Error e2 = doors.push(1);
+assert(!e2.failed());
+
+void *other = level.alloc(100);    // the arena serves others too
+assert(other != nullptr);
+assert(doors.at(0) == first);
+```
+
+[lib/std/list.cove:2360](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2360)
 
 ### <a id="SegmentedList.len"></a>`SegmentedList::len`
 
@@ -1212,7 +2339,26 @@ Returns:
 Cost:  
 A read of the length.
 
-[lib/std/list.cove:1298](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1298)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<int> tickets = {};
+defer tickets.free();
+
+for (int i = 0; i < 20; i++) {
+    // The next ticket's number is the count of those before it.
+    int *ticket, list::Error e = tickets.push((int)tickets.len());
+    assert(!e.failed());
+    assert(*ticket == i);
+}
+
+assert(tickets.len() == 20);
+```
+
+[lib/std/list.cove:2391](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2391)
 
 ### <a id="SegmentedList.capacity"></a>`SegmentedList::capacity`
 
@@ -1229,7 +2375,31 @@ Returns:
 Cost:  
 A read of the table's length and a shift.
 
-[lib/std/list.cove:1311](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1311)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<int> jobs = {};
+defer jobs.free();
+assert(jobs.capacity() == 0);
+
+int *first, list::Error e = jobs.push(1);
+assert(!e.failed());
+size_t shelf = jobs.capacity();
+
+while (jobs.len() <= shelf) {    // fills the first shelf, and one more
+    _, e = jobs.push(0);
+    assert(!e.failed());
+}
+
+assert(jobs.capacity() > shelf);
+assert(jobs.at(0) == first);    // a new shelf moves nothing
+```
+
+[lib/std/list.cove:2427](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2427)
 
 ### <a id="SegmentedList.at"></a>`SegmentedList::at`
 
@@ -1250,7 +2420,28 @@ Returns:
 Cost:  
 An add, a count of leading zeros, a load from the table, a subtract and a multiply; debug builds add a compare.
 
-[lib/std/list.cove:1329](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1329)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<double> samples = {};
+defer samples.free();
+_, list::Error e = samples.push(0.5);
+assert(!e.failed());
+const double *baseline = samples.at(0);
+
+for (int i = 1; i < 1000; i++) {
+    _, e = samples.push(i);
+    assert(!e.failed());
+}
+
+assert(*samples.at(999) == 999);
+assert(*baseline == 0.5);    // still its address, 999 pushes later
+```
+
+[lib/std/list.cove:2465](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2465)
 
 ### <a id="SegmentedList.at_mut"></a>`SegmentedList::at_mut`
 
@@ -1271,7 +2462,28 @@ Returns:
 Cost:  
 As much as [`at()`](#SegmentedList.at).
 
-[lib/std/list.cove:1348](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1348)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<int> accounts = {};
+defer accounts.free();
+_, list::Error e = accounts.push(100);
+assert(!e.failed());
+int *ada = accounts.at_mut(0);
+
+for (int i = 0; i < 100; i++) {
+    _, e = accounts.push(0);
+    assert(!e.failed());
+}
+
+*ada += 50;    // the pointer outlives the pushes
+assert(*accounts.at(0) == 150);
+```
+
+[lib/std/list.cove:2504](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2504)
 
 ### <a id="SegmentedList.push"></a>`SegmentedList::push`
 
@@ -1295,7 +2507,34 @@ Cost:
 A compare, a store of `x` and two increments; at the end of a shelf, a lookup of the next, and on a new shelf a
 call, never inlined, that adds one: [`Allocator::allocate`](mem.md#Allocator.allocate) and [`List::push`](#List.push) on the table.
 
-[lib/std/list.cove:1370](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1370)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+struct Task {
+    int id;
+    Task *next;
+}
+
+int main() {
+    SegmentedList<Task> tasks = {};
+    defer tasks.free();
+    Task *newest = nullptr;    // the head of a linked list through the tasks
+
+    for (int id = 1; id <= 50; id++) {
+        Task *task, list::Error e = tasks.push((Task){ .id = id, .next = newest });
+        assert(!e.failed());
+        newest = task;
+    }
+
+    assert(newest.id == 50 && newest.next.id == 49);
+    assert(tasks.at(0).next == nullptr);
+}
+```
+
+[lib/std/list.cove:2552](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2552)
 
 ### <a id="SegmentedList.pop"></a>`SegmentedList::pop`
 
@@ -1313,7 +2552,29 @@ Returns:
 Cost:  
 A test of the length, a decrement, a lookup of the shelf and a read.
 
-[lib/std/list.cove:1406](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1406)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<int> undo = {};
+defer undo.free();
+int *first, list::Error e = undo.push(1);
+assert(!e.failed());
+int *second, list::Error e2 = undo.push(2);
+assert(!e2.failed());
+
+int step, bool found = undo.pop();
+assert(found && step == 2);
+assert(*first == 1);    // the others stay where they are
+
+int *again, list::Error e3 = undo.push(3);
+assert(!e3.failed());
+assert(again == second);    // push reuses the slot
+```
+
+[lib/std/list.cove:2609](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2609)
 
 ### <a id="SegmentedList.clear"></a>`SegmentedList::clear`
 
@@ -1326,7 +2587,27 @@ Empties the list, keeping its shelves.
 Cost:  
 Three stores.
 
-[lib/std/list.cove:1427](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1427)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<int> sprites = {};    // one list for every frame
+defer sprites.free();
+
+for (int i = 0; i < 100; i++) {
+    _, list::Error e = sprites.push(i);
+    assert(!e.failed());
+}
+
+size_t room = sprites.capacity();
+sprites.clear();    // the addresses that push gave are not to be used after this
+assert(sprites.len() == 0 && sprites.capacity() == room);    // every shelf is kept
+```
+
+[lib/std/list.cove:2649](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2649)
 
 ### <a id="SegmentedList.free"></a>`SegmentedList::free`
 
@@ -1340,7 +2621,25 @@ stays on the same allocator.
 Cost:  
 A call, never inlined: [`Allocator::free`](mem.md#Allocator.free) per shelf, last first, then the table's; then a few stores.
 
-[lib/std/list.cove:1440](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1440)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<int> nodes = {};
+_, list::Error e = nodes.push(1);
+assert(!e.failed());
+
+nodes.free();
+assert(nodes.len() == 0 && nodes.capacity() == 0);    // the shelves are given back
+
+_, e = nodes.push(2);    // starts over
+assert(!e.failed());
+nodes.free();
+```
+
+[lib/std/list.cove:2679](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2679)
 
 ### <a id="SegmentedList.iter"></a>`SegmentedList::iter`
 
@@ -1358,7 +2657,31 @@ next [`push`](#SegmentedList.push), [`pop`](#SegmentedList.pop), [`clear`](#Segm
 Cost:  
 A few stores; each `next()` a compare and an increment, and a few stores per shelf.
 
-[lib/std/list.cove:1456](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1456)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<int> visits = {};
+defer visits.free();
+
+for (int day = 1; day <= 30; day++) {
+    _, list::Error e = visits.push(day);
+    assert(!e.failed());
+}
+
+int sum = 0;
+auto walk = visits.iter();    // crosses from shelf to shelf by itself
+
+for (const int *v = walk.next(); v != nullptr; v = walk.next()) {
+    sum += *v;
+}
+
+assert(sum == 465);
+```
+
+[lib/std/list.cove:2718](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2718)
 
 ### <a id="SegmentedList.iter_mut"></a>`SegmentedList::iter_mut`
 
@@ -1375,4 +2698,27 @@ Returns:
 Cost:  
 As much as [`iter()`](#SegmentedList.iter).
 
-[lib/std/list.cove:1470](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1470)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { SegmentedList };
+
+SegmentedList<int> timers = {};
+defer timers.free();
+int *alarm, list::Error e = timers.push(10);
+assert(!e.failed());
+_, e = timers.push(25);
+assert(!e.failed());
+
+auto walk = timers.iter_mut();
+
+for (int *t = walk.next(); t != nullptr; t = walk.next()) {
+    *t -= 1;
+}
+
+assert(*alarm == 9);    // the walk changed the element that push gave the address of
+assert(*timers.at(1) == 24);
+```
+
+[lib/std/list.cove:2754](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2754)

@@ -70,7 +70,21 @@ struct Group
 
 [`WIDTH`](#WIDTH) control bytes, loaded at once; its field is private and differs between target files.
 
-[lib/std/map/group/portable.cove:51](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L51)
+Example:
+
+```cove
+import std::types { uint8_t };
+import std::libc::assert;
+import std::map::group::portable { Group, WIDTH, EMPTY };
+
+const uint8_t control[WIDTH] = { 0x11, EMPTY, 0x22, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY };
+Group g = portable::load(control);    // read once, then asked several questions
+
+assert(portable::lowest(portable::match(g, 0x22)) == 2);
+assert(portable::lowest(portable::match_empty(g)) == 1);
+```
+
+[lib/std/map/group/portable.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L66)
 
 ## <a id="load"></a>`load`
 
@@ -91,7 +105,26 @@ Returns:
 Cost:  
 Eight byte loads, shifts and ORs, which clang compiles to one 8-byte load.
 
-[lib/std/map/group/portable.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L67)
+Example:
+
+```cove
+import std::types { size_t, uint8_t };
+import std::libc::assert;
+import std::map::group::portable { Group, WIDTH, EMPTY };
+
+// Two groups of a table's control bytes, as a map keeps one byte per slot.
+uint8_t control[2 * WIDTH] = {};
+
+for (size_t i = 0; i < 2 * WIDTH; i++) {
+    control[i] = EMPTY;
+}
+
+control[WIDTH + 3] = 0x41;
+Group second = portable::load(control + WIDTH);    // a step of a lookup
+assert(portable::lowest(portable::match_full(second)) == 3);
+```
+
+[lib/std/map/group/portable.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L100)
 
 ## <a id="match"></a>`match`
 
@@ -114,7 +147,31 @@ Returns:
 Cost:  
 A multiply, an XOR, a subtract, a NOT and two ANDs.
 
-[lib/std/map/group/portable.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L92)
+Example:
+
+```cove
+import std::types { size_t, uint8_t, uint64_t };
+import std::libc::assert;
+import std::map::group::portable { WIDTH, EMPTY };
+
+const uint8_t control[WIDTH] = { 0x41, 0x07, 0x33, 0x07, EMPTY, EMPTY, EMPTY, EMPTY };
+const int keys[WIDTH] = { 10, 20, 30, 40 };
+size_t slot = WIDTH;
+
+// A step of a lookup, here of the key 40, whose tag is 0x07: only the marked slots' keys are compared.
+for (uint64_t m = portable::match(portable::load(control), 0x07); m != 0; m &= m - 1) {
+    size_t i = portable::lowest(m);
+
+    if (keys[i] == 40) {
+        slot = i;
+        break;
+    }
+}
+
+assert(slot == 3);
+```
+
+[lib/std/map/group/portable.cove:148](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L148)
 
 ## <a id="match_empty"></a>`match_empty`
 
@@ -135,7 +192,22 @@ Returns:
 Cost:  
 A shift, a NOT and two ANDs.
 
-[lib/std/map/group/portable.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L110)
+Example:
+
+```cove
+import std::types { uint8_t };
+import std::libc::assert;
+import std::map::group::portable { WIDTH, EMPTY, DELETED };
+
+const uint8_t full[WIDTH] = { 1, 2, 3, DELETED, 5, 6, 7, 8 };
+const uint8_t open[WIDTH] = { 1, 2, 3, DELETED, 5, EMPTY, EMPTY, EMPTY };
+
+// A step of a lookup: a group with an EMPTY slot ends the search, and a DELETED slot does not.
+assert(portable::match_empty(portable::load(full)) == 0);
+assert(portable::lowest(portable::match_empty(portable::load(open))) == 5);
+```
+
+[lib/std/map/group/portable.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L180)
 
 ## <a id="match_free"></a>`match_free`
 
@@ -156,7 +228,22 @@ Returns:
 Cost:  
 An AND.
 
-[lib/std/map/group/portable.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L127)
+Example:
+
+```cove
+import std::types { uint8_t };
+import std::libc::assert;
+import std::map::group::portable { Group, WIDTH, EMPTY, DELETED };
+
+const uint8_t control[WIDTH] = { 1, 2, 3, DELETED, 5, EMPTY, EMPTY, EMPTY };
+Group g = portable::load(control);
+
+// A step of an insert, which may fill a DELETED slot, where match_empty passes it.
+assert(portable::lowest(portable::match_free(g)) == 3);
+assert(portable::lowest(portable::match_empty(g)) == 5);
+```
+
+[lib/std/map/group/portable.cove:211](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L211)
 
 ## <a id="match_full"></a>`match_full`
 
@@ -177,7 +264,25 @@ Returns:
 Cost:  
 A NOT and an AND.
 
-[lib/std/map/group/portable.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L143)
+Example:
+
+```cove
+import std::types { uint8_t, uint64_t };
+import std::libc::assert;
+import std::map::group::portable { WIDTH, EMPTY, DELETED };
+
+const uint8_t control[WIDTH] = { EMPTY, 0x2a, DELETED, 0x00, EMPTY, EMPTY, EMPTY, 0x7f };
+int entries = 0;
+
+// A step of a walk over a map: each mark is an entry.
+for (uint64_t m = portable::match_full(portable::load(control)); m != 0; m &= m - 1) {
+    entries++;
+}
+
+assert(entries == 3);
+```
+
+[lib/std/map/group/portable.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L244)
 
 ## <a id="lowest"></a>`lowest`
 
@@ -198,6 +303,21 @@ Returns:
 Cost:  
 A `ctz` and a shift.
 
+Example:
+
+```cove
+import std::types { uint8_t, uint64_t };
+import std::libc::assert;
+import std::map::group::portable { WIDTH, EMPTY };
+
+const uint8_t control[WIDTH] = { EMPTY, EMPTY, 0x05, EMPTY, EMPTY, EMPTY, 0x05, EMPTY };
+uint64_t marks = portable::match_full(portable::load(control));
+
+assert(portable::lowest(marks) == 2);    // a slot, not a bit
+marks &= marks - 1;                      // drops that mark
+assert(portable::lowest(marks) == 6);
+```
+
 `mask & (mask - 1)` drops that mark.
 
-[lib/std/map/group/portable.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L161)
+[lib/std/map/group/portable.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L276)

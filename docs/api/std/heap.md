@@ -64,7 +64,25 @@ sift-down costs, per level down to a leaf, at most three compares of the childre
 move per level that the element rises back, one more compare where it stops below where it started, and a store of
 the element. Each compare is a call of `compare`, whose cost the caller's function decides.
 
-[lib/std/heap.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L152)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap;
+
+int greatest_first(const int *a, const int *b) {
+    return *a > *b ? -1 : *a < *b;
+}
+
+int main() {
+    int bids[] = { 40, 95, 60, 80 };
+    heap::heapify_with<int>(bids, greatest_first);
+
+    assert(bids[0] == 95);    // the highest bid comes first
+}
+```
+
+[lib/std/heap.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L169)
 
 ## <a id="heapify"></a>`heapify`
 
@@ -81,7 +99,23 @@ Parameters:
 Cost:  
 O(n): what [`heapify_with`](#heapify_with) costs by [`sort::less`](sort.md#less).
 
-[lib/std/heap.cove:171](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L171)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap;
+import std::slice { Slice };
+
+int waits[] = { 30, 12, 45, 7, 21 };
+Slice<int> queue = waits;
+heap::heapify<int>(queue);    // the array itself is the heap: no block
+assert(queue[0] == 7);
+
+heap::pop_to_last<int>(queue);
+assert(queue[4] == 7 && queue[0] == 12);
+```
+
+[lib/std/heap.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L203)
 
 ## <a id="push_last_with"></a>`push_last_with`
 
@@ -102,7 +136,32 @@ O(log n): a compare and a move per level that the last element rises, one more c
 root, and a store; each compare a call of `compare`, whose cost the caller's function decides; debug builds add a
 compare.
 
-[lib/std/heap.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L188)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::heap;
+import std::slice { Slice };
+
+int greatest_first(const int *a, const int *b) {
+    return *a > *b ? -1 : *a < *b;
+}
+
+int main() {
+    const int scores[] = { 70, 95, 80 };
+    int board[3] = {};
+    Slice<int> all = board;
+
+    for (size_t n = 0; n < 3; n++) {
+        board[n] = scores[n];
+        heap::push_last_with<int>(all[:n + 1], greatest_first);    // board[0] is the best score so far
+        assert(board[0] == (n == 0 ? 70 : 95));
+    }
+}
+```
+
+[lib/std/heap.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L244)
 
 ## <a id="push_last"></a>`push_last`
 
@@ -119,7 +178,28 @@ Parameters:
 Cost:  
 O(log n): what [`push_last_with`](#push_last_with) costs by [`sort::less`](sort.md#less).
 
-[lib/std/heap.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L202)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::heap;
+import std::list { List };
+
+List<int> alarms = {};    // a heap kept in the program's own list
+defer alarms.free();
+const int times[] = { 900, 630, 715 };
+
+for (size_t i = 0; i < 3; i++) {
+    list::Error e = alarms.push(times[i]);
+    assert(!e.failed());
+    heap::push_last<int>(alarms.as_slice_mut());    // the new element joins the heap before it
+}
+
+assert(*alarms.at(0) == 630);
+```
+
+[lib/std/heap.cove:278](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L278)
 
 ## <a id="pop_to_last_with"></a>`pop_to_last_with`
 
@@ -141,7 +221,32 @@ to a leaf, at most three compares of the children and a move, then a compare and
 rises back, one more compare where it stops below where it started, and a store of the element. Each compare is a
 call of `compare`, whose cost the caller's function decides; debug builds add a compare.
 
-[lib/std/heap.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L220)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::heap;
+import std::slice { Slice };
+
+int greatest_first(const int *a, const int *b) {
+    return *a > *b ? -1 : *a < *b;
+}
+
+int main() {
+    int sizes[] = { 5, 9, 1, 7 };
+    Slice<int> all = sizes;
+    heap::heapify_with<int>(all, greatest_first);
+
+    for (size_t n = all.len; n > 2; n--) {
+        heap::pop_to_last_with<int>(all[:n], greatest_first);    // the greatest goes behind the rest
+    }
+
+    assert(sizes[3] == 9 && sizes[2] == 7);    // the two greatest, in order
+}
+```
+
+[lib/std/heap.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L320)
 
 ## <a id="pop_to_last"></a>`pop_to_last`
 
@@ -158,7 +263,27 @@ Parameters:
 Cost:  
 O(log n): what [`pop_to_last_with`](#pop_to_last_with) costs by [`sort::less`](sort.md#less).
 
-[lib/std/heap.cove:236](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L236)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap;
+import std::list { List };
+
+const int tickets[] = { 31, 12, 25 };
+List<int> waiting = {};
+defer waiting.free();
+list::Error e = waiting.extend(tickets);
+assert(!e.failed());
+heap::heapify<int>(waiting.as_slice_mut());
+
+heap::pop_to_last<int>(waiting.as_slice_mut());
+int next, bool any = waiting.pop();    // takes it off the end
+assert(any && next == 12);
+assert(*waiting.at(0) == 25);    // the rest is a heap still
+```
+
+[lib/std/heap.cove:355](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L355)
 
 ## <a id="Heap"></a>`Heap`
 
@@ -170,13 +295,44 @@ A priority queue of `T`: [`pop`](#Heap.pop) gives the least element by `<` first
 from [`mem::heap`](mem.md#heap). A `Heap` has one owner, since a copy shares its block. It is a `List<T>`, 32 bytes on 64-bit
 targets, and its field is private.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+import std::ops;
+
+struct Event {
+    int time;
+    char kind;
+}
+
+impl ops::Ord for Event {
+    int compare(const Self *other) const {
+        return self.time < other.time ? -1 : self.time > other.time;
+    }
+}
+
+int main() {
+    Heap<Event> agenda = {};
+    defer agenda.free();
+    heap::Error e = agenda.push((Event){ 30, 'c' });
+    assert(!e.failed());
+    e = agenda.push((Event){ 10, 'a' });
+    assert(!e.failed());
+
+    Event next, bool any = agenda.pop();
+    assert(any && next.kind == 'a');    // the earliest, whenever it was pushed
+}
+```
+
 Impls: [`impl<T: ops::Ord> Heap<T>`](#impl-T-ops.Ord-Heap-T).
 
-[lib/std/heap.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L245)
+[lib/std/heap.cove:394](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L394)
 
 ## <a id="impl-T-ops.Ord-Heap-T"></a>`impl<T: ops::Ord> Heap<T>`
 
-[lib/std/heap.cove:249](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L249)
+[lib/std/heap.cove:398](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L398)
 
 ### <a id="Heap.make"></a>`Heap::make`
 
@@ -197,7 +353,27 @@ Returns:
 Cost:  
 A copy and a few stores.
 
-[lib/std/heap.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L262)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+import std::mem;
+import std::mem::arena { Arena };
+
+Arena search, heap::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer search.release();    // gives back the heap's block too
+
+mem::Allocator from_search = search.allocator();
+Heap<int> costs = Heap<int>::make(&from_search);
+e = costs.push(14);
+
+assert(!e.failed());
+assert(*costs.peek() == 14);
+```
+
+[lib/std/heap.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L430)
 
 ### <a id="Heap.from_list"></a>`Heap::from_list`
 
@@ -218,7 +394,25 @@ Returns:
 Cost:  
 O(n): [`heapify`](#heapify)'s O(n).
 
-[lib/std/heap.cove:278](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L278)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+import std::list { List };
+
+const int sizes[] = { 80, 10, 50 };
+List<int> files = {};
+list::Error e = files.extend(sizes);
+assert(!e.failed());
+
+Heap<int> smallest = Heap<int>::from_list(files);    // takes the list's block, so files is done
+defer smallest.free();
+int size, bool any = smallest.pop();
+assert(any && size == 10);
+```
+
+[lib/std/heap.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L463)
 
 ### <a id="Heap.len"></a>`Heap::len`
 
@@ -235,7 +429,30 @@ Returns:
 Cost:  
 A read of the length.
 
-[lib/std/heap.cove:293](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L293)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::heap { Heap };
+
+const int scores[] = { 40, 90, 75, 60 };
+Heap<int> best = {};    // the best two scores, the worse of them first
+defer best.free();
+
+for (size_t i = 0; i < 4; i++) {
+    heap::Error e = best.push(scores[i]);
+    assert(!e.failed());
+
+    if (best.len() > 2) {
+        _, _ = best.pop();    // drops the least of three
+    }
+}
+
+assert(best.len() == 2 && *best.peek() == 75);
+```
+
+[lib/std/heap.cove:500](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L500)
 
 ### <a id="Heap.capacity"></a>`Heap::capacity`
 
@@ -252,7 +469,26 @@ Returns:
 Cost:  
 A read of the capacity.
 
-[lib/std/heap.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L306)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::heap { Heap };
+
+Heap<int> timers = {};
+defer timers.free();
+heap::Error e = timers.reserve(64);
+assert(!e.failed());
+size_t room = timers.capacity();
+assert(room >= 64);
+
+e = timers.push(250);
+assert(!e.failed());
+assert(timers.capacity() == room);    // it had room, so it did not grow
+```
+
+[lib/std/heap.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L531)
 
 ### <a id="Heap.peek"></a>`Heap::peek`
 
@@ -269,7 +505,26 @@ Returns:
 Cost:  
 A compare and a read of the block's pointer.
 
-[lib/std/heap.cove:319](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L319)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+
+Heap<int> deadlines = {};
+defer deadlines.free();
+assert(deadlines.peek() == nullptr);
+
+heap::Error e = deadlines.push(120);
+heap::Error e2 = deadlines.push(45);
+assert(!e.failed() && !e2.failed());
+
+int now = 60;
+bool due = *deadlines.peek() <= now;    // looks at the first, and leaves it there
+assert(due && deadlines.len() == 2);
+```
+
+[lib/std/heap.cove:562](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L562)
 
 ### <a id="Heap.as_slice"></a>`Heap::as_slice`
 
@@ -286,7 +541,27 @@ Returns:
 Cost:  
 Two reads.
 
-[lib/std/heap.cove:332](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L332)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+import std::list { List };
+
+Heap<int> live = {};
+defer live.free();
+heap::Error e = live.push(8);
+heap::Error e2 = live.push(3);
+assert(!e.failed() && !e2.failed());
+
+List<int> saved = {};
+defer saved.free();
+e = saved.extend(live.as_slice());    // a copy that is a heap too, as it keeps the order
+assert(!e.failed());
+assert(saved.len() == 2 && *saved.at(0) == 3);
+```
+
+[lib/std/heap.cove:594](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L594)
 
 ### <a id="Heap.iter"></a>`Heap::iter`
 
@@ -304,7 +579,29 @@ changes.
 Cost:  
 Two reads.
 
-[lib/std/heap.cove:346](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L346)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+
+Heap<int> jobs = {};    // the minutes each one takes
+defer jobs.free();
+heap::Error e = jobs.push(20);
+heap::Error e2 = jobs.push(5);
+assert(!e.failed() && !e2.failed());
+
+int total = 0;
+auto walk = jobs.iter();    // in heap order, which serves a sum
+
+for (const int *t = walk.next(); t != nullptr; t = walk.next()) {
+    total += *t;
+}
+
+assert(total == 25 && jobs.len() == 2);
+```
+
+[lib/std/heap.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L629)
 
 ### <a id="Heap.reserve"></a>`Heap::reserve`
 
@@ -325,7 +622,29 @@ Returns:
 Cost:  
 What [`List::reserve`](list.md#List.reserve) costs.
 
-[lib/std/heap.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L362)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::heap { Heap };
+
+Heap<int> distances = {};
+defer distances.free();
+heap::Error e = distances.reserve(100);    // one growth for all hundred
+assert(!e.failed());
+size_t room = distances.capacity();
+
+for (int d = 100; d > 0; d--) {
+    e = distances.push(d);
+    assert(!e.failed());
+}
+
+assert(distances.capacity() == room);
+assert(*distances.peek() == 1);
+```
+
+[lib/std/heap.cove:666](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L666)
 
 ### <a id="Heap.push"></a>`Heap::push`
 
@@ -346,7 +665,25 @@ Returns:
 Cost:  
 O(log n): what [`List::push`](list.md#List.push) costs, then a compare and a move per level that `x` rises, usually one or two.
 
-[lib/std/heap.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L378)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+
+Heap<int> fares = {};
+defer fares.free();
+heap::Error e = fares.push(30);
+heap::Error e2 = fares.push(12);
+assert(!e.failed() && !e2.failed());
+assert(*fares.peek() == 12);    // the least comes first, though it was pushed last
+
+e = fares.push(50);
+assert(!e.failed());
+assert(*fares.peek() == 12);
+```
+
+[lib/std/heap.cove:699](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L699)
 
 ### <a id="Heap.pop"></a>`Heap::pop`
 
@@ -365,7 +702,27 @@ Cost:
 O(log n): what [`List::pop`](list.md#List.pop) costs, then 3 compares and a move per level down to a leaf, then a compare per level
 back up, usually one or two.
 
-[lib/std/heap.cove:399](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L399)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+
+Heap<int> landings = {};    // by hour
+defer landings.free();
+heap::Error e = landings.push(17);
+heap::Error e2 = landings.push(9);
+assert(!e.failed() && !e2.failed());
+
+int first, bool any = landings.pop();
+int second, bool more = landings.pop();
+assert(any && first == 9 && more && second == 17);    // each pop gives the least that is left
+
+_, any = landings.pop();
+assert(!any);
+```
+
+[lib/std/heap.cove:739](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L739)
 
 ### <a id="Heap.sort"></a>`Heap::sort`
 
@@ -382,7 +739,29 @@ Returns:
 Cost:  
 [`sort::sort`](sort.md#sort)'s O(n log n).
 
-[lib/std/heap.cove:423](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L423)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+import std::slice { Slice };
+
+Heap<int> marks = {};
+defer marks.free();
+heap::Error e = marks.push(6);
+heap::Error e2 = marks.push(2);
+heap::Error e3 = marks.push(9);
+assert(!e.failed() && !e2.failed() && !e3.failed());
+
+Slice<const int> sorted = marks.sort();
+assert(sorted[0] == 2 && sorted[1] == 6 && sorted[2] == 9);
+
+e = marks.push(1);    // still a heap
+assert(!e.failed());
+assert(*marks.peek() == 1);
+```
+
+[lib/std/heap.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L784)
 
 ### <a id="Heap.clear"></a>`Heap::clear`
 
@@ -395,7 +774,25 @@ Empties the heap, keeping its capacity.
 Cost:  
 A store.
 
-[lib/std/heap.cove:435](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L435)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::heap { Heap };
+
+Heap<int> frontier = {};
+defer frontier.free();
+heap::Error e = frontier.push(5);
+assert(!e.failed());
+size_t room = frontier.capacity();
+
+frontier.clear();    // the next search starts with nothing to visit
+assert(frontier.peek() == nullptr);
+assert(frontier.capacity() == room);
+```
+
+[lib/std/heap.cove:813](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L813)
 
 ### <a id="Heap.free"></a>`Heap::free`
 
@@ -408,7 +805,25 @@ Gives the block back to the allocator and leaves the heap empty and reusable; a 
 Cost:  
 What [`List::free`](list.md#List.free) costs.
 
-[lib/std/heap.cove:445](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L445)
+Example:
+
+```cove
+import std::libc::assert;
+import std::heap { Heap };
+
+Heap<int> alerts = {};
+heap::Error e = alerts.push(3);
+assert(!e.failed());
+
+alerts.free();
+assert(alerts.len() == 0 && alerts.capacity() == 0);    // clear would keep the block
+
+e = alerts.push(8);    // usable again
+assert(!e.failed());
+alerts.free();
+```
+
+[lib/std/heap.cove:840](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L840)
 
 ## <a id="Reverse"></a>`Reverse`
 
@@ -418,13 +833,32 @@ struct Reverse<T>
 
 A `T` in the opposite order, by `T`'s `compare`: a `Heap<Reverse<T>>` gives the greatest element first.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::heap { Heap, Reverse };
+
+const int prices[] = { 20, 80, 50 };
+Heap<Reverse<int>> dearest = {};
+defer dearest.free();
+
+for (size_t i = 0; i < 3; i++) {
+    heap::Error e = dearest.push((Reverse<int>){ prices[i] });
+    assert(!e.failed());
+}
+
+assert(dearest.peek().value == 80);    // the greatest first, where a Heap<int> gives 20
+```
+
 Fields:
 
 - [`T value`](#Reverse.value): the value, ordered the other way round
 
 Impls: [`impl<T: ops::Ord> ops::Ord for Reverse<T>`](#impl-T-ops.Ord-ops.Ord-for-Reverse-T).
 
-[lib/std/heap.cove:451](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L451)
+[lib/std/heap.cove:866](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L866)
 
 ### <a id="Reverse.value"></a>`Reverse.value`
 
@@ -434,11 +868,11 @@ T value
 
 the value, ordered the other way round
 
-[lib/std/heap.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L452)
+[lib/std/heap.cove:867](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L867)
 
 ## <a id="impl-T-ops.Ord-ops.Ord-for-Reverse-T"></a>`impl<T: ops::Ord> ops::Ord for Reverse<T>`
 
-[lib/std/heap.cove:455](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L455)
+[lib/std/heap.cove:870](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L870)
 
 ### <a id="Reverse.Ord.compare"></a>`Reverse::Ord::compare`
 
@@ -470,4 +904,4 @@ call it directly, and the C compiler can inline it. Each operand is passed by it
 one-element array when it is not an lvalue qualified at most `const`. A built-in type has no impl: its operators
 are C's. A bound's `compare` in a copy for one is two copies into temporaries and at most two compares.
 
-[lib/std/heap.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L463)
+[lib/std/heap.cove:878](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L878)

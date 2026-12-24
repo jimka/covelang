@@ -41,6 +41,18 @@ export { size_t, stdint::uint64_t, Slice };
  *
  * Cost:
  * O(n) in `words.len`: a `__builtin_popcountll` and an add per word.
+ *
+ * Example:
+ * ```cove
+ * import std::types;
+ * import std::libc::assert;
+ * import std::bitset::popcount::portable;
+ *
+ * // Counts as BitSet::count does, for bits that are already in words of the program's own.
+ * const uint64_t board[] = { 0b1011, 0, UINT64_MAX };
+ *
+ * assert(portable::count(board) == 3 + 0 + 64);
+ * ```
  */
 size_t count(Slice<const uint64_t> words) {
     size_t bits = 0;

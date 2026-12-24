@@ -83,13 +83,24 @@ MAIN: str = "int main() {"
 ORDER: tuple[str, ...] = (*SECTIONS, COST, EXAMPLE)
 # The modules, without their submodules, whose public declarations need an example, until every module's do.
 EXAMPLE_MODULES: tuple[str, ...] = (
+    "std::bitset",
+    "std::bitset::popcount::portable",
+    "std::deque",
     "std::fs",
+    "std::heap",
     "std::libc::ctype",
+    "std::list",
+    "std::map",
+    "std::map::group::portable",
     "std::mem",
+    "std::ordered",
     "std::os",
     "std::pool",
     "std::posix::poll",
     "std::posix::wait",
+    "std::set",
+    "std::slice",
+    "std::sort",
 )
 # The declarations that no example can show, each as `<module>::<heading>`, and why.
 NO_EXAMPLE: dict[str, str] = {

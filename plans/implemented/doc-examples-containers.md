@@ -109,3 +109,21 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 - Changes to std's behaviour, and changes to other sections of a doc comment.
 - Changes to documents other than this plan: `doc-examples-required` updates them once.
 - Examples for the modules' C types, constants and trait impls, which need none.
+
+## Implementation Notes
+
+- **The budget holds after a second pass.** The first draft of the 225 examples was about 180 lines over it. The longest ones were then shortened, and calls that fail alike now share one `assert`, as the pilot's do. The branch adds 4,299 lines under `lib/std` and removes 6, of the one-line comments that became blocks.
+- **A capacity of 0 is asserted for an empty or freed container.** The plan allows no exact capacity but `SmallList`'s inline one. 0 is no growth policy: it says that the container holds no block. Every other capacity is compared with `>=`, or with the one read before.
+- **`Deque::capacity` also asserts a power of two,** which its doc comment promises.
+- **`popcount::portable::count` is not called a step of `BitSet::count`,** although the plan asks for it. On x86-64 a target file replaces it, so its example says that it counts as `BitSet::count` does.
+- **No `Example (not run):`** and no new entry of `NO_EXAMPLE`.
+- **The comment review** read all comments of the 225 examples, 334 at the tip. The writer's own reading changed 12, one of them false: `Slice::sort_stable`'s example sorted 7 elements and said that they fit in the buffer on the stack, but below 8 elements the sort inserts and uses no buffer.
+- **The independent review's first round** had six blocking findings, all fixed:
+    - `put` was called with keys and values that own memory, for which its doc comment names `insert`: `Map::remove`, `Map::free`, `OrderedMap::free`.
+    - `Slice::sort_stable`'s example showed no equal elements. It now sorts cards of equal rank.
+    - The comment on `popcount::portable::count` above was false on x86-64.
+    - `SmallList::data`'s comment said that an empty `List` gives null, which holds only before its first growth.
+    - `portable::load`'s example did not import `size_t`.
+    - Four examples advanced a walk inside an `assert`, which a release build drops.
+- **The second round** had no blocking finding. It found that the set examples dropped `insert`'s `found` for keys that own memory, as `put` does; four examples now test it.
+- **No bug in std was found.**
