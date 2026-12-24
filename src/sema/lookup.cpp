@@ -475,6 +475,16 @@ Symbol *exported_c_symbol(const Module &module, const Module &target, const std:
     return nullptr;
 }
 
+Symbol *exported_c_symbol(const Module &module, const std::string &name) {
+    Symbol *found = exported_c_symbol(module, module, name);
+
+    for (const Import &import : module.imports.imports) {
+        found = found == nullptr && import.target != nullptr ? exported_c_symbol(module, *import.target, name) : found;
+    }
+
+    return found;
+}
+
 PrintedTag printed_c_tag(const Module &module, TypeTable &types, TagKind kind, const std::string &name) {
     TagInfo *in_file = c_tag_in(module, kind, name);
 

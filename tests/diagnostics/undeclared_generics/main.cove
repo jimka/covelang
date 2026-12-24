@@ -1,0 +1,44 @@
+// A name nothing declares, before type arguments, is reported by its name and not as a comparison with a type: as a
+// type, or, where `(` follows the arguments, as a function. A comparison of undeclared names stays one, and so does
+// one with a name that is declared, as one that only the C compiler knows, the C name of an `[[export]]` or one that a
+// macro's call declares (spec 8.3).
+import c "decl.h";
+
+struct Cell {
+    int v;
+}
+
+const Grid<int> *shared;
+
+[[export("plus_n")]] int added = 3;
+[[export("plus_m")]] int more = 3;
+
+int main() {
+    Grid<int> a = {};
+    Grid<Cell> b;
+    Grid<Cell *, int> c;
+    Grid<Row> d;
+    Grid<Grid<int>> e;
+    int n = (int)sizeof(Grid<int>) + twist<int>(2) + twist<Cell, int>(3);
+
+    if (x < n && y > n) {
+        n = 1;
+    }
+
+    z < n;
+    z < n > n;
+    z < n, n > n;
+    __LINE__ < n > n;
+    __LINE__ < __COUNTER__ > n;
+    plus_n < n > n;
+    plus_n < plus_m > n;
+    plus_n < plus_m > plus_n;
+    DECL(a1);
+    DECL(b1);
+    DECL(c1);
+    a1 < b1 > c1;
+    plus_n < zz > n;
+    cuont < zz > n;
+
+    return n;
+}

@@ -929,7 +929,7 @@ private:
             add_finding(path, as_type, right_kind               ? NameProblem::NotVisible
                                        : unexpanded && !declared ? NameProblem::Unexpanded
                                                                  : NameProblem::WrongKind);
-        } else if (Symbol *exported = in_file.entry == nullptr ? export_symbol(name) : nullptr) {
+        } else if (Symbol *exported = in_file.entry == nullptr ? exported_c_symbol(_module, name) : nullptr) {
             bind_export_name(path, *exported, as_type);
         } else if (in_file.entry == nullptr && !predefined) {
             add_finding(path, as_type, NameProblem::Unknown);
@@ -999,21 +999,6 @@ private:
         }
 
         return false;
-    }
-
-    /**
-     * The function or variable the generated C declares by the C symbol `name`, the module's own or an import's (spec
-     * 2.4 rule 4, 3.6), or null.
-     */
-    Symbol *export_symbol(const std::string &name) const {
-        Symbol *found = exported_c_symbol(_module, _module, name);
-
-        for (const Import &import : _module.imports.imports) {
-            found = found == nullptr && import.target != nullptr ? exported_c_symbol(_module, *import.target, name)
-                                                                 : found;
-        }
-
-        return found;
     }
 
     /**

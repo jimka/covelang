@@ -57,6 +57,12 @@ Stmt *Parser::parse_block_item() {
                  call->lhs->loc.offset == loc.offset;
     stmt->macro_answer = macro != nullptr && whole && !macro->declares.empty() ? macro : nullptr;
 
+    if (stmt->macro_answer != nullptr) {
+        for (const MacroAnswer::Declared &declared : macro->declares) {
+            declare(declared.name, false);
+        }
+    }
+
     return stmt;
 }
 

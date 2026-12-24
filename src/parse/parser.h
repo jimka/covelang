@@ -33,6 +33,9 @@ public:
      */
     virtual bool names_generic(std::string_view module, std::string_view name) const = 0;
 
+    /** True if anything is declared as `name`: in `module` if that is not empty, else unqualified, C names included. */
+    virtual bool declares(std::string_view module, std::string_view name) const = 0;
+
     /**
      * The function-like macro `name` of the module's C file, which C then expands at its call (spec 2.4): unqualified
      * when `module` is empty and no module-level Cove declaration names it (macro_at), else one that the import

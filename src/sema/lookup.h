@@ -39,6 +39,9 @@ std::vector<Symbol *> exported_declarations(const Module &target, const std::str
  */
 Symbol *exported_c_symbol(const Module &module, const Module &target, const std::string &name);
 
+/** The one the generated C declares by the C symbol `name` for `module`, its own or an import's, or null. */
+Symbol *exported_c_symbol(const Module &module, const std::string &name);
+
 /** A Cove type the generated C defines under a C tag (spec 2.4): its tag, and the symbol whose C name the tag is. */
 struct PrintedTag {
     TagInfo *tag = nullptr;
