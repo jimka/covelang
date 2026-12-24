@@ -844,6 +844,8 @@ bool collect_declarations(Program &program) {
         bind_imports(*module);
     }
 
+    program.names_bound = true;
+
     for (const auto &module : program.modules) {
         check_c_docs(program, *module);
     }

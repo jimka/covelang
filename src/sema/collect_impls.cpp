@@ -453,7 +453,7 @@ void add_impl_function(Module &module, ImplInfo &info, TypeFunctions &functions,
 void collect_impl(Program &program, Module &module, ImplDecl &impl) {
     ImplTable &table = program.impls;
     Symbol *type = resolve_impl_struct(program, module, impl);
-    Symbol *trait = impl.is_trait_impl() ? lookup_trait_path(module, impl.trait) : nullptr;
+    Symbol *trait = impl.is_trait_impl() ? lookup_trait_path(program, module, impl.trait) : nullptr;
 
     if (type == nullptr || (impl.is_trait_impl() && trait == nullptr)) {
         return;

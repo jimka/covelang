@@ -292,15 +292,15 @@ public:
     }
 
     /**
-     * Load the module of each of `paths` that can be one of the source root's, by module search, so that a module's
-     * target file stands for it (spec 2.7), and what they import, transitively.
+     * Load the module of each of `paths` by module search, so that a module's target file stands for it (spec 2.7), and
+     * what they import, transitively.
      */
     bool load_modules(const std::set<std::vector<std::string>> &paths) {
         for (const std::vector<std::string> &path : paths) {
             Import import;
             import.path = path;
 
-            if (path_problem(path).empty() && find_or_add(import) == nullptr) {
+            if (find_or_add(import) == nullptr) {
                 return false;
             }
         }
@@ -805,15 +805,44 @@ bool load_files(const std::vector<std::string> &files, const std::string &root,
 }
 
 bool load_source_root(const std::string &root, const std::vector<std::string> &library_dirs, Program &program) {
+    std::set<std::vector<std::string>> paths = module_candidates({fs::path(root)}, program.target_arch);
+    std::erase_if(paths, [](const std::vector<std::string> &path) { return !path_problem(path).empty(); });
+
+    return load_modules(paths, root, library_dirs, program);
+}
+
+bool load_modules(const std::set<std::vector<std::string>> &paths, const std::string &root,
+                  const std::vector<std::string> &library_dirs, Program &program) {
     std::vector<fs::path> dirs = search_dirs(root, library_dirs, program);
 
-    if (!ModuleLoader(program, dirs).load_modules(module_candidates({dirs.front()}, program.target_arch))) {
+    if (!ModuleLoader(program, dirs).load_modules(paths)) {
         return false;
     }
 
     finish_graph(program);
 
     return true;
+}
+
+std::set<std::string> files_read(const Program &program) {
+    std::set<std::string> files(program.looked_files.begin(), program.looked_files.end());
+    files.insert(program.preprocessed_files.begin(), program.preprocessed_files.end());
+
+    for (const auto &module : program.modules) {
+        if (module->file != nullptr) {
+            files.insert(module->file->path);
+        }
+    }
+
+    for (const Context &context : program.c_contexts | std::views::values) {
+        files.insert(context.files.begin(), context.files.end());
+    }
+
+    for (const auto &file : program.scanned_files) {
+        files.insert(file->path);
+    }
+
+    return files;
 }
 
 std::string why_unread(const Program &program, const std::string &file) {
@@ -856,7 +885,8 @@ std::map<std::string, Importable> importable_modules(const Program &program) {
 
     // The first file of a name wins: a loaded module is what an import of its name binds (find_or_add).
     auto add = [&](const std::string &name, const std::string &file, bool in_root) {
-        found.emplace(name, Importable{.file = file, .test_file = test_module(program, name, in_root)});
+        found.emplace(name, Importable{.file = file, .test_file = test_module(program, name, in_root),
+                                       .in_source_root = in_root});
     };
 
     for (const auto &module : program.modules) {

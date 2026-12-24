@@ -9,7 +9,9 @@
 #include <map>
 
 #include "modules/module_graph.h"
+#include "sema/index.h"
 #include "sema/lookup.h"
+#include "sema/module_names.h"
 #include "sema/names.h"
 
 namespace cove {
@@ -19,6 +21,36 @@ namespace {
 /** The name an import of `target` binds without an alias, the last segment of `std::io` or of `import std::io`. */
 std::string binding_of(const std::string &target) {
     return target.substr(target.find_last_of(": ") + 1);  // npos + 1 is 0
+}
+
+/** The name the import that `added`, an edit of import_edit's, inserts binds. */
+std::string added_binding(const Edit &added) {
+    return binding_of(added.text.substr(0, added.text.find(';')));
+}
+
+/**
+ * The name a new import of `target` binds in `module` after `edits`: the path's last segment, or, if another import
+ * has taken that, its last two joined by `_`, `std_io`; "" if that is taken too, or there is no such name.
+ */
+std::string free_binding(const Module &module, const std::string &target, const std::vector<Edit> &edits) {
+    std::string last = binding_of(target);
+    size_t parent_end = target.size() - last.size() - (last.size() < target.size() ? 2 : 0);  // before the last `::`
+    std::string joined = binding_of(target.substr(0, parent_end)) + "_" + last;
+
+    auto taken = [&](const std::string &name) {
+        return std::ranges::any_of(module.imports.imports, [&](const Import &import) {
+            return import.kind == ImportKind::Module && import.binding == name;
+        }) || std::ranges::any_of(edits, [&](const Edit &added) { return added_binding(added) == name; });
+    };
+
+    bool joins = parent_end > 0 && joined.find("__") == std::string::npos && !taken(joined);
+
+    return !taken(last) ? last : joins ? joined : "";
+}
+
+/** An import statement of `target` up to its list or `;`, binding `binding`. */
+std::string import_head(const std::string &target, const std::string &binding) {
+    return "import " + target + (binding == binding_of(target) ? "" : " as " + binding);
 }
 
 /** The offset after `name`. */
@@ -47,6 +79,43 @@ Edit import_edit(const Module &module, const std::string &statement) {
     }
 
     return {.at = first, .text = statement + "\n\n"};
+}
+
+/** The insertion of `name` into the list of `import`, a statement of `module`'s file, or of a list with it. */
+Edit list_edit(const Module &module, const Import &import, const std::string &name) {
+    bool listed = import.list_open.file != nullptr;
+
+    if (!import.names.empty()) {
+        const ImportedName &last = import.names.back();
+
+        return {.at = loc_at(*module.file, end_of({last.binding, last.binding_loc})), .text = ", " + name};
+    }
+
+    return {.at = listed ? loc_at(*module.file, import.list_open.offset + 1) : import.end,
+            .text = (listed ? " " : " { ") + name + (listed ? "" : " }")};
+}
+
+/**
+ * After `name` was reported as not declared, a note for each import whose module declares it as something that fits
+ * `use`, with its fixes (spec 2.5); true if there is one.
+ */
+bool note_imported_declaration(const Module &module, const Ident &name, NameUse use) {
+    bool noted = false;
+
+    for (const Import &import : module.imports.imports) {
+        auto fitting = [&](const Symbol *sym) { return !sym->is_static && fits(use, symbol_kind(*sym)); };
+
+        if (import.target != nullptr && std::ranges::any_of(exported_declarations(*import.target, name.name), fitting)) {
+            const std::string &target = import.target->name;
+            note(name.loc, "'" + name.name + "' is declared in module '" + target + "': write '" + import.binding +
+                               "::" + name.name + "', or list it, as in 'import " + target + " { " + name.name +
+                               " };' (spec 2.5)");
+            offer_declared_name(module, import, name);
+            noted = true;
+        }
+    }
+
+    return noted;
 }
 
 /** Writes the declarations of a trait's functions as the file of an impl of the trait must write them (spec 3.3). */
@@ -166,33 +235,91 @@ void offer(const Module &module, const std::string &title, const std::vector<Edi
 }
 
 std::optional<std::string> reach_module(const Module &module, const std::string &target, std::vector<Edit> &edits) {
-    std::string binding = binding_of(target);
-    std::string statement = "import " + target + ";";
-    bool taken = module.name == target;
-
     for (const Import &import : module.imports.imports) {
         if (import.kind == ImportKind::Module && import.module_name() == target) {
             return import.binding;
         }
-
-        taken = taken || (import.kind == ImportKind::Module && import.binding == binding);
     }
 
     for (const Edit &added : edits) {
-        if (added.text.starts_with(statement)) {
-            return binding;
+        if (added.text.starts_with(import_head(target, added_binding(added)) + ";")) {
+            return added_binding(added);
         }
-
-        taken = taken || binding_of(added.text.substr(0, added.text.find(';'))) == binding;
     }
 
-    if (taken) {
+    std::string binding = module.name == target ? "" : free_binding(module, target, edits);
+
+    if (binding.empty()) {
         return std::nullopt;
     }
 
-    edits.push_back(import_edit(module, statement));
+    edits.push_back(import_edit(module, import_head(target, binding) + ";"));
 
     return binding;
+}
+
+std::optional<NameReach> reach_name(const Module &module, const std::string &target, const std::string &name) {
+    for (const Import &import : module.imports.imports) {
+        if (import.kind == ImportKind::Module && import.module_name() == target) {
+            bool lists = import.list_open.file != nullptr;
+            NameReach reach{.qualifier = lists ? "" : import.binding + "::", .edits = {}};
+
+            if (lists) {
+                reach.edits.push_back(list_edit(module, import, name));
+            }
+
+            return import.is_wildcard ? std::nullopt : std::optional(reach);
+        }
+    }
+
+    std::string binding = module.name == target ? "" : free_binding(module, target, {});
+
+    if (binding.empty()) {
+        return std::nullopt;
+    }
+
+    return NameReach{.qualifier = "", .edits = {import_edit(module, import_head(target, binding) + " { " + name + " };")}};
+}
+
+void note_declaring_modules(const Program &program, const Module &module, const Ident &name, NameUse use) {
+    bool noted = note_imported_declaration(module, name, use);
+
+    if (program.module_names == nullptr) {  // the program of a ModuleNames has no list of its own
+        return;
+    }
+
+    std::vector<std::string> modules = program.module_names->declaring(name.name, use, module.is_test_module);
+    std::erase_if(modules, [&](const std::string &target) {
+        return target == module.name || std::ranges::any_of(module.imports.imports, [&](const Import &import) {
+            return import.kind == ImportKind::Module && import.module_name() == target;
+        });
+    });
+
+    if (!modules.empty()) {
+        note(name.loc, "'" + name.name + "' is declared in module" + (modules.size() == 1 ? "" : "s") + " '" +
+                           join_path(modules, "', '") + "', which this file does not import (spec 2.5)");
+    } else if (!noted) {
+        std::string unread = program.module_names->unread_note(name.name, module.is_test_module);
+
+        if (!unread.empty()) {
+            note(name.loc, unread);
+        }
+    }
+
+    // No import lists a name with `__` (spec 3.6).
+    bool listable = name.name.find("__") == std::string::npos;
+
+    for (const std::string &target : fixes_enabled() && listable ? modules : std::vector<std::string>{}) {
+        if (std::optional<NameReach> reach = reach_name(module, target, name.name)) {
+            offer(module, "Import '" + name.name + "' from '" + target + "'", reach->edits);
+        }
+    }
+}
+
+void error_unknown_module(const Program &program, const Module &module, const NamePath &path) {
+    error(path.loc(), "unknown module '" + path.segments[0].name + "' in '" + path.spelling() + "'; is it imported?");
+    offer_matching_modules(program, module, path);
+    note_declaring_modules(program, module, path.segments[0], NameUse::Head);
 }
 
 void offer_import(const Module &module, const std::string &target) {
@@ -239,22 +366,10 @@ void offer_declared_name(const Module &module, const Import &import, const Ident
         return;  // ambiguous
     }
 
-    bool listed = import.list_open.file != nullptr;
-    Loc at = import.end;
-    std::string text = (listed ? " " : " { ") + name.name + (listed ? "" : " }");
-
-    if (!import.names.empty()) {
-        const ImportedName &last = import.names.back();
-        at = loc_at(*module.file, end_of({last.binding, last.binding_loc}));
-        text = ", " + name.name;
-    } else if (listed) {
-        at = loc_at(*module.file, import.list_open.offset + 1);
-    }
-
     // A `*` lists all it can already.
     if (!import.is_wildcard) {
         offer(module, "Add '" + name.name + "' to the import of '" + import.module_name() + "'",
-              {{.at = at, .text = text}});
+              {list_edit(module, import, name.name)});
     }
 
     offer(module, "Write '" + import.binding + "::" + name.name + "'",

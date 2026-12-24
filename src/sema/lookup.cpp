@@ -8,6 +8,8 @@
 #include <unordered_set>
 
 #include "sema/collect.h"
+#include "sema/fixes.h"
+#include "sema/module_names.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -580,7 +582,7 @@ Symbol *lookup_module_level(const Module &module, std::span<const Ident> referen
     return lookup_exported(module, *binding->second, reference[1].name, reference[1].loc);
 }
 
-Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, const Loc &loc) {
+Symbol *lookup_trait(const Program &program, const Module &module, std::span<const Ident> reference, const Loc &loc) {
     Symbol *sym = lookup_module_level(module, reference);
     std::string spelling = reference.size() == 1 ? reference[0].name : reference[0].name + "::" + reference[1].name;
 
@@ -588,6 +590,7 @@ Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, con
         // An ambiguous `*` name has been reported by lookup_module_level (spec 2.5).
         if (reference.size() == 1 && !module.scope.ambiguous_imports.contains(spelling)) {
             error(loc, "unknown trait '" + spelling + "'");
+            note_declaring_modules(program, module, reference[0], NameUse::Trait);
         }
 
         return nullptr;
@@ -602,14 +605,20 @@ Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, con
     return sym;
 }
 
-Symbol *lookup_trait_path(const Module &module, const NamePath &path) {
+Symbol *lookup_trait_path(const Program &program, const Module &module, const NamePath &path) {
+    if (path.segments.size() == 2 && !module.scope.module_bindings.contains(path.segments[0].name)) {
+        error_unknown_module(program, module, path);
+
+        return nullptr;
+    }
+
     if (reference_length(module, path.segments) != path.segments.size()) {
         error(path.loc(), "'" + path.spelling() + "' does not name a trait (spec 3)");
 
         return nullptr;
     }
 
-    return lookup_trait(module, path.segments, path.loc());
+    return lookup_trait(program, module, path.segments, path.loc());
 }
 
 Symbol *struct_behind(Symbol &sym) {

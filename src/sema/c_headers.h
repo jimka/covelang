@@ -502,6 +502,30 @@ public:
                     std::vector<bool> &kept, std::set<std::string> &files);
 
     /**
+     * What the program's C files looked up, also those that do not compile, for `found`: the number of directories
+     * searched, the directories, and the including file's directory and the name of each lookup, separated by tabs.
+     */
+    std::string lookups() const;
+
+    /**
+     * The directories where a file made later may change what the program's C files read although `lookups` does not
+     * tell it: those searched, and the files' own, if a file looks up what its text does not tell; else none.
+     */
+    std::set<std::string> unknown_lookup_dirs() const;
+
+    /** The digest of what `lookups` finds now: the same while each name is found where it was. */
+    std::string found(const std::string &lookups);
+
+    /**
+     * Read into `text` what an earlier run kept under `key` (keep) for this cove and these C flags; false if it kept
+     * nothing, or the header cache is off.
+     */
+    bool read_kept(const std::string &key, std::string &text) const;
+
+    /** Keep `text` under `key` beside the shared header cache's sections, for read_kept; nothing if that is off. */
+    void keep(const std::string &key, const std::string &text);
+
+    /**
      * Write the answers file of each C file about which this run asked a new question, beside the shared header cache's
      * sections, and prune that directory when this run wrote to it. The cache only saves time, so a file that cannot be
      * written is skipped without a message.

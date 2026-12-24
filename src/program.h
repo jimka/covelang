@@ -27,6 +27,8 @@
 
 namespace cove {
 
+class ModuleNames;
+
 /** What name resolution leaves for report_names to report (spec 2.4). */
 enum class NameProblem : uint8_t {
     Unknown,            // nothing the frontend sees declares it: the C compiler decides
@@ -363,6 +365,12 @@ struct Program {
 
     /** libclang's view of the C files for the check being run, which the checker asks; set by generate_c. */
     CReader *c_reader = nullptr;
+
+    /** What the modules an import could name declare, for the notes on unknown names; set by generate_c, else null. */
+    ModuleNames *module_names = nullptr;
+
+    /** Whether every module's declarations and imports are bound to their names; set by collect_declarations. */
+    bool names_bound = false;
 
     /** Every parse of a module's C file, by its key (HeaderReader::context); filled by CReader::read. */
     std::map<std::string, Context> c_contexts;

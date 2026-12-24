@@ -10,6 +10,7 @@
 #include "sema/c_headers.h"
 #include "sema/fixes.h"
 #include "sema/lookup.h"
+#include "sema/module_names.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -122,24 +123,8 @@ std::string where_to_find(const Program &program, const Module &module, const Na
     return ": '" + file_name(program, *entry, finding) + "' declares it, which " + header + brought;
 }
 
-/** After `name` was reported as not declared, a note for each import whose module declares it, with its fixes (2.5). */
-void note_imported_declaration(const Module &module, const NamePath &path) {
-    const std::string &name = path.segments[0].name;
-
-    for (const Import &import : module.imports.imports) {
-        auto exported = [](const Symbol *sym) { return !sym->is_static; };
-
-        if (import.target != nullptr && std::ranges::any_of(exported_declarations(*import.target, name), exported)) {
-            const std::string &target = import.target->name;
-            note(path.loc(), "'" + name + "' is declared in module '" + target + "': write '" + import.binding + "::" +
-                                 name + "', or list it, as in 'import " + target + " { " + name + " };' (spec 2.5)");
-            offer_declared_name(module, import, path.segments[0]);
-        }
-    }
-}
-
 /**
- * Report one Unknown finding by the C compiler's answer: not declared, with notes for a module that declares or exposes
+ * Report one Unknown finding by the C compiler's answer: not declared, with notes for the modules that declare
  * it and for the header of a C library function, a builtin used as a type, which is not one, or declared by C but given
  * type arguments.
  */
@@ -153,12 +138,7 @@ void report_unknown(const Program &program, const Module &module, const NameFind
     } else if (answer == CAnswer::Unknown) {
         std::string what = finding.as_type ? "a declared type" : "declared";
         error(path.loc(), "'" + name + "' is not " + what + " (spec 2.4)");
-        note_imported_declaration(module, path);
-
-        if (const Module *exposing = exposing_module(program, module, name)) {
-            note(path.loc(), "'" + name + "' is a C name that module '" + exposing->name + "' exposes: import it " +
-                                 "(spec 2.2)");
-        }
+        note_declaring_modules(program, module, path.segments[0], finding.as_type ? NameUse::Type : NameUse::Value);
 
         auto header = program.c_library_headers.find(name);
 

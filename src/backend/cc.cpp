@@ -648,7 +648,7 @@ std::vector<std::string> split_command(const std::string &command) {
 }
 
 bool pkg_config(const std::string &option, const std::vector<std::string> &requirements,
-                std::vector<std::string> &flags) {
+                std::vector<std::string> &flags, std::string &said, std::string &why) {
     const char *tool = std::getenv("PKG_CONFIG");
     std::vector<std::string> argv = split_command(tool != nullptr && *tool != '\0' ? tool : "pkg-config");
     argv.insert(argv.end(), {option, "--"});
@@ -657,11 +657,10 @@ bool pkg_config(const std::string &option, const std::vector<std::string> &requi
     std::string err;
     int status = run_captured(argv, out, err);
 
-    // Its warnings too, which a successful run may print.
     if (status == -1) {
-        error_general("cannot run '" + argv.at(0) + "': " + err);
+        why = "cannot run '" + argv.at(0) + "': " + err + "\n";
     } else {
-        std::fputs(err.c_str(), stderr);
+        said += err;
     }
 
     if (status != 0) {

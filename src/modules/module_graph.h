@@ -6,6 +6,7 @@
 
 #include <map>
 #include <ostream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,22 @@ bool load_files(const std::vector<std::string> &files, const std::string &root,
 bool load_source_root(const std::string &root, const std::vector<std::string> &library_dirs, Program &program);
 
 /**
+ * Discover the modules at `paths`, each found by module search as an import finds it, and what they import, and
+ * compute the build order; the modules at `paths` come first in `program.modules`, in order.
+ *
+ * @returns false if any module is missing or malformed, or `paths` is empty; errors are already reported.
+ */
+bool load_modules(const std::set<std::vector<std::string>> &paths, const std::string &root,
+                  const std::vector<std::string> &library_dirs, Program &program);
+
+/**
+ * The files `program` read or looked for: every module's file, each path the import pre-pass looked at, each file a C
+ * header parse, the `#if` decision's `-E` run or a question kept for the run only read, and the files the test build
+ * scanned for marks.
+ */
+std::set<std::string> files_read(const Program &program);
+
+/**
  * Why no module of `program` is in `file`, a file of the run: that its module's file is another, as for another
  * target's target file, that it is outside the source root or no `.cove` file, or why its path cannot name a module;
  * "" for none of these.
@@ -80,6 +97,9 @@ struct Importable {
 
     /** Whether it is a test file of a project's source root (spec 7.8), which an editor offers only in a test file. */
     bool test_file = false;
+
+    /** Whether it is a module of the source root, else of a library directory. */
+    bool in_source_root = false;
 };
 
 /**

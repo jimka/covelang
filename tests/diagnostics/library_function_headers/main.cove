@@ -3,7 +3,8 @@
 // the header the line would find declares nothing, as a header line's `ctype.h` or this test's own `stdlib.h`, nor
 // where it does not compile, as this test's own `stdio.h`, nor where the C file already reaches the header and a
 // feature macro hides the name there, as `vfork` in `unistd.h`, which `wrap.h` includes, without the `_DEFAULT_SOURCE`
-// this test's flags undefine (spec 2.4).
+// this test's flags undefine (spec 2.4). std's modules read the same headers: the note about one that needs this
+// test's `stdio.h` says that it cannot be read.
 import c "ctype.h";
 import c "wrap.h";
 

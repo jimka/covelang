@@ -81,13 +81,14 @@ Symbol *lookup_module_level(const Module &module, std::span<const Ident> referen
 
 /**
  * Look up the trait a one- or two-segment reference names (spec 3.3). Returns null after reporting an error at `loc`
- * if the reference is an unknown unqualified name or names something that is not a trait; a bad qualified name is
+ * if the reference is an unknown unqualified name, with the modules of `program` and beyond that declare it
+ * (note_declaring_modules), or names something that is not a trait; a bad qualified name is
  * reported by the module-level lookup.
  */
-Symbol *lookup_trait(const Module &module, std::span<const Ident> reference, const Loc &loc);
+Symbol *lookup_trait(const Program &program, const Module &module, std::span<const Ident> reference, const Loc &loc);
 
 /** The trait `path` names, for `impl Tr for T` and a bound (spec 3.3, 8.7); reports and returns null if none. */
-Symbol *lookup_trait_path(const Module &module, const NamePath &path);
+Symbol *lookup_trait_path(const Program &program, const Module &module, const NamePath &path);
 
 /**
  * The Cove struct a type symbol denotes exactly, or null (spec 3; a scaffold choice the spec does not cover). A struct

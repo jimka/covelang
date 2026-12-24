@@ -16,14 +16,43 @@
 
 namespace cove {
 
+enum class NameUse : uint8_t;
+
 /** Give the last error or warning a fix (fix), only in a module of the source root, whose files are the user's. */
 void offer(const Module &module, const std::string &title, const std::vector<Edit> &edits);
 
 /**
  * The name `module` calls the module `target` by: its import's binding, else that of the import this adds to `edits`,
- * once; none when `target` is `module` itself or another import has taken the name.
+ * once, which binds the path's last two segments joined by `_`, `std_io`, if another import has taken the last; none
+ * when `target` is `module` itself or that name is taken too.
  */
 std::optional<std::string> reach_module(const Module &module, const std::string &target, std::vector<Edit> &edits);
+
+/** How a file writes a name of a module: `qualifier`, then the name, once `edits`, at most one insertion, is made. */
+struct NameReach {
+    std::string qualifier;
+    std::vector<Edit> edits;
+};
+
+/**
+ * How `module` comes to write `name` of the module `target`, which it does not see: listed by an import this adds, with
+ * reach_module's name for the module, or in its import's list; after the binding of its import without a list. None
+ * when `target` is `module` itself or its import lists `*`, which bring the name already, or no name is free.
+ */
+std::optional<NameReach> reach_name(const Module &module, const std::string &target, const std::string &name);
+
+/**
+ * After an error that `name`, used as `use`, is not declared in `module`: a note for each import whose module declares
+ * it, and one for all the modules an import could name that do, each with its fix; or, if there is none, a note that a
+ * module Cove cannot read may declare it (ModuleNames).
+ */
+void note_declaring_modules(const Program &program, const Module &module, const Ident &name, NameUse use);
+
+/**
+ * Report that the first segment of `path` names no module `module` binds, offering the modules it could mean and the
+ * import of a type or trait of that name.
+ */
+void error_unknown_module(const Program &program, const Module &module, const NamePath &path);
 
 /** Offer the import of the module `target`, unless `module` has it already or cannot have it (reach_module). */
 void offer_import(const Module &module, const std::string &target);
