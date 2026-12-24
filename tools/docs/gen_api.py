@@ -83,6 +83,8 @@ MAIN: str = "int main() {"
 ORDER: tuple[str, ...] = (*SECTIONS, COST, EXAMPLE)
 # The modules, without their submodules, whose public declarations need an example, until every module's do.
 EXAMPLE_MODULES: tuple[str, ...] = (
+    "std::bitset",
+    "std::bitset::popcount::portable",
     "std::fs",
     "std::libc::ctype",
     "std::list",
