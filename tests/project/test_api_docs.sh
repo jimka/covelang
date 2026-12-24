@@ -414,7 +414,16 @@ export c "dt.h";
 
 [[doc(_exit_code)]];  // The code. See: dt.h.
 
-/** Nothing in this build. */
+/**
+ * Nothing in this build.
+ *
+ * Example:
+ * ```cove
+ * import std::bind;
+ *
+ * NOT_HERE();
+ * ```
+ */
 [[doc(NOT_HERE), optional]];
 COVE
 # The first run writes the page that std::shape's See: line links, which docs/ does not hold yet.
@@ -610,6 +619,21 @@ runs=$(grep -lE 'Point \*p|n = one\(\)' examples/source/example_*.cove | sed 's|
 [ "$(ls examples/scratch)" = "$runs" ]
 [ "$(grep -c '^import example_' examples/source/examples_test.cove)" = "$(ls examples/source | grep -c '^example_')" ]
 
+# The example of a doc statement whose every name this build hides goes into a second project, gnu, whose C flags, not
+# its link flags, add -D_GNU_SOURCE. One declared name keeps the example in the first project, and with no hidden
+# example, an earlier run's gnu is removed.
+asan='"-fsanitize=address,undefined"'
+[ "$(grep flags examples/gnu/cove.project)" = "cflags = [$asan, \"-D_GNU_SOURCE\"]"$'\n'"ldflags = [$asan]" ]
+[ "$(grep -c GNU examples/cove.project)" = 0 ]
+[ "$(grep -rlF 'NOT_HERE();' examples)" = examples/gnu/source/example_1.cove ]
+grep -qF 'example_1::example();' examples/gnu/source/examples_test.cove
+sed -i -e '/^\[\[doc(LIMIT)/d; s/^\[\[doc(NOT_HERE)/[[doc(NOT_HERE, LIMIT)/' \
+    -e '/^ \* NOT_HERE();$/,$s|^ \*/$| *\n * See: dt.h.\n */|' "$root/lib/std/bind.cove"
+"${gen[@]}" --examples "$COVE" examples
+cp bind.cove "$root/lib/std/bind.cove"
+[ -n "$(grep -lF 'NOT_HERE();' examples/source/example_*.cove)" ]
+[ ! -e examples/gnu ]
+
 # In a module of EXAMPLE_MODULES each public function, struct, enum and variable, and each doc statement of a function or
 # a function-like macro, needs an example: not a trait impl's function, a static or `_` name, a typedef, a field, an
 # enumerator, or a doc statement of anything else. In any other module, as these two until here, none does.
@@ -618,6 +642,11 @@ out=$("${gen[@]}" --doc-format "$COVE" std::bind std::geo) && false
 needed='twice log_to thrice, log_more SQ Point sum scaled diff twice Box area scale Way Shape Turn Crate size surface'
 [ "$(sed -E 's/^[^ ]* (.*): no Example: section$/\1/' <<<"$out" | tr '\n' ' ')" = "$needed " ] ||
     { printf 'got:\n%s\n' "$out" >&2; false; }
+
+# A declaration that NO_EXAMPLE lists needs no example, and has none.
+sed -i 's|^NO_EXAMPLE.*|&\n    "std::bind::SQ": "why",\n    "std::geo::step": "why",|' "$root/tools/docs/gen_api.py"
+out=$("${gen[@]}" --doc-format "$COVE" std::bind std::geo) && false
+[[ $out != *' SQ: '* && $out == *' step: has an example, but NO_EXAMPLE lists it'* ]]
 
 # A package cove cannot get stops it with cove's error, which make test reports as a SKIP.
 printf 'import c "absent.h" pkg "cove-test-absent-package";\n' >"$root/lib/std/absent.cove"

@@ -23,10 +23,12 @@ internal declaration, and exits 1 when there is one. Each `--cflag FLAG` goes to
 `cove check --index` it runs, so that a doc statement marked `optional` is checked in a build whose flags declare its
 names, as `-D_GNU_SOURCE` does for std::posix's. --doc-dump prints the doc text of each function there, under a
 heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that imports each `Example:` block of
-lib/'s doc comments as a module of its own, which `make test` runs. These three read the files of the host's index,
-and name on stderr each target file of another architecture that they do not read. --word-examples writes such a project
-from the examples of keywords, import line words, attributes and builtins, which `cove check --index` prints from
-src/lex/words.h, and a file DIR/words with a line `<file><TAB><key>` for each, the word that its file must use.
+lib/'s doc comments as a module of its own, which `make test` runs; those of doc statements whose every name the
+default flags hide go into a second project, DIR/gnu, built with -D_GNU_SOURCE, which is absent when there are none.
+These three read the files of the host's index, and name on stderr each target file of another architecture that they
+do not read. --word-examples writes a project like DIR from the examples of keywords, import line words, attributes and
+builtins, which `cove check --index` prints from src/lex/words.h, and a file DIR/words with a line `<file><TAB><key>`
+for each, the word that its file must use.
 """
 
 import functools
@@ -88,6 +90,11 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::pool",
     "std::posix::wait",
 )
+# The declarations that no example can show, each as `<module>::<heading>`, and why.
+NO_EXAMPLE: dict[str, str] = {
+    "std::posix::in::bindresvport6": "glibc declares it and defines no such function, so a call does not link",
+    "std::posix::stat::getumask": "glibc declares it and defines no such function, so a call does not link",
+}
 # An item of a section's list: `- `, its label as code spans separated by `, `, then `:`; group 1 holds the spans.
 ITEM: re.Pattern[str] = re.compile(r"^- (`[^`]+`(?:, `[^`]+`)*):")
 # What a function's name line holds before the name besides its return type: attributes and specifiers.
@@ -770,12 +777,13 @@ def is_test(code: list[str]) -> bool:
     return any(line.startswith(("[[test]]", "[[bench]]")) for line in code)
 
 
-def example_faults(text: str, names: list[str], whole: bool, required: bool) -> list[str]:
+def example_faults(text: str, names: list[str], whole: bool, required: bool, place: str = "") -> list[str]:
     """
     Return the faults of a doc text's examples (docs/conventions.md, Examples and Markdown): none where one is
     `required`, one that holds none of `names`, the names documented if any, as a word past its imports, and one that
     is no program, no test file nor, for a module or trait, a `whole` file, and does not open with a paragraph of
-    imports.
+    imports; and a test file whose label does not say whether `cove test` runs it. The declaration at `place`, its
+    `<module>::<heading>`, needs none when NO_EXAMPLE lists it, and then has none.
 
     >>> pop = "Example:\\n```cove\\nimport m { push };\\n\\nm::pop();\\n```"
     >>> example_faults(pop, ["pop"], False, True), example_faults("Pops.", ["pop"], False, True)
@@ -786,16 +794,25 @@ def example_faults(text: str, names: list[str], whole: bool, required: bool) -> 
     [['the example does not open with a paragraph of imports, then its statements'], ['the example does not open with a paragraph of imports, then its statements']]
     >>> [example_faults(f"Example:\\n```cove\\n{code}\\n```", [], False, True) for code in ("[[test]]\\nvoid t() {}", "n = 1;")]
     [[], ['the example does not open with a paragraph of imports, then its statements']]
+    >>> tests = [f"{label}\\n```cove\\n[[{mark}]]\\nvoid t() {{}}\\n```" for label in (EXAMPLE, NOT_RUN) for mark in ("test", "bench")]
+    >>> [example_faults(test, [], False, True) for test in tests]
+    [[], ['the label is wrong: cove test runs [[test]], and never [[bench]]'], ['the label is wrong: cove test runs [[test]], and never [[bench]]'], []]
+    >>> [example_faults(doc, ["pop"], False, True, "std::posix::stat::getumask") for doc in ("Pops.", pop)]
+    [[], ['has an example, but NO_EXAMPLE lists it']]
     """
     blocks = examples(text)
-    faults = [f"no {EXAMPLE} section"] if required and not blocks else []
+    required = required and place not in NO_EXAMPLE
+    faults = ["has an example, but NO_EXAMPLE lists it"] if blocks and place in NO_EXAMPLE else []
+    faults += [f"no {EXAMPLE} section"] if required and not blocks else []
 
-    for _, code, _ in blocks:
+    for _, code, runs in blocks:
         head = code[:code.index("")] if "" in code else []
         opens = whole or MAIN in code or is_test(code) or head and head[0].startswith("import ")
         words = re.findall(r"\w+", re.sub(r"^import [^;]*;", "", "\n".join(code), flags=re.MULTILINE))
         faults += [] if not names or set(words) & set(names) else [f"the example names none of {', '.join(names)}"]
         faults += [] if opens else ["the example does not open with a paragraph of imports, then its statements"]
+        mislabelled = is_test(code) and runs != any(line.startswith("[[test]]") for line in code)
+        faults += ["the label is wrong: cove test runs [[test]], and never [[bench]]"] if mislabelled else []
 
     return faults
 
@@ -846,7 +863,7 @@ def word_examples(cove: str) -> dict[str, tuple[list[str], bool]]:
     return {key: (code, runs) for key, text in joined.items() for _, code, runs in examples(text)}
 
 
-def write_project(out: Path, blocks: list[tuple[str, bool, list[str], bool]]) -> list[str]:
+def write_project(out: Path, blocks: list[tuple[str, bool, list[str], bool]], cflags: str = "") -> list[str]:
     """
     Write a Cove project into `out`: cove.project, with AddressSanitizer and UBSan; source/example_<n>.cove for each
     of `blocks`, its lines after a line `// <place>`, or source/example_<n>_test.cove for a test file; and
@@ -855,6 +872,7 @@ def write_project(out: Path, blocks: list[tuple[str, bool, list[str], bool]]) ->
 
     Args:
         blocks: each example's place, whether it runs, and what example_module returns for it.
+        cflags: more C flags, as cove.project's list continues: `, "-D_GNU_SOURCE"`.
 
     Returns:
         Each example's file, relative to `out`, in the order of `blocks`.
@@ -862,7 +880,8 @@ def write_project(out: Path, blocks: list[tuple[str, bool, list[str], bool]]) ->
     shutil.rmtree(out / "source", ignore_errors=True)
     shutil.rmtree(out / "scratch", ignore_errors=True)
     (out / "source").mkdir(parents=True)
-    flags = "".join(f'{kind} = ["-fsanitize=address,undefined"]\n' for kind in ("cflags", "ldflags"))
+    flags = "".join(f'{kind} = ["-fsanitize=address,undefined"{more}]\n'
+                    for kind, more in (("cflags", cflags), ("ldflags", "")))
     (out / "cove.project").write_text(f'[project]\nname = "examples"\n\n[build]\n{flags}')
     files = [f"source/example_{n}{'_test' * is_test(code)}.cove" for n, (_, _, code, _) in enumerate(blocks, 1)]
     imports = [f"import {Path(file).stem};" for file in files if not file.endswith("_test.cove")]
@@ -1510,7 +1529,7 @@ class Reference:
         <name>: <fault>`, by file: each module's, each function's, each trait's and each named struct's, union's and
         enum's, by line, then each doc statement's (c_doc_faults), then each code span of a public one that names an
         internal declaration (internal_faults). A variable is checked as a type is. Any declaration's example is
-        checked, and required of the public ones of EXAMPLE_MODULES that docs/conventions.md names.
+        checked, and required of the public ones of EXAMPLE_MODULES that docs/conventions.md names, NO_EXAMPLE's apart.
         """
         faults: list[str] = []
 
@@ -1533,16 +1552,19 @@ class Reference:
                 else:
                     found = part_faults(text, part) if part else []
 
-                needs = listed and (path, *at) in self.by_place and at not in self.files[path].implements \
+                entry = self.by_place.get((path, *at))
+                needs = listed and entry is not None and at not in self.files[path].implements \
                     and (is_function(record) or part in ("type", "variable"))
                 name = self.name_at((path, *at), int(record[4]))
-                found += example_faults(text, [name], part == "trait", needs)
+                place = f"{self.module_of[path]}::{entry.heading}" if entry else ""
+                found += example_faults(text, [name], part == "trait", needs, place)
                 faults += [f"{relative}:{at[0]}: {name}: {fault}" for fault in found]
 
             for at, places, heading in self.c_doc_statements(path):
                 needs = listed and any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places)
                 found = self.c_doc_faults(path, at, places)
-                found += example_faults(self.comment_at(path, at)[0], re.findall(r"\w+(?=,|$)", heading), False, needs)
+                found += example_faults(self.comment_at(path, at)[0], re.findall(r"\w+(?=,|$)", heading), False, needs,
+                                        f"{self.module_of[path]}::{heading}")
                 faults += [f"{relative}:{at[0]}: {heading}: {fault}" for fault in found]
 
             faults += self.internal_faults(self.module_of[path]) if base_of(path) == path else []
@@ -1626,21 +1648,29 @@ class Reference:
     def write_examples(self, out: Path) -> None:
         """
         Write the project of write_project into `out`, of each example of a doc comment of lib/, by file and line. An
-        example's place is `<file>:<line>`, the comment's file and the fence's line.
+        example's place is `<file>:<line>`, the comment's file and the fence's line. Those of doc statements whose
+        every name this build hides (`?` in the index) go into a project of their own, `out`/gnu, if there are any.
         """
-        blocks = []
+        blocks: dict[bool, list[tuple[str, bool, list[str], bool]]] = {False: [], True: []}  # by whether hidden
 
         for path in self.modules_named([]):
             docs, names = self.files[path].docs, self.files[path].names
             whole = {docs.get((1, 1)), *(docs.get((int(r[2]), int(r[3]))) for r in names if r[5] == "interface")}
+            hidden = {docs.get(at) for at, places, _ in self.c_doc_statements(path)
+                      if all(self.files[path].c_docs[place][1] == "?" for place in places)}
 
             for doc in sorted(set(docs.values())):
                 lines = self.source(path, *doc)
                 start = text_start(doc, lines)
-                blocks += [(f"{os.path.relpath(path, ROOT)}:{start + at}", runs, *example_module(code, doc in whole))
-                           for at, code, runs in examples(comment_text(lines))]
+                where = os.path.relpath(path, ROOT)
+                blocks[doc in hidden] += [(f"{where}:{start + at}", runs, *example_module(code, doc in whole))
+                                          for at, code, runs in examples(comment_text(lines))]
 
-        write_project(out, blocks)
+        write_project(out, blocks[False])
+        shutil.rmtree(out / "gnu", ignore_errors=True)
+
+        if blocks[True]:
+            write_project(out / "gnu", blocks[True], ', "-D_GNU_SOURCE"')
 
 
 def text_start(doc: tuple[int, ...], lines: list[str]) -> int:
