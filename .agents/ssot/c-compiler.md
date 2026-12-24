@@ -36,4 +36,4 @@ Not the user's; open to change (`plans/implemented/clang-only.md`).
 
 ## Known gaps
 
-- `ctermid(p) == p` is false in an optimized build, on x86-64 with clang 20.1.2 (2026-12-24), where the C library returns `p`: LLVM's table of library functions marks the argument of `ctermid` `nocapture`, which says that the function does not return it, and the optimizer folds the comparison. A debug build answers true. Use the buffer that was passed, as the example of `ctermid` in `std::libc::io` does.
+- `ctermid(p) == p` is false in an optimized build, on x86-64 with clang 18, 20.1.2 and 22.1.8 (2026-12-24), where the C library returns `p`: LLVM's table of library functions marks the argument of `ctermid` `nocapture`, which says that the function does not return it, and the optimizer folds the comparison. A debug build answers true, and `-fno-builtin-ctermid` does not help. Use the buffer that was passed, as the doc comment of `ctermid` in `std::libc::io` says (user decision, 2026-12-24). LLVM's main branch has the fix since 2026-11-26 (llvm-project pull request 241813); drop this note and the doc comment's when Cove moves to a release that holds it.

@@ -1964,6 +1964,9 @@ export c "stdio.h";
  * }
  * ```
  *
+ * To name the terminal, use the buffer that was passed; do not compare it with the result. clang 18, 20 and 22
+ * take `ctermid(p) == p` for false in an optimized build, although the function returns `p`.
+ *
  * See: POSIX.1-2024, ctermid.
  */
 [[doc(ctermid), optional]];

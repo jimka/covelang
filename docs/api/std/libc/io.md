@@ -2432,9 +2432,12 @@ if (keyboard != nullptr) {    // null in a process without a terminal
 }
 ```
 
+To name the terminal, use the buffer that was passed; do not compare it with the result. clang 18, 20 and 22
+take `ctermid(p) == p` for false in an optimized build, although the function returns `p`.
+
 See: POSIX.1-2024, ctermid.
 
-[lib/std/libc/io.cove:1969](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1969)
+[lib/std/libc/io.cove:1972](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1972)
 
 ## <a id="fdopen"></a>`fdopen`
 
@@ -2480,7 +2483,7 @@ assert(got == 2 && text[0] == '4');
 
 See: POSIX.1-2024, fdopen.
 
-[lib/std/libc/io.cove:2007](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2007)
+[lib/std/libc/io.cove:2010](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2010)
 
 ## <a id="fileno-fileno_unlocked"></a>`fileno, fileno_unlocked`
 
@@ -2521,7 +2524,7 @@ assert(fd == -1);    // no file is under this stream
 
 See: POSIX.1-2024, fileno.
 
-[lib/std/libc/io.cove:2040](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2040)
+[lib/std/libc/io.cove:2043](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2043)
 
 ## <a id="flockfile-ftrylockfile-funlockfile"></a>`flockfile, ftrylockfile, funlockfile`
 
@@ -2569,7 +2572,7 @@ if (ftrylockfile(stdout) == 0) {    // does not wait: without the lock, done is 
 
 See: POSIX.1-2024, flockfile.
 
-[lib/std/libc/io.cove:2080](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2080)
+[lib/std/libc/io.cove:2083](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2083)
 
 ## <a id="fmemopen"></a>`fmemopen`
 
@@ -2611,7 +2614,7 @@ assert(fields == 2 && width == 80 && height == 24);
 
 See: POSIX.1-2024, fmemopen.
 
-[lib/std/libc/io.cove:2114](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2114)
+[lib/std/libc/io.cove:2117](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2117)
 
 ## <a id="open_memstream"></a>`open_memstream`
 
@@ -2658,7 +2661,7 @@ free(list);
 
 See: POSIX.1-2024, open_memstream.
 
-[lib/std/libc/io.cove:2153](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2153)
+[lib/std/libc/io.cove:2156](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2156)
 
 ## <a id="popen"></a>`popen`
 
@@ -2702,7 +2705,7 @@ assert(status == 0 && sum == 7);
 
 See: POSIX.1-2024, popen.
 
-[lib/std/libc/io.cove:2189](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2189)
+[lib/std/libc/io.cove:2192](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2192)
 
 ## <a id="pclose"></a>`pclose`
 
@@ -2740,7 +2743,7 @@ assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
 
 See: POSIX.1-2024, pclose.
 
-[lib/std/libc/io.cove:2219](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2219)
+[lib/std/libc/io.cove:2222](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2222)
 
 ## <a id="fopencookie"></a>`fopencookie`
 
@@ -2792,7 +2795,7 @@ int main() {
 
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:2263](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2263)
+[lib/std/libc/io.cove:2266](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2266)
 
 ## <a id="cookie_io_functions_t-cookie_read_function_t-cookie_write_function_t-cookie_seek_function_t-cookie_close_function_t"></a>`cookie_io_functions_t, cookie_read_function_t, cookie_write_function_t, cookie_seek_function_t, cookie_close_function_t`
 
@@ -2816,7 +2819,7 @@ The functions of a stream from `fopencookie`, glibc's, each given the cookie fir
 
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:2281](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2281)
+[lib/std/libc/io.cove:2284](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2284)
 
 ## <a id="cookie_io_functions_t.read"></a>`cookie_io_functions_t.read`
 
@@ -2826,7 +2829,7 @@ See: glibc's stdio.h.
 
 Reads from the cookie; null gives end of file. See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:2287](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2287)
+[lib/std/libc/io.cove:2290](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2290)
 
 ## <a id="cookie_io_functions_t.write"></a>`cookie_io_functions_t.write`
 
@@ -2836,7 +2839,7 @@ Reads from the cookie; null gives end of file. See: glibc's stdio.h.
 
 Writes to the cookie; null discards what is written. See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:2292](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2292)
+[lib/std/libc/io.cove:2295](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2295)
 
 ## <a id="cookie_io_functions_t.seek"></a>`cookie_io_functions_t.seek`
 
@@ -2846,7 +2849,7 @@ Writes to the cookie; null discards what is written. See: glibc's stdio.h.
 
 Seeks; null allows seeks within the buffer only. See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:2297](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2297)
+[lib/std/libc/io.cove:2300](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2300)
 
 ## <a id="cookie_io_functions_t.close"></a>`cookie_io_functions_t.close`
 
@@ -2856,7 +2859,7 @@ Seeks; null allows seeks within the buffer only. See: glibc's stdio.h.
 
 Called when the stream closes; may be null. See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:2299](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2299)
+[lib/std/libc/io.cove:2302](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2302)
 
 ## <a id="printf-vprintf"></a>`printf, vprintf`
 
@@ -2894,7 +2897,7 @@ assert(first == 15 && second == 15);
 
 See: C23 7.23.6.3, 7.23.6.10.
 
-[lib/std/libc/io.cove:2329](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2329)
+[lib/std/libc/io.cove:2332](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2332)
 
 ## <a id="fprintf-vfprintf"></a>`fprintf, vfprintf`
 
@@ -2934,7 +2937,7 @@ assert(written == 32);
 
 See: C23 7.23.6.1, 7.23.6.8.
 
-[lib/std/libc/io.cove:2361](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2361)
+[lib/std/libc/io.cove:2364](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2364)
 
 ## <a id="sprintf-vsprintf"></a>`sprintf, vsprintf`
 
@@ -2976,7 +2979,7 @@ assert(length == 7 && strcmp(text, "#ff8000") == 0);
 
 See: C23 7.23.6.6, 7.23.6.13.
 
-[lib/std/libc/io.cove:2395](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2395)
+[lib/std/libc/io.cove:2398](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2398)
 
 ## <a id="snprintf-vsnprintf"></a>`snprintf, vsnprintf`
 
@@ -3020,7 +3023,7 @@ assert(strcmp(label, "sensor-") == 0);
 
 See: C23 7.23.6.5, 7.23.6.12.
 
-[lib/std/libc/io.cove:2431](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2431)
+[lib/std/libc/io.cove:2434](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2434)
 
 ## <a id="asprintf-vasprintf"></a>`asprintf, vasprintf`
 
@@ -3063,7 +3066,7 @@ free(path);
 
 See: POSIX.1-2024, asprintf.
 
-[lib/std/libc/io.cove:2466](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2466)
+[lib/std/libc/io.cove:2469](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2469)
 
 ## <a id="dprintf-vdprintf"></a>`dprintf, vdprintf`
 
@@ -3111,7 +3114,7 @@ assert(got == 16 && request[0] == 'G');
 
 See: POSIX.1-2024, dprintf.
 
-[lib/std/libc/io.cove:2506](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2506)
+[lib/std/libc/io.cove:2509](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2509)
 
 ## <a id="scanf-vscanf"></a>`scanf, vscanf`
 
@@ -3157,7 +3160,7 @@ assert(fields == EOF || fields == 0);    // the input ended, or holds something 
 
 See: C23 7.23.6.4, 7.23.6.11.
 
-[lib/std/libc/io.cove:2544](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2544)
+[lib/std/libc/io.cove:2547](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2547)
 
 ## <a id="fscanf-vfscanf"></a>`fscanf, vfscanf`
 
@@ -3207,7 +3210,7 @@ assert(total == 81);
 
 See: C23 7.23.6.2, 7.23.6.9.
 
-[lib/std/libc/io.cove:2586](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2586)
+[lib/std/libc/io.cove:2589](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2589)
 
 ## <a id="sscanf-vsscanf"></a>`sscanf, vsscanf`
 
@@ -3251,4 +3254,4 @@ assert(fields == 1);    // stopped where the x should be
 
 See: C23 7.23.6.7, 7.23.6.14.
 
-[lib/std/libc/io.cove:2622](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2622)
+[lib/std/libc/io.cove:2625](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2625)
