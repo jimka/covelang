@@ -108,7 +108,11 @@ uint8_t object_quals(const Expr *expr) {
     }
 
     if (expr->kind != ExprKind::Member) {
-        return expr->sem->quals;
+        // A variable's type leaves out the `const` of `constexpr` and of `const auto`.
+        const Decl *decl = expr->name.sym != nullptr ? expr->name.sym->decl : expr->name.local.decl;
+        bool constant = decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
+
+        return expr->sem->quals | (constant ? QUAL_CONST : decl != nullptr ? decl->type->quals : 0);
     }
 
     if (expr->op == "." && expr->auto_derefs == 0) {

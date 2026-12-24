@@ -57,3 +57,11 @@ void branches(bool k, S *ps, const S *cs) {
     (ps ?? cs).set(2);
     (k ? ps : ps).set(2);
 }
+
+constexpr S FIXED = { 1 };
+
+void constants(S s) {
+    const auto copy = s;
+    FIXED.set(2);
+    copy.set(2);
+}
