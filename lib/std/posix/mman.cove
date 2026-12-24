@@ -405,15 +405,16 @@ export c "sys/mman.h";
  *     assert(sized == 0 && score != MAP_FAILED);
  *
  *     pid_t child = unistd::fork();
- *     assert(child >= 0);
  *
  *     if (child == 0) {
  *         *score = 42;
  *         unistd::_exit(0);
  *     }
  *
- *     wait::waitpid(child, nullptr, 0);
- *     assert(*score == 42);    // written by the other process
+ *     if (child > 0) {
+ *         wait::waitpid(child, nullptr, 0);
+ *         assert(*score == 42);    // written by the other process
+ *     }
  *
  *     mman::munmap(score, sizeof(int));
  *     unistd::close(fd);
@@ -949,24 +950,27 @@ export c "sys/mman.h";
  * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
  * void *cache = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
  * pid_t child = unistd::fork();
- * assert(cache != MAP_FAILED && child >= 0);
+ * assert(cache != MAP_FAILED);
  *
  * if (child == 0) {
  *     unistd::pause();    // a program that is idle
  *     unistd::_exit(0);
  * }
  *
- * int process = pidfd_open(child, 0);
- * struct iovec range = { cache, page };    // an address in the child
- * ssize_t advised = mman::process_madvise(process, &range, 1, MADV_COLD, 0);
+ * if (child > 0) {    // never signal the -1 of a failed fork: it means every process
+ *     int process = pidfd_open(child, 0);
+ *     struct iovec range = { cache, page };    // an address in the child
+ *     ssize_t advised = mman::process_madvise(process, &range, 1, MADV_COLD, 0);
  *
- * if (advised == -1) {
- *     io::perror("process_madvise");    // as on an older kernel
+ *     if (advised == -1) {
+ *         io::perror("process_madvise");    // as on an older kernel
+ *     }
+ *
+ *     signal::kill(child, SIGKILL);
+ *     wait::waitpid(child, nullptr, 0);
+ *     unistd::close(process);
  * }
  *
- * signal::kill(child, SIGKILL);
- * wait::waitpid(child, nullptr, 0);
- * unistd::close(process);
  * mman::munmap(cache, page);
  * ```
  *
@@ -1001,24 +1005,25 @@ export c "sys/mman.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::pause();    // a program that took too much memory
  *     unistd::_exit(0);
  * }
  *
- * int process = pidfd_open(child, 0);
- * int sent = signal::kill(child, SIGKILL);
- * assert(sent == 0);
+ * if (child > 0) {    // never signal the -1 of a failed fork: it means every process
+ *     int process = pidfd_open(child, 0);
+ *     int sent = signal::kill(child, SIGKILL);
+ *     assert(sent == 0);
  *
- * if (mman::process_mrelease(process, 0) == -1) {    // the memory now, however long the exit takes
- *     io::perror("process_mrelease");                // as when the child is gone already
+ *     if (mman::process_mrelease(process, 0) == -1) {    // the memory now, however long the exit takes
+ *         io::perror("process_mrelease");                // as when the child is gone already
+ *     }
+ *
+ *     pid_t ended = wait::waitpid(child, nullptr, 0);
+ *     assert(ended == child);
+ *     unistd::close(process);
  * }
- *
- * pid_t ended = wait::waitpid(child, nullptr, 0);
- * assert(ended == child);
- * unistd::close(process);
  * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell

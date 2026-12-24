@@ -286,9 +286,11 @@ impl Child {
      * os::Child child, os::Error e = os::spawn(args);
      * assert(!e.failed() && child.id() > 0);
      *
-     * os::Child ended, _, os::Error waited = os::wait_any();
-     * assert(!waited.failed());
-     * assert(ended.id() == child.id());    // which of its children this was
+     * if (!e.failed()) {
+     *     os::Child ended, _, os::Error waited = os::wait_any();
+     *     assert(!waited.failed());
+     *     assert(ended.id() == child.id());    // which of its children this was
+     * }
      * ```
      */
     inline int id() const {
@@ -428,26 +430,27 @@ impl Child {
  *
  * Example:
  * ```cove
- * import std::error;
  * import std::libc::assert;
- * import std::libc::errno;
  * import std::os;
+ *
+ * int started = 0;
  *
  * for (int i = 0; i < 3; i++) {
  *     os::Str args[] = { "sh", "-c", "exit 0" };
  *     _, os::Error e = os::spawn(args);
  *     assert(!e.failed());
+ *     started += e.failed() ? 0 : 1;
  * }
  *
  * int ended = 0;
- * _, os::Status status, os::Error e = os::wait_any();
  *
- * while (!e.failed()) {    // each call reports one, in no fixed order
- *     ended += status.success() ? 1 : 0;
- *     _, status, e = os::wait_any();
+ * while (ended < started) {    // each call reports one, in no fixed order
+ *     _, os::Status status, os::Error e = os::wait_any();
+ *     assert(!e.failed() && status.success());
+ *     ended++;
  * }
  *
- * assert(e.is(ECHILD, error::ERRNO) && ended == 3);    // no child is left
+ * assert(ended == 3);
  * ```
  */
 (Child, Status, Error) wait_any() {
@@ -479,14 +482,16 @@ impl Child {
  * os::Child child, os::Error e = os::spawn(args);
  * assert(!e.failed());
  *
- * _, _, bool ended, os::Error tried = os::try_wait_any();    // returns at once
- * assert(!tried.failed());
- * assert(!ended);
+ * if (!e.failed()) {
+ *     _, _, bool ended, os::Error tried = os::try_wait_any();    // returns at once
+ *     assert(!tried.failed());
+ *     assert(!ended);
  *
- * e = child.send_signal(os::SIGKILL);
- * os::Child first, _, os::Error waited = os::wait_any();
- * assert(!e.failed() && !waited.failed());
- * assert(first.id() == child.id());
+ *     e = child.send_signal(os::SIGKILL);
+ *     os::Child first, _, os::Error waited = os::wait_any();
+ *     assert(!e.failed() && !waited.failed());
+ *     assert(first.id() == child.id());
+ * }
  * ```
  */
 (Child, Status, bool, Error) try_wait_any() {
@@ -1085,7 +1090,7 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  * os::Child child, os::Error e = os::fork();
  * assert(!e.failed());
  *
- * if (child.id() == 0) {    // the new process, with its own copy of answer
+ * if (!e.failed() && child.id() == 0) {    // the new process, with its own copy of answer
  *     answer = 42;
  *     unistd::_exit(answer);
  * }

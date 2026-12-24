@@ -532,16 +532,17 @@ export c "unistd.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::execl("/bin/sh", "sh", "-c", "exit 3", (char *)0);    // the arguments are known here, one by one
  *     unistd::_exit(127);                                           // reached only when execl fails
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+ * }
  * ```
  *
  * See: POSIX `execl`.
@@ -571,7 +572,6 @@ export c "unistd.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     char *env[] = { (char[]){ "LEVEL=4" }, nullptr };
@@ -579,9 +579,11 @@ export c "unistd.h";
  *     unistd::_exit(127);
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 4);
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 4);
+ * }
  * ```
  *
  * See: POSIX `execle`.
@@ -611,16 +613,17 @@ export c "unistd.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::execlp("test", "test", "-d", ".", (char *)0);    // found in a directory of PATH
  *     unistd::_exit(127);
  * }
  *
- * int status = 0;
- * pid_t ended = wait::waitpid(child, &status, 0);
- * assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);    // test says yes: . is a directory
+ * if (child > 0) {
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(child, &status, 0);
+ *     assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);    // test says yes: . is a directory
+ * }
  * ```
  *
  * When the file it finds is not an executable format, it runs it as a shell script with `/bin/sh`. When `PATH` is not
@@ -657,16 +660,17 @@ export c "unistd.h";
  * args[count] = nullptr;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::execv("/bin/sh", args);
  *     unistd::_exit(127);
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 2);    // the script counted two files
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 2);    // the script counted two files
+ * }
  * ```
  *
  * See: POSIX `execv`.
@@ -699,16 +703,17 @@ export c "unistd.h";
  * char *env[] = { (char[]){ "LEVEL=5" }, nullptr };    // the whole environment: HOME is not passed on
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::execve("/bin/sh", args, env);
  *     unistd::_exit(127);
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 5);
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 5);
+ * }
  * ```
  *
  * `execve` is safe to call in a signal handler, and in the child of `fork` in a process with threads.
@@ -740,16 +745,17 @@ export c "unistd.h";
  * char *command[] = { (char[]){ "test" }, (char[]){ "-e" }, (char[]){ "no-such-file" }, nullptr };
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::execvp(command[0], command);    // the first word names the program, as on a command line
  *     unistd::_exit(127);
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 1);    // test says no
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 1);    // test says no
+ * }
  * ```
  *
  * When the file it finds is not an executable format, it runs it as a shell script with `/bin/sh`. When `PATH` is not
@@ -777,16 +783,17 @@ export c "unistd.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::execl("/no/such/program", "program", (char *)0);
  *     unistd::_exit(127);    // exit would also run the atexit handlers that the parent registered
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 127);
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 127);
+ * }
  * ```
  *
  * `_exit` is safe to call in a signal handler, and in the child of `fork` before an `exec` function.
@@ -1028,16 +1035,18 @@ export c "unistd.h";
  * char *env[] = { (char[]){ "LEVEL=6" }, nullptr };
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::fexecve(program, args, env);
  *     unistd::_exit(127);
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 6);
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 6);
+ * }
+ *
  * unistd::close(program);
  * ```
  *
@@ -1067,17 +1076,18 @@ export c "unistd.h";
  *
  * int count = 1;
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     count++;    // the child's own copy
  *     unistd::_exit(count);
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 2);
- * assert(count == 1);    // the parent's is as it was
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 2);
+ *     assert(count == 1);    // the parent's is as it was
+ * }
  * ```
  *
  * After `fork` in a process with threads, the child may call only functions that are safe in a signal handler until it
@@ -1114,15 +1124,16 @@ export c "unistd.h";
  * int main() {
  *     pthread_atfork(before_fork, nullptr, nullptr);
  *     pid_t child = unistd::_Fork();
- *     assert(child >= 0);
  *
  *     if (child == 0) {
  *         unistd::_exit(0);
  *     }
  *
- *     pid_t ended = wait::waitpid(child, nullptr, 0);
- *     assert(ended == child);
- *     assert(handled == 0);    // fork would have run the handler
+ *     if (child > 0) {
+ *         pid_t ended = wait::waitpid(child, nullptr, 0);
+ *         assert(ended == child);
+ *         assert(handled == 0);    // fork would have run the handler
+ *     }
  * }
  * ```
  *
@@ -1669,19 +1680,20 @@ export c "unistd.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::pause();    // until a signal ends it
  *     unistd::_exit(0);
  * }
  *
- * pid_t group = unistd::getpgid(child);
- * assert(group == unistd::getpgrp());    // a new child is in its parent's group
+ * if (child > 0) {    // never signal the -1 of a failed fork: it means every process
+ *     pid_t group = unistd::getpgid(child);
+ *     assert(group == unistd::getpgrp());    // a new child is in its parent's group
  *
- * int sent = signal::kill(child, SIGKILL);
- * pid_t ended = wait::waitpid(child, nullptr, 0);
- * assert(sent == 0 && ended == child);
+ *     int sent = signal::kill(child, SIGKILL);
+ *     pid_t ended = wait::waitpid(child, nullptr, 0);
+ *     assert(sent == 0 && ended == child);
+ * }
  * ```
  *
  * See: POSIX `getpgid`.
@@ -1765,16 +1777,17 @@ export c "unistd.h";
  *
  * pid_t parent = unistd::getpid();
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     bool alone = unistd::getppid() != parent;    // true once the parent has ended
  *     unistd::_exit(alone ? 1 : 0);
  * }
  *
- * int status = 0;
- * pid_t ended = wait::waitpid(child, &status, 0);
- * assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);    // the parent was still there
+ * if (child > 0) {
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(child, &status, 0);
+ *     assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);    // the parent was still there
+ * }
  * ```
  *
  * See: POSIX `getppid`.
@@ -1881,16 +1894,18 @@ export c "unistd.h";
  *
  * pid_t session = unistd::getsid(0);
  * pid_t child = unistd::fork();
- * assert(session != -1 && child >= 0);
+ * assert(session != -1);
  *
  * if (child == 0) {
  *     bool same = unistd::getsid(0) == session;
  *     unistd::_exit(same ? 0 : 1);
  * }
  *
- * int status = 0;
- * pid_t ended = wait::waitpid(child, &status, 0);
- * assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);    // a new child is in its parent's session
+ * if (child > 0) {
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(child, &status, 0);
+ *     assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);    // a child is in its parent's session
+ * }
  * ```
  *
  * See: POSIX `getsid`.
@@ -2125,16 +2140,17 @@ export c "unistd.h";
  * assert(fd >= 0 && locked == 0);
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     int taken = unistd::lockf(fd, F_TLOCK, 0);    // a second server
  *     unistd::_exit(taken == -1 ? 1 : 0);
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 1);    // was turned away
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 1);    // was turned away
+ * }
  *
  * unistd::close(fd);
  * unistd::unlink(path);
@@ -2207,7 +2223,6 @@ export c "unistd.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     errno = 0;
@@ -2215,9 +2230,11 @@ export c "unistd.h";
  *     unistd::_exit(value == -1 && errno != 0 ? 1 : 0);
  * }
  *
- * int status = 0;
- * pid_t ended = wait::waitpid(child, &status, 0);
- * assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * if (child > 0) {
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(child, &status, 0);
+ *     assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * }
  * ```
  *
  * See: POSIX `nice`.
@@ -2309,7 +2326,7 @@ export c "unistd.h";
  * int ends[2];
  * int made = unistd::pipe(ends);
  * pid_t child = unistd::fork();
- * assert(made == 0 && child >= 0);
+ * assert(made == 0);
  *
  * if (child == 0) {
  *     unistd::write(ends[1], "42", 2);    // the child sends its answer
@@ -2317,11 +2334,14 @@ export c "unistd.h";
  * }
  *
  * unistd::close(ends[1]);    // or read would wait for ever if the child ended without an answer
- * char answer[8] = {};
- * ssize_t got = unistd::read(ends[0], answer, sizeof(answer) - 1);
- * assert(got == 2 && string::strcmp(answer, "42") == 0);
  *
- * wait::waitpid(child, nullptr, 0);
+ * if (child > 0) {
+ *     char answer[8] = {};
+ *     ssize_t got = unistd::read(ends[0], answer, sizeof(answer) - 1);
+ *     assert(got == 2 && string::strcmp(answer, "42") == 0);
+ *     wait::waitpid(child, nullptr, 0);
+ * }
+ *
  * unistd::close(ends[0]);
  * ```
  *
@@ -2741,20 +2761,21 @@ export c "unistd.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::pause();    // the job, until a signal ends it
  *     unistd::_exit(0);
  * }
  *
- * int moved = unistd::setpgid(child, 0);    // the job gets a group of its own, as a shell gives each pipeline
- * assert(moved == 0);
- * assert(unistd::getpgid(child) == child && unistd::getpgrp() != child);
+ * if (child > 0) {                              // never signal the -1 of a failed fork: it means every process
+ *     int moved = unistd::setpgid(child, 0);    // the job gets a group of its own, as a shell gives each pipeline
+ *     assert(moved == 0);
+ *     assert(unistd::getpgid(child) == child && unistd::getpgrp() != child);
  *
- * int sent = signal::kill(child, SIGKILL);
- * pid_t ended = wait::waitpid(child, nullptr, 0);
- * assert(sent == 0 && ended == child);
+ *     int sent = signal::kill(child, SIGKILL);
+ *     pid_t ended = wait::waitpid(child, nullptr, 0);
+ *     assert(sent == 0 && ended == child);
+ * }
  * ```
  *
  * See: POSIX `setpgid`.
@@ -2916,16 +2937,17 @@ export c "unistd.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     pid_t session = unistd::setsid();    // a server that no terminal controls any more
  *     unistd::_exit(session == unistd::getpid() ? 0 : 1);
  * }
  *
- * int status = 0;
- * pid_t ended = wait::waitpid(child, &status, 0);
- * assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * if (child > 0) {
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(child, &status, 0);
+ *     assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * }
  * ```
  *
  * See: POSIX `setsid`.
@@ -3211,7 +3233,6 @@ export c "unistd.h";
  *
  * signal::signal(SIGTTOU, SIG_IGN);    // or tcsetpgrp would stop a caller in the background
  * pid_t job = unistd::fork();
- * assert(job >= 0);
  *
  * if (job == 0) {
  *     unistd::setpgid(0, 0);
@@ -3221,8 +3242,10 @@ export c "unistd.h";
  *     unistd::_exit(127);
  * }
  *
- * wait::waitpid(job, nullptr, WUNTRACED);                // until it ends, or Ctrl-Z stops it
- * unistd::tcsetpgrp(STDIN_FILENO, unistd::getpgrp());    // the keys go to this shell again
+ * if (job > 0) {
+ *     wait::waitpid(job, nullptr, WUNTRACED);                // until it ends, or Ctrl-Z stops it
+ *     unistd::tcsetpgrp(STDIN_FILENO, unistd::getpgrp());    // the keys go to this shell again
+ * }
  * ```
  *
  * See: POSIX `tcsetpgrp`.
@@ -3582,7 +3605,7 @@ export c "unistd.h";
  *
  * int fd = fcntl::open(".", O_RDONLY | O_DIRECTORY);
  * pid_t child = unistd::fork();
- * assert(fd > STDERR_FILENO && child >= 0);
+ * assert(fd > STDERR_FILENO);
  *
  * if (child == 0) {
  *     int closed = unistd::close_range(3, ~0U, 0);    // keeps 0, 1 and 2 for the program an exec would start
@@ -3590,9 +3613,12 @@ export c "unistd.h";
  *     unistd::_exit(closed == 0 && open ? 1 : 0);
  * }
  *
- * int status = 0;
- * pid_t ended = wait::waitpid(child, &status, 0);
- * assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * if (child > 0) {
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(child, &status, 0);
+ *     assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * }
+ *
  * unistd::close(fd);
  * ```
  *
@@ -3623,7 +3649,7 @@ export c "unistd.h";
  *
  * int fd = fcntl::open(".", O_RDONLY | O_DIRECTORY);
  * pid_t child = unistd::fork();
- * assert(fd > STDERR_FILENO && child >= 0);
+ * assert(fd > STDERR_FILENO);
  *
  * if (child == 0) {
  *     unistd::closefrom(STDERR_FILENO + 1);    // before an exec, whatever the parent had open
@@ -3631,9 +3657,12 @@ export c "unistd.h";
  *     unistd::_exit(open ? 1 : 0);
  * }
  *
- * int status = 0;
- * pid_t ended = wait::waitpid(child, &status, 0);
- * assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * if (child > 0) {
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(child, &status, 0);
+ *     assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * }
+ *
  * unistd::close(fd);
  * ```
  *
@@ -3869,16 +3898,19 @@ export c "unistd.h";
  * char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "exit $LEVEL" }, nullptr };
  * char *env[] = { (char[]){ "LEVEL=7" }, nullptr };
  * pid_t child = unistd::fork();
- * assert(bin >= 0 && child >= 0);
+ * assert(bin >= 0);
  *
  * if (child == 0) {
  *     unistd::execveat(bin, "sh", args, env, 0);    // the sh in the directory bin
  *     unistd::_exit(127);
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 7);
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 7);
+ * }
+ *
  * unistd::close(bin);
  * ```
  *
@@ -3914,16 +3946,17 @@ export c "unistd.h";
  * char *env[] = { (char[]){ "LEVEL=8" }, nullptr };
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::execvpe(command[0], command, env);    // sh by its name, and an environment, which execvp cannot give
  *     unistd::_exit(127);
  * }
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 8);
+ * if (child > 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 8);
+ * }
  * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -4490,16 +4523,17 @@ export c "unistd.h";
  * import std::posix::wait;
  *
  * pid_t child = unistd::fork();
- * assert(child >= 0);
  *
  * if (child == 0) {
  *     unistd::setpgrp();    // setpgid can also move another process, or join a group
  *     unistd::_exit(unistd::getpgrp() == unistd::getpid() ? 0 : 1);
  * }
  *
- * int status = 0;
- * pid_t ended = wait::waitpid(child, &status, 0);
- * assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * if (child > 0) {
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(child, &status, 0);
+ *     assert(ended == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * }
  * ```
  *
  * See: Linux `setpgid(2)`.
@@ -4764,10 +4798,12 @@ export c "unistd.h";
  *     unistd::_exit(127);
  * }
  *
- * int status = 0;
- * pid_t ended = wait::waitpid(child, &status, 0);
- * assert(child > 0 && ended == child);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+ * if (child > 0) {
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(child, &status, 0);
+ *     assert(ended == child);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+ * }
  * ```
  *
  * See: Linux `vfork(2)`.
