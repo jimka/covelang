@@ -370,11 +370,16 @@ impl<T> List<T> {
      * - `Error`: the failure to grow, with the list unchanged.
      *
      * Cost:
-     * A compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit, `grow_for` and a
-     * compare.
+     * A subtract and a compare with the room, a `memcpy` of `items.len` elements and an add; for an empty slice, a
+     * test instead of the copy; when they do not fit, `grow_for` and a compare.
      */
     inline Error extend(Slice<const T> items) {
-        if (items.len > self._cap - self._len) {
+        // Also taken by an empty slice, whose data may be null, which memcpy does not take: len - 1 wraps to SIZE_MAX.
+        if (items.len - 1 >= self._cap - self._len) {
+            if (items.len == 0) {
+                return (Error){};
+            }
+
             // Where items starts in the block, a byte offset below len * sizeof(T) when it is the list's own.
             size_t own = (uintptr_t)items.data - (uintptr_t)self._data;
             Error e = self.grow_for(self._len + items.len);
@@ -388,10 +393,8 @@ impl<T> List<T> {
             }
         }
 
-        if (items.len != 0) {    // an empty slice's data may be null, which memcpy does not take
-            memcpy(self._data + self._len, items.data, items.len * sizeof(T));
-            self._len += items.len;
-        }
+        memcpy(self._data + self._len, items.data, items.len * sizeof(T));
+        self._len += items.len;
 
         return (Error){};
     }
@@ -858,11 +861,16 @@ impl<T, C> SmallList<T, C> {
      * - `Error`: the failure to grow, with the list unchanged.
      *
      * Cost:
-     * A compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit, `grow_for` and a
-     * compare.
+     * A subtract and a compare with the room, a `memcpy` of `items.len` elements and an add; for an empty slice, a
+     * test instead of the copy; when they do not fit, `grow_for` and a compare.
      */
     inline Error extend(Slice<const T> items) {
-        if (items.len > self.capacity() - self._len) {
+        // Also taken by an empty slice, whose data may be null, which memcpy does not take: len - 1 wraps to SIZE_MAX.
+        if (items.len - 1 >= self.capacity() - self._len) {
+            if (items.len == 0) {
+                return (Error){};
+            }
+
             // Where items starts in the elements, a byte offset below len * sizeof(T) when it is the list's own.
             size_t own = (uintptr_t)items.data - (uintptr_t)self.data_mut();
             Error e = self.grow_for(self._len + items.len);
@@ -876,10 +884,8 @@ impl<T, C> SmallList<T, C> {
             }
         }
 
-        if (items.len != 0) {    // an empty slice's data may be null, which memcpy does not take
-            memcpy(self.data_mut() + self._len, items.data, items.len * sizeof(T));
-            self._len += (uint32_t)items.len;
-        }
+        memcpy(self.data_mut() + self._len, items.data, items.len * sizeof(T));
+        self._len += (uint32_t)items.len;
 
         return (Error){};
     }

@@ -167,6 +167,28 @@ static int calls;
     test::equal<uint64_t>(r.bits(), K42[0]);
 }
 
+[[test]] void fill_of_whole_words_and_of_a_tail_alone() {
+    random::Rng words = random::Rng::make(42);
+    uint8_t two[16] = {};
+    // K42[0], then K42[1], each in little-endian order.
+    uint8_t expected_two[16] = {
+        0x9f, 0x68, 0x76, 0x44, 0x4f, 0x4d, 0x76, 0xd0, 0x91, 0x37, 0x6f, 0x57, 0x74, 0x41, 0x9e, 0x51,
+    };
+
+    words.fill(two, sizeof two);
+    test::check(memcmp(two, expected_two, sizeof two) == 0);
+    test::equal<uint64_t>(words.bits(), K42[2]);
+
+    random::Rng tail = random::Rng::make(42);
+    uint8_t seven[7] = {};
+    // The low seven bytes of K42[0] in little-endian order.
+    uint8_t expected_seven[7] = { 0x9f, 0x68, 0x76, 0x44, 0x4f, 0x4d, 0x76 };
+
+    tail.fill(seven, sizeof seven);
+    test::check(memcmp(seven, expected_seven, sizeof seven) == 0);
+    test::equal<uint64_t>(tail.bits(), K42[1]);
+}
+
 /** Whether `got` holds `SHUFFLED`, checked element by element, the failures labelled with `way`. */
 static void expect_shuffled_ints(const int *got, const char *way) {
     for (size_t i = 0; i < 8; i++) {

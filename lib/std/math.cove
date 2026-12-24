@@ -118,9 +118,10 @@ static constexpr float EBERLY_V_F[8] = {
  *
  * Cost:
  * The reduction's multiply-add, two multiplies and three subtractions, three multiplies and four multiply-adds over
- * eight lanes, five shuffles, two of them the result's halves, and the select: 0.95 ns an angle at `-O2` on x86-64 and
- * 0.49 ns with AVX2, four angles a call, where libm's `sinf` and `cosf` take 4.9 ns (`make bench-compare`). On a
- * processor with AVX2 and FMA, a build whose flags leave them out runs the copy: 0.65 ns (2026-12-24).
+ * eight lanes, five shuffles, two of them the result's halves, and the select: 0.92 ns an angle in SSE2 at `-O2` on
+ * x86-64 and 0.48 ns with AVX2, four angles a call, where libm's `sinf` and `cosf` take 4.7 ns. On a processor with
+ * AVX2 and FMA, a build whose flags leave them out runs the copy: 0.66 ns (`make bench-compare`, 2026-12-24; SSE2 with
+ * `COVE_STD_NO_RUNTIME_SIMD`).
  *
  * See: Cephes' `sinf` and `cosf`; the reduction and the select follow `_sincos_d`.
  */
@@ -232,9 +233,9 @@ inline (Vec2f, Vec2f) _sincos2_f_body(Vec2f angles) {
  * - `Vec4f`: the cosine of each lane.
  *
  * Cost:
- * `_sincos_f`'s with two multiplies and three multiply-adds over eight lanes in place of three and four: 0.83 ns an
- * angle at `-O2` on x86-64 and 0.43 ns with AVX2, four angles a call (`make bench-compare`), and 0.56 ns through the
- * copy on a processor with AVX2 and FMA (2026-12-24).
+ * `_sincos_f`'s with two multiplies and three multiply-adds over eight lanes in place of three and four: 0.84 ns an
+ * angle in SSE2 at `-O2` on x86-64 and 0.42 ns with AVX2, four angles a call, and 0.60 ns through the copy on a
+ * processor with AVX2 and FMA (2026-12-24, measured as `_sincos_f`'s).
  */
 [[cpu("avx2,fma")]] inline (Vec4f, Vec4f) _sincos_fast_f(Vec4f angles) {
     return _sincos_fast_f_body(angles);
@@ -414,9 +415,9 @@ static constexpr double C6 = -1.13596475577881948265e-11;         // k_cos.c's C
  * - `Vec4d`: the cosine of each lane.
  *
  * Cost:
- * A compare, the reduction's four multiplies and eight adds, 14 multiply-adds and the selects: 3.0 ns an angle at `-O2`
- * on x86-64 and 1.6 ns with AVX2, four angles a call, against 14 ns for glibc's `sin` and `cos` (`make bench-compare`),
- * and 1.8 ns through the AVX2 and FMA copy of `_sincos_d_halves` on a processor with both (2026-12-24).
+ * A compare, the reduction's four multiplies and eight adds, 14 multiply-adds and the selects: 2.9 ns an angle in SSE2
+ * at `-O2` on x86-64 and 1.5 ns with AVX2, four angles a call, against 13 ns for glibc's `sin` and `cos`, and 1.8 ns
+ * through the AVX2 and FMA copy of `_sincos_d_halves` on a processor with both (2026-12-24, measured as `_sincos_f`'s).
  *
  * See: ported from fdlibm's `__ieee754_rem_pio2` (its medium path), `__kernel_sin` and `__kernel_cos`.
  */
@@ -517,8 +518,8 @@ inline (Vec4d, Vec4d) _sincos_d_body(Vec2d low, Vec2d high) {
  *
  * Cost:
  * The reduction's two multiply-adds and a subtraction, two multiplies, six multiply-adds and the selects: 1.4 ns an
- * angle at `-O2` on x86-64 and 0.56 ns with AVX2, four angles a call (`make bench-compare`), and 0.82 ns through the
- * AVX2 and FMA copy of `_sincos_fast_d_halves` on a processor with both (2026-12-24).
+ * angle in SSE2 at `-O2` on x86-64 and 0.55 ns with AVX2, four angles a call, and 0.87 ns through the AVX2 and FMA
+ * copy of `_sincos_fast_d_halves` on a processor with both (2026-12-24, measured as `_sincos_f`'s).
  */
 inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
     return _sincos_fast_d_halves(angles.xy, angles.zw);
@@ -812,13 +813,13 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * In `float`, a reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree
-     * 7 and 8: on a `Vec4f`, four angles a call, `sincos` takes 0.95 ns an angle at `-O2` on x86-64, 0.65 ns on a
-     * processor with AVX2 and FMA, and 0.49 ns with AVX2 in the flags, and `sin` or `cos` alone 0.83 to 0.97 times
+     * 7 and 8: on a `Vec4f`, four angles a call, `sincos` takes 0.92 ns an angle in SSE2 at `-O2` on x86-64, 0.66 ns on
+     * a processor with AVX2 and FMA, and 0.48 ns with AVX2 in the flags, and `sin` or `cos` alone 0.83 to 0.97 times
      * that; a `Vec3f` call costs what a `Vec4f` call does; a `Vec2f` call, on a kernel of half the width, costs about
      * 0.8 of it at `-O2` and 0.9 with AVX2 for `sincos`, and 0.86 to 0.97 of it for `sin` or `cos` alone. In `double`,
      * a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to four lanes, with the cosine's
-     * degree-14 one: at most `sincos`'s 3.0 ns a lane at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and FMA, 1.6
-     * ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
+     * degree-14 one: at most `sincos`'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
+     * FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
      */
     Self sin() const;
 
@@ -858,12 +859,13 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * In `float`, `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6: on a
-     * `Vec4f`, four angles a call, `sincos_fast` takes 0.83 ns an angle at `-O2` on x86-64, 0.56 ns on a processor with
-     * AVX2 and FMA, and 0.43 ns with AVX2 in the flags, and `sin_fast` or `cos_fast` alone 0.8 to 1 times that; a
-     * `Vec3f` call costs what a `Vec4f` call does; a `Vec2f` call, on a kernel of half the width, costs about 0.8 of it
-     * at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it for `sin_fast` or `cos_fast` alone. In
-     * `double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most `sincos_fast`'s
-     * 1.4 ns a lane at `-O2` on x86-64, 0.82 ns on a processor with AVX2 and FMA, 0.56 ns with AVX2 in the flags.
+     * `Vec4f`, four angles a call, `sincos_fast` takes 0.84 ns an angle in SSE2 at `-O2` on x86-64, 0.60 ns on a
+     * processor with AVX2 and FMA, and 0.42 ns with AVX2 in the flags, and `sin_fast` or `cos_fast` alone 0.8 to 1
+     * times that; a `Vec3f` call costs what a `Vec4f` call does; a `Vec2f` call, on a kernel of half the width, costs
+     * about 0.8 of it at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it for `sin_fast` or `cos_fast`
+     * alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most
+     * `sincos_fast`'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
+     * AVX2 in the flags.
      */
     Self sin_fast() const;
 

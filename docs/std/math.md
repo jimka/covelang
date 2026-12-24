@@ -232,7 +232,7 @@ Which call to use:
 | only an offset, or only factors | `translate_all` and `scale_all`, for convenience: about as fast as your own loop |
 | two or three of scale, rotate and translate | one matrix from `Mat4f::affine`, then `transform_points`: one pass, for little more than the cost of one of them with AVX2 |
 | the matrices of many objects | `Mat4f::affine_all`, then `view_projection.transform_matrices(…)` |
-| normalizing where 4 ulp of error is as good as 3 | `normalize_all_fast`: about 0.7 of `normalize_all`'s time for `Vec3f`; for `Vec3d`, 0.8 with AVX2 and 0.6 without |
+| normalizing where 4 ulp of error is as good as 3 | `normalize_all_fast`: about 0.8 of `normalize_all`'s time for `Vec3f` with AVX2 and 0.7 without; for `Vec3d`, 0.74 to 0.83 with AVX2 and 0.6 without |
 
 What else to know:
 
@@ -255,15 +255,16 @@ What else to know:
 
 | Form | Polynomial | Error | ns per angle: default flags, processor without AVX2 and FMA / with both / `-march=x86-64-v3` |
 | --- | --- | --- | --- |
-| `float` `sin`, `cos`, `sincos` | Cephes', degree 7 and 8 after a reduction by π/2 | at most 9.5e-8 up to about 6,400 | 0.92 / 0.65 / 0.48 |
-| `float` `sin_fast`, `cos_fast`, `sincos_fast` | Cephes' degree-7 sine and a degree-6 cosine fit | at most 1.51e-7 up to about 6,400 | 0.84 / 0.56 / 0.39 |
+| `float` `sin`, `cos`, `sincos` | Cephes', degree 7 and 8 after a reduction by π/2 | at most 9.5e-8 up to about 6,400 | 0.92 / 0.66 / 0.48 |
+| `float` `sin_fast`, `cos_fast`, `sincos_fast` | Cephes' degree-7 sine and a degree-6 cosine fit | at most 1.51e-7 up to about 6,400 | 0.84 / 0.60 / 0.42 |
 | `double` `sin`, `cos`, `sincos` | fdlibm's, degree 13 and 14 | the largest found is 0.84 ulp; glibc's are within 0.52 | 2.9 / 1.8 / 1.5 |
-| `double` `sin_fast`, `cos_fast`, `sincos_fast` | the `float` fast polynomials in `double` lanes | at most 6.8e-8 up to 10^6, 1e-7 up to 2^27 | 1.4 / 0.82 / 0.51 |
+| `double` `sin_fast`, `cos_fast`, `sincos_fast` | the `float` fast polynomials in `double` lanes | at most 6.8e-8 up to 10^6, 1e-7 up to 2^27 | 1.4 / 0.87 / 0.55 |
 
 The times are those of `Vec4f`'s and `Vec4d`'s `sincos` and `sincos_fast`, per angle over 1,024 angles, four lanes a
-call. They come from loops shaped as [How std compares](../performance.md)' (2026-12-24, Ryzen 9 7900, clang 20,
-release profile). The first column was measured with `COVE_STD_NO_RUNTIME_SIMD`, which runs the same SSE2 code without
-the test of the processor.
+call (2026-12-24, Ryzen 9 7900, clang 20, release profile). The second and third columns come from the run of
+[How std compares](../performance/results.md), the median of std's figures in its pairs. The first column comes from
+loops shaped as that page's, built with `COVE_STD_NO_RUNTIME_SIMD`, which runs the same SSE2 code without the test of
+the processor.
 
 The `float` forms keep their error for angles below 2^12 · π/2, about 6,400, in size; past that the reduction loses
 accuracy, and angles of 2^22 · π/2 or more are not reduced. The accurate `double` forms hand a call with a lane of 2^20

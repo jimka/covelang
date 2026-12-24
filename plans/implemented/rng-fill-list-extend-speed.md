@@ -356,6 +356,40 @@ The bullet at lines 55-58 becomes:
 
 ---
 
+## Implementation Notes
+
+- **Tests first, already passing.** The new tests of `fill` and `extend` pin behaviour the old code had too, since
+  both changes leave the output alone; each passed on the old code and passes on the new.
+- **`limits.md`, the extend bullet split in two** (audit round 1). The addendum's text as one bullet measured 192
+  words, past WRITING.md's 150 per paragraph, with a 98-word sentence. The ratios and the run-to-run spread of
+  `results.md`'s runs form one bullet, the findings of the placement builds a second; the colon and the `;` became
+  sentence breaks, "the same code each time, 1,027 to 1,143" gained "took", and "is part of" became "became part of".
+  No figure or claim changed. Rule restored: each paragraph of the page at most 150 words; only `limits.md` reads it.
+- **Decision clauses as sentences of their own** (audit round 1). Step 7 placed each new clause inside an older plan's
+  list in `random.md` and `containers.md`, so the older clauses after it read as this plan's. Each is now a sentence
+  "From plan `rng-fill-list-extend-speed` (2026-12-24), not the user's and open to change: …" at the end of its
+  paragraph, as every other plan's choices there are. Rule restored: an attribution covers the text up to the next
+  one; the clauses after the insertion point are the only readers, and they now fall under their own plan again.
+- **`fill`'s end pointer guards null + 0** (audit round 3, fixed by the coordinator). Step 1's
+  `bytes + (len & ~(size_t)7)` added 0 to a null pointer for `fill(nullptr, 0)`, which C23 leaves undefined and
+  clang 20's UBSan does not report in C; the old loop did no pointer arithmetic below 8 bytes. The line is now
+  `len < 8 ? bytes : bytes + (len & ~(size_t)7)`, as `Slice::_slice` guards its start, with one comment line.
+  Rule restored: std does no arithmetic on a pointer that may be null; `fill_of_nothing_draws_nothing` is its reader.
+- **Tests run:** `make test ONLY='std* api-docs api/examples site'`, every std run, the UBSan, TSan, AArch64 and
+  RISC-V 64 runs included (738 tests each), all passing; `prose_check.py` on `limits.md`.
+- **Size.** `random.cove` 108 → 109 code lines, 287 → 291 in all; `list.cove` 507 → 509 and 1,468 → 1,474; nothing
+  else under `src/` or `lib/`.
+- **Machine code**, in the release build of the measured copy: `std_fill`'s inner loop ends in `add r10,0x10; cmp
+  r10,r11; jne`, against `add rdi,0x10; add rdx,-0x10; cmp rdx,7; ja` before; `std_extend`'s room compare (`cmp
+  rax,rcx; jb`) goes straight to the `memcpy` block, where before a taken `jbe` led to a `test` of the chunk length.
+- **Speed on the branch tip** (2026-12-24), measured as the addendum says at the default flags and placement, three
+  runs interleaved, the std figure of each run being the one beside Rust's, Rust's in brackets:
+  `Rng::fill 32 KiB` before 2,647, 2,716, 2,577 ns (2,423, 2,498, 2,418), median 2,647; after 2,515, 2,648, 2,491
+  (2,463, 2,532, 2,461), median 2,515, within the 2,560 threshold. `list extend 8 to 4096 ints` before 1,110, 1,165,
+  1,121 (1,067, 1,091, 1,074), median 1,121; after 1,132, 1,124, 1,111 (1,145, 1,135, 1,140), median 1,124, within
+  the 1,150 threshold. In this placement extend stays at the higher level, level with before, while Rust's same
+  archive moved from about 1,075 to about 1,140 ns between the two builds.
+
 ## Notes
 
 [^method]: The figures come from a build of the benchmark's random and list loops alone, so the loops sit at other

@@ -61,7 +61,7 @@ T longer<T: math::Vector<float>>(T a, T b) {
 
 Impls: [`impl<T: ops::Float> Vector<T> for T<2>`](#impl-T-ops.Float-Vector-T-for-T-2), [`impl Vector<float> for Vec2f`](#impl-Vector-float-for-Vec2f), [`impl Vector<double> for Vec2d`](#impl-Vector-double-for-Vec2d), [`impl<T: ops::Float> Vector<T> for T<3>`](#impl-T-ops.Float-Vector-T-for-T-3), [`impl Vector<float> for Vec3f`](#impl-Vector-float-for-Vec3f), [`impl Vector<double> for Vec3d`](#impl-Vector-double-for-Vec3d), [`impl<T: ops::Float> Vector<T> for T<4>`](#impl-T-ops.Float-Vector-T-for-T-4), [`impl Vector<float> for Vec4f`](#impl-Vector-float-for-Vec4f), [`impl Vector<double> for Vec4d`](#impl-Vector-double-for-Vec4d).
 
-[lib/std/math.cove:599](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L599)
+[lib/std/math.cove:600](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L600)
 
 ### <a id="Vector.dot"></a>`Vector::dot`
 
@@ -82,7 +82,7 @@ Returns:
 Cost:  
 A multiply of each lane and one add less than the lanes.
 
-[lib/std/math.cove:612](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L612)
+[lib/std/math.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L613)
 
 ### <a id="Vector.length"></a>`Vector::length`
 
@@ -99,7 +99,7 @@ Returns:
 Cost:  
 A dot product and a square root.
 
-[lib/std/math.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L623)
+[lib/std/math.cove:624](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L624)
 
 ### <a id="Vector.length_squared"></a>`Vector::length_squared`
 
@@ -116,7 +116,7 @@ Returns:
 Cost:  
 A dot product.
 
-[lib/std/math.cove:634](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L634)
+[lib/std/math.cove:635](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L635)
 
 ### <a id="Vector.distance"></a>`Vector::distance`
 
@@ -137,7 +137,7 @@ Returns:
 Cost:  
 A subtraction of each lane, a dot product and a square root.
 
-[lib/std/math.cove:648](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L648)
+[lib/std/math.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L649)
 
 ### <a id="Vector.normalize"></a>`Vector::normalize`
 
@@ -156,7 +156,7 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:661](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L661)
+[lib/std/math.cove:662](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L662)
 
 ### <a id="Vector.normalize_fast"></a>`Vector::normalize_fast`
 
@@ -187,7 +187,7 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:686](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L686)
+[lib/std/math.cove:687](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L687)
 
 ### <a id="Vector.lerp"></a>`Vector::lerp`
 
@@ -209,7 +209,7 @@ Returns:
 Cost:  
 A subtraction, two multiplies and an add of each lane.
 
-[lib/std/math.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L701)
+[lib/std/math.cove:702](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L702)
 
 ### <a id="Vector.min"></a>`Vector::min`
 
@@ -230,7 +230,7 @@ Returns:
 Cost:  
 One vector minimum.
 
-[lib/std/math.cove:715](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L715)
+[lib/std/math.cove:716](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L716)
 
 ### <a id="Vector.max"></a>`Vector::max`
 
@@ -251,7 +251,7 @@ Returns:
 Cost:  
 One vector maximum.
 
-[lib/std/math.cove:729](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L729)
+[lib/std/math.cove:730](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L730)
 
 ### <a id="Vector.clamp"></a>`Vector::clamp`
 
@@ -273,7 +273,7 @@ Returns:
 Cost:  
 A vector maximum and a vector minimum.
 
-[lib/std/math.cove:744](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L744)
+[lib/std/math.cove:745](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L745)
 
 ### <a id="Vector.abs"></a>`Vector::abs`
 
@@ -290,7 +290,7 @@ Returns:
 Cost:  
 One bitwise AND.
 
-[lib/std/math.cove:755](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L755)
+[lib/std/math.cove:756](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L756)
 
 ### <a id="Vector.sqrt"></a>`Vector::sqrt`
 
@@ -307,7 +307,7 @@ Returns:
 Cost:  
 One vector square root, with no `errno` path.
 
-[lib/std/math.cove:766](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L766)
+[lib/std/math.cove:767](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L767)
 
 ### <a id="Vector.floor"></a>`Vector::floor`
 
@@ -324,7 +324,7 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:777](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L777)
+[lib/std/math.cove:778](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L778)
 
 ### <a id="Vector.ceil"></a>`Vector::ceil`
 
@@ -341,7 +341,7 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:788](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L788)
+[lib/std/math.cove:789](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L789)
 
 ### <a id="Vector.round"></a>`Vector::round`
 
@@ -358,7 +358,7 @@ Returns:
 Cost:  
 A few vector operations.
 
-[lib/std/math.cove:799](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L799)
+[lib/std/math.cove:800](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L800)
 
 ### <a id="Vector.sin"></a>`Vector::sin`
 
@@ -380,15 +380,15 @@ Returns:
 
 Cost:  
 In `float`, a reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree
-7 and 8: on a [`Vec4f`](types/vector.md#Vec4f), four angles a call, [`sincos`](#Vector.sincos) takes 0.95 ns an angle at `-O2` on x86-64, 0.65 ns on a
-processor with AVX2 and FMA, and 0.49 ns with AVX2 in the flags, and `sin` or [`cos`](#Vector.cos) alone 0.83 to 0.97 times
+7 and 8: on a [`Vec4f`](types/vector.md#Vec4f), four angles a call, [`sincos`](#Vector.sincos) takes 0.92 ns an angle in SSE2 at `-O2` on x86-64, 0.66 ns on
+a processor with AVX2 and FMA, and 0.48 ns with AVX2 in the flags, and `sin` or [`cos`](#Vector.cos) alone 0.83 to 0.97 times
 that; a [`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs about
 0.8 of it at `-O2` and 0.9 with AVX2 for [`sincos`](#Vector.sincos), and 0.86 to 0.97 of it for `sin` or [`cos`](#Vector.cos) alone. In `double`,
 a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to four lanes, with the cosine's
-degree-14 one: at most [`sincos`](#Vector.sincos)'s 3.0 ns a lane at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and FMA, 1.6
-ns with AVX2 in the flags; past 2^20, what the C library's `sin` and [`cos`](#Vector.cos) cost for each lane.
+degree-14 one: at most [`sincos`](#Vector.sincos)'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
+FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and [`cos`](#Vector.cos) cost for each lane.
 
-[lib/std/math.cove:823](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L823)
+[lib/std/math.cove:824](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L824)
 
 ### <a id="Vector.cos"></a>`Vector::cos`
 
@@ -405,7 +405,7 @@ Returns:
 Cost:  
 As [`sin`](#Vector.sin)'s.
 
-[lib/std/math.cove:834](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L834)
+[lib/std/math.cove:835](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L835)
 
 ### <a id="Vector.sincos"></a>`Vector::sincos`
 
@@ -423,7 +423,7 @@ Returns:
 Cost:  
 As [`sin`](#Vector.sin)'s.
 
-[lib/std/math.cove:846](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L846)
+[lib/std/math.cove:847](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L847)
 
 ### <a id="Vector.sin_fast"></a>`Vector::sin_fast`
 
@@ -444,14 +444,15 @@ Returns:
 
 Cost:  
 In `float`, [`sin`](#Vector.sin)'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6: on a
-[`Vec4f`](types/vector.md#Vec4f), four angles a call, [`sincos_fast`](#Vector.sincos_fast) takes 0.83 ns an angle at `-O2` on x86-64, 0.56 ns on a processor with
-AVX2 and FMA, and 0.43 ns with AVX2 in the flags, and `sin_fast` or [`cos_fast`](#Vector.cos_fast) alone 0.8 to 1 times that; a
-[`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs about 0.8 of it
-at `-O2` and 0.95 with AVX2 for [`sincos_fast`](#Vector.sincos_fast), and 0.9 to 0.97 of it for `sin_fast` or [`cos_fast`](#Vector.cos_fast) alone. In
-`double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most [`sincos_fast`](#Vector.sincos_fast)'s
-1.4 ns a lane at `-O2` on x86-64, 0.82 ns on a processor with AVX2 and FMA, 0.56 ns with AVX2 in the flags.
+[`Vec4f`](types/vector.md#Vec4f), four angles a call, [`sincos_fast`](#Vector.sincos_fast) takes 0.84 ns an angle in SSE2 at `-O2` on x86-64, 0.60 ns on a
+processor with AVX2 and FMA, and 0.42 ns with AVX2 in the flags, and `sin_fast` or [`cos_fast`](#Vector.cos_fast) alone 0.8 to 1
+times that; a [`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs
+about 0.8 of it at `-O2` and 0.95 with AVX2 for [`sincos_fast`](#Vector.sincos_fast), and 0.9 to 0.97 of it for `sin_fast` or [`cos_fast`](#Vector.cos_fast)
+alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most
+[`sincos_fast`](#Vector.sincos_fast)'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
+AVX2 in the flags.
 
-[lib/std/math.cove:868](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L868)
+[lib/std/math.cove:870](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L870)
 
 ### <a id="Vector.cos_fast"></a>`Vector::cos_fast`
 
@@ -468,7 +469,7 @@ Returns:
 Cost:  
 As [`sin_fast`](#Vector.sin_fast)'s.
 
-[lib/std/math.cove:879](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L879)
+[lib/std/math.cove:881](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L881)
 
 ### <a id="Vector.sincos_fast"></a>`Vector::sincos_fast`
 
@@ -486,11 +487,11 @@ Returns:
 Cost:  
 As [`sin_fast`](#Vector.sin_fast)'s.
 
-[lib/std/math.cove:891](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L891)
+[lib/std/math.cove:893](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L893)
 
 ## <a id="impl-T-ops.Float-Vector-T-for-T-2"></a>`impl<T: ops::Float> Vector<T> for T<2>`
 
-[lib/std/math.cove:894](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L894)
+[lib/std/math.cove:896](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L896)
 
 ### <a id="T-2-.Vector.dot"></a>`T<2>::Vector::dot`
 
@@ -513,7 +514,7 @@ Returns:
 Cost:  
 A multiply of each lane and one add less than the lanes.
 
-[lib/std/math.cove:895](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L895)
+[lib/std/math.cove:897](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L897)
 
 ### <a id="T-2-.Vector.length"></a>`T<2>::Vector::length`
 
@@ -532,7 +533,7 @@ Returns:
 Cost:  
 A dot product and a square root.
 
-[lib/std/math.cove:901](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L901)
+[lib/std/math.cove:903](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L903)
 
 ### <a id="T-2-.Vector.length_squared"></a>`T<2>::Vector::length_squared`
 
@@ -551,7 +552,7 @@ Returns:
 Cost:  
 A dot product.
 
-[lib/std/math.cove:905](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L905)
+[lib/std/math.cove:907](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L907)
 
 ### <a id="T-2-.Vector.distance"></a>`T<2>::Vector::distance`
 
@@ -574,7 +575,7 @@ Returns:
 Cost:  
 A subtraction of each lane, a dot product and a square root.
 
-[lib/std/math.cove:909](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L909)
+[lib/std/math.cove:911](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L911)
 
 ### <a id="T-2-.Vector.normalize"></a>`T<2>::Vector::normalize`
 
@@ -595,7 +596,7 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:913](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L913)
+[lib/std/math.cove:915](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L915)
 
 ### <a id="T-2-.Vector.normalize_fast"></a>`T<2>::Vector::normalize_fast`
 
@@ -628,7 +629,7 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:917](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L917)
+[lib/std/math.cove:919](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L919)
 
 ### <a id="T-2-.Vector.lerp"></a>`T<2>::Vector::lerp`
 
@@ -652,7 +653,7 @@ Returns:
 Cost:  
 A subtraction, two multiplies and an add of each lane.
 
-[lib/std/math.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L923)
+[lib/std/math.cove:925](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L925)
 
 ### <a id="T-2-.Vector.min"></a>`T<2>::Vector::min`
 
@@ -675,7 +676,7 @@ Returns:
 Cost:  
 One vector minimum.
 
-[lib/std/math.cove:927](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L927)
+[lib/std/math.cove:929](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L929)
 
 ### <a id="T-2-.Vector.max"></a>`T<2>::Vector::max`
 
@@ -698,7 +699,7 @@ Returns:
 Cost:  
 One vector maximum.
 
-[lib/std/math.cove:931](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L931)
+[lib/std/math.cove:933](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L933)
 
 ### <a id="T-2-.Vector.clamp"></a>`T<2>::Vector::clamp`
 
@@ -722,7 +723,7 @@ Returns:
 Cost:  
 A vector maximum and a vector minimum.
 
-[lib/std/math.cove:935](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L935)
+[lib/std/math.cove:937](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L937)
 
 ### <a id="T-2-.Vector.abs"></a>`T<2>::Vector::abs`
 
@@ -741,7 +742,7 @@ Returns:
 Cost:  
 One bitwise AND.
 
-[lib/std/math.cove:939](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L939)
+[lib/std/math.cove:941](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L941)
 
 ### <a id="T-2-.Vector.sqrt"></a>`T<2>::Vector::sqrt`
 
@@ -760,7 +761,7 @@ Returns:
 Cost:  
 One vector square root, with no `errno` path.
 
-[lib/std/math.cove:943](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L943)
+[lib/std/math.cove:945](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L945)
 
 ### <a id="T-2-.Vector.floor"></a>`T<2>::Vector::floor`
 
@@ -779,7 +780,7 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:947](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L947)
+[lib/std/math.cove:949](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L949)
 
 ### <a id="T-2-.Vector.ceil"></a>`T<2>::Vector::ceil`
 
@@ -798,7 +799,7 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:951](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L951)
+[lib/std/math.cove:953](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L953)
 
 ### <a id="T-2-.Vector.round"></a>`T<2>::Vector::round`
 
@@ -817,7 +818,7 @@ Returns:
 Cost:  
 A few vector operations.
 
-[lib/std/math.cove:955](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L955)
+[lib/std/math.cove:957](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L957)
 
 ### <a id="T-2-.Vector.sin"></a>`T<2>::Vector::sin`
 
@@ -841,15 +842,15 @@ Returns:
 
 Cost:  
 In `float`, a reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree
-7 and 8: on a [`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos` takes 0.95 ns an angle at `-O2` on x86-64, 0.65 ns on a
-processor with AVX2 and FMA, and 0.49 ns with AVX2 in the flags, and `sin` or `cos` alone 0.83 to 0.97 times
+7 and 8: on a [`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos` takes 0.92 ns an angle in SSE2 at `-O2` on x86-64, 0.66 ns on
+a processor with AVX2 and FMA, and 0.48 ns with AVX2 in the flags, and `sin` or `cos` alone 0.83 to 0.97 times
 that; a [`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs about
 0.8 of it at `-O2` and 0.9 with AVX2 for `sincos`, and 0.86 to 0.97 of it for `sin` or `cos` alone. In `double`,
 a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to four lanes, with the cosine's
-degree-14 one: at most `sincos`'s 3.0 ns a lane at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and FMA, 1.6
-ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
+degree-14 one: at most `sincos`'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
+FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
 
-[lib/std/math.cove:959](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L959)
+[lib/std/math.cove:961](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L961)
 
 ### <a id="T-2-.Vector.cos"></a>`T<2>::Vector::cos`
 
@@ -868,7 +869,7 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:965](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L965)
+[lib/std/math.cove:967](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L967)
 
 ### <a id="T-2-.Vector.sincos"></a>`T<2>::Vector::sincos`
 
@@ -888,7 +889,7 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:971](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L971)
+[lib/std/math.cove:973](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L973)
 
 ### <a id="T-2-.Vector.sin_fast"></a>`T<2>::Vector::sin_fast`
 
@@ -911,14 +912,15 @@ Returns:
 
 Cost:  
 In `float`, `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6: on a
-[`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos_fast` takes 0.83 ns an angle at `-O2` on x86-64, 0.56 ns on a processor with
-AVX2 and FMA, and 0.43 ns with AVX2 in the flags, and `sin_fast` or `cos_fast` alone 0.8 to 1 times that; a
-[`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs about 0.8 of it
-at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it for `sin_fast` or `cos_fast` alone. In
-`double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most `sincos_fast`'s
-1.4 ns a lane at `-O2` on x86-64, 0.82 ns on a processor with AVX2 and FMA, 0.56 ns with AVX2 in the flags.
+[`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos_fast` takes 0.84 ns an angle in SSE2 at `-O2` on x86-64, 0.60 ns on a
+processor with AVX2 and FMA, and 0.42 ns with AVX2 in the flags, and `sin_fast` or `cos_fast` alone 0.8 to 1
+times that; a [`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs
+about 0.8 of it at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it for `sin_fast` or `cos_fast`
+alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most
+`sincos_fast`'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
+AVX2 in the flags.
 
-[lib/std/math.cove:978](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L978)
+[lib/std/math.cove:980](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L980)
 
 ### <a id="T-2-.Vector.cos_fast"></a>`T<2>::Vector::cos_fast`
 
@@ -937,7 +939,7 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:984](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L984)
+[lib/std/math.cove:986](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L986)
 
 ### <a id="T-2-.Vector.sincos_fast"></a>`T<2>::Vector::sincos_fast`
 
@@ -957,11 +959,11 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:990](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L990)
+[lib/std/math.cove:992](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L992)
 
 ## <a id="impl-Vector-float-for-Vec2f"></a>`impl Vector<float> for Vec2f`
 
-[lib/std/math.cove:999](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L999)
+[lib/std/math.cove:1001](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1001)
 
 ### <a id="Vec2f.Vector.normalize_fast"></a>`Vec2f::Vector::normalize_fast`
 
@@ -994,7 +996,7 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1000](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1000)
+[lib/std/math.cove:1002](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1002)
 
 ### <a id="Vec2f.Vector.sincos"></a>`Vec2f::Vector::sincos`
 
@@ -1014,7 +1016,7 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1004](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1004)
+[lib/std/math.cove:1006](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1006)
 
 ### <a id="Vec2f.Vector.sincos_fast"></a>`Vec2f::Vector::sincos_fast`
 
@@ -1034,11 +1036,11 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1008](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1008)
+[lib/std/math.cove:1010](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1010)
 
 ## <a id="impl-Vector-double-for-Vec2d"></a>`impl Vector<double> for Vec2d`
 
-[lib/std/math.cove:1014](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1014)
+[lib/std/math.cove:1016](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1016)
 
 ### <a id="Vec2d.Vector.normalize_fast"></a>`Vec2d::Vector::normalize_fast`
 
@@ -1071,11 +1073,11 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1015](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1015)
+[lib/std/math.cove:1017](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1017)
 
 ## <a id="impl-T-ops.Float-Vector-T-for-T-3"></a>`impl<T: ops::Float> Vector<T> for T<3>`
 
-[lib/std/math.cove:1020](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1020)
+[lib/std/math.cove:1022](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1022)
 
 ### <a id="T-3-.Vector.dot"></a>`T<3>::Vector::dot`
 
@@ -1098,7 +1100,7 @@ Returns:
 Cost:  
 A multiply of each lane and one add less than the lanes.
 
-[lib/std/math.cove:1021](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1021)
+[lib/std/math.cove:1023](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1023)
 
 ### <a id="T-3-.Vector.length"></a>`T<3>::Vector::length`
 
@@ -1117,7 +1119,7 @@ Returns:
 Cost:  
 A dot product and a square root.
 
-[lib/std/math.cove:1027](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1027)
+[lib/std/math.cove:1029](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1029)
 
 ### <a id="T-3-.Vector.length_squared"></a>`T<3>::Vector::length_squared`
 
@@ -1136,7 +1138,7 @@ Returns:
 Cost:  
 A dot product.
 
-[lib/std/math.cove:1031](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1031)
+[lib/std/math.cove:1033](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1033)
 
 ### <a id="T-3-.Vector.distance"></a>`T<3>::Vector::distance`
 
@@ -1159,7 +1161,7 @@ Returns:
 Cost:  
 A subtraction of each lane, a dot product and a square root.
 
-[lib/std/math.cove:1035](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1035)
+[lib/std/math.cove:1037](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1037)
 
 ### <a id="T-3-.Vector.normalize"></a>`T<3>::Vector::normalize`
 
@@ -1180,7 +1182,7 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:1039](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1039)
+[lib/std/math.cove:1041](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1041)
 
 ### <a id="T-3-.Vector.normalize_fast"></a>`T<3>::Vector::normalize_fast`
 
@@ -1213,7 +1215,7 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1043](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1043)
+[lib/std/math.cove:1045](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1045)
 
 ### <a id="T-3-.Vector.lerp"></a>`T<3>::Vector::lerp`
 
@@ -1237,7 +1239,7 @@ Returns:
 Cost:  
 A subtraction, two multiplies and an add of each lane.
 
-[lib/std/math.cove:1049](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1049)
+[lib/std/math.cove:1051](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1051)
 
 ### <a id="T-3-.Vector.min"></a>`T<3>::Vector::min`
 
@@ -1260,7 +1262,7 @@ Returns:
 Cost:  
 One vector minimum.
 
-[lib/std/math.cove:1053](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1053)
+[lib/std/math.cove:1055](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1055)
 
 ### <a id="T-3-.Vector.max"></a>`T<3>::Vector::max`
 
@@ -1283,7 +1285,7 @@ Returns:
 Cost:  
 One vector maximum.
 
-[lib/std/math.cove:1057](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1057)
+[lib/std/math.cove:1059](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1059)
 
 ### <a id="T-3-.Vector.clamp"></a>`T<3>::Vector::clamp`
 
@@ -1307,7 +1309,7 @@ Returns:
 Cost:  
 A vector maximum and a vector minimum.
 
-[lib/std/math.cove:1061](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1061)
+[lib/std/math.cove:1063](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1063)
 
 ### <a id="T-3-.Vector.abs"></a>`T<3>::Vector::abs`
 
@@ -1326,7 +1328,7 @@ Returns:
 Cost:  
 One bitwise AND.
 
-[lib/std/math.cove:1065](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1065)
+[lib/std/math.cove:1067](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1067)
 
 ### <a id="T-3-.Vector.sqrt"></a>`T<3>::Vector::sqrt`
 
@@ -1345,7 +1347,7 @@ Returns:
 Cost:  
 One vector square root, with no `errno` path.
 
-[lib/std/math.cove:1069](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1069)
+[lib/std/math.cove:1071](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1071)
 
 ### <a id="T-3-.Vector.floor"></a>`T<3>::Vector::floor`
 
@@ -1364,7 +1366,7 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:1073](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1073)
+[lib/std/math.cove:1075](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1075)
 
 ### <a id="T-3-.Vector.ceil"></a>`T<3>::Vector::ceil`
 
@@ -1383,7 +1385,7 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:1077](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1077)
+[lib/std/math.cove:1079](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1079)
 
 ### <a id="T-3-.Vector.round"></a>`T<3>::Vector::round`
 
@@ -1402,7 +1404,7 @@ Returns:
 Cost:  
 A few vector operations.
 
-[lib/std/math.cove:1081](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1081)
+[lib/std/math.cove:1083](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1083)
 
 ### <a id="T-3-.Vector.sin"></a>`T<3>::Vector::sin`
 
@@ -1426,15 +1428,15 @@ Returns:
 
 Cost:  
 In `float`, a reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree
-7 and 8: on a [`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos` takes 0.95 ns an angle at `-O2` on x86-64, 0.65 ns on a
-processor with AVX2 and FMA, and 0.49 ns with AVX2 in the flags, and `sin` or `cos` alone 0.83 to 0.97 times
+7 and 8: on a [`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos` takes 0.92 ns an angle in SSE2 at `-O2` on x86-64, 0.66 ns on
+a processor with AVX2 and FMA, and 0.48 ns with AVX2 in the flags, and `sin` or `cos` alone 0.83 to 0.97 times
 that; a [`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs about
 0.8 of it at `-O2` and 0.9 with AVX2 for `sincos`, and 0.86 to 0.97 of it for `sin` or `cos` alone. In `double`,
 a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to four lanes, with the cosine's
-degree-14 one: at most `sincos`'s 3.0 ns a lane at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and FMA, 1.6
-ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
+degree-14 one: at most `sincos`'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
+FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
 
-[lib/std/math.cove:1088](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1088)
+[lib/std/math.cove:1090](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1090)
 
 ### <a id="T-3-.Vector.cos"></a>`T<3>::Vector::cos`
 
@@ -1453,7 +1455,7 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1094](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1094)
+[lib/std/math.cove:1096](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1096)
 
 ### <a id="T-3-.Vector.sincos"></a>`T<3>::Vector::sincos`
 
@@ -1473,7 +1475,7 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1100](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1100)
+[lib/std/math.cove:1102](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1102)
 
 ### <a id="T-3-.Vector.sin_fast"></a>`T<3>::Vector::sin_fast`
 
@@ -1496,14 +1498,15 @@ Returns:
 
 Cost:  
 In `float`, `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6: on a
-[`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos_fast` takes 0.83 ns an angle at `-O2` on x86-64, 0.56 ns on a processor with
-AVX2 and FMA, and 0.43 ns with AVX2 in the flags, and `sin_fast` or `cos_fast` alone 0.8 to 1 times that; a
-[`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs about 0.8 of it
-at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it for `sin_fast` or `cos_fast` alone. In
-`double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most `sincos_fast`'s
-1.4 ns a lane at `-O2` on x86-64, 0.82 ns on a processor with AVX2 and FMA, 0.56 ns with AVX2 in the flags.
+[`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos_fast` takes 0.84 ns an angle in SSE2 at `-O2` on x86-64, 0.60 ns on a
+processor with AVX2 and FMA, and 0.42 ns with AVX2 in the flags, and `sin_fast` or `cos_fast` alone 0.8 to 1
+times that; a [`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs
+about 0.8 of it at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it for `sin_fast` or `cos_fast`
+alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most
+`sincos_fast`'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
+AVX2 in the flags.
 
-[lib/std/math.cove:1106](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1106)
+[lib/std/math.cove:1108](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1108)
 
 ### <a id="T-3-.Vector.cos_fast"></a>`T<3>::Vector::cos_fast`
 
@@ -1522,7 +1525,7 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1112](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1112)
+[lib/std/math.cove:1114](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1114)
 
 ### <a id="T-3-.Vector.sincos_fast"></a>`T<3>::Vector::sincos_fast`
 
@@ -1542,11 +1545,11 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1118](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1118)
+[lib/std/math.cove:1120](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1120)
 
 ## <a id="impl-Vector-float-for-Vec3f"></a>`impl Vector<float> for Vec3f`
 
-[lib/std/math.cove:1126](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1126)
+[lib/std/math.cove:1128](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1128)
 
 ### <a id="Vec3f.Vector.normalize_fast"></a>`Vec3f::Vector::normalize_fast`
 
@@ -1579,11 +1582,11 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1127](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1127)
+[lib/std/math.cove:1129](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1129)
 
 ## <a id="impl-Vector-double-for-Vec3d"></a>`impl Vector<double> for Vec3d`
 
-[lib/std/math.cove:1136](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1136)
+[lib/std/math.cove:1138](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1138)
 
 ### <a id="Vec3d.Vector.normalize_fast"></a>`Vec3d::Vector::normalize_fast`
 
@@ -1616,7 +1619,7 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1137](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1137)
+[lib/std/math.cove:1139](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1139)
 
 ### <a id="Vec3d.Vector.sincos"></a>`Vec3d::Vector::sincos`
 
@@ -1636,11 +1639,11 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1141](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1141)
+[lib/std/math.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1143)
 
 ## <a id="impl-T-ops.Float-Vector-T-for-T-4"></a>`impl<T: ops::Float> Vector<T> for T<4>`
 
-[lib/std/math.cove:1148](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1148)
+[lib/std/math.cove:1150](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1150)
 
 ### <a id="T-4-.Vector.dot"></a>`T<4>::Vector::dot`
 
@@ -1663,7 +1666,7 @@ Returns:
 Cost:  
 A multiply of each lane and one add less than the lanes.
 
-[lib/std/math.cove:1149](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1149)
+[lib/std/math.cove:1151](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1151)
 
 ### <a id="T-4-.Vector.length"></a>`T<4>::Vector::length`
 
@@ -1682,7 +1685,7 @@ Returns:
 Cost:  
 A dot product and a square root.
 
-[lib/std/math.cove:1155](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1155)
+[lib/std/math.cove:1157](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1157)
 
 ### <a id="T-4-.Vector.length_squared"></a>`T<4>::Vector::length_squared`
 
@@ -1701,7 +1704,7 @@ Returns:
 Cost:  
 A dot product.
 
-[lib/std/math.cove:1159](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1159)
+[lib/std/math.cove:1161](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1161)
 
 ### <a id="T-4-.Vector.distance"></a>`T<4>::Vector::distance`
 
@@ -1724,7 +1727,7 @@ Returns:
 Cost:  
 A subtraction of each lane, a dot product and a square root.
 
-[lib/std/math.cove:1163](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1163)
+[lib/std/math.cove:1165](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1165)
 
 ### <a id="T-4-.Vector.normalize"></a>`T<4>::Vector::normalize`
 
@@ -1745,7 +1748,7 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:1167](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1167)
+[lib/std/math.cove:1169](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1169)
 
 ### <a id="T-4-.Vector.normalize_fast"></a>`T<4>::Vector::normalize_fast`
 
@@ -1778,7 +1781,7 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1171](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1171)
+[lib/std/math.cove:1173](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1173)
 
 ### <a id="T-4-.Vector.lerp"></a>`T<4>::Vector::lerp`
 
@@ -1802,7 +1805,7 @@ Returns:
 Cost:  
 A subtraction, two multiplies and an add of each lane.
 
-[lib/std/math.cove:1177](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1177)
+[lib/std/math.cove:1179](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1179)
 
 ### <a id="T-4-.Vector.min"></a>`T<4>::Vector::min`
 
@@ -1825,7 +1828,7 @@ Returns:
 Cost:  
 One vector minimum.
 
-[lib/std/math.cove:1181](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1181)
+[lib/std/math.cove:1183](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1183)
 
 ### <a id="T-4-.Vector.max"></a>`T<4>::Vector::max`
 
@@ -1848,7 +1851,7 @@ Returns:
 Cost:  
 One vector maximum.
 
-[lib/std/math.cove:1185](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1185)
+[lib/std/math.cove:1187](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1187)
 
 ### <a id="T-4-.Vector.clamp"></a>`T<4>::Vector::clamp`
 
@@ -1872,7 +1875,7 @@ Returns:
 Cost:  
 A vector maximum and a vector minimum.
 
-[lib/std/math.cove:1189](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1189)
+[lib/std/math.cove:1191](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1191)
 
 ### <a id="T-4-.Vector.abs"></a>`T<4>::Vector::abs`
 
@@ -1891,7 +1894,7 @@ Returns:
 Cost:  
 One bitwise AND.
 
-[lib/std/math.cove:1193](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1193)
+[lib/std/math.cove:1195](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1195)
 
 ### <a id="T-4-.Vector.sqrt"></a>`T<4>::Vector::sqrt`
 
@@ -1910,7 +1913,7 @@ Returns:
 Cost:  
 One vector square root, with no `errno` path.
 
-[lib/std/math.cove:1197](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1197)
+[lib/std/math.cove:1199](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1199)
 
 ### <a id="T-4-.Vector.floor"></a>`T<4>::Vector::floor`
 
@@ -1929,7 +1932,7 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:1201](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1201)
+[lib/std/math.cove:1203](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1203)
 
 ### <a id="T-4-.Vector.ceil"></a>`T<4>::Vector::ceil`
 
@@ -1948,7 +1951,7 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:1205](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1205)
+[lib/std/math.cove:1207](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1207)
 
 ### <a id="T-4-.Vector.round"></a>`T<4>::Vector::round`
 
@@ -1967,7 +1970,7 @@ Returns:
 Cost:  
 A few vector operations.
 
-[lib/std/math.cove:1209](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1209)
+[lib/std/math.cove:1211](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1211)
 
 ### <a id="T-4-.Vector.sin"></a>`T<4>::Vector::sin`
 
@@ -1991,15 +1994,15 @@ Returns:
 
 Cost:  
 In `float`, a reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree
-7 and 8: on a [`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos` takes 0.95 ns an angle at `-O2` on x86-64, 0.65 ns on a
-processor with AVX2 and FMA, and 0.49 ns with AVX2 in the flags, and `sin` or `cos` alone 0.83 to 0.97 times
+7 and 8: on a [`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos` takes 0.92 ns an angle in SSE2 at `-O2` on x86-64, 0.66 ns on
+a processor with AVX2 and FMA, and 0.48 ns with AVX2 in the flags, and `sin` or `cos` alone 0.83 to 0.97 times
 that; a [`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs about
 0.8 of it at `-O2` and 0.9 with AVX2 for `sincos`, and 0.86 to 0.97 of it for `sin` or `cos` alone. In `double`,
 a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to four lanes, with the cosine's
-degree-14 one: at most `sincos`'s 3.0 ns a lane at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and FMA, 1.6
-ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
+degree-14 one: at most `sincos`'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
+FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
 
-[lib/std/math.cove:1213](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1213)
+[lib/std/math.cove:1215](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1215)
 
 ### <a id="T-4-.Vector.cos"></a>`T<4>::Vector::cos`
 
@@ -2018,7 +2021,7 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1219](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1219)
+[lib/std/math.cove:1221](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1221)
 
 ### <a id="T-4-.Vector.sincos"></a>`T<4>::Vector::sincos`
 
@@ -2038,7 +2041,7 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1225](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1225)
+[lib/std/math.cove:1227](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1227)
 
 ### <a id="T-4-.Vector.sin_fast"></a>`T<4>::Vector::sin_fast`
 
@@ -2061,14 +2064,15 @@ Returns:
 
 Cost:  
 In `float`, `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6: on a
-[`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos_fast` takes 0.83 ns an angle at `-O2` on x86-64, 0.56 ns on a processor with
-AVX2 and FMA, and 0.43 ns with AVX2 in the flags, and `sin_fast` or `cos_fast` alone 0.8 to 1 times that; a
-[`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs about 0.8 of it
-at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it for `sin_fast` or `cos_fast` alone. In
-`double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most `sincos_fast`'s
-1.4 ns a lane at `-O2` on x86-64, 0.82 ns on a processor with AVX2 and FMA, 0.56 ns with AVX2 in the flags.
+[`Vec4f`](types/vector.md#Vec4f), four angles a call, `sincos_fast` takes 0.84 ns an angle in SSE2 at `-O2` on x86-64, 0.60 ns on a
+processor with AVX2 and FMA, and 0.42 ns with AVX2 in the flags, and `sin_fast` or `cos_fast` alone 0.8 to 1
+times that; a [`Vec3f`](types/vector.md#Vec3f) call costs what a [`Vec4f`](types/vector.md#Vec4f) call does; a [`Vec2f`](types/vector.md#Vec2f) call, on a kernel of half the width, costs
+about 0.8 of it at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it for `sin_fast` or `cos_fast`
+alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most
+`sincos_fast`'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
+AVX2 in the flags.
 
-[lib/std/math.cove:1239](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1239)
+[lib/std/math.cove:1241](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1241)
 
 ### <a id="T-4-.Vector.cos_fast"></a>`T<4>::Vector::cos_fast`
 
@@ -2087,7 +2091,7 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1245](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1245)
+[lib/std/math.cove:1247](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1247)
 
 ### <a id="T-4-.Vector.sincos_fast"></a>`T<4>::Vector::sincos_fast`
 
@@ -2107,11 +2111,11 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1251](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1251)
+[lib/std/math.cove:1253](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1253)
 
 ## <a id="impl-Vector-float-for-Vec4f"></a>`impl Vector<float> for Vec4f`
 
-[lib/std/math.cove:1259](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1259)
+[lib/std/math.cove:1261](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1261)
 
 ### <a id="Vec4f.Vector.normalize_fast"></a>`Vec4f::Vector::normalize_fast`
 
@@ -2144,7 +2148,7 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1260](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1260)
+[lib/std/math.cove:1262](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1262)
 
 ### <a id="Vec4f.Vector.sincos"></a>`Vec4f::Vector::sincos`
 
@@ -2164,7 +2168,7 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1264](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1264)
+[lib/std/math.cove:1266](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1266)
 
 ### <a id="Vec4f.Vector.sincos_fast"></a>`Vec4f::Vector::sincos_fast`
 
@@ -2184,11 +2188,11 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1268](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1268)
+[lib/std/math.cove:1270](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1270)
 
 ## <a id="impl-Vector-double-for-Vec4d"></a>`impl Vector<double> for Vec4d`
 
-[lib/std/math.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1274)
+[lib/std/math.cove:1276](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1276)
 
 ### <a id="Vec4d.Vector.normalize_fast"></a>`Vec4d::Vector::normalize_fast`
 
@@ -2221,7 +2225,7 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1275](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1275)
+[lib/std/math.cove:1277](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1277)
 
 ### <a id="Vec4d.Vector.sincos"></a>`Vec4d::Vector::sincos`
 
@@ -2241,7 +2245,7 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1279](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1279)
+[lib/std/math.cove:1281](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1281)
 
 ### <a id="Vec4d.Vector.sincos_fast"></a>`Vec4d::Vector::sincos_fast`
 
@@ -2261,11 +2265,11 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1283](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1283)
+[lib/std/math.cove:1285](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1285)
 
 ## <a id="impl-T-ops.Float-T-3"></a>`impl<T: ops::Float> T<3>`
 
-[lib/std/math.cove:1288](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1288)
+[lib/std/math.cove:1290](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1290)
 
 ### <a id="T-3-.cross"></a>`T<3>::cross`
 
@@ -2286,7 +2290,7 @@ Returns:
 Cost:  
 Three swizzles, two multiplies and a subtraction.
 
-[lib/std/math.cove:1301](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1301)
+[lib/std/math.cove:1303](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1303)
 
 ### <a id="T-3-.translate_all"></a>`T<3>::translate_all`
 
@@ -2308,7 +2312,7 @@ elements as `points`, to work in place, or none of them. Elements past `points.l
 Cost:  
 O(n) in `points.len`: an addition each.
 
-[lib/std/math.cove:1325](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1325)
+[lib/std/math.cove:1327](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1327)
 
 ### <a id="T-3-.scale_all"></a>`T<3>::scale_all`
 
@@ -2330,11 +2334,11 @@ elements as `points`, to work in place, or none of them. Elements past `points.l
 Cost:  
 O(n) in `points.len`: a multiply each.
 
-[lib/std/math.cove:1347](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1347)
+[lib/std/math.cove:1349](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1349)
 
 ## <a id="impl-Vec3f"></a>`impl Vec3f`
 
-[lib/std/math.cove:1356](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1356)
+[lib/std/math.cove:1358](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1358)
 
 ### <a id="Vec3f.normalize_all"></a>`Vec3f::normalize_all`
 
@@ -2355,7 +2359,7 @@ Cost:
 O(n) in `vectors.len`: per eight vectors a square root and three divisions of eight lanes and 13 shuffles; each
 vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:1370](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1370)
+[lib/std/math.cove:1372](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1372)
 
 ### <a id="Vec3f.normalize_all_fast"></a>`Vec3f::normalize_all_fast`
 
@@ -2375,7 +2379,7 @@ Parameters:
 Cost:  
 O(n) in `vectors.len`: as [`normalize_all`](#Vec3f.normalize_all), with a division and three multiplies in place of its three divisions.
 
-[lib/std/math.cove:1386](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1386)
+[lib/std/math.cove:1388](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1388)
 
 ### <a id="Vec3f.length_all"></a>`Vec3f::length_all`
 
@@ -2396,11 +2400,11 @@ Cost:
 O(n) in `vectors.len`: per eight vectors a square root, three multiplies and two adds of eight lanes and eight
 shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:1403](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1403)
+[lib/std/math.cove:1405](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1405)
 
 ## <a id="impl-Vec3d"></a>`impl Vec3d`
 
-[lib/std/math.cove:1408](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1408)
+[lib/std/math.cove:1410](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1410)
 
 ### <a id="Vec3d.normalize_all"></a>`Vec3d::normalize_all`
 
@@ -2421,7 +2425,7 @@ Cost:
 O(n) in `vectors.len`: per four vectors a square root and three divisions of four lanes and 13 shuffles; each
 vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:1422](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1422)
+[lib/std/math.cove:1424](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1424)
 
 ### <a id="Vec3d.normalize_all_fast"></a>`Vec3d::normalize_all_fast`
 
@@ -2441,7 +2445,7 @@ Parameters:
 Cost:  
 O(n) in `vectors.len`: as [`normalize_all`](#Vec3d.normalize_all), with a division and three multiplies in place of its three divisions.
 
-[lib/std/math.cove:1438](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1438)
+[lib/std/math.cove:1440](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1440)
 
 ### <a id="Vec3d.length_all"></a>`Vec3d::length_all`
 
@@ -2462,7 +2466,7 @@ Cost:
 O(n) in `vectors.len`: per four vectors a square root, three multiplies and two adds of four lanes and seven
 shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:1455](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1455)
+[lib/std/math.cove:1457](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1457)
 
 ## <a id="Matrix"></a>`Matrix`
 
@@ -2495,7 +2499,7 @@ T determinant_of<X: math::Matrix<T>, T: ops::Float>(const X *m) {
 
 Impls: [`impl<T: ops::Float> Matrix<T> for T<2,2>`](#impl-T-ops.Float-Matrix-T-for-T-2-2), [`impl<T: ops::Float> Matrix<T> for T<3,3>`](#impl-T-ops.Float-Matrix-T-for-T-3-3), [`impl Matrix<double> for Mat3d`](#impl-Matrix-double-for-Mat3d), [`impl<T: ops::Float> Matrix<T> for T<4,4>`](#impl-T-ops.Float-Matrix-T-for-T-4-4), [`impl Matrix<float> for Mat4f`](#impl-Matrix-float-for-Mat4f), [`impl Matrix<double> for Mat4d`](#impl-Matrix-double-for-Mat4d).
 
-[lib/std/math.cove:1483](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1483)
+[lib/std/math.cove:1485](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1485)
 
 ### <a id="Matrix.transpose"></a>`Matrix::transpose`
 
@@ -2512,7 +2516,7 @@ Returns:
 Cost:  
 Shuffles only: eight for a 4×4 matrix.
 
-[lib/std/math.cove:1493](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1493)
+[lib/std/math.cove:1495](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1495)
 
 ### <a id="Matrix.determinant"></a>`Matrix::determinant`
 
@@ -2531,7 +2535,7 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1506](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1506)
+[lib/std/math.cove:1508](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1508)
 
 ### <a id="Matrix.inverse"></a>`Matrix::inverse`
 
@@ -2549,11 +2553,11 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1518](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1518)
+[lib/std/math.cove:1520](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1520)
 
 ## <a id="impl-T-ops.Float-Matrix-T-for-T-2-2"></a>`impl<T: ops::Float> Matrix<T> for T<2,2>`
 
-[lib/std/math.cove:1521](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1521)
+[lib/std/math.cove:1523](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1523)
 
 ### <a id="T-2-2-.Matrix.transpose"></a>`T<2,2>::Matrix::transpose`
 
@@ -2572,7 +2576,7 @@ Returns:
 Cost:  
 Shuffles only: eight for a 4×4 matrix.
 
-[lib/std/math.cove:1522](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1522)
+[lib/std/math.cove:1524](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1524)
 
 ### <a id="T-2-2-.Matrix.determinant"></a>`T<2,2>::Matrix::determinant`
 
@@ -2593,7 +2597,7 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1528](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1528)
+[lib/std/math.cove:1530](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1530)
 
 ### <a id="T-2-2-.Matrix.inverse"></a>`T<2,2>::Matrix::inverse`
 
@@ -2613,11 +2617,11 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1534](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1534)
+[lib/std/math.cove:1536](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1536)
 
 ## <a id="impl-T-ops.Float-Matrix-T-for-T-3-3"></a>`impl<T: ops::Float> Matrix<T> for T<3,3>`
 
-[lib/std/math.cove:1541](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1541)
+[lib/std/math.cove:1543](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1543)
 
 ### <a id="T-3-3-.Matrix.transpose"></a>`T<3,3>::Matrix::transpose`
 
@@ -2636,7 +2640,7 @@ Returns:
 Cost:  
 Shuffles only: eight for a 4×4 matrix.
 
-[lib/std/math.cove:1542](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1542)
+[lib/std/math.cove:1544](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1544)
 
 ### <a id="T-3-3-.Matrix.determinant"></a>`T<3,3>::Matrix::determinant`
 
@@ -2657,7 +2661,7 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1557](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1557)
+[lib/std/math.cove:1559](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1559)
 
 ### <a id="T-3-3-.Matrix.inverse"></a>`T<3,3>::Matrix::inverse`
 
@@ -2677,11 +2681,11 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1563](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1563)
+[lib/std/math.cove:1565](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1565)
 
 ## <a id="impl-Matrix-double-for-Mat3d"></a>`impl Matrix<double> for Mat3d`
 
-[lib/std/math.cove:1573](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1573)
+[lib/std/math.cove:1575](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1575)
 
 ### <a id="Mat3d.Matrix.inverse"></a>`Mat3d::Matrix::inverse`
 
@@ -2701,11 +2705,11 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1574](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1574)
+[lib/std/math.cove:1576](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1576)
 
 ## <a id="impl-T-ops.Float-Matrix-T-for-T-4-4"></a>`impl<T: ops::Float> Matrix<T> for T<4,4>`
 
-[lib/std/math.cove:1584](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1584)
+[lib/std/math.cove:1586](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1586)
 
 ### <a id="T-4-4-.Matrix.transpose"></a>`T<4,4>::Matrix::transpose`
 
@@ -2724,7 +2728,7 @@ Returns:
 Cost:  
 Shuffles only: eight for a 4×4 matrix.
 
-[lib/std/math.cove:1585](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1585)
+[lib/std/math.cove:1587](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1587)
 
 ### <a id="T-4-4-.Matrix.determinant"></a>`T<4,4>::Matrix::determinant`
 
@@ -2745,7 +2749,7 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1600](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1600)
+[lib/std/math.cove:1602](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1602)
 
 ### <a id="T-4-4-.Matrix.inverse"></a>`T<4,4>::Matrix::inverse`
 
@@ -2765,11 +2769,11 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1611](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1611)
+[lib/std/math.cove:1613](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1613)
 
 ## <a id="impl-Matrix-float-for-Mat4f"></a>`impl Matrix<float> for Mat4f`
 
-[lib/std/math.cove:1617](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1617)
+[lib/std/math.cove:1619](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1619)
 
 ### <a id="Mat4f.Matrix.inverse"></a>`Mat4f::Matrix::inverse`
 
@@ -2789,11 +2793,11 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1618](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1618)
+[lib/std/math.cove:1620](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1620)
 
 ## <a id="impl-Matrix-double-for-Mat4d"></a>`impl Matrix<double> for Mat4d`
 
-[lib/std/math.cove:1624](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1624)
+[lib/std/math.cove:1626](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1626)
 
 ### <a id="Mat4d.Matrix.determinant"></a>`Mat4d::Matrix::determinant`
 
@@ -2814,11 +2818,11 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1625](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1625)
+[lib/std/math.cove:1627](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1627)
 
 ## <a id="impl-T-ops.Float-T-2-2"></a>`impl<T: ops::Float> T<2,2>`
 
-[lib/std/math.cove:1641](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1641)
+[lib/std/math.cove:1643](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1643)
 
 ### <a id="T-2-2-.identity"></a>`T<2,2>::identity`
 
@@ -2835,11 +2839,11 @@ Returns:
 Cost:  
 A constant.
 
-[lib/std/math.cove:1651](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1651)
+[lib/std/math.cove:1653](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1653)
 
 ## <a id="impl-T-ops.Float-T-3-3"></a>`impl<T: ops::Float> T<3,3>`
 
-[lib/std/math.cove:1700](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1700)
+[lib/std/math.cove:1702](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1702)
 
 ### <a id="T-3-3-.identity"></a>`T<3,3>::identity`
 
@@ -2856,7 +2860,7 @@ Returns:
 Cost:  
 A constant.
 
-[lib/std/math.cove:1710](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1710)
+[lib/std/math.cove:1712](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1712)
 
 ### <a id="T-3-3-.load_packed"></a>`T<3,3>::load_packed`
 
@@ -2878,7 +2882,7 @@ Returns:
 Cost:  
 Nine loads into three vectors.
 
-[lib/std/math.cove:1727](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1727)
+[lib/std/math.cove:1729](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1729)
 
 ### <a id="T-3-3-.store_packed"></a>`T<3,3>::store_packed`
 
@@ -2895,7 +2899,7 @@ Parameters:
 Cost:  
 Nine stores.
 
-[lib/std/math.cove:1741](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1741)
+[lib/std/math.cove:1743](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1743)
 
 ### <a id="T-3-3-.to_quat"></a>`T<3,3>::to_quat`
 
@@ -2913,11 +2917,11 @@ nothing.
 Cost:  
 Ten adds or subtractions, three compares, a square root, a division and four multiplies.
 
-[lib/std/math.cove:1759](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1759)
+[lib/std/math.cove:1761](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1761)
 
 ## <a id="impl-Mat3f"></a>`impl Mat3f`
 
-[lib/std/math.cove:1764](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1764)
+[lib/std/math.cove:1766](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1766)
 
 ### <a id="Mat3f.transform_all"></a>`Mat3f::transform_all`
 
@@ -2938,11 +2942,11 @@ Cost:
 O(n) in `vectors.len`: a matrix times a vector each, two at a time with AVX. The loop is a call, in AVX2 where an
 x86-64 processor has it.
 
-[lib/std/math.cove:1778](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1778)
+[lib/std/math.cove:1780](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1780)
 
 ## <a id="impl-Mat3d"></a>`impl Mat3d`
 
-[lib/std/math.cove:1784](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1784)
+[lib/std/math.cove:1786](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1786)
 
 ### <a id="Mat3d.transform_all"></a>`Mat3d::transform_all`
 
@@ -2963,11 +2967,11 @@ Cost:
 O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
 it.
 
-[lib/std/math.cove:1798](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1798)
+[lib/std/math.cove:1800](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1800)
 
 ## <a id="impl-T-ops.Float-T-4-4"></a>`impl<T: ops::Float> T<4,4>`
 
-[lib/std/math.cove:1804](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1804)
+[lib/std/math.cove:1806](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1806)
 
 ### <a id="T-4-4-.identity"></a>`T<4,4>::identity`
 
@@ -2984,7 +2988,7 @@ Returns:
 Cost:  
 A constant.
 
-[lib/std/math.cove:1860](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1860)
+[lib/std/math.cove:1862](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1862)
 
 ### <a id="T-4-4-.translation"></a>`T<4,4>::translation`
 
@@ -3005,7 +3009,7 @@ Returns:
 Cost:  
 Four column stores.
 
-[lib/std/math.cove:1876](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1876)
+[lib/std/math.cove:1878](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1878)
 
 ### <a id="T-4-4-.rotation"></a>`T<4,4>::rotation`
 
@@ -3027,7 +3031,7 @@ Returns:
 Cost:  
 One sine and cosine evaluation of two lanes, as `T<2>`'s `sincos`, and about 12 vector operations.
 
-[lib/std/math.cove:1893](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1893)
+[lib/std/math.cove:1895](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1895)
 
 ### <a id="T-4-4-.scaling"></a>`T<4,4>::scaling`
 
@@ -3048,7 +3052,7 @@ Returns:
 Cost:  
 Four column stores.
 
-[lib/std/math.cove:1917](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1917)
+[lib/std/math.cove:1919](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1919)
 
 ### <a id="T-4-4-.affine"></a>`T<4,4>::affine`
 
@@ -3073,7 +3077,7 @@ Returns:
 Cost:  
 `to_mat4`, three broadcasts, three multiplies and a column of four lanes.
 
-[lib/std/math.cove:1937](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1937)
+[lib/std/math.cove:1939](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1939)
 
 ### <a id="T-4-4-.look_at"></a>`T<4,4>::look_at`
 
@@ -3098,7 +3102,7 @@ Cost:
 Two normalizations, which overlap, two cross products, a 4×4 transpose by shuffles, three multiplies or
 multiply-adds and a subtraction.
 
-[lib/std/math.cove:1959](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1959)
+[lib/std/math.cove:1961](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1961)
 
 ### <a id="T-4-4-.perspective"></a>`T<4,4>::perspective`
 
@@ -3126,7 +3130,7 @@ Cost:
 Three divisions, two of them side by side, and about 22 multiplies, adds and subtractions in `float`, 26 in
 `double`.
 
-[lib/std/math.cove:1989](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1989)
+[lib/std/math.cove:1991](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1991)
 
 ### <a id="T-4-4-.perspective_gl"></a>`T<4,4>::perspective_gl`
 
@@ -3153,7 +3157,7 @@ Cost:
 Three divisions, two of them side by side, and about 24 multiplies, adds and subtractions in `float`, 28 in
 `double`.
 
-[lib/std/math.cove:2016](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2016)
+[lib/std/math.cove:2018](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2018)
 
 ### <a id="T-4-4-.ortho"></a>`T<4,4>::ortho`
 
@@ -3180,7 +3184,7 @@ Returns:
 Cost:  
 Three divisions and about ten adds and multiplies.
 
-[lib/std/math.cove:2044](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2044)
+[lib/std/math.cove:2046](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2046)
 
 ### <a id="T-4-4-.ortho_gl"></a>`T<4,4>::ortho_gl`
 
@@ -3207,7 +3211,7 @@ Returns:
 Cost:  
 Three divisions and about ten adds and multiplies.
 
-[lib/std/math.cove:2071](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2071)
+[lib/std/math.cove:2073](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2073)
 
 ### <a id="T-4-4-.inverse_affine"></a>`T<4,4>::inverse_affine`
 
@@ -3227,7 +3231,7 @@ last row may hold too.
 Cost:  
 About 13 vector multiplies or multiply-adds, nine shuffles and one division.
 
-[lib/std/math.cove:2092](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2092)
+[lib/std/math.cove:2094](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2094)
 
 ### <a id="T-4-4-.inverse_rigid"></a>`T<4,4>::inverse_rigid`
 
@@ -3245,7 +3249,7 @@ Returns:
 Cost:  
 A 4×4 transpose by shuffles, three broadcasts, a multiply, two multiply-adds and a subtraction.
 
-[lib/std/math.cove:2120](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2120)
+[lib/std/math.cove:2122](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2122)
 
 ### <a id="T-4-4-.translate"></a>`T<4,4>::translate`
 
@@ -3267,7 +3271,7 @@ Returns:
 Cost:  
 One matrix-vector product.
 
-[lib/std/math.cove:2142](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2142)
+[lib/std/math.cove:2144](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2144)
 
 ### <a id="T-4-4-.scale"></a>`T<4,4>::scale`
 
@@ -3288,7 +3292,7 @@ Returns:
 Cost:  
 Three vector multiplies.
 
-[lib/std/math.cove:2162](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2162)
+[lib/std/math.cove:2164](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2164)
 
 ### <a id="T-4-4-.to_quat"></a>`T<4,4>::to_quat`
 
@@ -3305,7 +3309,7 @@ Returns:
 Cost:  
 Ten adds or subtractions, three compares, a square root, a division and four multiplies.
 
-[lib/std/math.cove:2177](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2177)
+[lib/std/math.cove:2179](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2179)
 
 ### <a id="T-4-4-.project"></a>`T<4,4>::project`
 
@@ -3328,7 +3332,7 @@ Returns:
 Cost:  
 A matrix-vector product, a division of each lane and two multiply-adds.
 
-[lib/std/math.cove:2195](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2195)
+[lib/std/math.cove:2197](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2197)
 
 ### <a id="T-4-4-.project_gl"></a>`T<4,4>::project_gl`
 
@@ -3351,7 +3355,7 @@ Returns:
 Cost:  
 A matrix-vector product, a division of each lane and three multiply-adds.
 
-[lib/std/math.cove:2217](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2217)
+[lib/std/math.cove:2219](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2219)
 
 ### <a id="T-4-4-.unproject"></a>`T<4,4>::unproject`
 
@@ -3374,7 +3378,7 @@ Returns:
 Cost:  
 Two multiply-adds and a division, a matrix-vector product and a division of each lane.
 
-[lib/std/math.cove:2239](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2239)
+[lib/std/math.cove:2241](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2241)
 
 ### <a id="T-4-4-.unproject_gl"></a>`T<4,4>::unproject_gl`
 
@@ -3397,11 +3401,11 @@ Returns:
 Cost:  
 Three multiply-adds and a division, a matrix-vector product and a division of each lane.
 
-[lib/std/math.cove:2260](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2260)
+[lib/std/math.cove:2262](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2262)
 
 ## <a id="impl-Mat4f"></a>`impl Mat4f`
 
-[lib/std/math.cove:2268](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2268)
+[lib/std/math.cove:2270](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2270)
 
 ### <a id="Mat4f.affine_all"></a>`Mat4f::affine_all`
 
@@ -3425,7 +3429,7 @@ Cost:
 O(n) in `translations.len`: an [`affine`](#T-4-4-.affine) each, two at a time with AVX. The loop is a call, in AVX2 where an x86-64
 processor has it.
 
-[lib/std/math.cove:2284](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2284)
+[lib/std/math.cove:2286](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2286)
 
 ### <a id="Mat4f.transform_points"></a>`Mat4f::transform_points`
 
@@ -3447,7 +3451,7 @@ Cost:
 O(n) in `points.len`: a 3×3 matrix times a vector and an addition each, two at a time with AVX. The loop is a
 call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:2306](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2306)
+[lib/std/math.cove:2308](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2308)
 
 ### <a id="Mat4f.transform_all"></a>`Mat4f::transform_all`
 
@@ -3469,7 +3473,7 @@ Cost:
 O(n) in `vectors.len`: a matrix times a vector each, two at a time with AVX. The loop is a call, in AVX2 where an
 x86-64 processor has it.
 
-[lib/std/math.cove:2325](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2325)
+[lib/std/math.cove:2327](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2327)
 
 ### <a id="Mat4f.transform_matrices"></a>`Mat4f::transform_matrices`
 
@@ -3492,11 +3496,11 @@ Cost:
 O(n) in `matrices.len`: a 4×4 matrix product each, two columns at a time with AVX. The loop is a call, in AVX2
 where an x86-64 processor has it.
 
-[lib/std/math.cove:2344](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2344)
+[lib/std/math.cove:2346](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2346)
 
 ## <a id="impl-Mat4d"></a>`impl Mat4d`
 
-[lib/std/math.cove:2352](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2352)
+[lib/std/math.cove:2354](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2354)
 
 ### <a id="Mat4d.inverse_rigid"></a>`Mat4d::inverse_rigid`
 
@@ -3514,7 +3518,7 @@ Returns:
 Cost:  
 A 3×3 transpose by shuffles, a matrix-vector product and a negation.
 
-[lib/std/math.cove:2406](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2406)
+[lib/std/math.cove:2408](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2408)
 
 ### <a id="Mat4d.affine_all"></a>`Mat4d::affine_all`
 
@@ -3537,7 +3541,7 @@ not overlap the inputs. Elements past `translations.len` keep their values.
 Cost:  
 O(n) in `translations.len`: an [`affine`](#T-4-4-.affine) each. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:2428](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2428)
+[lib/std/math.cove:2430](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2430)
 
 ### <a id="Mat4d.transform_points"></a>`Mat4d::transform_points`
 
@@ -3559,7 +3563,7 @@ Cost:
 O(n) in `points.len`: a 3×3 matrix times a vector and an addition each. The loop is a call, in AVX2 where an
 x86-64 processor has it.
 
-[lib/std/math.cove:2450](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2450)
+[lib/std/math.cove:2452](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2452)
 
 ### <a id="Mat4d.transform_all"></a>`Mat4d::transform_all`
 
@@ -3581,7 +3585,7 @@ Cost:
 O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
 it.
 
-[lib/std/math.cove:2469](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2469)
+[lib/std/math.cove:2471](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2471)
 
 ### <a id="Mat4d.transform_matrices"></a>`Mat4d::transform_matrices`
 
@@ -3603,7 +3607,7 @@ same elements as `matrices`, to work in place, or none of them; this matrix may 
 Cost:  
 O(n) in `matrices.len`: a 4×4 matrix product each. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:2487](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2487)
+[lib/std/math.cove:2489](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2489)
 
 ## <a id="Quat"></a>`Quat`
 
@@ -3621,7 +3625,7 @@ Fields:
 
 Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl Quatd`](#impl-Quatd), [`impl<T: ops::Float> ops::Mul for Quat<T>`](#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd).
 
-[lib/std/math.cove:2500](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2500)
+[lib/std/math.cove:2502](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2502)
 
 ### <a id="Quat.v"></a>`Quat.v`
 
@@ -3631,7 +3635,7 @@ T<4> v
 
 (x, y, z, w); public, so a quaternion uploads or swizzles as its vector
 
-[lib/std/math.cove:2501](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2501)
+[lib/std/math.cove:2503](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2503)
 
 ## <a id="Quatf"></a>`Quatf`
 
@@ -3643,7 +3647,7 @@ the quaternion of floats, in one Vec4f
 
 Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf).
 
-[lib/std/math.cove:2504](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2504)
+[lib/std/math.cove:2506](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2506)
 
 ## <a id="Quatd"></a>`Quatd`
 
@@ -3655,11 +3659,11 @@ the quaternion of doubles, in one Vec4d
 
 Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatd`](#impl-Quatd), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd).
 
-[lib/std/math.cove:2505](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2505)
+[lib/std/math.cove:2507](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2507)
 
 ## <a id="impl-T-ops.Float-Quat-T"></a>`impl<T: ops::Float> Quat<T>`
 
-[lib/std/math.cove:2507](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2507)
+[lib/std/math.cove:2509](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2509)
 
 ### <a id="Quat.identity"></a>`Quat::identity`
 
@@ -3676,7 +3680,7 @@ Returns:
 Cost:  
 A constant.
 
-[lib/std/math.cove:2517](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2517)
+[lib/std/math.cove:2519](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2519)
 
 ### <a id="Quat.from_axis_angle"></a>`Quat::from_axis_angle`
 
@@ -3698,7 +3702,7 @@ Returns:
 Cost:  
 One sine and cosine evaluation of two lanes, as `T<2>`'s `sincos`, and a multiply.
 
-[lib/std/math.cove:2534](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2534)
+[lib/std/math.cove:2536](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2536)
 
 ### <a id="Quat.rotate"></a>`Quat::rotate`
 
@@ -3720,7 +3724,7 @@ Returns:
 Cost:  
 Two cross products, two multiplies and two adds.
 
-[lib/std/math.cove:2554](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2554)
+[lib/std/math.cove:2556](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2556)
 
 ### <a id="Quat.conjugate"></a>`Quat::conjugate`
 
@@ -3737,7 +3741,7 @@ Returns:
 Cost:  
 One XOR.
 
-[lib/std/math.cove:2576](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2576)
+[lib/std/math.cove:2578](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2578)
 
 ### <a id="Quat.inverse"></a>`Quat::inverse`
 
@@ -3754,7 +3758,7 @@ Returns:
 Cost:  
 A dot product, an XOR and a division of each lane.
 
-[lib/std/math.cove:2591](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2591)
+[lib/std/math.cove:2593](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2593)
 
 ### <a id="Quat.normalize"></a>`Quat::normalize`
 
@@ -3771,7 +3775,7 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:2604](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2604)
+[lib/std/math.cove:2606](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2606)
 
 ### <a id="Quat.dot"></a>`Quat::dot`
 
@@ -3792,7 +3796,7 @@ Returns:
 Cost:  
 Four multiplies and three adds.
 
-[lib/std/math.cove:2620](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2620)
+[lib/std/math.cove:2622](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2622)
 
 ### <a id="Quat.nlerp"></a>`Quat::nlerp`
 
@@ -3815,7 +3819,7 @@ Returns:
 Cost:  
 Two dot products, a square root and about four vector operations.
 
-[lib/std/math.cove:2638](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2638)
+[lib/std/math.cove:2640](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2640)
 
 ### <a id="Quat.slerp"></a>`Quat::slerp`
 
@@ -3840,7 +3844,7 @@ Cost:
 A dot product, a degree-7 arc cosine and a square root of two lanes in `double`, one two-lane sine evaluation
 and two multiply-adds of `T<4>`.
 
-[lib/std/math.cove:2664](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2664)
+[lib/std/math.cove:2666](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2666)
 
 ### <a id="Quat.slerp_fast"></a>`Quat::slerp_fast`
 
@@ -3867,7 +3871,7 @@ A dot product, eight multiply-add steps on two lanes and two vector multiply-add
 
 See: David Eberly, "A Fast and Accurate Estimate for SLERP".
 
-[lib/std/math.cove:2720](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2720)
+[lib/std/math.cove:2722](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2722)
 
 ### <a id="Quat.to_mat3"></a>`Quat::to_mat3`
 
@@ -3884,7 +3888,7 @@ Returns:
 Cost:  
 [`to_mat4`](#Quat.to_mat4)'s, less its fourth column.
 
-[lib/std/math.cove:2753](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2753)
+[lib/std/math.cove:2755](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2755)
 
 ### <a id="Quat.to_mat4"></a>`Quat::to_mat4`
 
@@ -3901,11 +3905,11 @@ Returns:
 Cost:  
 Four products, four adds or subtractions and 11 shuffles or swizzles.
 
-[lib/std/math.cove:2768](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2768)
+[lib/std/math.cove:2770](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2770)
 
 ## <a id="impl-Quatf"></a>`impl Quatf`
 
-[lib/std/math.cove:2789](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2789)
+[lib/std/math.cove:2791](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2791)
 
 ### <a id="Quatf.conjugate"></a>`Quatf::conjugate`
 
@@ -3922,7 +3926,7 @@ Returns:
 Cost:  
 One XOR.
 
-[lib/std/math.cove:2799](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2799)
+[lib/std/math.cove:2801](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2801)
 
 ### <a id="Quatf.rotate_all"></a>`Quatf::rotate_all`
 
@@ -3943,11 +3947,11 @@ elements as `points`, to work in place, or none of them. Elements past `points.l
 Cost:  
 O(n) in `points.len`: a [`to_mat3`](#Quat.to_mat3), then what [`Mat3f`](types/matrix.md#Mat3f)'s `transform_all` costs.
 
-[lib/std/math.cove:2818](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2818)
+[lib/std/math.cove:2820](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2820)
 
 ## <a id="impl-Quatd"></a>`impl Quatd`
 
-[lib/std/math.cove:2823](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2823)
+[lib/std/math.cove:2825](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2825)
 
 ### <a id="Quatd.conjugate"></a>`Quatd::conjugate`
 
@@ -3964,7 +3968,7 @@ Returns:
 Cost:  
 One XOR.
 
-[lib/std/math.cove:2833](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2833)
+[lib/std/math.cove:2835](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2835)
 
 ### <a id="Quatd.slerp"></a>`Quatd::slerp`
 
@@ -3989,7 +3993,7 @@ Cost:
 A dot product, C's `acos`, whose cost the C library decides, a square root and a division, one sine evaluation
 for two angles, as `Vector<double>`'s `sin`, and two multiply-adds of [`Vec4d`](types/vector.md#Vec4d).
 
-[lib/std/math.cove:2855](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2855)
+[lib/std/math.cove:2857](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2857)
 
 ### <a id="Quatd.slerp_fast"></a>`Quatd::slerp_fast`
 
@@ -4011,7 +4015,7 @@ Returns:
 Cost:  
 A dot product, eight multiply-add steps on two lanes and two vector multiply-adds.
 
-[lib/std/math.cove:2892](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2892)
+[lib/std/math.cove:2894](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2894)
 
 ### <a id="Quatd.rotate_all"></a>`Quatd::rotate_all`
 
@@ -4032,11 +4036,11 @@ elements as `points`, to work in place, or none of them. Elements past `points.l
 Cost:  
 O(n) in `points.len`: a [`to_mat3`](#Quat.to_mat3), then what [`Mat3d`](types/matrix.md#Mat3d)'s `transform_all` costs.
 
-[lib/std/math.cove:2929](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2929)
+[lib/std/math.cove:2931](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2931)
 
 ## <a id="impl-T-ops.Float-ops.Mul-for-Quat-T"></a>`impl<T: ops::Float> ops::Mul for Quat<T>`
 
-[lib/std/math.cove:2934](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2934)
+[lib/std/math.cove:2936](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2936)
 
 ### <a id="Quat.Mul.mul"></a>`Quat::Mul::mul`
 
@@ -4066,11 +4070,11 @@ The impl's function, whose cost the impl decides. `*` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
 
-[lib/std/math.cove:2941](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2941)
+[lib/std/math.cove:2943](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2943)
 
 ## <a id="impl-ops.Mul-for-Quatf"></a>`impl ops::Mul for Quatf`
 
-[lib/std/math.cove:2953](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2953)
+[lib/std/math.cove:2955](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2955)
 
 ### <a id="Quatf.Mul.mul"></a>`Quatf::Mul::mul`
 
@@ -4100,11 +4104,11 @@ The impl's function, whose cost the impl decides. `*` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
 
-[lib/std/math.cove:2960](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2960)
+[lib/std/math.cove:2962](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2962)
 
 ## <a id="impl-ops.Mul-for-Quatd"></a>`impl ops::Mul for Quatd`
 
-[lib/std/math.cove:2972](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2972)
+[lib/std/math.cove:2974](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2974)
 
 ### <a id="Quatd.Mul.mul"></a>`Quatd::Mul::mul`
 
@@ -4134,4 +4138,4 @@ The impl's function, whose cost the impl decides. `*` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
 
-[lib/std/math.cove:2979](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2979)
+[lib/std/math.cove:2981](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2981)

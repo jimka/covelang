@@ -760,6 +760,24 @@ static List<int> zero_to_three() {
     test::equal<size_t>(e.len(), 0);
     test::check(e.data() == nullptr);
 
+    // An empty slice, whose data is null, into a list with room left and into a full one: nothing moves or grows.
+    List<int> roomy = zero_to_three();
+    test::succeeded(roomy.reserve(8));
+    const int *roomy_data = roomy.data();
+    test::succeeded(roomy.extend((Slice<const int>){}));
+    test::equal<size_t>(roomy.len(), 4);
+    test::equal<size_t>(roomy.capacity(), 8);
+    test::check(roomy.data() == roomy_data);
+    roomy.free();
+
+    List<int> full = zero_to_three();    // its length equals its capacity
+    const int *full_data = full.data();
+    test::succeeded(full.extend((Slice<const int>){}));
+    test::equal<size_t>(full.len(), 4);
+    test::equal<size_t>(full.capacity(), 4);
+    test::check(full.data() == full_data);
+    full.free();
+
     List<int> v = zero_to_three();
     test::succeeded(v.extend(v.as_slice()));
     const int doubled[] = { 0, 1, 2, 3, 0, 1, 2, 3 };
@@ -852,6 +870,11 @@ static List<int> zero_to_three() {
     test::check(holds(s.as_slice(), inline_four, 4));
     test::check(points_into(s.data(), &s, sizeof(s)));
     test::equal<size_t>(s.capacity(), 4);
+
+    test::succeeded(s.extend((Slice<const int>){}));    // an empty slice into the full inline list: it stays inline
+    test::equal<size_t>(s.len(), 4);
+    test::equal<size_t>(s.capacity(), 4);
+    test::check(points_into(s.data(), &s, sizeof(s)));
 
     test::succeeded(s.extend(s.as_slice()));    // its own inline elements, found again on the heap
     const int doubled[] = { 0, 1, 2, 3, 0, 1, 2, 3 };

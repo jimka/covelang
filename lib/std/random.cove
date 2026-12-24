@@ -209,12 +209,16 @@ impl Rng {
         uint8_t *bytes = dest;
         Rng r = *self;    // a local copy, which the byte stores cannot alias, so the state stays in registers
 
-        // Each word's bytes in memory order, little-endian on every target std builds for.
-        while (len >= 8) {
+        // Each word's bytes in memory order, little-endian on every target std builds for. The loop runs to an end
+        // pointer rather than counting len down, so that it advances one register per word.
+        // dest may be null when len is 0, and C23 leaves null + 0 undefined; clang folds the select into the add.
+        uint8_t *end = len < 8 ? bytes : bytes + (len & ~(size_t)7);    // the end of the whole words
+        len &= 7;                                                       // the tail's 0 to 7 bytes, after end
+
+        while (bytes != end) {
             uint64_t word = r.bits();
             memcpy(bytes, &word, 8);
             bytes += 8;
-            len -= 8;
         }
 
         if (len > 0) {

@@ -231,9 +231,12 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   9,619 ns and a median of 9,659 before, 9,620 and 9,683 after, and about 10,700 ns both at the default flags.
 - Some rows of `make bench-compare` stay below parity. Most come from the contenders' calls computed several at once,
   which a batch benchmark rewards and one call does not get, such as cglm's look-at and `Mat3` inverse, glm's
-  determinants, `Mat3d` inverse and `Vec3` and `Vec3d` normalize, glam's look-at in `double` and `Quatd` product, and
-  the `Vec3d` cross of both. Two are choices: `Vec3d` normalize at the default flags, from std's second SSE2 division
-  (decision 31), and `Mat3d` inverse, which keeps its form (decision 32).
+  determinants, `Mat3d` inverse and `Vec3` and `Vec3d` normalize, glam's look-at in `double`, `Quatd` product and,
+  since the run of 2026-12-24, `Vec3d` normalize, and the `Vec3d` cross of both. Two are choices: `Vec3d` normalize at
+  the default flags, from std's second SSE2 division (decision 31), and `Mat3d` inverse, which keeps its form
+  (decision 32). In that run glam's `Mat4d` inverse, inverse affine and determinant and `Mat3d` inverse also fell below
+  parity at default flags, 30 to 42% faster than on 2026-12-20 with their source and std's figures unchanged; the
+  cause is not measured.
 - A whole-array function's abort on a short array names a line of `lib/std/math.cove`, not the caller's. Only
   `std::slice`'s methods report the caller's line, through a mechanism of the compiler that serves that module alone.
 - Some whole-array rows of `make bench-compare` are behind where both sides have the same instructions. In SSE2

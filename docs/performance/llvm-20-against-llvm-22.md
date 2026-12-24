@@ -36,10 +36,10 @@ std on clang 22 against clang 20, the `std` and `std clang 22` columns, and `-O3
   not the compiler. 100,000 pushes at the back of a `Deque` take 30 to 33% more on clang 22 with `x86-64-v3`, and 29
   to 33% more at `-O3` at default flags; each agrees within 3% in the other flag set. `SegmentedList`'s walk takes 31
   to 33% less on clang 22 and at `-O3` at default flags, and the same build took 33 to 34% less in its second run.
-- One flag set only, at default flags: on clang 22, `List`'s extend takes 11 to 12% longer (1,371.14 ns against
-  1,231.93 beside `Vec`), where the same build moved by 6 to 7% the other way, and `Builder::printf` written through
-  a `FileWriter` 9 to 15% longer, where the same build moved by up to 8%. With `x86-64-v3` both take 3 to 11% less
-  on clang 22.
+- One flag set only, at default flags: on clang 22, `Builder::printf` written through a `FileWriter` takes 9 to 15%
+  longer, where the same build moved by up to 8%. With `x86-64-v3` it takes 3 to 11% less on clang 22. `List`'s
+  extend, whose rows come from the run of 2026-12-24, agrees within 4% on clang 22 in both flag sets (1,122.10 ns
+  against 1,098.77 beside `Vec` at default flags).
 - One flag set only, with `x86-64-v3`: on clang 22, `BitSet`'s test of 1M random integers takes 5 to 11% less
   (371,261.00 ns against 415,550.59 beside `bit-set`), the deque's random reads 7% less and `SegmentedList::at` 12 to
   28% less (1.29 ns against 1.78 beside `std::deque`), while `OrderedMap`'s put takes 8 to 15% longer. At default
@@ -49,8 +49,9 @@ std on clang 22 against clang 20, the `std` and `std clang 22` columns, and `-O3
   12% longer; at default flags, parsing doubles takes 5 to 7% longer and `printf` over 1,000 lines 5 to 7% longer. The
   same build moved within 4% there.
 - Elsewhere a single row may differ by more than its spread while the other rows of its work do not. On clang 22
-  at default flags, `list insert, remove 1000 ints` took 10% longer beside `std::vector` (44.45 ns against 40.41) and
-  was level beside `Vec` (40.00 against 39.98). Such a row shows one pair's run, not a build.
+  at default flags, in the run of 2026-12-10, `list insert, remove 1000 ints` took 10% longer beside `std::vector`
+  (44.45 ns against 40.41) and was level beside `Vec` (40.00 against 39.98). The run of 2026-12-24, which the table
+  now holds for those rows, reads both pairs level. Such a row shows one pair's run, not a build.
 
 Rust on LLVM 20 against LLVM 22, the `Contender` and `Rust LLVM 20` columns. A row isolates the compiler only where its
 library source is the same in both releases. The crates are the same source on both toolchains, from `Cargo.lock`; the
@@ -87,11 +88,11 @@ standard library's sources, diffed between the two releases' `rust-src`:
   slower with `x86-64-v3`.
 - Of the rows whose source changed, one is slower on 1.89 in both sets: `VecDeque`'s random reads (0.68 ns against 0.65
   to 0.66 at default flags, 0.69 against 0.64 to 0.66 with `x86-64-v3`). At default flags only, `BinaryHeap`'s hold of
-  1,000 pairs is 10% slower on 1.89, while `BTreeMap`'s walk is 10% faster (15.17 ms against 16.77 to 17.31). With
+  1,000 pairs is 10% slower on 1.89, while `BTreeMap`'s walk is 10% faster (15.17 ms against 16.77 to 17.31), and so is
+  `Vec`'s `extend_from_slice` in the run of 2026-12-24, by 11% (920.52 ns against 1,037.87 to 1,105.52). With
   `x86-64-v3` only, `BinaryHeap`'s pushes and pops of records are 11% slower on 1.89 and the `HashMap` misses with
-  foldhash 6%, while `Vec`'s `extend_from_slice` is 10% faster (944.53 ns against 1,050.00 to 1,160.65). The other
-  rows whose source changed agree within 4% of the archive's range in both sets, but for those of the next bullet.
-  These differences belong to the library and the compiler together.
+  foldhash 6%. The other rows whose source changed agree within 4% of the archive's range in both sets, but for those of
+  the next bullet. These differences belong to the library and the compiler together.
 - Some rows move as much between runs of the same archive as between the toolchains, so they say nothing about LLVM.
   `str::from_utf8` takes one of two levels from run to run: on the ASCII text it took 1,683.43 ns in the `-O2` run at
   default flags and 872.52 and 863.12 in the other two, 863.75, 868.95 and 1,703.29 with `x86-64-v3`, and 856.04 and
