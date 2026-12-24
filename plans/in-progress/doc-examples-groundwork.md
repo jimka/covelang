@@ -87,7 +87,7 @@ The seven group plans link here. Each gives only its worklist, its hazards and i
 ### Order of work
 
 1. Branch from the tip of `feature/doc-examples-groundwork`, or from the tip of the previous phase.
-2. Take one module at a time. Add it to `EXAMPLE_MODULES`, one line, sorted. From then on `api/examples` and `api-docs` fail until the module has all its examples. The names still without an example are then printed by
+2. Take one module at a time. Add it to `EXAMPLE_MODULES`, one line, sorted. From then on `api/examples` and `api-docs` fail until the module has all its examples; a missing example of a hidden name fails only `api/posix-gnu`. The names still without an example are then printed by
 
     ```sh
     export PKG_CONFIG_PATH=$PWD/build/simdutf/lib/pkgconfig    # where make simdutf put it
@@ -153,11 +153,12 @@ The check proves the code, not the comments. Five comments of the keyword exampl
 
 1. what an `assert` of the same example tests;
 2. what the function's own doc comment, the spec, C23, POSIX or the Linux manual page named in its `See:` promises;
-3. what a value stands for in the example's situation.
+3. what a value or a piece of the example's own code stands for in its situation.
 
 | Comment | Allowed? |
 | --- | --- |
 | `// a slope of 10 at 30 degrees` | yes, 3 |
+| `// other work goes here, while the child runs` | yes, 3 |
 | `// fmax would answer 2.25` | yes, 2: C23 says that `fmax` ignores a NaN |
 | `// children are reported in the order they end` | no: `waitpid` promises no order |
 | `// compiles to one shift` | no: nothing says so for every build |
@@ -308,6 +309,43 @@ elif example_project "$work/examples" &&
 - **Examples for C types, constants and `errno` codes,** by the user's decision.
 - **A check of the comments' truth.** It needs a reader; the review above is that reader.
 - **A way to check only some modules' examples.** One run of the whole check takes at most a minute.
+
+## Implementation Notes
+
+Deviations, each open to the user's review:
+
+- **`ppoll`'s example is a program that shows the signal mask,** not a wait of 1 ms with no descriptors. The mask is what sets `ppoll` apart from `poll`: a blocked signal that arrives just before the wait ends it. The `struct timespec` stands in it too, as the limit. `lib/std/posix/poll.cove` therefore gains 54 lines against 45.
+- **Removed lines:** 19 of `gen_api.py` against 15, 21 of `tests/run.sh` against 20. Lines changed in place count as removed.
+- **`example_faults` applies `NO_EXAMPLE`,** not `doc_faults`. Its two callers pass the declaration's `<module>::<heading>`, so the rule stands once.
+- **`-Wno-error=deprecated-declarations` holds for `api/word-examples` too,** as both modes share `example_project`.
+- **Two sentences of "How a group plan is carried out" are corrected** after the review, as seven plans follow them. A comment may also say what the example's own code stands for, as comments of the pilot in `std::os` and `std::mem` do. And a hidden name without an example fails only `api/posix-gnu`.
+- **clang's warning about a deprecated function shows only in a failing run or a build by hand.** "Still printed" in the plan is not true of a run that passes, whose output `tests/run.sh` drops.
+
+The review had no blocking finding. Three of its remarks are left as they are:
+
+- An entry of `NO_EXAMPLE` whose declaration is gone is reported by nothing.
+- A `gnu` project whose examples are all `Example (not run):` would hold no test, on which `cove test` fails. `ppoll`'s runs, so this does not happen.
+- For a test file with both `[[test]]` and `[[bench]]`, the label fault does not say which label is right: it is `Example:`.
+
+For the group plans, found while working:
+
+- An example of a statement that hides every name is numbered from 1 again in `gnu`. The place that a failure names is right all the same; go by it, not by the number.
+- `api/examples` stops at the first of its two projects that fails, so a fault in `gnu` shows only once the first project passes.
+- A layout fault in any module of `lib/` stops `api/examples` before it builds anything.
+- The default index hides the same 92 names, and `-D_GNU_SOURCE` declares them all, for x86-64, AArch64 and RISC-V 64. This was read with `--target=`, on glibc 2.39.
+
+The cases tried by hand, each undone, with what `make test ONLY='api/examples'` printed:
+
+| Case | Printed |
+| --- | --- |
+| `ppoll`'s last `assert` compares with 2 | `FAIL examples_test::run_1 (164 ms): Aborted`, `source/example_1.cove:27: example: assertion failed: stopping == 2`, `example_1 is the example of lib/std/posix/poll.cove:125` |
+| An example that calls `sigblock` | `ok   api/examples (19.0 s)`; the same project built by hand prints clang's `1 warning generated.` and passes, and without the new flag stops at `error: 'sigblock' is deprecated` |
+| An example on `getumask` | `lib/std/posix/stat.cove:493: getumask: has an example, but NO_EXAMPLE lists it` |
+| The same, its entry taken out of `NO_EXAMPLE` | ``undefined reference to `getumask'`` and `example_2 is the example of lib/std/posix/stat.cove:480` |
+
+The comment review read the 5 comments of the two new examples and changed none.
+
+**Measured** on 24 cores with a load of about 3, by `make test FRESH=1 ONLY='api/examples'`: the check takes 18.1 s, 33 s of processor time for the whole call, and MemAvailable drops by about 610 MB, with 94 examples that run in the two projects.
 
 ## Notes
 
