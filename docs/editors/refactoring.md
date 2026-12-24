@@ -97,7 +97,7 @@ static void helper(Point *p, int *total) {
 }
 ```
 
-The new function is `static`, so only its file sees it. It returns `void` unless later code uses a variable that the statements declare ([below](#variables-that-later-code-uses)). It goes after the line of the enclosing function's `}` and a blank line, at that function's indentation, its statements one step of the editor's indentation further in. Every variable and parameter of the enclosing function that the statements name and do not declare becomes a parameter of the same name, in the order of their declarations, declared as it is written, typedef names, qualifiers and function pointer declarators kept, without `static`, `register` or another storage class. Only a number or a pointer can go by value, and only when it is an ordinary local or parameter that the statements do not assign, increment or decrement, whose address the enclosing function never takes, also by calling a method on it, which receives its address as `self` ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)), and that it never passes to a C macro, which may do either. Every other one goes by pointer: a struct, union, enum, array or vector, a `static`, `extern`, `thread_local` or `volatile` variable, whose copy could miss a change made through a member, an alias or another call, and the numbers and pointers that fail the rule. An array goes by a pointer to the array, as `char (*buf)[16]`, so that `sizeof buf` keeps giving its size. A parameter declared as an array is a pointer already, to its first element, so it goes by a pointer to that pointer: `int m[][2]` becomes `int (**m)[2]`. The call passes `&name` for these and each of their uses becomes `(*name)`. In the example `total` is assigned and `p` is a struct, so both go by pointer.
+The new function is `static`, so only its file sees it. It returns `void` unless later code uses a variable that the statements declare ([below](#variables-that-later-code-uses)). It goes after the line of the enclosing function's `}` and a blank line, at that function's indentation, its statements one step of the editor's indentation further in. Every variable and parameter of the enclosing function that the statements name and do not declare becomes a parameter of the same name, in the order of their declarations, declared as it is written, typedef names, qualifiers and function pointer declarators kept, without `static`, `register` or another storage class, `alignas(…)` and `[[inline]]`, and with `const` for `constexpr`. Only a number or a pointer can go by value, and only when it is an ordinary local or parameter that the statements do not assign, increment or decrement, whose address the enclosing function never takes, also by calling a method on it, which receives its address as `self` ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)), and that it never passes to a C macro, which may do either. Every other one goes by pointer: a struct, union, enum, array or vector, a `static`, `extern`, `thread_local` or `volatile` variable, whose copy could miss a change made through a member, an alias or another call, and the numbers and pointers that fail the rule. An array goes by a pointer to the array, as `char (*buf)[16]`, so that `sizeof buf` keeps giving its size. A parameter declared as an array is a pointer already, to its first element, so it goes by a pointer to that pointer: `int m[][2]` becomes `int (**m)[2]`. The call passes `&name` for these and each of their uses becomes `(*name)`. In the example `total` is assigned and `p` is a struct, so both go by pointer.
 
 Blanks and comments around the selection do not count, but it must start at a statement and end with one, all in one block. The extension refuses, with a message saying why:
 
@@ -144,7 +144,7 @@ static (int, int, int) helper(int base) {
 
 A single variable is a plain return value: selecting only `int w = base * 2;` gives `int w = helper(base);` and `static int helper(int base)`. Each variable keeps its declaration at the call, without its initializer. The return type leaves out the variable's own `const`, `volatile` or `restrict`.
 
-Some names cannot be returned. The extension refuses them and says why:
+Some names cannot be returned:
 
 - a variable declared with `auto` and no type: write its type first;
 - an enum constant, a typedef or a function declared in the block;
@@ -152,13 +152,50 @@ Some names cannot be returned. The extension refuses them and says why:
 - an array, also one whose type is a typedef;
 - a variable declared without an initializer, as `int x;`, which the function might return without a value;
 - a variable whose declaration defines its type, as `struct { int x; } s = { 1 };`;
-- a variable whose declaration has an attribute, `[[inline]]` included, or `alignas`.
+- a variable whose declaration has an attribute other than `[[inline]]`, or `alignas`.
 
-For all but the first, declare the variable before the statements you select. It then becomes a parameter.
+When such a variable, or one whose address the statements store, is declared at the start of the selection, its declaration stays where it is, and only the statements after it move. The variable then becomes a parameter. Here everything from `char buf` to the loop's end is selected, and `c` holds the address of `buf`:
+
+```cove
+int main() {
+    char buf[4] = "abc";
+    List<int> xs = {};
+    for (char *c = buf; *c != 0; c++) {
+        (void)xs.push(*c);
+    }
+    return (int)xs.len();
+}
+```
+
+`buf` stays, and the rest moves:
+
+```cove
+int main() {
+    char buf[4] = "abc";
+    List<int> xs = helper(&buf);
+    return (int)xs.len();
+}
+
+static List<int> helper(char (*buf)[4]) {
+    List<int> xs = {};
+    for (char *c = (*buf); *c != 0; c++) {
+        (void)xs.push(*c);
+    }
+    return xs;
+}
+```
+
+Every statement up to that declaration stays too, and so do the comments before the first statement that moves. This works only when all the statements that stay declare variables, none of them defines a type, and at least one statement is left to move, which may not be one like `[[inline]] x = f(1);`, an attribute before a statement that declares nothing.
+
+Otherwise the extension refuses and says why. What to do depends on the name:
+
+- For a variable declared with `auto`, write its type.
+- For any other variable, declare it before the statements you select. It then becomes a parameter.
+- An enum constant, a typedef, a function declared in the block and a type that a declaration defines cannot be passed, so the new function may not name them. Declare them outside the function, or before the selection when the selected statements do not name them.
 
 A returned variable is a copy, and the original ends when the new function returns. An address of the original would then be invalid. The extension therefore looks for each place that takes the address of a returned variable. When a returned variable's type can hold an address, as a pointer's or a struct's can, it looks for the addresses of the statements' other variables and compound literals too, but not of those in a block inside the statements:
 
-- A stored address is refused. Selecting `int x = 1; int *p = &x;` with `x` or `p` used later gives `The selection keeps the address of 'x', which would end when the new function returns; declare it before the selection.` Any use outside a call counts as storing it, a comparison and a loop variable that walks an array included.
+- A stored address is refused, unless the variable's declaration can stay before the call, as `buf`'s does above. Selecting `n++; int x = 1; int *p = &x;` with `x` or `p` used later gives `The selection keeps the address of 'x', which would end when the new function returns; declare it before the selection.` Any use outside a call counts as storing it, a comparison and a loop variable that walks an array included.
 - An address passed to a call is allowed, as in `f(&x)`, or in `xs.push(1)`, which passes the address of `xs` as `self`. The extension cannot tell whether the function keeps it. After the edit a notification names the variable: `The new function returns copies. If a call in it keeps the address of 'xs', that address is invalid once the function returns.` Most functions, `push` among them, keep no such address, and there is then nothing to do.
 
 ### Checks before the edit

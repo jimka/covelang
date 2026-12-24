@@ -431,12 +431,13 @@ Cove reads the modules once and keeps the result in the C headers' cache directo
 
 `cove check --extract <kind>:<begin>:<end>:<file>` answers one question for an editor's Extract variable and Extract function ([editors](../editors/refactoring.md#extracting-a-variable)): can bytes `<begin>` to `<end>` of `<file>` become a variable, and where does its declaration go, or become a function, and what does it need? `<kind>` is `variable` or `function`; the offsets count bytes from 0 in the text the check reads, the `--unsaved` text included; `<file>` is absolute, or relative to the project directory in a project and to the current directory for a single file, as for `--unsaved`, and comes last, so that it may hold `:`. The check runs as usual, its diagnostics on stderr and its exit status the check's, and once name resolution has finished without an error it prints the answer on stdout instead of anything else; `--extract` with `--index` is an error, and so is a request of another form.
 
-The answer is lines of tab-separated fields: a `refuse` line alone, a `variable` line alone, or a `function` line, then a `param` line per parameter and a `result` line per returned variable, each in the order of their declarations, then a `passed` line per object whose address a call gets, then a `use` line per use of a `pointer` parameter, in the order of the text:
+The answer is lines of tab-separated fields: a `refuse` line alone, a `variable` line alone, or a `function` line, then a `kept` line when declarations at the selection's start stay before the call, then a `param` line per parameter and a `result` line per returned variable, each in the order of their declarations, then a `passed` line per object whose address a call gets, then a `use` line per use of a `pointer` parameter, in the order of the text:
 
 | Line | Fields |
 |---|---|
 | `variable` | the byte offset of the statement the declaration goes before |
 | `function` | the byte offsets of the enclosing function's first token; of its `}`; of the first statement selected; of the item after the last one, or of the block's `}` |
+| `kept` | the byte offset of the first statement that moves, when the selected ones before it stay; the lines after this one describe only the statements that move |
 | `param` | the name of a variable or parameter the statements name and do not declare; `value` or `pointer`; its declaration as a parameter |
 | `result` | the name of a variable the statements declare and later code uses; its declaration without its initializer; its type before the name; its type after the name |
 | `passed` | an object of the statements whose address a call in them gets, as a message names it: `'xs'` or `a compound literal`; each once |
@@ -462,6 +463,17 @@ param|base|value|int base
 result|w|int w|int |
 result|h|const int h|int |
 result|pad|int pad|int |
+```
+
+For the array `buf` there, whose declaration stays, with made-up offsets:
+
+```text
+function|29|190|46|163
+kept|71
+param|buf|pointer|char (*buf)[4]
+result|xs|List<int> xs|List<int> |
+passed|'xs'
+use|108|buf
 ```
 
 The refusals are messages meant to be shown, not a list to match: [editors](../editors/refactoring.md#extracting-a-variable) and [Extracting a function](../editors/refactoring.md#extracting-a-function) say what each covers. A file the build does not load gets `refuse` with `cove does not load <file> in this build.`
