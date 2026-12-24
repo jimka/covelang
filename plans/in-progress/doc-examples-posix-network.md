@@ -125,3 +125,40 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 - Changes to std's behaviour, and changes to other sections of a doc comment.
 - Changes to documents other than this plan: `doc-examples-required` updates them once.
 - Examples for the modules' C types, constants and trait impls, which need none.
+
+## Implementation Notes
+
+Deviations, each open to the user's review:
+
+- **Five more names do not run:** `netdb::setnetgrent`, `getnetgrent`, `getnetgrent_r`, `endnetgrent` and `innetgr`. The plan's list does not name them. Their doc comments say that they may ask NIS servers over the network, and Debian's and Ubuntu's `/etc/nsswitch.conf` names `nis` for netgroups. So 26 examples do not run, not 21.
+- **The examples add 4,301 lines** to `lib/std`, against 4,200: 20.4 lines each. `git diff --patience --numstat` counts them, and no removed line. What is left to cut is the clean-up and the tests of results, which the conventions ask for.
+- **`socket::bind`'s example makes a Unix socket** in the working directory, since a path is what `bind` alone creates. It unlinks the path only where its own `bind` succeeded, which fails on a path that exists.
+- **`signal::siginterrupt`'s example reads the flag back with `sigaction`,** instead of interrupting a call: a signal that arrives in the middle of a wait needs a timer or a second process.
+- **`signal::sigstack`'s example only reads the stack,** as the call takes no size to set one safely.
+- **Every example that signals a child** first tests with `if` that there is one, since a release build drops `assert`, and `kill(-1)` signals every process of the user.
+
+Findings, each left as it is, for the user to decide:
+
+- **`in::inet6_rth_segments`:** its doc comment says that it counts the addresses in the header. glibc 2.39 counts the room that `inet6_rth_init` was given: 3 for a new header with room for 3 and no address. The example fills the header first.
+- **`in::inet6_option_next`:** its doc comment says that it skips padding, and that `*tptrp` is null after the last option. glibc 2.39 gives each padding option (types 0 and 1) as an option, and leaves `*tptrp` as it was at the end. The example looks for its option's type, and asserts nothing about the pointer.
+- **`signal::sigqueue`:** its doc comment says that two signals sent before the first is delivered arrive as two. On Linux that holds for the real-time signals only: of two `SIGUSR1` sent with the values 7 and 8, the first alone arrives. The example uses `SIGRTMIN`.
+- **`IN6ADDR_LOOPBACK_INIT` as the initializer of a `struct in6_addr`** compiles, with a warning that Cove cannot tell the type of the operand, which `-Werror` turns into an error. The examples use `in6addr_loopback`.
+- **`char control[CMSG_SPACE(sizeof(int))]`,** the usual way to size such a buffer in C, gets a warning too, as Cove does not evaluate the macro call. The examples name the length with an enum constant, as the warning advises.
+- **`NO_EXAMPLE` got no new name.**
+- **Five examples of earlier plans call `kill(child, SIGKILL)` behind `assert(child >= 0)` alone:** `std::posix::wait::waitpid`, two of `std::posix::mman` and two of `std::posix::unistd`. In a release build a failed `fork` turns that into `kill(-1, SIGKILL)`. This plan does not change them.
+
+All examples were also run eight times in a row, once built with `--release`, and once under `strace`: the only addresses were 127.0.0.1, `control.sock` and the socket of `nscd`, and every signal went to the example's own process, its child or its child's own group.
+
+The comment review read the 342 comment lines of the examples, those that do not run and the six module examples included, and changed 5. The audit read them all again, and its fixes changed 2 and added 2; there are 344 now.
+
+The first audit round had two blocking findings, both fixed in the examples:
+
+- A comment in `inet6_opt_find` and in `inet6_opt_next` gave the header 4 bytes of padding; it holds 6.
+- `sockatmark` waited for a connection, and `sendto` for a datagram, before they tested the call that brings it. A machine whose loopback interface is down left them waiting. These two now test the call before the wait, and so do `recvfrom`, `shutdown`, `socketpair` and `pthread_kill`.
+
+Of its other remarks, three are fixed: `sigwaitinfo` no longer relies on an inherited action of `SIGCHLD`, the child of `socketpair` closes the parent's end, and the `inet6_option_` examples test `calloc` before they use its memory. Two are left as they are:
+
+- In a release build, `waitpid` after a failed `posix_spawn` or `fork` would wait for any child of the group. The pilot has the same shape, and no signal is sent.
+- `killpg` would leave its paused child running if `setpgid` failed on it.
+
+The second round had no blocking finding. It found that `kill` and `killpg` would wait for ever where the program inherited an ignored or blocked `SIGTERM`; they now send `SIGKILL`. A few examples test other results wrongly under an unusual inherited state, as `waitpid` gives no status where `SIGCHLD` is ignored; they are left as they are.
