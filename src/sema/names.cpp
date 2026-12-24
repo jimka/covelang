@@ -172,6 +172,8 @@ void report_unknown(const Program &program, const Module &module, const NameFind
             note(path.loc(), "the C compiler knows '" + name + "' as a function of the C library that \"" +
                                  header->second + "\" declares: write 'import c \"" + header->second +
                                  "\";' (spec 2.4)");
+        } else {
+            offer_function(program, module, path.segments[0], nullptr);
         }
     } else if (answer == CAnswer::Builtin && finding.as_type) {
         error(path.loc(), "'" + name + "' is not a type (spec 2.4)");

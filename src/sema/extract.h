@@ -4,8 +4,10 @@
 
 #pragma once
 
+#include <optional>
 #include <ostream>
 #include <string>
+#include <utility>
 
 #include "program.h"
 
@@ -19,5 +21,17 @@ namespace cove {
  * @returns false after reporting a malformed request.
  */
 bool write_extract(const Program &program, const std::string &request, std::ostream &out);
+
+/**
+ * The function definition, at file scope or in an impl, whose body holds bytes `begin` to `end`, with its impl, null
+ * at file scope; nulls when there is none, or its body did not parse.
+ */
+std::pair<Decl *, const ImplDecl *> enclosing_function(const Module &module, uint32_t begin, uint32_t end);
+
+/**
+ * The type of the variable or parameter `ref`, or what the function `ref` returns, as declared, its own qualifiers
+ * aside, around a tab for a name; none for text that means nothing outside the function around it.
+ */
+std::optional<std::string> declared_around(const SourceFile &file, const LocalRef &ref);
 
 } // namespace cove

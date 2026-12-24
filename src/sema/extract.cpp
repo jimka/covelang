@@ -215,17 +215,15 @@ template <typename F> void for_roots(const Stmt *stmt, F &&f) {
     }
 }
 
-/**
- * The function definition, at file scope or in an impl, whose body holds bytes `begin` to `end`, with its impl, null
- * at file scope; nulls when there is none, or its body did not parse.
- */
-std::pair<const Decl *, const ImplDecl *> enclosing_function(const Module &module, uint32_t begin, uint32_t end) {
+} // namespace
+
+std::pair<Decl *, const ImplDecl *> enclosing_function(const Module &module, uint32_t begin, uint32_t end) {
     for (DeclGroup *group : module.ast.items) {
         const ImplDecl *impl = group->kind == GroupKind::Impl ? group->impl : nullptr;
         std::vector<DeclGroup *> items = impl != nullptr ? impl->items : std::vector<DeclGroup *>{group};
 
         for (const DeclGroup *item : items) {
-            for (const Decl *decl : item->decls) {
+            for (Decl *decl : item->decls) {
                 if (decl->body != nullptr && decl->body->loc.offset < begin && end <= decl->body->end_loc.offset) {
                     return {decl, impl};
                 }
@@ -235,6 +233,8 @@ std::pair<const Decl *, const ImplDecl *> enclosing_function(const Module &modul
 
     return {};
 }
+
+namespace {
 
 /** The first name under `e` that names a variable `group` declares, as `n` in `int n = f(n);`; else empty. */
 std::string_view own_declared_name(const Expr *e, const DeclGroup &group) {
@@ -352,10 +352,10 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
 }
 
 /** The storage-class keywords that a parameter's declaration leaves out; for `constexpr` it has `const`. */
-constexpr std::array<std::string_view, 4> STORAGE_WORDS = {"static", "extern", "auto", "thread_local"};
+constexpr std::array<std::string_view, 5> STORAGE_WORDS = {"static", "extern", "auto", "thread_local", "inline"};
 
 /** The qualifiers that a variable's return type leaves out where they are the variable's own. */
-constexpr std::array<std::string_view, 3> QUALIFIER_WORDS = {"const", "volatile", "restrict"};
+constexpr std::array<std::string_view, 4> QUALIFIER_WORDS = {"const", "volatile", "restrict", "atomic"};
 
 /** The storage classes that give an object a lifetime other than its block's. */
 constexpr uint8_t LASTING_STORAGE = STORAGE_STATIC | STORAGE_EXTERN | STORAGE_THREAD_LOCAL;
@@ -484,8 +484,9 @@ std::string_view project_macro(const Module &module, const std::string &root, ui
  * the adjustment makes a pointer, `const` for `constexpr`, and no other storage-class keyword, `alignas(…)` or
  * `[[inline]]`, which no parameter takes.
  *
- * @param returned - give the type of the result `local` instead: a tab in place of its name, and none of its own
- * qualifiers, those directly before the name and, but in a pointer's declarator, those before any other word.
+ * @param returned - give the type of `local`, or what it returns, instead: a tab in place of its name, no attribute,
+ * and none of its own qualifiers, those directly before the name and, but in a pointer's declarator, those before any
+ * other word.
  */
 std::string parameter_text(const SourceFile &file, const Local &local, bool returned = false) {
     Lexer lexer(file, local.first);
@@ -494,7 +495,10 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
     int name_depth = -1;  // an adjusted array parameter's name's depth, until the first `[` after it not deeper
     int dropping = -1;    // the depth of that `[`, or of what `alignas` or `[[inline]]` opens, until its end
     bool alignment = false;  // whether the token before is `alignas`
-    bool pointee = returned && local.ref.decl->type->kind == TypeKind::Pointer;  // the first qualifiers' owner
+    std::string_view attribute = returned ? "[[" : "[[inline]]";  // the start of an attribute left out
+    const Type *type = local.ref.decl != nullptr ? local.ref.decl->type : local.ref.param->type;
+    // The first qualifiers' owner.
+    bool pointee = returned && (type->kind == TypeKind::Function ? type->base : type)->kind == TypeKind::Pointer;
     std::string name(local.name);
     std::string text;
     size_t unqualified = 0;     // the length of `text` after its last word that is no qualifier
@@ -508,10 +512,11 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
         }
 
         bool opens = (name_depth >= 0 && token.is("[") && depth <= name_depth) || (alignment && token.is("(")) ||
-                     (depth == 0 && std::string_view(file.text).substr(token.loc.offset).starts_with("[[inline]]"));
+                     (depth == 0 && std::string_view(file.text).substr(token.loc.offset).starts_with(attribute));
         alignment = token.is("alignas");
         bool qualifier = returned && contains(QUALIFIER_WORDS, token.text);
         bool dropped = opens || alignment || dropping >= 0 || (qualifier && text.empty() && !pointee) ||
+                       (returned && token.is("constexpr")) ||
                        (token.kind == TokenKind::Keyword && contains(STORAGE_WORDS, token.text));
         dropping = opens ? depth : (dropping >= 0 && closing && depth == dropping + 1 ? -1 : dropping);
         name_depth = opens ? -1 : name_depth;
@@ -958,7 +963,38 @@ bool read_offset(const std::string &request, size_t from, size_t to, uint32_t &o
     return error == std::errc() && stop == request.data() + to;
 }
 
+/** Whether `type`, as written, is the same type outside its function and impl; no for an array, as one decays. */
+bool means_same_outside(const Type *type) {
+    const NamePath &name = type->name;
+
+    if (type->kind > TypeKind::Tag) {  // `auto` and `typeof` mean nothing there
+        return (type->kind == TypeKind::Pointer || type->kind == TypeKind::Function) &&
+               means_same_outside(type->base) && std::ranges::all_of(type->params, means_same_outside, &Param::type);
+    }
+
+    return name.local == LocalRef{} && (name.segments.empty() || name.segments.front().name != "Self") &&
+           std::ranges::all_of(name.type_args, means_same_outside);
+}
+
 } // namespace
+
+std::optional<std::string> declared_around(const SourceFile &file, const LocalRef &ref) {
+    const Decl *decl = ref.decl;
+    const Type *type = decl != nullptr ? decl->type : ref.param != nullptr ? ref.param->type : nullptr;
+    const Loc *first = decl != nullptr ? &decl->group->loc : type != nullptr ? &ref.param->loc : nullptr;
+    const Type *own = type != nullptr && type->kind == TypeKind::Function ? type->base : type;
+
+    // The text of a function that returns a function pointer goes on after its parameters.
+    if (own == nullptr || first->file == nullptr || !means_same_outside(own) ||
+        (own != type && is_derived(under_pointers(own)->kind))) {
+        return std::nullopt;
+    }
+
+    const Ident &name = decl != nullptr ? decl->name : ref.param->name;
+    std::string text = parameter_text(file, {ref, name.name, first->offset, name.loc.offset, {}, {}, {}, {}}, true);
+
+    return text.substr(0, own != type ? text.find('\t') + 1 : std::string::npos);
+}
 
 bool write_extract(const Program &program, const std::string &request, std::ostream &out) {
     size_t kind_end = request.find(':');

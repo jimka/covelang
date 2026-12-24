@@ -1952,7 +1952,10 @@ const SemType *Checker::call_type(Expr *expr) {
     for (Expr *arg : expr->args) {
         MacroRole::Kind role = arg->macro_role.kind;
 
-        if (role == MacroRole::Value || (role == MacroRole::Type && arg->kind != ExprKind::Name)) {
+        // Nothing that nothing declares is a macro.
+        bool undeclared = role == MacroRole::Unknown && c_answer(named->name) == CAnswer::Unknown;
+
+        if (role == MacroRole::Value || undeclared || (role == MacroRole::Type && arg->kind != ExprKind::Name)) {
             const Expr *outer = std::exchange(_macro_argument, macro != nullptr && macro->function_like ? arg : nullptr);
             check_expr(arg);
             _macro_argument = outer;
@@ -2836,6 +2839,7 @@ void Checker::report_member_lookup(const Ident &member, const SemType *target, c
 
         if (found.function == nullptr) {
             suggest_member(member, target, use);
+            offer_function(_program, *_module, member, target);
         }
     } else if (found.outcome == MemberLookup::Outcome::Ambiguous) {
         report_ambiguous_traits(member, record, found, access);

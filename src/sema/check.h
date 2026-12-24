@@ -44,4 +44,10 @@ using EnumTypeAnswers = std::function<EnumAnswer(const EnumQuestion &)>;
  */
 bool check_types(Program &program, const EnumTypeAnswers &underlying_type);
 
+/**
+ * The qualifiers of the object `expr` designates, with those of each object it is a member, element or column of,
+ * which C gives the member or element too (C23 6.5.3.4, 6.7.4); the object a pointer points to is its pointee.
+ */
+uint8_t object_quals(const Expr *expr);
+
 } // namespace cove

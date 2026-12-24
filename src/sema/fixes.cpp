@@ -321,6 +321,177 @@ Edit impl_edit(const ImplDecl &impl, const std::string &functions) {
     return {.at = impl.end_loc, .text = (open ? "" : "\n") + functions};
 }
 
+/** Whether `e` is a pointer or array into a const object or a literal, which its type may leave out. */
+bool points_to_const(const Expr *e) {
+    e = strip_parens(e);
+
+    if (is_unknown(e->sem) || (e->sem->kind != SemKind::Pointer && e->sem->kind != SemKind::Array)) {
+        return false;
+    }
+
+    bool address = e->kind == ExprKind::Unary && e->op == "&";
+
+    if (const Expr *object = address ? e->lhs : e; address || e->sem->kind == SemKind::Array) {
+        return object->kind == ExprKind::StringLiteral || (object_quals(object) & QUAL_CONST) != 0;
+    }
+
+    return (e->kind == ExprKind::Binary || e->kind == ExprKind::Conditional) &&
+           (points_to_const(e->lhs) || points_to_const(e->rhs));
+}
+
+/** Whether `type` holds a type parameter, or a type declared in a function. */
+bool is_local(const SemType *type) {
+    const TagDecl *def = type->kind == SemKind::Tag && type->tag->sym == nullptr ? type->tag->def : nullptr;
+
+    return type->kind == SemKind::Param || (def != nullptr && def->typedef_sym == nullptr) ||
+           std::ranges::any_of(type_parts(type), is_local);
+}
+
+/** The type of the parameter that argument `written` of `call` goes to; null where Cove does not know it. */
+const SemType *parameter_type(const Expr &call, size_t written) {
+    const SemType *callee = call.lhs->sem;
+    const SemType *type = callee != nullptr && callee->kind == SemKind::Pointer ? callee->base : callee;
+    bool receiver = strip_parens(call.lhs)->kind == ExprKind::Member &&
+                    (call.method != nullptr || call.bound_trait != nullptr);
+    size_t at = call.argument_position(written) + (receiver ? 1 : 0);
+
+    return type != nullptr && type->kind == SemKind::Function && at < type->params.size() ? type->params[at] : nullptr;
+}
+
+/** Writes the function that `call` calls, from its arguments and what the code around it does with its result. */
+struct FunctionWriter : DeclarationWriter {
+    const Expr *call = nullptr;
+    Decl *function = nullptr;  // the one around the call
+
+    /** `type` around a tab for a name, as the declaration `ref` names writes it, if it names one. */
+    std::optional<std::string> text_around(const LocalRef &ref, const SemType *type) {
+        bool told = !is_unknown(type) && !is_local(type);
+        std::optional<std::string> declared = told ? declared_around(*module.file, ref) : std::nullopt;
+
+        return told && !declared ? tabbed(type_text(type)) : declared;
+    }
+
+    /** `text`, a type, with a tab in its name's place. */
+    static std::optional<std::string> tabbed(const std::optional<std::string> &text) {
+        return text ? std::optional(*text + (text->ends_with('*') ? "\t" : " \t")) : text;
+    }
+
+    /** The return type, around a tab for the name, of a function whose result `targets` take; none for an array. */
+    std::optional<std::string> stored_in(const std::vector<std::pair<LocalRef, const SemType *>> &targets) {
+        std::string list;
+
+        for (const auto &[ref, type] : targets) {
+            auto text = !is_unknown(type) && type->kind == SemKind::Array ? std::nullopt : text_around(ref, type);
+            text = text && text->ends_with('\t') ? text : std::nullopt;  // no function pointer's `(*name)(int)`
+
+            if (!text || targets.size() == 1) {
+                return text;
+            }
+
+            list += (list.empty() ? "(" : ", ") + text->substr(0, text->find_last_not_of(" \t") + 1);
+        }
+
+        return list + ") \t";
+    }
+
+    /** Whether `e` is the call, parentheses aside. */
+    bool is_call(const Expr *e) const {
+        return e != nullptr && strip_parens(e) == call;
+    }
+
+    /** What the statement `stmt` stores the call's result in, the variables it declares. */
+    std::vector<std::pair<LocalRef, const SemType *>> stores(const Stmt &stmt) const {
+        std::vector<std::pair<LocalRef, const SemType *>> targets;
+        // The initializer of a static, thread_local or constexpr object can call nothing.
+        bool single = stmt.decl != nullptr && (stmt.decl->storage & ~STORAGE_AUTO) == 0 &&
+                      !stmt.decl->decls.empty() && stmt.decl->decls.front()->init != nullptr &&
+                      is_call(stmt.decl->decls.front()->init->expr);
+
+        for (const DeclGroup *group : single ? std::vector{stmt.decl} : stmt.elements) {
+            Decl *decl = group != nullptr ? group->decls.front() : nullptr;  // null for `_`
+            targets.emplace_back(LocalRef{.decl = decl}, decl != nullptr ? decl->sem : nullptr);
+        }
+
+        return targets;
+    }
+
+    /** The return type, around a tab for the name; none where the code around the call does not tell it. */
+    std::optional<std::string> result() {
+        for (const Stmt &stmt : module.ast.all<Stmt>()) {
+            bool here = is_call(stmt.expr);
+
+            if (auto targets = stores(stmt); !targets.empty() && (here || stmt.elements.empty())) {
+                return stored_in(targets);
+            }
+
+            // `a, b = f();`, whose function returns a list, is not told.
+            if (here || (stmt.kind == StmtKind::Expr && stmt.expr->kind == ExprKind::Comma &&
+                         is_call(stmt.expr->rhs->rhs))) {
+                return stmt.kind == StmtKind::Return ? text_around({.decl = function}, function->sem->base)
+                       : stmt.kind >= StmtKind::If && stmt.kind <= StmtKind::For ? std::optional("bool \t")
+                       : here && stmt.kind == StmtKind::Expr                     ? std::optional("void \t")
+                                                                                 : std::nullopt;
+            }
+        }
+
+        for (const Expr &e : module.ast.all<Expr>()) {
+            auto arg = std::ranges::find_if(e.args, [&](const Expr *each) { return is_call(each); });
+
+            if (e.op == "=" && is_call(e.rhs)) {
+                return stored_in({{strip_parens(e.lhs)->name.local, e.lhs->sem}});
+            }
+
+            if ((e.op == "!" || e.op == "&&" || e.op == "||") && (is_call(e.lhs) || is_call(e.rhs))) {
+                return "bool \t";
+            }
+
+            if (e.kind == ExprKind::Call && arg != e.args.end()) {
+                return text_around({}, parameter_type(e, static_cast<size_t>(arg - e.args.begin())));
+            }
+        }
+
+        return std::nullopt;
+    }
+
+    /** The parameters, one per argument, named after the variable, the member or the method called there. */
+    std::optional<std::string> parameters() {
+        std::string list;
+        std::set<std::string> names;
+
+        for (const Expr *arg : call->args) {
+            const Expr *value = strip_parens(arg);
+            const Expr *named = value->kind == ExprKind::Call ? strip_parens(value->lhs) : value;
+            const LocalRef &local = named->name.local;
+            bool variable = (local.decl != nullptr || local.param != nullptr) && named->name.segments[0].name != "self";
+            bool member = named->kind == ExprKind::Member && !replacing_macro(program, module, named->member, false);
+            std::string base = member ? named->member.name : variable ? named->name.segments[0].name : "value";
+            std::string name = base;
+
+            // Not a name of the file's either, as `node` in `node *node, node *next` would hide the type.
+            for (int n = 2; find_unqualified(module.scope, name) != nullptr || !names.insert(name).second; n++) {
+                name = base + std::to_string(n);
+            }
+
+            // An enum's constant, whose type is `int` (C23 6.7.3.3), is passed as the enum.
+            const Enumerator *constant = value->name.sym != nullptr ? value->name.sym->enumerator : nullptr;
+            const Symbol *owner = constant != nullptr ? constant->owner->name.sym : nullptr;
+            std::optional<std::string> text = owner != nullptr ? tabbed(name_of(*owner))
+                                                               : text_around(value->name.local, value->sem);
+
+            bool adds_const = points_to_const(value) && (value->sem->base->quals & QUAL_CONST) == 0;
+
+            if (!text || is_void(value->sem) || (adds_const && value->sem->base->kind == SemKind::Pointer)) {
+                return std::nullopt;
+            }
+
+            list += (list.empty() ? "" : ", ") + std::string(adds_const ? "const " : "") +
+                    text->replace(text->find('\t'), 1, name);
+        }
+
+        return list;
+    }
+};
+
 } // namespace
 
 bool is_misspelling(std::string_view written, std::string_view meant) {
@@ -561,6 +732,62 @@ void offer_missing_functions(const Program &program, const ImplInfo &impl, const
         writer.edits.push_back(impl_edit(block, *text));
         offer(*impl.module, "Add the missing functions of '" + impl.trait->name + "'", writer.edits);
     }
+}
+
+void offer_function(const Program &program, const Module &module, const Ident &callee, const SemType *owner) {
+    const TagInfo *tag = owner != nullptr && owner->kind == SemKind::Tag ? owner->tag : nullptr;
+    bool own = tag != nullptr && tag->kind == TagKind::Struct && tag->sym != nullptr && tag->sym->module == &module &&
+               tag->type_args.empty() && (owner->quals & QUAL_VOLATILE) == 0;  // no method is volatile
+
+    // No Cove name has `__` (spec 3.6).
+    if (!fixes_enabled() || (owner != nullptr && !own) || callee.name.find("__") != std::string::npos) {
+        return;
+    }
+
+    auto calls = [&](const Expr &e) {
+        const Expr *called = e.kind == ExprKind::Call ? strip_parens(e.lhs) : &e;
+        const Loc &name = owner != nullptr ? called->member.loc : called->loc;
+
+        return called != &e && name.offset == callee.loc.offset && e.arg_names.empty() && !e.forwards_va &&
+               called->op != "->" && !called->null_safe && called->name.type_args.empty();
+    };
+    auto call = std::ranges::find_if(module.ast.all<Expr>(), calls);
+    Decl *function = enclosing_function(module, callee.loc.offset, end_of(callee)).first;
+
+    if (call == module.ast.all<Expr>().end() || function == nullptr) {
+        return;
+    }
+
+    FunctionWriter writer{{.program = program, .module = module}, &*call, function};
+    std::optional<std::string> result = writer.result();
+    std::optional<std::string> parameters = writer.parameters();
+
+    if (!result || !parameters) {
+        return;
+    }
+
+    result->replace(result->find('\t'), 1, callee.name + "(" + *parameters + ")");
+
+    if (owner == nullptr) {
+        // An exported function that other modules copy names no static one (spec 7.5, 8.4).
+        bool copied = function->sym != nullptr && !function->sym->is_static &&
+                      (function->sym->is_generic() || function->group->is_inline);
+        *result = (copied ? "" : "static ") + *result + " {\n    " + STUB + "\n}";
+        writer.edits.push_back(declaration_edit(module, callee.loc, *result));
+    } else {
+        const Expr *object = strip_parens(call->lhs)->lhs;  // a const one's members are const too
+        uint8_t quals = owner->quals | (object->sem->kind == SemKind::Tag ? object_quals(object) : 0);
+        *result = "    " + *result + ((quals & QUAL_CONST) != 0 ? " const" : "") + " {\n        " + STUB + "\n    }\n";
+        auto block = std::ranges::find_if(module.ast.items, [&](const DeclGroup *item) {
+            return item->impl != nullptr && !item->impl->is_trait_impl() && item->impl->target.sym == tag->sym;
+        });
+        std::string added = "impl " + tag->sym->name + " {\n" + *result + "}";
+        writer.edits.push_back(block != module.ast.items.end() ? impl_edit(*(*block)->impl, *result)
+                                                               : declaration_edit(module, callee.loc, added));
+    }
+
+    offer(module, (owner == nullptr ? "Create the function '" : "Create the method '") + callee.name + "'",
+          writer.edits);
 }
 
 void offer_impl(const Program &program, const Module &module, const Loc &loc, const SemType *type, const Symbol &trait,

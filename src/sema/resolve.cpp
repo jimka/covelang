@@ -1907,6 +1907,16 @@ private:
                                                  .as_type = false,
                                                  .problem = NameProblem::UntoldArgument,
                                                  .callee = callee});
+
+                // Bound for the case that nothing declares the callee, whose own error then stands for what is wrong.
+                size_t findings = _module.name_findings.size();
+                std::vector<PostponedDiagnostic> dropped;
+                Loc end = loc_at(*_module.file, static_cast<uint32_t>(_module.file->text.size()));
+                Postponement all{.into = &dropped, .from = loc_at(*_module.file, 0), .to = end};
+                Postponement outer = postpone_diagnostics(all);
+                resolve_expr(arg);
+                postpone_diagnostics(outer);
+                _module.name_findings.resize(findings);
             }
             break;
         }

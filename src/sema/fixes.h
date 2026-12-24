@@ -94,6 +94,9 @@ void error_out_of_scope(const Module &module, const Loc &loc, const std::string 
 /** Offer the functions `missing` from the trait impl `impl`, with bodies that trap, if its file can declare them. */
 void offer_missing_functions(const Program &program, const ImplInfo &impl, const std::vector<const Decl *> &missing);
 
+/** Offer a function `callee`, the name of nothing, before the declaration that calls it, if its types can be told. */
+void offer_function(const Program &program, const Module &module, const Ident &callee, const SemType *owner);
+
 /** Offer an impl of `trait` with `trait_args` for `type`, which has none, above the declaration at `loc`. */
 void offer_impl(const Program &program, const Module &module, const Loc &loc, const SemType *type, const Symbol &trait,
                 const std::vector<const SemType *> &trait_args);
