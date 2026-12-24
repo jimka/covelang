@@ -88,6 +88,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::mem",
     "std::os",
     "std::pool",
+    "std::posix::poll",
     "std::posix::wait",
 )
 # The declarations that no example can show, each as `<module>::<heading>`, and why.
