@@ -6,7 +6,7 @@
 // SipHash against their references' vectors.
 import std::hash;
 import std::sort;
-import std::string { Str, String, Error };
+import std::string { Str, String, Error, INLINE_CAPACITY };
 import std::types;
 import std::test;
 import std::bench;
@@ -111,6 +111,49 @@ static uint64_t through_bound<T: hash::Hash>(const T *key, uint64_t seed) { retu
 
     test::equal<uint64_t>(z.hash(0), e.hash(0));
     test::equal<uint64_t>(z.hash(0), 0x3841F612376721AD);
+}
+
+// A String's hash reads an inline string's bytes from its words, a second implementation of Str's: every length up to
+// 40 and both layouts, and stale bytes after an inline length, hash as the view does.
+[[test]] void a_string_hashes_as_its_view_at_every_length() {
+    static const uint64_t seeds[] = { 0, 1, 0x0123456789ABCDEF, UINT64_MAX };
+    const unsigned char *b = fill_bytes();
+
+    for (size_t len = 0; len <= 40; len++) {
+        Str view = { (const char *)b, len };
+        String from, Error error = String::from(view);    // inline up to INLINE_CAPACITY bytes, on the heap above
+        test::succeeded(error);
+        String heap = {};
+        test::succeeded(heap.reserve(INLINE_CAPACITY + 1));    // the heap layout at every length
+        test::succeeded(heap.append(view));
+        String cut = {};
+
+        if (len <= INLINE_CAPACITY) {
+            // Bytes other than the view's after the length, which the hash must not read.
+            for (size_t i = 0; i < INLINE_CAPACITY; i++) {
+                test::succeeded(cut.append_byte(i < len ? (char)b[i] : (char)(0xA5 ^ i)));
+            }
+
+            cut.set_len(len);
+        }
+
+        for (size_t k = 0; k < sizeof(seeds) / sizeof(seeds[0]); k++) {
+            uint64_t want = view.hash(seeds[k]);
+            test::checkf(from.hash(seeds[k]) == want, "length %zu, seed %#llx: String::from", len,
+                         (unsigned long long)seeds[k]);
+            test::checkf(heap.hash(seeds[k]) == want, "length %zu, seed %#llx: heap layout", len,
+                         (unsigned long long)seeds[k]);
+
+            if (len <= INLINE_CAPACITY) {
+                test::checkf(cut.hash(seeds[k]) == want, "length %zu, seed %#llx: inline, cut by set_len", len,
+                             (unsigned long long)seeds[k]);
+            }
+        }
+
+        from.free();
+        heap.free();
+        cut.free();
+    }
 }
 
 /** The values a `Str` of `fill_bytes()`'s first `size` bytes hashes to under seed 0 and under 0x0123456789ABCDEF. */

@@ -455,6 +455,67 @@ inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
     return _rapid_finish(a, b, seed, size);
 }
 
+/**
+ * The seed of foldhash's string paths: `seed ^ FOLD_LOW` rotated right by the length, so equal reads of different
+ * lengths differ. A static `rotate_left` is out of reach of the header copies that call it (spec 7.5). Internal to
+ * `Str`'s and `String`'s hashes and `_fold_long`.
+ *
+ * Parameters:
+ * - `seed`: the hash's seed.
+ * - `len`: the length of the bytes hashed; the mask keeps the shifts below 64, at length 0 too.
+ *
+ * Returns:
+ * - `uint64_t`: the rotated seed.
+ *
+ * Cost:
+ * An XOR, two shifts, two ANDs, a subtract and an OR, which clang compiles to a rotate.
+ */
+inline uint64_t _fold_seed(uint64_t seed, size_t len) {
+    uint64_t s = seed ^ FOLD_LOW;
+
+    return s >> (len & 63) | s << ((64 - len) & 63);
+}
+
+/**
+ * The last step of foldhash's path up to 16 bytes: one folded multiply of the two reads, then the top 16 bits xored
+ * into the low 16. Internal to `Str`'s and `String`'s hashes.
+ *
+ * Parameters:
+ * - `a`: the first read.
+ * - `b`: the second read.
+ * - `s`: the seed from `_fold_seed`.
+ *
+ * Returns:
+ * - `uint64_t`: the hash.
+ *
+ * Cost:
+ * Two XORs, a folded multiply, a shift and an XOR.
+ */
+inline uint64_t _fold_short(uint64_t a, uint64_t b, uint64_t s) {
+    uint64_t h = folded_multiply(a ^ RAPID_MIX, b ^ s);
+
+    return h ^ h >> 48;
+}
+
+/**
+ * The 64 bits of two words side by side that start at a given bit. Internal to `String`'s hash, which takes a read that
+ * spans two of its words from them.
+ *
+ * Parameters:
+ * - `low`: the low word.
+ * - `high`: the high word.
+ * - `bits`: the first bit, from 0 to 64.
+ *
+ * Returns:
+ * - `uint64_t`: bits `bits` to `bits + 63` of `high:low`.
+ *
+ * Cost:
+ * A 128-bit shift: a double shift and a select on x86-64.
+ */
+inline uint64_t _funnel(uint64_t low, uint64_t high, unsigned bits) {
+    return (uint64_t)(((uint128_t)high << 64 | low) >> bits);
+}
+
 // foldhash's string hash, ported from foldhash 0.2.0 (github.com/orlp/foldhash) and altered: written in Cove, with
 // std's constants; up to 16 bytes it reads as rapidhash does under 4 bytes, xors RAPID_MIX into the first operand and
 // the seed, xored with FOLD_LOW and rotated by the length, into the second; both paths end with a last xor-shift. Its
@@ -498,8 +559,7 @@ uint64_t _fold_long(const void *data, size_t size, uint64_t seed) {
 
     const unsigned char *p = data;
     size_t len = size;
-    uint64_t s = seed ^ FOLD_LOW;    // foldhash's accumulator, rotated right by the length as the short path's seed
-    s = s >> (len & 63) | s << ((64 - len) & 63);
+    uint64_t s = _fold_seed(seed, len);    // foldhash's accumulator, as the short path's seed
 
     // Lane 0 starts at the accumulator, lanes 1 to 5 at it plus foldhash's seeds 1 to 5, here SECRETS[2] to [6].
     uint64_t lanes[6] = { s, s + SECRETS[2], s + SECRETS[3], s + SECRETS[4], s + SECRETS[5], s + SECRETS[6] };
@@ -582,26 +642,61 @@ impl Hash for Str {
             b = p[len >> 1];
         }
 
-        // The seed rotated right by the length, so equal reads of different lengths differ; the mask keeps the shift
-        // below 64 at length 0. A static rotate_left is out of reach of this header copy (spec 7.5).
-        uint64_t s = seed ^ FOLD_LOW;
-        s = s >> len | s << ((64 - len) & 63);
-
-        uint64_t h = folded_multiply(a ^ RAPID_MIX, b ^ s);
-
-        return h ^ h >> 48;
+        return _fold_short(a, b, _fold_seed(seed, len));
     }
 }
 
 impl Hash for String {
     /**
-     * Hashed as the `Str` of its bytes.
+     * Hashed as the `Str` of its bytes, to the same value. An inline string's reads come from its aligned words, so a
+     * `String` just copied, as a by-value argument is, is read from the copy's stores without waiting for them.
      *
      * Cost:
-     * What a `Str`'s hash costs, plus a test of whether the bytes are inline or on the heap.
+     * Two masks and three 8-byte loads, then what a `Str`'s hash costs up to 22 bytes, its long path's first pair from
+     * three words above 16; a heap string costs a `Str`'s hash.
      */
     inline uint64_t hash(uint64_t seed) const {
-        return self.as_str().hash(seed);
+        const char *p, size_t len = self._bytes();
+        bool heap = (self._alloc & 1) != 0;
+        uint64_t s = _fold_seed(seed, len);
+        uint64_t w0, uint64_t w1, uint64_t w2 = self._inline_words();
+
+        // The length first, as Str's hash branches on it, and the layout inside each class, where it is predictable
+        // but among long keys.
+        if (len > 16) {
+            if (heap) {
+                return ((Str){ p, len }).hash(seed);
+            }
+
+            // _fold_long's one pair for 17 to 22 bytes: bytes 0 to 15 against the last 16, read from the words.
+            unsigned shift = 8 * (unsigned)(len - 16);
+
+            uint64_t g = folded_multiply(w0 ^ s, _funnel(w0, w1, shift) ^ FOLD_HIGH) ^
+                         folded_multiply(w1 ^ (s + RAPID_MIX), _funnel(w1, w2, shift) ^ FOLD_HIGH);
+
+            return g ^ g >> 48;
+        }
+
+        if (__builtin_expect(heap, 0)) {
+            return ((Str){ p, len }).hash(seed);
+        }
+
+        // Str's two reads, taken from the first two words.
+        uint64_t a = 0;
+        uint64_t b = 0;
+
+        if (len >= 8) {
+            a = w0;
+            b = _funnel(w0, w1, 8 * (unsigned)(len - 8));
+        } else if (len >= 4) {
+            a = w0 & 0xFFFFFFFF;
+            b = (w0 >> (8 * (len - 4))) & 0xFFFFFFFF;
+        } else if (len > 0) {
+            a = (w0 & 0xFF) << 45 | ((w0 >> (8 * (len - 1))) & 0xFF);    // 45: rapidhash's shift of the first byte
+            b = (w0 >> (8 * (len >> 1))) & 0xFF;
+        }
+
+        return _fold_short(a, b, s);
     }
 }
 

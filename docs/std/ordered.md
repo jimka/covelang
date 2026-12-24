@@ -105,8 +105,11 @@ whether `k` was there and an `Error`, `remove(k)` returning the stored key, and 
 - `std::ordered` has no `import c` line, and no C file of its own: every function is generic, so the modules that use
   it hold its copies.
 - A map or set keyed by a string type is also looked up by a `Str`: `get_str`, `get_str_mut`, `contains_str`,
-  `remove_str`, `iter_from_str` and `iter_from_str_mut` compare the `Str` with each key's view, and make no key. Pass a
-  `String` query as `s.as_str()` for the same reason as a hash map's ([std::map](map.md), String keys).
+  `remove_str`, `iter_from_str` and `iter_from_str_mut` compare the `Str` with each key's view, and make no key. A
+  `String` query goes to them as it is, and becomes its view ([spec 7.7](../spec/7-7-string-literals-as-str.md)). On
+  10,000 identifier keys of 3 to 14 bytes, `get(name)` took 80 ns and `get_str(name)` 92: `get` compares `String`s,
+  whose `compare` reads words, and `get_str` each key's view by `Str::compare`, which calls `memcmp` (`ordered_test`'s
+  `gets_10000_string_keys`, 2026-12-23, Ryzen 9 7900).
 
 ## Walks and ranges
 

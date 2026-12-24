@@ -75,6 +75,7 @@ struct String {
 static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == sizeof(String) - 1,
               "a String is 32 bytes on 64-bit targets");
 static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
+static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "String's compare and hash read little-endian words");
 
 /**
  * A string type, whose `as_str()` is a view of its bytes; comparisons between string types, and between one and a
@@ -814,6 +815,50 @@ impl String {
 
         *self = (String){ ._alloc = alloc };
     }
+
+    /**
+     * The pointer and length of the bytes, picked by masks, not a branch, which a sort or a hash of mixed layouts would
+     * mispredict. Internal to `String`'s compare and hash.
+     *
+     * Returns:
+     * - `const char *`: the bytes, in the block or inline.
+     * - `size_t`: their count.
+     *
+     * Cost:
+     * A negate, four ANDs, two AND-NOTs and two ORs; no branch.
+     */
+    inline (const char *, size_t) _bytes() const {
+        uintptr_t heap = -(self._alloc & 1);    // all ones in the heap layout, else 0
+        // The other layout's fields are read through the union too (C23 6.5.3.4), and masked away.
+        const char *p = (const char *)(((uintptr_t)self._ptr & heap) | ((uintptr_t)self._small & ~heap));
+
+        return p, (self._len & heap) | ((size_t)self._tag & ~heap);
+    }
+
+    /**
+     * The inline bytes as three words, read from the struct, valid only in the inline layout. Internal to `String`'s
+     * hash.
+     *
+     * Returns:
+     * - `uint64_t`: inline bytes 0 to 7, the first the lowest.
+     * - `uint64_t`: inline bytes 8 to 15.
+     * - `uint64_t`: inline bytes 16 to 22, then the length byte `_tag`.
+     *
+     * Cost:
+     * Three 8-byte loads, each inside one aligned word of the struct.
+     */
+    inline (uint64_t, uint64_t, uint64_t) _inline_words() const {
+        // From the struct's own bytes, not from `_small`, whose 23 bytes the third word runs past (C23 6.5).
+        const unsigned char *p = (const unsigned char *)self + offsetof(String, _small);
+        uint64_t w0;
+        uint64_t w1;
+        uint64_t w2;
+        memcpy(&w0, p, sizeof(w0));
+        memcpy(&w1, p + 8, sizeof(w1));
+        memcpy(&w2, p + 16, sizeof(w2));
+
+        return w0, w1, w2;
+    }
 }
 
 impl ops::Eq for String {
@@ -840,13 +885,8 @@ impl ops::Ord for String {
      * as byte-swapped words.
      */
     inline int compare(const Self *other) const {
-        uintptr_t ha = -(self._alloc & 1);    // all ones in the heap layout, else 0
-        uintptr_t hb = -(other._alloc & 1);
-        // The other layout's fields are read through the union too (C23 6.5.3.4), and masked away.
-        const char *pa = (const char *)(((uintptr_t)self._ptr & ha) | ((uintptr_t)self._small & ~ha));
-        const char *pb = (const char *)(((uintptr_t)other._ptr & hb) | ((uintptr_t)other._small & ~hb));
-        size_t la = (self._len & ha) | ((size_t)self._tag & ~ha);
-        size_t lb = (other._len & hb) | ((size_t)other._tag & ~hb);
+        const char *pa, size_t la = self._bytes();
+        const char *pb, size_t lb = other._bytes();
         size_t n = la < lb ? la : lb;
         // 8: the bytes of a uint64_t, byte-swapped so that the first byte, on these little-endian targets, is the most
         // significant, and one unsigned comparison orders a word.

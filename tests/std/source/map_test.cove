@@ -899,6 +899,43 @@ static void make_identifiers() {
 /** xorshift64's numbers: the integer benchmark's keys, then as many that are not in its map, since none repeats. */
 static uint64_t integers[2 * INTEGERS];
 
+[[bench]] void looks_up_10000_identifiers_by_string() {
+    make_identifiers();
+    Map<String, uint32_t> m = {};
+    static String names[IDENTIFIERS];    // a String copy of each key, the query a program has in hand
+
+    for (size_t i = 0; i < IDENTIFIERS; i++) {
+        test::succeeded(m.put(string_of(identifiers[i]), (uint32_t)i));
+        names[i] = string_of(identifiers[i]);
+    }
+
+    bench::Bench b = bench::compare("get(name), 10000 hits", "get_str(name), 10000 hits");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        if (b.variant() == 0) {
+            for (size_t i = 0; i < n; i++) {
+                bench::keep(m.get(names[i % IDENTIFIERS]));    // copies the String, then hashes the copy
+            }
+        } else {
+            for (size_t i = 0; i < n; i++) {
+                bench::keep(m.get_str(names[i % IDENTIFIERS]));    // the String's view, no copy
+            }
+        }
+    }
+
+    auto keys = m.iter_mut();
+
+    for (Entry<String, uint32_t> *e = keys.next(); e != nullptr; e = keys.next()) {
+        e.key.free();
+    }
+
+    for (size_t i = 0; i < IDENTIFIERS; i++) {
+        names[i].free();
+    }
+
+    m.free();
+}
+
 [[bench]] void looks_up_10000_integers() {
     for (size_t i = 0; i < 2 * INTEGERS; i++) {
         integers[i] = next();

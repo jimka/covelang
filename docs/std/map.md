@@ -152,10 +152,11 @@ turn; the growth step is out of line.
   there with `arena.copy_str(s)`, as a compiler's symbol tables do; it costs nothing more than the view. A
   `Map<String, V>` owns its keys. Look it up with a `Str`, such as a word just parsed, through `get_str`, `get_str_mut`
   and `remove_str`, which a map keyed by any string type has (a type with `string::AsStr`): they hash and compare views,
-  as a `Map<Str, V>` lookup does, and make no `String`. With a `String` in hand, look up by its view too,
-  `counts.get_str(name)`: `get(name)` copies the 32-byte `String` per call, and reading a short one's inline bytes from
-  the copy at once made a lookup take 14.6 ns against 7.6 (a compiler fix is to be researched). Free its keys through
-  `iter_mut` before `free()`, and on `remove` or `remove_str` free the key it returns.
+  as a `Map<Str, V>` lookup does, and make no `String`. A `String` in hand goes to `get_str` as it is,
+  `counts.get_str(name)`, and becomes its view ([spec 7.7](../spec/7-7-string-literals-as-str.md)), which skips the copy
+  of its 32 bytes that `get(name)` makes: on 10,000 identifiers of 3 to 14 bytes, `get_str(name)` took 7.9 ns and
+  `get(name)` 10.5 (`map_test`'s `looks_up_10000_identifiers_by_string`, 2026-12-23, Ryzen 9 7900). Free its keys
+  through `iter_mut` before `free()`, and on `remove` or `remove_str` free the key it returns.
 
     ```cove
     const int *n = counts.get_str(word);

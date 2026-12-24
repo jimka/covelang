@@ -265,8 +265,8 @@ Whether a key is in the set, looked up by its bytes, making no `K`.
 
 Parameters:
 
-- `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+- `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 
@@ -288,8 +288,8 @@ move.
 
 Parameters:
 
-- `key`: the view of the key to remove; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+- `key`: the view of the key to remove; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 

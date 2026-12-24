@@ -662,7 +662,7 @@ bytes; above 16 bytes, a call and one more multiply per 16 bytes.
 
 ## <a id="impl-Hash-for-Str"></a>`impl Hash for Str`
 
-[lib/std/hash.cove:547](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L547)
+[lib/std/hash.cove:607](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L607)
 
 ### <a id="Str.Hash.hash"></a>`Str::Hash::hash`
 
@@ -696,11 +696,11 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:558](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L558)
+[lib/std/hash.cove:618](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L618)
 
 ## <a id="impl-Hash-for-String"></a>`impl Hash for String`
 
-[lib/std/hash.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L596)
+[lib/std/hash.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L649)
 
 ### <a id="String.Hash.hash"></a>`String::Hash::hash`
 
@@ -708,10 +708,12 @@ An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost wh
 inline uint64_t hash(uint64_t seed) const
 ```
 
-Hashed as the [`Str`](string.md#Str) of its bytes.
+Hashed as the [`Str`](string.md#Str) of its bytes, to the same value. An inline string's reads come from its aligned words, so a
+[`String`](string.md#String) just copied, as a by-value argument is, is read from the copy's stores without waiting for them.
 
 Cost:  
-What a [`Str`](string.md#Str)'s hash costs, plus a test of whether the bytes are inline or on the heap.
+Two masks and three 8-byte loads, then what a [`Str`](string.md#Str)'s hash costs up to 22 bytes, its long path's first pair from
+three words above 16; a heap string costs a [`Str`](string.md#Str)'s hash.
 
 From [`Hash::hash`](#Hash.hash):
 
@@ -730,7 +732,7 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:603](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L603)
+[lib/std/hash.cove:658](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L658)
 
 ## <a id="SipKey"></a>`SipKey`
 
@@ -745,7 +747,7 @@ Fields:
 - [`uint64_t k0`](#SipKey.k0): the key's bytes 0 to 7, little-endian
 - [`uint64_t k1`](#SipKey.k1): the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L609)
+[lib/std/hash.cove:704](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L704)
 
 ### <a id="SipKey.k0"></a>`SipKey.k0`
 
@@ -755,7 +757,7 @@ uint64_t k0
 
 the key's bytes 0 to 7, little-endian
 
-[lib/std/hash.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L610)
+[lib/std/hash.cove:705](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L705)
 
 ### <a id="SipKey.k1"></a>`SipKey.k1`
 
@@ -765,7 +767,7 @@ uint64_t k1
 
 the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:611](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L611)
+[lib/std/hash.cove:706](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L706)
 
 ## <a id="siphash13"></a>`siphash13`
 
@@ -789,4 +791,4 @@ Returns:
 Cost:  
 A call, one SipRound per 8 bytes, then four.
 
-[lib/std/hash.cove:725](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L725)
+[lib/std/hash.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L820)
