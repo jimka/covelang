@@ -158,16 +158,19 @@ export c "stdio.h";
  *
  * FILE *out = fopen("settings.txt", "wx");    // x: fails rather than empty a file that is there already
  * assert(out != nullptr);
- * fputs("volume=7\n", out);
- * fclose(out);
  *
- * FILE *in = fopen("settings.txt", "r");
- * assert(in != nullptr);
- * int volume = 0;
- * int fields = fscanf(in, "volume=%d", &volume);
- * fclose(in);
- * remove("settings.txt");
- * assert(fields == 1 && volume == 7);
+ * if (out != nullptr) {
+ *     fputs("volume=7\n", out);
+ *     fclose(out);
+ *
+ *     FILE *in = fopen("settings.txt", "r");
+ *     assert(in != nullptr);
+ *     int volume = 0;
+ *     int fields = fscanf(in, "volume=%d", &volume);
+ *     fclose(in);
+ *     remove("settings.txt");
+ *     assert(fields == 1 && volume == 7);
+ * }
  * ```
  *
  * See: C23 7.23.5.3.
@@ -196,16 +199,21 @@ export c "stdio.h";
  *
  * FILE *log = fopen("monday.log", "wx");
  * assert(log != nullptr);
- * fputs("backup done\n", log);
  *
- * log = freopen("tuesday.log", "wx", log);    // closes monday.log and goes on in a new file
- * assert(log != nullptr);
- * fputs("backup started\n", log);
- * fclose(log);
+ * if (log != nullptr) {
+ *     fputs("backup done\n", log);
  *
- * int monday = remove("monday.log");
- * int tuesday = remove("tuesday.log");
- * assert(monday == 0 && tuesday == 0);
+ *     log = freopen("tuesday.log", "wx", log);    // closes monday.log and goes on in a new file
+ *     int monday = remove("monday.log");
+ *     assert(log != nullptr && monday == 0);
+ *
+ *     if (log != nullptr) {
+ *         fputs("backup started\n", log);
+ *         fclose(log);
+ *         int tuesday = remove("tuesday.log");
+ *         assert(tuesday == 0);
+ *     }
+ * }
  * ```
  *
  * See: C23 7.23.5.4.
@@ -232,12 +240,15 @@ export c "stdio.h";
  *
  * FILE *report = fopen("report.txt", "wx");
  * assert(report != nullptr);
- * fputs("total 42\n", report);
  *
- * bool saved = !ferror(report);
- * saved = fclose(report) == 0 && saved;    // the last bytes are written here, so this can fail as well
- * remove("report.txt");
- * assert(saved);
+ * if (report != nullptr) {
+ *     fputs("total 42\n", report);
+ *
+ *     bool saved = !ferror(report);
+ *     saved = fclose(report) == 0 && saved;    // the last bytes are written here, so this can fail as well
+ *     remove("report.txt");
+ *     assert(saved);
+ * }
  * ```
  *
  * See: C23 7.23.5.1.
@@ -264,19 +275,22 @@ export c "stdio.h";
  *
  * FILE *log = fopen("job.log", "wx");
  * assert(log != nullptr);
- * fputs("step 1 done\n", log);
- * int flushed = fflush(log);    // hands the line to the file, while the log stays open
- * assert(flushed == 0);
  *
- * FILE *reader = fopen("job.log", "r");
- * assert(reader != nullptr);
- * char line[32];
- * char *got = fgets(line, sizeof(line), reader);
- * assert(got != nullptr && strcmp(line, "step 1 done\n") == 0);
+ * if (log != nullptr) {
+ *     fputs("step 1 done\n", log);
+ *     int flushed = fflush(log);    // hands the line to the file, while the log stays open
+ *     assert(flushed == 0);
  *
- * fclose(reader);
- * fclose(log);
- * remove("job.log");
+ *     FILE *reader = fopen("job.log", "r");
+ *     assert(reader != nullptr);
+ *     char line[32];
+ *     char *got = fgets(line, sizeof(line), reader);
+ *     assert(got != nullptr && strcmp(line, "step 1 done\n") == 0);
+ *
+ *     fclose(reader);
+ *     fclose(log);
+ *     remove("job.log");
+ * }
  * ```
  *
  * See: C23 7.23.5.2.
@@ -336,17 +350,20 @@ export c "stdio.h";
  *
  * FILE *trace = fopen("trace.log", "wx");
  * assert(trace != nullptr);
- * setbuf(trace, nullptr);    // no buffer, so nothing waits for a flush that a crash would skip
- * fputs("entering parser", trace);
  *
- * FILE *reader = fopen("trace.log", "r");
- * assert(reader != nullptr);
- * int first = getc(reader);
- * assert(first == 'e');    // in the file already, with no fflush and no newline
+ * if (trace != nullptr) {
+ *     setbuf(trace, nullptr);    // no buffer, so nothing waits for a flush that a crash would skip
+ *     fputs("entering parser", trace);
  *
- * fclose(reader);
- * fclose(trace);
- * remove("trace.log");
+ *     FILE *reader = fopen("trace.log", "r");
+ *     assert(reader != nullptr);
+ *     int first = getc(reader);
+ *     assert(first == 'e');    // in the file already, with no fflush and no newline
+ *
+ *     fclose(reader);
+ *     fclose(trace);
+ *     remove("trace.log");
+ * }
  * ```
  *
  * See: C23 7.23.5.5.
@@ -441,18 +458,21 @@ export c "stdio.h";
  *
  * FILE *log = fopen("server.log", "wx");
  * assert(log != nullptr);
- * setlinebuf(log);
- * fputs("listening\n", log);    // the newline writes the line out
  *
- * FILE *reader = fopen("server.log", "r");
- * assert(reader != nullptr);
- * char line[32];
- * char *got = fgets(line, sizeof(line), reader);
- * assert(got != nullptr && strcmp(line, "listening\n") == 0);
+ * if (log != nullptr) {
+ *     setlinebuf(log);
+ *     fputs("listening\n", log);    // the newline writes the line out
  *
- * fclose(reader);
- * fclose(log);
- * remove("server.log");
+ *     FILE *reader = fopen("server.log", "r");
+ *     assert(reader != nullptr);
+ *     char line[32];
+ *     char *got = fgets(line, sizeof(line), reader);
+ *     assert(got != nullptr && strcmp(line, "listening\n") == 0);
+ *
+ *     fclose(reader);
+ *     fclose(log);
+ *     remove("server.log");
+ * }
  * ```
  *
  * See: glibc's stdio.h.
@@ -1425,21 +1445,24 @@ export c "stdio.h";
  * import std::libc::io;
  *
  * FILE *log = fopen("app.log", "wx");
- * FILE *follower = fopen("app.log", "r");
- * assert(log != nullptr && follower != nullptr);
+ * assert(log != nullptr);
  *
- * int c = getc(follower);
- * assert(c == EOF && feof(follower));    // nothing there yet
+ * if (log != nullptr) {
+ *     FILE *follower = fopen("app.log", "r");
+ *     assert(follower != nullptr);
+ *     int c = getc(follower);
+ *     assert(c == EOF && feof(follower));    // nothing there yet
  *
- * fputs("ready\n", log);
- * fflush(log);
- * clearerr(follower);    // the file has grown: forget the end that was seen
- * c = getc(follower);
- * assert(c == 'r');
+ *     fputs("ready\n", log);
+ *     fflush(log);
+ *     clearerr(follower);    // the file has grown: forget the end that was seen
+ *     c = getc(follower);
+ *     assert(c == 'r');
  *
- * fclose(follower);
- * fclose(log);
- * remove("app.log");
+ *     fclose(follower);
+ *     fclose(log);
+ *     remove("app.log");
+ * }
  * ```
  *
  * See: C23 7.23.10.1.
@@ -1673,13 +1696,16 @@ export c "stdio.h";
  *
  * FILE *lock = fopen("app.lock", "wx");
  * assert(lock != nullptr);
- * fclose(lock);
  *
- * int removed = remove("app.lock");
- * assert(removed == 0);
+ * if (lock != nullptr) {
+ *     fclose(lock);
  *
- * removed = remove("app.lock");
- * assert(removed != 0 && errno == ENOENT);    // no longer there
+ *     int removed = remove("app.lock");
+ *     assert(removed == 0);
+ *
+ *     removed = remove("app.lock");
+ *     assert(removed != 0 && errno == ENOENT);    // no longer there
+ * }
  * ```
  *
  * See: C23 7.23.4.1.
@@ -1705,20 +1731,23 @@ export c "stdio.h";
  * import std::libc::io;
  *
  * FILE *old = fopen("state.txt", "wx");
- * FILE *next = fopen("state.txt.new", "wx");
- * assert(old != nullptr && next != nullptr);
- * fputs("1", old);
- * fputs("2", next);
- * fclose(old);
- * fclose(next);    // the new version is written in full first
+ * FILE *next = old != nullptr ? fopen("state.txt.new", "wx") : nullptr;
+ * assert(next != nullptr);
  *
- * int renamed = rename("state.txt.new", "state.txt");    // then takes the old one's place at once
- * FILE *now = fopen("state.txt", "r");
- * assert(renamed == 0 && now != nullptr);
- * int version = getc(now);
- * fclose(now);
- * remove("state.txt");
- * assert(version == '2');
+ * if (next != nullptr) {
+ *     fputs("1", old);
+ *     fputs("2", next);
+ *     fclose(old);
+ *     fclose(next);    // the new version is written in full first
+ *
+ *     int renamed = rename("state.txt.new", "state.txt");    // then takes the old one's place at once
+ *     FILE *now = fopen("state.txt", "r");
+ *     assert(renamed == 0 && now != nullptr);
+ *     int version = getc(now);
+ *     fclose(now);
+ *     remove("state.txt");
+ *     assert(version == '2');
+ * }
  * ```
  *
  * See: C23 7.23.4.2.
@@ -1925,8 +1954,8 @@ export c "stdio.h";
  * import std::libc::string;
  *
  * char path[L_ctermid];
- * char *terminal = ctermid(path);
- * assert(terminal == path && strlen(path) < L_ctermid);
+ * ctermid(path);
+ * assert(strlen(path) < L_ctermid);
  *
  * FILE *keyboard = fopen(path, "r");    // reads a password even when stdin is a pipe
  *

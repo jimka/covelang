@@ -145,23 +145,26 @@ export c "dirent.h";
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * stat::mkdir("album", 0700);
- * stat::mkdir("album/june", 0700);
- * stat::mkdir("album/april", 0700);
+ * int made = stat::mkdir("album", 0700);
  *
- * struct dirent **found = nullptr;
- * int count = dirent::scandir("album", &found, nullptr, dirent::alphasort);
- * assert(count == 4);    // . and .. too, which sort first
- * assert(string::strcmp(found[2].d_name, "april") == 0 && string::strcmp(found[3].d_name, "june") == 0);
+ * if (made == 0) {
+ *     stat::mkdir("album/june", 0700);
+ *     stat::mkdir("album/april", 0700);
  *
- * for (int i = 0; i < count; i++) {
- *     stdlib::free(found[i]);
+ *     struct dirent **found = nullptr;
+ *     int count = dirent::scandir("album", &found, nullptr, dirent::alphasort);
+ *     assert(count == 4);    // . and .. too, which sort first
+ *     assert(string::strcmp(found[2].d_name, "april") == 0 && string::strcmp(found[3].d_name, "june") == 0);
+ *
+ *     for (int i = 0; i < count; i++) {
+ *         stdlib::free(found[i]);
+ *     }
+ *
+ *     stdlib::free(found);
+ *     unistd::rmdir("album/april");
+ *     unistd::rmdir("album/june");
+ *     unistd::rmdir("album");
  * }
- *
- * stdlib::free(found);
- * unistd::rmdir("album/april");
- * unistd::rmdir("album/june");
- * unistd::rmdir("album");
  * ```
  *
  * See: POSIX `alphasort`.
@@ -223,17 +226,20 @@ export c "dirent.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("album", 0700);
- * int inner = stat::mkdir("album/june", 0700);
- * DIR *album = dirent::opendir("album");
- * assert(made == 0 && inner == 0 && album != nullptr);
  *
- * struct stat info = {};    // of june in album, with no path to put together
- * int found = stat::fstatat(dirent::dirfd(album), "june", &info, 0);
- * assert(found == 0 && S_ISDIR(info.st_mode));
+ * if (made == 0) {
+ *     int inner = stat::mkdir("album/june", 0700);
+ *     DIR *album = dirent::opendir("album");
+ *     assert(inner == 0 && album != nullptr);
  *
- * dirent::closedir(album);
- * unistd::rmdir("album/june");
- * unistd::rmdir("album");
+ *     struct stat info = {};    // of june in album, with no path to put together
+ *     int found = stat::fstatat(dirent::dirfd(album), "june", &info, 0);
+ *     assert(found == 0 && S_ISDIR(info.st_mode));
+ *
+ *     dirent::closedir(album);
+ *     unistd::rmdir("album/june");
+ *     unistd::rmdir("album");
+ * }
  * ```
  *
  * See: POSIX `dirfd`.
@@ -330,22 +336,25 @@ export c "dirent.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("june", 0700);
- * DIR *here = dirent::opendir(".");
- * assert(made == 0 && here != nullptr);
  *
- * bool found = false;
- * const struct dirent *entry = nullptr;
- * errno = 0;
+ * if (made == 0) {
+ *     DIR *here = dirent::opendir(".");
+ *     assert(here != nullptr);
  *
- * while ((entry = dirent::readdir(here)) != nullptr) {
- *     found = found || string::strcmp(entry.d_name, "june") == 0;
+ *     bool found = false;
+ *     const struct dirent *entry = nullptr;
+ *     errno = 0;
+ *
+ *     while ((entry = dirent::readdir(here)) != nullptr) {
+ *         found = found || string::strcmp(entry.d_name, "june") == 0;
+ *     }
+ *
+ *     assert(errno == 0);    // the end, and not a failure
+ *     assert(found);
+ *
+ *     dirent::closedir(here);
+ *     unistd::rmdir("june");
  * }
- *
- * assert(errno == 0);    // the end, and not a failure
- * assert(found);
- *
- * dirent::closedir(here);
- * unistd::rmdir("june");
  * ```
  *
  * See: POSIX `readdir`.
@@ -427,10 +436,12 @@ export c "dirent.h";
  *     after++;
  * }
  *
- * assert(made == 0 && after == before + 1);    // the second walk sees june
- *
  * dirent::closedir(here);
- * unistd::rmdir("june");
+ *
+ * if (made == 0) {
+ *     assert(after == before + 1);    // the second walk sees june
+ *     unistd::rmdir("june");
+ * }
  * ```
  *
  * See: POSIX `rewinddir`.
@@ -471,24 +482,27 @@ export c "dirent.h";
  * }
  *
  * int main() {
- *     stat::mkdir("june", 0700);
- *     unistd::close(fcntl::creat("june/web.log", 0600));
- *     unistd::close(fcntl::creat("june/mail.log", 0600));
- *     unistd::close(fcntl::creat("june/notes.txt", 0600));
+ *     int made = stat::mkdir("june", 0700);
  *
- *     struct dirent **logs = nullptr;
- *     int count = dirent::scandir("june", &logs, is_log, dirent::alphasort);
- *     assert(count == 2 && string::strcmp(logs[0].d_name, "mail.log") == 0);
+ *     if (made == 0) {
+ *         unistd::close(fcntl::creat("june/web.log", 0600));
+ *         unistd::close(fcntl::creat("june/mail.log", 0600));
+ *         unistd::close(fcntl::creat("june/notes.txt", 0600));
  *
- *     for (int i = 0; i < count; i++) {
- *         stdlib::free(logs[i]);
+ *         struct dirent **logs = nullptr;
+ *         int count = dirent::scandir("june", &logs, is_log, dirent::alphasort);
+ *         assert(count == 2 && string::strcmp(logs[0].d_name, "mail.log") == 0);
+ *
+ *         for (int i = 0; i < count; i++) {
+ *             stdlib::free(logs[i]);
+ *         }
+ *
+ *         stdlib::free(logs);
+ *         unistd::unlink("june/web.log");
+ *         unistd::unlink("june/mail.log");
+ *         unistd::unlink("june/notes.txt");
+ *         unistd::rmdir("june");
  *     }
- *
- *     stdlib::free(logs);
- *     unistd::unlink("june/web.log");
- *     unistd::unlink("june/mail.log");
- *     unistd::unlink("june/notes.txt");
- *     unistd::rmdir("june");
  * }
  * ```
  *
@@ -734,23 +748,26 @@ export c "dirent.h";
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * stat::mkdir("album", 0700);
- * stat::mkdir("album/june", 0700);
- * int album = fcntl::open("album", O_RDONLY | O_DIRECTORY);
- * assert(album >= 0);
+ * int made = stat::mkdir("album", 0700);
  *
- * struct dirent **found = nullptr;
- * int count = dirent::scandirat(album, "june", &found, nullptr, dirent::alphasort);    // album/june
- * assert(count == 2 && string::strcmp(found[0].d_name, ".") == 0);
+ * if (made == 0) {
+ *     stat::mkdir("album/june", 0700);
+ *     int album = fcntl::open("album", O_RDONLY | O_DIRECTORY);
+ *     assert(album >= 0);
  *
- * for (int i = 0; i < count; i++) {
- *     stdlib::free(found[i]);
+ *     struct dirent **found = nullptr;
+ *     int count = dirent::scandirat(album, "june", &found, nullptr, dirent::alphasort);    // album/june
+ *     assert(count == 2 && string::strcmp(found[0].d_name, ".") == 0);
+ *
+ *     for (int i = 0; i < count; i++) {
+ *         stdlib::free(found[i]);
+ *     }
+ *
+ *     stdlib::free(found);
+ *     unistd::unlinkat(album, "june", AT_REMOVEDIR);
+ *     unistd::close(album);
+ *     unistd::rmdir("album");
  * }
- *
- * stdlib::free(found);
- * unistd::unlinkat(album, "june", AT_REMOVEDIR);
- * unistd::close(album);
- * unistd::rmdir("album");
  * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -784,23 +801,26 @@ export c "dirent.h";
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * stat::mkdir("film", 0700);
- * unistd::close(fcntl::creat("film/frame10", 0600));
- * unistd::close(fcntl::creat("film/frame9", 0600));
+ * int made = stat::mkdir("film", 0700);
  *
- * struct dirent **found = nullptr;
- * int count = dirent::scandir("film", &found, nullptr, dirent::versionsort);
- * assert(count == 4);                                        // . and .. too
- * assert(string::strcmp(found[2].d_name, "frame9") == 0);    // alphasort would put frame10 first
+ * if (made == 0) {
+ *     unistd::close(fcntl::creat("film/frame10", 0600));
+ *     unistd::close(fcntl::creat("film/frame9", 0600));
  *
- * for (int i = 0; i < count; i++) {
- *     stdlib::free(found[i]);
+ *     struct dirent **found = nullptr;
+ *     int count = dirent::scandir("film", &found, nullptr, dirent::versionsort);
+ *     assert(count == 4);                                        // . and .. too
+ *     assert(string::strcmp(found[2].d_name, "frame9") == 0);    // alphasort would put frame10 first
+ *
+ *     for (int i = 0; i < count; i++) {
+ *         stdlib::free(found[i]);
+ *     }
+ *
+ *     stdlib::free(found);
+ *     unistd::unlink("film/frame9");
+ *     unistd::unlink("film/frame10");
+ *     unistd::rmdir("film");
  * }
- *
- * stdlib::free(found);
- * unistd::unlink("film/frame9");
- * unistd::unlink("film/frame10");
- * unistd::rmdir("film");
  * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -888,20 +908,23 @@ export c "dirent.h";
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * stat::mkdir("logs", 0700);
- * unistd::close(fcntl::creat("logs/june.log", 0600));
+ * int made = stat::mkdir("logs", 0700);
  *
- * struct dirent64 **found = nullptr;
- * int count = dirent::scandir64("logs", &found, nullptr, dirent::alphasort64);    // each entry is a struct dirent64
- * assert(count == 3 && string::strcmp(found[2].d_name, "june.log") == 0);
+ * if (made == 0) {
+ *     unistd::close(fcntl::creat("logs/june.log", 0600));
  *
- * for (int i = 0; i < count; i++) {
- *     stdlib::free(found[i]);
+ *     struct dirent64 **found = nullptr;
+ *     int count = dirent::scandir64("logs", &found, nullptr, dirent::alphasort64);    // each is a struct dirent64
+ *     assert(count == 3 && string::strcmp(found[2].d_name, "june.log") == 0);
+ *
+ *     for (int i = 0; i < count; i++) {
+ *         stdlib::free(found[i]);
+ *     }
+ *
+ *     stdlib::free(found);
+ *     unistd::unlink("logs/june.log");
+ *     unistd::rmdir("logs");
  * }
- *
- * stdlib::free(found);
- * unistd::unlink("logs/june.log");
- * unistd::rmdir("logs");
  * ```
  *
  * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot

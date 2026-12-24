@@ -90,9 +90,11 @@ export c "spawn.h";
  * int failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, nullptr, args, env);
  * assert(failed == 0);
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+ * if (failed == 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+ * }
  *
  * failed = spawn::posix_spawn(&child, "/no/such/program", nullptr, nullptr, args, env);
  * assert(failed == ENOENT);    // the error itself: there is no child to wait for
@@ -142,9 +144,12 @@ export c "spawn.h";
  *
  * unistd::close(ends[0]);
  * unistd::close(ends[1]);    // the last end to write: cat reads the end of the pipe
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 4);
+ *
+ * if (failed == 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 4);
+ * }
  * ```
  *
  * See: POSIX `posix_spawn_file_actions_addclose`.
@@ -199,7 +204,10 @@ export c "spawn.h";
  * ssize_t got = unistd::read(ends[0], line, sizeof(line) - 1);
  * assert(got == 6 && string::strcmp(line, "ready\n") == 0);
  * unistd::close(ends[0]);
- * wait::waitpid(child, nullptr, 0);
+ *
+ * if (failed == 0) {
+ *     wait::waitpid(child, nullptr, 0);
+ * }
  * ```
  *
  * See: POSIX `posix_spawn_file_actions_adddup2`.
@@ -328,9 +336,12 @@ export c "spawn.h";
  * pid_t child = 0;
  * failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
  * assert(failed == 0);
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ *
+ * if (failed == 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * }
  * ```
  *
  * See: POSIX `posix_spawn_file_actions_init`.
@@ -852,9 +863,11 @@ export c "spawn.h";
  * signal::signal(SIGTERM, before);
  * assert(failed == 0);
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+ * if (failed == 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+ * }
  * ```
  *
  * See: POSIX `posix_spawnattr_setsigdefault`.
@@ -903,9 +916,13 @@ export c "spawn.h";
  * pid_t child = 0;
  * failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, &attributes, args, env);
  * assert(failed == 0);
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+ *
+ * if (failed == 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+ * }
+ *
  * signal::sigprocmask(SIG_SETMASK, &usual, nullptr);
  * ```
  *
@@ -945,9 +962,11 @@ export c "spawn.h";
  * int failed = spawn::posix_spawnp(&child, "test", nullptr, nullptr, args, env);    // found by this program's PATH
  * assert(failed == 0);
  *
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);    // . is a directory
+ * if (failed == 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);    // . is a directory
+ * }
  * ```
  *
  * See: POSIX `posix_spawnp`.
@@ -1087,9 +1106,12 @@ export c "spawn.h";
  * pid_t child = 0;
  * failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
  * assert(failed == 0);
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ *
+ * if (failed == 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * }
  * ```
  *
  * See: glibc's `spawn.h`.
@@ -1134,9 +1156,13 @@ export c "spawn.h";
  * pid_t child = 0;
  * failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
  * assert(failed == 0);
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ *
+ * if (failed == 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * }
+ *
  * unistd::close(secret);
  * ```
  *
@@ -1180,9 +1206,12 @@ export c "spawn.h";
  * failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
  * unistd::close(directory);    // the action has run by now
  * assert(failed == 0);
- * int status = 0;
- * wait::waitpid(child, &status, 0);
- * assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ *
+ * if (failed == 0) {
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+ * }
  * ```
  *
  * See: glibc's `spawn.h`.

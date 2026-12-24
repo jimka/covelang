@@ -1574,12 +1574,14 @@ each use.
 Parameters:
 
 - `cmsg`: the control message, as `recvmsg` gave it.
-- `tptrp`: on entry, the option to start after, or null for the first; on return, the option found, or null.
+- `tptrp`: on entry, the option to start after, or null for the first; on return, when one was found, that
+option.
 - `type`: the option's type.
 
 Returns:
 
-- `int`: 0 when an option was found; -1 when none was, with `*tptrp` null, or when the message is malformed.
+- `int`: 0 when an option was found; -1 when none was or the message is malformed; glibc then leaves `*tptrp` as it
+was.
 
 Cost:  
 No system call: a walk over the control message.
@@ -1617,7 +1619,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1082](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1082)
+[lib/std/posix/in.cove:1084](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1084)
 
 ## <a id="inet6_option_init"></a>`inet6_option_init`
 
@@ -1667,7 +1669,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1124](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1124)
+[lib/std/posix/in.cove:1126](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1126)
 
 ## <a id="inet6_option_next"></a>`inet6_option_next`
 
@@ -1675,18 +1677,19 @@ See: glibc's `netinet/in.h`.
 [[doc(inet6_option_next), optional]];
 ```
 
-Steps to the next option of a control message of hop-by-hop or destination options, skipping padding. RFC 2292's
-interface, which RFC 3542 replaced with `inet6_opt_init` and its siblings; glibc marks it deprecated, and the linker
-warns at each use.
+Steps to the next option of a control message of hop-by-hop or destination options. Padding is not skipped: it comes
+as options of type 0, one byte long, and type 1. RFC 2292's interface, which RFC 3542 replaced with `inet6_opt_init`
+and its siblings; glibc marks it deprecated, and the linker warns at each use.
 
 Parameters:
 
 - `cmsg`: the control message, as `recvmsg` gave it.
-- `tptrp`: on entry, the option to start after, or null for the first; on return, the next option, or null.
+- `tptrp`: on entry, the option to start after, or null for the first; on return, when one was found, that option.
 
 Returns:
 
-- `int`: 0 when an option was found; -1 when none is left, with `*tptrp` null, or when the message is malformed.
+- `int`: 0 when an option was found; -1 when none is left or the message is malformed. RFC 2292 tells the two apart
+by a null `*tptrp` when none is left; glibc leaves the pointer non-null after the last option.
 
 Cost:  
 No system call: a walk over the control message.
@@ -1709,15 +1712,19 @@ int added = in::inet6_option_append(message, option, 1, 0);
 assert(begun == 0 && added == 0);
 
 int count = 0;
+int padding = 0;
 uint8_t *at = nullptr;    // null: from the first option
+
 while (in::inet6_option_next(message, &at) == 0) {
     if (at[0] == 0x1e) {    // the option's type, then its length
         assert(at[1] == 2 && at[2] == 'a');
         count++;
+    } else {
+        padding++;    // type 0 or 1
     }
 }
 
-assert(count == 1);
+assert(count == 1 && padding == 1);    // 2 bytes fill the message up to a multiple of 8
 stdlib::free(room);
 ```
 
@@ -1726,7 +1733,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1175](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1175)
+[lib/std/posix/in.cove:1182](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1182)
 
 ## <a id="inet6_option_space"></a>`inet6_option_space`
 
@@ -1766,7 +1773,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1207](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1207)
+[lib/std/posix/in.cove:1214](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1214)
 
 ## <a id="inet6_rth_add"></a>`inet6_rth_add`
 
@@ -1814,7 +1821,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1247](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1247)
+[lib/std/posix/in.cove:1254](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1254)
 
 ## <a id="inet6_rth_getaddr"></a>`inet6_rth_getaddr`
 
@@ -1863,7 +1870,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1288](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1288)
+[lib/std/posix/in.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1295)
 
 ## <a id="inet6_rth_init"></a>`inet6_rth_init`
 
@@ -1907,7 +1914,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1324](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1324)
+[lib/std/posix/in.cove:1331](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1331)
 
 ## <a id="inet6_rth_reverse"></a>`inet6_rth_reverse`
 
@@ -1957,7 +1964,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1366](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1366)
+[lib/std/posix/in.cove:1373](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1373)
 
 ## <a id="inet6_rth_segments"></a>`inet6_rth_segments`
 
@@ -1965,8 +1972,10 @@ See: glibc's `netinet/in.h`.
 [[doc(inet6_rth_segments), optional]];
 ```
 
-Counts the addresses in a routing header. RFC 3542 defines these functions; glibc supports type 0 alone, which RFC
-5095 deprecated, and which Linux no longer sends.
+Counts the addresses that a routing header has room for. In one that `inet6_rth_init` began, that is the count it was
+given, however many `inet6_rth_add` has added since; in a complete header, it is the number of its addresses. RFC
+3542 defines these functions; glibc supports type 0 alone, which RFC 5095 deprecated, and which Linux no longer
+sends.
 
 Parameters:
 
@@ -1992,9 +2001,12 @@ struct in6_addr far = {};
 int read = inet::inet_pton(AF_INET6, "2001:db8::1", &near) + inet::inet_pton(AF_INET6, "2001:db8::2", &far);
 unsigned char header[64] = {};
 void *route = in::inet6_rth_init(header, sizeof(header), IPV6_RTHDR_TYPE_0, 2);
-int added = in::inet6_rth_add(route, &near) + in::inet6_rth_add(route, &far);
-assert(read == 2 && added == 0);
+int added = in::inet6_rth_add(route, &near);
+int room = in::inet6_rth_segments(route);
+assert(added == 0 && room == 2);    // though one address is still to be added
 
+added = in::inet6_rth_add(route, &far);
+assert(read == 2 && added == 0);
 int count = in::inet6_rth_segments(route);
 struct in6_addr *last = in::inet6_rth_getaddr(route, count - 1);
 assert(count == 2 && IN6_ARE_ADDR_EQUAL(last, &far));
@@ -2005,7 +2017,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1406](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1406)
+[lib/std/posix/in.cove:1418](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1418)
 
 ## <a id="inet6_rth_space"></a>`inet6_rth_space`
 
@@ -2050,7 +2062,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1443](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1443)
+[lib/std/posix/in.cove:1455](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1455)
 
 ## <a id="setipv4sourcefilter"></a>`setipv4sourcefilter`
 
@@ -2106,7 +2118,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1491](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1491)
+[lib/std/posix/in.cove:1503](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1503)
 
 ## <a id="setsourcefilter"></a>`setsourcefilter`
 
@@ -2167,7 +2179,7 @@ what another C library declares.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1544](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1544)
+[lib/std/posix/in.cove:1556](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1556)
 
 ## <a id="IN6ADDR_ANY_INIT-IN6ADDR_LOOPBACK_INIT"></a>`IN6ADDR_ANY_INIT, IN6ADDR_LOOPBACK_INIT`
 
@@ -2183,7 +2195,7 @@ Initializers of a `struct in6_addr`, for its declaration only, as `struct in6_ad
 
 See: POSIX `<netinet/in.h>`.
 
-[lib/std/posix/in.cove:1555](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1555)
+[lib/std/posix/in.cove:1567](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1567)
 
 ## <a id="IN6_IS_ADDR_UNSPECIFIED-IN6_IS_ADDR_LOOPBACK-IN6_IS_ADDR_MULTICAST-IN6_IS_ADDR_LINKLOCAL-IN6_IS_ADDR_SITELOCAL-IN6_IS_ADDR_V4MAPPED-IN6_IS_ADDR_V4COMPAT-IN6_IS_ADDR_MC_NODELOCAL-IN6_IS_ADDR_MC_LINKLOCAL-IN6_IS_ADDR_MC_SITELOCAL-IN6_IS_ADDR_MC_ORGLOCAL-IN6_IS_ADDR_MC_GLOBAL"></a>`IN6_IS_ADDR_UNSPECIFIED, IN6_IS_ADDR_LOOPBACK, IN6_IS_ADDR_MULTICAST, IN6_IS_ADDR_LINKLOCAL, IN6_IS_ADDR_SITELOCAL, IN6_IS_ADDR_V4MAPPED, IN6_IS_ADDR_V4COMPAT, IN6_IS_ADDR_MC_NODELOCAL, IN6_IS_ADDR_MC_LINKLOCAL, IN6_IS_ADDR_MC_SITELOCAL, IN6_IS_ADDR_MC_ORGLOCAL, IN6_IS_ADDR_MC_GLOBAL`
 
@@ -2251,7 +2263,7 @@ assert(read == 1 && IN6_IS_ADDR_MULTICAST(&peer) && IN6_IS_ADDR_MC_LINKLOCAL(&pe
 
 See: POSIX `<netinet/in.h>`.
 
-[lib/std/posix/in.cove:1613](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1613)
+[lib/std/posix/in.cove:1625](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1625)
 
 ## <a id="INADDR_ANY-INADDR_BROADCAST"></a>`INADDR_ANY, INADDR_BROADCAST`
 
@@ -2267,7 +2279,7 @@ Two IPv4 addresses of type `in_addr_t`, whose bytes read the same in either byte
 
 See: POSIX `<netinet/in.h>`.
 
-[lib/std/posix/in.cove:1626](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1626)
+[lib/std/posix/in.cove:1638](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1638)
 
 ## <a id="INET_ADDRSTRLEN-INET6_ADDRSTRLEN"></a>`INET_ADDRSTRLEN, INET6_ADDRSTRLEN`
 
@@ -2283,7 +2295,7 @@ The room for an address as text, as `inet_ntop` writes it, with its null byte.
 
 See: POSIX `<netinet/in.h>`.
 
-[lib/std/posix/in.cove:1637](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1637)
+[lib/std/posix/in.cove:1649](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1649)
 
 ## <a id="IPPORT_RESERVED"></a>`IPPORT_RESERVED`
 
@@ -2297,7 +2309,7 @@ sysctl `net.ipv4.ip_unprivileged_port_start`. `netdb.h` declares it too; this mo
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/in.cove:1646](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1646)
+[lib/std/posix/in.cove:1658](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1658)
 
 ## <a id="IPPROTO_IP-IPPROTO_IPV6-IPPROTO_ICMP-IPPROTO_RAW-IPPROTO_TCP-IPPROTO_UDP"></a>`IPPROTO_IP, IPPROTO_IPV6, IPPROTO_ICMP, IPPROTO_RAW, IPPROTO_TCP, IPPROTO_UDP`
 
@@ -2324,7 +2336,7 @@ level it selects the `IP_` options.
 
 See: POSIX `<netinet/in.h>`.
 
-[lib/std/posix/in.cove:1668](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1668)
+[lib/std/posix/in.cove:1680](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1680)
 
 ## <a id="IPV6_JOIN_GROUP-IPV6_LEAVE_GROUP-IPV6_MULTICAST_HOPS-IPV6_MULTICAST_IF-IPV6_MULTICAST_LOOP-IPV6_UNICAST_HOPS-IPV6_V6ONLY"></a>`IPV6_JOIN_GROUP, IPV6_LEAVE_GROUP, IPV6_MULTICAST_HOPS, IPV6_MULTICAST_IF, IPV6_MULTICAST_LOOP, IPV6_UNICAST_HOPS, IPV6_V6ONLY`
 
@@ -2354,7 +2366,7 @@ IPv4-mapped addresses. An `int`; Linux takes its default from the sysctl `net.ip
 
 See: POSIX `<netinet/in.h>`.
 
-[lib/std/posix/in.cove:1692](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1692)
+[lib/std/posix/in.cove:1704](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1704)
 
 ## <a id="in6addr_any-in6addr_loopback"></a>`in6addr_any, in6addr_loopback`
 
@@ -2370,7 +2382,7 @@ Two IPv6 addresses, of type `const struct in6_addr`, for copying or comparing.
 
 See: POSIX `<netinet/in.h>`.
 
-[lib/std/posix/in.cove:1704](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1704)
+[lib/std/posix/in.cove:1716](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1716)
 
 ## <a id="s6_addr"></a>`s6_addr`
 
@@ -2384,7 +2396,7 @@ defines it as a macro that names the array inside the structure's union, so it i
 
 See: POSIX `<netinet/in.h>`.
 
-[lib/std/posix/in.cove:1713](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1713)
+[lib/std/posix/in.cove:1725](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1725)
 
 ## <a id="GROUP_FILTER_SIZE-IP_MSFILTER_SIZE"></a>`GROUP_FILTER_SIZE, IP_MSFILTER_SIZE`
 
@@ -2428,7 +2440,7 @@ stdlib::free(filter);
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1749](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1749)
+[lib/std/posix/in.cove:1761](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1761)
 
 ## <a id="IN6_ARE_ADDR_EQUAL"></a>`IN6_ARE_ADDR_EQUAL`
 
@@ -2469,7 +2481,7 @@ assert(IN6_ARE_ADDR_EQUAL(&allowed, &peer));    // one address, though the texts
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1782](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1782)
+[lib/std/posix/in.cove:1794](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1794)
 
 ## <a id="IN_CLASSA-IN_CLASSB-IN_CLASSC-IN_CLASSD-IN_MULTICAST-IN_EXPERIMENTAL-IN_BADCLASS"></a>`IN_CLASSA, IN_CLASSB, IN_CLASSC, IN_CLASSD, IN_MULTICAST, IN_EXPERIMENTAL, IN_BADCLASS`
 
@@ -2521,7 +2533,7 @@ assert(IN_CLASSA(host) && !IN_CLASSB(host) && !IN_MULTICAST(host));
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1826](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1826)
+[lib/std/posix/in.cove:1838](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1838)
 
 ## <a id="IN_CLASSA_NET-IN_CLASSB_NET-IN_CLASSC_NET-IN_CLASSA_NSHIFT-IN_CLASSB_NSHIFT-IN_CLASSC_NSHIFT-IN_CLASSA_HOST-IN_CLASSB_HOST-IN_CLASSC_HOST-IN_CLASSA_MAX-IN_CLASSB_MAX-IN_LOOPBACKNET"></a>`IN_CLASSA_NET, IN_CLASSB_NET, IN_CLASSC_NET, IN_CLASSA_NSHIFT, IN_CLASSB_NSHIFT, IN_CLASSC_NSHIFT, IN_CLASSA_HOST, IN_CLASSB_HOST, IN_CLASSC_HOST, IN_CLASSA_MAX, IN_CLASSB_MAX, IN_LOOPBACKNET`
 
@@ -2548,7 +2560,7 @@ down to the low bits.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1847](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1847)
+[lib/std/posix/in.cove:1859](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1859)
 
 ## <a id="INADDR_LOOPBACK-INADDR_NONE-INADDR_DUMMY-INADDR_UNSPEC_GROUP-INADDR_ALLHOSTS_GROUP-INADDR_ALLRTRS_GROUP-INADDR_ALLSNOOPERS_GROUP-INADDR_MAX_LOCAL_GROUP"></a>`INADDR_LOOPBACK, INADDR_NONE, INADDR_DUMMY, INADDR_UNSPEC_GROUP, INADDR_ALLHOSTS_GROUP, INADDR_ALLRTRS_GROUP, INADDR_ALLSNOOPERS_GROUP, INADDR_MAX_LOCAL_GROUP`
 
@@ -2577,7 +2589,7 @@ IPv4 addresses of type `in_addr_t`, in host byte order: `htonl` converts one bef
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1871](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1871)
+[lib/std/posix/in.cove:1883](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1883)
 
 ## <a id="IPPORT_ECHO-IPPORT_DISCARD-IPPORT_SYSTAT-IPPORT_DAYTIME-IPPORT_NETSTAT-IPPORT_FTP-IPPORT_TELNET-IPPORT_SMTP-IPPORT_TIMESERVER-IPPORT_NAMESERVER-IPPORT_WHOIS-IPPORT_MTP-IPPORT_TFTP-IPPORT_RJE-IPPORT_FINGER-IPPORT_TTYLINK-IPPORT_SUPDUP-IPPORT_EXECSERVER-IPPORT_LOGINSERVER-IPPORT_CMDSERVER-IPPORT_EFSSERVER-IPPORT_BIFFUDP-IPPORT_WHOSERVER-IPPORT_ROUTESERVER-IPPORT_USERRESERVED"></a>`IPPORT_ECHO, IPPORT_DISCARD, IPPORT_SYSTAT, IPPORT_DAYTIME, IPPORT_NETSTAT, IPPORT_FTP, IPPORT_TELNET, IPPORT_SMTP, IPPORT_TIMESERVER, IPPORT_NAMESERVER, IPPORT_WHOIS, IPPORT_MTP, IPPORT_TFTP, IPPORT_RJE, IPPORT_FINGER, IPPORT_TTYLINK, IPPORT_SUPDUP, IPPORT_EXECSERVER, IPPORT_LOGINSERVER, IPPORT_CMDSERVER, IPPORT_EFSSERVER, IPPORT_BIFFUDP, IPPORT_WHOSERVER, IPPORT_ROUTESERVER, IPPORT_USERRESERVED`
 
@@ -2644,7 +2656,7 @@ it takes ports that `bind` picks from the sysctl `net.ipv4.ip_local_port_range`.
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:1931](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1931)
+[lib/std/posix/in.cove:1943](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L1943)
 
 ## <a id="IPPROTO_HOPOPTS-IPPROTO_ICMPV6-IPPROTO_IGMP-IPPROTO_IPIP-IPPROTO_EGP-IPPROTO_PUP-IPPROTO_IDP-IPPROTO_TP-IPPROTO_DCCP-IPPROTO_ROUTING-IPPROTO_FRAGMENT-IPPROTO_RSVP-IPPROTO_GRE-IPPROTO_ESP-IPPROTO_AH-IPPROTO_NONE-IPPROTO_DSTOPTS-IPPROTO_MTP-IPPROTO_BEETPH-IPPROTO_ENCAP-IPPROTO_PIM-IPPROTO_COMP-IPPROTO_L2TP-IPPROTO_SCTP-IPPROTO_MH-IPPROTO_UDPLITE-IPPROTO_MPLS-IPPROTO_ETHERNET-IPPROTO_MPTCP-IPPROTO_MAX"></a>`IPPROTO_HOPOPTS, IPPROTO_ICMPV6, IPPROTO_IGMP, IPPROTO_IPIP, IPPROTO_EGP, IPPROTO_PUP, IPPROTO_IDP, IPPROTO_TP, IPPROTO_DCCP, IPPROTO_ROUTING, IPPROTO_FRAGMENT, IPPROTO_RSVP, IPPROTO_GRE, IPPROTO_ESP, IPPROTO_AH, IPPROTO_NONE, IPPROTO_DSTOPTS, IPPROTO_MTP, IPPROTO_BEETPH, IPPROTO_ENCAP, IPPROTO_PIM, IPPROTO_COMP, IPPROTO_L2TP, IPPROTO_SCTP, IPPROTO_MH, IPPROTO_UDPLITE, IPPROTO_MPLS, IPPROTO_ETHERNET, IPPROTO_MPTCP, IPPROTO_MAX`
 
@@ -2721,7 +2733,7 @@ Protocol numbers of the IP header's protocol field, or of an IPv6 header's next 
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:2003](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2003)
+[lib/std/posix/in.cove:2015](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2015)
 
 ## <a id="IPV6_2292DSTOPTS-IPV6_2292HOPLIMIT-IPV6_2292HOPOPTS-IPV6_2292PKTINFO-IPV6_2292RTHDR-IPV6_2292PKTOPTIONS-IPV6_ADDRFORM-IPV6_ADDR_PREFERENCES-IPV6_ADD_MEMBERSHIP-IPV6_AUTHHDR-IPV6_AUTOFLOWLABEL-IPV6_CHECKSUM-IPV6_DONTFRAG-IPV6_DROP_MEMBERSHIP-IPV6_DSTOPTS-IPV6_FREEBIND-IPV6_HDRINCL-IPV6_HOPLIMIT-IPV6_HOPOPTS-IPV6_IPSEC_POLICY-IPV6_JOIN_ANYCAST-IPV6_LEAVE_ANYCAST-IPV6_MINHOPCOUNT-IPV6_MTU-IPV6_MTU_DISCOVER-IPV6_MULTICAST_ALL-IPV6_NEXTHOP-IPV6_ORIGDSTADDR-IPV6_PATHMTU-IPV6_PKTINFO-IPV6_RECVDSTOPTS-IPV6_RECVHOPLIMIT-IPV6_RECVHOPOPTS-IPV6_RECVPATHMTU-IPV6_RECVPKTINFO-IPV6_RECVRTHDR-IPV6_RECVTCLASS-IPV6_RECVERR-IPV6_RECVERR_RFC4884-IPV6_RECVFRAGSIZE-IPV6_RECVORIGDSTADDR-IPV6_ROUTER_ALERT-IPV6_ROUTER_ALERT_ISOLATE-IPV6_RTHDR-IPV6_RTHDRDSTOPTS-IPV6_RXDSTOPTS-IPV6_RXHOPOPTS-IPV6_TCLASS-IPV6_TRANSPARENT-IPV6_UNICAST_IF-IPV6_XFRM_POLICY"></a>`IPV6_2292DSTOPTS, IPV6_2292HOPLIMIT, IPV6_2292HOPOPTS, IPV6_2292PKTINFO, IPV6_2292RTHDR, IPV6_2292PKTOPTIONS, IPV6_ADDRFORM, IPV6_ADDR_PREFERENCES, IPV6_ADD_MEMBERSHIP, IPV6_AUTHHDR, IPV6_AUTOFLOWLABEL, IPV6_CHECKSUM, IPV6_DONTFRAG, IPV6_DROP_MEMBERSHIP, IPV6_DSTOPTS, IPV6_FREEBIND, IPV6_HDRINCL, IPV6_HOPLIMIT, IPV6_HOPOPTS, IPV6_IPSEC_POLICY, IPV6_JOIN_ANYCAST, IPV6_LEAVE_ANYCAST, IPV6_MINHOPCOUNT, IPV6_MTU, IPV6_MTU_DISCOVER, IPV6_MULTICAST_ALL, IPV6_NEXTHOP, IPV6_ORIGDSTADDR, IPV6_PATHMTU, IPV6_PKTINFO, IPV6_RECVDSTOPTS, IPV6_RECVHOPLIMIT, IPV6_RECVHOPOPTS, IPV6_RECVPATHMTU, IPV6_RECVPKTINFO, IPV6_RECVRTHDR, IPV6_RECVTCLASS, IPV6_RECVERR, IPV6_RECVERR_RFC4884, IPV6_RECVFRAGSIZE, IPV6_RECVORIGDSTADDR, IPV6_ROUTER_ALERT, IPV6_ROUTER_ALERT_ISOLATE, IPV6_RTHDR, IPV6_RTHDRDSTOPTS, IPV6_RXDSTOPTS, IPV6_RXHOPOPTS, IPV6_TCLASS, IPV6_TRANSPARENT, IPV6_UNICAST_IF, IPV6_XFRM_POLICY`
 
@@ -2846,7 +2858,7 @@ control message that carries it.
 
 See: Linux `ipv6(7)`.
 
-[lib/std/posix/in.cove:2118](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2118)
+[lib/std/posix/in.cove:2130](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2130)
 
 ## <a id="IPV6_PMTUDISC_DONT-IPV6_PMTUDISC_WANT-IPV6_PMTUDISC_DO-IPV6_PMTUDISC_PROBE-IPV6_PMTUDISC_INTERFACE-IPV6_PMTUDISC_OMIT"></a>`IPV6_PMTUDISC_DONT, IPV6_PMTUDISC_WANT, IPV6_PMTUDISC_DO, IPV6_PMTUDISC_PROBE, IPV6_PMTUDISC_INTERFACE, IPV6_PMTUDISC_OMIT`
 
@@ -2872,7 +2884,7 @@ too large itself.
 
 See: Linux `ipv6(7)`.
 
-[lib/std/posix/in.cove:2146](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2146)
+[lib/std/posix/in.cove:2158](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2158)
 
 ## <a id="IPV6_RTHDR_LOOSE-IPV6_RTHDR_STRICT-IPV6_RTHDR_TYPE_0"></a>`IPV6_RTHDR_LOOSE, IPV6_RTHDR_STRICT, IPV6_RTHDR_TYPE_0`
 
@@ -2890,7 +2902,7 @@ Values of IPv6 routing headers, of RFC 2292's interface.
 
 See: glibc's `bits/in.h`.
 
-[lib/std/posix/in.cove:2160](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2160)
+[lib/std/posix/in.cove:2172](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2172)
 
 ## <a id="IP_ADD_MEMBERSHIP-IP_ADD_SOURCE_MEMBERSHIP-IP_BIND_ADDRESS_NO_PORT-IP_BLOCK_SOURCE-IP_CHECKSUM-IP_DROP_MEMBERSHIP-IP_DROP_SOURCE_MEMBERSHIP-IP_FREEBIND-IP_HDRINCL-IP_IPSEC_POLICY-IP_LOCAL_PORT_RANGE-IP_MINTTL-IP_MSFILTER-IP_MTU-IP_MTU_DISCOVER-IP_PMTUDISC-IP_MULTICAST_ALL-IP_MULTICAST_IF-IP_MULTICAST_LOOP-IP_MULTICAST_TTL-IP_NODEFRAG-IP_OPTIONS-IP_ORIGDSTADDR-IP_PASSSEC-IP_PKTINFO-IP_PKTOPTIONS-IP_PROTOCOL-IP_RECVERR-IP_RECVERR_RFC4884-IP_RECVFRAGSIZE-IP_RECVOPTS-IP_RECVORIGDSTADDR-IP_RECVRETOPTS-IP_RECVTOS-IP_RECVTTL-IP_RETOPTS-IP_ROUTER_ALERT-IP_TOS-IP_TRANSPARENT-IP_TTL-IP_UNBLOCK_SOURCE-IP_UNICAST_IF-IP_XFRM_POLICY"></a>`IP_ADD_MEMBERSHIP, IP_ADD_SOURCE_MEMBERSHIP, IP_BIND_ADDRESS_NO_PORT, IP_BLOCK_SOURCE, IP_CHECKSUM, IP_DROP_MEMBERSHIP, IP_DROP_SOURCE_MEMBERSHIP, IP_FREEBIND, IP_HDRINCL, IP_IPSEC_POLICY, IP_LOCAL_PORT_RANGE, IP_MINTTL, IP_MSFILTER, IP_MTU, IP_MTU_DISCOVER, IP_PMTUDISC, IP_MULTICAST_ALL, IP_MULTICAST_IF, IP_MULTICAST_LOOP, IP_MULTICAST_TTL, IP_NODEFRAG, IP_OPTIONS, IP_ORIGDSTADDR, IP_PASSSEC, IP_PKTINFO, IP_PKTOPTIONS, IP_PROTOCOL, IP_RECVERR, IP_RECVERR_RFC4884, IP_RECVFRAGSIZE, IP_RECVOPTS, IP_RECVORIGDSTADDR, IP_RECVRETOPTS, IP_RECVTOS, IP_RECVTTL, IP_RETOPTS, IP_ROUTER_ALERT, IP_TOS, IP_TRANSPARENT, IP_TTL, IP_UNBLOCK_SOURCE, IP_UNICAST_IF, IP_XFRM_POLICY`
 
@@ -3012,7 +3024,7 @@ message that carries it.
 
 See: Linux `ip(7)`.
 
-[lib/std/posix/in.cove:2271](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2271)
+[lib/std/posix/in.cove:2283](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2283)
 
 ## <a id="IP_DEFAULT_MULTICAST_TTL-IP_DEFAULT_MULTICAST_LOOP-IP_MAX_MEMBERSHIPS"></a>`IP_DEFAULT_MULTICAST_TTL, IP_DEFAULT_MULTICAST_LOOP, IP_MAX_MEMBERSHIPS`
 
@@ -3031,7 +3043,7 @@ Defaults and limits of IPv4 multicast, from BSD.
 
 See: glibc's `bits/in.h`.
 
-[lib/std/posix/in.cove:2291](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2291)
+[lib/std/posix/in.cove:2303](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2303)
 
 ## <a id="IP_PMTUDISC_DONT-IP_PMTUDISC_WANT-IP_PMTUDISC_DO-IP_PMTUDISC_PROBE-IP_PMTUDISC_INTERFACE-IP_PMTUDISC_OMIT"></a>`IP_PMTUDISC_DONT, IP_PMTUDISC_WANT, IP_PMTUDISC_DO, IP_PMTUDISC_PROBE, IP_PMTUDISC_INTERFACE, IP_PMTUDISC_OMIT`
 
@@ -3056,7 +3068,7 @@ MTU, which an attacker could forge.
 
 See: Linux `ip(7)`, and Linux's `linux/in.h` for `IP_PMTUDISC_INTERFACE` and `IP_PMTUDISC_OMIT`.
 
-[lib/std/posix/in.cove:2311](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2311)
+[lib/std/posix/in.cove:2323](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2323)
 
 ## <a id="MCAST_JOIN_GROUP-MCAST_LEAVE_GROUP-MCAST_JOIN_SOURCE_GROUP-MCAST_LEAVE_SOURCE_GROUP-MCAST_BLOCK_SOURCE-MCAST_UNBLOCK_SOURCE-MCAST_MSFILTER"></a>`MCAST_JOIN_GROUP, MCAST_LEAVE_GROUP, MCAST_JOIN_SOURCE_GROUP, MCAST_LEAVE_SOURCE_GROUP, MCAST_BLOCK_SOURCE, MCAST_UNBLOCK_SOURCE, MCAST_MSFILTER`
 
@@ -3084,7 +3096,7 @@ Options of multicast groups for any address family, as RFC 3678 defines them, wh
 
 See: glibc's `bits/in.h`.
 
-[lib/std/posix/in.cove:2333](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2333)
+[lib/std/posix/in.cove:2345](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2345)
 
 ## <a id="MCAST_INCLUDE-MCAST_EXCLUDE"></a>`MCAST_INCLUDE, MCAST_EXCLUDE`
 
@@ -3100,7 +3112,7 @@ The modes of a multicast source filter, as `gf_fmode`, `imsf_fmode` and the sour
 
 See: glibc's `bits/in.h`.
 
-[lib/std/posix/in.cove:2345](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2345)
+[lib/std/posix/in.cove:2357](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2357)
 
 ## <a id="SCM_SRCRT"></a>`SCM_SRCRT`
 
@@ -3113,7 +3125,7 @@ a program that uses it does not compile.
 
 See: glibc's `bits/in.h`.
 
-[lib/std/posix/in.cove:2353](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2353)
+[lib/std/posix/in.cove:2365](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2365)
 
 ## <a id="SOL_IP-SOL_IPV6-SOL_ICMPV6"></a>`SOL_IP, SOL_IPV6, SOL_ICMPV6`
 
@@ -3131,7 +3143,7 @@ Levels of `getsockopt` and `setsockopt`, Linux's names for protocol numbers.
 
 See: glibc's `bits/in.h`.
 
-[lib/std/posix/in.cove:2366](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2366)
+[lib/std/posix/in.cove:2378](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2378)
 
 ## <a id="s6_addr16-s6_addr32"></a>`s6_addr16, s6_addr32`
 
@@ -3147,4 +3159,4 @@ Other views of a `struct in6_addr`'s 16 bytes, written as members, as `s6_addr` 
 
 See: glibc's `netinet/in.h`.
 
-[lib/std/posix/in.cove:2377](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2377)
+[lib/std/posix/in.cove:2389](https://github.com/jimka/covelang/blob/main/lib/std/posix/in.cove#L2389)

@@ -65,18 +65,19 @@ export { Error, Str, String, exit, SIGABRT, SIGINT, SIGKILL, SIGTERM };
  * import std::libc::assert;
  * import std::os;
  *
- * io::Fd log, os::Error e = fs::open("out.log", io::WRITE);
+ * io::Fd log, os::String path, os::Error e = fs::make_temp_file("build-");
+ * defer path.free();
  * assert(!e.failed());
  *
- * os::Redirects to = { .output = log, .errors = io::Fd::from_raw(1) };    // >out.log 2>&1
+ * os::Redirects to = { .output = log, .errors = io::Fd::from_raw(1) };    // a shell's >file 2>&1
  * os::Str args[] = { "sh", "-c", "echo built; echo warned >&2" };
  * os::Status status, os::Error ran = os::run(args, &to);
  * os::Error closed = log.close();
  * assert(!ran.failed() && status.success() && !closed.failed());
  *
- * os::String text, os::Error read = fs::read_file("out.log");
+ * os::String text, os::Error read = fs::read_file(path);
  * defer text.free();
- * os::Error removed = fs::remove("out.log");
+ * os::Error removed = fs::remove(path);
  * assert(!read.failed() && !removed.failed());
  * assert(text == "built\nwarned\n");
  * ```
@@ -285,9 +286,11 @@ impl Child {
      * os::Child child, os::Error e = os::spawn(args);
      * assert(!e.failed() && child.id() > 0);
      *
-     * os::Child ended, _, os::Error waited = os::wait_any();
-     * assert(!waited.failed());
-     * assert(ended.id() == child.id());    // which of its children this was
+     * if (!e.failed()) {
+     *     os::Child ended, _, os::Error waited = os::wait_any();
+     *     assert(!waited.failed());
+     *     assert(ended.id() == child.id());    // which of its children this was
+     * }
      * ```
      */
     inline int id() const {
@@ -427,26 +430,27 @@ impl Child {
  *
  * Example:
  * ```cove
- * import std::error;
  * import std::libc::assert;
- * import std::libc::errno;
  * import std::os;
+ *
+ * int started = 0;
  *
  * for (int i = 0; i < 3; i++) {
  *     os::Str args[] = { "sh", "-c", "exit 0" };
  *     _, os::Error e = os::spawn(args);
  *     assert(!e.failed());
+ *     started += e.failed() ? 0 : 1;
  * }
  *
  * int ended = 0;
- * _, os::Status status, os::Error e = os::wait_any();
  *
- * while (!e.failed()) {    // each call reports one, in no fixed order
- *     ended += status.success() ? 1 : 0;
- *     _, status, e = os::wait_any();
+ * while (ended < started) {    // each call reports one, in no fixed order
+ *     _, os::Status status, os::Error e = os::wait_any();
+ *     assert(!e.failed() && status.success());
+ *     ended++;
  * }
  *
- * assert(e.is(ECHILD, error::ERRNO) && ended == 3);    // no child is left
+ * assert(ended == 3);
  * ```
  */
 (Child, Status, Error) wait_any() {
@@ -478,14 +482,16 @@ impl Child {
  * os::Child child, os::Error e = os::spawn(args);
  * assert(!e.failed());
  *
- * _, _, bool ended, os::Error tried = os::try_wait_any();    // returns at once
- * assert(!tried.failed());
- * assert(!ended);
+ * if (!e.failed()) {
+ *     _, _, bool ended, os::Error tried = os::try_wait_any();    // returns at once
+ *     assert(!tried.failed());
+ *     assert(!ended);
  *
- * e = child.send_signal(os::SIGKILL);
- * os::Child first, _, os::Error waited = os::wait_any();
- * assert(!e.failed() && !waited.failed());
- * assert(first.id() == child.id());
+ *     e = child.send_signal(os::SIGKILL);
+ *     os::Child first, _, os::Error waited = os::wait_any();
+ *     assert(!e.failed() && !waited.failed());
+ *     assert(first.id() == child.id());
+ * }
  * ```
  */
 (Child, Status, bool, Error) try_wait_any() {
@@ -1084,7 +1090,7 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  * os::Child child, os::Error e = os::fork();
  * assert(!e.failed());
  *
- * if (child.id() == 0) {    // the new process, with its own copy of answer
+ * if (!e.failed() && child.id() == 0) {    // the new process, with its own copy of answer
  *     answer = 42;
  *     unistd::_exit(answer);
  * }

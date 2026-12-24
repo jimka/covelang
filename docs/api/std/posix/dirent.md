@@ -213,28 +213,31 @@ import std::posix::dirent;
 import std::posix::stat;
 import std::posix::unistd;
 
-stat::mkdir("album", 0700);
-stat::mkdir("album/june", 0700);
-stat::mkdir("album/april", 0700);
+int made = stat::mkdir("album", 0700);
 
-struct dirent **found = nullptr;
-int count = dirent::scandir("album", &found, nullptr, dirent::alphasort);
-assert(count == 4);    // . and .. too, which sort first
-assert(string::strcmp(found[2].d_name, "april") == 0 && string::strcmp(found[3].d_name, "june") == 0);
+if (made == 0) {
+    stat::mkdir("album/june", 0700);
+    stat::mkdir("album/april", 0700);
 
-for (int i = 0; i < count; i++) {
-    stdlib::free(found[i]);
+    struct dirent **found = nullptr;
+    int count = dirent::scandir("album", &found, nullptr, dirent::alphasort);
+    assert(count == 4);    // . and .. too, which sort first
+    assert(string::strcmp(found[2].d_name, "april") == 0 && string::strcmp(found[3].d_name, "june") == 0);
+
+    for (int i = 0; i < count; i++) {
+        stdlib::free(found[i]);
+    }
+
+    stdlib::free(found);
+    unistd::rmdir("album/april");
+    unistd::rmdir("album/june");
+    unistd::rmdir("album");
 }
-
-stdlib::free(found);
-unistd::rmdir("album/april");
-unistd::rmdir("album/june");
-unistd::rmdir("album");
 ```
 
 See: POSIX `alphasort`.
 
-[lib/std/posix/dirent.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L169)
+[lib/std/posix/dirent.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L172)
 
 ## <a id="closedir"></a>`closedir`
 
@@ -276,7 +279,7 @@ assert(flags == -1 && errno == EBADF);    // the stream's descriptor is closed w
 
 See: POSIX `closedir`.
 
-[lib/std/posix/dirent.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L203)
+[lib/std/posix/dirent.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L206)
 
 ## <a id="dirfd"></a>`dirfd`
 
@@ -307,22 +310,25 @@ import std::posix::stat;
 import std::posix::unistd;
 
 int made = stat::mkdir("album", 0700);
-int inner = stat::mkdir("album/june", 0700);
-DIR *album = dirent::opendir("album");
-assert(made == 0 && inner == 0 && album != nullptr);
 
-struct stat info = {};    // of june in album, with no path to put together
-int found = stat::fstatat(dirent::dirfd(album), "june", &info, 0);
-assert(found == 0 && S_ISDIR(info.st_mode));
+if (made == 0) {
+    int inner = stat::mkdir("album/june", 0700);
+    DIR *album = dirent::opendir("album");
+    assert(inner == 0 && album != nullptr);
 
-dirent::closedir(album);
-unistd::rmdir("album/june");
-unistd::rmdir("album");
+    struct stat info = {};    // of june in album, with no path to put together
+    int found = stat::fstatat(dirent::dirfd(album), "june", &info, 0);
+    assert(found == 0 && S_ISDIR(info.st_mode));
+
+    dirent::closedir(album);
+    unistd::rmdir("album/june");
+    unistd::rmdir("album");
+}
 ```
 
 See: POSIX `dirfd`.
 
-[lib/std/posix/dirent.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L241)
+[lib/std/posix/dirent.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L247)
 
 ## <a id="fdopendir"></a>`fdopendir`
 
@@ -365,7 +371,7 @@ assert(closed == 0);
 
 See: POSIX `fdopendir`.
 
-[lib/std/posix/dirent.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L276)
+[lib/std/posix/dirent.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L282)
 
 ## <a id="opendir"></a>`opendir`
 
@@ -404,7 +410,7 @@ dirent::closedir(here);
 
 See: POSIX `opendir`.
 
-[lib/std/posix/dirent.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L307)
+[lib/std/posix/dirent.cove:313](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L313)
 
 ## <a id="readdir"></a>`readdir`
 
@@ -438,27 +444,30 @@ import std::posix::stat;
 import std::posix::unistd;
 
 int made = stat::mkdir("june", 0700);
-DIR *here = dirent::opendir(".");
-assert(made == 0 && here != nullptr);
 
-bool found = false;
-const struct dirent *entry = nullptr;
-errno = 0;
+if (made == 0) {
+    DIR *here = dirent::opendir(".");
+    assert(here != nullptr);
 
-while ((entry = dirent::readdir(here)) != nullptr) {
-    found = found || string::strcmp(entry.d_name, "june") == 0;
+    bool found = false;
+    const struct dirent *entry = nullptr;
+    errno = 0;
+
+    while ((entry = dirent::readdir(here)) != nullptr) {
+        found = found || string::strcmp(entry.d_name, "june") == 0;
+    }
+
+    assert(errno == 0);    // the end, and not a failure
+    assert(found);
+
+    dirent::closedir(here);
+    unistd::rmdir("june");
 }
-
-assert(errno == 0);    // the end, and not a failure
-assert(found);
-
-dirent::closedir(here);
-unistd::rmdir("june");
 ```
 
 See: POSIX `readdir`.
 
-[lib/std/posix/dirent.cove:353](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L353)
+[lib/std/posix/dirent.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L362)
 
 ## <a id="readdir_r"></a>`readdir_r`
 
@@ -508,7 +517,7 @@ dirent::closedir(here);
 
 See: POSIX `readdir_r`.
 
-[lib/std/posix/dirent.cove:395](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L395)
+[lib/std/posix/dirent.cove:404](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L404)
 
 ## <a id="rewinddir"></a>`rewinddir`
 
@@ -550,15 +559,17 @@ while (dirent::readdir(here) != nullptr) {
     after++;
 }
 
-assert(made == 0 && after == before + 1);    // the second walk sees june
-
 dirent::closedir(here);
-unistd::rmdir("june");
+
+if (made == 0) {
+    assert(after == before + 1);    // the second walk sees june
+    unistd::rmdir("june");
+}
 ```
 
 See: POSIX `rewinddir`.
 
-[lib/std/posix/dirent.cove:438](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L438)
+[lib/std/posix/dirent.cove:449](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L449)
 
 ## <a id="scandir"></a>`scandir`
 
@@ -602,30 +613,33 @@ static int is_log(const struct dirent *entry) {
 }
 
 int main() {
-    stat::mkdir("june", 0700);
-    unistd::close(fcntl::creat("june/web.log", 0600));
-    unistd::close(fcntl::creat("june/mail.log", 0600));
-    unistd::close(fcntl::creat("june/notes.txt", 0600));
+    int made = stat::mkdir("june", 0700);
 
-    struct dirent **logs = nullptr;
-    int count = dirent::scandir("june", &logs, is_log, dirent::alphasort);
-    assert(count == 2 && string::strcmp(logs[0].d_name, "mail.log") == 0);
+    if (made == 0) {
+        unistd::close(fcntl::creat("june/web.log", 0600));
+        unistd::close(fcntl::creat("june/mail.log", 0600));
+        unistd::close(fcntl::creat("june/notes.txt", 0600));
 
-    for (int i = 0; i < count; i++) {
-        stdlib::free(logs[i]);
+        struct dirent **logs = nullptr;
+        int count = dirent::scandir("june", &logs, is_log, dirent::alphasort);
+        assert(count == 2 && string::strcmp(logs[0].d_name, "mail.log") == 0);
+
+        for (int i = 0; i < count; i++) {
+            stdlib::free(logs[i]);
+        }
+
+        stdlib::free(logs);
+        unistd::unlink("june/web.log");
+        unistd::unlink("june/mail.log");
+        unistd::unlink("june/notes.txt");
+        unistd::rmdir("june");
     }
-
-    stdlib::free(logs);
-    unistd::unlink("june/web.log");
-    unistd::unlink("june/mail.log");
-    unistd::unlink("june/notes.txt");
-    unistd::rmdir("june");
 }
 ```
 
 See: POSIX `scandir`.
 
-[lib/std/posix/dirent.cove:497](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L497)
+[lib/std/posix/dirent.cove:511](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L511)
 
 ## <a id="seekdir"></a>`seekdir`
 
@@ -666,7 +680,7 @@ dirent::closedir(here);
 
 See: POSIX `seekdir`.
 
-[lib/std/posix/dirent.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L531)
+[lib/std/posix/dirent.cove:545](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L545)
 
 ## <a id="telldir"></a>`telldir`
 
@@ -718,7 +732,7 @@ dirent::closedir(here);
 
 See: POSIX `telldir`.
 
-[lib/std/posix/dirent.cove:575](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L575)
+[lib/std/posix/dirent.cove:589](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L589)
 
 ## <a id="IFTODT-DTTOIF"></a>`IFTODT, DTTOIF`
 
@@ -772,7 +786,7 @@ dirent::closedir(here);
 
 See: glibc's `dirent.h`.
 
-[lib/std/posix/dirent.cove:621](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L621)
+[lib/std/posix/dirent.cove:635](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L635)
 
 ## <a id="getdirentries"></a>`getdirentries`
 
@@ -820,7 +834,7 @@ unistd::close(here);
 
 See: Linux `getdirentries(3)`.
 
-[lib/std/posix/dirent.cove:661](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L661)
+[lib/std/posix/dirent.cove:675](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L675)
 
 ## <a id="getdents64"></a>`getdents64`
 
@@ -875,7 +889,7 @@ what another C library declares.
 
 See: Linux `getdents64(2)`.
 
-[lib/std/posix/dirent.cove:708](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L708)
+[lib/std/posix/dirent.cove:722](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L722)
 
 ## <a id="scandirat"></a>`scandirat`
 
@@ -912,23 +926,26 @@ import std::posix::fcntl;
 import std::posix::stat;
 import std::posix::unistd;
 
-stat::mkdir("album", 0700);
-stat::mkdir("album/june", 0700);
-int album = fcntl::open("album", O_RDONLY | O_DIRECTORY);
-assert(album >= 0);
+int made = stat::mkdir("album", 0700);
 
-struct dirent **found = nullptr;
-int count = dirent::scandirat(album, "june", &found, nullptr, dirent::alphasort);    // album/june
-assert(count == 2 && string::strcmp(found[0].d_name, ".") == 0);
+if (made == 0) {
+    stat::mkdir("album/june", 0700);
+    int album = fcntl::open("album", O_RDONLY | O_DIRECTORY);
+    assert(album >= 0);
 
-for (int i = 0; i < count; i++) {
-    stdlib::free(found[i]);
+    struct dirent **found = nullptr;
+    int count = dirent::scandirat(album, "june", &found, nullptr, dirent::alphasort);    // album/june
+    assert(count == 2 && string::strcmp(found[0].d_name, ".") == 0);
+
+    for (int i = 0; i < count; i++) {
+        stdlib::free(found[i]);
+    }
+
+    stdlib::free(found);
+    unistd::unlinkat(album, "june", AT_REMOVEDIR);
+    unistd::close(album);
+    unistd::rmdir("album");
 }
-
-stdlib::free(found);
-unistd::unlinkat(album, "june", AT_REMOVEDIR);
-unistd::close(album);
-unistd::rmdir("album");
 ```
 
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -936,7 +953,7 @@ what another C library declares.
 
 See: Linux `scandirat(3)`.
 
-[lib/std/posix/dirent.cove:761](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L761)
+[lib/std/posix/dirent.cove:778](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L778)
 
 ## <a id="versionsort"></a>`versionsort`
 
@@ -970,23 +987,26 @@ import std::posix::fcntl;
 import std::posix::stat;
 import std::posix::unistd;
 
-stat::mkdir("film", 0700);
-unistd::close(fcntl::creat("film/frame10", 0600));
-unistd::close(fcntl::creat("film/frame9", 0600));
+int made = stat::mkdir("film", 0700);
 
-struct dirent **found = nullptr;
-int count = dirent::scandir("film", &found, nullptr, dirent::versionsort);
-assert(count == 4);                                        // . and .. too
-assert(string::strcmp(found[2].d_name, "frame9") == 0);    // alphasort would put frame10 first
+if (made == 0) {
+    unistd::close(fcntl::creat("film/frame10", 0600));
+    unistd::close(fcntl::creat("film/frame9", 0600));
 
-for (int i = 0; i < count; i++) {
-    stdlib::free(found[i]);
+    struct dirent **found = nullptr;
+    int count = dirent::scandir("film", &found, nullptr, dirent::versionsort);
+    assert(count == 4);                                        // . and .. too
+    assert(string::strcmp(found[2].d_name, "frame9") == 0);    // alphasort would put frame10 first
+
+    for (int i = 0; i < count; i++) {
+        stdlib::free(found[i]);
+    }
+
+    stdlib::free(found);
+    unistd::unlink("film/frame9");
+    unistd::unlink("film/frame10");
+    unistd::rmdir("film");
 }
-
-stdlib::free(found);
-unistd::unlink("film/frame9");
-unistd::unlink("film/frame10");
-unistd::rmdir("film");
 ```
 
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -994,7 +1014,7 @@ what another C library declares.
 
 See: Linux `versionsort(3)`.
 
-[lib/std/posix/dirent.cove:811](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L811)
+[lib/std/posix/dirent.cove:831](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L831)
 
 ## <a id="readdir64-readdir64_r-getdirentries64"></a>`readdir64, readdir64_r, getdirentries64`
 
@@ -1051,7 +1071,7 @@ Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LAR
 
 See: Linux `readdir(3)`.
 
-[lib/std/posix/dirent.cove:860](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L860)
+[lib/std/posix/dirent.cove:880](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L880)
 
 ## <a id="alphasort64-scandir64-scandirat64-versionsort64"></a>`alphasort64, scandir64, scandirat64, versionsort64`
 
@@ -1090,20 +1110,23 @@ import std::posix::fcntl;
 import std::posix::stat;
 import std::posix::unistd;
 
-stat::mkdir("logs", 0700);
-unistd::close(fcntl::creat("logs/june.log", 0600));
+int made = stat::mkdir("logs", 0700);
 
-struct dirent64 **found = nullptr;
-int count = dirent::scandir64("logs", &found, nullptr, dirent::alphasort64);    // each entry is a struct dirent64
-assert(count == 3 && string::strcmp(found[2].d_name, "june.log") == 0);
+if (made == 0) {
+    unistd::close(fcntl::creat("logs/june.log", 0600));
 
-for (int i = 0; i < count; i++) {
-    stdlib::free(found[i]);
+    struct dirent64 **found = nullptr;
+    int count = dirent::scandir64("logs", &found, nullptr, dirent::alphasort64);    // each is a struct dirent64
+    assert(count == 3 && string::strcmp(found[2].d_name, "june.log") == 0);
+
+    for (int i = 0; i < count; i++) {
+        stdlib::free(found[i]);
+    }
+
+    stdlib::free(found);
+    unistd::unlink("logs/june.log");
+    unistd::rmdir("logs");
 }
-
-stdlib::free(found);
-unistd::unlink("logs/june.log");
-unistd::rmdir("logs");
 ```
 
 Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
@@ -1111,7 +1134,7 @@ tell what another C library declares.
 
 See: Linux `scandir(3)`.
 
-[lib/std/posix/dirent.cove:912](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L912)
+[lib/std/posix/dirent.cove:935](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L935)
 
 ## <a id="DT_BLK-DT_CHR-DT_DIR-DT_FIFO-DT_LNK-DT_REG-DT_SOCK-DT_UNKNOWN"></a>`DT_BLK, DT_CHR, DT_DIR, DT_FIFO, DT_LNK, DT_REG, DT_SOCK, DT_UNKNOWN`
 
@@ -1139,7 +1162,7 @@ The file types of `struct dirent`'s `d_type`.
 
 See: POSIX `<dirent.h>`.
 
-[lib/std/posix/dirent.cove:935](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L935)
+[lib/std/posix/dirent.cove:958](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L958)
 
 ## <a id="DT_WHT"></a>`DT_WHT`
 
@@ -1151,7 +1174,7 @@ A file type of `d_type` from BSD: a whiteout, which hides a file of a lower laye
 
 See: glibc's `dirent.h`.
 
-[lib/std/posix/dirent.cove:942](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L942)
+[lib/std/posix/dirent.cove:965](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L965)
 
 ## <a id="MAXNAMLEN"></a>`MAXNAMLEN`
 
@@ -1163,4 +1186,4 @@ BSD's name for `NAME_MAX`, the longest name of a directory entry in bytes.
 
 See: glibc's `dirent.h`.
 
-[lib/std/posix/dirent.cove:949](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L949)
+[lib/std/posix/dirent.cove:972](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L972)

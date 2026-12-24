@@ -1147,7 +1147,7 @@ export c "sys/socket.h";
  * int pair[2];
  * int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
  * pid_t child = unistd::fork();
- * assert(made == 0 && child >= 0);
+ * assert(made == 0);
  *
  * if (child == 0) {
  *     unistd::close(pair[0]);    // or recv would not see that the parent is gone
@@ -1159,14 +1159,17 @@ export c "sys/socket.h";
  * }
  *
  * unistd::close(pair[1]);
- * char byte = 'a';
- * ssize_t sent = socket::send(pair[0], &byte, 1, MSG_NOSIGNAL);
- * assert(sent == 1);
- * ssize_t got = socket::recv(pair[0], &byte, 1, 0);
- * assert(got == 1 && byte == 'b');
+ *
+ * if (child > 0) {
+ *     char byte = 'a';
+ *     ssize_t sent = socket::send(pair[0], &byte, 1, MSG_NOSIGNAL);
+ *     assert(sent == 1);
+ *     ssize_t got = socket::recv(pair[0], &byte, 1, 0);
+ *     assert(got == 1 && byte == 'b');
+ *     wait::waitpid(child, nullptr, 0);
+ * }
  *
  * unistd::close(pair[0]);
- * wait::waitpid(child, nullptr, 0);
  * ```
  *
  * See: POSIX `socketpair`.

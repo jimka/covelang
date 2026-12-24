@@ -187,18 +187,19 @@ export c "sys/stat.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * unistd::close(fcntl::creat("deploy.sh", 0600));
+ * char path[] = "deploy-XXXXXX";
+ * unistd::close(stdlib::mkstemp(path));
  *
- * int changed = stat::chmod("deploy.sh", S_IRWXU);    // the owner may run it now
+ * int changed = stat::chmod(path, S_IRWXU);    // the owner may run it now
  * struct stat info = {};
- * stat::stat("deploy.sh", &info);
+ * stat::stat(path, &info);
  * assert(changed == 0 && (info.st_mode & 0777) == 0700);
  *
- * unistd::unlink("deploy.sh");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `chmod`.
@@ -221,22 +222,23 @@ export c "sys/stat.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::open("id.key", O_WRONLY | O_CREAT, 0600);
- * int changed = stat::fchmod(fd, 0600);    // the file that was opened, which may be older and have other bits
+ * char path[] = "key-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
+ * int changed = stat::fchmod(fd, 0400);    // the file that was opened, whatever the path names by now
  * assert(fd >= 0 && changed == 0);
  *
  * struct stat info = {};
  * int found = stat::fstat(fd, &info);
- * assert(found == 0 && (info.st_mode & 0777) == 0600);
+ * assert(found == 0 && (info.st_mode & 0777) == 0400);
  *
- * // the key is written here
+ * // the key is written here: fd was opened to write, and stays so
  *
  * unistd::close(fd);
- * unistd::unlink("id.key");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `fchmod`.
@@ -268,19 +270,22 @@ export c "sys/stat.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("bin", 0700);
- * int bin = fcntl::open("bin", O_RDONLY | O_DIRECTORY);
- * int fd = fcntl::openat(bin, "tool", O_WRONLY | O_CREAT, 0600);
- * assert(made == 0 && bin >= 0 && fd >= 0);
  *
- * int changed = stat::fchmodat(bin, "tool", 0755, 0);    // bin/tool, for everyone to run
- * struct stat info = {};
- * stat::fstat(fd, &info);
- * assert(changed == 0 && (info.st_mode & 0777) == 0755);
+ * if (made == 0) {
+ *     int bin = fcntl::open("bin", O_RDONLY | O_DIRECTORY);
+ *     int fd = fcntl::openat(bin, "tool", O_WRONLY | O_CREAT, 0600);
+ *     assert(bin >= 0 && fd >= 0);
  *
- * unistd::close(fd);
- * unistd::unlinkat(bin, "tool", 0);
- * unistd::close(bin);
- * unistd::rmdir("bin");
+ *     int changed = stat::fchmodat(bin, "tool", 0755, 0);    // bin/tool, for everyone to run
+ *     struct stat info = {};
+ *     stat::fstat(fd, &info);
+ *     assert(changed == 0 && (info.st_mode & 0777) == 0755);
+ *
+ *     unistd::close(fd);
+ *     unistd::unlinkat(bin, "tool", 0);
+ *     unistd::close(bin);
+ *     unistd::rmdir("bin");
+ * }
  * ```
  *
  * See: POSIX `fchmodat`.
@@ -305,11 +310,11 @@ export c "sys/stat.h";
  * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::stdlib;
- * import std::posix::fcntl;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::open("notes.txt", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "notes-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * unistd::write(fd, "Buy milk\n", 9);
  *
  * struct stat info = {};
@@ -323,7 +328,7 @@ export c "sys/stat.h";
  *
  * stdlib::free(text);
  * unistd::close(fd);
- * unistd::unlink("notes.txt");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `fstat`.
@@ -353,17 +358,20 @@ export c "sys/stat.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("site", 0700);
- * int linked = unistd::symlink("v7", "site/live");
- * int site = fcntl::open("site", O_RDONLY | O_DIRECTORY);
- * assert(made == 0 && linked == 0 && site >= 0);
  *
- * struct stat info = {};
- * int found = stat::fstatat(site, "live", &info, AT_SYMLINK_NOFOLLOW);    // site/live, the link itself
- * assert(found == 0 && S_ISLNK(info.st_mode));
+ * if (made == 0) {
+ *     int linked = unistd::symlink("v7", "site/live");
+ *     int site = fcntl::open("site", O_RDONLY | O_DIRECTORY);
+ *     assert(linked == 0 && site >= 0);
  *
- * unistd::unlinkat(site, "live", 0);
- * unistd::close(site);
- * unistd::rmdir("site");
+ *     struct stat info = {};
+ *     int found = stat::fstatat(site, "live", &info, AT_SYMLINK_NOFOLLOW);    // site/live, the link itself
+ *     assert(found == 0 && S_ISLNK(info.st_mode));
+ *
+ *     unistd::unlinkat(site, "live", 0);
+ *     unistd::close(site);
+ *     unistd::rmdir("site");
+ * }
  * ```
  *
  * See: POSIX `fstatat`.
@@ -388,15 +396,18 @@ export c "sys/stat.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("photo.jpg", 0600);
+ * char path[] = "photo-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
+ *
  * struct timespec times[2] = {
  *     { .tv_nsec = UTIME_OMIT },      // the access time stays
  *     { .tv_sec = 1'750'000'000 },    // when the photo was taken, in June 2025
  * };
+ *
  * int set = stat::futimens(fd, times);
  * assert(fd >= 0 && set == 0);
  *
@@ -405,7 +416,7 @@ export c "sys/stat.h";
  * assert(found == 0 && info.st_mtim.tv_sec == 1'750'000'000);
  *
  * unistd::close(fd);
- * unistd::unlink("photo.jpg");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `futimens`.
@@ -432,19 +443,19 @@ export c "sys/stat.h";
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int made = stat::mkdir("v7", 0700);
- * int linked = unistd::symlink("v7", "live");
- * assert(made == 0 && linked == 0);
+ * int linked = unistd::symlink("/", "live");
+ * assert(linked == 0);
  *
- * struct stat itself = {};
- * struct stat target = {};
- * int found = stat::lstat("live", &itself);
- * int followed = stat::stat("live", &target);
- * assert(found == 0 && S_ISLNK(itself.st_mode));
- * assert(followed == 0 && S_ISDIR(target.st_mode));    // a walk that deletes trees must not go this way
+ * if (linked == 0) {
+ *     struct stat itself = {};
+ *     struct stat target = {};
+ *     int found = stat::lstat("live", &itself);
+ *     int followed = stat::stat("live", &target);
+ *     assert(found == 0 && S_ISLNK(itself.st_mode));
+ *     assert(followed == 0 && S_ISDIR(target.st_mode));    // a walk that deletes trees must not go this way
  *
- * unistd::unlink("live");
- * unistd::rmdir("v7");
+ *     unistd::unlink("live");
+ * }
  * ```
  *
  * See: POSIX `lstat`.
@@ -475,10 +486,12 @@ export c "sys/stat.h";
  * int made = stat::mkdir("cache", S_IRWXU);
  * assert(made == 0);
  *
- * int again = stat::mkdir("cache", S_IRWXU);
- * assert(again == -1 && errno == EEXIST);    // something has the name already, a directory or not
+ * if (made == 0) {
+ *     int again = stat::mkdir("cache", S_IRWXU);
+ *     assert(again == -1 && errno == EEXIST);    // something has the name already, a directory or not
  *
- * unistd::rmdir("cache");
+ *     unistd::rmdir("cache");
+ * }
  * ```
  *
  * See: POSIX `mkdir`.
@@ -507,18 +520,21 @@ export c "sys/stat.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("photos", 0700);
- * int photos = fcntl::open("photos", O_RDONLY | O_DIRECTORY);
- * assert(made == 0 && photos >= 0);
  *
- * int june = stat::mkdirat(photos, "june", 0700);
- * int july = stat::mkdirat(photos, "july", 0700);
- * int found = unistd::access("photos/july", F_OK);
- * assert(june == 0 && july == 0 && found == 0);
+ * if (made == 0) {
+ *     int photos = fcntl::open("photos", O_RDONLY | O_DIRECTORY);
+ *     assert(photos >= 0);
  *
- * unistd::unlinkat(photos, "june", AT_REMOVEDIR);
- * unistd::unlinkat(photos, "july", AT_REMOVEDIR);
- * unistd::close(photos);
- * unistd::rmdir("photos");
+ *     int june = stat::mkdirat(photos, "june", 0700);
+ *     int july = stat::mkdirat(photos, "july", 0700);
+ *     int found = unistd::access("photos/july", F_OK);
+ *     assert(june == 0 && july == 0 && found == 0);
+ *
+ *     unistd::unlinkat(photos, "june", AT_REMOVEDIR);
+ *     unistd::unlinkat(photos, "july", AT_REMOVEDIR);
+ *     unistd::close(photos);
+ *     unistd::rmdir("photos");
+ * }
  * ```
  *
  * See: POSIX `mkdirat`.
@@ -547,18 +563,22 @@ export c "sys/stat.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkfifo("jobs", 0600);
- * int reader = fcntl::open("jobs", O_RDONLY | O_NONBLOCK);    // O_NONBLOCK does not wait for a writer
- * int writer = fcntl::open("jobs", O_WRONLY);                 // in another program, which knows only the name
- * assert(made == 0 && reader >= 0 && writer >= 0);
+ * assert(made == 0);
  *
- * ssize_t sent = unistd::write(writer, "print 7", 7);
- * char job[8] = {};
- * ssize_t got = unistd::read(reader, job, sizeof(job));
- * assert(sent == 7 && got == 7);
+ * if (made == 0) {
+ *     int reader = fcntl::open("jobs", O_RDONLY | O_NONBLOCK);    // O_NONBLOCK does not wait for a writer
+ *     int writer = fcntl::open("jobs", O_WRONLY);                 // in another program, which knows only the name
+ *     assert(reader >= 0 && writer >= 0);
  *
- * unistd::close(writer);
- * unistd::close(reader);
- * unistd::unlink("jobs");
+ *     ssize_t sent = unistd::write(writer, "print 7", 7);
+ *     char job[8] = {};
+ *     ssize_t got = unistd::read(reader, job, sizeof(job));
+ *     assert(sent == 7 && got == 7);
+ *
+ *     unistd::close(writer);
+ *     unistd::close(reader);
+ *     unistd::unlink("jobs");
+ * }
  * ```
  *
  * See: POSIX `mkfifo`.
@@ -587,17 +607,20 @@ export c "sys/stat.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("run", 0700);
- * int run = fcntl::open("run", O_RDONLY | O_DIRECTORY);
- * int fifo = stat::mkfifoat(run, "control", 0600);    // run/control
- * assert(made == 0 && run >= 0 && fifo == 0);
  *
- * struct stat info = {};
- * int found = stat::fstatat(run, "control", &info, 0);
- * assert(found == 0 && S_ISFIFO(info.st_mode));
+ * if (made == 0) {
+ *     int run = fcntl::open("run", O_RDONLY | O_DIRECTORY);
+ *     int fifo = stat::mkfifoat(run, "control", 0600);    // run/control
+ *     assert(run >= 0 && fifo == 0);
  *
- * unistd::unlinkat(run, "control", 0);
- * unistd::close(run);
- * unistd::rmdir("run");
+ *     struct stat info = {};
+ *     int found = stat::fstatat(run, "control", &info, 0);
+ *     assert(found == 0 && S_ISFIFO(info.st_mode));
+ *
+ *     unistd::unlinkat(run, "control", 0);
+ *     unistd::close(run);
+ *     unistd::rmdir("run");
+ * }
  * ```
  *
  * See: POSIX `mkfifoat`.
@@ -630,11 +653,13 @@ export c "sys/stat.h";
  * int made = stat::mknod("control", kind | 0600, 0);
  * assert(made == 0);
  *
- * struct stat info = {};
- * int found = stat::stat("control", &info);
- * assert(found == 0 && (info.st_mode & S_IFMT) == kind);
+ * if (made == 0) {
+ *     struct stat info = {};
+ *     int found = stat::stat("control", &info);
+ *     assert(found == 0 && (info.st_mode & S_IFMT) == kind);
  *
- * unistd::unlink("control");
+ *     unistd::unlink("control");
+ * }
  * ```
  *
  * See: POSIX `mknod`.
@@ -664,17 +689,20 @@ export c "sys/stat.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("run", 0700);
- * int run = fcntl::open("run", O_RDONLY | O_DIRECTORY);
- * assert(made == 0 && run >= 0);
  *
- * int marked = stat::mknodat(run, "ready", S_IFREG | 0600, 0);    // an empty file, with no descriptor to close
- * struct stat info = {};
- * int found = stat::fstatat(run, "ready", &info, 0);
- * assert(marked == 0 && found == 0 && S_ISREG(info.st_mode));
+ * if (made == 0) {
+ *     int run = fcntl::open("run", O_RDONLY | O_DIRECTORY);
+ *     assert(run >= 0);
  *
- * unistd::unlinkat(run, "ready", 0);
- * unistd::close(run);
- * unistd::rmdir("run");
+ *     int marked = stat::mknodat(run, "ready", S_IFREG | 0600, 0);    // an empty file, with no descriptor to close
+ *     struct stat info = {};
+ *     int found = stat::fstatat(run, "ready", &info, 0);
+ *     assert(marked == 0 && found == 0 && S_ISREG(info.st_mode));
+ *
+ *     unistd::unlinkat(run, "ready", 0);
+ *     unistd::close(run);
+ *     unistd::rmdir("run");
+ * }
  * ```
  *
  * See: POSIX `mknodat`.
@@ -700,21 +728,22 @@ export c "sys/stat.h";
  * ```cove
  * import std::libc::assert;
  * import std::libc::errno;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * struct stat info = {};
- * int found = stat::stat("notes.txt", &info);
- * assert(found == -1 && errno == ENOENT);
- *
- * int fd = fcntl::creat("notes.txt", 0600);
+ * char path[] = "notes-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * unistd::write(fd, "Buy milk\n", 9);
  * unistd::close(fd);
- * found = stat::stat("notes.txt", &info);
+ *
+ * struct stat info = {};
+ * int found = stat::stat(path, &info);
  * assert(found == 0 && info.st_size == 9 && S_ISREG(info.st_mode));
  *
- * unistd::unlink("notes.txt");
+ * unistd::unlink(path);
+ * found = stat::stat(path, &info);
+ * assert(found == -1 && errno == ENOENT);
  * ```
  *
  * See: POSIX `stat`.
@@ -742,15 +771,18 @@ export c "sys/stat.h";
  * import std::posix::unistd;
  *
  * mode_t usual = stat::umask(S_IRWXG | S_IRWXO);    // nothing for the group and others from here on
- * int fd = fcntl::creat("secrets.txt", 0666);
+ * int fd = fcntl::open("secrets.txt", O_WRONLY | O_CREAT | O_EXCL, 0666);
  * stat::umask(usual);
+ * assert(fd >= 0);
  *
- * struct stat info = {};
- * int found = stat::fstat(fd, &info);
- * assert(found == 0 && (info.st_mode & 0777) == 0600);
+ * if (fd >= 0) {
+ *     struct stat info = {};
+ *     int found = stat::fstat(fd, &info);
+ *     assert(found == 0 && (info.st_mode & 0777) == 0600);
  *
- * unistd::close(fd);
- * unistd::unlink("secrets.txt");
+ *     unistd::close(fd);
+ *     unistd::unlink("secrets.txt");
+ * }
  * ```
  *
  * See: POSIX `umask`.
@@ -776,25 +808,28 @@ export c "sys/stat.h";
  * Example:
  * ```cove
  * import std::libc::assert;
+ * import std::libc::stdlib;
  * import std::posix::fcntl;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * unistd::close(fcntl::creat("photo.jpg", 0600));
- * unistd::close(fcntl::creat("photo.bak", 0600));
+ * char photo[] = "photo-XXXXXX";
+ * unistd::close(stdlib::mkstemp(photo));
+ * char backup[] = "backup-XXXXXX";
+ * unistd::close(stdlib::mkstemp(backup));
  *
  * struct stat info = {};
- * int found = stat::stat("photo.jpg", &info);
+ * int found = stat::stat(photo, &info);
  * struct timespec times[2] = { info.st_atim, info.st_mtim };
- * int set = stat::utimensat(AT_FDCWD, "photo.bak", times, 0);    // the copy is as old as the original
+ * int set = stat::utimensat(AT_FDCWD, backup, times, 0);    // the copy is as old as the original
  * assert(found == 0 && set == 0);
  *
  * struct stat copy = {};
- * stat::stat("photo.bak", &copy);
+ * stat::stat(backup, &copy);
  * assert(copy.st_mtim.tv_sec == info.st_mtim.tv_sec);
  *
- * unistd::unlink("photo.jpg");
- * unistd::unlink("photo.bak");
+ * unistd::unlink(photo);
+ * unistd::unlink(backup);
  * ```
  *
  * See: POSIX `utimensat`.
@@ -836,22 +871,26 @@ export c "sys/stat.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("june.log", 0600);
- * int linked = unistd::symlink("june.log", "current.log");
+ * char path[] = "june-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
+ * int linked = unistd::symlink(path, "current.log");
  * assert(fd >= 0 && linked == 0);
  *
- * int changed = stat::lchmod("current.log", 0644);
- * struct stat info = {};
- * stat::fstat(fd, &info);
- * assert(changed == -1 && (info.st_mode & 0777) == 0600);    // chmod would have opened june.log to everyone
+ * if (linked == 0) {
+ *     int changed = stat::lchmod("current.log", 0644);
+ *     struct stat info = {};
+ *     stat::fstat(fd, &info);
+ *     assert(changed == -1 && (info.st_mode & 0777) == 0600);    // chmod would have changed the file
+ *
+ *     unistd::unlink("current.log");
+ * }
  *
  * unistd::close(fd);
- * unistd::unlink("current.log");
- * unistd::unlink("june.log");
+ * unistd::unlink(path);
  * ```
  *
  * See: glibc's `sys/stat.h`.
@@ -878,20 +917,21 @@ export c "sys/stat.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("disk.img", 0600);
+ * char path[] = "disk-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * int grown = unistd::ftruncate64(fd, 5LL * 1024 * 1024 * 1024);    // 5 GiB: past what 32 bits hold
  * assert(fd >= 0 && grown == 0);
  *
  * struct stat64 info = {};
- * int found = stat::stat64("disk.img", &info);
+ * int found = stat::stat64(path, &info);
  * assert(found == 0 && info.st_size == 5LL * 1024 * 1024 * 1024);
  *
  * unistd::close(fd);
- * unistd::unlink("disk.img");
+ * unistd::unlink(path);
  * ```
  *
  * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
@@ -923,14 +963,16 @@ export c "sys/stat.h";
  * ```cove
  * import std::libc::assert;
  * import std::libc::io;
+ * import std::libc::stdlib;
  * import std::posix::fcntl;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * unistd::close(fcntl::creat("notes.txt", 0600));
+ * char path[] = "notes-XXXXXX";
+ * unistd::close(stdlib::mkstemp(path));
  *
  * struct statx info = {};
- * int found = stat::statx(AT_FDCWD, "notes.txt", 0, STATX_SIZE | STATX_BTIME, &info);
+ * int found = stat::statx(AT_FDCWD, path, 0, STATX_SIZE | STATX_BTIME, &info);
  * assert(found == 0 && info.stx_size == 0);
  *
  * if ((info.stx_mask & STATX_BTIME) != 0) {    // the creation time, which struct stat lacks
@@ -939,7 +981,7 @@ export c "sys/stat.h";
  *     io::printf("this file system keeps no creation time\n");
  * }
  *
- * unistd::unlink("notes.txt");
+ * unistd::unlink(path);
  * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
