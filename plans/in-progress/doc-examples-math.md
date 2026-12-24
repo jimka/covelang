@@ -108,3 +108,27 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 - Changes to std's behaviour, and changes to other sections of a doc comment.
 - Changes to documents other than this plan: `doc-examples-required` updates them once.
 - Examples for the modules' C types, constants and trait impls, which need none.
+
+## Implementation Notes
+
+- **All 211 examples are written and run,** in 2,761 lines under `lib/std` against 3,600. Without its `Example:` sections each file equals its old self, so no code and no other section changed. There is no `Example (not run):` and no new entry of `NO_EXAMPLE`.
+- **`fmaximum_num` and `fminimum_num` are shown with a missing value only, because of a fault in clang 20.** On x86-64 it compiles a direct call to code that gives the wrong one of two numbers: `fmaximum_num(4.5, 3.0)` is 3. The `f` forms do the same. A call of the `l` forms, such as `fmaximum_numl`, crashes the compiler, for AArch64 too. The `double` and `float` forms are right for AArch64 and RISC-V 64, and so are glibc's own functions. The doc comments are left as they are and true of the C library, not of what an x86-64 build gives. The flags `-fno-builtin-fmaximum_num` and its five kin, passed to the C compiler, give the right results; passing them would be a change of the compiler (pending the user's review).
+
+    ```cove
+    import std::io;
+    import std::libc::math;
+
+    int main() {
+        double a = 4.5;
+        double b = 3;
+
+        io::printf("%g\n", fmaximum_num(a, b));    // prints 3 on x86-64
+    }
+    ```
+
+- **`Vec3d::normalize_all` shows a squared length past `float`'s range,** the offset to a star, not 1e-9 beside 1 as the plan has it. A `float` vector keeps 1e-9 in a lane of its own. A micrometre in a kilometre stands in `Vec3d::length_all`, where one lane holds both.
+- **`issignaling` takes `__builtin_nans("")`,** as neither `math.h` nor clang 20 gives `SNAN` here.
+- **No example asserts a floating-point exception flag.** `rint`, `fromfpx` and the comparison macros name the exception in a comment, as their doc comments do. A test of the flags needs `fenv.h`, which std does not import, and `#pragma STDC FENV_ACCESS`.
+- **`std::math` and `std::libc::math` both bind `math`,** so an example that needs both writes `import std::libc::math as cmath { … };`, as the guide says.
+- **The comment review** read the 380 comments of the 211 examples. The writer's own reading changed 2. The independent review found 8 false or misleading ones, all in the situations told around the code: three took a hanging cable's height above the ground for the constant of its curve, and the others were on orthographic projections, a working week, a charged wire, the kinds of Bessel functions and the widest integer type. They are corrected, with five remarks on wording and one on the example of `rsqrtd`. The second round had no blocking finding.
+- **Other processors.** Beyond the plan, the project that `gen_api.py --examples` writes, without `std::text::simdutf`'s, was built and run for AArch64 and RISC-V 64 under QEMU, in debug and in `--release` with asserts on, and natively in `--release` with and without `-march=x86-64-v3`: 528 passed, 0 failed in each.
