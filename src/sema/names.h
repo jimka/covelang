@@ -34,8 +34,12 @@ void report_names(const Program &program);
  */
 void settle_expansion(const Program &program, const Module &module, Expr &leaf, uint8_t uses);
 
-/** The module that exposes the C name or tag of a NotVisible finding to `module`'s importers (spec 2.2), or null. */
-const Module *finding_exposer(const Program &program, const Module &module, const NameFinding &finding);
+/**
+ * The module that exposes the C name or tag `key` to its importers (spec 2.2): the first of the modules of `module`'s
+ * C file's header lines whose exports hold it, else the first in build order whose do, so a module that imports
+ * `module` comes last; null if none.
+ */
+const Module *exposing_module(const Program &program, const Module &module, const std::string &key);
 
 /**
  * The warning where Cove cannot tell which of several definitions of the macro `name` is in effect (CName::shape_unknown),

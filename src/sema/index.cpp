@@ -262,7 +262,6 @@ public:
         words();
         bindings();
         tags();
-        hidden();
         exports(module);
         docs();
 
@@ -803,21 +802,6 @@ private:
         for (const CTag &c_tag : _module->c_visible.tags | std::views::values) {
             const TagInfo &tag = *c_tag.tag;
             add(tag.kind, without_keyword(tag.name()), c_place_target(tag.c_place));
-        }
-    }
-
-    /**
-     * Keep a `hidden` line at each C name or tag the module's C file cannot see or does not declare, for which a
-     * module exposes it (spec 2.2), naming that module, whose import the editor offers.
-     */
-    void hidden() {
-        for (const NameFinding &finding : _module->name_findings) {
-            bool unseen = finding.problem == NameProblem::NotVisible || finding.problem == NameProblem::NotInCFile;
-            const Module *exposing = unseen ? finding_exposer(_program, *_module, finding) : nullptr;
-
-            if (exposing != nullptr) {
-                _sorted.push_back("hidden\t" + target_of(finding.path->loc()) + '\t' + exposing->name + '\n');
-            }
         }
     }
 

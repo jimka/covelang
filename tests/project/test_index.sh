@@ -988,8 +988,8 @@ done
 # What the compiler knows, for the editor: how each use is used; members by type number, each `.`'s receiver, the
 # instance's types of a generic impl's methods, a bound's methods and composed members by rank; a declaration's lines
 # and columns, an enumerator's and an impl block's too, and its type's declaration; the type an impl is on, its static
-# functions; a macro of a header; a macro call Cove cannot type; the tags after `struct`; the module whose import makes
-# a hidden C name visible; a generic's and a parameter list's blocks.
+# functions; a macro of a header; a macro call Cove cannot type; the tags after `struct`; a generic's and a parameter
+# list's blocks.
 mkdir -p acc/source
 printf '[project]\nname = "acc"\n' >acc/cove.project
 printf 'struct Point {\n    int x;\n}\n' >acc/source/a.cove
@@ -1147,7 +1147,6 @@ for line in 'use|source/main.cove|24|5|1|variable|source/main.cove|21|9|int|writ
     'impl|source/shapes.cove|42|1||0|0|source/shapes.cove|38|8' \
     'impl|source/shapes.cove|7|9||0|0|source/shapes.cove|3|8' \
     'static|source/main.cove|45|12|make|source/shapes.cove|26|18|struct Shape (int)|1' \
-    'hidden|source/far.cove|4|12|low' \
     'block|source/shapes.cove|52|8|54|1|generic' \
     'block|source/shapes.cove|7|1|11|1|generic' \
     'block|source/shapes.cove|56|20|56|26|prototype'; do
@@ -2800,3 +2799,235 @@ made|made.cove|38|15|2|std/ops|equals
 INDEX
 )" ]
 lacks -q '^use|made.cove|56|13|' <<<"$out"
+
+# The `fix` lines on stderr (docs/build/editor-index.md, Fixes): for each file, the titles of a diagnostic's fixes in
+# order, and for each fix that the file with its edits applied has neither the diagnostic nor, but for those the row
+# names, another.
+mkdir -p fixes/x fixes/lib
+cat >fixes/fixes.py <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+COVE = sys.argv[1]
+UNESCAPED = {"\\\\": "\\", "\\n": "\n", "\\t": "\t"}
+SUPPORT = {
+    "low.h": "int low_value(void);\n",
+    "low.cove": 'import c "low.h";\nexport c "low.h";\n',
+    "mid.cove": "import low;\n",
+    "shape.cove": "struct P {\n    int x;\n}\n",
+    "tr.cove": "trait Tr {\n    int m() const;\n    static int s();\n}\n",
+    "area.cove": """import shape { P };
+
+impl P {
+    int area() const {
+        return self.x;
+    }
+
+    static P unit() {
+        return (P){ 1 };
+    }
+}
+""",
+    "own.cove": """import std::slice { Slice };
+import std::string { AsStr, Str };
+import tr;
+
+struct O {
+    int x;
+}
+
+Slice<int> slice(int *at) {
+    return (Slice<int>){ at, 1 };
+}
+
+impl AsStr for O {
+    Str as_str() const {
+        return "o";
+    }
+}
+
+impl int {
+    int twice() const {
+        return 2 * *self;
+    }
+}
+
+impl tr::Tr for O {
+    int m() const {
+        return self.x;
+    }
+
+    static int s() {
+        return 1;
+    }
+}
+""",
+    "hub.cove": "import area;\nimport own;\n\ntypedef own::O O;\n",
+    "macros.h": "#define area(x) x\n#define TWICE(x) ((x) + (x))\n",
+    "lib/bad.cove": "int bad() {\n    return io::printf(\"\");\n}\n",
+}
+
+
+def check(text, *options, **env):
+    """The diagnostics of `text` as main.cove, each `(line, fixes)`, a fix `(title, edits)`, and the whole stderr."""
+    with open("main.cove", "w") as out:
+        out.write(text)
+
+    run = subprocess.run([COVE, "check", *options, "main.cove"], capture_output=True, text=True,
+                         env={**os.environ, **env})
+    found = []
+
+    for line in run.stderr.splitlines():
+        if line.startswith("fix\t"):
+            title, *rest = [re.sub(r"\\[\\nt]", lambda m: UNESCAPED[m[0]], each) for each in line.split("\t")[1:]]
+            found[-1][1].append((title, [(int(a), int(b), new) for a, b, new in zip(*[iter(rest)] * 3)]))
+        elif re.match(r"[^\s:][^:]*:\d+:\d+: (error|warning): ", line):
+            found.append((line, []))
+
+    return found, run.stderr
+
+
+def apply(text, edits):
+    """`text` with a fix's edits, whose offsets count bytes; insertions at one offset stand in the order given."""
+    data, at, out = text.encode(), 0, b""
+
+    for start, end, new in sorted(edits, key=lambda edit: edit[0]):
+        assert at <= start <= end <= len(data), edits
+        out += data[at:start] + new.encode()
+        at = end
+
+    return (out + data[at:]).decode()
+
+
+def row(text, message, *titles, expect=None, leaves=()):
+    """
+    Check one file.
+
+    Args:
+        text: the file.
+        message: a part of the diagnostic's line, which the last such diagnostic is taken by.
+        titles: the titles of its fixes, in order.
+        expect: by title, text the fixed file holds.
+        leaves: parts of the lines of other diagnostics the fixed file may have.
+
+    Returns:
+        The fixed files, by title.
+    """
+    found, stderr = check(text, "--index")
+    fixes = [each for line, each in found if message in line]
+    assert fixes, (message, stderr)
+    assert [title for title, _ in fixes[-1]] == list(titles), (titles, stderr)
+    assert not re.search("^fix\t", check(text)[1], re.M), text
+    fixed = {title: apply(text, edits) for title, edits in fixes[-1]}
+
+    for title, after in fixed.items():
+        found, stderr = check(after, "--index")
+        lines = [line for line, _ in found if not any(known in line for known in leaves)]
+        assert not lines and all(message not in line for line, _ in found), (title, after, stderr)
+        assert (expect or {}).get(title, "") in after, (title, after)
+
+    return fixed
+
+
+for name, content in SUPPORT.items():
+    with open(name, "w") as out:
+        out.write(content)
+
+# Modules whose path ends as the name's; the note on the missing index stays the last line.
+MAIN = 'int main() {\n    (void)io::printf("é\\n");\n\n    return 0;\n}\n'
+NO_IO = "unknown module 'io' in 'io::printf'"
+NO_STD = "unknown module 'std' in "
+IO = ["Import 'std::io'", "Import 'std::libc::io'"]
+row(MAIN, NO_IO, *IO, expect={IO[0]: "import std::io;\n\n" + MAIN})
+assert check(MAIN, "--index")[1].splitlines()[-1].startswith("cove: note: no index: main.cove:2:11: unknown module")
+row("import std::io as sio;\n\n" + MAIN, NO_IO, "Write 'sio::'", IO[1], expect={"Write 'sio::'": "(void)sio::printf("},
+    leaves=["imported but never used"])
+STR = 'int main() {\n    std::string::Str s = "a";\n\n    return (int)s.len;\n}\n'
+row(STR, NO_STD, "Import 'std::string'",
+    expect={"Import 'std::string'": "import std::string;\n\nint main() {\n    string::Str s"})
+row("import std::string;\n\n" + STR, NO_STD, "Write 'string::'")
+row("int main() {\n    return std::nope::x;\n}\n", NO_STD)
+
+# The place of an added import: above the last one, else above the first token or the comment on it.
+for before, after in [
+        ("#!/usr/bin/env -S cove run\n// A licence.\n\n", ""),
+        ("/**\n * The module.\n */\n\n", "/** Its main. */\n"),
+        ("// A licence.\n\n", "#if 1\n#endif\n\n"),
+        ("", "import std::types; /* its\n types */\n\ntypes::size_t n = 1;\n\n"),
+        ("import std::types;\n", "import low;\nexport low;\n\ntypes::size_t n = 1;\n\n")]:
+    row(before + after + MAIN, NO_IO, *IO, expect={IO[0]: before + "import std::io;\n"})
+
+# A name taken by another module's import, and a module of a COVE_PATH directory, which is not the user's to edit.
+with open("x/io.cove", "w") as out:
+    out.write("int other() {\n    return 1;\n}\n")
+
+row('import x::io;\n\nint main() {\n    (void)std::io::printf("");\n\n    return io::other();\n}\n', NO_STD)
+os.remove("x/io.cove")
+lines, stderr = check("import bad;\n\nint main() {\n    return bad::bad();\n}\n", "--index", COVE_PATH="lib")
+assert len(lines) == 1 and NO_IO in lines[0][0] and not lines[0][1], stderr
+
+# A name each of two imports declares, in each form of an import list.
+NO_STR = "'Str' is not a declared type"
+ADD = "Add 'Str' to the import of 'std::string'"
+WRITE = "Write 'string::Str'"
+USE_STR = '\nint main() {\n    Str s = "a";\n\n    return (int)s.len;\n}\n'
+LISTED = {ADD: "import std::string { Str };"}
+row("import std::string;\n" + USE_STR, NO_STR, ADD, WRITE, expect={**LISTED, WRITE: "    string::Str s"})
+row("import std::string { };\n" + USE_STR, NO_STR, ADD, WRITE, expect=LISTED)
+row("import std::string as s;\n" + USE_STR, NO_STR, ADD, "Write 's::Str'",
+    expect={ADD: "import std::string as s { Str };"})
+with open("again.cove", "w") as out:
+    out.write("import std::string;\nexport std::string;\n")
+row("import std::string { String as Text, };\nimport again;\n" + USE_STR + "\nvoid f(const Text *t) {\n}\n", NO_STR,
+    ADD, WRITE, "Add 'Str' to the import of 'again'", "Write 'again::Str'",
+    expect={ADD: "import std::string { String as Text, Str, };"}, leaves=["imported but never used"])
+
+# A slice without its module.
+row("int main() {\n    int a[3] = { 1, 2, 3 };\n\n    return a[0:2][1];\n}\n", "'[a:b]' needs", "Import 'std::slice'")
+row("import own;\n\nint main() {\n    int a = 1;\n\n    return own::slice(&a)[0];\n}\n",
+    "'[]' on 'struct Slice<int>' needs", "Import 'std::slice'", leaves=["imported but never used"])
+
+# Braces put around the items, whose comments and line breaks stay.
+BRACES = "struct Q {\n    P a;\n    P b;\n}\n\nstruct P {\n    int x;\n    int y;\n}\n\nint main() {\n" \
+    "    Q q = { %s };\n\n    return q.a.x + q.b.y;\n}\n"
+ITEMS = ["1, 2, /* c */ 3,\n        4", "{ 1, 2 }, /* c */ 3,\n        4", "{ 1, 2 }, /* c */ { 3,\n        4 }"]
+for items, braced, left in zip(ITEMS, ITEMS[1:], (["needs braces of its own"], [])):
+    found, stderr = check(BRACES % items, "--index")
+    assert [title for title, _ in found[0][1]] == ["Add the braces"], stderr
+    assert apply(BRACES % items, found[0][1][0][1]) == BRACES % braced, stderr
+assert not check(BRACES % ITEMS[2], "--index")[0]
+
+# A result thrown away, cast only where the call is the whole statement.
+CALLS = "import std::ops;\nimport shape;\nimport area;\n\nint g() {\n    return 1;\n}\n\n(int, int) two() {\n" \
+    "    return 1, 2;\n}\n\nstruct V {\n    int x;\n}\n\nimpl ops::Add for V {\n    V add(const V *b) const {\n" \
+    "        return (V){ self.x + b.x };\n    }\n}\n\nvoid f(shape::P *p, int c, V a) {\n    %s\n}\n\nint main() {\n" \
+    "    return 0;\n}\n"
+UNUSED = "is unused; cast it"
+CAST = "Cast to (void)"
+for call, cast in [("g();", "(void)g();"), ("two();", "(void)two();"), ("p?.area();", "(void)p?.area();"),
+                   ("(g());", "(void)(g());"), ("[[inline]] g();", "[[inline]] (void)g();"),
+                   ("defer g();", "defer (void)g();"), ("if (c) { g(); }", "if (c) { (void)g(); }")]:
+    row(CALLS % call, UNUSED, CAST, expect={CAST: "    " + cast + "\n"})
+for call in ("c ? g() : g();", "1, g();", "for (; c > 0; g()) { c--; }", "a + a;"):
+    row(CALLS % call, UNUSED)
+
+# An impl whose module only a hub imports.
+HUB = "import shape { P };\nimport hub;\nimport std::string { Str };\nimport tr;\n\nint length(Str s) {\n" \
+    "    return (int)s.len;\n}\n\nint main() {\n    P p = { 1 };\n    hub::O o = { 2 };\n\n" \
+    "    return p.x + o.x + %s;\n}\n"
+for use, owner in [("p.area()", "area"), ("P::unit().x", "area"), ("tr::Tr::m(&o)", "own"),
+                   ("hub::O::tr::Tr::s()", "own"), ("p.x.twice()", "own"), ("length(o)", "own")]:
+    row(HUB % use, f"is defined in an impl in module '{owner}'", f"Import '{owner}'",
+        leaves=["imported but never used"])
+
+# A postponed error, which a macro's expansion settles twice, and its fix are reported once.
+lines, stderr = check('import shape { P };\nimport hub;\nimport c "macros.h";\n\nint main() {\n    P p = { 1 };\n\n'
+                      "    return TWICE(p.area);\n}\n", "--index")
+assert [title for line, fixes in lines if "'area'" in line for title, _ in fixes] == ["Import 'area'"], stderr
+
+# A C name another module exposes.
+row("import mid;\n\nint main() {\n    return low_value();\n}\n", "'low_value' is not visible here", "Import 'low'")
+PY
+(cd fixes && python3 fixes.py "$COVE")

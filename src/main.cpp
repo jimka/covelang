@@ -88,7 +88,7 @@ options:
   --timeout N       test: seconds each test may run (default: 10)
   --bench           test: run the [[bench]] functions instead, release profile, one at a time, no timeout
   --tests           check: the project's test build (its *_test.cove files) instead of its program
-  --index           check: also print the editor index of the checked program on stdout (docs/build.md)
+  --index           check: also print the program's editor index on stdout and fixes on stderr (docs/build.md)
   --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K, variable or function, needs (docs/build.md)
   --check           fmt: write nothing; list the files that would change, and fail if any would
   --print FILE      fmt: write nothing; print FILE's formatted text
@@ -1283,6 +1283,7 @@ cove::Program *g_kept_program = nullptr;
  */
 int run_program(const Options &opts, const cove::Project *project, const fs::path &start_dir) {
     auto program = std::make_unique<cove::Program>();
+    cove::set_fixes(opts.index == &std::cout);
     int status = run_loaded(opts, project, start_dir, *program);
 
     // `cove check --index` that printed none says which error stopped it, which an editor shows (docs/build.md).

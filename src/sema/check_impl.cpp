@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "sema/check_internal.h"
+#include "sema/fixes.h"
 #include "sema/lookup.h"
 #include "support/diag.h"
 
@@ -792,8 +793,9 @@ const SemType *Checker::trait_call_type(Expr *call) {
 void Checker::report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
                                         const ImplInfo *impl) {
     const Expr *first = call->args.front();
-    std::string hint = impl != nullptr ? out_of_scope_hint(call->lhs->name.segments.back().name, *impl->module) : "";
-    error(first->loc, "'" + describe_type(type) + "' does not implement trait '" + trait.name + "'" + hint);
+    error_out_of_scope(*_module, first->loc,
+                       "'" + describe_type(type) + "' does not implement trait '" + trait.name + "'",
+                       call->lhs->name.segments.back().name, impl != nullptr ? impl->module : nullptr);
 }
 
 /**

@@ -8,6 +8,7 @@
 #include <ranges>
 
 #include "sema/c_headers.h"
+#include "sema/fixes.h"
 #include "sema/lookup.h"
 #include "support/diag.h"
 
@@ -22,11 +23,8 @@ std::string finding_key(const NameFinding &finding) {
     return finding.is_tag ? c_tag_key(finding.tag_kind, name) : name;
 }
 
-/**
- * The module that exposes the C name or tag `key` to its importers (spec 2.2): the first of the modules of `module`'s
- * C file's header lines whose exports hold it, else the first in build order whose do, so a module that imports
- * `module` comes last; null if none.
- */
+} // namespace
+
 const Module *exposing_module(const Program &program, const Module &module, const std::string &key) {
     auto exposes = [&](const Module *other) { return other != &module && other->c_exported.has(key); };
 
@@ -44,6 +42,8 @@ const Module *exposing_module(const Program &program, const Module &module, cons
 
     return nullptr;
 }
+
+namespace {
 
 /** The TagInfo the first C file of the program that declares the tag `key` means by it, or null. */
 const TagInfo *first_c_tag(const Program &program, const std::string &key) {
@@ -92,7 +92,7 @@ std::string where_to_find(const Program &program, const Module &module, const Na
                           const std::string &brought) {
     std::string key = finding_key(finding);
 
-    if (const Module *exposing = finding_exposer(program, module, finding)) {
+    if (const Module *exposing = exposing_module(program, module, key)) {
         return "; module '" + exposing->name + "' exposes it: import it";
     }
 
@@ -122,7 +122,7 @@ std::string where_to_find(const Program &program, const Module &module, const Na
     return ": '" + file_name(program, *entry, finding) + "' declares it, which " + header + brought;
 }
 
-/** After `name` was reported as not declared, a note naming the first import whose module declares it (spec 2.5). */
+/** After `name` was reported as not declared, a note for each import whose module declares it, with its fixes (2.5). */
 void note_imported_declaration(const Module &module, const NamePath &path) {
     const std::string &name = path.segments[0].name;
 
@@ -133,8 +133,7 @@ void note_imported_declaration(const Module &module, const NamePath &path) {
             const std::string &target = import.target->name;
             note(path.loc(), "'" + name + "' is declared in module '" + target + "': write '" + import.binding + "::" +
                                  name + "', or list it, as in 'import " + target + " { " + name + " };' (spec 2.5)");
-
-            return;
+            offer_declared_name(module, import, path.segments[0]);
         }
     }
 }
@@ -210,7 +209,8 @@ void report_finding(const Program &program, const Module &module, const NameFind
                                     module.c_file_lines[i].import->header +
                                     "' may declare it alone, but does not compile alone: " +
                                     module.c_context->unreadable[i] + " (spec 2.4)");
-            break;
+
+            return;
         }
 
         std::string where = where_to_find(program, module, finding, "includes but does not make visible");
@@ -227,6 +227,12 @@ void report_finding(const Program &program, const Module &module, const NameFind
     case NameProblem::MacroReplacesName:
     case NameProblem::UntoldArgument:
         break;
+    }
+
+    bool unseen = finding.problem == NameProblem::NotVisible || finding.problem == NameProblem::NotInCFile;
+
+    if (const Module *exposing = unseen ? exposing_module(program, module, key) : nullptr) {
+        offer_import(module, exposing->name);
     }
 }
 
@@ -254,10 +260,6 @@ void report_untold(const NameFinding &finding, const std::unordered_map<std::str
 }
 
 } // namespace
-
-const Module *finding_exposer(const Program &program, const Module &module, const NameFinding &finding) {
-    return exposing_module(program, module, finding_key(finding));
-}
 
 std::vector<std::vector<std::string>> unknown_names(const Program &program) {
     std::vector<std::vector<std::string>> names(program.modules.size());

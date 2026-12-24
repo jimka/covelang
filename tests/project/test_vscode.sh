@@ -241,6 +241,33 @@ assert.strictEqual(parseDiagnostics(proj, 'cove: error: no *_test.cove files in 
 const fromBuffer = parseDiagnostics(proj, 'source/main.cove:2:14: error: no x\n',
     new Map([[`${proj}/source/main.cove`, 'int main() {\n    int \u00e9\u00e9 = x;\n}\n']]));
 assert.deepStrictEqual(fromBuffer.get(`${proj}/source/main.cove`)[0].range.at, [1, 11, 1, 12]);
+// The `fix` lines after a diagnostic and its notes are its fixes, not the note's, each escape read back, one written
+// after an escaped backslash too; one whose text reads as a diagnostic makes none.
+const { fixesFor } = require(`${process.env.EXT}/fixes.js`);
+const fixedText = '// \u00e9\nint main() {\n    return x;\n}\n';
+const fixedFile = `${proj}/source/main.cove`;
+const [unfixed, noted, once] = parseDiagnostics(proj, 'source/main.cove:3:12: error: no x\nsource/main.cove:2:5: note: here\n' +
+    'fix\tWrite \'\\\\n\\n\\t\'\t0\t0\timport a;\\n\t0\t0\timport b;\\n\t30\t31\ty\nfix\ta:1:2: error: x\t0\t0\ta:1:2: error: x\n' +
+    'source/main.cove:3:5: warning: w\nfix\tOne\t0\t0\tz\n', new Map([[fixedFile, fixedText]])).get(fixedFile);
+assert.deepStrictEqual(unfixed.fixes, [{ title: "Write '\\n\n\t'", edits: [{ from: 0, to: 0, text: 'import a;\n' },
+    { from: 0, to: 0, text: 'import b;\n' }, { from: 30, to: 31, text: 'y' }] },
+    { title: 'a:1:2: error: x', edits: [{ from: 0, to: 0, text: 'a:1:2: error: x' }] }]);
+assert.deepStrictEqual([noted.fixes, once.fixes.length], [undefined, 1]);
+// fixesFor offers them as quick fixes at UTF-16 places, a diagnostic's only one preferred, and none once the document
+// differs from the text the check read. In VS Code itself, by hand: Ctrl+. on `io::printf` in a file without imports
+// offers `Import 'std::io'` and `Import 'std::libc::io'`, choosing the first clears the error, and the Problems view
+// offers the same.
+const fixedDocument = text => ({ uri: { fsPath: fixedFile }, getText: () => text, positionAt: offset => {
+    const before = text.slice(0, offset).split('\n');
+    return new vscode.Position(before.length - 1, before.at(-1).length);
+} });
+const fixActions = fixesFor(fixedDocument(fixedText), null, { diagnostics: [unfixed, noted, once] });
+assert.deepStrictEqual(fixActions.map(a => [a.title, a.kind, a.isPreferred, a.diagnostics[0]]), [
+    ["Write '\\n\n\t'", 'quickfix', false, unfixed], ['a:1:2: error: x', 'quickfix', false, unfixed],
+    ['One', 'quickfix', true, once]]);
+assert.deepStrictEqual(fixActions[0].edit.replaced.map(({ at, text }) => [at, text]), [[[0, 0, 0, 0], 'import a;\n'],
+    [[0, 0, 0, 0], 'import b;\n'], [[2, 11, 2, 12], 'y']]);
+assert.deepStrictEqual(fixesFor(fixedDocument(`${fixedText} `), null, { diagnostics: [unfixed, once] }), []);
 
 // A failure with no located diagnostic warns once, not at every save, until its text changes or a check succeeds: in
 // a library with neither source/main.cove nor a test file, cove has nothing to check. Each check hands its stdout, the
@@ -509,7 +536,8 @@ const early = (async () => {
     fs.writeFileSync(`${merged}/source/geo_test.cove`, 'int x;\nint y;\n');
     covePath = `${process.cwd()}/two-builds-cove`;
     fs.writeFileSync(covePath, '#!/bin/sh\ncat >/dev/null\ncase "$*" in *--tests*) echo "source/geo_test.cove:1:5: ' +
-        'error: tests only" >&2;; esac\necho "source/geo_test.cove:2:5: error: both" >&2\nexit 1\n', { mode: 0o755 });
+        'error: tests only" >&2;; esac\necho "source/geo_test.cove:2:5: error: both" >&2\n' +
+        'printf "fix\\t%s\\t0\\t0\\tx\\n" "$*" >&2\nexit 1\n', { mode: 0o755 });
     vscode.workspace.textDocuments = [];
     index = registerIndex({ subscriptions: [] });
     const mergedChecks = registerCheckOnSave({ subscriptions: [] }, index);
@@ -520,6 +548,12 @@ const early = (async () => {
     assert.deepStrictEqual(mergedShown(), ['tests only', 'both']);
     await mergedChecks.checkNow(mergedProgram);
     assert.deepStrictEqual(mergedShown(), ['tests only', 'both']);
+    // The one both report is the last check's, whose fixes are for the text now.
+    for (const target of [mergedTests, mergedProgram, mergedTests]) {
+        await mergedChecks.checkNow(target);
+        const [shared] = shown.get(`${merged}/source/geo_test.cove`).filter(d => d.message === 'both');
+        assert.strictEqual(shared.fixes[0].title, `${target.args.join(' ')} --unsaved`);
+    }
     covePath = process.env.COVE;
     vscode.workspace.textDocuments = [];
 
@@ -2734,30 +2768,6 @@ assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, unusedIndexItem
 vscode.window.activeTextEditor = { document: { uri: { fsPath: `${proj}/source/main.cove` }, getText: () => 'int x;' } };
 unusedStore.update(checkTarget(unusedFile), '');
 assert.ok(!statusItem.shown);
-// The warning of a C name that is not visible, at a `hidden` place, gets the quick fix that imports the module that
-// exposes it, on a line after the file's last import statement, else before its first line; another diagnostic none.
-const farFile = `${proj}/source/far.cove`;
-const farLines = ['import mid;', 'import c "far.h" {', '    far_c', '};', '', 'int far_value(void) {',
-    '    return low_value();', '}', ''];
-fs.writeFileSync(farFile, farLines.join('\n'));
-const farDoc = text => ({ uri: { fsPath: farFile, scheme: 'file' }, languageId: 'cove', getText: () => text });
-const farCheck = (text, line, statements = '') => unusedStore.update(checkTarget(farFile), `top\tsource/far.cove\t` +
-    `${line - 1}\t5\t9\tfunction\tsource/far.cove\t${line - 1}\t5\tint (void)\t\t\nhidden\tsource/far.cove\t${line}\t12\t` +
-    `low\n${statements}`, new Map([[farFile, text]]));
-// The places of far.cove's two import statements, as cove writes them.
-const farStatements = 'importstmt\tsource/far.cove\t1\t1\t1\t8\t1\t11\t1\t11\t0\t0\t0\t0\t1\t11\tmid\tmid\n' +
-    'importstmt\tsource/far.cove\t2\t1\t0\t0\t0\t0\t0\t0\t2\t18\t4\t1\t4\t2\t\t\n';
-const farDiagnostic = (line, character) => Object.assign(new vscode.Diagnostic(new vscode.Range(line, character, line,
-    character + 9), "'low_value' is not visible here", 1), { source: 'cove' });
-farCheck(farLines.join('\n'), 7, farStatements);
-const farFixes = fixer.provideCodeActions(farDoc(farLines.join('\n')), new vscode.Range(6, 11, 6, 11),
-    { diagnostics: [farDiagnostic(6, 11), farDiagnostic(5, 4)] });
-assert.deepStrictEqual(farFixes.map(a => [a.title, a.kind, a.edit.inserted]), [["Import 'low'", 'quickfix',
-    [{ file: farFile, at: new vscode.Position(4, 0), text: 'import low;\n' }]]]);
-const bareLines = farLines.slice(4);
-farCheck(bareLines.join('\n'), 3);
-assert.deepStrictEqual(fixer.provideCodeActions(farDoc(bareLines.join('\n')), new vscode.Range(2, 11, 2, 11),
-    { diagnostics: [farDiagnostic(2, 11)] }).map(a => a.edit.inserted[0].at), [new vscode.Position(0, 0)]);
 // A refactoring's check (refactor.js newErrors): each current cove diagnostic of a file answers one error of its
 // message, so three proposed errors where two stand now are one new error.
 const { newErrors } = require(`${process.env.EXT}/refactor.js`);

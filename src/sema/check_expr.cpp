@@ -10,6 +10,7 @@
 #include <ranges>
 
 #include "sema/check_internal.h"
+#include "sema/fixes.h"
 #include "sema/lookup.h"
 #include "sema/names.h"
 #include "sema/tests.h"
@@ -2124,8 +2125,9 @@ bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::st
                         const Loc &place) {
     // The view calls the impl's function, which must be in scope as a method's (spec 3.5).
     if (found != nullptr && !impl_in_scope(*_module, *found->impl->module)) {
-        error(value->loc, "'" + describe_type(_types.without_quals(value->sem)) + "' becomes a '" + form +
-                              "' here through its '" + method + "()'" + out_of_scope_hint(method, *found->impl->module));
+        error_out_of_scope(*_module, value->loc, "'" + describe_type(_types.without_quals(value->sem)) +
+                                                     "' becomes a '" + form + "' here through its '" + method + "()'",
+                           method, found->impl->module);
     }
 
     Expr *member = made_expr(ExprKind::Member, place);
@@ -2241,6 +2243,10 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
                                         "', which cannot be a type argument: " + unusable + " (spec 8.3)"
                                   : "'[a:b]' needs 'import std::slice;' (spec 7.14)");
 
+        if (element != nullptr && unusable.empty()) {
+            offer_import(*_module, "std::slice");
+        }
+
         return _types.unknown();
     }
 
@@ -2332,6 +2338,7 @@ const SemType *Checker::index_type(Expr *expr) {
     if (slice_element(lhs) != nullptr) {
         if (!impl_in_scope(*_module, *_types.without_quals(lhs)->tag->sym->module)) {
             error(expr->loc, "'[]' on '" + describe_type(lhs) + "' needs 'import std::slice;' (spec 7.14)");
+            offer_import(*_module, "std::slice");
 
             return _types.unknown();
         }
@@ -2473,8 +2480,9 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         if (!missing || found.function != nullptr) {
             // A call finds only a method an impl out of scope defines (spec 3.5).
             if (called && missing) {
-                error(member->member.loc, "'" + describe_type(target) + "' has no method named '" + name + "'" +
-                                              out_of_scope_hint(name, *found.function->impl->module));
+                error_out_of_scope(*_module, member->member.loc,
+                                   "'" + describe_type(target) + "' has no method named '" + name + "'", name,
+                                   found.function->impl->module);
             } else {
                 report_member_lookup(member->member, target, found, member);
             }
@@ -2741,11 +2749,10 @@ bool Checker::report_pointer_step(const SemType *operand, const Loc &loc) {
 namespace {
 
 /** Report `name` missing from `record`, with the import hint when an impl out of scope defines it (spec 3.5). */
-void report_missing_member(const Ident &member, const std::string &record, const MemberLookup &found) {
-    const std::string &name = member.name;
-    std::string hint = found.function != nullptr ? out_of_scope_hint(name, *found.function->impl->module) : "";
-
-    error(member.loc, "'" + record + "' has no member named '" + name + "'" + hint);
+void report_missing_member(const Module &module, const Ident &member, const std::string &record,
+                           const MemberLookup &found) {
+    error_out_of_scope(module, member.loc, "'" + record + "' has no member named '" + member.name + "'", member.name,
+                       found.function != nullptr ? found.function->impl->module : nullptr);
 }
 
 /**
@@ -2816,7 +2823,7 @@ void Checker::report_member_lookup(const Ident &member, const SemType *target, c
     std::string record = describe_type(target);
 
     if (found.outcome == MemberLookup::Outcome::NotFound) {
-        report_missing_member(member, record, found);
+        report_missing_member(*_module, member, record, found);
     } else if (found.outcome == MemberLookup::Outcome::Ambiguous) {
         report_ambiguous_traits(member, record, found, access);
     } else if (found.outcome == MemberLookup::Outcome::Clash) {
