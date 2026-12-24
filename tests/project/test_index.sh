@@ -818,10 +818,10 @@ builtin_text() {
     awk -F'|' -v key="$1" '$1 == "worddoc" && $2 == key' <<<"$builtins" | cut -d'|' -f3-
 }
 unlisted=$(builtin_text __builtin_trap)
-[[ $(builtin_text __builtin_offsetof) == "$unlisted" && $(wc -l <<<"$unlisted") == 2 ]]
+[[ $(builtin_text __builtin_offsetof) == "$unlisted" && $(wc -l <<<"$unlisted") == 3 ]]
 grep -q 'only the C compiler knows' <<<"$unlisted"
 for key in __builtin_shufflevector __builtin_expect; do
-    [[ $(builtin_text "$key" | tail -n 2 | head -n 1) == "$(head -n 1 <<<"$unlisted")" ]]
+    [[ $(builtin_text "$key" | tail -n 3 | head -n 1) == "$(head -n 1 <<<"$unlisted")" ]]
     builtin_text "$key" | tail -n 1 | grep -q '^See: '
 done
 

@@ -26,7 +26,9 @@ enum class WordKind : uint8_t {
 struct Word {
     WordKind kind;
     std::string_view name;
-    std::string_view text;  // paragraphs separated by '\n', the last starting with "See: "
+    std::string_view text;          // paragraphs separated by '\n', the last starting with "See: "
+    std::string_view example = {};  // Cove code between two '\n', shown in a fence before the See: paragraph
+    bool runs = true;               // whether make test runs the example; one it only compiles is labelled so
 };
 
 /** Every keyword, import-line word, attribute and clang builtin with the explanation hover and completion show. */
