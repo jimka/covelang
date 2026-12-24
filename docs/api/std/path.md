@@ -53,7 +53,21 @@ Returns:
 Cost:  
 A compare and a load.
 
-[lib/std/path.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L109)
+Example:
+
+```cove
+import std::libc::assert;
+import std::path;
+import std::string { Str };
+
+Str include = "/usr/include/zlib.h";
+Str source = "src/main.cove";
+
+assert(path::is_absolute(include));    // the same file from every directory
+assert(!path::is_absolute(source));    // read from the current one
+```
+
+[lib/std/path.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L122)
 
 ## <a id="file_name"></a>`file_name`
 
@@ -75,7 +89,20 @@ Returns:
 Cost:  
 An `rfind_byte` over `path`, after the trailing `/` are trimmed.
 
-[lib/std/path.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L126)
+Example:
+
+```cove
+import std::libc::assert;
+import std::path;
+import std::string { Str };
+
+Str archive = "/srv/notes.tar.gz";
+
+assert(path::file_name(archive) == "notes.tar.gz");
+assert(path::file_name("/srv/") == "srv");    // a trailing `/` does not hide the name
+```
+
+[lib/std/path.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L151)
 
 ## <a id="parent"></a>`parent`
 
@@ -97,7 +124,25 @@ Returns:
 Cost:  
 An `rfind_byte` over `path`, after the trailing `/` are trimmed, and a pass over the `/` before the last component.
 
-[lib/std/path.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L146)
+Example:
+
+```cove
+import std::libc::assert;
+import std::path;
+import std::string { Str };
+
+Str archive = "/srv/notes.tar.gz";
+int depth = 0;
+
+for (Str dir = path::parent(archive); dir.len != 0; dir = path::parent(dir)) {
+    depth++;    // "/srv", then "/"
+}
+
+assert(path::parent(archive) == "/srv");
+assert(depth == 2);
+```
+
+[lib/std/path.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L188)
 
 ## <a id="extension"></a>`extension`
 
@@ -119,7 +164,20 @@ Returns:
 Cost:  
 What [`file_name`](#file_name) costs, then an `rfind_byte` over the name.
 
-[lib/std/path.cove:170](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L170)
+Example:
+
+```cove
+import std::libc::assert;
+import std::path;
+import std::string { Str };
+
+Str archive = "/srv/notes.tar.gz";
+
+assert(path::extension(archive) == "gz");          // after the last dot, and without it
+assert(path::extension("/srv/.profile") == "");    // a hidden file, not an extension
+```
+
+[lib/std/path.cove:224](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L224)
 
 ## <a id="stem"></a>`stem`
 
@@ -141,7 +199,21 @@ Returns:
 Cost:  
 What [`extension`](#extension) costs.
 
-[lib/std/path.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L190)
+Example:
+
+```cove
+import std::libc::assert;
+import std::path;
+import std::string { Str };
+
+Str archive = "/srv/notes.tar.gz";
+Str name = path::stem(archive);
+
+assert(name == "notes.tar");    // one extension less
+assert(path::stem(name) == "notes");
+```
+
+[lib/std/path.cove:257](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L257)
 
 ## <a id="without_extension"></a>`without_extension`
 
@@ -163,7 +235,24 @@ Returns:
 Cost:  
 What [`extension`](#extension) costs.
 
-[lib/std/path.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L210)
+Example:
+
+```cove
+import std::libc::assert;
+import std::path;
+import std::string { Str, String };
+
+Str archive = "/srv/notes.tar.gz";
+Str unpacked = path::without_extension(archive);    // the directory stays, where stem drops it
+assert(unpacked == "/srv/notes.tar");
+
+String checksum, path::Error e = String::from(unpacked);    // the same file with another extension
+defer checksum.free();
+path::Error e2 = checksum.append(".sha256");
+assert(!e.failed() && !e2.failed() && checksum == "/srv/notes.tar.sha256");
+```
+
+[lib/std/path.cove:293](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L293)
 
 ## <a id="strip_prefix"></a>`strip_prefix`
 
@@ -188,7 +277,23 @@ Returns:
 Cost:  
 O(n) in the bytes of `base` and the part of `path` it covers: a pass over each, and a `memcmp` per component.
 
-[lib/std/path.cove:238](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L238)
+Example:
+
+```cove
+import std::libc::assert;
+import std::path;
+import std::string { Str };
+
+Str root = "/srv/www/";
+Str request = "/srv/www//img/logo.png";
+Str shown, bool inside = path::strip_prefix(request, root);
+assert(inside && shown == "img/logo.png");
+
+_, inside = path::strip_prefix("/srv/www2/index.html", "/srv/www");
+assert(!inside);    // starts_with would say yes: it compares bytes, not components
+```
+
+[lib/std/path.cove:336](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L336)
 
 ## <a id="join"></a>`join`
 
@@ -211,7 +316,25 @@ Returns:
 Cost:  
 A load and a compare, then [`String::append_byte`](string.md#String.append_byte) and [`String::append`](string.md#String.append) of `part`, which grow as they do.
 
-[lib/std/path.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L271)
+Example:
+
+```cove
+import std::libc::assert;
+import std::path;
+import std::string { String };
+
+String file, path::Error e = String::from("/home/ada");
+defer file.free();
+path::Error e2 = path::join(&file, "notes/");
+path::Error e3 = path::join(&file, "todo.txt");
+assert(!e.failed() && !e2.failed() && !e3.failed());
+assert(file == "/home/ada/notes/todo.txt");    // one `/` at each join
+
+e = path::join(&file, "/etc/hosts");
+assert(!e.failed() && file == "/etc/hosts");    // as `cd` would, an absolute part starts over
+```
+
+[lib/std/path.cove:386](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L386)
 
 ## <a id="normalize"></a>`normalize`
 
@@ -236,4 +359,20 @@ Returns:
 Cost:  
 A pass over `path`, and one exact allocation of its length past 22 bytes.
 
-[lib/std/path.cove:449](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L449)
+Example:
+
+```cove
+import std::libc::assert;
+import std::path;
+import std::string { String };
+
+String target, path::Error e = path::normalize("/srv/www/css/../img//./logo.png");
+defer target.free();
+assert(!e.failed() && target == "/srv/www/img/logo.png");
+
+String outside, path::Error e2 = path::normalize("img/../../secret");
+defer outside.free();
+assert(!e2.failed() && outside == "../secret");    // a leading `..` stays, so a program can refuse it
+```
+
+[lib/std/path.cove:579](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L579)

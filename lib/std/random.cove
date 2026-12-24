@@ -44,6 +44,20 @@ export { Error, Slice, size_t, uint64_t };
  * every method, on every target and in every Cove version. The zero value, `{}`, is not seeded: `bits` asserts in debug
  * builds, and gives 0 forever in release; make one with `make` or `from_entropy`. A copy continues the same sequence by
  * itself. It owns no memory.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint64_t };
+ * import std::libc::assert;
+ * import std::random { Rng };
+ *
+ * Rng level = Rng::make(2026);    // a game's level, built again from the number that names it
+ * Rng replay = level;             // a copy goes on from here by itself
+ *
+ * uint64_t first = level.below(100);
+ * uint64_t again = replay.below(100);
+ * assert(again == first);
+ * ```
  */
 struct Rng {
     uint64_t _s[4];    // the four state words, never all zero once seeded
@@ -62,6 +76,20 @@ impl Rng {
      *
      * Cost:
      * Four steps of SplitMix64, each an add, three shifts, three XORs and two multiplies.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::random { Rng };
+     *
+     * Rng yesterday = Rng::make(7);    // the seed a failed test printed
+     * Rng today = Rng::make(7);
+     *
+     * for (int i = 0; i < 3; i++) {
+     *     bool same = today.bits() == yesterday.bits();
+     *     assert(same);    // so its random input comes back
+     * }
+     * ```
      *
      * See: ported from `splitmix64.c`'s `next`.
      */
@@ -88,6 +116,20 @@ impl Rng {
      *
      * Cost:
      * What `fill_entropy` costs for 32 bytes, then an OR of the four words.
+     *
+     * Example:
+     * ```cove
+     * import std::types { uint64_t };
+     * import std::libc::assert;
+     * import std::random { Rng };
+     *
+     * Rng rng, random::Error e = Rng::from_entropy();      // another sequence in each run
+     * uint64_t spread = e.failed() ? 0 : rng.below(50);    // no draw from the {} of a failure
+     * uint64_t delay = 100 + spread;                       // milliseconds before a retry
+     *
+     * assert(!e.failed());
+     * assert(delay >= 100 && delay < 150);
+     * ```
      */
     static (Rng, Error) from_entropy() {
         Rng r = {};
@@ -113,6 +155,21 @@ impl Rng {
      *
      * Cost:
      * Two adds, a shift, five XORs and two rotations; in debug builds also the assert's three ORs and a test.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::random { Rng };
+     *
+     * Rng rng = Rng::make(1);
+     * int heads = 0;
+     *
+     * for (int i = 0; i < 1000; i++) {
+     *     heads += __builtin_popcountll(rng.bits());    // 64 coins at once
+     * }
+     *
+     * assert(heads > 31000 && heads < 33000);    // near half of the 64,000
+     * ```
      *
      * See: ported from `xoshiro256plusplus.c`'s `next`.
      */
@@ -146,6 +203,20 @@ impl Rng {
      * What `bits` costs and a 64×64→128-bit multiply. With odds `bound / 2^64`, also a modulo and further draws, fewer
      * than two draws on average for any bound.
      *
+     * Example:
+     * ```cove
+     * import std::types { uint64_t };
+     * import std::libc::assert;
+     * import std::random { Rng };
+     *
+     * Rng rng = Rng::make(6);
+     *
+     * for (int i = 0; i < 100; i++) {
+     *     uint64_t die = 1 + rng.below(6);    // each side equally likely, which `bits() % 6` is not
+     *     assert(die >= 1 && die <= 6);
+     * }
+     * ```
+     *
      * See: Lemire, "Fast Random Integer Generation in an Interval".
      */
     inline uint64_t below(uint64_t bound) {
@@ -175,6 +246,24 @@ impl Rng {
      *
      * Cost:
      * What `bits` costs, a shift, a conversion and a multiply.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::random { Rng };
+     *
+     * Rng rng = Rng::make(3);
+     * int dropped = 0;
+     *
+     * for (int i = 0; i < 1000; i++) {
+     *     dropped += rng.fraction() < 0.25 ? 1 : 0;    // a quarter of the packets, on average
+     * }
+     *
+     * assert(dropped > 0 && dropped < 1000);
+     *
+     * double angle = rng.fraction() * 360;
+     * assert(angle >= 0 && angle < 360);
+     * ```
      */
     inline double fraction() {
         return (double)(self.bits() >> 11) * 0x1.0p-53;    // 53 bits scaled by 2^-53 into [0, 1)
@@ -189,6 +278,20 @@ impl Rng {
      *
      * Cost:
      * What `bits` costs, a shift, a conversion and a multiply.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::random { Rng };
+     *
+     * Rng rng = Rng::make(9);
+     * float color[3];    // red, green and blue, as a graphics API takes them
+     *
+     * for (int i = 0; i < 3; i++) {
+     *     color[i] = rng.fraction_float();
+     *     assert(color[i] >= 0 && color[i] < 1);    // (float)fraction() can round up to 1
+     * }
+     * ```
      */
     inline float fraction_float() {
         return (float)(self.bits() >> 40) * 0x1.0p-24f;    // 24 bits scaled by 2^-24 into [0, 1)
@@ -204,6 +307,23 @@ impl Rng {
      *
      * Cost:
      * O(n) in `len`: one `bits` and an 8-byte copy per 8 bytes, and one more for a tail.
+     *
+     * Example:
+     * ```cove
+     * import std::types { uint8_t };
+     * import std::libc::assert;
+     * import std::libc::string { memcmp };
+     * import std::random { Rng };
+     *
+     * uint8_t sent[1000];    // a test's packet, the same in each run
+     * Rng rng = Rng::make(11);
+     * rng.fill(sent, sizeof(sent));
+     *
+     * uint8_t expected[1000];
+     * rng = Rng::make(11);
+     * rng.fill(expected, sizeof(expected));
+     * assert(memcmp(sent, expected, sizeof(sent)) == 0);
+     * ```
      */
     void fill(void *dest, size_t len) {
         uint8_t *bytes = dest;
@@ -237,6 +357,32 @@ impl Rng {
      *
      * Cost:
      * O(n) in `items.len`: n − 1 calls of `below` and as many swaps of a `T`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { uint64_t };
+     * import std::libc::assert;
+     * import std::random { Rng };
+     *
+     * int deck[52];
+     *
+     * for (int i = 0; i < 52; i++) {
+     *     deck[i] = i;
+     * }
+     *
+     * Rng rng = Rng::make(52);
+     * rng.shuffle<int>(deck);
+     * uint64_t cards = 0;    // a bit for each card found
+     * int moved = 0;
+     *
+     * for (int i = 0; i < 52; i++) {
+     *     cards |= (uint64_t)1 << deck[i];
+     *     moved += deck[i] != i ? 1 : 0;
+     * }
+     *
+     * assert(cards == ((uint64_t)1 << 52) - 1);    // all 52 are still there
+     * assert(moved > 0);
+     * ```
      */
     void shuffle<T>(Slice<T> items) {
         Rng r = *self;    // a local copy, which stores of a T cannot alias, so the state stays in registers
@@ -268,6 +414,19 @@ impl Rng {
  * One `getrandom` call when the kernel returns the whole buffer, as it does for 256 bytes or fewer; one more per signal
  * or short read. The C library and the kernel decide its cost; on glibc 2.39 each call is one system call. Before the
  * kernel's pool is first initialized after boot, it blocks.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint8_t };
+ * import std::libc::assert;
+ * import std::random;
+ *
+ * uint8_t token[32];    // for a session's cookie, which no one may guess
+ * random::Error e = random::fill_entropy(token, sizeof(token));
+ * bool ready = !e.failed();    // when false, the program refuses the login: the bytes are not random
+ *
+ * assert(ready);
+ * ```
  */
 Error fill_entropy(void *dest, size_t len) {
     uint8_t *bytes = dest;

@@ -41,7 +41,25 @@ import std::string::search;
 // Importers get size_t, and string::Error, the result of every growth, with its methods.
 export { size_t, Error };
 
-/** A view of bytes that it does not own: `data` points to `len` bytes and is never assumed null-terminated. */
+/**
+ * A view of bytes that it does not own: `data` points to `len` bytes and is never assumed null-terminated.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * const char setting[] = "width=80";
+ * Str whole = "width=80";
+ * Str name = { setting, 5 };    // 5 bytes of the array, with no terminator after them
+ *
+ * assert(name == "width");
+ * assert(whole.starts_with(name));
+ *
+ * Str unset = {};
+ * assert(unset == "" && unset.len == 0);
+ * ```
+ */
 struct Str {
     const char *data;    // may be null when `len` is 0, as in a zero-initialized `Str`; see the comment on its methods
     size_t len;          // the number of bytes at `data`
@@ -56,6 +74,21 @@ enum : size_t {
  * An owning byte string, always null-terminated, that keeps up to `INLINE_CAPACITY` bytes inside the struct and longer
  * ones in a block from its allocator. A zero-initialized `String` is the empty string and allocates from `mem::heap`.
  * It is 32 bytes on 64-bit targets, an allocator and three words, and keeps 22 bytes inline.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { String };
+ *
+ * String path = {};
+ * defer path.free();
+ * string::Error e = path.append("/srv/");
+ * string::Error e2 = path.append("backups/2026-12-24/notes.tar.gz");
+ *
+ * assert(!e.failed() && !e2.failed());
+ * assert(path == "/srv/backups/2026-12-24/notes.tar.gz");
+ * assert(path.len() > string::INLINE_CAPACITY);    // too long to stay inside the struct: it owns a block
+ * ```
  */
 struct String {
     uintptr_t _alloc;    // the `const Allocator *`, null for `mem::heap`; bit 0 is set while the bytes are on the heap
@@ -108,6 +141,20 @@ trait AsStr {
      *
      * Cost:
      * O(1): an impl reads what the value holds and scans nothing.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str, String };
+     *
+     * String line, string::Error e = String::from("GET /index.html");
+     * defer line.free();
+     * assert(!e.failed());
+     *
+     * Str text = line.as_str();    // Str's methods, such as cut, work on the view
+     * Str method, Str target, _ = text.cut(" ");
+     * assert(method == "GET" && target == "/index.html");
+     * ```
      */
     Str as_str() const;
 }
@@ -124,6 +171,18 @@ trait AsStr {
  *
  * Cost:
  * A `strlen`, folded to a constant for a literal at `-O1` and above.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib { getenv };
+ * import std::string { Str };
+ *
+ * const char *home = getenv("HOME");
+ * Str dir = home == nullptr ? "/" : string::view(home);
+ *
+ * assert(home == nullptr || dir.data == home);    // a view of the C string, not a copy
+ * ```
  */
 inline Str view(const char *text) {
     return (Str){ text, strlen(text) };
@@ -159,6 +218,19 @@ impl Str {
      *
      * Cost:
      * A length compare, then `memcmp` when the length is not 0.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str command = "quit now";
+     * Str word = command.slice(0, 4);
+     *
+     * assert(word.equals("quit"));
+     * assert(word == "quit");             // the operator asks the same
+     * assert(!command.equals("quit"));    // a longer text that begins alike is not equal
+     * ```
      */
     inline bool equals(Str other) const {
         return self.len == other.len && (self.len == 0 || memcmp(self.data, other.data, self.len) == 0);
@@ -175,6 +247,21 @@ impl Str {
      *
      * Cost:
      * A `memcmp` of the shorter length, when it is not 0.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * // One call answers all three questions, where == and < would each compare again.
+     * Str wanted = "mango";
+     * Str middle = "kiwi";
+     * int order = wanted.compare(middle);
+     *
+     * assert(order > 0);                          // look in the half after "kiwi"
+     * assert(middle.compare("kiwifruit") < 0);    // a prefix orders first
+     * assert(middle.compare("kiwi") == 0);
+     * ```
      */
     inline int compare(Str other) const {
         size_t common = self.len < other.len ? self.len : other.len;
@@ -199,6 +286,19 @@ impl Str {
      *
      * Cost:
      * An add and a subtract.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str stamp = "2026-12-24T18:30:00Z";
+     * Str date = stamp.slice(0, 10);
+     * Str time = stamp.slice(11, 19);
+     *
+     * assert(date == "2026-12-24");
+     * assert(time == "18:30:00");
+     * ```
      */
     inline Str slice(size_t start, size_t end) const {
         // start is 0 when data is null; clang folds the select into the add.
@@ -216,6 +316,19 @@ impl Str {
      *
      * Cost:
      * A compare, then `memcmp` when `prefix` is not empty.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str line = "# written by the installer";
+     *
+     * bool comment = line.starts_with("#");
+     * bool section = line.starts_with("[");
+     *
+     * assert(comment && !section);
+     * ```
      */
     inline bool starts_with(Str prefix) const {
         return prefix.len <= self.len && (prefix.len == 0 || memcmp(self.data, prefix.data, prefix.len) == 0);
@@ -232,6 +345,19 @@ impl Str {
      *
      * Cost:
      * A compare, then `memcmp` when `suffix` is not empty.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str upload = "holiday.tar.gz";
+     *
+     * bool packed = upload.ends_with(".gz");
+     * bool zipped = upload.ends_with(".zip");
+     *
+     * assert(packed && !zipped);
+     * ```
      */
     inline bool ends_with(Str suffix) const {
         return suffix.len <= self.len &&
@@ -249,6 +375,20 @@ impl Str {
      *
      * Cost:
      * A test of the length, then `memchr`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str address = "[::1]:8080";
+     * size_t bracket = address.find_byte(']');    // the end of an IPv6 address in a URL
+     * Str host = bracket == string::NOT_FOUND ? address : address.slice(1, bracket);
+     *
+     * assert(host == "::1");
+     * assert(address.find_byte('/') == string::NOT_FOUND);
+     * ```
      */
     inline size_t find_byte(char c) const {
         const char *at = self.len == 0 ? nullptr : memchr(self.data, c, self.len);
@@ -267,6 +407,20 @@ impl Str {
      *
      * Cost:
      * A test of the length, then the C library's `memrchr`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str place = "C:/work/main.cove:42";
+     * size_t colon = place.rfind_byte(':');    // the first colon belongs to the drive
+     * Str line = colon == string::NOT_FOUND ? place : place.slice(colon + 1, place.len);
+     *
+     * assert(line == "42");
+     * assert(place.find_byte(':') == 1);
+     * ```
      */
     inline size_t rfind_byte(char c) const {
         const char *at = self.len == 0 ? nullptr : search::memrchr(self.data, c, self.len);
@@ -290,6 +444,21 @@ impl Str {
      * 64 starts a step. The pair search runs in AVX2 when the processor has it, else in portable vectors; on x86-64
      * each pair search asks for the processor's features, which the runtime library reads once at startup, unless the
      * flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str page = "<h1>Prices</h1><p>From 5 euro</p>";
+     * size_t open = page.find("<p>");
+     * Str text = open == string::NOT_FOUND ? page : page.slice(open + 3, page.len);    // 3: the bytes of "<p>"
+     * size_t close = text.find("</p>");
+     * text = close == string::NOT_FOUND ? text : text.slice(0, close);
+     *
+     * assert(text == "From 5 euro");
+     * ```
      */
     size_t find(Str needle) const {
         if (needle.len < 2) {
@@ -359,6 +528,20 @@ impl Str {
      * Its worst case is `len * needle.len`. `memrchr` finds the needle's last byte, its first compared, then the rarest
      * byte of the rarest pair while its candidates are far apart, counted from the end; then `search::rfind_pair` tests
      * the pair 64 starts a step. Its pair search is chosen as `find`'s is.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str log = "start\nerror: disk full\nretry\nerror: timed out\n";
+     * size_t at = log.rfind("error: ");    // the newest entry is the last
+     * Str newest = at == string::NOT_FOUND ? log : log.slice(at, log.len);
+     *
+     * assert(newest == "error: timed out\n");
+     * assert(at > log.find("error: "));
+     * ```
      */
     size_t rfind(Str needle) const {
         if (needle.len < 2) {
@@ -427,6 +610,19 @@ impl Str {
      * compared one by one and more by nibble tables built per call, 16 to 128 bytes a step, with AVX2; each chosen by
      * the flags, or asked of the processor where they leave it open, unless the build defines
      * `COVE_STD_NO_RUNTIME_SIMD`. Elsewhere it runs portable vectors for up to 3 bytes and a byte loop over a bitmap.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str url = "example.org?page=2#top";
+     * size_t end = url.find_any("/?#");    // the host ends at the first of the three, whichever it is
+     * Str host = end == string::NOT_FOUND ? url : url.slice(0, end);
+     *
+     * assert(host == "example.org");
+     * ```
      */
     inline size_t find_any(Str bytes) const {
         if (bytes.len < 2) {
@@ -447,6 +643,19 @@ impl Str {
      *
      * Cost:
      * A `find`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str agent = "Mozilla/5.0 (X11; Linux x86_64)";
+     *
+     * bool on_linux = agent.contains("Linux");
+     * bool on_arm = agent.contains("aarch64");
+     *
+     * assert(on_linux && !on_arm);
+     * ```
      */
     inline bool contains(Str needle) const {
         return self.find(needle) != NOT_FOUND;
@@ -465,6 +674,23 @@ impl Str {
      *
      * Cost:
      * A `find`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str line = "PATH=/bin:/opt/a=b";
+     * Str name, Str value, bool found = line.cut("=");
+     * assert(found);
+     * assert(name == "PATH");
+     * assert(value == "/bin:/opt/a=b");    // only the first `=` splits
+     *
+     * Str flag = "VERBOSE";
+     * name, value, found = flag.cut("=");
+     * assert(!found);
+     * assert(name == "VERBOSE" && value == "");
+     * ```
      */
     inline (Str, Str, bool) cut(Str separator) const {
         size_t at = self.find(separator);
@@ -513,6 +739,24 @@ impl String {
      *
      * Cost:
      * A copy and a 32-byte store.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::mem;
+     * import std::string { String };
+     *
+     * String label = String::make(&mem::failing);    // an allocator with no memory
+     * defer label.free();
+     *
+     * string::Error e = label.append("short");
+     * assert(!e.failed());    // kept inside the struct, so nothing was asked of the allocator
+     *
+     * e = label.append(", and then more than the 22 inline bytes");
+     * assert(e.is(error::OUT_OF_MEMORY, error::STD));
+     * assert(label == "short");
+     * ```
      */
     static inline Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._alloc = (uintptr_t)alloc };
@@ -532,6 +776,22 @@ impl String {
      *
      * Cost:
      * A compare, then `memcpy` and the terminator; past 22 bytes, `reserve` first.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str, String };
+     *
+     * char input[] = "ada";    // a buffer that the next line of input overwrites
+     * Str view = string::view(input);
+     * String kept, string::Error e = String::from(view);
+     * defer kept.free();
+     * assert(!e.failed());
+     *
+     * input[0] = 'i';
+     * assert(view == "ida");
+     * assert(kept == "ada");    // a copy of its own
+     * ```
      */
     static inline (Self, Error) from(Str text, const Allocator *alloc = nullptr) {
         Self s = Self::make(alloc);
@@ -554,6 +814,18 @@ impl String {
      *
      * Cost:
      * A test of bit 0 of the allocator field and a read.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { String };
+     *
+     * String city, string::Error e = String::from("Malmö");
+     * defer city.free();
+     * assert(!e.failed());
+     *
+     * assert(city.len() == 6);    // bytes, not characters: `ö` takes two in UTF-8
+     * ```
      */
     inline size_t len() const {
         return __builtin_expect((self._alloc & 1) != 0, 0) ? self._len : self._tag;
@@ -567,6 +839,21 @@ impl String {
      *
      * Cost:
      * A test of bit 0 of the allocator field and a read.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { String };
+     *
+     * String s = {};
+     * defer s.free();
+     * assert(s.capacity() == string::INLINE_CAPACITY);    // before any allocation
+     *
+     * string::Error e = s.reserve(100);
+     * size_t room = s.capacity() - s.len();
+     * assert(!e.failed() && room == 100);
+     * ```
      */
     inline size_t capacity() const {
         return __builtin_expect((self._alloc & 1) != 0, 0) ? self._cap : INLINE_CAPACITY;
@@ -580,6 +867,21 @@ impl String {
      *
      * Cost:
      * A test of bit 0 of the allocator field, and a read once on the heap.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::stdlib { strtol };
+     * import std::string { String };
+     *
+     * String digits, string::Error e = String::from("17");
+     * defer digits.free();
+     * string::Error e2 = digits.append("53");
+     * assert(!e.failed() && !e2.failed());
+     *
+     * long number = strtol(digits.data(), nullptr, 10);    // a C function reads up to the terminator
+     * assert(number == 1753);
+     * ```
      */
     inline const char *data() const {
         return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small;
@@ -593,6 +895,26 @@ impl String {
      *
      * Cost:
      * As much as `data()`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { String };
+     * import std::text::ascii;
+     *
+     * String code, string::Error e = String::from("se-4711");
+     * defer code.free();
+     * assert(!e.failed());
+     *
+     * char *bytes = code.data_mut();
+     *
+     * for (size_t i = 0; i < code.len(); i++) {
+     *     bytes[i] = ascii::to_upper(bytes[i]);    // in place, the length unchanged
+     * }
+     *
+     * assert(code == "SE-4711");
+     * ```
      */
     inline char *data_mut() {
         return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small;
@@ -612,6 +934,26 @@ impl String {
      * A call, a test and a compare when it fits; else a compare and a call of `std::list`'s growth function:
      * `Allocator::allocate` of `capacity + 1` bytes and a copy of the bytes in use when leaving inline, or
      * `Allocator::resize`; after a growth that succeeds, a store of the terminator and one of each of the four fields.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { String };
+     *
+     * String row = {};
+     * defer row.free();
+     * string::Error e = row.reserve(80);    // the width of a line, known before it is built
+     * assert(!e.failed());
+     * const char *block = row.data();
+     *
+     * for (int i = 0; i < 80; i++) {
+     *     e = row.append_byte('-');
+     *     assert(!e.failed());
+     * }
+     *
+     * assert(row.len() == 80);
+     * assert(row.data() == block);    // never grown, so never moved
+     * ```
      */
     Error reserve(size_t capacity) {
         if (capacity <= self.capacity()) {
@@ -654,6 +996,24 @@ impl String {
      *
      * Cost:
      * Two tests of bit 0 of the allocator field and two stores.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::libc::time;
+     * import std::string { String };
+     *
+     * struct tm day = { .tm_year = 126, .tm_mon = 11, .tm_mday = 24 };    // years from 1900, months from 0
+     * String stamp = {};
+     * defer stamp.free();
+     *
+     * // strftime fills the bytes itself and returns how many stand before the terminator.
+     * size_t written = strftime(stamp.data_mut(), stamp.capacity() + 1, "%Y-%m-%d", &day);
+     * stamp.set_len(written);
+     *
+     * assert(stamp == "2026-12-24");
+     * ```
      */
     inline void set_len(size_t len) {
         self.data_mut()[len] = '\0';
@@ -679,6 +1039,24 @@ impl String {
      * A test of `text`'s length, a test of bit 0 of the allocator field, a compare with the room left, a store of the
      * terminator, `memcpy` and a store of the length; when full, a call of its out-of-line growth path: `reserve`, then
      * `memcpy` and two stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str, String };
+     *
+     * Str parts[] = { "usr", "share", "doc" };
+     * String path = {};
+     * defer path.free();
+     *
+     * for (int i = 0; i < 3; i++) {
+     *     string::Error e = path.append("/");
+     *     string::Error e2 = path.append(parts[i]);
+     *     assert(!e.failed() && !e2.failed());
+     * }
+     *
+     * assert(path == "/usr/share/doc");
+     * ```
      */
     inline Error append(Str text) {
         if (text.len == 0) {    // nothing to add, and an empty view's data may be null, which memcpy does not take
@@ -763,6 +1141,24 @@ impl String {
      *
      * Cost:
      * A test of bit 0 of the allocator field, a compare with the capacity and three stores; when full, `append`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Str, String };
+     *
+     * Str name = "Q3 sales/costs";
+     * String safe = {};    // the name with each `/`, which no file name can hold, replaced
+     * defer safe.free();
+     *
+     * for (size_t i = 0; i < name.len; i++) {
+     *     string::Error e = safe.append_byte(name.data[i] == '/' ? '_' : name.data[i]);
+     *     assert(!e.failed());
+     * }
+     *
+     * assert(safe == "Q3 sales_costs");
+     * ```
      */
     inline Error append_byte(char c) {
         // One test of the heap bit, then each layout's own fields: a byte stored through data_mut() may alias _alloc.
@@ -795,6 +1191,28 @@ impl String {
      *
      * Cost:
      * As much as `set_len(0)`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str, String };
+     *
+     * Str names[] = { "Ada", "Grace" };
+     * String greeting = {};
+     * defer greeting.free();
+     * string::Error e = greeting.reserve(64);
+     * assert(!e.failed());
+     *
+     * for (int i = 0; i < 2; i++) {
+     *     greeting.clear();    // one string for every turn of the loop
+     *     string::Error e1 = greeting.append("Dear ");
+     *     string::Error e2 = greeting.append(names[i]);
+     *     assert(!e1.failed() && !e2.failed());
+     * }
+     *
+     * assert(greeting == "Dear Grace");
+     * assert(greeting.capacity() == 64);    // the block is kept
+     * ```
      */
     inline void clear() {
         self.set_len(0);
@@ -805,6 +1223,22 @@ impl String {
      *
      * Cost:
      * A test; `Allocator::free` when on the heap, then a 32-byte store.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { String };
+     *
+     * String note, string::Error e = String::from("longer than the bytes a String keeps inline");
+     * defer note.free();    // nothing is left to give back by then, and a second free is allowed
+     * assert(!e.failed());
+     *
+     * note.free();    // the block goes back early
+     * assert(note == "");
+     *
+     * e = note.append("usable again");
+     * assert(!e.failed() && note == "usable again");
+     * ```
      */
     inline void free() {
         uintptr_t alloc = self._alloc & ~(uintptr_t)1;
@@ -1011,6 +1445,20 @@ impl char * {
      *
      * Cost:
      * A `strlen`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::string as cstring { strtok };
+     * import std::string { Str };
+     *
+     * char line[] = "add milk";
+     * char *word = strtok(line, " ");    // C hands out `char *` words
+     * Str command = word == nullptr ? (Str){} : word.to_str();
+     *
+     * assert(command == "add");
+     * assert(command.len == 3);
+     * ```
      */
     inline Str to_str() const {
         return (Str){ *self, strlen(*self) };
@@ -1026,13 +1474,51 @@ impl const char * {
      *
      * Cost:
      * A `strlen`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * const char *args[] = { "tool", "--level=9", nullptr };    // as main's argv holds them
+     * Str name, Str level, bool found = args[1].to_str().cut("=");
+     *
+     * assert(found && name == "--level");
+     * assert(level == "9");
+     * ```
      */
     inline Str to_str() const {
         return (Str){ *self, strlen(*self) };
     }
 }
 
-/** A writer's function, in C's convention for the bytes. */
+/**
+ * A writer's function, in C's convention for the bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::string { Writer, WriterFunctions };
+ *
+ * // A writer that keeps nothing and counts the bytes; its context is the count.
+ * string::Error count_write(void *context, [[maybe_unused]] const char *data, size_t len) {
+ *     *(size_t *)context += len;
+ *
+ *     return (string::Error){};
+ * }
+ *
+ * int main() {
+ *     size_t bytes = 0;
+ *     WriterFunctions functions = { count_write };
+ *     Writer counter = { &bytes, &functions };
+ *
+ *     counter.write("Content-Length");
+ *     counter.write(": ");
+ *     assert(bytes == 16);
+ * }
+ * ```
+ */
 struct WriterFunctions {
     /**
      * Writes bytes.
@@ -1052,6 +1538,29 @@ struct WriterFunctions {
  * A destination for bytes: the state its function changes, and the table of that function. A write writes all its
  * bytes or fails; once one has failed, the writer keeps that `Error`, and each later write writes nothing and returns
  * it. The code that owns the writer's sink reads the failure from the sink, once.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Builder, Str, Writer };
+ *
+ * // Writes to whatever is behind `out`: a file, a buffer or a string.
+ * void write_header(Writer out, Str name, Str value) {
+ *     out.write(name);
+ *     out.write(": ");
+ *     out.write(value);
+ *     out.write("\r\n");
+ * }
+ *
+ * int main() {
+ *     Builder request = {};
+ *     defer request.free();
+ *     write_header(request.writer(), "Host", "example.org");
+ *
+ *     assert(!request.error().failed());    // read once, from the sink
+ *     assert(request.as_str() == "Host: example.org\r\n");
+ * }
+ * ```
  */
 struct Writer {
     void *context;                       // the writer's own state, passed to its function
@@ -1070,6 +1579,25 @@ impl Writer {
      *
      * Cost:
      * An indirect call.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::mem;
+     * import std::string { Builder, Writer };
+     *
+     * char local[8];
+     * Builder text = Builder::over_slice(local, &mem::failing);    // room for 7 bytes and a terminator
+     * defer text.free();
+     * Writer out = text.writer();
+     *
+     * out.write("seven");
+     * string::Error e = out.write(" and eight");    // does not fit
+     * assert(e.failed());
+     *
+     * out.write("!");    // would fit, but nothing is written after a failure
+     * assert(text.as_str() == "seven");
+     * ```
      */
     [[discardable]] inline Error write(Str text) const {
         return self.functions.write(self.context, text.data, text.len);
@@ -1086,6 +1614,37 @@ impl Writer {
      *
      * Cost:
      * An indirect call.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Builder, Str, Writer };
+     *
+     * // Writes `text` in quotes, a backslash before each quote in it.
+     * void write_quoted(Writer out, Str text) {
+     *     out.write_byte('"');
+     *
+     *     for (size_t i = 0; i < text.len; i++) {
+     *         if (text.data[i] == '"') {
+     *             out.write_byte('\\');
+     *         }
+     *
+     *         out.write_byte(text.data[i]);
+     *     }
+     *
+     *     out.write_byte('"');
+     * }
+     *
+     * int main() {
+     *     Builder quoted = {};
+     *     defer quoted.free();
+     *     write_quoted(quoted.writer(), "a 3\" pipe");
+     *
+     *     assert(!quoted.error().failed());
+     *     assert(quoted.as_str() == "\"a 3\\\" pipe\"");
+     * }
+     * ```
      */
     [[discardable]] inline Error write_byte(char c) const {
         return self.functions.write(self.context, &c, 1);
@@ -1096,6 +1655,23 @@ impl Writer {
  * Text built by appending, which keeps its first failure: once an append fails, the later ones do nothing, and the
  * owner reads the failure once, from `error()` or `finish()`. A zero-initialized `Builder` is empty and allocates from
  * `mem::heap`; a `Builder` has one owner, since a copy shares its block. It is 40 bytes on 64-bit targets.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Builder, String };
+ *
+ * Builder page = {};
+ * page.append("<ul>");
+ * page.append("<li>tea</li>");
+ * page.append("<li>milk</li>");
+ * page.append("</ul>");
+ *
+ * String html, string::Error e = page.finish();    // one test for every append
+ * defer html.free();
+ * assert(!e.failed());
+ * assert(html == "<ul><li>tea</li><li>milk</li></ul>");
+ * ```
  */
 struct Builder {
     char *_ptr;          // the text, then room: `_cap` bytes and one for a terminator; null before the first growth
@@ -1125,6 +1701,21 @@ impl Builder {
      *
      * Cost:
      * A 40-byte store.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::mem;
+     * import std::string { Builder };
+     *
+     * Builder text = Builder::make(&mem::failing);    // tests how a program meets a lack of memory
+     * defer text.free();
+     *
+     * text.append("a builder keeps no bytes inside itself");
+     * assert(text.error().is(error::OUT_OF_MEMORY, error::STD));
+     * assert(text.len() == 0);
+     * ```
      */
     static inline Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._alloc = (uintptr_t)alloc };
@@ -1145,6 +1736,23 @@ impl Builder {
      *
      * Cost:
      * A 40-byte store.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * // Builds a line in the free part of a buffer that already holds a header.
+     * char packet[64] = "LOG ";
+     * size_t used = 4;
+     * Builder line = Builder::over(packet + used, sizeof(packet) - used);
+     * defer line.free();
+     *
+     * line.append("disk full");
+     * assert(!line.error().failed());
+     * assert(line.as_str().data == packet + used);    // it fit, so the buffer holds it
+     * ```
      */
     static inline Self over(char *buffer, size_t size, const Allocator *alloc = nullptr) {
         return size == 0 ? Self::make(alloc) : (Self){ buffer, 0, size - 1, (uintptr_t)alloc, (Error){} };
@@ -1162,6 +1770,24 @@ impl Builder {
      *
      * Cost:
      * As much as `over`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * char local[16];
+     * Builder text = Builder::over_slice(local);    // the array's length goes with it
+     * defer text.free();
+     *
+     * text.append("short");
+     * assert(text.as_str().data == local);
+     *
+     * text.append(", then longer than the array");    // moves to a block of mem::heap
+     * assert(!text.error().failed());
+     * assert(text.as_str().data != local);
+     * assert(text.as_str() == "short, then longer than the array");
+     * ```
      */
     static inline Self over_slice(Slice<char> buffer, const Allocator *alloc = nullptr) {
         return Self::over(buffer.data, buffer.len, alloc);
@@ -1175,6 +1801,27 @@ impl Builder {
      *
      * Cost:
      * A read.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder, Str };
+     *
+     * Str names[] = { "id", "name", "price" };
+     * Builder header = {};
+     * defer header.free();
+     *
+     * for (int i = 0; i < 3; i++) {
+     *     if (header.len() > 0) {    // a comma before every name but the first
+     *         header.append(", ");
+     *     }
+     *
+     *     header.append(names[i]);
+     * }
+     *
+     * assert(!header.error().failed());
+     * assert(header.as_str() == "id, name, price");
+     * ```
      */
     inline size_t len() const {
         return self._len;
@@ -1188,6 +1835,21 @@ impl Builder {
      *
      * Cost:
      * A read.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * char local[16];
+     * Builder tag = Builder::over_slice(local);
+     * defer tag.free();
+     * assert(tag.capacity() == 15);    // one byte is kept for the terminator
+     *
+     * tag.append("0123456789abcde");
+     * assert(tag.len() == tag.capacity());
+     * assert(tag.as_str().data == local);    // full, and not yet grown
+     * ```
      */
     inline size_t capacity() const {
         return self._cap;
@@ -1201,6 +1863,24 @@ impl Builder {
      *
      * Cost:
      * Two reads.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder query = {};
+     * defer query.free();
+     * query.append("lang=cove&");
+     * query.append("page=2&");
+     * assert(!query.error().failed());
+     *
+     * // The view reads the text where it is; the builder goes on after it.
+     * bool open = query.as_str().ends_with("&");
+     * query.append(open ? "size=20" : "&size=20");
+     * assert(!query.error().failed());
+     * assert(query.as_str() == "lang=cove&page=2&size=20");
+     * ```
      */
     inline Str as_str() const {
         return (Str){ self._ptr, self._len };
@@ -1214,6 +1894,22 @@ impl Builder {
      *
      * Cost:
      * A test and a store.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::string as cstring { strlen };
+     * import std::string { Builder };
+     *
+     * Builder name = {};
+     * defer name.free();
+     * assert(strlen(name.data()) == 0);    // "", never null
+     *
+     * name.append("report");
+     * name.append(".txt");
+     * assert(!name.error().failed());
+     * assert(strlen(name.data()) == 10);    // terminated for a C function, such as fopen
+     * ```
      */
     inline const char *data() {
         if (self._ptr == nullptr) {
@@ -1233,6 +1929,28 @@ impl Builder {
      *
      * Cost:
      * A read.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::mem;
+     * import std::string { Builder };
+     *
+     * char local[12];
+     * Builder id = Builder::over_slice(local, &mem::failing);    // must fit in the array
+     * defer id.free();
+     *
+     * id.append("user-");
+     * id.append("1234567890");
+     *
+     * if (id.error().failed()) {
+     *     id.clear();
+     *     id.append("user-?");
+     * }
+     *
+     * assert(!id.error().failed());
+     * assert(id.as_str() == "user-?");
+     * ```
      */
     inline Error error() const {
         return self._error;
@@ -1246,6 +1964,36 @@ impl Builder {
      *
      * Cost:
      * A test and a store.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::libc::errno { EINVAL };
+     * import std::string { Builder, Str };
+     *
+     * // Appends an attribute; a value with a quote in it fails as an append that found no memory does.
+     * void append_attribute(Builder *out, Str name, Str value) {
+     *     if (value.contains("\"")) {
+     *         out.fail(error::from_code(EINVAL));
+     *     }
+     *
+     *     out.append(name);
+     *     out.append("=\"");
+     *     out.append(value);
+     *     out.append("\"");
+     * }
+     *
+     * int main() {
+     *     Builder tag = {};
+     *     defer tag.free();
+     *     append_attribute(&tag, "id", "a1");
+     *     append_attribute(&tag, "title", "3\" pipe");
+     *
+     *     assert(tag.error().is(EINVAL, error::ERRNO));
+     *     assert(tag.as_str() == "id=\"a1\"");    // nothing was appended after the failure
+     * }
+     * ```
      */
     inline void fail(Error e) {
         if (!self._error.failed()) {
@@ -1264,6 +2012,22 @@ impl Builder {
      * A compare with the room left and a test of the kept failure, `memcpy` and a store of the length; when full, a
      * call of its out-of-line growth path: `reserve` of the largest of the needed length, twice the capacity and 48,
      * rounded up as `String`'s growth is.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder sql = {};
+     * defer sql.free();
+     *
+     * sql.append("SELECT name");    // no result to test after each
+     * sql.append(" FROM users");
+     * sql.append(" WHERE id = ?");
+     *
+     * assert(!sql.error().failed());
+     * assert(sql.as_str() == "SELECT name FROM users WHERE id = ?");
+     * ```
      */
     inline void append(Str text) {
         // Its body is kept small, since inline is only a hint: growth and the kept failure are a call of _grow.
@@ -1293,6 +2057,26 @@ impl Builder {
      *
      * Cost:
      * The same tests, a store and an increment.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Builder, Str };
+     *
+     * Str hex = "0123456789abcdef";
+     * unsigned char digest[] = { 0xde, 0xad, 0x07 };
+     * Builder text = {};
+     * defer text.free();
+     *
+     * for (size_t i = 0; i < sizeof(digest); i++) {
+     *     text.append_byte(hex.data[digest[i] >> 4]);    // 4 bits a digit
+     *     text.append_byte(hex.data[digest[i] & 15]);
+     * }
+     *
+     * assert(!text.error().failed());
+     * assert(text.as_str() == "dead07");
+     * ```
      */
     inline void append_byte(char c) {
         if (__builtin_expect(self._len < self._cap && self._error.code == 0, 1)) {
@@ -1321,6 +2105,25 @@ impl Builder {
      * Cost:
      * A call, a test and a compare; when it grows, `std::list`'s growth function: `Allocator::resize` to `capacity + 1`
      * bytes, or `Allocator::allocate` and a copy out of a caller's buffer.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder dots = {};
+     * defer dots.free();
+     * dots.reserve(1000);    // returns nothing: a failure is kept, as an append's is
+     * assert(!dots.error().failed());
+     * const char *block = dots.as_str().data;
+     *
+     * for (int i = 0; i < 1000; i++) {
+     *     dots.append_byte('.');
+     * }
+     *
+     * assert(!dots.error().failed() && dots.len() == 1000);
+     * assert(dots.as_str().data == block);    // it never grew, so the text never moved
+     * ```
      */
     void reserve(size_t capacity) {
         if (self._error.failed() || capacity <= self._cap) {
@@ -1363,6 +2166,27 @@ impl Builder {
      *
      * Cost:
      * `append`'s tests.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::time;
+     * import std::string { Builder };
+     *
+     * struct tm start = { .tm_hour = 9, .tm_min = 5 };
+     * Builder line = {};
+     * defer line.free();
+     * line.append("opened ");
+     *
+     * char *room = line.spare(5);    // strftime writes 5 bytes, "09:05", and a terminator after them
+     *
+     * if (room != nullptr) {
+     *     line.commit(strftime(room, 6, "%H:%M", &start));
+     * }
+     *
+     * assert(!line.error().failed());
+     * assert(line.as_str() == "opened 09:05");
+     * ```
      */
     inline char *spare(size_t n) {
         assert(n > 0);    // so that an empty builder never returns null + 0; debug builds only
@@ -1382,6 +2206,28 @@ impl Builder {
      *
      * Cost:
      * An add.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::string { Builder, Str };
+     *
+     * Str message = "hello";    // stands for bytes that arrive, of which only the largest count is known
+     * Builder received = {};
+     * defer received.free();
+     *
+     * char *room = received.spare(512);
+     * size_t got = 0;
+     *
+     * for (; room != nullptr && got < message.len; got++) {
+     *     room[got] = message.data[got];
+     * }
+     *
+     * assert(received.len() == 0);    // not text yet
+     * received.commit(got);           // 5 of the 512
+     * assert(!received.error().failed() && received.as_str() == "hello");
+     * ```
      */
     inline void commit(size_t n) {
         assert(n <= self._cap - self._len);    // within the room; debug builds only
@@ -1430,6 +2276,25 @@ impl Builder {
      *
      * Cost:
      * Two stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::mem;
+     * import std::string { Builder };
+     *
+     * char local[8];
+     * Builder cell = Builder::over_slice(local, &mem::failing);
+     * defer cell.free();
+     *
+     * cell.append("far too long for the cell");
+     * assert(cell.error().failed());
+     *
+     * cell.clear();    // the failure goes with the text
+     * cell.append("n/a");
+     * assert(!cell.error().failed());
+     * assert(cell.as_str() == "n/a");
+     * ```
      */
     inline void clear() {
         self._len = 0;
@@ -1442,6 +2307,22 @@ impl Builder {
      *
      * Cost:
      * A test, `Allocator::free` of an owned block, and a 40-byte store.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder draft = {};
+     * draft.append("Dear customer, ");
+     * draft.append("your parcel is on its way.");
+     * assert(!draft.error().failed());
+     *
+     * bool fits = draft.len() <= 160;    // the length of a text message
+     * draft.free();                      // finish() would give the text to a String instead
+     * assert(fits);
+     * assert(draft.len() == 0);    // empty, and ready for another text
+     * ```
      */
     inline void free() {
         uintptr_t alloc = self._alloc & ~(uintptr_t)1;
@@ -1464,6 +2345,30 @@ impl Builder {
      *
      * Cost:
      * A call, and `String::from` when it copies.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Builder, Str, String };
+     *
+     * // The caller frees the result.
+     * (String, string::Error) full_name(Str first, Str last) {
+     *     Builder name = {};
+     *     name.append(last);
+     *     name.append(", ");
+     *     name.append(first);
+     *
+     *     return name.finish();    // the text, or the first failure; the builder needs no free
+     * }
+     *
+     * int main() {
+     *     String name, string::Error e = full_name("Ada", "Lovelace");
+     *     defer name.free();
+     *
+     *     assert(!e.failed());
+     *     assert(name == "Lovelace, Ada");
+     * }
+     * ```
      */
     (String, Error) finish() {
         uintptr_t alloc = self._alloc & ~(uintptr_t)1;
@@ -1502,6 +2407,24 @@ impl Builder {
      *
      * Cost:
      * A call and returns two words.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { Builder, Writer };
+     *
+     * Builder report = {};
+     * defer report.free();
+     * Writer out = report.writer();    // points to `report`, which it needs in place
+     *
+     * out.write("items: ");
+     * out.write_int(3);
+     * report.append("\n");    // the builder itself can go on too
+     *
+     * assert(!report.error().failed());
+     * assert(report.as_str() == "items: 3\n");
+     * ```
      */
     Writer writer() {
         return (Writer){ self, &builder_functions };

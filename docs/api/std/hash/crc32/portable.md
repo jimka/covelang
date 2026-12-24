@@ -63,4 +63,22 @@ per remaining byte. Otherwise, this module's braid: per 24 bytes three 8-byte lo
 independent chains, then slice-by-8 for the last block and the tail, one table load per remaining byte. The tables
 take 16 KiB, read-only.
 
-[lib/std/hash/crc32/portable.cove:677](https://github.com/jimka/covelang/blob/main/lib/std/hash/crc32/portable.cove#L677)
+Example:
+
+```cove
+import std::types { uint32_t };
+import std::hash::crc32::portable;
+import std::libc::assert;
+import std::string { Str };
+
+Str parts[] = { "1234", "56789" };    // a file read in two blocks
+uint32_t crc = 0;
+
+for (int i = 0; i < 2; i++) {
+    crc = portable::update(crc, parts[i].data, parts[i].len);
+}
+
+assert(crc == 0xCBF43926);    // the published CRC-32 of "123456789"
+```
+
+[lib/std/hash/crc32/portable.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/hash/crc32/portable.cove#L694)

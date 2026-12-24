@@ -57,9 +57,24 @@ Cost:
 O(n) in `k`, at most 255 bytes: a load of each byte's rank and up to three compares with the ranks and byte of
 `i1` and `i2`.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::string::search::portable;
+
+Str needle = "the quiz";
+size_t i1, size_t i2 = portable::rare_pair(needle.data, needle.len);
+
+assert(needle.data[i1] == 'q');    // rarer in typical text than any other letter here
+assert(needle.data[i2] == 'z');
+```
+
 See: follows memchr's `Pair::with_ranker`.
 
-[lib/std/string/search/portable.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L89)
+[lib/std/string/search/portable.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L103)
 
 ## <a id="same_bytes"></a>`same_bytes`
 
@@ -83,10 +98,25 @@ Cost:
 O(n) in `n`, up to the first difference: two 8-byte loads and a compare per 8 bytes from 8 bytes, else a compare
 per byte.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::string::search::portable;
+
+Str log = "eth0: link up, eth1: link down";
+size_t candidate = 15;    // where a search saw the bytes `e` and `1` at the right distance
+bool found = candidate + 5 <= log.len && portable::same_bytes(log.data + candidate, "eth1:", 5);
+
+assert(found);
+```
+
 Internal to the kernels, exported for the target files: a call of `memcmp` inside a vector loop makes the loop keep
 its vectors in memory, since the calling convention keeps no vector register across a call.
 
-[lib/std/string/search/portable.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L152)
+[lib/std/string/search/portable.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L180)
 
 ## <a id="find_pair"></a>`find_pair`
 
@@ -116,7 +146,28 @@ equality tests and one test; where any start matches, four conversions of a lane
 two multiplies, three shifts and an OR, and [`same_bytes`](#same_bytes) for each start whose pair matches. Each of the last starts,
 fewer than 64, costs a byte compare, and [`same_bytes`](#same_bytes) where it matches.
 
-[lib/std/string/search/portable.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L203)
+Example:
+
+```cove
+import std::types { size_t, SIZE_MAX };
+import std::libc::assert;
+import std::string { Str };
+import std::string::search::portable;
+
+Str lines[] = { "GET /style.css 200", "GET /quote.json 404", "GET /logo.png 200" };
+Str needle = ".json";
+size_t i1, size_t i2 = portable::rare_pair(needle.data, needle.len);    // once for all the lines
+int matches = 0;
+
+for (int i = 0; i < 3; i++) {
+    size_t at = portable::find_pair(lines[i].data, lines[i].len, needle.data, needle.len, i1, i2);
+    matches += at != SIZE_MAX ? 1 : 0;
+}
+
+assert(matches == 1);
+```
+
+[lib/std/string/search/portable.cove:251](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L251)
 
 ## <a id="memrchr"></a>`memrchr`
 
@@ -139,9 +190,22 @@ Returns:
 Cost:  
 C's `memrchr`, whose cost the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str };
+import std::string::search::portable;
+
+Str path = "/usr/bin/cove";
+const char *slash = portable::memrchr(path.data, '/', path.len);    // from the end, where memchr finds the first
+
+assert(slash == path.data + 8);
+```
+
 A GNU and BSD extension, which glibc and musl have and which `_DEFAULT_SOURCE` leaves hidden, so it is declared here.
 
-[lib/std/string/search/portable.cove:263](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L263)
+[lib/std/string/search/portable.cove:323](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L323)
 
 ## <a id="rfind_pair"></a>`rfind_pair`
 
@@ -171,7 +235,23 @@ lane equality tests, a conversion of the lane mask to bits, a shift and an OR, t
 [`same_bytes`](#same_bytes) for each start whose pair matches. Each of the first starts, fewer than 64, costs a byte compare, and
 [`same_bytes`](#same_bytes) where it matches.
 
-[lib/std/string/search/portable.cove:316](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L316)
+Example:
+
+```cove
+import std::types { size_t, SIZE_MAX };
+import std::libc::assert;
+import std::string { Str };
+import std::string::search::portable;
+
+Str module = "std::text::utf8";
+Str separator = "::";
+size_t at = portable::rfind_pair(module.data, module.len, separator.data, separator.len, 0, 1);
+Str name = at == SIZE_MAX ? module : module.slice(at + separator.len, module.len);
+
+assert(name == "utf8");    // after the last of the two separators
+```
+
+[lib/std/string/search/portable.cove:391](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L391)
 
 ## <a id="find_any"></a>`find_any`
 
@@ -199,4 +279,20 @@ lane equality tests and two ORs, then a conversion of the lane mask to bits; bel
 More: a pass over the `n` bytes of `set` that builds a 32-byte bitmap, then a load, two shifts, two masks and a test
 per byte of text.
 
-[lib/std/string/search/portable.cove:393](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L393)
+Example:
+
+```cove
+import std::types { size_t, SIZE_MAX };
+import std::libc::assert;
+import std::string { Str };
+import std::string::search::portable;
+
+Str text = "Tom & Jerry <tj@example.org>";
+Str special = "&<>\"";    // what a program escapes in HTML text
+size_t at = portable::find_any(text.data, text.len, special.data, special.len);
+Str plain = at == SIZE_MAX ? text : text.slice(0, at);    // these bytes can be copied as they are
+
+assert(plain == "Tom ");
+```
+
+[lib/std/string/search/portable.cove:483](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L483)

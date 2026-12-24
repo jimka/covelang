@@ -8,7 +8,7 @@ depends-on: [doc-examples-groundwork]
 
 Strings, formatting, paths, encodings and four small modules get their examples: 166 of them.
 
-This is a group plan of phase 2. It is carried out as [How a group plan is carried out](implemented/doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
+This is a group plan of phase 2. It is carried out as [How a group plan is carried out](doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
 
 **Budget:** 3,200 lines added under `lib/std`, a hard limit, for 166 examples. The pilot's examples took 17.4 lines each, the three lines around the code included. No line of code changes, and `docs/api/` is generated and not counted.
 
@@ -16,7 +16,7 @@ This is a group plan of phase 2. It is carried out as [How a group plan is carri
 
 ## Architecture Decisions
 
-The precedent is the pilot, [implemented/doc-example-section.md](implemented/doc-example-section.md).
+The precedent is the pilot, [implemented/doc-example-section.md](doc-example-section.md).
 
 ### A trait function is called on a type of std
 
@@ -118,12 +118,36 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 
 ## Critical Files
 
-- [doc-examples-groundwork.md](implemented/doc-examples-groundwork.md): the common part.
-- [docs/conventions.md](../docs/conventions.md#examples-and-markdown).
-- The pilot: [lib/std/pool.cove](../lib/std/pool.cove), [lib/std/os.cove](../lib/std/os.cove), [lib/std/posix/wait.cove](../lib/std/posix/wait.cove).
+- [doc-examples-groundwork.md](doc-examples-groundwork.md): the common part.
+- [docs/conventions.md](../../docs/conventions.md#examples-and-markdown).
+- The pilot: [lib/std/pool.cove](../../lib/std/pool.cove), [lib/std/os.cove](../../lib/std/os.cove), [lib/std/posix/wait.cove](../../lib/std/posix/wait.cove).
 
 ## Non-Goals
 
 - Changes to std's behaviour, and changes to other sections of a doc comment.
 - Changes to documents other than this plan: `doc-examples-required` updates them once.
 - Examples for the modules' C types, constants and trait impls, which need none.
+
+## Implementation Notes
+
+All 166 examples are written, and all of them run. No name was added to `NO_EXAMPLE`. `lib/std` gains 2,865 lines against 3,200 and loses 9, the one-line comments that became blocks.
+
+Deviations, each open to the user's review:
+
+- **`lib/std/fmt/pow10.cove` is generated,** which the plan did not say. [tools/fmt/gen_pow10.py](../../tools/fmt/gen_pow10.py) writes it, and the check `fmt pow10 table` compares the two. The two examples therefore stand in the generator, which gains 31 lines.
+- **The arithmetic traits are shown by an impl and its operator.** The plan calls `add`, `sub`, `mul` and `div` in a generic function with a bound. The compiler rejects that: `'add' of trait 'Add' is reached through its operator, as in 'a + b' (spec 8.8)`. Each example now implements the trait for a small struct and uses the operator. Those of `add` and `mul` do so inside a generic function with the bound.
+- **`Eq::equals`, `Ord::compare` and `Key`'s functions are called on `String`,** not on `Str`, whose own methods of the same names take a value.
+
+**Safe to copy.** No example writes a file, changes the environment, starts a process or sends a signal. Where an array has a fixed size and the text could be longer, the example tests the room in every build, not by an `assert`, or the array holds the most that the input can give. The review found places where only an `assert` stood between a failure and harm, and each now tests it with `if` or `?:`:
+
+- `Rng::from_entropy`: `below` on the `{}` of a failure never returns.
+- `SipKey`: a failed `fill_entropy` left a key of zeros.
+- `to_utf16_length`, `from_utf16_length` and `from_base64_length`: a failed growth left no room for the conversion.
+- Seven searches: a needle that is not found gave `slice` an index past the end.
+- `to_str` on a `char *` and `same_bytes`: a line without a word, and a candidate near the end of the text.
+
+**Results are taken outside `assert`,** since a release build drops the call with it.
+
+**The comment review** read the 231 comments of the new examples and corrected one: that of `String::set_len` said that `strftime` returns how many bytes it wrote, where C23 leaves the terminator out of the count. The review found one more that was false, `format_uint`'s, which called `UINT64_MAX` twice `INT64_MAX`, and made three others more exact. The examples of `bits` and `shuffle` held whatever the functions did; they now fail when the bits are not random or no card moves. After these changes there are 241 comments, and the new ones were read against the list too.
+
+No bug in std was found.

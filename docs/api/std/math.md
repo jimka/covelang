@@ -6567,6 +6567,42 @@ The impl's function, whose cost the impl decides. `*` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::ops;
+
+struct Ratio {
+    long top;
+    long bottom;
+}
+
+impl ops::Mul for Ratio {
+    Self mul(const Self *other) const {
+        return (Self){ self.top * other.top, self.bottom * other.bottom };
+    }
+}
+
+// `base` to the power of `n`, which is 1 or more, for any type with a `*`.
+T power<T: ops::Mul>(T base, int n) {
+    T result = base;
+
+    for (int i = 1; i < n; i++) {
+        result = result * base;    // calls mul for a Ratio, and is C's `*` for an int
+    }
+
+    return result;
+}
+
+int main() {
+    Ratio odds = power((Ratio){ 2, 3 }, 3);
+
+    assert(odds.top == 8 && odds.bottom == 27);
+    assert(power(2, 10) == 1024);
+}
+```
+
 [lib/std/math.cove:4126](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4126)
 
 ## <a id="impl-ops.Mul-for-Quatf"></a>`impl ops::Mul for Quatf`
@@ -6601,6 +6637,42 @@ The impl's function, whose cost the impl decides. `*` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::ops;
+
+struct Ratio {
+    long top;
+    long bottom;
+}
+
+impl ops::Mul for Ratio {
+    Self mul(const Self *other) const {
+        return (Self){ self.top * other.top, self.bottom * other.bottom };
+    }
+}
+
+// `base` to the power of `n`, which is 1 or more, for any type with a `*`.
+T power<T: ops::Mul>(T base, int n) {
+    T result = base;
+
+    for (int i = 1; i < n; i++) {
+        result = result * base;    // calls mul for a Ratio, and is C's `*` for an int
+    }
+
+    return result;
+}
+
+int main() {
+    Ratio odds = power((Ratio){ 2, 3 }, 3);
+
+    assert(odds.top == 8 && odds.bottom == 27);
+    assert(power(2, 10) == 1024);
+}
+```
+
 [lib/std/math.cove:4145](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4145)
 
 ## <a id="impl-ops.Mul-for-Quatd"></a>`impl ops::Mul for Quatd`
@@ -6634,5 +6706,41 @@ Cost:
 The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::ops;
+
+struct Ratio {
+    long top;
+    long bottom;
+}
+
+impl ops::Mul for Ratio {
+    Self mul(const Self *other) const {
+        return (Self){ self.top * other.top, self.bottom * other.bottom };
+    }
+}
+
+// `base` to the power of `n`, which is 1 or more, for any type with a `*`.
+T power<T: ops::Mul>(T base, int n) {
+    T result = base;
+
+    for (int i = 1; i < n; i++) {
+        result = result * base;    // calls mul for a Ratio, and is C's `*` for an int
+    }
+
+    return result;
+}
+
+int main() {
+    Ratio odds = power((Ratio){ 2, 3 }, 3);
+
+    assert(odds.top == 8 && odds.bottom == 27);
+    assert(power(2, 10) == 1024);
+}
+```
 
 [lib/std/math.cove:4164](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4164)

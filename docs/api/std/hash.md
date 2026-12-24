@@ -90,7 +90,31 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L81)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L104)
 
 ## <a id="FOLD_LOW"></a>`FOLD_LOW`
 
@@ -100,7 +124,7 @@ FOLD_LOW = 0x2D358DCCAA6C78A5
 
 Xored into [`word`](#word)'s low operand, so a zero key does not give a zero product; rapidhash's first secret.
 
-[lib/std/hash.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L89)
+[lib/std/hash.cove:112](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L112)
 
 ## <a id="FOLD_HIGH"></a>`FOLD_HIGH`
 
@@ -110,7 +134,7 @@ FOLD_HIGH = 0x8BB84B93962EACC9
 
 The multiplier of [`word`](#word), xored into the high half of a 128-bit key; rapidhash's second secret.
 
-[lib/std/hash.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L91)
+[lib/std/hash.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L114)
 
 ## <a id="folded_multiply"></a>`folded_multiply`
 
@@ -132,7 +156,21 @@ Returns:
 Cost:  
 One 64×64→128-bit multiply and an XOR.
 
-[lib/std/hash.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L110)
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::hash;
+import std::libc::assert;
+
+uint64_t product_low = hash::folded_multiply(3, 5);
+assert(product_low == 15);    // below 2^64, so the high half is 0
+
+uint64_t top = (uint64_t)1 << 63;
+assert(hash::folded_multiply(top, 2) == 1);    // 2^64: a plain multiply would lose the bit
+```
+
+[lib/std/hash.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L146)
 
 ## <a id="word"></a>`word`
 
@@ -155,11 +193,37 @@ Returns:
 Cost:  
 Two XORs and a folded multiply.
 
-[lib/std/hash.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L130)
+Example:
+
+```cove
+import std::types { uint32_t, uint64_t };
+import std::hash;
+import std::libc::assert;
+
+// A cell of a board, whose two halves fit one word, so its hash is one multiply.
+struct Cell {
+    uint32_t row;
+    uint32_t column;
+}
+
+impl hash::Hash for Cell {
+    uint64_t hash(uint64_t seed) const {
+        return hash::word((uint64_t)self.row << 32 | self.column, seed);    // 32: the bits of `column`
+    }
+}
+
+int main() {
+    Cell cell = { 2, 5 };
+
+    assert(cell.hash(0) == hash::word(0x200000005, 0));
+}
+```
+
+[lib/std/hash.cove:191](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L191)
 
 ## <a id="impl-Hash-for-bool"></a>`impl Hash for bool`
 
-[lib/std/hash.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L134)
+[lib/std/hash.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L195)
 
 ### <a id="bool.Hash.hash"></a>`bool::Hash::hash`
 
@@ -184,11 +248,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L135)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L196)
 
 ## <a id="impl-Hash-for-char"></a>`impl Hash for char`
 
-[lib/std/hash.cove:140](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L140)
+[lib/std/hash.cove:201](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L201)
 
 ### <a id="char.Hash.hash"></a>`char::Hash::hash`
 
@@ -213,11 +301,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L141)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L202)
 
 ## <a id="impl-Hash-for-signed-char"></a>`impl Hash for signed char`
 
-[lib/std/hash.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L146)
+[lib/std/hash.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L207)
 
 ### <a id="signed-char.Hash.hash"></a>`signed char::Hash::hash`
 
@@ -242,11 +354,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L147)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L208)
 
 ## <a id="impl-Hash-for-unsigned-char"></a>`impl Hash for unsigned char`
 
-[lib/std/hash.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L152)
+[lib/std/hash.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L213)
 
 ### <a id="unsigned-char.Hash.hash"></a>`unsigned char::Hash::hash`
 
@@ -271,11 +407,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L153)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:214](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L214)
 
 ## <a id="impl-Hash-for-short"></a>`impl Hash for short`
 
-[lib/std/hash.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L158)
+[lib/std/hash.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L219)
 
 ### <a id="short.Hash.hash"></a>`short::Hash::hash`
 
@@ -300,11 +460,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L159)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L220)
 
 ## <a id="impl-Hash-for-unsigned-short"></a>`impl Hash for unsigned short`
 
-[lib/std/hash.cove:164](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L164)
+[lib/std/hash.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L225)
 
 ### <a id="unsigned-short.Hash.hash"></a>`unsigned short::Hash::hash`
 
@@ -329,11 +513,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L165)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L226)
 
 ## <a id="impl-Hash-for-int"></a>`impl Hash for int`
 
-[lib/std/hash.cove:170](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L170)
+[lib/std/hash.cove:231](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L231)
 
 ### <a id="int.Hash.hash"></a>`int::Hash::hash`
 
@@ -358,11 +566,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:171](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L171)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:232](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L232)
 
 ## <a id="impl-Hash-for-unsigned-int"></a>`impl Hash for unsigned int`
 
-[lib/std/hash.cove:176](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L176)
+[lib/std/hash.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L237)
 
 ### <a id="unsigned-int.Hash.hash"></a>`unsigned int::Hash::hash`
 
@@ -387,11 +619,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L177)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:238](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L238)
 
 ## <a id="impl-Hash-for-long"></a>`impl Hash for long`
 
-[lib/std/hash.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L182)
+[lib/std/hash.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L243)
 
 ### <a id="long.Hash.hash"></a>`long::Hash::hash`
 
@@ -416,11 +672,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L183)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L244)
 
 ## <a id="impl-Hash-for-unsigned-long"></a>`impl Hash for unsigned long`
 
-[lib/std/hash.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L188)
+[lib/std/hash.cove:249](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L249)
 
 ### <a id="unsigned-long.Hash.hash"></a>`unsigned long::Hash::hash`
 
@@ -445,11 +725,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L189)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:250](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L250)
 
 ## <a id="impl-Hash-for-long-long"></a>`impl Hash for long long`
 
-[lib/std/hash.cove:194](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L194)
+[lib/std/hash.cove:255](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L255)
 
 ### <a id="long-long.Hash.hash"></a>`long long::Hash::hash`
 
@@ -474,11 +778,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L195)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L256)
 
 ## <a id="impl-Hash-for-unsigned-long-long"></a>`impl Hash for unsigned long long`
 
-[lib/std/hash.cove:200](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L200)
+[lib/std/hash.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L261)
 
 ### <a id="unsigned-long-long.Hash.hash"></a>`unsigned long long::Hash::hash`
 
@@ -503,11 +831,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:201](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L201)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L262)
 
 ## <a id="impl-Hash-for-uint128_t"></a>`impl Hash for uint128_t`
 
-[lib/std/hash.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L206)
+[lib/std/hash.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L267)
 
 ### <a id="uint128_t.Hash.hash"></a>`uint128_t::Hash::hash`
 
@@ -537,11 +889,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L213)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:274](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L274)
 
 ## <a id="impl-Hash-for-int128_t"></a>`impl Hash for int128_t`
 
-[lib/std/hash.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L220)
+[lib/std/hash.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L281)
 
 ### <a id="int128_t.Hash.hash"></a>`int128_t::Hash::hash`
 
@@ -571,11 +947,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L227)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:288](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L288)
 
 ## <a id="impl-Hash-for-void-ptr"></a>`impl Hash for void *`
 
-[lib/std/hash.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L234)
+[lib/std/hash.cove:295](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L295)
 
 ### <a id="void-ptr.Hash.hash"></a>`void *::Hash::hash`
 
@@ -603,11 +1003,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:239](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L239)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:300](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L300)
 
 ## <a id="impl-Hash-for-const-void-ptr"></a>`impl Hash for const void *`
 
-[lib/std/hash.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L244)
+[lib/std/hash.cove:305](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L305)
 
 ### <a id="const-void-ptr.Hash.hash"></a>`const void *::Hash::hash`
 
@@ -632,7 +1056,31 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L245)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L306)
 
 ## <a id="rapidhash"></a>`rapidhash`
 
@@ -658,11 +1106,27 @@ Cost:
 Up to 16 bytes, two multiplies when the seed is a constant, else three, and two loads, or three byte loads under 4
 bytes; above 16 bytes, a call and one more multiply per 16 bytes.
 
-[lib/std/hash.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L430)
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str };
+
+Str source = "int main() {}\n";
+uint64_t stored = hash::rapidhash(source.data, source.len, 0);    // kept on disk since the last build
+
+Str today = "int main() {}\n";
+bool unchanged = hash::rapidhash(today.data, today.len, 0) == stored;
+assert(unchanged);
+```
+
+[lib/std/hash.cove:506](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L506)
 
 ## <a id="impl-Hash-for-Str"></a>`impl Hash for Str`
 
-[lib/std/hash.cove:607](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L607)
+[lib/std/hash.cove:683](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L683)
 
 ### <a id="Str.Hash.hash"></a>`Str::Hash::hash`
 
@@ -696,11 +1160,35 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:618](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L618)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L694)
 
 ## <a id="impl-Hash-for-String"></a>`impl Hash for String`
 
-[lib/std/hash.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L649)
+[lib/std/hash.cove:725](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L725)
 
 ### <a id="String.Hash.hash"></a>`String::Hash::hash`
 
@@ -732,7 +1220,31 @@ Returns:
 Cost:  
 An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
 
-[lib/std/hash.cove:658](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L658)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str, String };
+
+// The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+    return (size_t)key.hash(0) & (buckets - 1);
+}
+
+int main() {
+    Str view = "ada";
+    String owned, string::Error e = String::from("ada");
+    defer owned.free();
+    assert(!e.failed());
+
+    assert(bucket_of(&owned, 64) < 64);
+    assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+}
+```
+
+[lib/std/hash.cove:734](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L734)
 
 ## <a id="SipKey"></a>`SipKey`
 
@@ -742,12 +1254,33 @@ struct SipKey
 
 A SipHash key of 128 bits, its 16 bytes read as two little-endian words, as the reference reads them.
 
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::hash;
+import std::libc::assert;
+import std::libc::stdlib { abort };
+import std::random;
+
+// One key for the whole run, which no sender of input can know.
+hash::SipKey key = {};
+random::Error e = random::fill_entropy(&key, sizeof(key));
+
+if (e.failed()) {
+    abort();    // rather than go on with a key of zeros
+}
+
+uint64_t first = hash::siphash13("session=1", 9, key);
+assert(hash::siphash13("session=1", 9, key) == first);
+```
+
 Fields:
 
 - [`uint64_t k0`](#SipKey.k0): the key's bytes 0 to 7, little-endian
 - [`uint64_t k1`](#SipKey.k1): the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:704](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L704)
+[lib/std/hash.cove:802](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L802)
 
 ### <a id="SipKey.k0"></a>`SipKey.k0`
 
@@ -757,7 +1290,7 @@ uint64_t k0
 
 the key's bytes 0 to 7, little-endian
 
-[lib/std/hash.cove:705](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L705)
+[lib/std/hash.cove:803](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L803)
 
 ### <a id="SipKey.k1"></a>`SipKey.k1`
 
@@ -767,7 +1300,7 @@ uint64_t k1
 
 the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:706](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L706)
+[lib/std/hash.cove:804](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L804)
 
 ## <a id="siphash13"></a>`siphash13`
 
@@ -791,4 +1324,25 @@ Returns:
 Cost:  
 A call, one SipRound per 8 bytes, then four.
 
-[lib/std/hash.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L820)
+Example:
+
+```cove
+import std::types { size_t };
+import std::hash;
+import std::libc::assert;
+import std::string { Str };
+
+// The shard of a name from a request. The key is secret, so no sender can pick names that all land in one.
+size_t shard_of(Str name, hash::SipKey key) {
+    return (size_t)(hash::siphash13(name.data, name.len, key) % 16);
+}
+
+int main() {
+    hash::SipKey key = { 0x0706050403020100, 0x0F0E0D0C0B0A0908 };    // for a test; a server draws its own
+
+    assert(shard_of("ada", key) < 16);
+    assert(shard_of("ada", key) == shard_of("ada", key));
+}
+```
+
+[lib/std/hash.cove:938](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L938)

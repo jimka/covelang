@@ -34,6 +34,29 @@ export { int32_t, uint32_t };
 /**
  * A failure, or success when `code` is 0: a code and the domain whose list of codes it belongs to. It is 8 bytes; both
  * fields are public, and `(Error){}` is success.
+ *
+ * Example:
+ * ```cove
+ * import std::error { Error };
+ * import std::libc::assert;
+ *
+ * enum : int {
+ *     PARSER = 256,        // this library's domain: std keeps 0 to 255
+ *     MISSING_NAME = 1,    // one of its codes
+ * };
+ *
+ * Error check_name(const char *name) {
+ *     return name[0] == '\0' ? (Error){ MISSING_NAME, PARSER } : (Error){};
+ * }
+ *
+ * int main() {
+ *     Error good = check_name("ada");
+ *     Error bad = check_name("");
+ *
+ *     assert(!good.failed());
+ *     assert(bad.is(MISSING_NAME, PARSER));
+ * }
+ * ```
  */
 struct Error {
     int32_t code;       // 0 on success; otherwise a code of the domain
@@ -92,6 +115,24 @@ enum : int32_t {
  *
  * Cost:
  * One read of `errno` and one compare.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::libc::assert;
+ * import std::libc::errno { ENOENT };
+ * import std::libc::io { FILE, fclose, fopen };
+ *
+ * const char *path = "";    // a setting that was left empty
+ * FILE *file = fopen(path, "r");
+ * error::Error e = file == nullptr ? error::from_errno() : (error::Error){};
+ *
+ * if (file != nullptr) {
+ *     fclose(file);
+ * }
+ *
+ * assert(e.is(ENOENT, error::ERRNO));
+ * ```
  */
 inline Error from_errno() {
     int code = errno;
@@ -111,6 +152,22 @@ inline Error from_errno() {
  *
  * Cost:
  * One compare.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::libc::assert;
+ * import std::libc::errno { EINVAL };
+ * import std::libc::time;
+ *
+ * struct timespec pause = { .tv_nsec = 1500000000 };    // 1.5 s, but tv_nsec must stay below a second
+ * error::Error e = error::from_code(clock_nanosleep(CLOCK_MONOTONIC, 0, &pause, nullptr));
+ * assert(e.is(EINVAL, error::ERRNO));    // returned by the call, not left in errno
+ *
+ * pause.tv_nsec = 1000000;    // 1 ms
+ * e = error::from_code(clock_nanosleep(CLOCK_MONOTONIC, 0, &pause, nullptr));
+ * assert(!e.failed());
+ * ```
  */
 inline Error from_code(int code) {
     return code != 0 ? (Error){ code, ERRNO } : (Error){};
@@ -131,6 +188,20 @@ inline Error from_code(int code) {
  *
  * Cost:
  * A call, then `strerror`, a table read, `gai_strerror`, or `snprintf` into a thread-local buffer.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::io;
+ * import std::libc::assert;
+ * import std::libc::string { strlen };
+ *
+ * error::Error e = { error::OUT_OF_RANGE, error::STD };
+ * const char *text = error::message(e);
+ * io::stderr.printf("cannot read the port: %s\n", text);    // the program says what it was doing
+ *
+ * assert(strlen(text) > 0);
+ * ```
  */
 const char *message(Error e) {
     static const char *const std_messages[] = {
@@ -181,6 +252,22 @@ impl Error {
      *
      * Cost:
      * One compare.
+     *
+     * Example:
+     * ```cove
+     * import std::types { int64_t };
+     * import std::error { Error };
+     * import std::fmt;
+     * import std::libc::assert;
+     *
+     * int64_t port, Error e = fmt::parse_int("80a");
+     *
+     * if (e.failed()) {
+     *     port = 8080;    // the default
+     * }
+     *
+     * assert(port == 8080);
+     * ```
      */
     inline bool failed() const {
         return self.code != 0;
@@ -198,6 +285,22 @@ impl Error {
      *
      * Cost:
      * Two compares, which the C compiler may merge into one.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::types { uint64_t, UINT64_MAX };
+     *
+     * uint64_t limit, error::Error e = fmt::parse_uint("99999999999999999999999");
+     *
+     * if (e.is(error::OUT_OF_RANGE, error::STD)) {
+     *     limit = UINT64_MAX;    // too large a number means no limit here; any other failure would not
+     * }
+     *
+     * assert(limit == UINT64_MAX);
+     * ```
      */
     inline bool is(int32_t code, uint32_t domain) const {
         return self.code == code && self.domain == domain;

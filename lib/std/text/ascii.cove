@@ -38,6 +38,23 @@ export { Str };
  *
  * Cost:
  * At most four compares.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::ascii;
+ *
+ * Str version = "20-rc1";
+ * size_t end = 0;
+ *
+ * while (end < version.len && ascii::is_digit(version.data[end])) {
+ *     end++;
+ * }
+ *
+ * assert(version.slice(0, end) == "20");
+ * ```
  */
 inline bool is_digit(char c) {
     return c >= '0' && c <= '9';
@@ -54,6 +71,23 @@ inline bool is_digit(char c) {
  *
  * Cost:
  * At most four compares.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::ascii;
+ *
+ * Str type_name = "FileReader";
+ * int words = 0;
+ *
+ * for (size_t i = 0; i < type_name.len; i++) {
+ *     words += ascii::is_upper(type_name.data[i]) ? 1 : 0;    // each word of a CamelCase name starts with one
+ * }
+ *
+ * assert(words == 2);
+ * ```
  */
 inline bool is_upper(char c) {
     return c >= 'A' && c <= 'Z';
@@ -70,6 +104,18 @@ inline bool is_upper(char c) {
  *
  * Cost:
  * At most four compares.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::ascii;
+ *
+ * Str variable = "path_len";
+ *
+ * assert(ascii::is_lower(variable.data[0]));     // as a snake_case name starts
+ * assert(!ascii::is_lower(variable.data[4]));    // `_` has no case
+ * ```
  */
 inline bool is_lower(char c) {
     return c >= 'a' && c <= 'z';
@@ -86,6 +132,20 @@ inline bool is_lower(char c) {
  *
  * Cost:
  * At most four compares.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::ascii;
+ *
+ * Str path = "c:\\temp";
+ * bool drive = path.len >= 2 && ascii::is_alpha(path.data[0]) && path.data[1] == ':';
+ * assert(drive);
+ *
+ * assert(ascii::is_alpha('C'));     // either case
+ * assert(!ascii::is_alpha('7'));    // is_alnum takes it
+ * ```
  */
 inline bool is_alpha(char c) {
     return is_upper(c) || is_lower(c);
@@ -102,6 +162,23 @@ inline bool is_alpha(char c) {
  *
  * Cost:
  * At most four compares.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::ascii;
+ *
+ * Str code = "x2 = x1";
+ * size_t end = 0;
+ *
+ * while (end < code.len && (ascii::is_alnum(code.data[end]) || code.data[end] == '_')) {
+ *     end++;    // a name in most languages: letters, digits and `_`
+ * }
+ *
+ * assert(code.slice(0, end) == "x2");
+ * ```
  */
 inline bool is_alnum(char c) {
     return is_alpha(c) || is_digit(c);
@@ -118,6 +195,24 @@ inline bool is_alnum(char c) {
  *
  * Cost:
  * At most four compares.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::ascii;
+ *
+ * Str commit = "b93ff83e";
+ * bool valid = commit.len >= 7;    // the shortest this program takes for a commit
+ *
+ * for (size_t i = 0; i < commit.len; i++) {
+ *     valid = valid && ascii::is_hex_digit(commit.data[i]);
+ * }
+ *
+ * assert(valid);
+ * assert(!ascii::is_hex_digit('g'));    // the first letter past them
+ * ```
  */
 inline bool is_hex_digit(char c) {
     return is_digit(c) || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
@@ -134,6 +229,24 @@ inline bool is_hex_digit(char c) {
  *
  * Cost:
  * Two compares.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::ascii;
+ *
+ * Str text = "one\ttwo \n three";
+ * int words = 0;
+ *
+ * for (size_t i = 0; i < text.len; i++) {
+ *     bool starts = i == 0 || ascii::is_space(text.data[i - 1]);
+ *     words += starts && !ascii::is_space(text.data[i]) ? 1 : 0;
+ * }
+ *
+ * assert(words == 3);
+ * ```
  */
 inline bool is_space(char c) {
     return c == ' ' || (c >= '\t' && c <= '\r');
@@ -150,6 +263,26 @@ inline bool is_space(char c) {
  *
  * Cost:
  * One or two compares.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::string { Str, String };
+ * import std::text::ascii;
+ *
+ * Str option = "log-level";
+ * String variable = {};    // the environment variable that stands for the option
+ * defer variable.free();
+ *
+ * for (size_t i = 0; i < option.len; i++) {
+ *     char c = option.data[i];
+ *     string::Error e = variable.append_byte(c == '-' ? '_' : ascii::to_upper(c));
+ *     assert(!e.failed());
+ * }
+ *
+ * assert(variable == "LOG_LEVEL");
+ * ```
  */
 inline char to_upper(char c) {
     return is_lower(c) ? (char)(c - 'a' + 'A') : c;
@@ -166,6 +299,18 @@ inline char to_upper(char c) {
  *
  * Cost:
  * One or two compares.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::text::ascii;
+ *
+ * char key = 'Q';    // typed with Shift or Caps Lock on
+ * bool quit = ascii::to_lower(key) == 'q';
+ *
+ * assert(quit);
+ * assert(ascii::to_lower('?') == '?');    // what is no upper-case letter stays
+ * ```
  */
 inline char to_lower(char c) {
     return is_upper(c) ? (char)(c - 'A' + 'a') : c;
@@ -203,6 +348,21 @@ static inline Vec16i8 lower_lanes(const char *p) {
  *
  * Cost:
  * One pass, 16 bytes a step in portable vectors, and no allocation.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::ascii;
+ *
+ * Str header = "content-TYPE: text/html";
+ * Str name, Str value, bool found = header.cut(":");
+ * assert(found);
+ *
+ * assert(name != "Content-Type");
+ * assert(ascii::equals_ignore_case(name, "Content-Type"));
+ * assert(ascii::trim(value) == "text/html");
+ * ```
  */
 bool equals_ignore_case(Str a, Str b) {
     if (a.len != b.len) {
@@ -237,6 +397,20 @@ bool equals_ignore_case(Str a, Str b) {
  *
  * Cost:
  * One scan from each end.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::ascii;
+ *
+ * Str line = "  width = 80 \r\n";
+ * Str name, Str value, bool found = line.cut("=");
+ * assert(found);
+ *
+ * assert(ascii::trim(name) == "width");
+ * assert(ascii::trim(value) == "80");
+ * ```
  */
 Str trim(Str s) {
     size_t start = 0;

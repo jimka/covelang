@@ -66,7 +66,21 @@ A `clz`, a multiply, a table compare, then per four digits a divide by 10,000 (a
 and a shift that split them into two pairs, and two 2-byte copies; then at most one pair and the last one or two
 digits; no allocation, locale or check.
 
-[lib/std/fmt.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L160)
+Example:
+
+```cove
+import std::types { UINT64_MAX };
+import std::fmt;
+import std::libc::assert;
+import std::string { Str };
+
+char text[fmt::BUFFER_SIZE];
+Str digits = { text, fmt::format_uint(text, UINT64_MAX) };    // the largest, past INT64_MAX
+
+assert(digits == "18446744073709551615");
+```
+
+[lib/std/fmt.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L173)
 
 ## <a id="format_int"></a>`format_int`
 
@@ -88,7 +102,21 @@ Returns:
 Cost:  
 [`format_uint`](#format_uint)'s work plus a sign test and a store.
 
-[lib/std/fmt.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L181)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Str };
+
+char text[fmt::BUFFER_SIZE];
+Str digits = { text, fmt::format_int(text, -40) };
+
+assert(digits == "-40");
+assert(text[digits.len] == '\0');    // the array goes to a C function as it is
+```
+
+[lib/std/fmt.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L207)
 
 ## <a id="format_double"></a>`format_double`
 
@@ -113,7 +141,25 @@ The bit split; for a normal value, two 64×64→128-bit multiplies against a 10,
 more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17 bytes; a subnormal
 adds a multiply by 10 per digit it lacks.
 
-[lib/std/fmt.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L784)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Str };
+
+double third = 1.0 / 3;
+char text[fmt::BUFFER_SIZE];
+Str digits = { text, fmt::format_double(text, third) };
+
+double back, fmt::Error e = fmt::parse_double(digits);
+assert(!e.failed() && back == third);    // no digit missing
+
+digits.len = fmt::format_double(text, 0.1);
+assert(digits == "0.1");    // and none too many
+```
+
+[lib/std/fmt.cove:827](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L827)
 
 ## <a id="format_float"></a>`format_float`
 
@@ -135,7 +181,23 @@ Returns:
 Cost:  
 As [`format_double`](#format_double), with one 64×64→128-bit multiply against the table and a 64-bit one by 10.
 
-[lib/std/fmt.cove:805](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L805)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Str };
+
+float step = 0.1f;
+char text[fmt::BUFFER_SIZE];
+Str digits = { text, fmt::format_float(text, step) };
+assert(digits == "0.1");
+
+digits.len = fmt::format_double(text, step);    // tells the float's value from every other double
+assert(digits == "0.10000000149011612");
+```
+
+[lib/std/fmt.cove:863](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L863)
 
 ## <a id="append_int"></a>`append_int`
 
@@ -157,7 +219,23 @@ Returns:
 Cost:  
 [`format_int`](#format_int) into a buffer on the stack, then [`String::append`](string.md#String.append), which allocates only to grow, doubling.
 
-[lib/std/fmt.cove:826](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L826)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { String };
+
+String reading, fmt::Error e = String::from("outside: ");
+defer reading.free();
+fmt::Error e2 = fmt::append_int(&reading, -12);
+fmt::Error e3 = reading.append(" degrees");
+
+assert(!e.failed() && !e2.failed() && !e3.failed());
+assert(reading == "outside: -12 degrees");
+```
+
+[lib/std/fmt.cove:899](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L899)
 
 ## <a id="append_uint"></a>`append_uint`
 
@@ -179,7 +257,24 @@ Returns:
 Cost:  
 [`format_uint`](#format_uint) into a buffer on the stack, then [`String::append`](string.md#String.append), which allocates only to grow, doubling.
 
-[lib/std/fmt.cove:846](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L846)
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::fmt;
+import std::libc::assert;
+import std::string { String };
+
+uint64_t top_bit = (uint64_t)1 << 63;    // negative as an int64_t
+String flags, fmt::Error e = String::from("flags=");
+defer flags.free();
+fmt::Error e2 = fmt::append_uint(&flags, top_bit);
+
+assert(!e.failed() && !e2.failed());
+assert(flags == "flags=9223372036854775808");
+```
+
+[lib/std/fmt.cove:935](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L935)
 
 ## <a id="append_double"></a>`append_double`
 
@@ -201,7 +296,27 @@ Returns:
 Cost:  
 [`format_double`](#format_double) into a buffer on the stack, then [`String::append`](string.md#String.append), which allocates only to grow, doubling.
 
-[lib/std/fmt.cove:866](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L866)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { String };
+
+double prices[] = { 9.95, 12, 0.5 };
+String row = {};    // a line of a CSV file
+defer row.free();
+
+for (int i = 0; i < 3; i++) {
+    fmt::Error e = i > 0 ? row.append(",") : (fmt::Error){};
+    fmt::Error e2 = fmt::append_double(&row, prices[i]);
+    assert(!e.failed() && !e2.failed());
+}
+
+assert(row == "9.95,12,0.5");
+```
+
+[lib/std/fmt.cove:974](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L974)
 
 ## <a id="append_float"></a>`append_float`
 
@@ -223,11 +338,27 @@ Returns:
 Cost:  
 [`format_float`](#format_float) into a buffer on the stack, then [`String::append`](string.md#String.append), which allocates only to grow, doubling.
 
-[lib/std/fmt.cove:886](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L886)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { String };
+
+float gain = 0.7f;
+String setting, fmt::Error e = String::from("gain=");
+defer setting.free();
+fmt::Error e2 = fmt::append_float(&setting, gain);
+
+assert(!e.failed() && !e2.failed());
+assert(setting == "gain=0.7");    // append_double would write 0.699999988079071
+```
+
+[lib/std/fmt.cove:1009](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1009)
 
 ## <a id="impl-Builder"></a>`impl Builder`
 
-[lib/std/fmt.cove:1092](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1092)
+[lib/std/fmt.cove:1215](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1215)
 
 ### <a id="Builder.append_int"></a>`Builder::append_int`
 
@@ -246,7 +377,27 @@ Cost:
 With room for [`BUFFER_SIZE`](#BUFFER_SIZE) bytes, [`format_int`](#format_int) straight into the builder's room and an add; near the end of the
 room, [`format_int`](#format_int) into a buffer on the stack and [`Builder::append`](string.md#Builder.append).
 
-[lib/std/fmt.cove:1107](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1107)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Builder };
+
+int moves[] = { 3, -1, 4 };
+Builder list = {};
+defer list.free();
+
+for (int i = 0; i < 3; i++) {
+    list.append(i > 0 ? " " : "");
+    list.append_int(moves[i]);    // no result to test at each step
+}
+
+assert(!list.error().failed());
+assert(list.as_str() == "3 -1 4");
+```
+
+[lib/std/fmt.cove:1249](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1249)
 
 ### <a id="Builder.append_uint"></a>`Builder::append_uint`
 
@@ -265,7 +416,27 @@ Cost:
 With room for [`BUFFER_SIZE`](#BUFFER_SIZE) bytes, [`format_uint`](#format_uint) straight into the builder's room and an add; near the end of the
 room, [`format_uint`](#format_uint) into a buffer on the stack and [`Builder::append`](string.md#Builder.append).
 
-[lib/std/fmt.cove:1133](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1133)
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::fmt;
+import std::libc::assert;
+import std::mem;
+import std::string { Builder };
+
+uint64_t id = 10000000000000000000u;    // past INT64_MAX
+char local[24];
+Builder key = Builder::over_slice(local, &mem::failing);    // a fixed buffer: "id:", 20 digits and a terminator
+defer key.free();
+key.append("id:");
+key.append_uint(id);
+
+assert(!key.error().failed());
+assert(key.as_str() == "id:10000000000000000000");
+```
+
+[lib/std/fmt.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1294)
 
 ### <a id="Builder.append_double"></a>`Builder::append_double`
 
@@ -284,7 +455,26 @@ Cost:
 With room for [`BUFFER_SIZE`](#BUFFER_SIZE) bytes, [`format_double`](#format_double) straight into the builder's room and an add; near the end of
 the room, [`format_double`](#format_double) into a buffer on the stack and [`Builder::append`](string.md#Builder.append).
 
-[lib/std/fmt.cove:1159](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1159)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Builder };
+
+Builder json = {};
+defer json.free();
+json.append("{\"lat\":");
+json.append_double(59.3293);
+json.append(",\"lon\":");
+json.append_double(18.0686);
+json.append("}");
+
+assert(!json.error().failed());
+assert(json.as_str() == "{\"lat\":59.3293,\"lon\":18.0686}");
+```
+
+[lib/std/fmt.cove:1338](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1338)
 
 ### <a id="Builder.append_float"></a>`Builder::append_float`
 
@@ -303,7 +493,28 @@ Cost:
 With room for [`BUFFER_SIZE`](#BUFFER_SIZE) bytes, [`format_float`](#format_float) straight into the builder's room and an add; near the end of
 the room, [`format_float`](#format_float) into a buffer on the stack and [`Builder::append`](string.md#Builder.append).
 
-[lib/std/fmt.cove:1185](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1185)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Builder };
+
+float corner[] = { 0.1f, -2.6f, 1 };    // a vertex of a 3D model
+Builder line = {};
+defer line.free();
+line.append("v");
+
+for (int i = 0; i < 3; i++) {
+    line.append(" ");
+    line.append_float(corner[i]);
+}
+
+assert(!line.error().failed());
+assert(line.as_str() == "v 0.1 -2.6 1");
+```
+
+[lib/std/fmt.cove:1384](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1384)
 
 ### <a id="Builder.printf"></a>`Builder::printf`
 
@@ -327,11 +538,28 @@ A scan of the format, copying literal runs into the builder while it scans; per 
 `va_arg` and an append; at any other conversion, `vsnprintf` for the rest of the format, twice when the text does
 not fit the room.
 
-[lib/std/fmt.cove:1216](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1216)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Builder, Str };
+
+Str file = "main.cove";
+Builder message = {};
+defer message.free();
+message.printf("%.*s:%d: ", (int)file.len, file.data, 12);    // a Str goes as its length and its bytes
+message.printf("%d%% done, %6.2f s", 40, 1.5);
+
+assert(!message.error().failed());
+assert(message.as_str() == "main.cove:12: 40% done,   1.50 s");
+```
+
+[lib/std/fmt.cove:1431](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1431)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/fmt.cove:1276](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1276)
+[lib/std/fmt.cove:1491](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1491)
 
 ### <a id="Writer.write_int"></a>`Writer::write_int`
 
@@ -352,7 +580,32 @@ Returns:
 Cost:  
 [`format_int`](#format_int) into a buffer on the stack, then one write: an indirect call.
 
-[lib/std/fmt.cove:1291](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1291)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Builder, Str, Writer };
+
+// A line of a report, to whatever sink the caller has: a file's writer as well as a builder's.
+void write_balance(Writer out, Str account, int cents) {
+    out.write(account);
+    out.write(": ");
+    out.write_int(cents);
+    out.write_byte('\n');
+}
+
+int main() {
+    Builder report = {};
+    defer report.free();
+    write_balance(report.writer(), "food", -1250);
+
+    assert(!report.error().failed());
+    assert(report.as_str() == "food: -1250\n");
+}
+```
+
+[lib/std/fmt.cove:1530](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1530)
 
 ### <a id="Writer.write_uint"></a>`Writer::write_uint`
 
@@ -373,7 +626,27 @@ Returns:
 Cost:  
 [`format_uint`](#format_uint) into a buffer on the stack, then one write: an indirect call.
 
-[lib/std/fmt.cove:1309](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1309)
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::fmt;
+import std::libc::assert;
+import std::string { Builder, Writer };
+
+uint64_t checksum = 14695981039346656037u;    // past INT64_MAX
+Builder page = {};
+defer page.free();
+Writer out = page.writer();
+out.write("ETag: \"");
+out.write_uint(checksum);
+fmt::Error e = out.write("\"\r\n");    // the first failure of the three
+
+assert(!e.failed());
+assert(page.as_str() == "ETag: \"14695981039346656037\"\r\n");
+```
+
+[lib/std/fmt.cove:1567](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1567)
 
 ### <a id="Writer.write_double"></a>`Writer::write_double`
 
@@ -394,7 +667,26 @@ Returns:
 Cost:  
 [`format_double`](#format_double) into a buffer on the stack, then one write: an indirect call.
 
-[lib/std/fmt.cove:1327](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1327)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Builder, Writer };
+
+Builder page = {};
+defer page.free();
+Writer out = page.writer();
+out.write("load ");
+out.write_double(0.75);
+out.write(", distance ");
+out.write_double(4.2e19);    // 10^16 and more are written with an exponent
+
+assert(!page.error().failed());
+assert(page.as_str() == "load 0.75, distance 4.2e+19");
+```
+
+[lib/std/fmt.cove:1603](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1603)
 
 ### <a id="Writer.write_float"></a>`Writer::write_float`
 
@@ -415,7 +707,26 @@ Returns:
 Cost:  
 [`format_float`](#format_float) into a buffer on the stack, then one write: an indirect call.
 
-[lib/std/fmt.cove:1345](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1345)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Builder, Writer };
+
+float opacity = 0.3f;
+Builder svg = {};
+defer svg.free();
+Writer out = svg.writer();
+out.write("<rect opacity=\"");
+out.write_float(opacity);    // write_double would write 0.30000001192092896
+out.write("\"/>");
+
+assert(!svg.error().failed());
+assert(svg.as_str() == "<rect opacity=\"0.3\"/>");
+```
+
+[lib/std/fmt.cove:1639](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1639)
 
 ## <a id="parse_uint"></a>`parse_uint`
 
@@ -443,7 +754,22 @@ and three multiplies), then per digit a test, a multiply and an add, and one com
 other bases and longer texts, per digit a digit test and a 64×64→128-bit multiply-add; no allocation or locale; a
 compare of the base, and the base `assert` in builds with asserts.
 
-[lib/std/fmt.cove:1533](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1533)
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::error;
+import std::fmt;
+import std::libc::assert;
+
+uint64_t color, fmt::Error e = fmt::parse_uint("ff8800", 16);
+assert(!e.failed() && color == 0xff8800);
+
+_, e = fmt::parse_uint("-1");    // no sign is taken, where C's strtoul wraps around
+assert(e.is(error::INVALID_NUMBER, error::STD));
+```
+
+[lib/std/fmt.cove:1841](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1841)
 
 ## <a id="parse_int"></a>`parse_int`
 
@@ -466,7 +792,25 @@ Returns:
 Cost:  
 [`parse_uint`](#parse_uint)'s work plus a sign test.
 
-[lib/std/fmt.cove:1553](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1553)
+Example:
+
+```cove
+import std::types { int64_t };
+import std::error;
+import std::fmt;
+import std::libc::assert;
+
+int64_t offset, fmt::Error e = fmt::parse_int("-90");
+assert(!e.failed() && offset == -90);
+
+_, e = fmt::parse_int("90px");    // all of the text must be the number
+assert(e.is(error::INVALID_NUMBER, error::STD));
+
+_, e = fmt::parse_int("9223372036854775808");    // one more than INT64_MAX
+assert(e.is(error::OUT_OF_RANGE, error::STD));
+```
+
+[lib/std/fmt.cove:1878](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1878)
 
 ## <a id="parse_double"></a>`parse_double`
 
@@ -495,7 +839,23 @@ differ, the exact path: about 700 bytes of stack and big-integer arithmetic over
 point's last, at most 768, about 0.5 µs for 781-digit texts near a halfway point, where glibc's `strtod` took 1.0 µs
 (measured 2026-12-05).
 
-[lib/std/fmt.cove:2221](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2221)
+Example:
+
+```cove
+import std::error;
+import std::fmt;
+import std::libc::assert;
+import std::libc::math { isinf };
+
+double mass, fmt::Error e = fmt::parse_double("5.97e24");
+assert(!e.failed() && mass == 5.97e24);
+
+double huge, fmt::Error e2 = fmt::parse_double("1e999");
+assert(e2.is(error::OUT_OF_RANGE, error::STD));
+assert(isinf(huge));    // still usable, by a program that takes infinity for too large
+```
+
+[lib/std/fmt.cove:2561](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2561)
 
 ## <a id="parse_float"></a>`parse_float`
 
@@ -517,4 +877,21 @@ Returns:
 Cost:  
 As [`parse_double`](#parse_double), with at most 113 digits on the exact path.
 
-[lib/std/fmt.cove:2242](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2242)
+Example:
+
+```cove
+import std::fmt;
+import std::libc::assert;
+import std::string { Str };
+
+// Just below the middle of two floats, and so close that the nearest double is that middle.
+Str text = "1.00000017881393432617187499";
+float weight, fmt::Error e = fmt::parse_float(text);
+double wide, fmt::Error e2 = fmt::parse_double(text);
+assert(!e.failed() && !e2.failed());
+
+assert(weight == 1.0000001f);
+assert((float)wide == 1.0000002f);    // rounded twice, to the wrong neighbour
+```
+
+[lib/std/fmt.cove:2598](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L2598)

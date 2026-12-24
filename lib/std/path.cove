@@ -105,6 +105,19 @@ inline Str _trim_end(Str path) {
  *
  * Cost:
  * A compare and a load.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::path;
+ * import std::string { Str };
+ *
+ * Str include = "/usr/include/zlib.h";
+ * Str source = "src/main.cove";
+ *
+ * assert(path::is_absolute(include));    // the same file from every directory
+ * assert(!path::is_absolute(source));    // read from the current one
+ * ```
  */
 inline bool is_absolute(Str path) {
     return path.len != 0 && path.data[0] == '/';
@@ -122,6 +135,18 @@ inline bool is_absolute(Str path) {
  *
  * Cost:
  * An `rfind_byte` over `path`, after the trailing `/` are trimmed.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::path;
+ * import std::string { Str };
+ *
+ * Str archive = "/srv/notes.tar.gz";
+ *
+ * assert(path::file_name(archive) == "notes.tar.gz");
+ * assert(path::file_name("/srv/") == "srv");    // a trailing `/` does not hide the name
+ * ```
  */
 inline Str file_name(Str path) {
     Str trimmed = _trim_end(path);
@@ -142,6 +167,23 @@ inline Str file_name(Str path) {
  *
  * Cost:
  * An `rfind_byte` over `path`, after the trailing `/` are trimmed, and a pass over the `/` before the last component.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::path;
+ * import std::string { Str };
+ *
+ * Str archive = "/srv/notes.tar.gz";
+ * int depth = 0;
+ *
+ * for (Str dir = path::parent(archive); dir.len != 0; dir = path::parent(dir)) {
+ *     depth++;    // "/srv", then "/"
+ * }
+ *
+ * assert(path::parent(archive) == "/srv");
+ * assert(depth == 2);
+ * ```
  */
 Str parent(Str path) {
     Str trimmed = _trim_end(path);
@@ -166,6 +208,18 @@ Str parent(Str path) {
  *
  * Cost:
  * What `file_name` costs, then an `rfind_byte` over the name.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::path;
+ * import std::string { Str };
+ *
+ * Str archive = "/srv/notes.tar.gz";
+ *
+ * assert(path::extension(archive) == "gz");          // after the last dot, and without it
+ * assert(path::extension("/srv/.profile") == "");    // a hidden file, not an extension
+ * ```
  */
 inline Str extension(Str path) {
     Str name = file_name(path);
@@ -186,6 +240,19 @@ inline Str extension(Str path) {
  *
  * Cost:
  * What `extension` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::path;
+ * import std::string { Str };
+ *
+ * Str archive = "/srv/notes.tar.gz";
+ * Str name = path::stem(archive);
+ *
+ * assert(name == "notes.tar");    // one extension less
+ * assert(path::stem(name) == "notes");
+ * ```
  */
 inline Str stem(Str path) {
     Str name = file_name(path);
@@ -206,6 +273,22 @@ inline Str stem(Str path) {
  *
  * Cost:
  * What `extension` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::path;
+ * import std::string { Str, String };
+ *
+ * Str archive = "/srv/notes.tar.gz";
+ * Str unpacked = path::without_extension(archive);    // the directory stays, where stem drops it
+ * assert(unpacked == "/srv/notes.tar");
+ *
+ * String checksum, path::Error e = String::from(unpacked);    // the same file with another extension
+ * defer checksum.free();
+ * path::Error e2 = checksum.append(".sha256");
+ * assert(!e.failed() && !e2.failed() && checksum == "/srv/notes.tar.sha256");
+ * ```
  */
 inline Str without_extension(Str path) {
     Str ext = extension(path);
@@ -234,6 +317,21 @@ inline Str without_extension(Str path) {
  *
  * Cost:
  * O(n) in the bytes of `base` and the part of `path` it covers: a pass over each, and a `memcmp` per component.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::path;
+ * import std::string { Str };
+ *
+ * Str root = "/srv/www/";
+ * Str request = "/srv/www//img/logo.png";
+ * Str shown, bool inside = path::strip_prefix(request, root);
+ * assert(inside && shown == "img/logo.png");
+ *
+ * _, inside = path::strip_prefix("/srv/www2/index.html", "/srv/www");
+ * assert(!inside);    // starts_with would say yes: it compares bytes, not components
+ * ```
  */
 (Str, bool) strip_prefix(Str path, Str base) {
     if (is_absolute(path) != is_absolute(base)) {
@@ -267,6 +365,23 @@ inline Str without_extension(Str path) {
  *
  * Cost:
  * A load and a compare, then `String::append_byte` and `String::append` of `part`, which grow as they do.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::path;
+ * import std::string { String };
+ *
+ * String file, path::Error e = String::from("/home/ada");
+ * defer file.free();
+ * path::Error e2 = path::join(&file, "notes/");
+ * path::Error e3 = path::join(&file, "todo.txt");
+ * assert(!e.failed() && !e2.failed() && !e3.failed());
+ * assert(file == "/home/ada/notes/todo.txt");    // one `/` at each join
+ *
+ * e = path::join(&file, "/etc/hosts");
+ * assert(!e.failed() && file == "/etc/hosts");    // as `cd` would, an absolute part starts over
+ * ```
  */
 Error join(String *out, Str part) {
     if (part.len == 0) {
@@ -445,6 +560,21 @@ Error _normalize_onto(String *out, Str path) {
  *
  * Cost:
  * A pass over `path`, and one exact allocation of its length past 22 bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::path;
+ * import std::string { String };
+ *
+ * String target, path::Error e = path::normalize("/srv/www/css/../img//./logo.png");
+ * defer target.free();
+ * assert(!e.failed() && target == "/srv/www/img/logo.png");
+ *
+ * String outside, path::Error e2 = path::normalize("img/../../secret");
+ * defer outside.free();
+ * assert(!e2.failed() && outside == "../secret");    // a leading `..` stays, so a program can refuse it
+ * ```
  */
 (String, Error) normalize(Str path, const Allocator *alloc = nullptr) {
     String out = String::make(alloc);

@@ -25,7 +25,21 @@ import std::libc::stdint { uint64_t };
 // Importers get uint64_t, the type of a significand's words.
 export { uint64_t };
 
-/** A 128-bit significand as two words, since no Cove literal has a 128-bit type (spec 7.10). */
+/**
+ * A 128-bit significand as two words, since no Cove literal has a 128-bit type (spec 7.10).
+ *
+ * Example:
+ * ```cove
+ * import std::fmt::pow10;
+ * import std::libc::assert;
+ *
+ * pow10::Significand128 million = pow10::POW10_SIGNIFICANDS[6 - pow10::POW10_MIN];
+ *
+ * // 1,000,000 takes 20 bits, which stand at the top of the 128.
+ * assert(million.hi >> 44 == 1000000);
+ * assert(million.lo == 0);
+ * ```
+ */
 struct Significand128 {
     uint64_t hi;    // bits 127 to 64; bit 63 of `hi` is always set
     uint64_t lo;    // bits 63 to 0
@@ -36,7 +50,22 @@ enum : int {
     POW10_MAX = 324,     // the largest
 };
 
-/** The significand of 10^k at `[k - POW10_MIN]`: 10^k times a power of two, so that bit 127 is set, rounded down. */
+/**
+ * The significand of 10^k at `[k - POW10_MIN]`: 10^k times a power of two, so that bit 127 is set, rounded down.
+ *
+ * Example:
+ * ```cove
+ * import std::fmt::pow10;
+ * import std::libc::assert;
+ *
+ * pow10::Significand128 thousand = pow10::POW10_SIGNIFICANDS[3 - pow10::POW10_MIN];
+ * pow10::Significand128 tenth = pow10::POW10_SIGNIFICANDS[-1 - pow10::POW10_MIN];
+ *
+ * assert(thousand.hi >> 54 == 1000);         // 10 bits
+ * assert(thousand.lo == 0);                  // and exact
+ * assert(tenth.lo == 0xcccccccccccccccc);    // 0.1 never ends in binary, so its last bits are rounded down
+ * ```
+ */
 const Significand128 POW10_SIGNIFICANDS[POW10_MAX - POW10_MIN + 1] = {
     { 0xeef453d6923bd65a, 0x113faa2906a13b3f },    // 10^-342
     { 0x9558b4661b6565f8, 0x4ac7ca59a424c507 },    // 10^-341

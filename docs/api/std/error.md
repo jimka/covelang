@@ -38,6 +38,30 @@ struct Error
 A failure, or success when [`code`](#Error.code) is 0: a code and the domain whose list of codes it belongs to. It is 8 bytes; both
 fields are public, and `(Error){}` is success.
 
+Example:
+
+```cove
+import std::error { Error };
+import std::libc::assert;
+
+enum : int {
+    PARSER = 256,        // this library's domain: std keeps 0 to 255
+    MISSING_NAME = 1,    // one of its codes
+};
+
+Error check_name(const char *name) {
+    return name[0] == '\0' ? (Error){ MISSING_NAME, PARSER } : (Error){};
+}
+
+int main() {
+    Error good = check_name("ada");
+    Error bad = check_name("");
+
+    assert(!good.failed());
+    assert(bad.is(MISSING_NAME, PARSER));
+}
+```
+
 Fields:
 
 - [`int32_t code`](#Error.code): 0 on success; otherwise a code of the domain
@@ -45,7 +69,7 @@ Fields:
 
 Impls: [`impl Error`](#impl-Error).
 
-[lib/std/error.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L38)
+[lib/std/error.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L61)
 
 ### <a id="Error.code"></a>`Error.code`
 
@@ -55,7 +79,7 @@ int32_t code
 
 0 on success; otherwise a code of the domain
 
-[lib/std/error.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L39)
+[lib/std/error.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L62)
 
 ### <a id="Error.domain"></a>`Error.domain`
 
@@ -65,7 +89,7 @@ uint32_t domain
 
 whose code it is: [`ERRNO`](#ERRNO), [`STD`](#STD), or a library's own value above 255
 
-[lib/std/error.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L40)
+[lib/std/error.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L63)
 
 ## <a id="ERRNO"></a>`ERRNO`
 
@@ -75,7 +99,7 @@ ERRNO = 1
 
 `code` is an `errno` value (`ENOENT`, `ERANGE`, …)
 
-[lib/std/error.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L48)
+[lib/std/error.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L71)
 
 ## <a id="STD"></a>`STD`
 
@@ -85,7 +109,7 @@ STD = 2
 
 `code` is one of std's codes below
 
-[lib/std/error.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L49)
+[lib/std/error.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L72)
 
 ## <a id="RESOLVE"></a>`RESOLVE`
 
@@ -95,7 +119,7 @@ RESOLVE = 3
 
 `code` is a `getaddrinfo` `EAI_` value (`EAI_NONAME`, `EAI_AGAIN`, …); std::net gives it
 
-[lib/std/error.cove:50](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L50)
+[lib/std/error.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L73)
 
 ## <a id="END_OF_FILE"></a>`END_OF_FILE`
 
@@ -105,7 +129,7 @@ END_OF_FILE = 1
 
 a read found no more input
 
-[lib/std/error.cove:55](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L55)
+[lib/std/error.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L78)
 
 ## <a id="OUT_OF_MEMORY"></a>`OUT_OF_MEMORY`
 
@@ -115,7 +139,7 @@ OUT_OF_MEMORY = 2
 
 an allocation failed
 
-[lib/std/error.cove:56](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L56)
+[lib/std/error.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L79)
 
 ## <a id="UNKNOWN"></a>`UNKNOWN`
 
@@ -125,7 +149,7 @@ UNKNOWN = 3
 
 a failure whose reason is not known, such as one that left errno at 0
 
-[lib/std/error.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L57)
+[lib/std/error.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L80)
 
 ## <a id="INVALID_ENCODING"></a>`INVALID_ENCODING`
 
@@ -135,7 +159,7 @@ INVALID_ENCODING = 4
 
 UTF-16 or UTF-32 input that is not well formed; [`std::text::simdutf`](text/simdutf.md) gives it
 
-[lib/std/error.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L58)
+[lib/std/error.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L81)
 
 ## <a id="INVALID_BASE64"></a>`INVALID_BASE64`
 
@@ -145,7 +169,7 @@ INVALID_BASE64 = 5
 
 base64 input that does not decode; [`std::text::simdutf`](text/simdutf.md) gives it
 
-[lib/std/error.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L59)
+[lib/std/error.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L82)
 
 ## <a id="INVALID_NUMBER"></a>`INVALID_NUMBER`
 
@@ -155,7 +179,7 @@ INVALID_NUMBER = 6
 
 a text that is not a number; [`std::fmt`](fmt.md)'s parsing gives it
 
-[lib/std/error.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L60)
+[lib/std/error.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L83)
 
 ## <a id="OUT_OF_RANGE"></a>`OUT_OF_RANGE`
 
@@ -165,7 +189,7 @@ OUT_OF_RANGE = 7
 
 a number the type cannot hold; [`std::fmt`](fmt.md)'s parsing gives it
 
-[lib/std/error.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L61)
+[lib/std/error.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L84)
 
 ## <a id="INVALID_RADIX"></a>`INVALID_RADIX`
 
@@ -175,7 +199,7 @@ INVALID_RADIX = 8
 
 a number base (radix) outside the ones the function reads; [`std::fmt`](fmt.md) gives it
 
-[lib/std/error.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L62)
+[lib/std/error.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L85)
 
 ## <a id="INVALID_PATH"></a>`INVALID_PATH`
 
@@ -185,7 +209,7 @@ INVALID_PATH = 9
 
 a path the system cannot take: it holds a null byte; std's path functions give it
 
-[lib/std/error.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L63)
+[lib/std/error.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L86)
 
 ## <a id="NULL_BYTE"></a>`NULL_BYTE`
 
@@ -195,7 +219,7 @@ NULL_BYTE = 10
 
 a text for C that holds a null byte, which C would read cut short; std::os gives it
 
-[lib/std/error.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L64)
+[lib/std/error.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L87)
 
 ## <a id="INVALID_ADDRESS"></a>`INVALID_ADDRESS`
 
@@ -205,7 +229,7 @@ INVALID_ADDRESS = 11
 
 a network address or host name std::net cannot read; std::net gives it
 
-[lib/std/error.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L65)
+[lib/std/error.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L88)
 
 ## <a id="INVALID_TIME"></a>`INVALID_TIME`
 
@@ -215,7 +239,7 @@ INVALID_TIME = 12
 
 a text that is not RFC 3339, or fields that name no date and time; std::time gives it
 
-[lib/std/error.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L66)
+[lib/std/error.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L89)
 
 ## <a id="from_errno"></a>`from_errno`
 
@@ -233,7 +257,26 @@ as success.
 Cost:  
 One read of `errno` and one compare.
 
-[lib/std/error.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L96)
+Example:
+
+```cove
+import std::error;
+import std::libc::assert;
+import std::libc::errno { ENOENT };
+import std::libc::io { FILE, fclose, fopen };
+
+const char *path = "";    // a setting that was left empty
+FILE *file = fopen(path, "r");
+error::Error e = file == nullptr ? error::from_errno() : (error::Error){};
+
+if (file != nullptr) {
+    fclose(file);
+}
+
+assert(e.is(ENOENT, error::ERRNO));
+```
+
+[lib/std/error.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L137)
 
 ## <a id="from_code"></a>`from_code`
 
@@ -255,7 +298,24 @@ Returns:
 Cost:  
 One compare.
 
-[lib/std/error.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L115)
+Example:
+
+```cove
+import std::error;
+import std::libc::assert;
+import std::libc::errno { EINVAL };
+import std::libc::time;
+
+struct timespec pause = { .tv_nsec = 1500000000 };    // 1.5 s, but tv_nsec must stay below a second
+error::Error e = error::from_code(clock_nanosleep(CLOCK_MONOTONIC, 0, &pause, nullptr));
+assert(e.is(EINVAL, error::ERRNO));    // returned by the call, not left in errno
+
+pause.tv_nsec = 1000000;    // 1 ms
+e = error::from_code(clock_nanosleep(CLOCK_MONOTONIC, 0, &pause, nullptr));
+assert(!e.failed());
+```
+
+[lib/std/error.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L172)
 
 ## <a id="message"></a>`message`
 
@@ -280,11 +340,26 @@ Returns:
 Cost:  
 A call, then `strerror`, a table read, `gai_strerror`, or `snprintf` into a thread-local buffer.
 
-[lib/std/error.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L135)
+Example:
+
+```cove
+import std::error;
+import std::io;
+import std::libc::assert;
+import std::libc::string { strlen };
+
+error::Error e = { error::OUT_OF_RANGE, error::STD };
+const char *text = error::message(e);
+io::stderr.printf("cannot read the port: %s\n", text);    // the program says what it was doing
+
+assert(strlen(text) > 0);
+```
+
+[lib/std/error.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L206)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L175)
+[lib/std/error.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L246)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -301,7 +376,24 @@ Returns:
 Cost:  
 One compare.
 
-[lib/std/error.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L185)
+Example:
+
+```cove
+import std::types { int64_t };
+import std::error { Error };
+import std::fmt;
+import std::libc::assert;
+
+int64_t port, Error e = fmt::parse_int("80a");
+
+if (e.failed()) {
+    port = 8080;    // the default
+}
+
+assert(port == 8080);
+```
+
+[lib/std/error.cove:272](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L272)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -323,4 +415,21 @@ Returns:
 Cost:  
 Two compares, which the C compiler may merge into one.
 
-[lib/std/error.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L202)
+Example:
+
+```cove
+import std::error;
+import std::fmt;
+import std::libc::assert;
+import std::types { uint64_t, UINT64_MAX };
+
+uint64_t limit, error::Error e = fmt::parse_uint("99999999999999999999999");
+
+if (e.is(error::OUT_OF_RANGE, error::STD)) {
+    limit = UINT64_MAX;    // too large a number means no limit here; any other failure would not
+}
+
+assert(limit == UINT64_MAX);
+```
+
+[lib/std/error.cove:305](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L305)

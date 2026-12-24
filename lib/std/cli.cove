@@ -36,6 +36,23 @@ export { Str, Slice, size_t };
 /**
  * One argument, as `Args`'s `next()` gives it. Its text points into `argv`, so it lives as long as `argv` does: the
  * whole run for `main`'s. The zero `Arg` is an empty argument at index 0 that is no option.
+ *
+ * Example:
+ * ```cove
+ * import std::cli { Arg, Args };
+ * import std::libc::assert;
+ *
+ * char *argv[] = { (char[]){ "wc" }, (char[]){ "-l" }, (char[]){ "notes.txt" } };    // as main gets them
+ * Args args = Args::make(3, argv);
+ * Arg arg = {};
+ *
+ * bool more = args.next(&arg);
+ * assert(more && arg.is_option && arg.text == "-l");
+ *
+ * more = args.next(&arg);
+ * assert(more && !arg.is_option && arg.text == "notes.txt");
+ * assert(arg.index == 2);    // where it stands in argv, for a message
+ * ```
  */
 struct Arg {
     Str text;          // the argument as given, dashes included; it points into `argv`
@@ -49,6 +66,30 @@ struct Arg {
  * is one option and `-` alone is none. `--` is given as an option, and every argument after it is no option. The walk
  * holds a copy of `argv`'s pointer and changes nothing in `argv`. The zero `Args` walks nothing. Its fields are
  * private.
+ *
+ * Example:
+ * ```cove
+ * import std::cli { Arg, Args };
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * char *argv[] = { (char[]){ "cat" }, (char[]){ "-n" }, (char[]){ "--" }, (char[]){ "-draft.txt" } };
+ * Args args = Args::make(4, argv);
+ * Arg arg = {};
+ * bool numbered = false;
+ * Str file = {};
+ *
+ * while (args.next(&arg)) {
+ *     if (!arg.is_option) {
+ *         file = arg.text;
+ *     } else if (arg.text == "-n") {
+ *         numbered = true;
+ *     }
+ * }
+ *
+ * assert(numbered);
+ * assert(file == "-draft.txt");    // no option, as it comes after `--`
+ * ```
  */
 struct Args {
     char **_argv;           // `main`'s `argv`
@@ -70,6 +111,30 @@ impl Args {
      *
      * Cost:
      * A few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::cli { Arg, Args };
+     * import std::libc::assert;
+     *
+     * int count_files(int argc, char **argv) {
+     *     Args args = Args::make(argc, argv);    // main passes on its own two parameters
+     *     Arg arg;
+     *     int files = 0;
+     *
+     *     while (args.next(&arg)) {
+     *         files += arg.is_option ? 0 : 1;
+     *     }
+     *
+     *     return files;
+     * }
+     *
+     * int main() {
+     *     char *argv[] = { (char[]){ "sort" }, (char[]){ "a.txt" }, (char[]){ "b.txt" }, nullptr };
+     *
+     *     assert(count_files(3, argv) == 2);    // the program's name is not one of them
+     * }
+     * ```
      */
     static inline Self make(int argc, char **argv) {
         return (Self){ ._argv = argv, ._count = (size_t)argc, ._next = argc > 0 ? 1 : 0 };
@@ -86,6 +151,28 @@ impl Args {
      *
      * Cost:
      * A `strlen` of the argument and a few compares.
+     *
+     * Example:
+     * ```cove
+     * import std::cli { Arg, Args };
+     * import std::libc::assert;
+     *
+     * char *argv[] = { (char[]){ "gzip" }, (char[]){ "-" }, (char[]){ "-9" } };
+     * Args args = Args::make(3, argv);
+     * Arg arg = {};
+     * int level = 6;
+     * bool from_input = false;
+     *
+     * while (args.next(&arg)) {
+     *     if (arg.is_option) {
+     *         level = arg.text == "-9" ? 9 : level;
+     *     } else {
+     *         from_input = arg.text == "-";    // `-` alone is no option: it often names standard input
+     *     }
+     * }
+     *
+     * assert(level == 9 && from_input);
+     * ```
      */
     bool next(Arg *out) {
         if (self._next >= self._count) {
@@ -112,6 +199,30 @@ impl Args {
      *
      * Cost:
      * A `strlen` of the argument.
+     *
+     * Example:
+     * ```cove
+     * import std::cli { Arg, Args };
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * char *argv[] = { (char[]){ "cc" }, (char[]){ "-o" }, (char[]){ "app" }, (char[]){ "-o" } };
+     * Args args = Args::make(4, argv);
+     * Arg arg = {};
+     * Str output = {};
+     * int missing = 0;
+     *
+     * while (args.next(&arg)) {
+     *     if (arg.text == "-o") {
+     *         Str value, bool found = args.value();
+     *         output = found ? value : output;
+     *         missing += found ? 0 : 1;    // the last `-o` has nothing after it
+     *     }
+     * }
+     *
+     * assert(output == "app");
+     * assert(missing == 1);
+     * ```
      */
     (Str, bool) value() {
         if (self._next >= self._count) {
@@ -132,6 +243,25 @@ impl Args {
      *
      * Cost:
      * A few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::cli { Arg, Args, Slice };
+     * import std::libc::assert;
+     *
+     * // `run tool -v x`: what follows the tool's name belongs to the tool.
+     * char *argv[] = { (char[]){ "run" }, (char[]){ "tool" }, (char[]){ "-v" }, (char[]){ "x" } };
+     * Args args = Args::make(4, argv);
+     * Arg tool = {};
+     * bool found = args.next(&tool);
+     * Slice<char *> passed = args.rest();
+     *
+     * assert(found && tool.text == "tool");
+     * assert(passed.len == 2);
+     * assert(passed.at(0).to_str() == "-v");
+     * bool more = args.next(&tool);
+     * assert(!more);    // the walk is over
+     * ```
      */
     Slice<char *> rest() {
         if (self._next >= self._count) {

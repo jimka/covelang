@@ -904,4 +904,22 @@ call it directly, and the C compiler can inline it. Each operand is passed by it
 one-element array when it is not an lvalue qualified at most `const`. A built-in type has no impl: its operators
 are C's. A bound's `compare` in a copy for one is two copies into temporaries and at most two compares.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { String };
+
+String installed, string::Error e = String::from("beta");
+String offered, string::Error e2 = String::from("gamma");
+defer installed.free();
+defer offered.free();
+assert(!e.failed() && !e2.failed());
+
+int order = offered.compare(&installed);    // one call for three answers, where `<` gives one
+assert(order > 0);
+assert(offered > installed);
+assert(installed.compare(&installed) == 0);
+```
+
 [lib/std/heap.cove:878](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L878)
