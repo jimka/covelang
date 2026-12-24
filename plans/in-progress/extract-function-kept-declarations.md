@@ -302,3 +302,16 @@ The text builds with the strict flags the other cases use and exits with the ori
 [^types]: Checked with the compiler of 096c01f5: with `typedef int Word;` at file scope and `typedef long Word;` in the function, extracting `Word w = b[0];` alone answers a `result` line `Word w`, which in the new function means the file's `int`. This is the known gap the user kept on 2026-11-30. Refusing to leave a selected type behind keeps the gap from growing. A variable that defines its type could not be passed either: Cove rejects a struct defined in a parameter list.
 
 [^checked]: Checked with the same compiler: `'alignas' cannot apply to a parameter (C23 6.7.6)`, and for `[[inline]]` an error that points to spec 8.1. `[[maybe_unused]]` is accepted on a parameter and stays. Other attributes stay too, since one like `gnu::vector_size` changes the type. The query's answers for the shrunk selections were read from the present compiler by asking about the smaller range. A program holding the overview's extraction by hand, with an uninitialized `int` passed the same way, built with `-Werror -Wall -Wextra -Wcast-qual -pedantic-errors` and gave the original's result.
+
+---
+
+## Implementation Notes
+
+- **`const` for `constexpr` in a parameter** (pending the user's review). The plan left a `constexpr` variable's parameter without a qualifier. For `constexpr int tab[2]` that gave `int (*tab)[2]`, while `&tab` is a `const int (*)[2]`: `cove check` accepts the call, and the C compiler then warns that the argument discards a qualifier. Such a declaration can now stay, so the extraction would have produced it. `parameter_text` writes `const` for `constexpr` instead of dropping it, also for one declared before the selection.
+- **One function call fewer in `address_refusal`.** The statement that declares the object is looked up once, and serves both as the test for an object of the selection and as the one blamed.
+- **`static_assert` among the leading declarations** keeps the refusal, as it declares no variable.
+- **Offsets in the test.** The rows of `results.cove` print `kept` alone, as planned; `kept.cove`, a file of its own, holds the overview's program for the whole answer.
+- **The reading of "bug" as `buf`** is recorded as pending the user's confirmation in `.agents/ssot/editor-refactoring.md`.
+- **A constant named by a kept array's size**, found by the audit: in `constexpr int N = 4; char buf[N] = "abc"; int n = buf[0];` the parameter `char (*buf)[N]` names `N`, which the new function does not see. The check refuses the edit, or, when the file declares another `N`, the parameter silently gets that size. Declaring both before the selection does the same today, so it is recorded with the known gap on types, pending the user's review.
+- **Manual check in VS Code**, not run: the rename box opens on the call's name below the declarations that stay. The stub in `test_vscode.sh` checks the cursor's place.
+- **Size:** `src/` 51 code lines, 68 in all; `editors/vscode/` 2 and 3.
