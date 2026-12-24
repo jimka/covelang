@@ -47,7 +47,8 @@
 #   tools/style_check.py  with python3, must print tests/style/expected.txt for bad.cove, nothing for good.cove or lib/
 #   tools/docs/gen_api.py  with python3, must find every doc comment of lib/ in its layout (--doc-format) and write
 #                          docs/api/ as it is committed, and every Example: block of lib/'s doc comments must build
-#                          as a module of one project (--examples), each a SKIP line instead
+#                          as a module of one project (--examples), as must the examples of src/lex/words.h in another
+#                          (--word-examples), each a SKIP line instead
 #                          when cove reports that pkg-config cannot give a package a module of lib/ requires, and pass
 #                          its docstrings' examples (python3 -m doctest)
 #   tools/tests/cache_audit.py  with python3, must pass its docstrings' examples (python3 -m doctest)
@@ -868,27 +869,37 @@ check_api_posix_gnu() {
     fi
 }
 
+# Whether each example of the project in the working directory uses its word: `words` names an example's file and its
+# word's key on a line, and the project's index has a `word` line for each use. Prints the lines of those that do not.
+word_uses() {
+    "$COVE" check --index --tests >index &&
+        awk -F'\t' 'NR == FNR { if ($1 == "word") used[$2 "\t" $6]; next } !($0 in used)' index words >unused &&
+        { ! grep . unused || ! echo "the examples named above do not use their word"; }
+}
+
 # Every example of lib/'s doc comments is formatted, compiles and, but for a module's, a trait's and one labelled
 # `Example (not run):`, runs (docs/conventions.md, Examples and Markdown): gen_api.py writes each into a module of one
 # project, with a test for each that runs, built with the strict C flags as a document's whole file with main is, and
-# with ASan and UBSan. An example starts in an empty directory of its own and leaves it empty. A failure names the doc
-# comment of each example that the output names, from the example's first line.
+# with ASan and UBSan. An example starts in an empty directory of its own and leaves it empty. A failure names the place
+# of each example that the output names, from the example's first line. With the mode $1 `--word-examples` in place of
+# `--examples`, so are the examples of src/lex/words.h, each of which must use its word (word_uses).
 check_api_examples() {
     local example
 
-    if ! python3 tools/docs/gen_api.py --examples "$COVE" "$work/examples" </dev/null >"$work/stderr" 2>&1; then
-        report_gen_api_failure "$check" "lib/'s examples are not built"
+    if ! python3 tools/docs/gen_api.py "$1" "$COVE" "$work/examples" </dev/null >"$work/stderr" 2>&1; then
+        report_gen_api_failure "$check" "the examples are not built"
     elif (cd "$work/examples" &&
         { "$COVE" fmt --check || ! echo "cove fmt would change the examples named above, or cannot parse them"; } &&
         "$COVE" test -Werror -j "$JOBS" "${STRICT_C[@]}" &&
-        { ! find scratch -mindepth 2 | grep . || ! echo "the examples left the files named above behind"; }
+        find scratch -mindepth 2 >left && { ! grep . left || ! echo "the examples left the files named above behind"; } &&
+        { [ ! -f words ] || word_uses; }
     ) </dev/null >"$work/output" 2>&1; then
         report_pass "$check"
     else
         grep -v '^ok ' "$work/output" >"$work/stderr"
 
         for example in $(grep -oE '(example|run)_[0-9]+' "$work/stderr" | sed 's/run/example/' | sort -u); do
-            echo "$example is the example whose fence opens at $(head -n 1 "$work/examples/source/$example.cove" | cut -c4-)"
+            echo "$example is the example of $(head -qn 1 "$work/examples/source/$example"{,_test}.cove 2>/dev/null | cut -c4-)"
         done >>"$work/stderr"
         report_failure "$check"
     fi
@@ -1194,7 +1205,8 @@ start_check heavy fmt/std "$STD_INPUTS" check_fmt_std
 start_check heavy simdutf "tests/simdutf/cove.project tests/simdutf/source lib" check_simdutf
 command -v python3 >/dev/null && start_check heavy api-docs "$API_INPUTS" check_api_docs
 command -v python3 >/dev/null && start_check heavy api/posix-gnu "$API_INPUTS" check_api_posix_gnu
-command -v python3 >/dev/null && start_check heavy api/examples "$API_INPUTS" check_api_examples
+command -v python3 >/dev/null && start_check heavy api/examples "$API_INPUTS" check_api_examples --examples
+command -v python3 >/dev/null && start_check heavy api/word-examples "$API_INPUTS" check_api_examples --word-examples
 
 # A single file's inputs are its test's directory and all of lib/, which its imports search.
 for dir in tests/run/*/; do

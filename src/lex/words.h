@@ -267,7 +267,20 @@ inline constexpr auto WORDS = std::to_array<Word>({
     {WordKind::Keyword, "while",
      "`while (condition)` runs its body while the condition compares unequal to 0, testing it before each "
      "iteration. After a `do` body, it gives the condition tested after each iteration.\n"
-     "See: C23 6.8.6.2, the while statement; C23 6.8.6.3, the do statement."},
+     "See: C23 6.8.6.2, the while statement; C23 6.8.6.3, the do statement.",
+     R"cove(
+import std::libc::assert;
+
+int n = 40;
+int halvings = 0;
+
+while (n > 1) {
+    n /= 2;
+    halvings++;
+}
+
+assert(halvings == 5);
+)cove"},
     {WordKind::Keyword, "atomic",
      "`atomic int`, a qualifier, or `atomic(T)`, a specifier, makes an atomic type: reads and writes of its objects "
      "are atomic, and so are the compound assignments, increments and decrements on them, each sequentially "
