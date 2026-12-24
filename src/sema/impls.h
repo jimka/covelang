@@ -254,6 +254,13 @@ const OperatorTrait *find_operator_trait(const Symbol &trait);
  */
 bool callable_on_bound(const Symbol &trait);
 
+/**
+ * The function named `name` that bound `bound` of a type parameter declares, which `x.name` on a value of the
+ * parameter looks up (spec 8.7): its trait's function of the name, a static function's or that of an operator trait
+ * other than `Ord` (`callable_on_bound`) included, which a call then rejects; null if the trait declares none.
+ */
+const Decl *bound_function(const NamePath &bound, const std::string &name);
+
 /** True if `trait` is std::ops' `Float` (spec 8.8). */
 bool is_float_trait(const Symbol &trait);
 
@@ -289,13 +296,6 @@ bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, co
  */
 bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl, const SemType *type,
                   std::unordered_set<const ImplInfo *> *used = nullptr);
-
-/**
- * Every function of `type`'s impls (functions_of) whose impl applies to it (impl_applies), its bounds met (spec 8.6,
- * 8.7); of those of one name, lookup_impl_function still picks the one a call reaches (spec 3.4). Methods, static
- * functions, then each trait's, in no fixed order.
- */
-std::vector<Symbol *> applicable_functions(const ImplTable &table, TypeTable &types, const SemType *type);
 
 /** The entry of `functions` for the std::ops trait named `trait` (spec 8.8), or null. */
 const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait);

@@ -816,15 +816,15 @@ const shapes = parseIndex(proj, [
     'top\tsource/shapes.cove\t1\t8\t4\tstruct\tsource/shapes.cove\t1\t8\t\t\t',
     'top\tsource/shapes.cove\t5\t12\t6\tvariable\tsource/shapes.cove\t5\t12\t\t\t',
     'dot\tsource/use.cove\t4\t6\t3',
-    'member\t3\tbase\tcomposed\tsource/shapes.cove\t12\t18\tstruct Base\t1\t0\t',
-    'member\t3\tr\tproperty\tsource/shapes.cove\t13\t9\tint\t1\t0\t',
-    'member\t3\t_secret\tproperty\tsource/shapes.cove\t14\t9\tint\t1\t0\t',
-    'member\t3\tarea\tmethod\tsource/hidden.cove\t8\t9\tint (const T *)\t2\t0\t',
-    'member\t3\thidden\tmethod\tsource/hidden.cove\t4\t9\tint (const struct Base *)\t2\t1\t',
-    'member\t3\tid\tproperty\tsource/shapes.cove\t2\t9\tint\t2\t0\t',
-    'member\t3\tident\tmethod\tsource/shapes.cove\t9\t9\tint (const struct Base *)\t2\t1\t',
-    'member\t3\tpassed\tmethod\tsource/passed.cove\t4\t9\tint (const struct Base *)\t2\t1\t',
-    'member\t3\tr\tproperty\tsource/shapes.cove\t20\t9\tlong\t2\t0\t',
+    'member\t3\tbase\tcomposed\tsource/shapes.cove\t12\t18\tstruct Base\t1\t0\t\t1\t',
+    'member\t3\tr\tproperty\tsource/shapes.cove\t13\t9\tint\t1\t0\t\t1\t',
+    'member\t3\t_secret\tproperty\tsource/shapes.cove\t14\t9\tint\t1\t0\t\t1\t',
+    'member\t3\tarea\tmethod\tsource/hidden.cove\t8\t9\tint (const T *)\t2\t0\t\t1\t',
+    'member\t3\thidden\tmethod\tsource/hidden.cove\t4\t9\tint (const struct Base *)\t2\t1\t\t1\t',
+    'member\t3\tid\tproperty\tsource/shapes.cove\t2\t9\tint\t2\t0\t\t1\t',
+    'member\t3\tident\tmethod\tsource/shapes.cove\t9\t9\tint (const struct Base *)\t2\t1\t\t1\t',
+    'member\t3\tpassed\tmethod\tsource/passed.cove\t4\t9\tint (const struct Base *)\t2\t1\t\t1\t',
+    'member\t3\tr\tproperty\tsource/shapes.cove\t20\t9\tlong\t2\t0\t\t1\t',
     'scope\tsource/use.cove\tsource/use.cove',
     'scope\tsource/use.cove\tsource/shapes.cove',
     'scope\tsource/use.cove\tsource/passed.cove',
@@ -1102,8 +1102,8 @@ assert.deepStrictEqual(['get', 'v'].map(label => inserted(madeItems.get(label)))
 scopeStore.update(checkTarget(scopeFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
     { maxBuffer: indexBytes, cwd: scope }).toString());
 // Completion by the index at the cursor (hand-written): after `struct ` or `union `, the file's tags of that keyword;
-// after `T::`, where `T` binds no module, the static functions at the place of the record at `T`, of impls in the
-// file's scope; nothing in a line the build skips.
+// after `T::`, where `T` binds no module, the static functions at the place of the record at `T`, which the index gives
+// only for impls the file can call; nothing in a line the build skips.
 const hand = `${process.cwd()}/hand`;
 fs.mkdirSync(hand, { recursive: true });
 fs.writeFileSync(`${hand}/box.cove`, 'struct Box {\n    int v;\n}\n\nunion Word {\n    int w;\n}\n');
@@ -1115,8 +1115,7 @@ require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).upda
     'use\thand.cove\t2\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
     'tag\thand.cove\tstruct\tBox\tbox.cove\t1\t8', 'tag\thand.cove\tstruct\ttm\t/usr/include/time.h\t7\t8',
     'tag\thand.cove\tunion\tWord\tbox.cove\t5\t7',
-    'static\thand.cove\t2\t5\tmake\tbox.cove\t9\t16\tstruct Box (void)',
-    'static\thand.cove\t2\t5\tfar\tfar.cove\t3\t16\tstruct Box (void)',
+    'static\thand.cove\t2\t5\tmake\tbox.cove\t9\t16\tstruct Box (void)\t1',
     'scope\thand.cove\thand.cove', 'scope\thand.cove\tbox.cove', 'skip\thand.cove\t6\t6'].join('\n'));
 const handDocument = { uri: { fsPath: handFile }, getText: () => handLines.join('\n'), lineAt: n => ({ text: handLines[n] }) };
 const handLabels = (line, character) => completer.provideCompletionItems(handDocument, { line, character })
@@ -1135,16 +1134,306 @@ require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).upda
     'use\tpp.cove\t3\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
     'use\tpp.cove\t4\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
     'use\tpp.cove\t4\t19\t3\tstruct\tbox.cove\t1\t8\t\t\t',
-    'static\tpp.cove\t2\t5\tmake\tbox.cove\t9\t16\tstruct Box<T> (T)',
-    'static\tpp.cove\t3\t5\tmake\tbox.cove\t20\t16\tstruct Box<char> (char)',
-    'static\tpp.cove\t3\t5\twith\tbox.cove\t12\t16\tstruct Box<T> (T)',
-    'static\tpp.cove\t4\t19\tmake\tbox.cove\t20\t16\tstruct Box<char> (char)',
-    'static\tpp.cove\t4\t19\twith\tbox.cove\t12\t16\tstruct Box<T> (T)',
+    'static\tpp.cove\t2\t5\tmake\tbox.cove\t9\t16\tstruct Box<T> (T)\t1',
+    'static\tpp.cove\t3\t5\tmake\tbox.cove\t20\t16\tstruct Box<char> (char)\t1',
+    'static\tpp.cove\t3\t5\twith\tbox.cove\t12\t16\tstruct Box<T> (T)\t1',
+    'static\tpp.cove\t4\t19\tmake\tbox.cove\t20\t16\tstruct Box<char> (char)\t1',
+    'static\tpp.cove\t4\t19\twith\tbox.cove\t12\t16\tstruct Box<T> (T)\t1',
     'scope\tpp.cove\tpp.cove', 'scope\tpp.cove\tbox.cove'].join('\n'));
 const ppDocument = { uri: { fsPath: ppFile }, getText: () => ppLines.join('\n'), lineAt: n => ({ text: ppLines[n] }) };
 const ppLabels = line => completer.provideCompletionItems(ppDocument, { line, character: ppLines[line].length })
     ?.map(i => i.label).sort();
 assert.deepStrictEqual([ppLabels(1), ppLabels(2), ppLabels(3)], [['make'], ['make', 'with'], ['make', 'with']]);
+// Of the functions of one name a type's impls give it, completion offers what the call of the name reaches in the
+// file, by the index's lines at the first rank that has the name: an inherent function in scope before a trait's (spec
+// 3.4), nothing where that one's impl does not apply, as the call then reports its bounds (spec 8.7), a struct's own
+// method over a composed struct's, and one item saying the call is ambiguous, naming the impls, where two traits in
+// the file's scope give the name; the same after `T::`, from a real index of the project.
+const same = `${process.cwd()}/samename`;
+fs.mkdirSync(`${same}/source`, { recursive: true });
+fs.writeFileSync(`${same}/cove.project`, '[project]\nname = "samename"\n');
+fs.writeFileSync(`${same}/source/shapes.cove`, `import std::ops;
+
+trait Area {
+    int measure() const;
+    int label() const;
+    static int make();
+}
+
+struct Point {
+    int x;
+}
+
+struct Box<T> {
+    T value;
+}
+
+struct P {
+    int q;
+}
+
+impl Area for Point {
+    int measure() const {
+        return 1;
+    }
+
+    int label() const {
+        return 2;
+    }
+
+    static int make() {
+        return 3;
+    }
+}
+
+impl<T> Area for Box<T> {
+    int measure() const {
+        return 4;
+    }
+
+    int label() const {
+        return 5;
+    }
+
+    static int make() {
+        return 6;
+    }
+}
+
+impl<T: ops::Ord> Box<T> {
+    int measure() const {
+        return 7;
+    }
+
+    static int make() {
+        return 8;
+    }
+}
+`);
+fs.writeFileSync(`${same}/source/size.cove`, `import shapes { Point };
+
+trait Size {
+    int measure() const;
+    static int make();
+}
+
+impl Size for Point {
+    int measure() const {
+        return 9;
+    }
+
+    static int make() {
+        return 10;
+    }
+}
+
+impl Point {
+    int label() const {
+        return 11;
+    }
+}
+`);
+fs.writeFileSync(`${same}/source/one.cove`, `import shapes { Point };
+
+int one(Point p) {
+    return p.x + Point::make();
+}
+`);
+fs.writeFileSync(`${same}/source/outer.cove`, `import std::ops;
+
+struct Inner {
+    int n;
+}
+
+impl Inner {
+    int size() const {
+        return 1;
+    }
+}
+
+struct Outer<T> {
+    compose Inner in;
+    T extra;
+}
+
+impl<T: ops::Ord> Outer<T> {
+    int size() const {
+        return 2;
+    }
+}
+`);
+fs.writeFileSync(`${same}/source/main.cove`, `import shapes { Point, Box, P, Area };
+import size;
+import one;
+import outer { Outer };
+
+int main() {
+    Point p = {};
+    Box<int> i = {};
+    Box<P> b = {};
+    Outer<P> o = {};
+
+    return p.x + i.value + b.value.q + o.n + Point::Area::make() + Box<int>::make() + Box<P>::Area::make() +
+           one::one(p);
+}
+`);
+const sameText = childProcess.spawnSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes, cwd: same })
+    .stdout.toString();
+const sameIndex = parseIndex(same, sameText);
+const sameMain = `${same}/source/main.cove`;
+const sameOne = `${same}/source/one.cove`;
+// sameDotted FILE LINE CHARACTER: the members after the `.` ending at CHARACTER of line LINE (from 0) of FILE, by name;
+// sameShown: each as `name file:line`, or `name detail` for an ambiguous one.
+const sameDotted = (file, line, character) => {
+    const entry = sameIndex.get(file);
+    const before = entry.lines[line].slice(0, character);
+    return membersAt({ index: sameIndex, entry, mapping: lineMapping(entry.lines, entry.lines) }, file,
+        { line, character }, before);
+};
+const sameShown = members => [...members.values()]
+    .map(m => `${m.name} ${m.file ? `${path.basename(m.file)}:${m.line + 1}` : m.type}`).sort();
+assert.deepStrictEqual(sameShown(sameDotted(sameMain, 11, 13)), ['label size.cove:19',
+    'measure ambiguous: Point::Area, Point::Size', 'x shapes.cove:10']);
+assert.deepStrictEqual(sameShown(sameDotted(sameMain, 11, 19)), ['label shapes.cove:40', 'measure shapes.cove:50',
+    'value shapes.cove:14']);
+assert.deepStrictEqual(sameShown(sameDotted(sameMain, 11, 29)), ['label shapes.cove:40', 'value shapes.cove:14']);
+assert.deepStrictEqual(sameShown(sameDotted(sameMain, 11, 41)), ['extra outer.cove:15', 'in outer.cove:14',
+    'n outer.cove:4']);
+assert.deepStrictEqual(sameShown(sameDotted(sameOne, 3, 13)), ['label shapes.cove:26', 'measure shapes.cove:22',
+    'x shapes.cove:10']);
+// Several lines at a name's first rank are one item, saying the call is ambiguous and naming the candidates in the
+// index's order: by their structs' paths for two instances of one generic struct composed at one depth, whose members
+// share their places, for two C structs' fields and for a struct composed through two paths (spec 5.2); by their
+// declarations' containers for two bounds' functions, a static one included (spec 8.7). Box<int>'s Area `measure`,
+// hidden by its inherent one at depth 2, does not hide Box<double>'s at depth 1.
+const twin = `${process.cwd()}/twin`;
+fs.mkdirSync(`${twin}/source`, { recursive: true });
+fs.writeFileSync(`${twin}/cove.project`, '[project]\nname = "twin"\n');
+fs.writeFileSync(`${twin}/source/pair.h`, `struct box { int w; };
+struct crate { int w; };
+`);
+fs.writeFileSync(`${twin}/source/main.cove`, `import c "pair.h";
+
+trait Area {
+    int measure() const;
+}
+
+struct Box<T> {
+    T value;
+    int count;
+}
+
+impl<T> Area for Box<T> {
+    int measure() const {
+        return 4;
+    }
+}
+
+impl Box<int> {
+    int measure() const {
+        return 7;
+    }
+}
+
+struct Mid {
+    compose Box<int> bi;
+}
+
+struct Far {
+    compose Box<double> bd;
+    compose Mid mid;
+}
+
+struct Near {
+    compose Box<double> bd;
+    compose Box<int> bi;
+}
+
+struct Held {
+    compose struct box b;
+    compose struct crate c;
+}
+
+struct C {
+    int n;
+}
+
+struct A {
+    compose C c;
+}
+
+struct B {
+    compose C c;
+}
+
+struct D {
+    compose A a;
+    compose B b;
+}
+
+int main() {
+    Far f = {};
+    Near n = {};
+    Held h = {};
+    D d = {};
+
+    return f.measure() + n.bd.value + h.b.w + d.a.c.n;
+}
+
+trait Get {
+    int m() const;
+}
+
+trait Put {
+    int m() const;
+}
+
+trait Make {
+    static int m();
+}
+
+int both<T: Get + Put>(T t) {
+    return t.m();
+}
+
+int made<T: Get + Make>(T t) {
+    return t.m();
+}
+`);
+const twinIndex = parseIndex(twin, childProcess.spawnSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: twin }).stdout.toString());
+const twinMain = `${twin}/source/main.cove`;
+const twinDotted = (line, character) => {
+    const entry = twinIndex.get(twinMain);
+    return membersAt({ index: twinIndex, entry, mapping: lineMapping(entry.lines, entry.lines) }, twinMain,
+        { line, character }, entry.lines[line].slice(0, character));
+};
+assert.deepStrictEqual(sameShown(twinDotted(65, 13)), ['bd main.cove:29', 'bi main.cove:25', 'count main.cove:9',
+    'measure main.cove:13', 'mid main.cove:30', 'value main.cove:8']);
+assert.deepStrictEqual(['measure', 'value'].map(name => twinDotted(65, 13).get(name).type),
+    ['int (const struct Box<double> *)', 'double']);
+assert.deepStrictEqual(sameShown(twinDotted(65, 27)), ['bd main.cove:34', 'bi main.cove:35',
+    'count ambiguous: bd.count, bi.count', 'measure ambiguous: bd.measure, bi.measure',
+    'value ambiguous: bd.value, bi.value']);
+assert.deepStrictEqual(sameShown(twinDotted(65, 40)), ['b main.cove:39', 'c main.cove:40', 'w ambiguous: b.w, c.w']);
+assert.deepStrictEqual(sameShown(twinDotted(65, 48)), ['a main.cove:56', 'b main.cove:57', 'c ambiguous: a.c, b.c',
+    'n ambiguous: a.c.n, b.c.n']);
+assert.deepStrictEqual(sameShown(twinDotted(81, 13)), ['m ambiguous: Get, Put']);
+assert.deepStrictEqual(sameShown(twinDotted(85, 13)), ['m ambiguous: Make, Get']);
+const sameStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+sameStore.update(checkTarget(sameMain), sameText);
+// qualified FILE LINE TEXT: the items after the first TEXT, ending in `::`, on line LINE (from 0) of FILE, as
+// `label detail`.
+const qualified = (file, line, text) => {
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    const document = { uri: { fsPath: file }, getText: () => lines.join('\n'), lineAt: n => ({ text: lines[n] }) };
+    const character = lines[line].indexOf(text) + text.length;
+    return completer.provideCompletionItems(document, { line, character }).map(i => `${i.label} ${i.detail}`).sort();
+};
+assert.deepStrictEqual(qualified(sameMain, 11, 'Point::'), ['make ambiguous: Point::Area, Point::Size']);
+assert.deepStrictEqual(qualified(sameMain, 11, 'Box<int>::'), ['make static int make()']);
+assert.deepStrictEqual(qualified(sameMain, 11, 'Box<P>::'), []);
+assert.deepStrictEqual(qualified(sameOne, 3, 'Point::'), ['make static int make()']);
 // Import paths (hand-written index): after `import `, the next segment of each module an
 // `importable` line names under the typed path, a module bare with its file as detail, a folder with `::` that opens
 // completion again, both for a name that is both; not the document's own module, nor one another import statement of

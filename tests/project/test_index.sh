@@ -152,14 +152,14 @@ type|source/geo.cove|12|12|source/geo.cove|2|8
 type|source/geo.cove|18|13|source/geo.cove|2|8
 type|source/geo.cove|8|13|source/geo.cove|7|7
 type|source/main.cove|5|11|source/geo.cove|2|8
-member|0|area|method|source/geo.cove|18|9|int (const struct Point *)|0|1|
-member|0|sum|method|source/geo.cove|12|9|int (const struct Point *)|0|1|
-member|0|x|property|source/geo.cove|3|9|int|0|0|
-member|0|y|property|source/geo.cove|4|9|int|0|0|
-member|1|area|method|source/geo.cove|18|9|int (const struct Point *)|1|1|
-member|1|sum|method|source/geo.cove|12|9|int (const struct Point *)|1|1|
-member|1|x|property|source/geo.cove|3|9|int|1|0|
-member|1|y|property|source/geo.cove|4|9|int|1|0|
+member|0|area|method|source/geo.cove|18|9|int (const struct Point *)|0|1||1|
+member|0|sum|method|source/geo.cove|12|9|int (const struct Point *)|0|1||1|
+member|0|x|property|source/geo.cove|3|9|int|0|0||1|
+member|0|y|property|source/geo.cove|4|9|int|0|0||1|
+member|1|area|method|source/geo.cove|18|9|int (const struct Point *)|1|1||1|
+member|1|sum|method|source/geo.cove|12|9|int (const struct Point *)|1|1||1|
+member|1|x|property|source/geo.cove|3|9|int|1|0||1|
+member|1|y|property|source/geo.cove|4|9|int|1|0||1|
 scope|source/main.cove|source/main.cove
 scope|source/main.cove|source/geo.cove
 scope|source/geo.cove|source/geo.cove
@@ -352,16 +352,16 @@ members() {
     grep "^member|$(grep -oP "^dot\|source/main.cove\|$1\|$2\|\K\d+$" <<<"$out")|" <<<"$out" | cut -d'|' -f3-
 }
 
-[ "$(members 6 14)" = 'base|composed|source/shapes.cove|12|18|struct Base|1|0|
-r|property|source/shapes.cove|13|9|int|1|0|
-hidden|method|source/hidden.cove|4|9|int (const struct Base *)|2|1|
-id|property|source/shapes.cove|2|9|int|2|0|
-ident|method|source/shapes.cove|6|9|int (const struct Base *)|2|1|
-passed|method|source/passed.cove|4|9|int (const struct Base *)|2|1|' ]
-[ "$(members 6 23)" = 'first|property|source/shapes.cove|17|7|int|0|0|
-left|method|source/shapes.cove|22|8|int * (struct Pair<int> *)|0|1|
-second|property|source/shapes.cove|18|7|int|0|0|' ]
-[ "$(members 6 36)" = 'head|method|source/shapes.cove|28|10|char (char *const *)|0|1|' ]
+[ "$(members 6 14)" = 'base|composed|source/shapes.cove|12|18|struct Base|1|0||1|
+r|property|source/shapes.cove|13|9|int|1|0||1|
+hidden|method|source/hidden.cove|4|9|int (const struct Base *)|2|1||1|base
+id|property|source/shapes.cove|2|9|int|2|0||1|base
+ident|method|source/shapes.cove|6|9|int (const struct Base *)|2|1||1|base
+passed|method|source/passed.cove|4|9|int (const struct Base *)|2|1||1|base' ]
+[ "$(members 6 23)" = 'first|property|source/shapes.cove|17|7|int|0|0||1|
+left|method|source/shapes.cove|22|8|int * (struct Pair<int> *)|0|1||1|
+second|property|source/shapes.cove|18|7|int|0|0||1|' ]
+[ "$(members 6 36)" = 'head|method|source/shapes.cove|28|10|char (char *const *)|0|1||1|' ]
 
 for line in 'decl|source/main.cove|4|24|1|parameter|source/main.cove|4|24|const struct Circle *||' \
     'decl|source/main.cove|4|33|4|parameter|source/main.cove|4|33|char *||' \
@@ -967,7 +967,7 @@ for run in libclang cache; do
     done
 
     grep -q '^use|source/main.cove|37|5|2|namespace|.*std/libc/io.cove|1|1|||$' <<<"$out"
-    grep -qxF "member|$(grep -oP '^dot\|source/main.cove\|37\|25\|\K\d+$' <<<"$out")|w|property|source/box.h|2|9|int|0|0|struct box" \
+    grep -qxF "member|$(grep -oP '^dot\|source/main.cove\|37\|25\|\K\d+$' <<<"$out")|w|property|source/box.h|2|9|int|0|0|struct box|1|" \
         <<<"$out"
     ls "$(header_cache)"/*.section >/dev/null
 done
@@ -1133,7 +1133,7 @@ for line in 'use|source/main.cove|24|5|1|variable|source/main.cove|21|9|int|writ
     'type|source/main.cove|19|12|source/shapes.cove|31|8' \
     'impl|source/shapes.cove|42|1||0|0|source/shapes.cove|38|8' \
     'impl|source/shapes.cove|7|9||0|0|source/shapes.cove|3|8' \
-    'static|source/main.cove|45|12|make|source/shapes.cove|26|18|struct Shape (int)' \
+    'static|source/main.cove|45|12|make|source/shapes.cove|26|18|struct Shape (int)|1' \
     'hidden|source/far.cove|4|12|low' \
     'block|source/shapes.cove|52|8|54|1|generic' \
     'block|source/shapes.cove|7|1|11|1|generic' \
@@ -1151,15 +1151,15 @@ grep -qxF 'span|source/shapes.cove|13|7|13|13|15|1|11' <<<"$out"
 # An object-like macro's use has the type of its own, which its declaration cannot give.
 grep -qxP 'type\|source/main.cove\|35\|12\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
 [ "$(number main.cove 27 10)" != "$(number main.cove 27 16)" ]
-[ "$(members main.cove 27 10)" = 'x|property|source/a.cove|2|9|int|0|0|' ]
-[ "$(members main.cove 27 16)" = 'y|property|source/b.cove|2|9|int|0|0|' ]
-[ "$(members main.cove 27 22)" = 'at|method|source/shapes.cove|8|7|int (const struct Vec<int> *, unsigned long)|0|1|
-data|property|source/shapes.cove|4|8|int *|0|0|' ]
-[ "$(members main.cove 27 32)" = 'base|composed|source/shapes.cove|32|19|struct Shape|0|0|
-r|property|source/shapes.cove|33|9|int|0|0|
-id|property|source/shapes.cove|18|9|int|1|0|
-ident|method|source/shapes.cove|22|9|int (const struct Shape *)|1|1|' ]
-[ "$(members shapes.cove 49 13)" = 'area|method|source/shapes.cove|14|12|double (const T *)|0|0|' ]
+[ "$(members main.cove 27 10)" = 'x|property|source/a.cove|2|9|int|0|0||1|' ]
+[ "$(members main.cove 27 16)" = 'y|property|source/b.cove|2|9|int|0|0||1|' ]
+[ "$(members main.cove 27 22)" = 'at|method|source/shapes.cove|8|7|int (const struct Vec<int> *, unsigned long)|0|1||1|
+data|property|source/shapes.cove|4|8|int *|0|0||1|' ]
+[ "$(members main.cove 27 32)" = 'base|composed|source/shapes.cove|32|19|struct Shape|0|0||1|
+r|property|source/shapes.cove|33|9|int|0|0||1|
+id|property|source/shapes.cove|18|9|int|1|0||1|base
+ident|method|source/shapes.cove|22|9|int (const struct Shape *)|1|1||1|base' ]
+[ "$(members shapes.cove 49 13)" = 'area|method|source/shapes.cove|14|12|double (const T *)|0|0||1|' ]
 grep -qxF 'untyped|source/main.cove|27|72|libclang reports "use of undeclared identifier '\''ab'\''" for this call of '\''CAT'\'' with stand-ins for its arguments' \
     <<<"$out"
 
@@ -1625,19 +1625,19 @@ fails "contains '__'" "$COVE" check --index
 [[ $stderr != *"no index"* ]]
 cd ..
 
-# A bound's methods after `.` on a T are those a generic body may call: Ord's compare, not Eq's equals, which is
-# reached through `==` (spec 8.7, 8.8). A module no file imports is not checked, so main calls it.
+# A bound's functions after `.` on a T each say whether a generic body may call it: Ord's compare, not Eq's equals,
+# which is reached through `==` (spec 8.7, 8.8). A module no file imports is not checked, so main calls it.
 mkdir -p ord/source
 printf '[project]\nname = "ord"\n' >ord/cove.project
 printf 'import std::ops;\n\nint order<T: ops::Ord + ops::Eq>(T a, T b) {\n    return a.compare(&b);\n}\n' \
     >ord/source/order.cove
 printf 'import order;\n\nint main() {\n    return order::order<int>(1, 2) + 1;\n}\n' >ord/source/main.cove
 out=$(cd ord && index)
-[ "$(members order.cove 4 13 | cut -d'|' -f1)" = "compare" ]
+[ "$(members order.cove 4 13 | cut -d'|' -f1,10 | tr '\n' ' ')" = "compare|1 equals|0 " ]
 
 # A generic impl's functions are a type's only where the impl applies to it, its type arguments satisfying the impl's
-# bounds, a type parameter's by its own bounds (spec 8.6, 8.7): member lines after `.` and static lines after `T::` list
-# the others' alone, by the rule a call is checked by, and alias lines at a typedef end in whether the impl applies.
+# bounds, a type parameter's by its own bounds (spec 8.6, 8.7): member lines after `.`, static lines after `T::` and
+# alias lines at a typedef end in whether the impl applies, by the rule a call is checked by.
 mkdir -p bounded/source
 printf '[project]\nname = "bounded"\n' >bounded/cove.project
 cat >bounded/source/main.cove <<'COVE'
@@ -1726,19 +1726,299 @@ for line in 'alias|source/main.cove|17|19|source/main.cove|41|18|IntBox|1' \
     'alias|source/main.cove|32|9|source/main.cove|42|16|PBox::Named|0' \
     'alias|source/main.cove|7|9|source/main.cove|3|8|struct Box<struct P>|1' \
     'alias|source/main.cove|18|9|source/main.cove|3|8|struct Box<struct P>|0' \
-    'static|source/main.cove|56|34|ordered|source/main.cove|22|16|int (void)' \
-    'static|source/main.cove|56|53|make|source/main.cove|12|16|int (void)'; do
+    'static|source/main.cove|56|34|ordered|source/main.cove|22|16|int (void)|1' \
+    'static|source/main.cove|56|53|make|source/main.cove|12|16|int (void)|1'; do
     grep -qxF "$line" <<<"$out"
 done
-[[ $out != *'static|source/main.cove|56|53|ordered|'* ]]
+grep -qxF 'static|source/main.cove|56|53|ordered|source/main.cove|22|16|int (void)|0' <<<"$out"
 # An instance over a type parameter is no one type, so its spelling, `struct Box<T>`, has no alias lines.
 [[ $out != *'|source/main.cove|3|8|struct Box<T>|'* ]]
 for place in '56 24' '49 13'; do
-    [ "$(members main.cove $place | cut -d'|' -f1 | tr '\n' ' ')" = "size value " ]
+    [ "$(members main.cove $place | cut -d'|' -f1,10 | tr '\n' ' ')" = "least|0 name|0 size|1 value|1 " ]
 done
 for place in '56 13' '70 13' '45 13'; do
-    [ "$(members main.cove $place | cut -d'|' -f1 | tr '\n' ' ')" = "least name size value " ]
+    [ "$(members main.cove $place | cut -d'|' -f1,10 | tr '\n' ' ')" = "least|1 name|1 size|1 value|1 " ]
 done
+
+# Of the functions of one name and kind a type's impls give it, the index writes what lookup decides per module (spec
+# 3.4, 3.5): member lines list each one lookup can reach, ending in whether its impl applies (spec 8.7), so a function
+# whose impl does not apply still hides the others, as for the call; a shadowed line names, per module, each one that
+# module's call does not reach, by its path and place, an inherent function in scope coming before a trait's, and none
+# for two traits' that make the call ambiguous; static lines at a place hold what `T::name` reaches from its module, or
+# each candidate.
+mkdir -p samename/source
+printf '[project]\nname = "samename"\n' >samename/cove.project
+cat >samename/source/shapes.cove <<'COVE'
+import std::ops;
+
+trait Area {
+    int measure() const;
+    int label() const;
+    static int make();
+}
+
+struct Point {
+    int x;
+}
+
+struct Box<T> {
+    T value;
+}
+
+struct P {
+    int q;
+}
+
+impl Area for Point {
+    int measure() const {
+        return 1;
+    }
+
+    int label() const {
+        return 2;
+    }
+
+    static int make() {
+        return 3;
+    }
+}
+
+impl<T> Area for Box<T> {
+    int measure() const {
+        return 4;
+    }
+
+    int label() const {
+        return 5;
+    }
+
+    static int make() {
+        return 6;
+    }
+}
+
+impl<T: ops::Ord> Box<T> {
+    int measure() const {
+        return 7;
+    }
+
+    static int make() {
+        return 8;
+    }
+}
+COVE
+cat >samename/source/size.cove <<'COVE'
+import shapes { Point };
+
+trait Size {
+    int measure() const;
+    static int make();
+}
+
+impl Size for Point {
+    int measure() const {
+        return 9;
+    }
+
+    static int make() {
+        return 10;
+    }
+}
+
+impl Point {
+    int label() const {
+        return 11;
+    }
+}
+COVE
+cat >samename/source/one.cove <<'COVE'
+import shapes { Point };
+
+int one(Point p) {
+    return p.x + Point::make();
+}
+COVE
+cat >samename/source/outer.cove <<'COVE'
+import std::ops;
+
+struct Inner {
+    int n;
+}
+
+impl Inner {
+    int size() const {
+        return 1;
+    }
+}
+
+struct Outer<T> {
+    compose Inner in;
+    T extra;
+}
+
+impl<T: ops::Ord> Outer<T> {
+    int size() const {
+        return 2;
+    }
+}
+COVE
+cat >samename/source/main.cove <<'COVE'
+import shapes { Point, Box, P, Area };
+import size;
+import one;
+import outer { Outer };
+
+int main() {
+    Point p = {};
+    Box<int> i = {};
+    Box<P> b = {};
+    Outer<P> o = {};
+
+    return p.x + i.value + b.value.q + o.n + Point::Area::make() + Box<int>::make() + Box<P>::Area::make() +
+           one::one(p);
+}
+COVE
+out=$(cd samename && index)
+for line in 'member|2|measure|method|source/shapes.cove|50|9|int (const struct Box<struct P> *)|0|1||0|' \
+    'member|1|measure|method|source/shapes.cove|36|9|int (const struct Box<int> *)|0|1||1|' \
+    'member|1|measure|method|source/shapes.cove|50|9|int (const struct Box<int> *)|0|1||1|' \
+    'member|0|measure|method|source/shapes.cove|22|9|int (const struct Point *)|0|1||1|' \
+    'member|0|measure|method|source/size.cove|9|9|int (const struct Point *)|0|1||1|' \
+    'member|4|size|method|source/outer.cove|19|9|int (const struct Outer<struct P> *)|0|1||0|' \
+    'member|4|size|method|source/outer.cove|8|9|int (const struct Inner *)|1|1||1|in' \
+    'static|source/main.cove|12|46|make|source/shapes.cove|30|16|int (void)|1' \
+    'static|source/main.cove|12|46|make|source/size.cove|13|16|int (void)|1' \
+    'static|source/main.cove|12|68|make|source/shapes.cove|54|16|int (void)|1' \
+    'static|source/main.cove|12|87|make|source/shapes.cove|54|16|int (void)|0' \
+    'static|source/one.cove|4|18|make|source/shapes.cove|30|16|int (void)|1'; do
+    grep -qxF "$line" <<<"$out" || { echo "missing $line" >&2; false; }
+done
+for prefix in 'static|source/main.cove|12|68|make|source/shapes.cove|44|' \
+    'static|source/main.cove|12|87|make|source/shapes.cove|44|' 'static|source/one.cove|4|18|make|source/size.cove|'; do
+    [[ $out != *"$prefix"* ]] || { echo "unexpected $prefix" >&2; false; }
+done
+[ "$(grep '^shadowed|' <<<"$out" | LC_ALL=C sort)" = "$(printf 'shadowed|source/%s\n' \
+    main.cove\|0\|\|source/shapes.cove\|26\|9 main.cove\|1\|\|source/shapes.cove\|36\|9 \
+    main.cove\|2\|\|source/shapes.cove\|36\|9 one.cove\|1\|\|source/shapes.cove\|36\|9 \
+    one.cove\|2\|\|source/shapes.cove\|36\|9 shapes.cove\|1\|\|source/shapes.cove\|36\|9 \
+    shapes.cove\|2\|\|source/shapes.cove\|36\|9 size.cove\|0\|\|source/shapes.cove\|26\|9 \
+    size.cove\|1\|\|source/shapes.cove\|36\|9 size.cove\|2\|\|source/shapes.cove\|36\|9)" ]
+
+# Member lines carry the path of composed fields that reaches their struct, walked as the checker walks depths, so two
+# instances of one generic struct, whose members have one place, keep their own lines and shadowed lines: in Far,
+# Box<int>'s Area `measure` at depth 2, which its inherent one hides, does not hide Box<double>'s at depth 1; in Near,
+# both at one depth, even their `count` lines, alike but for the path, stay two; a struct composed through two paths at
+# one depth, as C in D, is listed by each. A type parameter's lines are every function its bounds declare, ending in
+# whether a body may call it, so a static one too, which `x.m` still finds (spec 8.7).
+mkdir -p twin/source
+printf '[project]\nname = "twin"\n' >twin/cove.project
+cat >twin/source/pair.h <<'HEADER'
+struct box { int w; };
+struct crate { int w; };
+HEADER
+cat >twin/source/main.cove <<'COVE'
+import c "pair.h";
+
+trait Area {
+    int measure() const;
+}
+
+struct Box<T> {
+    T value;
+    int count;
+}
+
+impl<T> Area for Box<T> {
+    int measure() const {
+        return 4;
+    }
+}
+
+impl Box<int> {
+    int measure() const {
+        return 7;
+    }
+}
+
+struct Mid {
+    compose Box<int> bi;
+}
+
+struct Far {
+    compose Box<double> bd;
+    compose Mid mid;
+}
+
+struct Near {
+    compose Box<double> bd;
+    compose Box<int> bi;
+}
+
+struct Held {
+    compose struct box b;
+    compose struct crate c;
+}
+
+struct C {
+    int n;
+}
+
+struct A {
+    compose C c;
+}
+
+struct B {
+    compose C c;
+}
+
+struct D {
+    compose A a;
+    compose B b;
+}
+
+int main() {
+    Far f = {};
+    Near n = {};
+    Held h = {};
+    D d = {};
+
+    return f.measure() + n.bd.value + h.b.w + d.a.c.n;
+}
+
+trait Get {
+    int m() const;
+}
+
+trait Put {
+    int m() const;
+}
+
+trait Make {
+    static int m();
+}
+
+int both<T: Get + Put>(T t) {
+    return t.m();
+}
+
+int made<T: Get + Make>(T t) {
+    return t.m();
+}
+COVE
+out=$(cd twin && index)
+twin_dot() {
+    grep -oP "^dot\|source/main.cove\|$1\|$2\|\K\d+$" <<<"$out"
+}
+for line in "member|$(twin_dot 66 27)|count|property|source/main.cove|9|9|int|1|0||1|bd" \
+    "member|$(twin_dot 66 27)|count|property|source/main.cove|9|9|int|1|0||1|bi" \
+    "member|$(twin_dot 66 48)|n|property|source/main.cove|44|9|int|2|0||1|a.c" \
+    "member|$(twin_dot 66 48)|n|property|source/main.cove|44|9|int|2|0||1|b.c" \
+    "member|$(twin_dot 86 13)|m|function|source/main.cove|78|16|int (void)|0|0||0|" \
+    "member|$(twin_dot 86 13)|m|method|source/main.cove|70|9|int (const T *)|0|0||1|"; do
+    grep -qxF "$line" <<<"$out" || { echo "missing $line" >&2; false; }
+done
+[ "$(grep '^shadowed|' <<<"$out" | LC_ALL=C sort)" = "shadowed|source/main.cove|$(twin_dot 66 13)|mid.bi|source/main.cove|13|9
+shadowed|source/main.cove|$(twin_dot 66 27)|bi|source/main.cove|13|9" ]
 
 # A typed discard `T _` declares nothing (spec 6.3), so it has no decl line, and a later `_` is the variable before it.
 mkdir -p discards/source
