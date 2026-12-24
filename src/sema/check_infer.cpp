@@ -302,8 +302,10 @@ std::string undecided_by_bounds(const ImplTable &table, TypeTable &types, const 
                 continue;
             }
 
+            std::string before = std::exchange(table.cut_off, "");
             std::optional<std::vector<const SemType *>> implemented =
                 implemented_arguments(table, types, decided, *bound.sym);
+            std::string cut = std::exchange(table.cut_off, std::move(before));
             std::string type = "'" + describe_type(decided) + "', the type of '" + params[j].name.name + "', ";
 
             const TraitFunctions *impl = functions_of(table, decided).implemented(*bound.sym);
@@ -311,6 +313,7 @@ std::string undecided_by_bounds(const ImplTable &table, TypeTable &types, const 
             return implemented.has_value()
                        ? type + "implements '" + bound.sym->name + spelled_args(*implemented) +
                              "', which does not match '" + bound.sym->name + spelled_args(bound.type_arg_types) + "'"
+                   : !cut.empty()                    ? cut
                    : decided->kind == SemKind::Param ? type + "has no bound naming trait '" + bound.sym->name + "'"
                    : impl != nullptr ? type + "has an impl of trait '" + bound.sym->name + "' that does not apply to it"
                                      : type + "does not implement trait '" + bound.sym->name + "'";

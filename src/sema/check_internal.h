@@ -276,6 +276,7 @@ std::string spelled_args(const std::vector<const SemType *> &args);
  * Why parameter `open` of `params` stays undecided by the bounds of those `args` decides (spec 8.3, 8.6): the first
  * bound of a decided parameter whose arguments hold it names the decided type and what it implements the trait with,
  * or that it is a type parameter without a bound naming the trait, has an impl of it that does not apply to it, or
+ * the reason its question was answered no where it left one (ImplTable::cut_off), such as a cut-off's (spec 8.6), or
  * does not implement it; else that the parameter has no default. Defined in check_infer.cpp.
  */
 std::string undecided_by_bounds(const ImplTable &table, TypeTable &types, const std::vector<TypeParam> &params,

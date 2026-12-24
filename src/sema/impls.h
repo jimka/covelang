@@ -155,11 +155,12 @@ struct ImplTable {
     mutable std::set<std::pair<const SemType *, const Symbol *>> answering;
 
     /**
-     * Why a question was answered no: a cut-off, a question met again or too many at once, sets it to its reason;
-     * decided_arguments sets it to the reason of the parameter where deciding stopped (undecided_parameter), empty for
-     * one left open otherwise; implemented_arguments and impl_applies, answered no, set it to their reason, empty for
-     * none, and answered yes leave it as it was, as does anything else; so check_bounds clears it before asking and
-     * report_undecided_parameter reads it right after decided_arguments (spec 8.6).
+     * Why a question was answered no: a cut-off, a question met again or too many at once, sets it to its reason, and
+     * so does every question in progress that the cut-off then fails (failing); decided_arguments sets it to the reason
+     * of the parameter where deciding stopped (undecided_parameter), empty for one left open otherwise;
+     * implemented_arguments and impl_applies, answered no, set it to their reason, empty for none, and answered yes
+     * leave it as it was, as does anything else; so check_bounds clears it before asking and report_undecided_parameter
+     * reads it right after decided_arguments (spec 8.6).
      */
     mutable std::string cut_off;
 
@@ -178,9 +179,9 @@ struct ImplTable {
     /** Each finished answer no cut-off touched, asked once every list of trait arguments was lowered (spec 8.6). */
     mutable std::map<Question, Answer> answers;
 
-    mutable size_t cut_offs = 0;       // the questions start_answering has cut off so far
-    mutable size_t root_cut_offs = 0;  // cut_offs when the questions in progress began
-    mutable size_t highest = 0;        // the most questions in progress at once since the innermost computation began
+    mutable std::string failing;  // the reason of the cut-off failing every question in progress, until the last ends
+    mutable size_t cut_offs = 0;  // the questions start_answering has refused so far
+    mutable size_t highest = 0;   // the most questions in progress at once since the innermost computation began
 };
 
 /**
@@ -377,6 +378,7 @@ bool satisfies_intrinsically(const SemType *type, const Symbol &trait);
  * bound naming the trait, any other type's those of the impl that applies to it; none if it does not implement it,
  * but for std::ops' `Key`, which a type no impl of it applies to and a type parameter with no `Key` bound implement
  * with themselves, qualifiers aside, as their own key (spec 8.8). A finished answer is remembered (ImplTable::answers).
+ * A cut-off fails it, and every question in progress, for the cut-off's reason (spec 8.6).
  */
 std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTable &table, TypeTable &types,
                                                                   const SemType *type, const Symbol &trait);
