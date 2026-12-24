@@ -140,8 +140,8 @@ param|total|value|int total
 param|buf|pointer|char (*buf)[16]
 use|$(at 'buf, sizeof')|buf
 use|$(($(at 'buf, sizeof') + 12))|buf" ask function "$(at 'io::snprintf')" "$(at '[[inline]]')"
-prints "refuse|'p' is declared in the selection and used after it; declare it before the selection." \
-    lift 'Point p = { 2, 3 };'
+prints "$fn|$(at 'Point p = {')|$(at 'int total = 0')
+result|p|Point p|Point |" lift 'Point p = { 2, 3 };'
 prints 'refuse|The selection holds a return.' lift 'return 2 * v;'
 prints 'refuse|The selection holds a break, continue, case or default of a statement around it.' lift 'break;'
 prints 'refuse|Extracting from a generic body is not supported yet (spec 8).' lift 'return a;'
@@ -422,7 +422,7 @@ use|$(($(within '+ flag') + 2))|flag
 use|$(($(within 'sizeof arr') + 7))|arr" fns "$(within 'fill(person')" "$(within 'return person')"
 prints "refuse|'it' is declared with auto; write its type first." alone 'int seen = it;'
 prints "refuse|'note' is an array sized by its initializer; write its size first." alone '(void)sizeof note;'
-prints "refuse|'LIMIT' is declared in the selection and used after it; declare it before the selection." \
+prints "refuse|'LIMIT' is declared in the selection and used after it, but is no variable; declare it before the selection." \
     alone 'enum { LIMIT = 5 };'
 prints "refuse|'args' cannot be passed to another function." alone '(void)args;'
 prints 'refuse|The selection holds a break, continue, case or default of a statement around it.' alone 'continue;'
@@ -464,3 +464,241 @@ use|$(placed 'r = r')|r
 use|$(placed 'r = r' 4)|r
 use|$(placed 'c = c')|c
 use|$(placed 'c = c' 4)|c" shifted "$(placed 'm = m')" "$(placed '(void)')"
+
+# Extract function's results: the variables the statements declare and later code uses, with their declarations and
+# their types around the name; what cannot be returned; the objects whose address a call gets, which the user is told;
+# and an address kept, which is refused where the object, or a result that may hold the address, is returned.
+mkdir ../results
+cat >../results/results.cove <<'COVE'
+import std::libc::assert;
+import std::libc::string as libc;
+import std::list { List };
+import std::map { Map };
+import std::slice { Slice };
+import std::string { Str, String };
+
+typedef unsigned long Count;
+
+typedef int Row[2];
+
+struct P {
+    char name[8];
+    int x;
+}
+
+int add(int a, int b) {
+    return a + b;
+}
+
+[[discardable]] (int, int) pair(int v) {
+    return v, v + 1;
+}
+
+void keep(const int *p) {
+    (void)p;
+}
+
+const char *find(const char *s) {
+    return s;
+}
+
+int types(int v) {
+    Map<int, int> outer = {};
+    const int h = v;
+    const char *const s = "x";
+    const char *t = s;
+    int const u = 1;
+    int (*const cmp)(int, int) = add;
+    const Count c = 1;
+    struct P p = { "a", 1 };
+    float<4> f = { 1.0f };
+    List<int> xs = {};
+    Map<int, int> m = {};
+    Map<int, List<int>> deep = {};
+    int a, const int b = pair(v);
+    (void)outer.len();
+    int inner = h * 2;
+    (void)inner;
+    int end = 0; // types
+    (void)(xs.len() + m.len() + deep.len() + outer.len());
+    return h + s[0] + t[0] + u + cmp(1, 2) + (int)c + p.x + (int)f[0] + a + b + end;
+} // end types
+
+int messages() {
+    int before = 0;
+    List<int> xs = {};
+    (void)xs.push(1);
+    (void)xs.push(2);
+    int n = 1;
+    keep(&n);
+    String s = {};
+    bool same = s == "a";
+    struct P p = { "a", 1 };
+    size_t len = libc::strlen(p.name);
+    int ok = 1;
+    assert(ok);
+    size_t size = sizeof p.name;
+    char first = p.name[0];
+    int after = 0; // messages
+    p.x = first;
+    return before + n + same + (int)(xs.len() + s.len() + len + size) + ok + p.x + after;
+} // end messages
+
+int refused() {
+    auto guess = 1;
+    typedef int Word;
+    static int kept = 1;
+    constexpr int fixed = 1;
+    int row[2] = { 1, 2 };
+    Row named = { 1, 2 };
+    int unset;
+    struct { int x; } made = { 1 };
+    [[maybe_unused]] int marked = 1;
+    [[inline]] int inlined = add(1, 2);
+    alignas(16) int aligned = 1;
+    unset = 1;
+    return guess + (int)sizeof(Word) + kept + fixed + row[0] + named[0] + unset + made.x + marked + inlined + aligned;
+}
+
+int addresses() {
+    {
+        int x = 1; int *p = &x;
+        int y = *p; // used
+        int z = x + y;
+        (void)z;
+    }
+    {
+        int x2 = 1; int *q = &x2;
+        (void)q;
+    }
+    {
+        int x3 = 1; int *r = &x3; int w = *r;
+        (void)w;
+    }
+    {
+        char b[4] = "ab"; const char *found = find(b);
+        (void)found;
+    }
+    {
+        int a[3] = {}; Slice<int> all = a;
+        (void)all;
+    }
+    {
+        size_t to = 2;
+        int a2[3] = {}; Slice<int> some = a2[0:to];
+        (void)some;
+    }
+    {
+        const struct P *made = &(struct P){ "a", 1 };
+        (void)made;
+    }
+    {
+        int a3[3] = {};
+        Slice<int> view = a3; int one = view[0]; Slice<int> rest = view[1:2];
+        (void)(one + (int)view.len + (int)rest.len);
+    }
+    {
+        struct P o = { "a", 1 }; const char *part = o.name;
+        o.x = part[0];
+    }
+    {
+        struct P many[2] = {}; int *arrow = &many->x;
+        (void)arrow;
+    }
+    {
+        int a4[2] = {}; int *star = &*a4;
+        (void)star;
+    }
+    {
+        struct P many2[2] = {}; const char *name = many2->name;
+        (void)name;
+    }
+    {
+        List<const int *> none = {}; for (int i = 0; i < 2; i++) { int turn = i; const int *at = &turn; keep(at); keep(&i); }
+        (void)none.len();
+    }
+
+    return 0;
+}
+COVE
+
+# results BEGIN END: the answer for the bytes from the first BEGIN to the start of the first END after it in
+# results.cove, but its `function` and `use` lines.
+results() {
+    local text from to
+    text=$(<../results/results.cove)
+    from=${text%%"$1"*}
+    to=${text#"$from"}
+    to=${to%%"$2"*}
+    "$COVE" check --extract "function:${#from}:$((${#from} + ${#to})):../results/results.cove" \
+        ../results/results.cove | tr '\t' '|' | sed '/^function|/d; /^use|/d'
+}
+
+prints 'param|v|value|int v
+param|outer|pointer|Map<int, int> *outer
+result|h|const int h|int |
+result|s|const char *const s|const char *|
+result|t|const char *t|const char *|
+result|u|int const u|int |
+result|cmp|int (*const cmp)(int, int)|int (*|)(int, int)
+result|c|const Count c|Count |
+result|p|struct P p|struct P |
+result|f|float<4> f|float<4> |
+result|xs|List<int> xs|List<int> |
+result|m|Map<int, int> m|Map<int, int> |
+result|deep|Map<int, List<int>> deep|Map<int, List<int>> |
+result|a|int a|int |
+result|b|const int b|int |' results 'const int h' 'int end = 0'
+
+# A receiver, `&` in an argument, an operand and an array argument give a call an address; `assert`, whose expansion
+# only reads its argument, `sizeof` and a subscript do not.
+passed() {
+    results "$1" "$2" | grep '^passed|' || true
+}
+prints "passed|'xs'
+passed|'n'
+passed|'s'
+passed|'p'" passed 'List<int> xs = {};
+    (void)xs.push(1)' 'int after = 0'
+
+# refused NAME TEXT REASON: extracting the declaration TEXT, whose variable NAME later code uses, gives REASON.
+refused() {
+    prints "refuse|'$1' is declared in the selection and used after it, but $3; declare it before the selection." \
+        results "$2" $'\n'
+}
+prints "refuse|'guess' is declared with auto; write its type first." results 'auto guess' $'\n'
+refused kept 'static int kept' 'is static, extern, thread_local or constexpr'
+refused fixed 'constexpr int fixed' 'is static, extern, thread_local or constexpr'
+refused row 'int row[2]' 'is an array, which no function returns'
+refused named 'Row named' 'is an array, which no function returns'
+refused unset 'int unset;' 'has no initializer, so the new function might return it without a value'
+refused made 'struct { int x; }' 'defines its type'
+attribute='has an attribute or alignment, which its declaration at the call could not keep'
+refused marked '[[maybe_unused]]' "$attribute"
+refused inlined '[[inline]]' "$attribute"
+refused aligned 'alignas(16)' "$attribute"
+
+# kept WHAT TEXT: extracting the line of TEXT refuses the address of WHAT, which it keeps.
+kept() {
+    prints "refuse|The selection keeps the address of $1, which would end when the new function returns; declare it \
+before the selection." results "$2" $'\n'
+}
+kept "'x'" 'int x = 1; int *p'
+kept "'x2'" 'int x2 = 1;'
+kept "'a'" 'int a[3]'
+kept "'a2'" 'int a2[3]'
+kept 'a compound literal' 'const struct P *made'
+kept "'o'" 'struct P o = {'
+kept "'many'" 'struct P many[2]'
+kept "'a4'" 'int a4[2]'
+kept "'many2'" 'struct P many2[2]'
+# No result can hold the address; a call gets it; a slice's subscript and sub-slice are no calls of the user's.
+prints 'result|w|int w|int |' results 'int x3 = 1;' $'\n'
+prints "result|found|const char *found|const char *|
+passed|'b'" results 'char b[4]' $'\n'
+prints 'param|a3|pointer|int (*a3)[3]
+result|view|Slice<int> view|Slice<int> |
+result|one|int one|int |
+result|rest|Slice<int> rest|Slice<int> |' results 'Slice<int> view' $'\n'
+# An object of a block inside the statements ends there before the extraction too.
+prints 'result|none|List<const int *> none|List<const int *> |' results 'List<const int *> none' $'\n'

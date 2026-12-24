@@ -80,8 +80,9 @@ async function extractVariable(document, range) {
 }
 
 /**
- * Turn the selected statements, without the blanks around them, into a call of a new `static void` function after the
- * enclosing one, which they become the body of, then open the rename box on the call's name.
+ * Turn the selected statements, without the blanks around them, into a call of a new `static` function after the
+ * enclosing one, which they become the body of and which returns the variables they declare that later code uses, then
+ * open the rename box on the call's name and say which objects of theirs the function passes by address.
  *
  * @throws Error - with the reason, when cove refuses the selection or finds an error in the edited text.
  */
@@ -95,7 +96,7 @@ async function extractFunction(document, range) {
     }
 
     const name = freshName([text], 'helper');
-    const params = lines.filter(([kind]) => kind === 'param');
+    const [params, results, passed] = ['param', 'result', 'passed'].map(kind => lines.filter(line => line[0] === kind));
     const body = lines.filter(([kind]) => kind === 'use').reverse().reduce((code, [, byte, local]) => {
         const at = charOf(text, Number(byte)) - start;
 
@@ -106,11 +107,23 @@ async function extractFunction(document, range) {
     const step = options?.insertSpaces === false ? '\t' : ' '.repeat(Number(options?.tabSize) || DEFAULT_TAB_SIZE);
     const prefix = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
     const after = text.includes('\n', close) ? text.indexOf('\n', close) : text.length;
-    const call = `${name}(${params.map(([, local, how]) => (how === 'pointer' ? `&${local}` : local)).join(', ')});`;
-    const helper = `\n\n${outer}static void ${name}(${params.map(param => param[3]).join(', ')}) {\n`
-        + `${reindent(body, prefix, outer + step)}\n${outer}}`;
+    // The results' declarations at the call, and the return type, which a function pointer's puts around the name.
+    const target = results.length ? `${results.map(result => result[2]).join(', ')} = ` : '';
+    const types = `(${results.map(([, , , before, behind]) => (before + behind).trim()).join(', ')}) `;
+    const [before, behind] = results.length === 1 ? results[0].slice(3) : [results.length ? types : 'void ', ''];
+    const returned = results.length ? `\n${outer}${step}return ${results.map(result => result[1]).join(', ')};` : '';
+    const args = params.map(([, local, how]) => (how === 'pointer' ? `&${local}` : local)).join(', ');
+    const call = `${target}${name}(${args});`;
+    const helper = `\n\n${outer}static ${before}${name}(${params.map(param => param[3]).join(', ')})${behind} {\n`
+        + `${reindent(body, prefix, outer + step)}${returned}\n${outer}}`;
 
-    await apply(document, [{ start, end, text: call }, { start: after, end: after, text: helper }], start);
+    await apply(document, [{ start, end, text: call }, { start: after, end: after, text: helper }],
+        start + target.length);
+
+    if (passed.length) {
+        vscode.window.showInformationMessage('The new function returns copies. If a call in it keeps the address of '
+            + `${passed.map(([, object]) => object).join(', ')}, that address is invalid once the function returns.`);
+    }
 }
 
 /**
