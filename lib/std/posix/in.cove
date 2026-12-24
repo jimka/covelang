@@ -1562,6 +1562,16 @@ export c "netinet/in.h";
  *
  * `IN6ADDR_LOOPBACK_INIT`: the loopback address `::1`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ *
+ * struct sockaddr_in6 server = { .sin6_family = AF_INET6, .sin6_addr = IN6ADDR_ANY_INIT };    // on every address
+ * struct in6_addr loopback = IN6ADDR_LOOPBACK_INIT;
+ * assert(IN6_IS_ADDR_UNSPECIFIED(&server.sin6_addr) && IN6_IS_ADDR_LOOPBACK(&loopback));
+ * ```
+ *
  * See: POSIX `<netinet/in.h>`.
  */
 [[doc(IN6ADDR_ANY_INIT, IN6ADDR_LOOPBACK_INIT)]];
