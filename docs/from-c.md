@@ -43,7 +43,7 @@ int main(void) {
 }
 ```
 
-Generate the C, then compile it with your own files. With several modules, run `cove emit` on one that imports the others, directly or not, so that one run writes them all: a run replaces the files the previous run wrote in that directory. The generated C needs C23 and is written for clang's reading of the headers, so compile it with clang 20, `clang -std=c2x -D_DEFAULT_SOURCE`, and `-Wno-psabi` if it passes vectors of 32 bytes or more by value without AVX:
+Generate the C, then compile it with your own files. With several modules, run `cove emit` on one that imports the others, directly or not, so that one run writes them all: a run replaces the files the previous run wrote in that directory. The generated C needs C23 and is written for clang's reading of the headers, so compile it with clang 20, `clang -std=c2x -D_DEFAULT_SOURCE`, `-Wno-psabi` if it passes vectors of 32 bytes or more by value without AVX, and the [`-fno-builtin-…` flags Cove passes](build/compiling.md) if it calls `fmaximum_num` or `fminimum_num`:
 
 ```sh
 cove emit geo.cove -d build/cove
