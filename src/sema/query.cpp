@@ -538,8 +538,8 @@ private:
 
         if (unmet) {
             _notes.push_back(format(r.at) + ": '" + subject +
-                             "' names it through a type its impl does not apply to, whose arguments do not satisfy " +
-                             "the impl's bounds; a call through that type reports them (spec 8.7)");
+                             "' names it through a type its impl does not apply to; a call through that type " +
+                             "reports why (spec 8.6, 8.7)");
         }
 
         return unmet || aliased(r.at, true, through);
@@ -1087,7 +1087,7 @@ private:
 
             if (own || aliased(head, false, listed)) {
                 _out << format(head) << ": " << declaration(head)
-                     << (own ? "" : " (does not apply: the type's arguments do not satisfy its bounds, spec 8.7)")
+                     << (own ? "" : " (does not apply to the type, spec 8.6, 8.7)")
                      << '\n';
                 heads = true;
             }

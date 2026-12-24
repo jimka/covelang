@@ -695,8 +695,10 @@ private:
         }
 
         for (const Symbol *function : functions_of(_program.impls, type).every_function()) {
-            if (function->decl->has_self) {
-                sink(function->name, "method", target_of(function->loc), function_type(type, *function), function,
+            const SemType *typed = function->decl->has_self ? function_type(type, *function) : nullptr;
+
+            if (typed != nullptr) {
+                sink(function->name, "method", target_of(function->loc), typed, function,
                      impl_applies(_program.impls, _program.types, *function->impl, type), "");
             }
         }
@@ -1228,11 +1230,19 @@ private:
         return describe_type(type, [](const Symbol &) { return true; });
     }
 
-    /** The type of impl function `function` as `type` has it: a generic impl's parameters bound (impl_arguments). */
+    /**
+     * The type of impl function `function` as `type` has it, a generic impl's parameters bound (impl_arguments), or
+     * null where the impl does not decide its parameters for `type` (spec 8.6), whose functions get no line.
+     */
     const SemType *function_type(const SemType *type, const Symbol &function) {
-        Substitution substitution = bind_function_type_args(function, impl_arguments(*function.impl, type));
+        std::optional<std::vector<const SemType *>> arguments =
+            impl_arguments(_program.impls, _program.types, *function.impl, type);
 
-        return _program.types.substitute(function.decl->sem, substitution);
+        if (!arguments) {
+            return nullptr;
+        }
+
+        return _program.types.substitute(function.decl->sem, bind_function_type_args(function, *arguments));
     }
 
     /**
@@ -1256,9 +1266,13 @@ private:
         for (const Symbol *function : functions.every_function()) {
             Reach reached = function->decl->has_self ? Reach::OutOfScope : reach(type, functions, *function, *_module);
 
-            if (reached == Reach::Reached || reached == Reach::Ambiguous) {
+            const SemType *typed = reached == Reach::Reached || reached == Reach::Ambiguous
+                                       ? function_type(type, *function)
+                                       : nullptr;
+
+            if (typed != nullptr) {
                 bool applies = impl_applies(_program.impls, _program.types, *function->impl, type);
-                _sorted.push_back(static_line(to, *function, function_type(type, *function), applies));
+                _sorted.push_back(static_line(to, *function, typed, applies));
             }
         }
     }

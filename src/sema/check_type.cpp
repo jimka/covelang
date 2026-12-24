@@ -276,6 +276,7 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
     for (size_t i = 0; i < params.size() && i < args.size(); i++) {
         for (const NamePath &bound : params[i].bounds) {
             std::vector<const SemType *> required = _types.substitute_all(bound.type_arg_types, binding);
+            _impls.cut_off.clear();
 
             if (bound.sym == nullptr ||
                 satisfies(_impls, _types, args[i], *bound.sym, required, module_bound_impls())) {
@@ -290,7 +291,7 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
                            generic + "'" +
                            (other ? ": it implements '" + bound.sym->name + spelled_args(*implemented) + "'" : "") +
                            (is_float_trait(*bound.sym) ? ": only 'float' and 'double', unqualified, satisfy it" : "") +
-                           " (spec 8.7)");
+                           (_impls.cut_off.empty() ? "" : ": " + _impls.cut_off) + " (spec 8.7)");
         }
     }
 }

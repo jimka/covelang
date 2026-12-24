@@ -1,0 +1,1 @@
+main.cove:23:14: error: cannot decide type parameter 'E' of the impl of 'Shelf::head' for 'struct Shelf<struct Plain, int>': 'struct Plain', the type of 'K', does not implement trait 'Elem' (spec 8.6)

@@ -255,6 +255,15 @@ std::string dotted_path(const std::vector<const Field *> &path);
 /** `args` as a type argument list, `<const int, long>`, or empty when there are none. */
 std::string spelled_args(const std::vector<const SemType *> &args);
 
+/**
+ * Why parameter `open` of `params` stays undecided by the bounds of those `args` decides (spec 8.3, 8.6): the first
+ * bound of a decided parameter whose arguments hold it names the decided type and what it implements the trait with,
+ * or that it is a type parameter without a bound naming the trait, has an impl of it that does not apply to it, or
+ * does not implement it; else that the parameter has no default. Defined in check_infer.cpp.
+ */
+std::string undecided_by_bounds(const ImplTable &table, TypeTable &types, const std::vector<TypeParam> &params,
+                                const std::vector<const SemType *> &args, size_t open);
+
 /** True if `expr` names a variable, a C one included, or a parameter, so reading it again has no effect. */
 bool names_variable(const Expr *expr);
 
@@ -552,8 +561,6 @@ private:
     bool settle_type_args(const Expr &call, InferredTypeArgs &inferred, const std::string &name,
                           std::vector<const SemType *> &out);
     bool decides_late(const Expr *arg);
-    void infer_from_bounds(InferredTypeArgs &inferred);
-    std::string undecided_reason(const InferredTypeArgs &inferred, size_t open);
 
     // check_constant.cpp: the values of integer constants (spec 7.13), and array lengths (spec 7.1)
     LengthOperand length_operand(const Expr *length);
@@ -644,6 +651,9 @@ private:
     bool same_signature(const Decl &expected, const Decl &actual, const Substitution &substitution);
     Substitution read_as(const Decl &expected, const Decl &actual);
     void check_replaced_arguments(const ImplInfo &impl);
+    void check_decided_parameters(const ImplInfo &impl);
+    void report_undecided_parameter(const ImplInfo &impl, const SemType *type, const Loc &loc,
+                                    const std::string &function);
     void check_field_clashes(const ImplInfo &impl);
     void check_trait_conformance(const ImplInfo &impl);
     void check_trait_function(const ImplInfo &impl, const Decl &declared, const Decl &defined);

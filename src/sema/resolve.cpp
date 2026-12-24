@@ -1226,7 +1226,7 @@ private:
             path.head_type_args.clear();
             path.head_type_arg_types.clear();
         } else if (path.sym != nullptr && path.sym->impl != nullptr && path.head_type_args.empty()) {
-            path.head_type_arg_types = impl_arguments(*path.sym->impl, type);
+            path.head_type_arg_types = owner_arguments(*path.sym->impl, type);
         }
     }
 

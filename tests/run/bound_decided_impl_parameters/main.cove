@@ -1,0 +1,86 @@
+import std::io;
+import std::ops;
+
+trait Elem<E> {
+    E first() const;
+}
+
+trait Unit<U> {
+    U unit() const;
+}
+
+struct Bag {
+    int items[2];
+}
+
+struct Word {
+    char text[4];
+}
+
+impl Elem<int> for Bag {
+    int first() const {
+        return self.items[0];
+    }
+}
+
+impl Elem<char> for Word {
+    char first() const {
+        return self.text[0];
+    }
+}
+
+impl Unit<long> for int {
+    long unit() const {
+        return (long)*self * 10;
+    }
+}
+
+impl Unit<short> for char {
+    short unit() const {
+        return (short)(*self * 10);
+    }
+}
+
+struct Shelf<K, V> {
+    K key;
+    V count;
+}
+
+impl<K: Elem<E>, V, E: ops::Eq + Unit<U>, U> Shelf<K, V> {
+    E head() const {
+        return self.key.first();
+    }
+
+    bool starts_with(E e) const {
+        return self.key.first() == e;
+    }
+
+    U scaled() const {
+        E e = self.head();
+
+        return e.unit();
+    }
+
+    static E of(const K *k) {
+        return k.first();
+    }
+}
+
+typedef Shelf<Bag, long> BagShelf;
+
+E head_of<K: Elem<E>, V, E: ops::Eq + Unit<U>, U>(const Shelf<K, V> *s) {
+    return s.head();
+}
+
+int main() {
+    Shelf<Bag, long> b = {.key = {.items = {7, 8}}, .count = 2};
+    Shelf<Word, int> w = {.key = {.text = "abc"}, .count = 1};
+    io::printf("%d %c\n", b.head(), w.head());
+    io::printf("%d %d\n", b.starts_with(7), w.starts_with('b'));
+    io::printf("%ld %d\n", b.scaled(), (int)w.scaled());
+    io::printf("%d %c\n", Shelf<Bag, long>::of(&b.key), Shelf<Word, int>::of(&w.key));
+    io::printf("%d\n", BagShelf::of(&b.key));
+    io::printf("%d %c\n", head_of(&b), head_of(&w));
+
+    return 0;
+}

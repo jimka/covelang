@@ -1044,6 +1044,8 @@ float litres = total(&c);    // X = Cup, then T = float from its impl
 float same = Measure<float>::size(&c);    // the arguments, stated, must be Cup's impl's
 ```
 
+An impl reads such a parameter the same way. After the struct's parameters, its head may list one that a bound names, and each instance takes it from its type's impl: with `impl<K: Measure<T>, T> Crate<K>`, a `Crate<Cup>` has `T = float`, so its `T total() const` returns a `float`.
+
 The rules are in [spec 8.7](spec/8-generics.md#87-bounds), [spec 3.3](spec/3-impl-blocks-and-traits.md#33-traits) and [spec 8.8](spec/8-generics.md#88-operator-traits), and the operator traits in [std::ops](std/ops.md).
 
 ## 9. Putting it together

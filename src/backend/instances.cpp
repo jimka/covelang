@@ -121,8 +121,7 @@ std::vector<const SemType *> Instances::substituted(const std::vector<const SemT
 
 /** True if `args` nest at most MAX_TYPE_ARGUMENT_DEPTH levels; else report that instantiating `generic` never ends. */
 bool Instances::fits(const std::vector<const SemType *> &args, const Symbol &generic) const {
-    bool deep =
-        std::ranges::any_of(args, [](const SemType *arg) { return type_nesting(arg) > MAX_TYPE_ARGUMENT_DEPTH; });
+    bool deep = std::ranges::any_of(args, nests_too_deep);
 
     if (deep) {
         error(generic.loc, "instantiating '" + generic.name + "' does not end: its type arguments nest more than " +
@@ -185,7 +184,8 @@ std::string Instances::name_text(const NamePath &path, bool as_type, const Expr 
 std::string Instances::method_copy_name(const Symbol &method, const SemType *receiver,
                                         const std::vector<const SemType *> &args, const Expr *inline_call,
                                         const std::vector<std::string> &functions) {
-    std::vector<const SemType *> all = substituted(impl_arguments(*method.impl, receiver));
+    // Checking reported every use whose receiver does not decide the impl's parameters (spec 8.6).
+    std::vector<const SemType *> all = substituted(impl_arguments(_impls, _types, *method.impl, receiver).value());
     std::vector<const SemType *> own = substituted(args);
     all.insert(all.end(), own.begin(), own.end());
 

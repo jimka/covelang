@@ -827,14 +827,13 @@ for subject in ordered Crate::ordered; do
     prints 'bounded.cove:14:16: function Crate::ordered: static int ordered()' q def "$subject" bounded.cove
 done
 prints "bounded.cove:14:16: function Crate::ordered: static int ordered()
-note: bounded.cove:14:16: 'PCrate::ordered' names it through a type its impl does not apply to, whose arguments do \
-not satisfy the impl's bounds; a call through that type reports them (spec 8.7)" q def PCrate::ordered bounded.cove
+note: bounded.cove:14:16: 'PCrate::ordered' names it through a type its impl does not apply to; a call through that \
+type reports why (spec 8.6, 8.7)" q def PCrate::ordered bounded.cove
 prints 'bounded.cove:7:9: impl<T> Crate<T>
 bounded.cove:13:19: impl<T: ops::Ord> Crate<T>' q impls IntCrate bounded.cove
 prints "bounded.cove:7:9: impl<T> Crate<T>
-bounded.cove:13:19: impl<T: ops::Ord> Crate<T> (does not apply: the type's arguments do not satisfy its bounds, \
-spec 8.7)" \
-    q impls PCrate bounded.cove
+bounded.cove:13:19: impl<T: ops::Ord> Crate<T> (does not apply to the type, spec 8.6, 8.7)" q impls PCrate \
+    bounded.cove
 # An instance's spelling gives a struct its module where another struct, union or enum of the program shares its
 # keyword and name, so `struct Box<struct a::P>` and `struct Box<struct b::P>` name one instance each, the second with
 # the note, as its argument does not meet the bound. A subject may write each module path in full or leave it out, and
@@ -923,8 +922,8 @@ cd spell
 least='source/box.cove:8:9: method Box::least: int least() const'
 # unmet SUBJECT: the note that SUBJECT names least through a type its impl does not apply to.
 unmet() {
-    echo "note: source/box.cove:8:9: '$1' names it through a type its impl does not apply to, whose arguments do not \
-satisfy the impl's bounds; a call through that type reports them (spec 8.7)"
+    echo "note: source/box.cove:8:9: '$1' names it through a type its impl does not apply to; a call through that type \
+reports why (spec 8.6, 8.7)"
 }
 for subject in 'struct Box<struct a::P>' 'struct box::Box<struct a::P>'; do
     prints "$least" q def "$subject::least"

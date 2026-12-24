@@ -1,1 +1,1 @@
-main.cove:2:9: error: an impl of generic struct 'Pair' is written 'impl<A, B> Pair<A, B>', with the struct's type parameters in order, or names one instance, as in 'impl Pair<int, int>' (spec 8.6)
+main.cove:2:9: error: an impl of generic struct 'Pair' is written 'impl<A, B> Pair<A, B>', with the struct's type parameters in order and after them only parameters their bounds decide, or names one instance, as in 'impl Pair<int, int>' (spec 8.6)
