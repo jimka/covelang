@@ -584,7 +584,7 @@ export c "kit.h";
 import std::io;
 
 int main() {
-    io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE);
+    io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE_NEW);    // fails if notes.txt exists
 
     if (e.failed()) {
         return 1;
