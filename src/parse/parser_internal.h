@@ -160,6 +160,7 @@ private:
     std::optional<std::vector<MacroPiece>> macro_pieces(const CName &macro) const;
     void parse_macro_arguments(Expr *call, const CName &macro, const std::vector<MacroPiece> &pieces);
     Expr *parse_macro_argument(const MacroPiece &piece, MacroRole role);
+    bool parses_as(const std::vector<MacroPiece> &pieces, size_t j, MacroRole role) const;
 
     // parser.cpp: marks for cove fmt (Module::token_marks)
     void mark(size_t at, TokenRole role);
@@ -354,6 +355,12 @@ private:
 
     /** True in the pass-2 parser of a function body, where `??` and `?.` are allowed (spec 4.4). */
     bool _in_body = false;
+
+    /** The cursor is in a deferred statement (Type::in_defer). */
+    bool _in_defer = false;
+
+    /** This is parses_as's copy, in which no argument is tried again, so that nested calls are not tried 2^n times. */
+    bool _trial = false;
 
     /** True in a parser that knows every module's type names: pass 2's, for a body or a deferred expression. */
     bool _types_known = false;

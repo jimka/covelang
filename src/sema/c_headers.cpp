@@ -118,7 +118,7 @@ constexpr char LEAF_END = '\x03';
 /** libclang 20's text before the message of a `_Static_assert` that fails, an expansion's (macro_uses). */
 constexpr std::string_view ASSERTION_FAILED = "static assertion failed: ";
 
-/** The lines, one per view, of each role probe (role_probes). */
+/** The lines, one per view, of a role probe's call in each of its places (role_probes). */
 constexpr unsigned ROLE_VIEWS = 3;
 
 /**
@@ -1098,12 +1098,15 @@ std::string marker_structs(size_t pieces) {
     return text + "\n";
 }
 
-/** `roles` as the caches write them: a word per role, `v`, `t`, `o`, `?` or `m<base>`, joined by `,`; `-` for none. */
+/**
+ * `roles` as the caches write them: a word per role, `v`, `t`, `o`, `?` or `m<base>`, in upper case for one that is
+ * MacroRole::perhaps, joined by `,`; `-` for none.
+ */
 std::string role_word(const std::vector<MacroRole> &roles) {
     std::string word;
 
     for (const MacroRole &role : roles) {
-        word += (word.empty() ? "" : ",") + std::string(1, "vtmo?"[role.kind]) +
+        word += (word.empty() ? "" : ",") + std::string(1, "vtmo?VTMO"[role.kind + (role.perhaps ? 5 : 0)]) +
                 (role.kind == MacroRole::Member ? std::to_string(role.base) : "");
     }
 
@@ -1115,8 +1118,10 @@ std::vector<MacroRole> read_role_word(const std::string &word) {
     std::vector<MacroRole> roles;
 
     for (const std::string &part : word_parts(word, ',')) {
-        auto kind = static_cast<MacroRole::Kind>(std::string_view("vtmo?").find(part[0]));
-        roles.push_back({kind, static_cast<uint8_t>(kind == MacroRole::Member ? std::stoul(part.substr(1)) : 0)});
+        size_t at = std::string_view("vtmo?VTMO").find(part[0]);
+        auto kind = static_cast<MacroRole::Kind>(at % 5);
+        auto base = static_cast<uint8_t>(kind == MacroRole::Member ? std::stoul(part.substr(1)) : 0);
+        roles.push_back({kind, base, at > 4});
     }
 
     return roles;
@@ -1230,11 +1235,12 @@ std::vector<std::pair<std::string, std::string>> read_pastes_word(const std::str
 }
 
 /**
- * The role probe numbered `index` of a call of `probe.callee` (spec 2.4): three functions, one per line, that call it
+ * The role probes of a call of `probe.callee` (spec 2.4): three functions, one per line, that call it as a statement
  * with a marker per piece that has tokens, and none for an empty piece, the markers being undeclared in the first,
- * values of their marker structs in the second and those structs' typedefs in the third (read_roles).
+ * values of their marker structs in the second and those structs' typedefs in the third, then three that initialize
+ * with the call, as only there C reads a brace list with designators (read_roles).
  */
-std::string role_probes(const RoleProbe &probe, size_t index) {
+std::string role_probes(const RoleProbe &probe) {
     std::string call = probe.callee + "(";
     std::string values;
     std::string types;
@@ -1247,31 +1253,34 @@ std::string role_probes(const RoleProbe &probe, size_t index) {
         types += marker.empty() ? "" : "typedef " + of;
     }
 
-    std::string name = "void __cove_roles_" + std::to_string(index) + "_";
-    call += ");";
+    std::string text;
 
-    return name + "0(void) { " + call + " }\n" + name + "1(void) { " + values + "{ " + call + " } }\n" + name +
-           "2(void) { " + types + "{ " + call + " } }\n";
+    for (const std::string &use : {call + ");", "int __cove_object__ = " + call + ");"}) {
+        for (const std::string &declared : {std::string(), values, types}) {
+            text += "void __cove_roles_" + std::to_string(text.size()) + "(void) { " + declared + "{ " + use + " } }\n";
+        }
+    }
+
+    return text;
 }
 
 /**
- * The role of each piece of each of `probes`, whose text role_probes wrote after a `#line 1` naming `file` and the
- * marker structs, read from the errors libclang reports on its lines (spec 2.4). libclang gives no other record of how
+ * The role of each piece of `probe`, whose text role_probes wrote after a `#line 1` naming `file` and the marker
+ * structs, read from the errors libclang reports on its lines (spec 2.4). libclang gives no other record of how
  * an expansion looks a name up: a reference to a declared marker is lost where the expansion is invalid with it, so
  * the errors at undeclared or mismatched markers, which C reports whatever follows, are read, each by the fixed text
  * of its diagnostic in libclang 20, the version Cove links. A marker that is undeclared where C looks it up as an
  * ordinary identifier is a type (`unknown type name`) or a value (`use of undeclared identifier`, `call to undeclared
  * function`, or as a typedef `unexpected type name`); one that a marker struct lacks as a member is a member of that
- * argument; any other is not looked up. A callee libclang does not know gives Unknown roles.
+ * argument; any other is not looked up. A call with a syntax error in each view as a statement may hide a marker, so
+ * there a piece not looked up has its role in the call as an initializer, perhaps (MacroRole::perhaps). A callee
+ * libclang does not know gives Unknown roles.
  */
-std::vector<std::vector<MacroRole>> read_roles(CXTranslationUnit unit, std::string_view file,
-                                               const std::vector<RoleProbe> &probes) {
-    std::vector<std::vector<MacroRole>> roles;
-    std::vector<bool> unknown(probes.size(), false);
-
-    for (const RoleProbe &probe : probes) {
-        roles.emplace_back(probe.shape.size(), MacroRole{MacroRole::Other});
-    }
+std::vector<MacroRole> read_roles(CXTranslationUnit unit, std::string_view file, const RoleProbe &probe) {
+    std::vector<MacroRole> none(probe.shape.size(), MacroRole{MacroRole::Other});
+    std::array<std::vector<MacroRole>, 2> roles{none, none};  // as a statement, as an initializer
+    std::set<unsigned> rejected;                              // the statement's views with a syntax error
+    bool unknown = false;
 
     // clang_getNumDiagnostics builds the diagnostics again on each call when they hold notes, so it is called once.
     for (unsigned d = 0, count = clang_getNumDiagnostics(unit); d < count; ++d) {
@@ -1282,48 +1291,51 @@ std::vector<std::vector<MacroRole>> read_roles(CXTranslationUnit unit, std::stri
         std::string text = take(clang_getDiagnosticSpelling(diagnostic));
         bool error = clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error;
         clang_disposeDiagnostic(diagnostic);
-        size_t p = (line - ROLE_PROBES_START) / ROLE_VIEWS;
+        size_t form = (line - ROLE_PROBES_START) / ROLE_VIEWS;
         unsigned view = (line - ROLE_PROBES_START) % ROLE_VIEWS;
         size_t open = text.find('\'');
         size_t close = open != std::string::npos ? text.find('\'', open + 1) : std::string::npos;
 
-        if (!error || take(name) != file || line < ROLE_PROBES_START || p >= probes.size() ||
-            close == std::string::npos) {
+        if (!error || take(name) != file || line < ROLE_PROBES_START || form >= roles.size()) {
             continue;
         }
 
+        if (form == 0 && text.starts_with("expected ")) {
+            rejected.insert(view);
+        }
+
         std::string kind = text.substr(0, open);
-        std::string quoted = text.substr(open + 1, close - open - 1);
+        std::string quoted = close != std::string::npos ? text.substr(open + 1, close - open - 1) : "";
         bool undeclared =
             view == 0 && (kind == "use of undeclared identifier " || kind == "call to undeclared function ");
-        unknown[p] = unknown[p] || (undeclared && quoted == probes[p].callee);
+        unknown = unknown || (undeclared && quoted == probe.callee);
 
-        for (size_t i = 0; i < probes[p].shape.size(); i++) {
+        for (size_t i = 0; i < probe.shape.size(); i++) {
             size_t base = text.find(MARKER_STRUCT, close);
-            MacroRole &role = roles[p][i];
+            MacroRole &role = roles.at(form)[i];
 
             if (quoted != argument_marker(i)) {
                 continue;
             }
 
             if (view == 0 && kind == "unknown type name ") {
-                role = {MacroRole::Type};
+                role = {MacroRole::Type, 0, form == 1};
             } else if ((undeclared || (view == 2 && kind == "unexpected type name ")) && role.kind != MacroRole::Type) {
-                role = {MacroRole::Value};
+                role = {MacroRole::Value, 0, form == 1};
             } else if (view > 0 && kind == "no member named " && base != std::string::npos &&
                        role.kind == MacroRole::Other) {
-                role = {MacroRole::Member, static_cast<uint8_t>(std::stoul(text.substr(base + MARKER_STRUCT.size())))};
+                role = {MacroRole::Member, static_cast<uint8_t>(std::stoul(text.substr(base + MARKER_STRUCT.size()))),
+                        form == 1};
             }
         }
     }
 
-    for (size_t p = 0; p < probes.size(); p++) {
-        if (unknown[p]) {
-            std::ranges::fill(roles[p], MacroRole{MacroRole::Unknown});
-        }
+    for (size_t i = 0; i < probe.shape.size(); i++) {
+        bool hidden = rejected.size() == ROLE_VIEWS && roles[0][i].kind == MacroRole::Other;
+        roles[0][i] = unknown ? MacroRole{MacroRole::Unknown} : roles[hidden ? 1 : 0][i];
     }
 
-    return roles;
+    return roles[0];
 }
 
 /**
@@ -1763,13 +1775,14 @@ std::string HeaderReader::found_digest(const std::set<Look> &looks) {
 }
 
 /**
- * True for a value question's address and null pointer probes, `__cove_address__` and `__cove_null__`, whose own `&`
- * and initialization are no use the expansion makes, so read_accesses and has_effects leave them out.
+ * True for a value question's probes `__cove_address__`, `__cove_null__` and `__cove_fixed__`, whose own `&`,
+ * initialization and call are no use the expansion makes, so read_accesses and has_effects leave them out.
  */
 bool probe_only(CXCursor cursor) {
     std::string name = take(clang_getCursorSpelling(cursor));
 
-    return clang_getCursorKind(cursor) == CXCursor_VarDecl && (name == "__cove_address__" || name == "__cove_null__");
+    return clang_getCursorKind(cursor) == CXCursor_VarDecl &&
+           (name == "__cove_address__" || name == "__cove_null__" || name == "__cove_fixed__");
 }
 
 /**
@@ -1791,7 +1804,7 @@ bool has_effects(CXCursor cursor, bool addressed = false) {
     bool lvalue = kind == CXCursor_DeclRefExpr || kind == CXCursor_MemberRefExpr || kind == CXCursor_ArraySubscriptExpr ||
                   unary == CXUnaryOperator_Deref;
 
-    if (probe_only(cursor)) {
+    if (probe_only(cursor) || kind == CXCursor_StructDecl) {  // a struct's member lengths are constant
         return false;
     }
 
@@ -4239,7 +4252,7 @@ void read_accesses(CXCursor probe, std::string &accesses) {
  */
 MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *roles) {
     MacroAnswer answer;
-    answer.roles = roles != nullptr ? read_roles(unit, QUESTION_FILE, {*roles}).front() : std::vector<MacroRole>{};
+    answer.roles = roles != nullptr ? read_roles(unit, QUESTION_FILE, *roles) : std::vector<MacroRole>{};
 
     for (CXCursor top : children_of(clang_getTranslationUnitCursor(unit), CXCursor_TypedefDecl)) {
         if (take(clang_getCursorSpelling(top)) == "__cove_type__" && clang_isInvalidDeclaration(top) == 0) {
@@ -4290,9 +4303,14 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
     for (CXCursor top : children_of(clang_getTranslationUnitCursor(unit), CXCursor_FunctionDecl)) {
         std::string probe = take(clang_getCursorSpelling(top));
 
-        for (CXCursor body : probe == "__cove_stmt__" || probe == "__cove_value__"
-                                 ? children_of(top, CXCursor_CompoundStmt)
-                                 : std::vector<CXCursor>{}) {
+        bool value = probe == "__cove_value__";
+        std::vector<CXCursor> bodies = value || probe == "__cove_stmt__" ? children_of(top, CXCursor_CompoundStmt)
+                                                                         : std::vector<CXCursor>{};
+        // Each probe of a constant question has a block of its own.
+        std::ranges::copy(value && !bodies.empty() ? children_of(bodies.front(), CXCursor_CompoundStmt)
+                                                   : std::vector<CXCursor>{}, std::back_inserter(bodies));
+
+        for (CXCursor body : bodies) {
             for (CXCursor statement : children_of(body, CXCursor_DeclStmt)) {
                 std::vector<CXCursor> declared = children_of(statement, CXCursor_VarDecl);
                 std::ranges::copy(children_of(statement, CXCursor_FunctionDecl), std::back_inserter(declared));
@@ -4318,6 +4336,15 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
                         answer.addressable = true;
                     } else if (valid && name == "__cove_null__") {
                         answer.null_pointer = true;
+                    } else if (valid && name == "__cove_constant__") {
+                        CXType array = clang_getCanonicalType(clang_getPointeeType(clang_getCursorType(decl)));
+                        answer.constant = array.kind == CXType_ConstantArray;
+                    } else if (valid && name == "__cove_fixed__") {
+                        answer.fixed = true;
+                    } else if (valid && name == "__cove_integer__" && is_integer(type)) {
+                        answer.integer = probe_value(decl);
+                    } else if (valid && name == "__cove_object__" && declared.size() == 1) {
+                        answer.value = type;  // `T x = {1}, y;` declares a second object, so its text is no initializer
                     }
                 }
             }
@@ -4352,6 +4379,9 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
             answer.effects = answer.effects.value_or(false) || has_effects(top);
         }
     }
+
+    // clang's evaluator drops the effects of `(f(), 5)`, whose value is then not all it means.
+    answer.integer = answer.constant == true || answer.effects == false ? answer.integer : std::nullopt;
 
     return answer;
 }
@@ -4492,8 +4522,8 @@ bool HeaderReader::kept_lines(const std::string &text, const std::vector<unsigne
  * file's section (ContextRecord::tags), `tags`, or as `c<k>` for the `k`th of `cove_tags`, then `result <type> <value>
  * <declares_at_file_scope> <addressable> <null_pointer> <falls_off>`, a `declared <type> <kind> <uses> <name>` line per
  * name (uses_word), a `roles` line (role_word), an `expansion <index> <text>` line per expansion, an `accesses` line,
- * `-` for none, a `references` line (uses_word), a `problem` line and a `note` line; "" for one whose types hold
- * another tag, which only this run's parses know.
+ * `-` for none, a `constant <0, 1 or -> <value or -> <fixed>` line, a `references` line (uses_word), a `problem` line
+ * and a `note` line; "" for one whose types hold another tag, which only this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
                                   const std::vector<MetTag> &tags) {
@@ -4536,6 +4566,7 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
 
     out << "accesses " << (answer.accesses.empty() ? "-" : answer.accesses) << '\n';
     out << "effects " << (answer.effects ? std::to_string(static_cast<int>(*answer.effects)) : "-") << '\n';
+    out << "constant " << constant_text(answer.constant) << ' ' << constant_text(answer.integer) << ' ' << answer.fixed << '\n';
     out << "references " << uses_word(answer.references) << '\n';
     out << "problem " << answer.problem << '\n';
     out << "note " << answer.note << '\n';
@@ -4596,6 +4627,11 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         } else if (word == "effects") {
             in.read(word);
             answer.effects = word == "-" ? std::nullopt : std::optional(word == "1");
+        } else if (word == "constant") {
+            in.read(word);
+            answer.constant = word == "-" ? std::nullopt : std::optional(word == "1");
+            answer.integer = read_constant(in);
+            in.read(answer.fixed);
         } else if (word == "references") {
             in.read(word);
             answer.references = read_uses_word(word);
@@ -4951,7 +4987,7 @@ const MacroAnswer &CReader::ask(const Module &module, const std::string &snippet
 }
 
 const std::vector<MacroRole> &CReader::macro_roles(const Module &module, const RoleProbe &probe) {
-    return ask(module, marker_structs(probe.shape.size()) + role_probes(probe, 0), {}, &probe).roles;
+    return ask(module, marker_structs(probe.shape.size()) + role_probes(probe), {}, &probe).roles;
 }
 
 std::vector<uint8_t> CReader::macro_uses(const Module &module, uint32_t line, const std::string &call,

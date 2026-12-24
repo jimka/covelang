@@ -61,7 +61,7 @@ size_t g_stopping_at = 0;
  * error about to be counted, as fatal and error_stopping report theirs after this.
  */
 void stop_at(const std::string &place, const std::string &message) {
-    if (g_stopping.empty()) {
+    if (g_stopping.empty() && g_postponed.into == nullptr) {  // a postponed error stops nothing yet
         g_stopping = place + message;
         g_stopping_at = g_counted.size();
     }

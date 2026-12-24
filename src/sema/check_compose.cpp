@@ -40,40 +40,6 @@ bool is_character(const SemType *type) {
     return type->kind == SemKind::Builtin && character;
 }
 
-/** True for a struct, union, array or vector type, whose initializer list item needs braces of its own (spec 5.5). */
-bool is_aggregate(const SemType *type) {
-    return is_record(type) || type->kind == SemKind::Array || type->kind == SemKind::Vector ||
-           type->kind == SemKind::Matrix;
-}
-
-/**
- * True if the expression `value`, checked, initializes an object of the aggregate type `aggregate` whole, without
- * braces and without brace elision: a value of its type, a string literal for a `Str` (spec 7.7), what converts to a
- * slice, or a `?:` for a slice, which convert_to_item converts branch by branch (7.14), or for an array a string
- * literal of its element type, or of a character type for an array of one (C23 6.7.11p15, p21).
- */
-bool fills_whole(const SemType *aggregate, const Expr *value) {
-    const SemType *element = slice_element(aggregate);
-
-    bool slice = element != nullptr &&
-                 (converts_to_slice(value, element) || strip_parens(value)->kind == ExprKind::Conditional);
-
-    if (is_std_str(aggregate) ? converts_to_str(value) : slice) {
-        return true;
-    }
-
-    if (aggregate->kind != SemKind::Array) {
-        return same_type(value->sem, aggregate);
-    }
-
-    const Expr *literal = strip_parens(value);
-    const SemType *type = literal->kind == ExprKind::StringLiteral ? literal->sem : nullptr;
-    bool array = type != nullptr && type->kind == SemKind::Array;
-    bool characters = array && is_character(type->base) && is_character(aggregate->base);
-
-    return array && (same_type(type->base, aggregate->base) || characters);
-}
-
 /**
  * The member or element `cursor` points to, as a message names it: `'e'`, `'in.a'` or `'[2].key'`, as C's designators
  * write it without the first `.`, or an anonymous struct or union member.
@@ -211,6 +177,42 @@ std::string composed_type_problem(const SemType *type) {
 }
 
 } // namespace
+
+bool is_aggregate(const SemType *type) {
+    return is_record(type) || type->kind == SemKind::Array || type->kind == SemKind::Vector ||
+           type->kind == SemKind::Matrix;
+}
+
+/**
+ * True if the expression `value`, checked, initializes an object of the aggregate type `aggregate` whole, without
+ * braces and without brace elision: a value of its type, a string literal for a `Str` (spec 7.7), what converts to a
+ * slice, or a `?:` for a slice, which convert_to_item converts branch by branch (7.14), or for an array a string
+ * literal of its element type, or of a character type for an array of one (C23 6.7.11p15, p21), or a macro C takes as
+ * the object's initializer, as one that expands to a brace list (initializer_answer).
+ */
+bool Checker::fills_whole(const SemType *aggregate, const Expr *value) {
+    const SemType *element = slice_element(aggregate);
+
+    bool slice = element != nullptr &&
+                 (converts_to_slice(value, element) || strip_parens(value)->kind == ExprKind::Conditional);
+
+    const MacroAnswer *macro = initializer_answer(value, aggregate);
+
+    if ((is_std_str(aggregate) ? converts_to_str(value) : slice) || (macro != nullptr && macro->value != nullptr)) {
+        return true;
+    }
+
+    if (aggregate->kind != SemKind::Array) {
+        return same_type(value->sem, aggregate);
+    }
+
+    const Expr *literal = strip_parens(value);
+    const SemType *type = literal->kind == ExprKind::StringLiteral ? literal->sem : nullptr;
+    bool array = type != nullptr && type->kind == SemKind::Array;
+    bool characters = array && is_character(type->base) && is_character(aggregate->base);
+
+    return array && (same_type(type->base, aggregate->base) || characters);
+}
 
 /**
  * Check every `compose` member of `tag`: its type must be an unqualified struct with a definition, in Cove or in a C

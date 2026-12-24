@@ -68,10 +68,10 @@ std::string str_literal_text(const Expr *literal, bool whole_initializer) {
 }
 
 /**
- * An array or slice, of text `object`, converted to std::slice's `Slice` (spec 7.14): an array as `{ a, sizeof (a) /
- * sizeof (a)[0] }` or `x[a:b]` as `{ x + a, b - a }`, a compound literal unless a whole initializer, in parentheses
- * inside a macro's argument (C23 6.10.5), where a whole initializer is one too; a slice by a union (C23 6.2.5,
- * 6.5.3.4), a comma expression in parentheses, which the union's brace list would take as two items.
+ * An array or slice, of text `object`, converted to std::slice's `Slice` (spec 7.14): an array as `{ a, 4 }`, by
+ * `sizeof` where Cove does not know its length, or `x[a:b]` as `{ x + a, b - a }`, a compound literal unless a whole
+ * initializer, in parentheses inside a macro's argument (C23 6.10.5), where a whole initializer is one too; a slice by
+ * a union (C23 6.2.5, 6.5.3.4), a comma expression in parentheses, as the union's brace list would take two items.
  */
 std::string converted_slice_text(const Expr *expr, const std::string &object, bool whole_initializer) {
     std::string slice = active_instances().spelled_type(expr->sem);
@@ -82,12 +82,17 @@ std::string converted_slice_text(const Expr *expr, const std::string &object, bo
         return slice_union_text(expr->converted_from, expr->sem, value);
     }
 
-    std::string value = "{ " + object + ", sizeof (" + object + ") / sizeof (" + object + ")[0] }";
+    // A length Cove does not know is the C array's own, and 0 for elements of size 0, whose count `sizeof` cannot tell.
+    std::string size = "sizeof (" + object + ")[0]";
+    std::string length = expr->converted_from->length.has_value()
+                             ? std::to_string(*expr->converted_from->length)
+                             : "sizeof (" + object + ") / (" + size + " + !" + size + ")";
+    std::string value = "{ " + object + ", " + length + " }";
 
     // `x[a:b]` on an array with constant bounds keeps its node and its bounds, a missing end the length (spec 7.14).
     if (expr->op == ":") {
         std::string start = "(" + expr_text(expr->rhs) + ")";
-        std::string end = expr->cond != nullptr ? expr_text(expr->cond) : std::to_string(*expr->converted_from->length);
+        std::string end = expr->cond != nullptr ? expr_text(expr->cond) : length;
         value = "{ (" + expr_text(expr->lhs) + ") + " + start + ", (" + end + ") - " + start + " }";
     }
 
@@ -1116,7 +1121,8 @@ std::string declarator_text(const Type *type, const std::string &inner) {
         return declarator_text(type->base, needs_parens ? "(" + text + ")" : text);
     }
     case TypeKind::Array: {
-        std::string size = type->array_size != nullptr ? expr_text(type->array_size) : "";
+        std::string length = type->array_size != nullptr ? expr_text(type->array_size) : "";
+        std::string size = type->computed_length ? "sizeof(" + computed_length_type(length) + ")" : length;
         std::string prefix = (type->array_static ? "static " : "") + qualifiers_text(type->array_quals, Spelling::C);
 
         return declarator_text(type->base, inner + "[" + prefix + size + "]");

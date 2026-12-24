@@ -115,3 +115,38 @@ printf '    for (int i = 0; i < 4; i++) {\n        s += i;\n    }\n#pragma clang
 printf '    for (int i = 0; i < 4; i++) {\n        s += i;\n    }\n    return s - 12;\n}\n' >>source/main.cove
 "$COVE" check --cflag -fopenmp
 "$COVE" run
+
+# The C compiler judges a length a header macro gives where `cove check` cannot (spec 7.1): one that is no constant there
+# is an error of the build, whatever is written around the macro, and never a variable-length array or a wrong length.
+# The deferred copy at `return` stands where the locals hide the header's names, and C divides by 0 for the packed struct.
+cat >rooms.h <<'H'
+static const int k = 5;
+#define K k
+enum { kind = 5 };
+#define KIND kind
+#define DIVIDED(T) (8 / (sizeof(T) - 9) + k)
+H
+
+for room in 'K + 8' 'KIND + 8' 'DIVIDED(Packed) + 20'; do
+    cat >rooms.cove <<COVE
+import c "rooms.h";
+
+struct [[gnu::packed]] Packed { long a; char c; }
+
+int main() {
+    int x = 1;
+    defer { char room[$room]; (void)room; }
+
+    if (x) {
+        int k = 2;
+        int kind = 2;
+        return k - kind;
+    }
+
+    return 0;
+}
+COVE
+
+    fails "rooms.cove:7:" "$COVE" build rooms.cove
+    [[ $stderr == *"fields must have a constant size"* ]]
+done

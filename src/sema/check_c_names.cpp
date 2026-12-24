@@ -136,7 +136,7 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     MacroQuestion question;
     std::string text = standing_declaration(sym, question);
 
-    if (text.empty() || question.untold != nullptr) {
+    if (text.empty() || question.blocking != nullptr) {
         return;
     }
 

@@ -1,6 +1,6 @@
 // Where Cove cannot tell whether an item needs braces, or an item's place depends on what Cove cannot see, the later
 // items pass to C as written, and the first whose meaning depends on its place gets a warning that says why; a vector
-// list's lanes (spec 5.5, 7.11).
+// list's lanes (spec 5.5, 7.11). A macro that expands to a brace list is judged by initializing with it (spec 2.4).
 import std::string { Str };
 import c "half.h";
 
@@ -11,6 +11,7 @@ struct A { int n[sizeof(int)]; Str s; }
 struct H { half h; Str s; }
 struct V3 { float<3> v; int k; }
 struct V4 { In in; float<4> v; }
+struct Anonymous { int a; union { int b; float c; }; }
 struct Box<T> { T v; Str s; }
 
 void places(void) {
@@ -27,17 +28,46 @@ void places(void) {
     A ad = { .n[1] = 1, "lost" };
     Q half_item = { make_half(), 2, "kept" };
     half scalar = { 1 };
-    Q braced = { PAIR_INIT, "lost" };
+    Q braced = { PAIR_INIT, "kept" };
     Q fine_macro = { PAIR_INIT };
+    Q strings = { WORDS_INIT, "lost" };
+    Q pair_and_more = { PAIR_AND_MORE, "lost" };
+    In whole = WORDS_INIT;
+    In two = PAIR_AND_MORE;
+    int numbers[2] = WORDS_INIT;
+    In cast = (In)WORDS_INIT;
+    whole = PAIR_INIT;
+    Anonymous flat = PAIR_INIT;
 }
 
 void zeroed<T>(T t) {
     T zero = { 0 };
     T named = { "lost" };
+    T macro = PAIR_INIT;
     Box<T> kept = { t, "kept" };
     Box<T> unsure = { 1, "lost" };
     (void)zero;
     (void)named;
+    (void)macro;
     (void)kept;
     (void)unsure;
+}
+
+// The cast hides from Cove how C uses the last argument, which C reads as the header's constant.
+constexpr int LIMIT = 70;
+
+void hidden(void) {
+    In misread = FIX(long, 1, LIMIT);
+    In items[1] = { FIX(long, 1, LIMIT) };
+    In known = FIX(long, 1, 5);
+    int number = FIXED(long, 1, LIMIT);
+    (void)misread; (void)items; (void)known; (void)number;
+}
+
+// So with a tag, which C reads as the header's struct.
+struct Tagged { int a; int b; }
+
+void hidden_tag(void) {
+    In size = TAG_SIZE(Tagged);
+    (void)size;
 }
