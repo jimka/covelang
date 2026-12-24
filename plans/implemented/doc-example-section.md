@@ -6,7 +6,7 @@ Every public function of `lib/std` gets an `Example:` section in its doc comment
 
 This plan is the first of a chain. It adds the rule, the checker, and the examples of six pilot modules, so that the user can judge the shape on real text before the rest is written. The pilot is `std::pool`, `std::mem`, `std::fs`, `std::os`, `std::libc::ctype` and `std::posix::wait`: 92 examples.
 
-The examples run. `tools/docs/gen_api.py --examples` already writes each example as a module of one project ([tools/docs/gen_api.py:1456](../tools/docs/gen_api.py#L1456)), and `check_api_examples` already builds that project ([tests/run.sh:864](../tests/run.sh#L864)). This plan makes the project a test build, so an example whose `assert` is wrong fails with its file and line.
+The examples run. `tools/docs/gen_api.py --examples` already writes each example as a module of one project ([tools/docs/gen_api.py:1456](../../tools/docs/gen_api.py#L1456)), and `check_api_examples` already builds that project ([tests/run.sh:864](../../tests/run.sh#L864)). This plan makes the project a test build, so an example whose `assert` is wrong fails with its file and line.
 
 **Budget,** each a hard limit:
 
@@ -38,7 +38,7 @@ Everything below is a plan choice, open to change.
 
 ### The precedent is the `Cost:` section
 
-[plans/implemented/doc-cost-section.md](implemented/doc-cost-section.md) added a required section to the same layout. This plan follows it: the rule in `docs/conventions.md`, the check in `layout_faults`, then std in groups of modules. It differs in one point: a list of finished modules in the checker, `EXAMPLE_MODULES`, makes the section required module by module.[^modules-list]
+[plans/implemented/doc-cost-section.md](doc-cost-section.md) added a required section to the same layout. This plan follows it: the rule in `docs/conventions.md`, the check in `layout_faults`, then std in groups of modules. It differs in one point: a list of finished modules in the checker, `EXAMPLE_MODULES`, makes the section required module by module.[^modules-list]
 
 ### Which declarations need an example
 
@@ -249,20 +249,20 @@ example_65 is the example whose fence opens at lib/std/pool.cove:207
 
 ## Ordered Implementation Steps
 
-1. **The rule.** In [docs/conventions.md](../docs/conventions.md):
-    - [A function's doc comment](../docs/conventions.md#L365): six parts, `Example:` fifth, after `Cost:` and before the notes; the sample comment gets one; the cases table gets rows for a trait's function, a trait impl's function and an example that is not run.
-    - [Modules, types and traits](../docs/conventions.md#L434): a public struct, union, enum or variable of a library has an `Example:`, with what each shows; a typedef may.
-    - [C names](../docs/conventions.md#L481): a function's statement has one, a family's shows one member; the `sin` sample gets one.
-    - [Examples and Markdown](../docs/conventions.md#L523): replace the bullet that says every example is a whole file by the three forms, the two labels, and these rules: results shown with `assert`; aim for at most 12 lines; no network beyond the machine itself, no privilege; remove the files it makes; hold in a container as well as on a desktop.
-    - [Libraries shipped with Cove](../docs/conventions.md#L630): who needs one, what `make test` checks, and the four things it cannot tell.
-    - The page's [`tally.cove`](../docs/conventions.md#L8): an `Example:` on `struct Tally` and on `most`.
+1. **The rule.** In [docs/conventions.md](../../docs/conventions.md):
+    - [A function's doc comment](../../docs/conventions.md#L365): six parts, `Example:` fifth, after `Cost:` and before the notes; the sample comment gets one; the cases table gets rows for a trait's function, a trait impl's function and an example that is not run.
+    - [Modules, types and traits](../../docs/conventions.md#L434): a public struct, union, enum or variable of a library has an `Example:`, with what each shows; a typedef may.
+    - [C names](../../docs/conventions.md#L481): a function's statement has one, a family's shows one member; the `sin` sample gets one.
+    - [Examples and Markdown](../../docs/conventions.md#L523): replace the bullet that says every example is a whole file by the three forms, the two labels, and these rules: results shown with `assert`; aim for at most 12 lines; no network beyond the machine itself, no privilege; remove the files it makes; hold in a container as well as on a desktop.
+    - [Libraries shipped with Cove](../../docs/conventions.md#L630): who needs one, what `make test` checks, and the four things it cannot tell.
+    - The page's [`tally.cove`](../../docs/conventions.md#L8): an `Example:` on `struct Tally` and on `most`.
 
     Check: `make test ONLY='docs/conventions.md'` passes. Compile and run the two `tally` examples by hand in a temporary project.
 2. **The generator's constants and layout.** Change `labelled_paragraphs`, `layout_faults`, `examples` and `part_faults` as above, with a doctest for each new fault. Leave `EXAMPLE_MODULES` empty, `()`, in this step. Check: `python3 -B -m doctest tools/docs/gen_api.py` prints nothing.
 3. **The generator's check.** Add `example_faults` and `example_module` with doctests, and the calls in `doc_faults`. Check: `python3 -B tools/docs/gen_api.py --doc-format build/release/cove` prints no fault, with `PKG_CONFIG_PATH` naming `build/simdutf/lib/pkgconfig`.
 4. **The project.** Rewrite the end of `write_examples`, and update the module docstring's paragraph on `--examples`.
-5. **The check.** Change `check_api_examples` and its comment. Change the comment at [tests/run.sh:86](../tests/run.sh#L86), which says that no generated program is built with ASan: the examples are, and `abort_on_error=1` makes a report end them by `SIGABRT`, which fails the test. Add `Pool::add`'s example first, the one shown above, since `cove test` fails when a project has no test. Check: `make test ONLY='api/examples'` passes.
-6. **The generator's own test.** In [tests/project/test_api_docs.sh](../tests/project/test_api_docs.sh), `step`'s example ([line 108](../tests/project/test_api_docs.sh#L108)) does not open with imports and does not name `step`, so rewrite it as a valid statement example that keeps a `*`, a `<`, an indented line and a blank line. Update the greps at lines 421, 438 and 555 to 558 to match. Then add the cases of [Expected Behaviour](#expected-behaviour) marked "fixture". The required cases need a fixture module in the list: add its name to the copied `gen_api.py` with `sed`.
+5. **The check.** Change `check_api_examples` and its comment. Change the comment at [tests/run.sh:86](../../tests/run.sh#L86), which says that no generated program is built with ASan: the examples are, and `abort_on_error=1` makes a report end them by `SIGABRT`, which fails the test. Add `Pool::add`'s example first, the one shown above, since `cove test` fails when a project has no test. Check: `make test ONLY='api/examples'` passes.
+6. **The generator's own test.** In [tests/project/test_api_docs.sh](../../tests/project/test_api_docs.sh), `step`'s example ([line 108](../../tests/project/test_api_docs.sh#L108)) does not open with imports and does not name `step`, so rewrite it as a valid statement example that keeps a `*`, a `<`, an indented line and a blank line. Update the greps at lines 421, 438 and 555 to 558 to match. Then add the cases of [Expected Behaviour](#expected-behaviour) marked "fixture". The required cases need a fixture module in the list: add its name to the copied `gen_api.py` with `sed`.
 7. **The pilot's examples.** Write each module's examples, then add the module to `EXAMPLE_MODULES`. After each module, run `gen_api.py --doc-format build/release/cove <module>` and `make test ONLY='api/examples'`. Order and counts:
 
     | Module | Functions | Structs, enums, variables | Notes |
@@ -348,7 +348,7 @@ What `--examples` writes and the check reports:
 ## Documentation Impact
 
 - `docs/conventions.md`: step 1.
-- [docs/std/README.md:150](../docs/std/README.md#L150), the "Doc comments" rule: one sentence saying that a public function, type and variable has an example that `make test` runs, linking the conventions. While the chain is unfinished, say which modules have them.
+- [docs/std/README.md:150](../../docs/std/README.md#L150), the "Doc comments" rule: one sentence saying that a public function, type and variable has an example that `make test` runs, linking the conventions. While the chain is unfinished, say which modules have them.
 - `tests/CLAUDE.md`: the paragraph on `api/examples` says that the examples are built; it now says that they are formatted, compiled and run, and how one opts out.
 - `.agents/ssot/code-conventions.md`: the user's decisions of 2026-12-24, with the quotation; the decision that every `Example:` block compiles (line 22) now adds that a function's, type's and variable's runs; the plan choice of a whole file with no wrapping rule (line 50) is replaced by the three forms; the `api/examples` paragraph (line 64) is brought up to date.
 - `.agents/ssot/std-doc-comments.md`, `c-name-docs.md` and `api-reference.md`: one line each, linking `code-conventions.md`. `c-name-docs.md` also records which statements need one.
@@ -364,12 +364,12 @@ What `--examples` writes and the check reports:
 
 ## Critical Files
 
-- [plans/implemented/doc-cost-section.md](implemented/doc-cost-section.md): the precedent.
-- [tools/docs/gen_api.py](../tools/docs/gen_api.py): `labelled_paragraphs`, `layout_faults`, `examples`, `part_faults`, `doc_faults`, `c_doc_faults`, `write_examples`.
-- [tests/run.sh](../tests/run.sh): `check_api_examples`, `report_gen_api_failure`, `STRICT_C`, `API_INPUTS`.
-- [tests/project/test_api_docs.sh](../tests/project/test_api_docs.sh).
-- [docs/conventions.md](../docs/conventions.md), [WRITING.md](../WRITING.md).
-- [docs/build/testing.md](../docs/build/testing.md#testing): how `cove test` judges a test.
+- [plans/implemented/doc-cost-section.md](doc-cost-section.md): the precedent.
+- [tools/docs/gen_api.py](../../tools/docs/gen_api.py): `labelled_paragraphs`, `layout_faults`, `examples`, `part_faults`, `doc_faults`, `c_doc_faults`, `write_examples`.
+- [tests/run.sh](../../tests/run.sh): `check_api_examples`, `report_gen_api_failure`, `STRICT_C`, `API_INPUTS`.
+- [tests/project/test_api_docs.sh](../../tests/project/test_api_docs.sh).
+- [docs/conventions.md](../../docs/conventions.md), [WRITING.md](../../WRITING.md).
+- [docs/build/testing.md](../../docs/build/testing.md#testing): how `cove test` judges a test.
 
 ## Non-Goals
 

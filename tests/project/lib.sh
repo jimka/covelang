@@ -82,3 +82,12 @@ rebuilt() {
 header_cache() {
     echo "$XDG_CACHE_HOME/cove/c-headers"
 }
+
+# Prints `/std/list.cove:<line>: at: assertion failed: i < self._len`, what the index check of `at` in the impl of
+# std::list whose line starts with $1 reports. The line is read from the source, as a doc comment above it moves it;
+# where the source has none, the status is 1.
+at_fails() {
+    awk -v head="$1" 'index($0, head) == 1 { found = 1 } found && /assert\(i < self\._len\)/ {
+        print "/std/list.cove:" NR ": at: assertion failed: i < self._len"; printed = 1; exit } END { exit !printed }' \
+        "$(dirname "$0")/../../lib/std/list.cove"
+}

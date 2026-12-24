@@ -15,6 +15,9 @@ fi
 root=$PWD/api
 mkdir -p "$root/tools/docs" "$root/lib/std"
 cp "$repo/tools/docs/gen_api.py" "$root/tools/docs/"
+# The fixture's declarations have no examples, which its cases are not about.
+sed -i 's/ if required and not blocks else/ if False else/' "$root/tools/docs/gen_api.py"
+grep -qF ' if False else' "$root/tools/docs/gen_api.py"
 gen=("python3" "-B" "$root/tools/docs/gen_api.py")
 
 cat >"$root/lib/std/geo.cove" <<'COVE'
@@ -633,11 +636,18 @@ sed -i -e '/^\[\[doc(LIMIT)/d; s/^\[\[doc(NOT_HERE)/[[doc(NOT_HERE, LIMIT)/' \
 cp bind.cove "$root/lib/std/bind.cove"
 [ -n "$(grep -lF 'NOT_HERE();' examples/source/example_*.cove)" ]
 [ ! -e examples/gnu ]
+# Past PROJECT_EXAMPLES the examples go into projects of their own, which the next run removes when it needs fewer.
+total=$(ls examples/source/example_* | wc -l)
+sed 's/^PROJECT_EXAMPLES: int = .*/PROJECT_EXAMPLES: int = 1/' "$root/tools/docs/gen_api.py" >"$root/tools/docs/one.py"
+"${gen[@]/%gen_api.py/one.py}" --examples "$COVE" examples
+[ "$(ls examples/{,*/}source/example_* | wc -l) $(ls -d examples/*/cove.project | wc -l)" = "$total $((total - 1))" ]
+"${gen[@]}" --examples "$COVE" examples
+[ "$(ls examples | tr '\n' ' ')" = 'cove.project gnu scratch source ' ]
 
-# In a module of EXAMPLE_MODULES each public function, struct, enum and variable, and each doc statement of a function or
-# a function-like macro, needs an example: not a trait impl's function, a static or `_` name, a typedef, a field, an
-# enumerator, or a doc statement of anything else. In any other module, as these two until here, none does.
-sed -i 's|^EXAMPLE_MODULES.*|&\n    "std::bind",\n    "std::geo",|' "$root/tools/docs/gen_api.py"
+# With the rule on again, each public function, struct, enum and variable, and each doc statement of a function or a
+# function-like macro, needs an example: not a trait impl's function, a static or `_` name, a typedef, a field, an
+# enumerator, or a doc statement of anything else.
+cp "$repo/tools/docs/gen_api.py" "$root/tools/docs/"
 out=$("${gen[@]}" --doc-format "$COVE" std::bind std::geo) && false
 needed='twice log_to thrice, log_more SQ Point sum scaled diff twice Box area scale Way Shape Turn Crate size surface'
 [ "$(sed -E 's/^[^ ]* (.*): no Example: section$/\1/' <<<"$out" | tr '\n' ' ')" = "$needed " ] ||

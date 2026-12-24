@@ -8,7 +8,7 @@ depends-on: [doc-examples-groundwork]
 
 Input and output, networking, threads, time, arenas, tests and benchmarks get their examples: 166 of them.
 
-This is a group plan of phase 3. It is carried out as [How a group plan is carried out](implemented/doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
+This is a group plan of phase 3. It is carried out as [How a group plan is carried out](doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
 
 **Budget:** 3,300 lines added under `lib/std`, a hard limit, for 166 examples. The pilot's examples took 17.4 lines each, the three lines around the code included. No line of code changes, and `docs/api/` is generated and not counted.
 
@@ -16,11 +16,11 @@ This is a group plan of phase 3. It is carried out as [How a group plan is carri
 
 ## Architecture Decisions
 
-The precedent is the pilot, [implemented/doc-example-section.md](implemented/doc-example-section.md).
+The precedent is the pilot, [implemented/doc-example-section.md](doc-example-section.md).
 
 ### Sockets stay on the machine
 
-Listen on `127.0.0.1:0` and read the port with `local_address`, as `echo.cove` in [docs/std/net.md](../docs/std/net.md) does. `resolve` gets a numeric host, so it asks no server. IPv6 addresses are only parsed and formatted.
+Listen on `127.0.0.1:0` and read the port with `local_address`, as `echo.cove` in [docs/std/net.md](../../docs/std/net.md) does. `resolve` gets a numeric host, so it asks no server. IPv6 addresses are only parsed and formatted.
 
 ### `std::test` in three forms
 
@@ -130,9 +130,9 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 
 ## Critical Files
 
-- [doc-examples-groundwork.md](implemented/doc-examples-groundwork.md): the common part.
-- [docs/conventions.md](../docs/conventions.md#examples-and-markdown).
-- The pilot: [lib/std/pool.cove](../lib/std/pool.cove), [lib/std/os.cove](../lib/std/os.cove), [lib/std/posix/wait.cove](../lib/std/posix/wait.cove).
+- [doc-examples-groundwork.md](doc-examples-groundwork.md): the common part.
+- [docs/conventions.md](../../docs/conventions.md#examples-and-markdown).
+- The pilot: [lib/std/pool.cove](../../lib/std/pool.cove), [lib/std/os.cove](../../lib/std/os.cove), [lib/std/posix/wait.cove](../../lib/std/posix/wait.cove).
 
 ## Non-Goals
 

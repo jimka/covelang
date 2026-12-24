@@ -23,8 +23,9 @@ internal declaration, and exits 1 when there is one. Each `--cflag FLAG` goes to
 `cove check --index` it runs, so that a doc statement marked `optional` is checked in a build whose flags declare its
 names, as `-D_GNU_SOURCE` does for std::posix's. --doc-dump prints the doc text of each function there, under a
 heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that imports each `Example:` block of
-lib/'s doc comments as a module of its own, which `make test` runs; those of doc statements whose every name the
-default flags hide go into a second project, DIR/gnu, built with -D_GNU_SOURCE, which is absent when there are none.
+lib/'s doc comments as a module of its own, which `make test` runs; those past the first 400 go into further projects,
+DIR/2, DIR/3 and so on, and those of doc statements whose every name the default flags hide into DIR/gnu, built with
+-D_GNU_SOURCE, which is absent when there are none.
 These three read the files of the host's index, and name on stderr each target file of another architecture that they
 do not read. --word-examples writes a project like DIR from the examples of keywords, import line words, attributes and
 builtins, which `cove check --index` prints from src/lex/words.h, and a file DIR/words with a line `<file><TAB><key>`
@@ -81,77 +82,14 @@ NOT_RUN: str = "Example (not run):"
 MAIN: str = "int main() {"
 # The labels of the function layout's sections, in their order.
 ORDER: tuple[str, ...] = (*SECTIONS, COST, EXAMPLE)
-# The modules, without their submodules, whose public declarations need an example, until every module's do.
-EXAMPLE_MODULES: tuple[str, ...] = (
-    "std::bench",
-    "std::bitset",
-    "std::bitset::popcount::portable",
-    "std::cli",
-    "std::deque",
-    "std::error",
-    "std::fmt",
-    "std::fmt::pow10",
-    "std::fs",
-    "std::hash",
-    "std::hash::crc32::portable",
-    "std::heap",
-    "std::io",
-    "std::libc::assert",
-    "std::libc::ctype",
-    "std::libc::io",
-    "std::libc::math",
-    "std::libc::stddef",
-    "std::libc::stdint",
-    "std::libc::stdlib",
-    "std::libc::string",
-    "std::libc::time",
-    "std::libc::varargs",
-    "std::list",
-    "std::map",
-    "std::map::group::portable",
-    "std::math",
-    "std::math::arrays::portable",
-    "std::math::simd::portable",
-    "std::mem",
-    "std::mem::arena",
-    "std::net",
-    "std::ops",
-    "std::ordered",
-    "std::os",
-    "std::path",
-    "std::pool",
-    "std::posix::dirent",
-    "std::posix::fcntl",
-    "std::posix::in",
-    "std::posix::inet",
-    "std::posix::mman",
-    "std::posix::netdb",
-    "std::posix::poll",
-    "std::posix::signal",
-    "std::posix::socket",
-    "std::posix::spawn",
-    "std::posix::stat",
-    "std::posix::unistd",
-    "std::posix::wait",
-    "std::random",
-    "std::set",
-    "std::slice",
-    "std::sort",
-    "std::string",
-    "std::string::search::portable",
-    "std::test",
-    "std::text::ascii",
-    "std::text::simdutf",
-    "std::text::utf8",
-    "std::text::utf8::scan::portable",
-    "std::thread",
-    "std::time",
-)
 # The declarations that no example can show, each as `<module>::<heading>`, and why.
 NO_EXAMPLE: dict[str, str] = {
     "std::posix::in::bindresvport6": "glibc declares it and defines no such function, so a call does not link",
     "std::posix::stat::getumask": "glibc declares it and defines no such function, so a call does not link",
 }
+# How many examples one project of write_examples holds at most: cove's memory grows with them, and a sanitized cove
+# takes 4.6 GB for 1,500 in one project (measured 2026-12-24).
+PROJECT_EXAMPLES: int = 400
 # An item of a section's list: `- `, its label as code spans separated by `, `, then `:`; group 1 holds the spans.
 ITEM: re.Pattern[str] = re.compile(r"^- (`[^`]+`(?:, `[^`]+`)*):")
 # What a function's name line holds before the name besides its return type: attributes and specifiers.
@@ -1586,7 +1524,7 @@ class Reference:
         <name>: <fault>`, by file: each module's, each function's, each trait's and each named struct's, union's and
         enum's, by line, then each doc statement's (c_doc_faults), then each code span of a public one that names an
         internal declaration (internal_faults). A variable is checked as a type is. Any declaration's example is
-        checked, and required of the public ones of EXAMPLE_MODULES that docs/conventions.md names, NO_EXAMPLE's apart.
+        checked, and required of the public ones that docs/conventions.md names, NO_EXAMPLE's apart.
         """
         faults: list[str] = []
 
@@ -1595,8 +1533,6 @@ class Reference:
             kind = "target" if base_of(path) != path else "module"
             faults += [f"{relative}:1: {self.module_of[path]}: {fault}"
                        for fault in part_faults(self.comment_at(path, (1, 1))[0], kind)]
-
-            listed = self.module_of[path] in EXAMPLE_MODULES
 
             for record in self.own_records(path):
                 at = (int(record[2]), int(record[3]))
@@ -1610,7 +1546,7 @@ class Reference:
                     found = part_faults(text, part) if part else []
 
                 entry = self.by_place.get((path, *at))
-                needs = listed and entry is not None and at not in self.files[path].implements \
+                needs = entry is not None and at not in self.files[path].implements \
                     and (is_function(record) or part in ("type", "variable"))
                 name = self.name_at((path, *at), int(record[4]))
                 place = f"{self.module_of[path]}::{entry.heading}" if entry else ""
@@ -1618,7 +1554,7 @@ class Reference:
                 faults += [f"{relative}:{at[0]}: {name}: {fault}" for fault in found]
 
             for at, places, heading in self.c_doc_statements(path):
-                needs = listed and any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places)
+                needs = any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places)
                 found = self.c_doc_faults(path, at, places)
                 found += example_faults(self.comment_at(path, at)[0], re.findall(r"\w+(?=,|$)", heading), False, needs,
                                         f"{self.module_of[path]}::{heading}")
@@ -1705,8 +1641,9 @@ class Reference:
     def write_examples(self, out: Path) -> None:
         """
         Write the project of write_project into `out`, of each example of a doc comment of lib/, by file and line. An
-        example's place is `<file>:<line>`, the comment's file and the fence's line. Those of doc statements whose
-        every name this build hides (`?` in the index) go into a project of their own, `out`/gnu, if there are any.
+        example's place is `<file>:<line>`, the comment's file and the fence's line. Those past PROJECT_EXAMPLES go into
+        projects `out`/2, `out`/3 and so on, and those of doc statements whose every name this build hides (`?` in the
+        index) into one of their own, `out`/gnu, if there are any. An earlier run's projects are removed.
         """
         blocks: dict[bool, list[tuple[str, bool, list[str], bool]]] = {False: [], True: []}  # by whether hidden
 
@@ -1723,8 +1660,11 @@ class Reference:
                 blocks[doc in hidden] += [(f"{where}:{start + at}", runs, *example_module(code, doc in whole))
                                           for at, code, runs in examples(comment_text(lines))]
 
-        write_project(out, blocks[False])
-        shutil.rmtree(out / "gnu", ignore_errors=True)
+        for old in (*(p.parent for p in out.glob("*/cove.project") if p.parent.name.isdigit()), out / "gnu"):
+            shutil.rmtree(old, ignore_errors=True)
+
+        for n in range(0, max(len(blocks[False]), 1), PROJECT_EXAMPLES):
+            write_project(out / str(n // PROJECT_EXAMPLES + 1) if n else out, blocks[False][n:n + PROJECT_EXAMPLES])
 
         if blocks[True]:
             write_project(out / "gnu", blocks[True], ', "-D_GNU_SOURCE"')

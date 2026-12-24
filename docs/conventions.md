@@ -738,13 +738,12 @@ This section is for contributors to `std`, and to the `ext` libraries that
   function or trait function alike.
 - Every public function, struct, union, enum and variable has an `Example:`, and so has each doc statement of a C
   function or function-like macro. A function of a trait impl, a typedef and a doc statement of anything else may have
-  one. A `static` or `_` name, a field and an enumerator need none, nor does a target file. std gets its examples module
-  by module: `EXAMPLE_MODULES` in `tools/docs/gen_api.py` lists the modules that have them all.
+  one. A `static` or `_` name, a field and an enumerator need none, nor does a target file.
 - When the compiler or a C library stands in the way, fix it there or record the limit as a known gap. Do not work
   around it inside the library.
 
 In Cove's repository, `make test` checks the layout of every function, type, trait and module doc comment in `lib/`,
-from the compiler's index. It checks each example with `cove fmt --check`, compiles it as a module of one project, and
+from the compiler's index. It checks each example with `cove fmt --check`, compiles it as a module of a project, and
 runs it under AddressSanitizer and UBSan, in an empty directory that it must leave empty. A module's or a trait's
 example and one labelled `Example (not run):` are compiled only. The examples that hover shows for keywords,
 attributes and builtins (`src/lex/words.h`) have the same forms and get the same checks. Where node is installed, it

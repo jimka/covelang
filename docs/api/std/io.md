@@ -12,8 +12,8 @@ Example:
 ```cove
 import std::io;
 
-io::Error save_note(io::Str text) {
-    io::File *file, io::Error e = io::open_file("note.txt", io::WRITE);
+io::Error save_note(io::Str path, io::Str text) {
+    io::File *file, io::Error e = io::open_file(path, io::WRITE);
 
     if (!e.failed()) {
         file.write_line(text);
