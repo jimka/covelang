@@ -74,7 +74,8 @@ A release build warns where a set's copy gains nothing over the flags' copy ([sp
 7.18](../spec/7-18-copies-per-instruction-set.md)). To read the copies, it keeps each one as a function of its own and
 runs the `llvm-objdump` of clang's LLVM installation over the program (Debian and Ubuntu: `llvm-20`). A stripped
 program, with `-s` in `ldflags`, gives a warning that Cove cannot tell, which `-Werror` makes an error, so strip the
-program after the build instead.
+program after the build instead. The standard library's copies are neither kept nor checked, since the program cannot
+change their markings.
 
 The macro also makes a small program smaller. Asking the processor needs the C compiler's runtime library, whose
 detection of Intel's and AMD's processors adds 5,270 bytes to an x86-64 release build (2026-12-20, clang 20 with GCC
