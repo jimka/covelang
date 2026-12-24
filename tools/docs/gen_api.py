@@ -89,6 +89,8 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::fmt",
     "std::fmt::pow10",
     "std::fs",
+    "std::hash",
+    "std::hash::crc32::portable",
     "std::heap",
     "std::libc::assert",
     "std::libc::ctype",

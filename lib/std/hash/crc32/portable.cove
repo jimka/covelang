@@ -673,6 +673,23 @@ static inline uint32_t step(uint64_t word) {
  * per remaining byte. Otherwise, this module's braid: per 24 bytes three 8-byte loads and 24 table loads in three
  * independent chains, then slice-by-8 for the last block and the tail, one table load per remaining byte. The tables
  * take 16 KiB, read-only.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint32_t };
+ * import std::hash::crc32::portable;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * Str parts[] = { "1234", "56789" };    // a file read in two blocks
+ * uint32_t crc = 0;
+ *
+ * for (int i = 0; i < 2; i++) {
+ *     crc = portable::update(crc, parts[i].data, parts[i].len);
+ * }
+ *
+ * assert(crc == 0xCBF43926);    // the published CRC-32 of "123456789"
+ * ```
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     const unsigned char *p = data;

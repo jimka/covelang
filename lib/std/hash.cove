@@ -77,6 +77,29 @@ trait Hash {
      *
      * Cost:
      * An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what `word` costs.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::hash;
+     * import std::libc::assert;
+     * import std::string { Str, String };
+     *
+     * // The bucket of a key in a table of `buckets`, a power of two: the low bits of its hash.
+     * size_t bucket_of<T: hash::Hash>(const T *key, size_t buckets) {
+     *     return (size_t)key.hash(0) & (buckets - 1);
+     * }
+     *
+     * int main() {
+     *     Str view = "ada";
+     *     String owned, string::Error e = String::from("ada");
+     *     defer owned.free();
+     *     assert(!e.failed());
+     *
+     *     assert(bucket_of(&owned, 64) < 64);
+     *     assert(bucket_of(&owned, 64) == bucket_of(&view, 64));    // a String hashes as its view does
+     * }
+     * ```
      */
     uint64_t hash(uint64_t seed) const;
 }
@@ -106,6 +129,19 @@ static constexpr uint64_t RAPID_LAST = 0xAAAAAAAAAAAAAAAA;    // rapidhash's eig
  *
  * Cost:
  * One 64×64→128-bit multiply and an XOR.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint64_t };
+ * import std::hash;
+ * import std::libc::assert;
+ *
+ * uint64_t product_low = hash::folded_multiply(3, 5);
+ * assert(product_low == 15);    // below 2^64, so the high half is 0
+ *
+ * uint64_t top = (uint64_t)1 << 63;
+ * assert(hash::folded_multiply(top, 2) == 1);    // 2^64: a plain multiply would lose the bit
+ * ```
  */
 inline uint64_t folded_multiply(uint64_t a, uint64_t b) {
     uint128_t product = (uint128_t)a * b;
@@ -126,6 +162,31 @@ inline uint64_t folded_multiply(uint64_t a, uint64_t b) {
  *
  * Cost:
  * Two XORs and a folded multiply.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint32_t, uint64_t };
+ * import std::hash;
+ * import std::libc::assert;
+ *
+ * // A cell of a board, whose two halves fit one word, so its hash is one multiply.
+ * struct Cell {
+ *     uint32_t row;
+ *     uint32_t column;
+ * }
+ *
+ * impl hash::Hash for Cell {
+ *     uint64_t hash(uint64_t seed) const {
+ *         return hash::word((uint64_t)self.row << 32 | self.column, seed);    // 32: the bits of `column`
+ *     }
+ * }
+ *
+ * int main() {
+ *     Cell cell = { 2, 5 };
+ *
+ *     assert(cell.hash(0) == hash::word(0x200000005, 0));
+ * }
+ * ```
  */
 inline uint64_t word(uint64_t x, uint64_t seed) {
     return folded_multiply(x ^ seed ^ FOLD_LOW, FOLD_HIGH);
@@ -426,6 +487,21 @@ uint64_t _rapidhash_long(const void *data, size_t size, uint64_t seed) {
  * Cost:
  * Up to 16 bytes, two multiplies when the seed is a constant, else three, and two loads, or three byte loads under 4
  * bytes; above 16 bytes, a call and one more multiply per 16 bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint64_t };
+ * import std::hash;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * Str source = "int main() {}\n";
+ * uint64_t stored = hash::rapidhash(source.data, source.len, 0);    // kept on disk since the last build
+ *
+ * Str today = "int main() {}\n";
+ * bool unchanged = hash::rapidhash(today.data, today.len, 0) == stored;
+ * assert(unchanged);
+ * ```
  */
 inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
     if (size > 16) {
@@ -700,7 +776,29 @@ impl Hash for String {
     }
 }
 
-/** A SipHash key of 128 bits, its 16 bytes read as two little-endian words, as the reference reads them. */
+/**
+ * A SipHash key of 128 bits, its 16 bytes read as two little-endian words, as the reference reads them.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint64_t };
+ * import std::hash;
+ * import std::libc::assert;
+ * import std::libc::stdlib { abort };
+ * import std::random;
+ *
+ * // One key for the whole run, which no sender of input can know.
+ * hash::SipKey key = {};
+ * random::Error e = random::fill_entropy(&key, sizeof(key));
+ *
+ * if (e.failed()) {
+ *     abort();    // rather than go on with a key of zeros
+ * }
+ *
+ * uint64_t first = hash::siphash13("session=1", 9, key);
+ * assert(hash::siphash13("session=1", 9, key) == first);
+ * ```
+ */
 struct SipKey {
     uint64_t k0;    // the key's bytes 0 to 7, little-endian
     uint64_t k1;    // the key's bytes 8 to 15, little-endian
@@ -816,6 +914,26 @@ static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key,
  *
  * Cost:
  * A call, one SipRound per 8 bytes, then four.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::hash;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * // The shard of a name from a request. The key is secret, so no sender can pick names that all land in one.
+ * size_t shard_of(Str name, hash::SipKey key) {
+ *     return (size_t)(hash::siphash13(name.data, name.len, key) % 16);
+ * }
+ *
+ * int main() {
+ *     hash::SipKey key = { 0x0706050403020100, 0x0F0E0D0C0B0A0908 };    // for a test; a server draws its own
+ *
+ *     assert(shard_of("ada", key) < 16);
+ *     assert(shard_of("ada", key) == shard_of("ada", key));
+ * }
+ * ```
  */
 uint64_t siphash13(const void *data, size_t size, SipKey key) {
     return siphash_rounds(data, size, key, 1, 3);    // SipHash-1-3: one round per word, three to finish
