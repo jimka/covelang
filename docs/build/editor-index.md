@@ -37,6 +37,8 @@ Each line of a name holds twelve fields, separated by tabs:
 | a function or method, otherwise | `address` | `f` in `int (*g)(int) = f;` |
 | otherwise | `read` | `x` in `return x;` |
 
+The arguments of a call whose function nothing declares, as `n` in `helper(n)`, have `use` lines as any other call's.
+
 The index spells a type as cove's messages do, `struct Point`, `int (int)`, `struct Pair<int>`, with one difference. In an instance's spelling, the generic and each struct, union or enum among its arguments that a module declares get that module's path, as its `module` line names it. They get it where another struct, union or enum of the program has the same keyword and name. That other one may be a module's, std's included, or a C tag of the headers the program reads. With `struct P` in modules `a` and `b`, `Box<a::P>` is `struct Box<struct a::P>`; a `struct Q` no other module has keeps `struct Box<struct Q>`; with `struct Wrap<T>` in both, `a::Wrap<int>` is `struct a::Wrap<int>`. A struct outside an instance keeps its short spelling, `struct P`, and diagnostics keep the short spelling everywhere.
 
 The `container` of an impl's functions, the `alias` lines and `cove query`'s answers spell an instance with every module path instead, the same in every build, as `struct box::Box<struct b::Q>` where the detail has `struct Box<struct Q>`. The program is the one the check loads, so the test build's index (`--tests`) and a single file's can spell a type otherwise than the project's check.
