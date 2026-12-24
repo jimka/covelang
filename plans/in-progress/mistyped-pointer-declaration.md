@@ -90,6 +90,17 @@ Spec 2.4 states how such a statement is read. `ARCHITECTURE.md` describes it in 
 - A cast `(Ndoe *)p` and a declaration in the condition of an `if`, which Cove does not have.
 - A prototype in a body, `Ndoe *make(int x);`.
 
+## Implementation Notes
+
+The first audit found two ways in which the plan's rule took an expression for a declaration. Both were fixed in `Parser::at_pointer_declarator`, without adding lines.
+
+- **A `*` on a later line.** The plan reads every `T *name =` as a declaration. A name without its `;`, `tota`, followed by the line `*out = total;`, then became a declaration of `out`, and the misspelled `tota` was not reported. A `*` on a later line than `T` now makes the statement a product, as before the branch. The rule restored: a token on a later line may start a new statement, which `expect_semicolon` reads by too. Only `at_declaration_start` calls the function.
+- **Only a declarator's own form counts.** The plan let any array sizes and parameter lists follow the name, so `cuont * (n3);`, `cuont * n3[1](2);` and `foo(*zz)(3);` gave syntax errors. Parentheses directly around the name, a call after an index and, before `;` or `,`, parameters that do not start with a type now make the statement an expression. `cuont * n3[count + 1];` with both names undeclared still reads as an array's declaration, since it has that form.
+
+`m::Pont *p` is tested in `test_index.sh`, not in `undeclared_types`, as an unknown module or module member stops the check before the other names are reported.
+
+---
+
 ## Notes
 
 [^reporter]: Dropping the findings in `src/sema/names.cpp` instead would leave `node` undeclared, so each later use would need the same exception, and the C type of `node` would be the product's.
