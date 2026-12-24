@@ -596,7 +596,7 @@ alike.
     at 0 to 40, from `as_str()`'s branch on the layout and the length classes, both mispredicted in a sort. Its masked
     first read needs neither.
 
-**Coordinator's note (2026-12-23), pending the user's answer:** drafting found that `Str::compare` by words makes `sort<Str>` of 3-to-14-byte keys 1.35 to 1.5 times slower, which the research had not timed. Until the user answers, the implementation leaves out the word compare: step 3, the first test of step 7, the matching doc lines of step 8 and the `Str::compare` part of step 10's ssot sentence. The user is asked whether to keep it; if kept, those parts are added back as written.
+**Coordinator's note (2026-12-23), since decided by the user: `Str::compare` keeps `memcmp` (2026-12-23).** drafting found that `Str::compare` by words makes `sort<Str>` of 3-to-14-byte keys 1.35 to 1.5 times slower, which the research had not timed. Until the user answers, the implementation leaves out the word compare: step 3, the first test of step 7, the matching doc lines of step 8 and the `Str::compare` part of step 10's ssot sentence. The user is asked whether to keep it; if kept, those parts are added back as written.
 
 ---
 
@@ -608,7 +608,7 @@ alike.
   it (`docs/std/ordered.md`'s "one `memcmp`" sentence stays as it is, and `docs/std/string.md`'s bullet covers the
   hash alone) and the `Str::compare` part of step 10's ssot sentence are not written; `.agents/ssot/strings.md`
   records the decision. `_bytes()` stays as planned: it serves `String::compare` and `String::hash` both.
-- **Also left out with the word compare, my choice pending the user's review:** step 7's guard-page test,
+- **Also left out with the word compare, my choice, accepted by the user (2026-12-23):** step 7's guard-page test,
   `compare_reads_no_byte_past_either_view`, and step 9's `sorts_10000_identifier_views`, which existed to pin the word
   compare's reads and time its sort; with `memcmp` kept, neither measures or checks anything this branch changes.
   Before they were removed, the bench gave `sort<Str>` 380 µs against `qsort`'s 1,259 on 10,000 identifiers of 3 to

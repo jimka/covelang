@@ -587,7 +587,7 @@ Write every change by `WRITING.md`; the spec states the rule, the others link to
 
 [^static-path]: `S<A>::f`, `Self::f` and a typedef's `T::f` carry their struct's arguments in `NamePath::head_type_arg_types`, which `Instances::name_text` ([src/backend/instances.cpp:178](src/backend/instances.cpp#L178)) and `adapter` in `src/backend/mocks.cpp` read as the copy's impl arguments. Storing the full list there keeps one list for checker, backend and mocks. Computing it from the instance through `impl_arguments` keeps the one answer; the written arguments only make the instance.
 
-**Coordinator's note (2026-12-23):** questions 2 to 5 are decided as recommended, pending the user's review (copy names spell the decided arguments; trait impls may take bound-decided parameters; an instance that cannot decide an impl's extra parameter cannot call any of its functions; families keep one parameter). Question 1 is plan 3's to answer and is put to the user; it does not change this plan, whose rule for a type parameter without such a bound is the use error.
+**Coordinator's note (2026-12-23):** questions 2 to 5 are decided as recommended, accepted by the user (2026-12-23) (copy names spell the decided arguments; trait impls may take bound-decided parameters; an instance that cannot decide an impl's extra parameter cannot call any of its functions; families keep one parameter). Question 1 is plan 3's to answer and is put to the user; it does not change this plan, whose rule for a type parameter without such a bound is the use error.
 
 ## Implementation Notes
 
