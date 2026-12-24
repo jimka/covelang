@@ -2123,6 +2123,128 @@ assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(naviga
     'real takes its address: calls through that pointer are not followed [32:21]',
     'p calls through this pointer: the functions it points to are not followed [34:12]']);
 assert.strictEqual(navigators.calls.prepareCallHierarchy(...hierAt(28, 20)).name, 'real');
+// The calls Cove makes where no name is written, against a real index: the call hierarchy follows them, each with a
+// detail that says so, a call on a `T` or a `K` through its trait's function, incoming calls kept to the file's; no
+// name feature acts on their places, so hover and definition there give what a record there gives, none at an
+// operator, and rename and highlights leave them out, while references list them.
+const madeDir = `${process.cwd()}/made`;
+fs.mkdirSync(`${madeDir}/source`, { recursive: true });
+fs.writeFileSync(`${madeDir}/cove.project`, '[project]\nname = "made"\n');
+const madeFile = `${madeDir}/source/main.cove`;
+fs.writeFileSync(madeFile, `import std::string { Str, String };
+import std::map { Map };
+import std::slice { Slice };
+import std::ops;
+import std::hash;
+
+struct Money {
+    int cents;
+}
+
+impl ops::Eq for Money {
+    bool equals(const Money *other) const {
+        return self.cents == other.cents;
+    }
+}
+
+impl ops::Ord for Money {
+    int compare(const Money *other) const {
+        return self.cents - other.cents;
+    }
+}
+
+impl ops::Add for Money {
+    Money add(const Money *other) const {
+        return (Money){ self.cents + other.cents };
+    }
+}
+
+size_t count(Str s) {
+    return s.len;
+}
+
+bool has<K: hash::Hash + ops::Eq + ops::Key<Str>>(const Map<K, int> *m, const K *k) {
+    return m.get(*k) != nullptr;
+}
+
+int same<T: ops::Eq>(const T *a, const T *b) {
+    return *a == *b;
+}
+
+int strings(const String *name) {
+    size_t n = count(*name);
+    int eq = *name == "x";
+    Map<String, int> m = {};
+    const int *got = m.get(*name);
+
+    return (int)n + eq + (got != nullptr) + has(&m, name);
+}
+
+int slices() {
+    int a[3] = { 1, 2, 3 };
+    Slice<int> s = a;
+    Slice<int> part = s[1:2];
+    Slice<int> rest = s[1:];
+
+    return s[0] + (int)part.len + (int)rest.len;
+}
+
+int money() {
+    Money x = { 1 };
+    Money y = x + x;
+
+    return (x == y) + (x < y) + x.equals(&y) + same(&x, &y);
+}
+
+int main() {
+    String name = {};
+
+    return strings(&name) + slices() + money();
+}
+`);
+const madeStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+madeStore.update(checkTarget(madeFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: madeDir }).toString());
+const madeAt = (line, column) => [{ uri: { fsPath: madeFile }, getText: () => fs.readFileSync(madeFile, 'utf8') },
+    { line: line - 1, character: column - 1 }];
+const MADE = 'calls where no name is written: an operator, a subscript or a conversion';
+const madeIn = (line, column) => navigators.calls.provideCallHierarchyIncomingCalls(
+    navigators.calls.prepareCallHierarchy(...madeAt(line, column))).filter(c => c.from.uri.fsPath === madeFile)
+    .map(c => `${calls(c.from)} [${c.fromRanges.map(r => navPlace(c.from.uri, r)).join(', ')}] ${c.from.detail}`).sort();
+const madeOut = (line, column) => navigators.calls.provideCallHierarchyOutgoingCalls(
+    navigators.calls.prepareCallHierarchy(...madeAt(line, column))).map(c => `${c.to.name} [${ranged(c.fromRanges)}]`)
+    .sort();
+assert.deepStrictEqual(madeIn(24, 11), [`money main 59:5 [main 61:17] ${MADE}`]);
+assert.deepStrictEqual(madeIn(18, 9), [`money main 59:5 [main 63:26] ${MADE}`]);
+assert.deepStrictEqual(madeIn(12, 10), [`money main 59:5 [main 63:15] ${MADE}`, 'money main 59:5 [main 63:35] int (void)',
+    "same main 37:5 [main 38:15] calls through trait 'Eq', which may call another impl"]);
+assert.deepStrictEqual(madeOut(41, 5), ['as_str [42:21, 43:20]', 'count [42:16]', 'equals [43:20]', 'get [45:24]',
+    'has [47:45]', 'key [45:27]']);
+assert.deepStrictEqual(madeOut(50, 5), ['at [56:13]', 'slice [53:24]', 'slice_from [54:24]']);
+assert.deepStrictEqual(madeOut(59, 5), ['add [61:17]', 'compare [63:26]', 'equals [63:15]', 'equals [63:35]',
+    'same [63:48]']);
+assert.deepStrictEqual(madeOut(33, 6), ['get [34:14]', 'key [34:17]']);
+assert.deepStrictEqual(madeOut(37, 5), ['equals [38:15]']);
+// At an operator no record stands; at the `(` of `count(*name)` and the `[` of `s[0]` the name before ends, as a
+// position just after a name is on it, so hover and definition give `count`'s and `s`'s.
+const madeTo = (line, column) => {
+    const location = definer.provideDefinition(...madeAt(line, column));
+    return location && navPlace(location.uri, location.range);
+};
+const operators = [[63, 15], [61, 17], [43, 20]];
+assert.deepStrictEqual(operators.map(at => [hoverer.provideHover(...madeAt(...at)), madeTo(...at)]),
+    operators.map(() => [null, null]));
+assert.deepStrictEqual([madeTo(42, 21), madeTo(56, 13)], ['main 29:8', 'main 52:16']);
+assert.strictEqual(navigators.calls.prepareCallHierarchy(...madeAt(63, 15)), null);
+assert.deepStrictEqual(referencer.provideReferences(...madeAt(12, 10), { includeDeclaration: false })
+    .filter(l => l.uri.fsPath === madeFile).map(l => navPlace(l.uri, l.range)).sort(),
+    ['main 38:15', 'main 43:20', 'main 63:15', 'main 63:35']);
+assert.deepStrictEqual(navigators.highlights.provideDocumentHighlights(...madeAt(12, 10))
+    .map(h => `${h.range.start.line + 1}:${h.range.start.character + 1}`).sort(), ['12:10', '63:35']);
+const { renameEdits } = require(`${process.env.EXT}/rename.js`);
+const madeIndexes = require(`${process.env.EXT}/index.js`);
+assert.deepStrictEqual(renameEdits([...madeIndexes.indexes.values()], madeIndexes.recordAt(...madeAt(12, 10)), 'equals',
+    checkTarget(madeFile)).map(e => `${e.line + 1}:${e.start + 1}`).sort(), ['12:10', '63:35']);
 // Hover shows a declaration's lines from its first to its signature's last, `static int` above the name included;
 // a function-like macro's call its type, or why Cove cannot tell it.
 const hierHover = (line, column) => hoverer.provideHover(...hierAt(line, column)).contents.value;

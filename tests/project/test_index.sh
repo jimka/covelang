@@ -2507,3 +2507,100 @@ printf '\nint broken() {\n    return nosuchthing;\n}\n' >>settled/main.cove
 out=$(cd settled && index main.cove 2>/dev/null || true)
 if grep -qE '^use\|main.cove\|(178\|24|160\|11|162\|10)\|' <<<"$out"; then exit 1; fi
 grep -qxF 'use|main.cove|145|11|5|macro|./names.h|3|9||macro|' <<<"$out"
+
+# A call Cove makes where no name is written (docs/build/editor-index.md, The editor index): a `made` line at the token
+# that stands for it, the call's `(` for an argument's view or key form, the operator for a comparison's view and for
+# an operator of std::ops on a struct or a `T`, the `[` of `s[i]` and `x[a:b]`, to the function it calls, or on a `K`
+# or `T` its trait's; two calls at one `==` are two lines; and no `use` record at the `[`. A target in std is written
+# `std/<file>`, its place left out; std's own lines are left out.
+mkdir -p made
+cat >made/made.cove <<'COVE'
+import std::string { Str, String };
+import std::map { Map };
+import std::slice { Slice };
+import std::ops;
+import std::hash;
+
+struct Money {
+    int cents;
+}
+
+impl ops::Eq for Money {
+    bool equals(const Money *other) const {
+        return self.cents == other.cents;
+    }
+}
+
+impl ops::Ord for Money {
+    int compare(const Money *other) const {
+        return self.cents - other.cents;
+    }
+}
+
+impl ops::Add for Money {
+    Money add(const Money *other) const {
+        return (Money){ self.cents + other.cents };
+    }
+}
+
+size_t count(Str s) {
+    return s.len;
+}
+
+bool has<K: hash::Hash + ops::Eq + ops::Key<Str>>(const Map<K, int> *m, const K *k) {
+    return m.get(*k) != nullptr;
+}
+
+int same<T: ops::Eq>(const T *a, const T *b) {
+    return *a == *b;
+}
+
+int strings(const String *name) {
+    size_t n = count(*name);
+    int eq = *name == "x";
+    Map<String, int> m = {};
+    const int *got = m.get(*name);
+
+    return (int)n + eq + (got != nullptr) + has(&m, name);
+}
+
+int slices() {
+    int a[3] = { 1, 2, 3 };
+    Slice<int> s = a;
+    Slice<int> part = s[1:2];
+    Slice<int> rest = s[1:];
+
+    return s[0] + (int)part.len + (int)rest.len;
+}
+
+int money() {
+    Money x = { 1 };
+    Money y = x + x;
+
+    return (x == y) + (x < y) + x.equals(&y) + same(&x, &y);
+}
+
+int main() {
+    String name = {};
+
+    return strings(&name) + slices() + money();
+}
+COVE
+out=$(cd made && "$COVE" check --index made.cove | tr '\t' '|')
+[ "$(grep '^made|made.cove|' <<<"$out" | sed -E 's#\|[^|]*/std/([a-z_/]+)\.cove\|[0-9]+\|[0-9]+\|#|std/\1|#' | LC_ALL=C sort)" == \
+    "$(LC_ALL=C sort <<'INDEX'
+made|made.cove|42|21|1|std/string|as_str
+made|made.cove|43|20|2|std/string|as_str
+made|made.cove|43|20|2|std/string|equals
+made|made.cove|45|27|1|std/string|key
+made|made.cove|34|17|1|std/ops|key
+made|made.cove|56|13|1|std/slice|at
+made|made.cove|53|24|1|std/slice|slice
+made|made.cove|54|24|1|std/slice|slice_from
+made|made.cove|61|17|1|made.cove|24|11|add
+made|made.cove|63|15|2|made.cove|12|10|equals
+made|made.cove|63|26|1|made.cove|18|9|compare
+made|made.cove|38|15|2|std/ops|equals
+INDEX
+)" ]
+lacks -q '^use|made.cove|56|13|' <<<"$out"

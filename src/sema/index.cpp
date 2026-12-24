@@ -1764,6 +1764,8 @@ private:
                 path(expr.name, expr.sem, false);
             } else if (expr.kind == ExprKind::Member) {
                 field(expr.member, expr.field);
+            } else if (expr.kind == ExprKind::Binary && expr.bound_trait != nullptr) {
+                operator_call(expr);
             }
 
             for (const ArgName &named : expr.arg_names) {
@@ -2066,7 +2068,8 @@ private:
 
     /**
      * The function a call calls through `x.m()` or `Tr::m(p)`, with its type as the call has it, or the trait function
-     * a bound's method call calls, whose type is not known.
+     * a bound's method call calls, whose type is not known: a `use` record where the name is written, a `made` line
+     * where the checker made the callee, a view, `s[i]` or `x[a:b]` (spec 7.7, 7.14, 8.8).
      */
     void callee(const Expr &call, const Expr &function) {
         const TraitDecl *bound = call.bound_trait != nullptr ? call.bound_trait->trait_def : nullptr;
@@ -2074,15 +2077,14 @@ private:
         bool object_like = bare.kind == ExprKind::Name && bare.name.c_decl != nullptr &&
                            bare.name.c_decl->kind == CKind::Macro && !bare.name.c_decl->function_like;
 
-        if (function.kind == ExprKind::Member && call.method != nullptr) {
-            // `s[i]` calls `at` at its `[`, where the name is not spelled (spec 7.14).
-            Ident bracket{"[", function.member.loc};
-            record("use", spells(function.member) ? function.member : bracket, "method",
-                   target_of(call.method->loc), described(function.sem));
-        } else if (function.kind == ExprKind::Member && bound != nullptr) {
-            const Decl *declared = find_trait_function(*bound, function.member.name);
-            record("use", function.member, "method", target_of(declared != nullptr ? declared->name.loc : Loc{}),
-                   described(function.sem));
+        if (function.kind == ExprKind::Member && (call.method != nullptr || bound != nullptr)) {
+            std::string to = called_target(call.method, call.bound_trait, function.member.name);
+
+            if (function.made) {
+                made_line(function.member.loc, to, function.member.name);
+            } else {
+                record("use", function.member, "method", to, described(function.sem));
+            }
         } else if (function.kind == ExprKind::Name && call.method != nullptr) {
             qualifiers(function.name);
             const Ident &last = function.name.segments.back();
@@ -2112,6 +2114,44 @@ private:
         if (type != nullptr && type->kind == SemKind::Unknown && !type->reason.empty()) {
             _sorted.push_back("untyped\t" + target_of(name.loc) + '\t' + type->reason + '\n');
         }
+    }
+
+    /**
+     * The target of a call of `function`, else of `trait`'s function `name`, as a bound's call or an operator on a `T`
+     * calls it (spec 8.7, 8.8); NO_TARGET for neither.
+     */
+    std::string called_target(const Symbol *function, const Symbol *trait, const std::string &name) const {
+        const Decl *declared =
+            function == nullptr && trait != nullptr ? find_trait_function(*trait->trait_def, name) : nullptr;
+
+        return function != nullptr   ? target_of(function->loc)
+               : declared != nullptr ? target_of(declared->name.loc)
+                                     : NO_TARGET;
+    }
+
+    /**
+     * Keep a `made` line for a call the checker makes where no name is written (spec 7.7, 7.14, 8.8): at `at`, the
+     * token that stands for it, the operator, the subscript's `[` or the call's `(`, with that token's length, to `to`,
+     * the function's declaration, named `name`. None for NO_TARGET or a place outside the module's file.
+     */
+    void made_line(const Loc &at, const std::string &to, const std::string &name) {
+        const std::vector<Token> &tokens = _module->tokens;
+        auto token = std::ranges::lower_bound(tokens, at.offset, {}, [](const Token &t) { return t.loc.offset; });
+
+        if (to == NO_TARGET || at.file != _module->file.get() || token == tokens.end() ||
+            token->loc.offset != at.offset) {
+            return;
+        }
+
+        _sorted.push_back("made\t" + target_of(at) + '\t' + std::to_string(token->text.size()) + '\t' + to + '\t' +
+                          name + '\n');
+    }
+
+    /** The `made` line of an operator of std::ops, which calls its impl's function, on a `T` its trait's (spec 8.8). */
+    void operator_call(const Expr &op) {
+        std::string method(find_operator(op.op)->method);
+        const Symbol *function = trait_function(_program.impls, op.receiver_type, *op.bound_trait, method);
+        made_line(op.loc, called_target(function, op.bound_trait, method), method);
     }
 
     /** A function-like macro's name at its call, with the call's type as its detail and on a `macrocall` line. */

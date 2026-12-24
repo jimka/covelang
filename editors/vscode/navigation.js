@@ -37,6 +37,9 @@ const UNFOLLOWED = {
     expansion: 'a macro: the calls in its expansion are not followed',
 };
 
+/** What the call hierarchy says of a call Cove makes where no name is written, so that no reader looks for the name. */
+const MADE = 'calls where no name is written: an operator, a subscript or a conversion';
+
 /** How a highlight shows each access: a write as a write, a read and a call as reads, anything else as text. */
 const HIGHLIGHTS = { write: 'Write', read: 'Read', call: 'Read' };
 
@@ -238,8 +241,8 @@ function called(index, file, r) {
  * The uses of the item's function, by the function that makes them and by how (UNFOLLOWED): each call, taken address
  * and macro argument naming the function or its trait's function, or any of its group for a trait's function, and
  * each such use of a macro that designates the function in any index (called); a call of the trait's function from an
- * impl function's hierarchy says it may call another impl; a use outside every function body under an item for its
- * file, its detail prefixed by `file scope: `.
+ * impl function's hierarchy says it may call another impl; a call Cove makes where no name is written says so (MADE);
+ * a use outside every function body under an item for its file, its detail prefixed by `file scope: `.
  */
 function incoming(item) {
     const now = currentPlaces();
@@ -262,8 +265,8 @@ function incoming(item) {
         }
     }
 
-    for (const { index, file, record, location } of [...recordsOf(item.index, item.target, now, { narrow: true }),
-        ...throughMacros.values()]) {
+    for (const { index, file, record, location } of [...recordsOf(item.index, item.target, now, { narrow: true,
+        made: true }), ...throughMacros.values()]) {
         const holding = b => FUNCTION_BLOCKS.has(b.kind) && holds(b, record);
         const used = record.role === 'use' && ['call', 'address', 'macro'].includes(record.access);
         const block = used && index.blocks.get(file)?.find(holding);
@@ -271,7 +274,7 @@ function incoming(item) {
         const to = now(index, record.target);
         const viaTrait = record.access === 'call' && to && placeKey(to) !== placeKey(here) && placeKey(to) === trait;
         const how = viaTrait ? `calls through trait '${traitOf(index, record.target)}', which may call another impl`
-            : UNFOLLOWED[record.access] ?? '';
+            : record.made ? MADE : UNFOLLOWED[record.access] ?? '';
 
         if (used && caller?.target) {
             grouped(calls, itemOf(index, file, caller, undefined, how || caller.detail), location.range, how);
@@ -303,7 +306,8 @@ function fileItem(file, detail) {
  * through a macro that designates it (called), through a pointer a variable, parameter or field holds, or of any other
  * macro, the last two with what they cannot follow (UNFOLLOWED); and by callee and how, each function, method or value
  * that can be called by its type (a `callable` line) whose address it takes, that it passes to a macro or whose value
- * it reads, with what that use cannot follow.
+ * it reads, with what that use cannot follow; and by callee and how, each call Cove makes where no name is written,
+ * which says so (MADE).
  */
 function outgoing(item) {
     const now = currentPlaces();
@@ -314,18 +318,21 @@ function outgoing(item) {
     const passed = r => ['address', 'macro', 'read'].includes(r.access) && callable(r);
     const inside = r => r.role === 'use' && r.target && (r.access === 'call' || passed(r)) && holds(body.block, r);
 
-    const records = body ? body.index.get(body.file).records.map(u => called(body.index, body.file, u)) : [];
+    const entry = body?.index.get(body.file);
+    const records = body ? [...entry.records.map(u => called(body.index, body.file, u)), ...entry.made] : [];
 
     for (const r of records.filter(inside)) {
         const at = now(body.index, { file: body.file, line: r.line }); // none on a line edited since the check
         const kind = CALLABLE.has(r.kind) ? undefined : 'Variable';
-        const shown = r.access !== 'call' ? [kind, UNFOLLOWED[r.access]] : CALLABLE.has(r.kind) ? [undefined, r.detail]
-            : r.kind === 'macro' && !callable(r) ? ['Constant', UNFOLLOWED.expansion]
-                : POINTERS.has(r.kind) || r.kind === 'macro' ? ['Variable', UNFOLLOWED.pointer] : null;
+        const shown = r.made ? [undefined, MADE] : r.access !== 'call' ? [kind, UNFOLLOWED[r.access]]
+            : CALLABLE.has(r.kind) ? [undefined, r.detail]
+                : r.kind === 'macro' && !callable(r) ? ['Constant', UNFOLLOWED.expansion]
+                    : POINTERS.has(r.kind) || r.kind === 'macro' ? ['Variable', UNFOLLOWED.pointer] : null;
 
         if (at && shown) {
             const range = new vscode.Range(at.line, r.start, at.line, r.end);
-            grouped(calls, itemOf(body.index, body.file, r, ...shown), range, r.access === 'call' ? '' : r.access);
+            const how = r.made ? 'made' : r.access === 'call' ? '' : r.access;
+            grouped(calls, itemOf(body.index, body.file, r, ...shown), range, how);
         }
     }
 
