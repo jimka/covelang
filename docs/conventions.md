@@ -383,7 +383,8 @@ return path.append(".txt");
 - A doc comment is a `/** … */` block directly above the declaration. A field, an enumerator or a one-line declaration
   in a group, such as a typedef, takes a `//` comment at the end of its line instead, when one line says enough. The
   editor shows the comment on hover and in completion
-  ([editors](editors/checking-and-navigation.md#navigation-hover-and-colours)).
+  ([editors](editors/checking-and-navigation.md#navigation-hover-and-colours)), and writes the layout of a missing one
+  ([Adding a doc comment](editors/refactoring.md#adding-a-doc-comment)).
 - Notes on how a declaration is built go in `//` comments inside its body, or above its doc comment when it has no
   body.
 

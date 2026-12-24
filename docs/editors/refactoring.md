@@ -314,3 +314,40 @@ The action is not offered when no case is missing or the `switch` has a `default
 - a local variable or parameter of the file has the name of a missing enumerator;
 - an `#if` inside the `switch` makes the build skip lines, which may hold a case for another build;
 - the `switch` has a `defer` directly in its body, which no later case may jump past ([spec 7.12](../spec/7-12-deferred-statements.md)).
+
+## Adding a doc comment
+
+With the cursor on the name of a declaration that has no doc comment, **Add a doc comment** in the light bulb or Ctrl+. writes the comment's layout above it. The texts are yours to write. On `find` here:
+
+```cove
+static (size_t, const char *) find(Str text, const char *format, ...args) {
+```
+
+it adds:
+
+```cove
+/**
+ *
+ *
+ * Parameters:
+ * - `text`:
+ * - `format`:
+ * - `...args`:
+ *
+ * Returns:
+ * - `size_t`:
+ * - `const char *`:
+ */
+```
+
+The first empty line is for the description. The layout is the one the [code conventions](../conventions.md#doc-comments) describe: a parameter by its name, a result by its type, and no section without items. `self` is never listed. There is no `Cost:`, which only a library's functions must have. A type, a trait, a variable or a constant gets the comment with one empty line.
+
+Any comment that hover shows for the declaration counts as its doc comment. The action is not offered on:
+
+- a function of a trait impl, whose doc comment is its trait's;
+- a `[[test]]` or `[[bench]]` function, whose name says what it tests;
+- a field or an enumerator, which take a `//` comment at the end of the line;
+- a function with an unnamed parameter;
+- a function whose result's type stands on both sides of its name, such as `int (*pick(int n))(int);`;
+- a typedef or variable of a function or function pointer type;
+- a declaration that does not start its line.
