@@ -6,7 +6,7 @@
 # Runs the compiler test suite: tests/run.sh path/to/cove
 #
 #   tests/run/<name>/     a program; `cove run` on main.cove must print expected.txt
-#   tests/errors/<name>/  an invalid program; `cove emit` on main.cove must fail, not by a signal, with the text in `expect` on stderr
+#   tests/errors/<name>/  an invalid program; `cove emit` on main.cove, under MEMORY_CAP_KB, must fail, not by a signal, with the text in `expect` on stderr
 #   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error, never by a signal
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/format/<name>/  `cove fmt` must turn main.cove into expected.cove, printing exactly the diagnostic lines of an
@@ -105,9 +105,14 @@ if ASAN_OPTIONS=help=1 "$COVE" help 2>&1 >/dev/null | grep -q '^Available flags 
     # Measured on 2026-12-21, a sanitized cove takes 0.6 GB for an empty program and 1.5 GB for std's tests, a release
     # one 90 MB and 770 MB; the peaks leave room for the C compiler.
     declare -A PEAK_MB=([heavy]=1500 [light]=700)
+    # The virtual memory a check's cove may take, in KB, so a check whose memory runs away fails in seconds: 1 GiB,
+    # where a release cove takes under 400 MB on every tests/errors row (measured 2026-12-24); none for a sanitized
+    # cove, whose AddressSanitizer reserves terabytes of virtual memory.
+    export MEMORY_CAP_KB=
 else
     kind="without sanitizers"
     declare -A PEAK_MB=([heavy]=1000 [light]=300)
+    export MEMORY_CAP_KB=1048576
 fi
 
 # The memory checks may take: MemAvailable less a 5 GB reserve, as the guard that runs full runs on the development
@@ -568,11 +573,15 @@ check_run() {
     fi
 }
 
-# An invalid program of tests/errors: `cove emit` must fail, not by a signal, with the text in its expect file. $1 is
-# its directory.
+# An invalid program of tests/errors: `cove emit`, under MEMORY_CAP_KB and writing no core file, as one that runs out
+# of memory aborts, must fail, not by a signal, with the text in its expect file. $1 is its directory.
 check_error() {
     local dir=$1 status
-    "$COVE" emit "$dir/main.cove" -d "$work/out" >/dev/null 2>"$work/stderr"
+    (
+        ulimit -Sc 0
+        [ -z "$MEMORY_CAP_KB" ] || ulimit -Sv "$MEMORY_CAP_KB"
+        exec "$COVE" emit "$dir/main.cove" -d "$work/out"
+    ) >/dev/null 2>"$work/stderr"
     status=$?
 
     if [ $status -ne 0 ] && [ $status -lt $FIRST_SIGNAL_STATUS ] &&

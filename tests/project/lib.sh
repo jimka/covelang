@@ -26,6 +26,16 @@ fails() {
     fi
 }
 
+# capped CMD...: run CMD under tests/run.sh's memory cap (MEMORY_CAP_KB, none when unset or empty), so a command
+# whose memory runs away fails in seconds, and with no core file, as such a command aborts.
+capped() {
+    (
+        ulimit -Sc 0
+        [ -z "${MEMORY_CAP_KB:-}" ] || ulimit -Sv "$MEMORY_CAP_KB"
+        exec "$@"
+    )
+}
+
 # prints TEXT CMD...: CMD must succeed and print exactly TEXT on stdout.
 prints() {
     local text=$1 out
