@@ -361,3 +361,58 @@ The error text of every counter that finishes on `main` is byte-identical on the
 [^infer-reason]: Measured on the prototype: without this change, rows 7 and 9 say "'…', the type of 'T', has an impl of trait 'Measure' that does not apply to it", which names a false cause, as `main` already does for an inference through a plain cycle (`int f<T: Measure<M>, M>` on the grid's `cycle` with `impl<K: Elem<E>, E: Measure<M>, M> Measure<M> for Keyed<K>`). The change also gives the nesting's reason where an impl's decided parameter would nest past spec 8.5: `g(&b)` with `int g<T: Alt<A>, A>`, `b` a `Box<Deep>` and `impl<T: Elem<E>, E> Alt<int> for Box<T>` now reads "no argument decides it, and an impl's parameter 'E', which trait 'Elem' decides, would nest more than 32 levels deep", where `main` says the impl does not apply. No existing test has either error. The report asks the user (question 3).
 
 [^b2]: Under that rule a question's answer depends on whether its walk meets a question in progress above it, so only untouched answers could be kept, and a chain whose cycles close at its middle links would recompute them along every path. It also needs to know which frame the question met again belongs to. Ending every question in progress needs one string and one test per frame.
+
+---
+
+## Implementation Notes
+
+**Start point and binaries.** The branch starts at `feature/branching-copies-depth` at ca30b616, not `main`, so every "before" figure below is that commit's release build, kept at `build/release/cove-before` (step 1 named `/tmp/cove-before`); `build/release/cove-after` is the branch's, byte-identical to a clean rebuild after the counting builds.
+
+**Correction to the Addendum.** Its `main` figure for the 5-bit twin wrapping counter, 114.7 s, does not reproduce, and neither does row 2's "115 s". The coordinator stopped `main`'s release build on that program unfinished after 30 minutes (core 7); here the before binary was stopped by `timeout 20` on it, on the 8-bit twin wrapping counter and on the 8-bit twin counter. The prototype the Addendum measured is gone, so none of its figures are used; the tables below were measured on this branch.
+
+**Measurements** (release builds, `taskset -c 7` under `flock -x` on the bench lock, `ulimit -v 4000000`; wall time by a monotonic clock, median of 5 runs, 3 for the 4-bit before run, process start included; `/usr/bin/time` on this WSL machine gave times that disagreed with the wall clock, negative ones among them, so it gave only the peak memory, about 91,000 KB in every run, before and after):
+
+| Program | before | after |
+|---|---|---|
+| twin wrapping counter, 3 / 4 bits | 0.046 / 4.10 s | 0.037 / 0.036 s |
+| twin wrapping counter, 5 / 8 bits | over 20 s / over 20 s | 0.037 / 0.038 s |
+| twin counter, 5 / 7 / 8 bits | 0.036 / 0.037 s / over 20 s | 0.037 / 0.038 / 0.039 s |
+| one-question wrapping counter, 4 / 5 / 8 bits | 0.037 / 0.036 / 0.038 s | 0.036 / 0.037 / 0.038 s |
+| `cove check --tests` in `tests/std`, median of 11 after one warm-up, alternating | 2.009 s (1.826 s CPU) | 1.981 s (1.808 s CPU) |
+
+**Trait questions started** (calls of `start_answering`, counted by a temporary build of each tree that was not committed):
+
+| Program | before | after |
+|---|---|---|
+| twin wrapping counter, 3 bits | 24,845 | 95 |
+| twin wrapping counter, 4 bits | 11,691,717 | 183 |
+| twin wrapping counter, 5 / 8 bits | unfinished in 20 s | 359 / 2,801 |
+| one-question wrapping counter, 4 / 5 / 8 bits | 81 / 161 / 1,271 | 81 / 161 / 1,271 |
+| twin counter, 5 / 7 bits | 155 / 635 | 155 / 635 |
+| twin counter, 8 bits | unfinished in 20 s | 2,801 |
+| `cove check --tests` in `tests/std` | 3,188 | 3,037 |
+
+The fast results come from fewer questions: the twin wrapping counter now asks about twice the one-question counter's, where before it asked 11.7 million at 4 bits. The 151 fewer in `tests/std` are exactly the questions `applying_entry` used to open around `ops::Key`'s `impl_applies` (a count of its calls with an entry of `Key` on the after tree gave 151, with no cut-off in the run), which now share `implemented_arguments`' one frame.
+
+**Same answers.** The error output of every program the before binary finishes is byte-identical after: the twin wrapping counters of 3 and 4 bits, the one-question wrapping counters of 4, 5 and 8 bits, and the twin counters of 5 and 7 bits. Where it does not finish, the after error message equals the before one of the one-question counter of the same width: the 5-bit twin wrapping counter's equals the 5-bit one-question counter's, and those of the 8-bit twin wrapping counter and the 8-bit twin counter equal the 8-bit one-question counter's. `cove check --tests` and `cove check --tests --index` in `tests/std` print the same bytes before and after.
+
+**Size** (`git diff ca30b616 -- src`, Verification 5): 44 added and 35 removed code lines, net +9; 74 added and 51 removed in all, net +23. Within the budget.
+
+**Deviations.**
+
+- `ImplTable::failing`'s comment reads "the reason of the cut-off failing every question in progress, until the last ends": the plan's wording made the line 121 columns.
+- Spec 8.8: after the inserted clause, "`Key` is the one trait every type satisfies" now reads "every other type satisfies", since a type whose `Key` question is cut off no longer does.
+- `.agents/ssot/generic-impls.md`: the new paragraph also records that the reuse condition of plan `finished-trait-answers` goes, and lists the four answers the user accepted as decisions, not plan choices.
+- Tests: the grid's `value` takes an optional width, so row 6 spells its 4-bit values with it rather than a second helper; row 6 uses the values 0 and 5, each alone and in both orders. The plan sketched rows 7 and 9 without bodies; their bodies avoid what a generic body may not do (spec 8.4): `compare_key` returns 0 and `f` returns 1. Row 7's program, printing `form_size(&p)`, printed 8 on the before binary.
+
+**Audit round 1** found nothing blocking; these advisories were fixed, each folded into its commit:
+
+- `applying_entry`'s doc comment said a type whose `Key` impl does not apply is its own key, which a failed question now denies. Invariant: whether a type is its own key is decided only in `implemented_arguments`, within its question on the type; `satisfies` and `called_by_bound` reach `applying_entry` only after that question's yes, so they read the remembered `impl_applies` answer. The comment now says so; no code reads it.
+- Spec 8.6: "There the impl does not apply" followed "another bound may still decide that parameter" and read as if it applied to that case; it now reads "Where no bound decides a parameter, the impl does not apply". The rule is unchanged.
+- Row 6's `uses` ran `fails` inside a command substitution, where `bash -e` does not stop on its failure; it now returns on failure, each use's output is assigned before comparing, so a failing use stops the script, and the checks match through "depends on itself (spec 8.6)".
+- The 8.3 inference error on a plain cycle (the grid's `cycle` with `impl<K: Elem<E>, E: Measure<M>, M> Measure<M> for Keyed<K>`, `f(&k)` with `int f<T: Measure<M>, M>`), which the user accepted to change, had no test; one now pins "… depends on itself" (it gave "… has an impl of trait 'Measure' that does not apply to it" on the before binary). The depth case of footnote `infer-reason` stays untested, as Expected Behaviour says.
+- Not changed: the plan's Overview, row 2 and Addendum keep "115 s"; the correction above stands for them, as the plan's body is not rewritten.
+
+**The audit's final round** found that a type loses its own key of `ops::Key` when any cut-off happens inside its `Key` question, not only one that comes back to that question: with the grid's `cycle`, `impl<K: Elem<E>, E: Measure<M>, M> Measure<M> for Keyed<K>` and `impl<A: Measure<L>, B, L> ops::Key<L> for Pair<A, B>`, `form_size(&p)` on a `Pair<Keyed<Plain>, int>` ran on the before binary, returning 8 (the own key), and is now `cannot infer type parameter 'L' of 'form_size': no argument decides it, and whether 'struct Keyed<struct Plain>' implements trait 'Measure' depends on itself; …`. This is spec 8.6's rule as written, but it went past row 7 and question 1, and spec 8.8's clause and the ssot line said only "is cut off". The user accepted it (2026-12-24): spec 8.8 and the ssot line now say "fails with a cut-off within it (8.6)", the ssot records the decision, and the grid tests this program, which fails on the before binary.
+
+**Base.** The coordinator restacked the branch onto `feature/branching-copies-depth` rebased on `main` at 9503abf0; the figures above were measured on ca30b616, whose `src/` is the same as the new base's (`git diff ca30b616 feature/branching-copies-depth -- src` is empty).
