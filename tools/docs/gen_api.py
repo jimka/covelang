@@ -118,6 +118,8 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::pool",
     "std::posix::dirent",
     "std::posix::fcntl",
+    "std::posix::in",
+    "std::posix::inet",
     "std::posix::mman",
     "std::posix::netdb",
     "std::posix::poll",

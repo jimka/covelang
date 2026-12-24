@@ -42,6 +42,22 @@ export c "arpa/inet.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct sockaddr_in server = { .sin_family = AF_INET, .sin_port = in::htons(53) };
+ * server.sin_addr.s_addr = inet::inet_addr("192.0.2.53");    // ready for a socket address: network byte order
+ * assert(server.sin_addr.s_addr != INADDR_NONE);
+ * assert(server.sin_addr.s_addr == in::htonl(0xc000'0235));
+ *
+ * in_addr_t broadcast = inet::inet_addr("255.255.255.255");
+ * assert(broadcast == INADDR_NONE);    // a valid address that looks like a failure
+ * ```
+ *
  * See: POSIX `inet_addr`.
  */
 [[doc(inet_addr)]];
@@ -59,6 +75,23 @@ export c "arpa/inet.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::in;
+ * import std::posix::inet;
+ *
+ * struct in_addr from = { .s_addr = in::htonl(0xc000'0201) };
+ * struct in_addr to = { .s_addr = in::htonl(0xc000'0202) };
+ *
+ * char line[64] = "";
+ * string::strcpy(line, inet::inet_ntoa(from));    // copied before the next call overwrites the buffer
+ * string::strcat(line, " > ");
+ * string::strcat(line, inet::inet_ntoa(to));
+ * assert(string::strcmp(line, "192.0.2.1 > 192.0.2.2") == 0);
+ * ```
  *
  * See: POSIX `inet_ntoa`.
  */
@@ -82,6 +115,22 @@ export c "arpa/inet.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct sockaddr_in6 peer = { .sin6_family = AF_INET6, .sin6_addr = in6addr_loopback };    // from accept
+ * char text[INET6_ADDRSTRLEN];
+ *
+ * const char *written = inet::inet_ntop(AF_INET6, &peer.sin6_addr, text, sizeof(text));
+ * assert(written == text);    // the caller's buffer, which no other call overwrites
+ * assert(string::strcmp(text, "::1") == 0);
+ * ```
+ *
  * See: POSIX `inet_ntop`.
  */
 [[doc(inet_ntop)]];
@@ -103,6 +152,24 @@ export c "arpa/inet.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct in_addr v4 = {};
+ * struct in6_addr v6 = {};
+ * int read = inet::inet_pton(AF_INET, "192.0.2.1", &v4);
+ * assert(read == 1);
+ * read = inet::inet_pton(AF_INET6, "2001:db8::1", &v6);    // the only one of the family that reads IPv6
+ * assert(read == 1);
+ *
+ * read = inet::inet_pton(AF_INET, "127.1", &v4);
+ * assert(read == 0);    // four parts or nothing; inet_aton reads it as 127.0.0.1
+ * ```
+ *
  * See: POSIX `inet_pton`.
  */
 [[doc(inet_pton)]];
@@ -122,6 +189,23 @@ export c "arpa/inet.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ *
+ * struct in_addr address = {};
+ * int read = inet::inet_aton("255.255.255.255", &address);
+ * assert(read != 0);    // an address like any other: inet_addr would return INADDR_NONE
+ *
+ * read = inet::inet_aton("127.1", &address);    // a short form
+ * assert(read != 0 && in::ntohl(address.s_addr) == INADDR_LOOPBACK);
+ *
+ * read = inet::inet_aton("192.0.2.300", &address);
+ * assert(read == 0);
+ * ```
+ *
  * See: Linux `inet_aton(3)`.
  */
 [[doc(inet_aton)]];
@@ -138,6 +222,17 @@ export c "arpa/inet.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ *
+ * struct in_addr printer = { .s_addr = inet::inet_addr("172.16.3.4") };    // class B: 16 bits of network
+ * in_addr_t host = inet::inet_lnaof(printer);
+ * assert(host == 0x0304);
+ * ```
  *
  * See: Linux `inet_lnaof(3)`.
  */
@@ -156,6 +251,18 @@ export c "arpa/inet.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::in;
+ * import std::posix::inet;
+ *
+ * in_addr_t network = inet::inet_network("192.0.2");    // class C: 8 bits are left for the host
+ * struct in_addr gateway = inet::inet_makeaddr(network, 1);
+ * assert(string::strcmp(inet::inet_ntoa(gateway), "192.0.2.1") == 0);
+ * ```
  *
  * See: Linux `inet_makeaddr(3)`.
  */
@@ -180,6 +287,21 @@ export c "arpa/inet.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import c "arpa/inet.h" link "resolv";
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * unsigned char network[4] = { 10, 1, 0, 0 };
+ * char text[32];
+ * char *written = inet::inet_net_ntop(AF_INET, network, 16, text, sizeof(text));
+ * assert(written == text);
+ * assert(string::strcmp(text, "10.1/16") == 0);    // only the bytes that the prefix covers
+ * ```
+ *
  * See: Linux `inet_net_ntop(3)`.
  */
 [[doc(inet_net_ntop)]];
@@ -203,6 +325,22 @@ export c "arpa/inet.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import c "arpa/inet.h" link "resolv";
+ * import std::libc::assert;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * unsigned char network[4] = {};
+ * int bits = inet::inet_net_pton(AF_INET, "10.1/16", network, sizeof(network));    // a line of an access list
+ * assert(bits == 16);
+ * assert(network[0] == 10 && network[1] == 1);
+ *
+ * bits = inet::inet_net_pton(AF_INET, "10.1/40", network, sizeof(network));
+ * assert(bits == -1);    // an IPv4 prefix has at most 32 bits
+ * ```
+ *
  * See: Linux `inet_net_pton(3)`.
  */
 [[doc(inet_net_pton)]];
@@ -224,6 +362,21 @@ export c "arpa/inet.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import c "arpa/inet.h" link "resolv";
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::inet;
+ *
+ * char text[INET_ADDRSTRLEN];
+ * char *written = inet::inet_neta(0x0a01'0200, text, sizeof(text));    // 10.1.2.0, in host byte order
+ * assert(written == text && string::strcmp(text, "10.1.2") == 0);
+ *
+ * written = inet::inet_neta(0x0a00'0200, text, sizeof(text));      // 10.0.2.0
+ * assert(written == text && string::strcmp(text, "10.2") == 0);    // which reads as another network
+ * ```
+ *
  * See: glibc's `arpa/inet.h`.
  */
 [[doc(inet_neta)]];
@@ -242,6 +395,18 @@ export c "arpa/inet.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ *
+ * struct in_addr laptop = { .s_addr = inet::inet_addr("192.168.1.20") };
+ * struct in_addr printer = { .s_addr = inet::inet_addr("192.168.1.9") };
+ * assert(inet::inet_netof(laptop) == 0xc0'a801);                    // class C: 192.168.1
+ * assert(inet::inet_netof(laptop) == inet::inet_netof(printer));    // on one network
+ * ```
+ *
  * See: Linux `inet_netof(3)`.
  */
 [[doc(inet_netof)]];
@@ -258,6 +423,19 @@ export c "arpa/inet.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ *
+ * in_addr_t network = inet::inet_network("192.168.1");
+ * assert(network == 0xc0'a801);    // host byte order, and only the parts given
+ *
+ * in_addr_t address = inet::inet_addr("192.168.1.20");
+ * assert(in::ntohl(address) >> 8 == network);    // inet_addr gives network byte order
+ * ```
  *
  * See: Linux `inet_network(3)`.
  */
@@ -278,6 +456,20 @@ export c "arpa/inet.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::inet;
+ *
+ * unsigned char address[20];
+ * unsigned int count = inet::inet_nsap_addr("47.0005.80", address, sizeof(address));
+ * assert(count == 4);
+ * assert(address[0] == 0x47 && address[2] == 0x05);
+ *
+ * count = inet::inet_nsap_addr("47.000", address, sizeof(address));
+ * assert(count == 0);    // an odd number of digits
+ * ```
+ *
  * See: glibc's `arpa/inet.h`.
  */
 [[doc(inet_nsap_addr)]];
@@ -297,6 +489,18 @@ export c "arpa/inet.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::inet;
+ *
+ * unsigned char address[4] = { 0x47, 0x00, 0x05, 0x80 };
+ * char text[3 * sizeof(address)];    // room for three characters per byte
+ * char *written = inet::inet_nsap_ntoa(sizeof(address), address, text);
+ * assert(written == text && string::strcmp(text, "47.0005.80") == 0);
+ * ```
  *
  * See: glibc's `arpa/inet.h`.
  */
