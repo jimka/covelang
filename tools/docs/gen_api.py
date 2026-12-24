@@ -116,6 +116,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::os",
     "std::path",
     "std::pool",
+    "std::posix::fcntl",
     "std::posix::poll",
     "std::posix::unistd",
     "std::posix::wait",
