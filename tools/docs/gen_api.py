@@ -81,72 +81,6 @@ NOT_RUN: str = "Example (not run):"
 MAIN: str = "int main() {"
 # The labels of the function layout's sections, in their order.
 ORDER: tuple[str, ...] = (*SECTIONS, COST, EXAMPLE)
-# The modules, without their submodules, whose public declarations need an example, until every module's do.
-EXAMPLE_MODULES: tuple[str, ...] = (
-    "std::bench",
-    "std::bitset",
-    "std::bitset::popcount::portable",
-    "std::cli",
-    "std::deque",
-    "std::error",
-    "std::fmt",
-    "std::fmt::pow10",
-    "std::fs",
-    "std::hash",
-    "std::hash::crc32::portable",
-    "std::heap",
-    "std::io",
-    "std::libc::assert",
-    "std::libc::ctype",
-    "std::libc::io",
-    "std::libc::math",
-    "std::libc::stddef",
-    "std::libc::stdint",
-    "std::libc::stdlib",
-    "std::libc::string",
-    "std::libc::time",
-    "std::libc::varargs",
-    "std::list",
-    "std::map",
-    "std::map::group::portable",
-    "std::math",
-    "std::math::arrays::portable",
-    "std::math::simd::portable",
-    "std::mem",
-    "std::mem::arena",
-    "std::net",
-    "std::ops",
-    "std::ordered",
-    "std::os",
-    "std::path",
-    "std::pool",
-    "std::posix::dirent",
-    "std::posix::fcntl",
-    "std::posix::in",
-    "std::posix::inet",
-    "std::posix::mman",
-    "std::posix::netdb",
-    "std::posix::poll",
-    "std::posix::signal",
-    "std::posix::socket",
-    "std::posix::spawn",
-    "std::posix::stat",
-    "std::posix::unistd",
-    "std::posix::wait",
-    "std::random",
-    "std::set",
-    "std::slice",
-    "std::sort",
-    "std::string",
-    "std::string::search::portable",
-    "std::test",
-    "std::text::ascii",
-    "std::text::simdutf",
-    "std::text::utf8",
-    "std::text::utf8::scan::portable",
-    "std::thread",
-    "std::time",
-)
 # The declarations that no example can show, each as `<module>::<heading>`, and why.
 NO_EXAMPLE: dict[str, str] = {
     "std::posix::in::bindresvport6": "glibc declares it and defines no such function, so a call does not link",
@@ -1586,7 +1520,7 @@ class Reference:
         <name>: <fault>`, by file: each module's, each function's, each trait's and each named struct's, union's and
         enum's, by line, then each doc statement's (c_doc_faults), then each code span of a public one that names an
         internal declaration (internal_faults). A variable is checked as a type is. Any declaration's example is
-        checked, and required of the public ones of EXAMPLE_MODULES that docs/conventions.md names, NO_EXAMPLE's apart.
+        checked, and required of the public ones that docs/conventions.md names, NO_EXAMPLE's apart.
         """
         faults: list[str] = []
 
@@ -1595,8 +1529,6 @@ class Reference:
             kind = "target" if base_of(path) != path else "module"
             faults += [f"{relative}:1: {self.module_of[path]}: {fault}"
                        for fault in part_faults(self.comment_at(path, (1, 1))[0], kind)]
-
-            listed = self.module_of[path] in EXAMPLE_MODULES
 
             for record in self.own_records(path):
                 at = (int(record[2]), int(record[3]))
@@ -1610,7 +1542,7 @@ class Reference:
                     found = part_faults(text, part) if part else []
 
                 entry = self.by_place.get((path, *at))
-                needs = listed and entry is not None and at not in self.files[path].implements \
+                needs = entry is not None and at not in self.files[path].implements \
                     and (is_function(record) or part in ("type", "variable"))
                 name = self.name_at((path, *at), int(record[4]))
                 place = f"{self.module_of[path]}::{entry.heading}" if entry else ""
@@ -1618,7 +1550,7 @@ class Reference:
                 faults += [f"{relative}:{at[0]}: {name}: {fault}" for fault in found]
 
             for at, places, heading in self.c_doc_statements(path):
-                needs = listed and any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places)
+                needs = any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places)
                 found = self.c_doc_faults(path, at, places)
                 found += example_faults(self.comment_at(path, at)[0], re.findall(r"\w+(?=,|$)", heading), False, needs,
                                         f"{self.module_of[path]}::{heading}")
