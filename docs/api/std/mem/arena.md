@@ -72,13 +72,32 @@ it back. An `Arena` has one owner; pass an `Arena *`, since a copy would be a se
 zero-initialized `Arena` holds no reservation. Its fields are private. One thread at a time uses an `Arena`; it takes
 no lock.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena };
+
+Arena frame, arena::Error e = Arena::reserve(1 << 20);    // 1 MiB of address space
+assert(!e.failed());
+defer frame.release();
+char *start = frame.mark();
+
+for (int n = 0; n < 60; n++) {    // 60 frames of a game
+    float *heights = frame.make_n<float>(256);
+    heights[0] = 1.5f;
+    assert((char *)heights == start);    // the same memory for each frame
+    frame.reset(start);                  // frees all that the frame allocated
+}
+```
+
 Impls: [`impl Arena`](#impl-Arena).
 
-[lib/std/mem/arena.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L73)
+[lib/std/mem/arena.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L91)
 
 ## <a id="impl-Arena"></a>`impl Arena`
 
-[lib/std/mem/arena.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L82)
+[lib/std/mem/arena.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L100)
 
 ### <a id="Arena.reserve"></a>`Arena::reserve`
 
@@ -101,7 +120,27 @@ have, else `mmap`'s or `mprotect`'s; or success.
 Cost:  
 A call: `mmap` and `mprotect`.
 
-[lib/std/mem/arena.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L97)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint { PTRDIFF_MAX };
+import std::mem::arena { Arena };
+
+Arena names, arena::Error e = Arena::reserve(1 << 26);    // 64 MiB, but memory only for the pages touched
+assert(!e.failed());
+defer names.release();
+
+arena::Str first = names.copy_str("Ada");
+assert(first == "Ada");
+
+Arena huge = {};
+huge, e = Arena::reserve(PTRDIFF_MAX);
+assert(e.failed());    // no reservation can be that large
+huge.release();        // does nothing: the arena is zeroed
+```
+
+[lib/std/mem/arena.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L134)
 
 ### <a id="Arena.release"></a>`Arena::release`
 
@@ -114,7 +153,25 @@ Unmaps the reservation and zeroes the arena, so a second call does nothing.
 Cost:  
 A call: `munmap`.
 
-[lib/std/mem/arena.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L127)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+
+for (int i = 0; i < 100; i++) {
+    int *value = arena.make<int>();    // none is freed on its own
+    *value = i;
+}
+
+arena.release();    // all of them at once
+assert(arena.mark() == nullptr);
+```
+
+[lib/std/mem/arena.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L181)
 
 ### <a id="Arena.alloc"></a>`Arena::alloc`
 
@@ -135,7 +192,26 @@ Returns:
 Cost:  
 A subtract, a compare and a branch, an add, a mask and a store.
 
-[lib/std/mem/arena.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L147)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { memcpy };
+import std::mem::arena { Arena };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+const unsigned char received[] = { 0x02, 0x00, 0x2a };
+unsigned char *packet = arena.alloc(sizeof(received));    // raw bytes, of no type
+memcpy(packet, received, sizeof(received));
+
+char *after = arena.alloc(1);
+assert(after == (char *)packet + 8);    // 3 bytes, rounded up to 8
+```
+
+[lib/std/mem/arena.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L219)
 
 ### <a id="Arena.alloc_aligned"></a>`Arena::alloc_aligned`
 
@@ -159,7 +235,23 @@ Cost:
 As much as [`alloc`](#Arena.alloc), plus, when `align` is above 8, a negate, a mask, a subtract, two compares and branches and an
 add; a constant `align` decides at compile time.
 
-[lib/std/mem/arena.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L179)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint { uintptr_t };
+import std::mem::arena { Arena };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+(void)arena.alloc(8);                         // the top is no multiple of 64 now
+char *line = arena.alloc_aligned(256, 64);    // a buffer that starts on a cache line
+assert((uintptr_t)line % 64 == 0);
+```
+
+[lib/std/mem/arena.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L266)
 
 ### <a id="Arena.make"></a>`Arena::make`
 
@@ -177,7 +269,34 @@ Returns:
 Cost:  
 What [`alloc_aligned`](#Arena.alloc_aligned) costs. A `T` aligned to 8 or less costs what [`alloc`](#Arena.alloc) does.
 
-[lib/std/mem/arena.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L204)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena };
+
+struct Node {
+    int value;
+    Node *next;
+}
+
+int main() {
+    Arena arena, arena::Error e = Arena::reserve(1 << 20);
+    assert(!e.failed());
+    defer arena.release();
+    Node *list = nullptr;
+
+    for (int i = 1; i <= 3; i++) {
+        Node *node = arena.make<Node>();
+        *node = (Node){ i, list };    // make gives room, not zeroes
+        list = node;
+    }
+
+    assert(list.value == 3 && list.next.value == 2);
+}
+```
+
+[lib/std/mem/arena.cove:317](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L317)
 
 ### <a id="Arena.make_n"></a>`Arena::make_n`
 
@@ -199,9 +318,31 @@ Returns:
 Cost:  
 As much as [`alloc_aligned`](#Arena.alloc_aligned), plus a compare with a constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena };
+import std::types { size_t };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+int days = 31;
+double *rain = arena.make_n<double>((size_t)days);
+
+for (int i = 0; i < days; i++) {
+    rain[i] = 0;    // make_n does not clear them
+}
+
+rain[30] = 4.5;
+assert(rain[0] == 0 && rain[30] == 4.5);
+```
+
 It has a copy per type in each module.
 
-[lib/std/mem/arena.cove:223](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L223)
+[lib/std/mem/arena.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L357)
 
 ### <a id="Arena.at"></a>`Arena::at`
 
@@ -224,9 +365,35 @@ Cost:
 An add of a scaled index to the arena's start, which the C compiler folds into the load that reads through the
 result; debug builds add a compare.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Ref };
+
+struct Folder {
+    const char *name;
+    Ref<Folder> parent;    // 4 bytes, where a pointer takes 8
+}
+
+int main() {
+    Arena arena, arena::Error e = Arena::reserve(1 << 20);
+    assert(!e.failed());
+    defer arena.release();
+
+    Folder *home = arena.make<Folder>();
+    *home = (Folder){ .name = "home" };
+    Folder *music = arena.make<Folder>();
+    *music = (Folder){ .name = "music", .parent = arena.ref(home) };
+
+    const Folder *up = arena.at(music.parent);    // follows the link
+    assert(up == home && up.parent.is_null());
+}
+```
+
 It has a copy per type and width in each module.
 
-[lib/std/mem/arena.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L247)
+[lib/std/mem/arena.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L406)
 
 ### <a id="Arena.at_mut"></a>`Arena::at_mut`
 
@@ -247,9 +414,27 @@ Returns:
 Cost:  
 As much as [`at`](#Arena.at).
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Ref };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+int *lives = arena.make<int>();
+*lives = 3;
+Ref<int> kept = arena.ref(lives);
+
+*arena.at_mut(kept) -= 1;
+assert(*lives == 2);
+```
+
 It has a copy per type and width in each module.
 
-[lib/std/mem/arena.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L267)
+[lib/std/mem/arena.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L443)
 
 ### <a id="Arena.ref"></a>`Arena::ref`
 
@@ -272,9 +457,30 @@ Returns:
 Cost:  
 A subtract, a shift and an add; debug builds add three compares.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Ref };
+import std::types { uint64_t };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+double *prices = arena.make_n<double>(3);
+prices[2] = 9.5;
+
+Ref<double> last = arena.ref(&prices[2]);    // to an element, too
+assert(*arena.at(last) == 9.5);
+
+Ref<double, uint64_t> far = arena.ref<double, uint64_t>(&prices[2]);    // for an arena past 4 bytes' reach
+assert(sizeof(last) == 4 && sizeof(far) == 8);
+```
+
 It has a copy per type and width in each module.
 
-[lib/std/mem/arena.cove:289](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L289)
+[lib/std/mem/arena.cove:485](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L485)
 
 ### <a id="Arena.copy_str"></a>`Arena::copy_str`
 
@@ -296,7 +502,23 @@ Cost:
 O(n) in `s.len`: as much as [`alloc`](#Arena.alloc), then the copy. 8 to 32 bytes are copied by two loads and stores of 8 or 16
 bytes that overlap or meet, which call nothing; other lengths but 0 call `memcpy`.
 
-[lib/std/mem/arena.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L315)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+char line[] = "name=Ada";    // a buffer that the next line will overwrite
+arena::Str name = arena.copy_str((arena::Str){ line + 5, 3 });
+line[5] = '?';
+assert(name == "Ada");    // a copy of its own
+```
+
+[lib/std/mem/arena.cove:526](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L526)
 
 ### <a id="Arena.grow_top"></a>`Arena::grow_top`
 
@@ -314,7 +536,28 @@ Parameters:
 Cost:  
 As much as [`alloc`](#Arena.alloc).
 
-[lib/std/mem/arena.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L378)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { memcpy };
+import std::mem::arena { Arena };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+char *text = arena.alloc(8);
+memcpy(text, "January ", 8);
+arena.grow_top(text, 16);    // in place: text stays where it is
+memcpy(text + 8, "February", 8);
+assert(text[0] == 'J' && text[15] == 'y');
+
+arena.grow_top(text, 7);    // gives back what is not needed
+assert(arena.mark() == text + 8);
+```
+
+[lib/std/mem/arena.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L609)
 
 ### <a id="Arena.mark"></a>`Arena::mark`
 
@@ -331,7 +574,27 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/mem/arena.cove:393](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L393)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+arena::Str title = arena.copy_str("Report");    // to keep
+
+char *before = arena.mark();
+int *scratch = arena.make_n<int>(1000);
+scratch[999] = 1;
+arena.reset(before);    // frees the 1,000 ints, not the title
+
+assert(title == "Report");
+assert(arena.mark() == before);
+```
+
+[lib/std/mem/arena.cove:643](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L643)
 
 ### <a id="Arena.reset"></a>`Arena::reset`
 
@@ -348,7 +611,26 @@ Parameters:
 Cost:  
 One store; debug builds add a second.
 
-[lib/std/mem/arena.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L406)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+char *empty = arena.mark();
+
+int *first = arena.make<int>();
+*first = 1;
+arena.reset(empty);    // first must not be used from here on
+
+int *second = arena.make<int>();
+assert(second == first);    // the memory goes to the next allocation
+```
+
+[lib/std/mem/arena.cove:674](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L674)
 
 ### <a id="Arena.allocator"></a>`Arena::allocator`
 
@@ -365,7 +647,28 @@ Returns:
 Cost:  
 A call and returns two words.
 
-[lib/std/mem/arena.cove:422](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L422)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+import std::mem::arena { Arena };
+
+Arena request, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer request.release();    // frees the list too
+
+arena::Allocator from_request = request.allocator();
+List<int> ids = List<int>::make(&from_request);
+e = ids.push(7);
+assert(!e.failed());
+
+e = ids.reserve(1 << 20);    // 4 MiB: more than the arena holds
+assert(e.failed());          // an Error, where the arena's own alloc aborts
+assert(*ids.at(0) == 7);
+```
+
+[lib/std/mem/arena.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L710)
 
 ## <a id="Builder"></a>`Builder`
 
@@ -377,13 +680,42 @@ A vector built at an arena's top: [`push`](#Builder.push) appends after one comp
 commits the elements to the arena. Nothing else may allocate from the arena between [`start`](#Builder.start) and [`finish`](#Builder.finish). Its fields
 are private. Its methods are generic, so each module that uses them holds a copy of each for each `T`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Builder };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+Builder<int> primes = Builder<int>::start(&arena);
+
+for (int n = 2; n < 30; n++) {
+    bool prime = true;
+
+    for (int d = 2; d < n; d++) {
+        prime = prime && n % d != 0;
+    }
+
+    if (prime) {
+        primes.push(n);    // how many there will be is not known yet
+    }
+}
+
+primes.finish();
+arena::Slice<const int> found = primes.as_slice();    // in the arena, until its reset or release
+assert(found.len == 10 && found[9] == 29);
+```
+
 Impls: [`impl<T> Builder<T>`](#impl-T-Builder-T).
 
-[lib/std/mem/arena.cove:522](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L522)
+[lib/std/mem/arena.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L838)
 
 ## <a id="impl-T-Builder-T"></a>`impl<T> Builder<T>`
 
-[lib/std/mem/arena.cove:529](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L529)
+[lib/std/mem/arena.cove:845](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L845)
 
 ### <a id="Builder.start"></a>`Builder::start`
 
@@ -404,7 +736,28 @@ Returns:
 Cost:  
 As much as `alloc_aligned(0, alignof(T))`, plus a subtract and a division by `sizeof(T)`, a constant.
 
-[lib/std/mem/arena.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L542)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Builder };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+Builder<char> word = Builder<char>::start(&arena);    // no size to choose
+word.push('h');
+word.push('i');
+word.finish();    // only now may anything else allocate
+
+Builder<int> counts = Builder<int>::start(&arena);
+counts.push(2);
+counts.finish();
+assert(word.data()[1] == 'i' && counts.data()[0] == 2);
+```
+
+[lib/std/mem/arena.cove:878](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L878)
 
 ### <a id="Builder.data"></a>`Builder::data`
 
@@ -421,7 +774,29 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/mem/arena.cove:557](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L557)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::mem::arena { Arena, Builder };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+Builder<char> path = Builder<char>::start(&arena);
+
+for (const char *c = "a b"; *c != '\0'; c++) {
+    path.push(*c == ' ' ? '_' : *c);
+}
+
+path.push('\0');
+path.finish();
+assert(strcmp(path.data(), "a_b") == 0);    // for C that takes a pointer
+```
+
+[lib/std/mem/arena.cove:914](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L914)
 
 ### <a id="Builder.data_mut"></a>`Builder::data_mut`
 
@@ -438,7 +813,33 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/mem/arena.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L570)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint { uint32_t };
+import std::libc::string { memcpy };
+import std::mem::arena { Arena, Builder };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+Builder<char> message = Builder<char>::start(&arena);
+
+for (int i = 0; i < 4; i++) {
+    message.push(0);    // room for the length, not known yet
+}
+
+message.push('h');
+message.push('i');
+uint32_t len = 2;
+memcpy(message.data_mut(), &len, sizeof(len));    // filled in afterwards
+message.finish();
+assert(message.len() == 6 && message.data()[4] == 'h');
+```
+
+[lib/std/mem/arena.cove:952](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L952)
 
 ### <a id="Builder.as_slice"></a>`Builder::as_slice`
 
@@ -455,7 +856,30 @@ Returns:
 Cost:  
 Two loads.
 
-[lib/std/mem/arena.cove:583](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L583)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Builder };
+import std::sort;
+import std::types { size_t };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+Builder<int> stops = Builder<int>::start(&arena);
+stops.push(10);
+stops.push(25);
+stops.push(40);
+stops.finish();
+
+arena::Slice<const int> all = stops.as_slice();    // for functions that take a Slice
+size_t at, bool found = all.search(25);
+assert(found && at == 1);
+```
+
+[lib/std/mem/arena.cove:987](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L987)
 
 ### <a id="Builder.as_slice_mut"></a>`Builder::as_slice_mut`
 
@@ -472,7 +896,27 @@ Returns:
 Cost:  
 Two loads.
 
-[lib/std/mem/arena.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L596)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Builder };
+import std::sort;
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+Builder<int> times = Builder<int>::start(&arena);
+times.push(31);
+times.push(12);
+times.push(25);
+times.as_slice_mut().sort();    // in place, before finish or after
+times.finish();
+assert(times.data()[0] == 12 && times.data()[2] == 31);
+```
+
+[lib/std/mem/arena.cove:1019](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1019)
 
 ### <a id="Builder.len"></a>`Builder::len`
 
@@ -489,7 +933,28 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/mem/arena.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L609)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Builder };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+Builder<int> digits = Builder<int>::start(&arena);
+
+for (int n = 2024; n > 0; n /= 10) {
+    digits.push(n % 10);    // the last digit first
+}
+
+digits.finish();
+assert(digits.len() == 4);
+assert(digits.data()[digits.len() - 1] == 2);
+```
+
+[lib/std/mem/arena.cove:1052](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1052)
 
 ### <a id="Builder.push"></a>`Builder::push`
 
@@ -506,7 +971,30 @@ Parameters:
 Cost:  
 A compare, a store and an increment.
 
-[lib/std/mem/arena.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L622)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Builder };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+Builder<int> evens = Builder<int>::start(&arena);
+evens.push(0);
+const int *first = evens.data();
+
+for (int n = 2; n < 1000; n += 2) {
+    evens.push(n);
+}
+
+assert(evens.data() == first);    // never moved: the room is the rest of the arena
+evens.finish();
+assert(evens.len() == 500);
+```
+
+[lib/std/mem/arena.cove:1087](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1087)
 
 ### <a id="Builder.finish"></a>`Builder::finish`
 
@@ -519,7 +1007,30 @@ Commits the elements to the arena: its top moves past them.
 Cost:  
 As much as `grow_top`.
 
-[lib/std/mem/arena.cove:638](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L638)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Builder };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+char *before = arena.mark();
+
+Builder<int> ids = Builder<int>::start(&arena);
+ids.push(7);
+ids.push(8);
+assert(arena.mark() == before);    // the elements are not the arena's yet
+
+ids.finish();
+assert(arena.mark() == before + 2 * sizeof(int));
+int *next = arena.make<int>();    // comes after them
+*next = 9;
+assert(ids.data()[1] == 8);
+```
+
+[lib/std/mem/arena.cove:1125](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1125)
 
 ## <a id="Ref"></a>`Ref`
 
@@ -533,13 +1044,46 @@ follow it with the arena that made it, or with an arena holding a copy of that a
 copies freely. With the default `uint32_t` it reaches (2^32 - 1) × `alignof(T)` bytes from the start: just under
 4 GiB for `Ref<char>`, 16 GiB for 4-aligned targets, 32 GiB for 8-aligned ones. Its field is private.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Ref };
+
+struct Task {
+    int minutes;
+    Ref<Task> next;    // {} is the null link
+}
+
+int main() {
+    Arena arena, arena::Error e = Arena::reserve(1 << 20);
+    assert(!e.failed());
+    defer arena.release();
+    Ref<Task> first = {};
+
+    for (int minutes = 10; minutes <= 30; minutes += 10) {
+        Task *task = arena.make<Task>();
+        *task = (Task){ minutes, first };
+        first = arena.ref(task);
+    }
+
+    int total = 0;
+
+    for (Ref<Task> r = first; !r.is_null(); r = arena.at(r).next) {
+        total += arena.at(r).minutes;
+    }
+
+    assert(total == 60);
+}
+```
+
 Impls: [`impl<T, I: Index> Ref<T, I>`](#impl-T-I-Index-Ref-T-I), [`impl<T, I: Index> ops::Eq for Ref<T, I>`](#impl-T-I-Index-ops.Eq-for-Ref-T-I).
 
-[lib/std/mem/arena.cove:650](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L650)
+[lib/std/mem/arena.cove:1169](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1169)
 
 ## <a id="impl-T-I-Index-Ref-T-I"></a>`impl<T, I: Index> Ref<T, I>`
 
-[lib/std/mem/arena.cove:654](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L654)
+[lib/std/mem/arena.cove:1173](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1173)
 
 ### <a id="Ref.is_null"></a>`Ref::is_null`
 
@@ -556,11 +1100,30 @@ Returns:
 Cost:  
 A compare.
 
-[lib/std/mem/arena.cove:664](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L664)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem::arena { Arena, Ref };
+
+Arena arena, arena::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();
+
+Ref<int> best = {};    // no score yet
+assert(best.is_null());
+
+int *score = arena.make<int>();
+*score = 90;
+best = arena.ref(score);
+assert(!best.is_null());    // so at may follow it
+```
+
+[lib/std/mem/arena.cove:1201](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1201)
 
 ## <a id="impl-T-I-Index-ops.Eq-for-Ref-T-I"></a>`impl<T, I: Index> ops::Eq for Ref<T, I>`
 
-[lib/std/mem/arena.cove:669](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L669)
+[lib/std/mem/arena.cove:1206](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1206)
 
 ### <a id="Ref.Eq.equals"></a>`Ref::Eq::equals`
 
@@ -606,4 +1169,4 @@ assert(typed.equals(&stored));    // the bytes are compared, not the addresses
 assert(typed == stored);          // calls equals
 ```
 
-[lib/std/mem/arena.cove:676](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L676)
+[lib/std/mem/arena.cove:1213](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1213)

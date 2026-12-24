@@ -41,9 +41,41 @@ struct Bench
 
 A measurement of one variant, or a comparison of two; made by [`start`](#start) or [`compare`](#compare).
 
+Example (not run):
+
+```cove
+import std::bench;
+import std::types { size_t };
+
+static unsigned digits(unsigned n) {
+    unsigned count = 1;
+
+    while (n >= 10) {
+        n /= 10;
+        count++;
+    }
+
+    return count;
+}
+
+[[bench]]
+void count_digits() {
+    bench::Bench b = bench::start("digits of 1234567");
+    unsigned number = 1234567;
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(&number);
+            unsigned count = digits(number);
+            bench::keep(&count);
+        }
+    }
+}
+```
+
 Impls: [`impl Bench`](#impl-Bench).
 
-[lib/std/bench.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L49)
+[lib/std/bench.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L82)
 
 ## <a id="start"></a>`start`
 
@@ -65,7 +97,26 @@ Cost:
 Initializing a [`Bench`](#Bench): four fields, and zeroes for the rest, which hold room for 21 sample times for each of two
 variants.
 
-[lib/std/bench.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L167)
+Example:
+
+```cove
+import std::bench;
+import std::libc::string { strlen };
+import std::types { size_t };
+
+char text[] = "the quick brown fox";                  // not a literal, whose length the compiler knows
+bench::Bench b = bench::start("strlen, 19 bytes");    // one variant, printed under this name
+
+for (size_t n = b.next(); n > 0; n = b.next()) {
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(text);
+        size_t len = strlen(text);
+        bench::keep(&len);
+    }
+}
+```
+
+[lib/std/bench.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L218)
 
 ## <a id="compare"></a>`compare`
 
@@ -89,11 +140,37 @@ Cost:
 Initializing a [`Bench`](#Bench): four fields, and zeroes for the rest, which hold room for 21 sample times for each of two
 variants.
 
-[lib/std/bench.cove:186](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L186)
+Example:
+
+```cove
+import std::bench;
+import std::types { size_t };
+
+unsigned x = 1000;
+bench::Bench b = bench::compare("x / 7", "x >> 3");    // the second is printed as a multiple of the first
+
+for (size_t n = b.next(); n > 0; n = b.next()) {
+    bool divide = b.variant() == 0;    // tested once a sample, outside the timed loop
+
+    for (size_t i = 0; divide && i < n; i++) {
+        bench::keep(&x);
+        unsigned y = x / 7;
+        bench::keep(&y);
+    }
+
+    for (size_t i = 0; !divide && i < n; i++) {
+        bench::keep(&x);
+        unsigned y = x >> 3;
+        bench::keep(&y);
+    }
+}
+```
+
+[lib/std/bench.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L262)
 
 ## <a id="impl-Bench"></a>`impl Bench`
 
-[lib/std/bench.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L190)
+[lib/std/bench.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L266)
 
 ### <a id="Bench.next"></a>`Bench::next`
 
@@ -114,9 +191,35 @@ multiplies, a shift, at most two divisions and a remainder, and loads and stores
 sample adds the printing of the results: per variant, C's `qsort` of its 21 sample times, a few arithmetic
 operations and one to three of C's `printf`s, whose costs the C library decides.
 
+Example:
+
+```cove
+import std::bench;
+import std::libc::assert;
+import std::types { size_t };
+
+unsigned state = 1;
+size_t samples = 0;
+bench::Bench b = bench::start("xorshift");
+
+for (size_t n = b.next(); n > 0; n = b.next()) {    // n grows until a sample is long enough to time
+    samples++;
+
+    for (size_t i = 0; i < n; i++) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        bench::keep(&state);
+    }
+}
+
+assert(samples > 21);    // 21 samples count, after those that chose n
+assert(b.next() == 0);
+```
+
 It is never inlined, so it does not change the timed loop.
 
-[lib/std/bench.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L206)
+[lib/std/bench.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L307)
 
 ### <a id="Bench.variant"></a>`Bench::variant`
 
@@ -133,7 +236,34 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/bench.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L252)
+Example:
+
+```cove
+import std::bench;
+import std::libc::ctype { isdigit };
+import std::types { size_t };
+
+static int by_range(int c) {
+    return c >= '0' && c <= '9';
+}
+
+int main() {
+    int (*const variants[])(int) = { by_range, isdigit };
+    int c = '7';
+    bench::Bench b = bench::compare("range", "isdigit");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        int (*test)(int) = variants[b.variant()];    // the one this sample measures
+
+        for (size_t i = 0; i < n; i++) {
+            int found = test(c);
+            bench::keep(&found);
+        }
+    }
+}
+```
+
+[lib/std/bench.cove:379](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L379)
 
 ## <a id="keep"></a>`keep`
 
@@ -151,4 +281,27 @@ Parameters:
 Cost:  
 One store.
 
-[lib/std/bench.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L267)
+Example:
+
+```cove
+import std::bench;
+import std::types { size_t };
+
+int values[64] = {};
+bench::Bench b = bench::start("sum of 64 ints");
+
+for (size_t n = b.next(); n > 0; n = b.next()) {
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(values);    // the values may have changed, so the sum is computed again
+        int sum = 0;
+
+        for (int j = 0; j < 64; j++) {
+            sum += values[j];
+        }
+
+        bench::keep(&sum);    // the sum is used, so its loop stays
+    }
+}
+```
+
+[lib/std/bench.cove:416](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L416)

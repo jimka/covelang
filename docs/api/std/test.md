@@ -41,13 +41,31 @@ enum Outcome : int
 
 The result of a check. Cove adds the call's file, line and text to every call that returns one.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::test;
+
+static test::Outcome near(double got, double expected) {    // a check of the test's own
+    double off = got - expected;
+
+    return test::check(off > -0.001 && off < 0.001);
+}
+
+int main() {
+    test::Outcome third = near(1.0 / 3, 0.3333);    // a failure is reported, as test::check's is
+    assert(third == test::PASSED);
+}
+```
+
 Values:
 
 - [`FATAL`](#FATAL) = -1: a failed [`require`](#require) or [`succeeded`](#succeeded): the test stops
 - [`FAILED`](#FAILED) = 0: a failed check: the test goes on
 - [`PASSED`](#PASSED) = 1: a passed check
 
-[lib/std/test.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L60)
+[lib/std/test.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L79)
 
 ## <a id="FATAL"></a>`FATAL`
 
@@ -57,7 +75,7 @@ FATAL = -1
 
 a failed [`require`](#require) or [`succeeded`](#succeeded): the test stops
 
-[lib/std/test.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L61)
+[lib/std/test.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L80)
 
 ## <a id="FAILED"></a>`FAILED`
 
@@ -67,7 +85,7 @@ FAILED = 0
 
 a failed check: the test goes on
 
-[lib/std/test.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L62)
+[lib/std/test.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L81)
 
 ## <a id="PASSED"></a>`PASSED`
 
@@ -77,7 +95,7 @@ PASSED = 1
 
 a passed check
 
-[lib/std/test.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L63)
+[lib/std/test.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L82)
 
 ## <a id="Case"></a>`Case`
 
@@ -87,12 +105,32 @@ struct Case
 
 One test, as the generated main lists it.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::test;
+
+static int runs = 0;
+
+static void starts_empty() {
+    runs++;
+}
+
+int main() {
+    test::Case one = { .name = "list::starts_empty", .body = starts_empty };    // cove test writes a table of these
+
+    one.body();
+    assert(runs == 1);
+}
+```
+
 Fields:
 
 - [`const char *name`](#Case.name): the test's name, `module::function`, which selects it on the command line
 - [`void (*body)()`](#Case.body): the test's function
 
-[lib/std/test.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L67)
+[lib/std/test.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L107)
 
 ### <a id="Case.name"></a>`Case.name`
 
@@ -102,7 +140,7 @@ const char *name
 
 the test's name, `module::function`, which selects it on the command line
 
-[lib/std/test.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L68)
+[lib/std/test.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L108)
 
 ### <a id="Case.body"></a>`Case.body`
 
@@ -112,7 +150,7 @@ void (*body)()
 
 the test's function
 
-[lib/std/test.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L69)
+[lib/std/test.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L109)
 
 ## <a id="mock"></a>`mock`
 
@@ -130,7 +168,24 @@ Parameters:
 Cost:  
 A hook test per call of a mocked function, in debug test builds only.
 
-[lib/std/test.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L103)
+Example:
+
+```cove
+import std::libc::time;
+import std::test;
+
+static time_t noon(time_t *) {
+    return 43200;    // 12:00 on 1 January 1970
+}
+
+[[test]]
+void the_clock_says_noon() {
+    test::mock(time, noon);
+    test::equal<time_t>(time(nullptr), 43200);
+}
+```
+
+[lib/std/test.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L159)
 
 ## <a id="unmock"></a>`unmock`
 
@@ -147,7 +202,30 @@ Parameters:
 Cost:  
 One store, of null to `f`'s hook; under `--release`, what [`skip`](#skip) costs.
 
-[lib/std/test.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L114)
+Example:
+
+```cove
+import std::libc::stdlib;
+import std::test;
+
+static int three(void) {
+    return 3;    // a die that always shows 3
+}
+
+[[test]]
+void the_seed_decides_again_after_unmock() {
+    test::mock(rand, three);
+    test::equal<int>(rand(), 3);
+
+    test::unmock(rand);    // the rest of the test wants the real one
+    srand(1);
+    int first = rand();
+    srand(1);
+    test::equal<int>(rand(), first);
+}
+```
+
+[lib/std/test.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L192)
 
 ## <a id="report"></a>`report`
 
@@ -174,7 +252,20 @@ A compare. An outcome other than [`PASSED`](#PASSED) adds C's `fflush` of `stdou
 to four `fprintf`s to `stderr` and, after a failed [`succeeded`](#succeeded), what [`error::message`](error.md#message) costs; for [`FATAL`](#FATAL), `_Exit`.
 The C library decides the costs of `fflush`, `fprintf` and `_Exit`.
 
-[lib/std/test.cove:223](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L223)
+Example:
+
+```cove
+import std::libc::assert;
+import std::test;
+
+int total = 1 + 2 + 3;
+
+// What Cove writes for the statement `test::check(total == 6);`, so that a failure names its place.
+test::Outcome seen = test::report(test::check(total == 6), __FILE__, __LINE__, "test::check(total == 6);");
+assert(seen == test::PASSED);
+```
+
+[lib/std/test.cove:313](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L313)
 
 ## <a id="check"></a>`check`
 
@@ -195,7 +286,19 @@ Returns:
 Cost:  
 A pass costs one branch.
 
-[lib/std/test.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L243)
+Example:
+
+```cove
+import std::string { Str };
+import std::test;
+
+Str version = "1.4.2";
+
+test::check(version.starts_with("1."));    // had it failed, the test would go on
+test::check(version.len == 5);             // and test this too
+```
+
+[lib/std/test.cove:344](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L344)
 
 ## <a id="require"></a>`require`
 
@@ -216,7 +319,20 @@ Returns:
 Cost:  
 A pass costs one branch.
 
-[lib/std/test.cove:265](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L265)
+Example:
+
+```cove
+import std::libc::string { strchr };
+import std::test;
+
+const char *header = "Host: example.com";
+const char *colon = strchr(header, ':');
+
+test::require(colon != nullptr);    // had it failed, the test would stop here,
+test::check(colon[1] == ' ');       // before a null pointer is read
+```
+
+[lib/std/test.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L378)
 
 ## <a id="checkf"></a>`checkf`
 
@@ -239,7 +355,29 @@ Returns:
 Cost:  
 A pass costs a call.
 
-[lib/std/test.cove:289](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L289)
+Example:
+
+```cove
+import std::test;
+
+struct Row {
+    int year;
+    bool leap;
+}
+
+int main() {
+    const Row rows[] = { { 1900, false }, { 2000, true }, { 2023, false }, { 2024, true } };
+
+    for (int i = 0; i < 4; i++) {
+        int y = rows[i].year;
+        bool leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+
+        test::checkf(leap == rows[i].leap, "year %d", y);    // a failure says which row
+    }
+}
+```
+
+[lib/std/test.cove:423](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L423)
 
 ## <a id="succeeded"></a>`succeeded`
 
@@ -260,7 +398,21 @@ Returns:
 Cost:  
 A pass costs a call.
 
-[lib/std/test.cove:312](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L312)
+Example:
+
+```cove
+import std::string { String };
+import std::test;
+
+String name = {};
+defer name.free();
+test::Error e = name.append("Ada");
+
+test::succeeded(e);    // a failure would print e's message and stop the test
+test::equal_text(name, "Ada");
+```
+
+[lib/std/test.cove:459](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L459)
 
 ## <a id="Show"></a>`Show`
 
@@ -296,7 +448,7 @@ impl test::Show for Point {
 
 Impls: [`impl Show for bool`](#impl-Show-for-bool), [`impl Show for char`](#impl-Show-for-char), [`impl Show for signed char`](#impl-Show-for-signed-char), [`impl Show for unsigned char`](#impl-Show-for-unsigned-char), [`impl Show for short`](#impl-Show-for-short), [`impl Show for unsigned short`](#impl-Show-for-unsigned-short), [`impl Show for int`](#impl-Show-for-int), [`impl Show for unsigned int`](#impl-Show-for-unsigned-int), [`impl Show for long`](#impl-Show-for-long), [`impl Show for unsigned long`](#impl-Show-for-unsigned-long), [`impl Show for long long`](#impl-Show-for-long-long), [`impl Show for unsigned long long`](#impl-Show-for-unsigned-long-long), [`impl Show for float`](#impl-Show-for-float), [`impl Show for double`](#impl-Show-for-double), [`impl Show for long double`](#impl-Show-for-long-double), [`impl Show for void *`](#impl-Show-for-void-ptr), [`impl Show for const void *`](#impl-Show-for-const-void-ptr).
 
-[lib/std/test.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L349)
+[lib/std/test.cove:496](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L496)
 
 ### <a id="Show.show_value"></a>`Show::show_value`
 
@@ -314,11 +466,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:360](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L360)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:520](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L520)
 
 ## <a id="impl-Show-for-bool"></a>`impl Show for bool`
 
-[lib/std/test.cove:363](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L363)
+[lib/std/test.cove:523](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L523)
 
 ### <a id="bool.Show.show_value"></a>`bool::Show::show_value`
 
@@ -340,11 +506,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:365](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L365)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:525](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L525)
 
 ## <a id="impl-Show-for-char"></a>`impl Show for char`
 
-[lib/std/test.cove:370](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L370)
+[lib/std/test.cove:530](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L530)
 
 ### <a id="char.Show.show_value"></a>`char::Show::show_value`
 
@@ -364,11 +544,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L371)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L531)
 
 ## <a id="impl-Show-for-signed-char"></a>`impl Show for signed char`
 
-[lib/std/test.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L376)
+[lib/std/test.cove:536](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L536)
 
 ### <a id="signed-char.Show.show_value"></a>`signed char::Show::show_value`
 
@@ -388,11 +582,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L377)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:537](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L537)
 
 ## <a id="impl-Show-for-unsigned-char"></a>`impl Show for unsigned char`
 
-[lib/std/test.cove:382](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L382)
+[lib/std/test.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L542)
 
 ### <a id="unsigned-char.Show.show_value"></a>`unsigned char::Show::show_value`
 
@@ -412,11 +620,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:383](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L383)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:543](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L543)
 
 ## <a id="impl-Show-for-short"></a>`impl Show for short`
 
-[lib/std/test.cove:388](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L388)
+[lib/std/test.cove:548](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L548)
 
 ### <a id="short.Show.show_value"></a>`short::Show::show_value`
 
@@ -436,11 +658,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:389](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L389)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:549](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L549)
 
 ## <a id="impl-Show-for-unsigned-short"></a>`impl Show for unsigned short`
 
-[lib/std/test.cove:394](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L394)
+[lib/std/test.cove:554](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L554)
 
 ### <a id="unsigned-short.Show.show_value"></a>`unsigned short::Show::show_value`
 
@@ -460,11 +696,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:395](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L395)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:555](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L555)
 
 ## <a id="impl-Show-for-int"></a>`impl Show for int`
 
-[lib/std/test.cove:400](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L400)
+[lib/std/test.cove:560](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L560)
 
 ### <a id="int.Show.show_value"></a>`int::Show::show_value`
 
@@ -484,11 +734,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:401](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L401)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:561](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L561)
 
 ## <a id="impl-Show-for-unsigned-int"></a>`impl Show for unsigned int`
 
-[lib/std/test.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L406)
+[lib/std/test.cove:566](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L566)
 
 ### <a id="unsigned-int.Show.show_value"></a>`unsigned int::Show::show_value`
 
@@ -508,11 +772,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:407](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L407)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:567](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L567)
 
 ## <a id="impl-Show-for-long"></a>`impl Show for long`
 
-[lib/std/test.cove:412](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L412)
+[lib/std/test.cove:572](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L572)
 
 ### <a id="long.Show.show_value"></a>`long::Show::show_value`
 
@@ -532,11 +810,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L413)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L573)
 
 ## <a id="impl-Show-for-unsigned-long"></a>`impl Show for unsigned long`
 
-[lib/std/test.cove:418](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L418)
+[lib/std/test.cove:578](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L578)
 
 ### <a id="unsigned-long.Show.show_value"></a>`unsigned long::Show::show_value`
 
@@ -556,11 +848,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:419](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L419)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:579](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L579)
 
 ## <a id="impl-Show-for-long-long"></a>`impl Show for long long`
 
-[lib/std/test.cove:424](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L424)
+[lib/std/test.cove:584](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L584)
 
 ### <a id="long-long.Show.show_value"></a>`long long::Show::show_value`
 
@@ -580,11 +886,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L425)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L585)
 
 ## <a id="impl-Show-for-unsigned-long-long"></a>`impl Show for unsigned long long`
 
-[lib/std/test.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L430)
+[lib/std/test.cove:590](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L590)
 
 ### <a id="unsigned-long-long.Show.show_value"></a>`unsigned long long::Show::show_value`
 
@@ -604,11 +924,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:431](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L431)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:591](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L591)
 
 ## <a id="impl-Show-for-float"></a>`impl Show for float`
 
-[lib/std/test.cove:436](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L436)
+[lib/std/test.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L596)
 
 ### <a id="float.Show.show_value"></a>`float::Show::show_value`
 
@@ -630,11 +964,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:438](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L438)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:598](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L598)
 
 ## <a id="impl-Show-for-double"></a>`impl Show for double`
 
-[lib/std/test.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L443)
+[lib/std/test.cove:603](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L603)
 
 ### <a id="double.Show.show_value"></a>`double::Show::show_value`
 
@@ -656,11 +1004,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:445](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L445)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:605](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L605)
 
 ## <a id="impl-Show-for-long-double"></a>`impl Show for long double`
 
-[lib/std/test.cove:450](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L450)
+[lib/std/test.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L610)
 
 ### <a id="long-double.Show.show_value"></a>`long double::Show::show_value`
 
@@ -682,11 +1044,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L452)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:612](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L612)
 
 ## <a id="impl-Show-for-void-ptr"></a>`impl Show for void *`
 
-[lib/std/test.cove:457](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L457)
+[lib/std/test.cove:617](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L617)
 
 ### <a id="void-ptr.Show.show_value"></a>`void *::Show::show_value`
 
@@ -709,11 +1085,25 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:462](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L462)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L622)
 
 ## <a id="impl-Show-for-const-void-ptr"></a>`impl Show for const void *`
 
-[lib/std/test.cove:467](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L467)
+[lib/std/test.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L627)
 
 ### <a id="const-void-ptr.Show.show_value"></a>`const void *::Show::show_value`
 
@@ -733,7 +1123,21 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:468](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L468)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::test;
+
+int retries = 3;
+char text[16];
+
+retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+assert(strcmp(text, "3") == 0);
+```
+
+[lib/std/test.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L628)
 
 ## <a id="equal"></a>`equal`
 
@@ -756,7 +1160,22 @@ Returns:
 Cost:  
 A pass costs a call, inline where the C compiler chooses; the printing is out of line.
 
-[lib/std/test.cove:520](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L520)
+Example:
+
+```cove
+import std::list { List };
+import std::test;
+
+List<int> scores = {};
+defer scores.free();
+test::Error e = scores.push(90);
+
+test::succeeded(e);
+test::equal<test::size_t>(scores.len(), 1);    // a failure would print both values, where check prints none
+test::equal<int>(*scores.at(0), 90);
+```
+
+[lib/std/test.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L694)
 
 ## <a id="equal_text"></a>`equal_text`
 
@@ -779,7 +1198,23 @@ Returns:
 Cost:  
 A pass costs a call.
 
-[lib/std/test.cove:559](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L559)
+Example:
+
+```cove
+import std::string { String };
+import std::test;
+
+String path = {};
+defer path.free();
+test::Error e = path.append("notes");
+test::succeeded(e);
+e = path.append(".txt");
+test::succeeded(e);
+
+test::equal_text(path, "notes.txt");    // a String, a Str or a literal
+```
+
+[lib/std/test.cove:748](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L748)
 
 ## <a id="equal_c_text"></a>`equal_c_text`
 
@@ -801,7 +1236,19 @@ Returns:
 Cost:  
 A pass costs a call.
 
-[lib/std/test.cove:586](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L586)
+Example:
+
+```cove
+import std::libc::string { strrchr };
+import std::test;
+
+const char *file = "archive.tar.gz";
+
+test::equal_c_text(strrchr(file, '.'), ".gz");    // the bytes, not the addresses
+test::equal_c_text(strrchr(file, '/'), nullptr);
+```
+
+[lib/std/test.cove:786](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L786)
 
 ## <a id="opaque"></a>`opaque`
 
@@ -822,7 +1269,23 @@ Returns:
 Cost:  
 A volatile store and a volatile load.
 
-[lib/std/test.cove:612](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L612)
+Example:
+
+```cove
+import std::test;
+
+static unsigned halved(unsigned n) {
+    return n / 2;
+}
+
+int main() {
+    unsigned n = test::opaque<unsigned>(9);    // else the compiler may work out the answer itself
+
+    test::equal<unsigned>(halved(n), 4);
+}
+```
+
+[lib/std/test.cove:827](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L827)
 
 ## <a id="debug_checks"></a>`debug_checks`
 
@@ -839,7 +1302,27 @@ Returns:
 Cost:  
 None: an inline function that returns a constant.
 
-[lib/std/test.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L627)
+Example:
+
+```cove
+import std::libc::assert;
+import std::test;
+
+static bool tested = false;
+
+static bool in_order() {
+    tested = true;
+
+    return true;
+}
+
+int main() {
+    assert(in_order());    // gone in a build with NDEBUG
+    test::equal<bool>(tested, test::debug_checks());
+}
+```
+
+[lib/std/test.cove:861](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L861)
 
 ## <a id="expect_abort"></a>`expect_abort`
 
@@ -864,7 +1347,30 @@ an `fwrite` of a line to the results file. A misuse, such as a text over 256 byt
 `stdout`, `fprintf` to `stderr`, an `fwrite` to the results file under cove's runner, then `_Exit`. The C library and
 the kernel decide the costs of their functions.
 
-[lib/std/test.cove:673](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L673)
+Example:
+
+```cove
+import std::libc::assert;
+import std::test;
+
+static int tens(int score) {
+    assert(score >= 0);
+
+    return score / 10;
+}
+
+[[test]]
+void tens_refuses_a_negative_score() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    test::expect_abort("score >= 0");     // the text the assert prints
+    (void)tens(test::opaque<int>(-1));    // does not return
+}
+```
+
+[lib/std/test.cove:929](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L929)
 
 ## <a id="skip"></a>`skip`
 
@@ -882,7 +1388,29 @@ Cost:
 C's `printf` and `fflush` of `stdout`; under cove's runner, an `fwrite` of a line to the results file; then C's
 `_Exit`. The C library and the kernel decide the costs of their functions.
 
-[lib/std/test.cove:733](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L733)
+Example:
+
+```cove
+import std::io;
+import std::test;
+
+[[test]]
+void the_status_starts_with_the_name() {
+    io::File *status, test::Error e = io::open_file("/proc/self/status", io::READ);
+
+    if (e.failed()) {
+        test::skip("/proc is not mounted");    // reported as skipped, not as passed
+    }
+
+    char line[64];
+    test::Str first, test::Error read = status.read_line_slice(line);
+    test::Error closed = status.close();
+    test::check(!read.failed() && !closed.failed());
+    test::check(first.starts_with("Name:"));
+}
+```
+
+[lib/std/test.cove:1010](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1010)
 
 ## <a id="run"></a>`run`
 
@@ -913,4 +1441,22 @@ of `argv[4]`, a `strtoul` and an `alarm`; then two `getpid`s, `setvbuf` of `stdo
 the test decides, and, under cove's runner, an `fwrite` of a line to the results file. A name no test has gives an
 `fprintf` per test instead. The C library and the kernel decide the costs of their functions.
 
-[lib/std/test.cove:779](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L779)
+Example (not run):
+
+```cove
+import std::test;
+
+static void adds() {
+    test::equal<int>(2 + 2, 4);
+}
+
+int main() {
+    const test::Case cases[] = { { "sums::adds", adds } };
+    char *arguments[] = { (char[]){ "sums" }, (char[]){ "sums::adds" } };    // as ./sums sums::adds gives them
+
+    int status = test::run(2, arguments, cases, 1);
+    test::equal<int>(status, 0);
+}
+```
+
+[lib/std/test.cove:1073](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1073)

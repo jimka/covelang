@@ -74,7 +74,40 @@ Does the thread's work. The thread ends when it returns.
 Cost:  
 The impl's.
 
-[lib/std/thread.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L75)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Average {
+    double readings[4];
+    double mean;
+}
+
+impl thread::Task for Average {
+    void run() {
+        for (int i = 0; i < 4; i++) {
+            self.mean += self.readings[i] / 4;
+        }
+    }
+}
+
+int main() {
+    Average work = { .readings = { 1, 2, 3, 6 } };
+    thread::Thread t, thread::Error e = thread::spawn(&work);
+
+    if (e.failed()) {
+        work.run();    // no thread to be had, so this one does the work
+    } else {
+        t.join();
+    }
+
+    assert(work.mean == 3);
+}
+```
+
+[lib/std/thread.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L107)
 
 ## <a id="Thread"></a>`Thread`
 
@@ -86,9 +119,48 @@ A thread that [`spawn`](#spawn) started. Join it once with [`join`](#Thread.join
 zero value, `{}`, is no thread: a join or detach of it, or a second one of a thread, is undefined, as in C, and debug
 builds assert it where the C library reports it. A copy names the same thread.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Sum {
+    const int *from;
+    int count;
+    long total;
+}
+
+impl thread::Task for Sum {
+    void run() {
+        for (int i = 0; i < self.count; i++) {
+            self.total += self.from[i];
+        }
+    }
+}
+
+int main() {
+    const int prices[] = { 5, 10, 15, 20, 25, 30 };
+    Sum halves[] = { { prices, 3, 0 }, { prices + 3, 3, 0 } };
+    thread::Thread threads[2] = {};
+
+    for (int i = 0; i < 2; i++) {
+        thread::Error e = {};
+        threads[i], e = thread::spawn(&halves[i]);
+        assert(!e.failed());
+    }
+
+    for (int i = 0; i < 2; i++) {
+        threads[i].join();
+    }
+
+    assert(halves[0].total + halves[1].total == 105);
+}
+```
+
 Impls: [`impl Thread`](#impl-Thread).
 
-[lib/std/thread.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L83)
+[lib/std/thread.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L153)
 
 ## <a id="spawn"></a>`spawn`
 
@@ -113,11 +185,39 @@ Cost:
 One `pthread_create`: a `clone3` system call, and an `mmap` of the default 8 MiB stack unless glibc's cache of freed
 stacks holds one; the C library and the kernel decide.
 
-[lib/std/thread.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L123)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Square {
+    long of;        // the thread's input
+    long result;    // what it leaves
+}
+
+impl thread::Task for Square {
+    void run() {
+        self.result = self.of * self.of;
+    }
+}
+
+int main() {
+    Square task = { .of = 12 };    // lives until the join
+    thread::Thread t, thread::Error e = thread::spawn(&task);
+    assert(!e.failed());
+
+    // Other work goes here, while the thread runs.
+    t.join();
+    assert(task.result == 144);
+}
+```
+
+[lib/std/thread.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L220)
 
 ## <a id="impl-Thread"></a>`impl Thread`
 
-[lib/std/thread.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L134)
+[lib/std/thread.cove:231](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L231)
 
 ### <a id="Thread.join"></a>`Thread::join`
 
@@ -132,7 +232,39 @@ Cost:
 One `pthread_join`: a futex wait until the thread ends, none when it has ended; the C library and the kernel
 decide.
 
-[lib/std/thread.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L143)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+static int squares[100];    // plain memory: the join makes it safe to read
+
+struct Fill {
+    int first;
+}
+
+impl thread::Task for Fill {
+    void run() {
+        for (int i = self.first; i < 100; i += 2) {
+            squares[i] = i * i;
+        }
+    }
+}
+
+int main() {
+    Fill odd = { .first = 1 };
+    Fill even = { .first = 0 };
+    thread::Thread t, thread::Error e = thread::spawn(&odd);
+    assert(!e.failed());
+
+    even.run();    // this thread's half
+    t.join();
+    assert(squares[8] == 64 && squares[9] == 81);
+}
+```
+
+[lib/std/thread.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L271)
 
 ### <a id="Thread.detach"></a>`Thread::detach`
 
@@ -145,7 +277,46 @@ Lets the thread end on its own, releasing what it holds when it ends. Never join
 Cost:  
 One `pthread_detach`: a few stores, no system call.
 
-[lib/std/thread.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L155)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Warmup {
+    thread::Mutex lock;
+    thread::Condition finished;
+    bool done;    // guarded by lock
+}
+
+impl thread::Task for Warmup {
+    void run() {
+        // The slow part goes here.
+        self.lock.lock();
+        self.done = true;
+        self.finished.signal();
+        self.lock.unlock();
+    }
+}
+
+static Warmup warmup;    // static, as the thread may outlive every function
+
+int main() {
+    thread::Thread t, thread::Error e = thread::spawn(&warmup);
+    assert(!e.failed());
+    t.detach();    // nobody joins it
+
+    warmup.lock.lock();    // whoever needs the result waits for it
+
+    while (!warmup.done) {
+        warmup.finished.wait(&warmup.lock);
+    }
+
+    warmup.lock.unlock();
+}
+```
+
+[lib/std/thread.cove:321](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L321)
 
 ## <a id="Mutex"></a>`Mutex`
 
@@ -160,13 +331,51 @@ mutex. It works within one process: in memory shared with another process, a sle
 ThreadSanitizer (`-fsanitize=thread`) gets glibc's `pthread_mutex_t` in its place, which TSan follows and reports
 misuse of, an unlock by another thread and a lock-order inversion included.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Counter {
+    thread::Mutex lock;    // beside what it guards
+    int hits;
+}
+
+struct Visitor {
+    Counter *counter;    // a pointer: a mutex is never copied
+}
+
+impl thread::Task for Visitor {
+    void run() {
+        for (int i = 0; i < 1000; i++) {
+            self.counter.lock.lock();
+            self.counter.hits++;
+            self.counter.lock.unlock();
+        }
+    }
+}
+
+int main() {
+    Counter counter = {};    // unlocked and ready
+    Visitor other = { &counter };
+    Visitor here = { &counter };
+    thread::Thread t, thread::Error e = thread::spawn(&other);
+    assert(!e.failed());
+
+    here.run();
+    t.join();
+    assert(counter.hits == 2000);
+}
+```
+
 Impls: [`impl Mutex`](#impl-Mutex).
 
-[lib/std/thread.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L222)
+[lib/std/thread.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L425)
 
 ## <a id="impl-Mutex"></a>`impl Mutex`
 
-[lib/std/thread.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L230)
+[lib/std/thread.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L433)
 
 ### <a id="Mutex.init"></a>`Mutex::init`
 
@@ -183,7 +392,36 @@ Returns:
 Cost:  
 One store.
 
-[lib/std/thread.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L240)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib { malloc, free };
+import std::thread;
+
+struct Account {
+    thread::Mutex lock;
+    long balance;
+}
+
+int main() {
+    Account *account = malloc(sizeof(Account));    // holds any bytes, not zeroes
+    assert(account != nullptr);
+    thread::Error e = account.lock.init();
+    account.balance = 100;
+    assert(!e.failed());
+
+    account.lock.lock();
+    account.balance -= 30;
+    account.lock.unlock();
+    assert(account.balance == 70);
+
+    account.lock.destroy();
+    free(account);
+}
+```
+
+[lib/std/thread.cove:471](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L471)
 
 ### <a id="Mutex.destroy"></a>`Mutex::destroy`
 
@@ -196,7 +434,36 @@ Ends the mutex, which must be unlocked; the zero value or [`init`](#Mutex.init) 
 Cost:  
 Nothing in a release build; a load and a compare in a debug build.
 
-[lib/std/thread.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L252)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Log {
+    thread::Mutex lock;
+    int lines;
+}
+
+impl Log {
+    void close() {
+        self.lock.destroy();    // no thread uses the log now; a debug build asserts that none holds the lock
+        self.lines = 0;
+    }
+}
+
+int main() {
+    Log log = {};
+    log.lock.lock();
+    log.lines++;
+    log.lock.unlock();
+
+    log.close();
+    assert(log.lines == 0);
+}
+```
+
+[lib/std/thread.cove:511](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L511)
 
 ### <a id="Mutex.lock"></a>`Mutex::lock`
 
@@ -210,7 +477,39 @@ Cost:
 One atomic compare-and-swap, inlined, when the mutex is free; else an out-of-line call that tries again with an
 atomic exchange, sleeping in a `futex` wait system call between tries, until the holder unlocks.
 
-[lib/std/thread.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L269)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Accounts {
+    thread::Mutex lock;
+    int savings;
+    int current;    // with savings, always 100 in all
+}
+
+static void move_to_savings(Accounts *a, int amount) {
+    a.lock.lock();
+    defer a.lock.unlock();    // on every return
+
+    if (a.current < amount) {
+        return;
+    }
+
+    a.current -= amount;    // whoever locks next never finds only this done
+    a.savings += amount;
+}
+
+int main() {
+    Accounts mine = { .current = 100 };
+    move_to_savings(&mine, 60);
+    move_to_savings(&mine, 60);    // too much, but the lock is free again
+    assert(mine.current == 40 && mine.savings == 60);
+}
+```
+
+[lib/std/thread.cove:559](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L559)
 
 ### <a id="Mutex.try_lock"></a>`Mutex::try_lock`
 
@@ -227,7 +526,25 @@ Returns:
 Cost:  
 One atomic compare-and-swap.
 
-[lib/std/thread.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L315)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+thread::Mutex saving = {};
+saving.lock();    // a save is under way
+
+bool taken = saving.try_lock();
+assert(!taken);    // autosave skips this round, where lock would wait
+
+saving.unlock();
+taken = saving.try_lock();
+assert(taken);
+saving.unlock();    // as after lock
+```
+
+[lib/std/thread.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L622)
 
 ### <a id="Mutex.unlock"></a>`Mutex::unlock`
 
@@ -240,7 +557,31 @@ Releases the mutex, which this thread holds.
 Cost:  
 One atomic exchange, inlined, and a `futex` wake system call when a thread may sleep on the mutex.
 
-[lib/std/thread.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L335)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Jobs {
+    thread::Mutex lock;
+    int waiting[8];
+    int count;
+}
+
+int main() {
+    Jobs jobs = { .waiting = { 11, 12 }, .count = 2 };
+
+    jobs.lock.lock();
+    int job = jobs.waiting[--jobs.count];
+    jobs.lock.unlock();    // before the work, so that others can take a job meanwhile
+
+    // The work on the job goes here.
+    assert(job == 12 && jobs.count == 1);
+}
+```
+
+[lib/std/thread.cove:665](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L665)
 
 ## <a id="Condition"></a>`Condition`
 
@@ -253,13 +594,57 @@ a signal, so a waiter tests its own condition in a loop. Its timed waits read th
 zero value, `{}`, is ready, and [`init`](#Condition.init) makes a condition idle again. Never copy or move it while a thread uses it.
 Call [`destroy`](#Condition.destroy) once no thread sleeps on it, and before its memory is freed, reused or goes out of scope.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Mailbox {
+    thread::Mutex lock;
+    thread::Condition arrived;
+    int letter;    // 0 while the box is empty
+}
+
+struct Sender {
+    Mailbox *to;
+}
+
+impl thread::Task for Sender {
+    void run() {
+        self.to.lock.lock();
+        self.to.letter = 42;    // changed under the lock, then signalled
+        self.to.arrived.signal();
+        self.to.lock.unlock();
+    }
+}
+
+int main() {
+    Mailbox box = {};
+    Sender sender = { &box };
+    thread::Thread t, thread::Error e = thread::spawn(&sender);
+    assert(!e.failed());
+
+    box.lock.lock();
+
+    while (box.letter == 0) {    // a wait may end without a signal
+        box.arrived.wait(&box.lock);
+    }
+
+    assert(box.letter == 42);
+    box.lock.unlock();
+    t.join();
+    box.arrived.destroy();
+}
+```
+
 Impls: [`impl Condition`](#impl-Condition).
 
-[lib/std/thread.cove:359](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L359)
+[lib/std/thread.cove:732](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L732)
 
 ## <a id="impl-Condition"></a>`impl Condition`
 
-[lib/std/thread.cove:364](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L364)
+[lib/std/thread.cove:737](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L737)
 
 ### <a id="Condition.init"></a>`Condition::init`
 
@@ -276,7 +661,39 @@ Returns:
 Cost:  
 Two stores.
 
-[lib/std/thread.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L374)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib { malloc, free };
+import std::thread;
+
+struct Queue {
+    thread::Mutex lock;
+    thread::Condition filled;
+    int count;
+}
+
+int main() {
+    Queue *queue = malloc(sizeof(Queue));    // holds any bytes, not zeroes
+    assert(queue != nullptr);
+    thread::Error e = queue.lock.init();
+    thread::Error e2 = queue.filled.init();
+    queue.count = 0;
+    assert(!e.failed() && !e2.failed());
+
+    queue.lock.lock();
+    queue.count++;
+    queue.filled.signal();    // nobody waits yet
+    queue.lock.unlock();
+
+    queue.filled.destroy();
+    queue.lock.destroy();
+    free(queue);
+}
+```
+
+[lib/std/thread.cove:778](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L778)
 
 ### <a id="Condition.destroy"></a>`Condition::destroy`
 
@@ -291,7 +708,52 @@ zero value or [`init`](#Condition.init) makes it ready again.
 Cost:  
 An atomic load when every woken thread has left; else a `sched_yield` system call per try until each has.
 
-[lib/std/thread.cove:388](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L388)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Start {
+    thread::Mutex lock;
+    thread::Condition given;
+    bool go;
+}
+
+struct Runner {
+    Start *start;
+}
+
+impl thread::Task for Runner {
+    void run() {
+        self.start.lock.lock();
+
+        while (!self.start.go) {
+            self.start.given.wait(&self.start.lock);
+        }
+
+        self.start.lock.unlock();
+    }
+}
+
+int main() {
+    Start start = {};
+    Runner runner = { &start };
+    thread::Thread t, thread::Error e = thread::spawn(&runner);
+    assert(!e.failed());
+
+    start.lock.lock();
+    start.go = true;
+    start.given.signal();
+    start.lock.unlock();
+    t.join();
+
+    start.given.destroy();    // no thread sleeps on it, and start is about to go out of scope
+    start.lock.destroy();
+}
+```
+
+[lib/std/thread.cove:836](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L836)
 
 ### <a id="Condition.wait"></a>`Condition::wait`
 
@@ -310,7 +772,48 @@ Cost:
 Two atomic adds, the unlock and lock of `mutex`, and a `futex` wait system call, which returns at once when a
 signal came after the wait began.
 
-[lib/std/thread.cove:432](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L432)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Download {
+    thread::Mutex lock;
+    thread::Condition changed;
+    int percent;
+}
+
+impl thread::Task for Download {
+    void run() {
+        for (int i = 1; i <= 10; i++) {
+            self.lock.lock();
+            self.percent = i * 10;
+            self.changed.signal();
+            self.lock.unlock();
+        }
+    }
+}
+
+int main() {
+    Download download = {};
+    thread::Thread t, thread::Error e = thread::spawn(&download);
+    assert(!e.failed());
+
+    download.lock.lock();
+
+    while (download.percent < 50) {               // the thread signals every 10 percent
+        download.changed.wait(&download.lock);    // unlocked while it sleeps, locked again after
+    }
+
+    assert(download.percent >= 50);
+    download.lock.unlock();
+    t.join();
+    download.changed.destroy();
+}
+```
+
+[lib/std/thread.cove:920](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L920)
 
 ### <a id="Condition.wait_for"></a>`Condition::wait_for`
 
@@ -334,7 +837,31 @@ Returns:
 Cost:  
 A `clock_gettime`, usually answered in user space, then as [`wait`](#Condition.wait), with the `futex` wait ending at the deadline.
 
-[lib/std/thread.cove:451](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L451)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+import std::time;
+
+thread::Mutex lock = {};
+thread::Condition answered = {};
+bool answer = false;    // set by another thread, had one been asked
+
+time::Duration limit = 5 * time::MILLISECOND;
+time::Instant start = time::Instant::now();
+lock.lock();
+
+while (!answer && start.elapsed() < limit) {
+    (void)answered.wait_for(&lock, limit - start.elapsed());    // the loop tests the time itself
+}
+
+lock.unlock();
+assert(!answer);    // it gave up
+assert(start.elapsed() >= limit);
+```
+
+[lib/std/thread.cove:962](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L962)
 
 ### <a id="Condition.signal"></a>`Condition::signal`
 
@@ -347,7 +874,57 @@ Wakes one thread waiting on the condition, if any waits.
 Cost:  
 An atomic add and a load, inlined; a `futex` wake system call only when a thread waits.
 
-[lib/std/thread.cove:465](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L465)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Jobs {
+    thread::Mutex lock;
+    thread::Condition added;
+    int waiting;
+}
+
+struct Worker {
+    Jobs *jobs;
+}
+
+impl thread::Task for Worker {
+    void run() {
+        self.jobs.lock.lock();
+
+        while (self.jobs.waiting == 0) {
+            self.jobs.added.wait(&self.jobs.lock);
+        }
+
+        self.jobs.waiting--;    // takes one job
+        self.jobs.lock.unlock();
+    }
+}
+
+int main() {
+    Jobs jobs = {};
+    Worker workers[] = { { &jobs }, { &jobs } };
+    thread::Thread first, thread::Error e = thread::spawn(&workers[0]);
+    thread::Thread second, thread::Error e2 = thread::spawn(&workers[1]);
+    assert(!e.failed() && !e2.failed());
+
+    for (int i = 0; i < 2; i++) {
+        jobs.lock.lock();
+        jobs.waiting++;
+        jobs.added.signal();    // one job, so one worker is enough
+        jobs.lock.unlock();
+    }
+
+    first.join();
+    second.join();
+    assert(jobs.waiting == 0);
+    jobs.added.destroy();
+}
+```
+
+[lib/std/thread.cove:1025](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1025)
 
 ### <a id="Condition.broadcast"></a>`Condition::broadcast`
 
@@ -360,7 +937,56 @@ Wakes every thread waiting on the condition.
 Cost:  
 An atomic add and a load, inlined; a `futex` wake system call only when a thread waits.
 
-[lib/std/thread.cove:479](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L479)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Gate {
+    thread::Mutex lock;
+    thread::Condition opened;
+    bool open;
+    int through;
+}
+
+struct Guest {
+    Gate *gate;
+}
+
+impl thread::Task for Guest {
+    void run() {
+        self.gate.lock.lock();
+
+        while (!self.gate.open) {
+            self.gate.opened.wait(&self.gate.lock);
+        }
+
+        self.gate.through++;
+        self.gate.lock.unlock();
+    }
+}
+
+int main() {
+    Gate gate = {};
+    Guest guests[] = { { &gate }, { &gate } };
+    thread::Thread first, thread::Error e = thread::spawn(&guests[0]);
+    thread::Thread second, thread::Error e2 = thread::spawn(&guests[1]);
+    assert(!e.failed() && !e2.failed());
+
+    gate.lock.lock();
+    gate.open = true;
+    gate.opened.broadcast();    // every guest may go; signal would wake one
+    gate.lock.unlock();
+
+    first.join();
+    second.join();
+    assert(gate.through == 2);
+    gate.opened.destroy();
+}
+```
+
+[lib/std/thread.cove:1087](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1087)
 
 ## <a id="Order"></a>`Order`
 
@@ -371,6 +997,40 @@ enum Order
 A memory order: how an atomic operation orders the reads and writes around it, for other threads. An operation that
 cannot use an order's acquire or release takes the part that applies to it, as each function says.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+import std::time;
+
+struct Forecast {
+    int degrees;    // plain, written before ready is set
+    atomic bool ready;
+}
+
+impl thread::Task for Forecast {
+    void run() {
+        self.degrees = 21;
+        thread::Order publish = thread::RELEASE;    // what was written before goes with it
+        thread::store(&self.ready, true, publish);
+    }
+}
+
+int main() {
+    Forecast forecast = {};
+    thread::Thread t, thread::Error e = thread::spawn(&forecast);
+    assert(!e.failed());
+
+    while (!thread::load(&forecast.ready, thread::ACQUIRE)) {    // the release's partner
+        time::sleep(time::MILLISECOND);
+    }
+
+    assert(forecast.degrees == 21);    // RELAXED on either side would be a data race
+    t.join();
+}
+```
+
 Values:
 
 - [`RELAXED`](#RELAXED) = 0: only the operation itself is atomic; nothing around it is ordered
@@ -379,7 +1039,7 @@ Values:
 - [`ACQ_REL`](#ACQ_REL) = 4: both acquire and release
 - [`SEQ_CST`](#SEQ_CST) = 5: acquire and release, in one order every thread agrees on
 
-[lib/std/thread.cove:492](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L492)
+[lib/std/thread.cove:1133](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1133)
 
 ## <a id="RELAXED"></a>`RELAXED`
 
@@ -389,7 +1049,7 @@ RELAXED = memory_order_relaxed
 
 only the operation itself is atomic; nothing around it is ordered
 
-[lib/std/thread.cove:493](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L493)
+[lib/std/thread.cove:1134](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1134)
 
 ## <a id="ACQUIRE"></a>`ACQUIRE`
 
@@ -399,7 +1059,7 @@ ACQUIRE = memory_order_acquire
 
 later reads and writes stay after it; pairs with a release
 
-[lib/std/thread.cove:494](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L494)
+[lib/std/thread.cove:1135](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1135)
 
 ## <a id="RELEASE"></a>`RELEASE`
 
@@ -409,7 +1069,7 @@ RELEASE = memory_order_release
 
 earlier reads and writes stay before it; pairs with an acquire
 
-[lib/std/thread.cove:495](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L495)
+[lib/std/thread.cove:1136](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1136)
 
 ## <a id="ACQ_REL"></a>`ACQ_REL`
 
@@ -419,7 +1079,7 @@ ACQ_REL = memory_order_acq_rel
 
 both acquire and release
 
-[lib/std/thread.cove:496](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L496)
+[lib/std/thread.cove:1137](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1137)
 
 ## <a id="SEQ_CST"></a>`SEQ_CST`
 
@@ -429,7 +1089,7 @@ SEQ_CST = memory_order_seq_cst
 
 acquire and release, in one order every thread agrees on
 
-[lib/std/thread.cove:497](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L497)
+[lib/std/thread.cove:1138](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1138)
 
 ## <a id="load"></a>`load`
 
@@ -452,7 +1112,38 @@ Cost:
 What the C compiler emits for the load and order: for an integer of at most 64 bits or a pointer, one instruction on
 x86-64 and AArch64.
 
-[lib/std/thread.cove:546](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L546)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Copy {
+    atomic int files;    // counted by the thread, watched by another
+}
+
+impl thread::Task for Copy {
+    void run() {
+        for (int i = 1; i <= 100; i++) {
+            thread::store(&self.files, i, thread::RELAXED);
+        }
+    }
+}
+
+int main() {
+    Copy copy = {};
+    thread::Thread t, thread::Error e = thread::spawn(&copy);
+    assert(!e.failed());
+
+    int so_far = thread::load(&copy.files, thread::RELAXED);    // a progress figure: nothing else hangs on it
+    assert(so_far >= 0 && so_far <= 100);
+
+    t.join();
+    assert(thread::load(&copy.files, thread::RELAXED) == 100);
+}
+```
+
+[lib/std/thread.cove:1217](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1217)
 
 ## <a id="store"></a>`store`
 
@@ -472,7 +1163,37 @@ Cost:
 What the C compiler emits for the store and order: for an integer of at most 64 bits or a pointer, one instruction
 on x86-64 and AArch64.
 
-[lib/std/thread.cove:562](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L562)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+struct Spinner {
+    atomic bool stop;    // set by another thread
+    long turns;
+}
+
+impl thread::Task for Spinner {
+    void run() {
+        do {
+            self.turns++;
+        } while (!thread::load(&self.stop, thread::RELAXED));
+    }
+}
+
+int main() {
+    Spinner spinner = {};
+    thread::Thread t, thread::Error e = thread::spawn(&spinner);
+    assert(!e.failed());
+
+    thread::store(&spinner.stop, true, thread::RELAXED);    // only the flag is shared, so no order is needed
+    t.join();
+    assert(spinner.turns >= 1);
+}
+```
+
+[lib/std/thread.cove:1262](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1262)
 
 ## <a id="exchange"></a>`exchange`
 
@@ -496,7 +1217,20 @@ Cost:
 What the C compiler emits for the exchange and order: one instruction, or a short loop of them, on x86-64 and
 AArch64.
 
-[lib/std/thread.cove:581](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L581)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+atomic int unread = 3;    // messages, counted by the threads that receive them
+
+int shown = thread::exchange(&unread, 0, thread::RELAXED);    // takes them all; none is lost in between
+assert(shown == 3);
+assert(thread::load(&unread, thread::RELAXED) == 0);
+```
+
+[lib/std/thread.cove:1293](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1293)
 
 ## <a id="compare_exchange"></a>`compare_exchange`
 
@@ -523,7 +1257,22 @@ Cost:
 What the C compiler emits for the compare-exchange and order: one instruction, or a short loop of them, on x86-64
 and AArch64.
 
-[lib/std/thread.cove:603](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L603)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+atomic int seat = 0;    // the passenger who has it; 0 while it is free
+
+int holder, bool mine = thread::compare_exchange(&seat, 0, 17, thread::SEQ_CST);
+assert(mine && holder == 0);
+
+holder, mine = thread::compare_exchange(&seat, 0, 23, thread::SEQ_CST);
+assert(!mine && holder == 17);    // taken, and by whom
+```
+
+[lib/std/thread.cove:1329](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1329)
 
 ## <a id="compare_exchange_weak"></a>`compare_exchange_weak`
 
@@ -551,7 +1300,26 @@ Cost:
 What the C compiler emits for the compare-exchange and order: one instruction, or a short sequence of them, on
 x86-64 and AArch64.
 
-[lib/std/thread.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L628)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+atomic int highest = 40;    // the best score of every thread
+int score = 55;
+
+int seen = thread::load(&highest, thread::RELAXED);
+bool written = false;
+
+while (!written && seen < score) {    // again after another thread's change or a spurious failure
+    seen, written = thread::compare_exchange_weak(&highest, seen, score, thread::RELAXED);
+}
+
+assert(thread::load(&highest, thread::RELAXED) == 55);
+```
+
+[lib/std/thread.cove:1372](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1372)
 
 ## <a id="fetch_add"></a>`fetch_add`
 
@@ -575,7 +1343,20 @@ Returns:
 Cost:  
 What the C compiler emits for the add and order: one instruction, or a short loop of them, on x86-64 and AArch64.
 
-[lib/std/thread.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L649)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+atomic int next_ticket = 1;
+
+int first = thread::fetch_add(&next_ticket, 1, thread::RELAXED);     // the value before the add,
+int second = thread::fetch_add(&next_ticket, 1, thread::RELAXED);    // so no two callers get the same
+assert(first == 1 && second == 2);
+```
+
+[lib/std/thread.cove:1405](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1405)
 
 ## <a id="fetch_sub"></a>`fetch_sub`
 
@@ -600,7 +1381,26 @@ Cost:
 What the C compiler emits for the subtraction and order: one instruction, or a short loop of them, on x86-64 and
 AArch64.
 
-[lib/std/thread.cove:669](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L669)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+atomic int owners = 2;    // of one shared buffer
+bool freed = false;
+
+for (int i = 0; i < 2; i++) {    // each owner, when done with it
+    if (thread::fetch_sub(&owners, 1, thread::ACQ_REL) == 1) {
+        assert(i == 1);
+        freed = true;    // the last one frees the buffer
+    }
+}
+
+assert(freed);
+```
+
+[lib/std/thread.cove:1443](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1443)
 
 ## <a id="fetch_and"></a>`fetch_and`
 
@@ -624,7 +1424,28 @@ Returns:
 Cost:  
 What the C compiler emits for the AND and order: one instruction, or a short loop of them, on x86-64 and AArch64.
 
-[lib/std/thread.cove:688](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L688)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+enum : unsigned {
+    READ = 1,
+    WRITE = 2,
+    ADMIN = 4,
+};
+
+int main() {
+    atomic unsigned rights = READ | WRITE | ADMIN;
+    unsigned before = thread::fetch_and(&rights, ~(unsigned)WRITE, thread::SEQ_CST);    // the bits to keep
+
+    assert((before & WRITE) != 0);    // it was there to take away
+    assert(thread::load(&rights, thread::SEQ_CST) == (READ | ADMIN));
+}
+```
+
+[lib/std/thread.cove:1482](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1482)
 
 ## <a id="fetch_or"></a>`fetch_or`
 
@@ -648,7 +1469,23 @@ Returns:
 Cost:  
 What the C compiler emits for the OR and order: one instruction, or a short loop of them, on x86-64 and AArch64.
 
-[lib/std/thread.cove:707](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L707)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+atomic unsigned visited = 0;    // one bit per page, shared by the crawlers
+unsigned page = 1u << 5;
+
+unsigned before = thread::fetch_or(&visited, page, thread::RELAXED);
+assert((before & page) == 0);    // first here, so this thread fetches the page
+
+before = thread::fetch_or(&visited, page, thread::RELAXED);
+assert((before & page) != 0);    // the next one leaves it alone
+```
+
+[lib/std/thread.cove:1516](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1516)
 
 ## <a id="fetch_xor"></a>`fetch_xor`
 
@@ -672,7 +1509,21 @@ Returns:
 Cost:  
 What the C compiler emits for the XOR and order: one instruction, or a short loop of them, on x86-64 and AArch64.
 
-[lib/std/thread.cove:726](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L726)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+
+atomic int front = 0;    // which of two frames is on the screen
+
+int drawn = thread::fetch_xor(&front, 1, thread::ACQ_REL);    // swaps them
+
+assert(drawn == 0);    // the old front, free to draw in now
+assert(thread::load(&front, thread::ACQUIRE) == 1);
+```
+
+[lib/std/thread.cove:1548](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1548)
 
 ## <a id="fence"></a>`fence`
 
@@ -690,4 +1541,42 @@ Cost:
 What the C compiler emits for the order: on x86-64, one `mfence` for [`SEQ_CST`](#SEQ_CST) and no instruction for the others,
 which only keep the C compiler from moving accesses across it; on AArch64, one `dmb` for every order but [`RELAXED`](#RELAXED).
 
-[lib/std/thread.cove:740](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L740)
+Example:
+
+```cove
+import std::libc::assert;
+import std::thread;
+import std::time;
+
+struct Table {
+    int rows[3];
+    atomic int state;    // 1 once the rows are written
+}
+
+impl thread::Task for Table {
+    void run() {
+        for (int i = 0; i < 3; i++) {
+            self.rows[i] = i * 10;
+        }
+
+        thread::fence(thread::RELEASE);    // the rows before it, the state after it
+        thread::store(&self.state, 1, thread::RELAXED);
+    }
+}
+
+int main() {
+    Table table = {};
+    thread::Thread t, thread::Error e = thread::spawn(&table);
+    assert(!e.failed());
+
+    while (thread::load(&table.state, thread::RELAXED) == 0) {
+        time::sleep(time::MILLISECOND);
+    }
+
+    thread::fence(thread::ACQUIRE);    // once, after the loop, not on every load in it
+    assert(table.rows[2] == 20);
+    t.join();
+}
+```
+
+[lib/std/thread.cove:1599](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1599)
