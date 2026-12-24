@@ -8,7 +8,7 @@ depends-on: [doc-examples-groundwork]
 
 The functions of five POSIX headers get their examples: 207 doc statements, of which 49 are declared only under `-D_GNU_SOURCE`.
 
-This is a group plan of phase 1. It is carried out as [How a group plan is carried out](implemented/doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
+This is a group plan of phase 1. It is carried out as [How a group plan is carried out](doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
 
 **Budget:** 4,000 lines added under `lib/std`, a hard limit, for 207 examples. The pilot's examples took 17.4 lines each, the three lines around the code included. No line of code changes, and `docs/api/` is generated and not counted.
 
@@ -16,7 +16,7 @@ This is a group plan of phase 1. It is carried out as [How a group plan is carri
 
 ## Architecture Decisions
 
-The precedent is the pilot, [implemented/doc-example-section.md](implemented/doc-example-section.md).
+The precedent is the pilot, [implemented/doc-example-section.md](doc-example-section.md).
 
 ### `exec` functions run in a child
 
@@ -24,7 +24,7 @@ Each `exec` example forks, calls `execv("/bin/sh", …)` or its sibling in the c
 
 ### `crypt` brings its library in the example
 
-glibc declares `crypt` and does not define it. The example imports `c "crypt.h" pkg "libxcrypt"` as the example of `pkg` in [src/lex/words.h](../src/lex/words.h) does. This was tried and links.
+glibc declares `crypt` and does not define it. The example imports `c "crypt.h" pkg "libxcrypt"` as the example of `pkg` in [src/lex/words.h](../../src/lex/words.h) does. This was tried and links.
 
 ### A call that sets an ID sets the one it has
 
@@ -113,12 +113,42 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 
 ## Critical Files
 
-- [doc-examples-groundwork.md](implemented/doc-examples-groundwork.md): the common part.
-- [docs/conventions.md](../docs/conventions.md#examples-and-markdown).
-- The pilot: [lib/std/pool.cove](../lib/std/pool.cove), [lib/std/os.cove](../lib/std/os.cove), [lib/std/posix/wait.cove](../lib/std/posix/wait.cove).
+- [doc-examples-groundwork.md](doc-examples-groundwork.md): the common part.
+- [docs/conventions.md](../../docs/conventions.md#examples-and-markdown).
+- The pilot: [lib/std/pool.cove](../../lib/std/pool.cove), [lib/std/os.cove](../../lib/std/os.cove), [lib/std/posix/wait.cove](../../lib/std/posix/wait.cove).
 
 ## Non-Goals
 
 - Changes to std's behaviour, and changes to other sections of a doc comment.
 - Changes to documents other than this plan: `doc-examples-required` updates them once.
 - Examples for the modules' C types, constants and trait impls, which need none.
+
+## Implementation Notes
+
+Deviations, each open to the user's review:
+
+- **`mman::shm_open` and `mman::shm_unlink` do not run.** The plan's list does not name them. A shared memory object is a file under `/dev/shm`, which is outside the example's own directory: a test that stops halfway leaves it behind, and its fixed name may meet another program's. So 17 examples do not run, not 15.
+- **The examples add 4,071 lines** to `lib/std`, against 4,000: 19.7 lines each. `git diff --numstat` says 4,079 added and 8 removed, since it pairs some lines wrongly; with `--patience` it says 4,071 and none. The cuts left are the clean-up of files and the tests of results, which the conventions ask for.
+- **`unistd::nice`, `setsid`, `setpgrp`, `closefrom` and `close_range`** run in a child, as the plan says. For the last two the child is also their usual place, before an `exec`.
+- **`unistd::setpgid`** moves a child from the parent, and signals that child alone, not its group.
+- **`dirent::readdir64`'s example does not compare `d_ino` with `st_ino`.** The two may differ on an overlay file system, which containers use.
+
+Findings:
+
+- **`profil`:** its doc comment says that a null `buf` stops the sampling. glibc declares `buf` non-null, so clang rejects a literal null, and UBSan reports a null variable. The example only starts the sampling. No text was changed.
+- **The linker warns** about the examples of `getwd`, `revoke` and `setlogin`, and clang about those of `getwd` and `readdir_r`. Neither fails the check.
+- **`NO_EXAMPLE` got no new name.** No bug was found in the documented behaviour.
+- **The five `pkey_` examples** took only the branch without protection keys on the development machine, whose `pkey_alloc` fails.
+
+The comment review read the 303 comment lines of the 207 examples, and changed 8. The audit read them all again, and its fixes changed or added 15; there are 308 now.
+
+The audit took two rounds. The first had six blocking findings, all fixed in the examples:
+
+- `chroot`, `setgid` and `setresgid` said nothing of root's supplementary groups. `chroot` now calls `setgroups`.
+- The parent in `pipe` kept the end to write open while it read, so a child that wrote nothing left it waiting for ever.
+- `vhangup` did not ignore the `SIGHUP` that a login program itself gets.
+- `getresuid` printed its message also where `geteuid` shows the saved ID.
+- `tcgetpgrp` and `ttyname` gave a wrong cause for a failure.
+- `seekdir` copied a name with `strcpy`, which may be longer than its buffer on some file systems.
+
+The second round had none. `scandir`'s example, found meanwhile, removed every `.log` file of the working directory; it now works in a directory of its own, and so do the other examples that count a directory's entries exactly.

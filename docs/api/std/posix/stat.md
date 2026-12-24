@@ -298,9 +298,27 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+unistd::close(fcntl::creat("deploy.sh", 0600));
+
+int changed = stat::chmod("deploy.sh", S_IRWXU);    // the owner may run it now
+struct stat info = {};
+stat::stat("deploy.sh", &info);
+assert(changed == 0 && (info.st_mode & 0777) == 0700);
+
+unistd::unlink("deploy.sh");
+```
+
 See: POSIX `chmod`.
 
-[lib/std/posix/stat.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L189)
+[lib/std/posix/stat.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L206)
 
 ## <a id="fchmod"></a>`fchmod`
 
@@ -322,9 +340,31 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int fd = fcntl::open("id.key", O_WRONLY | O_CREAT, 0600);
+int changed = stat::fchmod(fd, 0600);    // the file that was opened, which may be older and have other bits
+assert(fd >= 0 && changed == 0);
+
+struct stat info = {};
+int found = stat::fstat(fd, &info);
+assert(found == 0 && (info.st_mode & 0777) == 0600);
+
+// the key is written here
+
+unistd::close(fd);
+unistd::unlink("id.key");
+```
+
 See: POSIX `fchmod`.
 
-[lib/std/posix/stat.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L206)
+[lib/std/posix/stat.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L244)
 
 ## <a id="fchmodat"></a>`fchmodat`
 
@@ -350,9 +390,33 @@ Cost:
 One system call. With `AT_SYMLINK_NOFOLLOW`, glibc 2.39 needs a kernel with `fchmodat2`, Linux 6.6 or later, for
 one call; on an older kernel it makes several.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int made = stat::mkdir("bin", 0700);
+int bin = fcntl::open("bin", O_RDONLY | O_DIRECTORY);
+int fd = fcntl::openat(bin, "tool", O_WRONLY | O_CREAT, 0600);
+assert(made == 0 && bin >= 0 && fd >= 0);
+
+int changed = stat::fchmodat(bin, "tool", 0755, 0);    // bin/tool, for everyone to run
+struct stat info = {};
+stat::fstat(fd, &info);
+assert(changed == 0 && (info.st_mode & 0777) == 0755);
+
+unistd::close(fd);
+unistd::unlinkat(bin, "tool", 0);
+unistd::close(bin);
+unistd::rmdir("bin");
+```
+
 See: POSIX `fchmodat`.
 
-[lib/std/posix/stat.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L227)
+[lib/std/posix/stat.cove:288](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L288)
 
 ## <a id="fstat"></a>`fstat`
 
@@ -374,9 +438,36 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::libc::stdlib;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int fd = fcntl::open("notes.txt", O_RDWR | O_CREAT | O_TRUNC, 0600);
+unistd::write(fd, "Buy milk\n", 9);
+
+struct stat info = {};
+int found = stat::fstat(fd, &info);    // the size of the very file that is read below
+assert(found == 0 && info.st_size == 9);
+
+char *text = stdlib::malloc((size_t)info.st_size);
+assert(text != nullptr);
+ssize_t got = unistd::pread(fd, text, (size_t)info.st_size, 0);
+assert(got == 9);
+
+stdlib::free(text);
+unistd::close(fd);
+unistd::unlink("notes.txt");
+```
+
 See: POSIX `fstat`.
 
-[lib/std/posix/stat.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L244)
+[lib/std/posix/stat.cove:331](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L331)
 
 ## <a id="fstatat"></a>`fstatat`
 
@@ -400,9 +491,31 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int made = stat::mkdir("site", 0700);
+int linked = unistd::symlink("v7", "site/live");
+int site = fcntl::open("site", O_RDONLY | O_DIRECTORY);
+assert(made == 0 && linked == 0 && site >= 0);
+
+struct stat info = {};
+int found = stat::fstatat(site, "live", &info, AT_SYMLINK_NOFOLLOW);    // site/live, the link itself
+assert(found == 0 && S_ISLNK(info.st_mode));
+
+unistd::unlinkat(site, "live", 0);
+unistd::close(site);
+unistd::rmdir("site");
+```
+
 See: POSIX `fstatat`.
 
-[lib/std/posix/stat.cove:263](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L263)
+[lib/std/posix/stat.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L371)
 
 ## <a id="futimens"></a>`futimens`
 
@@ -426,9 +539,33 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int fd = fcntl::creat("photo.jpg", 0600);
+struct timespec times[2] = {
+    { .tv_nsec = UTIME_OMIT },      // the access time stays
+    { .tv_sec = 1'750'000'000 },    // when the photo was taken, in June 2025
+};
+int set = stat::futimens(fd, times);
+assert(fd >= 0 && set == 0);
+
+struct stat info = {};
+int found = stat::fstat(fd, &info);
+assert(found == 0 && info.st_mtim.tv_sec == 1'750'000'000);
+
+unistd::close(fd);
+unistd::unlink("photo.jpg");
+```
+
 See: POSIX `futimens`.
 
-[lib/std/posix/stat.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L282)
+[lib/std/posix/stat.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L413)
 
 ## <a id="lstat"></a>`lstat`
 
@@ -451,9 +588,31 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::stat;
+import std::posix::unistd;
+
+int made = stat::mkdir("v7", 0700);
+int linked = unistd::symlink("v7", "live");
+assert(made == 0 && linked == 0);
+
+struct stat itself = {};
+struct stat target = {};
+int found = stat::lstat("live", &itself);
+int followed = stat::stat("live", &target);
+assert(found == 0 && S_ISLNK(itself.st_mode));
+assert(followed == 0 && S_ISDIR(target.st_mode));    // a walk that deletes trees must not go this way
+
+unistd::unlink("live");
+unistd::rmdir("v7");
+```
+
 See: POSIX `lstat`.
 
-[lib/std/posix/stat.cove:300](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L300)
+[lib/std/posix/stat.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L452)
 
 ## <a id="mkdir"></a>`mkdir`
 
@@ -476,9 +635,26 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::stat;
+import std::posix::unistd;
+
+int made = stat::mkdir("cache", S_IRWXU);
+assert(made == 0);
+
+int again = stat::mkdir("cache", S_IRWXU);
+assert(again == -1 && errno == EEXIST);    // something has the name already, a directory or not
+
+unistd::rmdir("cache");
+```
+
 See: POSIX `mkdir`.
 
-[lib/std/posix/stat.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L318)
+[lib/std/posix/stat.cove:486](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L486)
 
 ## <a id="mkdirat"></a>`mkdirat`
 
@@ -501,9 +677,32 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int made = stat::mkdir("photos", 0700);
+int photos = fcntl::open("photos", O_RDONLY | O_DIRECTORY);
+assert(made == 0 && photos >= 0);
+
+int june = stat::mkdirat(photos, "june", 0700);
+int july = stat::mkdirat(photos, "july", 0700);
+int found = unistd::access("photos/july", F_OK);
+assert(june == 0 && july == 0 && found == 0);
+
+unistd::unlinkat(photos, "june", AT_REMOVEDIR);
+unistd::unlinkat(photos, "july", AT_REMOVEDIR);
+unistd::close(photos);
+unistd::rmdir("photos");
+```
+
 See: POSIX `mkdirat`.
 
-[lib/std/posix/stat.cove:336](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L336)
+[lib/std/posix/stat.cove:526](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L526)
 
 ## <a id="mkfifo"></a>`mkfifo`
 
@@ -526,9 +725,32 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int made = stat::mkfifo("jobs", 0600);
+int reader = fcntl::open("jobs", O_RDONLY | O_NONBLOCK);    // O_NONBLOCK does not wait for a writer
+int writer = fcntl::open("jobs", O_WRONLY);                 // in another program, which knows only the name
+assert(made == 0 && reader >= 0 && writer >= 0);
+
+ssize_t sent = unistd::write(writer, "print 7", 7);
+char job[8] = {};
+ssize_t got = unistd::read(reader, job, sizeof(job));
+assert(sent == 7 && got == 7);
+
+unistd::close(writer);
+unistd::close(reader);
+unistd::unlink("jobs");
+```
+
 See: POSIX `mkfifo`.
 
-[lib/std/posix/stat.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L354)
+[lib/std/posix/stat.cove:566](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L566)
 
 ## <a id="mkfifoat"></a>`mkfifoat`
 
@@ -551,9 +773,31 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int made = stat::mkdir("run", 0700);
+int run = fcntl::open("run", O_RDONLY | O_DIRECTORY);
+int fifo = stat::mkfifoat(run, "control", 0600);    // run/control
+assert(made == 0 && run >= 0 && fifo == 0);
+
+struct stat info = {};
+int found = stat::fstatat(run, "control", &info, 0);
+assert(found == 0 && S_ISFIFO(info.st_mode));
+
+unistd::unlinkat(run, "control", 0);
+unistd::close(run);
+unistd::rmdir("run");
+```
+
 See: POSIX `mkfifoat`.
 
-[lib/std/posix/stat.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L372)
+[lib/std/posix/stat.cove:605](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L605)
 
 ## <a id="mknod"></a>`mknod`
 
@@ -578,9 +822,27 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::stat;
+import std::posix::unistd;
+
+mode_t kind = S_IFIFO;    // read from an archive that is being unpacked
+int made = stat::mknod("control", kind | 0600, 0);
+assert(made == 0);
+
+struct stat info = {};
+int found = stat::stat("control", &info);
+assert(found == 0 && (info.st_mode & S_IFMT) == kind);
+
+unistd::unlink("control");
+```
+
 See: POSIX `mknod`.
 
-[lib/std/posix/stat.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L392)
+[lib/std/posix/stat.cove:642](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L642)
 
 ## <a id="mknodat"></a>`mknodat`
 
@@ -604,9 +866,31 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int made = stat::mkdir("run", 0700);
+int run = fcntl::open("run", O_RDONLY | O_DIRECTORY);
+assert(made == 0 && run >= 0);
+
+int marked = stat::mknodat(run, "ready", S_IFREG | 0600, 0);    // an empty file, with no descriptor to close
+struct stat info = {};
+int found = stat::fstatat(run, "ready", &info, 0);
+assert(marked == 0 && found == 0 && S_ISREG(info.st_mode));
+
+unistd::unlinkat(run, "ready", 0);
+unistd::close(run);
+unistd::rmdir("run");
+```
+
 See: POSIX `mknodat`.
 
-[lib/std/posix/stat.cove:411](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L411)
+[lib/std/posix/stat.cove:682](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L682)
 
 ## <a id="stat"></a>`stat`
 
@@ -630,9 +914,31 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+struct stat info = {};
+int found = stat::stat("notes.txt", &info);
+assert(found == -1 && errno == ENOENT);
+
+int fd = fcntl::creat("notes.txt", 0600);
+unistd::write(fd, "Buy milk\n", 9);
+unistd::close(fd);
+found = stat::stat("notes.txt", &info);
+assert(found == 0 && info.st_size == 9 && S_ISREG(info.st_mode));
+
+unistd::unlink("notes.txt");
+```
+
 See: POSIX `stat`.
 
-[lib/std/posix/stat.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L430)
+[lib/std/posix/stat.cove:722](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L722)
 
 ## <a id="umask"></a>`umask`
 
@@ -654,9 +960,29 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+mode_t usual = stat::umask(S_IRWXG | S_IRWXO);    // nothing for the group and others from here on
+int fd = fcntl::creat("secrets.txt", 0666);
+stat::umask(usual);
+
+struct stat info = {};
+int found = stat::fstat(fd, &info);
+assert(found == 0 && (info.st_mode & 0777) == 0600);
+
+unistd::close(fd);
+unistd::unlink("secrets.txt");
+```
+
 See: POSIX `umask`.
 
-[lib/std/posix/stat.cove:447](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L447)
+[lib/std/posix/stat.cove:758](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L758)
 
 ## <a id="utimensat"></a>`utimensat`
 
@@ -681,9 +1007,34 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+unistd::close(fcntl::creat("photo.jpg", 0600));
+unistd::close(fcntl::creat("photo.bak", 0600));
+
+struct stat info = {};
+int found = stat::stat("photo.jpg", &info);
+struct timespec times[2] = { info.st_atim, info.st_mtim };
+int set = stat::utimensat(AT_FDCWD, "photo.bak", times, 0);    // the copy is as old as the original
+assert(found == 0 && set == 0);
+
+struct stat copy = {};
+stat::stat("photo.bak", &copy);
+assert(copy.st_mtim.tv_sec == info.st_mtim.tv_sec);
+
+unistd::unlink("photo.jpg");
+unistd::unlink("photo.bak");
+```
+
 See: POSIX `utimensat`.
 
-[lib/std/posix/stat.cove:467](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L467)
+[lib/std/posix/stat.cove:802](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L802)
 
 ## <a id="getumask"></a>`getumask`
 
@@ -706,7 +1057,7 @@ what another C library declares.
 
 See: Linux `getumask(3)`.
 
-[lib/std/posix/stat.cove:484](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L484)
+[lib/std/posix/stat.cove:819](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L819)
 
 ## <a id="lchmod"></a>`lchmod`
 
@@ -730,9 +1081,31 @@ Returns:
 Cost:  
 One system call where the kernel has `fchmodat2`, Linux 6.6 or later; on an older kernel glibc 2.39 makes several.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int fd = fcntl::creat("june.log", 0600);
+int linked = unistd::symlink("june.log", "current.log");
+assert(fd >= 0 && linked == 0);
+
+int changed = stat::lchmod("current.log", 0644);
+struct stat info = {};
+stat::fstat(fd, &info);
+assert(changed == -1 && (info.st_mode & 0777) == 0600);    // chmod would have opened june.log to everyone
+
+unistd::close(fd);
+unistd::unlink("current.log");
+unistd::unlink("june.log");
+```
+
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:503](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L503)
+[lib/std/posix/stat.cove:859](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L859)
 
 ## <a id="stat64-fstat64-lstat64-fstatat64"></a>`stat64, fstat64, lstat64, fstatat64`
 
@@ -758,12 +1131,32 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+int fd = fcntl::creat("disk.img", 0600);
+int grown = unistd::ftruncate64(fd, 5LL * 1024 * 1024 * 1024);    // 5 GiB: past what 32 bits hold
+assert(fd >= 0 && grown == 0);
+
+struct stat64 info = {};
+int found = stat::stat64("disk.img", &info);
+assert(found == 0 && info.st_size == 5LL * 1024 * 1024 * 1024);
+
+unistd::close(fd);
+unistd::unlink("disk.img");
+```
+
 Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
 `--cflag -D_GNU_SOURCE` declares them. Cove cannot tell what another C library declares.
 
 See: Linux `stat(2)`.
 
-[lib/std/posix/stat.cove:527](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L527)
+[lib/std/posix/stat.cove:902](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L902)
 
 ## <a id="statx"></a>`statx`
 
@@ -790,12 +1183,36 @@ Returns:
 Cost:  
 One system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::unistd;
+
+unistd::close(fcntl::creat("notes.txt", 0600));
+
+struct statx info = {};
+int found = stat::statx(AT_FDCWD, "notes.txt", 0, STATX_SIZE | STATX_BTIME, &info);
+assert(found == 0 && info.stx_size == 0);
+
+if ((info.stx_mask & STATX_BTIME) != 0) {    // the creation time, which struct stat lacks
+    io::printf("created at %lld\n", (long long)info.stx_btime.tv_sec);
+} else {
+    io::printf("this file system keeps no creation time\n");
+}
+
+unistd::unlink("notes.txt");
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
 what another C library declares.
 
 See: Linux `statx(2)`.
 
-[lib/std/posix/stat.cove:552](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L552)
+[lib/std/posix/stat.cove:950](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L950)
 
 ## <a id="S_IFMT-S_IFBLK-S_IFCHR-S_IFIFO-S_IFREG-S_IFDIR-S_IFLNK-S_IFSOCK"></a>`S_IFMT, S_IFBLK, S_IFCHR, S_IFIFO, S_IFREG, S_IFDIR, S_IFLNK, S_IFSOCK`
 
@@ -822,7 +1239,7 @@ The file type bits of a mode, as `st_mode` holds them and `mknod` takes them. `S
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:574](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L574)
+[lib/std/posix/stat.cove:972](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L972)
 
 ## <a id="S_IRWXU-S_IRUSR-S_IWUSR-S_IXUSR-S_IRWXG-S_IRGRP-S_IWGRP-S_IXGRP-S_IRWXO-S_IROTH-S_IWOTH-S_IXOTH"></a>`S_IRWXU, S_IRUSR, S_IWUSR, S_IXUSR, S_IRWXG, S_IRGRP, S_IWGRP, S_IXGRP, S_IRWXO, S_IROTH, S_IWOTH, S_IXOTH`
 
@@ -848,7 +1265,7 @@ On a directory, execute means search: the right to reach the files it holds.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:595](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L595)
+[lib/std/posix/stat.cove:993](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L993)
 
 ## <a id="S_ISBLK-S_ISCHR-S_ISDIR-S_ISFIFO-S_ISREG-S_ISLNK-S_ISSOCK"></a>`S_ISBLK, S_ISCHR, S_ISDIR, S_ISFIFO, S_ISREG, S_ISLNK, S_ISSOCK`
 
@@ -871,9 +1288,22 @@ Returns:
 Cost:  
 No call: a few operations, which the C compiler inlines.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::stat;
+
+struct stat info = {};
+int found = stat::stat(".", &info);
+assert(found == 0);
+assert(S_ISDIR(info.st_mode));
+assert(!S_ISREG(info.st_mode) && !S_ISLNK(info.st_mode));    // a file has one type
+```
+
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L613)
+[lib/std/posix/stat.cove:1023](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1023)
 
 ## <a id="S_ISUID-S_ISGID-S_ISVTX"></a>`S_ISUID, S_ISGID, S_ISVTX`
 
@@ -893,7 +1323,7 @@ remove or rename a file there.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L628)
+[lib/std/posix/stat.cove:1038](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1038)
 
 ## <a id="S_TYPEISMQ-S_TYPEISSEM-S_TYPEISSHM"></a>`S_TYPEISMQ, S_TYPEISSEM, S_TYPEISSHM`
 
@@ -916,9 +1346,21 @@ Returns:
 Cost:  
 No call: a few operations, which the C compiler inlines.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::stat;
+
+struct stat info = {};
+int found = stat::stat(".", &info);
+bool special = S_TYPEISMQ(&info) || S_TYPEISSEM(&info) || S_TYPEISSHM(&info);    // the status, not its mode
+assert(found == 0 && !special);
+```
+
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:646](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L646)
+[lib/std/posix/stat.cove:1067](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1067)
 
 ## <a id="UTIME_NOW-UTIME_OMIT"></a>`UTIME_NOW, UTIME_OMIT`
 
@@ -934,7 +1376,7 @@ Values for the `tv_nsec` member of a time given to `futimens` or `utimensat`, in
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:657](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L657)
+[lib/std/posix/stat.cove:1078](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1078)
 
 ## <a id="ACCESSPERMS-ALLPERMS-DEFFILEMODE"></a>`ACCESSPERMS, ALLPERMS, DEFFILEMODE`
 
@@ -952,7 +1394,7 @@ Masks of permission bits that glibc names, from BSD.
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:670](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L670)
+[lib/std/posix/stat.cove:1091](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1091)
 
 ## <a id="S_BLKSIZE"></a>`S_BLKSIZE`
 
@@ -964,7 +1406,7 @@ The size in bytes of the block that `st_blocks` counts. Multiply `st_blocks` by 
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:677](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L677)
+[lib/std/posix/stat.cove:1098](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1098)
 
 ## <a id="S_IREAD-S_IWRITE-S_IEXEC"></a>`S_IREAD, S_IWRITE, S_IEXEC`
 
@@ -977,4 +1419,4 @@ Older names, from BSD, for the owner's permission bits: `S_IREAD` is `S_IRUSR`, 
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:685](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L685)
+[lib/std/posix/stat.cove:1106](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1106)

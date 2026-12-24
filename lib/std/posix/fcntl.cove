@@ -174,6 +174,24 @@ export c "fcntl.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::creat("report.txt", 0644);
+ * unistd::write(fd, "draft of June\n", 14);
+ * unistd::close(fd);
+ *
+ * fd = fcntl::creat("report.txt", 0644);    // starts the report over
+ * off_t size = unistd::lseek(fd, 0, SEEK_END);
+ * assert(fd >= 0 && size == 0);
+ *
+ * unistd::close(fd);
+ * unistd::unlink("report.txt");
+ * ```
+ *
  * See: POSIX `creat`.
  */
 [[doc(creat)]];
@@ -193,6 +211,29 @@ export c "fcntl.h";
  *
  * Cost:
  * One system call. `F_SETLKW` and `F_OFD_SETLKW` wait for a conflicting lock to go.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * int flags = fcntl::fcntl(ends[0], F_GETFL);
+ * assert(made == 0 && flags != -1);
+ *
+ * int set = fcntl::fcntl(ends[0], F_SETFL, flags | O_NONBLOCK);    // adds one flag and keeps the others
+ * assert(set != -1);
+ *
+ * char byte = 0;
+ * ssize_t got = unistd::read(ends[0], &byte, 1);
+ * assert(got == -1 && errno == EAGAIN);    // the empty pipe no longer makes read wait
+ *
+ * unistd::close(ends[0]);
+ * unistd::close(ends[1]);
+ * ```
  *
  * See: POSIX `fcntl`.
  */
@@ -215,6 +256,25 @@ export c "fcntl.h";
  * Cost:
  * One system call; glibc 2.39 makes it `openat` with `AT_FDCWD`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::open("visits.log", O_WRONLY | O_APPEND | O_CLOEXEC);
+ * assert(fd == -1 && errno == ENOENT);    // nothing asked to create it
+ *
+ * fd = fcntl::open("visits.log", O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+ * assert(fd >= 0);
+ * ssize_t written = unistd::write(fd, "ada\n", 4);
+ * assert(written == 4);
+ *
+ * unistd::close(fd);
+ * unistd::unlink("visits.log");
+ * ```
+ *
  * See: POSIX `open`.
  */
 [[doc(open)]];
@@ -235,6 +295,29 @@ export c "fcntl.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::fcntl;
+ * import std::posix::stat;
+ * import std::posix::unistd;
+ *
+ * int made = stat::mkdir("inbox", 0700);
+ * int inbox = fcntl::open("inbox", O_RDONLY | O_DIRECTORY);
+ * int renamed = io::rename("inbox", "june");    // as another program might do
+ * assert(made == 0 && inbox >= 0 && renamed == 0);
+ *
+ * int fd = fcntl::openat(inbox, "letter.txt", O_WRONLY | O_CREAT, 0600);    // the same directory all the same
+ * int found = unistd::access("june/letter.txt", F_OK);
+ * assert(fd >= 0 && found == 0);
+ *
+ * unistd::close(fd);
+ * unistd::unlinkat(inbox, "letter.txt", 0);
+ * unistd::close(inbox);
+ * unistd::rmdir("june");
+ * ```
+ *
  * See: POSIX `openat`.
  */
 [[doc(openat)]];
@@ -254,6 +337,28 @@ export c "fcntl.h";
  *
  * Cost:
  * One system call, `fadvise64`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::open("video.raw", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * int failed = fcntl::posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);    // the whole file, from start to end
+ * assert(fd >= 0 && failed == 0);
+ *
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * failed = fcntl::posix_fadvise(ends[0], 0, 0, POSIX_FADV_SEQUENTIAL);
+ * assert(made == 0 && failed == ESPIPE);    // the error number itself, not -1
+ *
+ * unistd::close(ends[0]);
+ * unistd::close(ends[1]);
+ * unistd::close(fd);
+ * unistd::unlink("video.raw");
+ * ```
  *
  * See: POSIX `posix_fadvise`.
  */
@@ -277,6 +382,28 @@ export c "fcntl.h";
  * 4,096 bytes. Before the file's end it reads one byte of each step and writes a zero byte there only when that byte is
  * 0; past the end it writes a zero byte at once. That is one or two system calls per step.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::creat("download.part", 0600);
+ * int failed = fcntl::posix_fallocate(fd, 0, 64 * 1024);    // before the download starts, not in its middle
+ *
+ * if (failed != 0) {
+ *     io::printf("no room for the download: %s\n", string::strerror(failed));
+ * } else {
+ *     off_t size = unistd::lseek(fd, 0, SEEK_END);
+ *     assert(size == 64 * 1024);
+ * }
+ *
+ * unistd::close(fd);
+ * unistd::unlink("download.part");
+ * ```
+ *
  * See: POSIX `posix_fallocate`.
  */
 [[doc(posix_fallocate)]];
@@ -296,6 +423,27 @@ export c "fcntl.h";
  *
  * Cost:
  * One system call. Unlike `posix_fallocate`, glibc never writes the range itself.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::creat("server.log", 0600);
+ * int reserved = fcntl::fallocate(fd, FALLOC_FL_KEEP_SIZE, 0, 64 * 1024);
+ *
+ * if (reserved == -1) {
+ *     io::perror("fallocate");    // as on a file system that cannot reserve
+ * } else {
+ *     off_t size = unistd::lseek(fd, 0, SEEK_END);
+ *     assert(size == 0);    // posix_fallocate would have made the log 64 KiB long
+ * }
+ *
+ * unistd::close(fd);
+ * unistd::unlink("server.log");
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -323,6 +471,34 @@ export c "fcntl.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::creat("notes.txt", 0600);
+ * struct file_handle *handle = stdlib::calloc(1, sizeof(struct file_handle) + MAX_HANDLE_SZ);
+ * assert(fd >= 0 && handle != nullptr);
+ * handle.handle_bytes = MAX_HANDLE_SZ;    // the room after the struct
+ *
+ * int mount = 0;
+ * int found = fcntl::name_to_handle_at(AT_FDCWD, "notes.txt", handle, &mount, 0);
+ *
+ * if (found == -1) {
+ *     io::perror("name_to_handle_at");    // as on a file system that has no handles
+ * } else {
+ *     assert(handle.handle_bytes <= MAX_HANDLE_SZ);
+ *     io::printf("a handle of %u bytes, on mount %d\n", handle.handle_bytes, mount);
+ * }
+ *
+ * stdlib::free(handle);
+ * unistd::close(fd);
+ * unistd::unlink("notes.txt");
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -345,6 +521,31 @@ export c "fcntl.h";
  * Cost:
  * One system call.
  *
+ * Example (not run):
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * struct file_handle *handle = stdlib::calloc(1, sizeof(struct file_handle) + MAX_HANDLE_SZ);
+ * assert(handle != nullptr);
+ * handle.handle_bytes = MAX_HANDLE_SZ;
+ * int mount = 0;
+ * int found = fcntl::name_to_handle_at(AT_FDCWD, "/srv/files/june.txt", handle, &mount, 0);
+ * assert(found == 0);
+ *
+ * // a file server sends the handle to a client, which sends it back with a request
+ *
+ * int share = fcntl::open("/srv/files", O_RDONLY | O_DIRECTORY);    // any file on the same mount
+ * int fd = fcntl::open_by_handle_at(share, handle, O_RDONLY);
+ * assert(share >= 0 && fd >= 0);
+ *
+ * unistd::close(fd);
+ * unistd::close(share);
+ * stdlib::free(handle);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -365,6 +566,28 @@ export c "fcntl.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::open("level2.map", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * unistd::write(fd, "walls and doors", 15);
+ *
+ * if (fcntl::readahead(fd, 0, 15) == -1) {    // while the player is still in level 1
+ *     io::perror("readahead");                // the read below works all the same
+ * }
+ *
+ * char map[16] = {};
+ * ssize_t got = unistd::pread(fd, map, 15, 0);
+ * assert(got == 15);
+ *
+ * unistd::close(fd);
+ * unistd::unlink("level2.map");
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -393,6 +616,33 @@ export c "fcntl.h";
  * Cost:
  * One system call. The kernel moves references to pages where it can, rather than the bytes.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int file = fcntl::open("page.html", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * unistd::write(file, "<p>hello</p>", 12);
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * assert(file >= 0 && made == 0);
+ *
+ * off_t from = 3;    // after the tag
+ * ssize_t moved = fcntl::splice(file, &from, ends[1], nullptr, 5, 0);
+ * assert(moved == 5 && from == 8);
+ *
+ * char text[8] = {};
+ * ssize_t got = unistd::read(ends[0], text, sizeof(text) - 1);
+ * assert(got == 5 && string::strcmp(text, "hello") == 0);
+ *
+ * unistd::close(ends[0]);
+ * unistd::close(ends[1]);
+ * unistd::close(file);
+ * unistd::unlink("page.html");
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -415,6 +665,26 @@ export c "fcntl.h";
  *
  * Cost:
  * One system call, which waits for the device only as `flags` asks.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::creat("capture.raw", 0600);
+ * char block[4096] = {};
+ * ssize_t written = unistd::write(fd, block, sizeof(block));
+ * int started = fcntl::sync_file_range(fd, 0, sizeof(block), SYNC_FILE_RANGE_WRITE);    // starts writing block 1
+ * assert(written == sizeof(block) && started == 0);
+ *
+ * written = unistd::write(fd, block, sizeof(block));    // and goes on with block 2
+ * int stored = unistd::fdatasync(fd);                   // this one makes the data safe
+ * assert(written == sizeof(block) && stored == 0);
+ *
+ * unistd::close(fd);
+ * unistd::unlink("capture.raw");
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -439,6 +709,35 @@ export c "fcntl.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int input[2];
+ * int log[2];
+ * int made = unistd::pipe(input);
+ * int second = unistd::pipe(log);
+ * assert(made == 0 && second == 0);
+ * unistd::write(input[1], "order 7", 7);
+ *
+ * ssize_t copied = fcntl::tee(input[0], log[1], 7, 0);
+ * assert(copied == 7);
+ *
+ * char order[8] = {};
+ * char logged[8] = {};
+ * ssize_t got = unistd::read(input[0], order, 7);    // still there: splice would have taken it out
+ * ssize_t kept = unistd::read(log[0], logged, 7);
+ * assert(got == 7 && kept == 7 && string::strcmp(order, logged) == 0);
+ *
+ * unistd::close(input[0]);
+ * unistd::close(input[1]);
+ * unistd::close(log[0]);
+ * unistd::close(log[1]);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -461,6 +760,31 @@ export c "fcntl.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * assert(made == 0);
+ *
+ * char name[] = "Ada, ";
+ * char body[] = "hello";
+ * struct iovec parts[] = { { name, 5 }, { body, 5 } };    // two buffers, one call
+ * ssize_t moved = fcntl::vmsplice(ends[1], parts, 2, 0);
+ * assert(moved == 10);
+ *
+ * char letter[16] = {};
+ * ssize_t got = unistd::read(ends[0], letter, sizeof(letter) - 1);
+ * assert(got == 10 && string::strcmp(letter, "Ada, hello") == 0);
+ *
+ * unistd::close(ends[0]);
+ * unistd::close(ends[1]);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -491,6 +815,27 @@ export c "fcntl.h";
  * Cost:
  * As the function without `64`: one system call, except where `posix_fallocate64` writes the range itself.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::open64("volume.db", O_RDWR | O_CREAT, 0600);
+ * struct flock64 range = {
+ *     .l_type = F_WRLCK,
+ *     .l_whence = SEEK_SET,
+ *     .l_start = 5LL * 1024 * 1024 * 1024,    // 5 GiB: past what 32 bits hold
+ *     .l_len = 4096,
+ * };
+ *
+ * int locked = fcntl::fcntl64(fd, F_SETLK64, &range);    // a range may lie past the file's end
+ * assert(fd >= 0 && locked == 0);
+ *
+ * unistd::close(fd);    // which also ends the lock
+ * unistd::unlink("volume.db");
+ * ```
+ *
  * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
  * `--cflag -D_GNU_SOURCE` declares them. Cove cannot tell what another C library declares.
  *
@@ -512,6 +857,28 @@ export c "fcntl.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::creat("volume.db", 0600);
+ * off64_t start = 5LL * 1024 * 1024 * 1024;                 // 5 GiB: past what 32 bits hold
+ * int reserved = fcntl::fallocate64(fd, 0, start, 4096);    // storage for this range only
+ *
+ * if (reserved == -1) {
+ *     io::perror("fallocate64");
+ * } else {
+ *     off_t size = unistd::lseek(fd, 0, SEEK_END);
+ *     assert(size == start + 4096);
+ * }
+ *
+ * unistd::close(fd);
+ * unistd::unlink("volume.db");
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.

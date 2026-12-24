@@ -43,6 +43,25 @@ export c "sys/mman.h";
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
  *
+ * Example:
+ * ```cove
+ * import std::libc::io;
+ * import std::libc::string;
+ * import std::posix::mman;
+ *
+ * char key[32] = {};
+ * int locked = mman::mlock(key, sizeof(key));    // keeps the key out of swap
+ *
+ * if (locked == -1) {
+ *     io::perror("mlock");    // as when the limit of locked memory is small
+ * }
+ *
+ * string::memset(key, 0x5a, sizeof(key));    // a stand-in for the real key
+ * // the key is used here
+ * string::memset(key, 0, sizeof(key));
+ * mman::munlock(key, sizeof(key));
+ * ```
+ *
  * See: POSIX `mlock`.
  */
 [[doc(mlock)]];
@@ -58,6 +77,24 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call. The kernel's work grows with the size of the process's memory.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::mman;
+ *
+ * int locked = mman::mlockall(MCL_CURRENT | MCL_FUTURE);    // no range to name: what malloc gives later counts too
+ *
+ * if (locked == -1) {
+ *     io::perror("mlockall");    // needs a high limit of locked memory, or privilege
+ * }
+ *
+ * // the audio loop runs here, and must not wait for a page
+ *
+ * int unlocked = mman::munlockall();
+ * assert(unlocked == 0);
+ * ```
  *
  * See: POSIX `mlockall`.
  */
@@ -83,6 +120,28 @@ export c "sys/mman.h";
  * One system call. The kernel's work grows with the size of the range; pages are filled when first touched, unless
  * `MAP_POPULATE` asks for all of them at once.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::fcntl;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * int fd = fcntl::open("words.txt", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * unistd::write(fd, "apple\npear\n", 11);
+ *
+ * char *text = mman::mmap(nullptr, 11, PROT_READ, MAP_PRIVATE, fd, 0);
+ * assert(text != MAP_FAILED);
+ * unistd::close(fd);    // the mapping stays
+ *
+ * const char *end = string::memchr(text, '\n', 11);    // the file's bytes, with no buffer to read into
+ * assert(end == text + 5);
+ *
+ * mman::munmap(text, 11);
+ * unistd::unlink("words.txt");
+ * ```
+ *
  * See: POSIX `mmap`.
  */
 [[doc(mmap)]];
@@ -100,6 +159,27 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * int *table = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * assert(table != MAP_FAILED);
+ *
+ * for (int i = 0; i < 100; i++) {
+ *     table[i] = i * i;
+ * }
+ *
+ * int sealed = mman::mprotect(table, page, PROT_READ);    // from here on, a stray write raises SIGSEGV
+ * assert(sealed == 0 && table[12] == 144);
+ *
+ * mman::munmap(table, page);
+ * ```
  *
  * See: POSIX `mprotect`.
  */
@@ -120,6 +200,31 @@ export c "sys/mman.h";
  * One system call. With `MS_SYNC` it waits for the device, so the time depends on how much data changed; with
  * `MS_ASYNC` it does not wait.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::fcntl;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * int fd = fcntl::open("counter.dat", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * int grown = unistd::ftruncate(fd, sizeof(int));
+ * int *counter = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+ * assert(grown == 0 && counter != MAP_FAILED);
+ *
+ * *counter = 7;
+ * int stored = mman::msync(counter, page, MS_SYNC);    // waits until the file has the 7
+ * int value = 0;
+ * ssize_t got = unistd::pread(fd, &value, sizeof(value), 0);
+ * assert(stored == 0 && got == sizeof(value) && value == 7);
+ *
+ * mman::munmap(counter, page);
+ * unistd::close(fd);
+ * unistd::unlink("counter.dat");
+ * ```
+ *
  * See: POSIX `msync`.
  */
 [[doc(msync)]];
@@ -137,6 +242,25 @@ export c "sys/mman.h";
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::mman;
+ *
+ * char samples[4096] = {};    // a sound that must play without a pause
+ * int locked = mman::mlock(samples, sizeof(samples));
+ *
+ * if (locked == -1) {
+ *     io::perror("mlock");
+ * } else {
+ *     // the sound plays here
+ *
+ *     int unlocked = mman::munlock(samples, sizeof(samples));    // the kernel may page them out again
+ *     assert(unlocked == 0);
+ * }
+ * ```
+ *
  * See: POSIX `munlock`.
  */
 [[doc(munlock)]];
@@ -149,6 +273,22 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call. The kernel's work grows with the size of the process's memory.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::mman;
+ *
+ * if (mman::mlockall(MCL_FUTURE) == -1) {
+ *     io::perror("mlockall");
+ * }
+ *
+ * // the part that must not wait for a page runs here
+ *
+ * int unlocked = mman::munlockall();    // memory that is mapped from here on may be paged out too
+ * assert(unlocked == 0);
+ * ```
  *
  * See: POSIX `munlockall`.
  */
@@ -167,6 +307,25 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * char *buffer = mman::mmap(nullptr, 4 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * assert(buffer != MAP_FAILED);
+ * buffer[0] = 'a';
+ *
+ * int trimmed = mman::munmap(buffer + page, 3 * page);    // only one page turned out to be needed
+ * assert(trimmed == 0 && buffer[0] == 'a');
+ *
+ * int removed = mman::munmap(buffer, page);
+ * assert(removed == 0);
+ * ```
  *
  * See: POSIX `munmap`.
  */
@@ -188,6 +347,25 @@ export c "sys/mman.h";
  * One system call, except for `POSIX_MADV_DONTNEED`, which glibc 2.39 ignores without one, since Linux's
  * `MADV_DONTNEED` would discard data.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * char *index = mman::mmap(nullptr, 4 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * assert(index != MAP_FAILED);
+ * index[page] = 'x';
+ *
+ * int failed = mman::posix_madvise(index, 4 * page, POSIX_MADV_RANDOM);
+ * assert(failed == 0);           // an error number otherwise, not -1
+ * assert(index[page] == 'x');    // advice changes no byte
+ *
+ * mman::munmap(index, 4 * page);
+ * ```
+ *
  * See: POSIX `posix_madvise`.
  */
 [[doc(posix_madvise)]];
@@ -208,6 +386,35 @@ export c "sys/mman.h";
  * Cost:
  * In glibc, one `open` system call of a file under `/dev/shm`.
  *
+ * Example (not run):
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::fcntl;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * int fd = mman::shm_open("/scoreboard", O_RDWR | O_CREAT | O_EXCL, 0600);    // other programs open it by this name
+ * int sized = unistd::ftruncate(fd, sizeof(int));
+ * int *score = mman::mmap(nullptr, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+ * assert(fd >= 0 && sized == 0 && score != MAP_FAILED);
+ *
+ * pid_t child = unistd::fork();
+ * assert(child >= 0);
+ *
+ * if (child == 0) {
+ *     *score = 42;
+ *     unistd::_exit(0);
+ * }
+ *
+ * wait::waitpid(child, nullptr, 0);
+ * assert(*score == 42);    // written by the other process
+ *
+ * mman::munmap(score, sizeof(int));
+ * unistd::close(fd);
+ * mman::shm_unlink("/scoreboard");
+ * ```
+ *
  * See: POSIX `shm_open`.
  */
 [[doc(shm_open)]];
@@ -224,6 +431,24 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example (not run):
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::fcntl;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * int fd = mman::shm_open("/frames", O_RDWR | O_CREAT | O_EXCL, 0600);
+ * int removed = mman::shm_unlink("/frames");    // the object now goes when its last user does
+ * assert(fd >= 0 && removed == 0);
+ *
+ * int sized = unistd::ftruncate(fd, 4096);    // still usable through the descriptor
+ * int again = mman::shm_open("/frames", O_RDWR, 0);
+ * assert(sized == 0 && again == -1 && errno == ENOENT);
+ * unistd::close(fd);
+ * ```
  *
  * See: POSIX `shm_unlink`.
  */
@@ -244,6 +469,24 @@ export c "sys/mman.h";
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * char *arena = mman::mmap(nullptr, 4 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * assert(arena != MAP_FAILED);
+ * arena[0] = 'x';
+ *
+ * int dropped = mman::madvise(arena, 4 * page, MADV_DONTNEED);    // gives the memory back, but keeps the addresses
+ * assert(dropped == 0 && arena[0] == 0);                          // private anonymous pages read as zeros again
+ *
+ * mman::munmap(arena, 4 * page);
+ * ```
+ *
  * See: Linux `madvise(2)`.
  */
 [[doc(madvise)]];
@@ -261,6 +504,24 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * int fd = mman::memfd_create("page", MFD_CLOEXEC);    // a file with no path, so none to remove
+ * assert(fd >= 0);
+ *
+ * ssize_t written = unistd::write(fd, "<p>hello</p>", 12);
+ * char text[16] = {};
+ * ssize_t got = unistd::pread(fd, text, sizeof(text) - 1, 0);
+ * assert(written == 12 && got == 12 && string::strcmp(text, "<p>hello</p>") == 0);
+ *
+ * unistd::close(fd);    // nothing else refers to the file, so its memory is freed
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -283,6 +544,30 @@ export c "sys/mman.h";
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * char *cache = mman::mmap(nullptr, 4 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * assert(cache != MAP_FAILED);
+ * cache[0] = 'x';
+ *
+ * unsigned char resident[4] = {};    // a byte for each page
+ * int found = mman::mincore(cache, 4 * page, resident);
+ * assert(found == 0);
+ *
+ * for (int i = 0; i < 4; i++) {
+ *     io::printf("page %d is %s memory\n", i, (resident[i] & 1) != 0 ? "in" : "not in");
+ * }
+ *
+ * mman::munmap(cache, 4 * page);
+ * ```
+ *
  * See: Linux `mincore(2)`.
  */
 [[doc(mincore)]];
@@ -301,6 +586,26 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t size = 4 * (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * char *ring = mman::mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * assert(ring != MAP_FAILED);
+ *
+ * if (mman::mlock2(ring, size, MLOCK_ONFAULT) == -1) {    // mlock would fill all four pages now
+ *     io::perror("mlock2");
+ * }
+ *
+ * ring[0] = 'x';               // fills one page, which stays in memory if mlock2 worked
+ * mman::munmap(ring, size);    // which also ends the lock
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -326,6 +631,28 @@ export c "sys/mman.h";
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::fcntl;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * off64_t start = 5LL * 1024 * 1024 * 1024;    // 5 GiB: past what 32 bits hold, and a multiple of the page size
+ * int fd = fcntl::open("disk.img", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * ssize_t written = unistd::pwrite64(fd, "tail", 4, start);
+ * assert(fd >= 0 && written == 4);
+ *
+ * char *tail = mman::mmap64(nullptr, page, PROT_READ, MAP_SHARED, fd, start);
+ * assert(tail != MAP_FAILED && tail[0] == 't');
+ *
+ * mman::munmap(tail, page);
+ * unistd::close(fd);
+ * unistd::unlink("disk.img");
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
  * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
  *
@@ -349,6 +676,25 @@ export c "sys/mman.h";
  * Cost:
  * One system call. A move updates page tables rather than copying the bytes.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * int *samples = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * assert(samples != MAP_FAILED);
+ * samples[0] = 440;
+ *
+ * int *longer = mman::mremap(samples, page, 16 * page, MREMAP_MAYMOVE);    // samples may be stale from here on
+ * assert(longer != MAP_FAILED && longer[0] == 440);
+ * longer[16 * page / sizeof(int) - 1] = 220;    // the last place of the grown mapping
+ *
+ * mman::munmap(longer, 16 * page);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -371,6 +717,24 @@ export c "sys/mman.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::mman;
+ *
+ * int key = mman::pkey_alloc(0, 0);
+ *
+ * if (key == -1) {
+ *     io::perror("pkey_alloc");    // no protection keys here; mprotect needs none
+ * } else {
+ *     // pkey_mprotect gives the key to pages here
+ *
+ *     int freed = mman::pkey_free(key);
+ *     assert(freed == 0);
+ * }
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -389,6 +753,22 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::mman;
+ *
+ * int key = mman::pkey_alloc(0, 0);    // -1 where there are no protection keys
+ *
+ * if (key != -1) {
+ *     // the pages that carry the key are unmapped here, since they would keep it
+ *
+ *     int freed = mman::pkey_free(key);
+ *     int again = mman::pkey_free(key);
+ *     assert(freed == 0 && again == -1);    // the key is no longer the program's
+ * }
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -411,6 +791,21 @@ export c "sys/mman.h";
  * `SIGILL` where the processor or the kernel has no protection keys; call it only with a key `pkey_alloc` gave. On
  * AArch64 and RISC-V 64, glibc 2.39 fails with `ENOSYS`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::mman;
+ *
+ * int key = mman::pkey_alloc(0, PKEY_DISABLE_WRITE);    // -1 where there are no protection keys
+ *
+ * if (key != -1) {
+ *     int rights = mman::pkey_get(key);    // this thread's; -1 on Arm and RISC-V with glibc 2.39
+ *     assert(rights == PKEY_DISABLE_WRITE || rights == -1);
+ *
+ *     mman::pkey_free(key);
+ * }
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -432,6 +827,29 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * char *vault = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * int key = mman::pkey_alloc(0, 0);
+ * assert(vault != MAP_FAILED);
+ *
+ * int set = mman::pkey_mprotect(vault, page, PROT_READ | PROT_WRITE, key);    // with a key of -1, acts as mprotect
+ * assert(set == 0);
+ * vault[0] = 'x';    // the key's rights are 0, so it forbids nothing yet
+ *
+ * mman::munmap(vault, page);
+ *
+ * if (key != -1) {
+ *     mman::pkey_free(key);
+ * }
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -456,6 +874,33 @@ export c "sys/mman.h";
  * `SIGILL` where the processor or the kernel has no protection keys; call it only with a key `pkey_alloc` gave. On
  * AArch64 and RISC-V 64, glibc 2.39 fails with `ENOSYS`.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * int *balance = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * int key = mman::pkey_alloc(0, 0);
+ * assert(balance != MAP_FAILED);
+ *
+ * if (key != -1 && mman::pkey_mprotect(balance, page, PROT_READ | PROT_WRITE, key) == 0) {
+ *     *balance = 100;
+ *     mman::pkey_set(key, PKEY_DISABLE_WRITE);    // a stray write of this thread raises SIGSEGV from here on
+ *     assert(*balance == 100);                    // reading is still allowed
+ *     mman::pkey_set(key, 0);
+ *     *balance = 80;
+ * }
+ *
+ * mman::munmap(balance, page);
+ *
+ * if (key != -1) {
+ *     mman::pkey_free(key);
+ * }
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -479,6 +924,41 @@ export c "sys/mman.h";
  * Cost:
  * One system call. The kernel's work grows with the size of the ranges.
  *
+ * Example:
+ * ```cove
+ * import c "sys/pidfd.h";
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::mman;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * void *cache = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ * pid_t child = unistd::fork();
+ * assert(cache != MAP_FAILED && child >= 0);
+ *
+ * if (child == 0) {
+ *     unistd::pause();    // a program that is idle
+ *     unistd::_exit(0);
+ * }
+ *
+ * int process = pidfd_open(child, 0);
+ * struct iovec range = { cache, page };    // an address in the child
+ * ssize_t advised = mman::process_madvise(process, &range, 1, MADV_COLD, 0);
+ *
+ * if (advised == -1) {
+ *     io::perror("process_madvise");    // as on an older kernel
+ * }
+ *
+ * signal::kill(child, SIGKILL);
+ * wait::waitpid(child, nullptr, 0);
+ * unistd::close(process);
+ * mman::munmap(cache, page);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -498,6 +978,37 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call. The kernel's work grows with the size of the process's memory.
+ *
+ * Example:
+ * ```cove
+ * import c "sys/pidfd.h";
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::mman;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * pid_t child = unistd::fork();
+ * assert(child >= 0);
+ *
+ * if (child == 0) {
+ *     unistd::pause();    // a program that took too much memory
+ *     unistd::_exit(0);
+ * }
+ *
+ * int process = pidfd_open(child, 0);
+ * int sent = signal::kill(child, SIGKILL);
+ * assert(sent == 0);
+ *
+ * if (mman::process_mrelease(process, 0) == -1) {    // the memory now, however long the exit takes
+ *     io::perror("process_mrelease");                // as when the child is gone already
+ * }
+ *
+ * pid_t ended = wait::waitpid(child, nullptr, 0);
+ * assert(ended == child);
+ * unistd::close(process);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -522,6 +1033,33 @@ export c "sys/mman.h";
  *
  * Cost:
  * One system call. The kernel's work grows with the size of the range.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::fcntl;
+ * import std::posix::mman;
+ * import std::posix::unistd;
+ *
+ * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
+ * int fd = fcntl::open("book.dat", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * unistd::pwrite(fd, "one", 3, 0);
+ * unistd::pwrite(fd, "two", 3, (off_t)page);
+ * char *shown = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+ * assert(shown != MAP_FAILED && shown[0] == 'o');
+ *
+ * if (mman::remap_file_pages(shown, page, 0, 1, 0) == -1) {    // turns to the file's page 1
+ *     io::perror("remap_file_pages");
+ * } else {
+ *     assert(shown[0] == 't');
+ * }
+ *
+ * mman::munmap(shown, page);
+ * unistd::close(fd);
+ * unistd::unlink("book.dat");
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
