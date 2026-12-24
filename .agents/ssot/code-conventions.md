@@ -96,7 +96,7 @@ Not the user's; open to change (`plans/implemented/doc-example-section.md`):
 Not the user's; open to change (`plans/implemented/doc-examples-groundwork.md`, for the plans `doc-examples-*`):
 
 - `gen_api.py --examples` writes the examples of doc statements whose every name the default flags hide, `?` in the index, into a project of their own built with `-D_GNU_SOURCE`. Building every example with the flag would hide that an example needs it, and gives `strerror_r` another type.
-- `NO_EXAMPLE` in `gen_api.py` names each declaration that no example can show, with the reason; an entry that has an example is a fault.
+- `NO_EXAMPLE` in `gen_api.py` names each declaration that no example can show, with the reason; an entry that has an example is a fault, and so, when all of `lib/` is checked, is one whose declaration is gone (user decision, 2026-12-24).
 - A test file's label must match what `cove test` does: `Example:` with a `[[test]]`, `Example (not run):` with `[[bench]]` alone.
 - Deprecated C functions are shown: `api/examples` passes `-Wno-error=deprecated-declarations`.
 - `api/examples` stays one check, with the memory class `examples`, whose examples `gen_api.py` splits into projects of at most 400 (`PROJECT_EXAMPLES`), checked one after another (plan `doc-examples-required`, 2026-12-24): with all of std in one project, `cove fmt` of a sanitized cove took 4.6 GB, and 2.1 GB with 400.
