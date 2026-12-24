@@ -114,6 +114,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::slice",
     "std::sort",
     "std::string",
+    "std::string::search::portable",
 )
 # The declarations that no example can show, each as `<module>::<heading>`, and why.
 NO_EXAMPLE: dict[str, str] = {
