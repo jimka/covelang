@@ -70,6 +70,9 @@ struct TypeParam {
 
     /** Collection: whether type_default has read the default, which `default_sem` then holds. */
     bool default_read = false;
+
+    /** lower_trait_arguments: std::ops' `Key` if a bound of this list names this parameter its form (spec 7.7, 8.8). */
+    const Symbol *key_trait = nullptr;
 };
 
 /**

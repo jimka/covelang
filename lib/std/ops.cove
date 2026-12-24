@@ -4,8 +4,8 @@
 
 /**
  * The operator traits (spec 8.8): `Eq` for `==` and `!=`, `Ord` for `<`, `<=`, `>` and `>=`, `Add`, `Sub`, `Mul`
- * and `Div` for `+`, `-`, `*` and `/`, and `Float` for `float` and `double`. A bound lets a generic body use them on a
- * `T`; an impl lowers a struct's operators to its functions.
+ * and `Div` for `+`, `-`, `*` and `/`, `Float` for `float` and `double`, and `Key` for a lookup's key form. A bound
+ * lets a generic body use them on a `T`; an impl lowers a struct's operators to its functions.
  *
  * Example:
  * ```cove
@@ -106,6 +106,61 @@ trait Ord {
      * are C's. A bound's `compare` in a copy for one is two copies into temporaries and at most two compares.
      */
     int compare(const Self *other) const;
+}
+
+/**
+ * A key that a map or set is looked up by another type, its form `L`: `String`'s form is `Str`. A type with no impl of
+ * `Key` is its own form, with no impl needed, and so is a `T` with no `Key` bound. A lookup's argument converts to
+ * the form: a `Map<String, V>` is looked up by a `String`, a `Str` or a literal, and copies no key. A key and its form
+ * hash alike, compare equal alike and order alike; a debug build's insert into a `Map` or `Set` checks the hash.
+ *
+ * Example:
+ * ```cove
+ * import std::ops;
+ * import std::string { Str };
+ *
+ * struct Name {
+ *     Str text;
+ * }
+ *
+ * impl ops::Key<Str> for Name {
+ *     Str key() const {
+ *         return self.text;
+ *     }
+ *
+ *     int compare_key(const Str *form) const {
+ *         return self.text.compare(*form);
+ *     }
+ * }
+ * ```
+ */
+trait Key<L> {
+    /**
+     * This key's form, which a hash lookup hashes and compares with the form looked up.
+     *
+     * Returns:
+     * - `L`: the form, valid while this key keeps what it holds.
+     *
+     * Cost:
+     * The impl's function, whose cost the impl decides; it should read what the key holds and copy no bytes. An own
+     * key has no impl: its form is its value.
+     */
+    L key() const;
+
+    /**
+     * How this key orders against a form, as its form would; an ordered lookup calls it.
+     *
+     * Parameters:
+     * - `form`: the form to compare with.
+     *
+     * Returns:
+     * - `int`: a negative number, 0 or a positive number as this key orders before, with or after `form`.
+     *
+     * Cost:
+     * The impl's function, whose cost the impl decides. An own key has no impl: it calls its `Ord`'s `compare`, or for
+     * a built-in type two copies into temporaries and at most two compares.
+     */
+    int compare_key(const L *form) const;
 }
 
 /**

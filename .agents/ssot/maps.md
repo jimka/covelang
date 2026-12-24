@@ -1,6 +1,6 @@
 # Maps and sets
 
-`Map<K, V>` in `std::map` and `Set<K>` in `std::set` on one Swiss-style table: Abseil's control bytes, a group match in the leaf `std::map::group`, SSE2 16 slots on x86-64, Neon 8 on AArch64, SWAR 8 elsewhere and in `std::map::group::portable`; keys bounded by `hash::Hash + ops::Eq`; no seed; a map or set keyed by a string type also looked up by a `Str`.
+`Map<K, V>` in `std::map` and `Set<K>` in `std::set` on one Swiss-style table: Abseil's control bytes, a group match in the leaf `std::map::group`, SSE2 16 slots on x86-64, Neon 8 on AArch64, SWAR 8 elsewhere and in `std::map::group::portable`; keys bounded by `hash::Hash + ops::Eq`; no seed; a map or set looked up by its key's form, `ops::Key`, a `String` key by a `Str`.
 
 ## Decisions
 
@@ -10,7 +10,7 @@ The smallest map has 16 slots on x86-64 (user decision, 2026-12-05, `plans/imple
 
 The earlier map and hash choices are not fixed (user decision, 2026-12-05, on `plans/implemented/std-map-speed.md`): "As long as we have good and performant results for the operations, it's fine." Measurements decide the hash, the layout, the groups and the control bytes, not the choices of 2026-11-26.
 
-Lookup by a `Str` (user decision, 2026-12-23): a `Map`, `Set`, `OrderedMap` or `OrderedSet` keyed by a string type is looked up by a `Str` with no allocation and no copy of the key, and such a lookup costs what a `Map<Str, V>` lookup costs (plan `str-key-lookup`).
+Lookup by a `Str` (user decision, 2026-12-23): a `Map`, `Set`, `OrderedMap` or `OrderedSet` keyed by a string type is looked up by a `Str` with no allocation and no copy of the key, and such a lookup costs what a `Map<Str, V>` lookup costs, through `ops::Key` since plan `ops-key` (the decisions of 2026-12-23 in [Bounds and operator traits](bounds-and-operator-traits.md)), which replaced plan `str-key-lookup`'s second set of lookups by a `Str`.
 
 ## Plan choices
 
@@ -20,10 +20,11 @@ Plan choices, not the user's and open to change (plan `std-map-speed`, 2026-12-0
 
 Element access (plan `std-const-element-access`, 2026-12-07, [Element access](element-access.md)): `get` returns a `const V *`, and `get_mut`, not const, a `V *`, with its own body; the cursor walk `next` that still returned a writable `Entry<K, V> *` was replaced by `iter()` and `iter_mut()` (plan std-iteration-convention).
 
-Plan choices, not the user's and open to change (plan `str-key-lookup`, 2026-12-23): the lookups by a `Str` are `get_str`, `get_str_mut` and `remove_str` on `Map` and `contains_str` and `remove_str` on `Set`, named for their twins with `_str` after the verb and `_mut` last ([Element access](element-access.md)), in a second impl of each container bounded by `string::AsStr`, as `impl<T: ops::Ord> Slice<T>` adds `sort` to a struct with no bound; `_Table::find` is `find<Q>`, generic over the key looked up, and takes its comparison as an `inline` function parameter, `map::_same<K>` (`K`'s `ops::Eq`) or `map::_same_view<K>` (the stored key's view against the `Str`), so one probe loop serves both and each copy calls its comparison directly; `remove`'s tail after `find` is `_take` in `Map` and in `Set`, shared with `remove_str`; a lookup by view hashes the `Str` with seed 0, as `get` hashes a key, which agrees with a string key's hash by `AsStr`'s contract ([Strings](strings.md)); a `tests/std` benchmark, `map_test::looks_up_10000_identifiers_by_view`, measures `get_str` beside `get` in place of a `bench/compare` row against Rust's `HashMap<String, V>` and C++'s transparent lookup.
+Plan choices of plan `ops-key`, not the user's and open to change (2026-12-24): `Map` and `Set` have one impl each, `impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V>`, whose `get`, `get_mut`, `remove` and `contains` take the form `L` ([Bounds and operator traits](bounds-and-operator-traits.md)); `_Table::find<Q>` keeps its `inline` comparison, now `map::_same_form<K, L>`, the stored key's `key()` against the form by `L`'s `==`, which for an own key is `K`'s `==`; `_Table::insert<K, L>` hashes by `K`'s own `hash::Hash`, as the user decided (C2), then asserts `hash == key.key().hash(0)`, std::libc's `assert`, which a release build drops, the one place every insert of `Map` and `Set` hashes a key; `insert` and `put` keep `K`; `map_test`'s benchmarks compare `get(view)` on `String` keys with `get` on `Str` keys, and `get(name)` with `get(name.as_str())` (2026-12-24, Ryzen 9 7900: 6.20 against 5.65 ns, and 6.28 against 6.30, where the earlier lookup by a `Str` took 6.22 and 6.26 and a copied `String` 8.31).
 
 ## Known gaps
 
 - Enum keys and pointer keys other than `void *` and `const void *` need what [Hashing](hashing.md) records.
 - Iteration is in slot order only; `std::ordered` keeps keys in order ([Ordered maps and sets](ordered-maps.md)).
 - A map of keys from untrusted input needs a key type whose `Hash` calls `hash::siphash13` with a secret key; maps have no seed of their own.
+- `Map` and `Set` have one impl, whose head bounds the key form `L` too, so a key whose form lacks `hash::Hash` or `ops::Eq` loses every method, `put` and `free` included, each reporting the unmet bound of `L`.

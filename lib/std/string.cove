@@ -81,8 +81,8 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "String's compare and h
  * A string type, whose `as_str()` is a view of its bytes; comparisons between string types, and between one and a
  * literal, compare these views, in either order (spec 8.8), and a value of one passed for a parameter declared `Str`
  * becomes its view (spec 7.7). A string type's `hash::Hash`, `ops::Eq` and `ops::Ord`, where it has them, agree with
- * its view's: it hashes and compares as its view does, as `String` does, since a map or set keyed by it is looked up
- * by a `Str`, through `map::Map::get_str` and its twins.
+ * its view's: it hashes and compares as its view does, as `String` does, and one whose form is `Str` by an impl of
+ * `ops::Key` is a map's or set's key looked up by a `Str`.
  *
  * Example:
  * ```cove
@@ -836,6 +836,50 @@ impl String {
     }
 
     /**
+     * Two byte strings in order, compared 8 bytes at a time, as byte-swapped words, each with its first word already
+     * read, of which only the bytes below the shorter length count. Internal to `String`'s `compare` and
+     * `compare_key`.
+     *
+     * Parameters:
+     * - `pa`: the first string's bytes, with 8 readable bytes past its first when it is longer than 8.
+     * - `la`: their count.
+     * - `xa`: its first 8 bytes as a little-endian word; those past `la` may be anything.
+     * - `pb`: the second string's bytes, likewise.
+     * - `lb`: their count.
+     * - `xb`: its first word, likewise.
+     *
+     * Returns:
+     * - `int`: -1, 0 or 1 as the first orders before, with or after the second; a prefix orders first.
+     *
+     * Cost:
+     * O(n) in the shorter string's bytes: two 8-byte loads and a compare per 8 bytes past the first.
+     */
+    static inline int _compare_words(const char *pa, size_t la, uint64_t xa, const char *pb, size_t lb, uint64_t xb) {
+        size_t n = la < lb ? la : lb;
+        // 8: the bytes of a uint64_t, byte-swapped so that the first byte, on these little-endian targets, is the most
+        // significant, and one unsigned comparison orders a word.
+        uint64_t keep = n >= 8 ? UINT64_MAX : ((uint64_t)1 << (8 * n)) - 1;    // the first word's bytes below n
+        xa = __builtin_bswap64(xa & keep);
+        xb = __builtin_bswap64(xb & keep);
+
+        if (xa != xb) {
+            return xa < xb ? -1 : 1;
+        }
+
+        for (size_t i = 8; i < n; i += 8) {
+            size_t at = i + 8 <= n ? i : n - 8;    // the last word overlaps bytes already found equal
+            memcpy(&xa, pa + at, sizeof(xa));
+            memcpy(&xb, pb + at, sizeof(xb));
+
+            if (xa != xb) {
+                return __builtin_bswap64(xa) < __builtin_bswap64(xb) ? -1 : 1;
+            }
+        }
+
+        return la == lb ? 0 : la < lb ? -1 : 1;
+    }
+
+    /**
      * The inline bytes as three words, read from the struct, valid only in the inline layout. Internal to `String`'s
      * hash.
      *
@@ -887,32 +931,12 @@ impl ops::Ord for String {
     inline int compare(const Self *other) const {
         const char *pa, size_t la = self._bytes();
         const char *pb, size_t lb = other._bytes();
-        size_t n = la < lb ? la : lb;
-        // 8: the bytes of a uint64_t, byte-swapped so that the first byte, on these little-endian targets, is the most
-        // significant, and one unsigned comparison orders a word.
         uint64_t xa;
         uint64_t xb;
         memcpy(&xa, pa, sizeof(xa));
         memcpy(&xb, pb, sizeof(xb));
-        uint64_t keep = n >= 8 ? UINT64_MAX : ((uint64_t)1 << (8 * n)) - 1;    // the first word's bytes below n
-        xa = __builtin_bswap64(xa & keep);
-        xb = __builtin_bswap64(xb & keep);
 
-        if (xa != xb) {
-            return xa < xb ? -1 : 1;
-        }
-
-        for (size_t i = 8; i < n; i += 8) {
-            size_t at = i + 8 <= n ? i : n - 8;    // the last word overlaps bytes already found equal
-            memcpy(&xa, pa + at, sizeof(xa));
-            memcpy(&xb, pb + at, sizeof(xb));
-
-            if (xa != xb) {
-                return __builtin_bswap64(xa) < __builtin_bswap64(xb) ? -1 : 1;
-            }
-        }
-
-        return la == lb ? 0 : la < lb ? -1 : 1;
+        return String::_compare_words(pa, la, xa, pb, lb, xb);
     }
 }
 
@@ -928,6 +952,53 @@ impl AsStr for String {
      */
     inline Str as_str() const {
         return (Str){ __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small, self.len() };
+    }
+}
+
+impl ops::Key<Str> for String {
+    /**
+     * A view of the bytes in use: a map or set of `String` keys is looked up by a `Str`, a literal or a `String`.
+     *
+     * Returns:
+     * - `Str`: the view, valid until the string grows, shrinks, is moved or freed.
+     *
+     * Cost:
+     * As much as `as_str()`.
+     */
+    inline Str key() const {
+        return self.as_str();
+    }
+
+    /**
+     * Orders by bytes against a view, as `compare` orders two strings, by 8-byte words: an ordered lookup by a `Str`
+     * costs about what one by a `String` does. This string's first word reads 8 bytes, as `compare` does; the view's
+     * reads only its own bytes.
+     *
+     * Cost:
+     * As much as `compare`, with `as_str()`'s branch in place of its masks, and up to three loads more for a view of
+     * fewer than 8 bytes.
+     */
+    inline int compare_key(const Str *form) const {
+        Str own = self.as_str();    // a branch, not _bytes()'s masks: a lookup predicts it, and the loads start sooner
+        const unsigned char *pf = (const unsigned char *)form.data;
+        size_t lf = form.len;
+        uint64_t xs;
+        uint64_t xf = 0;
+        memcpy(&xs, own.data, sizeof(xs));
+
+        if (lf >= 8) {
+            memcpy(&xf, pf, sizeof(xf));
+        } else if (lf >= 4) {    // two 4-byte reads that overlap, each inside the view's bytes
+            uint32_t first;
+            uint32_t last;
+            memcpy(&first, pf, sizeof(first));
+            memcpy(&last, pf + lf - 4, sizeof(last));
+            xf = (uint64_t)first | (uint64_t)last << (8 * (lf - 4));
+        } else if (lf > 0) {    // bytes 0, lf / 2 and lf - 1 cover a view of 1 to 3 bytes
+            xf = (uint64_t)pf[0] | (uint64_t)pf[lf >> 1] << (8 * (lf >> 1)) | (uint64_t)pf[lf - 1] << (8 * (lf - 1));
+        }
+
+        return String::_compare_words(own.data, own.len, xs, (const char *)pf, lf, xf);
     }
 }
 

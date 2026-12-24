@@ -410,7 +410,8 @@ A bound names a trait (3.3), possibly through its module; anything else is an er
 **Satisfaction.** A type satisfies a bound if:
 
 - it is a type parameter that has the same bound, with the same type arguments;
-- the bound is a trait of `std::ops` the type satisfies with no impl (8.8): an operator trait as C defines its operators, or `ops::Float`, which only unqualified `float` and `double` and a type parameter bounded by it satisfy; or
+- the bound is a trait of `std::ops` the type satisfies with no impl (8.8): an operator trait as C defines its operators, or `ops::Float`, which only unqualified `float` and `double` and a type parameter bounded by it satisfy;
+- the bound is `ops::Key<A>` and no impl of `Key` applies to the type, its own key (8.8): `A` is the type, qualifiers aside, and for a type parameter with no `Key` bound, `A` is the parameter; or
 - an impl of the trait applies to it, anywhere in the program, with the bound's type arguments: the type's own, the functions it leaves out given by the generic impl (8.6), or for an instance or a family's member with none of its own the generic trait impl (8.6), when the instance's arguments or the member's lane type satisfy that impl's bounds, its arguments then read with those put in.
 
 `Point` has `impl ops::Ord for Point` and `impl Show for Point`, `Vec2` has no impls, `Stack<T>` has `impl<T: ops::Eq> ops::Eq for Stack<T>`, and `Mat2f` has `impl Matrix<float> for Mat2f`:
@@ -466,7 +467,7 @@ Such a function is generic: `p.apply<double>(half)` and `Mapper::apply<double>(&
 
 ## 8.8 Operator traits
 
-The standard module `std::ops` declares six operator traits, whose functions give structs and bounded type parameters C's operators, and the trait `Float`, which has no functions and makes a type parameter a real floating type (8.4):
+The standard module `std::ops` declares six operator traits, whose functions give structs and bounded type parameters C's operators, the trait `Float`, which has no functions and makes a type parameter a real floating type (8.4), and the trait `Key`, the form a key is looked up by (**Key forms**, below):
 
 ```cove
 trait Eq {
@@ -482,6 +483,11 @@ trait Add {
 }
 
 trait Float {}
+
+trait Key<L> {
+    L key() const;
+    int compare_key(const L *form) const;
+}
 ```
 
 | Operator | Trait | Lowering of `a op b` | Type |
@@ -491,13 +497,23 @@ trait Float {}
 | `<`, `<=`, `>`, `>=` | `Ord` | `(compare(a, b) < 0)`, with the operator in place of `<` | `int` |
 | `+`, `-`, `*`, `/` | `Add`, `Sub`, `Mul`, `Div` | `add(a, b)`, `sub(a, b)`, `mul(a, b)`, `div(a, b)` | the operands' |
 
-The compiler knows these traits, and `std::string`'s `AsStr` (below), by their module and name; no user module can be called `std::ops` (2.6).
+The compiler knows these traits, `Float` and `Key` among them, and `std::string`'s `AsStr` (below), by their module and name; no user module can be called `std::ops` (2.6).
 
 **Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types but complex ones (7.10), enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. Vector types satisfy `Add`, `Sub`, `Mul` and `Div` as C defines their operators, lane by lane, and neither `Eq` nor `Ord`, since their `==` gives one `bool` (7.11). Matrix types satisfy none of them (7.17). A copy for a built-in or vector type keeps C's operator. `Float` is satisfied by `float` and `double`, unqualified, and nothing else; a type parameter bounded by it satisfies all seven, as `float` and `double` do. No type takes an impl of `Float`: `impl ops::Float for P` is an error, `'P' takes no impl of 'Float' from std::ops: only 'float' and 'double' satisfy it (spec 8.8)`.
 
 **Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. A `T` bounded by `ops::Float` follows C's rules instead, beside another `T` or a number literal, which becomes a `T`, and for `+`, `-`, `*` and `/` a vector or matrix of `T` (8.4). In any code, generic or not, an operator in the table with an operand of a struct type calls the function of the impl of its trait that applies to that type (8.7), found anywhere in the program, the left operand's type when both are structs; with none, it is an error. The other operand converts to that type as if by assignment, as a call's argument does (7.1), so a string literal beside a `Str` becomes one (7.7): with `Str got`, `got == "abc"` and `"abc" < got` call `Str`'s impls. A value that does not convert is the conversion error of 7.1 at that operand, with a note that names the impl's function: `got == p`, with `const char *p`, and `p == 3` for a struct `p`. A *string type* is `Str` or a type with an impl of `std::string`'s trait `AsStr`, `Str as_str() const`, whose `as_str()` is a view of its bytes; `Str`, `String` and `std::text::utf8`'s `Utf8` implement it. A value of one also passes as its view where a `Str` parameter is declared (7.7). A comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) whose struct operands are each of a string type, and are not both of one type with an impl of its trait, compares `Str`s: each operand of a string type other than `Str` becomes `x.as_str()`, a call of the `as_str` of its impl of `AsStr`, which no inherent `as_str`, other trait's `as_str` or `as_str` promoted from a composed field (5.2) replaces, and the rule above calls `Str`'s impl. That impl must be in scope as a method's (3.5): out of scope, the comparison is an error that names the impl's module. With `String s, t`, `Str got`, `Utf8 u` and `const char *c`: `s == "abc"`, `"abc" < s`, `s == got`, `got >= s`, `u == "abc"` and `u < u` compare views; `s == t` and `s < t` call `String`'s own impls; `s == c` is the conversion error at `c`, whose note names `to_str()` (7.7); `p == s`, for a struct `p` of another type, and `s + got` keep the rule above. Any other operator with a structure or union operand is an error (7.1). An operator whose operands are no structures or unions keeps C's rules, such as `p < 3` for a pointer `p`.
 
 **Three-way compare.** With `T: ops::Ord`, `T a, b` and `const T *p, *q`, `a.compare(&b)` and `p.compare(q)` call `compare` as a bound's method (8.7), with type `int`: in a struct's copy, the function of its impl; in a copy for a type that satisfies `Ord` as C does, `-1`, `0` or `1`, each operand evaluated once into a temporary declared before the statement, the argument converted to `const T *`, with the qualifiers `T`'s type argument brings, as a call's is, then `t0 < t1 ? -1 : t0 > t1`, so a NaN gives `0` and pointers compare as `<` does. Since it needs a statement to declare its temporaries before, a bound's `compare` outside a function body, such as in a parameter's array length, is an error. `equals`, `add`, `sub`, `mul` and `div` stay reachable only through their operators.
+
+**Key forms.** A key's *form* is the type a map or set is looked up by: `std::string`'s `String` has `impl ops::Key<Str>`, so its form is `Str`, as is `Utf8`'s. A type to which no impl of `Key` applies is its own key, its form itself, and so is a type parameter with no `Key` bound (8.7); `Key` is the one trait every type satisfies. std's `Map`, `Set`, `OrderedMap` and `OrderedSet` look keys up by their form, through an impl whose parameter `L` a bound `K: ops::Key<L>` decides (8.6), and a lookup's argument converts to that form (7.7): with `Map<String, int> m`, `m.get(name)` with a `String name` is `m.get(name.key())`, and `m.get(view)` and `m.get("ada")` pass a `Str`. A bound's `key()` and `compare_key()` are its methods (8.7): `key()` gives the form, which a hash lookup hashes and compares by `L`'s `==`, and `compare_key(f)` orders the key against a form, negative, `0` or positive, as `compare` does. In a copy where the key is its own form, the bound's type parameter and its form having the same type argument, qualifiers aside, and no impl of `Key` that applies to that type (8.7) giving it that form, qualifiers aside, `key()` is the value and `compare_key(f)` is `Ord`'s `compare` (above), so with `K: ops::Key<L>, L: ops::Ord`, `k.compare_key(f)` needs a form that satisfies `Ord`, else it is an error, `'compare_key' on 'K' needs its key form 'L' to satisfy 'Ord' from std::ops (spec 8.8)`, and like `compare` it is allowed only in a function body. A key and its form hash alike, compare equal alike and order alike, which an impl of `Key` promises; a debug build's insert into a `Map` or `Set` asserts the hash. For `L form_of<K: ops::Key<L>, L>(const K *k) { return k.key(); }` and `int order_of<K: ops::Key<L>, L: ops::Ord>(const K *k, const L *f) { return k.compare_key(f); }`:
+
+| Copy | `k.key()` | `k.compare_key(f)` |
+| --- | --- | --- |
+| `K = String`, `L = Str` | `String`'s `key` | `String`'s `compare_key`, by 8-byte words |
+| `K = Str`, `L = Str` | `(*(k))` | `Str`'s `compare` |
+| `K = P`, `L = P`, with `impl ops::Key<P> for P` | `P`'s `key` | `P`'s `compare_key` |
+| `K = int`, `L = int`, or an enum | `(*(k))` | `-1`, `0` or `1` through two temporaries, as `compare` |
+| `K = String`, `L = String`, from a `T` with no `Key` bound | `(*(k))` | `String`'s `compare` |
 
 **Lowering.** The operator becomes a direct call of the impl function, which the C compiler can inline. Each operand is passed as its address when it is an lvalue qualified at most `const`, else as a copy in a one-element array, `(struct T[1]){ a }`, as a method's receiver is (3.4); the trait's functions are const methods taking a `const Self *`. An operand's qualifiers count those of an object it is a member of (`h.p` with `const Holder h`) and, in a copy, those a type argument brings (`a` in `max<volatile Point>`). In module `box`, with `T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }` and `Point` in module `geo`, `t0` and `t1` standing for a compare's temporaries `cove_n<line>_<col>_0__` and `cove_n<line>_<col>_1__`, at its `(`:
 

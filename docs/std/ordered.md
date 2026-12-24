@@ -83,11 +83,10 @@ module passes on `size_t` and `Error`, [std::error](error.md)'s.
 whether `k` was there and an `Error`, `remove(k)` returning the stored key, and `first()`, `last()` and the walks giving
 `const K *` or `K *`.
 
-- Pointers from `get`, `get_mut`, `get_str`, `get_str_mut`, `insert`, `first`, `last` and a walk, and a walk itself, are
-  valid until the next insert that adds a key, `remove` or `free`: those move entries inside a node and between nodes.
-  An insert that finds its key moves nothing. This is shorter than a hash [Map](map.md)'s pointers live, which survive
-  every insert that does not allocate, and a walk does not survive removing the entry it just returned, which a `Map`'s
-  walk does.
+- Pointers from `get`, `get_mut`, `insert`, `first`, `last` and a walk, and a walk itself, are valid until the next
+  insert that adds a key, `remove` or `free`: those move entries inside a node and between nodes. An insert that finds
+  its key moves nothing. This is shorter than a hash [Map](map.md)'s pointers live, which survive every insert that does
+  not allocate, and a walk does not survive removing the entry it just returned, which a `Map`'s walk does.
 - A failed insert returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the map as it was: it allocates every
   node its splits need before it splits.
 - `insert` stores the key it is given, a copy of its bytes: when it was not there, a key that owns memory is then the
@@ -99,17 +98,17 @@ whether `k` was there and an `Error`, `remove(k)` returning the stored key, and 
   until the arena is reset, since an arena takes back only its last block.
 - A map or a set has one owner: copying the struct copies the root pointer, so only one copy may change it or be freed.
   `free()` leaves it empty and reusable, and a second `free()` does nothing. The allocator must outlive it.
-- `len()`, `get`, `get_str`, `first`, `last`, `iter`, `iter_from` and `iter_from_str` may be called on a `const` value
-  and give read-only entries; their `_mut` twins, on a map that is not `const`, give writable ones ([the
-  rules](README.md#rules-for-every-module)).
+- `len()`, `get`, `first`, `last`, `iter` and `iter_from` may be called on a `const` value and give read-only entries;
+  their `_mut` twins, on a map that is not `const`, give writable ones ([the rules](README.md#rules-for-every-module)).
 - `std::ordered` has no `import c` line, and no C file of its own: every function is generic, so the modules that use
   it hold its copies.
-- A map or set keyed by a string type is also looked up by a `Str`: `get_str`, `get_str_mut`, `contains_str`,
-  `remove_str`, `iter_from_str` and `iter_from_str_mut` compare the `Str` with each key's view, and make no key. A
-  `String` query goes to them as it is, and becomes its view ([spec 7.7](../spec/7-7-string-literals-as-str.md)). On
-  10,000 identifier keys of 3 to 14 bytes, `get(name)` took 80 ns and `get_str(name)` 92: `get` compares `String`s,
-  whose `compare` reads words, and `get_str` each key's view by `Str::compare`, which calls `memcmp` (`ordered_test`'s
-  `gets_10000_string_keys`, 2026-12-23, Ryzen 9 7900).
+- `get`, `get_mut`, `remove`, `contains`, `iter_from` and `iter_from_mut` take the key's form, which a key type names
+  with an impl of `ops::Key` ([std::ops](ops.md#key)): a map or set of `String` keys is looked up by a `Str`, a literal
+  or a `String`, which becomes its view ([spec 7.7](../spec/7-7-string-literals-as-str.md)), and makes no key. Each
+  compare is the key's `compare_key` with the form, which for `String` reads 8-byte words as its `compare` does. On
+  10,000 identifier keys of 3 to 14 bytes, `get(name)` took 81 ns, where it took 76 by a copied `String` and 85 by a
+  view compared with `memcmp` before `ops::Key`, and `get` on an `OrderedMap<Str, int>`, whose `Str::compare` calls
+  `memcmp`, 94 (`ordered_test`'s `gets_10000_string_keys`, 2026-12-24, Ryzen 9 7900).
 
 ## Walks and ranges
 

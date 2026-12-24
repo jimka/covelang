@@ -26,6 +26,7 @@
 // Its thin functions are `inline` (spec 7.5).
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t };
+import std::ops;
 import std::string { Str, AsStr };
 import std::text::utf8::scan;
 
@@ -46,6 +47,31 @@ struct Utf8 {
 impl AsStr for Utf8 {
     inline Str as_str() const {
         return self.bytes;
+    }
+}
+
+impl ops::Key<Str> for Utf8 {
+    /**
+     * The bytes: a `Utf8` looks a map or set of `Str` or `String` keys up as its bytes.
+     *
+     * Returns:
+     * - `Str`: the bytes, valid while what they view is.
+     *
+     * Cost:
+     * A copy of two words.
+     */
+    inline Str key() const {
+        return self.bytes;
+    }
+
+    /**
+     * Orders its bytes against a view's, as `Str`'s `compare` does.
+     *
+     * Cost:
+     * What `Str`'s `compare` costs: a `memcmp` of the shorter length, when it is not 0.
+     */
+    inline int compare_key(const Str *form) const {
+        return self.bytes.compare(*form);
     }
 }
 

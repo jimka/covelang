@@ -532,7 +532,8 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
         std::string hint =
             impl_in_scope(*_module, *view->impl->module) ? "" : out_of_scope_hint("as_str", *view->impl->module);
         note(loc, "'" + describe_type(from) + "' gives its 'Str' view with 'as_str()'; it becomes a 'Str' by itself "
-                  "only as an argument whose parameter is declared 'Str' (spec 7.7)" + hint);
+                  "only as an argument whose parameter is declared 'Str' or is a lookup's key form 'Str' (spec 7.7)" +
+                      hint);
     }
 
     return true;
@@ -589,8 +590,9 @@ void Checker::note_slice_type(const SemType *type, const SemType *element, const
  * type, their number, which a default of `declaration` may lower, unchecked with a named argument not finished or with
  * names and too few, the parameter each takes (place_arguments, spec 7.15, 7.16), and each one's conversion at its
  * parameter: a string literal becomes a `Str` (spec 7.7), a value of a string type its view where the callee declares
- * the parameter `Str` (view_as_str, spec 7.7), then an [[exact]] parameter of `declaration` takes no conversion (spec
- * 7.13) and any other goes to check_conversion. A callee of unknown type, such as a function-like macro, takes any.
+ * the parameter `Str` (view_as_str, spec 7.7), a value its key form for a parameter a `Key` bound names as one
+ * (view_as_key, spec 7.7, 8.8), then an [[exact]] parameter of `declaration` takes no conversion (spec 7.13) and any
+ * other goes to check_conversion. A callee of unknown type, such as a function-like macro, takes any.
  */
 void Checker::check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration) {
     const SemType *pointer = _types.decayed(function);
@@ -679,6 +681,13 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         // member at the call's `(`, where no name is written (index accesses).
         if (at < declared->params.size() && is_std_str(declared->params[at])) {
             view_as_str(call->args[i], call->loc);
+        }
+
+        // A value becomes its form for a parameter a Key bound names as its key form (spec 7.7, 8.8).
+        const SemType *form = at < declared->params.size() ? _types.without_quals(declared->params[at]) : nullptr;
+
+        if (form != nullptr && form->kind == SemKind::Param && form->param->key_trait != nullptr) {
+            view_as_key(call->args[i], params[at], *form->param->key_trait, call->loc);
         }
 
         if (exact || !fitting.empty()) {
@@ -2077,30 +2086,54 @@ void Checker::adopt_literal(Expr *expr, const Expr *literal, const SemType *targ
 
 /**
  * Make `value`, checked, of a type with an impl of std::string's `AsStr` other than `Str`, the call `value.as_str()` of
- * that impl's function, its `Member` at `place`, where no name is written, reporting at `value` an impl out of scope
- * (spec 3.5, 7.7, 8.8). True if it made the view; any other value stays as it is.
+ * that impl's function (make_view, spec 3.5, 7.7, 8.8). True if it made the view; any other value stays as it is.
  */
 bool Checker::view_as_str(Expr *&value, const Loc &place) {
     const SemType *own = _types.without_quals(value->sem);
     const TraitFunctions *found = is_std_str(own) ? nullptr : find_as_str_functions(functions_of(_impls, own));
 
-    if (found == nullptr) {
+    return found != nullptr && make_view(value, found, "as_str", "Str", place);
+}
+
+/**
+ * Make `value`, checked, whose own form of std::ops' `key` is `form` but whose type is not, the call `value.key()`
+ * (make_view, spec 7.7, 8.8): of its impl's function, or for a type parameter of its bound's. True if it made it; any
+ * other value stays as it is.
+ */
+bool Checker::view_as_key(Expr *&value, const SemType *form, const Symbol &key, const Loc &place) {
+    const SemType *own = _types.without_quals(value->sem);
+    const SemType *wanted = _types.without_quals(form);
+    std::optional<std::vector<const SemType *>> forms = implemented_arguments(_impls, _types, own, key);
+
+    if (own == wanted || !forms.has_value() || *forms != std::vector{wanted}) {
         return false;
     }
 
+    const TraitFunctions *found = own->kind == SemKind::Param ? nullptr : functions_of(_impls, own).implemented(key);
+
+    return make_view(value, found, "key", describe_type(wanted), place);
+}
+
+/**
+ * Make `value` the call `value.method()` of `found`'s function, or with `found` null of the bound's that checking it
+ * finds, its `Member` at `place`, where no name is written, reporting at `value` an impl out of scope, by which it
+ * becomes a `form` (spec 3.5, 7.7, 8.8); then check it. True.
+ */
+bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::string &method, const std::string &form,
+                        const Loc &place) {
     // The view calls the impl's function, which must be in scope as a method's (spec 3.5).
-    if (!impl_in_scope(*_module, *found->impl->module)) {
-        error(value->loc, "'" + describe_type(own) + "' becomes a 'Str' here through its 'as_str()'" +
-                              out_of_scope_hint("as_str", *found->impl->module));
+    if (found != nullptr && !impl_in_scope(*_module, *found->impl->module)) {
+        error(value->loc, "'" + describe_type(_types.without_quals(value->sem)) + "' becomes a '" + form +
+                              "' here through its '" + method + "()'" + out_of_scope_hint(method, *found->impl->module));
     }
 
     Expr *member = made_expr(ExprKind::Member, place);
     member->op = ".";
     member->lhs = value;
-    member->member = Ident{"as_str", place};
+    member->member = Ident{method, place};
     value = made_expr(ExprKind::Call, member->lhs->loc);
     value->lhs = member;
-    value->method = found->find("as_str");  // which no inherent or other trait's `as_str` hides
+    value->method = found != nullptr ? found->find(method) : nullptr;  // which no inherent or other trait's hides
     check_expr(value);
 
     return true;

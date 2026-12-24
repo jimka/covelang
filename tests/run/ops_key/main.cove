@@ -1,0 +1,608 @@
+// Lookups by a key's form (spec 7.7, 8.8): each kind of key, the columns C1 to C7, by each way a lookup reaches the
+// form, the rows R1 to R12. Each line is `R<n> C<m>` and its results; a found key prints its value, 1.
+import std::io;
+import std::hash;
+import std::ops;
+import std::map { Map };
+import std::set { Set };
+import std::ordered { OrderedMap, OrderedSet };
+import std::string { Str, String };
+import std::text::utf8;
+
+enum Color { RED, GREEN, BLUE }
+
+/** A point, with impls of hash::Hash, ops::Eq and ops::Ord and none of ops::Key: its own key. */
+struct Point {
+    int x;
+    int y;
+}
+
+impl hash::Hash for Point {
+    uint64_t hash(uint64_t seed) const {
+        return self.y.hash(self.x.hash(seed));
+    }
+}
+
+impl ops::Eq for Point {
+    bool equals(const Self *other) const {
+        return self.x == other.x && self.y == other.y;
+    }
+}
+
+impl ops::Ord for Point {
+    int compare(const Self *other) const {
+        return self.x != other.x ? (self.x > other.x) - (self.x < other.x) : (self.y > other.y) - (self.y < other.y);
+    }
+}
+
+/** A name, looked up by its text: its form is `Str`. */
+struct Name {
+    Str text;
+}
+
+impl hash::Hash for Name {
+    uint64_t hash(uint64_t seed) const {
+        return self.text.hash(seed);
+    }
+}
+
+impl ops::Eq for Name {
+    bool equals(const Self *other) const {
+        return self.text == other.text;
+    }
+}
+
+impl ops::Ord for Name {
+    int compare(const Self *other) const {
+        return self.text.compare(other.text);
+    }
+}
+
+impl ops::Key<Str> for Name {
+    Str key() const {
+        return self.text;
+    }
+
+    int compare_key(const Str *form) const {
+        return self.text.compare(*form);
+    }
+}
+
+/** A String holding `text`. */
+static String string_of(Str text) {
+    String s, _ = String::from(text);
+
+    return s;
+}
+
+/** The value `v` points to, or 0 for null. */
+static int value_of(const int *v) {
+    return v == nullptr ? 0 : *v;
+}
+
+/** The sign of `order`: -1, 0 or 1. */
+static int sign(int order) {
+    return (order > 0) - (order < 0);
+}
+
+/** The value of `k` in `m`, through no ops::Key bound, where a key is its own form (R5). */
+static int has<T: hash::Hash + ops::Eq>(const Map<T, int> *m, T k) {
+    return value_of(m.get(k));
+}
+
+/** The value of `k` in `m`, through no ops::Key bound (R5). */
+static int has_ordered<T: ops::Ord>(const OrderedMap<T, int> *m, T k) {
+    return value_of(m.get(k));
+}
+
+/** The value of the key whose form is `k` in `m`, through an ops::Key bound (R6). */
+static int has_form<K: hash::Hash + ops::Eq + ops::Key<L>, L: hash::Hash + ops::Eq>(const Map<K, int> *m, L k) {
+    return value_of(m.get(k));
+}
+
+/** The sign of `k.compare_key(f)` (R10, R11). */
+static int order_of<K: ops::Key<L>, L: ops::Ord>(const K *k, const L *f) {
+    return sign(k.compare_key(f));
+}
+
+/** The form of `k` (R12). */
+static L form_of<K: ops::Key<L>, L>(const K *k) {
+    return k.key();
+}
+
+/** Frees each key of `m`, then `m`. */
+static void free_strings(Map<String, int> *m) {
+    auto keys = m.iter_mut();
+
+    for (auto e = keys.next(); e != nullptr; e = keys.next()) {
+        e.key.free();
+    }
+
+    m.free();
+}
+
+/** Frees each key of `o`, then `o`. */
+static void free_ordered_strings(OrderedMap<String, int> *o) {
+    auto keys = o.iter_mut();
+
+    for (auto e = keys.next(); e != nullptr; e = keys.next()) {
+        e.key.free();
+    }
+
+    o.free();
+}
+
+/** C1: `String` keys, looked up by a `Str`. */
+static void string_keys(void) {
+    Map<String, int> m = {};
+    OrderedMap<String, int> o = {};
+    Set<String> s = {};
+    OrderedSet<String> t = {};
+    String ada = string_of("ada");
+    String bob = string_of("bob");
+    Str v = "ada";
+    utf8::Utf8 u, _ = utf8::validate("ada");
+    (void)m.put(string_of("ada"), 1);
+    (void)m.put(string_of("bob"), 2);
+    (void)o.put(string_of("ada"), 1);
+    (void)o.put(string_of("bob"), 2);
+    (void)s.insert(string_of("ada"));
+    (void)t.insert(string_of("ada"));
+
+    io::printf("R1 C1 %d\n", value_of(m.get(ada)));
+    io::printf("R2 C1 %d\n", value_of(m.get(v)));
+    io::printf("R3 C1 %d\n", value_of(m.get("ada")));
+    io::printf("R4 C1 %d\n", value_of(m.get(u)));
+    io::printf("R5 C1 %d\n", has(&m, ada));
+    io::printf("R6 C1 %d\n", has_form<String, Str>(&m, "ada"));
+
+    int got = value_of(o.get(v));
+    int changed = value_of(o.get_mut(ada));
+    ordered::Entry<String, int> gone, bool removed = o.remove("ada");
+    gone.key.free();
+    auto walk = o.iter_from("b");
+    Str first = walk.next().key.as_str();
+    io::printf("R7 C1 %d %d %d %.*s\n", got, changed, removed, (int)first.len, first.data);
+
+    bool in_s = s.contains(v);
+    String taken, bool out_s = s.remove(v);
+    taken.free();
+    bool in_t = t.contains(v);
+    String other, bool out_t = t.remove(v);
+    other.free();
+    io::printf("R8 C1 %d %d %d %d\n", in_s, out_s, in_t, out_t);
+
+    int mutated = value_of(m.get_mut(v));
+    map::Entry<String, int> dropped, bool m_removed = m.remove(v);
+    dropped.key.free();
+    io::printf("R9 C1 %d %d\n", mutated, m_removed);
+
+    Str bob_form = "bob";
+    io::printf("R10 C1 %d\n", order_of(&bob, &v));
+    io::printf("R11 C1 %d %d", order_of(&ada, &v), order_of(&ada, &bob_form));
+
+    Str lengths[] = { "a", "abc", "abcd", "abcdefg", "abcdefgh", "abcdefghijkl" };
+
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        String key = string_of(lengths[i]);
+        Str shorter = lengths[i].slice(0, lengths[i].len - 1);
+        io::printf(" %d %d", order_of(&key, &lengths[i]), order_of(&key, &shorter));
+        key.free();
+    }
+
+    String prefix = string_of("abc");
+    Str longer = "abcd";
+    io::printf(" %d\n", order_of(&prefix, &longer));
+    prefix.free();
+
+    Str form = form_of(&ada);
+    io::printf("R12 C1 %.*s\n", (int)form.len, form.data);
+
+    ada.free();
+    bob.free();
+    free_strings(&m);
+    free_ordered_strings(&o);
+    s.free();
+    t.free();
+}
+
+/** C2: `Str` keys, their own form. */
+static void str_keys(void) {
+    Map<Str, int> m = {};
+    OrderedMap<Str, int> o = {};
+    Set<Str> s = {};
+    OrderedSet<Str> t = {};
+    Str ada = "ada";
+    Str bob = "bob";
+    String name = string_of("ada");
+    (void)m.put(ada, 1);
+    (void)m.put(bob, 2);
+    (void)o.put(ada, 1);
+    (void)o.put(bob, 2);
+    (void)s.insert(ada);
+    (void)t.insert(ada);
+
+    io::printf("R1 C2 %d\n", value_of(m.get(ada)));
+    io::printf("R3 C2 %d\n", value_of(m.get("ada")));
+    io::printf("R4 C2 %d\n", value_of(m.get(name)));
+    io::printf("R5 C2 %d\n", has(&m, ada));
+    io::printf("R6 C2 %d\n", has_form<Str, Str>(&m, "ada"));
+
+    int got = value_of(o.get(ada));
+    int changed = value_of(o.get_mut(name));
+    _, bool removed = o.remove("ada");
+    auto walk = o.iter_from("b");
+    Str first = walk.next().key;
+    io::printf("R7 C2 %d %d %d %.*s\n", got, changed, removed, (int)first.len, first.data);
+
+    bool in_s = s.contains(ada);
+    _, bool out_s = s.remove(name);
+    bool in_t = t.contains(name);
+    _, bool out_t = t.remove(ada);
+    io::printf("R8 C2 %d %d %d %d\n", in_s, out_s, in_t, out_t);
+
+    int mutated = value_of(m.get_mut(name));
+    _, bool m_removed = m.remove(ada);
+    io::printf("R9 C2 %d %d\n", mutated, m_removed);
+
+    io::printf("R10 C2 %d\n", order_of(&bob, &ada));
+    io::printf("R11 C2 %d %d\n", order_of(&ada, &ada), order_of(&ada, &bob));
+
+    Str form = form_of(&ada);
+    io::printf("R12 C2 %.*s\n", (int)form.len, form.data);
+
+    name.free();
+    m.free();
+    o.free();
+    s.free();
+    t.free();
+}
+
+/** C3: `int` keys, their own form. */
+static void int_keys(void) {
+    Map<int, int> m = {};
+    OrderedMap<int, int> o = {};
+    Set<int> s = {};
+    OrderedSet<int> t = {};
+    int seven = 7;
+    int nine = 9;
+    (void)m.put(7, 1);
+    (void)m.put(9, 2);
+    (void)o.put(7, 1);
+    (void)o.put(9, 2);
+    (void)s.insert(7);
+    (void)t.insert(7);
+
+    io::printf("R1 C3 %d\n", value_of(m.get(7)));
+    io::printf("R5 C3 %d\n", has(&m, 7));
+    io::printf("R6 C3 %d\n", has_form<int, int>(&m, 7));
+
+    int got = value_of(o.get(7));
+    int changed = value_of(o.get_mut(7));
+    _, bool removed = o.remove(7);
+    auto walk = o.iter_from(8);
+    io::printf("R7 C3 %d %d %d %d\n", got, changed, removed, walk.next().key);
+
+    bool in_s = s.contains(7);
+    _, bool out_s = s.remove(7);
+    bool in_t = t.contains(7);
+    _, bool out_t = t.remove(7);
+    io::printf("R8 C3 %d %d %d %d\n", in_s, out_s, in_t, out_t);
+
+    int mutated = value_of(m.get_mut(7));
+    _, bool m_removed = m.remove(7);
+    io::printf("R9 C3 %d %d\n", mutated, m_removed);
+
+    io::printf("R10 C3 %d\n", order_of(&nine, &seven));
+    io::printf("R11 C3 %d %d\n", order_of(&seven, &seven), order_of(&seven, &nine));
+    io::printf("R12 C3 %d\n", form_of(&seven));
+
+    m.free();
+    o.free();
+    s.free();
+    t.free();
+}
+
+/** C4: an enum's keys, their own form, in ordered containers only, since an enum has no hash::Hash. */
+static void enum_keys(void) {
+    OrderedMap<enum Color, int> o = {};
+    OrderedSet<enum Color> t = {};
+    enum Color red = RED;
+    enum Color blue = BLUE;
+    (void)o.put(RED, 1);
+    (void)o.put(BLUE, 2);
+    (void)t.insert(RED);
+
+    io::printf("R1 C4 %d\n", value_of(o.get(RED)));
+    io::printf("R5 C4 %d\n", has_ordered(&o, red));
+
+    int got = value_of(o.get(RED));
+    int changed = value_of(o.get_mut(red));
+    _, bool removed = o.remove(RED);
+    auto walk = o.iter_from(GREEN);
+    io::printf("R7 C4 %d %d %d %d\n", got, changed, removed, (int)walk.next().key);
+
+    bool in_t = t.contains(RED);
+    _, bool out_t = t.remove(red);
+    io::printf("R8 C4 %d %d\n", in_t, out_t);
+
+    io::printf("R10 C4 %d\n", order_of(&blue, &red));
+    io::printf("R11 C4 %d %d\n", order_of(&red, &red), order_of(&red, &blue));
+    io::printf("R12 C4 %d\n", (int)form_of(&red));
+
+    o.free();
+    t.free();
+}
+
+/** C5: `Point` keys, with impls of the operator traits and none of ops::Key: their own form. */
+static void point_keys(void) {
+    Map<Point, int> m = {};
+    OrderedMap<Point, int> o = {};
+    Set<Point> s = {};
+    OrderedSet<Point> t = {};
+    Point p = { 1, 2 };
+    Point q = { 3, 4 };
+    Point between = { 2, 0 };
+    (void)m.put(p, 1);
+    (void)m.put(q, 2);
+    (void)o.put(p, 1);
+    (void)o.put(q, 2);
+    (void)s.insert(p);
+    (void)t.insert(p);
+
+    io::printf("R1 C5 %d\n", value_of(m.get(p)));
+    io::printf("R5 C5 %d\n", has(&m, p));
+    io::printf("R6 C5 %d\n", has_form<Point, Point>(&m, p));
+
+    int got = value_of(o.get(p));
+    int changed = value_of(o.get_mut(p));
+    _, bool removed = o.remove(p);
+    auto walk = o.iter_from(between);
+    Point first = walk.next().key;
+    io::printf("R7 C5 %d %d %d {%d, %d}\n", got, changed, removed, first.x, first.y);
+
+    bool in_s = s.contains(p);
+    _, bool out_s = s.remove(p);
+    bool in_t = t.contains(p);
+    _, bool out_t = t.remove(p);
+    io::printf("R8 C5 %d %d %d %d\n", in_s, out_s, in_t, out_t);
+
+    int mutated = value_of(m.get_mut(p));
+    _, bool m_removed = m.remove(p);
+    io::printf("R9 C5 %d %d\n", mutated, m_removed);
+
+    io::printf("R10 C5 %d\n", order_of(&q, &p));
+    io::printf("R11 C5 %d %d\n", order_of(&p, &p), order_of(&p, &q));
+
+    Point form = form_of(&p);
+    io::printf("R12 C5 {%d, %d}\n", form.x, form.y);
+
+    m.free();
+    o.free();
+    s.free();
+    t.free();
+}
+
+/** C6: `Name` keys, whose impl of ops::Key makes their form `Str`. */
+static void name_keys(void) {
+    Map<Name, int> m = {};
+    OrderedMap<Name, int> o = {};
+    Set<Name> s = {};
+    OrderedSet<Name> t = {};
+    Name ada = { "ada" };
+    Name bob = { "bob" };
+    Str v = "ada";
+    utf8::Utf8 u, _ = utf8::validate("ada");
+    (void)m.put(ada, 1);
+    (void)m.put(bob, 2);
+    (void)o.put(ada, 1);
+    (void)o.put(bob, 2);
+    (void)s.insert(ada);
+    (void)t.insert(ada);
+
+    io::printf("R1 C6 %d\n", value_of(m.get(ada)));
+    io::printf("R2 C6 %d\n", value_of(m.get(v)));
+    io::printf("R3 C6 %d\n", value_of(m.get("ada")));
+    io::printf("R4 C6 %d\n", value_of(m.get(u)));
+    io::printf("R5 C6 %d\n", has(&m, ada));
+    io::printf("R6 C6 %d\n", has_form<Name, Str>(&m, "ada"));
+
+    int got = value_of(o.get(v));
+    int changed = value_of(o.get_mut(ada));
+    _, bool removed = o.remove("ada");
+    auto walk = o.iter_from("b");
+    Str first = walk.next().key.text;
+    io::printf("R7 C6 %d %d %d %.*s\n", got, changed, removed, (int)first.len, first.data);
+
+    bool in_s = s.contains(v);
+    _, bool out_s = s.remove(v);
+    bool in_t = t.contains(v);
+    _, bool out_t = t.remove(v);
+    io::printf("R8 C6 %d %d %d %d\n", in_s, out_s, in_t, out_t);
+
+    int mutated = value_of(m.get_mut(v));
+    _, bool m_removed = m.remove(v);
+    io::printf("R9 C6 %d %d\n", mutated, m_removed);
+
+    Str bob_form = "bob";
+    io::printf("R10 C6 %d\n", order_of(&bob, &v));
+    io::printf("R11 C6 %d %d\n", order_of(&ada, &v), order_of(&ada, &bob_form));
+
+    Str form = form_of(&ada);
+    io::printf("R12 C6 %.*s\n", (int)form.len, form.data);
+
+    m.free();
+    o.free();
+    s.free();
+    t.free();
+}
+
+/** A count kept modulo 10, whose own impl of ops::Key gives the count reduced: an impl whose form is its type. */
+struct Mod {
+    int n;
+}
+
+impl ops::Ord for Mod {
+    int compare(const Self *other) const {
+        return (self.n > other.n) - (self.n < other.n);
+    }
+}
+
+impl ops::Key<Mod> for Mod {
+    Mod key() const {
+        return (Mod){self.n % 10};
+    }
+
+    int compare_key(const Mod *form) const {
+        return self.n % 10 - form.n % 10;
+    }
+}
+
+/** A count with a tag of any `T`, each looked up by a `Cell<int>`: a generic impl whose form is one instance of its type. */
+struct Cell<T> {
+    int n;
+    T tag;
+}
+
+impl<T> ops::Ord for Cell<T> {
+    int compare(const Self *other) const {
+        return (self.n > other.n) - (self.n < other.n);
+    }
+}
+
+impl<T> ops::Key<Cell<int>> for Cell<T> {
+    Cell<int> key() const {
+        return (Cell<int>){self.n % 10, 0};
+    }
+
+    int compare_key(const Cell<int> *form) const {
+        return self.n % 10 - form.n % 10;
+    }
+}
+
+/** A count whose impl of ops::Key gives a `const Qual`: its own type, qualifiers aside. */
+struct Qual {
+    int n;
+}
+
+impl ops::Ord for Qual {
+    int compare(const Self *other) const {
+        return (self.n > other.n) - (self.n < other.n);
+    }
+}
+
+impl ops::Key<const Qual> for Qual {
+    Qual key() const {
+        return (Qual){self.n % 10};
+    }
+
+    int compare_key(const Qual *form) const {
+        return self.n % 10 - form.n % 10;
+    }
+}
+
+/** A trait that `int` does not implement. */
+trait Tagged {
+    int tag() const;
+}
+
+/** A count with a tag, whose impl of ops::Key applies only to a `T` that implements `Tagged`. */
+struct Tag<T> {
+    int n;
+    T tag;
+}
+
+impl<T: Tagged> ops::Key<Tag<int>> for Tag<T> {
+    Tag<int> key() const {
+        return (Tag<int>){self.n % 10 + self.tag.tag(), 0};
+    }
+
+    int compare_key(const Tag<int> *form) const {
+        return self.n % 10 - form.n % 10;
+    }
+}
+
+/** A count with a tag, whose impl of ops::Key, giving `Str`, applies only to a `T` that implements `Tagged`. */
+struct Label<T> {
+    int n;
+    T tag;
+}
+
+impl<T> hash::Hash for Label<T> {
+    uint64_t hash(uint64_t seed) const {
+        return self.n.hash(seed);
+    }
+}
+
+impl<T> ops::Eq for Label<T> {
+    bool equals(const Self *other) const {
+        return self.n == other.n;
+    }
+}
+
+impl<T: Tagged> ops::Key<Str> for Label<T> {
+    Str key() const {
+        return "label";
+    }
+
+    int compare_key(const Str *form) const {
+        Str own = "label";
+
+        return own.compare(*form);
+    }
+}
+
+/** The form of `t`, through a `T` with no ops::Key bound, which makes `T` its own form. */
+static T form_through<T>(const T *t) {
+    return form_of(t);
+}
+
+/** The sign of `a.compare_key(b)`, through a `T` with no ops::Key bound. */
+static int order_through<T: ops::Ord>(const T *a, const T *b) {
+    return order_of(a, b);
+}
+
+/**
+ * Keys whose impl of ops::Key gives their own type as the form (C7): a copy calls the impl, as a direct call does, but
+ * not an impl whose bounds the key's type fails, where the key is its own form (R1, R5); a `const` type argument changes
+ * neither.
+ */
+static void own_impl_keys(void) {
+    Label<int> l = {23, 0};
+    Map<Label<int>, int> lm = {};
+    (void)lm.put(l, 1);
+    io::printf("R1 C7 %d %d\n", form_of(&l).n, value_of(lm.get(l)));
+    lm.free();
+
+    Tag<int> t = {23, 0};
+    io::printf("R5 C7 %d %d\n", form_through(&t).n, form_of(&t).n);
+
+    Qual q = {23};
+    OrderedMap<Qual, int> o = {};
+    (void)o.put(q, 1);
+    io::printf("R7 C7 %d %d %d\n", q.key().n, form_of<Qual, const Qual>(&q).n, value_of(o.get((Qual){3})));
+    o.free();
+
+    Mod m = {23};
+    Mod three = {3};
+    Cell<int> c = {47, 0};
+    Cell<int> seven = {7, 0};
+    const Mod cm = {23};
+    const Mod cthree = {3};
+    io::printf("R11 C7 %d %d %d %d %d\n", sign(m.compare_key(&three)), order_of(&m, &three), sign(c.compare_key(&seven)),
+               order_of(&c, &seven), order_through<const Mod>(&cm, &cthree));
+    io::printf("R12 C7 %d %d %d %d %d\n", m.key().n, form_of(&m).n, c.key().n, form_of(&c).n,
+               form_through<const Mod>(&cm).n);
+}
+
+int main(void) {
+    string_keys();
+    str_keys();
+    int_keys();
+    enum_keys();
+    point_keys();
+    name_keys();
+    own_impl_keys();
+
+    return 0;
+}

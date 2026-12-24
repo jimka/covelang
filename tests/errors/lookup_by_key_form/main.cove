@@ -1,0 +1,17 @@
+import std::map { Map };
+import std::string { String };
+
+struct Point {
+    int x;
+    int y;
+}
+
+int main(void) {
+    Map<String, int> m = {};
+    Point p = { 1, 2 };
+    const int *v = m.get(p);
+
+    m.free();
+
+    return v == nullptr ? 0 : 1;
+}

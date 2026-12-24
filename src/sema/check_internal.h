@@ -538,6 +538,9 @@ private:
     void convert_to_item(Expr *expr, const SemType *target);
     void adopt_literal(Expr *expr, const Expr *literal, const SemType *target);
     bool view_as_str(Expr *&value, const Loc &place);
+    bool view_as_key(Expr *&value, const SemType *form, const Symbol &key, const Loc &place);
+    bool make_view(Expr *&value, const TraitFunctions *found, const std::string &method, const std::string &form,
+                   const Loc &place);
 
     /**
      * Convert the operand beside a type parameter bounded by `ops::Float`, `a` or `b`, to it, as a binary operator or
@@ -606,6 +609,7 @@ private:
     bool lower_type_args(const std::vector<Type *> &written, std::vector<const SemType *> &out);
     static std::string unusable_type_argument(const SemType *type, bool top_level);
     void lower_trait_list(NamePath &trait, const SemType *self);
+    static void mark_key_form(const NamePath &bound, std::vector<TypeParam> &params);
     std::unordered_set<const ImplInfo *> *module_bound_impls();
     void check_bounds(std::span<const TypeParam> params, const std::vector<const SemType *> &args, const Loc &loc,
                       const std::string &generic, Substitution binding = {});

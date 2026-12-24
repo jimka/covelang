@@ -1,0 +1,1 @@
+main.cove:12:26: error: cannot convert 'struct Point' to 'struct Str': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)

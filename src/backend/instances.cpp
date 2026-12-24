@@ -329,7 +329,9 @@ std::string Instances::impl_function_name(const Symbol &function) {
 std::string Instances::bound_callee(const SemType *type, const Symbol &trait, const std::string &method,
                                     const std::vector<const SemType *> &args) {
     const SemType *receiver = _types.substitute(type, _substitution);
-    const Symbol *function = trait_function(_impls, receiver, trait, method);
+    BoundCall called = called_by_bound(_impls, _types, type, trait, method, _substitution);
+    const Symbol *function =
+        called.trait != nullptr ? trait_function(_impls, receiver, *called.trait, called.method) : nullptr;
 
     if (function == nullptr) {
         return "";

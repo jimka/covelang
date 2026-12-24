@@ -159,8 +159,8 @@ void Checker::check_copies_of(const CopyUse &root) {
 
 /**
  * The copy `use` makes with `substitution` put in, as Instances::copy_name and bound_callee find it: for a bound's
- * method or an operator, the function of the trait's impl for the receiver, its instance's arguments first when its
- * impl is generic; none when no impl or function is found.
+ * method or an operator, the function of the impl for the receiver of the trait called_by_bound names, its instance's
+ * arguments first when its impl is generic; none when no impl or function is found.
  */
 std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Substitution &substitution) {
     std::vector<const SemType *> args;
@@ -168,7 +168,8 @@ std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Subst
 
     if (use.trait != nullptr) {
         const SemType *receiver = _types.without_quals(_types.substitute(use.receiver, substitution));
-        function = trait_function(_impls, receiver, *use.trait, use.method);
+        BoundCall called = called_by_bound(_impls, _types, use.receiver, *use.trait, use.method, substitution);
+        function = called.trait != nullptr ? trait_function(_impls, receiver, *called.trait, called.method) : nullptr;
 
         if (function == nullptr) {
             return std::nullopt;
