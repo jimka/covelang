@@ -99,8 +99,13 @@ function registerCheckOnSave(context, index) {
     };
 
     // Settled: the build's index is not stale and its last check read the document's text as it is now, also when
-    // that check kept an earlier index, so that a body that does not parse starts no check per request.
-    const settled = (target, file) => index.has(target) && readsNow(reports.get(keyOf(target))?.sent, file);
+    // that check kept an earlier index, so that a body that does not parse starts no check per request. A check that
+    // failed without a located diagnostic settles nothing, since its cause, as a killed cove, may be gone.
+    const settled = (target, file) => {
+        const report = reports.get(keyOf(target));
+
+        return index.has(target) && !report?.failure && readsNow(report?.sent, file);
+    };
 
     const settle = async (document, all = false) => {
         const file = document.uri.fsPath;

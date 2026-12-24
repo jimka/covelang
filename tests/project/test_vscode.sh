@@ -483,6 +483,27 @@ const early = (async () => {
     vscode.workspace.textDocuments = [savedDoc];
     saved(savedDoc);
     assert.match((await waiting)?.contents.value ?? '', /int twice\(int x\)/);
+    // A check that fails without a located diagnostic, as when cove is killed, settles nothing: the next request
+    // checks the unchanged file again, and once a check succeeds, further requests start none.
+    const failing = `${process.cwd()}/failing`;
+    fs.cpSync(settling, failing, { recursive: true });
+    const failingDoc = { ...savedDoc, uri: { scheme: 'file', fsPath: `${failing}/source/main.cove` } };
+    vscode.workspace.textDocuments = [failingDoc];
+    covePath = `${process.cwd()}/failing-cove`;
+    fs.writeFileSync(covePath, '#!/bin/sh\ncat >/dev/null\necho "cove: error: killed" >&2\nexit 1\n', { mode: 0o755 });
+    index = registerIndex({ subscriptions: [] });
+    index.useSettle(registerCheckOnSave({ subscriptions: [] }, index).settle);
+    count = spawned.length;
+    const failedHover = await hoverer.provideHover(failingDoc, { line: 5, character: 13 });
+    covePath = process.env.COVE;
+    const retriedHover = await hoverer.provideHover(failingDoc, { line: 5, character: 13 });
+    const retried = spawned.length;
+    await hoverer.provideHover(failingDoc, { line: 5, character: 13 });
+    assert.strictEqual(failedHover, null);
+    assert.match(retriedHover?.contents.value ?? '', /int twice\(int x\)/);
+    assert.strictEqual(retried, count + 2); // one for each hover, after the one on open, which `count` has
+    assert.strictEqual(spawned.length, retried);
+    assert.strictEqual(warnings.pop(), 'cove check --index: cove: error: killed');
     index.useSettle(null);
 
     // A check sends, besides the unsaved Cove documents, each unsaved document of a file, a C header whose name does
