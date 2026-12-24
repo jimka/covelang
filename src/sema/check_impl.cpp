@@ -807,6 +807,10 @@ void Checker::report_missing_trait_impl(const Expr *call, const SemType *type, c
     error_out_of_scope(*_module, first->loc,
                        "'" + describe_type(type) + "' does not implement trait '" + trait.name + "'",
                        call->lhs->name.segments.back().name, impl != nullptr ? impl->module : nullptr);
+
+    if (impl == nullptr && trait.trait_def->type_params.empty()) {
+        offer_impl(_program, *_module, first->loc, _types.without_quals(type), trait, {});
+    }
 }
 
 /**

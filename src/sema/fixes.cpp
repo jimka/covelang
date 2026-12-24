@@ -10,6 +10,8 @@
 #include <set>
 
 #include "modules/module_graph.h"
+#include "sema/check.h"
+#include "sema/extract.h"
 #include "sema/index.h"
 #include "sema/lookup.h"
 #include "sema/module_names.h"
@@ -18,6 +20,9 @@
 namespace cove {
 
 namespace {
+
+/** The body of a function a fix writes: it compiles for every return type, and a call of it stops the program. */
+constexpr const char *STUB = "__builtin_trap();";
 
 /** The name an import of `target` binds without an alias, the last segment of `std::io` or of `import std::io`. */
 std::string binding_of(const std::string &target) {
@@ -59,6 +64,22 @@ uint32_t end_of(const Ident &name) {
     return name.loc.offset + static_cast<uint32_t>(name.name.size());
 }
 
+/** `first`, the place of a declaration's first token, or that of its doc comment if the comment stands above it. */
+Loc above_comment(const Module &module, const Loc &first) {
+    // Line 0 for the signature's last, which no comment after code stands on.
+    TextRange doc = doc_comment(module.comments, first.line, 0);
+
+    return doc.line == 0 ? first : loc_at(*module.file, module.file->line_starts[doc.line - 1] + doc.col - 1);
+}
+
+/** The insertion of `text`, a declaration, above the one at file scope that holds `loc`. */
+Edit declaration_edit(const Module &module, const Loc &loc, const std::string &text) {
+    auto offset = [](const DeclGroup *item) { return item->loc.offset; };
+    auto after = std::ranges::upper_bound(module.ast.items, loc.offset, {}, offset);
+
+    return {.at = above_comment(module, (*std::prev(after))->loc), .text = text + "\n\n"};
+}
+
 /**
  * The insertion of `statement`, an import, into `module`'s file: above its last import, else above its first token, a
  * decided `#if` line included, or the comment directly above that one, which may document it.
@@ -74,12 +95,7 @@ Edit import_edit(const Module &module, const std::string &statement) {
         first = module.skipped_tokens.front().loc;
     }
 
-    // Line 0 for the signature's last, which no comment after code stands on.
-    if (TextRange doc = doc_comment(module.comments, first.line, 0); doc.line != 0) {
-        first = loc_at(*module.file, module.file->line_starts[doc.line - 1] + doc.col - 1);
-    }
-
-    return {.at = first, .text = statement + "\n\n"};
+    return {.at = above_comment(module, first), .text = statement + "\n\n"};
 }
 
 /** The insertion of `name` into the list of `import`, a statement of `module`'s file, or of a list with it. */
@@ -119,18 +135,20 @@ bool note_imported_declaration(const Module &module, const Ident &name, NameUse 
 
 namespace {
 
-/** Writes the declarations of a trait's functions as the file of an impl of the trait must write them (spec 3.3). */
+/** Writes names, types and the declarations of a trait's functions as `module`'s file must write them (spec 3.3). */
 struct DeclarationWriter {
     const Program &program;
-    const ImplInfo &impl;
+    const Module &module;
+    const Symbol *trait = nullptr;                         // the one whose functions `definitions` writes
+    std::vector<std::optional<std::string>> trait_args{};  // its type arguments in the impl
 
-    /** The imports the declarations written so far need, which the impl's file lacks. */
+    /** The imports the text written so far needs, which the file lacks. */
     std::vector<Edit> edits{};
 
     /** `decl`'s text up to its `;`, each name written as name_of says; none if one cannot be written. */
     std::optional<std::string> write(const Decl &decl) {
-        const Ast &ast = impl.trait->module->ast;
-        const std::string &source = impl.trait->module->file->text;
+        const Ast &ast = trait->module->ast;
+        const std::string &source = trait->module->file->text;
         uint32_t start = decl.group->loc.offset;
         uint32_t end = decl.signature_end.offset;
         std::string text = source.substr(start, end - start);
@@ -176,11 +194,11 @@ struct DeclarationWriter {
      */
     std::optional<std::string> name_of(const NamePath &path) {
         const std::string &name = path.segments.back().name;
-        const std::vector<TypeParam> &params = impl.trait->trait_def->type_params;
+        const std::vector<TypeParam> &params = trait->trait_def->type_params;
 
         for (size_t i = 0; i < params.size(); i++) {
             if (&params[i] == path.local.type_param) {
-                return argument(*impl.decl->trait.type_args[i], impl.decl->trait.type_arg_types[i]);
+                return trait_args[i];
             }
         }
 
@@ -191,9 +209,7 @@ struct DeclarationWriter {
         bool seen = name == "Self" || path.local.type_param != nullptr || path.local.param != nullptr;
 
         if (path.c_decl != nullptr) {
-            const Module *exposing = exposing_module(program, *impl.module, name);
-            seen = impl.module->c_visible.has(name) ||
-                   (exposing != nullptr && reach_module(*impl.module, exposing->name, edits).has_value());
+            seen = c_name(name);
         }
 
         return seen ? std::optional(name) : std::nullopt;
@@ -207,7 +223,7 @@ struct DeclarationWriter {
 
         if (type.kind == TypeKind::Named) {  // the source, as resolution drops the `m::` of a C name
             uint32_t start = type.loc.offset;
-            return impl.module->file->text.substr(start, end_of(type.name.segments.back()) - start);
+            return module.file->text.substr(start, end_of(type.name.segments.back()) - start);
         }
 
         bool word = type.kind == TypeKind::Builtin || type.kind == TypeKind::Tag;
@@ -215,17 +231,95 @@ struct DeclarationWriter {
         return word ? std::optional(describe_type(sem)) : std::nullopt;
     }
 
+    /** Whether the file sees the C name or tag `key`, once `edits` are made. */
+    bool c_name(const std::string &key) {
+        const Module *exposing = exposing_module(program, module, key);
+
+        return module.c_visible.has(key) ||
+               (exposing != nullptr && reach_module(module, exposing->name, edits).has_value());
+    }
+
+    /**
+     * `type`, its own qualifiers aside, as a parameter's or result's type up to the name, an array as the pointer it
+     * decays to; none for one with text on both sides of the name, a type parameter, or a type the file cannot name.
+     */
+    std::optional<std::string> type_text(const SemType *type) {
+        if (type->kind == SemKind::Pointer || type->kind == SemKind::Array) {
+            auto base = type->base->kind == SemKind::Array ? std::nullopt : type_text(type->base);
+            std::string quals = qualifiers_text(type->base->quals, Spelling::Cove);
+
+            return !base                                   ? base
+                   : type->base->kind == SemKind::Pointer ? *base + quals + "*"
+                                                          : quals + *base + " *";
+        }
+
+        if (type->kind != SemKind::Tag) {
+            bool words = type->kind == SemKind::Builtin || type->kind == SemKind::Vector ||
+                         type->kind == SemKind::Matrix;
+            size_t quals = qualifiers_text(type->quals, Spelling::Cove).size();
+
+            return words ? std::optional(describe_type(type).substr(quals)) : std::nullopt;
+        }
+
+        const TagInfo &tag = *type->tag;
+
+        const Symbol *alias = tag.def != nullptr ? tag.def->typedef_sym : nullptr;  // `P` of `typedef struct {…} P;`
+        const Symbol *sym = alias != nullptr && alias->decl->type->kind == TypeKind::Tag ? alias : tag.sym;
+
+        // C's, whose `_` marks a name internal to its library, as `struct _IO_FILE`.
+        if (sym == nullptr || sym->module == nullptr) {
+            bool nameable = tag.def == nullptr && tag.name().find(" _") == std::string::npos && c_name(tag.name());
+
+            return nameable ? std::optional(tag.name()) : std::nullopt;
+        }
+
+        std::optional<std::string> name = name_of(*sym);
+        std::string args;
+
+        for (const SemType *arg : tag.type_args) {
+            std::optional<std::string> text = type_text(arg);
+            name = text ? name : std::nullopt;
+            args += (args.empty() ? "<" : ", ") + qualifiers_text(arg->quals, Spelling::Cove) + text.value_or("");
+        }
+
+        return name ? std::optional(*name + args + (args.empty() ? "" : ">")) : std::nullopt;
+    }
+
     /** A Cove declaration's name: alone where the impl's file finds it so, else through its module. */
     std::optional<std::string> name_of(const Symbol &sym) {
-        if (find_unqualified(impl.module->scope, sym.name) == &sym) {
+        if (find_unqualified(module.scope, sym.name) == &sym) {
             return sym.name;
         }
 
-        auto through = sym.is_static ? std::nullopt : reach_module(*impl.module, sym.module->name, edits);
+        auto through = sym.is_static ? std::nullopt : reach_module(module, sym.module->name, edits);
 
         return through.has_value() ? std::optional(*through + "::" + sym.name) : std::nullopt;
     }
+
+    /** The definitions of `functions`, the trait's, indented as in an impl; none if one cannot be written. */
+    std::optional<std::string> definitions(const std::vector<const Decl *> &functions) {
+        std::string text;
+
+        for (const Decl *decl : functions) {
+            std::optional<std::string> declaration = write(*decl);
+
+            if (!declaration.has_value()) {
+                return std::nullopt;
+            }
+
+            text += (text.empty() ? "    " : "\n    ") + *declaration + " {\n        " + STUB + "\n    }\n";
+        }
+
+        return text;
+    }
 };
+
+/** The insertion of `functions`, whole lines, at the end of `impl`. */
+Edit impl_edit(const ImplDecl &impl, const std::string &functions) {
+    bool open = impl.items.empty() && impl.end_loc.line != impl.signature_end.line;
+
+    return {.at = impl.end_loc, .text = (open ? "" : "\n") + functions};
+}
 
 } // namespace
 
@@ -457,22 +551,59 @@ void offer_missing_functions(const Program &program, const ImplInfo &impl, const
     }
 
     const ImplDecl &block = *impl.decl;
-    DeclarationWriter writer{.program = program, .impl = impl};
-    std::string text = block.items.empty() && block.end_loc.line != block.signature_end.line ? "" : "\n";
+    DeclarationWriter writer{.program = program, .module = *impl.module, .trait = impl.trait};
 
-    for (const Decl *decl : missing) {
-        std::optional<std::string> declaration = writer.write(*decl);
-
-        if (!declaration.has_value()) {
-            return;
-        }
-
-        // The trap compiles for every return type, and a call of it stops the program.
-        text += (decl == missing.front() ? "    " : "\n    ") + *declaration + " {\n        __builtin_trap();\n    }\n";
+    for (size_t i = 0; i < block.trait.type_args.size(); i++) {
+        writer.trait_args.push_back(writer.argument(*block.trait.type_args[i], block.trait.type_arg_types[i]));
     }
 
-    writer.edits.push_back({.at = block.end_loc, .text = text});
-    offer(*impl.module, "Add the missing functions of '" + impl.trait->name + "'", writer.edits);
+    if (std::optional<std::string> text = writer.definitions(missing)) {
+        writer.edits.push_back(impl_edit(block, *text));
+        offer(*impl.module, "Add the missing functions of '" + impl.trait->name + "'", writer.edits);
+    }
+}
+
+void offer_impl(const Program &program, const Module &module, const Loc &loc, const SemType *type, const Symbol &trait,
+                const std::vector<const SemType *> &trait_args) {
+    const Symbol *declared = type->kind == SemKind::Tag ? type->tag->sym : nullptr;
+
+    // An impl stands in its trait's module or its struct's, or anywhere for a C struct (spec 3.5).
+    if (!fixes_enabled() || type->kind != SemKind::Tag || type->tag->kind != TagKind::Struct || is_float_trait(trait) ||
+        !(declared == nullptr || declared->is_c_struct() || declared->module == &module || trait.module == &module)) {
+        return;
+    }
+
+    DeclarationWriter writer{.program = program, .module = module, .trait = &trait};
+    std::string args;
+
+    for (const SemType *arg : trait_args) {
+        bool word = arg->quals == 0 && arg->kind != SemKind::Pointer;  // else `const T` would mean another type
+        writer.trait_args.push_back(word ? writer.type_text(arg) : std::nullopt);
+        args += (args.empty() ? "<" : ", ") + writer.trait_args.back().value_or("");
+    }
+
+    std::vector<const Decl *> functions;
+    std::ranges::copy(trait.trait_def->items | std::views::transform(&DeclGroup::decls) | std::views::join,
+                      std::back_inserter(functions));
+
+    // A method cannot have the name of a field (spec 3.4). A Cove struct's fields may not be read yet, a C one's are.
+    bool clashes = std::ranges::any_of(functions, [&](const Decl *each) {
+        auto same = [&](const Decl *field) { return field->name.name == each->name.name; };
+        auto holds = [&](const DeclGroup *member) { return std::ranges::any_of(member->decls, same); };
+        bool own = type->tag->def != nullptr && std::ranges::any_of(type->tag->def->members, holds);
+
+        return each->has_self && (own || reads_field(type, each->name.name));
+    });
+    std::optional<std::string> name = writer.name_of(trait);
+    std::optional<std::string> target = writer.type_text(type);
+    std::optional<std::string> text = writer.definitions(functions);
+
+    if (name && target && text && !clashes &&
+        std::ranges::all_of(writer.trait_args, &std::optional<std::string>::has_value)) {
+        std::string head = "impl " + *name + args + (args.empty() ? "" : ">") + " for " + *target;
+        writer.edits.push_back(declaration_edit(module, loc, head + (text->empty() ? " {}" : " {\n" + *text + "}")));
+        offer(module, "Implement '" + trait.name + "' for '" + *target + "'", writer.edits);
+    }
 }
 
 } // namespace cove

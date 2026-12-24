@@ -3533,5 +3533,88 @@ run = subprocess.run([COVE, "check", "--names", "source/deep/hidden.cove"], cwd=
 assert run.returncode == 1 and run.stderr.rstrip().endswith("no module of this run is in it"), run.stderr
 run = subprocess.run([COVE, "check", "main.cove"], cwd="whole/source", capture_output=True, text=True)
 assert "is not declared" in run.stderr and "hidden'" not in run.stderr, run.stderr
+
+# The code the actions write.
+COLOR_FILE = """enum Color { RED, BLUE }
+
+struct Box<T> {
+    T item;
+}
+
+struct Q {
+    int n;
+}
+
+trait Show {
+    int show(Color c) const;
+}
+
+trait Into<T> {
+    T into(const Box<T> *b) const;
+}
+
+int need<T: Show>(const T *t) {
+    return t.show(RED);
+}
+
+int need_into<T: Into<long>>(const T *t) {
+    Box<long> b = {};
+
+    return (int)t.into(&b);
+}
+"""
+write("color.cove", COLOR_FILE)
+
+
+def formatted(text):
+    """`text` as cove fmt lays it out."""
+    write("main.cove", text)
+
+    return subprocess.run([COVE, "fmt", "--print", "main.cove", "main.cove"], capture_output=True, text=True, check=True).stdout
+
+
+def written(text, message, title, *codes, leaves=()):
+    """As row, for a lone fix `title` that writes `codes`, laid out as cove fmt does."""
+    fixed = row(text, message, title, leaves=leaves)[title]
+    assert all(code in fixed for code in codes), (codes, fixed)
+    assert formatted(fixed) == fixed, fixed
+
+    return fixed
+
+
+# An impl for a struct of this file, with what it imports.
+ENUM = "enum Color { RED, BLUE }\n\n"
+IMPORT_COLOR = "import color;\n\n"
+SHOW_P = "impl color::Show for P {\n    int show(color::Color c) const {\n        __builtin_trap();\n    }\n}\n\n"
+NEEDS = "/** Its use. */\nint f(P *p) {\n    return %s;\n}\n\n" + BODY % ";"
+BOUND_ERROR = "does not satisfy the bound '%s'"
+IMPLEMENT = "Implement '%s' for '%s'"
+SHOWN = written(IMPORT_COLOR + STRUCT + NEEDS % "color::need(p)", BOUND_ERROR % "Show", IMPLEMENT % ("Show", "P"),
+                "}\n\n" + SHOW_P + "/** Its use. */\nint f(")
+written(IMPORT_COLOR + STRUCT + NEEDS % "color::need_into(p)", BOUND_ERROR % "Into<long>",
+        IMPLEMENT % ("Into", "P"),
+        "impl color::Into<long> for P {\n    long into(const color::Box<long> *b) const {\n")
+MAP = "import std::map;\n\n" + STRUCT + BODY % "map::Map<P, int> m = {};\n    m.free();"
+written(MAP, BOUND_ERROR % "Hash", IMPLEMENT % ("Hash", "P"), "import std::hash;\n", "impl hash::Hash for P {\n",
+        leaves=[BOUND_ERROR % "Eq"])
+written(MAP, BOUND_ERROR % "Eq", IMPLEMENT % ("Eq", "P"), "import std::ops;\n", "impl ops::Eq for P {\n",
+        leaves=[BOUND_ERROR % "Hash"])
+written('import color;\nimport c "time.h";\n\n' + BODY % "struct tm when = {};\n    (void)color::need(&when);",
+        BOUND_ERROR % "Show", IMPLEMENT % ("Show", "struct tm"), "impl color::Show for struct tm {\n")
+written("trait Area {\n    int area() const;\n    static int sides(int n);\n}\n\n" + STRUCT + NEEDS % "Area::area(p)",
+        "'struct P' does not implement trait 'Area'", IMPLEMENT % ("Area", "P"),
+        "impl Area for P {\n    int area() const" + TRAP + "\n    static int sides(int n)" + TRAP + "}\n\n/** Its use. */")
+written("trait Marker {\n}\n\nint mark<T: Marker>(const T *t) {\n    return t != nullptr;\n}\n\n" + STRUCT + NEEDS % "mark(p)",
+        BOUND_ERROR % "Marker", IMPLEMENT % ("Marker", "P"), "impl Marker for P {}\n")
+for text in ("color::Box<color::Q> b = {};\n    (void)color::need(&b);", "int n = 1;\n    (void)color::need(&n);"):
+    row(IMPORT_COLOR + BODY % text, BOUND_ERROR % "Show")
+FIELD = STRUCT.replace("x", "show") + "%s" + BODY % ";"
+row("import std::map { Map };\n\nstruct M {\n    Map<P, int> m;\n}\n\n" + STRUCT.replace("x", "hash") + BODY % ";",
+    BOUND_ERROR % "Hash", leaves=[BOUND_ERROR % "Eq"])
+row(IMPORT_COLOR + FIELD % "int f(P *p) {\n    return color::need(p);\n}\n\n", BOUND_ERROR % "Show")  # a method and a field share no name
+row("import std::map { Map };\n\n" + STRUCT.replace("x", "hash") + "int f(Map<P, int> *m) {\n    return m != nullptr;\n}\n\n" + BODY % ";",
+    BOUND_ERROR % "Hash", leaves=[BOUND_ERROR % "Eq"])
+row(IMPORT_COLOR + "int f<T>(const T *t) {\n    return color::need(t);\n}\n\n" + BODY % ";", "'Show'")
+row(IMPORT_COLOR + ENUM + "int f(Color *c) {\n    return color::need(c);\n}\n\n" + BODY % ";", BOUND_ERROR % "Show")
 PY
 (cd fixes && python3 fixes.py "$COVE" && "$COVE" build filled.cove -o filled 2>filled.txt && [ ! -s filled.txt ])
