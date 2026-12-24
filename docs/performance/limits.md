@@ -54,8 +54,11 @@
   instead, which takes about as long ([Processes](../rationale/processes.md)).
 - `Rng::fill` of 32 KiB took 2,669.39 ns against 2,417.94 for Rust's `fill_bytes` of the same generator at default
   flags (`Ratio` 0.906, beyond both spreads; 0.936 at `-O3` and 0.933 against Rust on LLVM 20). With `x86-64-v3` std
-  leads (1.1), and it leads Zig's `fill` in both sets (1.05 and 1.07). Both inner loops are the xoshiro step and an
-  8-byte store, std's unrolled by four; the disassembly shows no cause.
+  leads (1.1), and it leads Zig's `fill` in both sets (1.05 and 1.07). At default flags std's loop counted the length
+  down beside its pointer, one operation more per two words than Rust's; it now runs to an end pointer, the same
+  instructions as Rust's, and took 2,500 to 2,613 ns in five code placements against 2,617 to 2,684 before, Rust's
+  2,414 to 2,506. What remains is placement: the processor's integer schedulers fill in some placements of the same
+  code and not in others, and a loop left rolled took 2,425 ns in one and 2,856 in another.
 - Compiled by clang 22 with `x86-64-v3`, `Rng`'s `bits`, `fraction` and `fill` take 30 to 40% longer than compiled by
   clang 20 (3,239.85 against 2,433.19 ns for `bits`): clang 22 carries the generator's state in vector registers
   between the steps. At default flags the two compilers' code is level. Cove builds with clang 20.
