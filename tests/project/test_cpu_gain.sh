@@ -160,3 +160,25 @@ rm source/geo_test.cove
 # 11. Cannot tell: a stripped program lists no copy, which Cove says once.
 printf '[profile.release]\nldflags = ["-s"]\n' >>cove.project
 [ "$(gains "$COVE" build --release)" = "- cannot tell whether the copies of '[[cpu]]' functions gain anything: 'build/release/app' lists no symbol 'geo__scale__cpu__', which Cove had the C compiler keep (spec 7.18)" ]
+cp fixture.project cove.project
+
+# 12. The standard library's copies are neither kept nor checked: a program that imports std::math and calls no sine
+# links none of its sine kernels' copies.
+cp source/main.cove main.saved
+mv source/geo.cove geo.saved
+cat >source/main.cove <<'COVE'
+import std::io;
+import std::math { Vec3f };
+
+int main(int argc, char **argv) {
+    Vec3f v = {(float)argc, 2, 3};
+    io::printf("%g\n", (double)v.dot(v));
+
+    return 0;
+}
+COVE
+[ -z "$(gains "$COVE" build --release)" ]
+[ "$(grep -c 'gnu::used' build/release/c/std__math.c || true)" -eq 0 ]
+[ "$(nm build/release/app | grep -c '__cpu_avx2_fma__' || true)" -eq 0 ]
+mv main.saved source/main.cove
+mv geo.saved source/geo.cove
