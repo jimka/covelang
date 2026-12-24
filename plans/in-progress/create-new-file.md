@@ -286,3 +286,10 @@ The README's feature list and `docs/spec/` do not change: neither lists std's mo
 [^checked]: Seen with `strace` and glibc: `fopen` with each of the four strings calls `openat` once, with exactly the flags in the table. musl reads `x` and `e` too.
 
 [^whole-file]: The whole-file form is worth having because it costs no line of code beyond the parameter, and without it a program that writes a default configuration file unless there is one needs an open, a write, a close and the choice between their two errors. A separate `fs::create_file(path, bytes)` was rejected: it would repeat `write_file`'s body and doc comment for one flag. An enum of only the writing modes was rejected as a second list of the same modes.
+
+## Implementation Notes
+
+- **The manual check of `write_file`'s example with `--release` ran in a project.** The plan called for `cove run --release` on the program itself, but `cove` refuses `--release` for a single file, as only a project has profiles. In a project whose directory held a `count.txt` with `mine`, the release build exited 0 and left the file as it was. The debug build stops at the first `assert`, with the file as it was too.
+- **One more word changed in `.agents/ssot/paths-and-files.md`.** The note on `open_file` said that `e` is added to "each of its twelve mode strings". It now says "each of its mode strings", since there are sixteen.
+- **Audit round 1.** `write_file`'s behaviour with `io::APPEND` and `io::READ`, which its doc comment states, had no test, as the plan's Expected Behaviour left it out. `read_file_gives_back_what_write_file_wrote` now covers it. The item of `bytes` said "the file's new contents", which is untrue of `io::APPEND`; it now says "the bytes to write". The invariant is unchanged: `write_file` passes `mode` to `open` and checks nothing.
+- **Left as it is, found in the audit.** On Linux, the path of a directory that exists, spelled with a `/` at its end, gives `EISDIR` with a `WRITE_NEW` mode, not `EEXIST`. The call still fails and changes nothing.
