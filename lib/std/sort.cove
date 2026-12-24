@@ -129,6 +129,22 @@ inline void _swap<T>(T *a, T *b) {
  *
  * Cost:
  * O(n log n) comparisons and swaps in every case, without recursion. It allocates nothing.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::sort;
+ *
+ * int waits[] = { 40, 5, 90, 15, 60 };
+ *
+ * // Without recursion or allocation, for a thread with a small stack.
+ * sort::heapsort<int>(waits, 5, sort::less<int>);
+ *
+ * for (size_t i = 1; i < 5; i++) {
+ *     assert(waits[i - 1] <= waits[i]);
+ * }
+ * ```
  */
 void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     // Rust's form: the first n / 2 steps build the max-heap, each later one moves its top behind the heap.
@@ -462,6 +478,18 @@ inline bool _bidirectional_merge<T>(const T *src, T *dst, size_t n, inline int (
  * elements or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32
  * elements: at most 206 comparisons at 32 and 103 at 17. Insertion beyond 32 elements, or when 32 elements take more
  * than 4,096 bytes, costs at most `n(n-1)/2` comparisons.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::sort;
+ *
+ * // The step that sort takes for up to 32 elements, for a program that never has more.
+ * int hand[] = { 11, 3, 8, 13, 2 };
+ * sort::small_sort<int>(hand, 5, sort::less<int>);
+ *
+ * assert(hand[0] == 2 && hand[1] == 3 && hand[2] == 8 && hand[3] == 11 && hand[4] == 13);
+ * ```
  */
 void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n > SMALL_SORT || sizeof(T) > SMALL_SORT_STACK / SMALL_SORT) {
@@ -543,6 +571,28 @@ void _quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline in
  *
  * Cost:
  * As much as `sort`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::sort;
+ *
+ * struct Runner {
+ *     char initial;
+ *     int seconds;
+ * }
+ *
+ * int fastest_first(const Runner *a, const Runner *b) {
+ *     return a.seconds < b.seconds ? -1 : a.seconds > b.seconds;
+ * }
+ *
+ * int main() {
+ *     Runner race[] = { { 'A', 312 }, { 'B', 287 }, { 'C', 299 } };
+ *     sort::sort_with<Runner>(race, 3, fastest_first);    // Runner itself needs no order
+ *
+ *     assert(race[0].initial == 'B' && race[1].initial == 'C' && race[2].initial == 'A');
+ * }
+ * ```
  */
 void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n < 2) {
@@ -581,6 +631,21 @@ void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)
  *
  * Cost:
  * A `<` of `*a` and `*b` and a negation; a struct's `<` is a call of its `compare`, whose cost its impl decides.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::sort;
+ *
+ * int a = 3;
+ * int b = 8;
+ * assert(sort::less<int>(&a, &b) == -1);
+ * assert(sort::less<int>(&b, &a) == 0);    // greater gives 0, as equal does: enough to sort by, not to search by
+ *
+ * int depths[] = { b, a };
+ * sort::sort_with<int>(depths, 2, sort::less<int>);    // what sort::sort does
+ * assert(depths[0] == 3);
+ * ```
  */
 inline int less<T: ops::Ord>(const T *a, const T *b) {
     return -(int)(*a < *b);
@@ -603,6 +668,20 @@ inline int less<T: ops::Ord>(const T *a, const T *b) {
  * `2 * floor(log2 n) + 1` nested partitioning calls, each a few words and the element copies its swaps, partitions and
  * insertions hold, below each a pivot-sampling recursion of at most `floor(log8 n)` calls, and `small_sort`'s buffer
  * of 32 elements, at most 4,096 bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::sort;
+ * import std::string { Str };
+ *
+ * Str names[] = { "Di", "Ada", "Cy", "Bob" };
+ * size_t n = sizeof names / sizeof names[0];
+ * sort::sort<Str>(names, n);    // the whole array, by <
+ *
+ * assert(names[0] == "Ada" && names[1] == "Bob" && names[2] == "Cy" && names[3] == "Di");
+ * ```
  */
 void sort<T: ops::Ord>(T *data, size_t n) {
     sort_with<T>(data, n, less<T>);
@@ -623,6 +702,25 @@ void sort<T: ops::Ord>(T *data, size_t n) {
  * Cost:
  * Nothing for `n` of 0; else `ceil(log2 n) + 1` comparisons with no branch on their results, then, when the index is
  * below `n`, one more for the match.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::sort;
+ *
+ * const int limits[] = { 10, 50, 200 };    // the weight, in grams, up to which each postage holds
+ * const int postage[] = { 1, 2, 5 };
+ *
+ * size_t i, bool exact = sort::search<int>(limits, 3, 35);
+ * assert(!exact && postage[i] == 2);    // not found, but i is the first limit that is not less
+ *
+ * i, exact = sort::search<int>(limits, 3, 200);
+ * assert(exact && postage[i] == 5);
+ *
+ * i, _ = sort::search<int>(limits, 3, 900);
+ * assert(i == 3);    // heavier than every limit
+ * ```
  */
 (size_t, bool) search<T: ops::Ord>(const T *data, size_t n, T key) {
     if (n == 0) {
@@ -659,6 +757,30 @@ void sort<T: ops::Ord>(T *data, size_t n) {
  *
  * Cost:
  * As much as `search`.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::sort;
+ *
+ * struct User {
+ *     int id;
+ *     const char *name;
+ * }
+ *
+ * int by_id(const User *user, const int *id) {
+ *     return user.id < *id ? -1 : user.id > *id;
+ * }
+ *
+ * int main() {
+ *     const User users[] = { { 3, "Ada" }, { 8, "Bob" }, { 20, "Cy" } };    // sorted by id
+ *
+ *     // The key is an id: no User has to be made for the search.
+ *     size_t i, bool found = sort::search_with<User, int>(users, 3, 8, by_id);
+ *     assert(found && users[i].name[0] == 'B');
+ * }
+ * ```
  */
 (size_t, bool) search_with<T, K>(const T *data, size_t n, K key, inline int (*compare)(const T *, const K *)) {
     if (n == 0) {
@@ -1226,6 +1348,30 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  * it fits, else one allocation from `alloc` and one free; up to 20 elements that the stack cannot hold are sorted by
  * insertion instead. The stack also holds at most `2 * floor(log2 n)` nested quicksort calls, each with one element
  * copy.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::sort;
+ *
+ * struct Mail {
+ *     int day;
+ *     char sender;
+ * }
+ *
+ * int by_sender(const Mail *a, const Mail *b) {
+ *     return a.sender < b.sender ? -1 : a.sender > b.sender;
+ * }
+ *
+ * int main() {
+ *     Mail inbox[] = { { 1, 'B' }, { 2, 'A' }, { 3, 'B' }, { 4, 'A' } };    // by day
+ *     sort::Error e = sort::sort_stable_with<Mail>(inbox, 4, .compare = by_sender);
+ *     assert(!e.failed());
+ *
+ *     assert(inbox[0].day == 2 && inbox[1].day == 4);    // A's, still by day
+ *     assert(inbox[2].day == 1 && inbox[3].day == 3);    // B's, still by day
+ * }
+ * ```
  */
 Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
                           inline int (*compare)(const T *, const T *)) {
@@ -1252,6 +1398,34 @@ Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
  *
  * Cost:
  * As much as `sort_stable_with`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::ops;
+ * import std::sort;
+ *
+ * struct Task {
+ *     int priority;
+ *     char name;
+ * }
+ *
+ * impl ops::Ord for Task {
+ *     int compare(const Self *other) const {
+ *         return self.priority < other.priority ? -1 : self.priority > other.priority;
+ *     }
+ * }
+ *
+ * int main() {
+ *     Task tasks[] = { { 2, 'a' }, { 1, 'b' }, { 2, 'c' }, { 1, 'd' } };
+ *     sort::Error e = sort::sort_stable<Task>(tasks, 4);
+ *     assert(!e.failed());
+ *
+ *     // Tasks of one priority stay in the order they were added, which sort::sort does not promise.
+ *     assert(tasks[0].name == 'b' && tasks[1].name == 'd');
+ *     assert(tasks[2].name == 'a' && tasks[3].name == 'c');
+ * }
+ * ```
  */
 Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullptr) {
     return sort_stable_with<T>(data, n, alloc, less<T>);
@@ -1270,6 +1444,29 @@ Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullp
  *
  * Cost:
  * As much as `sort_stable_with`, with no allocation and no stack buffer.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::sort;
+ *
+ * int by_tens(const int *a, const int *b) {
+ *     return *a / 10 - *b / 10;
+ * }
+ *
+ * int main() {
+ *     int samples[60] = {};
+ *     int scratch[60] = {};    // at least 48, and at least half as many as there are samples
+ *
+ *     for (int i = 0; i < 60; i++) {
+ *         samples[i] = 59 - i;
+ *     }
+ *
+ *     sort::sort_stable_scratch<int>(samples, 60, scratch, 60, by_tens);    // cannot fail, so it returns nothing
+ *     assert(samples[0] == 9 && samples[9] == 0);    // equal by their tens, so still in descending order
+ *     assert(samples[10] == 19 && samples[59] == 50);
+ * }
+ * ```
  */
 void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
                             inline int (*compare)(const T *, const T *)) {
@@ -1291,6 +1488,23 @@ impl<T: ops::Ord> Slice<T> {
      *
      * Cost:
      * An inline call of it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::list { List };
+     * import std::sort;
+     *
+     * const int cards[] = { 9, 7, 4, 6, 2 };
+     * List<int> hand = {};
+     * defer hand.free();
+     * list::Error e = hand.extend(cards);
+     * assert(!e.failed());
+     *
+     * hand.as_slice_mut()[2:].sort();    // a part of the list: the first two cards stay
+     * assert(*hand.at(0) == 9 && *hand.at(1) == 7);
+     * assert(*hand.at(2) == 2 && *hand.at(3) == 4 && *hand.at(4) == 6);
+     * ```
      */
     inline void sort() const {
         sort<T>(self.data, self.len);
@@ -1308,6 +1522,29 @@ impl<T: ops::Ord> Slice<T> {
      *
      * Cost:
      * An inline call of it.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::list { List };
+     * import std::sort;
+     *
+     * const int start[] = { 10, 20, 40 };
+     * List<int> sorted = {};
+     * defer sorted.free();
+     * list::Error e = sorted.extend(start);
+     * assert(!e.failed());
+     *
+     * size_t at, bool found = sorted.as_slice().search(30);
+     *
+     * if (!found) {
+     *     e = sorted.insert(at, 30);    // where it belongs, so the list stays sorted
+     *     assert(!e.failed());
+     * }
+     *
+     * assert(*sorted.at(2) == 30 && *sorted.at(3) == 40);
+     * ```
      */
     inline (size_t, bool) search(T key) const {
         return search<T>(self.data, self.len, key);
@@ -1324,6 +1561,35 @@ impl<T: ops::Ord> Slice<T> {
      *
      * Cost:
      * An inline call of it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ops;
+     * import std::slice { Slice };
+     * import std::sort;
+     *
+     * struct Card {
+     *     int rank;
+     *     char suit;
+     * }
+     *
+     * impl ops::Ord for Card {
+     *     int compare(const Self *other) const {
+     *         return self.rank - other.rank;
+     *     }
+     * }
+     *
+     * int main() {
+     *     Card hand[] = { { 9, 'c' }, { 4, 'd' }, { 9, 'h' }, { 4, 's' } };    // by suit
+     *     Slice<Card> cards = hand;
+     *     sort::Error e = cards.sort_stable();
+     *     assert(!e.failed());
+     *
+     *     assert(cards[0].suit == 'd' && cards[1].suit == 's');    // the fours, still by suit
+     *     assert(cards[2].suit == 'c' && cards[3].suit == 'h');    // and the nines
+     * }
+     * ```
      */
     inline Error sort_stable(const Allocator *alloc = nullptr) const {
         return sort_stable<T>(self.data, self.len, alloc);
@@ -1344,6 +1610,32 @@ impl<T> Slice<T> {
      *
      * Cost:
      * An inline call of it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     * import std::sort;
+     *
+     * struct Song {
+     *     int year;
+     *     int track;
+     * }
+     *
+     * int newest_first(const Song *a, const Song *b) {
+     *     return a.year > b.year ? -1 : a.year < b.year;
+     * }
+     *
+     * int main() {
+     *     Song songs[] = { { 1999, 1 }, { 2004, 1 }, { 1999, 2 }, { 2004, 2 } };
+     *     Slice<Song> album = songs;
+     *     sort::Error e = album.sort_stable_with(.compare = newest_first);
+     *     assert(!e.failed());
+     *
+     *     assert(album[0].year == 2004 && album[0].track == 1 && album[1].track == 2);    // tracks in order
+     *     assert(album[2].year == 1999 && album[2].track == 1 && album[3].track == 2);
+     * }
+     * ```
      */
     inline Error sort_stable_with(const Allocator *alloc = nullptr,
                                   inline int (*compare)(const T *, const T *)) const {
@@ -1358,6 +1650,25 @@ impl<T> Slice<T> {
      *
      * Cost:
      * An inline call of it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     * import std::sort;
+     *
+     * int descending(const int *a, const int *b) {
+     *     return *a > *b ? -1 : *a < *b;
+     * }
+     *
+     * int main() {
+     *     int scores[] = { 40, 95, 70 };
+     *     Slice<int> board = scores;
+     *     board.sort_with(descending);
+     *
+     *     assert(board[0] == 95 && board[1] == 70 && board[2] == 40);
+     * }
+     * ```
      */
     inline void sort_with(inline int (*compare)(const T *, const T *)) const {
         sort_with<T>(self.data, self.len, compare);
@@ -1376,6 +1687,26 @@ impl<T> Slice<T> {
      *
      * Cost:
      * An inline call of it.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     * import std::sort;
+     *
+     * int descending(const int *element, const int *key) {
+     *     return *element > *key ? -1 : *element < *key;
+     * }
+     *
+     * int main() {
+     *     const int scores[] = { 95, 70, 40 };    // the best first, an order that search does not take
+     *     Slice<const int> board = scores;
+     *     size_t rank, bool tie = board.search_with<int>(80, descending);
+     *
+     *     assert(rank == 1 && !tie);    // 80 would come second
+     * }
+     * ```
      */
     inline (size_t, bool) search_with<K>(K key, inline int (*compare)(const T *, const K *)) const {
         return search_with<T, K>(self.data, self.len, key, compare);
@@ -1391,6 +1722,32 @@ impl<T> Slice<T> {
      *
      * Cost:
      * An inline call of it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     * import std::sort;
+     *
+     * struct Sprite {
+     *     int depth;
+     *     int id;
+     * }
+     *
+     * int by_depth(const Sprite *a, const Sprite *b) {
+     *     return a.depth < b.depth ? -1 : a.depth > b.depth;
+     * }
+     *
+     * int main() {
+     *     Sprite scratch[48] = {};    // the least that will do, for up to 96 sprites
+     *     Sprite drawn[] = { { 5, 1 }, { 2, 2 }, { 5, 3 } };
+     *     Slice<Sprite> sprites = drawn;
+     *     sprites.sort_stable_scratch(scratch, by_depth);    // allocates nothing, so it cannot fail
+     *
+     *     assert(sprites[0].id == 2);
+     *     assert(sprites[1].id == 1 && sprites[2].id == 3);    // of one depth, so in their old order
+     * }
+     * ```
      */
     inline void sort_stable_scratch(Slice<T> scratch, inline int (*compare)(const T *, const T *)) const {
         sort_stable_scratch<T>(self.data, self.len, scratch.data, scratch.len, compare);
@@ -1404,6 +1761,19 @@ impl<T> Slice<T> {
      *
      * Cost:
      * O(n log n) comparisons in every case: an inline call of it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     * import std::sort;
+     *
+     * double routes[] = { 12.5, 3.25, 8.0, 5.5 };
+     * Slice<double> all = routes;
+     * all.heapsort(sort::less<double>);    // O(n log n) comparisons whatever the order was
+     *
+     * assert(all[0] == 3.25 && all[1] == 5.5 && all[2] == 8.0 && all[3] == 12.5);
+     * ```
      */
     inline void heapsort(inline int (*compare)(const T *, const T *)) const {
         heapsort<T>(self.data, self.len, compare);
@@ -1417,6 +1787,19 @@ impl<T> Slice<T> {
      *
      * Cost:
      * An inline call of it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     * import std::sort;
+     *
+     * int samples[] = { 6, 90, 7 };    // three neighbours, one of them an outlier
+     * Slice<int> window = samples;
+     * window.small_sort(sort::less<int>);
+     *
+     * assert(window[1] == 7);    // their median, as a filter takes it
+     * ```
      */
     inline void small_sort(inline int (*compare)(const T *, const T *)) const {
         small_sort<T>(self.data, self.len, compare);

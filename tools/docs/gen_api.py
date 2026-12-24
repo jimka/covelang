@@ -98,6 +98,8 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::posix::poll",
     "std::posix::wait",
     "std::set",
+    "std::slice",
+    "std::sort",
 )
 # The declarations that no example can show, each as `<module>::<heading>`, and why.
 NO_EXAMPLE: dict[str, str] = {

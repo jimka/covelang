@@ -34,6 +34,29 @@ export { size_t };
  * A view of `len` elements of `T` at `data`, which it does not own: valid while the elements are. Two words, passed and
  * returned in registers. `data` may be null when `len` is 0, as in a zero-initialized `Slice`; a `Slice<const T>`
  * gives read-only access. It is 16 bytes on 64-bit targets, and `{}` is empty.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::slice { Slice };
+ *
+ * // Sets every light to a level. The caller says which lights, by an array or a part of one.
+ * void dim(Slice<int> lights, int level) {
+ *     for (size_t i = 0; i < lights.len; i++) {
+ *         lights[i] = level;
+ *     }
+ * }
+ *
+ * int main() {
+ *     int hall[] = { 100, 100, 100, 100 };
+ *     dim(hall[1:3], 20);
+ *     assert(hall[0] == 100 && hall[1] == 20 && hall[2] == 20 && hall[3] == 100);
+ *
+ *     dim(hall, 0);
+ *     assert(hall[0] == 0 && hall[3] == 0);
+ * }
+ * ```
  */
 struct Slice<T> {
     T *data;       // the first element; may be null when `len` is 0
@@ -89,6 +112,19 @@ impl<T> Slice<T> {
      *
      * Cost:
      * An add and a compare, which clang removes in a loop up to `len`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     *
+     * int stock[] = { 4, 0, 7 };
+     * Slice<int> shelves = stock;
+     * int *third = shelves.at(2);    // the address; shelves[2] is the element itself
+     *
+     * *third -= 1;
+     * assert(shelves[2] == 6 && stock[2] == 6);
+     * ```
      */
     inline T *at(size_t i) const {
         return self._at(i, "", 0);
@@ -131,6 +167,22 @@ impl<T> Slice<T> {
      * Cost:
      * An add, a subtract and a select that clang folds into the add, and two compares that clang removes when it can
      * prove the bounds.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     *
+     * const int results[] = { 9, 8, 7, 6, 5, 4, 3 };
+     * Slice<const int> all = results;
+     * size_t per_page = 3;
+     * size_t page = 1;    // counted from 0
+     *
+     * Slice<const int> shown = all.slice(page * per_page, (page + 1) * per_page);    // or all[a:b]
+     * assert(shown.len == 3);
+     * assert(shown[0] == 6 && shown[2] == 4);
+     * ```
      */
     inline Slice<T> slice(size_t start, size_t end) const {
         return self._slice(start, end, "", 0);
@@ -147,6 +199,21 @@ impl<T> Slice<T> {
      *
      * Cost:
      * As much as `slice`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     *
+     * const char packet[] = { 2, 0, 'h', 'i' };    // a length, a flag, then the text
+     * Slice<const char> all = packet;
+     * Slice<const char> text = all.slice_from(2);    // or all[2:]
+     *
+     * assert(text.len == (size_t)all[0]);
+     * assert(text[0] == 'h');
+     * assert(all.slice_from(all.len).len == 0);    // from the end on, there is nothing
+     * ```
      */
     inline Slice<T> slice_from(size_t start) const {
         return self._slice(start, self.len, "", 0);
@@ -203,6 +270,19 @@ impl<T> Slice<T> {
      *
      * Cost:
      * A two-word copy, which the C compiler removes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     *
+     * int levels[] = { 3, 5 };
+     * Slice<int> mixer = levels;
+     * Slice<const int> meter = mixer.as_const();    // may read the levels, not set them
+     *
+     * mixer[0] = 4;
+     * assert(meter.len == 2 && meter[0] == 4);    // the same elements, not a copy of them
+     * ```
      */
     inline Slice<const T> as_const() const {
         return (Slice<const T>){ self.data, self.len };
@@ -216,6 +296,24 @@ impl<T> Slice<T> {
      *
      * Cost:
      * A copy of two words.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     *
+     * const int laps[] = { 61, 58, 64 };
+     * Slice<const int> all = laps;
+     * int total = 0;
+     * auto walk = all.iter();
+     *
+     * for (const int *lap = walk.next(); lap != nullptr; lap = walk.next()) {
+     *     total += *lap;
+     * }
+     *
+     * assert(total == 183);
+     * assert(all.len == 3 && walk.len == 0);    // the walk is used up, and the slice is whole
+     * ```
      */
     inline Slice<T> iter() const {
         return *self;
@@ -230,6 +328,19 @@ impl<T> Slice<T> {
      *
      * Cost:
      * A test, an add and a subtract.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::slice { Slice };
+     *
+     * const char *arguments[] = { "copy", "notes", "backup" };
+     * Slice<const char *> rest = arguments;
+     * const char **command = rest.next();    // takes the first off
+     *
+     * assert(*command == arguments[0]);
+     * assert(rest.len == 2 && rest[0] == arguments[1]);    // what the command gets
+     * ```
      */
     inline T *next() {
         if (self.len == 0) {
