@@ -105,15 +105,17 @@ if ASAN_OPTIONS=help=1 "$COVE" help 2>&1 >/dev/null | grep -q '^Available flags 
     # The memory in MB a check of each class is expected to reach at most, cove and the C compiler it starts together:
     # a heavy check runs `cove test` on a project or reads all of std, a light one is mostly one cove and one clang.
     # Measured on 2026-12-21, a sanitized cove takes 0.6 GB for an empty program and 1.5 GB for std's tests, a release
-    # one 90 MB and 770 MB; the peaks leave room for the C compiler.
-    declare -A PEAK_MB=([heavy]=1500 [light]=700)
+    # one 90 MB and 770 MB; the peaks leave room for the C compiler. api/examples is a class of its own: with the 1423
+    # examples of a finished std (measured 2026-12-24), a sanitized cove takes 1.9 GB, and with a release one
+    # MemAvailable drops by 1.2 GB.
+    declare -A PEAK_MB=([examples]=2500 [heavy]=1500 [light]=700)
     # The virtual memory a check's cove may take, in KB, so a check whose memory runs away fails in seconds: 1 GiB,
     # where a release cove takes under 400 MB on every tests/errors row (measured 2026-12-24); none for a sanitized
     # cove, whose AddressSanitizer reserves terabytes of virtual memory.
     export MEMORY_CAP_KB=
 else
     kind="without sanitizers"
-    declare -A PEAK_MB=([heavy]=1000 [light]=300)
+    declare -A PEAK_MB=([examples]=1400 [heavy]=1000 [light]=300)
     export MEMORY_CAP_KB=1048576
 fi
 
@@ -879,30 +881,40 @@ word_uses() {
 
 # Every example of lib/'s doc comments is formatted, compiles and, but for a module's, a trait's and one labelled
 # `Example (not run):`, runs (docs/conventions.md, Examples and Markdown): gen_api.py writes each into a module of one
-# project, with a test for each that runs, built with the strict C flags as a document's whole file with main is, and
-# with ASan and UBSan. An example starts in an empty directory of its own and leaves it empty. A failure names the place
-# of each example that the output names, from the example's first line. With the mode $1 `--word-examples` in place of
-# `--examples`, so are the examples of src/lex/words.h, each of which must use its word (word_uses).
+# project, or of a second one, gnu, for the names that only -D_GNU_SOURCE declares, and example_project checks each
+# project. With the mode $1 `--word-examples` in place of `--examples`, so are the examples of src/lex/words.h, each of
+# which must use its word (word_uses).
 check_api_examples() {
-    local example
-
     if ! python3 tools/docs/gen_api.py "$1" "$COVE" "$work/examples" </dev/null >"$work/stderr" 2>&1; then
         report_gen_api_failure "$check" "the examples are not built"
-    elif (cd "$work/examples" &&
-        { "$COVE" fmt --check || ! echo "cove fmt would change the examples named above, or cannot parse them"; } &&
-        "$COVE" test -Werror -j "$JOBS" "${STRICT_C[@]}" &&
-        find scratch -mindepth 2 >left && { ! grep . left || ! echo "the examples left the files named above behind"; } &&
-        { [ ! -f words ] || word_uses; }
-    ) </dev/null >"$work/output" 2>&1; then
+    elif example_project "$work/examples" &&
+        { [ ! -d "$work/examples/gnu" ] || example_project "$work/examples/gnu"; }; then
         report_pass "$check"
     else
-        grep -v '^ok ' "$work/output" >"$work/stderr"
-
-        for example in $(grep -oE '(example|run)_[0-9]+' "$work/stderr" | sed 's/run/example/' | sort -u); do
-            echo "$example is the example of $(head -qn 1 "$work/examples/source/$example"{,_test}.cove 2>/dev/null | cut -c4-)"
-        done >>"$work/stderr"
         report_failure "$check"
     fi
+}
+
+# Whether the examples of the project $1 pass, each a test for each that runs, built with the strict C flags as a
+# document's whole file with main is, and with ASan and UBSan; clang's warning that a C function is deprecated fails
+# none, as std documents those too. An example starts in an empty directory of its own and leaves it empty. Else
+# $work/stderr holds the output, and the place of each example that it names, from the example's first line.
+example_project() {
+    local example
+
+    (cd "$1" &&
+        { "$COVE" fmt --check || ! echo "cove fmt would change the examples named above, or cannot parse them"; } &&
+        "$COVE" test -Werror -j "$JOBS" "${STRICT_C[@]}" --cflag -Wno-error=deprecated-declarations &&
+        find scratch -mindepth 2 >left && { ! grep . left || ! echo "the examples left the files named above behind"; } &&
+        { [ ! -f words ] || word_uses; }
+    ) </dev/null >"$work/output" 2>&1 && return 0
+
+    grep -v '^ok ' "$work/output" >"$work/stderr"
+
+    for example in $(grep -oE '(example|run)_[0-9]+' "$work/stderr" | sed 's/run/example/' | sort -u); do
+        echo "$example is the example of $(head -qn 1 "$1/source/$example"{,_test}.cove 2>/dev/null | cut -c4-)"
+    done >>"$work/stderr"
+    return 1
 }
 
 # The website builds with no warning (mkdocs.yml), started when MKDOCS names an mkdocs, as `make test` does once
@@ -1205,7 +1217,7 @@ start_check heavy fmt/std "$STD_INPUTS" check_fmt_std
 start_check heavy simdutf "tests/simdutf/cove.project tests/simdutf/source lib" check_simdutf
 command -v python3 >/dev/null && start_check heavy api-docs "$API_INPUTS" check_api_docs
 command -v python3 >/dev/null && start_check heavy api/posix-gnu "$API_INPUTS" check_api_posix_gnu
-command -v python3 >/dev/null && start_check heavy api/examples "$API_INPUTS" check_api_examples --examples
+command -v python3 >/dev/null && start_check examples api/examples "$API_INPUTS" check_api_examples --examples
 command -v python3 >/dev/null && start_check heavy api/word-examples "$API_INPUTS" check_api_examples --word-examples
 
 # A single file's inputs are its test's directory and all of lib/, which its imports search.

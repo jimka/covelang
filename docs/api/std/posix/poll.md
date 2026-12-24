@@ -115,9 +115,33 @@ Cost:
 One system call, `poll` (`ppoll` on AArch64 and RISC-V 64, which have no `poll` system call), O(n) in the entries,
 which waits unless `timeout` is 0.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::poll;
+import std::posix::unistd;
+
+int ends[2];
+int made = unistd::pipe(ends);
+assert(made == 0);
+
+struct pollfd entry = { .fd = ends[0], .events = POLLIN };
+int before = poll::poll(&entry, 1, 0);    // 0 looks and returns at once
+assert(before == 0);                      // nothing to read yet
+
+ssize_t sent = unistd::write(ends[1], "x", 1);
+int after = poll::poll(&entry, 1, -1);    // -1 waits until the entry is ready
+assert(sent == 1 && after == 1);
+assert((entry.revents & POLLIN) != 0);
+
+unistd::close(ends[0]);
+unistd::close(ends[1]);
+```
+
 See: POSIX `poll`.
 
-[lib/std/posix/poll.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L83)
+[lib/std/posix/poll.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L106)
 
 ## <a id="ppoll"></a>`ppoll`
 
@@ -142,12 +166,44 @@ Returns:
 Cost:  
 One system call, `ppoll`, O(n) in the entries, which waits unless `timeout` is zero.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::poll;
+import std::posix::signal;
+
+static volatile signal::sig_atomic_t stopping = 0;
+
+static void on_term(int) {
+    stopping = 1;
+}
+
+int main() {
+    signal::sigset_t term = {};
+    signal::sigset_t usual = {};
+    signal::sigemptyset(&term);
+    signal::sigaddset(&term, signal::SIGTERM);
+    signal::sigprocmask(signal::SIG_BLOCK, &term, &usual);
+    signal::signal(signal::SIGTERM, on_term);
+
+    signal::raise(signal::SIGTERM);    // arrives just before the wait, and is blocked
+    assert(stopping == 0);
+
+    struct timespec limit = { .tv_sec = 5 };
+    int ready = poll::ppoll(nullptr, 0, &limit, &usual);    // the wait lets it in, and ends
+    assert(ready == -1 && errno == EINTR);
+    assert(stopping == 1);
+}
+```
+
 POSIX.1-2024 has it; Cove's default flags leave it undeclared in glibc 2.39, and adding `--cflag -D_GNU_SOURCE`
 declares it. Cove cannot tell what another C library declares.
 
 See: POSIX `ppoll`.
 
-[lib/std/posix/poll.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L106)
+[lib/std/posix/poll.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L160)
 
 ## <a id="POLLIN-POLLRDNORM-POLLRDBAND-POLLPRI-POLLOUT-POLLWRNORM-POLLWRBAND"></a>`POLLIN, POLLRDNORM, POLLRDBAND, POLLPRI, POLLOUT, POLLWRNORM, POLLWRBAND`
 
@@ -174,7 +230,7 @@ a stream at its end, a read returns 0.
 
 See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L128)
+[lib/std/posix/poll.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L182)
 
 ## <a id="POLLERR-POLLHUP-POLLNVAL"></a>`POLLERR, POLLHUP, POLLNVAL`
 
@@ -193,7 +249,7 @@ is left, then 0.
 
 See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L142)
+[lib/std/posix/poll.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L196)
 
 ## <a id="POLLMSG-POLLREMOVE-POLLRDHUP"></a>`POLLMSG, POLLREMOVE, POLLRDHUP`
 
@@ -215,4 +271,4 @@ tell what another C library declares.
 
 See: Linux `poll(2)`.
 
-[lib/std/posix/poll.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L159)
+[lib/std/posix/poll.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L213)

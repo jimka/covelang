@@ -155,4 +155,4 @@ public declaration of each module, with its signature, its doc comment and its c
   API reference and hover render: a code span that names a declaration links to it there. A function's cost is its
   `Cost:` section; any other declaration's cost ends its comment, as its own sentence. A public function, type or
   variable has an [`Example:`](../conventions.md#examples-and-markdown), which `make test` runs. So far `std::fs`,
-  `std::mem`, `std::os`, `std::pool`, `std::libc::ctype` and `std::posix::wait` have them.
+  `std::mem`, `std::os`, `std::pool`, `std::libc::ctype`, `std::posix::poll` and `std::posix::wait` have them.
