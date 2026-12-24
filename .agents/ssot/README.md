@@ -5,7 +5,7 @@ The single source of truth for what has been decided about Cove and its standard
 Read an area's file before working in that area or proposing anything that touches it. A new decision or gap goes into its area's file, and a new area gets a file and a line here, in the same change.
 
 - [Mangling](mangling.md): `__` separators; no `__` in a Cove or `[[export]]` name, a C name may have one; `main` unmangled except in a test build (`<prefix>__main`); one table of every printed C name, tags apart.
-- [Diagnostics](diagnostics.md): an error with the same file, offset and message is reported once, its notes with it.
+- [Diagnostics](diagnostics.md): an error with the same file, offset and message is reported once, its notes and fixes with it; exact fixes for seven kinds of diagnostics (user decision, 2026-12-24) and a C name's import, `fix` lines on stderr of `cove check --index` that the editor offers as quick fixes, every matching module listed and none preferred.
 - [Methods](methods.md): implicit `self` of type `T *`, `const T *` in a const method; `static` in an impl means no `self`, not private.
 - [Impls and traits](impls-and-traits.md): orphan rule for trait impls, inherent impls in any module; impls and `compose` take C structs; trait impls for C structs, built-in and pointer types in any module, one per trait and type; `std::ops` only for C structs; traits with type parameters, one impl per type whatever its arguments; resolution counts trait arguments, every list lowered before bounds are checked.
 - [Compose](compose.md): Go's embedding rules (shallowest wins, a same-depth clash is an error on use); no overriding or implicit upcasting; a promoted method's `self` is the field's address, or a copy of the field.

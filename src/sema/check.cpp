@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "sema/check_internal.h"
+#include "sema/fixes.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -509,7 +510,7 @@ void Checker::check_stmt(Stmt *stmt) {
     check_expr(stmt->inc);
 
     if (stmt->kind == StmtKind::Expr) {
-        warn_if_discarded(stmt->expr);
+        warn_if_discarded(stmt->expr, &stmt->loc);
     } else if (stmt->kind == StmtKind::For) {
         warn_if_discarded(stmt->inc);
     }
@@ -549,15 +550,16 @@ void Checker::check_stmt(Stmt *stmt) {
 
 /**
  * Warn about calls whose value `expr` throws away, looking through parentheses, commas, `?:`, `??` and chains
- * (spec 6).
+ * (spec 6). `cast_at` is the start of the statement `expr` is the whole of, where a `(void)` discards the value of a
+ * call that only parentheses and chains surround; null for any other expression.
  */
-void Checker::warn_if_discarded(const Expr *expr) {
+void Checker::warn_if_discarded(const Expr *expr, const Loc *cast_at) {
     if (expr == nullptr) {
         return;
     }
 
     if (expr->kind == ExprKind::Paren || expr->kind == ExprKind::Chain) {
-        warn_if_discarded(expr->lhs);
+        warn_if_discarded(expr->lhs, cast_at);
     } else if (expr->kind == ExprKind::Comma) {
         // The left operand was handled when the comma was checked.
         warn_if_discarded(expr->rhs);
@@ -565,7 +567,7 @@ void Checker::warn_if_discarded(const Expr *expr) {
         warn_if_discarded(expr->lhs);
         warn_if_discarded(expr->rhs);
     } else if (expr->kind == ExprKind::Call) {
-        warn_unused_result(expr);
+        warn_unused_result(expr, cast_at);
     } else if (expr->kind == ExprKind::Binary && expr->bound_trait != nullptr) {
         warn_unused_operator(expr);
     }
@@ -586,9 +588,9 @@ void Checker::warn_unused_operator(const Expr *expr) {
 
 /**
  * Warn if `call` calls a Cove function that returns a value and is not `[[discardable]]`, a bound's method that returns
- * one, or a C function its header marks must-use (spec 6.1, 8.7).
+ * one, or a C function its header marks must-use (spec 6.1, 8.7); with the fix that casts it at `cast_at`, unless null.
  */
-void Checker::warn_unused_result(const Expr *call) {
+void Checker::warn_unused_result(const Expr *call, const Loc *cast_at) {
     const Symbol *function = called_function(call);
     const Expr *callee_expr = strip_parens(call->lhs);
     const CName *c_function = callee_expr->kind == ExprKind::Name ? callee_expr->name.c_decl : nullptr;
@@ -614,6 +616,10 @@ void Checker::warn_unused_result(const Expr *call) {
 
     Ident callee = callee_ident(call);
     warning(callee.loc, "result of '" + callee.name + "()' is unused; cast it to (void) to discard it (spec 6)");
+
+    if (cast_at != nullptr) {
+        offer(*_module, "Cast to (void)", {{.at = *cast_at, .text = "(void)"}});
+    }
 }
 
 /**

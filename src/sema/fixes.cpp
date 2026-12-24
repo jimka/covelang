@@ -1,0 +1,297 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+#include "sema/fixes.h"
+
+#include <algorithm>
+#include <functional>
+#include <map>
+
+#include "modules/module_graph.h"
+#include "sema/lookup.h"
+#include "sema/names.h"
+
+namespace cove {
+
+namespace {
+
+/** The name an import of `target` binds without an alias, the last segment of `std::io` or of `import std::io`. */
+std::string binding_of(const std::string &target) {
+    return target.substr(target.find_last_of(": ") + 1);  // npos + 1 is 0
+}
+
+/** The offset after `name`. */
+uint32_t end_of(const Ident &name) {
+    return name.loc.offset + static_cast<uint32_t>(name.name.size());
+}
+
+/**
+ * The insertion of `statement`, an import, into `module`'s file: above its last import, else above its first token, a
+ * decided `#if` line included, or the comment directly above that one, which may document it.
+ */
+Edit import_edit(const Module &module, const std::string &statement) {
+    if (!module.imports.imports.empty()) {
+        return {.at = module.imports.imports.back().loc, .text = statement + "\n"};
+    }
+
+    Loc first = module.tokens.front().loc;
+
+    if (!module.skipped_tokens.empty() && module.skipped_tokens.front().loc.offset < first.offset) {
+        first = module.skipped_tokens.front().loc;
+    }
+
+    // Line 0 for the signature's last, which no comment after code stands on.
+    if (TextRange doc = doc_comment(module.comments, first.line, 0); doc.line != 0) {
+        first = loc_at(*module.file, module.file->line_starts[doc.line - 1] + doc.col - 1);
+    }
+
+    return {.at = first, .text = statement + "\n\n"};
+}
+
+/** Writes the declarations of a trait's functions as the file of an impl of the trait must write them (spec 3.3). */
+struct DeclarationWriter {
+    const Program &program;
+    const ImplInfo &impl;
+
+    /** The imports the declarations written so far need, which the impl's file lacks. */
+    std::vector<Edit> edits{};
+
+    /** `decl`'s text up to its `;`, each name written as name_of says; none if one cannot be written. */
+    std::optional<std::string> write(const Decl &decl) {
+        const Ast &ast = impl.trait->module->ast;
+        const std::string &source = impl.trait->module->file->text;
+        uint32_t start = decl.group->loc.offset;
+        uint32_t end = decl.signature_end.offset;
+        std::string text = source.substr(start, end - start);
+        std::map<uint32_t, Edit, std::greater<>> names;  // by offset, the last first, as `text` changes from its end
+        bool ok = true;
+
+        auto within = [&](const Loc &loc) { return loc.offset >= start && loc.offset < end; };
+        auto add = [&](const NamePath &path) {
+            // The parser places the types it adds, those of `self` and `...args`, where other text stands.
+            if (!path.segments.empty() && within(path.loc()) &&
+                source.compare(path.loc().offset, path.segments[0].name.size(), path.segments[0].name) == 0) {
+                std::optional<std::string> name = name_of(path);
+                Loc at = path.c_module.name.empty() ? path.loc() : path.c_module.loc;
+                ok = ok && name.has_value();
+                names[at.offset] = {at, end_of(path.segments.back()) - at.offset, name.value_or("")};
+            }
+        };
+
+        for (const Type &type : ast.all<Type>()) {
+            bool other = type.kind == TypeKind::Tag || type.kind == TypeKind::Macro || type.kind == TypeKind::Typeof;
+            ok = ok && !(other && within(type.loc));
+            add(type.name);
+        }
+
+        for (const Expr &expr : ast.all<Expr>()) {
+            add(expr.name);
+        }
+
+        for (const TypeParam &param : decl.type_params) {
+            std::ranges::for_each(param.bounds, add);
+        }
+
+        for (const auto &[offset, name] : names) {
+            text.replace(offset - start, name.length, name.text);
+        }
+
+        return ok ? std::optional(text) : std::nullopt;
+    }
+
+    /**
+     * What `path`, a name in the trait's declarations, is written as in the impl's file: a type parameter of the trait
+     * as its argument there, a name of the function's own as it is, a C name alone, which the file must see.
+     */
+    std::optional<std::string> name_of(const NamePath &path) {
+        const std::string &name = path.segments.back().name;
+        const std::vector<TypeParam> &params = impl.trait->trait_def->type_params;
+
+        for (size_t i = 0; i < params.size(); i++) {
+            if (&params[i] == path.local.type_param) {
+                return argument(*impl.decl->trait.type_args[i], impl.decl->trait.type_arg_types[i]);
+            }
+        }
+
+        if (path.sym != nullptr && path.qualifiers.empty() && name != "Self") {
+            return name_of(*path.sym);
+        }
+
+        bool seen = name == "Self" || path.local.type_param != nullptr || path.local.param != nullptr;
+
+        if (path.c_decl != nullptr) {
+            const Module *exposing = exposing_module(program, *impl.module, name);
+            seen = impl.module->c_visible.has(name) ||
+                   (exposing != nullptr && reach_module(*impl.module, exposing->name, edits).has_value());
+        }
+
+        return seen ? std::optional(name) : std::nullopt;
+    }
+
+    /** The trait's type argument `type` as the impl's head has it, where that can take a type parameter's place. */
+    std::optional<std::string> argument(const Type &type, const SemType *sem) {
+        if (type.quals != 0 || !type.name.type_args.empty()) {
+            return std::nullopt;
+        }
+
+        if (type.kind == TypeKind::Named) {  // the source, as resolution drops the `m::` of a C name
+            uint32_t start = type.loc.offset;
+            return impl.module->file->text.substr(start, end_of(type.name.segments.back()) - start);
+        }
+
+        bool word = type.kind == TypeKind::Builtin || type.kind == TypeKind::Tag;
+
+        return word ? std::optional(describe_type(sem)) : std::nullopt;
+    }
+
+    /** A Cove declaration's name: alone where the impl's file finds it so, else through its module. */
+    std::optional<std::string> name_of(const Symbol &sym) {
+        if (find_unqualified(impl.module->scope, sym.name) == &sym) {
+            return sym.name;
+        }
+
+        auto through = sym.is_static ? std::nullopt : reach_module(*impl.module, sym.module->name, edits);
+
+        return through.has_value() ? std::optional(*through + "::" + sym.name) : std::nullopt;
+    }
+};
+
+} // namespace
+
+void offer(const Module &module, const std::string &title, const std::vector<Edit> &edits) {
+    if (module.in_source_root) {
+        fix(title, edits);
+    }
+}
+
+std::optional<std::string> reach_module(const Module &module, const std::string &target, std::vector<Edit> &edits) {
+    std::string binding = binding_of(target);
+    std::string statement = "import " + target + ";";
+    bool taken = module.name == target;
+
+    for (const Import &import : module.imports.imports) {
+        if (import.kind == ImportKind::Module && import.module_name() == target) {
+            return import.binding;
+        }
+
+        taken = taken || (import.kind == ImportKind::Module && import.binding == binding);
+    }
+
+    for (const Edit &added : edits) {
+        if (added.text.starts_with(statement)) {
+            return binding;
+        }
+
+        taken = taken || binding_of(added.text.substr(0, added.text.find(';'))) == binding;
+    }
+
+    if (taken) {
+        return std::nullopt;
+    }
+
+    edits.push_back(import_edit(module, statement));
+
+    return binding;
+}
+
+void offer_import(const Module &module, const std::string &target) {
+    std::vector<Edit> edits;
+    reach_module(module, target, edits);
+    offer(module, "Import '" + target + "'", edits);
+}
+
+void offer_matching_modules(const Program &program, const Module &module, const NamePath &path) {
+    if (!fixes_enabled()) {
+        return;
+    }
+
+    // Listed once, as that walks the search directories: `cove check --index`, which alone prints fixes, checks one
+    // program per process.
+    static const std::map<std::string, Importable> MODULES = importable_modules(program);
+    std::string written = "::" + path.spelling();
+    bool matched = false;
+
+    for (size_t count = path.segments.size() - 1; count > 0 && !matched; count--) {
+        written.resize(written.rfind("::"));  // the first `count` segments
+
+        for (const auto &[target, importable] : MODULES) {
+            bool matches = ("::" + target).ends_with(written) && (!importable.test_file || module.is_test_module);
+            matched = matched || (matches && target != module.name);
+            std::vector<Edit> edits;
+
+            if (auto name = matches ? reach_module(module, target, edits) : std::nullopt) {
+                std::string title = edits.empty() ? "Write '" + *name + "::'" : "Import '" + target + "'";
+
+                if ("::" + *name != written) {
+                    uint32_t length = end_of(path.segments[count - 1]) - path.loc().offset;
+                    edits.push_back({.at = path.loc(), .length = length, .text = *name});
+                }
+
+                offer(module, title, edits);
+            }
+        }
+    }
+}
+
+void offer_declared_name(const Module &module, const Import &import, const Ident &name) {
+    if (exported_declarations(*import.target, name.name).size() != 1) {
+        return;  // ambiguous
+    }
+
+    bool listed = import.list_open.file != nullptr;
+    Loc at = import.end;
+    std::string text = (listed ? " " : " { ") + name.name + (listed ? "" : " }");
+
+    if (!import.names.empty()) {
+        const ImportedName &last = import.names.back();
+        at = loc_at(*module.file, end_of({last.binding, last.binding_loc}));
+        text = ", " + name.name;
+    } else if (listed) {
+        at = loc_at(*module.file, import.list_open.offset + 1);
+    }
+
+    // A `*` lists all it can already.
+    if (!import.is_wildcard) {
+        offer(module, "Add '" + name.name + "' to the import of '" + import.module_name() + "'",
+              {{.at = at, .text = text}});
+    }
+
+    offer(module, "Write '" + import.binding + "::" + name.name + "'",
+          {{.at = name.loc, .text = import.binding + "::"}});
+}
+
+void error_out_of_scope(const Module &module, const Loc &loc, const std::string &message, const std::string &name,
+                        const Module *impl_module) {
+    error(loc, message + (impl_module != nullptr ? out_of_scope_hint(name, *impl_module) : ""));
+
+    if (impl_module != nullptr) {
+        offer_import(module, impl_module->name);
+    }
+}
+
+void offer_missing_functions(const Program &program, const ImplInfo &impl, const std::vector<const Decl *> &missing) {
+    if (missing.empty() || !fixes_enabled()) {
+        return;
+    }
+
+    const ImplDecl &block = *impl.decl;
+    DeclarationWriter writer{.program = program, .impl = impl};
+    std::string text = block.items.empty() && block.end_loc.line != block.signature_end.line ? "" : "\n";
+
+    for (const Decl *decl : missing) {
+        std::optional<std::string> declaration = writer.write(*decl);
+
+        if (!declaration.has_value()) {
+            return;
+        }
+
+        // The trap compiles for every return type, and a call of it stops the program.
+        text += (decl == missing.front() ? "    " : "\n    ") + *declaration + " {\n        __builtin_trap();\n    }\n";
+    }
+
+    writer.edits.push_back({.at = block.end_loc, .text = text});
+    offer(*impl.module, "Add the missing functions of '" + impl.trait->name + "'", writer.edits);
+}
+
+} // namespace cove

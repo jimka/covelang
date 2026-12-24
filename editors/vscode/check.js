@@ -12,8 +12,14 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 
-/** A located diagnostic of cove: path, line, column in bytes from 1, severity and message, one per line. */
-const DIAGNOSTIC = /^([^\s:][^:]*):(\d+):(\d+): (error|warning|note): (.*)$/gm;
+/**
+ * A line of cove's stderr: a fix's fields, tried first, as their text may read as a diagnostic; else a located
+ * diagnostic's path, line, column in bytes from 1, severity and message.
+ */
+const DIAGNOSTIC = /^(?:fix\t(.*)|([^\s:][^:]*):(\d+):(\d+): (error|warning|note): (.*))$/gm;
+
+/** What a fix's field writes for a backslash, a newline and a tab. */
+const ESCAPES = { '\\\\': '\\', '\\n': '\n', '\\t': '\t' };
 
 /** cove's severities as VS Code's. */
 const SEVERITIES = {
@@ -272,6 +278,9 @@ function runCheck(target, collection, checks, reports, index) {
 
         const files = new Set([...report.found.keys(), ...found.keys()]);
         report.found = found;
+        // Last, so that of a diagnostic both builds report, this one's is shown, with the fixes for the text now.
+        reports.delete(keyOf(target));
+        reports.set(keyOf(target), report);
         showDiagnostics(collection, reports, files);
     }, error => {
         if (check.child === run.child) {
@@ -339,7 +348,8 @@ function checkWith(target, texts) {
 /**
  * The located diagnostics in cove's output, by absolute file. A range covers the word at the reported column, or one
  * character; cove counts bytes, VS Code UTF-16 units, so the column is converted with the line's text as the check
- * read it.
+ * read it. An error or warning with fixes (docs/build/editor-index.md, Fixes) has them as `fixes`, `{ title, edits }`
+ * with `edits` of `{ from, to, text }`, offsets in bytes, and as `text` the file's text they are for.
  *
  * @param cwd - the directory the paths are relative to.
  * @param text - cove's stderr.
@@ -349,21 +359,30 @@ function checkWith(target, texts) {
 function parseDiagnostics(cwd, text, texts = new Map()) {
     const found = new Map();
     const lines = new Map(); // file -> its lines, read once
+    let last = null; // the last error or warning, whose fixes follow it and its notes, and its file
 
-    for (const match of text.matchAll(DIAGNOSTIC)) {
-        const file = path.resolve(cwd, match[1]);
+    for (const [, fix, name, row, column, severity, message] of text.matchAll(DIAGNOSTIC)) {
+        if (fix !== undefined) {
+            last.diagnostic.text ??= lines.get(last.file).join('\n');
+            (last.diagnostic.fixes ??= []).push(parseFix(fix));
+
+            continue;
+        }
+
+        const file = path.resolve(cwd, name);
 
         if (!lines.has(file)) {
             lines.set(file, texts.get(file)?.split('\n') ?? readLines(file));
         }
 
-        const line = Number(match[2]) - 1;
+        const line = Number(row) - 1;
         const lineText = lines.get(file)[line] ?? '';
-        const start = Buffer.from(lineText).subarray(0, Number(match[3]) - 1).toString().length;
+        const start = Buffer.from(lineText).subarray(0, Number(column) - 1).toString().length;
         const word = /^\w+/.exec(lineText.slice(start));
         const range = new vscode.Range(line, start, line, start + (word ? word[0].length : 1));
-        const diagnostic = new vscode.Diagnostic(range, match[5], SEVERITIES[match[4]]);
+        const diagnostic = new vscode.Diagnostic(range, message, SEVERITIES[severity]);
         diagnostic.source = 'cove';
+        last = severity === 'note' ? last : { diagnostic, file };
 
         if (!found.has(file)) {
             found.set(file, []);
@@ -373,6 +392,18 @@ function parseDiagnostics(cwd, text, texts = new Map()) {
     }
 
     return found;
+}
+
+/** A fix, `{ title, edits }`, from its line's fields after `fix`: the title, then each edit's offsets and text. */
+function parseFix(line) {
+    const [title, ...rest] = line.split('\t').map(field => field.replace(/\\[\\nt]/g, escape => ESCAPES[escape]));
+    const edits = [];
+
+    for (let i = 0; i < rest.length; i += 3) { // three fields per edit
+        edits.push({ from: Number(rest[i]), to: Number(rest[i + 1]), text: rest[i + 2] });
+    }
+
+    return { title, edits };
 }
 
 /**

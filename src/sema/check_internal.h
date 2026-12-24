@@ -19,6 +19,7 @@
 #include "program.h"
 #include "sema/check.h"
 #include "sema/types.h"
+#include "support/diag.h"
 
 // Private to the type checker: the Checker class shared by check.cpp (traversal, statements, must-use),
 // check_expr.cpp (expression types, auto-deref), check_type.cpp (semantic types, member lookup), check_impl.cpp
@@ -433,8 +434,8 @@ private:
     static std::vector<const Stmt *> defers_leaving(const std::vector<JumpScope> &scopes, size_t first);
 
     // check.cpp: must-use (spec 6)
-    void warn_if_discarded(const Expr *expr);
-    void warn_unused_result(const Expr *call);
+    void warn_if_discarded(const Expr *expr, const Loc *cast_at = nullptr);
+    void warn_unused_result(const Expr *call, const Loc *cast_at);
     void warn_unused_operator(const Expr *expr);
     static const Symbol *called_function(const Expr *call);
     static bool is_discardable(const Symbol &function);
@@ -672,7 +673,7 @@ private:
     const SemType *positional_type(InitCursor &cursor, Initializer &list, size_t index);
     const SemType *place_value(InitCursor &cursor, Initializer &list, size_t index);
     bool braced_fix(const SemType *type, const TagInfo *instance, const Initializer &list, size_t &at,
-                    std::string &text);
+                    std::string &text, std::vector<Edit> &braces);
     bool push_frame(InitCursor &cursor, const SemType *type, const std::string &subject);
     bool follow_steps(InitCursor &cursor, const Loc &loc, const std::vector<DesignatedStep> &steps);
     bool enter_member(InitCursor &cursor, const std::string &name);
@@ -707,8 +708,8 @@ private:
     const SemType *record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait, const SemType *type,
                                    const Symbol *function);
     const SemType *trait_call_type(Expr *call);
-    static void report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
-                                          const ImplInfo *impl);
+    void report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
+                                   const ImplInfo *impl);
 
     // check_results.cpp: multiple return values (spec 6.2–6.4)
     void check_for_init(Stmt *init);

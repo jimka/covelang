@@ -2,7 +2,7 @@
 
 ## Unused imports
 
-A C name that the module's C file does not make visible, or does not declare, has a warning that names the module that exposes it, as `'low_value' is not visible here; module 'low' exposes it: import it`, or the lines to write for a name of another module's own header that the module does not pass on; Ctrl+. on it offers `Import 'low'`, which adds `import low;` on the line after the `;` of the file's last import statement, as the index places it, or as its first line when it has none.
+A C name that the module's C file does not make visible, or does not declare, has a warning that names the module that exposes it, as `'low_value' is not visible here; module 'low' exposes it: import it`, or the lines to write for a name of another module's own header that the module does not pass on. Ctrl+. on it offers `Import 'low'` ([Quick fixes](checking-and-navigation.md#quick-fixes)).
 
 The imports a file does not use show faded: an import nothing in the file uses, else each entry of its list that is never used, and its `{ * }` when no name it brings is used. Hovering one shows why, such as `'math' is imported but never used`. They are hints, so the Problems view does not list them. Ctrl+. on one offers its fix, `Remove unused import 'math'`, `Remove 'two' from the import` or `Remove '{ * }'`, and Organize Imports (Shift+Alt+O), or "Remove all unused imports" under Source Action…, removes every one in the file.
 

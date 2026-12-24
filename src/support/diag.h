@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,25 @@ void forget_reported_errors();
 
 /** Report a note that adds context to the previous diagnostic. */
 void note(const Loc &loc, const std::string &message);
+
+/** One edit of a fix: `length` bytes at `at` replaced by `text`; an insertion for length 0. */
+struct Edit {
+    Loc at;
+    uint32_t length = 0;
+    std::string text;
+};
+
+/** Print the fixes of later diagnostics (cove check --index), which are otherwise dropped. */
+void set_fixes(bool enabled);
+
+/** Whether fixes are printed, for a caller whose edits cost work to compute. */
+bool fixes_enabled();
+
+/**
+ * Give the last error or warning a fix, dropped or postponed with it, as a note is: a line `fix`, the title, then the
+ * offsets of each edit's start and end and its text, separated by tabs (docs/build/editor-index.md, Fixes).
+ */
+void fix(const std::string &title, const std::vector<Edit> &edits);
 
 /** Report an error at a position in a file Cove does not read itself, such as a C header; no excerpt is printed. */
 void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message);

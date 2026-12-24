@@ -13,6 +13,7 @@
 #include <unordered_set>
 
 #include "parse/parser.h"
+#include "sema/fixes.h"
 #include "sema/lookup.h"
 #include "sema/names.h"
 #include "sema/tests.h"
@@ -668,7 +669,7 @@ private:
         const std::string &first = path.segments[0].name;
 
         if (_scope.module_bindings.count(first) == 0) {
-            error(path.loc(), "unknown module '" + first + "' in '" + path.spelling() + "'; is it imported?");
+            report_unknown_module(path);
 
             return nullptr;
         }
@@ -681,6 +682,13 @@ private:
 
         // A C name the module exports is bound by bind_c_name (spec 2.5).
         return c_exports_naming(path) != nullptr ? nullptr : lookup_module_level(_module, path.segments);
+    }
+
+    /** Report that the first segment of `path` names no module this file binds, offering the modules it could mean. */
+    void report_unknown_module(const NamePath &path) const {
+        error(path.loc(), "unknown module '" + path.segments[0].name + "' in '" + path.spelling() +
+                              "'; is it imported?");
+        offer_matching_modules(_program, _module, path);
     }
 
     /** Report a qualified name with too many segments to be `module::name`. */
@@ -1180,7 +1188,7 @@ private:
         } else if (_module.c_visible.has(first)) {
             error(path.loc(), in + " is a C name, not a struct, trait or module");
         } else {
-            error(path.loc(), "unknown module '" + first + "' in '" + path.spelling() + "'; is it imported?");
+            report_unknown_module(path);
         }
     }
 
@@ -1288,9 +1296,10 @@ private:
                               "call it on a value, as in 'x." + name + "()' (spec 3.4)");
         } else {
             const Symbol *hidden = out_of_scope != nullptr ? out_of_scope : methods.out_of_scope;
-            std::string hint = hidden != nullptr ? out_of_scope_hint(name, *hidden->impl->module) : "";
             std::string kind = _names_target ? "method or static function" : "static function";
-            error(path.loc(), "'" + written_type(path, 1) + "' has no " + kind + " named '" + name + "'" + hint);
+            error_out_of_scope(_module, path.loc(), "'" + written_type(path, 1) + "' has no " + kind + " named '" +
+                                                        name + "'", name,
+                               hidden != nullptr ? hidden->impl->module : nullptr);
         }
     }
 
@@ -1336,9 +1345,9 @@ private:
         const ImplInfo *scope = implemented != nullptr ? implemented->scope_of(name) : nullptr;
 
         if (scope == nullptr || !impl_in_scope(_module, *scope->module)) {
-            std::string hint = scope != nullptr ? out_of_scope_hint(name, *scope->module) : "";
-            error(path.loc(),
-                  "'" + written_type(path, rest.size()) + "' does not implement trait '" + trait->name + "'" + hint);
+            error_out_of_scope(_module, path.loc(),
+                               "'" + written_type(path, rest.size()) + "' does not implement trait '" + trait->name +
+                                   "'", name, scope != nullptr ? scope->module : nullptr);
 
             return;
         }

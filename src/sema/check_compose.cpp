@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "sema/check_internal.h"
+#include "sema/fixes.h"
 #include "sema/names.h"
 #include "support/diag.h"
 
@@ -364,19 +365,22 @@ const SemType *Checker::place_value(InitCursor &cursor, Initializer &list, size_
     const SemType *unseen = is_unseen(sub) ? sub : is_unseen(item) ? item : nullptr;
     std::string reason = unseen != nullptr ? unseen_reason(unseen) : "";
     std::string fix;
+    std::vector<Edit> braces;
     size_t at = index;
 
     // Where Cove cannot tell whether the item is elision, the list from here is C's, warned about where it matters.
     cursor.lost = reason.empty() ? "" : "the item on line " + std::to_string(value.loc.line) + " may fill " +
                                             place_name(cursor) + " or need braces of its own, as " + reason;
 
-    if (unseen == nullptr && !braced_fix(sub, frame.instance, list, at, fix)) {
+    if (unseen == nullptr && !braced_fix(sub, frame.instance, list, at, fix, braces)) {
         fix = "{ " + written(value) + ", … }";
+        braces.clear();
     }
 
     if (unseen == nullptr) {
         error(value.loc, place_name(cursor) + " needs braces of its own, as Cove rejects C's brace elision (C23 "
                                               "6.7.11): write '" + fix + "' for it (spec 5.5)");
+        offer(*_module, "Add the braces", braces);
     }
 
     return nullptr;
@@ -385,10 +389,11 @@ const SemType *Checker::place_value(InitCursor &cursor, Initializer &list, size_
 /**
  * Append to `text` the items C's brace elision gives an object of type `type`, from item `at` on, the item that starts
  * it and the positional items after it (C23 6.7.11p21), with braces around each aggregate they fill, and move `at` past
- * them; false when Cove cannot count them. `instance` is as frame_for's.
+ * them; false when Cove cannot count them. `braces` receives an insertion for each brace, and `instance` is as
+ * frame_for's.
  */
 bool Checker::braced_fix(const SemType *type, const TagInfo *instance, const Initializer &list, size_t &at,
-                         std::string &text) {
+                         std::string &text, std::vector<Edit> &braces) {
     const Initializer &item = *list.items[at].value;
     const SemType *value = item.is_list ? nullptr : check_expr(item.expr);
     size_t start = at;
@@ -409,11 +414,12 @@ bool Checker::braced_fix(const SemType *type, const TagInfo *instance, const Ini
 
     InitFrame frame = frame_for(type, instance);
     text += "{ ";
+    braces.push_back({.at = item.loc, .text = "{ "});
 
     while (!finished(frame) && at < list.items.size() && (at == start || list.items[at].designators.empty())) {
         text += at == start ? "" : ", ";
 
-        if (!braced_fix(subobject(frame), frame.instance, list, at, text)) {
+        if (!braced_fix(subobject(frame), frame.instance, list, at, text, braces)) {
             return false;
         }
 
@@ -421,6 +427,7 @@ bool Checker::braced_fix(const SemType *type, const TagInfo *instance, const Ini
     }
 
     text += " }";
+    braces.push_back({.at = loc_at(*item.loc.file, list.items[at - 1].value->end), .text = " }"});
 
     return true;
 }

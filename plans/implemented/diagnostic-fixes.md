@@ -408,3 +408,18 @@ Manual, in VS Code: Ctrl+. on `io::printf` in a new file offers both modules, an
 [^trap]: Tried on 2026-12-24 with `build/release/cove`: `__builtin_trap();` as the whole body of a `void`, an `int`, a static, a two-result and a generic function compiles without a warning, while an empty body gives clang's `-Wreturn-type` for the ones that return a value and silently does nothing for `void`. `static_assert(false, …)` would keep the whole program from building until every function is written. An `abort()` needs an import.
 
 [^cast]: Tried the same day: `c ? (void)g() : g()` is an error, since both branches must be `void`. Casting the whole `?:` or an operator's expression needs parentheses around it, and the AST does not hold where such an expression ends. `(void)q?.m()`, `(void)(g())`, `[[inline]] (void)g();` and `defer (void)g();` pass without a warning.
+
+---
+
+## Implementation Notes
+
+- **Size.** Parts 1 and 3 fit in code lines: `src/` without case 5 adds 240 (limit 240), and `editors/vscode/` 54 (70). Case 5 adds 103 against 90, after a rewrite that halved the overrun and a fix from the audit that added 4. With comments and blank lines `src/` adds 518 against 480 (372 and 146), `editors/vscode/` 95 against 105. Pending the user's review.
+- **A trait impl's missing functions are reported first (step 6).** The plan offered the fix after `check_trait_conformance`'s first loop, which also reports mismatched functions, so the fix could have followed one of those errors. The first loop now reports only missing functions, and the second checks those the impl defines. No expected output changed.
+- **Instances as a trait's type argument give no fix.** `impl ops::Key<List<int>> for P` is among "any other argument" of the case 5 table; so is a qualified argument, `const int`.
+- **A trait's type argument is written as the impl's head has it**, after the audit, instead of as `describe_type` spells its type: `types::int64_t` was written `long` and `io::FILE` `struct _IO_FILE`. `describe_type` still spells built-in types and `struct X`.
+- **Traits in an impl's head or a bound give no import fix.** `'ops::Add' does not name a trait` and `unknown trait 'Tr'` are messages outside the plan's cases and do not mention the import; recorded as a known gap. Pending the user's review.
+- **`offer_declared_name` checks that the name is not ambiguous**, instead of its caller, so the exact condition stands with the edits it guards.
+- **Names the parser adds** (`Self` of `self`, `va_list` of `...args`) are told by the source text at their place, which is another, instead of by kind.
+- **Of a diagnostic both builds of a project report, the extension shows the last check's** (`runCheck` in `check.js`, two lines). It showed the build's that was checked first in the session last, whose fixes may be for an older text, so that no fix was offered.
+- **The checks of case 7 use a trait impl in its type's module**, as the orphan rule allows it in no other place than the type's or the trait's module.
+- **Not verified:** the manual steps in a real VS Code. `test_vscode.sh` runs the provider against its stub.

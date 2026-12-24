@@ -4,13 +4,12 @@
 
 // Unused imports (docs/editors.md): the `unused` lines of the index, each an import, an entry of its list or its
 // `{ * }` that the file does not use, shown faded as hints, with a quick fix each and "Remove all unused imports" for
-// Organize Imports, the edits computed from the places of the index's `importstmt` and `importentry` lines; a status
-// bar item while the active file's index judged no import because the program had errors; and the import a C name
-// that is not visible needs, from the index's `hidden` lines, as the quick fix of its warning.
+// Organize Imports, the edits computed from the places of the index's `importstmt` and `importentry` lines; and a
+// status bar item while the active file's index judged no import because the program had errors.
 'use strict';
 
 const vscode = require('vscode');
-const { entryOf, placeKey } = require('./index');
+const { entryOf } = require('./index');
 
 /**
  * Register the hints, their code actions and the status bar item, refreshed when an index changes, when a document
@@ -178,14 +177,10 @@ function wholeRemoval(lines, statement) {
     return [{ from: { line: statement.start.line, character: 0 }, to }];
 }
 
-/**
- * A quick fix for each finding the range meets, "Remove all unused imports" over every finding with a fix, and an
- * import of the module that exposes each C name a `cove` diagnostic of the range says is not visible.
- */
+/** A quick fix for each finding the range meets, and "Remove all unused imports" over every finding with a fix. */
 function actionsFor(document, range, context) {
     const lines = document.getText().split('\n');
     const findings = unusedIn(document);
-    const imports = context.diagnostics.filter(d => d.source === 'cove').flatMap(d => importFor(document, d));
     const actions = findings.filter(finding => rangeOf(finding).intersection(range)).map(finding => {
         const action = new vscode.CodeAction(finding.title, vscode.CodeActionKind.QuickFix);
         action.edit = editOf(document.uri, lines, [finding]);
@@ -202,38 +197,7 @@ function actionsFor(document, range, context) {
         actions.push(all);
     }
 
-    return [...imports, ...actions];
-}
-
-/**
- * The quick fix `Import '<module>'` for a diagnostic at a `hidden` place of the document's index: `import <module>;` on
- * the line after the `;` of the file's last import statement, else before its first line; none for another diagnostic,
- * or while the line of that `;` was edited since the check.
- */
-function importFor(document, diagnostic) {
-    const found = entryOf(document);
-    const { line, character } = diagnostic.range.start;
-    const at = found && { file: document.uri.fsPath, line: found.mapping.toSaved(line), character };
-    const module = at && found.index.hidden.get(placeKey(at));
-
-    if (!module) {
-        return [];
-    }
-
-    const last = (found.index.statements.get(document.uri.fsPath) ?? []).at(-1);
-    const end = last ? found.mapping.toCurrent(last.end.line) : -1; // the line of its `;` now
-
-    if (last && end < 0) {
-        return [];
-    }
-
-    const action = new vscode.CodeAction(`Import '${module}'`, vscode.CodeActionKind.QuickFix);
-    action.edit = new vscode.WorkspaceEdit();
-    action.edit.insert(document.uri, new vscode.Position(last ? end + 1 : 0, 0), `import ${module};\n`);
-    action.diagnostics = [diagnostic];
-    action.isPreferred = true;
-
-    return [action];
+    return actions;
 }
 
 /** The edit removing findings, those of one statement in one `removal`, so that no two deletions overlap. */

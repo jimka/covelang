@@ -20,6 +20,9 @@ namespace {
 int g_error_count = 0;
 bool g_warnings_as_errors = false;
 
+/** Whether fixes are printed (set_fixes). */
+bool g_fixes = false;
+
 /** Whether diagnostics are held back instead of printed, while `cove query` runs its checks. */
 bool g_quiet = false;
 
@@ -41,10 +44,10 @@ std::set<std::tuple<std::string, uint32_t, uint32_t, std::string>> g_reported_at
 /** Which errors and warnings, with their notes, are postponed (postpone_diagnostics). */
 Postponement g_postponed;
 
-/** Whether the last error or warning was postponed, so that its notes are too. */
+/** Whether the last error or warning was postponed, so that its notes and fixes are too. */
 bool g_postponed_last = false;
 
-/** Whether the last diagnostic other than a note was a repeated error, whose notes are left out with it. */
+/** Whether the last diagnostic other than a note was a repeated error, whose notes and fixes are left out with it. */
 bool g_repeated = false;
 
 /** The first error that stopped its stage (stopping_error), or empty. */
@@ -107,17 +110,38 @@ std::string source_excerpt(const Loc &loc) {
            std::string(text) + "\n      | " + caret + "^\n";
 }
 
-/** Postpone the diagnostic `report` gives, at a place g_postponed covers or a note of one postponed; true if so. */
+void print_fix(const Loc &loc, const std::string &line);
+
+/** Postpone what `report` gives, at a place g_postponed covers, or a note or fix of one postponed; true if so. */
 bool postponed(void (*report)(const Loc &, const std::string &), const Loc &loc, const std::string &message) {
     const Loc &from = g_postponed.from;
     bool covered = loc.file == from.file && loc.offset >= from.offset && loc.offset <= g_postponed.to.offset;
-    g_postponed_last = g_postponed.into != nullptr && (report == &note ? g_postponed_last : covered);
+    bool follows = report == &note || report == &print_fix;
+    g_postponed_last = g_postponed.into != nullptr && (follows ? g_postponed_last : covered);
 
     if (g_postponed_last) {
         g_postponed.into->push_back({.report = report, .loc = loc, .message = message});
     }
 
     return g_postponed_last;
+}
+
+/** Print the encoded `line` of a fix; PostponedDiagnostic::report for one that was postponed. */
+void print_fix(const Loc &loc, const std::string &line) {
+    if (!postponed(&print_fix, loc, line) && !g_repeated) {
+        emit(line);
+    }
+}
+
+/** `text` as a field of a `fix` line: a backslash, a newline and a tab written `\\`, `\n` and `\t`. */
+std::string fix_field(const std::string &text) {
+    std::string field;
+
+    for (char c : text) {
+        field += c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\t' ? "\\t" : std::string(1, c);
+    }
+
+    return field;
 }
 
 /** Print one diagnostic with an optional location and source excerpt. */
@@ -221,6 +245,29 @@ void note(const Loc &loc, const std::string &message) {
     }
 
     report("note", loc, message);
+}
+
+void set_fixes(bool enabled) {
+    g_fixes = enabled;
+}
+
+bool fixes_enabled() {
+    return g_fixes;
+}
+
+void fix(const std::string &title, const std::vector<Edit> &edits) {
+    if (!g_fixes || edits.empty()) {
+        return;
+    }
+
+    std::string line = "fix\t" + fix_field(title);
+
+    for (const Edit &edit : edits) {
+        line += '\t' + std::to_string(edit.at.offset) + '\t' + std::to_string(edit.at.offset + edit.length) + '\t' +
+                fix_field(edit.text);
+    }
+
+    print_fix(edits.front().at, line + '\n');
 }
 
 void error_general(const std::string &message) {

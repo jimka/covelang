@@ -10,6 +10,7 @@ const { registerCheckOnSave } = require('./check');
 const { registerCompletion } = require('./completion');
 const { registerDebugSetup } = require('./debug');
 const { registerExtract } = require('./extract');
+const { registerFixes } = require('./fixes');
 const { registerFormatting } = require('./format');
 const { registerUnusedImports } = require('./imports');
 const { registerIndex } = require('./index');
@@ -30,6 +31,7 @@ function activate(context) {
     index.useSettle(settle);
     registerRename(context, index, checkNow);
     registerExtract(context);
+    registerFixes(context);
     registerFormatting(context);
     registerChangeSignature(context, index, checkNow);
     registerModuleMoves(context, index, checkNow);
