@@ -39,6 +39,27 @@ export { uint32_t, size_t, Str };
  * and `std::text::simdutf`'s conversions to UTF-8. A zero-initialized `Utf8` is the empty text. Every `Str` method
  * works on it, promoted. Like the `Str` it composes, it views bytes it does not own. `==`, `<` and the other
  * comparisons compare its bytes, with another `Utf8`, a `Str`, a `String` or a literal (spec 8.8).
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::utf8 { Utf8 };
+ *
+ * // Takes a Utf8, so no caller can pass bytes that were not checked.
+ * bool fits(Utf8 title, size_t columns) {
+ *     return utf8::count(title) <= columns;
+ * }
+ *
+ * int main() {
+ *     Utf8 title, bool ok = utf8::validate("Smörgåsbord");
+ *     assert(ok);
+ *
+ *     assert(fits(title, 11));
+ *     assert(title.starts_with("Smör"));    // Str's methods work on it
+ * }
+ * ```
  */
 struct Utf8 {
     compose Str bytes;    // the text's bytes, valid UTF-8
@@ -93,6 +114,32 @@ enum : uint32_t {
  * Cost:
  * It reads at most 4 bytes: compares of the first two that pick the sequence's length and range, then a mask test, a
  * shift and an or per later byte.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t, uint32_t };
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::utf8;
+ *
+ * Str text = "a€\xff!";    // the byte FF occurs nowhere in UTF-8
+ * int points = 0;
+ * int invalid = 0;
+ *
+ * for (Str rest = text; rest.len > 0;) {
+ *     uint32_t c, size_t n = utf8::decode(rest);
+ *
+ *     if (c == utf8::REPLACEMENT && n == 1) {
+ *         invalid++;
+ *     } else {
+ *         points++;
+ *     }
+ *
+ *     rest = rest.slice(n, rest.len);
+ * }
+ *
+ * assert(points == 3 && invalid == 1);
+ * ```
  */
 inline (uint32_t, size_t) decode(Str s) {
     const unsigned char *b = (const unsigned char *)s.data;
@@ -156,6 +203,20 @@ inline (uint32_t, size_t) decode(Str s) {
  * reads once at startup, per call of the kernel. When the flags enable AVX2 or the build defines
  * `COVE_STD_NO_RUNTIME_SIMD`, the kernel is the widest the flags enable. On AArch64, it runs Neon. Elsewhere it tests
  * ASCII in 8-byte words, 32 bytes a step. The decoder takes the rest.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::utf8;
+ *
+ * Str received = "name=Zo\xeb";    // `ë` in Latin-1, not in UTF-8
+ * utf8::Utf8 valid, bool ok = utf8::validate(received);
+ *
+ * assert(!ok);
+ * assert(valid.len == 7);    // the offset to report
+ * assert(valid == "name=Zo");
+ * ```
  */
 (Utf8, bool) validate(Str s) {
     // The leaf knows a prefix valid, by its blocks and kernel or its ASCII words, as docs/std/text.md says; the loop
@@ -196,6 +257,18 @@ inline (uint32_t, size_t) decode(Str s) {
  * defines `COVE_STD_NO_RUNTIME_SIMD`, it does so also where the processor has AVX2, at a test of its features per call,
  * which the runtime library reads once at startup. Otherwise it counts 16 bytes a step in portable vectors, then 8-byte
  * words.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::text::utf8;
+ *
+ * utf8::Utf8 name, bool ok = utf8::validate("Malmö");
+ * assert(ok);
+ *
+ * assert(name.len == 6);             // bytes
+ * assert(utf8::count(name) == 5);    // code points
+ * ```
  */
 size_t count(Utf8 text) {
     return scan::count(text.bytes);
@@ -213,6 +286,21 @@ size_t count(Utf8 text) {
  *
  * Cost:
  * At most 4 stores.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint32_t };
+ * import std::libc::assert;
+ * import std::string { Str };
+ * import std::text::utf8;
+ *
+ * uint32_t point = 0x20AC;    // what "\u20ac" in a JSON text stands for
+ * char bytes[4];
+ * Str character = { bytes, utf8::encode(point, bytes) };
+ *
+ * assert(character == "€");
+ * assert(character.len == 3);
+ * ```
  */
 inline size_t encode(uint32_t c, char *out) {
     if ((c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) {    // the surrogates, and the end of Unicode
