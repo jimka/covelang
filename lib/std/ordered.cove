@@ -342,6 +342,27 @@ impl _Head {
  * A walk over an ordered map's entries or an ordered set's keys in key order, from `iter()`, `iter_from()` or their
  * `_mut` twins; `E` is the slot's type, `const` in a read-only walk. It is valid until the next insert that adds a
  * key, `remove` or `free`. It holds a node and an index, 16 bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::ordered { OrderedSet, Iter };
+ *
+ * const int marks[] = { 70, 55, 90, 62, 81 };
+ * OrderedSet<int> sorted = {};
+ * defer sorted.free();
+ *
+ * for (size_t i = 0; i < 5; i++) {
+ *     _, ordered::Error e = sorted.insert(marks[i]);
+ *     assert(!e.failed());
+ * }
+ *
+ * Iter<const int> walk = sorted.iter_from(60);
+ * int lowest_pass = *walk.next();
+ * int next_pass = *walk.next();    // the walk remembers its place
+ * assert(lowest_pass == 62 && next_pass == 70);
+ * ```
  */
 struct Iter<E> {
     _Head *_node;    // the node of the next slot; null at the end
@@ -359,6 +380,24 @@ impl<E> Iter<E> {
      * O(1) on average, a step up or down the tree at a node's end. In a leaf it costs a compare and an add; past a
      * leaf's last entry, a step up to its parent, and after an entry of an inner node, a walk down to the leftmost leaf
      * of the next edge.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap, Entry };
+     *
+     * OrderedMap<int, char> route = {};    // the turn to take at each kilometre
+     * defer route.free();
+     * ordered::Error e = route.put(12, 'R');
+     * ordered::Error e2 = route.put(3, 'L');
+     * assert(!e.failed() && !e2.failed());
+     *
+     * auto walk = route.iter();
+     * const Entry<int, char> *first = walk.next();
+     * const Entry<int, char> *second = walk.next();
+     * const Entry<int, char> *none = walk.next();    // after the last
+     * assert(first.key == 3 && second.key == 12 && none == nullptr);
+     * ```
      */
     inline E *next() {
         _Head *h = self._node;
@@ -935,6 +974,22 @@ impl _Tree {
 /**
  * What an ordered map stores: a key and its value. The key must not be changed while the entry is in the map;
  * `iter_mut` gives it writable, to free a key that owns memory.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::ordered { OrderedMap, Entry };
+ * import std::string { Str };
+ *
+ * OrderedMap<int, Str> medals = {};    // by place
+ * defer medals.free();
+ * ordered::Error e = medals.put(2, "silver");
+ * ordered::Error e2 = medals.put(1, "gold");
+ * assert(!e.failed() && !e2.failed());
+ *
+ * const Entry<int, Str> *best = medals.first();
+ * assert(best.key == 1 && best.value == "gold");
+ * ```
  */
 struct Entry<K, V> {
     K key;      // first, so a slot's key is at its start, as in a set's slots
@@ -946,6 +1001,24 @@ struct Entry<K, V> {
  * `mem::heap`; an `OrderedMap` has one owner, since a copy shares its nodes. Keys must be in a total order: a key that
  * compares neither less, equal nor greater, as a NaN, may not be found again. It is 24 bytes on 64-bit targets, and
  * its field is private.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::ordered { OrderedMap };
+ * import std::string { Str };
+ *
+ * OrderedMap<int, Str> agenda = {};    // by hour
+ * defer agenda.free();
+ * ordered::Error e = agenda.put(14, "review");
+ * ordered::Error e2 = agenda.put(9, "standup");
+ * ordered::Error e3 = agenda.put(12, "lunch");
+ * assert(!e.failed() && !e2.failed() && !e3.failed());
+ *
+ * assert(*agenda.get(12) == "lunch");
+ * assert(agenda.first().value == "standup");        // in the order of the day, whatever came in first
+ * assert(agenda.iter_from(10).next().key == 12);    // the next one from 10 on
+ * ```
  */
 struct OrderedMap<K: ops::Ord, V> {
     _Tree _tree;    // the nodes, each slot an `Entry<K, V>`, the count and the allocator
@@ -963,6 +1036,25 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * A few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::mem;
+     * import std::mem::arena { Arena };
+     * import std::ordered { OrderedMap };
+     *
+     * Arena report, ordered::Error e = Arena::reserve(1 << 20);
+     * assert(!e.failed());
+     * defer report.release();    // gives back every node of the map too
+     *
+     * mem::Allocator from_report = report.allocator();
+     * OrderedMap<int, double> totals = OrderedMap<int, double>::make(&from_report);
+     * e = totals.put(2026, 12.5);
+     *
+     * assert(!e.failed());
+     * assert(*totals.get(2026) == 12.5);
+     * ```
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._tree = { .alloc = alloc } };
@@ -976,6 +1068,22 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * A read.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap };
+     *
+     * OrderedMap<int, int> bids = {};    // the bidder of each amount
+     * defer bids.free();
+     * ordered::Error e = bids.put(100, 1);
+     * ordered::Error e2 = bids.put(120, 2);
+     * assert(!e.failed() && !e2.failed());
+     * assert(bids.len() == 2);
+     *
+     * bids.remove(100);    // withdrawn
+     * assert(bids.len() == 1);
+     * ```
      */
     size_t len() const {
         return self._tree.len;
@@ -994,6 +1102,22 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * O(log n) nodes, each searched from the left to the first key not less than `key`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap };
+     * import std::string { Str };
+     *
+     * OrderedMap<Str, int> populations = {};    // in millions
+     * defer populations.free();
+     * ordered::Error e = populations.put("Norway", 6);
+     * assert(!e.failed());
+     *
+     * const int *norway = populations.get("Norway");
+     * assert(norway != nullptr && *norway == 6);
+     * assert(populations.get("Atlantis") == nullptr);    // iter_from would give the next country instead
+     * ```
      */
     inline const V *get(L key) const {
         Entry<K, V> *e = self._tree.find<Entry<K, V>, L>(&key, _order_form<K, L>);
@@ -1012,6 +1136,24 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * As much as `get`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap };
+     *
+     * OrderedMap<int, int> floors = {};    // the people on each floor
+     * defer floors.free();
+     * ordered::Error e = floors.put(3, 10);
+     * assert(!e.failed());
+     *
+     * int *third = floors.get_mut(3);
+     * assert(third != nullptr);
+     * *third += 2;
+     * assert(*floors.get(3) == 12);
+     *
+     * assert(floors.get_mut(4) == nullptr && floors.len() == 1);    // it adds no floor
+     * ```
      */
     inline V *get_mut(L key) {
         Entry<K, V> *e = self._tree.find<Entry<K, V>, L>(&key, _order_form<K, L>);
@@ -1035,6 +1177,27 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      * O(log n), and a node allocated for each node a split adds. It costs `get`'s work, then a move of the leaf's later
      * entries by one; when the leaf is full, a split of it and of each full node above, each allocating a node and
      * moving half of one.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap, Entry };
+     *
+     * const int grades[] = { 4, 6, 4, 5, 4 };
+     * OrderedMap<int, int> histogram = {};
+     * defer histogram.free();
+     *
+     * for (size_t i = 0; i < 5; i++) {
+     *     int *count, bool found, ordered::Error e = histogram.insert(grades[i]);
+     *     assert(!e.failed());
+     *     assert(found || *count == 0);    // a new grade starts at 0
+     *     *count += 1;
+     * }
+     *
+     * const Entry<int, int> *lowest = histogram.first();
+     * assert(lowest.key == 4 && lowest.value == 3);
+     * ```
      */
     inline (V *, bool, Error) insert(K key) {
         Entry<K, V> *e, bool found, Error err = self._tree.insert<Entry<K, V>, K>(&key);
@@ -1055,6 +1218,21 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * `insert`'s work and a store.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap };
+     *
+     * OrderedMap<int, double> rates = {};    // by the day from which each one holds
+     * defer rates.free();
+     * ordered::Error e = rates.put(20, 3.5);
+     * assert(!e.failed());
+     * e = rates.put(20, 3.25);    // a correction of the same day: the value is overwritten
+     * assert(!e.failed());
+     *
+     * assert(rates.len() == 1 && *rates.get(20) == 3.25);
+     * ```
      */
     inline Error put(K key, V value) {
         V *slot, _, Error e = self.insert(key);
@@ -1081,6 +1259,23 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      * O(log n). It costs `get`'s work, a walk down to the predecessor when `key` is in an inner node, and a move of the
      * leaf's later entries; when a node falls below its minimum, a borrow from a sibling or a merge with it, which may
      * repeat up the tree and gives a node back.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap, Entry };
+     *
+     * OrderedMap<int, char> timers = {};    // what to do, by time
+     * defer timers.free();
+     * ordered::Error e = timers.put(50, 'b');
+     * ordered::Error e2 = timers.put(20, 'a');
+     * assert(!e.failed() && !e2.failed());
+     *
+     * int earliest = timers.first().key;    // a copy of the key: remove ends the entry's address
+     * Entry<int, char> due, bool found = timers.remove(earliest);
+     * assert(found && due.value == 'a');
+     * assert(timers.first().key == 50);
+     * ```
      */
     [[discardable]] (Entry<K, V>, bool) remove(L key) {
         return self._tree.remove<Entry<K, V>, L>(&key, _order_form<K, L>);
@@ -1094,6 +1289,22 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * A walk down the left edges, O(log n).
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap };
+     * import std::string { Str };
+     *
+     * OrderedMap<double, Str> offers = {};
+     * defer offers.free();
+     * assert(offers.first() == nullptr);    // none yet
+     *
+     * ordered::Error e = offers.put(19.5, "Bob");
+     * ordered::Error e2 = offers.put(17.25, "Ada");
+     * assert(!e.failed() && !e2.failed());
+     * assert(offers.first().value == "Ada");    // the cheapest
+     * ```
      */
     inline const Entry<K, V> *first() const {
         Iter<const Entry<K, V>> it = self.iter();
@@ -1109,6 +1320,23 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * A walk down the right edges, O(log n).
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap };
+     * import std::string { Str };
+     *
+     * OrderedMap<int, Str> versions = {};
+     * defer versions.free();
+     * ordered::Error e = versions.put(3, "stable");
+     * ordered::Error e2 = versions.put(11, "beta");
+     * ordered::Error e3 = versions.put(7, "old");
+     * assert(!e.failed() && !e2.failed() && !e3.failed());
+     *
+     * int next = versions.last().key + 1;    // one past the newest
+     * assert(next == 12);
+     * ```
      */
     inline const Entry<K, V> *last() const {
         return self._tree.last<Entry<K, V>>();
@@ -1122,6 +1350,30 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * As much as `first()`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap, Entry };
+     *
+     * OrderedMap<int, int> payments = {};    // the change of an account, by day
+     * defer payments.free();
+     * ordered::Error e = payments.put(8, -60);
+     * ordered::Error e2 = payments.put(2, 100);
+     * ordered::Error e3 = payments.put(15, 30);
+     * assert(!e.failed() && !e2.failed() && !e3.failed());
+     *
+     * int balance = 0;
+     * int lowest = 0;
+     * auto walk = payments.iter();
+     *
+     * for (const Entry<int, int> *p = walk.next(); p != nullptr; p = walk.next()) {
+     *     balance += p.value;
+     *     lowest = balance < lowest ? balance : lowest;
+     * }
+     *
+     * assert(balance == 70 && lowest == 0);    // day by day, it was never overdrawn
+     * ```
      */
     inline Iter<const Entry<K, V>> iter() const {
         return self._tree.iter<Entry<K, V>, const Entry<K, V>>();
@@ -1136,6 +1388,29 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * As much as `iter()`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap, Entry };
+     * import std::string { Str };
+     *
+     * OrderedMap<Str, int> places = {};    // to be numbered by name
+     * defer places.free();
+     * ordered::Error e = places.put("Oslo", 0);
+     * ordered::Error e2 = places.put("Bergen", 0);
+     * assert(!e.failed() && !e2.failed());
+     *
+     * int number = 1;
+     * auto walk = places.iter_mut();
+     *
+     * for (Entry<Str, int> *p = walk.next(); p != nullptr; p = walk.next()) {
+     *     p.value = number;
+     *     number++;
+     * }
+     *
+     * assert(*places.get("Bergen") == 1 && *places.get("Oslo") == 2);
+     * ```
      */
     inline Iter<Entry<K, V>> iter_mut() {
         return self._tree.iter<Entry<K, V>, Entry<K, V>>();
@@ -1152,6 +1427,29 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * O(log n) to start. It costs as much as `get`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap, Entry };
+     *
+     * OrderedMap<int, int> sales = {};    // by day of the year
+     * defer sales.free();
+     *
+     * for (int day = 10; day <= 60; day += 10) {
+     *     ordered::Error e = sales.put(day, 1);
+     *     assert(!e.failed());
+     * }
+     *
+     * int february = 0;
+     * auto walk = sales.iter_from(32);    // from day 32 on, though there is no sale on that day
+     *
+     * for (const Entry<int, int> *s = walk.next(); s != nullptr && s.key < 60; s = walk.next()) {
+     *     february += s.value;
+     * }
+     *
+     * assert(february == 2);    // days 40 and 50; the loop ends the range
+     * ```
      */
     inline Iter<const Entry<K, V>> iter_from(L key) const {
         return self._tree.seek<Entry<K, V>, const Entry<K, V>, L>(&key, _order_form<K, L>);
@@ -1168,6 +1466,27 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * As much as `get`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap, Entry };
+     *
+     * OrderedMap<int, int> trains = {};    // the delay of each departure, in minutes
+     * defer trains.free();
+     * ordered::Error e = trains.put(700, 0);
+     * ordered::Error e2 = trains.put(815, 0);
+     * ordered::Error e3 = trains.put(930, 4);
+     * assert(!e.failed() && !e2.failed() && !e3.failed());
+     *
+     * auto walk = trains.iter_from_mut(800);    // the line is blocked at 8:00
+     *
+     * for (Entry<int, int> *t = walk.next(); t != nullptr; t = walk.next()) {
+     *     t.value += 10;
+     * }
+     *
+     * assert(*trains.get(700) == 0 && *trains.get(815) == 10 && *trains.get(930) == 14);
+     * ```
      */
     inline Iter<Entry<K, V>> iter_from_mut(L key) {
         return self._tree.seek<Entry<K, V>, Entry<K, V>, L>(&key, _order_form<K, L>);
@@ -1179,6 +1498,28 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
      *
      * Cost:
      * `Allocator::free` per node, then a few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap, Entry };
+     * import std::string { String };
+     *
+     * OrderedMap<int, String> notes = {};    // its values own their bytes
+     * String text, ordered::Error e = String::from("a note that is too long to be kept inline");
+     * String *note, bool found, ordered::Error e2 = notes.insert(1);
+     * assert(!e.failed() && !e2.failed() && !found);
+     * *note = text;
+     *
+     * auto walk = notes.iter_mut();
+     *
+     * for (Entry<int, String> *n = walk.next(); n != nullptr; n = walk.next()) {
+     *     n.value.free();    // free gives back the nodes only
+     * }
+     *
+     * notes.free();
+     * assert(notes.len() == 0 && notes.first() == nullptr);
+     * ```
      */
     void free() {
         self._tree.free<Entry<K, V>>();
@@ -1189,6 +1530,26 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
  * A set of `K` kept in key order, the B-tree of an `OrderedMap` with keys and no values. A zero-initialized
  * `OrderedSet` is empty and allocates from `mem::heap`; an `OrderedSet` has one owner, since a copy shares its nodes.
  * It is 24 bytes on 64-bit targets, and its field is private.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::ordered { OrderedSet };
+ * import std::string { Str };
+ *
+ * OrderedSet<Str> guests = {};
+ * defer guests.free();
+ * _, ordered::Error e = guests.insert("Cy");
+ * _, ordered::Error e2 = guests.insert("Ada");
+ * bool found, ordered::Error e3 = guests.insert("Cy");
+ * assert(!e.failed() && !e2.failed() && !e3.failed());
+ * assert(found && guests.len() == 2);    // each once
+ *
+ * auto walk = guests.iter();
+ * const Str *first = walk.next();
+ * const Str *second = walk.next();
+ * assert(*first == "Ada" && *second == "Cy");    // and by name
+ * ```
  */
 struct OrderedSet<K: ops::Ord> {
     _Tree _tree;    // the nodes, each slot a `K`, the count and the allocator
@@ -1206,6 +1567,23 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * A few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::mem;
+     * import std::ordered { OrderedSet };
+     *
+     * OrderedSet<int> none = OrderedSet<int>::make(&mem::failing);    // for a test: every growth fails
+     * _, ordered::Error e = none.insert(1);
+     * assert(e.failed());
+     * assert(none.len() == 0);
+     *
+     * OrderedSet<int> some = OrderedSet<int>::make();    // from mem::heap, as from {}
+     * defer some.free();
+     * _, e = some.insert(1);
+     * assert(!e.failed());
+     * ```
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._tree = { .alloc = alloc } };
@@ -1219,6 +1597,28 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * A read.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     *
+     * const int scores[] = { 30, 80, 10, 50, 80 };
+     * OrderedSet<int> top = {};    // the best three scores
+     * defer top.free();
+     *
+     * for (size_t i = 0; i < 5; i++) {
+     *     _, ordered::Error e = top.insert(scores[i]);
+     *     assert(!e.failed());
+     *
+     *     if (top.len() > 3) {
+     *         top.remove(*top.first());
+     *     }
+     * }
+     *
+     * assert(top.len() == 3 && *top.first() == 30);
+     * ```
      */
     size_t len() const {
         return self._tree.len;
@@ -1235,6 +1635,22 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * O(log n).
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     * import std::string { Str };
+     *
+     * OrderedSet<Str> holidays = {};
+     * defer holidays.free();
+     * _, ordered::Error e = holidays.insert("2026-12-25");
+     * _, ordered::Error e2 = holidays.insert("2027-01-01");
+     * assert(!e.failed() && !e2.failed());
+     *
+     * assert(holidays.contains("2026-12-25"));
+     * assert(!holidays.contains("2026-12-28"));    // iter_from would find the next holiday
+     * ```
      */
     inline bool contains(L key) const {
         return self._tree.find<K, L>(&key, _order_form<K, L>) != nullptr;
@@ -1253,6 +1669,28 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * O(log n), and a node allocated for each node a split adds.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     *
+     * OrderedSet<int> taken = {};    // the ports in use
+     * defer taken.free();
+     * int port = 8000;
+     * bool found, ordered::Error e = taken.insert(port);
+     * assert(!e.failed() && !found);
+     *
+     * found, e = taken.insert(port);    // a second server asks for the same one
+     *
+     * while (found && !e.failed()) {
+     *     port++;
+     *     found, e = taken.insert(port);
+     * }
+     *
+     * assert(!e.failed());
+     * assert(port == 8001 && *taken.last() == 8001);
+     * ```
      */
     inline (bool, Error) insert(K key) {
         _, bool found, Error e = self._tree.insert<K, K>(&key);
@@ -1273,6 +1711,26 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * O(log n).
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     *
+     * OrderedSet<int> free_ids = {};
+     * defer free_ids.free();
+     *
+     * for (int id = 1; id <= 3; id++) {
+     *     _, ordered::Error e = free_ids.insert(id);
+     *     assert(!e.failed());
+     * }
+     *
+     * int id, bool found = free_ids.remove(*free_ids.first());    // hands out the smallest
+     * assert(found && id == 1);
+     *
+     * id, found = free_ids.remove(1);
+     * assert(!found && id == 0);    // no longer there
+     * ```
      */
     [[discardable]] (K, bool) remove(L key) {
         return self._tree.remove<K, L>(&key, _order_form<K, L>);
@@ -1286,6 +1744,21 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * A walk down the left edges, O(log n).
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     *
+     * OrderedSet<int> deadlines = {};
+     * defer deadlines.free();
+     * assert(deadlines.first() == nullptr);
+     *
+     * _, ordered::Error e = deadlines.insert(300);
+     * _, ordered::Error e2 = deadlines.insert(120);
+     * assert(!e.failed() && !e2.failed());
+     * assert(*deadlines.first() == 120);    // the next one due
+     * ```
      */
     inline const K *first() const {
         Iter<const K> it = self.iter();
@@ -1301,6 +1774,22 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * A walk down the right edges, O(log n).
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     *
+     * OrderedSet<int> heights = {};
+     * defer heights.free();
+     * _, ordered::Error e = heights.insert(182);
+     * _, ordered::Error e2 = heights.insert(195);
+     * assert(!e.failed() && !e2.failed());
+     *
+     * int tallest = *heights.last();
+     * heights.remove(tallest);
+     * assert(tallest == 195 && *heights.last() == 182);    // the second tallest
+     * ```
      */
     inline const K *last() const {
         return self._tree.last<K>();
@@ -1314,6 +1803,31 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * As much as `first()`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     *
+     * const int used[] = { 4, 1, 2, 7 };
+     * OrderedSet<int> ids = {};
+     * defer ids.free();
+     *
+     * for (size_t i = 0; i < 4; i++) {
+     *     _, ordered::Error e = ids.insert(used[i]);
+     *     assert(!e.failed());
+     * }
+     *
+     * int gap = 1;
+     * auto walk = ids.iter();    // in order, so the first number skipped is the smallest one free
+     *
+     * for (const int *id = walk.next(); id != nullptr && *id == gap; id = walk.next()) {
+     *     gap++;
+     * }
+     *
+     * assert(gap == 3);
+     * ```
      */
     inline Iter<const K> iter() const {
         return self._tree.iter<K, const K>();
@@ -1327,6 +1841,29 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * As much as `iter()`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     * import std::string { String };
+     *
+     * OrderedSet<String> chapters = {};
+     * defer chapters.free();    // the set's own nodes, once the keys are freed
+     * String title, ordered::Error e = String::from("a chapter with a title too long to be kept inline");
+     * bool found, ordered::Error e2 = chapters.insert(title);
+     * assert(!e.failed() && !e2.failed() && !found);
+     *
+     * int freed = 0;
+     * auto walk = chapters.iter_mut();
+     *
+     * for (String *c = walk.next(); c != nullptr; c = walk.next()) {
+     *     c.free();
+     *     freed++;
+     * }
+     *
+     * assert(freed == 1);
+     * ```
      */
     inline Iter<K> iter_mut() {
         return self._tree.iter<K, K>();
@@ -1343,6 +1880,27 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * O(log n) to start.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     * import std::string { Str };
+     *
+     * const Str commands[] = { "commit", "checkout", "clone", "push" };
+     * OrderedSet<Str> known = {};
+     * defer known.free();
+     *
+     * for (size_t i = 0; i < 4; i++) {
+     *     _, ordered::Error e = known.insert(commands[i]);
+     *     assert(!e.failed());
+     * }
+     *
+     * Str typed = "cl";
+     * const Str *guess = known.iter_from(typed).next();    // the first command at or after what was typed
+     * assert(guess != nullptr && *guess == "clone");
+     * ```
      */
     inline Iter<const K> iter_from(L key) const {
         return self._tree.seek<K, const K, L>(&key, _order_form<K, L>);
@@ -1359,6 +1917,44 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * As much as `iter_from`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ops;
+     * import std::ordered { OrderedSet };
+     * import std::string { String };
+     *
+     * struct Page {
+     *     int number;
+     *     String text;    // pages below 10 are blank, and own nothing
+     * }
+     *
+     * impl ops::Ord for Page {
+     *     int compare(const Self *other) const {
+     *         return self.number - other.number;
+     *     }
+     * }
+     *
+     * int main() {
+     *     OrderedSet<Page> book = {};
+     *     defer book.free();
+     *     String text, ordered::Error e = String::from("the first page that has any text on it");
+     *     _, ordered::Error e2 = book.insert((Page){ .number = 1 });
+     *     bool found, ordered::Error e3 = book.insert((Page){ 10, text });
+     *     assert(!e.failed() && !e2.failed() && !e3.failed() && !found);
+     *
+     *     int freed = 0;
+     *     auto walk = book.iter_from_mut((Page){ .number = 10 });
+     *
+     *     for (Page *p = walk.next(); p != nullptr; p = walk.next()) {
+     *         p.text.free();
+     *         freed++;
+     *     }
+     *
+     *     assert(freed == 1);    // page 1 was passed by
+     * }
+     * ```
      */
     inline Iter<K> iter_from_mut(L key) {
         return self._tree.seek<K, K, L>(&key, _order_form<K, L>);
@@ -1370,6 +1966,24 @@ impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K> {
      *
      * Cost:
      * `Allocator::free` per node, then a few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedSet };
+     *
+     * OrderedSet<int> lines = {};
+     * _, ordered::Error e = lines.insert(12);
+     * assert(!e.failed());
+     *
+     * lines.free();
+     * assert(lines.len() == 0 && !lines.contains(12));
+     *
+     * _, e = lines.insert(40);    // usable again
+     * assert(!e.failed());
+     * assert(*lines.first() == 40);
+     * lines.free();
+     * ```
      */
     void free() {
         self._tree.free<K>();

@@ -93,6 +93,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::map",
     "std::map::group::portable",
     "std::mem",
+    "std::ordered",
     "std::os",
     "std::pool",
     "std::posix::poll",
