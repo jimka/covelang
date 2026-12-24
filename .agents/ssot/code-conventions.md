@@ -32,6 +32,10 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
     - The C names of `std::libc` and `std::posix` get examples too: "I would like a developer to have everything in front of him, instead of having to constantly go to a separate documentation source."
     - Examples run, not only compile, so that a wrong claimed result fails. Longer hovers are acceptable, so nothing is trimmed or hidden.
     - C types, constants and `errno` codes get no required example for now; something may be wanted later. Keywords, attributes and builtins (`src/lex/words.h`) get examples in hover too, in a separate plan, `plans/implemented/keyword-examples.md` ([editor-index.md](editor-index.md)).
+    - The shape of the first 92 examples is right, and longer examples are fine (at the review of the pilot, 2026-12-24).
+    - The checks of an example's layout and name cover optional examples too.
+    - The pilot's budget overruns are accepted.
+    - The remaining examples are written: "continue with the remaining examples".
 
 ## Plan choices
 
@@ -89,8 +93,18 @@ Not the user's; open to change (`plans/implemented/doc-example-section.md`):
 - `EXAMPLE_MODULES` in `gen_api.py` lists the modules whose public declarations need an example, until the chain's last plan removes it. A trait impl's function, a typedef and a doc statement that names no function may have one.
 - `Example (not run):` labels an example that is compiled only, visibly, so that the reader learns that its result was not checked. An example that runs is one test in an empty directory of its own, under AddressSanitizer and UBSan, and leaves no file behind.
 
+Not the user's; open to change (`plans/implemented/doc-examples-groundwork.md`, for the plans `doc-examples-*`):
+
+- `gen_api.py --examples` writes the examples of doc statements whose every name the default flags hide, `?` in the index, into a second project built with `-D_GNU_SOURCE`. Building every example with the flag would hide that an example needs it, and gives `strerror_r` another type.
+- `NO_EXAMPLE` in `gen_api.py` names each declaration that no example can show, with the reason; an entry that has an example is a fault.
+- A test file's label must match what `cove test` does: `Example:` with a `[[test]]`, `Example (not run):` with `[[bench]]` alone.
+- Deprecated C functions are shown: `api/examples` passes `-Wno-error=deprecated-declarations`.
+- `api/examples` stays one check, with the memory class `examples`; smaller projects would need less memory, at the price of a batch size to maintain.
+- A comment in an example says what an `assert` tests, what its sources promise, or what a value or the example's own code stands for; the plan's author and its audit each read every one.
+
 ## Known gaps
 
+- `std::posix::stat::getumask` and `std::posix::in::bindresvport6` have no example: glibc declares them and defines neither, so a program that calls one does not link (glibc 2.39, 2026-12-24).
 - Hover on a name declared in a target file shows that file's comment, without an example: only the base file's public names, which the API page lists, need one (2026-12-24).
 
 ## Open questions
