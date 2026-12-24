@@ -142,6 +142,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::text::utf8",
     "std::text::utf8::scan::portable",
     "std::thread",
+    "std::time",
 )
 # The declarations that no example can show, each as `<module>::<heading>`, and why.
 NO_EXAMPLE: dict[str, str] = {

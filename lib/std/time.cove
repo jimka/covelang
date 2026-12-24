@@ -78,6 +78,19 @@ static constexpr int64_t SHIFT_SECONDS = (int64_t)SHIFT_DAYS * SECONDS_PER_DAY;
  * A reading of the monotonic clock, which never steps back and, on Linux, does not count time suspended. The clock's
  * start is unspecified, the boot on Linux, so a reading means nothing in another process or after a reboot. The zero
  * value, `{}`, is the clock's start, before every reading.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::time;
+ *
+ * time::Instant frame = time::Instant::now();
+ * time::sleep(time::MILLISECOND);    // the work on a frame
+ * time::Instant next = time::Instant::now();
+ *
+ * time::Duration taken = next.since(frame);
+ * assert(taken >= time::MILLISECOND);
+ * ```
  */
 struct Instant {
     int64_t _ns;    // nanoseconds since the clock's start
@@ -93,6 +106,21 @@ impl Instant {
      * Cost:
      * One `clock_gettime` call, which Linux usually answers in user space through the vDSO, without a system call; the
      * C library and the kernel decide its cost. Then a multiply and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::Instant start = time::Instant::now();    // not Time::now, which steps when the clock is set
+     * int tries = 0;
+     *
+     * do {
+     *     tries++;    // at least one try, then as many as 2 ms allow
+     * } while (time::Instant::now().since(start) < 2 * time::MILLISECOND);
+     *
+     * assert(tries >= 1);
+     * ```
      */
     static inline Instant now() {
         struct timespec t = {};
@@ -114,6 +142,23 @@ impl Instant {
      *
      * Cost:
      * A subtraction.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::Instant opened = time::Instant::now();
+     * time::sleep(time::MILLISECOND);
+     * time::Instant parsed = time::Instant::now();
+     * time::sleep(time::MILLISECOND);
+     * time::Instant done = time::Instant::now();
+     *
+     * time::Duration parse = parsed.since(opened);    // two parts from three readings
+     * time::Duration build = done.since(parsed);
+     * assert(parse + build == done.since(opened));
+     * assert(opened.since(done) < 0);    // the later one as the argument
+     * ```
      */
     inline Duration since(Instant earlier) const {
         return self._ns - earlier._ns;
@@ -127,6 +172,20 @@ impl Instant {
      *
      * Cost:
      * What `now` costs, then a subtraction.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::Instant start = time::Instant::now();
+     * time::sleep(3 * time::MILLISECOND);    // the work to time
+     *
+     * time::Duration taken = start.elapsed();
+     * assert(taken >= 3 * time::MILLISECOND);
+     * io::printf("took %.1f ms\n", (double)taken / time::MILLISECOND);
+     * ```
      */
     inline Duration elapsed() const {
         return Instant::now().since(*self);
@@ -142,6 +201,22 @@ impl Instant {
  * Cost:
  * One `nanosleep` system call, and one more after each signal handler that interrupts it; none for zero or less. The
  * kernel decides how long past `duration` the thread wakes.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::time;
+ *
+ * time::Instant start = time::Instant::now();
+ * time::Duration pause = time::MILLISECOND;
+ *
+ * for (int attempt = 0; attempt < 3; attempt++) {    // waits 1, 2 and 4 ms
+ *     time::sleep(pause);
+ *     pause *= 2;
+ * }
+ *
+ * assert(start.elapsed() >= 7 * time::MILLISECOND);
+ * ```
  */
 void sleep(Duration duration) {
     if (duration <= 0) {
@@ -159,6 +234,19 @@ void sleep(Duration duration) {
  * A reading of the wall clock: Unix time in nanoseconds, counted from 1970-01-01T00:00:00Z without leap seconds. It
  * spans 1677-09-21T00:12:43.145224192Z to 2262-04-11T23:47:16.854775807Z. The clock steps when the system's time is
  * set, so measure a duration with `Instant`. The zero value, `{}`, is 1970-01-01T00:00:00Z.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::time;
+ *
+ * time::Time created = time::Time::from_unix(1700000000 * time::SECOND);
+ * time::Time expires = time::Time::from_unix(created.unix() + 3600 * time::SECOND);    // an hour later
+ *
+ * time::DateTime shown = time::DateTime::from(expires);
+ * assert(shown.year == 2023 && shown.month == 11 && shown.day == 14);
+ * assert(shown.hour == 23 && shown.minute == 13);
+ * ```
  */
 struct Time {
     int64_t _ns;    // nanoseconds since 1970-01-01T00:00:00Z, leap seconds not counted
@@ -169,6 +257,19 @@ struct Time {
  * Each field has the range its comment gives, and the day exists in its month; `Time::from` lists what breaks the rule.
  * A `DateTime` is built by `DateTime::from`, `DateTime::parse` or a designated initializer. The zero value, `{}`, is
  * no valid date, since its month and day are 0.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::time;
+ *
+ * time::DateTime meeting = { .year = 2024, .month = 2, .day = 29, .hour = 9, .offset = 3600 };    // at +01:00
+ * time::Time when, time::Error e = time::Time::from(meeting);
+ * assert(!e.failed());
+ *
+ * time::DateTime utc = time::DateTime::from(when);
+ * assert(utc.day == 29 && utc.hour == 8);    // the same moment
+ * ```
  */
 struct DateTime {
     int32_t year;          // 0 to 9999
@@ -496,6 +597,19 @@ impl DateTime {
      * Divisions and remainders by constants only, done as multiplies, and about ten multiplies, shifts and adds for the
      * date; no libc call, lock or branch.
      *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::Time midnight = time::Time::from_unix(0);
+     * time::DateTime utc = time::DateTime::from(midnight);
+     * time::DateTime new_york = time::DateTime::from(midnight, -5 * 3600);
+     *
+     * assert(utc.year == 1970 && utc.month == 1 && utc.day == 1 && utc.hour == 0);
+     * assert(new_york.year == 1969 && new_york.month == 12 && new_york.day == 31 && new_york.hour == 19);
+     * ```
+     *
      * See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
      * Software: Practice and Experience 53 (2023); https://arxiv.org/abs/2102.06959.
      */
@@ -528,6 +642,21 @@ impl DateTime {
      *
      * Cost:
      * One pass over `text`: a compare, a multiply and an add per digit; no allocation, locale or libc call.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::DateTime logged, time::Error e = time::DateTime::parse("2024-02-29T18:30:00.25+01:00");
+     * assert(!e.failed());
+     * assert(logged.hour == 18 && logged.nanosecond == 250000000);    // the fields as written,
+     * assert(logged.offset == 3600);                                  // with their offset
+     *
+     * _, e = time::DateTime::parse("2023-02-29T18:30:00Z");    // no leap year
+     * assert(e.code == error::INVALID_TIME && e.domain == error::STD);
+     * ```
      */
     static (DateTime, Error) parse(Str text) {
         const char *p = text.data;
@@ -587,6 +716,20 @@ impl DateTime {
      * Cost:
      * Per digit, a division by 10, done as a multiply, and a store; at most nine compares for the fraction's trailing
      * zeros; no allocation, locale or libc call.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::DateTime start = { .year = 2024, .month = 7, .day = 1, .hour = 8, .offset = 7200 };
+     * start.nanosecond = 500 * time::MILLISECOND;
+     * char text[time::BUFFER_SIZE];    // room for any DateTime
+     * time::size_t n = start.format(text);
+     *
+     * time::Str stamp = { text, n };
+     * assert(stamp == "2024-07-01T08:00:00.5+02:00");
+     * ```
      */
     size_t format(char *out) const {
         assert(is_valid(self));    // debug builds only
@@ -629,6 +772,18 @@ impl DateTime {
      *
      * Cost:
      * A handful of multiplies, shifts and adds for the day's number, and a remainder by 7, done as a multiply.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::DateTime day = { .year = 2024, .month = 2, .day = 29 };    // midnight UTC will do
+     * assert(day.weekday() == 4);                                      // a Thursday
+     *
+     * bool weekend = day.weekday() >= 6;    // Saturday is 6 and Sunday 7
+     * assert(!weekend);
+     * ```
      */
     int32_t weekday() const {
         assert(is_valid(self));    // debug builds only
@@ -648,6 +803,19 @@ impl Time {
      * Cost:
      * One `clock_gettime` call, which Linux usually answers in user space through the vDSO, without a system call; the
      * C library and the kernel decide its cost. Then a multiply and an add.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::time;
+     *
+     * time::Time now = time::Time::now();    // the moment to write into a log, not to measure with
+     * time::DateTime utc = time::DateTime::from(now);
+     *
+     * char stamp[time::BUFFER_SIZE];
+     * time::size_t n = utc.format(stamp);
+     * io::printf("%.*s server started\n", (int)n, stamp);
+     * ```
      */
     static inline Time now() {
         struct timespec t = {};
@@ -669,6 +837,18 @@ impl Time {
      *
      * Cost:
      * None: the value is the field.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * long long modified = 951827696;    // whole seconds, such as a file's st_mtime
+     * time::Time t = time::Time::from_unix(modified * time::SECOND);
+     *
+     * time::DateTime utc = time::DateTime::from(t);
+     * assert(utc.year == 2000 && utc.month == 2 && utc.day == 29);
+     * ```
      */
     static inline Time from_unix(Duration since_epoch) {
         return (Time){ since_epoch };
@@ -682,6 +862,20 @@ impl Time {
      *
      * Cost:
      * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::Time sent, time::Error e = time::Time::from((time::DateTime){ .year = 2024, .month = 3, .day = 1 });
+     * time::Time read, time::Error e2 = time::Time::from((time::DateTime){ .year = 2024, .month = 3, .day = 4 });
+     * assert(!e.failed() && !e2.failed());
+     *
+     * time::Duration waited = read.unix() - sent.unix();
+     * assert(waited / (3600 * time::SECOND) == 72);        // hours
+     * assert(sent.unix() / time::SECOND == 1709251200);    // for a protocol that takes Unix seconds
+     * ```
      */
     inline Duration unix() const {
         return self._ns;
@@ -704,6 +898,22 @@ impl Time {
      * Cost:
      * The fields' compares, a handful of multiplies, shifts and adds for the day's number, one 64×64→128-bit multiply
      * and three compares; no libc call.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::DateTime form = { .year = 2025, .month = 4, .day = 30, .hour = 12 };    // fields a user chose
+     * time::Time due, time::Error e = time::Time::from(form);
+     * assert(!e.failed());
+     * assert(due.unix() / time::SECOND == 1746014400);
+     *
+     * form.day = 31;    // April has 30 days
+     * due, e = time::Time::from(form);
+     * assert(e.code == error::INVALID_TIME && e.domain == error::STD);
+     * ```
      *
      * See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
      * Software: Practice and Experience 53 (2023); https://arxiv.org/abs/2102.06959.
@@ -734,6 +944,19 @@ impl Time {
      * Cost:
      * One `localtime_r` call, whose cost the C library decides: glibc takes a lock and searches the zone's
      * transitions, and reads the zone file at the first call.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::time;
+     *
+     * time::Time t = time::Time::from_unix(1700000000 * time::SECOND);
+     * time::DateTime local = time::DateTime::from(t, t.local_offset());    // for a clock on the user's screen
+     *
+     * time::Time back, time::Error e = time::Time::from(local);
+     * assert(!e.failed());
+     * assert(back.unix() == t.unix());    // the same moment, whatever the zone
+     * ```
      */
     int32_t local_offset() const {
         int64_t seconds, _ = whole_seconds(self._ns);
