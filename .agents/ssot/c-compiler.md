@@ -33,3 +33,7 @@ Not the user's; open to change (`plans/implemented/clang-only.md`).
 - That `[[exact]]` rule takes any constant whose type Cove cannot tell, and any macro whose expansion references a constant of such an enum (`CName::references`), not only an alias: `#define LOW_PLUS (C_LOW + 1)` cannot tell, as Cove's `C_LOW + 1` cannot, and so does `#define LOW_INT ((int)C_LOW)`, where Cove's `(int)C_LOW` is judged by its value.
 - The macro is a flag, not a `#define` in the generated C (plan `default-source`): a flag comes before any `-include` and any header, and a later `-U_DEFAULT_SOURCE` removes it; generated C compiled by hand needs `-D_DEFAULT_SOURCE` beside `-std=c2x`. `std::posix::io` was removed, its three names coming from `stdio.h`.
 - `llvm-objdump` of the same installation, found beside clang, reads release programs for the `[[cpu]]` gain warning (plan `cpu-gain-warning`); the runtime image installs `llvm-20` for it.
+
+## Known gaps
+
+- `ctermid(p) == p` is false in an optimized build, on x86-64 with clang 20.1.2 (2026-12-24), where the C library returns `p`: LLVM's table of library functions marks the argument of `ctermid` `nocapture`, which says that the function does not return it, and the optimizer folds the comparison. A debug build answers true. Use the buffer that was passed, as the example of `ctermid` in `std::libc::io` does.
