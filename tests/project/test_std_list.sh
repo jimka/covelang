@@ -29,10 +29,10 @@ done
 grep -q '^\[\[gnu::noinline\]\] struct std__list___grow__ret std__list___grow(' c/std__list.c
 
 # at(len()) is caught by an assert, which NDEBUG removes. The program imports only std::list, which passes on size_t.
-for case in 'List<int>:262' 'SmallList<int, Cap8>:747'; do
+for case in 'List<int>:impl<T> List<' 'SmallList<int, Cap8>:impl<T, C> SmallList<'; do
     container=${case%:*}
-    line=${case##*:}
+    past_end=$(at_fails "${case##*:}")
     printf 'import std::list { List, SmallList, Cap8 };\n\nint main() {\n    %s v = {};\n\n    if (v.reserve(8).failed()) {\n        return 1;\n    }\n\n    list::size_t past = v.len();\n    (void)v.at(past);\n    v.free();\n\n    return 0;\n}\n' "$container" >past.cove
-    fails "/std/list.cove:$line: at: assertion failed: i < self._len" "$COVE" run past.cove
+    fails "$past_end" "$COVE" run past.cove
     "$COVE" run --cflag -DNDEBUG past.cove
 done
