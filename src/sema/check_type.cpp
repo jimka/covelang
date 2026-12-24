@@ -311,6 +311,10 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
                            (other ? ": it implements '" + bound.sym->name + spelled_args(*implemented) + "'" : "") +
                            (is_float_trait(*bound.sym) ? ": only 'float' and 'double', unqualified, satisfy it" : "") +
                            (_impls.cut_off.empty() ? "" : ": " + _impls.cut_off) + " (spec 8.7)");
+
+            if (_impls.cut_off.empty() && functions_of(_impls, args[i]).implemented(*bound.sym) == nullptr) {
+                offer_impl(_program, *_module, loc, args[i], *bound.sym, required);
+            }
         }
     }
 }

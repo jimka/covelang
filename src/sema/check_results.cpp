@@ -158,6 +158,14 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
 void Checker::check_destructuring_declaration(Stmt *stmt) {
     Expr *call = strip_parens(stmt->expr);
     int misplaced_before = _misplaced_calls;
+
+    // Before the call, so that the fix that creates its function knows them.
+    for (DeclGroup *element : stmt->elements) {
+        if (element != nullptr) {
+            element->decls.front()->sem = decl_type(element->decls.front());
+        }
+    }
+
     const SemType *type = check_expr_allowing(stmt->expr, call->kind == ExprKind::Call ? call : nullptr);
 
     // A misplaced multi-value call inside the value was already reported; a second error would repeat it.
@@ -176,8 +184,7 @@ void Checker::check_destructuring_declaration(Stmt *stmt) {
 
     for (size_t i = 0; i < stmt->elements.size() && i < type->results.size(); i++) {
         if (stmt->elements[i] != nullptr) {
-            Decl *element = stmt->elements[i]->decls.front();
-            element->sem = decl_type(element);
+            const Decl *element = stmt->elements[i]->decls.front();
             convert_destructured(element->sem, type->results[i], element->name.loc);
         }
     }

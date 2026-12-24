@@ -100,6 +100,10 @@ Not the user's; open to change (`plans/implemented/keyword-examples.md`, 2026-12
 
 From the unimported-names plan (`plans/implemented/unimported-names.md`, 2026-12-24), not the user's and open to change: `cove check --names FILE` prints the names of all modules an import could name in the index's own `module`, `export`, `cdecl`, `doc` and `span` lines, with `unread` and `reach` lines of its own, so an editor holds no rule about imports.
 
+## Plan choices of code-rewrites
+
+Not the user's; open to change (`plans/implemented/code-rewrites.md`, 2026-12-24): an edit that needs no diagnostic is a `rewrite` line of the index, five fields: the file, the bytes where it is offered, and a `fix` line's title and edits, escaped once more to stay one field. The lines follow their module's `skip` lines, and the only kind is `Add the missing cases` of a `switch` over a Cove enum. The names passed to a function that nothing declares have `use` lines, as binding them needs no answer about the function.
+
 ## Known gaps
 
 - `[[unsequenced]]` and `[[reproducible]]` have no example (`NO_EXAMPLE` in `src/lex/words.h`): C23 puts them after the parameter list, where Cove's parser reports an error ([parsing.md](parsing.md)), and clang 20 ignores both with a warning, wherever they stand (plan `keyword-examples`, 2026-12-24).

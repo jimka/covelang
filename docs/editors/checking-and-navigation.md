@@ -34,8 +34,28 @@ Where Cove knows the correction of an error or warning, Ctrl+. on it offers the 
 | an item of a brace list `needs braces of its own` | `Add the braces` | each brace, leaving comments and line breaks as they are |
 | `result of 'f()' is unused` | `Cast to (void)`, when the call is the whole statement | `(void)` before the statement |
 | `impl of trait 'Area' for 'P' is missing 'area'` | `Add the missing functions of 'Area'` | every missing function as the trait declares it, with the names and imports this file needs and `__builtin_trap();` as its body, which stops the program if it is called before you write it |
+| `'struct P' does not satisfy the bound 'Show'` or `does not implement trait 'Show'`, when no impl exists | `Implement 'Show' for 'P'` | an impl with every function of the trait, written the same way |
+| `'helper' is not declared` or `has no member named 'grow'`, at a call | `Create the function 'helper'` or `Create the method 'grow'`, the last fix of the list | a function that fits the call, with `__builtin_trap();` as its body |
 
 An import goes above the file's last import. In a file without imports, it goes above the first declaration and the comment directly on it. If another import of the file has taken the module's name, the added one binds the last two segments of its path, as in `import std::libc::io as libc_io { fprintf };`; if that name is taken too, or the path has one segment, there is no fix. There is none either for functions whose trait uses a type the fix cannot write in your file, such as a pointer as the trait's type argument.
+
+### Implementing a trait and creating a function
+
+`Implement 'Show' for 'P'` writes the impl above the declaration that holds the error, and above its doc comment. It is offered for a struct where an impl may stand in your file: the struct or the trait is declared there, or the struct comes from a C header.
+
+`Create the function 'helper'` writes the function above the one that calls it. For `helper(p, 1.5f)` in a function with a parameter `P *p`:
+
+```cove
+static void helper(P *p, float value) {
+    __builtin_trap();
+}
+```
+
+Each parameter has the type of its argument, and the name of the variable, field or method there, with a number after it if the file declares that name already. The return type is what the call's place needs: `void` for a whole statement, the variable's type in `int n = helper(p);`, `bool` in a condition, and the parameter's or the function's type in `f(helper(p))` and `return helper(p);`. The function is `static`, except where the caller is an exported generic or `inline` function, which other modules get a copy of. `Create the method 'grow'` writes a method at the end of the first impl of the struct in your file, or makes an impl for it.
+
+The impl is not offered if a function of the trait has the name of a field of the struct, which no method may have.
+
+The function is not offered where Cove cannot tell a type, as in `auto k = helper(1);`, `helper(1) + 2`, `helper(nullptr)`, `a, b = helper();` or in a generic function whose type parameter the call uses. Nor is it for `static bool on = helper(1);` or a `constexpr` variable, whose initializers can call nothing. There is no function for a name of the ISO C library, such as `strlen`, which needs an import, and no method for a struct that another module declares.
 
 ### Names that are not imported
 

@@ -248,25 +248,27 @@ std::string escaped_field(const std::string &text) {
     std::string field;
 
     for (char c : text) {
-        field += c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\t' ? "\\t" : std::string(1, c);
+        field += c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\t' ? "\\t" : std::string_view(&c, 1);
     }
 
     return field;
 }
 
-void fix(const std::string &title, const std::vector<Edit> &edits) {
-    if (!g_fixes || edits.empty()) {
-        return;
-    }
-
-    std::string line = "fix\t" + escaped_field(title);
+std::string fix_fields(const std::string &title, const std::vector<Edit> &edits) {
+    std::string line = escaped_field(title);
 
     for (const Edit &edit : edits) {
         line += '\t' + std::to_string(edit.at.offset) + '\t' + std::to_string(edit.at.offset + edit.length) + '\t' +
                 escaped_field(edit.text);
     }
 
-    print_fix(edits.front().at, line + '\n');
+    return line;
+}
+
+void fix(const std::string &title, const std::vector<Edit> &edits) {
+    if (g_fixes && !edits.empty()) {
+        print_fix(edits.front().at, "fix\t" + fix_fields(title, edits) + '\n');
+    }
 }
 
 void error_general(const std::string &message) {

@@ -20,6 +20,7 @@
 #include "lex/words.h"
 #include "modules/module_graph.h"
 #include "sema/collect.h"
+#include "sema/fixes.h"
 #include "sema/impls.h"
 #include "sema/lookup.h"
 #include "sema/names.h"
@@ -2572,11 +2573,13 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
         out << "header\t" << header << '\n';
     }
 
-    // Each run of lines the build skips (spec 2.4), whose words rename offers as edits to confirm.
+    // Each run of lines the build skips (spec 2.4), whose words rename offers as edits to confirm, and each rewrite.
     for (const auto &module : program.modules) {
         for (const auto &[first, last] : module->skipped) {
             out << "skip\t" << module->file->path << '\t' << first << '\t' << last << '\n';
         }
+
+        write_rewrites(program, *module, out);
     }
 
     // Each module an import could name, so that an editor completes import paths (spec 2.6).

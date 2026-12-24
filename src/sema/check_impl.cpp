@@ -89,12 +89,6 @@ const SemType *operator_struct(const SemType *left, const SemType *right) {
     return is_struct(left) ? left : is_struct(right) ? right : nullptr;
 }
 
-namespace {
-
-/**
- * The qualifiers of the object `expr` designates, with those of each object it is a member, element or column of,
- * which C gives the member or element too (C23 6.5.3.4, 6.7.4); the object a pointer points to is its pointee.
- */
 uint8_t object_quals(const Expr *expr) {
     expr = strip_parens(expr);
     bool through_array = expr->kind == ExprKind::Index || (expr->kind == ExprKind::Unary && expr->op == "*");
@@ -108,7 +102,11 @@ uint8_t object_quals(const Expr *expr) {
     }
 
     if (expr->kind != ExprKind::Member) {
-        return expr->sem->quals;
+        // A variable's type leaves out the `const` of `constexpr` and of `const auto`.
+        const Decl *decl = expr->name.sym != nullptr ? expr->name.sym->decl : expr->name.local.decl;
+        bool constant = decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
+
+        return expr->sem->quals | (constant ? QUAL_CONST : decl != nullptr ? decl->type->quals : 0);
     }
 
     if (expr->op == "." && expr->auto_derefs == 0) {
@@ -123,6 +121,8 @@ uint8_t object_quals(const Expr *expr) {
 
     return expr->sem->quals | object->quals;
 }
+
+namespace {
 
 /** How `x` in `x.m()` is passed as `self` (spec 3.4 step 6, 4.1 rule 4). */
 ReceiverKind receiver_kind(const Expr *member) {
@@ -479,15 +479,18 @@ bool Checker::same_bounds(const Decl &declared, const Decl &defined, const Subst
  */
 const SemType *Checker::member_call_type(Expr *call) {
     Expr *member = call->lhs;
+    check_unread(member->lhs);
+
+    // Before the member, so that the fix that creates it knows their types.
+    for (Expr *arg : call->args) {
+        check_expr(arg);
+    }
+
     // A call made bound to its function, a comparison's view (spec 8.8), looks up no name.
     MemberLookup found = call->method == nullptr ? find_member(member, true)
                                                  : MemberLookup{.outcome = MemberLookup::Outcome::Method,
                                                                 .function = call->method,
                                                                 .owner = _types.without_quals(member->lhs->sem)};
-
-    for (Expr *arg : call->args) {
-        check_expr(arg);
-    }
 
     bool method = found.outcome == MemberLookup::Outcome::Method || found.outcome == MemberLookup::Outcome::Bound;
 
@@ -803,6 +806,10 @@ void Checker::report_missing_trait_impl(const Expr *call, const SemType *type, c
     error_out_of_scope(*_module, first->loc,
                        "'" + describe_type(type) + "' does not implement trait '" + trait.name + "'",
                        call->lhs->name.segments.back().name, impl != nullptr ? impl->module : nullptr);
+
+    if (impl == nullptr && trait.trait_def->type_params.empty()) {
+        offer_impl(_program, *_module, first->loc, _types.without_quals(type), trait, {});
+    }
 }
 
 /**

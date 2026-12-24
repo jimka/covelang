@@ -426,4 +426,4 @@ function readLines(file) {
 }
 
 module.exports = { registerCheckOnSave, checkTarget, targetsOf, keyOf, parseDiagnostics, readLines, checkWith,
-    CHECK_DELAY_MS, unescaped };
+    CHECK_DELAY_MS, unescaped, parseFix };
