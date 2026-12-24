@@ -876,7 +876,9 @@ std::string why_unread(const Program &program, const std::string &file) {
         segments.push_back(part.string());
     }
 
-    return path_problem(segments);
+    std::string problem = path_problem(segments);
+
+    return problem.empty() ? "no module of this run is in it" : problem;
 }
 
 std::map<std::string, Importable> importable_modules(const Program &program) {

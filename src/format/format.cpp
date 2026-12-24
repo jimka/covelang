@@ -746,9 +746,7 @@ bool format_program(const Program &program, const FormatRequest &request) {
 
     // A file no module of the run is in, such as another target's target file, is not read (spec 2.7).
     auto unread = [&](const std::string &path) {
-        std::string why = why_unread(program, path);
-
-        return "'" + path + "' is not formatted: " + (why.empty() ? "no module of this run is in it" : why);
+        return "'" + path + "' is not formatted: " + why_unread(program, path);
     };
     auto read = [&](const std::string &path) {
         std::error_code error;

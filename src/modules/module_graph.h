@@ -78,8 +78,8 @@ std::set<std::string> files_read(const Program &program);
 
 /**
  * Why no module of `program` is in `file`, a file of the run: that its module's file is another, as for another
- * target's target file, that it is outside the source root or no `.cove` file, or why its path cannot name a module;
- * "" for none of these.
+ * target's target file, that it is outside the source root or no `.cove` file, why its path cannot name a module, or
+ * only that no module is in it.
  */
 std::string why_unread(const Program &program, const std::string &file);
 

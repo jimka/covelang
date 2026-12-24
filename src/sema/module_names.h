@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <map>
+#include <ostream>
 #include <set>
 #include <span>
 #include <string>
@@ -72,6 +73,14 @@ public:
      * for none. A module whose text does not tell its names is given by the first such note only.
      */
     std::string unread_note(const std::string &name, bool in_test_file);
+
+    /**
+     * For `cove check --names`: write lines() to `out`, then for each module of theirs a `reach` line, how `file` comes
+     * to write a name of the module (docs/build/editor-index.md, Names), but for one it has no way to.
+     *
+     * @returns false after reporting that no module of the check's program is in `file`.
+     */
+    bool write(const std::string &file, std::ostream &out);
 
 private:
     /** A line's fields, the first its kind, as views of `_lines`. */

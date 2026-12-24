@@ -271,6 +271,33 @@ std::string ModuleNames::unread_note(const std::string &name, bool in_test_file)
     return text;
 }
 
+bool ModuleNames::write(const std::string &file, std::ostream &out) {
+    std::error_code error;
+    auto asking = std::ranges::find_if(_program.modules, [&](const auto &module) {
+        return std::filesystem::equivalent(module->file->path, file, error);
+    });
+
+    if (asking == _program.modules.end()) {
+        error_general("cannot tell how '" + file + "' reaches the modules' names: " + why_unread(_program, file));
+
+        return false;
+    }
+
+    out << lines();
+
+    for (const auto &[path, name] : std::map(_names.begin(), _names.end())) {
+        std::optional<NameReach> reach = reach_name(**asking, std::string(name), "*");
+
+        if (reach && ((*asking)->is_test_module || !_modules.at(std::string(name)).test_file)) {
+            Edit edit = reach->edits.empty() ? Edit{} : reach->edits[0];
+            out << "reach\t" << path << '\t' << reach->qualifier << '\t' << edit.at.offset << '\t'
+                << escaped_field(edit.text) << '\n';
+        }
+    }
+
+    return true;
+}
+
 /** The lines of `modules`, sorted paths: the kept ones, while every stamp is the same, else read now and kept. */
 std::string ModuleNames::read(const std::vector<std::string> &modules) {
     if (modules.empty()) {

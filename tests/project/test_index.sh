@@ -2833,6 +2833,7 @@ mkdir -p fixes/x fixes/lib
 cat >fixes/fixes.py <<'PY'
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -3006,7 +3007,8 @@ for before, after in [
         ("import std::types;\n", "import low;\nexport low;\n\ntypes::size_t n = 1;\n\n")]:
     row(before + after + MAIN, NO_IO, *IO, expect={IO[0]: before + "import std::io;\n"})
 
-# A name taken by another module's import, beside which the added one binds the last two segments, and a module of a COVE_PATH directory, which is not the user's to edit.
+# A name taken by another module's import, beside which the added one binds the last two segments, and a module of a
+# COVE_PATH directory, which is not the user's to edit.
 with open("x/io.cove", "w") as out:
     out.write("int other() {\n    return 1;\n}\n")
 
@@ -3158,7 +3160,7 @@ def notes(text, *options, **env):
 
 def names(*options, **env):
     """The lines of `cove check --names main.cove`, as lists of fields."""
-    run = subprocess.run([COVE, "check", "--names", *options, "main.cove"], capture_output=True, text=True,
+    run = subprocess.run([COVE, "check", "--names", "main.cove", *options, "main.cove"], capture_output=True, text=True,
                          env={**os.environ, **env})
     assert run.returncode == 0 and not run.stderr, run.stderr
 
@@ -3194,6 +3196,8 @@ write("shapes.cove", "// totl\nint f() {\n    int totl = 1;\n\n    return totl;\
 told(BODY % TOTL)
 write("shapes.cove", BROKEN)
 told(BODY % (TOTL + "\n    " + AREA_OF), MAY % "totl" + WHY, MAY % "surface" + WHY)
+unread = [line for line in names() if line[0] == "unread" and line[1] == "shapes"]
+assert len(unread) == 1 and unread[0][2:4] == ["shapes.cove", "surface totl"] and unread[0][4].startswith(WHY), unread
 write("shapes2.cove", BROKEN)
 found, = notes(BODY % TOTL)
 assert found.endswith("; 1 more such module, see 'cove check --names'"), found
@@ -3213,6 +3217,29 @@ found, = notes(BODY % UTF16, **NOPKG)
 assert found.startswith("'to_utf16_length' may be declared in module 'std::text::simdutf', which Cove cannot read: "
                         "cannot get the flags of package 'simdutf' "), found
 assert ";" not in found, found
+raw, = [line for line in names(**NOPKG) if line[0] == "unread" and line[1] == "std::text::simdutf::raw"]
+assert raw[3] == "" and raw[4].startswith("cannot get the flags of package 'simdutf' "), raw
+
+# An installed package, a small one of this test's own, whose header a module passes on whole.
+os.mkdir("pkg")
+write("pkg/simdutf_c.h", "int simdutf_of_this_test(void);\n")
+write("pkg/simdutf.pc", f"Name: simdutf\nDescription: a test's\nVersion: 99\nCflags: -I{os.path.abspath('pkg')}\n")
+RAW = "std::text::simdutf::raw"
+if shutil.which("pkg-config"):
+    found, = notes(BODY % "simdutf_of_this_test();", PKG_CONFIG_PATH="pkg", PKG_CONFIG="pkg-config")
+    assert f"is declared in module '{RAW}', which" in found, found
+
+# What `cove check --names FILE` says of how FILE writes a name of a module: with an import added, its list extended,
+# by the module's name, or not at all for a module whose names it has already.
+write("main.cove", "import std::io { File };\nimport std::fs;\nimport std::list { * };\n\n" + BODY % ";")
+printed = names()
+declares = {line[1]: line[2] for line in printed if line[0] == "module"}
+reaches = {declares[line[1]]: line[2:] for line in printed if line[0] == "reach"}
+assert reaches["std::io"] == ["", "21", ", *"] and reaches["std::fs"] == ["fs::", "0", ""], reaches
+assert reaches["std::os"] == ["", "41", "import std::os { * };\\n"], reaches["std::os"]
+assert "std::list" in declares.values() and "std::list" not in reaches and "main" not in reaches
+run = subprocess.run([COVE, "check", "--names", "absent.cove", "main.cove"], capture_output=True, text=True)
+assert run.returncode == 1 and not run.stdout and "'absent.cove'" in run.stderr, run
 
 # A module file added, changed, changed in the editor alone and removed, and a kept list that is read as it is.
 TRIPLE = "(void)triple(1);"
@@ -3238,5 +3265,73 @@ assert "'triple' is declared in module 'added'" in run.stderr, run.stderr
 told(BODY % TRIPLE)
 os.remove("added.cove")
 told(BODY % "(void)quadruple(1);")
+
+# C headers found elsewhere than when the list was kept: an inner header, by each way to name a directory.
+os.makedirs("first")
+os.makedirs("second")
+write("second/outer.h", '#include <_inner.h>\n')
+write("second/_inner.h", "int inner_two(void);\n")
+write("wrapped.cove", 'import c "outer.h";\n\nexport c "outer.h";\n')
+INNER = [f"'inner_{n}' is declared in module 'wrapped', which this file does not import (spec 2.5)" for n in ("one", "two")]
+for flags, env in ((["-Ifirst", "-Isecond"], {}), (["-I", "first", "-I", "second"], {}), ([], {"CPATH": "first:second"})):
+    options = [part for flag in flags for part in ("--cflag", flag)]
+    assert notes(BODY % "inner_two();", *options, **env) == [INNER[1]], flags
+    write("first/_inner.h", "int inner_one(void);\n")
+    assert notes(BODY % "inner_one();", *options, **env) == [INNER[0]], flags
+    os.remove("first/_inner.h")
+    assert notes(BODY % "inner_two();", *options, **env) == [INNER[1]], flags
+
+# A header made later for a test whose name the header's text does not tell.
+write("outer.h", '#define OPTIONAL "_optional.h"\n#if __has_include(OPTIONAL)\n#include OPTIONAL\n#endif\n')
+for _ in range(2):  # a file written right before a reading counts as changed, so the next check reads again
+    assert "is declared" not in "".join(notes(BODY % "optional_one();"))
+before = kept()
+assert "is declared" not in "".join(notes(BODY % "optional_one();")) and kept() == before
+write("unrelated.tmp", BODY % "optional_one();")  # as an editor saves: no header is made
+os.replace("unrelated.tmp", "main.cove")
+notes(BODY % "optional_one();")
+assert kept() == before
+write("_optional.h", "int optional_one(void);\n")
+assert "'optional_one' is declared in module 'wrapped'" in notes(BODY % "optional_one();")[0]
+os.remove("outer.h")
+os.remove("_optional.h")
+
+# A header that is missing, broken and repaired.
+write("wrapped.cove", 'import c "late.h";\n\nexport c "late.h";\n')
+assert "is declared" not in "".join(notes(BODY % "late_one();"))
+write("late.h", "int late_one(\n")
+assert "is declared" not in "".join(notes(BODY % "late_one();"))
+write("late.h", "int late_one(void);\n")
+assert "'late_one' is declared in module 'wrapped'" in notes(BODY % "late_one();")[0]
+
+# Type arguments after a function of a declared type say nothing of a module.
+GENERIC = "struct S {\n    int v;\n}\n\nimpl S {\n    static T make<T>(T v) {\n        return v;\n    }\n}\n\n"
+stderr = check(GENERIC + BODY % "(void)(S::make<int>)(2);")[1]
+assert "expected an expression, found 'int'" in stderr and "unknown module" not in stderr, stderr
+
+# A C name with `__`, which no import can list, and a macro that names a type.
+write("late.h", "int my__val(void);\n#define U8 unsigned char\n")
+row(BODY % "(void)my__val();", NO % "my__val")
+assert "'my__val' is declared in module 'wrapped'" in notes(BODY % "(void)my__val();")[0]
+row(BODY % "U8 u = 1;", NO_TYPE % "U8", FROM % ("U8", "wrapped"), leaves=["never used"])
+assert ["export", "wrapped.cove", "U8", "type"] in [line[:4] for line in names()]
+os.remove("wrapped.cove")
+
+# In a project, every module under the source root is listed, in directories too, and a test file only for test files.
+# Beside a single file, a module in a directory is not.
+os.makedirs("whole/source/deep")
+write("whole/cove.project", '[project]\nname = "whole"\n')
+write("whole/source/deep/hidden.cove", "int hidden_one() {\n    return 1;\n}\n")
+write("whole/source/help_test.cove", "int help_one() {\n    return 1;\n}\n")
+write("whole/source/main.cove", BODY % "return hidden_one() + help_one();")
+write("whole/source/use_test.cove", "import std::test;\n\n[[test]] void uses() {\n    test::check(help_one() == 1);\n}\n")
+run = subprocess.run([COVE, "check"], cwd="whole", capture_output=True, text=True)
+assert "'hidden_one' is declared in module 'deep::hidden'" in run.stderr and "help_test" not in run.stderr, run.stderr
+run = subprocess.run([COVE, "check", "--tests"], cwd="whole", capture_output=True, text=True)
+assert "'help_one' is declared in module 'help_test'" in run.stderr, run.stderr
+run = subprocess.run([COVE, "check", "--names", "source/deep/hidden.cove"], cwd="whole", capture_output=True, text=True)
+assert run.returncode == 1 and run.stderr.rstrip().endswith("no module of this run is in it"), run.stderr
+run = subprocess.run([COVE, "check", "main.cove"], cwd="whole/source", capture_output=True, text=True)
+assert "is not declared" in run.stderr and "hidden'" not in run.stderr, run.stderr
 PY
 (cd fixes && python3 fixes.py "$COVE" && "$COVE" build filled.cove -o filled 2>filled.txt && [ ! -s filled.txt ])
