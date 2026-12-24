@@ -123,12 +123,13 @@ export c "sys/mman.h";
  * Example:
  * ```cove
  * import std::libc::assert;
+ * import std::libc::stdlib;
  * import std::libc::string;
- * import std::posix::fcntl;
  * import std::posix::mman;
  * import std::posix::unistd;
  *
- * int fd = fcntl::open("words.txt", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "words-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * unistd::write(fd, "apple\npear\n", 11);
  *
  * char *text = mman::mmap(nullptr, 11, PROT_READ, MAP_PRIVATE, fd, 0);
@@ -139,7 +140,7 @@ export c "sys/mman.h";
  * assert(end == text + 5);
  *
  * mman::munmap(text, 11);
- * unistd::unlink("words.txt");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `mmap`.
@@ -204,12 +205,13 @@ export c "sys/mman.h";
  * ```cove
  * import std::types { size_t };
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::mman;
  * import std::posix::unistd;
  *
  * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
- * int fd = fcntl::open("counter.dat", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "counter-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * int grown = unistd::ftruncate(fd, sizeof(int));
  * int *counter = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
  * assert(grown == 0 && counter != MAP_FAILED);
@@ -222,7 +224,7 @@ export c "sys/mman.h";
  *
  * mman::munmap(counter, page);
  * unistd::close(fd);
- * unistd::unlink("counter.dat");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `msync`.
@@ -395,24 +397,28 @@ export c "sys/mman.h";
  * import std::posix::wait;
  *
  * int fd = mman::shm_open("/scoreboard", O_RDWR | O_CREAT | O_EXCL, 0600);    // other programs open it by this name
- * int sized = unistd::ftruncate(fd, sizeof(int));
- * int *score = mman::mmap(nullptr, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
- * assert(fd >= 0 && sized == 0 && score != MAP_FAILED);
+ * assert(fd >= 0);
  *
- * pid_t child = unistd::fork();
- * assert(child >= 0);
+ * if (fd >= 0) {
+ *     int sized = unistd::ftruncate(fd, sizeof(int));
+ *     int *score = mman::mmap(nullptr, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+ *     assert(sized == 0 && score != MAP_FAILED);
  *
- * if (child == 0) {
- *     *score = 42;
- *     unistd::_exit(0);
+ *     pid_t child = unistd::fork();
+ *     assert(child >= 0);
+ *
+ *     if (child == 0) {
+ *         *score = 42;
+ *         unistd::_exit(0);
+ *     }
+ *
+ *     wait::waitpid(child, nullptr, 0);
+ *     assert(*score == 42);    // written by the other process
+ *
+ *     mman::munmap(score, sizeof(int));
+ *     unistd::close(fd);
+ *     mman::shm_unlink("/scoreboard");
  * }
- *
- * wait::waitpid(child, nullptr, 0);
- * assert(*score == 42);    // written by the other process
- *
- * mman::munmap(score, sizeof(int));
- * unistd::close(fd);
- * mman::shm_unlink("/scoreboard");
  * ```
  *
  * See: POSIX `shm_open`.
@@ -441,13 +447,17 @@ export c "sys/mman.h";
  * import std::posix::unistd;
  *
  * int fd = mman::shm_open("/frames", O_RDWR | O_CREAT | O_EXCL, 0600);
- * int removed = mman::shm_unlink("/frames");    // the object now goes when its last user does
- * assert(fd >= 0 && removed == 0);
+ * assert(fd >= 0);
  *
- * int sized = unistd::ftruncate(fd, 4096);    // still usable through the descriptor
- * int again = mman::shm_open("/frames", O_RDWR, 0);
- * assert(sized == 0 && again == -1 && errno == ENOENT);
- * unistd::close(fd);
+ * if (fd >= 0) {
+ *     int removed = mman::shm_unlink("/frames");    // the object now goes when its last user does
+ *     assert(removed == 0);
+ *
+ *     int sized = unistd::ftruncate(fd, 4096);    // still usable through the descriptor
+ *     int again = mman::shm_open("/frames", O_RDWR, 0);
+ *     assert(sized == 0 && again == -1 && errno == ENOENT);
+ *     unistd::close(fd);
+ * }
  * ```
  *
  * See: POSIX `shm_unlink`.
@@ -635,13 +645,14 @@ export c "sys/mman.h";
  * ```cove
  * import std::types { size_t };
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::mman;
  * import std::posix::unistd;
  *
  * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
  * off64_t start = 5LL * 1024 * 1024 * 1024;    // 5 GiB: past what 32 bits hold, and a multiple of the page size
- * int fd = fcntl::open("disk.img", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "disk-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * ssize_t written = unistd::pwrite64(fd, "tail", 4, start);
  * assert(fd >= 0 && written == 4);
  *
@@ -650,7 +661,7 @@ export c "sys/mman.h";
  *
  * mman::munmap(tail, page);
  * unistd::close(fd);
- * unistd::unlink("disk.img");
+ * unistd::unlink(path);
  * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
@@ -1039,12 +1050,13 @@ export c "sys/mman.h";
  * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::io;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::mman;
  * import std::posix::unistd;
  *
  * size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
- * int fd = fcntl::open("book.dat", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "book-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * unistd::pwrite(fd, "one", 3, 0);
  * unistd::pwrite(fd, "two", 3, (off_t)page);
  * char *shown = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -1058,7 +1070,7 @@ export c "sys/mman.h";
  *
  * mman::munmap(shown, page);
  * unistd::close(fd);
- * unistd::unlink("book.dat");
+ * unistd::unlink(path);
  * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell

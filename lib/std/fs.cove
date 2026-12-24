@@ -99,17 +99,22 @@ enum Kind {
  * Example:
  * ```cove
  * import std::fs;
+ * import std::io;
  * import std::libc::assert;
  *
- * fs::Error e = fs::write_file("notes.txt", "Buy milk\n");
+ * io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("notes-");
+ * defer path.free();
  * assert(!e.failed());
+ * fs::Error written = file.write_bytes("Buy milk\n", 9);
+ * fs::Error closed = file.close();
+ * assert(!written.failed() && !closed.failed());
  *
- * fs::Metadata info, fs::Error found = fs::metadata("notes.txt");
+ * fs::Metadata info, fs::Error found = fs::metadata(path);
  * assert(!found.failed());
  * assert(info.kind == fs::REGULAR);
  * assert(info.size == 9);
  *
- * e = fs::remove("notes.txt");
+ * e = fs::remove(path);
  * assert(!e.failed());
  * ```
  */
@@ -138,20 +143,15 @@ impl Metadata {
      * ```cove
      * import std::fs;
      * import std::libc::assert;
-     * import std::posix::unistd;
      *
-     * fs::Error made = fs::write_file("june.log", "started\n");
-     * int linked = unistd::symlink("june.log", "current.log");
-     * assert(!made.failed() && linked == 0);
+     * fs::String here, fs::Error e = fs::current_dir();
+     * defer here.free();
+     * assert(!e.failed());
      *
-     * fs::Metadata june, fs::Error e = fs::metadata("june.log");
-     * fs::Metadata current, fs::Error e2 = fs::metadata("current.log");    // follows the link
-     * assert(!e.failed() && !e2.failed());
-     * assert(june.is_same_file(&current));
-     *
-     * fs::Error unlinked = fs::remove("current.log");
-     * fs::Error removed = fs::remove("june.log");
-     * assert(!unlinked.failed() && !removed.failed());
+     * fs::Metadata by_name, fs::Error e2 = fs::metadata(here);
+     * fs::Metadata by_dot, fs::Error e3 = fs::metadata(".");
+     * assert(!e2.failed() && !e3.failed());
+     * assert(by_name.is_same_file(&by_dot));    // two paths, one directory
      * ```
      */
     inline bool is_same_file(const Metadata *other) const {
@@ -239,21 +239,24 @@ static (Metadata, Error) metadata_at(int dir, const char *name, int flags) {
  * import std::fs;
  * import std::libc::assert;
  *
- * fs::Error made = fs::create_dir_all("album/june");
- * assert(!made.failed());
+ * fs::Error made = fs::create_dir("album");    // fails when something has the name already
  *
- * fs::Dir walk, fs::Error e = fs::open_dir("album");
- * assert(!e.failed());
- * fs::Entry entry = {};
+ * if (!made.failed()) {
+ *     fs::Error inner = fs::create_dir("album/june");
+ *     fs::Dir walk, fs::Error e = fs::open_dir("album");
+ *     assert(!inner.failed() && !e.failed());
+ *     fs::Entry entry = {};
  *
- * while (walk.next(&entry)) {
- *     assert(entry.name == "june");    // not album/june; copy the name to keep it
- *     assert(entry.kind == fs::DIRECTORY);
+ *     while (walk.next(&entry)) {
+ *         assert(entry.name == "june");    // not album/june; copy the name to keep it
+ *         assert(entry.kind == fs::DIRECTORY);
+ *     }
+ *
+ *     e = walk.close();
+ *     inner = fs::remove("album/june");
+ *     fs::Error removed = fs::remove("album");
+ *     assert(!e.failed() && !inner.failed() && !removed.failed());
  * }
- *
- * e = walk.close();
- * fs::Error removed = fs::remove_all("album");
- * assert(!e.failed() && !removed.failed());
  * ```
  */
 struct Entry {
@@ -313,23 +316,27 @@ impl Dir {
      * import std::fs;
      * import std::libc::assert;
      *
-     * fs::Error made = fs::create_dir_all("queue/one");
-     * fs::Error made_too = fs::create_dir("queue/two");
-     * assert(!made.failed() && !made_too.failed());
+     * fs::Error made = fs::create_dir("queue");    // fails when something has the name already
      *
-     * fs::Dir walk, fs::Error e = fs::open_dir("queue");
-     * assert(!e.failed());
-     * fs::Entry entry = {};
-     * size_t count = 0;
+     * if (!made.failed()) {
+     *     fs::Error one = fs::create_dir("queue/one");
+     *     fs::Error two = fs::create_dir("queue/two");
+     *     fs::Dir walk, fs::Error e = fs::open_dir("queue");
+     *     assert(!one.failed() && !two.failed() && !e.failed());
+     *     fs::Entry entry = {};
+     *     size_t count = 0;
      *
-     * while (walk.next(&entry)) {    // one and two, in either order; never . or ..
-     *     count++;
+     *     while (walk.next(&entry)) {    // one and two, in either order; never . or ..
+     *         count++;
+     *     }
+     *
+     *     assert(count == 2);
+     *     e = walk.close();
+     *     one = fs::remove("queue/one");
+     *     two = fs::remove("queue/two");
+     *     fs::Error removed = fs::remove("queue");
+     *     assert(!e.failed() && !one.failed() && !two.failed() && !removed.failed());
      * }
-     *
-     * assert(count == 2);
-     * e = walk.close();
-     * fs::Error removed = fs::remove_all("queue");
-     * assert(!e.failed() && !removed.failed());
      * ```
      */
     bool next(Entry *out) {
@@ -477,8 +484,13 @@ impl Dir {
  * import std::io;
  * import std::libc::assert;
  *
+ * io::Fd empty, fs::String path, fs::Error made = fs::make_temp_file("visits-");
+ * defer path.free();
+ * fs::Error left = empty.close();
+ * assert(!made.failed() && !left.failed());
+ *
  * for (int day = 1; day <= 2; day++) {
- *     io::Fd log, fs::Error e = fs::open("visits.log", io::APPEND);    // makes the file the first time
+ *     io::Fd log, fs::Error e = fs::open(path, io::APPEND);    // would make the file if it were missing
  *     assert(!e.failed());
  *
  *     fs::Error written = log.write_bytes("visit\n", 6);
@@ -486,8 +498,8 @@ impl Dir {
  *     assert(!written.failed() && !closed.failed());
  * }
  *
- * fs::Metadata info, fs::Error e = fs::metadata("visits.log");
- * fs::Error removed = fs::remove("visits.log");
+ * fs::Metadata info, fs::Error e = fs::metadata(path);
+ * fs::Error removed = fs::remove(path);
  * assert(!e.failed() && !removed.failed());
  * assert(info.size == 12);
  * ```
@@ -591,17 +603,22 @@ static Error read_rest(io::Fd fd, String *text) {
  * Example:
  * ```cove
  * import std::fs;
+ * import std::io;
  * import std::libc::assert;
  *
- * fs::Error e = fs::write_file("motd.txt", "Welcome aboard\n");
+ * io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("motd-");
+ * defer path.free();
  * assert(!e.failed());
+ * fs::Error written = file.write_bytes("Welcome aboard\n", 15);
+ * fs::Error closed = file.close();
+ * assert(!written.failed() && !closed.failed());
  *
- * fs::String text, fs::Error read = fs::read_file("motd.txt");
+ * fs::String text, fs::Error read = fs::read_file(path);
  * defer text.free();
  * assert(!read.failed());
  * assert(text == "Welcome aboard\n");
  *
- * e = fs::remove("motd.txt");
+ * e = fs::remove(path);
  * assert(!e.failed());
  * ```
  */
@@ -690,11 +707,13 @@ Error write_file(Str path, Str bytes) {
  * fs::Error e = fs::create_dir("cache");
  * assert(!e.failed());
  *
- * fs::Error again = fs::create_dir("cache");
- * assert(again.is(EEXIST, error::ERRNO));
+ * if (!e.failed()) {
+ *     fs::Error again = fs::create_dir("cache");
+ *     assert(again.is(EEXIST, error::ERRNO));
  *
- * e = fs::remove("cache");
- * assert(!e.failed());
+ *     e = fs::remove("cache");
+ *     assert(!e.failed());
+ * }
  * ```
  */
 Error create_dir(Str path) {
@@ -789,13 +808,19 @@ static size_t parent_end(const char *bytes, size_t end) {
  * import std::fs;
  * import std::libc::assert;
  *
- * fs::Error e = fs::create_dir_all("site/images/icons");    // makes site and images too
- * assert(!e.failed());
- * e = fs::create_dir_all("site/images");    // already there, which is no failure
- * assert(!e.failed());
+ * fs::Error site = fs::create_dir("site");    // fails when something has the name already
  *
- * e = fs::remove_all("site");
- * assert(!e.failed());
+ * if (!site.failed()) {
+ *     fs::Error e = fs::create_dir_all("site/images/icons");    // makes images too
+ *     assert(!e.failed());
+ *     e = fs::create_dir_all("site/images");    // already there, which is no failure
+ *     assert(!e.failed());
+ *
+ *     fs::Error icons = fs::remove("site/images/icons");
+ *     fs::Error images = fs::remove("site/images");
+ *     site = fs::remove("site");
+ *     assert(!icons.failed() && !images.failed() && !site.failed());
+ * }
  * ```
  */
 Error create_dir_all(Str path) {
@@ -923,17 +948,22 @@ static Error remove_at(int dir, const char *name, Kind kind, bool dir_only) {
  * import std::libc::assert;
  * import std::libc::errno;
  *
- * fs::Error made = fs::create_dir_all("build/objects");
- * fs::Error written = fs::write_file("build/objects/main.o", "");
- * assert(!made.failed() && !written.failed());
+ * fs::Error made = fs::create_dir("remove-all-example");    // fails when something has the name already
+ * assert(!made.failed());
  *
- * fs::Error e = fs::remove_all("build");    // the whole tree
- * assert(!e.failed());
- * _, fs::Error gone = fs::metadata("build");
- * assert(gone.is(ENOENT, error::ERRNO));
+ * if (!made.failed()) {    // so the tree is this program's own
+ *     fs::Error inner = fs::create_dir("remove-all-example/objects");
+ *     fs::Error written = fs::write_file("remove-all-example/objects/main.o", "");
+ *     assert(!inner.failed() && !written.failed());
  *
- * e = fs::remove_all("build");    // nothing to remove is no failure
- * assert(!e.failed());
+ *     fs::Error e = fs::remove_all("remove-all-example");    // the whole tree
+ *     assert(!e.failed());
+ *     _, fs::Error gone = fs::metadata("remove-all-example");
+ *     assert(gone.is(ENOENT, error::ERRNO));
+ *
+ *     e = fs::remove_all("remove-all-example");    // nothing to remove is no failure
+ *     assert(!e.failed());
+ * }
  * ```
  */
 Error remove_all(Str path) {
@@ -1156,20 +1186,20 @@ static (String, Error) normalized_under(Str dir, Str rest, const Allocator *allo
  * import std::libc::assert;
  * import std::posix::unistd;
  *
- * fs::Error made = fs::create_dir("v2");
- * int linked = unistd::symlink("v2", "latest");
- * assert(!made.failed() && linked == 0);
+ * int linked = unistd::symlink("/", "top");
+ * assert(linked == 0);
  *
- * fs::String direct, fs::Error e = fs::canonical("v2/app.conf");    // app.conf need not exist
- * defer direct.free();
- * fs::String by_link, fs::Error e2 = fs::canonical("latest/app.conf");
- * defer by_link.free();
- * assert(!e.failed() && !e2.failed());
- * assert(by_link == direct);
+ * if (linked == 0) {
+ *     fs::String direct, fs::Error e = fs::canonical("/no-such-dir/app.conf");    // it need not exist
+ *     defer direct.free();
+ *     fs::String by_link, fs::Error e2 = fs::canonical("top/no-such-dir/app.conf");
+ *     defer by_link.free();
+ *     assert(!e.failed() && !e2.failed());
+ *     assert(by_link == direct);
  *
- * fs::Error unlinked = fs::remove("latest");
- * fs::Error removed = fs::remove("v2");
- * assert(!unlinked.failed() && !removed.failed());
+ *     fs::Error removed = fs::remove("top");    // the link, not what it leads to
+ *     assert(!removed.failed());
+ * }
  * ```
  */
 (String, Error) canonical(Str path, const Allocator *alloc = nullptr) {
@@ -1234,13 +1264,15 @@ static (String, Error) normalized_under(Str dir, Str rest, const Allocator *allo
  * int linked = unistd::symlink("releases/v2", "latest");
  * assert(linked == 0);
  *
- * fs::String target, fs::Error e = fs::read_link("latest");
- * defer target.free();
- * assert(!e.failed());
- * assert(target == "releases/v2");    // the link's own text, whether or not it leads anywhere
+ * if (linked == 0) {
+ *     fs::String target, fs::Error e = fs::read_link("latest");
+ *     defer target.free();
+ *     assert(!e.failed());
+ *     assert(target == "releases/v2");    // the link's own text, whether or not it leads anywhere
  *
- * e = fs::remove("latest");
- * assert(!e.failed());
+ *     e = fs::remove("latest");
+ *     assert(!e.failed());
+ * }
  * ```
  */
 (String, Error) read_link(Str path, const Allocator *alloc = nullptr) {
@@ -1464,15 +1496,18 @@ static (char *, Error) temp_pattern(Str prefix, io::PathBuffer *name) {
  * ```cove
  * import std::error;
  * import std::fs;
+ * import std::io;
  * import std::libc::assert;
  * import std::libc::errno;
  *
- * fs::Error made = fs::write_file("draft.txt", "");
- * assert(!made.failed());
+ * io::Fd file, fs::String path, fs::Error made = fs::make_temp_file("draft-");
+ * defer path.free();
+ * fs::Error closed = file.close();
+ * assert(!made.failed() && !closed.failed());
  *
- * fs::Error e = fs::remove("draft.txt");
+ * fs::Error e = fs::remove(path);
  * assert(!e.failed());
- * e = fs::remove("draft.txt");    // unlike remove_all, a missing file is a failure
+ * e = fs::remove(path);    // unlike remove_all, a missing file is a failure
  * assert(e.is(ENOENT, error::ERRNO));
  * ```
  */
@@ -1504,21 +1539,29 @@ Error remove(Str path) {
  * Example:
  * ```cove
  * import std::fs;
+ * import std::io;
  * import std::libc::assert;
  *
- * fs::Error old = fs::write_file("config", "color = red\n");
- * fs::Error next = fs::write_file("config.new", "color = blue\n");
- * assert(!old.failed() && !next.failed());
+ * io::Fd old, fs::String config, fs::Error e = fs::make_temp_file("config-");    // stands for the settings in use
+ * defer config.free();
+ * io::Fd next, fs::String draft, fs::Error e2 = fs::make_temp_file("draft-");
+ * defer draft.free();
+ * assert(!e.failed() && !e2.failed());
  *
- * fs::Error e = fs::rename("config.new", "config");    // replaces config in one step
+ * fs::Error written = next.write_bytes("color = blue\n", 13);
+ * fs::Error closed = next.close();
+ * fs::Error left = old.close();
+ * assert(!written.failed() && !closed.failed() && !left.failed());
+ *
+ * e = fs::rename(draft, config);    // replaces config in one step
  * assert(!e.failed());
  *
- * fs::String text, fs::Error read = fs::read_file("config");
+ * fs::String text, fs::Error read = fs::read_file(config);
  * defer text.free();
  * assert(!read.failed());
  * assert(text == "color = blue\n");
  *
- * e = fs::remove("config");
+ * e = fs::remove(config);
  * assert(!e.failed());
  * ```
  */

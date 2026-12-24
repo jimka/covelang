@@ -65,18 +65,19 @@ export { Error, Str, String, exit, SIGABRT, SIGINT, SIGKILL, SIGTERM };
  * import std::libc::assert;
  * import std::os;
  *
- * io::Fd log, os::Error e = fs::open("out.log", io::WRITE);
+ * io::Fd log, os::String path, os::Error e = fs::make_temp_file("build-");
+ * defer path.free();
  * assert(!e.failed());
  *
- * os::Redirects to = { .output = log, .errors = io::Fd::from_raw(1) };    // >out.log 2>&1
+ * os::Redirects to = { .output = log, .errors = io::Fd::from_raw(1) };    // a shell's >file 2>&1
  * os::Str args[] = { "sh", "-c", "echo built; echo warned >&2" };
  * os::Status status, os::Error ran = os::run(args, &to);
  * os::Error closed = log.close();
  * assert(!ran.failed() && status.success() && !closed.failed());
  *
- * os::String text, os::Error read = fs::read_file("out.log");
+ * os::String text, os::Error read = fs::read_file(path);
  * defer text.free();
- * os::Error removed = fs::remove("out.log");
+ * os::Error removed = fs::remove(path);
  * assert(!read.failed() && !removed.failed());
  * assert(text == "built\nwarned\n");
  * ```

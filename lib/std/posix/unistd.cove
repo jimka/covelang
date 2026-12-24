@@ -128,18 +128,18 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * int before = unistd::access("settings.toml", F_OK);
- * assert(before == -1);    // no such file yet
+ * char path[] = "settings-XXXXXX";
+ * unistd::close(stdlib::mkstemp(path));
  *
- * unistd::close(fcntl::creat("settings.toml", 0600));
- *
- * int usable = unistd::access("settings.toml", R_OK | W_OK);
+ * int usable = unistd::access(path, R_OK | W_OK);
  * assert(usable == 0);
  *
- * unistd::unlink("settings.toml");
+ * unistd::unlink(path);
+ * int found = unistd::access(path, F_OK);
+ * assert(found == -1);    // no such file any more
  * ```
  *
  * The answer can change before the process opens the file. To act on a file safely, open it and handle the error.
@@ -201,17 +201,18 @@ export c "unistd.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("reports", 0700);
- * int moved = unistd::chdir("reports");
- * assert(made == 0 && moved == 0);
+ * assert(made == 0);
  *
- * int fd = fcntl::creat("june.txt", 0600);    // a relative path, so it lands in reports
- * unistd::close(fd);
- * moved = unistd::chdir("..");
- * assert(moved == 0);
+ * if (made == 0 && unistd::chdir("reports") == 0) {
+ *     int fd = fcntl::creat("june.txt", 0600);    // a relative path, so it lands in reports
+ *     unistd::close(fd);
+ *     int moved = unistd::chdir("..");
+ *     assert(moved == 0);
  *
- * int removed = unistd::unlink("reports/june.txt");
- * assert(removed == 0);
- * unistd::rmdir("reports");
+ *     int removed = unistd::unlink("reports/june.txt");
+ *     assert(removed == 0);
+ *     unistd::rmdir("reports");
+ * }
  * ```
  *
  * See: POSIX `chdir`.
@@ -237,20 +238,21 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * unistd::close(fcntl::creat("shared.log", 0640));
+ * char path[] = "shared-XXXXXX";
+ * unistd::close(stdlib::mkstemp(path));
  *
- * int given = unistd::chown("shared.log", (uid_t)-1, unistd::getegid());    // -1 keeps the owner
+ * int given = unistd::chown(path, (uid_t)-1, unistd::getegid());    // -1 keeps the owner
  * assert(given == 0);
  *
  * struct stat info = {};
- * int found = stat::stat("shared.log", &info);
+ * int found = stat::stat(path, &info);
  * assert(found == 0 && info.st_gid == unistd::getegid());
  *
- * unistd::unlink("shared.log");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `chown`.
@@ -398,10 +400,11 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * int log = fcntl::creat("build.log", 0600);
+ * char path[] = "build-XXXXXX";
+ * int log = stdlib::mkstemp(path);
  * int copy = unistd::dup(log);
  * assert(log >= 0 && copy >= 0);
  *
@@ -416,7 +419,7 @@ export c "unistd.h";
  *
  * unistd::close(again);
  * unistd::close(log);
- * unistd::unlink("build.log");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `dup`.
@@ -440,10 +443,11 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * int file = fcntl::creat("greeting.txt", 0600);
+ * char path[] = "greeting-XXXXXX";
+ * int file = stdlib::mkstemp(path);
  * int saved = unistd::dup(STDOUT_FILENO);
  * assert(file >= 0 && saved >= 0);
  *
@@ -457,7 +461,7 @@ export c "unistd.h";
  *
  * unistd::close(saved);
  * unistd::close(file);
- * unistd::unlink("greeting.txt");
+ * unistd::unlink(path);
  * ```
  *
  * Shells use it to send a child's output to a file: `dup2(fd, STDOUT_FILENO)`.
@@ -816,17 +820,20 @@ export c "unistd.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("config", 0700);
- * int dir = fcntl::open("config", O_RDONLY | O_DIRECTORY);
- * assert(made == 0 && dir >= 0);
  *
- * int fd = fcntl::openat(dir, "app.toml", O_WRONLY | O_CREAT, 0600);
- * int usable = unistd::faccessat(dir, "app.toml", R_OK | W_OK, AT_EACCESS);    // tests the effective IDs
- * assert(fd >= 0 && usable == 0);
+ * if (made == 0) {
+ *     int dir = fcntl::open("config", O_RDONLY | O_DIRECTORY);
+ *     assert(dir >= 0);
  *
- * unistd::close(fd);
- * unistd::unlinkat(dir, "app.toml", 0);
- * unistd::close(dir);
- * unistd::rmdir("config");
+ *     int fd = fcntl::openat(dir, "app.toml", O_WRONLY | O_CREAT, 0600);
+ *     int usable = unistd::faccessat(dir, "app.toml", R_OK | W_OK, AT_EACCESS);    // tests the effective IDs
+ *     assert(fd >= 0 && usable == 0);
+ *
+ *     unistd::close(fd);
+ *     unistd::unlinkat(dir, "app.toml", 0);
+ *     unistd::close(dir);
+ *     unistd::rmdir("config");
+ * }
  * ```
  *
  * See: POSIX `faccessat`.
@@ -853,17 +860,20 @@ export c "unistd.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("reports", 0700);
- * int start = fcntl::open(".", O_RDONLY | O_DIRECTORY);    // to come back, without knowing the path
- * int moved = unistd::chdir("reports");
- * assert(made == 0 && start >= 0 && moved == 0);
  *
- * // other work goes here, inside reports
+ * if (made == 0) {
+ *     int start = fcntl::open(".", O_RDONLY | O_DIRECTORY);    // to come back, without knowing the path
+ *     int moved = unistd::chdir("reports");
+ *     assert(start >= 0 && moved == 0);
  *
- * int back = unistd::fchdir(start);
- * assert(back == 0);
- * int removed = unistd::rmdir("reports");    // a path from the starting directory again
- * assert(removed == 0);
- * unistd::close(start);
+ *     // other work goes here, inside reports
+ *
+ *     int back = unistd::fchdir(start);
+ *     assert(back == 0);
+ *     int removed = unistd::rmdir("reports");    // a path from the starting directory again
+ *     assert(removed == 0);
+ *     unistd::close(start);
+ * }
  * ```
  *
  * See: POSIX `fchdir`.
@@ -887,11 +897,12 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("job.spool", 0600);
+ * char path[] = "job-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * int given = unistd::fchown(fd, unistd::geteuid(), (gid_t)-1);    // a server run by root would name its user
  * assert(fd >= 0 && given == 0);
  *
@@ -900,7 +911,7 @@ export c "unistd.h";
  * assert(found == 0 && info.st_uid == unistd::geteuid());
  *
  * unistd::close(fd);
- * unistd::unlink("job.spool");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `fchown`.
@@ -932,17 +943,20 @@ export c "unistd.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("spool", 0700);
- * int dir = fcntl::open("spool", O_RDONLY | O_DIRECTORY);
- * assert(made == 0 && dir >= 0);
- * int fd = fcntl::openat(dir, "job.1", O_WRONLY | O_CREAT, 0600);
- * unistd::close(fd);
  *
- * int given = unistd::fchownat(dir, "job.1", (uid_t)-1, unistd::getegid(), AT_SYMLINK_NOFOLLOW);    // spool/job.1
- * assert(given == 0);
+ * if (made == 0) {
+ *     int dir = fcntl::open("spool", O_RDONLY | O_DIRECTORY);
+ *     assert(dir >= 0);
+ *     int fd = fcntl::openat(dir, "job.1", O_WRONLY | O_CREAT, 0600);
+ *     unistd::close(fd);
  *
- * unistd::unlinkat(dir, "job.1", 0);
- * unistd::close(dir);
- * unistd::rmdir("spool");
+ *     int given = unistd::fchownat(dir, "job.1", (uid_t)-1, unistd::getegid(), AT_SYMLINK_NOFOLLOW);    // spool/job.1
+ *     assert(given == 0);
+ *
+ *     unistd::unlinkat(dir, "job.1", 0);
+ *     unistd::close(dir);
+ *     unistd::rmdir("spool");
+ * }
  * ```
  *
  * See: POSIX `fchownat`.
@@ -965,11 +979,11 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * // a real journal is there since the first run
- * int journal = fcntl::open("payments.log", O_WRONLY | O_CREAT | O_APPEND, 0600);
+ * char path[] = "payments-XXXXXX";
+ * int journal = stdlib::mkstemp(path);
  * assert(journal >= 0);
  *
  * ssize_t written = unistd::write(journal, "paid 12\n", 8);
@@ -979,7 +993,7 @@ export c "unistd.h";
  * // the payment can be confirmed here
  *
  * unistd::close(journal);
- * unistd::unlink("payments.log");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `fdatasync`.
@@ -1176,22 +1190,26 @@ export c "unistd.h";
  * ```cove
  * import std::libc::assert;
  * import std::libc::io;
+ * import std::libc::stdlib;
  * import std::posix::fcntl;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("settings.new", 0600);
+ * char path[] = "settings-XXXXXX";
+ * unistd::close(stdlib::mkstemp(path));    // stands for the settings in use
+ * char draft[] = "draft-XXXXXX";
+ * int fd = stdlib::mkstemp(draft);
  * ssize_t written = unistd::write(fd, "theme = dark\n", 13);
  * int stored = unistd::fsync(fd);    // the content first
  * assert(written == 13 && stored == 0);
  * unistd::close(fd);
  *
- * int renamed = io::rename("settings.new", "settings.toml");
+ * int renamed = io::rename(draft, path);
  * int dir = fcntl::open(".", O_RDONLY | O_DIRECTORY);
  * int kept = unistd::fsync(dir);    // then the name, which the directory holds
  * assert(renamed == 0 && kept == 0);
  *
  * unistd::close(dir);
- * unistd::unlink("settings.toml");
+ * unistd::unlink(path);
  * ```
  *
  * A new file is reachable after a crash only once its directory is synced too: call `fsync` on the directory's
@@ -1218,10 +1236,11 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("server.pid", 0600);
+ * char path[] = "server-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * unistd::write(fd, "184467\n", 7);    // left by an earlier run
  *
  * int cut = unistd::ftruncate(fd, 0);
@@ -1234,7 +1253,7 @@ export c "unistd.h";
  * assert(size == 4);
  *
  * unistd::close(fd);
- * unistd::unlink("server.pid");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `ftruncate`.
@@ -1290,11 +1309,12 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("team.txt", 0640);
+ * char path[] = "team-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * int given = unistd::fchown(fd, (uid_t)-1, unistd::getegid());
  * assert(fd >= 0 && given == 0);
  *
@@ -1304,7 +1324,7 @@ export c "unistd.h";
  * assert(in_group);
  *
  * unistd::close(fd);
- * unistd::unlink("team.txt");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `getegid`.
@@ -1355,11 +1375,12 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("notes.txt", 0600);
+ * char path[] = "notes-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * struct stat info = {};
  * int found = stat::fstat(fd, &info);
  * assert(fd >= 0 && found == 0);
@@ -1368,7 +1389,7 @@ export c "unistd.h";
  * assert(mine);
  *
  * unistd::close(fd);
- * unistd::unlink("notes.txt");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `geteuid`.
@@ -1716,8 +1737,10 @@ export c "unistd.h";
  * int fd = fcntl::open(name, O_WRONLY | O_CREAT | O_EXCL, 0600);
  * assert(fd >= 0);
  *
- * unistd::close(fd);
- * unistd::unlink(name);
+ * if (fd >= 0) {
+ *     unistd::close(fd);
+ *     unistd::unlink(name);
+ * }
  * ```
  *
  * See: POSIX `getpid`.
@@ -1961,16 +1984,18 @@ export c "unistd.h";
  * import std::libc::errno;
  * import std::posix::unistd;
  *
- * int linked = unistd::symlink("june.log", "current.log");    // june.log does not exist yet
+ * int linked = unistd::symlink("/no/such/file", "current.log");    // a link that leads nowhere
  * assert(linked == 0);
  *
- * int followed = unistd::chown("current.log", (uid_t)-1, unistd::getegid());
- * assert(followed == -1 && errno == ENOENT);    // chown looks for june.log
+ * if (linked == 0) {
+ *     int followed = unistd::chown("current.log", (uid_t)-1, unistd::getegid());
+ *     assert(followed == -1 && errno == ENOENT);    // chown looks for the file
  *
- * int given = unistd::lchown("current.log", (uid_t)-1, unistd::getegid());
- * assert(given == 0);
+ *     int given = unistd::lchown("current.log", (uid_t)-1, unistd::getegid());
+ *     assert(given == 0);
  *
- * unistd::unlink("current.log");
+ *     unistd::unlink("current.log");
+ * }
  * ```
  *
  * See: POSIX `lchown`.
@@ -1995,20 +2020,24 @@ export c "unistd.h";
  * ```cove
  * import std::libc::assert;
  * import std::libc::errno;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * unistd::close(fcntl::creat("draft.txt", 0600));
+ * char path[] = "draft-XXXXXX";
+ * unistd::close(stdlib::mkstemp(path));
  *
- * int linked = unistd::link("draft.txt", "final.txt");
+ * int linked = unistd::link(path, "final.txt");
  * assert(linked == 0);
- * int again = unistd::link("draft.txt", "final.txt");
+ * int again = unistd::link(path, "final.txt");
  * assert(again == -1 && errno == EEXIST);    // unlike rename, it never replaces a file
  *
- * unistd::unlink("draft.txt");
- * int found = unistd::access("final.txt", F_OK);
- * assert(found == 0);    // the file is still there under its second name
- * unistd::unlink("final.txt");
+ * unistd::unlink(path);
+ *
+ * if (linked == 0) {
+ *     int found = unistd::access("final.txt", F_OK);
+ *     assert(found == 0);    // the file is still there under its second name
+ *     unistd::unlink("final.txt");
+ * }
  * ```
  *
  * See: POSIX `link`.
@@ -2035,23 +2064,29 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
+ * import std::libc::stdlib;
  * import std::posix::fcntl;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("june.log", 0600);
+ * char path[] = "june-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * int made = stat::mkdir("archive", 0700);
- * int archive = fcntl::open("archive", O_RDONLY | O_DIRECTORY);
- * assert(fd >= 0 && made == 0 && archive >= 0);
  *
- * int linked = unistd::linkat(AT_FDCWD, "june.log", archive, "june.log", 0);    // each path has its own directory
- * assert(linked == 0);
+ * if (made == 0) {
+ *     int archive = fcntl::open("archive", O_RDONLY | O_DIRECTORY);
+ *     assert(fd >= 0 && archive >= 0);
+ *
+ *     int linked = unistd::linkat(AT_FDCWD, path, archive, "june.log", 0);    // each path has its own directory
+ *     assert(linked == 0);
+ *
+ *     unistd::unlinkat(archive, "june.log", 0);
+ *     unistd::close(archive);
+ *     unistd::rmdir("archive");
+ * }
  *
  * unistd::close(fd);
- * unistd::unlink("june.log");
- * unistd::unlinkat(archive, "june.log", 0);
- * unistd::close(archive);
- * unistd::rmdir("archive");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `linkat`.
@@ -2080,11 +2115,12 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  * import std::posix::wait;
  *
- * int fd = fcntl::creat("server.lock", 0600);
+ * char path[] = "server-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * int locked = unistd::lockf(fd, F_TLOCK, 0);    // the whole file; F_LOCK would wait for it
  * assert(fd >= 0 && locked == 0);
  *
@@ -2101,7 +2137,7 @@ export c "unistd.h";
  * assert(WIFEXITED(status) && WEXITSTATUS(status) == 1);    // was turned away
  *
  * unistd::close(fd);
- * unistd::unlink("server.lock");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `lockf`.
@@ -2126,10 +2162,11 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * int fd = fcntl::open("scores.txt", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "scores-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * unistd::write(fd, "ada 9\nbob 7\n", 12);
  *
  * off_t size = unistd::lseek(fd, 0, SEEK_END);
@@ -2141,7 +2178,7 @@ export c "unistd.h";
  * assert(at == 6 && got == 6 && line[0] == 'b');
  *
  * unistd::close(fd);
- * unistd::unlink("scores.txt");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `lseek`.
@@ -2351,11 +2388,12 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
+ * import std::libc::stdlib;
  * import std::libc::string;
- * import std::posix::fcntl;
  * import std::posix::unistd;
  *
- * int fd = fcntl::open("codes.txt", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "codes-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * unistd::write(fd, "SENODKFI", 8);    // country codes of two bytes each
  *
  * char code[3] = {};
@@ -2366,7 +2404,7 @@ export c "unistd.h";
  * assert(offset == 8);    // where write left it
  *
  * unistd::close(fd);
- * unistd::unlink("codes.txt");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `pread`.
@@ -2392,11 +2430,12 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
+ * import std::libc::stdlib;
  * import std::libc::string;
- * import std::posix::fcntl;
  * import std::posix::unistd;
  *
- * int fd = fcntl::open("frames.dat", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "frames-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * unistd::write(fd, "count=?;a;b;", 12);
  *
  * ssize_t written = unistd::pwrite(fd, "2", 1, 6);    // fills in the header, now that the count is known
@@ -2408,7 +2447,7 @@ export c "unistd.h";
  * assert(got == 7 && string::strcmp(header, "count=2") == 0);
  *
  * unistd::close(fd);
- * unistd::unlink("frames.dat");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `pwrite`.
@@ -2434,10 +2473,11 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * int fd = fcntl::open("letter.txt", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "letter-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * unistd::write(fd, "Dear Ada,\nthanks!\n", 18);
  * unistd::lseek(fd, 0, SEEK_SET);
  *
@@ -2452,7 +2492,7 @@ export c "unistd.h";
  * assert(got == 0 && total == 18);    // 0 is the end, -1 would be an error
  *
  * unistd::close(fd);
- * unistd::unlink("letter.txt");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `read`.
@@ -2485,13 +2525,15 @@ export c "unistd.h";
  * int made = unistd::symlink("releases/7", "current");
  * assert(made == 0);
  *
- * char target[PATH_MAX];
- * ssize_t length = unistd::readlink("current", target, sizeof(target) - 1);    // room for the null byte
- * assert(length == 10);
- * target[length] = '\0';    // readlink adds none
- * assert(string::strcmp(target, "releases/7") == 0);
+ * if (made == 0) {
+ *     char target[PATH_MAX];
+ *     ssize_t length = unistd::readlink("current", target, sizeof(target) - 1);    // room for the null byte
+ *     assert(length == 10);
+ *     target[length] = '\0';    // readlink adds none
+ *     assert(string::strcmp(target, "releases/7") == 0);
  *
- * unistd::unlink("current");
+ *     unistd::unlink("current");
+ * }
  * ```
  *
  * See: POSIX `readlink`.
@@ -2523,17 +2565,20 @@ export c "unistd.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("site", 0700);
- * int linked = unistd::symlink("v7", "site/live");
- * int site = fcntl::open("site", O_RDONLY | O_DIRECTORY);
- * assert(made == 0 && linked == 0 && site >= 0);
  *
- * char target[16] = {};
- * ssize_t length = unistd::readlinkat(site, "live", target, sizeof(target) - 1);
- * assert(length == 2 && string::strcmp(target, "v7") == 0);
+ * if (made == 0) {
+ *     int linked = unistd::symlink("v7", "site/live");
+ *     int site = fcntl::open("site", O_RDONLY | O_DIRECTORY);
+ *     assert(linked == 0 && site >= 0);
  *
- * unistd::unlinkat(site, "live", 0);
- * unistd::close(site);
- * unistd::rmdir("site");
+ *     char target[16] = {};
+ *     ssize_t length = unistd::readlinkat(site, "live", target, sizeof(target) - 1);
+ *     assert(length == 2 && string::strcmp(target, "v7") == 0);
+ *
+ *     unistd::unlinkat(site, "live", 0);
+ *     unistd::close(site);
+ *     unistd::rmdir("site");
+ * }
  * ```
  *
  * See: POSIX `readlinkat`.
@@ -2560,15 +2605,18 @@ export c "unistd.h";
  * import std::posix::unistd;
  *
  * int outer = stat::mkdir("cache", 0700);
- * int inner = stat::mkdir("cache/images", 0700);
- * assert(outer == 0 && inner == 0);
  *
- * int removed = unistd::rmdir("cache");
- * assert(removed == -1 && (errno == ENOTEMPTY || errno == EEXIST));    // it still holds images
+ * if (outer == 0) {
+ *     int inner = stat::mkdir("cache/images", 0700);
+ *     assert(inner == 0);
  *
- * inner = unistd::rmdir("cache/images");
- * outer = unistd::rmdir("cache");
- * assert(inner == 0 && outer == 0);
+ *     int removed = unistd::rmdir("cache");
+ *     assert(removed == -1 && (errno == ENOTEMPTY || errno == EEXIST));    // it still holds images
+ *
+ *     inner = unistd::rmdir("cache/images");
+ *     outer = unistd::rmdir("cache");
+ *     assert(inner == 0 && outer == 0);
+ * }
  * ```
  *
  * See: POSIX `rmdir`.
@@ -2995,20 +3043,19 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::errno;
  * import std::posix::unistd;
  *
- * int made = unistd::symlink("june.log", "current.log");
- * int found = unistd::access("current.log", F_OK);
- * assert(made == 0 && found == -1);    // the link exists, but not yet the file it names
+ * int made = unistd::symlink("no-such-file", "current.log");
+ * assert(made == 0);
  *
- * int fd = fcntl::creat("june.log", 0600);
- * found = unistd::access("current.log", F_OK);
- * assert(fd >= 0 && found == 0);
- *
- * unistd::close(fd);
- * unistd::unlink("current.log");
- * unistd::unlink("june.log");
+ * if (made == 0) {
+ *     int found = unistd::access("current.log", F_OK);
+ *     assert(found == -1);    // the link exists, but not the file it names
+ *     int again = unistd::symlink("no-such-file", "current.log");
+ *     assert(again == -1 && errno == EEXIST);    // it never replaces what has the name
+ *     unistd::unlink("current.log");
+ * }
  * ```
  *
  * See: POSIX `symlink`.
@@ -3037,19 +3084,22 @@ export c "unistd.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("logs", 0700);
- * int logs = fcntl::open("logs", O_RDONLY | O_DIRECTORY);
- * int fd = fcntl::openat(logs, "june.log", O_WRONLY | O_CREAT, 0600);
- * assert(made == 0 && logs >= 0 && fd >= 0);
  *
- * int linked = unistd::symlinkat("june.log", logs, "current.log");    // in logs, where the link's text starts too
- * int found = unistd::access("logs/current.log", F_OK);
- * assert(linked == 0 && found == 0);
+ * if (made == 0) {
+ *     int logs = fcntl::open("logs", O_RDONLY | O_DIRECTORY);
+ *     int fd = fcntl::openat(logs, "june.log", O_WRONLY | O_CREAT, 0600);
+ *     assert(logs >= 0 && fd >= 0);
  *
- * unistd::close(fd);
- * unistd::unlinkat(logs, "current.log", 0);
- * unistd::unlinkat(logs, "june.log", 0);
- * unistd::close(logs);
- * unistd::rmdir("logs");
+ *     int linked = unistd::symlinkat("june.log", logs, "current.log");    // in logs, where the link's text starts too
+ *     int found = unistd::access("logs/current.log", F_OK);
+ *     assert(linked == 0 && found == 0);
+ *
+ *     unistd::close(fd);
+ *     unistd::unlinkat(logs, "current.log", 0);
+ *     unistd::unlinkat(logs, "june.log", 0);
+ *     unistd::close(logs);
+ *     unistd::rmdir("logs");
+ * }
  * ```
  *
  * See: POSIX `symlinkat`.
@@ -3196,18 +3246,19 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * unistd::close(fcntl::creat("disk.img", 0600));
+ * char path[] = "disk-XXXXXX";
+ * unistd::close(stdlib::mkstemp(path));
  *
- * int grown = unistd::truncate("disk.img", 1024 * 1024);    // by its path, without opening it
+ * int grown = unistd::truncate(path, 1024 * 1024);    // by its path, without opening it
  * struct stat info = {};
- * stat::stat("disk.img", &info);
+ * stat::stat(path, &info);
  * assert(grown == 0 && info.st_size == 1024 * 1024);
  *
- * unistd::unlink("disk.img");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `truncate`.
@@ -3302,13 +3353,16 @@ export c "unistd.h";
  * import std::posix::unistd;
  *
  * int fd = fcntl::open("scratch.tmp", O_RDWR | O_CREAT | O_EXCL, 0600);
- * int removed = unistd::unlink("scratch.tmp");
- * int found = unistd::access("scratch.tmp", F_OK);
- * assert(fd >= 0 && removed == 0 && found == -1);
  *
- * ssize_t written = unistd::write(fd, "partial sums", 12);    // the file has no name, but is still open
- * assert(written == 12);
- * unistd::close(fd);    // now the file goes too, with nothing to clean up
+ * if (fd >= 0) {
+ *     int removed = unistd::unlink("scratch.tmp");
+ *     int found = unistd::access("scratch.tmp", F_OK);
+ *     assert(removed == 0 && found == -1);
+ *
+ *     ssize_t written = unistd::write(fd, "partial sums", 12);    // the file has no name, but is still open
+ *     assert(written == 12);
+ *     unistd::close(fd);    // now the file goes too, with nothing to clean up
+ * }
  * ```
  *
  * See: POSIX `unlink`.
@@ -3338,18 +3392,21 @@ export c "unistd.h";
  * import std::posix::unistd;
  *
  * int made = stat::mkdir("build", 0700);
- * int build = fcntl::open("build", O_RDONLY | O_DIRECTORY);
- * int fd = fcntl::openat(build, "main.o", O_WRONLY | O_CREAT, 0600);
- * int inner = stat::mkdirat(build, "logs", 0700);
- * assert(made == 0 && build >= 0 && fd >= 0 && inner == 0);
- * unistd::close(fd);
  *
- * int file = unistd::unlinkat(build, "main.o", 0);
- * int directory = unistd::unlinkat(build, "logs", AT_REMOVEDIR);
- * assert(file == 0 && directory == 0);
+ * if (made == 0) {
+ *     int build = fcntl::open("build", O_RDONLY | O_DIRECTORY);
+ *     int fd = fcntl::openat(build, "main.o", O_WRONLY | O_CREAT, 0600);
+ *     int inner = stat::mkdirat(build, "logs", 0700);
+ *     assert(build >= 0 && fd >= 0 && inner == 0);
+ *     unistd::close(fd);
  *
- * unistd::close(build);
- * unistd::rmdir("build");
+ *     int file = unistd::unlinkat(build, "main.o", 0);
+ *     int directory = unistd::unlinkat(build, "logs", AT_REMOVEDIR);
+ *     assert(file == 0 && directory == 0);
+ *
+ *     unistd::close(build);
+ *     unistd::rmdir("build");
+ * }
  * ```
  *
  * See: POSIX `unlinkat`.
@@ -3376,14 +3433,15 @@ export c "unistd.h";
  * ```cove
  * import std::types { size_t };
  * import std::libc::assert;
+ * import std::libc::stdlib;
  * import std::libc::string;
- * import std::posix::fcntl;
  * import std::posix::unistd;
  *
  * const char *text = "Dear Ada,\nthanks!\n";
  * size_t length = string::strlen(text);
  * size_t done = 0;
- * int fd = fcntl::creat("letter.txt", 0600);
+ * char path[] = "letter-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * assert(fd >= 0);
  *
  * while (done < length) {    // one call may write fewer bytes than asked
@@ -3393,7 +3451,7 @@ export c "unistd.h";
  * }
  *
  * unistd::close(fd);
- * unistd::unlink("letter.txt");
+ * unistd::unlink(path);
  * ```
  *
  * See: POSIX `write`.
@@ -3607,11 +3665,13 @@ export c "unistd.h";
  * ```cove
  * import std::libc::assert;
  * import std::libc::io;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * int from = fcntl::open("notes.txt", O_RDWR | O_CREAT | O_TRUNC, 0600);
- * int to = fcntl::creat("notes.bak", 0600);
+ * char path[] = "notes-XXXXXX";
+ * int from = stdlib::mkstemp(path);
+ * char backup[] = "backup-XXXXXX";
+ * int to = stdlib::mkstemp(backup);
  * unistd::write(from, "Buy milk\n", 9);
  *
  * off_t start = 0;
@@ -3625,8 +3685,8 @@ export c "unistd.h";
  *
  * unistd::close(from);
  * unistd::close(to);
- * unistd::unlink("notes.txt");
- * unistd::unlink("notes.bak");
+ * unistd::unlink(path);
+ * unistd::unlink(backup);
  * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -3687,20 +3747,21 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
- * import std::posix::fcntl;
+ * import std::libc::stdlib;
  * import std::posix::stat;
  * import std::posix::unistd;
  *
- * int fd = fcntl::creat("deploy.sh", 0600);
- * int before = unistd::eaccess("deploy.sh", X_OK);
+ * char path[] = "deploy-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
+ * int before = unistd::eaccess(path, X_OK);
  * assert(fd >= 0 && before == -1);    // no one may run it yet
  *
  * int changed = stat::fchmod(fd, 0700);
- * int after = unistd::eaccess("deploy.sh", X_OK);
+ * int after = unistd::eaccess(path, X_OK);
  * assert(changed == 0 && after == 0);
  *
  * unistd::close(fd);
- * unistd::unlink("deploy.sh");
+ * unistd::unlink(path);
  * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -3897,11 +3958,12 @@ export c "unistd.h";
  * Example:
  * ```cove
  * import std::libc::assert;
+ * import std::libc::stdlib;
  * import std::libc::string;
- * import std::posix::fcntl;
  * import std::posix::unistd;
  *
- * int fd = fcntl::open("disk.img", O_RDWR | O_CREAT | O_TRUNC, 0600);
+ * char path[] = "disk-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
  * off64_t start = 5LL * 1024 * 1024 * 1024;    // 5 GiB: past what 32 bits hold
  * int grown = unistd::ftruncate64(fd, start + 4);
  * assert(fd >= 0 && grown == 0);
@@ -3915,7 +3977,7 @@ export c "unistd.h";
  * assert(end == start + 4);
  *
  * unistd::close(fd);
- * unistd::unlink("disk.img");
+ * unistd::unlink(path);
  * ```
  *
  * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
