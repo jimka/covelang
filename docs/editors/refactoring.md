@@ -278,3 +278,39 @@ A move is refused, with a message, when it would change what a name means:
 F2's own refusals apply first, such as a module outside the project (`'io' is declared outside this project, in …`). The Explorer cannot refuse: when a check fails, it moves the files, leaves the imports and shows the reason in a warning, and the next check reports the imports that broke.
 
 The edited files are left unsaved, and one Ctrl+Z undoes the move and the edits together. A moved module's generated C names change, `geo__twice` becoming `geometry__twice`, so C code that calls them needs changing, unless `[[export("c_name")]]` names them; the next build removes the old C files ([incremental builds](../build/compiling.md#incremental-builds)). The import updates run in VS Code's file-rename participants, which wait up to the setting `files.participants.timeout`; setting it to `0` turns them off, and then F2 and the Explorer move files without updating imports, which a warning after the move says: `Imports were not updated: files.participants.timeout is 0, so VS Code did not ask the Cove extension`. As for renaming, the `.cove` files under `source/` that no build loads are named after the edit.
+
+## Adding missing cases
+
+With the cursor on a `switch` over an enum, **Add the missing cases** in the light bulb or Ctrl+. writes a `case` for each value that has none:
+
+```cove
+enum Kind { ROUND, FLAT, SOLID }
+
+int corners(Kind kind) {
+    switch (kind) {
+    case ROUND:
+        return 0;
+    }
+
+    return 4;
+}
+```
+
+Here it adds, before the closing `}`:
+
+```cove
+    case FLAT:
+        break;
+    case SOLID:
+        break;
+```
+
+`break;` keeps what the program does now for those values, which is nothing. An enumerator of another module is written with the module's name, as in `case shapes::FLAT:`. Two enumerators with one value count as one case.
+
+The action is not offered when no case is missing or the `switch` has a `default`. Nor is it when Cove cannot tell which cases are missing or cannot add them safely:
+
+- the enum comes from a C header, whose list of constants Cove does not keep;
+- a case is not an enumerator's name, such as `case (Kind)1:`;
+- a local variable or parameter of the file has the name of a missing enumerator;
+- an `#if` inside the `switch` makes the build skip lines, which may hold a case for another build;
+- the `switch` has a `defer` directly in its body, which no later case may jump past ([spec 7.12](../spec/7-12-deferred-statements.md)).

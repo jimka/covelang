@@ -15,6 +15,7 @@ Each group of the extension's features has a page of its own. Installing the ext
     - [Extracting a function](editors/refactoring.md#extracting-a-function)
     - [Changing a signature](editors/refactoring.md#changing-a-signature)
     - [Renaming and moving modules](editors/refactoring.md#renaming-and-moving-modules)
+    - [Adding missing cases](editors/refactoring.md#adding-missing-cases)
 - [Unused imports and completion](editors/imports-and-completion.md)
     - [Unused imports](editors/imports-and-completion.md#unused-imports)
     - [Completion](editors/imports-and-completion.md#completion)
