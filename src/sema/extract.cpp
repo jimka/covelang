@@ -487,8 +487,9 @@ std::string_view project_macro(const Module &module, const std::string &root, ui
  * @param returned - give the type of `local`, or what it returns, instead: a tab in place of its name, no attribute,
  * and none of its own qualifiers, those directly before the name and, but in a pointer's declarator, those before any
  * other word.
+ * @param qualified - keep those qualifiers.
  */
-std::string parameter_text(const SourceFile &file, const Local &local, bool returned = false) {
+std::string parameter_text(const SourceFile &file, const Local &local, bool returned = false, bool qualified = false) {
     Lexer lexer(file, local.first);
     int depth = 0;
     int angles = 0;       // the type argument lists open outside brackets, of which a `>>` ends two
@@ -514,7 +515,7 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
         bool opens = (name_depth >= 0 && token.is("[") && depth <= name_depth) || (alignment && token.is("(")) ||
                      (depth == 0 && std::string_view(file.text).substr(token.loc.offset).starts_with(attribute));
         alignment = token.is("alignas");
-        bool qualifier = returned && contains(QUALIFIER_WORDS, token.text);
+        bool qualifier = returned && !qualified && contains(QUALIFIER_WORDS, token.text);
         bool dropped = opens || alignment || dropping >= 0 || (qualifier && text.empty() && !pointee) ||
                        (returned && token.is("constexpr")) ||
                        (token.kind == TokenKind::Keyword && contains(STORAGE_WORDS, token.text));
@@ -535,6 +536,10 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
         if (returned && named) {
             text.resize(unqualified);
             text += text.ends_with('*') ? word : " " + word;
+
+            if (type->kind == TypeKind::Function) {
+                break;  // its parameters and body, which the type it returns has no part in
+            }
         } else if (!dropped) {
             text += (text.empty() || token.loc.offset == last ? "" : " ") + word;
         }
@@ -984,16 +989,23 @@ std::optional<std::string> declared_around(const SourceFile &file, const LocalRe
     const Loc *first = decl != nullptr ? &decl->group->loc : type != nullptr ? &ref.param->loc : nullptr;
     const Type *own = type != nullptr && type->kind == TypeKind::Function ? type->base : type;
 
-    // The text of a function that returns a function pointer goes on after its parameters.
+    // The type that a function returning a function pointer returns goes on after its parameters.
     if (own == nullptr || first->file == nullptr || !means_same_outside(own) ||
         (own != type && is_derived(under_pointers(own)->kind))) {
         return std::nullopt;
     }
 
     const Ident &name = decl != nullptr ? decl->name : ref.param->name;
-    std::string text = parameter_text(file, {ref, name.name, first->offset, name.loc.offset, {}, {}, {}, {}}, true);
 
-    return text.substr(0, own != type ? text.find('\t') + 1 : std::string::npos);
+    return parameter_text(file, {ref, name.name, first->offset, name.loc.offset, {}, {}, {}, {}}, true);
+}
+
+std::string returned_text(const SourceFile &file, const Decl &function) {
+    Local local{{.decl = const_cast<Decl *>(&function)}, function.name.name, function.group->loc.offset,
+                function.name.loc.offset, {}, {}, {}, {}};
+    std::string text = parameter_text(file, local, true, true);
+
+    return text.substr(0, text.find_last_not_of(" \t") + 1);
 }
 
 bool write_extract(const Program &program, const std::string &request, std::ostream &out) {

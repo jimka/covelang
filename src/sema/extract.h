@@ -34,4 +34,10 @@ std::pair<Decl *, const ImplDecl *> enclosing_function(const Module &module, uin
  */
 std::optional<std::string> declared_around(const SourceFile &file, const LocalRef &ref);
 
+/**
+ * What `function` returns, as its declaration writes it before the name: `int (*` where the type goes on after the
+ * parameters.
+ */
+std::string returned_text(const SourceFile &file, const Decl &function);
+
 } // namespace cove

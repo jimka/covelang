@@ -4,6 +4,8 @@
 
 source "$(dirname "$0")/lib.sh"
 
+repo=$(realpath "$(dirname "$0")/../..")
+
 # cove check --index (docs/build/editor-index.md, The editor index): a line per name, with what it is, where it is
 # declared and how it is used; the type of each declaration, its lines and its type's declaration, the receiver of each
 # `.` and the members of each receiver, where each impl's head is, its trait and its type, whose impls each module can
@@ -164,6 +166,10 @@ scope|source/main.cove|source/main.cove
 scope|source/main.cove|source/geo.cove
 scope|source/geo.cove|source/geo.cove
 header|source/calc.h
+rewrite|source/main.cove|46|50|Add a doc comment\t42\t42\t/**\\n *\\n *\\n * Returns:\\n * - `int`:\\n */\\n
+rewrite|source/geo.cove|75|79|Add a doc comment\t69\t69\t/**\\n *\\n */\\n
+rewrite|source/geo.cove|90|94|Add a doc comment\t82\t82\t    /**\\n     *\\n     *\\n     * Returns:\\n     * - `int`:\\n     */\\n
+rewrite|source/geo.cove|128|131|Add a doc comment\t120\t120\t    /**\\n     *\\n     *\\n     * Returns:\\n     * - `int`:\\n     */\\n
 INDEX
 )
 
@@ -3750,6 +3756,7 @@ run = subprocess.run([COVE, "check", "--index", "main.cove"], capture_output=Tru
 assert "use\tmain.cove\t6\t12\t1\tparameter\tmain.cove\t5\t17\tint\tread\t" in run.stdout.splitlines(), run.stdout
 
 # The cases a switch over an enum lacks, by the `rewrite` lines.
+CASES, DOC = "Add the missing cases", "Add a doc comment"
 write("kinds.h", "enum kind { KIND_A, KIND_B };\n")
 
 
@@ -3758,20 +3765,23 @@ def unescaped(field):
     return re.sub(r"\\[\\nt]", lambda m: UNESCAPED[m[0]], field)
 
 
-def rewrites(text):
-    """The `rewrite` lines of `text`: the place of each and its edits."""
+def rewrites(text, wanted=CASES, name=None):
+    """The edits of each `rewrite` line of `text` titled `wanted` and offered at `name`, if given."""
     write("main.cove", text)
     run = subprocess.run([COVE, "check", "--index", "main.cove"], capture_output=True, text=True, check=True)
     assert not run.stderr, run.stderr
     found = []
 
     for line in run.stdout.splitlines():
-        if line.startswith("rewrite\t"):
-            path, start, end, change = line.split("\t")[1:]
+        if line.startswith("rewrite\tmain.cove\t"):
+            _, start, end, change = line.split("\t")[1:]
             title, *edit = map(unescaped, unescaped(change).split("\t"))
-            assert path == "main.cove" and title == "Add the missing cases", line
-            assert text.encode()[int(start):int(end)].startswith(b"switch ("), line
-            found.append([(int(a), int(b), new) for a, b, new in zip(*[iter(edit)] * 3)])
+            place = text.encode()[int(start):int(end)].decode()
+            assert title in (CASES, DOC), line
+            assert title == DOC or place.startswith("switch ("), line
+
+            if title == wanted and name in (None, place):
+                found.append([(int(a), int(b), new) for a, b, new in zip(*[iter(edit)] * 3)])
 
     return found
 
@@ -3813,6 +3823,85 @@ for before, parameters, switch in [
         (ENUM + "void g() {\n}\n\n", "Color c", "switch (c) {\n    case RED:\n        g();\n        defer g();\n    }")]:
     assert not rewrites(before + SWITCH % (parameters, switch)), switch
 
+
+def layout(parameters=(), returns=(), indent=""):
+    """The doc comment of a declaration, without its texts (docs/conventions.md, A function's doc comment)."""
+    lines = ["/**", " *"]
+
+    for label, items in (("Parameters:", parameters), ("Returns:", returns)):
+        lines += [" *", " * " + label, *(f" * - `{item}`:" for item in items)] if items else []
+
+    return "".join(indent + line + "\n" for line in [*lines, " */"])
+
+
+# The doc comment a declaration lacks: `before`, then the comment at the start of the line `declared` begins, for its
+# name `wanted`; it leaves no diagnostic, no second offer and nothing for cove fmt to change.
+PAIR = "struct Pair<A, B> {\n    A a;\n    B b;\n}\n\n"
+IMPORT_STR = "import std::string { Str };\n\n"
+SPLIT = "[[nodiscard]] static inline const unsigned\n    long *wanted(const long /* c */ *p, int xs[3], int (*fn)(int q)) {\n" \
+    "    return *p + xs[0] + fn(1) > 0 ? nullptr : nullptr;\n}\n"
+MAIN = "\nint main() {\n    return 0;\n}\n"
+RETURNS = " {\n    __builtin_trap();\n}\n"
+for before, declared, comment in [
+        ("", "int wanted(int a)" + RETURNS, layout(["a"], ["int"])),
+        ("", "static const int wanted()" + RETURNS, layout(returns=["const int"])),
+        ("", "int const *const wanted()" + RETURNS, layout(returns=["int const *const"])),
+        ("", "void wanted()" + RETURNS, layout()),
+        ("", "void wanted(void);\n", layout()),
+        ("", SPLIT, layout(["p", "xs", "fn"], ["const unsigned long *"])),
+        (IMPORT_STR, "(int, const Str *) wanted(const Str *s)" + RETURNS, layout(["s"], ["int", "const Str *"])),
+        (PAIR, "(Pair<int, Pair<int, long>>, bool, int *) wanted()" + RETURNS,
+         layout(returns=["Pair<int, Pair<int, long>>", "bool", "int *"])),
+        (PAIR, "Pair<int, long> wanted()" + RETURNS, layout(returns=["Pair<int, long>"])),
+        ("", "int wanted(const char *format, ...args)" + RETURNS, layout(["format", "...args"], ["int"])),
+        ("", "int wanted(const char *format, ...);\n", layout(["format", "..."], ["int"])),
+        ("", "T *wanted<T>(T *each, int n = 1)" + RETURNS, layout(["each", "n"], ["T *"])),
+        ("struct Box<T> {\n    T v;\n}\n\nimpl<T> Box<T> {\n", "    const T *wanted(size_t n) const {\n        return n > 0 ? &self.v : nullptr;\n    }\n}\n",
+         layout(["n"], ["const T *"], "    ")),
+        ("trait Tr {\n", "    int wanted(int a) const;\n}\n", layout(["a"], ["int"], "    ")),
+        ("", "trait wanted {\n    int m(int a) const;\n}\n", layout()),
+        ("", "struct wanted {\n    int a;\n}\n", layout()),
+        ("", "union wanted {\n    int a;\n    float b;\n}\n", layout()),
+        ("", "enum wanted {\n    ONE,\n}\n", layout()),
+        ("", "typedef struct {\n    int a;\n} wanted;\n", layout()),
+        ("", "int wanted[3] = {};\n", layout()),
+        ("", "constexpr int wanted = 3;\n", layout()),
+        ("/* é */\nint other;    // Its note.\n", "int wanted();\n", layout(returns=["int"])),
+        ("/** Not directly above. */\n\n", "int wanted();\n", layout(returns=["int"]))]:
+    text = ("import std::types;\n\n" if "size_t" in declared else "") + before + declared + MAIN
+    (edits, ), fixed = rewrites(text, DOC, "wanted"), text.replace(declared, comment + declared)
+    assert apply(text, edits) == fixed, apply(text, edits)
+    assert not rewrites(fixed, DOC, "wanted") and formatted(fixed) == fixed, fixed
+
+# None where the comment has no such layout, where one stands, or where it could not stand alone.
+for text in ["int wanted(int);\n", "int wanted(int a, char *);\n", "int (*wanted(int a))(int b);\n", "int (*wanted(int a))[3];\n",
+             "typedef int (*wanted)(int a);\n", "typedef int wanted(int a);\n", "int (*wanted[2])(int a);\n",
+             "struct S {\n    int wanted;\n}\n", "enum E {\n    wanted,\n}\n", "int a; int wanted;\n", "struct wanted;\n",
+             "/** Its use. */\nint wanted(int a);\n", "// Its use.\nint wanted(int a);\n", "int wanted(int a); // Its use.\n",
+             "int wanted(int a) { // Its use.\n    return a;\n}\n",
+             "trait Tr {\n    int wanted() const;\n}\n\nstruct S {\n    int a;\n}\n\nimpl Tr for S {\n    int wanted() const {\n"
+             "        return self.a;\n    }\n}\n"]:
+    offered = rewrites(text + MAIN, DOC, "wanted")
+    assert len(offered) == text.startswith("trait"), text  # the trait's own function has no comment
+
+os.makedirs("tested/source")
+write("tested/cove.project", '[project]\nname = "tested"\n')
+write("tested/source/a_test.cove", "import std::bench;\nimport std::test;\n\n[[test]] void adds() {\n    test::check(true);\n}\n\n"
+      "[[bench]] void runs(bench::Bench *b) {\n    b.run(1);\n}\n\nstatic int helps() {\n    return 1;\n}\n")
+run = subprocess.run([COVE, "check", "--tests", "--index"], capture_output=True, text=True, cwd="tested")
+# Its helper alone has a line, and std, outside the source root, none.
+offered = [line.split("\t")[1] for line in run.stdout.splitlines() if line.startswith("rewrite\t")]
+assert offered == ["source/a_test.cove"], (offered, run.stderr)
+
+# The layout is the one the API reference's generator checks, once it has its texts and a cost.
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[2])
+import gen_api  # noqa: E402
+
+lines = [line[2:].strip() for line in layout(["s", "...args"], ["int", "const Str *"]).splitlines()[1:-1]]
+filled = ["What it does.", *(line + " a value" if line.startswith("- ") else line for line in lines[1:]), "", "Cost:", "A load."]
+assert not gen_api.layout_faults("\n".join(filled), ["s", "...args"], ["int", "const Str *"], False)
+
 # A file that each action wrote to, which test_index.sh builds.
 WHOLE = IMPORT_COLOR + STRUCT + "enum Way { UP, DOWN }\n\nint f(P *p, Way way) {\n    switch (way) {\n    case UP:\n" \
     "        break;\n    }\n\n    return color::need(p);\n}\n\nint main() {\n    P p = { 1 };\n    helper(&p);\n    p.grow(2);\n\n" \
@@ -3824,5 +3913,5 @@ for count, (message, title) in enumerate(ERRORS):
 edits, = rewrites(WHOLE)
 write("written.cove", apply(WHOLE, edits))
 PY
-(cd fixes && python3 fixes.py "$COVE" && "$COVE" build filled.cove -o filled 2>filled.txt && [ ! -s filled.txt ] &&
+(cd fixes && python3 fixes.py "$COVE" "$repo/tools/docs" && "$COVE" build filled.cove -o filled 2>filled.txt && [ ! -s filled.txt ] &&
     "$COVE" build written.cove -o written --cflag -Wall --cflag -Werror)
