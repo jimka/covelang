@@ -25,13 +25,14 @@
  * See: [the std::math guide](https://covelang.org/std/math/), [std::math](https://covelang.org/api/std/math/).
  */
 
-// Every function is inline, so a call compiles into the caller as the vector code it is. A matrix is passed by
-// address, as a method's receiver; vectors and quaternions are passed by value. Two-vector shuffles are clang's
-// __builtin_shufflevector, one-vector shuffles swizzles. One body serves float and double: family impls on T<2> to
-// T<4> and T<2,2> to T<4,4>, and Quat<T> (spec 8.6). A form measured for one element type hides the generic function
-// in an impl on that type; where neither type's form can be generic code, the generic body is a reference that no
-// copy uses, and both types hide it. The sine kernels, _cot_half's polynomials and the whole-array loops differ by
-// algorithm and stay per type. The whole-array functions' loops are in std::math::arrays.
+// Every function is inline, so a call compiles into the caller as the vector code it is, but on x86-64 a sine kernel
+// calls its AVX2 and FMA copy where the processor has both. A matrix is passed by address, as a method's receiver;
+// vectors and quaternions are passed by value. Two-vector shuffles are clang's __builtin_shufflevector, one-vector
+// shuffles swizzles. One body serves float and double: family impls on T<2> to T<4> and T<2,2> to T<4,4>, and Quat<T>
+// (spec 8.6). A form measured for one element type hides the generic function in an impl on that type; where neither
+// type's form can be generic code, the generic body is a reference that no copy uses, and both types hide it. The sine
+// kernels, _cot_half's polynomials and the whole-array loops differ by algorithm and stay per type. The whole-array
+// functions' loops are in std::math::arrays.
 //
 // Quat<T>'s slerp, Quatf's form, takes its arc cosine's coefficients from DirectXMath's XMScalarACos, and Quat<T>'s
 // to_mat4 the shape of its XMMatrixRotationQuaternion (github.com/microsoft/DirectXMath, tag oct2024,
@@ -117,12 +118,30 @@ static constexpr float EBERLY_V_F[8] = {
  *
  * Cost:
  * The reduction's multiply-add, two multiplies and three subtractions, three multiplies and four multiply-adds over
- * eight lanes, five shuffles, two of them the result's halves, and the select: 0.95 ns an angle at `-O2` on x86-64
- * and 0.49 ns with AVX2, four angles a call, where libm's `sinf` and `cosf` take 4.9 ns (`make bench-compare`).
+ * eight lanes, five shuffles, two of them the result's halves, and the select: 0.95 ns an angle at `-O2` on x86-64 and
+ * 0.49 ns with AVX2, four angles a call, where libm's `sinf` and `cosf` take 4.9 ns (`make bench-compare`). On a
+ * processor with AVX2 and FMA, a build whose flags leave them out runs the copy: 0.65 ns (2026-12-24).
  *
  * See: Cephes' `sinf` and `cosf`; the reduction and the select follow `_sincos_d`.
  */
-inline (Vec4f, Vec4f) _sincos_f(Vec4f angles) {
+[[cpu("avx2,fma")]] inline (Vec4f, Vec4f) _sincos_f(Vec4f angles) {
+    return _sincos_f_body(angles);
+}
+
+/**
+ * `_sincos_f`'s arithmetic, compiled into each of its copies for the copy's instructions.
+ *
+ * Parameters:
+ * - `angles`: as for `_sincos_f`.
+ *
+ * Returns:
+ * - `Vec4f`: the sine of each lane.
+ * - `Vec4f`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos_f`'s, in its caller's instructions.
+ */
+inline (Vec4f, Vec4f) _sincos_f_body(Vec4f angles) {
     // The angles twice: the sine in lanes 0 to 3, the cosine in lanes 4 to 7.
     Vec8f32 a = __builtin_shufflevector(angles, angles, 0, 1, 2, 3, 0, 1, 2, 3);
     Vec8f32 t = a * TWO_OVER_PI_F + ROUNDER_F;    // k, the nearest integer to a · 2/π, in t's low mantissa bits
@@ -165,7 +184,24 @@ inline (Vec4f, Vec4f) _sincos_f(Vec4f angles) {
  *
  * See: Cephes' `sinf` and `cosf`; the reduction and the select follow `_sincos_d`.
  */
-inline (Vec2f, Vec2f) _sincos2_f(Vec2f angles) {
+[[cpu("avx2,fma")]] inline (Vec2f, Vec2f) _sincos2_f(Vec2f angles) {
+    return _sincos2_f_body(angles);
+}
+
+/**
+ * `_sincos2_f`'s arithmetic, compiled into each of its copies for the copy's instructions.
+ *
+ * Parameters:
+ * - `angles`: as for `_sincos2_f`.
+ *
+ * Returns:
+ * - `Vec2f`: the sine of each lane.
+ * - `Vec2f`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos2_f`'s, in its caller's instructions.
+ */
+inline (Vec2f, Vec2f) _sincos2_f_body(Vec2f angles) {
     Vec4f a = __builtin_shufflevector(angles, angles, 0, 1, 0, 1);
     Vec4f t = a * TWO_OVER_PI_F + ROUNDER_F;
     Vec4f k = t - ROUNDER_F;
@@ -197,9 +233,27 @@ inline (Vec2f, Vec2f) _sincos2_f(Vec2f angles) {
  *
  * Cost:
  * `_sincos_f`'s with two multiplies and three multiply-adds over eight lanes in place of three and four: 0.83 ns an
- * angle at `-O2` on x86-64 and 0.43 ns with AVX2, four angles a call (`make bench-compare`).
+ * angle at `-O2` on x86-64 and 0.43 ns with AVX2, four angles a call (`make bench-compare`), and 0.56 ns through the
+ * copy on a processor with AVX2 and FMA (2026-12-24).
  */
-inline (Vec4f, Vec4f) _sincos_fast_f(Vec4f angles) {
+[[cpu("avx2,fma")]] inline (Vec4f, Vec4f) _sincos_fast_f(Vec4f angles) {
+    return _sincos_fast_f_body(angles);
+}
+
+/**
+ * `_sincos_fast_f`'s arithmetic, compiled into each of its copies for the copy's instructions.
+ *
+ * Parameters:
+ * - `angles`: as for `_sincos_fast_f`.
+ *
+ * Returns:
+ * - `Vec4f`: the sine of each lane.
+ * - `Vec4f`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos_fast_f`'s, in its caller's instructions.
+ */
+inline (Vec4f, Vec4f) _sincos_fast_f_body(Vec4f angles) {
     Vec8f32 a = __builtin_shufflevector(angles, angles, 0, 1, 2, 3, 0, 1, 2, 3);
     Vec8f32 t = a * TWO_OVER_PI_F + ROUNDER_F;
     Vec8f32 k = t - ROUNDER_F;
@@ -237,7 +291,24 @@ inline (Vec4f, Vec4f) _sincos_fast_f(Vec4f angles) {
  * Cost:
  * `_sincos2_f`'s with two multiplies and three multiply-adds over four lanes in place of three and four.
  */
-inline (Vec2f, Vec2f) _sincos2_fast_f(Vec2f angles) {
+[[cpu("avx2,fma")]] inline (Vec2f, Vec2f) _sincos2_fast_f(Vec2f angles) {
+    return _sincos2_fast_f_body(angles);
+}
+
+/**
+ * `_sincos2_fast_f`'s arithmetic, compiled into each of its copies for the copy's instructions.
+ *
+ * Parameters:
+ * - `angles`: as for `_sincos2_fast_f`.
+ *
+ * Returns:
+ * - `Vec2f`: the sine of each lane.
+ * - `Vec2f`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos2_fast_f`'s, in its caller's instructions.
+ */
+inline (Vec2f, Vec2f) _sincos2_fast_f_body(Vec2f angles) {
     Vec4f a = __builtin_shufflevector(angles, angles, 0, 1, 0, 1);
     Vec4f t = a * TWO_OVER_PI_F + ROUNDER_F;
     Vec4f k = t - ROUNDER_F;
@@ -307,7 +378,8 @@ static constexpr double C6 = -1.13596475577881948265e-11;         // k_cos.c's C
  * more in size, which need fdlibm's Payne–Hanek reduction, as glibc's functions do it.
  *
  * Parameters:
- * - `angles`: four angles in radians.
+ * - `low`: angles 0 and 1, in radians.
+ * - `high`: angles 2 and 3, in radians.
  *
  * Returns:
  * - `Vec4d`: the sine of each lane, as `sin` gives it.
@@ -316,7 +388,8 @@ static constexpr double C6 = -1.13596475577881948265e-11;         // k_cos.c's C
  * Cost:
  * Four calls of `sin` and four of `cos`; not inline, so the callers' hot path stays short.
  */
-(Vec4d, Vec4d) _sincos_libm(Vec4d angles) {
+(Vec4d, Vec4d) _sincos_libm(Vec2d low, Vec2d high) {
+    Vec4d angles = __builtin_shufflevector(low, high, 0, 1, 2, 3);
     Vec4d sine = {};
     Vec4d cosine = {};
 
@@ -341,15 +414,55 @@ static constexpr double C6 = -1.13596475577881948265e-11;         // k_cos.c's C
  * - `Vec4d`: the cosine of each lane.
  *
  * Cost:
- * A compare, the reduction's four multiplies and eight adds, 14 multiply-adds and the selects: 3.0 ns an angle at
- * `-O2` on x86-64 and 1.6 ns with AVX2, four angles a call, against 14 ns for glibc's `sin` and `cos`
- * (`make bench-compare`).
+ * A compare, the reduction's four multiplies and eight adds, 14 multiply-adds and the selects: 3.0 ns an angle at `-O2`
+ * on x86-64 and 1.6 ns with AVX2, four angles a call, against 14 ns for glibc's `sin` and `cos` (`make bench-compare`),
+ * and 1.8 ns through the AVX2 and FMA copy of `_sincos_d_halves` on a processor with both (2026-12-24).
  *
  * See: ported from fdlibm's `__ieee754_rem_pio2` (its medium path), `__kernel_sin` and `__kernel_cos`.
  */
 inline (Vec4d, Vec4d) _sincos_d(Vec4d angles) {
+    return _sincos_d_halves(angles.xy, angles.zw);
+}
+
+/**
+ * `_sincos_d`'s chooser (spec 7.18), which runs the AVX2 and FMA copy of `_sincos_d_body` where the processor has
+ * both. Its lanes come in halves, since a `[[cpu]]` function takes no 32-byte vector.
+ *
+ * Parameters:
+ * - `low`: angles 0 and 1, in radians.
+ * - `high`: angles 2 and 3, in radians.
+ *
+ * Returns:
+ * - `Vec4d`: the sine of each lane.
+ * - `Vec4d`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos_d_body`'s, in the copy's instructions, after a test of the processor and a call.
+ */
+[[cpu("avx2,fma")]] inline (Vec4d, Vec4d) _sincos_d_halves(Vec2d low, Vec2d high) {
+    return _sincos_d_body(low, high);
+}
+
+/**
+ * `_sincos_d`'s arithmetic, compiled into each copy of `_sincos_d_halves` and into `Mat4d`'s
+ * `_rotation_sincos`, which takes no copy.
+ *
+ * Parameters:
+ * - `low`: angles 0 and 1, in radians.
+ * - `high`: angles 2 and 3, in radians.
+ *
+ * Returns:
+ * - `Vec4d`: the sine of each lane.
+ * - `Vec4d`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos_d`'s, in its caller's instructions.
+ */
+inline (Vec4d, Vec4d) _sincos_d_body(Vec2d low, Vec2d high) {
+    Vec4d angles = __builtin_shufflevector(low, high, 0, 1, 2, 3);
+
     if ((__builtin_elementwise_abs(angles) >= LARGE) != (Vec4i64){}) {    // a lane at or past 2^20, or infinite
-        return _sincos_libm(angles);
+        return _sincos_libm(low, high);
     }
 
     // n, the nearest integer to angles · 2/π, in t's low mantissa bits; then y + tail = angles - n π/2.
@@ -404,9 +517,48 @@ inline (Vec4d, Vec4d) _sincos_d(Vec4d angles) {
  *
  * Cost:
  * The reduction's two multiply-adds and a subtraction, two multiplies, six multiply-adds and the selects: 1.4 ns an
- * angle at `-O2` on x86-64 and 0.56 ns with AVX2, four angles a call (`make bench-compare`).
+ * angle at `-O2` on x86-64 and 0.56 ns with AVX2, four angles a call (`make bench-compare`), and 0.82 ns through the
+ * AVX2 and FMA copy of `_sincos_fast_d_halves` on a processor with both (2026-12-24).
  */
 inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
+    return _sincos_fast_d_halves(angles.xy, angles.zw);
+}
+
+/**
+ * `_sincos_fast_d`'s chooser (spec 7.18), which runs the AVX2 and FMA copy of `_sincos_fast_d_body` where the processor
+ * has both. Its lanes come in halves, since a `[[cpu]]` function takes no 32-byte vector.
+ *
+ * Parameters:
+ * - `low`: angles 0 and 1, in radians.
+ * - `high`: angles 2 and 3, in radians.
+ *
+ * Returns:
+ * - `Vec4d`: the sine of each lane.
+ * - `Vec4d`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos_fast_d_body`'s, in the copy's instructions, after a test of the processor and a call.
+ */
+[[cpu("avx2,fma")]] inline (Vec4d, Vec4d) _sincos_fast_d_halves(Vec2d low, Vec2d high) {
+    return _sincos_fast_d_body(low, high);
+}
+
+/**
+ * `_sincos_fast_d`'s arithmetic, compiled into each copy of `_sincos_fast_d_halves`.
+ *
+ * Parameters:
+ * - `low`: angles 0 and 1, in radians.
+ * - `high`: angles 2 and 3, in radians.
+ *
+ * Returns:
+ * - `Vec4d`: the sine of each lane.
+ * - `Vec4d`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos_fast_d`'s, in its caller's instructions.
+ */
+inline (Vec4d, Vec4d) _sincos_fast_d_body(Vec2d low, Vec2d high) {
+    Vec4d angles = __builtin_shufflevector(low, high, 0, 1, 2, 3);
     Vec4d t = angles * INV_PIO2 + ROUNDER_D;
     Vec4i64 quadrant = (Vec4i64)t & 3;
     Vec4d k = t - ROUNDER_D;
@@ -429,9 +581,10 @@ inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
  * What every vector of `float` or `double` lanes has, for `Vec2f`, `Vec3f` and `Vec4f`, which implement
  * `Vector<float>`, and `Vec2d`, `Vec3d` and `Vec4d`, which implement `Vector<double>`: products, lengths,
  * interpolation, and lane-wise rounding, square roots and trigonometry. A program calls its functions as methods,
- * `v.dot(w)`, or through a generic bounded by it. Its accurate functions keep their stated error on every target,
- * their last bits differing where the C compiler fuses a multiply and an add, as with FMA; the `_fast` ones trade
- * accuracy for speed.
+ * `v.dot(w)`, or through a generic bounded by it. Its accurate functions keep their stated error on every target, their
+ * last bits differing where the C compiler fuses a multiply and an add, as with FMA. An optimized x86-64 build also
+ * fuses them in the sine and cosine where the processor has AVX2 and FMA, so their last bits depend on the processor;
+ * `COVE_STD_NO_RUNTIME_SIMD` keeps them the same on every processor. The `_fast` ones trade accuracy for speed.
  *
  * Example:
  * ```cove
@@ -659,12 +812,13 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * In `float`, a reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree
-     * 7 and 8: on a `Vec4f`, four angles a call, `sincos` takes 0.95 ns an angle at `-O2` on x86-64 and 0.49 ns with
-     * AVX2, and `sin` or `cos` alone 0.83 to 0.97 times that; a `Vec3f` call costs what a `Vec4f` call does; a `Vec2f`
-     * call, on a kernel of half the width, costs about 0.8 of it at `-O2` and 0.9 with AVX2 for `sincos`, and 0.86 to
-     * 0.97 of it for `sin` or `cos` alone. In `double`, a reduction by π/2 in three parts and fdlibm's degree-13
-     * polynomial for up to four lanes, with the cosine's degree-14 one: at most `sincos`'s 3.0 ns a lane at `-O2` on
-     * x86-64, 1.6 ns with AVX2; past 2^20, what the C library's `sin` and `cos` cost for each lane.
+     * 7 and 8: on a `Vec4f`, four angles a call, `sincos` takes 0.95 ns an angle at `-O2` on x86-64, 0.65 ns on a
+     * processor with AVX2 and FMA, and 0.49 ns with AVX2 in the flags, and `sin` or `cos` alone 0.83 to 0.97 times
+     * that; a `Vec3f` call costs what a `Vec4f` call does; a `Vec2f` call, on a kernel of half the width, costs about
+     * 0.8 of it at `-O2` and 0.9 with AVX2 for `sincos`, and 0.86 to 0.97 of it for `sin` or `cos` alone. In `double`,
+     * a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to four lanes, with the cosine's
+     * degree-14 one: at most `sincos`'s 3.0 ns a lane at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and FMA, 1.6
+     * ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
      */
     Self sin() const;
 
@@ -704,11 +858,12 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * In `float`, `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6: on a
-     * `Vec4f`, four angles a call, `sincos_fast` takes 0.83 ns an angle at `-O2` on x86-64 and 0.43 ns with AVX2, and
-     * `sin_fast` or `cos_fast` alone 0.8 to 1 times that; a `Vec3f` call costs what a `Vec4f` call does; a `Vec2f`
-     * call, on a kernel of half the width, costs about 0.8 of it at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9
-     * to 0.97 of it for `sin_fast` or `cos_fast` alone. In `double`, a reduction by π/2 and a degree-7 polynomial,
-     * with the cosine's degree-6 one: at most `sincos_fast`'s 1.4 ns a lane at `-O2` on x86-64, 0.56 ns with AVX2.
+     * `Vec4f`, four angles a call, `sincos_fast` takes 0.83 ns an angle at `-O2` on x86-64, 0.56 ns on a processor with
+     * AVX2 and FMA, and 0.43 ns with AVX2 in the flags, and `sin_fast` or `cos_fast` alone 0.8 to 1 times that; a
+     * `Vec3f` call costs what a `Vec4f` call does; a `Vec2f` call, on a kernel of half the width, costs about 0.8 of it
+     * at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it for `sin_fast` or `cos_fast` alone. In
+     * `double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most `sincos_fast`'s
+     * 1.4 ns a lane at `-O2` on x86-64, 0.82 ns on a processor with AVX2 and FMA, 0.56 ns with AVX2 in the flags.
      */
     Self sin_fast() const;
 
@@ -1674,6 +1829,26 @@ impl<T: ops::Float> T<4,4> {
     }
 
     /**
+     * The sine and cosine of one angle, for `rotation`: `T<2>`'s `sincos`. `Mat4d` hides it with the kernel's body
+     * inline, since a call of the kernel's FMA copy costs `Mat4d::rotation` more than FMA saves it.
+     *
+     * Parameters:
+     * - `angle`: in radians.
+     *
+     * Returns:
+     * - `T`: its sine.
+     * - `T`: its cosine.
+     *
+     * Cost:
+     * `T<2>`'s `sincos`.
+     */
+    static inline (T, T) _rotation_sincos(T angle) {
+        T<2> s, T<2> c = ((T<2>){ angle }).sincos();
+
+        return s.x, c.x;
+    }
+
+    /**
      * The identity matrix.
      *
      * Returns:
@@ -1717,14 +1892,14 @@ impl<T: ops::Float> T<4,4> {
      */
     static inline Self rotation(T<3> axis, T angle) {
         assert((double)__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
-        T<2> s, T<2> c = ((T<2>){ angle }).sincos();
-        T<3> ta = axis * (1 - c.x);
-        T<3> sa = axis * s.x;
+        T s, T c = Self::_rotation_sincos(angle);
+        T<3> ta = axis * (1 - c);
+        T<3> sa = axis * s;
 
         // Column j is axis[j] (1 - cos) axis + cos e_j + sin (axis × e_j).
-        return (Self){ { axis.x * ta + (T<3>){ c.x, sa.z, -sa.y }, 0 },
-                        { axis.y * ta + (T<3>){ -sa.z, c.x, sa.x }, 0 },
-                        { axis.z * ta + (T<3>){ sa.y, -sa.x, c.x }, 0 }, { 0, 0, 0, 1 } };
+        return (Self){ { axis.x * ta + (T<3>){ c, sa.z, -sa.y }, 0 },
+                        { axis.y * ta + (T<3>){ -sa.z, c, sa.x }, 0 },
+                        { axis.z * ta + (T<3>){ sa.y, -sa.x, c }, 0 }, { 0, 0, 0, 1 } };
     }
 
     /**
@@ -2197,6 +2372,25 @@ impl Mat4d {
         double v = ((-5.8910783848923024e-06 * z + 0.0023302533010013662) * z - 0.11373325198309295) * z;    // q - 1
 
         return o + o * (v + p), h + h * (v - p);
+    }
+
+    /**
+     * The `double` form of `_rotation_sincos`: `_sincos_d_body` inline, in the build's flags' instructions.
+     *
+     * Parameters:
+     * - `angle`: in radians.
+     *
+     * Returns:
+     * - `double`: its sine.
+     * - `double`: its cosine.
+     *
+     * Cost:
+     * `_sincos_d_body`'s, its high half zeros, with no test of the processor and no call.
+     */
+    static inline (double, double) _rotation_sincos(double angle) {
+        Vec4d s, Vec4d c = _sincos_d_body((Vec2d){ angle }, (Vec2d){});
+
+        return s.x, c.x;
     }
 
     /**
