@@ -46,9 +46,22 @@ NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double cosine = 0.6 * 0.8 + 0.8 * 0.6;     // the dot product of two directions of length 1
+double between = acos(fmin(cosine, 1));    // fmin, as rounding could pass 1, where the result is a NaN
+
+assert(fabs(cos(between) - 0.96) < 1e-9);
+assert(between > 0 && between < M_PI / 2);
+```
+
 See: C23 7.12.4.1.
 
-[lib/std/libc/math.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L42)
+[lib/std/libc/math.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L54)
 
 ## <a id="asin-asinf-asinl"></a>`asin, asinf, asinl`
 
@@ -71,9 +84,21 @@ is a NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double climb = 5;    // metres up along 10 metres of road
+double slope = asin(climb / 10);
+
+assert(fabs(slope * 180 / M_PI - 30) < 1e-9);    // in degrees
+```
+
 See: C23 7.12.4.2.
 
-[lib/std/libc/math.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L60)
+[lib/std/libc/math.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L83)
 
 ## <a id="atan-atanf-atanl"></a>`atan, atanf, atanl`
 
@@ -95,9 +120,21 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double half_height = 1;    // of a screen seen from as far away
+double field_of_view = 2 * atan(half_height / 1);
+
+assert(fabs(field_of_view - M_PI / 2) < 1e-9);
+```
+
 See: C23 7.12.4.3.
 
-[lib/std/libc/math.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L77)
+[lib/std/libc/math.cove:111](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L111)
 
 ## <a id="atan2-atan2f-atan2l"></a>`atan2, atan2f, atan2l`
 
@@ -121,9 +158,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double dx = -1;    // a target to the left and below
+double dy = -1;
+double heading = atan2(dy, dx);    // y first
+
+assert(fabs(heading - -3 * M_PI / 4) < 1e-9);
+assert(fabs(atan(dy / dx) - M_PI / 4) < 1e-9);    // the opposite direction, as the signs cancel
+```
+
 See: C23 7.12.4.4.
 
-[lib/std/libc/math.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L96)
+[lib/std/libc/math.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L143)
 
 ## <a id="cos-cosf-cosl"></a>`cos, cosf, cosl`
 
@@ -144,9 +195,20 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double shadow = 2 * cos(M_PI / 3);    // of a pole 2 metres long, 60 degrees from the ground, under a sun overhead
+
+assert(fabs(shadow - 1) < 1e-9);
+```
+
 See: C23 7.12.4.5.
 
-[lib/std/libc/math.cove:112](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L112)
+[lib/std/libc/math.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L169)
 
 ## <a id="sin-sinf-sinl"></a>`sin, sinf, sinl`
 
@@ -167,9 +229,20 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double climb = 10 * sin(M_PI / 6);    // 10 metres along a slope of 30 degrees
+
+assert(fabs(climb - 5) < 1e-9);
+```
+
 See: C23 7.12.4.6.
 
-[lib/std/libc/math.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L128)
+[lib/std/libc/math.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L195)
 
 ## <a id="tan-tanf-tanl"></a>`tan, tanf, tanl`
 
@@ -190,9 +263,21 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double distance = 20;                        // metres to a tree
+double height = distance * tan(M_PI / 4);    // its top is seen 45 degrees up
+
+assert(fabs(height - 20) < 1e-9);
+```
+
 See: C23 7.12.4.7.
 
-[lib/std/libc/math.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L144)
+[lib/std/libc/math.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L222)
 
 ## <a id="acosh-acoshf-acoshl"></a>`acosh, acoshf, acoshl`
 
@@ -214,9 +299,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double stretch = 2;    // how much slower a clock on a fast ship runs
+double rapidity = acosh(stretch);
+double speed = tanh(rapidity);    // as a part of the speed of light
+
+assert(fabs(speed - sqrt(3) / 2) < 1e-9);
+assert(isnan(acosh(0.5)));    // no clock runs faster for its speed, so no stretch is below 1
+```
+
 See: C23 7.12.5.1.
 
-[lib/std/libc/math.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L161)
+[lib/std/libc/math.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L252)
 
 ## <a id="asinh-asinhf-asinhl"></a>`asinh, asinhf, asinhl`
 
@@ -237,9 +336,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double gain = asinh(1000);     // squeezes large values for a plot, as a logarithm does
+double loss = asinh(-1000);    // but takes values of either sign, and 0
+
+assert(fabs(gain - log(2000)) < 1e-6);
+assert(fabs(gain + loss) < 1e-9);
+assert(asinh(0) == 0);
+```
+
 See: C23 7.12.5.2.
 
-[lib/std/libc/math.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L177)
+[lib/std/libc/math.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L281)
 
 ## <a id="atanh-atanhf-atanhl"></a>`atanh, atanhf, atanhl`
 
@@ -262,9 +375,22 @@ becomes `EDOM` (see `math_errhandling`); an `x` of ±1 is a pole error, giving a
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double ship = 0.5;     // speeds as parts of the speed of light
+double probe = 0.5;    // launched forward from the ship, as seen from there
+double seen = tanh(atanh(ship) + atanh(probe));
+
+assert(fabs(seen - 0.8) < 1e-9);    // (0.5 + 0.5) / (1 + 0.5 * 0.5), and not 1
+```
+
 See: C23 7.12.5.3.
 
-[lib/std/libc/math.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L195)
+[lib/std/libc/math.cove:311](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L311)
 
 ## <a id="cosh-coshf-coshl"></a>`cosh, coshf, coshl`
 
@@ -286,9 +412,24 @@ result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double a = 10;    // metres: a hanging cable's tension at its middle, over its weight a metre
+double middle = a * cosh(0);
+double left = a * cosh(-5 / a);    // the cable's height 5 metres to one side, on the same scale
+double right = a * cosh(5 / a);
+
+assert(left - middle > 1.2 && left - middle < 1.3);    // the cable's sag, in metres
+assert(fabs(left - right) < 1e-9);                     // the same height on both sides
+```
+
 See: C23 7.12.5.4.
 
-[lib/std/libc/math.cove:212](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L212)
+[lib/std/libc/math.cove:342](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L342)
 
 ## <a id="sinh-sinhf-sinhl"></a>`sinh, sinhf, sinhl`
 
@@ -310,9 +451,21 @@ infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double a = 10;                          // metres: a hanging cable's tension at its middle, over its weight a metre
+double length = 2 * a * sinh(5 / a);    // of the cable between poles 10 metres apart
+
+assert(length > 10 && length < 10.5);    // a little more than the distance
+```
+
 See: C23 7.12.5.5.
 
-[lib/std/libc/math.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L229)
+[lib/std/libc/math.cove:370](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L370)
 
 ## <a id="tanh-tanhf-tanhl"></a>`tanh, tanhf, tanhl`
 
@@ -333,9 +486,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double quiet = tanh(0.01);    // a sample of sound through a soft limiter
+double loud = tanh(5);
+
+assert(fabs(quiet - 0.01) < 1e-6);    // hardly changed
+assert(loud > 0.999 && loud < 1);     // held below 1
+```
+
 See: C23 7.12.5.6.
 
-[lib/std/libc/math.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L245)
+[lib/std/libc/math.cove:398](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L398)
 
 ## <a id="exp-expf-expl"></a>`exp, expf, expl`
 
@@ -358,9 +524,21 @@ is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double half_life = 8;                                // days
+double left = 100 * exp(-M_LN2 * 24 / half_life);    // of 100 grams after 24 days
+
+assert(fabs(left - 12.5) < 1e-9);
+```
+
 See: C23 7.12.6.1.
 
-[lib/std/libc/math.cove:263](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L263)
+[lib/std/libc/math.cove:427](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L427)
 
 ## <a id="exp10-exp10f-exp10l"></a>`exp10, exp10f, exp10l`
 
@@ -382,9 +560,21 @@ is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double decibels = 30;
+double ratio = exp10(decibels / 10);    // of two sound intensities
+
+assert(fabs(ratio - 1000) < 1e-9);
+```
+
 See: C23 7.12.6.2.
 
-[lib/std/libc/math.cove:280](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L280)
+[lib/std/libc/math.cove:455](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L455)
 
 ## <a id="exp2-exp2f-exp2l"></a>`exp2, exp2f, exp2l`
 
@@ -406,9 +596,23 @@ is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double a4 = 440;                     // hertz
+double a5 = a4 * exp2(12 / 12.0);    // 12 semitones up, each a twelfth of a doubling
+double c5 = a4 * exp2(3 / 12.0);
+
+assert(fabs(a5 - 880) < 1e-9);
+assert(fabs(c5 - 523.251) < 1e-3);
+```
+
 See: C23 7.12.6.4.
 
-[lib/std/libc/math.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L297)
+[lib/std/libc/math.cove:485](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L485)
 
 ## <a id="expm1-expm1f-expm1l"></a>`expm1, expm1f, expm1l`
 
@@ -431,9 +635,22 @@ the result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`)
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double rate = 1e-12;    // of growth in one second
+double growth = expm1(rate);
+
+assert(fabs(growth - rate) < 1e-20);
+assert(fabs((exp(rate) - 1) - rate) > 1e-17);    // the digits that 1 + 1e-12 has no room for
+```
+
 See: C23 7.12.6.6.
 
-[lib/std/libc/math.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L315)
+[lib/std/libc/math.cove:515](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L515)
 
 ## <a id="frexp-frexpf-frexpl"></a>`frexp, frexpf, frexpl`
 
@@ -458,9 +675,22 @@ unspecified.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+int power = 0;
+double fraction = frexp(10, &power);    // 10 is 0.625 times 16
+
+assert(fraction == 0.625);
+assert(power == 4);
+```
+
 See: C23 7.12.6.7.
 
-[lib/std/libc/math.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L335)
+[lib/std/libc/math.cove:547](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L547)
 
 ## <a id="ilogb-ilogbf-ilogbl"></a>`ilogb, ilogbf, ilogbl`
 
@@ -483,9 +713,22 @@ each may be a domain error, which glibc reports by setting `errno` to `EDOM`.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+int bits = ilogb(1000) + 1;    // what an unsigned integer needs to hold 1000
+
+assert(bits == 10);
+assert(ilogb(0.25) == -2);
+assert(ilogb(0) == FP_ILOGB0);    // so test for 0 first
+```
+
 See: C23 7.12.6.8.
 
-[lib/std/libc/math.cove:353](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L353)
+[lib/std/libc/math.cove:577](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L577)
 
 ## <a id="ldexp-ldexpf-ldexpl"></a>`ldexp, ldexpf, ldexpl`
 
@@ -509,9 +752,22 @@ the result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`)
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+int power = 0;
+double fraction = frexp(-10, &power);    // stored as two numbers
+double again = ldexp(fraction, power);
+
+assert(again == -10);
+```
+
 See: C23 7.12.6.9.
 
-[lib/std/libc/math.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L372)
+[lib/std/libc/math.cove:608](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L608)
 
 ## <a id="llogb-llogbf-llogbl"></a>`llogb, llogbf, llogbl`
 
@@ -534,9 +790,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double tiny = 0x1.8p-1000;
+long exponent = llogb(tiny);
+double scaled = scalbln(tiny, -exponent);    // which takes a long
+
+assert(exponent == -1000);
+assert(scaled == 1.5);
+```
+
 See: C23 7.12.6.10.
 
-[lib/std/libc/math.cove:390](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L390)
+[lib/std/libc/math.cove:639](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L639)
 
 ## <a id="log-logf-logl"></a>`log, logf, logl`
 
@@ -559,9 +829,22 @@ becomes `EDOM` (see `math_errhandling`); an `x` of 0 is a pole error, giving neg
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double rate = 0.05;              // interest of 5 percent a year, added all the time
+double years = log(2) / rate;    // until the money has doubled
+
+assert(fabs(exp(rate * years) - 2) < 1e-9);
+assert(years > 13 && years < 14);
+```
+
 See: C23 7.12.6.11.
 
-[lib/std/libc/math.cove:408](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L408)
+[lib/std/libc/math.cove:669](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L669)
 
 ## <a id="log10-log10f-log10l"></a>`log10, log10f, log10l`
 
@@ -584,9 +867,21 @@ becomes `EDOM` (see `math_errhandling`); an `x` of 0 is a pole error, giving neg
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double intensity = 1e-5;                            // of a sound, in watts a square metre
+double decibels = 10 * log10(intensity / 1e-12);    // above the faintest that is heard
+
+assert(fabs(decibels - 70) < 1e-9);
+```
+
 See: C23 7.12.6.12.
 
-[lib/std/libc/math.cove:426](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L426)
+[lib/std/libc/math.cove:698](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L698)
 
 ## <a id="log1p-log1pf-log1pl"></a>`log1p, log1pf, log1pl`
 
@@ -610,9 +905,22 @@ becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double growth = 1e-12;    // of a sum in one second, as a part of it
+double rate = log1p(growth);
+
+assert(fabs(rate - growth) < 1e-20);
+assert(fabs(log(1 + growth) - growth) > 1e-17);    // 1 + 1e-12 was rounded before log saw it
+```
+
 See: C23 7.12.6.14.
 
-[lib/std/libc/math.cove:445](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L445)
+[lib/std/libc/math.cove:729](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L729)
 
 ## <a id="log2-log2f-log2l"></a>`log2, log2f, log2l`
 
@@ -635,9 +943,20 @@ becomes `EDOM` (see `math_errhandling`); an `x` of 0 is a pole error, giving neg
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double questions = log2(1000000);    // yes or no, to find one name among a million
+
+assert(ceil(questions) == 20);
+```
+
 See: C23 7.12.6.15.
 
-[lib/std/libc/math.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L463)
+[lib/std/libc/math.cove:757](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L757)
 
 ## <a id="logb-logbf-logbl"></a>`logb, logbf, logbl`
 
@@ -661,9 +980,21 @@ error; an infinity gives positive infinity.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double octave = logb(700);    // 700 lies from 2 to the power 9 up to 2 to the power 10
+
+assert(octave == 9);
+assert(isinf(logb(0)));    // a double can say what ilogb needs FP_ILOGB0 for
+```
+
 See: C23 7.12.6.17.
 
-[lib/std/libc/math.cove:482](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L482)
+[lib/std/libc/math.cove:787](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L787)
 
 ## <a id="modf-modff-modfl"></a>`modf, modff, modfl`
 
@@ -686,9 +1017,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double hours = 0;
+double part = modf(7.75, &hours);    // a working day, as a time sheet adds it up
+
+assert(hours == 7);
+assert(part * 60 == 45);    // minutes
+```
+
 See: C23 7.12.6.18.
 
-[lib/std/libc/math.cove:500](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L500)
+[lib/std/libc/math.cove:817](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L817)
 
 ## <a id="scalbn-scalbnf-scalbnl"></a>`scalbn, scalbnf, scalbnl`
 
@@ -712,9 +1056,21 @@ range error: the result is an infinity, and `errno` becomes `ERANGE` (see `math_
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+int sample = -16384;                   // of 16 bits, from -32768 to 32767
+double level = scalbn(sample, -15);    // from -1 up to 1
+
+assert(level == -0.5);
+```
+
 See: C23 7.12.6.19.
 
-[lib/std/libc/math.cove:519](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L519)
+[lib/std/libc/math.cove:847](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L847)
 
 ## <a id="scalbln-scalblnf-scalblnl"></a>`scalbln, scalblnf, scalblnl`
 
@@ -738,9 +1094,21 @@ range error: the result is an infinity, and `errno` becomes `ERANGE` (see `math_
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+long halvings = 40;    // counted in a long
+double left = scalbln(1, -halvings);
+
+assert(left == 0x1p-40);
+```
+
 See: C23 7.12.6.19.
 
-[lib/std/libc/math.cove:538](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L538)
+[lib/std/libc/math.cove:877](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L877)
 
 ## <a id="cbrt-cbrtf-cbrtl"></a>`cbrt, cbrtf, cbrtl`
 
@@ -761,9 +1129,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double edge = cbrt(27);    // of a cube that holds 27 litres, in decimetres
+
+assert(fabs(edge - 3) < 1e-9);
+assert(fabs(cbrt(-8) - -2) < 1e-9);
+assert(isnan(pow(-8, 1.0 / 3)));    // a negative base has no such power
+```
+
 See: C23 7.12.7.1.
 
-[lib/std/libc/math.cove:554](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L554)
+[lib/std/libc/math.cove:905](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L905)
 
 ## <a id="fabs-fabsf-fabsl"></a>`fabs, fabsf, fabsl`
 
@@ -784,9 +1165,24 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double sum = 0;
+
+for (int i = 0; i < 10; i++) {
+    sum += 0.1;
+}
+
+assert(fabs(sum - 1) < 1e-9);    // near enough, on either side of 1
+```
+
 See: C23 7.12.7.3.
 
-[lib/std/libc/math.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L570)
+[lib/std/libc/math.cove:935](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L935)
 
 ## <a id="hypot-hypotf-hypotl"></a>`hypot, hypotf, hypotl`
 
@@ -810,9 +1206,23 @@ infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double x = 3e200;
+double y = 4e200;
+double length = hypot(x, y);
+
+assert(fabs(length / 5e200 - 1) < 1e-9);
+assert(isinf(sqrt(x * x + y * y)));    // the squares are too large for a double
+```
+
 See: C23 7.12.7.4.
 
-[lib/std/libc/math.cove:589](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L589)
+[lib/std/libc/math.cove:967](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L967)
 
 ## <a id="pow-powf-powl"></a>`pow, powf, powl`
 
@@ -837,9 +1247,21 @@ is a range error: the result is an infinity, and `errno` becomes `ERANGE` (see `
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double saved = 1000 * pow(1.03, 10);    // ten years at 3 percent
+
+assert(fabs(saved - 1343.916) < 1e-3);
+assert(pow(5, 0) == 1);
+```
+
 See: C23 7.12.7.5.
 
-[lib/std/libc/math.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L609)
+[lib/std/libc/math.cove:998](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L998)
 
 ## <a id="sqrt-sqrtf-sqrtl"></a>`sqrt, sqrtf, sqrtl`
 
@@ -861,9 +1283,22 @@ NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
 Cost:  
 The target's square-root instruction, and a call to set `errno` for a negative `x`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double area = 9;
+double side = sqrt(area);
+
+assert(side == 3);
+assert(isnan(sqrt(-9.0)));    // so test the sign first where it can be negative
+```
+
 See: C23 7.12.7.10.
 
-[lib/std/libc/math.cove:626](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L626)
+[lib/std/libc/math.cove:1027](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1027)
 
 ## <a id="erf-erff-erfl"></a>`erf, erff, erfl`
 
@@ -885,9 +1320,21 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double deviations = 1;
+double within = erf(deviations / M_SQRT2);    // of normally distributed values, the part this near the mean
+
+assert(fabs(within - 0.6827) < 1e-4);
+```
+
 See: C23 7.12.8.1.
 
-[lib/std/libc/math.cove:643](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L643)
+[lib/std/libc/math.cove:1055](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1055)
 
 ## <a id="erfc-erfcf-erfcl"></a>`erfc, erfcf, erfcl`
 
@@ -909,9 +1356,21 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double beyond = erfc(10 / M_SQRT2);    // of normally distributed values, the part 10 or more deviations off
+
+assert(beyond > 1e-23 && beyond < 2e-23);
+assert(1 - erf(10 / M_SQRT2) != beyond);    // so near 1, a double has no digits for the rest
+```
+
 See: C23 7.12.8.2.
 
-[lib/std/libc/math.cove:660](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L660)
+[lib/std/libc/math.cove:1083](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1083)
 
 ## <a id="lgamma-lgammaf-lgammal"></a>`lgamma, lgammaf, lgammal`
 
@@ -936,9 +1395,22 @@ the result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`)
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+// How many hands of 5 cards 52 cards give: 52! / (5! 47!), where n! is gamma's value at n + 1.
+double hands = exp(lgamma(53) - lgamma(6) - lgamma(48));
+
+assert(fabs(hands / 2598960 - 1) < 1e-9);
+assert(isinf(tgamma(200)) && isfinite(lgamma(200)));    // where the value is too large, its logarithm is not
+```
+
 See: C23 7.12.8.3.
 
-[lib/std/libc/math.cove:680](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L680)
+[lib/std/libc/math.cove:1115](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1115)
 
 ## <a id="tgamma-tgammaf-tgammal"></a>`tgamma, tgammaf, tgammal`
 
@@ -963,9 +1435,21 @@ integer: glibc gives a NaN and `EDOM` for a negative integer, and for 0 an infin
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double orders = tgamma(5 + 1);    // of 5 books on a shelf: 5!
+
+assert(fabs(orders - 120) < 1e-9);
+assert(fabs(tgamma(0.5) - sqrt(M_PI)) < 1e-9);    // defined between the integers too
+```
+
 See: C23 7.12.8.4.
 
-[lib/std/libc/math.cove:700](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L700)
+[lib/std/libc/math.cove:1146](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1146)
 
 ## <a id="ceil-ceilf-ceill"></a>`ceil, ceilf, ceill`
 
@@ -986,9 +1470,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double up = ceil(2.5);
+double negative = ceil(-2.5);    // up is toward 0 here
+
+assert(up == 3 && negative == -2);
+assert(ceil(100 / 30.0) == 4);    // buses of 30 seats for 100 people
+```
+
 See: C23 7.12.9.1.
 
-[lib/std/libc/math.cove:716](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L716)
+[lib/std/libc/math.cove:1174](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1174)
 
 ## <a id="floor-floorf-floorl"></a>`floor, floorf, floorl`
 
@@ -1009,9 +1506,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double down = floor(2.5);
+double negative = floor(-2.5);    // away from 0 here
+
+assert(down == 2 && negative == -3);
+assert(-2.5 - negative == 0.5);    // so the rest is never below 0
+```
+
 See: C23 7.12.9.2.
 
-[lib/std/libc/math.cove:732](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L732)
+[lib/std/libc/math.cove:1202](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1202)
 
 ## <a id="nearbyint-nearbyintf-nearbyintl"></a>`nearbyint, nearbyintf, nearbyintl`
 
@@ -1034,9 +1544,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double positive = nearbyint(2.5);    // to even, unless fesetround has set another direction
+double negative = nearbyint(-2.5);
+
+assert(positive == 2 && negative == -2);
+assert(nearbyint(3.5) == 4);
+```
+
 See: C23 7.12.9.3.
 
-[lib/std/libc/math.cove:750](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L750)
+[lib/std/libc/math.cove:1232](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1232)
 
 ## <a id="rint-rintf-rintl"></a>`rint, rintf, rintl`
 
@@ -1058,9 +1581,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double positive = rint(2.5);    // nearbyint's results, but this may raise the inexact exception
+double negative = rint(-2.5);
+
+assert(positive == 2 && negative == -2);
+assert(rint(2.75) == 3);
+```
+
 See: C23 7.12.9.4.
 
-[lib/std/libc/math.cove:767](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L767)
+[lib/std/libc/math.cove:1261](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1261)
 
 ## <a id="lrint-lrintf-lrintl"></a>`lrint, lrintf, lrintl`
 
@@ -1083,9 +1619,22 @@ range error.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double x = 2.5;    // a position on a screen
+long pixel = lrint(x);
+
+assert(pixel == 2);    // to even, unless fesetround has set another direction
+assert(lrint(-2.5) == -2 && lrint(3.5) == 4);
+```
+
 See: C23 7.12.9.5.
 
-[lib/std/libc/math.cove:785](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L785)
+[lib/std/libc/math.cove:1291](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1291)
 
 ## <a id="llrint-llrintf-llrintl"></a>`llrint, llrintf, llrintl`
 
@@ -1108,9 +1657,22 @@ be a domain or range error.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double seconds = 5000.0000025;
+long long nanoseconds = llrint(seconds * 1e9);    // more than 32 bits hold, which is all that C promises of a long
+
+assert(nanoseconds / 1000 == 5000000002);
+assert(llrint(2.5) == 2 && llrint(-2.5) == -2);    // to even, as lrint
+```
+
 See: C23 7.12.9.5.
 
-[lib/std/libc/math.cove:803](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L803)
+[lib/std/libc/math.cove:1321](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1321)
 
 ## <a id="round-roundf-roundl"></a>`round, roundf, roundl`
 
@@ -1132,9 +1694,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double positive = round(2.5);
+double negative = round(-2.5);
+
+assert(positive == 3 && negative == -3);    // away from 0
+assert(round(12.25 * 10) / 10 == 12.3);     // to one decimal
+```
+
 See: C23 7.12.9.6.
 
-[lib/std/libc/math.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L820)
+[lib/std/libc/math.cove:1350](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1350)
 
 ## <a id="lround-lroundf-lroundl"></a>`lround, lroundf, lroundl`
 
@@ -1157,9 +1732,23 @@ range error.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double price = 0.29;
+long cents = lround(price * 100);
+
+assert(cents == 29);
+assert((long)(price * 100) == 28);    // the product is a little below 29, as 0.29 has no exact double
+assert(lround(2.5) == 3 && lround(-2.5) == -3);
+```
+
 See: C23 7.12.9.7.
 
-[lib/std/libc/math.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L838)
+[lib/std/libc/math.cove:1381](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1381)
 
 ## <a id="llround-llroundf-llroundl"></a>`llround, llroundf, llroundl`
 
@@ -1182,9 +1771,22 @@ be a domain or range error.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double kilometres = 5000000.0005;
+long long millimetres = llround(kilometres * 1e6);    // more than 32 bits hold
+
+assert(millimetres == 5000000000500);
+assert(llround(2.5) == 3 && llround(-2.5) == -3);    // away from 0, as lround
+```
+
 See: C23 7.12.9.7.
 
-[lib/std/libc/math.cove:856](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L856)
+[lib/std/libc/math.cove:1411](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1411)
 
 ## <a id="roundeven-roundevenf-roundevenl"></a>`roundeven, roundevenf, roundevenl`
 
@@ -1206,9 +1808,28 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double halves[] = { 0.5, 1.5, 2.5, -2.5 };
+double even = 0;
+double away = 0;
+
+for (int i = 0; i < 3; i++) {
+    even += roundeven(halves[i]);
+    away += round(halves[i]);
+}
+
+assert(even == 4 && away == 6);    // the sum is 4.5: rounding every half up drifts away from it
+assert(roundeven(halves[3]) == -2);
+```
+
 See: C23 7.12.9.8.
 
-[lib/std/libc/math.cove:873](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L873)
+[lib/std/libc/math.cove:1446](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1446)
 
 ## <a id="trunc-truncf-truncl"></a>`trunc, truncf, truncl`
 
@@ -1230,9 +1851,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double positive = trunc(2.5);
+double negative = trunc(-2.5);    // toward 0, where floor gives -3
+
+assert(positive == 2 && negative == -2);
+assert(trunc(1e300) == 1e300);    // which no long long could hold
+```
+
 See: C23 7.12.9.9.
 
-[lib/std/libc/math.cove:890](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L890)
+[lib/std/libc/math.cove:1475](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1475)
 
 ## <a id="fromfp-fromfpf-fromfpl"></a>`fromfp, fromfpf, fromfpl`
 
@@ -1258,9 +1892,21 @@ not finite, a result that does not fit, or a `width` of 0 is a domain error.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+auto level = fromfp(-2.5, FP_INT_TONEARESTFROMZERO, 8);    // as round does, for an int8_t
+
+assert(level == -3);
+assert(fromfp(-2.5, FP_INT_TONEAREST, 8) == -2);    // as roundeven does
+```
+
 See: C23 7.12.9.10.
 
-[lib/std/libc/math.cove:911](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L911)
+[lib/std/libc/math.cove:1507](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1507)
 
 ## <a id="ufromfp-ufromfpf-ufromfpl"></a>`ufromfp, ufromfpf, ufromfpl`
 
@@ -1286,9 +1932,22 @@ is not finite, a result that does not fit, or a `width` of 0 is a domain error.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double red = 0.875 * 255;                                 // 223.125
+auto byte = ufromfp(red, FP_INT_TONEARESTFROMZERO, 8);    // up to 255, where fromfp's 8 bits end at 127
+
+assert(byte == 223);
+assert(ufromfp(red, FP_INT_UPWARD, 8) == 224);
+```
+
 See: C23 7.12.9.10.
 
-[lib/std/libc/math.cove:932](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L932)
+[lib/std/libc/math.cove:1540](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1540)
 
 ## <a id="fromfpx-fromfpxf-fromfpxl"></a>`fromfpx, fromfpxf, fromfpxl`
 
@@ -1314,9 +1973,21 @@ not finite, a result that does not fit, or a `width` of 0 is a domain error.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+auto whole = fromfpx(-3, FP_INT_TOWARDZERO, 16);
+auto cut = fromfpx(-2.5, FP_INT_TOWARDZERO, 16);    // raises the inexact exception, which fromfp does not
+
+assert(whole == -3 && cut == -2);
+```
+
 See: C23 7.12.9.11.
 
-[lib/std/libc/math.cove:953](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L953)
+[lib/std/libc/math.cove:1572](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1572)
 
 ## <a id="ufromfpx-ufromfpxf-ufromfpxl"></a>`ufromfpx, ufromfpxf, ufromfpxl`
 
@@ -1342,9 +2013,22 @@ is not finite, a result that does not fit, or a `width` of 0 is a domain error.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double pages = 2000 / 512.0;                               // 3.90625
+auto needed = ufromfpx(pages, FP_INT_UPWARD, 32);    // raises the inexact exception: the last page is not full
+auto exact = ufromfpx(2048 / 512.0, FP_INT_UPWARD, 32);    // raises none
+
+assert(needed == 4 && exact == 4);
+```
+
 See: C23 7.12.9.11.
 
-[lib/std/libc/math.cove:974](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L974)
+[lib/std/libc/math.cove:1605](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1605)
 
 ## <a id="fmod-fmodf-fmodl"></a>`fmod, fmodf, fmodl`
 
@@ -1369,9 +2053,22 @@ gives a NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double angle = fmod(750, 360);    // degrees, after more than two turns
+double back = fmod(-30, 360);     // the sign of the first argument stays
+
+assert(angle == 30);
+assert(back == -30);
+```
+
 See: C23 7.12.10.1.
 
-[lib/std/libc/math.cove:994](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L994)
+[lib/std/libc/math.cove:1637](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1637)
 
 ## <a id="remainder-remainderf-remainderl"></a>`remainder, remainderf, remainderl`
 
@@ -1396,9 +2093,23 @@ gives a NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double from = 10;    // headings in degrees
+double to = 350;
+double turn = remainder(to - from, 360);    // the shortest way, from -180 to 180
+
+assert(turn == -20);
+assert(fmod(to - from, 360) == 340);    // the long way round
+```
+
 See: C23 7.12.10.2.
 
-[lib/std/libc/math.cove:1014](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1014)
+[lib/std/libc/math.cove:1670](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1670)
 
 ## <a id="remquo-remquof-remquol"></a>`remquo, remquof, remquol`
 
@@ -1423,9 +2134,22 @@ without setting `errno`.
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+int quarters = 0;
+double rest = remquo(200, 90, &quarters);    // degrees: two quarter turns and a small angle
+
+assert(rest == 20);
+assert((quarters & 3) == 2);    // the lowest bits tell the quadrant
+```
+
 See: C23 7.12.10.3.
 
-[lib/std/libc/math.cove:1034](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1034)
+[lib/std/libc/math.cove:1702](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1702)
 
 ## <a id="copysign-copysignf-copysignl"></a>`copysign, copysignf, copysignl`
 
@@ -1448,9 +2172,23 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double speed = 5;
+double push = -0.25;    // a stick held to the left
+double velocity = copysign(speed, push);
+
+assert(velocity == -5);
+assert(copysign(1, -0.0) == -1);    // where push < 0 is false
+```
+
 See: C23 7.12.11.1.
 
-[lib/std/libc/math.cove:1052](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1052)
+[lib/std/libc/math.cove:1733](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1733)
 
 ## <a id="nan-nanf-nanl"></a>`nan, nanf, nanl`
 
@@ -1472,9 +2210,29 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double readings[] = { 21.5, nan(""), 22.5 };    // the second is missing
+double sum = 0;
+int count = 0;
+
+for (int i = 0; i < 3; i++) {
+    if (!isnan(readings[i])) {
+        sum += readings[i];
+        count++;
+    }
+}
+
+assert(sum / count == 22);
+```
+
 See: C23 7.12.11.2.
 
-[lib/std/libc/math.cove:1069](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1069)
+[lib/std/libc/math.cove:1769](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1769)
 
 ## <a id="nextafter-nextafterf-nextafterl"></a>`nextafter, nextafterf, nextafterl`
 
@@ -1498,9 +2256,22 @@ value is a range error, giving an infinity, and `errno` becomes `ERANGE` (see `m
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double one = 1;
+double step = nextafter(one, 2) - one;    // how fine a double is at 1
+
+assert(step == 0x1p-52);
+assert(one - nextafter(one, 0) == step / 2);    // finer below, as the exponent changes there
+```
+
 See: C23 7.12.11.3.
 
-[lib/std/libc/math.cove:1088](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1088)
+[lib/std/libc/math.cove:1800](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1800)
 
 ## <a id="nexttoward-nexttowardf-nexttowardl"></a>`nexttoward, nexttowardf, nexttowardl`
 
@@ -1524,9 +2295,22 @@ largest finite value is a range error, giving an infinity, and `errno` becomes `
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+float tenth = 0.1f;                        // the nearest float, a little above 0.1
+float below = nexttowardf(tenth, 0.1L);    // the exact place decides the direction, not the 0.1f it rounds to
+
+assert(below < tenth);
+assert(nextafterf(tenth, 0.1f) == tenth);    // as the two floats are equal
+```
+
 See: C23 7.12.11.4.
 
-[lib/std/libc/math.cove:1107](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1107)
+[lib/std/libc/math.cove:1831](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1831)
 
 ## <a id="nextup-nextupf-nextupl"></a>`nextup, nextupf, nextupl`
 
@@ -1548,9 +2332,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double limit = 100;            // the largest value allowed
+double end = nextup(limit);    // the first that is not, for a test that takes values below an end
+
+assert(limit < end);
+assert(nextup(-0.0) > 0);    // the least number above 0, not 0 itself
+```
+
 See: C23 7.12.11.5.
 
-[lib/std/libc/math.cove:1124](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1124)
+[lib/std/libc/math.cove:1860](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1860)
 
 ## <a id="nextdown-nextdownf-nextdownl"></a>`nextdown, nextdownf, nextdownl`
 
@@ -1572,9 +2369,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double chance = 1;    // rounded up to 1, where only numbers below 1 are wanted
+double below = fmin(chance, nextdown(1));
+int side = (int)(below * 6);
+
+assert(below < 1);
+assert(side == 5);    // a die's sides are 0 to 5
+```
+
 See: C23 7.12.11.6.
 
-[lib/std/libc/math.cove:1141](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1141)
+[lib/std/libc/math.cove:1890](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1890)
 
 ## <a id="canonicalize-canonicalizef-canonicalizel"></a>`canonicalize, canonicalizef, canonicalizel`
 
@@ -1598,9 +2409,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+long double stored = 1.5L;    // as if read from a file, in any encoding
+long double value = 0;
+int refused = canonicalizel(&value, &stored);
+
+assert(refused == 0);
+assert(value == 1.5L && iscanonical(value));
+```
+
 See: C23 7.12.11.7.
 
-[lib/std/libc/math.cove:1160](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1160)
+[lib/std/libc/math.cove:1922](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1922)
 
 ## <a id="fdim-fdimf-fdiml"></a>`fdim, fdimf, fdiml`
 
@@ -1624,9 +2449,23 @@ an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double worked = 43.5;    // hours in a week, 40 of them agreed
+double overtime = fdim(worked, 40);
+double none = fdim(36, 40);    // a shorter week gives 0, not -4
+
+assert(overtime == 3.5);
+assert(none == 0);
+```
+
 See: C23 7.12.12.1.
 
-[lib/std/libc/math.cove:1179](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1179)
+[lib/std/libc/math.cove:1954](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1954)
 
 ## <a id="fmax-fmaxf-fmaxl"></a>`fmax, fmaxf, fmaxl`
 
@@ -1649,9 +2488,25 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double readings[] = { 2.25, NAN, 3.5 };    // the second sensor failed
+double highest = NAN;                      // none so far
+
+for (int i = 0; i < 3; i++) {
+    highest = fmax(highest, readings[i]);
+}
+
+assert(highest == 3.5);
+```
+
 See: C23 7.12.12.2.
 
-[lib/std/libc/math.cove:1197](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1197)
+[lib/std/libc/math.cove:1987](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1987)
 
 ## <a id="fmin-fminf-fminl"></a>`fmin, fminf, fminl`
 
@@ -1674,9 +2529,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double own_limit = NAN;    // seconds; not set
+double server_limit = 30;
+double limit = fmin(own_limit, server_limit);
+
+assert(limit == 30);    // the one that is set
+assert(fmin(10, server_limit) == 10);
+```
+
 See: C23 7.12.12.3.
 
-[lib/std/libc/math.cove:1215](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1215)
+[lib/std/libc/math.cove:2018](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2018)
 
 ## <a id="fmaximum-fmaximumf-fmaximuml"></a>`fmaximum, fmaximumf, fmaximuml`
 
@@ -1699,9 +2568,26 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double errors[] = { 0.25, NAN, 0.5 };    // the second computation went wrong
+double worst = 0;
+
+for (int i = 0; i < 3; i++) {
+    worst = fmaximum(worst, errors[i]);
+}
+
+assert(isnan(worst));    // and shows it: fmax would answer 0.5
+assert(!signbit(fmaximum(-0.0, 0.0)));
+```
+
 See: C23 7.12.12.4.
 
-[lib/std/libc/math.cove:1233](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1233)
+[lib/std/libc/math.cove:2052](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2052)
 
 ## <a id="fminimum-fminimumf-fminimuml"></a>`fminimum, fminimumf, fminimuml`
 
@@ -1724,9 +2610,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double low = fminimum(0.0, -0.0);    // the lower end of an interval
+
+assert(signbit(low));    // -0, which fmin need not give
+assert(1 / low < 0);
+assert(isnan(fminimum(low, NAN)));
+```
+
 See: C23 7.12.12.5.
 
-[lib/std/libc/math.cove:1251](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1251)
+[lib/std/libc/math.cove:2082](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2082)
 
 ## <a id="fmaximum_mag-fmaximum_magf-fmaximum_magl"></a>`fmaximum_mag, fmaximum_magf, fmaximum_magl`
 
@@ -1749,9 +2648,26 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double samples[] = { 0.25, -0.75, 0.5 };    // of a sound wave
+double peak = 0;
+
+for (int i = 0; i < 3; i++) {
+    peak = fmaximum_mag(peak, samples[i]);
+}
+
+assert(peak == -0.75);    // farthest from 0, its sign kept
+assert(isnan(fmaximum_mag(peak, NAN)));
+```
+
 See: C23 7.12.12.6.
 
-[lib/std/libc/math.cove:1269](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1269)
+[lib/std/libc/math.cove:2116](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2116)
 
 ## <a id="fminimum_mag-fminimum_magf-fminimum_magl"></a>`fminimum_mag, fminimum_magf, fminimum_magl`
 
@@ -1774,9 +2690,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double left = -20;    // two ways to turn to a heading, in degrees
+double right = 340;
+double turn = fminimum_mag(left, right);
+
+assert(turn == -20);
+assert(fminimum_mag(3, -3) == -3);    // as fminimum, when both are as far
+```
+
 See: C23 7.12.12.7.
 
-[lib/std/libc/math.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1287)
+[lib/std/libc/math.cove:2147](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2147)
 
 ## <a id="fmaximum_num-fmaximum_numf-fmaximum_numl"></a>`fmaximum_num, fmaximum_numf, fmaximum_numl`
 
@@ -1799,9 +2729,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double typed = NAN;    // a price that a customer left out
+double lowest_price = 3.5;
+double price = fmaximum_num(typed, lowest_price);
+
+assert(price == 3.5);                            // the NaN is left out, as by fmax
+assert(isnan(fmaximum(typed, lowest_price)));    // and spoils the result here
+```
+
 See: C23 7.12.12.8.
 
-[lib/std/libc/math.cove:1305](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1305)
+[lib/std/libc/math.cove:2178](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2178)
 
 ## <a id="fminimum_num-fminimum_numf-fminimum_numl"></a>`fminimum_num, fminimum_numf, fminimum_numl`
 
@@ -1824,9 +2768,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double own_limit = 30;        // seconds
+double server_limit = NAN;    // it names none
+double limit = fminimum_num(own_limit, server_limit);
+
+assert(limit == 30);                                 // the NaN is left out, as by fmin
+assert(isnan(fminimum(own_limit, server_limit)));    // and spoils the result here
+```
+
 See: C23 7.12.12.9.
 
-[lib/std/libc/math.cove:1323](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1323)
+[lib/std/libc/math.cove:2209](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2209)
 
 ## <a id="fmaximum_mag_num-fmaximum_mag_numf-fmaximum_mag_numl"></a>`fmaximum_mag_num, fmaximum_mag_numf, fmaximum_mag_numl`
 
@@ -1849,9 +2807,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double left = NAN;    // a microphone that is unplugged
+double right = -0.75;
+double peak = fmaximum_mag_num(left, right);
+
+assert(peak == -0.75);    // fmaximum_mag would give a NaN
+assert(fmaximum_mag_num(0.5, right) == -0.75);
+```
+
 See: C23 7.12.12.10.
 
-[lib/std/libc/math.cove:1341](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1341)
+[lib/std/libc/math.cove:2240](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2240)
 
 ## <a id="fminimum_mag_num-fminimum_mag_numf-fminimum_mag_numl"></a>`fminimum_mag_num, fminimum_mag_numf, fminimum_mag_numl`
 
@@ -1874,9 +2846,25 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double offsets[] = { 6, NAN, -2, 3 };    // from a line to the points beside it, one not measured
+double nearest = NAN;
+
+for (int i = 0; i < 4; i++) {
+    nearest = fminimum_mag_num(nearest, offsets[i]);
+}
+
+assert(nearest == -2);    // the point nearest to the line, and the side it is on
+```
+
 See: C23 7.12.12.11.
 
-[lib/std/libc/math.cove:1359](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1359)
+[lib/std/libc/math.cove:2273](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2273)
 
 ## <a id="fma-fmaf-fmal"></a>`fma, fmaf, fmal`
 
@@ -1902,9 +2890,23 @@ Cost:
 One instruction where the build's flags enable a fused multiply-add instruction; else a call to a slower exact
 computation in the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double a = 1 + 0x1p-30;
+double product = a * a;               // rounded: the last term, 0x1p-60, does not fit
+double lost = fma(a, a, -product);    // rounded only after the subtraction
+
+assert(product == 1 + 0x1p-29);
+assert(lost == 0x1p-60);
+```
+
 See: C23 7.12.13.1.
 
-[lib/std/libc/math.cove:1380](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1380)
+[lib/std/libc/math.cove:2307](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2307)
 
 ## <a id="fadd-faddl-daddl"></a>`fadd, faddl, daddl`
 
@@ -1928,9 +2930,24 @@ infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double x = 1;
+double y = 0x1p-24 + 0x1p-60;    // a little more than half the way to the next float after 1
+float once = fadd(x, y);
+float twice = (float)(x + y);    // rounded to double first, which leaves exactly half the way
+
+assert(once == nextupf(1));
+assert(twice == 1);
+```
+
 See: C23 7.12.14.1.
 
-[lib/std/libc/math.cove:1399](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1399)
+[lib/std/libc/math.cove:2340](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2340)
 
 ## <a id="fsub-fsubl-dsubl"></a>`fsub, fsubl, dsubl`
 
@@ -1954,9 +2971,23 @@ infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double now = 16777217;    // seconds
+double start = 16777216;
+float elapsed = fsub(now, start);
+
+assert(elapsed == 1);
+assert((float)now - (float)start == 0);    // a float cannot hold the first
+```
+
 See: C23 7.12.14.2.
 
-[lib/std/libc/math.cove:1418](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1418)
+[lib/std/libc/math.cove:2372](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2372)
 
 ## <a id="fmul-fmull-dmull"></a>`fmul, fmull, dmull`
 
@@ -1980,9 +3011,23 @@ infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double mass = 0x1p150;    // too large for a float
+double scale = 0x1p-140;
+float shown = fmul(mass, scale);    // but the product is not
+
+assert(shown == 1024);
+assert(isinf((float)mass));
+```
+
 See: C23 7.12.14.3.
 
-[lib/std/libc/math.cove:1437](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1437)
+[lib/std/libc/math.cove:2404](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2404)
 
 ## <a id="fdiv-fdivl-ddivl"></a>`fdiv, fdivl, ddivl`
 
@@ -2006,9 +3051,23 @@ infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double travelled = 50331651;    // metres
+double lap = 16777217;
+float laps = fdiv(travelled, lap);
+
+assert(laps == 3);
+assert((float)travelled / (float)lap != 3);    // rounded to float before the division
+```
+
 See: C23 7.12.14.4.
 
-[lib/std/libc/math.cove:1456](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1456)
+[lib/std/libc/math.cove:2436](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2436)
 
 ## <a id="ffma-ffmal-dfmal"></a>`ffma, ffmal, dfmal`
 
@@ -2033,9 +3092,24 @@ infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double gain = 0.5;    // of a sensor
+double raw = 33554435;
+double offset = -16777216;
+float value = ffma(gain, raw, offset);
+
+assert(value == 1.5f);
+assert((float)(gain * raw) + (float)offset != 1.5f);    // rounded to float before the sum
+```
+
 See: C23 7.12.14.5.
 
-[lib/std/libc/math.cove:1476](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1476)
+[lib/std/libc/math.cove:2470](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2470)
 
 ## <a id="fsqrt-fsqrtl-dsqrtl"></a>`fsqrt, fsqrtl, dsqrtl`
 
@@ -2058,9 +3132,21 @@ becomes `EDOM` (see `math_errhandling`).
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double squared = 0x1p200;    // a squared distance, too large for a float
+float distance = fsqrt(squared);
+
+assert(distance == 0x1p100f);
+```
+
 See: C23 7.12.14.6.
 
-[lib/std/libc/math.cove:1494](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1494)
+[lib/std/libc/math.cove:2499](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2499)
 
 ## <a id="fpclassify"></a>`fpclassify`
 
@@ -2081,9 +3167,35 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+const char *kind(double x) {
+    switch (fpclassify(x)) {
+    case FP_NAN:
+        return "missing";
+    case FP_INFINITE:
+        return "out of range";
+    case FP_ZERO:
+        return "nothing";
+    default:
+        return "a number";    // FP_NORMAL and FP_SUBNORMAL
+    }
+}
+
+int main() {
+    assert(kind(0.5)[0] == 'a');
+    assert(kind(-0.0)[0] == 'n');
+    assert(kind(HUGE_VAL)[0] == 'o');
+}
+```
+
 See: C23 7.12.3.1.
 
-[lib/std/libc/math.cove:1510](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1510)
+[lib/std/libc/math.cove:2540](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2540)
 
 ## <a id="iscanonical"></a>`iscanonical`
 
@@ -2104,9 +3216,21 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+long double sum = 0.5L + 0.25L;    // what arithmetic gives is canonical
+
+assert(iscanonical(sum));
+assert(iscanonical(0.1f) && iscanonical(NAN));    // as is every float, a quiet NaN too
+```
+
 See: C23 7.12.3.2.
 
-[lib/std/libc/math.cove:1526](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1526)
+[lib/std/libc/math.cove:2567](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2567)
 
 ## <a id="isfinite"></a>`isfinite`
 
@@ -2127,9 +3251,23 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double total = 1e308;
+double sum = total * 10;     // too large
+double share = sum / sum;    // infinity over infinity: a NaN
+
+assert(isfinite(total));
+assert(!isfinite(sum) && !isfinite(share));    // one test finds both
+```
+
 See: C23 7.12.3.3.
 
-[lib/std/libc/math.cove:1542](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1542)
+[lib/std/libc/math.cove:2596](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2596)
 
 ## <a id="isinf"></a>`isinf`
 
@@ -2150,9 +3288,21 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double sum = -1e308 * 10;    // too large for a double
+
+assert(isinf(sum) && sum < 0);    // of either sign, so ask for the sign apart
+assert(!isinf(sum - sum));        // that is a NaN
+```
+
 See: C23 7.12.3.4.
 
-[lib/std/libc/math.cove:1558](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1558)
+[lib/std/libc/math.cove:2623](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2623)
 
 ## <a id="isnan"></a>`isnan`
 
@@ -2173,9 +3323,22 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double zero = 0;
+double average = zero / zero;    // of no values at all
+
+assert(isnan(average));
+assert(!(average == average));    // a NaN equals nothing, so == cannot find it
+```
+
 See: C23 7.12.3.5.
 
-[lib/std/libc/math.cove:1574](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1574)
+[lib/std/libc/math.cove:2651](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2651)
 
 ## <a id="isnormal"></a>`isnormal`
 
@@ -2196,9 +3359,22 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double tiny = 0x1p-1050;    // subnormal: held with fewer digits than a double has
+
+assert(isnormal(1.0));
+assert(!isnormal(tiny) && tiny > 0);
+assert(isinf(1 / tiny));    // which is why a program may test before it divides
+```
+
 See: C23 7.12.3.6.
 
-[lib/std/libc/math.cove:1590](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1590)
+[lib/std/libc/math.cove:2679](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2679)
 
 ## <a id="signbit"></a>`signbit`
 
@@ -2219,9 +3395,21 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double drift = -1e-200 * 1e-200;    // too small for a double, so -0
+
+assert(!(drift < 0));
+assert(signbit(drift));    // the side it came from is kept
+```
+
 See: C23 7.12.3.7.
 
-[lib/std/libc/math.cove:1606](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1606)
+[lib/std/libc/math.cove:2706](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2706)
 
 ## <a id="issignaling"></a>`issignaling`
 
@@ -2242,9 +3430,22 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double unset = __builtin_nans("");    // a signaling NaN, to mark a value that nothing has set
+
+assert(issignaling(unset));
+assert(isnan(unset));
+assert(!issignaling(NAN));    // NAN is a quiet one
+```
+
 See: C23 7.12.3.8.
 
-[lib/std/libc/math.cove:1622](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1622)
+[lib/std/libc/math.cove:2734](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2734)
 
 ## <a id="issubnormal"></a>`issubnormal`
 
@@ -2265,9 +3466,23 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::limits;
+import std::libc::math;
+
+double least = DBL_MIN;    // the least normal double
+
+assert(!issubnormal(least));
+assert(issubnormal(least / 2));    // still not 0
+assert(!issubnormal(0.0));
+```
+
 See: C23 7.12.3.9.
 
-[lib/std/libc/math.cove:1638](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1638)
+[lib/std/libc/math.cove:2763](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2763)
 
 ## <a id="iszero"></a>`iszero`
 
@@ -2288,9 +3503,21 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double difference = 0.5 - 0.5;
+
+assert(iszero(difference) && iszero(-difference));
+assert(!iszero(0x1p-1074));    // the least double above 0
+```
+
 See: C23 7.12.3.10.
 
-[lib/std/libc/math.cove:1654](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1654)
+[lib/std/libc/math.cove:2790](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2790)
 
 ## <a id="iseqsig"></a>`iseqsig`
 
@@ -2313,9 +3540,24 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::math;
+
+double measured = NAN;
+errno = 0;
+int equal = iseqsig(measured, 1.0);
+
+assert(!equal);
+assert(errno == EDOM);    // measured == 1.0 would only be false
+```
+
 See: C23 7.12.17.7.
 
-[lib/std/libc/math.cove:1672](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1672)
+[lib/std/libc/math.cove:2822](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2822)
 
 ## <a id="isgreater"></a>`isgreater`
 
@@ -2338,9 +3580,25 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double temperatures[] = { 71, NAN, 93 };
+int alarms = 0;
+
+for (int i = 0; i < 3; i++) {
+    alarms += isgreater(temperatures[i], 90);    // quiet about the missing one: no invalid exception
+}
+
+assert(alarms == 1);
+```
+
 See: C23 7.12.17.1.
 
-[lib/std/libc/math.cove:1690](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1690)
+[lib/std/libc/math.cove:2855](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2855)
 
 ## <a id="isgreaterequal"></a>`isgreaterequal`
 
@@ -2363,9 +3621,22 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double pass_mark = 50;
+
+assert(isgreaterequal(50.0, pass_mark));    // reaching it is enough
+assert(!isgreaterequal(NAN, pass_mark));    // a missing score does not pass
+assert(isless(NAN, pass_mark) == 0);        // nor does it fail
+```
+
 See: C23 7.12.17.2.
 
-[lib/std/libc/math.cove:1708](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1708)
+[lib/std/libc/math.cove:2885](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2885)
 
 ## <a id="isless"></a>`isless`
 
@@ -2388,9 +3659,27 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double times[] = { NAN, 12.5, 11.75 };    // the first runner did not finish
+int best = -1;
+
+for (int i = 0; i < 3; i++) {
+    if (!isnan(times[i]) && (best < 0 || isless(times[i], times[best]))) {
+        best = i;
+    }
+}
+
+assert(best == 2);
+```
+
 See: C23 7.12.17.3.
 
-[lib/std/libc/math.cove:1726](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1726)
+[lib/std/libc/math.cove:2920](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2920)
 
 ## <a id="islessequal"></a>`islessequal`
 
@@ -2413,9 +3702,23 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double weight = 20;
+bool allowed = islessequal(weight, 20.0);
+bool unknown = islessequal(NAN, 20.0);    // for a scale that gave no value
+
+assert(allowed);
+assert(!unknown);
+```
+
 See: C23 7.12.17.4.
 
-[lib/std/libc/math.cove:1744](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1744)
+[lib/std/libc/math.cove:2951](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2951)
 
 ## <a id="islessgreater"></a>`islessgreater`
 
@@ -2438,9 +3741,23 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double before = 1.5;
+double after = NAN;
+
+assert(after != before);                  // != holds for a NaN
+assert(!islessgreater(after, before));    // this asks for two numbers that differ
+assert(islessgreater(2.5, before));
+```
+
 See: C23 7.12.17.5.
 
-[lib/std/libc/math.cove:1762](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1762)
+[lib/std/libc/math.cove:2982](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2982)
 
 ## <a id="isunordered"></a>`isunordered`
 
@@ -2462,9 +3779,23 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double a = 1;
+double b = NAN;
+
+assert(isunordered(a, b));    // one test for both, before a comparison that needs numbers
+assert(!(a < b) && !(a == b) && !(a > b));
+assert(!isunordered(a, 2.0));
+```
+
 See: C23 7.12.17.6.
 
-[lib/std/libc/math.cove:1779](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1779)
+[lib/std/libc/math.cove:3012](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3012)
 
 ## <a id="FP_INFINITE-FP_NAN-FP_NORMAL-FP_SUBNORMAL-FP_ZERO"></a>`FP_INFINITE, FP_NAN, FP_NORMAL, FP_SUBNORMAL, FP_ZERO`
 
@@ -2477,7 +3808,7 @@ The classes `fpclassify` returns: an infinity, a NaN, a normal number, a subnorm
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:1787](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1787)
+[lib/std/libc/math.cove:3020](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3020)
 
 ## <a id="FP_ILOGB0-FP_ILOGBNAN"></a>`FP_ILOGB0, FP_ILOGBNAN`
 
@@ -2490,7 +3821,7 @@ What `ilogb` returns for a zero and for a NaN. C23 lets `FP_ILOGB0` be `INT_MIN`
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:1795](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1795)
+[lib/std/libc/math.cove:3028](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3028)
 
 ## <a id="FP_LLOGB0-FP_LLOGBNAN"></a>`FP_LLOGB0, FP_LLOGBNAN`
 
@@ -2503,7 +3834,7 @@ where those are `INT_MIN`, `-LONG_MAX` for `-INT_MAX` and `LONG_MAX` for `INT_MA
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:1803](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1803)
+[lib/std/libc/math.cove:3036](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3036)
 
 ## <a id="FP_INT_UPWARD-FP_INT_DOWNWARD-FP_INT_TOWARDZERO-FP_INT_TONEARESTFROMZERO-FP_INT_TONEAREST"></a>`FP_INT_UPWARD, FP_INT_DOWNWARD, FP_INT_TOWARDZERO, FP_INT_TONEARESTFROMZERO, FP_INT_TONEAREST`
 
@@ -2517,7 +3848,7 @@ nearest with ties to even, as `roundeven`.
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:1812](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1812)
+[lib/std/libc/math.cove:3045](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3045)
 
 ## <a id="HUGE_VAL-HUGE_VALF-HUGE_VALL"></a>`HUGE_VAL, HUGE_VALF, HUGE_VALL`
 
@@ -2530,7 +3861,7 @@ the true result. Where the type has infinities, as IEC 60559's types do, it is p
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:1820](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1820)
+[lib/std/libc/math.cove:3053](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3053)
 
 ## <a id="INFINITY"></a>`INFINITY`
 
@@ -2544,7 +3875,7 @@ obsolescent.
 
 See: C23 5.2.5.3.3, 7.12, 7.33.8.
 
-[lib/std/libc/math.cove:1829](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1829)
+[lib/std/libc/math.cove:3062](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3062)
 
 ## <a id="NAN"></a>`NAN`
 
@@ -2558,7 +3889,7 @@ obsolescent.
 
 See: C23 5.2.5.3.3, 7.12, 7.33.8.
 
-[lib/std/libc/math.cove:1838](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1838)
+[lib/std/libc/math.cove:3071](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3071)
 
 ## <a id="MATH_ERRNO-MATH_ERREXCEPT-math_errhandling"></a>`MATH_ERRNO, MATH_ERREXCEPT, math_errhandling`
 
@@ -2572,7 +3903,7 @@ default, only exceptions under `-fno-math-errno`, and gives 0 under `-ffast-math
 
 See: C23 7.12, 7.12.1.
 
-[lib/std/libc/math.cove:1847](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1847)
+[lib/std/libc/math.cove:3080](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3080)
 
 ## <a id="FP_FAST_FMA-FP_FAST_FMAF-FP_FAST_FMAL"></a>`FP_FAST_FMA, FP_FAST_FMAF, FP_FAST_FMAL`
 
@@ -2586,7 +3917,7 @@ fused multiply-add instruction, so `#ifdef FP_FAST_FMA` tells what the build has
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:1856](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1856)
+[lib/std/libc/math.cove:3089](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3089)
 
 ## <a id="float_t-double_t"></a>`float_t, double_t`
 
@@ -2599,7 +3930,7 @@ The types the target evaluates `float` and `double` expressions in, at least as 
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:1864](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1864)
+[lib/std/libc/math.cove:3097](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3097)
 
 ## <a id="_Float32-_Float64-_Float32x-_Float64x-_Float128"></a>`_Float32, _Float64, _Float32x, _Float64x, _Float128`
 
@@ -2615,7 +3946,7 @@ format, which the definition above shows. `_Float32` and `_Float64` have the bin
 
 See: C23 H.2.2, H.2.4.
 
-[lib/std/libc/math.cove:1875](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1875)
+[lib/std/libc/math.cove:3108](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3108)
 
 ## <a id="M_E-M_LOG2E-M_LOG10E-M_LN2-M_LN10-M_PI-M_PI_2-M_PI_4-M_1_PI-M_2_PI-M_2_SQRTPI-M_SQRT2-M_SQRT1_2"></a>`M_E, M_LOG2E, M_LOG10E, M_LN2, M_LN10, M_PI, M_PI_2, M_PI_4, M_1_PI, M_2_PI, M_2_SQRTPI, M_SQRT2, M_SQRT1_2`
 
@@ -2629,7 +3960,7 @@ Mathematical constants of type `double`: e, log2(e), log10(e), ln(2), ln(10), π
 
 See: POSIX.1-2024, math.h.
 
-[lib/std/libc/math.cove:1883](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1883)
+[lib/std/libc/math.cove:3116](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3116)
 
 ## <a id="drem-dremf-dreml"></a>`drem, dremf, dreml`
 
@@ -2652,9 +3983,21 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double rest = drem(7, 4);    // the quotient, 1.75, is rounded to 2
+
+assert(rest == -1);
+assert(rest == remainder(7, 4));    // drem is its older name
+```
+
 See: `remainder`, C23 7.12.10.2.
 
-[lib/std/libc/math.cove:1902](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1902)
+[lib/std/libc/math.cove:3146](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3146)
 
 ## <a id="finite-finitef-finitel"></a>`finite, finitef, finitel`
 
@@ -2676,9 +4019,21 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double quotient = 1 / 1e-310;    // too large for a double
+
+assert(!finite(quotient));
+assert(finite(1e308) && isfinite(1e308));    // isfinite takes any floating type
+```
+
 See: `isfinite`, C23 7.12.3.3.
 
-[lib/std/libc/math.cove:1919](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1919)
+[lib/std/libc/math.cove:3174](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3174)
 
 ## <a id="gamma-gammaf-gammal"></a>`gamma, gammaf, gammal`
 
@@ -2701,9 +4056,21 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double logarithm = gamma(5);
+
+assert(fabs(logarithm - log(24)) < 1e-9);    // of 4!, despite the name
+assert(fabs(tgamma(5) - 24) < 1e-9);
+```
+
 See: `lgamma`, C23 7.12.8.3.
 
-[lib/std/libc/math.cove:1937](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1937)
+[lib/std/libc/math.cove:3203](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3203)
 
 ## <a id="isinff-isinfl"></a>`isinff, isinfl`
 
@@ -2725,9 +4092,22 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+float low = -HUGE_VALF;
+
+assert(isinff(low) == -1);    // the result has the sign
+assert(isinff(HUGE_VALF) == 1);
+assert(isinff(1e38f) == 0);
+```
+
 See: `isinf`, C23 7.12.3.4.
 
-[lib/std/libc/math.cove:1954](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1954)
+[lib/std/libc/math.cove:3232](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3232)
 
 ## <a id="isnanf-isnanl"></a>`isnanf, isnanl`
 
@@ -2749,9 +4129,21 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+float ratio = 0.0f * HUGE_VALF;    // has no value
+
+assert(isnanf(ratio));
+assert(!isnanf(HUGE_VALF));
+```
+
 See: `isnan`, C23 7.12.3.5.
 
-[lib/std/libc/math.cove:1971](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1971)
+[lib/std/libc/math.cove:3260](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3260)
 
 ## <a id="j0-j0f-j0l"></a>`j0, j0f, j0l`
 
@@ -2773,9 +4165,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double first_zero = 2.404825557695773;    // where a drum's skin, beaten in the middle, is held by the rim
+double middle = j0(0);
+double rim = j0(first_zero);
+
+assert(fabs(middle - 1) < 1e-9);
+assert(fabs(rim) < 1e-9);
+```
+
 See: POSIX.1-2024, j0.
 
-[lib/std/libc/math.cove:1988](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1988)
+[lib/std/libc/math.cove:3290](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3290)
 
 ## <a id="j1-j1f-j1l"></a>`j1, j1f, j1l`
 
@@ -2797,9 +4203,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double x = 3.8317059702075125;    // the first dark ring around a star in a telescope: 1.22 times pi
+double amplitude = 2 * j1(x) / x;
+
+assert(fabs(amplitude) < 1e-9);
+assert(fabs(x / M_PI - 1.22) < 1e-3);
+```
+
 See: POSIX.1-2024, j0.
 
-[lib/std/libc/math.cove:2005](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2005)
+[lib/std/libc/math.cove:3319](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3319)
 
 ## <a id="jn-jnf-jnl"></a>`jn, jnf, jnl`
 
@@ -2822,9 +4241,25 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double index = 1.5;    // of a frequency modulation: how far it swings, over how fast
+double power = pow(jn(0, index), 2);
+
+for (int band = 1; band < 20; band++) {
+    power += 2 * pow(jn(band, index), 2);    // one sideband on either side of the carrier
+}
+
+assert(fabs(power - 1) < 1e-9);    // the bands share the power of the carrier
+```
+
 See: POSIX.1-2024, j0.
 
-[lib/std/libc/math.cove:2023](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2023)
+[lib/std/libc/math.cove:3352](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3352)
 
 ## <a id="y0-y0f-y0l"></a>`y0, y0f, y0l`
 
@@ -2848,9 +4283,23 @@ becomes `ERANGE` (see `math_errhandling`); a negative `x` is a domain error, giv
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double near = y0(0.01);
+double zero = y0(0.8935769662791675);    // its first zero
+
+assert(near < -2);    // it falls without end toward 0
+assert(isinf(y0(0)));
+assert(fabs(zero) < 1e-9);
+```
+
 See: POSIX.1-2024, y0.
 
-[lib/std/libc/math.cove:2042](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2042)
+[lib/std/libc/math.cove:3384](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3384)
 
 ## <a id="y1-y1f-y1l"></a>`y1, y1f, y1l`
 
@@ -2874,9 +4323,21 @@ becomes `ERANGE` (see `math_errhandling`); a negative `x` is a domain error, giv
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double x = 2;    // orders 0 and 1 of both kinds are tied together at every x
+double tie = j1(x) * y0(x) - j0(x) * y1(x);
+
+assert(fabs(tie - 2 / (M_PI * x)) < 1e-9);
+```
+
 See: POSIX.1-2024, y0.
 
-[lib/std/libc/math.cove:2061](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2061)
+[lib/std/libc/math.cove:3414](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3414)
 
 ## <a id="yn-ynf-ynl"></a>`yn, ynf, ynl`
 
@@ -2901,9 +4362,22 @@ becomes `ERANGE` (see `math_errhandling`); a negative `x` is a domain error, giv
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double x = 2;
+double second = yn(2, x);    // y0 and y1 give the orders 0 and 1, and each next follows from two before
+
+assert(fabs(second - (2 / x * y1(x) - y0(x))) < 1e-9);
+assert(fabs(yn(0, x) - y0(x)) < 1e-9);
+```
+
 See: POSIX.1-2024, y0.
 
-[lib/std/libc/math.cove:2081](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2081)
+[lib/std/libc/math.cove:3446](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3446)
 
 ## <a id="lgamma_r-lgammaf_r-lgammal_r"></a>`lgamma_r, lgammaf_r, lgammal_r`
 
@@ -2927,9 +4401,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+int sign = 0;
+double logarithm = lgamma_r(-0.5, &sign);    // for a thread, as signgam belongs to them all
+double value = sign * exp(logarithm);
+
+assert(sign == -1);
+assert(fabs(value - tgamma(-0.5)) < 1e-9);
+```
+
 See: `lgamma`, C23 7.12.8.3.
 
-[lib/std/libc/math.cove:2100](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2100)
+[lib/std/libc/math.cove:3478](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3478)
 
 ## <a id="scalb-scalbf-scalbl"></a>`scalb, scalbf, scalbl`
 
@@ -2953,9 +4441,22 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double exponent = logb(48);    // a double, as scalb takes it
+double scaled = scalb(48, -exponent);
+
+assert(exponent == 5 && scaled == 1.5);
+assert(scalbn(48, -5) == scaled);    // the standard function takes an int
+```
+
 See: `scalbn`, C23 7.12.6.19.
 
-[lib/std/libc/math.cove:2119](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2119)
+[lib/std/libc/math.cove:3509](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3509)
 
 ## <a id="signgam"></a>`signgam`
 
@@ -2968,7 +4469,7 @@ it is one `int` for the whole program, so `lgamma_r` suits threads.
 
 See: POSIX.1-2024, lgamma.
 
-[lib/std/libc/math.cove:2127](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2127)
+[lib/std/libc/math.cove:3517](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3517)
 
 ## <a id="significand-significandf-significandl"></a>`significand, significandf, significandl`
 
@@ -2991,6 +4492,19 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double x = 48;    // 1.5 times 32
+double digits = significand(x);
+
+assert(digits == 1.5);
+assert(ldexp(digits, ilogb(x)) == x);
+```
+
 See: `logb`, C23 7.12.6.17.
 
-[lib/std/libc/math.cove:2145](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2145)
+[lib/std/libc/math.cove:3547](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3547)

@@ -50,9 +50,23 @@ Cost:
 About 30 vector multiplies or multiply-adds, 20 shuffles and one division. In `double`, on `double` lanes: twice the
 registers of the `float` form without AVX.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::simd::portable { Mat4d, Vec4d, inverse4 };
+
+// Four equations in x, y, z and w, each column the factors of one unknown: x + w = 5, y = 2, z = 3 and x - w = -3.
+Mat4d factors = { { 1, 0, 0, 1 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 1, 0, 0, -1 } };
+Vec4d solution = inverse4(&factors) * (Vec4d){ 5, 2, 3, -3 };
+
+assert(solution.x == 1 && solution.w == 4);
+assert(solution.y == 2 && solution.z == 3);
+```
+
 See: ported from Eric Zhang's `GetInverse`.
 
-[lib/std/math/simd/portable.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L107)
+[lib/std/math/simd/portable.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L120)
 
 ## <a id="inverse4f"></a>`inverse4f`
 
@@ -73,7 +87,20 @@ Returns:
 Cost:  
 As [`inverse4`](#inverse4)'s.
 
-[lib/std/math/simd/portable.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L161)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::simd::portable { Mat4f, Vec4f, inverse4f };
+
+Mat4f model = { { 2, 0, 0, 0 }, { 0, 4, 0, 0 }, { 0, 0, 1, 0 }, { 6, 0, 0, 1 } };    // a scaling and an offset
+Mat4f to_local = inverse4f(&model);
+Vec4f point = to_local * (Vec4f){ 8, 4, 3, 1 };
+
+assert(point.x == 1 && point.y == 1 && point.z == 3);
+```
+
+[lib/std/math/simd/portable.cove:186](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L186)
 
 ## <a id="rsqrtf"></a>`rsqrtf`
 
@@ -95,7 +122,20 @@ Returns:
 Cost:  
 A square root and a division, with no `errno` path.
 
-[lib/std/math/simd/portable.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L178)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::simd::portable { Vec4f, rsqrtf };
+
+Vec4f v = { 0, 0, 3, 4 };
+Vec4f unit = v * rsqrtf(3 * 3 + 4 * 4);    // one division for four lanes
+
+assert(unit.z > 0.6f - 1e-6f && unit.z < 0.6f + 1e-6f);
+assert(unit.w > 0.8f - 1e-6f && unit.w < 0.8f + 1e-6f);
+```
+
+[lib/std/math/simd/portable.cove:215](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L215)
 
 ## <a id="rsqrtd"></a>`rsqrtd`
 
@@ -117,4 +157,18 @@ Returns:
 Cost:  
 A square root and a division, with no `errno` path.
 
-[lib/std/math/simd/portable.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L195)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::simd::portable { rsqrtd };
+
+double x = 3e20;    // metres to a star, along two axes
+double y = 4e20;
+double scale = rsqrtd(x * x + y * y);    // of a sum that a float cannot hold
+
+assert(x * scale > 0.6 - 1e-9 && x * scale < 0.6 + 1e-9);
+assert(y * scale > 0.8 - 1e-9 && y * scale < 0.8 + 1e-9);
+```
+
+[lib/std/math/simd/portable.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L245)
