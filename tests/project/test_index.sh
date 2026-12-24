@@ -696,7 +696,7 @@ grep -qx 'keyword|defer' <<<"$keywords"
 
 # A word line at each keyword token, attribute name and word of an import or export line, in order, none in a comment,
 # a literal or a skipped line; an attribute's key canonical, its arguments' keywords their own; a worddoc line for each
-# paragraph of every key's text, the shared text for a prefixed attribute without an entry; no word line at a name `c`
+# line of every key's text, the shared text for a prefixed attribute without an entry; no word line at a name `c`
 # or `as`.
 mkdir -p words/source
 printf '[project]\nname = "words"\n' >words/cove.project
@@ -765,6 +765,17 @@ done < <(grep -E '^(word|keyword)\|' <<<"$words" | awk -F'|' '{ print $NF }' | s
 shared=$(texts '[[gnu::cold]]')
 [[ $(texts '[[gnu::const]]') == "$shared" && $(texts '[[gnu::aligned]]') == "$shared" ]]
 [[ $(texts '[[nodiscard]]') != "$shared" && $(texts '[[gnu::format]]') != "$shared" ]]
+# Every entry has an example, in a fence before its See:, but the two attributes that clang ignores (words.h,
+# NO_EXAMPLE); a shared text has none.
+[[ $(cd names && "$COVE" check --index names.cove | awk -F'\t' '$1 == "worddoc" { keys[$2]; if ($3 ~ /^Example/) has[$2] }
+    END { for (key in keys) if (!(key in has)) print key }' | sort | tr '\n' ' ') == '[[reproducible]] [[unsequenced]] ' ]]
+[[ $shared != *Example* ]]
+for key in while c '[[nodiscard]]' '[[gnu::format]]' '[[bench]]'; do
+    label='Example:'
+    [ "$key" != '[[bench]]' ] || label='Example (not run):'
+    [[ $(texts "$key" | grep -A 1 '^Example') == "$label"$'\n```cove' ]]
+    [[ $(texts "$key" | tail -n 3 | head -n 2) == '```' && $(texts "$key" | grep -c '^```') == 2 ]]
+done
 # An index written beside errors: a prefixed attribute Cove rejects has the shared text, which says so; an unknown one
 # without a prefix, which has no text, has no word line.
 printf 'void done(int *p) {\n    *p = 0;\n}\n\nint main() {\n    [[gnu::cleanup(done)]] int x = 1;\n    [[fallthrugh]] int y = 2;\n\n    return x + y;\n}\n' >names/rejected.cove
@@ -785,7 +796,7 @@ forms=$(cd names && "$COVE" check --index forms.cove 2>/dev/null | tr '\t' '|' |
 # A clang builtin, a name only the C compiler knows, has a word line at each use, keyed by its name, called, in a
 # condition or a keyword clang knows as one, and none in a comment, a literal or a skipped line. One without an entry of
 # its own, as `__builtin_offsetof`, has the shared text, which says that only the C compiler knows it; one with an entry
-# has that text's first paragraph before its own See:.
+# has that text's first paragraph before its own See:, after its cost and its example.
 mkdir -p builtins/source
 printf '[project]\nname = "builtins"\n' >builtins/cove.project
 cat >builtins/source/main.cove <<'COVE'
@@ -818,11 +829,13 @@ builtin_text() {
     awk -F'|' -v key="$1" '$1 == "worddoc" && $2 == key' <<<"$builtins" | cut -d'|' -f3-
 }
 unlisted=$(builtin_text __builtin_trap)
-[[ $(builtin_text __builtin_offsetof) == "$unlisted" && $(wc -l <<<"$unlisted") == 2 ]]
+[[ $(builtin_text __builtin_offsetof) == "$unlisted" && $(wc -l <<<"$unlisted") == 3 ]]
 grep -q 'only the C compiler knows' <<<"$unlisted"
 for key in __builtin_shufflevector __builtin_expect; do
-    [[ $(builtin_text "$key" | tail -n 2 | head -n 1) == "$(head -n 1 <<<"$unlisted")" ]]
+    [[ $(builtin_text "$key" | tail -n 3 | head -n 1) == "$(head -n 1 <<<"$unlisted")" ]]
     builtin_text "$key" | tail -n 1 | grep -q '^See: '
+    [[ $(builtin_text "$key" | grep -E '^(Cost:|Example|```|A clang|See:)' | cut -c1-7 | tr '\n' ' ') == \
+        'Cost: Example ```cove ``` A clang See: [s ' ]]
 done
 
 # The names the first index left without a record or a target: import path segments, before a module that was not

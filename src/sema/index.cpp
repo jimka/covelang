@@ -158,6 +158,30 @@ std::multiset<std::string> tag_keys(Program &program) {
     return keys;
 }
 
+/** The Markdown of `word`: its paragraphs, with its example and then `note` before the last one, its See:. */
+std::string word_markdown(const Word &word, std::string_view note) {
+    std::string markdown;
+    size_t see = word.text.rfind('\n') + 1;
+    auto add_paragraphs = [&markdown](std::string_view text) {
+        for (char c : text) {
+            markdown.append(c == '\n' ? 2 : 1, c);  // an empty line ends a paragraph
+        }
+    };
+
+    add_paragraphs(word.text.substr(0, see));
+
+    if (!word.example.empty()) {
+        markdown += word.runs ? "Example:\n```cove" : "Example (not run):\n```cove";
+        markdown += word.example;
+        markdown += "```\n\n";
+    }
+
+    add_paragraphs(note);
+    add_paragraphs(word.text.substr(see));
+
+    return markdown;
+}
+
 class Indexer {
 public:
     Indexer(Program &program, std::ostream &out) : _program(program), _out(out), _tag_keys(tag_keys(program)) {}
@@ -249,33 +273,27 @@ public:
     }
 
     /**
-     * Write the `worddoc` lines: each paragraph of the text of every entry of WORDS but the shared ones, under its key,
-     * a builtin's with the shared builtin text's first paragraph, the note, before its `See:`; then of the shared text
-     * of each key of `_unlisted` under that key.
+     * Write the `worddoc` lines: each line of the Markdown of every entry of WORDS but the shared ones, under its key,
+     * a builtin's with the shared builtin text's first paragraph as its note; then of the shared text of each key of
+     * `_unlisted` under that key.
      */
     void word_docs() {
-        auto write = [this](const std::string &key, std::string_view text) {
-            for (const auto &paragraph : std::views::split(text, '\n')) {
-                _out << "worddoc\t" << key << '\t' << std::string_view(paragraph.begin(), paragraph.end()) << '\n';
+        auto write = [this](const std::string &key, const std::string &markdown) {
+            for (const auto &line : std::views::split(markdown, '\n')) {
+                _out << "worddoc\t" << key << '\t' << std::string_view(line.begin(), line.end()) << '\n';
             }
         };
         std::string_view note = find_word(WordKind::Builtin, "")->text;
         note = note.substr(0, note.find('\n') + 1);  // the shared builtin text's first paragraph, with its '\n'
 
         for (const Word &entry : WORDS) {
-            std::string text(entry.text);
-
-            if (entry.kind == WordKind::Builtin) {
-                text.insert(text.rfind('\n') + 1, note);  // before its See: paragraph
-            }
-
             if (!entry.name.empty()) {  // the shared entries go out under _unlisted's keys
-                write(word_key(entry), text);
+                write(word_key(entry), word_markdown(entry, entry.kind == WordKind::Builtin ? note : ""));
             }
         }
 
         for (const auto &[key, shared] : _unlisted) {
-            write(key, shared->text);
+            write(key, word_markdown(*shared, ""));
         }
     }
 

@@ -635,7 +635,7 @@ function parseIndex(cwd, text, texts = new Map()) {
             entryFor(file).words.push({ line, start: columnOf(file, line, column),
                 end: columnOf(file, line, column + Number(f[4])), key: f[5] });
         },
-        worddoc: f => wordDocs.set(f[1], wordDocs.has(f[1]) ? `${wordDocs.get(f[1])}\n\n${f[2]}` : f[2]),
+        worddoc: f => wordDocs.set(f[1], wordDocs.has(f[1]) ? `${wordDocs.get(f[1])}\n${f[2]}` : f[2]),
         made: f => {
             const [file, line, column] = [fileOf(f[1]), f[2] - 1, f[3] - 1];
             entryFor(file).made.push({ role: 'use', line, start: columnOf(file, line, column),

@@ -1717,6 +1717,9 @@ assert.deepStrictEqual(['    s.', '    o.'].map(text => completer.resolveComplet
 const docWord = hoverer.provideHover(cdocsDocument(cdocsLines), { line: cdocsLines.indexOf('[[doc(twice, one)]];'), character: 3 }).contents.value;
 assert.ok(order(docWord, '```cove\n[[doc]]\n```', wordDocs.get('[[doc]]')));
 assert.match(wordDocs.get('[[optional]]'), /\n\nSee: \[spec 2\.8\]/);
+// A text's example keeps its lines, their indentation and the empty ones.
+assert.match(wordDocs.get('trait'),
+    /\.\n\nExample:\n```cove\n(?:.*\n)+trait Shape \{\n {4}double .*;\n\}\n\n(?:.*\n)+```\n\nSee: /);
 // Hover and completion show, against a real index: on a module name `module <name>` and its module doc comment; on a
 // function of a trait impl its own doc comment, if any, then its trait function's after a line naming it; on a struct
 // or an enum its doc comment, then its members, each with its comment, an enumerator with its value, an internal one

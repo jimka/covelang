@@ -10,6 +10,7 @@ Usage: gen_api.py COVE
        gen_api.py --doc-format [--cflag FLAG ...] COVE [MODULE ...]
        gen_api.py --doc-dump COVE [MODULE ...]
        gen_api.py --examples COVE DIR
+       gen_api.py --word-examples COVE DIR
 
 It reads `cove check --index` (docs/build/editor-index.md) of a program that imports every module of lib/, and of each
 base file that the host's target files keep out of it, checked alone. `make api-docs` runs the first form, which writes
@@ -23,7 +24,9 @@ internal declaration, and exits 1 when there is one. Each `--cflag FLAG` goes to
 names, as `-D_GNU_SOURCE` does for std::posix's. --doc-dump prints the doc text of each function there, under a
 heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that imports each `Example:` block of
 lib/'s doc comments as a module of its own, which `make test` runs. These three read the files of the host's index,
-and name on stderr each target file of another architecture that they do not read.
+and name on stderr each target file of another architecture that they do not read. --word-examples writes such a project
+from the examples of keywords, import line words, attributes and builtins, which `cove check --index` prints from
+src/lex/words.h, and a file DIR/words with a line `<file><TAB><key>` for each, the word that its file must use.
 """
 
 import functools
@@ -41,7 +44,8 @@ USAGE: str = """usage: gen_api.py COVE
        gen_api.py --check COVE
        gen_api.py --doc-format [--cflag FLAG ...] COVE [MODULE ...]
        gen_api.py --doc-dump COVE [MODULE ...]
-       gen_api.py --examples COVE DIR"""
+       gen_api.py --examples COVE DIR
+       gen_api.py --word-examples COVE DIR"""
 ROOT: Path = Path(__file__).resolve().parents[2]
 LIB: Path = ROOT / "lib"
 OUT: Path = ROOT / "docs" / "api"
@@ -759,11 +763,19 @@ def examples(text: str) -> list[tuple[int, list[str], bool]]:
     return found
 
 
+def is_test(code: list[str]) -> bool:
+    """
+    Whether an example is a test file, the only place where Cove takes `[[test]]` and `[[bench]]`.
+    """
+    return any(line.startswith(("[[test]]", "[[bench]]")) for line in code)
+
+
 def example_faults(text: str, names: list[str], whole: bool, required: bool) -> list[str]:
     """
     Return the faults of a doc text's examples (docs/conventions.md, Examples and Markdown): none where one is
-    `required`, one that holds none of `names`, the names documented, as a word past its imports, and one that is
-    neither a program nor, for a module or trait, a `whole` file, and does not open with a paragraph of imports.
+    `required`, one that holds none of `names`, the names documented if any, as a word past its imports, and one that
+    is no program, no test file nor, for a module or trait, a `whole` file, and does not open with a paragraph of
+    imports.
 
     >>> pop = "Example:\\n```cove\\nimport m { push };\\n\\nm::pop();\\n```"
     >>> example_faults(pop, ["pop"], False, True), example_faults("Pops.", ["pop"], False, True)
@@ -772,15 +784,17 @@ def example_faults(text: str, names: list[str], whole: bool, required: bool) -> 
     (['the example names none of push'], [])
     >>> [example_faults(pop.replace(*cut), ["pop"], False, True) for cut in (("import m { push };", "m::f();"), ("\\n\\n", "\\n"))]
     [['the example does not open with a paragraph of imports, then its statements'], ['the example does not open with a paragraph of imports, then its statements']]
+    >>> [example_faults(f"Example:\\n```cove\\n{code}\\n```", [], False, True) for code in ("[[test]]\\nvoid t() {}", "n = 1;")]
+    [[], ['the example does not open with a paragraph of imports, then its statements']]
     """
     blocks = examples(text)
     faults = [f"no {EXAMPLE} section"] if required and not blocks else []
 
     for _, code, _ in blocks:
         head = code[:code.index("")] if "" in code else []
-        opens = whole or MAIN in code or head and head[0].startswith("import ")
+        opens = whole or MAIN in code or is_test(code) or head and head[0].startswith("import ")
         words = re.findall(r"\w+", re.sub(r"^import [^;]*;", "", "\n".join(code), flags=re.MULTILINE))
-        faults += [] if set(words) & set(names) else [f"the example names none of {', '.join(names)}"]
+        faults += [] if not names or set(words) & set(names) else [f"the example names none of {', '.join(names)}"]
         faults += [] if opens else ["the example does not open with a paragraph of imports, then its statements"]
 
     return faults
@@ -789,19 +803,83 @@ def example_faults(text: str, names: list[str], whole: bool, required: bool) -> 
 def example_module(code: list[str], whole: bool) -> tuple[list[str], bool]:
     """
     Return the lines of the module that compiles an example, and whether it has a function `example` to run: a
-    program's `main`, or one that holds the statements after the imports. Each line keeps its number.
+    program's `main`, or one that holds the statements after the imports. A test file is its own module, whose tests
+    `cove test` runs. Each line keeps its number.
 
     >>> example_module(["import m;", "", "m::f();", "", "m::g();"], False)
     (['import m;', 'void example() {', '    m::f();', '', '    m::g();', '}'], True)
     >>> example_module(["import m;", "", "int main() {", "    m::f();", "}"], True)
     (['import m;', '', 'void example() {', '    m::f();', '}'], True)
+    >>> example_module(["[[test]]", "void one_is_one() {", "    m::f();", "}"], False)
+    (['[[test]]', 'void one_is_one() {', '    m::f();', '}'], False)
     """
-    if whole or MAIN in code:
+    if whole or MAIN in code or is_test(code):
         return ["void example() {" if line == MAIN else line for line in code], MAIN in code
 
     start = code.index("")
 
     return [*code[:start], "void example() {", *(line and "    " + line for line in code[start + 1:]), "}"], True
+
+
+def word_examples(cove: str) -> dict[str, tuple[list[str], bool]]:
+    """
+    Return the example of each keyword, import line word, attribute and builtin that has one, by its index key: its
+    lines and whether it runs, as the `worddoc` lines of an empty program's index give them.
+
+    Raises:
+        GenError: with the faults of the examples' forms (example_faults).
+    """
+    texts: dict[str, list[str]] = defaultdict(list)
+
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "main.cove").write_text("int main() {}\n")
+
+        for fields in (line.split("\t") for line in run_check(cove, directory, "main.cove").splitlines()):
+            if fields[0] == "worddoc":
+                texts[fields[1]].append(fields[2])
+
+    joined = {key: "\n".join(lines) for key, lines in texts.items()}
+
+    if faults := [f"{key}: {fault}" for key, text in joined.items() for fault in example_faults(text, [], False, False)]:
+        raise GenError("\n".join(faults))
+
+    return {key: (code, runs) for key, text in joined.items() for _, code, runs in examples(text)}
+
+
+def write_project(out: Path, blocks: list[tuple[str, bool, list[str], bool]]) -> list[str]:
+    """
+    Write a Cove project into `out`: cove.project, with AddressSanitizer and UBSan; source/example_<n>.cove for each
+    of `blocks`, its lines after a line `// <place>`, or source/example_<n>_test.cove for a test file; and
+    source/examples_test.cove, a test for each that runs, in an empty directory of its own, scratch/example_<n>. An
+    earlier run's files are removed.
+
+    Args:
+        blocks: each example's place, whether it runs, and what example_module returns for it.
+
+    Returns:
+        Each example's file, relative to `out`, in the order of `blocks`.
+    """
+    shutil.rmtree(out / "source", ignore_errors=True)
+    shutil.rmtree(out / "scratch", ignore_errors=True)
+    (out / "source").mkdir(parents=True)
+    flags = "".join(f'{kind} = ["-fsanitize=address,undefined"]\n' for kind in ("cflags", "ldflags"))
+    (out / "cove.project").write_text(f'[project]\nname = "examples"\n\n[build]\n{flags}')
+    files = [f"source/example_{n}{'_test' * is_test(code)}.cove" for n, (_, _, code, _) in enumerate(blocks, 1)]
+    imports = [f"import {Path(file).stem};" for file in files if not file.endswith("_test.cove")]
+    test = ["import std::fs;\nimport std::libc::assert;", *imports]
+
+    for n, (file, (where, runs, code, callable)) in enumerate(zip(files, blocks), 1):
+        (out / file).write_text("\n".join([f"// {where}", *code]) + "\n")
+
+        if runs and callable:
+            (out / "scratch" / f"example_{n}").mkdir(parents=True)
+            test += ["", "[[test]]", f"void run_{n}() {{",
+                     f'    assert(!fs::set_current_dir("scratch/example_{n}").failed());',
+                     f"    example_{n}::example();", "}"]
+
+    (out / "source" / "examples_test.cove").write_text("\n".join(test) + "\n")
+
+    return files
 
 
 def part_faults(text: str, kind: str) -> list[str]:
@@ -1547,10 +1625,8 @@ class Reference:
 
     def write_examples(self, out: Path) -> None:
         """
-        Write a Cove project into `out`: cove.project, with AddressSanitizer and UBSan; source/example_<n>.cove for
-        each example of a doc comment of lib/, by file and line, its module (example_module) after a line
-        `// <file>:<line>` naming the comment's file and the fence's line; and source/examples_test.cove, a test for
-        each that runs, in an empty directory of its own, scratch/example_<n>. An earlier run's files are removed.
+        Write the project of write_project into `out`, of each example of a doc comment of lib/, by file and line. An
+        example's place is `<file>:<line>`, the comment's file and the fence's line.
         """
         blocks = []
 
@@ -1561,26 +1637,10 @@ class Reference:
             for doc in sorted(set(docs.values())):
                 lines = self.source(path, *doc)
                 start = text_start(doc, lines)
-                blocks += [(f"// {os.path.relpath(path, ROOT)}:{start + at}", runs, *example_module(code, doc in whole))
+                blocks += [(f"{os.path.relpath(path, ROOT)}:{start + at}", runs, *example_module(code, doc in whole))
                            for at, code, runs in examples(comment_text(lines))]
 
-        shutil.rmtree(out / "source", ignore_errors=True)
-        shutil.rmtree(out / "scratch", ignore_errors=True)
-        (out / "source").mkdir(parents=True)
-        flags = "".join(f'{kind} = ["-fsanitize=address,undefined"]\n' for kind in ("cflags", "ldflags"))
-        (out / "cove.project").write_text(f'[project]\nname = "examples"\n\n[build]\n{flags}')
-        test = ["import std::fs;\nimport std::libc::assert;", *(f"import example_{n + 1};" for n in range(len(blocks)))]
-
-        for n, (where, runs, code, callable) in enumerate(blocks, 1):
-            (out / "source" / f"example_{n}.cove").write_text("\n".join([where, *code]) + "\n")
-
-            if runs and callable:
-                (out / "scratch" / f"example_{n}").mkdir(parents=True)
-                test += ["", "[[test]]", f"void run_{n}() {{",
-                         f'    assert(!fs::set_current_dir("scratch/example_{n}").failed());',
-                         f"    example_{n}::example();", "}"]
-
-        (out / "source" / "examples_test.cove").write_text("\n".join(test) + "\n")
+        write_project(out, blocks)
 
 
 def text_start(doc: tuple[int, ...], lines: list[str]) -> int:
@@ -1649,7 +1709,7 @@ def main(argv: list[str]) -> int:
     while mode == "--doc-format" and args[:1] == ["--cflag"] and len(args) > 1:
         flags += args[:2]
         args = args[2:]
-    fixed = {"": 1, "--check": 1, "--examples": 2}  # the modes with a fixed number of arguments; the others take modules
+    fixed = {"": 1, "--check": 1, "--examples": 2, "--word-examples": 2}  # by mode, its arguments; the others take modules
 
     if not args or mode not in (*fixed, "--doc-format", "--doc-dump") or len(args) != fixed.get(mode, len(args)):
         print(USAGE, file=sys.stderr)
@@ -1659,6 +1719,14 @@ def main(argv: list[str]) -> int:
     cove = os.path.abspath(args[0]) if os.sep in args[0] else args[0]
 
     try:
+        if mode == "--word-examples":
+            found = word_examples(cove)
+            files = write_project(Path(args[1]), [(f"{key} in src/lex/words.h", runs, *example_module(code, False))
+                                                  for key, (code, runs) in found.items()])
+            Path(args[1], "words").write_text("".join(sorted(f"{file}\t{key}\n" for file, key in zip(files, found))))
+
+            return 0
+
         modules = find_modules()
         named = args[1:] if mode in ("--doc-format", "--doc-dump") else []
 
