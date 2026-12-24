@@ -331,6 +331,8 @@ No language rule changes: the spec, tour, rationale, `docs/from-c.md`, the READM
 
 ## Notes
 
+- **The plan's other choices, accepted by the user (2026-12-24):** the `[` records of `s[i]` and `x[a:b]` go; answers list spelled uses first, then made calls by place; an argument's view stands at the call's `(`.
+
 [^budget]: Planned code lines in `src/`. `index.cpp`: `called_target` 7, `made_line` 10, `operator_call` 5, the `uses` branch 2, and `callee`'s merged branch 8 added for 8 removed. `query.cpp`: `FIELDS` 1 changed, `Index::made` 1, the parse branch 5, the sort 1, `use_text` 4, `with_made` 7, `callers` 4 changed, `callees` 3 changed. About 58 added and 16 removed, a net of about 42; the budget leaves room for clang-format's wrapping. `with_made` returns pointers so the loops of `callers` and `callees` keep their bodies, which a second loop around them would re-indent line by line.
 
 [^bracket]: The `[` record made the `[` of `s[i]` a use of `at` for every feature that reads records: semantic colours coloured the `[` as a method, highlights and Find All References listed it, and hover showed `at`'s signature there. Rename skipped it only because its text is not `at`. One rule for every made call removes that special case (`Ident bracket` in `callee`) and the feature-by-feature exposure; hover and go to definition on the `[` are what is lost, as on every other made place (`## Non-Goals`).

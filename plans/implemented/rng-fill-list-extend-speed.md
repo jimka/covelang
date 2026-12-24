@@ -392,6 +392,8 @@ The bullet at lines 55-58 becomes:
 
 ## Notes
 
+- **The plan's choices, accepted by the user (2026-12-24):** the `extend` part is kept; `results.md`'s rows came from a filtered run of their own on 2026-12-24, before the merge; the speed check judges by thresholds.
+
 [^method]: The figures come from a build of the benchmark's random and list loops alone, so the loops sit at other
     addresses than in the full program, and each change was built at six code placements to tell its effect from the
     placement's. Placement alone moves `fill` by up to 17 % and `extend` by up to 11 %, the contenders' unchanged code

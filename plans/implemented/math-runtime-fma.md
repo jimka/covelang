@@ -540,7 +540,7 @@ counts at the start point were the plan's base, 1,038 and 1,066 code lines, 2,79
    the FMA copy, and `Mat4d::rotation` calls `_sincos_d_body` inline. On a processor with AVX2 and FMA,
    `Mat4d::rotation`'s last bits may then differ from `Vec2d`'s `sincos` for the same angle, within the stated error.
 
-Still pending the user's review: spec 7.18's change, std's `[[cpu]]` copies neither kept nor checked by the gain
+Accepted by the user (2026-12-24), with the 14-line overrun of the all-lines budget: spec 7.18's change, std's `[[cpu]]` copies neither kept nor checked by the gain
 warning, and the rigid inverse's test limit raised from 1e-6 to 2e-6.
 
 **Size.** `lib/std/math.cove`: +35 code lines (1,073, budget +38), +193 in all (2,990, budget +180, 13 over: the doc

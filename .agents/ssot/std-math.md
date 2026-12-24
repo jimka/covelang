@@ -211,7 +211,7 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   add `_sincos_d_halves` and `_sincos_fast_d_halves` between the two, taking two `Vec2d`. `T<4,4>`'s `rotation` takes
   its angle's sine and cosine from `_rotation_sincos`, `T<2>`'s `sincos`, which `Mat4d` hides with `_sincos_d_body`
   inline (decision 41). The rigid inverse's test allows 2e-6, 4 ulp of its translation column, where the copy's sine
-  moved it to 3 ulp (pending the user's review, as decision 37 did for `rsqrtf`).
+  moved it to 3 ulp (accepted by the user (2026-12-24), as decision 37 did for `rsqrtf`).
 
 ## Known gaps
 
