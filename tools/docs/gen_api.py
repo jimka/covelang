@@ -118,6 +118,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::pool",
     "std::posix::dirent",
     "std::posix::fcntl",
+    "std::posix::mman",
     "std::posix::poll",
     "std::posix::stat",
     "std::posix::unistd",
