@@ -68,6 +68,30 @@ export { Error, Str, io::Fd };
  * Cost:
  * C's `accept4`, whose cost the C library and the kernel decide; it waits for a connection.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::net;
+ * import std::posix::fcntl;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+ * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+ * net::Address at, net::Error known = server.local_address();
+ * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+ * assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+ *
+ * int fd = net::accept4(server.raw(), nullptr, nullptr, SOCK_CLOEXEC);    // a bare descriptor, and no peer's address
+ * assert(fd >= 0);
+ * assert((fcntl::fcntl(fd, F_GETFD) & FD_CLOEXEC) != 0);    // set by the same call
+ *
+ * unistd::close(fd);
+ * net::Error closed = client.close();
+ * net::Error closed_too = server.close();
+ * assert(!closed.failed() && !closed_too.failed());
+ * ```
+ *
  * POSIX.1-2024 has it, and glibc declares it only under `_GNU_SOURCE`, so it is declared here, by its C name, where
  * glibc's declaration is hidden.
  */
@@ -77,14 +101,54 @@ export { Error, Str, io::Fd };
 // port() reads, and Address::parse and resolve write, the port through the IPv4 structure for both families.
 static_assert(offsetof(struct sockaddr_in, sin_port) == offsetof(struct sockaddr_in6, sin6_port));
 
-/** An address's family, with the values of C's `AF_` constants. */
+/**
+ * An address's family, with the values of C's `AF_` constants.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::net;
+ *
+ * net::Address typed, net::Error e = net::Address::parse("[::1]:8080");    // such as from a settings file
+ * assert(!e.failed());
+ *
+ * net::Family family = typed.family();
+ * const char *listen_on = family == net::IPV6 ? "[::1]:0" : "127.0.0.1:0";    // loopback of the same family
+ * assert(family == net::IPV6 && listen_on[0] == '[');
+ * ```
+ */
 enum Family {
     UNSPECIFIED = AF_UNSPEC,    // the zero `Address`'s: no address
     IPV4 = AF_INET,             // an IPv4 address
     IPV6 = AF_INET6,            // an IPv6 address
 }
 
-/** Which directions `TcpStream::shutdown` ends, with the values of C's `SHUT_` constants. */
+/**
+ * Which directions `TcpStream::shutdown` ends, with the values of C's `SHUT_` constants.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::net;
+ * import std::types { size_t };
+ *
+ * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+ * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+ * defer (void)server.close();    // nothing here needs the result
+ * net::Address at, net::Error known = server.local_address();
+ * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+ * defer (void)client.close();    // as above
+ * assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+ *
+ * net::Shutdown how = net::READING;    // this client only sends
+ * e = client.shutdown(how);
+ * assert(!e.failed());
+ *
+ * char byte;
+ * size_t n, net::Error read = client.read_some(&byte, 1);    // would wait for the server otherwise
+ * assert(!read.failed() && n == 0);
+ * ```
+ */
 enum Shutdown {
     READING = SHUT_RD,                  // no more reads; a read returns 0
     WRITING = SHUT_WR,                  // no more writes; the peer reads the end of the stream
@@ -141,6 +205,25 @@ inline socklen_t _family_size(sa_family_t family) {
  * `struct sockaddr_in6`, so that a socket call takes it with no conversion. The zero `Address`, `{}`, is no address:
  * its family is `UNSPECIFIED`, and a socket call on it fails with `EAFNOSUPPORT`. `Address::parse`, `resolve` and
  * `from_raw` make one.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::net;
+ * import std::types { size_t };
+ *
+ * net::Address server, net::Error e = net::Address::parse("192.0.2.7:443");
+ * assert(!e.failed());
+ * assert(server.family() == net::IPV4 && server.port() == 443);
+ *
+ * net::Address previous = server;    // a value: a copy needs no cleanup
+ * char text[net::ADDRESS_BUFFER_SIZE];
+ * size_t n = previous.format(text);
+ * assert(n == 13);
+ *
+ * net::Address none = {};
+ * assert(none.family() == net::UNSPECIFIED);    // no address yet
+ * ```
  */
 struct Address {
     union {
@@ -165,6 +248,30 @@ impl Address {
      *
      * Cost:
      * A compare of the family and a copy of at most 28 bytes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::net;
+     * import std::posix::socket;
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * defer (void)server.close();    // nothing here needs the result
+     * net::Address at, net::Error known = server.local_address();
+     * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+     * defer (void)client.close();    // as above
+     * assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+     *
+     * struct sockaddr_storage raw = {};    // room for an address of any family
+     * socklen_t size = sizeof(raw);
+     * int asked = socket::getpeername(client.raw(), (struct sockaddr *)&raw, &size);
+     * assert(asked == 0);
+     *
+     * net::Address peer, net::Error read = net::Address::from_raw((struct sockaddr *)&raw, size);
+     * assert(!read.failed());
+     * assert(peer.port() == at.port());
+     * ```
      */
     static (Address, Error) from_raw(const struct sockaddr *address, socklen_t size) {
         if (address.sa_family != AF_INET && address.sa_family != AF_INET6) {
@@ -192,6 +299,22 @@ impl Address {
      *
      * Cost:
      * A few instructions.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::string { strcmp };
+     * import std::net;
+     * import std::posix::netdb;
+     *
+     * net::Address server, net::Error e = net::Address::parse("[::1]:80");
+     * assert(!e.failed());
+     *
+     * const struct sockaddr *raw, socklen_t size = server.raw();
+     * char ip[NI_MAXHOST];
+     * int code = netdb::getnameinfo(raw, size, ip, sizeof(ip), nullptr, 0, NI_NUMERICHOST);
+     * assert(code == 0 && strcmp(ip, "::1") == 0);    // the IP without its port
+     * ```
      */
     inline (const struct sockaddr *, socklen_t) raw() const {
         return (const struct sockaddr *)&self._v6, _family_size(self._family);
@@ -205,6 +328,19 @@ impl Address {
      *
      * Cost:
      * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::net;
+     *
+     * net::Address first, net::Error e = net::Address::parse("127.0.0.1:53");
+     * net::Address second, net::Error e2 = net::Address::parse("[::1]:53");
+     * assert(!e.failed() && !e2.failed());
+     *
+     * assert(first.family() == net::IPV4);
+     * assert(second.family() == net::IPV6);    // a socket of the first's family cannot send to it
+     * ```
      */
     inline Family family() const {
         return (Family)self._family;
@@ -218,6 +354,21 @@ impl Address {
      *
      * Cost:
      * A load and a byte swap.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::net;
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");    // 0: the system picks one
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * net::Address at, net::Error known = server.local_address();
+     * net::Error closed = server.close();
+     * assert(!e.failed() && !bound.failed() && !known.failed() && !closed.failed());
+     *
+     * assert(any.port() == 0);
+     * assert(at.port() != 0);    // the one to tell the clients
+     * ```
      */
     inline uint16_t port() const {
         return in::ntohs(self._v4.sin_port);
@@ -236,6 +387,21 @@ impl Address {
      * Cost:
      * `inet_ntop`, whose cost the C library decides, a `strlen`, and one `fmt::format_uint` for the port and one for
      * a nonzero scope.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::net;
+     * import std::types { size_t };
+     *
+     * net::Address peer, net::Error e = net::Address::parse("[2001:DB8:0:0::1]:443");
+     * assert(!e.failed());
+     *
+     * char text[net::ADDRESS_BUFFER_SIZE];    // room for any address
+     * size_t n = peer.format(text);
+     * net::Str shown = { text, n };
+     * assert(shown == "[2001:db8::1]:443");    // for a log line
+     * ```
      *
      * The family must be `IPV4` or `IPV6`, which debug builds assert; without asserts, `{}` writes `0.0.0.0:0`.
      */
@@ -282,6 +448,22 @@ impl Address {
      * Cost:
      * O(n) in `text`'s bytes: a backward scan for `:`, `fmt::parse_uint` of the port, a copy of the IP into a stack
      * array and `inet_pton`, whose cost the C library decides; for a scope, another `fmt::parse_uint`.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::net;
+     *
+     * net::Address server, net::Error e = net::Address::parse("127.0.0.1:8080");
+     * assert(!e.failed());
+     * assert(server.port() == 8080);
+     *
+     * server, e = net::Address::parse("localhost:8080");    // a name is resolve's work
+     * assert(e.code == error::INVALID_ADDRESS && e.domain == error::STD);
+     * _, e = net::Address::parse("127.0.0.1");    // no port
+     * assert(e.failed());
+     * ```
      */
     static (Address, Error) parse(Str text) {
         size_t colon = text.rfind_byte(':');
@@ -425,6 +607,20 @@ static bool parse_ipv6(Str text, Address *out) {
  * A `memchr` and a copy of `host` into a stack array; then `getaddrinfo`, which allocates its list in the C library
  * and may read `/etc/hosts` and ask a name server over the network, blocking until it answers or times out, so the
  * C library and the network decide its cost; a copy per address; and `freeaddrinfo`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::net;
+ * import std::types { size_t };
+ *
+ * net::Address found[8];
+ * size_t n, net::Error e = net::resolve("127.0.0.1", 8080, found);    // or a name, such as "example.com"
+ * assert(!e.failed());
+ *
+ * assert(n == 1 && found[0].family() == net::IPV4);    // a name may have more, even more than found holds
+ * assert(found[0].port() == 8080);
+ * ```
  */
 (size_t, Error) resolve(Str host, uint16_t port, Slice<Address> out) {
     char buffer[NI_MAXHOST];
@@ -535,6 +731,31 @@ static (Address, Error) local_address_of(io::Fd fd) {
  * A TCP socket that listens for connections. The zero `TcpListener`, `{}`, is no socket: its calls fail with
  * `EBADF`. The code that bound it closes it once with `close()`, promoted from `io::Fd`, as are `raw()` and the
  * descriptor's other methods.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::net;
+ *
+ * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+ * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+ * net::Address at, net::Error known = server.local_address();
+ * assert(!e.failed() && !bound.failed() && !known.failed());
+ *
+ * for (int i = 0; i < 2; i++) {    // one listener, a stream for each client
+ *     net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+ *     assert(!connected.failed());
+ *     net::TcpStream session, _, net::Error accepted = server.accept();
+ *     assert(!accepted.failed());
+ *
+ *     net::Error closed = session.close();
+ *     net::Error closed_too = client.close();
+ *     assert(!closed.failed() && !closed_too.failed());
+ * }
+ *
+ * e = server.close();
+ * assert(!e.failed());
+ * ```
  */
 struct TcpListener {
     compose io::Fd fd;    // the listening socket; its methods, close() among them, are the listener's
@@ -546,6 +767,30 @@ struct TcpListener {
  * `io::Fd`, as are `read_some`, `read_bytes`, `set_nonblocking` and `raw()`. Its own `write_some` and `write_bytes`
  * hide the descriptor's, which a peer that closed would answer with `SIGPIPE`, ending the process;
  * `stream.fd.write_bytes` still makes that call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::net;
+ * import std::types { size_t };
+ *
+ * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+ * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+ * defer (void)server.close();    // nothing here needs the result
+ * net::Address at, net::Error known = server.local_address();
+ * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+ * defer (void)client.close();    // as above
+ * assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+ * net::TcpStream session, _, net::Error accepted = server.accept();
+ * defer (void)session.close();    // as above
+ * assert(!accepted.failed());
+ *
+ * net::Error sent = client.write_bytes("ping", 4);
+ * char text[4];
+ * size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // the descriptor's own method
+ * assert(!sent.failed() && !read.failed());
+ * assert(n == 4 && text[0] == 'p');
+ * ```
  */
 struct TcpStream {
     compose io::Fd fd;    // the connected socket; read_some, read_bytes, close and raw are the stream's
@@ -568,6 +813,25 @@ impl TcpListener {
      * Cost:
      * The system calls `socket`, `setsockopt`, `bind` and `listen`, whose cost the kernel decides; on failure, a
      * `close`.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::libc::errno;
+     * import std::net;
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");    // this machine only, any free port
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * net::Address at, net::Error known = server.local_address();
+     * assert(!e.failed() && !bound.failed() && !known.failed());
+     *
+     * _, net::Error taken = net::TcpListener::bind(at);    // as a second copy of the server would
+     * assert(taken.code == EADDRINUSE && taken.domain == error::ERRNO);
+     *
+     * e = server.close();
+     * assert(!e.failed());
+     * ```
      */
     static (TcpListener, Error) bind(Address address) {
         int fd, Error e = open_socket(address, SOCK_STREAM);
@@ -601,6 +865,30 @@ impl TcpListener {
      *
      * Cost:
      * One `accept4` system call, which waits for a connection and whose cost the kernel decides; again per `EINTR`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::errno;
+     * import std::net;
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * defer (void)server.close();    // nothing here needs the result
+     * net::Address at, net::Error known = server.local_address();
+     * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+     * defer (void)client.close();    // as above
+     * assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+     *
+     * net::TcpStream session, net::Address peer, net::Error accepted = server.accept(.nonblocking = true);
+     * defer (void)session.close();    // as above
+     * assert(!accepted.failed());
+     * assert(peer.family() == net::IPV4 && peer.port() != at.port());    // the client's end
+     *
+     * char byte;
+     * _, net::Error nothing = session.read_some(&byte, 1);
+     * assert(nothing.code == EAGAIN);    // the session does not wait
+     * ```
      */
     (TcpStream, Address, Error) accept(bool nonblocking = false) const {
         Address peer = {};
@@ -629,6 +917,25 @@ impl TcpListener {
      *
      * Cost:
      * One `getsockname` system call, whose cost the kernel decides.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::net;
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * assert(!e.failed() && !bound.failed());
+     *
+     * net::Address at, net::Error known = server.local_address();    // where a test's client connects
+     * assert(!known.failed());
+     * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+     * assert(!connected.failed());
+     *
+     * net::Error closed = client.close();
+     * net::Error closed_too = server.close();
+     * assert(!closed.failed() && !closed_too.failed());
+     * ```
      */
     (Address, Error) local_address() const {
         return local_address_of(self.fd);
@@ -654,6 +961,27 @@ impl TcpStream {
      * The system calls `socket` and `connect`, which waits for the handshake unless `nonblocking`, whose cost the
      * kernel and the network decide; after a signal, `poll` calls until the socket is writable, a `getsockopt` and a
      * `getpeername`; on failure, a `close`.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::net;
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * net::Address at, net::Error known = server.local_address();
+     * assert(!e.failed() && !bound.failed() && !known.failed());
+     *
+     * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);    // waits for the handshake
+     * assert(!connected.failed());
+     * net::Error closed = client.close();
+     * net::Error stopped = server.close();
+     * assert(!closed.failed() && !stopped.failed());
+     *
+     * _, net::Error nowhere = net::TcpStream::connect((net::Address){});
+     * assert(nowhere.failed() && nowhere.domain == error::ERRNO);
+     * ```
      */
     static (TcpStream, Error) connect(Address address, bool nonblocking = false) {
         int fd, Error e = open_socket(address, SOCK_STREAM | (nonblocking ? SOCK_NONBLOCK : 0));
@@ -709,6 +1037,30 @@ impl TcpStream {
      *
      * Cost:
      * A `getsockopt` system call, and a `getpeername` when that reports no failure, whose cost the kernel decides.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::net;
+     * import std::time;
+     * import std::types { size_t };
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * defer (void)server.close();    // nothing here needs the result
+     * net::Address at, net::Error known = server.local_address();
+     * net::TcpStream client, net::Error started = net::TcpStream::connect(at, .nonblocking = true);
+     * defer (void)client.close();    // as above
+     * assert(!e.failed() && !bound.failed() && !known.failed() && !started.failed());
+     *
+     * io::PollEntry entries[] = { { .fd = client.fd, .asked = io::WRITABLE } };
+     * size_t ready, net::Error polled = io::poll(entries, time::FOREVER);    // or a limit
+     * assert(!polled.failed() && ready == 1);
+     *
+     * net::Error connected = client.finish_connect();    // ECONNREFUSED, had nothing listened there
+     * assert(!connected.failed());
+     * ```
      */
     Error finish_connect() const {
         int code = 0;
@@ -745,6 +1097,41 @@ impl TcpStream {
      *
      * Cost:
      * One `send` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::libc::errno;
+     * import std::net;
+     * import std::time;
+     * import std::types { size_t };
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * defer (void)server.close();    // nothing here needs the result
+     * net::Address at, net::Error known = server.local_address();
+     * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+     * defer (void)client.close();    // as above
+     * net::Error set = client.set_nonblocking(true);
+     * assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed() && !set.failed());
+     *
+     * net::Str left = "GET / HTTP/1.0\r\n\r\n";
+     *
+     * while (left.len > 0 && !e.failed()) {
+     *     size_t n, net::Error sent = client.write_some(left.data, left.len);
+     *     left = left.slice(n, left.len);    // what the socket had no room for
+     *
+     *     if (sent.code == EAGAIN) {
+     *         io::PollEntry entries[] = { { .fd = client.fd, .asked = io::WRITABLE } };
+     *         _, e = io::poll(entries, time::FOREVER);
+     *     } else {
+     *         e = sent;
+     *     }
+     * }
+     *
+     * assert(!e.failed());
+     * ```
      */
     (size_t, Error) write_some(const void *data, size_t size) const {
         if (size == 0) {
@@ -780,6 +1167,32 @@ impl TcpStream {
      *
      * Cost:
      * One `send` system call per short write, whose cost the kernel decides; one when the kernel takes every byte.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::errno;
+     * import std::net;
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * defer (void)server.close();    // nothing here needs the result
+     * net::Address at, net::Error known = server.local_address();
+     * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+     * defer (void)client.close();    // as above
+     * assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+     * net::TcpStream session, _, net::Error accepted = server.accept();
+     * net::Error hung_up = session.close();    // the peer leaves
+     * assert(!accepted.failed() && !hung_up.failed());
+     *
+     * net::Error sent = {};
+     *
+     * while (!sent.failed()) {    // a write before the news arrives may succeed
+     *     sent = client.write_bytes("ping\n", 5);
+     * }
+     *
+     * assert(sent.code == EPIPE || sent.code == ECONNRESET);    // an Error, where write(2) could raise SIGPIPE
+     * ```
      */
     [[discardable]] Error write_bytes(const void *data, size_t size) const {
         const char *bytes = data;
@@ -814,6 +1227,35 @@ impl TcpStream {
      *
      * Cost:
      * One `shutdown` system call, whose cost the kernel decides.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::net;
+     * import std::types { size_t };
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+     * defer (void)server.close();    // nothing here needs the result
+     * net::Address at, net::Error known = server.local_address();
+     * net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+     * defer (void)client.close();    // as above
+     * assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+     * net::TcpStream session, _, net::Error accepted = server.accept();
+     * defer (void)session.close();    // as above
+     * assert(!accepted.failed());
+     *
+     * client.write_bytes("2 3 4", 5);
+     * e = client.shutdown(net::WRITING);    // the request ends here
+     * assert(!e.failed());
+     *
+     * char text[64];
+     * size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // reads to the end, not to 64 bytes
+     * assert(!read.failed() && n == 5);
+     * session.write_bytes("9", 1);
+     * n, read = client.read_some(text, sizeof(text));    // the other direction is still open
+     * assert(!read.failed() && n == 1 && text[0] == '9');
+     * ```
      */
     Error shutdown(Shutdown how) const {
         return socket::shutdown(self.raw(), how) != 0 ? error::from_errno() : (Error){};
@@ -824,6 +1266,30 @@ impl TcpStream {
  * A UDP socket, bound to an address, that sends and receives datagrams. The zero `UdpSocket`, `{}`, is no socket: its
  * calls fail with `EBADF`. The code that bound it closes it once with `close()`, promoted from `io::Fd`, as are
  * `raw()` and `read_some`, which receives one datagram and drops its sender.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::net;
+ * import std::types { size_t };
+ *
+ * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+ * net::UdpSocket clock, net::Error bound = net::UdpSocket::bind(any);
+ * defer (void)clock.close();    // nothing here needs the result
+ * net::UdpSocket client, net::Error bound_too = net::UdpSocket::bind(any);
+ * defer (void)client.close();    // as above
+ * net::Address at, net::Error known = clock.local_address();
+ * assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed());
+ *
+ * client.send_to("time?", 5, at);    // no connection first
+ * char text[16];
+ * size_t n, net::Address from, net::Error asked = clock.receive_from(text, sizeof(text));
+ * assert(!asked.failed() && n == 5);
+ * clock.send_to("12:00", 5, from);
+ *
+ * n, from, asked = client.receive_from(text, sizeof(text));
+ * assert(!asked.failed() && n == 5 && text[0] == '1');
+ * ```
  */
 struct UdpSocket {
     compose io::Fd fd;    // the datagram socket; its methods, close() among them, are the socket's
@@ -843,6 +1309,25 @@ impl UdpSocket {
      *
      * Cost:
      * The system calls `socket` and `bind`, whose cost the kernel decides; on failure, a `close`.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::libc::assert;
+     * import std::libc::errno;
+     * import std::net;
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");    // a client's: any free port
+     * net::UdpSocket socket, net::Error bound = net::UdpSocket::bind(any);
+     * net::Address at, net::Error known = socket.local_address();
+     * assert(!e.failed() && !bound.failed() && !known.failed());
+     *
+     * _, net::Error taken = net::UdpSocket::bind(at);    // two sockets never share a port
+     * assert(taken.code == EADDRINUSE && taken.domain == error::ERRNO);
+     *
+     * net::Error closed = socket.close();
+     * assert(!closed.failed());
+     * ```
      */
     static (UdpSocket, Error) bind(Address address) {
         int fd, Error e = open_socket(address, SOCK_DGRAM);
@@ -874,6 +1359,29 @@ impl UdpSocket {
      *
      * Cost:
      * One `sendto` system call, whose cost the kernel decides; again per `EINTR`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::net;
+     * import std::types { size_t };
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::UdpSocket sensor, net::Error bound = net::UdpSocket::bind(any);
+     * defer (void)sensor.close();    // nothing here needs the result
+     * net::UdpSocket display, net::Error bound_too = net::UdpSocket::bind(any);
+     * defer (void)display.close();    // as above
+     * net::Address at, net::Error known = display.local_address();
+     * assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed());
+     *
+     * net::Error sent = sensor.send_to("21.5", 4, at);
+     * net::Error sent_too = sensor.send_to("21.7", 4, at);
+     * assert(!sent.failed() && !sent_too.failed());
+     *
+     * char text[64];
+     * size_t n, net::Error read = display.read_some(text, sizeof(text));
+     * assert(!read.failed() && n == 4);    // one datagram, where a stream could give both at once
+     * ```
      */
     [[discardable]] Error send_to(const void *data, size_t size, Address to) const {
         const struct sockaddr *raw, socklen_t raw_size = to.raw();
@@ -903,6 +1411,29 @@ impl UdpSocket {
      *
      * Cost:
      * One `recvmsg` system call, which waits for a datagram and whose cost the kernel decides; again per `EINTR`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::errno;
+     * import std::net;
+     * import std::types { size_t };
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::UdpSocket server, net::Error bound = net::UdpSocket::bind(any);
+     * defer (void)server.close();    // nothing here needs the result
+     * net::UdpSocket client, net::Error bound_too = net::UdpSocket::bind(any);
+     * defer (void)client.close();    // as above
+     * net::Address at, net::Error known = server.local_address();
+     * net::Address home, net::Error known_too = client.local_address();
+     * assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed() && !known_too.failed());
+     *
+     * client.send_to("hello, server", 13, at);
+     * char text[5];    // too small for it
+     * size_t n, net::Address from, net::Error cut = server.receive_from(text, sizeof(text));
+     * assert(cut.code == EMSGSIZE && n == 5);
+     * assert(from.port() == home.port());    // the sender comes with it all the same
+     * ```
      */
     (size_t, Address, Error) receive_from(void *buffer, size_t size) const {
         Address from = {};
@@ -934,6 +1465,21 @@ impl UdpSocket {
      *
      * Cost:
      * One `getsockname` system call, whose cost the kernel decides.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::net;
+     *
+     * net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+     * net::UdpSocket socket, net::Error bound = net::UdpSocket::bind(any);
+     * assert(!e.failed() && !bound.failed());
+     *
+     * net::Address at, net::Error known = socket.local_address();
+     * net::Error closed = socket.close();
+     * assert(!known.failed() && !closed.failed());
+     * assert(at.port() != 0);    // to tell the peers where to send
+     * ```
      */
     (Address, Error) local_address() const {
         return local_address_of(self.fd);
