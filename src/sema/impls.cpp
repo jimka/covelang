@@ -464,6 +464,7 @@ static bool start_answering(const ImplTable &table, const SemType *type, const S
     auto question = [&] { return "whether '" + describe_type(type) + "' implements trait '" + trait.name + "'"; };
 
     if (table.answering.size() == MAX_OPEN_QUESTIONS) {
+        table.cut_offs++;
         table.cut_off = "answering " + question() + " needs more than " + std::to_string(MAX_OPEN_QUESTIONS) +
                         " such questions at once";
 
@@ -471,12 +472,53 @@ static bool start_answering(const ImplTable &table, const SemType *type, const S
     }
 
     if (table.answering.insert({type, &trait}).second) {
+        table.root_cut_offs = table.answering.size() == 1 ? table.cut_offs : table.root_cut_offs;
+        table.highest = std::max(table.highest, table.answering.size());
+
         return true;
     }
 
+    table.cut_offs++;
     table.cut_off = question() + " depends on itself";
 
     return false;
+}
+
+/**
+ * `compute`'s answer to `question`, kept when no cut-off touched it, and used again only where asking afresh would not
+ * be cut off either: no cut-off since the questions in progress began, and room for the questions it needs at once.
+ * A no leaves its reason in cut_off, a yes leaves cut_off as the caller had it (spec 8.6).
+ */
+template <typename Compute>
+static ImplTable::Answer remembered(const ImplTable &table, const ImplTable::Question &question, Compute compute) {
+    auto found = table.answers.find(question);
+    size_t open = table.answering.size();
+    size_t prior = table.highest;
+    ImplTable::Answer answer;
+
+    if (found != table.answers.end() && (open == 0 || table.cut_offs == table.root_cut_offs) &&
+        open + found->second.depth <= MAX_OPEN_QUESTIONS) {
+        answer = found->second;
+    } else {
+        size_t cut_offs = table.cut_offs;
+        table.highest = open;
+        std::string outer = std::exchange(table.cut_off, "");
+        answer = compute();
+        answer.depth = table.highest - open;
+        answer.cut_off = std::exchange(table.cut_off, std::move(outer));
+
+        if (table.cut_offs == cut_offs) {
+            table.answers.emplace(question, answer);
+        }
+    }
+
+    table.highest = std::max(prior, open + answer.depth);
+
+    if (!answer.yes) {
+        table.cut_off = answer.cut_off;
+    }
+
+    return answer;
 }
 
 /** `type`'s entry of `trait`, but for `Key` none when its impl's bounds fail: then it is its own key (spec 8.8). */
@@ -509,20 +551,24 @@ std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTabl
         return is_key_trait(trait) ? std::optional(std::vector{unqualified}) : std::nullopt;  // its own key (spec 8.8)
     }
 
-    const TraitFunctions *entry = applying_entry(table, types, unqualified, trait);
+    ImplTable::Answer answer = remembered(table, {unqualified, &trait, nullptr}, [&] {
+        ImplTable::Answer computed;
+        const TraitFunctions *entry = applying_entry(table, types, unqualified, trait);
 
-    if (entry == nullptr) {
-        return is_key_trait(trait) ? std::optional(std::vector{unqualified}) : std::nullopt;
-    }
+        if (entry == nullptr) {
+            computed.yes = is_key_trait(trait);  // its own key (spec 8.8)
+            computed.arguments = {unqualified};
+        } else if (start_answering(table, unqualified, trait)) {
+            std::optional<std::vector<const SemType *>> args = entry->arguments(table, types, unqualified);
+            table.answering.erase({unqualified, &trait});
+            computed.yes = args.has_value();
+            computed.arguments = args.value_or(std::vector<const SemType *>{});
+        }
 
-    if (!start_answering(table, unqualified, trait)) {
-        return std::nullopt;
-    }
+        return computed;
+    });
 
-    std::optional<std::vector<const SemType *>> args = entry->arguments(table, types, unqualified);
-    table.answering.erase({unqualified, &trait});
-
-    return args;
+    return answer.yes ? std::optional(std::move(answer.arguments)) : std::nullopt;
 }
 
 bool same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b) {
@@ -603,8 +649,9 @@ BoundCall called_by_bound(const ImplTable &table, TypeTable &types, const SemTyp
     return method == "key" ? BoundCall{nullptr, ""} : BoundCall{trait.module->scope.find_own("Ord"), "compare"};
 }
 
-bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl, const SemType *type,
-                  std::unordered_set<const ImplInfo *> *used) {
+/** True if the bounds of `impl`'s parameters hold for `type`, asked afresh; `used` as for satisfies (impl_applies). */
+static bool bounds_hold(const ImplTable &table, TypeTable &types, const ImplInfo &impl, const SemType *type,
+                        std::unordered_set<const ImplInfo *> *used) {
     const std::vector<TypeParam> &params = impl.decl->type_params;
     std::optional<std::vector<const SemType *>> args = impl_arguments(table, types, impl, type);
 
@@ -627,6 +674,24 @@ bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl
     }
 
     return true;
+}
+
+bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl, const SemType *type,
+                  std::unordered_set<const ImplInfo *> *used) {
+    ImplTable::Answer answer = remembered(table, {type, nullptr, &impl}, [&] {
+        ImplTable::Answer computed;
+        std::unordered_set<const ImplInfo *> rests_on;
+        computed.yes = bounds_hold(table, types, impl, type, &rests_on);
+        computed.rests_on.assign(rests_on.begin(), rests_on.end());
+
+        return computed;
+    });
+
+    if (used != nullptr) {
+        used->insert(answer.rests_on.begin(), answer.rests_on.end());
+    }
+
+    return answer.yes;
 }
 
 const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait) {

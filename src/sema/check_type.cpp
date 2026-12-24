@@ -228,6 +228,7 @@ void Checker::lower_trait_arguments() {
     }
 
     _waiting_bounds = nullptr;
+    _impls.answers.clear();  // answers asked while lists were lowered read unlowered ones (impl_arguments)
 
     for (const std::function<void()> &check : waiting) {
         check();

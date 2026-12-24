@@ -6,10 +6,12 @@
 
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -153,12 +155,32 @@ struct ImplTable {
     mutable std::set<std::pair<const SemType *, const Symbol *>> answering;
 
     /**
-     * Why a cut-off, a question met again, too many at once or a decided type too deep, answered no: a cut-off sets it,
+     * Why a question was answered no: a cut-off, a question met again or too many at once, sets it to its reason;
      * decided_arguments sets it to the reason of the parameter where deciding stopped (undecided_parameter), empty for
-     * one left open otherwise, and anything else leaves it as it was, so check_bounds clears it before asking and
+     * one left open otherwise; implemented_arguments and impl_applies, answered no, set it to their reason, empty for
+     * none, and answered yes leave it as it was, as does anything else; so check_bounds clears it before asking and
      * report_undecided_parameter reads it right after decided_arguments (spec 8.6).
      */
     mutable std::string cut_off;
+
+    /** A question remembered: the type, then the trait (implemented_arguments) or the impl (impl_applies). */
+    using Question = std::tuple<const SemType *, const Symbol *, const ImplInfo *>;
+
+    /** A finished answer of implemented_arguments or impl_applies (remembered in impls.cpp). */
+    struct Answer {
+        bool yes = false;                        // it implements the trait; the impl applies
+        std::vector<const SemType *> arguments;  // implemented_arguments': the trait's arguments, for a yes
+        std::vector<const ImplInfo *> rests_on;  // impl_applies': the impls its answer rests on (`used`)
+        std::string cut_off;                     // a no's reason, which it leaves in cut_off
+        size_t depth = 0;                        // the most questions it had in progress at once, beyond the asker's
+    };
+
+    /** Each finished answer no cut-off touched, asked once every list of trait arguments was lowered (spec 8.6). */
+    mutable std::map<Question, Answer> answers;
+
+    mutable size_t cut_offs = 0;       // the questions start_answering has cut off so far
+    mutable size_t root_cut_offs = 0;  // cut_offs when the questions in progress began
+    mutable size_t highest = 0;        // the most questions in progress at once since the innermost computation began
 };
 
 /**
@@ -354,7 +376,7 @@ bool satisfies_intrinsically(const SemType *type, const Symbol &trait);
  * The type arguments with which `type` implements `trait` (spec 3.3, 8.7): a type parameter's are those of its one
  * bound naming the trait, any other type's those of the impl that applies to it; none if it does not implement it,
  * but for std::ops' `Key`, which a type no impl of it applies to and a type parameter with no `Key` bound implement
- * with themselves, qualifiers aside, as their own key (spec 8.8).
+ * with themselves, qualifiers aside, as their own key (spec 8.8). A finished answer is remembered (ImplTable::answers).
  */
 std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTable &table, TypeTable &types,
                                                                   const SemType *type, const Symbol &trait);
@@ -374,7 +396,8 @@ bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, co
 
 /**
  * True if `impl` applies to `type`: the arguments `type` gives a generic or family impl's parameters satisfy their
- * bounds (spec 8.6, 8.7); an impl without type parameters always applies. `used` as for satisfies.
+ * bounds (spec 8.6, 8.7); an impl without type parameters always applies. `used` as for satisfies. A finished answer
+ * is remembered (ImplTable::answers).
  */
 bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl, const SemType *type,
                   std::unordered_set<const ImplInfo *> *used = nullptr);
