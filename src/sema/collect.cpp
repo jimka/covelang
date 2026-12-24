@@ -844,6 +844,8 @@ bool collect_declarations(Program &program) {
         bind_imports(*module);
     }
 
+    program.names_bound = true;
+
     for (const auto &module : program.modules) {
         check_c_docs(program, *module);
     }
@@ -898,6 +900,27 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
     // parses as one, so name resolution reports the ambiguity.
     return found.empty() ? binding->second->c_exported.names_type(name_text)
                          : std::ranges::any_of(found, is_type);
+}
+
+bool ModuleTypeOracle::declares(std::string_view module, std::string_view name) const {
+    const ModuleScope &names = _module.scope;
+    std::string text(name);
+
+    if (module.empty()) {
+        return text.starts_with("__") ||  // the C compiler's own, as `__LINE__`, are in no list
+               find_unqualified(names, text) != nullptr || names.ambiguous_imports.contains(text) ||
+               macro_at(_program, _module, text) != nullptr || _module.c_visible.has(text) ||
+               _module.c_visible_hidden.has(text) || find_in_c_file(_module, text).entry != nullptr ||
+               exported_c_symbol(_module, text) != nullptr;
+    }
+
+    auto binding = names.module_bindings.find(std::string(module));
+
+    if (binding == names.module_bindings.end()) {
+        return declares("", module);  // `S::make` of a struct `S`
+    }
+
+    return !exported_declarations(*binding->second, text).empty() || binding->second->c_exported.has(text);
 }
 
 const CName *ModuleTypeOracle::function_macro(std::string_view module, std::string_view name) const {

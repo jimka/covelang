@@ -606,7 +606,7 @@ check_diagnostic() {
     # $flags is unquoted on purpose: it holds zero or more separate options.
     "$COVE" emit "$dir/main.cove" -d "$work/out" $flags >/dev/null 2>"$work/stderr"
     status=$?
-    actual=$(grep -E '^[^ ]+:[0-9]+:[0-9]+: (error|warning|note): ' "$work/stderr" | sed "s|^$dir||")
+    actual=$(grep -E '^[^ ]+:[0-9]+:[0-9]+: (error|warning|note): ' "$work/stderr" | sed "s|$dir||g")
     should_fail=0
     grep -q ': error: ' "$dir/expected.txt" && should_fail=1
 
@@ -1139,6 +1139,12 @@ finish() {
 # cut the summary short.
 trap 'trap "" INT TERM; exit 130' INT TERM
 trap finish EXIT
+
+# A check of a name nothing declares reads what every module of std declares and keeps it (docs/build/editor-index.md,
+# Names), with the C headers of all of std in the header cache: once here, not by many checks at once.
+mkdir "$TMP/names"
+printf 'int main() {\n    return not_declared();\n}\n' >"$TMP/names/main.cove"
+"$COVE" check "$TMP/names/main.cove" >/dev/null 2>&1
 
 # lib/'s examples first, as they take longest, then std's native runs, each a check of its own; then fmt/std,
 # simdutf's and the API reference's, the next longest of one piece. A heavy check that does not fit holds back the light

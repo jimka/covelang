@@ -10,9 +10,10 @@ source "$(dirname "$0")/lib.sh"
 # The header cache of this script's runs alone, as the checks of a run write the run's at once.
 export XDG_CACHE_HOME=$PWD/xdg
 
-# outputs: each file under build/ with its time, but the `#if` cache, which a check may rewrite.
+# outputs: each file under build/ with its time, but the `#if` caches, which a check may rewrite: its own and
+# the one of the modules it lists the names of.
 outputs() {
-    stamps build | grep -v '^debug/c/cove-c-kept.cache '
+    stamps build | grep -v '^debug/c/\(names/\)\?cove-c-kept.cache '
 }
 
 # No error: no output, status 0, and the caches are the only files written.

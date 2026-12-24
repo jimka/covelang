@@ -47,6 +47,9 @@ constexpr std::string_view SECTION_SUFFIX = ".section";
 /** The ending of a cache file that keeps libclang's answers about one module C file (save_answers). */
 constexpr std::string_view ANSWERS_SUFFIX = ".answers";
 
+/** The ending of a cache file that keeps what modules declare (CReader::keep). */
+constexpr std::string_view NAMES_SUFFIX = ".names";
+
 /** The ending of a cache file being written, which a rename then puts in its place (write_cache_file). */
 constexpr std::string_view TEMP_SUFFIX = ".tmp";
 
@@ -417,6 +420,9 @@ private:
     size_t _at = 0;
 };
 
+/** The directories clang searches for a system's headers after all others, for what a header installed later changes. */
+constexpr auto SYSTEM_DIRS = std::to_array<std::string_view>({"/usr/local/include", "/usr/include"});
+
 /** A lookup: the directory searched before the -I ones ("" for none) and the name asked for (found_digest). */
 using Look = std::pair<std::string, std::string>;
 
@@ -640,6 +646,19 @@ constexpr auto CLANG_TYPEDEFS = std::to_array<std::string_view>({
 #include <clang/Basic/WebAssemblyReferenceTypes.def>
 });
 
+/** Read into `text` what write_cache_file wrote to `path` after its digest; false for a file cut short or edited. */
+bool read_cache_file(const std::string &path, std::string &text) {
+    if (!read_file(path, text)) {
+        return false;
+    }
+
+    size_t end = std::min(text.find('\n'), text.size());
+    bool whole = end < text.size() && text.substr(0, end) == text_digest(std::string_view(text).substr(end));
+    text.erase(0, end + 1);
+
+    return whole;
+}
+
 /**
  * Reads each module's `import c` headers through libclang into CDeclarations and C tags, sharing identical files. A
  * declaration belongs to every header line whose header reaches its file, every `#include` counting, guarded ones too;
@@ -718,6 +737,23 @@ public:
 
     bool read_exports(Module &module);
     void save_cache();
+
+    std::string lookups() const;
+    std::set<std::string> unknown_lookup_dirs() const;
+    std::string found(const std::string &lookups);
+
+    /** CReader::read_kept. */
+    bool read_kept(const std::string &key, std::string &text) const {
+        return !_key.empty() && read_cache_file(cache_path(key, NAMES_SUFFIX), text);
+    }
+
+    /** CReader::keep. */
+    void keep(const std::string &key, const std::string &text) {
+        if (!_key.empty()) {
+            write_cache_file(cache_path(key, NAMES_SUFFIX), "\n" + text);
+        }
+    }
+
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
                            const RoleProbe *probe, bool warnings = false, bool keep = true);
     void save_answers();
@@ -740,14 +776,14 @@ private:
     MacroAnswer decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags,
                         const std::vector<MetTag> &tags);
     std::string cache_key() const;
-    std::string section_path(const std::string &key) const;
+    std::string cache_path(const std::string &key, std::string_view suffix) const;
     void write_cache_file(const std::string &path, const std::string &text);
     void prune_cache() const;
     std::map<std::string, std::string> &answers_of(const std::string &digest);
     std::string place_word(const std::string &file) const;
     std::string place_file(Words &in) const;
     std::set<Look> looks_of(const std::vector<CHeaderLine> &lines, const ContextRecord &record) const;
-    std::string found_digest(const std::set<Look> &looks);
+    std::string found_digest(const std::set<Look> &looks, const std::vector<std::string> &dirs);
     bool load_context(const std::string &key, Context &out);
     const std::string &current_digest(const std::string &path);
     std::string context_digest(const std::string &key, const ContextRecord &record) const;
@@ -793,7 +829,7 @@ private:
     void collect_fields(CXType record, std::vector<Field> &out);
     std::string assert_file();
     void note_contents(CXTranslationUnit unit, CXFile file);
-    void note_unit(CXTranslationUnit unit);
+    std::set<std::string> note_unit(CXTranslationUnit unit);
     const std::vector<Comment> &comments_of(CXCursor cursor);
     TextRange documented(CXCursor cursor, unsigned signature);
 
@@ -1744,13 +1780,83 @@ std::set<Look> HeaderReader::looks_of(const std::vector<CHeaderLine> &lines, con
     return looks;
 }
 
+/** CReader::lookups. */
+std::string HeaderReader::lookups() const {
+    std::set<Look> looks;
+    std::string text = std::to_string(_include_dirs.size() + SYSTEM_DIRS.size());
+
+    for (const std::set<Look> &noted : _looks | std::views::values) {
+        looks.insert(noted.begin(), noted.end());
+    }
+
+    for (const ContextRecord &record : _records | std::views::values) {
+        looks.insert(record.looks.begin(), record.looks.end());
+    }
+
+    for (const auto &module : _program.modules) {
+        for (const Import &import : module->imports.imports) {
+            looks.emplace("", import.header);
+        }
+    }
+
+    looks.erase({"", ""});  // an import of a module's
+
+    for (const std::string &dir : _include_dirs) {
+        text += "\t" + dir;
+    }
+
+    for (std::string_view dir : SYSTEM_DIRS) {
+        text += "\t" + std::string(dir);
+    }
+
+    for (const auto &[dir, name] : looks) {
+        text += "\t" + dir + "\t" + name;
+    }
+
+    return text;
+}
+
+/** CReader::unknown_lookup_dirs. */
+std::set<std::string> HeaderReader::unknown_lookup_dirs() const {
+    if (_unknown_lookups.empty()) {
+        return {};
+    }
+
+    std::set<std::string> dirs(SYSTEM_DIRS.begin(), SYSTEM_DIRS.end());
+    dirs.insert(_include_dirs.begin(), _include_dirs.end());
+
+    for (const std::string &file : _unknown_lookups) {
+        dirs.insert(directory_of(file));
+    }
+
+    return dirs;
+}
+
+/** CReader::found. */
+std::string HeaderReader::found(const std::string &lookups) {
+    std::vector<std::string> parts;
+
+    for (const auto &part : std::views::split(lookups, '\t')) {
+        parts.emplace_back(part.begin(), part.end());
+    }
+
+    auto looks_at = parts.begin() + 1 + std::atoi(parts[0].c_str());
+    std::set<Look> looks;
+
+    for (auto at = looks_at; at != parts.end(); at += 2) {
+        looks.emplace(at[0], at[1]);
+    }
+
+    return found_digest(looks, {parts.begin() + 1, looks_at});
+}
+
 /**
- * The digest of what each of `looks` finds: the paths that exist, in the lookup's directory and then in each -I,
- * CPATH and C_INCLUDE_PATH directory in order, a text `--unsaved` gave counting as a file. Two runs that get the same
- * digest find each name where the other did, and as system headers when the other did, as the cache's key holds the
- * other flags and C_INCLUDE_PATH's value.
+ * The digest of what each of `looks` finds: the paths that exist, in the lookup's directory and then in each of `dirs`,
+ * the -I, CPATH and C_INCLUDE_PATH directories, in order, a text `--unsaved` gave counting as a file. Two runs that
+ * get the same digest find each name where the other did, and as system headers when the other did, as the cache's key
+ * holds the other flags and C_INCLUDE_PATH's value.
  */
-std::string HeaderReader::found_digest(const std::set<Look> &looks) {
+std::string HeaderReader::found_digest(const std::set<Look> &looks, const std::vector<std::string> &dirs) {
     std::string text;
     auto add = [&](const std::string &dir, const std::string &name) {
         std::string path = dir + "/" + name;
@@ -1764,7 +1870,7 @@ std::string HeaderReader::found_digest(const std::set<Look> &looks) {
             add(dir, name);
         }
 
-        for (const std::string &include : _include_dirs) {
+        for (const std::string &include : dirs) {
             add(include, name);
         }
 
@@ -1988,13 +2094,17 @@ CXFile file_of(CXCursor cursor) {
  * `#include` asks for as a lookup of its including file, from that file's directory. The in-memory file's header lines
  * differ per C file, so looks_of gives them; a `-include` flag's file is included from no file, and clang searches the
  * current directory first for it.
+ *
+ * @returns the names of the files it includes.
  */
-void HeaderReader::note_unit(CXTranslationUnit unit) {
+std::set<std::string> HeaderReader::note_unit(CXTranslationUnit unit) {
+    std::set<std::string> names;
     std::vector<CXFile> files;
     clang_getInclusions(unit, visit_included_file, &files);
 
     for (CXFile file : files) {
         note_contents(unit, file);
+        names.insert(take(clang_getFileName(file)));
     }
 
     for (CXCursor directive : children_of(clang_getTranslationUnitCursor(unit), CXCursor_InclusionDirective)) {
@@ -2006,6 +2116,8 @@ void HeaderReader::note_unit(CXTranslationUnit unit) {
                                      take(clang_getCursorSpelling(directive)));
         }
     }
+
+    return names;
 }
 
 /**
@@ -3293,6 +3405,11 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
         ok = report_header_errors(unit, &_too_large);
     }
 
+    // Also of a C file that does not compile, which a change of these files or of what their names find may repair.
+    if (status == CXError_Success) {
+        out.files = note_unit(unit);
+    }
+
     if (ok) {
         _record = &_records[&out];
         _met.clear();
@@ -3301,12 +3418,6 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
         _reaching_lines_of.clear();
         _visible_lines_of.clear();
         clang_getInclusions(unit, visit_inclusion, this);
-        note_unit(unit);
-
-        for (const auto &[included, first] : _lines_of) {
-            out.files.insert(take(clang_getFileName(included)));
-        }
-
         IncludeGraph includes = include_graph(unit);
         std::vector<std::vector<size_t>> entry_lines;  // each entry of `includes`: the lines whose header reaches it
 
@@ -3339,7 +3450,7 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
 
         // A file whose lookups its text does not tell keeps the C file out of the cache (_unknown_lookups).
         _record->looks = looks_of(lines, *_record);
-        _record->found = found_digest(_record->looks);
+        _record->found = found_digest(_record->looks, _include_dirs);
         _record->parsed = true;
         _record->cached = std::ranges::none_of(_record->files | std::views::keys,
                                                [&](const auto &read) { return _unknown_lookups.contains(read); });
@@ -3417,9 +3528,9 @@ const std::string &HeaderReader::current_digest(const std::string &path) {
     return found->second;
 }
 
-/** The section file of the C file of `key` (save_cache), under this run's key. */
-std::string HeaderReader::section_path(const std::string &key) const {
-    return _cache_dir + "/" + text_digest(_key + "\n" + key) + std::string(SECTION_SUFFIX);
+/** The cache file of `key` under this run's key: a C file's section (save_cache), or what modules declare (keep). */
+std::string HeaderReader::cache_path(const std::string &key, std::string_view suffix) const {
+    return _cache_dir + "/" + text_digest(_key + "\n" + key) + std::string(suffix);
 }
 
 /**
@@ -3433,17 +3544,14 @@ std::string HeaderReader::section_path(const std::string &key) const {
 bool HeaderReader::load_context(const std::string &key, Context &out) {
     std::string text;
 
-    if (_key.empty() || !read_file(section_path(key), text)) {
+    if (_key.empty() || !read_cache_file(cache_path(key, SECTION_SUFFIX), text)) {
         return false;
     }
 
-    // The first line is the digest of the rest, so a file that was edited or cut short is not read.
-    size_t end = std::min(text.find('\n'), text.size());
-    std::string_view rest = std::string_view(text).substr(end);
-    Words in(rest);
+    Words in(text);
     std::string word;
 
-    if (text.substr(0, end) != text_digest(rest) || !in.read(word) || word != _key) {
+    if (!in.read(word) || word != _key) {
         return false;
     }
 
@@ -3471,7 +3579,7 @@ bool HeaderReader::load_context(const std::string &key, Context &out) {
         looks.emplace(std::move(dir), in.line());
     }
 
-    if (found_digest(looks) != found) {
+    if (found_digest(looks, _include_dirs) != found) {
         return false;
     }
 
@@ -3750,7 +3858,7 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
 }
 
 /**
- * Write a section file (section_path) for each C file this run parsed whose lookups are all known: the digest of the
+ * Write a section file (cache_path) for each C file this run parsed whose lookups are all known: the digest of the
  * rest, the key, the predefined macros, `looks <count> <found digest>` with a line for each lookup's directory and one
  * for its name, then its section (context_section). A C file read from its section is not written again.
  */
@@ -3784,7 +3892,7 @@ void HeaderReader::save_cache() {
             out << dir << '\n' << name << '\n';
         }
 
-        write_cache_file(section_path(key), out.str() + context_section(context, record));
+        write_cache_file(cache_path(key, SECTION_SUFFIX), out.str() + context_section(context, record));
     }
 }
 
@@ -3824,7 +3932,8 @@ void HeaderReader::prune_cache() const {
         std::string extension = at->path().extension().string();
         struct stat info{};
 
-        if ((extension == SECTION_SUFFIX || extension == ANSWERS_SUFFIX || extension == TEMP_SUFFIX) &&
+        if ((extension == SECTION_SUFFIX || extension == ANSWERS_SUFFIX || extension == NAMES_SUFFIX ||
+             extension == TEMP_SUFFIX) &&
             stat(at->path().c_str(), &info) == 0) {
             files.emplace_back(info.st_mtime, info.st_size, at->path().string());
             total += static_cast<std::uintmax_t>(info.st_size);
@@ -3984,13 +4093,8 @@ std::string HeaderReader::assert_file() {
             found = take(clang_getCursorSpelling(macro)) == "assert" ? place_of(macro).file : found;
         }
 
-        std::vector<CXFile> files;
-        clang_getInclusions(unit, visit_included_file, &files);
-        note_unit(unit);
-
-        for (CXFile included : files) {
-            _assert_files.push_back(take(clang_getFileName(included)));
-        }
+        const std::set<std::string> files = note_unit(unit);
+        _assert_files.assign(files.begin(), files.end());
 
         clang_disposeTranslationUnit(unit);
     }
@@ -4657,15 +4761,14 @@ std::map<std::string, std::string> &HeaderReader::answers_of(const std::string &
     auto [file, fresh] = _answer_files.try_emplace(digest);
     std::string text;
 
-    if (!fresh || digest.empty() || !read_file(_cache_dir + "/" + digest + std::string(ANSWERS_SUFFIX), text)) {
+    if (!fresh || digest.empty() || !read_cache_file(_cache_dir + "/" + digest + std::string(ANSWERS_SUFFIX), text)) {
         return file->second;
     }
 
-    size_t end = std::min(text.find('\n'), text.size());
-    std::istringstream in(text.substr(std::min(end + 1, text.size())));
+    std::istringstream in(text);
     std::string line;
 
-    if (text.substr(0, end) != text_digest(text.substr(end)) || !std::getline(in, line) || line != digest) {
+    if (!std::getline(in, line) || line != digest) {
         return file->second;
     }
 
@@ -5057,6 +5160,26 @@ const MacroAnswer &CReader::returns(const Module &module, const std::string &nam
 bool CReader::kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
                          std::vector<bool> &kept, std::set<std::string> &files) {
     return _state->reader.kept_lines(text, lines, first, kept, files);
+}
+
+std::string CReader::lookups() const {
+    return _state->reader.lookups();
+}
+
+std::set<std::string> CReader::unknown_lookup_dirs() const {
+    return _state->reader.unknown_lookup_dirs();
+}
+
+std::string CReader::found(const std::string &lookups) {
+    return _state->reader.found(lookups);
+}
+
+bool CReader::read_kept(const std::string &key, std::string &text) const {
+    return _state->reader.read_kept(key, text);
+}
+
+void CReader::keep(const std::string &key, const std::string &text) {
+    _state->reader.keep(key, text);
 }
 
 void CReader::save() {

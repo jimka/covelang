@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <sys/types.h>
 #include <vector>
@@ -11,6 +12,7 @@
 namespace cove {
 
 struct CpuCopy;
+struct LinkItem;
 
 /**
  * Run a program and wait for it, without a shell.
@@ -97,10 +99,24 @@ std::vector<std::string> split_command(const std::string &command);
  * @param option - "--cflags" or "--libs".
  * @param requirements - the package's requirements, as written, all given to one run.
  * @param flags - receives the flags it prints, split as split_command splits words.
- * @returns false if it fails or cannot be started. Its stderr is shown in every case, and why it could not start.
+ * @param said - its stderr is appended to it, also after a run that succeeds.
+ * @param why - receives why it could not be started, if so.
+ * @returns false if it fails or cannot be started; nothing is reported.
  */
 bool pkg_config(const std::string &option, const std::vector<std::string> &requirements,
-                std::vector<std::string> &flags);
+                std::vector<std::string> &flags, std::string &said, std::string &why);
+
+/** What a package's flags are, or why there are none (CcCommand::package_flags). */
+struct PackageFlags {
+    std::vector<std::string> cflags;
+    std::vector<std::string> ldflags;
+
+    /** What pkg-config wrote to its stderr, warnings of a run that succeeded included. */
+    std::string said;
+
+    /** The errors that say why there are no flags, a line each; empty when there are. */
+    std::string why;
+};
 
 /** A C compiler invocation, without its input and output files. */
 struct CcCommand {
@@ -112,6 +128,9 @@ struct CcCommand {
 
     /** Link flags: the user's flags, then the libraries. */
     std::vector<std::string> ldflags;
+
+    /** Asks for the flags of a package the program need not use, reporting nothing; the link flags only if `link`. */
+    std::function<PackageFlags(const LinkItem &package, bool link)> package_flags;
 };
 
 /**

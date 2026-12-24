@@ -40,6 +40,7 @@
 #include "sema/collect.h"
 #include "sema/extract.h"
 #include "sema/index.h"
+#include "sema/module_names.h"
 #include "sema/names.h"
 #include "sema/query.h"
 #include "sema/resolve.h"
@@ -90,6 +91,7 @@ options:
   --tests           check: the project's test build (its *_test.cove files) instead of its program
   --index           check: also print the program's editor index on stdout and fixes on stderr (docs/build.md)
   --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K, variable or function, needs (docs/build.md)
+  --names FILE      check: print what each module an import could name declares, and how FILE reaches it (docs/build.md)
   --check           fmt: write nothing; list the files that would change, and fail if any would
   --print FILE      fmt: write nothing; print FILE's formatted text
   --libraries       fmt: also format the modules read from COVE_PATH and the system directory
@@ -205,6 +207,9 @@ struct Options {
     /** `cove check`'s --extract: the selection to answer the extract query for, instead of printing the index. */
     std::string extract;
 
+    /** `cove check`'s --names: the file to answer the names query for, instead of printing the index. */
+    std::string names;
+
     /** `cove fmt`'s --check, --print and --libraries. */
     cove::FormatRequest format;
 
@@ -280,6 +285,8 @@ bool take_option_value(const std::vector<std::string> &args, size_t &i, Options 
         opts.filter = value;
     } else if (option == "--extract") {
         opts.extract = value;
+    } else if (option == "--names") {
+        opts.names = value;
     } else if (option == "--print") {
         opts.format.print = value;
     } else if (option == "--c-visibility") {
@@ -315,7 +322,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
 
         bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag" ||
                            arg == "-j" || arg == "--c-visibility" || arg == "--filter" || arg == "--timeout" ||
-                           arg == "--extract" || arg == "--print";
+                           arg == "--extract" || arg == "--names" || arg == "--print";
 
         if (arg == "--") {
             opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
@@ -416,7 +423,7 @@ constexpr std::array<OptionUse, 16> OPTION_USES = {{
     {"-j", "build run test", OptionMode::Any, ""},
     {"--filter --timeout --bench", "test", OptionMode::Any, ""},
     {"--tests", "check", OptionMode::Project, "a single file has no test files"},
-    {"--index --extract", "check", OptionMode::Any, ""},
+    {"--index --extract --names", "check", OptionMode::Any, ""},
     {"--unsaved", "check query fmt", OptionMode::Any, ""},
     {"--check --print --libraries", "fmt", OptionMode::Any, ""},
     {"--watch", "build run test check", OptionMode::Project, "a single file is not watched"},
@@ -499,6 +506,8 @@ bool check_mode_options(const Options &opts, bool project_mode) {
 
     if (message.empty() && !opts.extract.empty() && opts.index != nullptr) {
         message = "'--extract' replaces '--index'";
+    } else if (message.empty() && !opts.names.empty() && (opts.index != nullptr || !opts.extract.empty())) {
+        message = "'--names' replaces '--index' and '--extract'";
     } else if (message.empty() && opts.watch && opts.unsaved) {
         message = "'--watch' checks the saved files on each change; it takes no '--unsaved'";
     } else if (message.empty() && opts.format.check && !opts.format.print.empty()) {
@@ -515,29 +524,24 @@ bool check_mode_options(const Options &opts, bool project_mode) {
 }
 
 /**
- * Append a package's flags: from its `[pkg.<name>]` table if `project` has one, which checks no version, else from
- * pkg-config, given every requirement of the package.
+ * A package's flags: from its `[pkg.<name>]` table if `project` has one, which checks no version, else from pkg-config,
+ * given every requirement of the package. Reports nothing.
  *
- * @param package - the package, with its requirements.
- * @param cflags - receives the package's compile flags.
- * @param libs - receives the package's link flags.
- * @returns false after reporting that pkg-config could not give the flags, naming each requirement with a version.
+ * @param link - whether to ask for the link flags too.
+ * @returns the flags, or why pkg-config could not give them, naming each requirement with a version.
  */
-bool add_package_flags(const cove::LinkItem &package, const cove::Project &project, std::vector<std::string> &cflags,
-                       std::vector<std::string> &libs) {
+cove::PackageFlags package_flags(const cove::LinkItem &package, const cove::Project &project, bool link) {
     const std::string &name = package.name;
     auto table = project.packages.find(name);
+    cove::PackageFlags flags;
 
     if (table != project.packages.end()) {
-        cflags.insert(cflags.end(), table->second.cflags.begin(), table->second.cflags.end());
-        libs.insert(libs.end(), table->second.ldflags.begin(), table->second.ldflags.end());
-
-        return true;
+        return {.cflags = table->second.cflags, .ldflags = table->second.ldflags, .said = "", .why = ""};
     }
 
-    if (cove::pkg_config("--cflags", package.requirements, cflags) &&
-        cove::pkg_config("--libs", package.requirements, libs)) {
-        return true;
+    if (cove::pkg_config("--cflags", package.requirements, flags.cflags, flags.said, flags.why) &&
+        (!link || cove::pkg_config("--libs", package.requirements, flags.ldflags, flags.said, flags.why))) {
+        return flags;
     }
 
     std::vector<std::string> versioned;
@@ -552,11 +556,27 @@ bool add_package_flags(const cove::LinkItem &package, const cove::Project &proje
     std::string version = versioned.empty()      ? ""
                           : versioned.size() == 1 ? " in a version that meets it"
                                                   : " in a version that meets them all";
-    cove::error_general("cannot get the flags of package '" + name + "' from pkg-config" + requirements +
-                        "; install its development files" + version + ", or give its flags in a [pkg." + name +
-                        "] table in cove.project");
+    flags.why += "cannot get the flags of package '" + name + "' from pkg-config" + requirements +
+                 "; install its development files" + version + ", or give its flags in a [pkg." + name +
+                 "] table in cove.project";
 
-    return false;
+    return flags;
+}
+
+/** Append `package`'s flags to `cmd`, showing what pkg-config said; false after reporting why there are none. */
+bool add_package_flags(const cove::LinkItem &package, cove::CcCommand &cmd) {
+    cove::PackageFlags flags = cmd.package_flags(package, true);
+    std::fputs(flags.said.c_str(), stderr);
+    std::istringstream problems(flags.why);
+
+    for (std::string problem; std::getline(problems, problem);) {
+        cove::error_general(problem);
+    }
+
+    cmd.cflags.insert(cmd.cflags.end(), flags.cflags.begin(), flags.cflags.end());
+    cmd.ldflags.insert(cmd.ldflags.end(), flags.ldflags.begin(), flags.ldflags.end());
+
+    return flags.why.empty();
 }
 
 /** The project's profile that the command line selects: release with `--release`, else debug. */
@@ -593,7 +613,10 @@ std::vector<std::string> user_cflags(const Options &opts, const cove::Project &p
 bool make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
                      const std::string &c_dir, const cove::Program &program, cove::CcCommand &cmd) {
     cmd = {.cc = {CLANG}, .cflags = {C_STANDARD_FLAG, DEFAULT_SOURCE_FLAG, PSABI_FLAG},
-           .ldflags = {BIND_NOW_FLAG}};
+           .ldflags = {BIND_NOW_FLAG},
+           .package_flags = [project](const cove::LinkItem &package, bool link) {
+               return package_flags(package, project, link);
+           }};
     cmd.cflags.insert(cmd.cflags.end(), MINMAX_NUM_FLAGS.begin(), MINMAX_NUM_FLAGS.end());
     cmd.cflags.insert(cmd.cflags.end(), {"-I", c_dir});
 
@@ -626,7 +649,7 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
     size_t before_packages = cmd.cflags.size();
 
     for (const cove::LinkItem &item : program.link_items()) {
-        if (item.is_package && !add_package_flags(item, project, cmd.cflags, cmd.ldflags)) {
+        if (item.is_package && !add_package_flags(item, cmd)) {
             return false;
         }
 
@@ -678,41 +701,36 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
  * none.
  * @param extract - for `cove check --extract`: the request to answer on stdout, in place of the index, once name
  * resolution succeeded; empty for none.
+ * @param names - for `cove check --names`: the file to print the names of the modules for, which is all the run does
+ * once the declarations are read; empty for none.
  * @param format - for `cove fmt`: what to format once the bodies are parsed, which is all the run does; null for none.
  */
 bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::string &c_dir,
                 std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract,
-                const cove::FormatRequest *format) {
+                const std::string &names, const cove::FormatRequest *format) {
     bool ok = true;
     cove::CReader reader(program, cmd.cflags, c_dir);
+    cove::ModuleNames module_names(program, cmd, c_dir);
     program.c_reader = &reader;
+    program.module_names = &module_names;
 
     // libclang's answers are kept whatever the result, as the checks of an edited program ask them again.
     auto done = [&](bool result) {
         program.c_reader = nullptr;
+        program.module_names = nullptr;
 
         reader.save();
 
         return result;
     };
 
-    // Before the headers, so that a file the supported C rejects stops the build first (spec 7.1).
-    for (const auto &module : program.modules) {
-        ok = cove::lex_module(*module) && ok;
+    bool declared = cove::read_declarations(program, reader, cmd, c_dir);
+
+    if (!names.empty()) {
+        return done(module_names.write(names, std::cout) && declared);
     }
 
-    // libclang decides the lines `#if` keeps before anything reads them, the headers' reading included (spec 2.4).
-    if (!ok || !cove::decide_conditionals(program, reader, cmd, c_dir) || !reader.read()) {
-        return done(false);
-    }
-
-    for (const auto &module : program.modules) {
-        ok = cove::bind_import_modules(*module) && ok;
-        cove::ModuleTypeOracle oracle(program, *module, reader);
-        ok = cove::parse_module_declarations(*module, oracle) && ok;
-    }
-
-    if (!ok || !cove::collect_declarations(program)) {
+    if (!declared) {
         return done(false);
     }
 
@@ -750,11 +768,11 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     // The names nothing the frontend reads declares go to libclang before type checking, which gives a name only C
     // knows its reason where a type is needed; those a destructuring discards are asked too, and type checking drops
     // their findings, which are never reported (spec 2.4, 6.3).
-    std::vector<std::vector<std::string>> names = resolved ? cove::unknown_names(program)
-                                                           : std::vector<std::vector<std::string>>{};
+    std::vector<std::vector<std::string>> unknown = resolved ? cove::unknown_names(program)
+                                                             : std::vector<std::vector<std::string>>{};
 
-    if (!names.empty()) {
-        program.c_name_answers = cove::probe_c_names(program, names);
+    if (!unknown.empty()) {
+        program.c_name_answers = cove::probe_c_names(program, unknown);
     }
 
     // libclang gives a Cove enum without a fixed type its underlying type when the type is first needed (spec 7.4).
@@ -826,7 +844,7 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
 
     if (!make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program, cmd) ||
         !generate_c(program, cmd, out_dir, c_files, opts.command == "check", opts.index, opts.extract,
-                    opts.command == "fmt" ? &opts.format : nullptr)) {
+                    opts.names, opts.command == "fmt" ? &opts.format : nullptr)) {
         return false;
     }
 
@@ -920,7 +938,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     cove::CcCommand cmd;
     bool ok = make_cc_command(opts, cove::Project{}, cove::Profile{}, dir + "/c", program, cmd);
 
-    if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}, nullptr) &&
+    if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}, {}, nullptr) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs) &&
         write_debug_names(program, exe)) {
         std::vector<std::string> argv = {opts.entry};
@@ -954,7 +972,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
 
     if (!make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
         !generate_c(program, cmd, out + "/c", c_files, opts.command == "check", opts.index, opts.extract,
-                    opts.command == "fmt" ? &opts.format : nullptr)) {
+                    opts.names, opts.command == "fmt" ? &opts.format : nullptr)) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -1060,7 +1078,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     }
 
     // The marks of the files the build does not load are reported whatever the build found.
-    bool generated = generate_c(program, cmd, out + "/c", c_files, check, opts.index, opts.extract, nullptr);
+    bool generated = generate_c(program, cmd, out + "/c", c_files, check, opts.index, opts.extract, opts.names, nullptr);
     bool unloaded = check_unloaded_files(opts, project, profile, program, out + "/c");
 
     if (!generated || !unloaded) {
@@ -1235,33 +1253,14 @@ int run_loaded(const Options &opts, const cove::Project *project, const fs::path
 
 /**
  * Write the file at `path` that `--watch` watches after this run (docs/build/commands.md, Watching): the files
- * `program` read or looked for, one per line, sorted: every module's file, each path the import pre-pass looked at,
- * each file a C header parse, the `#if` decision's `-E` run or a question kept for the run only read, and the files
- * the test build scanned for marks.
+ * `program` read or looked for (files_read), one per line, sorted.
  *
  * @returns false after reporting that the file could not be written.
  */
 bool write_watch_list(const cove::Program &program, const std::string &path) {
-    std::set<std::string> files(program.looked_files.begin(), program.looked_files.end());
-    files.insert(program.preprocessed_files.begin(), program.preprocessed_files.end());
-
-    for (const auto &module : program.modules) {
-        if (module->file != nullptr) {
-            files.insert(module->file->path);
-        }
-    }
-
-    for (const auto &[key, context] : program.c_contexts) {
-        files.insert(context.files.begin(), context.files.end());
-    }
-
-    for (const auto &file : program.scanned_files) {
-        files.insert(file->path);
-    }
-
     std::string text;
 
-    for (const std::string &file : files) {
+    for (const std::string &file : cove::files_read(program)) {
         text += file + "\n";
     }
 

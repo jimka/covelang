@@ -109,7 +109,8 @@ const vscode = {
         RefactorExtract: { value: 'refactor.extract', append: part => `refactor.extract.${part}` } },
     Selection: class { constructor(anchor, active) { Object.assign(this, { anchor, active }); } },
     Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
-    TextEdit: { replace: (range, newText) => ({ range, newText }) },
+    TextEdit: { replace: (range, newText) => ({ range, newText }), insert: (at, newText) => ({ at, newText }) },
+    CompletionList: class { constructor(items, isIncomplete) { Object.assign(this, { items, isIncomplete }); } },
     WorkspaceEdit: class {
         constructor() { this.deleted = []; this.replaced = []; this.renamed = []; this.inserted = []; }
         delete(uri, range) { this.deleted.push(range); }
@@ -2668,6 +2669,7 @@ assert.deepStrictEqual(specLinks.filter(([, page, anchor]) => !fs.existsSync(pat
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');
+assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.suggest.matchOnWordStartOnly'], false);
 // Unused imports (imports.js), from the places of real indexes of the project `uimp`: each row of the removal table
 // gives its text, one with a comment inside, a name that is not ASCII or a second statement on the line too.
 const { removal, findingsIn, registerUnusedImports } = require(`${process.env.EXT}/imports.js`);
@@ -3923,6 +3925,99 @@ static (int, int, int) helper(int base) {
     vscode.workspace.isTrusted = true;
     assert.deepStrictEqual([untrusted.edits, untrusted.errors, spawned.length],
         [[], ['Format Document runs cove, which waits until the workspace is trusted.'], fmtSpawns]);
+}).then(async () => {
+    // Names the file does not import, against real answers of `cove check --names`: an item per name and module, with
+    // the edit of the import. From three letters on the names that hold the text, before that those that start with
+    // it, in an incomplete list; none in scope already, and none where completion offers no names in scope. VS Code
+    // matches and scores the items itself; the order among equal scores is sortText's. In VS Code itself, by hand:
+    // `print` and Ctrl+Space shows `printf` first, and choosing it writes the import.
+    const { unimportedItems } = require(`${process.env.EXT}/unimported.js`);
+    const store = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    const dir = `${process.cwd()}/unimported`;
+    const file = `${dir}/main.cove`;
+    fs.mkdirSync(dir);
+    // The list and the edited text for `typed` in a body whose other lines are `body`, below the import lines `head`.
+    const offer = async (typed, { head = '', body = '    int n = 1;\n', after = '', change = text => text } = {}) => {
+        const saved = `${head}int main() {\n${body}    return 0;\n}\n`;
+        fs.writeFileSync(file, saved);
+        store.update(checkTarget(file), childProcess.spawnSync(process.env.COVE, ['check', '--index', 'main.cove'],
+            { maxBuffer: indexBytes, cwd: dir }).stdout.toString());
+        let text = saved.replace('    return 0;', `${typed}${after}\n    return 0;`);
+        const document = { uri: { scheme: 'file', fsPath: file }, languageId: 'cove', isDirty: true,
+            getText: () => text, lineAt: n => ({ text: text.split('\n')[n] }),
+            offsetAt: at => text.split('\n').slice(0, at.line).reduce((sum, line) => sum + line.length + 1, at.character),
+            positionAt: offset => {
+                const lines = text.slice(0, offset).split('\n');
+                return { line: lines.length - 1, character: lines.at(-1).length };
+            } };
+        vscode.workspace.textDocuments = [document];
+        const position = { line: text.slice(0, text.indexOf(`${typed}${after}\n    return 0;`)).split('\n').length - 1,
+            character: typed.length };
+        const asked = text;
+        const run = unimportedItems(document, position);
+        text = change(text);
+        let list = await run;
+
+        if (text !== asked) {
+            vscode.workspace.textDocuments = [];
+
+            return { list };
+        }
+
+        // The first reading takes longer than a request waits for: an empty list that VS Code asks again.
+        while (list?.isIncomplete && list.items.length === 0) {
+            list = await unimportedItems(document, position);
+        }
+
+        vscode.workspace.textDocuments = [];
+        const of = (name, module) => list.items.find(i => i.filterText === name && i.label.description === module);
+        const names = new Set(list?.items.map(i => i.filterText));
+
+        return { list, of, names };
+    };
+    const edit = item => item.additionalTextEdits.map(e => [e.at.line, e.at.character, e.newText]);
+    const plain = await offer('    print');
+    const printf = plain.of('printf', 'std::io');
+    assert.deepStrictEqual([printf.label, inserted(printf), edit(printf), plain.list.isIncomplete], [
+        { label: 'printf', description: 'std::io' }, 'printf($0)', [[0, 0, 'import std::io { printf };\n\n']], false]);
+    assert.ok(['fprintf', 'snprintf', 'printf'].every(name => plain.names.has(name)) && !plain.names.has('puts'));
+    const sorted = [...plain.list.items].sort((a, b) => (a.sortText < b.sortText ? -1 : 1)).map(i => i.filterText);
+    assert.ok(sorted.indexOf('printf') < sorted.indexOf('fprintf') && sorted.indexOf('fprintf') < sorted.indexOf('snprintf'));
+    assert.ok((await offer('    PRINT')).names.has('fprintf'));
+    const listing = await offer('    print', { head: 'import std::io { File };\n\n' });
+    assert.deepStrictEqual(edit(listing.of('printf', 'std::io')), [[0, 21, ', printf']]);
+    const whole = await offer('    print', { head: '// \u00e9\nimport std::io;\n\n' });
+    assert.deepStrictEqual([inserted(whole.of('printf', 'std::io')), edit(whole.of('printf', 'std::io'))],
+        ['io::printf($0)', []]);
+    assert.deepStrictEqual(edit(whole.of('fprintf', 'std::libc::io')),
+        [[1, 0, 'import std::libc::io as libc_io { fprintf };\n']]);
+    const short = await offer('    pr');
+    assert.deepStrictEqual([short.names.has('printf'), short.names.has('fprintf'), short.list.isIncomplete],
+        [true, false, true]);
+    for (const typed of ['    ', '    x.print', '    io::print', 'import print', '    12print', '    struct Lis']) {
+        assert.strictEqual((await offer(typed)).list, undefined, typed);
+    }
+    assert.ok(!(await offer('    print', { body: '    int printf = 1;\n' })).names.has('printf'));
+    const generic = await offer('    Lis');
+    assert.strictEqual(inserted(generic.of('List', 'std::list')), 'List<${1:T}> $0');
+    assert.strictEqual(inserted((await offer('    Lis', { after: ' x' })).of('List', 'std::list')), 'List<${1:T}>$0');
+    // Another change than of the typed word while cove ran, as of the imports, whose names and edits may differ now.
+    for (const [head, now] of [['// a\n\n', '// ab\n\n'], ['import std::io;\n\n', ''], ['', 'import std::io;\n\n']]) {
+        const { list } = await offer('    print', { head, change: text => now + text.slice(head.length) });
+        assert.deepStrictEqual([list.items, list.isIncomplete], [[], true], now);
+    }
+    // A module that cannot be read costs only its own names, and no message.
+    const said = warnings.length + errors.length;
+    fs.writeFileSync(`${dir}/shapes.cove`, 'int printed(\n');
+    const beside = await offer('    print');
+    assert.deepStrictEqual([[...beside.names], warnings.length + errors.length], [[...plain.names], said]);
+    fs.writeFileSync(`${dir}/shapes.cove`, 'int printed(int a) {\n    return a;\n}\n');
+    assert.deepStrictEqual(edit((await offer('    print')).of('printed', 'shapes')), [[0, 0, 'import shapes { printed };\n\n']]);
+    // Without trust no cove runs.
+    vscode.workspace.isTrusted = false;
+    const runs = spawned.length;
+    assert.deepStrictEqual([(await offer('    print')).list, spawned.length], [undefined, runs]);
+    vscode.workspace.isTrusted = true;
 }).catch(error => {
     console.error(error);
     process.exit(1);

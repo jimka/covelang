@@ -523,3 +523,41 @@ The items' `sortText` puts `printf` before `fprintf`, before `snprintf`.
 [^alias]: Tried the same day: `import std::libc::io as libc_io { snprintf };` beside `import std::io;` compiles and runs, while `import std::libc::io;` there is the error `'io' is already bound by another import`. Without the alias, no file that imports `std::io` could be offered `fprintf`.
 
 [^score]: The scorer (`fuzzyScoreGracefulAggressive` in `src/vs/base/common/filters.ts`) and `completionModel.ts` of VS Code 1.148.0, the version of the installed server, were read and run on std's names with weak first matches allowed. For `print`: `print` 36, `printf`, `println` and `print_error` 34, `log_print` 1, `dprintf`, `fprintf`, `sprintf` and `vprintf` -2, `asprintf` and `snprintf` -3. For `pri`: `printf` 18, `PRId8` 10. With the default setting, all names from `dprintf` on are hidden. Its settings schema gives every `editor.` setting the scope `LANGUAGE_OVERRIDABLE`. The test cannot run VS Code's code, so it checks `sortText` and the offered names, and the order is checked by hand.
+
+---
+
+## Implementation Notes
+
+- **Size.** Part A passes its limit: `src/` without `--names` adds 907 code lines (limit 385) and 1386 with comments and blanks (560), and removes 193 and 261 with `--names`, which adds 44 and 64 (80, 120). `editors/vscode/` adds 124 and 216 (95, 140). About 130 added lines of part A are code that moved out of `main.cpp`, `index.cpp`, `names.cpp`, `resolve.cpp` and `c_headers.cpp`. The rest of the overrun is `module_names.cpp`, at 370 code lines: the stamps of packages and of the places a header is looked for, the names a module's tokens may declare, the notes about unread modules, and the parting of a set that does not read. The plan's figure did not count these. Simplified before going on: one helper reads every cache file, one gives a file's edit of an import list, and the header stamps reuse the header cache's record of lookups. Pending the user's review.
+- **Time and memory** (release build, medians of ten runs, three to five for the cold ones; other sessions were using the machine):
+
+    | Case | Measured | Limit |
+    |---|---|---|
+    | no unknown name | 0.04 s, 93 MB, against 0.03 s, 88 MB at the start point | none |
+    | an unknown name, the list kept | 0.05 s, 93 MB, against 0.03 s, 88 MB | 30 ms |
+    | after a change of a std file, simdutf missing | 0.54 s, 200 MB | about 0.4 s |
+    | the same, simdutf installed | 1.08 s, 275 MB | about 0.4 s |
+    | the first time, simdutf missing | 4.8 s, 270 MB | about 3.5 s, 340 MB |
+    | the first time, simdutf installed | 5.2 s, 279 MB | about 3.5 s, 340 MB |
+    | the first time, `PKG_CONFIG=false` | 4.9 s, 270 MB | none given |
+    | `cove check --names`, the list kept | 0.05 s, 93 MB | 0.1 s |
+    | a completion of a name, in the extension | 0.10 s for `print`, `pr` and `Lis` | 0.1 s |
+    | `cove check --tests` of `tests/std` | 1.21 s, against 1.25 s | the same |
+
+    With simdutf installed, the change of a file costs more because the header cache keeps no C file that holds simdutf's header, so libclang reads it again.
+- **Modules that need a missing package are read apart from the others at once** (`needs_package`), instead of by halving: halving read the rest several times.
+- **The stamps also cover what the modules' C headers looked up**, by what those lookups find, so that a header installed later or put before another is noticed. The header cache's own record of lookups is used (`CReader::lookups`), and `CPATH` is part of the key. Where a header's text does not tell its lookups, as simdutf's, the names of the files in the directories searched are stamped (`unknown_lookup_dirs`), without Cove's files, so the list stays kept while a module is edited. The plan stamped only the files read. A file changed while the child reads gets a stamp that nothing matches.
+- **The libraries' list has no directory in its key**, so all projects and directories with the same flags share it; the directory of the generated C is left out of the key too. The child keeps its answers about `#if` lines in `<c_dir>/names`, so that they do not replace the check's own.
+- **`CcCommand::package_flags` returns a struct** (`PackageFlags`: the flags, what pkg-config said, why there are none) instead of filling references, and takes whether link flags are wanted.
+- **`fprintf` with `import std::io;` in the file** gives the warning `'fprintf' is not visible here`, as `std::io` brings the header into the file's C, and not the error the plan's row has. Its fix is now `import std::libc::io as libc_io;`. The row's fixes are tested with `import std::types as io;`.
+- **`Name<Arg> name` is a declaration only if `Arg` starts as a type argument that is a name does**, alone or before `,`, `<`, `>` or `*`, and if nothing declares `Name`, `Arg` or `name`. A valid comparison's names are all declared, so none is read as a declaration: `x < n && y > n;`, `__LINE__ < n > x;`. A name that starts with `__` counts as declared, since only the C compiler may know it, and so do the C symbols of Cove functions and variables and the names a macro's call declares.
+- **A `reach` line has five fields**, as the plan's table lists them, where step 8 says `reach: 6`.
+- **For a single file, the file is named twice**, `cove check --names main.cove main.cove`, as `--extract` needs it.
+- **C names that start with `_` are listed**, as the plan leaves out only Cove's, so `print` also offers `_PRINTF_NAN_LEN_MAX`, second in VS Code's order.
+- **The order in VS Code** was checked with `fuzzyScoreGracefulAggressive` of VS Code 1.148.0 on the names cove prints for std and the extension's `sortText`. `print`: `printf` 34, `_PRINTF_NAN_LEN_MAX` 0, `dprintf`, `fprintf`, `sprintf`, `vprintf` -2, `isprint`, `asprintf`, `snprintf`, `vdprintf`, `vfprintf`, `vsprintf` -3. `pri`: `printf` 18, then `PRIB8` and the other `PRI` macros 10. `pr`: `pread`, `printf`, `profil` 10. With VS Code's default setting, `print` keeps only 5 of the 33 items, without `fprintf`.
+- **One spec sentence changed**, without a change of rule: section 2.4 said that the note names a module the file imports or one that exposes a C name.
+- **A C name that contains `__` gets the note but no fix and no completion item**, as no import can list it (spec 3.6). A macro that names a type has the kind `type`.
+- **Completion drops an answer when the document changed anywhere but in the typed word** while cove ran, as its imports may have; the list is then empty and incomplete, so VS Code asks again.
+- **`why_unread` always gives a reason**, for `cove fmt` and `--names` alike, where it gave none for a project file that no module loads.
+- **Audit:** three rounds. The first two found the stamps, the parser rule, completion after a change of the imports and the notes for C names incomplete, as the notes above now describe them; the third found two wrong sentences. After it, a directory's stamp became the names of its files instead of its time, so that saving a file does not make the list stale; only the targeted tests have checked that change. A file written within the clock's tick before a reading counts as changed, so the next check reads once more.
+- **Not verified:** the manual steps in a real VS Code. `test_vscode.sh` runs the provider against its stub and the real cove.

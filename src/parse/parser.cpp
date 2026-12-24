@@ -692,7 +692,8 @@ size_t Parser::path_length(size_t ahead) const {
  * True if the name path starting `ahead` tokens on names a type.
  *
  * Unqualified names are looked up in local scopes first, then at file scope through the oracle. An answer the oracle
- * gives pass 1, before the module's declarations and imports are collected, is checked in pass 2 (note_answer).
+ * gives pass 1, before the module's declarations and imports are collected, is checked in pass 2 (note_answer). A name
+ * nothing declares is one before type arguments, `List<int>`, unless `(` follows them (unknown_generic_end).
  */
 bool Parser::path_names_type(size_t ahead) const {
     constexpr size_t UNQUALIFIED_LENGTH = 1; // `name`
@@ -720,8 +721,9 @@ bool Parser::path_names_type(size_t ahead) const {
 
     bool answer = _oracle.names_type(module, name);
     note_answer(peek(ahead).loc, module, name, false, answer);
+    size_t end = answer ? 0 : unknown_generic_end(ahead);
 
-    return answer;
+    return answer || (end != 0 && !at("(", end) && at_type_name_start(ahead + length + 1));
 }
 
 /** Record an answer the oracle gave pass 1, which pass 2 asks again (Ast::pass_one_answers, spec 2.3). */
@@ -821,7 +823,8 @@ bool Parser::at_parenthesized_type() const {
  * Decide whether the block item `ahead` tokens on is a declaration.
  *
  * @param force_type_name - set when the item is `name name ...`, which is never a valid expression, so the first
- * name must be a type even though it is unknown (typically a typedef from a C header).
+ * name must be a type even though it is unknown (typically a typedef from a C header), and for `Name<Arg> name`, whose
+ * first argument is a name alone or before a `*`, when nothing declares any of the three, as a comparison's must be.
  */
 bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
     size_t i = skip_attribute_tokens(ahead);
@@ -845,20 +848,28 @@ bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
         return true;
     }
 
-    force_type_name = at_identifier(i + path_length(i));
+    size_t after = i + path_length(i);
+    size_t arg = after + 1 + path_length(after + 1);
+    bool named = at(",", arg) || at("<", arg) || at(">", arg) || at(">>", arg) || at("*", arg);
+    size_t end = named && is_undeclared(after + 1) ? unknown_generic_end(i) : 0;
+    force_type_name = at_identifier(after) || (end != 0 && at_identifier(end) && is_undeclared(end));
 
     return force_type_name;
 }
 
 /**
  * True if the name path `ahead` tokens on names a generic function or a trait that no local hides, so a `<` after it
- * starts type arguments (spec 8.3).
+ * starts type arguments (spec 8.3); also at a name nothing declares, before type arguments and `(`: `twice<int>(2)`.
  */
 bool Parser::at_generic_name(size_t ahead) const {
     constexpr size_t UNQUALIFIED_LENGTH = 1; // `name`
     constexpr size_t QUALIFIED_LENGTH = 3;   // `module :: name`
 
     size_t length = path_length(ahead);
+
+    if (size_t end = unknown_generic_end(ahead); end != 0 && at("(", end) && at_type_name_start(ahead + length + 1)) {
+        return true;
+    }
 
     if (length == QUALIFIED_LENGTH) {
         return _oracle.names_generic(peek(ahead).text, peek(ahead + 2).text);
@@ -897,6 +908,35 @@ size_t Parser::angle_list_end(size_t ahead) const {
     }
 
     return 0;
+}
+
+/**
+ * True if no declaration this file sees has the name path `ahead` tokens on, `name` or `module::name`; false in pass 1,
+ * which does not know the declarations.
+ */
+bool Parser::is_undeclared(size_t ahead) const {
+    constexpr size_t UNQUALIFIED_LENGTH = 1; // `name`
+    constexpr size_t QUALIFIED_LENGTH = 3;   // `module :: name`
+
+    size_t length = path_length(ahead);
+    std::string head(peek(ahead).text);
+
+    if (!_types_known || (length != UNQUALIFIED_LENGTH && length != QUALIFIED_LENGTH) ||
+        std::ranges::any_of(_scopes, [&](const auto &scope) { return scope.contains(head); })) {
+        return false;
+    }
+
+    return length == QUALIFIED_LENGTH ? !_oracle.declares(head, peek(ahead + 2).text) : !_oracle.declares("", head);
+}
+
+/**
+ * For a name path `ahead` tokens on that nothing declares and a `<…>` that closes follows, the offset past its `>`,
+ * else 0. With a type after its `<`, it is a generic that is not imported, as no comparison has a type as its operand.
+ */
+size_t Parser::unknown_generic_end(size_t ahead) const {
+    size_t open = ahead + path_length(ahead);
+
+    return at("<", open) && is_undeclared(ahead) ? angle_list_end(open) : 0;
 }
 
 /**

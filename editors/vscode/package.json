@@ -20,7 +20,8 @@
   "activationEvents": ["onLanguage:cove", "workspaceContains:**/cove.project"],
   "contributes": {
     "configurationDefaults": {
-      "[cove]": { "editor.semanticHighlighting.enabled": true, "editor.wordBasedSuggestions": "off" }
+      "[cove]": { "editor.semanticHighlighting.enabled": true, "editor.wordBasedSuggestions": "off",
+        "editor.suggest.matchOnWordStartOnly": false }
     },
     "languages": [
       { "id": "cove", "aliases": ["Cove", "cove"], "extensions": [".cove"], "configuration": "./language-configuration.json" },

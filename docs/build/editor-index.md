@@ -21,7 +21,7 @@ Each line of a name holds twelve fields, separated by tabs:
 | role | `top`: a declaration at file scope or a function of an impl, which an outline lists; `decl`: any other declaration, of a field, a parameter, a type parameter, a local, a local enum's constant, a trait's function or a label; `use`: any other name |
 | file, line, column | where the name is: the file as diagnostics name it, the line from 1 and the column in bytes from 1 |
 | length | the name's length in bytes |
-| kind | `namespace` (a module), `struct` (also a union), `enum`, `type` (a typedef), `typeParameter`, `interface` (a trait), `function`, `method`, `variable`, `parameter`, `property` (a field), `enumMember`, `macro` or `label` |
+| kind | `namespace` (a module), `struct` (also a union), `enum`, `type` (a typedef, or a C macro that names a type, in an `export` line), `typeParameter`, `interface` (a trait), `function`, `method`, `variable`, `parameter`, `property` (a field), `enumMember`, `macro` or `label` |
 | target file, line, column | where the name is declared, written the same way, and a declaration's own place for a declaration; for `self`, which Cove declares ([spec 3.1](../spec/3-impl-blocks-and-traits.md#31-methods-and-static-functions)), the `(` of its method's parameter list; an empty file and `0` and `0` when the place is not known |
 | detail | for a `use`, the type of what it names, also a method a call calls, as the index spells types (after the access table), such as `struct Point` or `int (int)`, when it is known; for the name of a function-like macro at its call, the call's type; for a `decl`, the type it declares; for the `top` line of a function, its function type, spelled the same way, with a method's `self` as its first parameter; for the `top` line of a typedef, the type it names, as for a `decl`; otherwise empty |
 | access | for a `use` of a value (a variable, parameter, field, enumeration constant, function, method or macro), how it is used, by the first row of the table below that applies; otherwise empty |
@@ -385,6 +385,47 @@ main.cove:1:14: error: unknown module 'std' in 'std::string::Str'; is it importe
       |              ^
 fix|Import 'std::string'|0|0|import std::string;\n\n|13|24|string
 ```
+
+## Names
+
+`cove check --names FILE` prints, instead of the index, what each module that an import could name declares, and how FILE, a file of the checked program, comes to write a name of it. The notes about names that are not imported read the same list ([Names that are not imported](../editors/checking-and-navigation.md#names-that-are-not-imported)), and the extension completes such names from it. In a project the command needs no other file; a file outside one is named twice, as in `cove check --names main.cove main.cove`.
+
+The modules are those of the index's `importable` lines, but beside a single file only those directly in its directory. Each one's names come as `module`, `export`, `cdecl`, `doc` and `span` lines, with the fields they have in [the editor index](#the-editor-index). A module has an `export` line for a name that `m::name` reaches ([spec 2.5](../spec/2-modules.md#25-qualified-names)) if one of these holds:
+
+- The module declares the name, or one of its own `import c` headers does and the module passes it on.
+- The module declares nothing of its own and only passes names on, as `std::types` and `std::libc` do.
+
+Statics and Cove names that start with `_` have no line, a C name that contains `__`, which no import can list (spec 3.6), has one, and no `passes` or `none` line is needed, since each module's lines are complete.
+
+A module that Cove cannot read has an `unread` line in place of those lines, and costs no other module its names:
+
+| Field | Meaning |
+|---|---|
+| 1 | `unread` |
+| 2, 3 | the module's path and its file |
+| 4 | the names its text may declare, separated by spaces: those outside all brackets, in an `enum`'s braces and in its export lines; every name of the text if its brackets do not match; `*` if Cove cannot tell them |
+| 5 | why it cannot be read: the error that stopped its reading |
+
+After them comes a `reach` line for each module whose names FILE can come to write, a test file's only if FILE is one:
+
+| Field | Meaning |
+|---|---|
+| 1 | `reach` |
+| 2 | the module's file |
+| 3 | what FILE writes before the name, as `io::`, or nothing |
+| 4 | where to insert text in FILE, in bytes from 0; `0` when there is nothing to insert |
+| 5 | the text to insert, with `*` where the name goes; empty for none |
+
+Field 5 of both lines writes a backslash, a newline and a tab as a `fix` line does. A module has no `reach` line if FILE brings in its names with `{ * }` already, if it is FILE itself, or if no name for the import is free. For a file whose only import is `import std::io { File };`, with `|` for each tab:
+
+```text
+reach|/usr/local/lib/cove/std/io.cove||21|, *
+reach|/usr/local/lib/cove/std/os.cove||0|import std::os { * };\n
+```
+
+If FILE's program has an error, that error is reported and the exit status is 1. After one that stops cove before it has bound the imports, as a syntax error outside a function body, the names of the modules the program loads are missing; the rest is printed.
+
+Cove reads the modules once and keeps the result in the C headers' cache directory, `$XDG_CACHE_HOME/cove/c-headers`. It reads them again when a file it read, a place where one of their headers would be found first, or a package's flags have changed.
 
 ## The extract query
 

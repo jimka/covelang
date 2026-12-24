@@ -26,4 +26,15 @@ namespace cove {
  */
 void write_index(Program &program, std::ostream &out, const std::vector<UnusedImport> *unused);
 
+/** The index kind of a module-level symbol or impl function, one of VS Code's semantic token types. */
+const char *symbol_kind(const Symbol &sym);
+
+/**
+ * Write what each of `modules` declares for its importers, for ModuleNames: sorted `module`, `export`, `cdecl`, `doc`
+ * and `span` lines, as write_index's, but an `export` line for a name that `m::name` reaches (spec 2.5) only if the
+ * module, or an `import c` header of its own, declares it, or if the module declares nothing and only passes names on;
+ * none for a static or a Cove name that starts with `_`. Needs collected declarations only.
+ */
+void write_names(Program &program, const std::vector<const Module *> &modules, std::ostream &out);
+
 } // namespace cove

@@ -36,10 +36,11 @@ check() {
     "$COVE" check 2>&1 | grep -E ': (error|warning|note):' || true
 }
 caches() {
-    { stamps build/debug/c | grep 'cove-c-kept\.cache'; stamps "$(header_cache)" | grep '\.answers '; } | sort
+    { stamps build/debug/c | grep '^cove-c-kept\.cache'; stamps "$(header_cache)" | grep '\.answers '; } | sort
 }
 expected="source/main.cove:14:80: error: 'local_get' takes 1 argument, but 2 were given
 source/main.cove:7:23: error: 'memcpy' is not declared (spec 2.4)
+source/main.cove:7:23: note: 'memcpy' is declared in modules 'std::libc', 'std::libc::string', which this file does not import (spec 2.5)
 source/main.cove:7:23: note: the C compiler knows 'memcpy' as a function of the C library that \"string.h\" declares: write 'import c \"string.h\";' (spec 2.4)
 source/main.cove:13:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:13:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
@@ -57,6 +58,7 @@ before=$(caches)
 sed -i '1i\\' source/main.cove
 [ "$(check)" == "source/main.cove:15:80: error: 'local_get' takes 1 argument, but 2 were given
 source/main.cove:8:23: error: 'memcpy' is not declared (spec 2.4)
+source/main.cove:8:23: note: 'memcpy' is declared in modules 'std::libc', 'std::libc::string', which this file does not import (spec 2.5)
 source/main.cove:8:23: note: the C compiler knows 'memcpy' as a function of the C library that \"string.h\" declares: write 'import c \"string.h\";' (spec 2.4)
 source/main.cove:14:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:14:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
@@ -84,13 +86,15 @@ fails "source/main.cove:6:2: error: boom" "$COVE" check
 [[ $stderr != *"cannot parse"* ]]
 
 # The header note's recheck is asked again at each check, never read from the cache: a `stdlib.h` of the project's own
-# that declares nothing, found first, leaves the note out, and deleting it brings the note back.
+# that declares nothing, found first, leaves the note out, and deleting it brings the note back; so with the note
+# naming std's modules, which read the same header.
 printf 'int main() {\n    return abs(-1);\n}\n' >source/main.cove
 echo '// declares nothing' >source/stdlib.h
 abs_error="source/main.cove:2:12: error: 'abs' is not declared (spec 2.4)"
 [ "$(check)" == "$abs_error" ]
 rm source/stdlib.h
 [ "$(check)" == "$abs_error
+source/main.cove:2:12: note: 'abs' is declared in modules 'std::libc', 'std::libc::stdlib', which this file does not import (spec 2.5)
 source/main.cove:2:12: note: the C compiler knows 'abs' as a function of the C library that \"stdlib.h\" declares: write 'import c \"stdlib.h\";' (spec 2.4)" ]
 
 # A question's answer does not depend on whether libclang kept a precompiled preamble of the C file's headers, which

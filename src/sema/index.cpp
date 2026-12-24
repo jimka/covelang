@@ -35,26 +35,6 @@ namespace cove {
 
 namespace {
 
-/** The index kind of a module-level symbol or impl function, one of VS Code's semantic token types. */
-const char *symbol_kind(const Symbol &sym) {
-    switch (sym.kind) {
-    case SymbolKind::Function:
-        return sym.decl != nullptr && sym.decl->has_self ? "method" : "function";
-    case SymbolKind::Variable:
-        return "variable";
-    case SymbolKind::Typedef:
-        return "type";
-    case SymbolKind::Tag:
-        return sym.tag_kind == TagKind::Enum ? "enum" : "struct";
-    case SymbolKind::EnumConstant:
-        return "enumMember";
-    case SymbolKind::Trait:
-        return "interface";
-    }
-
-    return "variable";
-}
-
 /**
  * Where `sym` is declared in Cove; nowhere for the symbol an impl makes for a C struct, a built-in type or one instance
  * of a generic struct, so that no wrong place is given.
@@ -102,7 +82,7 @@ std::optional<std::pair<const char *, const CName *>> c_declared(const CDeclarat
         return std::nullopt;
     }
 
-    return std::pair{c_kind(decl->second, names == &c.typedefs), &decl->second};
+    return std::pair{c_kind(decl->second, names == &c.typedefs || decl->second.names_type), &decl->second};
 }
 
 /**
@@ -271,6 +251,52 @@ public:
         }
     }
 
+    /** Keep `module`'s `module` and `export` lines and its declarations' `span` and `doc` lines, for write_names. */
+    void names(const Module &module) {
+        _module = &module;
+        std::set<std::string> reached = reached_names(module);
+
+        // Whether the module declares `name` for its importers, itself or through an `import c` header of its own.
+        auto declares = [&](const std::string &name) {
+            std::vector<Symbol *> found = exported_declarations(module, name);
+
+            return found.empty() ? module.c_own.has(name) && module.c_exported.has(name)
+                                 : found[0]->module == &module && !found[0]->is_static;
+        };
+
+        bool passes_only = std::ranges::none_of(reached, declares);
+        _sorted.push_back("module\t" + module.file->path + '\t' + module.name + '\n');
+
+        for (const std::string &name : reached) {
+            const Symbol *own = module.scope.find_own(name);
+            bool listed = (passes_only || declares(name)) &&
+                          !(name.starts_with("_") && !exported_declarations(module, name).empty());
+            std::string found = listed ? resolved(module, name) : "";
+
+            if (found.empty() || (own != nullptr && own->is_static)) {
+                continue;
+            }
+
+            _sorted.push_back("export\t" + module.file->path + '\t' + name + '\t' + found + '\n');
+
+            if (own != nullptr) {
+                symbol_span(*own);
+            }
+        }
+
+        docs();
+    }
+
+    /** Write the sorted lines of names, each once, but the `type` lines of C names, which no reader of them needs. */
+    void names_end() {
+        std::ranges::sort(_sorted);
+        _sorted.erase(std::ranges::unique(_sorted).begin(), _sorted.end());
+
+        for (const std::string &line : _sorted) {
+            _out << (line.starts_with("type\t") ? "" : line);
+        }
+    }
+
     /**
      * Write the `worddoc` lines: each line of the Markdown of every entry of WORDS but the shared ones, under its key,
      * a builtin's with the shared builtin text's first paragraph as its note; then of the shared text of each key of
@@ -305,20 +331,7 @@ private:
      * in turn, a cycle, is not inherited from.
      */
     void exports(const Module &module) {
-        std::set<std::string> names;
         std::vector<const Module *> passed;
-        auto add_names = [&names](const auto &map) {
-            std::ranges::for_each(map, [&names](const auto &entry) { names.insert(entry.first); });
-        };
-
-        for (const Module *source : module.reexports) {
-            add_names(source->scope.symbols);
-        }
-
-        add_names(module.scope.symbols);
-        add_names(module.c_exported.typedefs);
-        add_names(module.c_exported.values);
-        add_names(module.c_exported.macros);
 
         for (const Import &import : module.imports.imports) {
             bool whole = import.passes_whole && import.target != nullptr;
@@ -331,7 +344,7 @@ private:
 
         private_c_names(module);
 
-        for (const std::string &name : names) {
+        for (const std::string &name : reached_names(module)) {
             std::string own = resolved(module, name);
             std::string inherited;
 
@@ -346,6 +359,25 @@ private:
 
             shadowed_c_name(module, name);
         }
+    }
+
+    /** Every name `m::name` may reach when `m` names `module` (spec 2.5), statics and ambiguous ones included. */
+    static std::set<std::string> reached_names(const Module &module) {
+        std::set<std::string> names;
+        auto add_names = [&names](const auto &map) {
+            std::ranges::for_each(map, [&names](const auto &entry) { names.insert(entry.first); });
+        };
+
+        for (const Module *source : module.reexports) {
+            add_names(source->scope.symbols);
+        }
+
+        add_names(module.scope.symbols);
+        add_names(module.c_exported.typedefs);
+        add_names(module.c_exported.values);
+        add_names(module.c_exported.macros);
+
+        return names;
     }
 
     /**
@@ -1391,6 +1423,19 @@ private:
         if (spells(name)) {
             _sorted.push_back(span_line(target_of(name.loc), first, signature_end, last));
             _docs[target_of(name.loc)] = {first.line, first.col, signature_end.line};
+        }
+    }
+
+    /** The `span` line of `sym`, a symbol of the module, from its declaration (span). */
+    void symbol_span(const Symbol &sym) {
+        if (const Decl *decl = sym.decl; decl != nullptr && decl->group != nullptr && decl->end_loc.file != nullptr) {
+            span(decl->name, decl->group->loc, decl->signature_end, decl->end_loc.line);
+        } else if (const TagDecl *tag = sym.tag_def; tag != nullptr && tag->has_name()) {
+            span(tag->name.segments.back(), tag->loc, tag->signature_end, tag->body_end.line);
+        } else if (const TraitDecl *trait = sym.trait_def; trait != nullptr) {
+            span(trait->name, trait->loc, trait->signature_end, trait->end_loc.line);
+        } else if (const Enumerator *value = sym.enumerator; value != nullptr) {
+            span(value->name, value->name.loc, value->end, value->end.line);
         }
     }
 
@@ -2440,6 +2485,35 @@ private:
 };
 
 } // namespace
+
+const char *symbol_kind(const Symbol &sym) {
+    switch (sym.kind) {
+    case SymbolKind::Function:
+        return sym.decl != nullptr && sym.decl->has_self ? "method" : "function";
+    case SymbolKind::Variable:
+        return "variable";
+    case SymbolKind::Typedef:
+        return "type";
+    case SymbolKind::Tag:
+        return sym.tag_kind == TagKind::Enum ? "enum" : "struct";
+    case SymbolKind::EnumConstant:
+        return "enumMember";
+    case SymbolKind::Trait:
+        return "interface";
+    }
+
+    return "variable";
+}
+
+void write_names(Program &program, const std::vector<const Module *> &modules, std::ostream &out) {
+    Indexer indexer(program, out);
+
+    for (const Module *module : modules) {
+        indexer.names(*module);
+    }
+
+    indexer.names_end();
+}
 
 void write_index(Program &program, std::ostream &out, const std::vector<UnusedImport> *unused) {
     Indexer indexer(program, out);

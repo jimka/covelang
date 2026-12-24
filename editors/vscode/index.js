@@ -9,7 +9,7 @@
 
 const path = require('path');
 const vscode = require('vscode');
-const { checkTarget, keyOf, readLines, targetsOf } = require('./check');
+const { checkTarget, keyOf, readLines, targetsOf, unescaped } = require('./check');
 
 /** The index's kinds, which are VS Code's semantic token types, in the order of the legend. */
 const KINDS = ['namespace', 'struct', 'enum', 'type', 'typeParameter', 'interface', 'function', 'method', 'variable',
@@ -28,7 +28,8 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, s
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, cname: 7, cprivate: 7, static: 10, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
-    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9 };
+    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9,
+    reach: 5 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -544,6 +545,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     const [unreached, shadowed] = [new Set(), new Set()];
     const [values, named, cdocs, wordDocs, designates, macroCalls, aliases] = [new Map(), new Map(), new Map(),
         new Map(), new Map(), new Map(), new Map()];
+    const reaches = new Map();
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
@@ -619,6 +621,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         },
         cdecl: f => cdecls.add(placeKey(placeAt(f, 1))),
         module: f => modules.set(fileOf(f[1]), f[2]),
+        reach: f => reaches.set(fileOf(f[1]), { qualifier: f[2], offset: Number(f[3]), text: unescaped(f[4]) }),
         list: f => lists.set(placeKey(placeAt(f, 1)), { open: spot(f[1], f[4], f[5]), close: spot(f[1], f[6], f[7]),
             receiver: f[8] === '1', comment: f[9] === '1' }),
         item: f => add(items, placeKey(placeAt(f, 1)), { number: Number(f[4]), start: spot(f[1], f[5], f[6]),
@@ -671,7 +674,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
-        importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached, shadowed });
+        importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached, shadowed, reaches });
 
     return files;
 }

@@ -25,7 +25,8 @@ Where Cove knows the correction of an error or warning, Ctrl+. on it offers the 
 |---|---|---|
 | `unknown module 'io' in 'io::printf'` | `Import 'std::io'`, one for each module whose path ends as the written one does, none of them preferred | the import, and the module's name in place of a longer path, as `string::Str` for `std::string::Str` |
 | the same, when the file imports the module already | `Write 'sio::'` | the name the file's import gives the module |
-| `'Str' is not declared`, when a module the file imports declares it | `Add 'Str' to the import of 'std::string'` and `Write 'string::Str'`, for each such import | the entry in the import's list; the module's name before the use |
+| `'open_file' is not declared`, `'Str' is not a declared type`, `unknown trait 'Add'` or `unknown module 'String' in 'String::from'`, when a module the file does not import declares the name | `Import 'open_file' from 'std::io'`, one for each such module | the import with the name in its list |
+| the same, when a module the file imports declares it | `Add 'Str' to the import of 'std::string'` and `Write 'string::Str'`, for each such import | the entry in the import's list; the module's name before the use |
 | `'[a:b]' needs 'import std::slice;'`, and the same for `[]` | `Import 'std::slice'` | the import |
 | a function or trait impl `is defined in an impl in module 'm', which this file does not import` | `Import 'm'` | the import |
 | a C name or tag that is not visible and that module `m` exposes | `Import 'm'` | the import |
@@ -33,7 +34,31 @@ Where Cove knows the correction of an error or warning, Ctrl+. on it offers the 
 | `result of 'f()' is unused` | `Cast to (void)`, when the call is the whole statement | `(void)` before the statement |
 | `impl of trait 'Area' for 'P' is missing 'area'` | `Add the missing functions of 'Area'` | every missing function as the trait declares it, with the names and imports this file needs and `__builtin_trap();` as its body, which stops the program if it is called before you write it |
 
-An import goes above the file's last import. In a file without imports, it goes above the first declaration and the comment directly on it. A module whose name another import of the file has taken is not offered, and neither are functions whose trait uses a type the fix cannot write in your file, such as a pointer as the trait's type argument.
+An import goes above the file's last import. In a file without imports, it goes above the first declaration and the comment directly on it. If another import of the file has taken the module's name, the added one binds the last two segments of its path, as in `import std::libc::io as libc_io { fprintf };`; if that name is taken too, or the path has one segment, there is no fix. There is none either for functions whose trait uses a type the fix cannot write in your file, such as a pointer as the trait's type argument.
+
+### Names that are not imported
+
+Cove looks for a name that nothing declares in every module your file could import: those of the source root, of the `COVE_PATH` directories and of std. A note after the error names the modules that declare it, those with the fewest path segments first:
+
+```text
+main.cove:2:5: error: 'spawn' is not declared (spec 2.4)
+main.cove:2:5: note: 'spawn' is declared in modules 'std::os', 'std::thread', which this file does not import (spec 2.5)
+```
+
+A module that only passes a name on beside declarations of its own is left out, as `std::list` is for `size_t`. A test file is named only in a test file, and for a file outside a project, only the modules directly in its directory are searched, not those in directories below it.
+
+If no module declares the name, but the text of one that Cove cannot read may do so, a note says which one and why it cannot be read:
+
+```text
+main.cove:2:5: error: 'totl' is not declared (spec 2.4)
+main.cove:2:5: note: 'totl' may be declared in module 'shapes', which Cove cannot read: shapes.cove:4:8: expected a type, found {
+```
+
+[`cove check --names`](../build/editor-index.md#names) lists every module that cannot be read. It is the only place that shows a module that passes on a whole C header Cove cannot read, as `std::text::simdutf::raw` does without simdutf's package: Cove cannot tell the header's names, so no note mentions it.
+
+The first such error after an update of cove takes a few seconds, because Cove reads every module. It keeps what it read beside the C headers' cache and reads again only when a file or a package changes, or when a new C header would be found first.
+
+### When a fix is offered
 
 A fix is offered while the file's text is what the check read. After an edit, the fixes return with the next check, once you stop typing.
 

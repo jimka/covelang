@@ -669,7 +669,7 @@ private:
         const std::string &first = path.segments[0].name;
 
         if (_scope.module_bindings.count(first) == 0) {
-            report_unknown_module(path);
+            error_unknown_module(_program, _module, path);
 
             return nullptr;
         }
@@ -682,13 +682,6 @@ private:
 
         // A C name the module exports is bound by bind_c_name (spec 2.5).
         return c_exports_naming(path) != nullptr ? nullptr : lookup_module_level(_module, path.segments);
-    }
-
-    /** Report that the first segment of `path` names no module this file binds, offering the modules it could mean. */
-    void report_unknown_module(const NamePath &path) const {
-        error(path.loc(), "unknown module '" + path.segments[0].name + "' in '" + path.spelling() +
-                              "'; is it imported?");
-        offer_matching_modules(_program, _module, path);
     }
 
     /** Report a qualified name with too many segments to be `module::name`. */
@@ -929,7 +922,7 @@ private:
             add_finding(path, as_type, right_kind               ? NameProblem::NotVisible
                                        : unexpanded && !declared ? NameProblem::Unexpanded
                                                                  : NameProblem::WrongKind);
-        } else if (Symbol *exported = in_file.entry == nullptr ? export_symbol(name) : nullptr) {
+        } else if (Symbol *exported = in_file.entry == nullptr ? exported_c_symbol(_module, name) : nullptr) {
             bind_export_name(path, *exported, as_type);
         } else if (in_file.entry == nullptr && !predefined) {
             add_finding(path, as_type, NameProblem::Unknown);
@@ -999,21 +992,6 @@ private:
         }
 
         return false;
-    }
-
-    /**
-     * The function or variable the generated C declares by the C symbol `name`, the module's own or an import's (spec
-     * 2.4 rule 4, 3.6), or null.
-     */
-    Symbol *export_symbol(const std::string &name) const {
-        Symbol *found = exported_c_symbol(_module, _module, name);
-
-        for (const Import &import : _module.imports.imports) {
-            found = found == nullptr && import.target != nullptr ? exported_c_symbol(_module, *import.target, name)
-                                                                 : found;
-        }
-
-        return found;
     }
 
     /**
@@ -1188,7 +1166,7 @@ private:
         } else if (_module.c_visible.has(first)) {
             error(path.loc(), in + " is a C name, not a struct, trait or module");
         } else {
-            report_unknown_module(path);
+            error_unknown_module(_program, _module, path);
         }
     }
 
@@ -1332,7 +1310,7 @@ private:
             return;
         }
 
-        const Symbol *trait = lookup_trait(_module, rest.first(trait_length), path.loc());
+        const Symbol *trait = lookup_trait(_program, _module, rest.first(trait_length), path.loc());
         const std::string &name = rest.back().name;
 
         if (trait == nullptr) {
@@ -1440,7 +1418,7 @@ private:
             declare_local(param.name, LocalRef{.type_param = &param});
 
             for (NamePath &bound : param.bounds) {
-                bound.sym = lookup_trait_path(_module, bound);
+                bound.sym = lookup_trait_path(_program, _module, bound);
                 auto same_trait = [&](const NamePath &earlier) { return earlier.sym == bound.sym; };
 
                 if (bound.sym != nullptr && std::any_of(param.bounds.data(), &bound, same_trait)) {

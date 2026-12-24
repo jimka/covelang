@@ -133,17 +133,6 @@ void print_fix(const Loc &loc, const std::string &line) {
     }
 }
 
-/** `text` as a field of a `fix` line: a backslash, a newline and a tab written `\\`, `\n` and `\t`. */
-std::string fix_field(const std::string &text) {
-    std::string field;
-
-    for (char c : text) {
-        field += c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\t' ? "\\t" : std::string(1, c);
-    }
-
-    return field;
-}
-
 /** Print one diagnostic with an optional location and source excerpt. */
 void report(const char *severity, const Loc &loc, const std::string &message) {
     if (loc.file == nullptr) {
@@ -255,16 +244,26 @@ bool fixes_enabled() {
     return g_fixes;
 }
 
+std::string escaped_field(const std::string &text) {
+    std::string field;
+
+    for (char c : text) {
+        field += c == '\\' ? "\\\\" : c == '\n' ? "\\n" : c == '\t' ? "\\t" : std::string(1, c);
+    }
+
+    return field;
+}
+
 void fix(const std::string &title, const std::vector<Edit> &edits) {
     if (!g_fixes || edits.empty()) {
         return;
     }
 
-    std::string line = "fix\t" + fix_field(title);
+    std::string line = "fix\t" + escaped_field(title);
 
     for (const Edit &edit : edits) {
         line += '\t' + std::to_string(edit.at.offset) + '\t' + std::to_string(edit.at.offset + edit.length) + '\t' +
-                fix_field(edit.text);
+                escaped_field(edit.text);
     }
 
     print_fix(edits.front().at, line + '\n');
