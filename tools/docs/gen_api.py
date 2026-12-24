@@ -23,8 +23,9 @@ internal declaration, and exits 1 when there is one. Each `--cflag FLAG` goes to
 `cove check --index` it runs, so that a doc statement marked `optional` is checked in a build whose flags declare its
 names, as `-D_GNU_SOURCE` does for std::posix's. --doc-dump prints the doc text of each function there, under a
 heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that imports each `Example:` block of
-lib/'s doc comments as a module of its own, which `make test` runs; those of doc statements whose every name the
-default flags hide go into a second project, DIR/gnu, built with -D_GNU_SOURCE, which is absent when there are none.
+lib/'s doc comments as a module of its own, which `make test` runs; those past the first 400 go into further projects,
+DIR/2, DIR/3 and so on, and those of doc statements whose every name the default flags hide into DIR/gnu, built with
+-D_GNU_SOURCE, which is absent when there are none.
 These three read the files of the host's index, and name on stderr each target file of another architecture that they
 do not read. --word-examples writes a project like DIR from the examples of keywords, import line words, attributes and
 builtins, which `cove check --index` prints from src/lex/words.h, and a file DIR/words with a line `<file><TAB><key>`
@@ -86,6 +87,9 @@ NO_EXAMPLE: dict[str, str] = {
     "std::posix::in::bindresvport6": "glibc declares it and defines no such function, so a call does not link",
     "std::posix::stat::getumask": "glibc declares it and defines no such function, so a call does not link",
 }
+# How many examples one project of write_examples holds at most: cove's memory grows with them, and a sanitized cove
+# takes 4.6 GB for 1,500 in one project (measured 2026-12-24).
+PROJECT_EXAMPLES: int = 400
 # An item of a section's list: `- `, its label as code spans separated by `, `, then `:`; group 1 holds the spans.
 ITEM: re.Pattern[str] = re.compile(r"^- (`[^`]+`(?:, `[^`]+`)*):")
 # What a function's name line holds before the name besides its return type: attributes and specifiers.
@@ -1637,8 +1641,9 @@ class Reference:
     def write_examples(self, out: Path) -> None:
         """
         Write the project of write_project into `out`, of each example of a doc comment of lib/, by file and line. An
-        example's place is `<file>:<line>`, the comment's file and the fence's line. Those of doc statements whose
-        every name this build hides (`?` in the index) go into a project of their own, `out`/gnu, if there are any.
+        example's place is `<file>:<line>`, the comment's file and the fence's line. Those past PROJECT_EXAMPLES go into
+        projects `out`/2, `out`/3 and so on, and those of doc statements whose every name this build hides (`?` in the
+        index) into one of their own, `out`/gnu, if there are any. An earlier run's projects are removed.
         """
         blocks: dict[bool, list[tuple[str, bool, list[str], bool]]] = {False: [], True: []}  # by whether hidden
 
@@ -1655,8 +1660,11 @@ class Reference:
                 blocks[doc in hidden] += [(f"{where}:{start + at}", runs, *example_module(code, doc in whole))
                                           for at, code, runs in examples(comment_text(lines))]
 
-        write_project(out, blocks[False])
-        shutil.rmtree(out / "gnu", ignore_errors=True)
+        for old in (*(p.parent for p in out.glob("*/cove.project") if p.parent.name.isdigit()), out / "gnu"):
+            shutil.rmtree(old, ignore_errors=True)
+
+        for n in range(0, max(len(blocks[False]), 1), PROJECT_EXAMPLES):
+            write_project(out / str(n // PROJECT_EXAMPLES + 1) if n else out, blocks[False][n:n + PROJECT_EXAMPLES])
 
         if blocks[True]:
             write_project(out / "gnu", blocks[True], ', "-D_GNU_SOURCE"')

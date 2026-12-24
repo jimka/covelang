@@ -636,6 +636,13 @@ sed -i -e '/^\[\[doc(LIMIT)/d; s/^\[\[doc(NOT_HERE)/[[doc(NOT_HERE, LIMIT)/' \
 cp bind.cove "$root/lib/std/bind.cove"
 [ -n "$(grep -lF 'NOT_HERE();' examples/source/example_*.cove)" ]
 [ ! -e examples/gnu ]
+# Past PROJECT_EXAMPLES the examples go into projects of their own, which the next run removes when it needs fewer.
+total=$(ls examples/source/example_* | wc -l)
+sed 's/^PROJECT_EXAMPLES: int = .*/PROJECT_EXAMPLES: int = 1/' "$root/tools/docs/gen_api.py" >"$root/tools/docs/one.py"
+"${gen[@]/%gen_api.py/one.py}" --examples "$COVE" examples
+[ "$(ls examples/{,*/}source/example_* | wc -l) $(ls -d examples/*/cove.project | wc -l)" = "$total $((total - 1))" ]
+"${gen[@]}" --examples "$COVE" examples
+[ "$(ls examples | tr '\n' ' ')" = 'cove.project gnu scratch source ' ]
 
 # With the rule on again, each public function, struct, enum and variable, and each doc statement of a function or a
 # function-like macro, needs an example: not a trait impl's function, a static or `_` name, a typedef, a field, an
