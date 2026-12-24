@@ -394,9 +394,14 @@ function parseDiagnostics(cwd, text, texts = new Map()) {
     return found;
 }
 
+/** A field cove writes with escapes (ESCAPES), as the text it stands for. */
+function unescaped(field) {
+    return field.replace(/\\[\\nt]/g, escape => ESCAPES[escape]);
+}
+
 /** A fix, `{ title, edits }`, from its line's fields after `fix`: the title, then each edit's offsets and text. */
 function parseFix(line) {
-    const [title, ...rest] = line.split('\t').map(field => field.replace(/\\[\\nt]/g, escape => ESCAPES[escape]));
+    const [title, ...rest] = line.split('\t').map(unescaped);
     const edits = [];
 
     for (let i = 0; i < rest.length; i += 3) { // three fields per edit
@@ -421,4 +426,4 @@ function readLines(file) {
 }
 
 module.exports = { registerCheckOnSave, checkTarget, targetsOf, keyOf, parseDiagnostics, readLines, checkWith,
-    CHECK_DELAY_MS };
+    CHECK_DELAY_MS, unescaped };

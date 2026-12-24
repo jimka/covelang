@@ -26,7 +26,7 @@ function fixesFor(document, range, context) {
     const text = document.getText();
     const current = context.diagnostics.filter(d => d.fixes && d.text === text);
     const bytes = current.length > 0 ? Buffer.from(text) : null;
-    const placeAt = offset => document.positionAt(bytes.subarray(0, offset).toString().length); // from bytes to UTF-16
+    const placeAt = offset => document.positionAt(lengthOf(bytes, offset));
 
     return current.flatMap(diagnostic => diagnostic.fixes.map(({ title, edits }) => {
         const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
@@ -40,4 +40,9 @@ function fixesFor(document, range, context) {
     }));
 }
 
-module.exports = { registerFixes, fixesFor };
+/** How many UTF-16 units, which VS Code counts, the first `offset` bytes of `bytes`, a text's UTF-8, stand for. */
+function lengthOf(bytes, offset) {
+    return bytes.subarray(0, offset).toString().length;
+}
+
+module.exports = { registerFixes, fixesFor, lengthOf };

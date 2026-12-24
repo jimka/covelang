@@ -43,6 +43,9 @@ const SPACED_KEYWORDS = new Set(['auto', 'bool', 'case', 'char', 'complex', 'com
 /** The kinds that name a type, which choosing inserts with a space, or with `<>` when generic. */
 const TYPE_KINDS = new Set(['struct', 'enum', 'type', 'typeParameter']);
 
+/** The `struct`, `union` or `enum` (group 1) before the word being typed, which names a tag. */
+const TAG = /\b(struct|union|enum)\s+\w*$/;
+
 /** The kinds of block that are a function's definition, which holds its parameters. */
 const FUNCTION_BLOCKS = new Set(['function', 'method', 'impl']);
 
@@ -107,7 +110,7 @@ function registerCompletion(context) {
 function complete(document, position) {
     const found = entryOf(document);
     const before = document.lineAt(position.line).text.slice(0, position.character);
-    const tag = before.match(/\b(struct|union|enum)\s+\w*$/);
+    const tag = before.match(TAG);
     const module = qualifierBefore(before);
     const file = document.uri.fsPath;
     const answering = () => found?.index ?? indexes.get(keyOf(checkTarget(file)));
@@ -134,17 +137,42 @@ function complete(document, position) {
     }
 
     const saved = found?.mapping.toSaved(position.line);
-    const skipped = (found?.index.skips.get(file) ?? []).some(run => run.first <= saved && saved <= run.last);
     const bound = module && !module[2] && (found.index.bindings.get(file) ?? []).some(b => b.name === module[1]);
     const qualified = () => (bound ? moduleNames(found, file, module[1])
         : staticNames(found, file, position.character - module[0].length, saved));
-    const scope = () => (/(?::|\b\d)\w*$/.test(before) ? null : scopeNames(found, file, position));
-    const names = !found || skipped ? null : /(?:\.|->)\w*$/.test(before) ? membersAt(found, file, position, before)
-        : tag ? tagNames(found, file, tag[1]) : module ? qualified() : scope();
-    // A space after a chosen name only where nothing follows it on the line, past the rest of the word at the cursor.
-    const atEnd = !document.lineAt(position.line).text.slice(position.character).replace(/^\w*/, '');
+    const names = !found || isSkipped(found, file, position) ? null
+        : scopeWord(found, document, position) !== null ? scopeNames(found, file, position)
+        : /(?:\.|->)\w*$/.test(before) ? membersAt(found, file, position, before)
+        : tag ? tagNames(found, file, tag[1]) : module ? qualified() : null;
 
-    return names ? itemsFrom(found.index, names, atEnd ? ' ' : '', file) : undefined;
+    return names ? itemsFrom(found.index, names, spaceAt(document, position), file) : undefined;
+}
+
+/** A space, for after a chosen name, where nothing follows the word at the cursor on its line, else ''. */
+function spaceAt(document, position) {
+    return document.lineAt(position.line).text.slice(position.character).replace(/^\w*/, '') ? '' : ' ';
+}
+
+/** Whether the build skips the line of `position`, as the index says. */
+function isSkipped(found, file, position) {
+    const saved = found.mapping.toSaved(position.line);
+
+    return (found.index.skips.get(file) ?? []).some(run => run.first <= saved && saved <= run.last);
+}
+
+/**
+ * The part of a word before the cursor, '' for none, where completion offers the names in scope; null elsewhere: in an
+ * import or export statement's path or list, after `.`, `->`, `:` or a tag's keyword, in a number, in a line the build
+ * skips and in a document no index holds.
+ *
+ * @param found - the document's entry, or null.
+ */
+function scopeWord(found, document, position) {
+    const before = document.lineAt(position.line).text.slice(0, position.character);
+    const elsewhere = [/(?:\.|->|:|\b\d)\w*$/, TAG, IMPORT_PATH, EXPORT_PATH, EXPORT_LIST].some(r => r.test(before));
+
+    return !found || elsewhere || listAt(document, position) || isSkipped(found, document.uri.fsPath, position)
+        ? null : before.match(/\w*$/)[0];
 }
 
 /**
@@ -728,4 +756,5 @@ function resolve(item) {
     return item;
 }
 
-module.exports = { registerCompletion, membersAt, moduleNames, scopeNames, listAt };
+module.exports = { registerCompletion, membersAt, moduleNames, scopeNames, listAt, scopeWord, spaceAt,
+    itemsFrom, resolve };
