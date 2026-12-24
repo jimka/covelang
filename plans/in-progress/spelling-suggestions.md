@@ -170,7 +170,7 @@ The keywords, in `names.cpp`: for a type `void`, `char`, `short`, `int`, `long`,
 3. **`src/program.h`, `src/sema/resolve.cpp`**: add `NameFinding::near_locals`. Where `check_bound` records an `Unknown` finding ([resolve.cpp:928](../src/sema/resolve.cpp#L928)), fill it from a new function `near_locals(name, as_type)`: each name of each scope in `_locals` with `is_misspelling(name, local)` and `is_local_type(*find_local(local)) == as_type`. `find_local` gives the innermost declaration, so a hidden one is not suggested. The names must be taken here, since `report_names` runs after the scopes are gone.
 4. **The calls**: add one call of `suggest_spelling` at each place of the table above, directly after the error and its existing notes. In `report_unknown` it goes after `note_declaring_modules` and before the C library's header note. `resolve_trait_method_path` is `static` and becomes a `const` member function to reach `_module`. `check_type.cpp` and `collect_impls.cpp` include `sema/fixes.h`. Check: `grep -rn 'suggest_spelling(' src --include=*.cpp | wc -l` prints 12: the definition, `suggest_member`'s call and ten others.
 5. **`src/sema/names.cpp`, `report_finding`** ([names.cpp:212](../src/sema/names.cpp#L212)): if `unseen` and not `finding.is_tag`, call `note_imported_declaration` for `path.segments[0]`, with `NameUse::Type` or `NameUse::Value` by `as_type`, before `offer_import`.
-6. **Tests**: as under Expected Behaviour. Update the five `expected.txt` files listed there.
+6. **Tests**: as under Expected Behaviour. Update the four `expected.txt` files listed there.
 7. **Documents**: as under Documentation Impact.
 8. Count the lines, measure the times, run Verification.
 
@@ -186,7 +186,7 @@ The keywords, in `names.cpp`: for a type `void`, `char`, `short`, `int`, `long`,
 | Modify | `src/sema/names.cpp`, `src/sema/resolve.cpp`, `src/sema/collect_impls.cpp` |
 | Modify | `src/sema/check_internal.h`, `src/sema/check_expr.cpp`, `src/sema/check_type.cpp`, `src/sema/check_impl.cpp` |
 | Modify | `tests/project/test_index.sh` |
-| Modify | `tests/diagnostics/{checked_names,dropped_arguments_debug,macro_arguments,named_arguments,string_pieces}/expected.txt` |
+| Modify | `tests/diagnostics/{checked_names,dropped_arguments_debug,macro_arguments,string_pieces}/expected.txt` |
 | Modify | `docs/editors/checking-and-navigation.md`, `ARCHITECTURE.md`, `.agents/ssot/diagnostics.md` |
 
 ---
@@ -253,14 +253,13 @@ The fixes, in order: `Add 'printf' to the import of 'std::io'`, `Write 'io::prin
 
 **In a macro call.** `TWICE(cuont)` and `TWICE(p.widht)`, with `TWICE(x)` using `x` twice, give each note and fix once.
 
-**Existing tests that gain a note**, and only these five in `tests/diagnostics`:[^prototype]
+**Existing tests that gain a note**, and only these four in `tests/diagnostics`:[^prototype]
 
 | Test | New lines, each directly after the error at its place |
 |---|---|
 | `checked_names` | `main.cove:69:31: note: did you mean 'length'?`, `main.cove:73:12: note: did you mean 'length'?` |
 | `dropped_arguments_debug` | `main.cove:13:18: note: did you mean '_last'?` |
 | `macro_arguments` | `main.cove:50:28: note: did you mean 'ok'?` |
-| `named_arguments` | `main.cove:40:22: note: did you mean 'depth'?` |
 | `string_pieces` | `main.cove:14:16: note: did you mean 'PRId64'?` |
 
 ---
@@ -312,6 +311,31 @@ Each leaves an exact error, only without a suggestion:
 - Two or more mistakes in a name, a missing suffix such as `uint32` for `uint32_t`, and another case of all letters.
 - Keywords that start or end statements: `retrun x;` is read as a declaration of `x`.
 - Struct tags after `struct`, labels, attributes, swizzles, trait functions named as `T::Tr::f`, and a C struct's fields reached through `compose`.
+
+---
+
+## Implementation Notes
+
+- **The three open questions** (names of modules that are not imported, a misspelled import path, one mistake only) are implemented as the plan recommends. They are plan choices, pending the user's review.
+- **`exports_name`** in `src/sema/lookup.h` is not in the plan. The plan gives nearly the same condition at two places, `lookup_exported` and `error_unknown_module`; one function now answers both, so `m::name` is suggested only if the file may use it, a static left out.
+- **A local is not suggested in its own initializer.** The plan's rule suggests `count` for `int count = cuont;`, which would read a variable without a value. `add_near` marks as unfit a local whose initializer ends after the name. The same holds for a file-scope variable.
+- **The first audit round** found three kinds of wrong suggestion that the plan's rule, "a name the failed lookup finds", allows. Each fix narrows that rule at one place, which every caller reads:
+    - `xs.cap` suggested `_cap`, a name internal to std (spec 2.2). A leading `_` now has to be on both names, in `is_misspelling`, as a digit has to be the same. This also stops `_exit` for `exit`.
+    - `lines(3)` suggested the variable `line`, and `p.widht()` the field `width`. Whether the name is called now reaches the lookup (see the root fix below).
+    - `min` suggested `main`, which is now never suggested (`suggest_name`).
+    - A parameter that already has an argument was suggested, `f(1, .facotr = 2)`, so its fix gave another error. `name_arguments` now suggests only a parameter that no other argument is for. The plan expected such a note in `named_arguments`, `indent(2, .depht = 1)`; that line is gone from the table above and from the test, by the coordinator's decision, pending the user's review.
+- **The second audit round** found the same cause at `m::name`: `error::error("a")` suggested the type `Error`. `lookup_file_scope` told `lookup_exported` whether a type or a value is wanted, but not whether the name is called, so `m::lines(3)` still suggested a variable `line`.
+- **The third audit round** found the rest of that cause: `hash::hash(1)` suggested the trait `Hash`, which is no longer suggested where a type or a value is wanted. In `m::T::f`, `impl m::T`, `impl m::Tr for T` and a bound `T: m::Tr`, a function of `m` was still suggested.
+- **The root fix.** All three rounds found places where the suggestion does not know how the name is used. The coordinator listed the remaining cases to the user: a variable suggested for a called `m::lines(3)`, a function for a misspelled type or trait of a module, and a file-scope variable in its own initializer. The user's decision (2026-12-24): "Implement a fix for those, even if it is above budget." `NameUse`, moved to `src/program.h` and extended, now goes to every lookup that reports a missing name, in place of three separate flags. `can_stand` in `src/sema/lookup.cpp` judges a Cove or C name by it.
+- **The fourth audit round**, before the root fix was applied, found that a file-scope name hidden by a local was suggested: with a global `count`, `int count = cuont + 1;` became `int count = count + 1;`, without an error. `NameFinding::near` therefore keeps every similar local, also one that cannot stand in the place, and one that cannot hides the file-scope name. The variable whose declaration holds the name is such an entry too, which is the fix of the third case. The round also found a function-like macro suggested where it is not called, now refused, and that a method is suggested for a member that is read, which stays as a choice, since the name is right and the next error says to call it.
+- **The budget** of 170 code lines and 240 in all was lifted by the user for the root fix alone; the diff has 271 and 380. Without it, it had 174 and 243. `fixes.h` does not include `<string_view>` itself, and `reached_modules` stands after `printed_c_tag`, whose loop it takes over.
+- **A fix does not always remove its error**, as the plan's first architecture decision claims. The name it writes is one the failed lookup finds, so that error goes, but another may take its place where more than the kind of the name decides: a name the import list already holds, a variable where a constant is needed, a generic without its type arguments. `.agents/ssot/diagnostics.md` lists these cases under Known gaps.
+- **The audit of the root fix** found two places it missed. The note that an imported module declares a C name that is not visible ignored that the name is called, so a variable `abs` of a module was offered for `abs(-1)`; every name finding now has its `use`. And a function pointer was told by its written type alone, so `auto handler` got no suggestion; the checked type now tells, but for `m::name`, whose error comes first. A variable is also suggested in a `sizeof` in its own initializer, as in `malloc(sizeof(*node))`. The second round found that this made types suggested inside the operand, `sizeof(*nod)`; a type is now suggested only as the whole operand. The third and last round found that `Ndoe *node = nodes;` in a function body, which reads as a multiplication, gets `nodes` suggested for `node`. It is not fixed: it is none of the cases the user listed, and needs 8 to 20 more lines by the auditor's estimate. It is a known gap, for the user to decide.
+- **Three names** read `did you mean 'a' or 'b' or 'c'?`; the plan gives the text for one and two only.
+- **The token text is not filtered by kind**: a keyword or number that is near is refused by `fits`, so the filter would only add lines.
+- **The tests were written after the code**, from the plan's tables. Run on the start point's cove, all 31 that expect a suggestion fail.
+- **Two of the plan's expectations** needed another file content: `xs.psh(1)` is `(void)xs.psh(1)`, as `push`'s result must be used, and the four names near `abc` are enum constants, as Cove has one name per declaration.
+- **By hand in VS Code** was not done: no editor runs in this session. `test_vscode` parses the `fix` lines, and `test_index` applies every fix.
 
 ---
 
