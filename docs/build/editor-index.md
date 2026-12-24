@@ -350,10 +350,16 @@ importable|/usr/local/lib/cove/std/io.cove|std::io|0
 
 Then comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
 
-Last come the `worddoc` lines, three fields: `worddoc`, a key and one paragraph of the key's text, a line per paragraph, in order. Every key that a `word` or `keyword` line names has its text: each keyword, import line word, attribute and clang builtin that the compiler explains, each other prefixed attribute that a `word` line names, which shares one text about a compiler's own attributes, and each other builtin that a `word` line names, which shares one text too. A builtin's text, its own or the shared one, holds the paragraph that says only the C compiler knows it, before its `See:`. The text is Markdown, and its last paragraph starts with `See:` and names the specification's section, the C23 clause, or both:
+Last come the `worddoc` lines, three fields: `worddoc`, a key and one line of the key's text, in order, its empty lines included. Every key that a `word` or `keyword` line names has its text: each keyword, import line word, attribute and clang builtin that the compiler explains, each other prefixed attribute that a `word` line names, which shares one text about a compiler's own attributes, and each other builtin that a `word` line names, which shares one text too. A builtin's text, its own or the shared one, holds the paragraph that says only the C compiler knows it, before its `See:`. A text of its own, but for that of `[[unsequenced]]` and `[[reproducible]]`, also has an `Example:` section: that label, or `Example (not run):` where Cove's tests only compile the code, then directly below it a fenced `cove` block. The section comes before the `See:`, and before a builtin's paragraph about the C compiler. The text is Markdown, and its last paragraph starts with `See:` and names the specification's section, the C23 clause, or both:
 
 ```text
 worddoc|break|`break` ends the innermost `while`, `do`, `for` or `switch` that holds it, and control goes on after that statement.
+worddoc|break|
+worddoc|break|Leaving a block runs that block's pending `defer` statements, latest first. A deferred statement cannot hold a `break` that leaves it.
+worddoc|break|
+worddoc|break|Example:
+worddoc|break|```cove
+worddoc|break|import std::libc::assert;
 ```
 
 Each segment of an import path is a `namespace` name, pointing to the module the path up to it names when the program loads one: `std` in `import std::string;` points nowhere, as `std` is no module. So is the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), and a C name in an import's list points to its header, as `m::name` would. A label has a `decl` line and each `goto` a `use` line pointing to the label of that name in the same function.

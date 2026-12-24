@@ -580,7 +580,7 @@ A module that imports a C header documents the names it brings with a doc statem
 
 ### Examples and Markdown
 
-- **An example** has one of three forms. A reader copies it as it is, imports included. Its own declarations need no
+- **An example** has one of four forms. A reader copies it as it is, imports included. Its own declarations need no
   doc comments.
 
     | Form | Used for | What it holds |
@@ -588,6 +588,7 @@ A module that imports a C header documents the names it brings with a doc statem
     | Statements | the default | one paragraph of `import` lines, a blank line, then statements |
     | Program | an example that must declare something, such as a comparison function | imports, declarations and `int main() {`, on a line of its own; its `main` has no `return` |
     | Whole file | a module's or a trait's example | imports, then declarations, with any statements inside a function; no `main` |
+    | Test file | an example of `[[test]]` or `[[bench]]`, which stand only there | imports, then declarations and tests |
 
 - **`Example:`** labels an example that runs. **`Example (not run):`** labels one that would end or replace the
   process, wait for something outside the program, or need a network or a privilege. It is compiled only.
@@ -729,8 +730,9 @@ This section is for contributors to `std`, and to the `ext` libraries that
 In Cove's repository, `make test` checks the layout of every function, type, trait and module doc comment in `lib/`,
 from the compiler's index. It checks each example with `cove fmt --check`, compiles it as a module of one project, and
 runs it under AddressSanitizer and UBSan, in an empty directory that it must leave empty. A module's or a trait's
-example and one labelled `Example (not run):` are compiled only. Where node is installed, it also
-checks that every declaration of `lib/std` but a function of a trait impl has a doc comment. The API
+example and one labelled `Example (not run):` are compiled only. The examples that hover shows for keywords,
+attributes and builtins (`src/lex/words.h`) have the same forms and get the same checks. Where node is installed, it
+also checks that every declaration of `lib/std` but a function of a trait impl has a doc comment. The API
 reference's generator accepts the sections' items and fenced `Example:` blocks. It stops at any fault of the layouts,
 and at a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no
 language or one that does not close, or a `<`, `>` or `*` outside a code span and a fence. It also names each code
