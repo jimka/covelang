@@ -90,11 +90,14 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::heap",
     "std::libc::ctype",
     "std::list",
+    "std::map",
+    "std::map::group::portable",
     "std::mem",
     "std::os",
     "std::pool",
     "std::posix::poll",
     "std::posix::wait",
+    "std::set",
 )
 # The declarations that no example can show, each as `<module>::<heading>`, and why.
 NO_EXAMPLE: dict[str, str] = {
