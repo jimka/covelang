@@ -525,3 +525,99 @@ run.main()
 
 [^optimize]: In the trial's debug build, every chooser gave its body's bits on all 1,000 angles while the copy ran.
     clang marks `a * b + c` as fusable whatever the optimization level, and only fuses it when it optimizes.
+
+## Implementation Notes
+
+Implemented on `feature/math-runtime-fma`, started from `feature/finished-trait-answers` (cd2e84eb). The two branches
+under it change neither `lib/std/math.cove` nor the lines of `src/backend/emit_c.cpp` this plan touches; the line
+counts at the start point were the plan's base, 1,038 and 1,066 code lines, 2,797 and 1,664 in all.
+
+**User decisions (2026-12-24),** on the plan's two questions:
+
+1. Accepted: in an optimized x86-64 build whose flags leave AVX2 or FMA out, a sine kernel's last bits depend on the
+   processor, within the documented errors.
+2. The middle option, as the fastest: `Vec2d`'s own `sincos` and `sincos_fast` and `Quatd::from_axis_angle` go through
+   the FMA copy, and `Mat4d::rotation` calls `_sincos_d_body` inline. On a processor with AVX2 and FMA,
+   `Mat4d::rotation`'s last bits may then differ from `Vec2d`'s `sincos` for the same angle, within the stated error.
+
+Still pending the user's review: spec 7.18's change, std's `[[cpu]]` copies neither kept nor checked by the gain
+warning, and the rigid inverse's test limit raised from 1e-6 to 2e-6.
+
+**Size.** `lib/std/math.cove`: +35 code lines (1,073, budget +38), +193 in all (2,990, budget +180, 13 over: the doc
+comments of decision 2's two `_rotation_sincos` functions, which the conventions require, less the `Vec2d` impl's
+removed forms). `src/backend/emit_c.cpp`: +4 code lines (1,070, budget +4), +10 in all (1,674, budget +10). No other
+file under `src/` or `lib/` changes.
+
+**Deviations.**
+
+- Decision 2 replaces step 4.4. `Vec2d`'s impl keeps only `normalize_fast`, so its `sincos` and `sincos_fast` are
+  `T<2>`'s, which widen to `T<4>` and call `_sincos_d` and `_sincos_fast_d`, the choosers; `Quatd::from_axis_angle`
+  reaches them the same way. `T<4,4>`'s `rotation` takes its sine and cosine from a new static
+  `_rotation_sincos(T angle)` beside `_cot_half`, `T<2>`'s `sincos`, which `Mat4d` hides with
+  `_sincos_d_body((Vec2d){ angle }, (Vec2d){})`, as it hides `_cot_half`: the precedent of a form measured for one
+  element type hiding the generic function. `Mat4f::rotation` keeps `Vec2f`'s chooser.
+- Step 2: case 12 of `test_cpu_gain.sh` moves the fixture's `source/geo.cove` aside while it runs and puts it back
+  after. A project build compiles every module of `source/`, so `geo`'s own `[[cpu]]` functions would print their
+  three warnings, and the case is about std's copies alone.
+- Step 5: `runs_the_fma_copy` writes the plan's condition as `#if defined(__AVX2__) && defined(__FMA__)`, `false`,
+  then `#elif` on x86-64, `__OPTIMIZE__` and no `COVE_STD_NO_RUNTIME_SIMD`: the same truth table, in lines of at most
+  120 characters. The counts compare inline with `!=`, since a vector type does not satisfy `ops::Eq` for a generic
+  helper.
+- Step 7: `bench/compare/run.py` could not run on this machine: Zig, the `make bench-deps` builds of cglm and glm and
+  the clang 22 cove are missing. So `docs/performance/results.md` is unchanged, and its math rows stay those of
+  2026-12-20. The figures come from a scratch Cove project instead. It times the fourteen rows of the plan's addendum
+  in loops shaped as `bench/compare`'s, 1,024 items, with `std::bench` (median of 21 samples), release profile, core
+  7, under the exclusive bench lock. There were five alternating runs on the final code. "Base" is the start point's
+  `lib/` through `COVE_HOME` with the branch's compiler, whose one change keeps nothing std compiled before. Each
+  figure is the minimum of the five medians, in ns per 1,024 items (2026-12-24, Ryzen 9 7900, clang 20):
+
+    | Work | base | branch | base v3 | branch v3 | base no-rt | branch no-rt | default | v3 | no-rt |
+    | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+    | Vec4 sincos | 963 | 667 | 504 | 491 | 950 | 940 | −30.7 % | −2.7 % | −1.0 % |
+    | Vec4 sincos_fast | 872 | 577 | 399 | 403 | 860 | 861 | −33.9 % | +1.1 % | +0.1 % |
+    | Vec4d sincos | 3,054 | 1,873 | 1,581 | 1,547 | 3,074 | 2,989 | −38.7 % | −2.1 % | −2.8 % |
+    | Vec4d sincos_fast | 1,441 | 838 | 528 | 523 | 1,432 | 1,385 | −41.9 % | −1.0 % | −3.3 % |
+    | Rotation | 7,601 | 5,866 | 5,036 | 4,956 | 7,414 | 7,361 | −22.8 % | −1.6 % | −0.7 % |
+    | Rotation double | 10,426 | 10,263 | 9,364 | 9,457 | 10,227 | 10,320 | −1.6 % | +1.0 % | +0.9 % |
+    | Quat slerp | 10,722 | 10,009 | 8,808 | 8,804 | 10,797 | 11,009 | −6.7 % | −0.0 % | +2.0 % |
+    | Quatd slerp | 22,940 | 20,106 | 17,605 | 17,246 | 22,631 | 22,590 | −12.4 % | −2.0 % | −0.2 % |
+    | Quat from_axis_angle | 3,773 | 3,074 | 2,312 | 2,397 | 3,767 | 3,870 | −18.5 % | +3.7 % | +2.7 % |
+    | Quatd from_axis_angle | 8,685 | 8,160 | 7,270 | 7,481 | 8,656 | 8,861 | −6.0 % | +2.9 % | +2.4 % |
+    | Vec2 sincos (512 calls) | 1,503 | 1,065 | 855 | 872 | 1,500 | 1,523 | −29.2 % | +2.0 % | +1.5 % |
+    | Vec3 sincos (256 calls) | 1,215 | 865 | 615 | 626 | 1,229 | 1,228 | −28.8 % | +1.8 % | −0.1 % |
+    | Vec2d sincos (512 calls) | 3,873 | 3,623 | 3,129 | 3,127 | 3,820 | 3,864 | −6.4 % | −0.0 % | +1.1 % |
+    | Vec3d sincos (256 calls) | 3,027 | 1,945 | 1,677 | 1,701 | 3,019 | 3,115 | −35.8 % | +1.4 % | +3.2 % |
+
+    Every threshold of Verification 5 holds: at the default flags −31 to −42 % on the four `Vec4` rows (25 % asked),
+    −22.8 % on `Rotation` (15 %), −6.7 % and −12.4 % on the slerps (5 %), −1.6 % on `Rotation double` (under 5 %);
+    no x86-64-v3 or no-runtime-simd row moves more than 3.7 %. Decision 2's rows: `Vec2d sincos` −6.4 % and
+    `Quatd from_axis_angle` −6.0 % through the copy, `Rotation double` −1.6 %, inline as before. An earlier run of the
+    plan as written, with `Vec2d` inline, had `Vec2d sincos` at −0.2 % and `Quatd from_axis_angle` at −0.7 %.
+- The doc comments' `Cost:` lines keep their `make bench-compare` figures for `-O2` and AVX2 and add the copy's time
+  from this run; `docs/std/math.md`'s table takes all three columns from it, the first measured with
+  `COVE_STD_NO_RUNTIME_SIMD`, which runs the SSE2 code without the test.
+
+**Audit.** Round 1 found no BLOCKING finding. Its advisories fixed at the coordinator's request, before round 2:
+
+- A1: decision 2's routes had no test. `mat4d_rotation_inlines_the_kernel_and_vec2d_runs_the_chooser` compares, on
+  1,000 angles, column 0 of a rotation about z, exactly (cos, sin, 0, 0), with `_sincos_d_body`, and `Vec2d`'s
+  `sincos` with the chooser `_sincos_d`. Invariant: `Mat4d::rotation` reads only `Mat4d`'s `_rotation_sincos`, and
+  `Vec2d`'s `sincos` only `T<2>`'s, which widens to `_sincos_d`. The test failed with `Mat4d`'s form removed.
+- A2: the 8 % that `Mat4d::rotation` lost through the copy was the plan's two-lane copy; under decision 2 the route
+  would have been the four-lane chooser, which the plan measured at +10.8 % (9,806 → 10,868) and a run on this branch
+  with `Mat4d`'s form removed at +12.6 % (10,270 → 11,567, minimum of five, noisy). The documents and the ssot now say
+  about 11 %.
+- A6 and A7: `docs/build/compiling.md`'s two changed paragraphs are wrapped to 120 columns, and spec 7.18's sentence
+  on the standard library's copies ends the Gain warning item, so "It warns" keeps its subject.
+- A5, a shared is-std helper beside `module_graph.cpp`'s `STD_SEGMENT`, stays an advisory: it would change another
+  file under `src/`, whose budget is 0.
+
+Round 2, the final round, found one BLOCKING finding, present since round 1: `docs/std/math.md`'s overview and
+`math.cove`'s opening comment said every function is inline vector code, the whole-array loops apart, which the sine
+kernels' calls of their copy now contradict. Both now name the sine kernels' call on x86-64. Invariant: what the guide
+and the comment say about calls matches what the choosers lower to. With it, at the coordinator's request, three of
+its advisories: `docs/std/README.md` says the sine kernels use `[[cpu]]` in `math.cove`, not a leaf module; the ssot
+drops "`Vec2d`'s own `sincos`", which is `T<2>`'s, and wraps decision 41; and `Mat4d`'s `_rotation_sincos` costs the
+four-lane body, its high half zeros. `math.cove` is now 2,991 lines, 14 over the budget, the comment's added line
+included; its code lines stay 1,073.
+

@@ -990,6 +990,16 @@ std::string copy_prototypes(const Program &program, Instances &instances, const 
 }
 
 /**
+ * Whether `function`'s copies are kept for the gain warning: in a build that keeps them (Instances::cpu_copies), in the
+ * module's own file, and outside the standard library, whose markings are not the program's to change (spec 7.18).
+ */
+bool keeps_cpu_copies(const Decl &function, bool header_copy) {
+    const std::string &module = function.sym->module->name;
+
+    return active_instances().cpu_copies != nullptr && !header_copy && module != "std" && !module.starts_with("std::");
+}
+
+/**
  * The head of `function`'s copy for its set `set`, or for the build's flags when `set` is the set count: the set's
  * target, then `[[gnu::used]] [[gnu::retain]]`, which neither the C compiler nor the linker removes, where the gain
  * warning reads the copy (Instances::cpu_copies), then `attributes`, then the function's head with `specifiers` under
@@ -999,7 +1009,7 @@ std::string cpu_copy_head(const Decl &function, size_t set, std::string_view spe
                           bool header_copy) {
     bool listed = set < function.cpu_sets.size();
     std::string target = listed ? "[[" + cpu_set_text(function.cpu_sets[set]).target + "]] " : "";
-    std::string kept = active_instances().cpu_copies != nullptr && !header_copy ? "[[gnu::used]] [[gnu::retain]] " : "";
+    std::string kept = keeps_cpu_copies(function, header_copy) ? "[[gnu::used]] [[gnu::retain]] " : "";
 
     return target + kept + attributes + function_head(function, specifiers, cpu_copy_name(function, set, header_copy));
 }
@@ -1058,7 +1068,7 @@ void emit_cpu_function(CWriter &out, const Decl &function, std::string_view spec
     for (size_t set = 0; set <= function.cpu_sets.size(); set++) {
         bool listed = set < function.cpu_sets.size();
 
-        if (listed && instances.cpu_copies != nullptr && !header_copy) {
+        if (listed && keeps_cpu_copies(function, header_copy)) {
             instances.cpu_copies->push_back({.loc = find_attribute(function.group->attrs, "cpu")->loc,
                                             .function = function.name.name, .set = function.cpu_sets[set],
                                             .copy = cpu_copy_name(function, set, false),

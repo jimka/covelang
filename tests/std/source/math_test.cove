@@ -503,7 +503,8 @@ static double determinant_by_minors(Mat4d m) {
     Mat4f r = Mat4f::rotation(axis, 0.7f) * Mat4f::translation(t);
     Mat4f a = Mat4f::translation(t) * Mat4f::scaling((Vec3f){ 2, 3, 4 });
 
-    test::check(close_m4f(r.inverse_rigid(), r.inverse(), 1e-6f));
+    // 4 ulp of the translation column's elements, up to 6 in size; the sine's last bits move the two inverses apart.
+    test::check(close_m4f(r.inverse_rigid(), r.inverse(), 2e-6f));
     test::check(close_m4f(r.inverse_affine(), r.inverse(), 1e-6f));
     test::check(close_m4f(a.inverse_affine(), a.inverse(), 1e-6f));
 }
@@ -905,6 +906,76 @@ static bool float_kernels_within_their_error(Vec4f x) {
     }
 
     return true;
+}
+
+/**
+ * Whether the sine kernels run their AVX2 and FMA copy, whose fused multiply-adds give other last bits than their
+ * bodies: in an optimized x86-64 build whose flags leave AVX2 or FMA out, on a processor with both, unless the build
+ * defines `COVE_STD_NO_RUNTIME_SIMD`. At `-O0` the copy fuses nothing, so its bits are the body's.
+ */
+static bool runs_the_fma_copy() {
+#if defined(__AVX2__) && defined(__FMA__)
+    return false;    // the flags' form fuses as the copy does, and no copy is made
+#elif defined(__x86_64__) && defined(__OPTIMIZE__) && !defined(COVE_STD_NO_RUNTIME_SIMD)
+    return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+#else
+    return false;
+#endif
+}
+
+// Declared on every target, so that each build runs as many tests as tests/run.sh expects.
+[[test]] void the_sine_kernels_run_their_fma_copy_where_the_processor_has_it() {
+    const char *names[6] = {
+        "_sincos_f", "_sincos2_f", "_sincos_fast_f", "_sincos2_fast_f", "_sincos_d", "_sincos_fast_d",
+    };
+    size_t counts[6] = {};
+
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec4d x = random4d() * 10;
+        Vec4f f = to4f(x);
+        Vec4f s, Vec4f c = math::_sincos_f(f);
+        Vec4f bs, Vec4f bc = math::_sincos_f_body(f);
+        Vec2f s2, Vec2f c2 = math::_sincos2_f(f.xy);
+        Vec2f bs2, Vec2f bc2 = math::_sincos2_f_body(f.xy);
+        Vec4f fs, Vec4f fc = math::_sincos_fast_f(f);
+        Vec4f bfs, Vec4f bfc = math::_sincos_fast_f_body(f);
+        Vec2f fs2, Vec2f fc2 = math::_sincos2_fast_f(f.xy);
+        Vec2f bfs2, Vec2f bfc2 = math::_sincos2_fast_f_body(f.xy);
+        Vec4d ds, Vec4d dc = math::_sincos_d(x);
+        Vec4d bds, Vec4d bdc = math::_sincos_d_body(x.xy, x.zw);
+        Vec4d dfs, Vec4d dfc = math::_sincos_fast_d(x);
+        Vec4d bdfs, Vec4d bdfc = math::_sincos_fast_d_body(x.xy, x.zw);
+        counts[0] += s != bs || c != bc ? 1 : 0;
+        counts[1] += s2 != bs2 || c2 != bc2 ? 1 : 0;
+        counts[2] += fs != bfs || fc != bfc ? 1 : 0;
+        counts[3] += fs2 != bfs2 || fc2 != bfc2 ? 1 : 0;
+        counts[4] += ds != bds || dc != bdc ? 1 : 0;
+        counts[5] += dfs != bdfs || dfc != bdfc ? 1 : 0;
+    }
+
+    for (int i = 0; i < 6; i++) {
+        test::checkf((counts[i] > 0) == runs_the_fma_copy(), "%s: %zu of %d angles differ from the body; expected %s",
+                     names[i], counts[i], (int)RANDOM_CASES, runs_the_fma_copy() ? "some" : "none");
+    }
+}
+
+// std::math's decision 41: Mat4d::rotation computes the kernel's body inline, and Vec2d's sincos runs the chooser, so
+// the two give the same bits as those two forms on every angle, wherever the copy runs.
+[[test]] void mat4d_rotation_inlines_the_kernel_and_vec2d_runs_the_chooser() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        double angle = unit() * 10;
+        Mat4d m = Mat4d::rotation((Vec3d){ 0, 0, 1 }, angle);    // column 0 is exactly (cos, sin, 0, 0)
+        Vec4d bs, Vec4d bc = math::_sincos_d_body((Vec2d){ angle }, (Vec2d){});
+        Vec2d s, Vec2d c = ((Vec2d){ angle }).sincos();
+        Vec4d ds, Vec4d dc = math::_sincos_d((Vec4d){ angle, 0, 0, 0 });
+
+        if (m[0].x != bc.x || m[0].y != bs.x || s != ds.xy || c != dc.xy) {
+            test::checkf(false, "angle %a: rotation %a %a, body %a %a; Vec2d %a %a, chooser %a %a", angle, m[0].y,
+                         m[0].x, bs.x, bc.x, s.x, c.x, ds.x, dc.x);
+
+            return;
+        }
+    }
 }
 
 [[test]] void the_float_kernels_match_libm() {

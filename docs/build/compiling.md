@@ -5,11 +5,13 @@
 The standard library uses the widest code the build's C flags enable, chosen at compile time, and on x86-64
 `utf8::validate`, `utf8::count`, `Str::find`, `Str::rfind`, `Str::find_any`, `crc32::update`, `BitSet::count` and the
 [whole-array functions](../std/math.md#whole-arrays) of `std::math` ask the processor at run time for wider code where
-the flags leave the choice open. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has
-target files for x86-64 and AArch64 where they pay, with the same names ([spec
-2.7](../spec/2-modules.md#27-target-files)). In a target file, code that needs more than the architecture's baseline is
-under `#ifdef` on the macro its flag defines, and calls the portable code otherwise, except the kernels of those on
-x86-64, which every build compiles, each for the instructions it names, and which run only where the processor has them.
+the flags leave the choice open, and so do the sine and cosine of `std::math`, `Mat4d::rotation`'s aside. Its SIMD code
+is in small leaf modules: each passes on a `portable` submodule and has target files for x86-64 and AArch64 where they
+pay, with the same names ([spec 2.7](../spec/2-modules.md#27-target-files)). In a target file, code that needs more than
+the architecture's baseline is under `#ifdef` on the macro its flag defines, and calls the portable code otherwise,
+except the kernels of those on x86-64, which every build compiles, each for the instructions it names, and which run
+only where the processor has them. The sine kernels of `std::math` use `[[cpu]]` in `math.cove` instead ([spec
+7.18](../spec/7-18-copies-per-instruction-set.md)).
 
 | Target and flags | What std uses |
 | --- | --- |
@@ -23,6 +25,7 @@ x86-64, which every build compiles, each for the instructions it names, and whic
 | x86-64 without VPOPCNTDQ in the flags (the default, and the `-march=x86-64-vN` levels) | for [`BitSet::count`](../std/bitset.md), AVX-512's `vpopcntq` where the processor has it, else Harley–Seal over 32-byte vectors in AVX2 where the flags or the processor allow, else in SSE2; with `COVE_STD_NO_RUNTIME_SIMD`, Harley–Seal in the flags' width |
 | x86-64 with flags that enable AVX-512 VPOPCNTDQ (`-march=znver4`, `-march=icelake-server`, `-mavx512vpopcntdq`) | `vpopcntq` for `BitSet::count`, chosen by the flags |
 | x86-64, any flags | AVX2 for the [whole-array functions](../std/math.md#whole-arrays) of `std::math`, `translate_all` and `scale_all` aside, when the processor has it, 1.3 to 2 times as fast as in SSE2 over 1,024 elements (2026-12-20, Ryzen 9 7900) |
+| x86-64, any flags | AVX2 and FMA for the [sine and cosine](../std/math.md#sine-and-cosine) of `std::math`'s vectors and quaternions, `Mat4d::rotation`'s aside, when the processor has both: `Vec4f`'s `sincos` 1.4 times as fast as in SSE2, `Vec4d`'s 1.6 times and `Mat4f::rotation` 1.3 times (2026-12-24, Ryzen 9 7900) |
 | AArch64, any flags | Neon for the groups of std::map and std::set, 8 slots each, and for Keiser–Lemire's validator in `utf8::validate` |
 | AArch64 with `-march=armv8-a+crc`, or `-march=armv8.1-a` and later | the CRC32 instructions for `crc32::update` |
 | x86-64, any flags | SSE's `rsqrtss` for [`normalize_fast`](../std/math.md) |
@@ -53,11 +56,12 @@ vectors, which compile to SSE2 and Neon with any flags; on x86-64, the AVX2 kern
 take the place of their vectors when the processor has AVX2.
 
 A build that defines `COVE_STD_NO_RUNTIME_SIMD` asks the processor nothing: `utf8::validate`, `utf8::count`,
-`Str::find`, `rfind` and `find_any`, `crc32::update`, `BitSet::count` and `std::math`'s whole-array functions run the
-kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same code on every processor.
-At the default flags, which enable SSE2 only, that is no UTF-8 kernel, so `validate` decodes every block that is not all ASCII, about ten times as slowly on Cyrillic text,
-`utf8::count`, `Str::find`, `rfind` and `find_any` run their portable kernels, and the whole-array functions run in
-SSE2. Define it with `--cflag -DCOVE_STD_NO_RUNTIME_SIMD`, or in `cflags` under `[build]` or a profile:
+`Str::find`, `rfind` and `find_any`, `crc32::update`, `BitSet::count`, `std::math`'s whole-array functions and its sine
+and cosine run the kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same code
+on every processor. At the default flags, which enable SSE2 only, that is no UTF-8 kernel, so `validate` decodes every
+block that is not all ASCII, about ten times as slowly on Cyrillic text, `utf8::count`, `Str::find`, `rfind` and
+`find_any` run their portable kernels, and the whole-array functions run in SSE2, as do the sine and cosine. Define it
+with `--cflag -DCOVE_STD_NO_RUNTIME_SIMD`, or in `cflags` under `[build]` or a profile:
 
 ```toml
 [build]
@@ -74,7 +78,8 @@ A release build warns where a set's copy gains nothing over the flags' copy ([sp
 7.18](../spec/7-18-copies-per-instruction-set.md)). To read the copies, it keeps each one as a function of its own and
 runs the `llvm-objdump` of clang's LLVM installation over the program (Debian and Ubuntu: `llvm-20`). A stripped
 program, with `-s` in `ldflags`, gives a warning that Cove cannot tell, which `-Werror` makes an error, so strip the
-program after the build instead.
+program after the build instead. The standard library's copies are neither kept nor checked, since the program cannot
+change their markings.
 
 The macro also makes a small program smaller. Asking the processor needs the C compiler's runtime library, whose
 detection of Intel's and AMD's processors adds 5,270 bytes to an x86-64 release build (2026-12-20, clang 20 with GCC

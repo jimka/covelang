@@ -33,6 +33,11 @@ Plan `cpu-gain-warning`, not the user's, open to change:
 - A program without the flags' copy, or an `llvm-objdump` that cannot start or fails, gives one warning that Cove cannot tell, without a place; a set's copy the program lacks was not compiled and is not checked.
 - The check runs on every release build that links or reuses the program, as Cove's own warnings appear on every build, so `-Werror` keeps failing until the marking changes.
 
+Plan `math-runtime-fma` (2026-12-24), not the user's, open to change; the spec 7.18 change is pending the user's review:
+
+- The standard library's copies, of modules named `std` or `std::…`, are neither kept nor checked: a warning at a line of `lib/std` names no line the program can change, and keeping `std::math`'s sine kernels' copies added 6.5 KB to every release program that imports `std::math`. `keeps_cpu_copies` (`src/backend/emit_c.cpp`) answers for `cpu_copy_head`'s `[[gnu::used]] [[gnu::retain]]` and `emit_cpu_function`'s record; a `COVE_PATH` library's copies are still kept and checked, since they may be the developer's own.
+- std uses `[[cpu]]` for its sine kernels, in `math.cove`; its hand-written choices stay.
+
 ## Known gaps
 
 - A feature outside the 37, as `avx512fp16` or `avxvnni`, needs its run-time test checked against libgcc on a processor that has it before it joins the list.
