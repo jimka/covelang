@@ -389,6 +389,32 @@ export c "signal.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * pid_t child = unistd::fork();
+ * if (child == 0) {
+ *     unistd::pause();    // until a signal ends it
+ *     unistd::_exit(0);
+ * }
+ *
+ * if (child > 0) {    // never signal the -1 of a failed fork: it means every process
+ *     int alive = signal::kill(child, 0);
+ *     assert(alive == 0);    // 0 sends nothing, and only checks
+ *
+ *     int sent = signal::kill(child, SIGKILL);
+ *     assert(sent == 0);
+ *
+ *     int status = 0;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+ * }
+ * ```
+ *
  * See: POSIX `kill`.
  */
 [[doc(kill)]];
@@ -406,6 +432,29 @@ export c "signal.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * pid_t job = unistd::fork();
+ * if (job == 0) {
+ *     unistd::pause();    // a shell would start the job's programs here, all in one group
+ *     unistd::_exit(0);
+ * }
+ *
+ * if (job > 0 && unistd::setpgid(job, job) == 0) {    // a group of its own, whose ID is the job's
+ *     int sent = signal::killpg(job, SIGKILL);        // the job and every child it has in its group
+ *     assert(sent == 0);
+ *
+ *     int status = 0;
+ *     pid_t ended = wait::waitpid(job, &status, 0);
+ *     assert(ended == job && WIFSIGNALED(status));
+ * }
+ * ```
+ *
  * See: POSIX `killpg`.
  */
 [[doc(killpg)]];
@@ -421,6 +470,24 @@ export c "signal.h";
  * Cost:
  * Depends on the C library: it formats the line, which may allocate memory, and writes it to `stderr`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ *
+ * signal::sigset_t stop;
+ * signal::sigemptyset(&stop);
+ * signal::sigaddset(&stop, SIGTERM);
+ * signal::sigprocmask(SIG_BLOCK, &stop, nullptr);
+ * signal::kill(unistd::getpid(), SIGTERM);    // as an administrator would, from another process
+ *
+ * siginfo_t info = {};
+ * int taken = signal::sigwaitinfo(&stop, &info);
+ * assert(taken == SIGTERM && info.si_pid == unistd::getpid());
+ * signal::psiginfo(&info, "server stops");    // the line also names the sender
+ * ```
+ *
  * See: POSIX `psiginfo`.
  */
 [[doc(psiginfo)]];
@@ -434,6 +501,27 @@ export c "signal.h";
  *
  * Cost:
  * Depends on the C library: it formats the line and writes it to `stderr`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * pid_t child = unistd::fork();
+ * if (child == 0) {
+ *     signal::raise(SIGKILL);    // stands for a program that crashes
+ *     unistd::_exit(0);
+ * }
+ *
+ * int status = 0;
+ * pid_t ended = child > 0 ? wait::waitpid(child, &status, 0) : -1;
+ * if (ended > 0 && WIFSIGNALED(status)) {
+ *     assert(WTERMSIG(status) == SIGKILL);
+ *     signal::psignal(WTERMSIG(status), "the program ended by a signal");    // the signal in words, not a number
+ * }
+ * ```
  *
  * See: POSIX `psignal`.
  */
@@ -452,6 +540,39 @@ export c "signal.h";
  *
  * Cost:
  * A few system calls; how many depends on the C library.
+ *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static int got = 0;
+ *
+ * static void *work(void *) {
+ *     signal::sigset_t wake;
+ *     signal::sigemptyset(&wake);
+ *     signal::sigaddset(&wake, SIGUSR1);
+ *     signal::sigwait(&wake, &got);    // SIGUSR1 is blocked here too: a thread starts with its creator's mask
+ *
+ *     return nullptr;
+ * }
+ *
+ * int main() {
+ *     signal::sigset_t wake;
+ *     signal::sigemptyset(&wake);
+ *     signal::sigaddset(&wake, SIGUSR1);
+ *     signal::pthread_sigmask(SIG_BLOCK, &wake, nullptr);
+ *
+ *     pthread_t worker;
+ *     if (pthread_create(&worker, nullptr, work, nullptr) == 0) {
+ *         int failed = signal::pthread_kill(worker, SIGUSR1);    // that thread, where kill lets any of them take it
+ *         assert(failed == 0);
+ *         pthread_join(worker, nullptr);
+ *         assert(got == SIGUSR1);
+ *     }
+ * }
+ * ```
  *
  * See: POSIX `pthread_kill`.
  */
@@ -473,6 +594,29 @@ export c "signal.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t stop;
+ * signal::sigset_t usual;
+ * signal::sigemptyset(&stop);
+ * signal::sigaddset(&stop, SIGTERM);
+ *
+ * int failed = signal::pthread_sigmask(SIG_BLOCK, &stop, &usual);    // in a worker: leave SIGTERM to another thread
+ * assert(failed == 0);
+ *
+ * signal::sigset_t now;
+ * failed = signal::pthread_sigmask(SIG_BLOCK, nullptr, &now);    // only reads
+ * assert(failed == 0 && signal::sigismember(&now, SIGTERM) == 1);
+ *
+ * failed = signal::pthread_sigmask(-1, &usual, nullptr);
+ * assert(failed == EINVAL);    // the error number itself, not -1
+ * signal::pthread_sigmask(SIG_SETMASK, &usual, nullptr);
+ * ```
+ *
  * See: POSIX `pthread_sigmask`.
  */
 [[doc(pthread_sigmask)]];
@@ -488,6 +632,25 @@ export c "signal.h";
  *
  * Cost:
  * A few system calls; how many depends on the C library.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t reloads = 0;
+ *
+ * static void on_hup(int) {
+ *     reloads++;
+ * }
+ *
+ * int main() {
+ *     signal::signal(SIGHUP, on_hup);
+ *
+ *     int failed = signal::raise(SIGHUP);     // tries the handler, without another process to signal this one
+ *     assert(failed == 0 && reloads == 1);    // the handler has returned by now
+ * }
+ * ```
  *
  * See: C23 7.14.2.1; POSIX `raise`.
  */
@@ -510,6 +673,37 @@ export c "signal.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t reloads = 0;
+ *
+ * static void on_hup(int) {
+ *     reloads++;
+ * }
+ *
+ * int main() {
+ *     struct sigaction action = {};
+ *     action.sa_handler = on_hup;
+ *     action.sa_flags = SA_RESTART;    // calls that the signal interrupts go on
+ *     signal::sigemptyset(&action.sa_mask);
+ *     signal::sigaddset(&action.sa_mask, SIGTERM);    // blocked, too, while the handler runs
+ *
+ *     struct sigaction before = {};
+ *     int set = signal::sigaction(SIGHUP, &action, &before);
+ *     assert(set == 0);
+ *
+ *     signal::raise(SIGHUP);
+ *     signal::raise(SIGHUP);
+ *     assert(reloads == 2);    // the handler stays, as no flag asks to reset it
+ *
+ *     set = signal::sigaction(SIGHUP, &before, nullptr);    // as it was
+ *     assert(set == 0);
+ * }
+ * ```
+ *
  * See: POSIX `sigaction`.
  */
 [[doc(sigaction)]];
@@ -526,6 +720,22 @@ export c "signal.h";
  *
  * Cost:
  * No system call: it changes the set in memory.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t stop;
+ * signal::sigemptyset(&stop);    // first of all: a new set holds anything
+ * signal::sigaddset(&stop, SIGINT);
+ * signal::sigaddset(&stop, SIGTERM);
+ * assert(signal::sigismember(&stop, SIGINT) == 1 && signal::sigismember(&stop, SIGTERM) == 1);
+ *
+ * int added = signal::sigaddset(&stop, 0);
+ * assert(added == -1 && errno == EINVAL);    // no signal has the number 0
+ * ```
  *
  * See: POSIX `sigaddset`.
  */
@@ -546,6 +756,40 @@ export c "signal.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t on_stack = 0;
+ *
+ * static void on_fault(int) {
+ *     signal::stack_t now = {};
+ *     signal::sigaltstack(nullptr, &now);
+ *     on_stack = (now.ss_flags & SS_ONSTACK) != 0;
+ * }
+ *
+ * int main() {
+ *     signal::stack_t spare = { .ss_size = 64 * 1024 };
+ *     signal::stack_t before = {};
+ *     spare.ss_sp = stdlib::malloc(spare.ss_size);
+ *     assert(spare.ss_sp != nullptr);
+ *     int set = signal::sigaltstack(&spare, &before);
+ *     assert(set == 0);
+ *
+ *     struct sigaction action = {};
+ *     action.sa_handler = on_fault;
+ *     action.sa_flags = SA_ONSTACK;    // for SIGSEGV, so that the handler runs even after a stack overflow
+ *     signal::sigaction(SIGUSR1, &action, nullptr);
+ *     signal::raise(SIGUSR1);    // stands for the fault
+ *     assert(on_stack == 1);
+ *
+ *     signal::sigaltstack(&before, nullptr);    // before the memory goes
+ *     stdlib::free(spare.ss_sp);
+ * }
+ * ```
+ *
  * See: POSIX `sigaltstack`.
  */
 [[doc(sigaltstack)]];
@@ -563,6 +807,20 @@ export c "signal.h";
  * Cost:
  * No system call: it changes the set in memory.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t all_but_stop;
+ * signal::sigfillset(&all_but_stop);
+ * int removed = signal::sigdelset(&all_but_stop, SIGTERM);    // a mask that lets one signal through
+ * assert(removed == 0);
+ *
+ * assert(signal::sigismember(&all_but_stop, SIGTERM) == 0);
+ * assert(signal::sigismember(&all_but_stop, SIGHUP) == 1);
+ * ```
+ *
  * See: POSIX `sigdelset`.
  */
 [[doc(sigdelset)]];
@@ -579,6 +837,21 @@ export c "signal.h";
  * Cost:
  * No system call: it changes the set in memory.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t none;    // what it holds now means nothing
+ * int emptied = signal::sigemptyset(&none);
+ * assert(emptied == 0 && signal::sigismember(&none, SIGINT) == 0);
+ *
+ * signal::sigset_t before;
+ * int set = signal::sigprocmask(SIG_SETMASK, &none, &before);    // an empty mask blocks no signal
+ * assert(set == 0);
+ * signal::sigprocmask(SIG_SETMASK, &before, nullptr);
+ * ```
+ *
  * See: POSIX `sigemptyset`.
  */
 [[doc(sigemptyset)]];
@@ -594,6 +867,22 @@ export c "signal.h";
  *
  * Cost:
  * No system call: it changes the set in memory.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t all;
+ * signal::sigset_t before;
+ * int filled = signal::sigfillset(&all);
+ * assert(filled == 0 && signal::sigismember(&all, SIGTERM) == 1);
+ *
+ * signal::sigprocmask(SIG_SETMASK, &all, &before);
+ * // work that no handler may interrupt goes here
+ * int restored = signal::sigprocmask(SIG_SETMASK, &before, nullptr);
+ * assert(restored == 0);
+ * ```
  *
  * See: POSIX `sigfillset`.
  */
@@ -613,6 +902,21 @@ export c "signal.h";
  * Cost:
  * No system call: it reads the set in memory.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t blocked;
+ * int read = signal::sigprocmask(SIG_BLOCK, nullptr, &blocked);    // changes nothing, and reads the mask
+ * assert(read == 0);
+ *
+ * int member = signal::sigismember(&blocked, SIGINT);
+ * assert(member == 0 || member == 1);
+ * io::puts(member == 1 ? "Ctrl+C is blocked" : "Ctrl+C gets through");
+ * ```
+ *
  * See: POSIX `sigismember`.
  */
 [[doc(sigismember)]];
@@ -630,6 +934,30 @@ export c "signal.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t interrupts = 0;
+ *
+ * static void on_int(int) {
+ *     interrupts++;
+ * }
+ *
+ * int main() {
+ *     signal::sig_t before = signal::signal(SIGINT, on_int);
+ *     assert(before != SIG_ERR);
+ *
+ *     signal::raise(SIGINT);
+ *     signal::raise(SIGINT);    // under Cove's default flags the handler is still there
+ *     assert(interrupts == 2);
+ *
+ *     signal::sig_t mine = signal::signal(SIGINT, before);
+ *     assert(mine == on_int);    // the action that the call replaced
+ * }
+ * ```
  *
  * POSIX leaves it to the C library whether a handler stays installed after a delivery, and whether interrupted calls
  * restart. Under Cove's default flags, glibc keeps the handler and blocks the signal while it runs. It also restarts
@@ -655,6 +983,26 @@ export c "signal.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t stop;
+ * signal::sigemptyset(&stop);
+ * signal::sigaddset(&stop, SIGTERM);
+ * signal::sigprocmask(SIG_BLOCK, &stop, nullptr);
+ * signal::raise(SIGTERM);    // arrives in the middle of the work
+ *
+ * signal::sigset_t waiting;
+ * int read = signal::sigpending(&waiting);    // between two steps: was the program asked to stop?
+ * assert(read == 0 && signal::sigismember(&waiting, SIGTERM) == 1);
+ *
+ * int taken = 0;
+ * signal::sigwait(&stop, &taken);    // sigpending left it pending; this takes it
+ * assert(taken == SIGTERM);
+ * ```
+ *
  * See: POSIX `sigpending`.
  */
 [[doc(sigpending)]];
@@ -674,6 +1022,33 @@ export c "signal.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t stopping = 0;
+ *
+ * static void on_term(int) {
+ *     stopping = 1;
+ * }
+ *
+ * int main() {
+ *     signal::sigset_t stop;
+ *     signal::sigset_t usual;
+ *     signal::sigemptyset(&stop);
+ *     signal::sigaddset(&stop, SIGTERM);
+ *     signal::signal(SIGTERM, on_term);
+ *
+ *     signal::sigprocmask(SIG_BLOCK, &stop, &usual);
+ *     signal::raise(SIGTERM);    // arrives while a file is half written
+ *     assert(stopping == 0);     // and waits
+ *
+ *     signal::sigprocmask(SIG_SETMASK, &usual, nullptr);    // the file is whole: the handler may run
+ *     assert(stopping == 1);
+ * }
+ * ```
  *
  * See: POSIX `sigprocmask`.
  */
@@ -695,6 +1070,30 @@ export c "signal.h";
  * Cost:
  * A few system calls; how many depends on the C library.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ *
+ * signal::sigset_t jobs;
+ * signal::sigemptyset(&jobs);
+ * signal::sigaddset(&jobs, SIGRTMIN);
+ * signal::sigprocmask(SIG_BLOCK, &jobs, nullptr);
+ *
+ * union sigval first = { .sival_int = 7 };
+ * union sigval second = { .sival_int = 8 };
+ * int sent = signal::sigqueue(unistd::getpid(), SIGRTMIN, first);    // to this process, as another one would
+ * sent += signal::sigqueue(unistd::getpid(), SIGRTMIN, second);
+ * assert(sent == 0);
+ *
+ * for (int job = 7; job <= 8; job++) {    // both arrive, each with its value
+ *     siginfo_t info = {};
+ *     int taken = signal::sigwaitinfo(&jobs, &info);
+ *     assert(taken == SIGRTMIN && info.si_code == SI_QUEUE && info.si_value.sival_int == job);
+ * }
+ * ```
+ *
  * See: POSIX `sigqueue`.
  */
 [[doc(sigqueue)]];
@@ -712,6 +1111,38 @@ export c "signal.h";
  *
  * Cost:
  * One system call, which waits until a signal arrives.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t stopping = 0;
+ *
+ * static void on_term(int) {
+ *     stopping = 1;
+ * }
+ *
+ * int main() {
+ *     signal::sigset_t stop;
+ *     signal::sigset_t usual;
+ *     signal::sigemptyset(&stop);
+ *     signal::sigaddset(&stop, SIGTERM);
+ *     signal::signal(SIGTERM, on_term);
+ *     signal::sigprocmask(SIG_BLOCK, &stop, &usual);
+ *     signal::sigdelset(&usual, SIGTERM);
+ *
+ *     signal::raise(SIGTERM);    // comes before the wait, where pause would miss it
+ *
+ *     while (stopping == 0) {
+ *         int waited = signal::sigsuspend(&usual);    // unblocks SIGTERM only while it waits
+ *         assert(waited == -1 && errno == EINTR);
+ *     }
+ *
+ *     assert(stopping == 1);
+ * }
+ * ```
  *
  * See: POSIX `sigsuspend`.
  */
@@ -732,6 +1163,26 @@ export c "signal.h";
  * Cost:
  * One system call, which waits until a signal arrives or the time runs out.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t stop;
+ * signal::sigemptyset(&stop);
+ * signal::sigaddset(&stop, SIGTERM);
+ * signal::sigprocmask(SIG_BLOCK, &stop, nullptr);
+ *
+ * struct timespec tick = { .tv_nsec = 1'000'000 };    // 1 ms
+ * int taken = signal::sigtimedwait(&stop, nullptr, &tick);
+ * assert(taken == -1 && errno == EAGAIN);    // no signal: time for the regular work
+ *
+ * signal::raise(SIGTERM);
+ * taken = signal::sigtimedwait(&stop, nullptr, &tick);
+ * assert(taken == SIGTERM);
+ * ```
+ *
  * See: POSIX `sigtimedwait`.
  */
 [[doc(sigtimedwait)]];
@@ -749,6 +1200,23 @@ export c "signal.h";
  *
  * Cost:
  * One system call, which waits until a signal arrives.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t control;
+ * signal::sigemptyset(&control);
+ * signal::sigaddset(&control, SIGHUP);
+ * signal::sigaddset(&control, SIGTERM);
+ * signal::sigprocmask(SIG_BLOCK, &control, nullptr);    // before the first one can arrive
+ * signal::raise(SIGTERM);                               // as from another process
+ *
+ * int got = 0;
+ * int failed = signal::sigwait(&control, &got);    // ordinary code goes on here, not a handler
+ * assert(failed == 0 && got == SIGTERM);
+ * ```
  *
  * See: POSIX `sigwait`.
  */
@@ -768,6 +1236,36 @@ export c "signal.h";
  * Cost:
  * One system call, which waits until a signal arrives.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * signal::sigset_t ended;
+ * signal::sigset_t usual;
+ * signal::sigemptyset(&ended);
+ * signal::sigaddset(&ended, SIGCHLD);
+ * signal::sigprocmask(SIG_BLOCK, &ended, &usual);
+ * signal::signal(SIGCHLD, SIG_DFL);    // an ignored SIGCHLD, which a program may inherit, never arrives
+ *
+ * pid_t child = unistd::fork();
+ * if (child == 0) {
+ *     unistd::_exit(3);
+ * }
+ *
+ * if (child > 0) {
+ *     siginfo_t info = {};
+ *     int taken = signal::sigwaitinfo(&ended, &info);
+ *     assert(taken == SIGCHLD);
+ *     assert(info.si_pid == child && info.si_status == 3);    // which child, and how it ended
+ *     wait::waitpid(child, nullptr, 0);
+ * }
+ *
+ * signal::sigprocmask(SIG_SETMASK, &usual, nullptr);
+ * ```
+ *
  * See: POSIX `sigwaitinfo`.
  */
 [[doc(sigwaitinfo)]];
@@ -784,6 +1282,24 @@ export c "signal.h";
  *
  * Cost:
  * A few system calls; how many depends on the C library.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t alerts = 0;
+ *
+ * static void on_usr1(int) {
+ *     alerts++;
+ * }
+ *
+ * int main() {
+ *     signal::ssignal(SIGUSR1, on_usr1);        // the pair of System V, in old code
+ *     int failed = signal::gsignal(SIGUSR1);    // the same as raise(SIGUSR1)
+ *     assert(failed == 0 && alerts == 1);
+ * }
+ * ```
  *
  * See: Linux `gsignal(3)`.
  */
@@ -802,6 +1318,26 @@ export c "signal.h";
  *
  * Cost:
  * A few system calls; how many depends on the C library.
+ *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t jobs;
+ * signal::sigemptyset(&jobs);
+ * signal::sigaddset(&jobs, SIGRTMIN);
+ * signal::pthread_sigmask(SIG_BLOCK, &jobs, nullptr);
+ *
+ * union sigval job = { .sival_int = 7 };
+ * int failed = signal::pthread_sigqueue(pthread_self(), SIGRTMIN, job);    // or a worker, by its pthread_t
+ * assert(failed == 0);
+ *
+ * siginfo_t info = {};
+ * int taken = signal::sigwaitinfo(&jobs, &info);
+ * assert(taken == SIGRTMIN && info.si_value.sival_int == 7);    // pthread_kill sends no value
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -824,6 +1360,26 @@ export c "signal.h";
  * Cost:
  * No system call: it changes the set in memory.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t wanted;
+ * signal::sigset_t waiting;
+ * signal::sigemptyset(&wanted);
+ * signal::sigaddset(&wanted, SIGHUP);
+ * signal::sigaddset(&wanted, SIGTERM);
+ * signal::sigemptyset(&waiting);    // stands for what sigpending gives
+ * signal::sigaddset(&waiting, SIGTERM);
+ * signal::sigaddset(&waiting, SIGUSR1);
+ *
+ * signal::sigset_t both;
+ * int made = signal::sigandset(&both, &wanted, &waiting);
+ * assert(made == 0 && signal::sigismember(&both, SIGTERM) == 1);
+ * assert(signal::sigismember(&both, SIGHUP) == 0 && signal::sigismember(&both, SIGUSR1) == 0);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -845,6 +1401,20 @@ export c "signal.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * int usual = signal::sigblock(sigmask(SIGINT) | sigmask(SIGTERM));    // adds two signals to the mask
+ * int now = signal::siggetmask();
+ * assert((now & sigmask(SIGINT)) != 0 && (now & sigmask(SIGTERM)) != 0);
+ *
+ * // work that these two may not interrupt goes here
+ *
+ * signal::sigsetmask(usual);
+ * ```
+ *
  * See: Linux `sigvec(3)`.
  */
 [[doc(sigblock)]];
@@ -858,6 +1428,19 @@ export c "signal.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * int before = signal::siggetmask();
+ * signal::sigblock(sigmask(SIGHUP));
+ * int now = signal::siggetmask();
+ * assert(now == (before | sigmask(SIGHUP)));    // one bit more
+ *
+ * signal::sigsetmask(before);
+ * ```
  *
  * See: Linux `sigvec(3)`.
  */
@@ -875,6 +1458,29 @@ export c "signal.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t stopping = 0;
+ *
+ * static void on_term(int) {
+ *     stopping = 1;
+ * }
+ *
+ * int main() {
+ *     signal::signal(SIGTERM, on_term);
+ *
+ *     int held = signal::sighold(SIGTERM);    // one signal by its number, with no set to build
+ *     signal::raise(SIGTERM);
+ *     assert(held == 0 && stopping == 0);
+ *
+ *     signal::sigrelse(SIGTERM);
+ *     assert(stopping == 1);
+ * }
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
  * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
@@ -895,6 +1501,25 @@ export c "signal.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ *
+ * int set = signal::sigignore(SIGPIPE);
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * assert(set == 0 && made == 0);
+ *
+ * unistd::close(ends[0]);    // nobody reads the pipe any more
+ * ssize_t sent = unistd::write(ends[1], "x", 1);
+ * assert(sent == -1 && errno == EPIPE);    // an error to handle, where SIGPIPE would end the process
+ *
+ * unistd::close(ends[1]);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
  * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
@@ -919,6 +1544,27 @@ export c "signal.h";
  * Cost:
  * Two system calls in glibc: one reads the signal's action, the other sets it.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static void on_int(int) {
+ *     // nothing to do: that a waiting read fails with EINTR is all that is wanted
+ * }
+ *
+ * int main() {
+ *     signal::signal(SIGINT, on_int);
+ *     int set = signal::siginterrupt(SIGINT, 1);
+ *     assert(set == 0);
+ *
+ *     struct sigaction now = {};
+ *     int read = signal::sigaction(SIGINT, nullptr, &now);
+ *     assert(read == 0 && now.sa_handler == on_int);
+ *     assert((now.sa_flags & SA_RESTART) == 0);    // calls no longer restart after the handler
+ * }
+ * ```
+ *
  * See: Linux `siginterrupt(3)`.
  */
 [[doc(siginterrupt)]];
@@ -934,6 +1580,19 @@ export c "signal.h";
  *
  * Cost:
  * No system call: it reads the set in memory.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t blocked;
+ * signal::sigemptyset(&blocked);    // stands for the mask that sigprocmask gives
+ * assert(signal::sigisemptyset(&blocked) == 1);
+ *
+ * signal::sigaddset(&blocked, SIGTERM);
+ * assert(signal::sigisemptyset(&blocked) == 0);    // one question for every signal at once
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -955,6 +1614,16 @@ export c "signal.h";
  * Cost:
  * No call: a few operations, which the C compiler inlines.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * int stop = sigmask(SIGINT) | sigmask(SIGTERM);    // what sigblock and sigsetmask take
+ * assert((stop & sigmask(SIGTERM)) != 0);
+ * assert((stop & sigmask(SIGHUP)) == 0);
+ * ```
+ *
  * See: Linux `sigvec(3)`.
  */
 [[doc(sigmask)]];
@@ -972,6 +1641,25 @@ export c "signal.h";
  *
  * Cost:
  * No system call: it changes the set in memory.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t blocked;
+ * signal::sigemptyset(&blocked);    // stands for the mask that a caller chose
+ * signal::sigaddset(&blocked, SIGHUP);
+ *
+ * signal::sigset_t stop;
+ * signal::sigemptyset(&stop);
+ * signal::sigaddset(&stop, SIGINT);
+ * signal::sigaddset(&stop, SIGTERM);
+ *
+ * int made = signal::sigorset(&blocked, &blocked, &stop);    // the result may take the place of either
+ * assert(made == 0);
+ * assert(signal::sigismember(&blocked, SIGHUP) == 1 && signal::sigismember(&blocked, SIGTERM) == 1);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -994,6 +1682,29 @@ export c "signal.h";
  * Cost:
  * A few system calls, then a wait until a signal arrives; how many calls depends on the C library.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t stopping = 0;
+ *
+ * static void on_term(int) {
+ *     stopping = 1;
+ * }
+ *
+ * int main() {
+ *     signal::signal(SIGTERM, on_term);
+ *     signal::sighold(SIGTERM);
+ *     signal::raise(SIGTERM);    // arrives before the wait, and is held
+ *     assert(stopping == 0);
+ *
+ *     int waited = signal::sigpause(SIGTERM);    // the signal itself, where sigsuspend takes a mask
+ *     assert(waited == -1 && errno == EINTR && stopping == 1);
+ * }
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
  * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
  *
@@ -1013,6 +1724,24 @@ export c "signal.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sighold(SIGHUP);
+ * signal::sighold(SIGTERM);
+ * // work that neither may interrupt goes here
+ *
+ * int released = signal::sigrelse(SIGTERM);    // one of the two: SIGHUP stays blocked
+ * signal::sigset_t now;
+ * signal::sigprocmask(SIG_BLOCK, nullptr, &now);
+ * assert(released == 0);
+ * assert(signal::sigismember(&now, SIGTERM) == 0 && signal::sigismember(&now, SIGHUP) == 1);
+ *
+ * signal::sigrelse(SIGHUP);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
  * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
@@ -1034,6 +1763,17 @@ export c "signal.h";
  * Cost:
  * No system call: glibc's function fails at once.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::posix::signal;
+ *
+ * struct sigcontext context = {};
+ * int returned = signal::sigreturn(&context);    // leave a handler with return, or with siglongjmp
+ * assert(returned == -1 && errno == ENOSYS);
+ * ```
+ *
  * See: Linux `sigreturn(2)`.
  */
 [[doc(sigreturn)]];
@@ -1053,6 +1793,32 @@ export c "signal.h";
  *
  * Cost:
  * A few system calls, which change the action and the signal mask; how many depends on the C library.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t reloads = 0;
+ *
+ * static void on_hup(int) {
+ *     reloads++;
+ * }
+ *
+ * int main() {
+ *     signal::sigset(SIGHUP, on_hup);
+ *     signal::raise(SIGHUP);
+ *     signal::raise(SIGHUP);
+ *     assert(reloads == 2);    // the handler stays
+ *
+ *     signal::sigset(SIGHUP, SIG_HOLD);    // the same call also blocks
+ *     signal::raise(SIGHUP);
+ *     assert(reloads == 2);
+ *
+ *     signal::sig_t before = signal::sigset(SIGHUP, on_hup);    // and unblocks
+ *     assert(before == SIG_HOLD && reloads == 3);
+ * }
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
  * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
@@ -1075,6 +1841,20 @@ export c "signal.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * int before = signal::sigsetmask(sigmask(SIGHUP));    // the whole mask, where sigblock adds to it
+ * int now = signal::siggetmask();
+ * assert(now == sigmask(SIGHUP));
+ *
+ * signal::sigsetmask(before);
+ * now = signal::siggetmask();
+ * assert(now == before);
+ * ```
+ *
  * See: Linux `sigvec(3)`.
  */
 [[doc(sigsetmask)]];
@@ -1092,6 +1872,17 @@ export c "signal.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * struct sigstack now = {};
+ * int read = signal::sigstack(nullptr, &now);    // sigaltstack is the one to set it with: it takes the size too
+ * assert(read == 0);
+ * assert(now.ss_onstack == 0);    // this code runs on the normal stack
+ * ```
  *
  * See: Linux `sigaltstack(2)`.
  */
@@ -1111,6 +1902,23 @@ export c "signal.h";
  * Cost:
  * One system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static void on_usr1(int) {
+ * }
+ *
+ * int main() {
+ *     signal::sig_t before = signal::ssignal(SIGUSR1, on_usr1);    // the same as signal(SIGUSR1, on_usr1)
+ *     assert(before != SIG_ERR);
+ *
+ *     signal::sig_t mine = signal::ssignal(SIGUSR1, SIG_IGN);
+ *     assert(mine == on_usr1);
+ * }
+ * ```
+ *
  * See: Linux `gsignal(3)`.
  */
 [[doc(ssignal)]];
@@ -1129,6 +1937,28 @@ export c "signal.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t interrupts = 0;
+ *
+ * static void on_int(int) {
+ *     interrupts++;
+ * }
+ *
+ * int main() {
+ *     signal::sysv_signal(SIGINT, on_int);
+ *     signal::raise(SIGINT);
+ *     assert(interrupts == 1);
+ *
+ *     struct sigaction now = {};
+ *     signal::sigaction(SIGINT, nullptr, &now);
+ *     assert(now.sa_handler == SIG_DFL);    // used up: a second Ctrl+C ends the program
+ * }
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -1151,6 +1981,26 @@ export c "signal.h";
  *
  * Cost:
  * One system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ *
+ * signal::sigset_t wake;
+ * signal::sigemptyset(&wake);
+ * signal::sigaddset(&wake, SIGUSR1);
+ * signal::pthread_sigmask(SIG_BLOCK, &wake, nullptr);
+ *
+ * pid_t thread = unistd::gettid();    // a number, as a debugger or /proc shows it, not a pthread_t
+ * int sent = signal::tgkill(unistd::getpid(), thread, SIGUSR1);
+ * assert(sent == 0);
+ *
+ * int got = 0;
+ * signal::sigwait(&wake, &got);
+ * assert(got == SIGUSR1);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
