@@ -14,6 +14,8 @@ From the editor-accuracy-debugger plan (2026-12-01), not the user's: the debugge
 
 From the editor-accuracy plan (2026-12-01), not the user's: a status bar item of the active document's index, `$(history) Cove: earlier index` while a check keeps an earlier one, naming the body that does not parse or saying that the check stopped before name resolution, `$(warning) Cove: incomplete index` when the build has no earlier one, and `$(circle-slash) Cove: not in any build` for a file under `source/` that no build loads, each opening the Problems view; each file shows every build's diagnostics, each once (editor-index.md).
 
+From the diagnostic-fixes plan (2026-12-24), not the user's: one provider, `fixes.js`, offers every fix cove prints ([Diagnostics](diagnostics.md)), with no code per message, preferred when it is its diagnostic's only one, and only while the document is the text the check read; of a diagnostic both builds report, the last check's is shown, whose fixes are the newest.
+
 ## Known gaps
 
 - Editor support: a name has no colour before the first check of its file and on lines changed since the last, as the grammar colours no name it cannot tell without resolution; a library with neither `source/main.cove` nor a test file gets no diagnostics, only cove's message at its first check, and diagnostics of a file outside the workspace stay until the next check of their target; CodeLLDB keeps C names in the call stack, as LLDB has no hook that renames a frame; the printers know std's layouts as they are, and `test_vscode.sh` notices a change of layout only where gdb or LLDB is installed; the problem matcher resolves relative paths against the workspace folder, so a project in a subfolder needs its own `fileLocation`.
