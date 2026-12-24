@@ -213,7 +213,8 @@ const SemType *Checker::check_typeof(Expr *expr) {
 const SemType *Checker::compute_type(Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return expr->name.expansion_locals.empty() ? used_name_type(expr) : expansion_type(expr);
+        return expr->name.expansion_locals.empty() || expr->name.c_decl->function_like ? used_name_type(expr)
+                                                                                       : expansion_type(expr);
     case ExprKind::IntLiteral:
         return integer_literal_type(expr->text);
     case ExprKind::FloatLiteral:
@@ -2257,7 +2258,7 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
 
     convert_value(expr->lhs, slice, expr->lhs->loc);  // an array; a slice is one already
 
-    if (array && expr->lhs->converted_from == nullptr) {
+    if (array && strip_parens(expr->lhs)->converted_from == nullptr) {
         return _types.unknown();  // refused, with convert_value's error and note
     }
 
@@ -2851,6 +2852,16 @@ const SemType *Checker::cast_type(Expr *expr) {
 
     const SemType *operand = check_expr(expr->lhs);
     const SemType *type = lower_type(expr->type);
+
+    // `(T)MACRO` where the macro gives the braces is C's compound literal, printed as written (spec 2.4).
+    const MacroAnswer *braces = expr->kind == ExprKind::Cast ? initializer_answer(expr->lhs, type) : nullptr;
+
+    if (braces != nullptr && braces->value != nullptr) {
+        expr->kind = ExprKind::CompoundLiteral;
+        expr->init = const_cast<Ast &>(_module->ast).make<Initializer>(expr->lhs->loc);
+        expr->init->expr = std::exchange(expr->lhs, nullptr);
+    }
+
     bool to_void = expr->kind == ExprKind::Cast && is_void(type);
 
     if (expr->kind == ExprKind::Cast && !reject_vector_cast(expr, operand, type)) {

@@ -855,8 +855,7 @@ export c "sys/socket.h";
  *
  * char byte = 'f';
  * struct iovec part = { .iov_base = &byte, .iov_len = 1 };
- * enum { ROOM = CMSG_SPACE(sizeof(int)) };
- * alignas(struct cmsghdr) char control[ROOM] = {};
+ * alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int))] = {};
  * struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1, .msg_control = control };
  * message.msg_controllen = sizeof(control);
  * struct cmsghdr *item = CMSG_FIRSTHDR(&message);
@@ -1195,8 +1194,7 @@ export c "sys/socket.h";
  * import std::libc::string;
  * import std::posix::socket;
  *
- * enum { ROOM = CMSG_SPACE(sizeof(int)) };
- * alignas(struct cmsghdr) char control[ROOM] = {};
+ * alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int))] = {};
  * struct msghdr message = { .msg_control = control, .msg_controllen = sizeof(control) };
  * struct cmsghdr *item = CMSG_FIRSTHDR(&message);
  * item.cmsg_level = SOL_SOCKET;
@@ -1235,8 +1233,7 @@ export c "sys/socket.h";
  * import std::libc::assert;
  * import std::posix::socket;
  *
- * enum { ROOM = 2 * CMSG_SPACE(sizeof(int)) };    // two items of an int each
- * alignas(struct cmsghdr) char control[ROOM] = {};
+ * alignas(struct cmsghdr) char control[2 * CMSG_SPACE(sizeof(int))] = {};    // two items of an int each
  * struct msghdr message = { .msg_control = control, .msg_controllen = sizeof(control) };
  * struct cmsghdr *item = CMSG_FIRSTHDR(&message);
  * item.cmsg_len = CMSG_LEN(sizeof(int));
@@ -1281,8 +1278,7 @@ export c "sys/socket.h";
  *
  * char byte = 0;
  * struct iovec part = { .iov_base = &byte, .iov_len = 1 };
- * enum { ROOM = CMSG_SPACE(sizeof(int)) };
- * alignas(struct cmsghdr) char control[ROOM] = {};
+ * alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int))] = {};
  * struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1, .msg_control = control };
  * message.msg_controllen = sizeof(control);
  * assert(CMSG_FIRSTHDR(&message) != nullptr);    // there is room for an item
@@ -1323,8 +1319,7 @@ export c "sys/socket.h";
  * import std::posix::socket;
  *
  * int fds[3] = { 0, 1, 2 };    // the descriptors to pass
- * enum { ROOM = CMSG_SPACE(sizeof(fds)) };
- * alignas(struct cmsghdr) char control[ROOM] = {};
+ * alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(fds))] = {};
  * struct msghdr message = { .msg_control = control, .msg_controllen = sizeof(control) };
  *
  * struct cmsghdr *item = CMSG_FIRSTHDR(&message);

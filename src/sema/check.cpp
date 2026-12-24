@@ -467,7 +467,17 @@ void Checker::check_initializer(Initializer *init, const SemType *target) {
     }
 
     if (check_expr(init->expr) != nullptr && target != nullptr) {
-        convert_value(init->expr, target, init->expr->loc);
+        // A macro C cannot type, as one that expands to a brace list, is judged by initializing with it (spec 2.4).
+        const MacroAnswer *answer = initializer_answer(init->expr, target);
+
+        if (answer == nullptr) {
+            convert_value(init->expr, target, init->expr->loc);
+        } else if (answer->value == nullptr) {
+            std::string why = answer->problem.empty() ? "its expansion is more than one initializer"
+                                                      : "libclang reports \"" + answer->problem + "\" for this initializer";
+            note_unknown(_types.untold(why), "only the C compiler checks its conversion to '" + describe_type(target) + "'",
+                         init->expr->loc);
+        }
     }
 
     if (init->is_list) {

@@ -187,6 +187,8 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale/the-standard-library.md) |
 | `#include <stdint.h>` and `<limits.h>` for `int32_t` and `INT32_MAX` | `import std::types;` | [The standard library](rationale/the-standard-library.md) |
 | A macro that expands to a type, `VEC(int) *p = make();` | The same: `p` is a `struct vec_int *`, and `p.n` is `p->n` | [Macro calls](rationale/macro-calls.md) |
+| A macro as an initializer or an array's length, `struct in6_addr a = IN6ADDR_ANY_INIT;`, `char b[CMSG_SPACE(sizeof(int))];` | The same | [Macro calls](rationale/macro-calls.md) |
+| `char b[K];` with `static const int k = 5;` and `#define K k` in a header, a variable-length array in C | The same line, an array of the fixed length 5 | [Supported C](rationale/supported-c.md) |
 | A statement macro that declares, `DECLARE_COUNTER(hits);` | The same: `hits` is declared, typed | [Macro calls](rationale/macro-calls.md) |
 | `MAX(a)`, or a misspelt member in `offsetof(struct Pair, c)`, found by the C compiler at the build | Found by `cove check`, by how the macro uses each argument | [Checked macro calls](rationale/checked-macro-calls.md) |
 | A local named like a header's macro, `int limit = 0;` beside `#define limit 4`, silently replaced | An error naming the header that defines the macro | [Checked macro calls](rationale/checked-macro-calls.md) |

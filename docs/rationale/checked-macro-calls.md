@@ -42,7 +42,7 @@ int lib__scaled(int limit);
 - a member name in `offsetof(T, m)`;
 - or tokens it stringizes, pastes or drops.
 
-libclang already expands the module's C file with the build's flags, so Cove asks it. Cove calls the macro with one undeclared marker per argument, and C reports a marker where it looks it up as a value or a type. Cove also declares the markers as values or types of structs of their own. That makes C report a member name looked up in another argument.
+libclang already expands the module's C file with the build's flags, so Cove asks it. Cove calls the macro with one undeclared marker per argument, and C reports a marker where it looks it up as a value or a type. Cove also declares the markers as values or types of structs of their own. That makes C report a member name looked up in another argument. The call stands as a statement and as an initializer, since C reads a brace list with designators only there.
 
 So `lenght` in `MAX(lenght, 0)` is an error. Cove checks `b` in `offsetof(struct Pair, b)` against the struct's members, and prints it as written, although the module has a variable `b`. `NAME(any tokens at all)` is valid, as in C. The preprocessor, not Cove's grammar, decides what an argument is. So the count follows C23, and `F()` passes one empty argument.
 

@@ -17,7 +17,7 @@ namespace cove {
 struct EnumQuestion {
     TagInfo *tag = nullptr;
     const Module *module = nullptr;  // the enum's own module, in whose C file it is asked
-    std::string head;                // the C its values need first: Cove tags and stand-ins (Checker::enum_value_text)
+    std::string head;                // the C its values need first: Cove tags and stand-ins (Checker::written_constant)
     std::vector<std::string> values; // each enumerator's value as C, empty for one C computes as the previous plus 1
     std::vector<TagInfo *> tags;     // the Cove tags `head` declares, as CReader::ask takes them
 };

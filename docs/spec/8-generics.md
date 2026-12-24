@@ -119,7 +119,7 @@ A generic is named with its type arguments, as many as it has parameters, or few
     | `same(&p)`, `T same<X: Pair<T, T>, T>`, `impl Pair<int, long> for Point` | `T = int`; then `'struct Point' does not satisfy the bound 'Pair<int, int>' … it implements 'Pair<int, long>'` |
     | `total(m)` in `U outer<Y: Matrix<U>, U>(const Y *m)` | `X = Y`, then `T = U` from `Y`'s bound |
 
-- **Constants decide last:** a constant argument decides a type parameter only where no other argument and no bound does, then by its own C type. A constant argument is, after parentheses and unary `+` and `-`, a literal (integer, floating, character, string, `true`, `false`, `nullptr`), or a constant Cove evaluates (7.13): an enumerator, a `constexpr` object, a macro with a value, and arithmetic and casts over them.
+- **Constants decide last:** a constant argument decides a type parameter only where no other argument and no bound does, then by its own C type. A constant argument is, after parentheses and unary `+` and `-`, a literal (integer, floating, character, string, `true`, `false`, `nullptr`), or a constant Cove evaluates (7.13): an enumerator, a `constexpr` object, a macro or a macro's call with a value, and arithmetic and casts over them.
 
     | Call | Gives |
     | --- | --- |

@@ -28,10 +28,28 @@ Where C cannot type a call that way, its type carries C's reason. Wherever a dec
 
 A call whose expansion is a statement, as `FD_ZERO`'s `do … while (0)`, has no value, so its type is `void`. Cove reports it where a value is needed, which C would report only in the generated C. A question asks in a function whose parameter list ends in `...` exactly when the call's own function's does, so `va_start` reads as in the program. A question also writes the target's `va_list` as C spells it, so `va_arg` has its type argument's type.
 
+A macro that expands to a brace list, as `IN6ADDR_LOOPBACK_INIT`, is no expression, so it has no type to ask for. There Cove asks the question that decides: does C take it as the initializer of an object of this type? An array's length asks another: is this call an integer constant expression, and what is its value? For that one, each constant argument is written as a constant, since a stand-in never is one.
+
+```cove
+import c "netinet/in.h";
+import c "sys/socket.h";
+
+void receive(void) {
+    struct in6_addr loopback = IN6ADDR_LOOPBACK_INIT;
+    char control[CMSG_SPACE(sizeof(int))];
+}
+```
+```c
+// the C of the two questions, abridged
+struct in6_addr __cove_object__ = IN6ADDR_LOOPBACK_INIT;
+__typeof__(char[(CMSG_SPACE(sizeof(int))) ? 1 : 1]) *__cove_constant__;  // a constant or a variable length
+```
+
 **Cost.** One parse of a module's C file per new question, with a precompiled preamble, so that the next question about that file costs less. The answers are kept in the answers cache, a file per module C file ([The C header cache](../build/compiling.md#the-c-header-cache)), until the module's list of headers changes, or a header that its C file reads changes. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type. A statement's value is not asked for. A value question that C rejects asks two statement questions more, to tell a statement from an expression that ends in `;`.
 
 **Not chosen.**
 
+- Looking for a `{` in the macro's tokens: the macro may reach the brace through others, and a brace says nothing of whether the list fits the type.
 - Expanding macros in Cove from their tokens: it repeats the preprocessor and meets the C library's reserved internals.
 - Reading the types from the generated C after it is printed: printing needs them, for `.` and `->`.
 - Lowering a type call's arguments as Cove: `VEC(Point)` would print `VEC(struct main__Point)`, which pastes to `struct vec_struct main__Point`.

@@ -268,6 +268,15 @@ inline std::string c_tag_key(TagKind kind, const std::string &name) {
     return std::string(tag_keyword(kind)) + " " + name;
 }
 
+/**
+ * A struct whose size is the array length `length`, which clang computes wherever it knows its value, as of one that
+ * reads a `const` object, and rejects anywhere else: a member's length must be constant, and clang takes a `?:` on
+ * `__builtin_constant_p` for a constant expression whenever it can fold it without side effects.
+ */
+inline std::string computed_length_type(const std::string &length) {
+    return "struct { char length[__builtin_constant_p(0) ? (" + length + ") : 0]; }";
+}
+
 /** True for a name C reserves (C23 7.1.3): one starting with `__`, or a tag whose name does, `struct __locale_struct`. */
 bool is_reserved_c_name(const std::string &key);
 
@@ -322,11 +331,34 @@ struct MacroAnswer {
     /** A question that is `<call>;` alone: whether the call declares a variable or function at file scope. */
     bool declares_at_file_scope = false;
 
-    /** `void __cove_value__(void) { __typeof__((<call>)) *__cove_result__; }`: the type of the call's value. */
+    /**
+     * `void __cove_value__(void) { __typeof__((<call>)) *__cove_result__; }`: the type of the call's value; or, in an
+     * initializer question, `T __cove_object__ = <call>;`, the type `T` of the object C lets the call alone initialize.
+     */
     const SemType *value = nullptr;
 
     /** `__typeof__(&(<call>)) *__cove_address__;` in `__cove_value__` is valid: C takes the call's address. */
     bool addressable = false;
+
+    /**
+     * `__typeof__(char[(<call>) ? 1 : 1]) *__cove_constant__;` in `__cove_value__`: whether the array's length is
+     * constant, so that the call is an integer constant expression to C; nullopt where C rejects it.
+     */
+    std::optional<bool> constant;
+
+    /**
+     * `<computed_length_type of !~(<call>)> *__cove_fixed__;` in `__cove_value__` is valid: clang knows the call's
+     * value, an integer, and the call has no side effects, so an array of that length has a fixed one so written.
+     */
+    bool fixed = false;
+
+    /**
+     * `__typeof__((<call>)) __cove_integer__ = (<call>);`: the value libclang computes, within 64 bits, of a `constant`
+     * call, or of one that is none but reads only `const` objects with constant initializers and has no `effects`;
+     * none where the call's value depends on where it stands, or on more of a Cove object than its type
+     * (Checker::constant_answer).
+     */
+    std::optional<WideInt> integer;
 
     /** `__typeof__(nullptr) __cove_null__ = (<call>);` in `__cove_value__` is valid: a null pointer constant. */
     bool null_pointer = false;

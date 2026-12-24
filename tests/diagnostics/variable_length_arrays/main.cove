@@ -1,10 +1,18 @@
 // An array's length is an integer constant expression (spec 7.1): an operand that makes it none is an error at the
-// operand, `[*]` too, and where only the C compiler can judge the length, a warning says Cove cannot tell.
+// operand, `[*]` too. A macro whose value is known though C takes it for no constant, as it reads a `const` object, gives
+// that value; the object's own name does not.
 import c "vla.h";
+import c "stdlib.h";
 import c "string.h";
+import std::slice { Slice };
 
 enum { E = 2 };
-constexpr int K = 3;
+constexpr int THREE = 3;
+
+struct Buf { int items[3]; int len; }
+struct Holder { char room[SPACE(8)]; char many[SPACE(count)]; }
+typedef char Room[SPACE(count)];
+char file_room[SPACE(count)];
 
 void take(int n, int a[n]);
 void rows(int n, int (*m)[n]);
@@ -15,7 +23,7 @@ void lengths(int n, const char *s) {
     int b[LEN];
     int c[sizeof(int) * 2];
     int d[E];
-    int e[K];
+    int e[THREE];
     int f[(int)2.5];
     int g[n];
     int h[strlen(s)];
@@ -27,4 +35,36 @@ void lengths(int n, const char *s) {
     unsigned long z = sizeof(int[n]);
     unsigned long f16 = alignof(_Float16);  // a type only the C compiler knows
     (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i; (void)j; (void)k; (void)m; (void)z; (void)f16;
+}
+
+void macros(int n, Buf *p, char room[SPACE(n)]) {
+    const int own = 5;
+    char known[SPACE(4)];
+    Slice<char> past = known[0:9];      // past its 8 elements
+    char folded[KSPACE(4)];
+    Slice<char> beyond = folded[0:10];  // past its 9, the length the generated C holds
+    char a[SPACE(n)];
+    char b[SPACE(p->len)];
+    char c[SPACE(4) + n];
+    char d[MB_CUR_MAX];
+    char g[LOST(4)];                     // only that it is not declared
+    char h[FAR];
+    char i[NOISY];
+    char j[SIDE];
+    char l[k];
+    char m[SPACE(own)];
+    char o[(int)HALF(n)];
+    (void)room; (void)past; (void)beyond;
+}
+
+// A deferred statement that is the first to use an array declared outside it leaves the array's length known.
+void clears_late(void) {
+    defer { memset(late_room, 0, sizeof(late_room)); }
+}
+
+char late_room[SPACE(4)];
+
+void after_clearing(void) {
+    Slice<char> past = late_room[0:9];  // past its 8 elements
+    (void)past;
 }

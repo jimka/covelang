@@ -515,6 +515,8 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
     call->preprocessor_split = true;
 
     for (size_t j = 0; j < pieces.size();) {
+        bool as_written = roles.at(j).perhaps && (_trial || !parses_as(pieces, j, roles[j]));
+        roles[j] = as_written ? MacroRole{MacroRole::Other} : roles[j];
         Expr *arg = parse_macro_argument(pieces[j], roles.at(j));
         auto spanned = std::ranges::find(pieces.begin() + static_cast<std::ptrdiff_t>(j), pieces.end(), _pos,
                                          &MacroPiece::end);
@@ -542,6 +544,29 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
         j = k + 1;
         _pos += j < pieces.size() ? 1 : 0;  // the `,` before the next piece
     }
+}
+
+/**
+ * True if the argument at the cursor, from the piece `j` of `pieces` on, parses by `role`, and up to a piece's end:
+ * tried in a copy of the parser, with its diagnostics dropped, as the parse that is kept gives them again.
+ */
+bool Parser::parses_as(const std::vector<MacroPiece> &pieces, size_t j, MacroRole role) const {
+    Parser trial(*this);
+    trial._trial = true;
+    std::vector<PostponedDiagnostic> found;
+    Postponement outer = postpone_diagnostics({.into = &found, .from = peek().loc, .to = _tokens.back().loc});
+
+    try {
+        trial.parse_macro_argument(pieces[j], role);
+    } catch (const FatalError &) {
+        // Its error is in `found`.
+    }
+
+    postpone_diagnostics(outer);
+
+    // The parser goes on past some errors, as a struct defined in a type name.
+    return std::ranges::none_of(found, &PostponedDiagnostic::is_error) &&
+           std::ranges::find(pieces, trial._pos, &MacroPiece::end) != pieces.end();
 }
 
 /**

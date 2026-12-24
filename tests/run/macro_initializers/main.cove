@@ -1,0 +1,286 @@
+// A macro C takes as an initializer initializes an object, an item of a brace list and a compound literal (spec 2.4),
+// and a macro's call that is an integer constant expression is an array's length, with its value (spec 7.1, 7.13).
+import c "shapes.h";
+import c "netinet/in.h";
+import c "pthread.h";
+import c "stdatomic.h";
+import c "stddef.h";
+import c "stdint.h";
+import c "sys/socket.h";
+import std::io;
+import std::slice { Slice };
+import std::string { Str };
+
+struct In { int a; int b; }
+struct Gen<T> { T a; T b; }
+struct Q { In in; Str s; }
+struct Buf { int items[3]; int len; }
+struct [[gnu::packed]] Msg { char kind; int size; }
+struct Guard { pthread_mutex_t lock; int held; Str name; }
+
+struct Holder { char room[SPACE(8)]; }
+typedef char Room[SPACE(8)];
+static char file_room[SPACE(8)];
+
+static struct pt file_pt = PT_INIT;
+static In file_in = PAIR(3, 4);
+static Guard file_guard = { PTHREAD_MUTEX_INITIALIZER, 1, "guard" };
+
+enum { A = SPACE(4), B };
+enum { SELF = sizeof(int), LATER = SPACE(SELF) };
+
+static size_t room_of(char room[SPACE(8)]) {
+    return room != nullptr ? sizeof(Room) : 0;
+}
+
+static int fits([[exact]] unsigned char value) {
+    return value;
+}
+
+static int sum(struct pt p) {
+    return p.x + p.y;
+}
+
+static void lengths(int n, Buf *p) {
+    constexpr int N = 4;
+    int table[6];
+    char literal[SPACE(4)];
+    char named[SPACE(N)];
+    char size[SPACE(sizeof(int))];
+    char twice[SPACE(4) * 2];
+    char nested[SPACE(SPACE(1) + 1)];
+    (void)n;    // DROP leaves its argument out
+    io::printf("%zu %zu %zu %zu %zu\n", sizeof(literal), sizeof(named), sizeof(size), sizeof(twice), sizeof(nested));
+
+    char control[CMSG_SPACE(sizeof(int))];
+    char message[CMSG_LEN(3)];
+    char offset[offsetof(struct pt, y)];
+    char builtin[__builtin_offsetof(struct pt, y)];
+    char bits[__CHAR_BIT__];
+    char wide[UINT64_C(4)];
+    io::printf("%d %d %zu %zu %zu %zu\n", sizeof(control) == CMSG_SPACE(sizeof(int)), sizeof(message) == CMSG_LEN(3),
+               sizeof(offset), sizeof(builtin), sizeof(bits), sizeof(wide));
+
+    char counted[COUNT(table)];
+    char items[COUNT(p->items)];
+    char dropped[DROP(n)];
+    char from_local[TWICE_N];
+    char packed[SPACE(sizeof(Msg))];
+    io::printf("%zu %zu %zu %zu %zu\n", sizeof(counted), sizeof(items), sizeof(dropped), sizeof(from_local),
+               sizeof(packed));
+
+    // The expansion's name is the local where it is used, not the header's enumeration constant.
+    constexpr int SHADOWED = 2;
+    char shadowed[PLUS_SHADOWED(1)];
+    io::printf("%zu %zu %zu %zu\n", sizeof(shadowed), sizeof(file_room), sizeof(Holder), room_of(file_room));
+}
+
+// A length that reads a header's `const` object is no constant to C, whose arrays would have a variable length, which
+// a file-scope array, a member and `static_assert` on `sizeof` reject; the generated C computes it, in a copy too.
+struct Folded { char member[K]; }
+struct Sized<T> { char member[KSPACE(sizeof(T))]; }
+typedef char FoldedRoom[KSPACE(1)];
+static char file_folded[K2];
+
+static size_t folded_copy<T>(T value) {
+    char room[K + 8];
+    char called[KSPACE(sizeof(T)) + sizeof(T)];
+    static_assert(sizeof(room) == 13 && sizeof(Sized<T>) == 5 + sizeof(T), "fixed");
+    (void)value;
+
+    return sizeof(called);
+}
+
+static void folded(char param[K]) {
+    char object[K];
+    char product[K2];
+    char part[2 * K + 1];
+    char typed[WIDE];
+    char called[KSPACE(4)];
+    char nested[SPACE(K * 2)];
+    static_assert(sizeof(object) == 5 && sizeof(product) == 10 && sizeof(part) == 11, "fixed");
+    static_assert(sizeof(typed) == 6 && sizeof(called) == 9, "fixed");
+    static_assert(sizeof(nested) == 14 && sizeof(char[KSPACE(2)]) == 7, "fixed");
+    static_assert(sizeof(FoldedRoom) == 6 && sizeof(Folded) == 5, "fixed");
+    file_folded[9] = 'x';
+    io::printf("%zu %zu %zu %d\n", sizeof(file_folded), folded_copy(1), folded_copy((char)1), param == nullptr);
+}
+
+// C takes a floating constant right under a cast (C23 6.6); a value is given to one that is none.
+static void casts(void) {
+    char object[(int)RATE];
+    char grouped[(int)(RATE)];
+    char called[(int)HALF(9)];
+    static_assert(sizeof(object) == 2 && sizeof(grouped) == 2 && sizeof(called) == 4, "fixed");
+}
+
+// A header's typedef is asked about by its name, so its alignment counts.
+static void typedefs(void) {
+    constexpr size_t N = 4;
+    char aligned[ALIGN_ROOM(AlignedInt)];
+    char inner[INNER_ROOM(AlignedInt)];
+    char local[LOCAL_ROOM(1)];
+    static_assert(sizeof(aligned) == 21 && sizeof(inner) == 21, "fixed");
+    static_assert(sizeof(local) == 10 && sizeof(char[KSPACE(N)]) == 9, "fixed");
+    io::printf("%d %d\n", fits(FROM_ALIGN(AlignedInt)), fits(SPACE(sizeof(size_t *))));
+}
+
+typedef int OwnInt [[gnu::aligned(16)]];
+
+// The C compiler computes a length that is no constant expression, so it has the value the macro has in the program:
+// by its place, its argument's text and the layout of the program's types, whatever local is named like a member.
+static void computed(int y) {
+    constexpr int N = 4;
+    alignas(64) char aligned[4];
+    char unsized[sizeof(long) * 2] = {};
+    char name[NAME_ROOM]; char line[LINE_ROOM]; int from_line = LINE_ROOM;
+    char text[TEXT_ROOM(N)]; char negative[TEXT_ROOM(-1)]; char size[TEXT_ROOM(sizeof(size_t))];
+    char packed[KSPACE(sizeof(Msg))]; char object[KSPACE(sizeof(unsized))]; char member[PT_ROOM];
+    char own[ALIGN_ROOM(OwnInt)]; char typed[TYPED_ROOM(aligned)]; char room[KSPACE(FROM_ALIGN(aligned))];
+    (void)aligned; (void)y;
+    io::printf("%d %d %d %d %d\n", sizeof(name) == NAME_ROOM, sizeof(line) == (size_t)from_line,
+               sizeof(text) == TEXT_ROOM(N), sizeof(negative) == TEXT_ROOM(-1), sizeof(size) == TEXT_ROOM(sizeof(size_t)));
+    io::printf("%zu %zu %zu %zu %zu %zu\n", sizeof(packed), sizeof(object), sizeof(member), sizeof(own), sizeof(typed),
+               sizeof(room));
+    // The macro is expanded once, so it takes one number of `__COUNTER__` and defines its struct once; what is constant
+    // to C may turn on a local's qualifiers and a size the packed struct alone has.
+    const int five = 5;
+    char first[FRESH_ROOM]; char second[FRESH_ROOM]; char tagged[TAGGED_ROOM(double)]; char chosen[CHOSEN(five)];
+    char checked[CHECKED(Msg)];
+    (void)five;
+    io::printf("%zu %zu %d %zu\n", sizeof(second) - sizeof(first), sizeof(tagged), sizeof(chosen) == CHOSEN(five),
+               sizeof(checked));
+    constexpr int length_in_bytes = 4;
+    char long_text[TEXT_AND(length_in_bytes)] = {};
+    io::printf("%zu\n", count_of(long_text[0:20]));
+}
+
+static size_t count_of(Slice<char> s) {
+    return s.len;
+}
+
+// A length that depends on where the macro stands or on an object's alignment is constant, but not one Cove knows, so
+// the slices, within the arrays the program has, are left to the run.
+static void placed(void) {
+    alignas(64) char aligned[4] = {};
+    char line[FROM_LINE(0)] = {};
+    char text[FROM_TEXT(8)] = {};
+    char name[FROM_NAME(8)] = {};
+    char room[FROM_ALIGN(aligned)] = {};
+    char written[sizeof(long) * 2] = {};
+    io::printf("%zu %zu %zu %zu %zu\n", count_of(line[0:60]), count_of(text[0:11]), count_of(name[0:15]),
+               count_of(room[0:64]), count_of(written[0:16]));
+}
+
+static void values(void) {
+    int v[8] = { [SPACE(1)] = 2, 3 };
+    io::printf("%d %d %d %d %d\n", B, LATER, v[5], v[6], fits(SPACE(4)));
+}
+
+static void initializers(int n) {
+    struct pt whole = PT_INIT;
+    struct pt call = PAIR(n, 2);
+    struct pt zero = PT_ZERO;
+    struct pt local = PT_LOCAL;
+    static struct pt kept = PT_INIT;
+    In in = PAIR(n, 2);
+    Gen<int> gen = PT_INIT;
+    int three[3] = THREE;
+    io::printf("%d %d %d %d %d %d %d %d\n", sum(whole), sum(call), sum(zero), sum(local), sum(kept), in.a, gen.b,
+               three[2]);
+
+    Q q = { PT_INIT, "text" };
+    Q called = { PAIR(n, 2), "text" };
+    Q designated = { .in = PT_INIT, .s = "text" };
+    struct pt many[2] = { PT_INIT, PAIR(n, 9) };
+    io::printf("%zu %zu %zu %d %d\n", q.s.len, called.s.len, designated.s.len, designated.in.b, many[1].y);
+
+    struct pt *address = &(struct pt)PT_INIT;
+    address.x = 5;
+    io::printf("%d %d %d\n", sum(*address), sum((struct pt)PAIR(n, 1)), sum((struct pt)PT_ZERO));
+}
+
+static void headers(void) {
+    struct in6_addr loopback = IN6ADDR_LOOPBACK_INIT;
+    struct in6_addr both[2] = { IN6ADDR_ANY_INIT, IN6ADDR_LOOPBACK_INIT };
+    pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+    atomic_flag flag = ATOMIC_FLAG_INIT;
+    int locked = pthread_mutex_lock(&mutex);
+    int unlocked = pthread_mutex_unlock(&mutex);
+    io::printf("%d %d %d %d %d %zu\n", IN6_IS_ADDR_LOOPBACK(&loopback) != 0, IN6_IS_ADDR_UNSPECIFIED(&both[0]) != 0,
+               locked, unlocked, atomic_flag_test_and_set(&flag), file_guard.name.len);
+}
+
+// An argument of a brace list with designators is a value as any other, and the module's name, not a header's.
+constexpr int LIMIT = 70;
+static int close(int fd) { return fd + 1000; }
+static struct ops handlers = HANDLERS(close);
+static struct pt points[] = { DESIGNATED(LIMIT, 1) };
+
+static void designated(In *in) {
+    constexpr int N = 6;
+    int local = 9;
+    struct pt first = DESIGNATED(local, in.b);
+    struct pt second = DESIGNATED(N, close(1));
+    struct pt sized = OFFSET_OF(Msg, size);
+    int braced[1][1] = WITHIN({ 5 });
+    io::printf("%d %d %d %d %d %d\n", handlers.close(77), points[0].x, ((struct pt)DESIGNATED(LIMIT, 4)).x, first.x,
+               first.y, second.x);
+    io::printf("%d %d %d\n", second.y, sized.x == offsetof(Msg, size), braced[0][0]);
+}
+
+// An argument that is no expression, though a name could stand there, is kept as written.
+static void kept(int local) {
+    struct pt item = ITEMS(.x = 7);
+    struct pt operation = OPERATE(<<, local, 3);
+    struct pt size = SIZE_AND(struct { char c[3]; }, LIMIT);
+    io::printf("%d %d %d %d %d\n", item.x, item.y, operation.x, size.x, size.y);
+}
+
+// Elements of size 0 are counted, which `sizeof` cannot.
+static void counted(void) {
+    struct none units[3] = {};
+    Slice<struct none> all = units;
+    Slice<struct none> rest = units[1:];
+    io::printf("%zu %zu\n", all.len, rest.len);
+}
+
+// A slice without an end has the length the array has where it stands, not the one Cove knows.
+static int sliced(int n) {
+    defer {
+        char room[HIDDEN] = {};
+        char (*held)[HIDDEN] = &room;
+        io::printf("%zu %zu %zu\n", sizeof(room), count_of(room[1:]), count_of((*held)[1:3]));
+    }
+
+    char line[LINE_ALONE] = {};
+    io::printf("%d\n", count_of(line[1:]) + 1 == sizeof(line));
+
+    if (n > 0) {
+        constexpr int hidden = 3;
+        return hidden;
+    }
+
+    return 0;
+}
+
+int main(void) {
+    Buf buf = { { 1, 2, 3 }, 3 };
+    lengths(3, &buf);
+    folded(nullptr);
+    casts();
+    typedefs();
+    placed();
+    computed(1);
+    values();
+    initializers(3);
+    headers();
+    designated(&file_in);
+    kept(1);
+    counted();
+    (void)sliced(1);
+    (void)sliced(0);
+    io::printf("%d %d %d\n", sum(file_pt), file_in.b, file_guard.held);
+
+    return 0;
+}

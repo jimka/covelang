@@ -139,10 +139,15 @@ struct NamePath {
     bool left_to_c = false;
 
     /**
-     * Resolution: for a use of an object-like macro, each local or parameter its expansion names there, through the
-     * macros it reaches, by name, which the checker declares to libclang to type the use (spec 2.4).
+     * Resolution: for a use of an object-like macro, or the callee of a function-like one's call, each local or
+     * parameter its expansion names there, through the macros it reaches, by name, which the checker declares to
+     * libclang in its questions about the use (spec 2.4). For a macro's argument kept as its tokens, each name of them
+     * that Cove binds, without its local (Checker::misread).
      */
     std::vector<std::pair<std::string, LocalRef>> expansion_locals;
+
+    /** Resolution: for such a name, a macro its expansion reaches, or itself, holds a `#`, which reads its text. */
+    bool stringizes = false;
 
     /**
      * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
@@ -400,6 +405,10 @@ struct Type {
     bool array_static = false;
     Loc star_loc;  // the `*` of `[*]`, which the checker reports (spec 7.1); empty for none
     uint8_t array_quals = 0;
+    bool in_defer = false;  // written in a deferred statement, of which each exit runs a copy (spec 7.12)
+
+    /** Type checking: the C compiler judges the length (computed_length_type), as one a header macro gives (spec 7.1). */
+    bool computed_length = false;
 
     // Function
     std::vector<Param> params;
@@ -725,6 +734,12 @@ struct MacroRole {
 
     Kind kind = Value;
     uint8_t base = 0;  // Member: the argument, counted from 0, whose members the name is
+
+    /**
+     * Read only where the call initializes an object, in a brace list C rejects as a statement: a marker is a name,
+     * which fits also where C takes a designator or an operator, so an argument that does not parse as `kind` is Other.
+     */
+    bool perhaps = false;
 
     bool operator==(const MacroRole &) const = default;
 };

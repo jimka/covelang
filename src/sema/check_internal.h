@@ -68,12 +68,6 @@ std::optional<uint64_t> string_length(const Expr &literal);
 std::string value_snippet(const std::string &text, const std::string &locals = "",
                           const std::string &parameters = "void");
 
-/** What makes an array length no integer constant expression (C23 6.6), as far as Cove can judge (spec 7.1). */
-struct LengthOperand {
-    const Expr *operand = nullptr;  // the first operand that decides it; null for a constant length
-    bool cannot_tell = false;       // the operand is one only the C compiler can judge: a macro call, a name it knows
-};
-
 /** Report that `value`, the constant at `leaf`, has no value if C gives one of `state` none (spec 7.13); true if so. */
 bool report_no_value(const Expr *leaf, ConstantValue::State state, const std::string &value);
 
@@ -98,6 +92,9 @@ bool is_std_str(const SemType *type);
  * (spec 8.8): `left` when it is a struct, else `right` when it is one, else null.
  */
 const SemType *operator_struct(const SemType *left, const SemType *right);
+
+/** True for a struct, union, array or vector type, whose initializer list item needs braces of its own (spec 5.5). */
+bool is_aggregate(const SemType *type);
 
 /** What `expr` is under parentheses and unary `-` and `+`, each `-` toggling `sign` between empty and `-`. */
 const Expr *under_signs(const Expr *expr, std::string &sign);
@@ -126,7 +123,7 @@ bool is_lvalue(const Expr *expr);
 /** True if `arg`, a macro argument or a part of one, is kept as written: not looked up by C, or not checked by its role. */
 bool kept_as_written(const Expr *arg);
 
-/** The C a value question about a macro call writes before its probe (Checker::macro_call_type, spec 2.4). */
+/** The C a question writes before its probe for the Cove names, types and locals it reaches (spec 2.4). */
 struct MacroQuestion {
     std::vector<TagInfo *> tags;     // the Cove tags its arguments reach, as CReader::ask takes them
     std::vector<TagInfo *> defined;  // those it defines: held by value, or without a name
@@ -134,8 +131,27 @@ struct MacroQuestion {
     std::string definitions;         // `struct main__Node { … };` or `typedef struct { … } main__Pair;` per defined
                                      // tag, inner ones first
     std::string stand_ins;           // `typedef struct vec_point __cove_arg_0;` per stand-in, after the definitions
+    std::string locals;              // the stand-ins of the locals an expansion names, first in the function's body
+    std::string subject;             // what a constant is written for, `the value of 'N'`; empty in other questions
+    const Enumerator *at = nullptr;  // the enumerator whose value is written, in an enum question
     bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
-    const SemType *untold = nullptr; // the underlying type of the first Cove enum it reaches that Cove cannot tell
+    bool exact = true;               // all it writes for Cove's part is as the program has it, but for its tags
+    const SemType *blocking = nullptr;  // the unknown or generic type for which the question cannot be asked
+
+    /** Block the question for `why`, unless an earlier reason does; null blocks nothing. */
+    void block(const SemType *why) {
+        blocking = blocking != nullptr ? blocking : why;
+    }
+
+    /** True when its C means what the program's does: no Cove tag, whose alignment it leaves out, and nothing inexact. */
+    bool told_exactly() const {
+        return exact && tags.empty();
+    }
+
+    /** The file-scope C before the probe's function. */
+    std::string head() const {
+        return declarations + definitions + stand_ins;
+    }
 
     /** What its answer says of a null pointer constant: a stand-in is never a constant, so a no then cannot tell. */
     NullAnswer null_answer(bool null_pointer) const {
@@ -347,7 +363,7 @@ public:
 
     /**
      * Decide `tag` once if it is an open Cove enum (_open_enums): its fixed type, else libclang's for its definition as C
-     * writes it (enum_value_text, _answers).
+     * writes it (written_constant, _answers).
      */
     void decide_enum(TagInfo &tag);
 
@@ -479,7 +495,11 @@ private:
     void check_designator(Expr *arg, const Expr *base);
     static const Expr *macro_argument_at(const Expr *call, size_t piece);
     bool check_written_member(const Ident &member, const TagInfo *owner, bool called, const SemType *unknown = nullptr);
-    std::string question_argument(Expr *arg, size_t index, MacroQuestion &question, const SemType *&blocking);
+    std::string question_argument(Expr *arg, size_t index, MacroQuestion &question);
+    std::string macro_use_text(const Expr *use, MacroQuestion &question);
+    bool misread(const Expr *use, const MacroAnswer &answer);
+    const MacroAnswer *initializer_answer(const Expr *value, const SemType *target);
+    bool fills_whole(const SemType *aggregate, const Expr *value);
     const SemType *blocked_call_type(const SemType *blocking, const std::string &what);
     const MacroAnswer *macro_value(const NamePath &path);
     const SemType *used_name_type(Expr *expr);
@@ -496,8 +516,9 @@ private:
     std::optional<CAnswer> c_answer(const NamePath &path);
     bool holds_undeclared(const Expr *expr);
     const SemType *expansion_type(Expr *expr);
-    const SemType *expansion_local_type(const NamePath &path, const std::string &name, const LocalRef &local,
-                                        MacroQuestion &question, std::string &locals);
+    void declare_expansion_locals(const NamePath &path, MacroQuestion &question);
+    void declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,
+                                 MacroQuestion &question);
     const SemType *prefixed_character_type(const std::string &text);
     ConstantValue prefixed_constant(const std::string &text);
     const SemType *function_result(const SemType *callee);
@@ -566,10 +587,10 @@ private:
     bool decides_late(const Expr *arg);
 
     // check_constant.cpp: the values of integer constants (spec 7.13), and array lengths (spec 7.1)
-    LengthOperand length_operand(const Expr *length);
-    void check_array_length(const Type &array);
+    const Expr *length_operand(const Expr *e, bool &computed);
+    void check_array_length(Type &array);
     ConstantValue constant_value(const Expr *expr);
-    std::optional<uint64_t> constant_count(const Expr *expr);
+    std::optional<uint64_t> constant_count(const Expr *expr, const Type *array = nullptr);
     ConstantValue named_constant(const NamePath &path);
     ConstantValue cast_constant(const Expr *expr);
     ConstantValue unary_constant(const Expr *expr);
@@ -585,18 +606,18 @@ private:
     const SemType *enumerator_type(const Enumerator &enumerator);
     ConstantValue enumerator_value(const Enumerator &enumerator);
     const Decl *constexpr_object(const NamePath &path);
-    std::string enum_value_text(const Expr *expr, const Enumerator &at, MacroQuestion &question,
-                                const SemType *&blocking);
-    std::string enum_name_text(const NamePath &path, const Enumerator &at, MacroQuestion &question,
-                               const SemType *&blocking);
-    std::string enum_call_text(const Expr *call, const Enumerator &at, MacroQuestion &question, const SemType *&blocking);
-    std::string enum_stand_in(const SemType *type, const Enumerator &at, MacroQuestion &question,
-                              const SemType *&blocking);
+    const MacroAnswer *constant_answer(const Expr *use, const NamePath &path, MacroQuestion &question);
+    ConstantValue called_constant(const Expr *use);
+    std::string written_constant(const Expr *expr, MacroQuestion &question);
+    std::string written_name(const NamePath &path, MacroQuestion &question);
+    std::string written_call(const Expr *call, MacroQuestion &question);
+    std::string written_stand_in(const SemType *type, MacroQuestion &question);
     const SemType *declared_type(const NamePath &path);
     std::optional<const SemType *> indexed_type(const Expr *expr);
     std::string cove_operator(const Expr *expr);
-    std::string question_type_text(const SemType *type, const std::string &name, const Enumerator &at,
-                                   MacroQuestion &question, const SemType *&blocking);
+    std::string written_type(const SemType *type, const std::string &name, MacroQuestion &question);
+    std::string written_type(Type *type, MacroQuestion &question);
+    std::string written_object_type(const Decl &object, MacroQuestion &question);
 
     // check_type.cpp
     const SemType *lower_type(Type *type);
@@ -815,7 +836,13 @@ private:
     /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
     std::unordered_set<const Decl *> _constants_in_progress;
 
-    /** The enumerators of other enums whose values an enum question is writing, so a cycle blocks it (enum_name_text). */
+    /** The array whose length is judged or computed, by macros that must mean the same to it (called_constant). */
+    const Type *_length_of = nullptr;
+
+    /** The macro calls misread has warned about. */
+    std::set<const Expr *> _misread;
+
+    /** The enumerators of other enums whose values an enum question is writing, so a cycle blocks it (written_name). */
     std::unordered_set<const Enumerator *> _enumerators_in_progress;
 
     std::unordered_map<const Decl *, const SemType *> _decl_types;

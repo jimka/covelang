@@ -277,7 +277,9 @@ Stmt *Parser::parse_defer() {
         fatal(peek().loc, "'defer' takes a statement, not a declaration (spec 7.12)");
     }
 
+    bool outer = std::exchange(_in_defer, true);
     stmt->body = parse_statement();
+    _in_defer = outer;
 
     return stmt;
 }

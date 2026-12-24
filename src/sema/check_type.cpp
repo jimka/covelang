@@ -25,7 +25,9 @@ const SemType *Checker::lower_type(Type *type) {
     }
 
     if (type->kind == TypeKind::Array) {
-        return _types.array_of(lower_type(type->base), constant_count(type->array_size), type->array_size != nullptr);
+        auto length = constant_count(type->array_size, type);
+
+        return _types.array_of(lower_type(type->base), length, type->array_size != nullptr);
     }
 
     if (type->kind == TypeKind::Function) {
@@ -476,10 +478,11 @@ const SemType *Checker::lower_tag(const TagDecl *tag) {
 /**
  * `type`, or for an array of no length that `init` completes, the array of the length it gives (C23 6.7.11p23): a
  * string's, for an integer element, else one past the last element a brace list fills, each item one, as Cove rejects
- * brace elision (spec 5.5); untold when a designator's index is, or an item continues inside an element.
+ * brace elision (spec 5.5); untold when a designator's index is, or an item continues inside an element. A length that
+ * is written, but that Cove does not compute, stays untold.
  */
 const SemType *Checker::completed_array(const SemType *type, const Initializer *init) {
-    if (type->kind != SemKind::Array || type->length.has_value() || init == nullptr) {
+    if (type->kind != SemKind::Array || type->length.has_value() || type->untold_length || init == nullptr) {
         return type;
     }
 

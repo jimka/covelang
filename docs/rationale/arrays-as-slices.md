@@ -40,8 +40,8 @@ long sums__total(struct std__slice__Slice__const_int s) {
 }
 int main(void) {
     int counts[] = {1, 2, 3};
-    struct std__slice__Slice__int all = { counts, sizeof (counts) / sizeof (counts)[0] };
-    std__io__printf("%ld %ld\n", sums__total((struct std__slice__Slice__const_int){ sums__primes, sizeof (sums__primes) / sizeof (sums__primes)[0] }),
+    struct std__slice__Slice__int all = { counts, 3 };
+    std__io__printf("%ld %ld\n", sums__total((struct std__slice__Slice__const_int){ sums__primes, 4 }),
                    sums__total(((union { struct std__slice__Slice__int from; struct std__slice__Slice__const_int to; }){ all }).to));
     return 0;
 }
@@ -52,7 +52,7 @@ int main(void) {
 | Cove, in `sums.cove`, with `static int keep[6]`, `int counts[4]` and `size_t n`, on line 30 | Generated C |
 | --- | --- |
 | `static Slice<int> part = keep[1:3];` | `static struct std__slice__Slice__int sums__part = { (sums__keep) + (1), (3) - (1) };` |
-| `Slice<int> mid = counts[1:n];` | `struct std__slice__Slice__int mid = std__slice__Slice___slice__int(&(struct std__slice__Slice__int){ counts, sizeof (counts) / sizeof (counts)[0] }, 1, n, "sums.cove", 30);` |
+| `Slice<int> mid = counts[1:n];` | `struct std__slice__Slice__int mid = std__slice__Slice___slice__int(&(struct std__slice__Slice__int){ counts, 4 }, 1, n, "sums.cove", 30);` |
 
 std keeps its functions that take a pointer and a length. Beside each one that takes a typed array the caller owns, std adds a version that takes a slice. The new version is a `Slice` method, `a[:].heapsort(compare)`, or has the function's name with `_slice`, `f.read_line_slice(line)`. So no existing call changes.
 

@@ -24,7 +24,7 @@ Language-level slices (user decisions, 2026-12-10, on `research/language-slices.
 
 From plan `language-slices` (implemented 2026-12-10), not the user's and open to change:
 
-- An array converts as a brace list `{ a, sizeof (a) / sizeof (a)[0] }`, in a compound literal unless a whole initializer; a `Slice<T>` converts to a `Slice<const T>` through a union of the two, which evaluates it once and needs no impl in scope, instead of a call of `as_const()`.
+- An array converts as a brace list `{ a, 4 }`, or by `sizeof` where Cove does not know the length, in a compound literal unless a whole initializer; a `Slice<T>` converts to a `Slice<const T>` through a union of the two, which evaluates it once and needs no impl in scope, instead of a call of `as_const()`.
 - An array that is not an lvalue, such as `make().items`, is refused everywhere, arguments included, one rule instead of the report's two.
 - Each refusal gets a note saying why: a string literal, an array that is no lvalue, an array of no length, another element type, a pointer.
 - A returned slice of an automatic array, also in `return a, b;` and through `?:`, is an error.
@@ -36,7 +36,7 @@ From plan `language-slices` (implemented 2026-12-10), not the user's and open to
 From plan `language-slices-subslicing` (implemented 2026-12-10), not the user's and open to change:
 
 - `slice` and `slice_from` check through the twins `_slice` and `_slice_from`, and `_range_failed` prints `<file>:<line>: range <a>:<b> is not within a slice of length <n>` and aborts, as `_at` and `_index_failed` do.
-- A missing start is 0, so `x[:]` is `x[0:]`. `x[a:b]` is rewritten in the checker into the call `x.slice(a, b)` or `x.slice_from(a)` on the array converted first; a sub-slice of an array of known length with constant bounds stays an `Index`, converted from the array, printed `{ (x) + (a), (b) - (a) }`, with no call, a missing end printed as the length.
+- A missing start is 0, so `x[:]` is `x[0:]`. `x[a:b]` is rewritten in the checker into the call `x.slice(a, b)` or `x.slice_from(a)` on the array converted first; a sub-slice of an array of known length with constant bounds stays an `Index`, converted from the array, printed `{ (x) + (a), (b) - (a) }`, with no call, a missing end as the length. A length by `sizeof` is 0 for elements of size 0, whose count it cannot tell (plan c-macro-initializers).
 - A sub-slice is no lvalue: Cove reports `=`, `&`, `++` and `--` on a constant one or a member of it, which C would take as a compound literal, and the C compiler on a call.
 - A constant sub-slice prints as every conversion does inside a macro's argument (lowering.md); it counts as a use of std::slice's impls for the unused-import check.
 - An array's slice type for `x[a:b]` comes from the module named `std::slice` among the program's modules, its element checked as a written type argument is (`unusable_type_argument`, spec 8.3).

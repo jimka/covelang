@@ -1602,6 +1602,7 @@ Type *Parser::parse_declarator_suffix(Type *base) {
 
 Type *Parser::parse_array_suffix(Type *base) {
     Type *array = _ast.make<Type>(TypeKind::Array, advance().loc);
+    array->in_defer = _in_defer;
 
     while (true) {
         if (accept("static")) {

@@ -37,6 +37,8 @@ struct PostponedDiagnostic {
     void (*report)(const Loc &loc, const std::string &message);
     Loc loc;
     std::string message;
+
+    bool is_error() const { return report == static_cast<decltype(report)>(&error); }
 };
 
 /** What postpone_diagnostics keeps: in `into`, unless null, each diagnostic of a file's text from `from` to `to`. */

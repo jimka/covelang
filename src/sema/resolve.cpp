@@ -1755,22 +1755,29 @@ private:
     }
 
     /**
-     * Record on `path`, a use of an object-like macro, each local and parameter its expansion names here: each identifier
-     * of its replacement list, and of those of the macros in effect here that it reaches, that names one
-     * (NamePath::expansion_locals). A local spelled like a macro is an error, so a name is one or the other.
+     * Record on `path`, a use of an object-like macro or a call's function-like one, each local and parameter its
+     * expansion names here: each identifier of its replacement list, and of those of the macros in effect here that it
+     * reaches, that names one (NamePath::expansion_locals), and whether one of them holds a `#` (NamePath::stringizes).
+     * A local spelled like a macro is an error, so a name is one or the other.
      */
     void note_expansion_locals(NamePath &path) {
         const CName *macro = path.c_decl;
         std::vector<const CName *> pending;
         std::set<std::string> seen{path.segments[0].name};
 
-        if (macro != nullptr && macro->kind == CKind::Macro && !macro->function_like) {
+        bool called = _callee != nullptr && &_callee->name == &path;
+
+        if (macro != nullptr && macro->kind == CKind::Macro && (!macro->function_like || called)) {
             pending.push_back(macro);
         }
 
         while (!pending.empty()) {
             const CName *next = pending.back();
             pending.pop_back();
+
+            for (size_t at = next->definition.find('#'); at != std::string::npos; at = next->definition.find('#', at + 2)) {
+                path.stringizes = path.stringizes || next->definition.compare(at, 2, "##") != 0;
+            }
 
             for (const std::string &name : next->uses) {
                 if (!seen.insert(name).second) {
@@ -1807,7 +1814,7 @@ private:
     /**
      * Give each argument of `call` that is a name or a `.`/`[]` chain the role libclang reads for it in a call of the
      * callee as written (spec 2.4): libclang knows clang's builtins, as `__builtin_offsetof`'s member. Asked only when
-     * such an argument exists; any other argument stays a value.
+     * such an argument exists; any other argument stays a value. Each keeps its text, as a macro call's (macro_arg_text).
      */
     void assign_untold_roles(Expr *call) {
         auto named = [](const Expr *arg) { return designator_head(arg)->kind == ExprKind::Name; };
@@ -1820,7 +1827,10 @@ private:
         const std::vector<MacroRole> &roles = _program.c_reader->macro_roles(_module, probe);
 
         for (size_t i = 0; i < call->args.size() && i < roles.size(); i++) {
+            uint32_t from = (i == 0 ? call->loc : call->commas[i - 1]).offset + 1;
+            uint32_t to = (i < call->commas.size() ? call->commas[i] : call->close).offset;
             call->args[i]->macro_role = named(call->args[i]) ? roles[i] : MacroRole{};
+            call->args[i]->macro_arg_text = call->loc.file->text.substr(from, to - from);
         }
     }
 
@@ -1849,6 +1859,15 @@ private:
             break;
         case MacroRole::Other:
             note_written_text(arg->macro_arg_text);
+
+            for (std::string_view word : c_identifiers(arg->macro_arg_text)) {
+                std::string name(word);
+
+                if (find_local(name) != nullptr || find_unqualified(_scope, name) != nullptr) {
+                    arg->name.expansion_locals.emplace_back(name, LocalRef{});
+                }
+            }
+
             break;
         case MacroRole::Unknown:
             note_written_text(arg->macro_arg_text);
