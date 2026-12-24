@@ -4084,7 +4084,8 @@ static List<int> helper(char (*buf)[4]) {
     assert.strictEqual(inserted(generic.of('List', 'std::list')), 'List<${1:T}> $0');
     assert.strictEqual(inserted((await offer('    Lis', { after: ' x' })).of('List', 'std::list')), 'List<${1:T}>$0');
     // Another change than of the typed word while cove ran, as of the imports, whose names and edits may differ now.
-    for (const [head, now] of [['// a\n\n', '// ab\n\n'], ['import std::io;\n\n', ''], ['', 'import std::io;\n\n']]) {
+    // No text is one of an earlier row, whose run, if it took longer than a request waits, would answer for it.
+    for (const [head, now] of [['// a\n\n', '// ab\n\n'], ['import std::io;\n\n', ''], ['', 'import std::os;\n\n']]) {
         const { list } = await offer('    print', { head, change: text => now + text.slice(head.length) });
         assert.deepStrictEqual([list.items, list.isIncomplete], [[], true], now);
     }
