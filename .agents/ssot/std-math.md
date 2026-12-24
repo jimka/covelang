@@ -124,6 +124,14 @@ User decisions of 2026-12-20, on plan `std-math-array-functions`, the functions 
 39. Array functions that only translate, only rotate or only scale points, for convenience.
 40. Two more that gain from decision 35: `length_all`, and `transform_all` on `Mat4f` over `Vec4f`.
 
+User decisions of 2026-12-24, on plan `math-runtime-fma`:
+
+41. The sine and cosine run an AVX2 and FMA copy where an optimized x86-64 build's flags leave the choice open, and
+    their last bits may then depend on the processor, within the documented errors. `Vec2d`'s `sincos` and `sincos_fast`
+    and `Quatd::from_axis_angle` go through the copy, the fastest option measured; `Mat4d::rotation` calls the kernel's
+    body inline, since through the copy it took about 11 % longer, so on a processor with AVX2 and FMA its last bits may
+    differ from `Vec2d`'s `sincos` for the same angle, within the stated error.
+
 ## Plan choices
 
 Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
@@ -198,8 +206,18 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
 - An error figure written "within" or "at most" is a bound, derived or checked on every `float`. Any other is called the
   largest error found, rounded up, and rises when a search finds a larger one.
 
+- Plan `math-runtime-fma` (2026-12-24): each sine kernel is a `[[cpu("avx2,fma")]]` chooser under its old name, so
+  every caller and test stays, over an inline `<kernel>_body` holding the arithmetic unchanged; the `double` kernels
+  add `_sincos_d_halves` and `_sincos_fast_d_halves` between the two, taking two `Vec2d`. `T<4,4>`'s `rotation` takes
+  its angle's sine and cosine from `_rotation_sincos`, `T<2>`'s `sincos`, which `Mat4d` hides with `_sincos_d_body`
+  inline (decision 41). The rigid inverse's test allows 2e-6, 4 ulp of its translation column, where the copy's sine
+  moved it to 3 ulp (pending the user's review, as decision 37 did for `rsqrtf`).
+
 ## Known gaps
 
+- `Mat4d::rotation` stays in SSE2 at the default flags (decision 41). On a processor with AVX2 and FMA, its sine and
+  cosine may differ in the last bits from `Vec2d`'s `sincos` of the same angle, within the stated error; no test
+  compares them.
 - AArch64 timing is not measured on hardware (decision 16); its correctness runs under QEMU in `make test-checked`, CI and `make test ONLY='std*'`.
 - The whole-array functions and `rotate_all` are not available in generic code, only on the concrete types;
   `translate_all` and `scale_all`, written once for `T<3>`, are static and take their lane type from a typedef of
