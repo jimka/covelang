@@ -139,3 +139,21 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 - Changes to std's behaviour, and changes to other sections of a doc comment.
 - Changes to documents other than this plan: `doc-examples-required` updates them once.
 - Examples for the modules' C types, constants and trait impls, which need none.
+
+## Implementation Notes
+
+- **All 166 examples are written; 164 run.** The two that do not are the plan's: `test::run` and `bench::Bench`. There is no new entry of `NO_EXAMPLE`, and no code changed.
+- **The budget is passed, pending the user's review:** 3,552 lines are added under `lib/std` against 3,300, and 7 one-line comments became blocks. An example takes 21.4 lines on average. A thread's example needs a task type and a join, 29 lines, and one for `Fd` or a stream needs both ends of a pipe or a connection. The first draft was about as long, and shortening further would drop the tests of the calls' results.
+- **The methods of `File` and `FileWriter` work on `io::temp_file()`,** which has no name, and `Mode`, `open_file`, `File::close` and `Fd::write_bytes` on a file that `fs::make_temp_file` made. So a copied example neither empties nor removes a file of the reader's.
+- **`test::report` is shown as what Cove writes around a check.** A call of a test's own has little use: a failure is counted by the check, not by `report`.
+- **`Condition::destroy`** is shown after the join. That it waits for woken threads to leave cannot be shown by a result.
+- **`net::accept4`,** C's function that the module declares, is public there and has an example too.
+- **Beyond the plan's checks,** the examples of `std::thread` passed once under ThreadSanitizer, and those of `std::thread`, `std::net`, `std::io` and `std::time` 25 times each beside 24 busy loops on 24 cores. All modules but `std::bench` also passed in `--release`, with asserts and without, and all seven for AArch64 and RISC-V 64 under QEMU, in debug. These runs hold for the examples as committed.
+- **The comment review** read the comments of the 166 examples, about 330. The writer's own reading changed 3. The independent review found 2 false or misleading ones: `time::sleep` said that three waits lie between three attempts, and `net::Family` called `[::]` an IPv6-only address, though Linux takes IPv4 connections there too by default. A third, on `Fd::read_bytes`, was made exact.
+- **The review's first round** had three more blocking findings, all fixed:
+    - `bench::start` timed `strlen` of a literal, which an optimized build computes in advance. It now times an array.
+    - `test::skip` tested the reader's `EDITOR` variable, and failed where that is set but empty. It now reads `/proc/self/status`.
+    - Three lines passed 120 characters. The plan's Verification does not name `style/lib`, which checks that.
+- **The second round** had no blocking finding.
+- **An example that waits for a thread waits forever in a release build whose `spawn` failed,** as an `assert` is all that tests `spawn`. The pilot tests its calls the same way.
+- **No bug in std was found.** The libc, posix and text groups are on sibling branches, and nothing here needed them.
