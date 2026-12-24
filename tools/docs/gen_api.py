@@ -96,6 +96,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::libc::stdint",
     "std::libc::stdlib",
     "std::libc::string",
+    "std::libc::time",
     "std::libc::varargs",
     "std::list",
     "std::map",
