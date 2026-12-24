@@ -58,6 +58,33 @@ typedef FILE File;
  * How `open_file` opens a file: one enumerator per `fopen` mode (C23 7.23.5.3), named with C's "update" for `+`. Each
  * mode also opens the file close-on-exec, with `fopen`'s `e` (POSIX.1-2024), so a program the process starts does not
  * get it.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::io;
+ * import std::libc::assert;
+ *
+ * io::Fd made, fs::String path, fs::Error e = fs::make_temp_file("visits-");
+ * defer path.free();
+ * fs::Error closed = made.close();
+ * assert(!e.failed() && !closed.failed());
+ *
+ * for (int visit = 1; visit <= 2; visit++) {
+ *     io::Mode mode = visit == 1 ? io::WRITE : io::APPEND;    // the first visit starts the log anew
+ *     io::File *log, io::Error opened = io::open_file(path, mode);
+ *     assert(!opened.failed());
+ *     log.printf("visit %d\n", visit);
+ *     closed = log.close();
+ *     assert(!closed.failed());
+ * }
+ *
+ * fs::String text, fs::Error read = fs::read_file(path);
+ * defer text.free();
+ * fs::Error removed = fs::remove(path);
+ * assert(!read.failed() && !removed.failed());
+ * assert(text == "visit 1\nvisit 2\n");
+ * ```
  */
 enum Mode {
     READ,                    // `"r"`: read from the start; fails if the file does not exist
@@ -74,7 +101,28 @@ enum Mode {
     APPEND_UPDATE_BINARY,    // `"a+b"`: `APPEND_UPDATE` in binary mode
 }
 
-/** Where `seek` counts its offset from, with the values of C's constants for `fseek`. */
+/**
+ * Where `seek` counts its offset from, with the values of C's constants for `fseek`.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ *
+ * io::File *file, io::Error e = io::temp_file();
+ * assert(!e.failed());
+ * defer (void)file.close();    // which removes it
+ * file.write("songsTAG");
+ *
+ * io::Origin from = io::FROM_END;    // where the file keeps its tag
+ * io::Error moved = file.seek(-3, from);
+ * char tag[3];
+ * io::Error read = file.read_exact(tag, sizeof(tag));
+ * assert(!moved.failed() && !read.failed());
+ * io::Str name = { tag, sizeof(tag) };
+ * assert(name == "TAG");
+ * ```
+ */
 enum Origin {
     FROM_START = SEEK_SET,      // the start of the file, C's `SEEK_SET`
     FROM_CURRENT = SEEK_CUR,    // the current position, C's `SEEK_CUR`
@@ -85,7 +133,23 @@ enum : size_t {
     PATH_BUFFER_SIZE = 4096,    // bytes in a `PathBuffer`: the longest path Linux takes, 4,095 bytes, and a null byte
 };
 
-/** Room for a path and the null byte a C call needs after it, on the caller's stack, which `to_c_path` fills. */
+/**
+ * Room for a path and the null byte a C call needs after it, on the caller's stack, which `to_c_path` fills.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ * import std::posix::unistd { access, R_OK };
+ *
+ * io::Str text = "/dev/null, and more";
+ * io::PathBuffer buffer;    // on this function's stack
+ * const char *path, io::Error e = io::to_c_path(text.slice(0, 9), &buffer);
+ *
+ * assert(!e.failed());
+ * assert(access(path, R_OK) == 0);
+ * ```
+ */
 struct PathBuffer {
     char _bytes[PATH_BUFFER_SIZE];    // the path's bytes, then a null byte
 }
@@ -105,6 +169,24 @@ struct PathBuffer {
  *
  * Cost:
  * A compare, a `memchr` and a `memcpy`.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::io;
+ * import std::libc::assert;
+ * import std::posix::unistd { access, F_OK };
+ *
+ * io::PathBuffer buffer;
+ * const char *path, io::Error e = io::to_c_path("/dev/null", &buffer);
+ * assert(!e.failed());
+ * assert(access(path, F_OK) == 0);    // C reads it up to the null byte
+ *
+ * io::Error cut = {};
+ * path, cut = io::to_c_path("photo.png\0.exe", &buffer);    // C would open photo.png
+ * assert(path == nullptr);
+ * assert(cut.code == error::INVALID_PATH && cut.domain == error::STD);
+ * ```
  */
 inline (const char *, Error) to_c_path(Str path, PathBuffer *buffer) {
     if (path.len >= PATH_BUFFER_SIZE) {
@@ -131,6 +213,31 @@ inline (const char *, Error) to_c_path(Str path, PathBuffer *buffer) {
  * come first, then the buffer goes to its descriptor by one `write(2)`, under the stream's lock. Nothing flushes by
  * itself: call `flush()` before closing the stream, before writing to it by other means, and before its bytes must be
  * seen.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ *
+ * io::File *file, io::Error e = io::temp_file();
+ * assert(!e.failed());
+ * defer (void)file.close();    // which removes it
+ *
+ * char buffer[4096];
+ * io::FileWriter out = io::FileWriter::over(file, buffer);
+ *
+ * for (int i = 0; i < 1000; i++) {
+ *     out.write("tick\n");    // the writer keeps the first failure
+ * }
+ *
+ * e = out.flush();    // tests all 1,000 writes at once
+ * assert(!e.failed());
+ *
+ * io::Error moved = file.seek(0, io::FROM_END);
+ * long size, io::Error told = file.tell();
+ * assert(!moved.failed() && !told.failed());
+ * assert(size == 5000);
+ * ```
  */
 struct FileWriter {
     char *_buffer;    // the caller's array, null when its size is 0
@@ -241,6 +348,25 @@ impl FileWriter {
      *
      * Cost:
      * A 40-byte store.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     *
+     * io::FileWriter direct = io::FileWriter::make(file, nullptr, 0);    // no buffer, for a line that must not wait
+     * direct.write("starting\n");
+     * file.rewind();
+     *
+     * char line[16];
+     * io::Str first, io::Error read = file.read_line_slice(line);
+     * assert(!direct.error().failed() && !read.failed());
+     * assert(first == "starting\n");    // there without a flush()
+     * ```
      */
     static inline Self make(File *file, char *buffer, size_t size) {
         assert(buffer != nullptr || size == 0);
@@ -260,6 +386,28 @@ impl FileWriter {
      *
      * Cost:
      * As much as `make`.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     *
+     * char buffer[256];
+     * io::FileWriter out = io::FileWriter::over(file, buffer);    // make(file, buffer, sizeof(buffer))
+     * out.write("name,age\n");
+     * e = out.flush();
+     * assert(!e.failed());
+     *
+     * file.rewind();
+     * char line[16];
+     * io::Str header, io::Error read = file.read_line_slice(line);
+     * assert(!read.failed());
+     * assert(header == "name,age\n");
+     * ```
      */
     static inline Self over(File *file, Slice<char> buffer) {
         return Self::make(file, buffer.data, buffer.len);
@@ -278,6 +426,34 @@ impl FileWriter {
      *
      * Cost:
      * A compare and a `memcpy`, else a call of its out-of-line slow path.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     *
+     * char buffer[256];
+     * io::FileWriter out = io::FileWriter::over(file, buffer);
+     * out.write("id");    // small pieces, joined in the buffer
+     * out.write("=");
+     * out.write("42");
+     *
+     * long before, io::Error told = file.tell();
+     * assert(!told.failed());
+     * assert(before == 0);    // nothing has reached the file
+     * e = out.flush();
+     * assert(!e.failed());
+     *
+     * file.rewind();
+     * char line[16];
+     * io::Str text, io::Error read = file.read_line_slice(line);
+     * assert(!read.failed());
+     * assert(text == "id=42");
+     * ```
      */
     [[discardable]] inline Error write(Str text) {
         size_t len = self._len;    // read once and stored after the copy, which may alias the fields
@@ -305,6 +481,30 @@ impl FileWriter {
      *
      * Cost:
      * A compare and a store.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     *
+     * char buffer[64];
+     * io::FileWriter out = io::FileWriter::over(file, buffer);
+     * out.write("ada");
+     * out.write_byte(',');    // one byte between two fields
+     * out.write("36");
+     * e = out.flush();
+     * assert(!e.failed());
+     *
+     * file.rewind();
+     * char line[32];
+     * io::Str row, io::Error read = file.read_line_slice(line);
+     * assert(!read.failed());
+     * assert(row == "ada,36");
+     * ```
      */
     [[discardable]] inline Error write_byte(char c) {
         size_t len = self._len;
@@ -364,6 +564,29 @@ impl FileWriter {
      *
      * Cost:
      * A call: `fflush` and `write(2)`.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     *
+     * char buffer[64];
+     * io::FileWriter out = io::FileWriter::over(file, buffer);
+     * out.write("total: ");
+     * e = out.flush();    // before the file is written by other means
+     * assert(!e.failed());
+     * file.printf("%d", 12);
+     *
+     * file.rewind();
+     * char line[32];
+     * io::Str text, io::Error read = file.read_line_slice(line);
+     * assert(!read.failed());
+     * assert(text == "total: 12");
+     * ```
      */
     Error flush() {
         return self._error.failed() ? self._error : drain(self);
@@ -377,6 +600,36 @@ impl FileWriter {
      *
      * Cost:
      * A call and returns two words; each write is an indirect call.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * static void write_greeting(io::Writer *to, io::Str name) {
+     *     to.write("Hello, ");    // a file here, a String or a socket for another caller
+     *     to.write(name);
+     * }
+     *
+     * int main() {
+     *     io::File *file, io::Error e = io::temp_file();
+     *     assert(!e.failed());
+     *     defer (void)file.close();    // which removes it
+     *
+     *     char buffer[64];
+     *     io::FileWriter out = io::FileWriter::over(file, buffer);
+     *     io::Writer to_file = out.writer();
+     *     write_greeting(&to_file, "Ada");
+     *     e = out.flush();
+     *     assert(!e.failed());
+     *
+     *     file.rewind();
+     *     char line[32];
+     *     io::Str text, io::Error read = file.read_line_slice(line);
+     *     assert(!read.failed());
+     *     assert(text == "Hello, Ada");
+     * }
+     * ```
      */
     Writer writer() {
         return (Writer){ self, &file_functions };
@@ -390,6 +643,26 @@ impl FileWriter {
      *
      * Cost:
      * A read.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *input, io::Error e = io::open_file("/dev/null", io::READ);    // for reading, so a write fails
+     * assert(!e.failed());
+     * defer (void)input.close();    // a file only read from loses nothing at close
+     *
+     * char buffer[64];
+     * io::FileWriter out = io::FileWriter::over(input, buffer);
+     * out.write("report");
+     * assert(!out.error().failed());    // still in the buffer
+     *
+     * io::Error flushed = out.flush();
+     * assert(flushed.failed());
+     * out.write("more");                           // does nothing now
+     * assert(out.error().code == flushed.code);    // the first failure is kept
+     * ```
      */
     inline Error error() const {
         return self._error;
@@ -423,6 +696,33 @@ static const WriterFunctions file_functions = { file_write };
  * A file descriptor. The code that opened it, or received it as a result, owns it and closes it once with `close()`;
  * a function that takes an `Fd` borrows it. It holds the descriptor plus one, so the zero `Fd`, `{}`, is no
  * descriptor rather than standard input. `fs::open` makes one.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ * import std::posix::unistd;
+ *
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * assert(made == 0);
+ * io::Fd from = io::Fd::from_raw(ends[0]);
+ * io::Fd to = io::Fd::from_raw(ends[1]);
+ *
+ * to.write_bytes("done", 4);
+ * io::Error closed = to.close();    // so that the reader finds the end
+ * assert(!closed.failed());
+ *
+ * char text[16];
+ * size_t n, io::Error e = from.read_bytes(text, sizeof(text));
+ * closed = from.close();
+ * assert(!e.failed() && !closed.failed());
+ * io::Str said = { text, n };
+ * assert(said == "done");
+ *
+ * io::Fd none = {};
+ * assert(none.raw() == -1);    // the zero Fd is no descriptor
+ * ```
  */
 struct Fd {
     int _plus_one;    // the descriptor plus one; 0 for none
@@ -440,6 +740,21 @@ impl Fd {
      *
      * Cost:
      * An add.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::posix::fcntl;
+     *
+     * int raw = fcntl::open("/dev/null", O_WRONLY | O_CLOEXEC);    // a descriptor that C gave
+     * assert(raw >= 0);
+     *
+     * io::Fd sink = io::Fd::from_raw(raw);    // the Fd owns it now
+     * io::Error e = sink.write_bytes("gone", 4);
+     * io::Error closed = sink.close();
+     * assert(!e.failed() && !closed.failed());
+     * ```
      */
     static inline Self from_raw(int raw) {
         return (Self){ raw + 1 };
@@ -453,6 +768,21 @@ impl Fd {
      *
      * Cost:
      * A subtract.
+     *
+     * Example:
+     * ```cove
+     * import std::fs;
+     * import std::io;
+     * import std::libc::assert;
+     * import std::posix::unistd { isatty };
+     *
+     * io::Fd sink, fs::Error e = fs::open("/dev/null", io::WRITE);
+     * assert(!e.failed());
+     *
+     * int terminal = isatty(sink.raw());    // a C call that takes a descriptor
+     * io::Error closed = sink.close();      // sink still owned it
+     * assert(terminal == 0 && !closed.failed());
+     * ```
      */
     inline int raw() const {
         return self._plus_one - 1;
@@ -467,6 +797,30 @@ impl Fd {
      *
      * Cost:
      * One `close` system call, whose cost the kernel decides.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::io;
+     * import std::libc::assert;
+     * import std::libc::errno;
+     * import std::posix::unistd;
+     *
+     * int ends[2];
+     * int made = unistd::pipe(ends);
+     * assert(made == 0);
+     *
+     * io::Fd both[] = { io::Fd::from_raw(ends[0]), io::Fd::from_raw(ends[1]) };
+     *
+     * for (int i = 0; i < 2; i++) {
+     *     io::Error e = both[i].close();
+     *     both[i] = (io::Fd){};    // its number may now be another file's
+     *     assert(!e.failed());
+     * }
+     *
+     * io::Error again = both[0].close();
+     * assert(again.code == EBADF && again.domain == error::ERRNO);
+     * ```
      */
     inline Error close() const {
         return unistd::close(self.raw()) != 0 ? error::from_errno() : (Error){};
@@ -487,6 +841,32 @@ impl Fd {
      * Cost:
      * One `read` system call per short read, whose cost the kernel decides; one for a regular file that holds `size`
      * bytes, and one more that finds the end when it holds fewer.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::posix::unistd;
+     *
+     * int ends[2];
+     * int made = unistd::pipe(ends);
+     * assert(made == 0);
+     * io::Fd from = io::Fd::from_raw(ends[0]);
+     * io::Fd to = io::Fd::from_raw(ends[1]);
+     * defer (void)from.close();    // a descriptor only read from loses nothing at close
+     *
+     * to.write_bytes("head", 4);
+     * to.write_bytes("body", 4);
+     * io::Error closed = to.close();
+     * assert(!closed.failed());
+     *
+     * char head[4];
+     * char rest[16];
+     * size_t n, io::Error e = from.read_bytes(head, sizeof(head));
+     * size_t m, io::Error e2 = from.read_bytes(rest, sizeof(rest));    // reads on until the end
+     * assert(!e.failed() && !e2.failed());
+     * assert(n == 4 && m == 4);    // the second is short, as the end came first
+     * ```
      */
     (size_t, Error) read_bytes(void *buffer, size_t size) const {
         char *bytes = buffer;
@@ -521,6 +901,32 @@ impl Fd {
      *
      * Cost:
      * One `read` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::posix::unistd;
+     *
+     * int ends[2];
+     * int made = unistd::pipe(ends);
+     * assert(made == 0);
+     * io::Fd from = io::Fd::from_raw(ends[0]);
+     * io::Fd to = io::Fd::from_raw(ends[1]);
+     * defer (void)from.close();    // a descriptor only read from loses nothing at close
+     *
+     * to.write_bytes("ping", 4);
+     * char text[64];
+     * size_t n, io::Error e = from.read_some(text, sizeof(text));    // read_bytes would wait for 64 bytes or the end
+     * assert(!e.failed());
+     * io::Str said = { text, n };
+     * assert(said == "ping");
+     *
+     * io::Error closed = to.close();
+     * n, e = from.read_some(text, sizeof(text));
+     * assert(!e.failed() && !closed.failed());
+     * assert(n == 0);    // the end of the stream
+     * ```
      */
     (size_t, Error) read_some(void *buffer, size_t size) const {
         if (size == 0) {
@@ -556,6 +962,35 @@ impl Fd {
      *
      * Cost:
      * One `write` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::libc::errno;
+     * import std::posix::unistd;
+     *
+     * static char block[1 << 20];    // 1 MiB to send while the program does other work
+     * int ends[2];
+     * int made = unistd::pipe(ends);
+     * assert(made == 0);
+     * io::Fd to = io::Fd::from_raw(ends[1]);
+     * io::Error e = to.set_nonblocking(true);
+     * assert(!e.failed());
+     *
+     * size_t sent = 0;
+     *
+     * while (!e.failed() && sent < sizeof(block)) {
+     *     size_t n = 0;
+     *     n, e = to.write_some(block + sent, sizeof(block) - sent);
+     *     sent += n;    // write_bytes would not say how many
+     * }
+     *
+     * assert(sent == sizeof(block) || e.code == EAGAIN);    // the rest goes once poll finds room
+     * io::Error closed = to.close();
+     * io::Error closed_too = io::Fd::from_raw(ends[0]).close();
+     * assert(!closed.failed() && !closed_too.failed());
+     * ```
      */
     (size_t, Error) write_some(const void *data, size_t size) const {
         if (size == 0) {
@@ -590,6 +1025,26 @@ impl Fd {
      *
      * Cost:
      * One `write` system call per short write, whose cost the kernel decides; one when the kernel takes every byte.
+     *
+     * Example:
+     * ```cove
+     * import std::fs;
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("pixels-");
+     * defer path.free();
+     * assert(!e.failed());
+     *
+     * const unsigned char row[] = { 0xff, 0x80, 0x00 };
+     * io::Error written = file.write_bytes(row, sizeof(row));    // all three, or an Error
+     * io::Error closed = file.close();
+     * fs::Metadata info, fs::Error found = fs::metadata(path);
+     * fs::Error removed = fs::remove(path);
+     *
+     * assert(!written.failed() && !closed.failed() && !found.failed() && !removed.failed());
+     * assert(info.size == 3);
+     * ```
      */
     [[discardable]] Error write_bytes(const void *data, size_t size) const {
         const char *bytes = data;
@@ -626,6 +1081,30 @@ impl Fd {
      * Cost:
      * Two `fcntl` system calls, `F_GETFL` and `F_SETFL`, whose cost the kernel decides; one when the flag is already
      * as asked.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::libc::errno;
+     * import std::posix::unistd;
+     *
+     * int ends[2];
+     * int made = unistd::pipe(ends);
+     * assert(made == 0);
+     * io::Fd from = io::Fd::from_raw(ends[0]);
+     * io::Fd to = io::Fd::from_raw(ends[1]);
+     *
+     * io::Error e = from.set_nonblocking(true);
+     * assert(!e.failed());
+     * char text[16];
+     * _, io::Error empty = from.read_some(text, sizeof(text));
+     * assert(empty.code == EAGAIN);    // a blocking read would wait for the writer
+     *
+     * io::Error closed = from.close();
+     * io::Error closed_too = to.close();
+     * assert(!closed.failed() && !closed_too.failed());
+     * ```
      */
     Error set_nonblocking(bool on) const {
         int flags = fcntl::fcntl(self.raw(), F_GETFL);
@@ -643,6 +1122,29 @@ impl Fd {
 /**
  * One descriptor for `poll`, laid out as C's `struct pollfd`, so `poll` passes the caller's array to the kernel as it
  * is. The zero entry, `{}`, watches nothing. `found` need not be cleared before a call: one that succeeds writes it.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ * import std::posix::unistd;
+ *
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * assert(made == 0);
+ * io::Fd from = io::Fd::from_raw(ends[0]);
+ * io::Fd to = io::Fd::from_raw(ends[1]);
+ * defer (void)from.close();    // a descriptor only read from loses nothing at close
+ *
+ * io::PollEntry entries[] = { { .fd = from, .asked = io::READABLE }, {} };    // {} watches nothing
+ * io::Error closed = to.close();                                              // the pipe's only writer
+ * size_t ready, io::Error e = io::poll(entries, 0);
+ *
+ * assert(!closed.failed() && !e.failed());
+ * assert(ready == 1);
+ * assert((entries[0].found & io::HANG_UP) != 0);    // found without being asked for
+ * assert(entries[1].found == 0);
+ * ```
  */
 struct PollEntry {
     Fd fd;          // the descriptor to watch, borrowed; `{}` for none, which poll skips with `found` 0
@@ -685,6 +1187,34 @@ enum : short {
  * Cost:
  * One `poll` system call, O(n) in the kernel, which waits; two passes over the entries, an add each; one more `poll`
  * per 24.8 days of a longer timeout.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ * import std::posix::unistd;
+ * import std::time;
+ *
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * assert(made == 0);
+ * io::Fd from = io::Fd::from_raw(ends[0]);
+ * io::Fd to = io::Fd::from_raw(ends[1]);
+ * io::PollEntry entries[] = { { .fd = from, .asked = io::READABLE } };
+ *
+ * size_t ready, io::Error e = io::poll(entries, 5 * time::MILLISECOND);
+ * assert(!e.failed());
+ * assert(ready == 0);    // nothing came in 5 ms
+ *
+ * to.write_bytes("x", 1);
+ * ready, e = io::poll(entries, time::FOREVER);
+ * assert(!e.failed());
+ * assert(ready == 1 && (entries[0].found & io::READABLE) != 0);
+ *
+ * io::Error closed = from.close();
+ * io::Error closed_too = to.close();
+ * assert(!closed.failed() && !closed_too.failed());
+ * ```
  */
 (size_t, Error) poll(Slice<PollEntry> entries, time::Duration timeout) {
     for (size_t i = 0; i < entries.len; i++) {
@@ -725,6 +1255,35 @@ enum : short {
  * Cost:
  * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `fopen`, whose cost the C library and
  * the kernel decide.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::fs;
+ * import std::io;
+ * import std::libc::assert;
+ * import std::libc::errno;
+ *
+ * io::Fd made, fs::String path, fs::Error e = fs::make_temp_file("settings-");
+ * defer path.free();
+ * assert(!e.failed());
+ * made.write_bytes("theme=dark\n", 11);
+ * io::Error closed = made.close();
+ * assert(!closed.failed());
+ *
+ * io::File *settings, io::Error opened = io::open_file(path, io::READ);
+ * assert(!opened.failed());
+ * char line[80];
+ * io::Str first, io::Error read = settings.read_line_slice(line);
+ * closed = settings.close();
+ * assert(!read.failed() && !closed.failed());
+ * assert(first == "theme=dark\n");
+ *
+ * e = fs::remove(path);
+ * settings, opened = io::open_file(path, io::READ);
+ * assert(!e.failed() && settings == nullptr);
+ * assert(opened.code == ENOENT && opened.domain == error::ERRNO);    // time for the default settings
+ * ```
  */
 (File *, Error) open_file(Str path, Mode mode) {
     static const char *const modes[] = {
@@ -764,6 +1323,25 @@ enum : short {
  *
  * Cost:
  * C's `tmpfile`, whose cost the C library and the kernel decide.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ *
+ * io::File *spill, io::Error e = io::temp_file();    // no name to choose, nothing to remove
+ * assert(!e.failed());
+ *
+ * int numbers[] = { 3, 1, 2 };
+ * spill.write_bytes(numbers, sizeof(numbers));
+ * spill.rewind();
+ *
+ * int back[3] = {};
+ * io::Error read = spill.read_exact(back, sizeof(back));
+ * io::Error closed = spill.close();
+ * assert(!read.failed() && !closed.failed());
+ * assert(back[0] == 3 && back[2] == 2);
+ * ```
  */
 inline (File *, Error) temp_file() {
     File *file = tmpfile();
@@ -784,6 +1362,17 @@ inline (File *, Error) temp_file() {
  *
  * Cost:
  * It calls `vprintf`, whose cost the C library and the kernel decide.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ *
+ * const char *item = "tea";
+ * int cups = 3;
+ * double price = 2.5;
+ *
+ * io::printf("%d x %-8s %6.2f\n", cups, item, cups * price);    // prints 3 x tea        7.50
+ * ```
  */
 [[discardable, gnu::format(printf, 1, 2)]] Error printf(const char *format, ...args) {
     return vprintf(format, args) < 0 ? error::from_errno() : (Error){};
@@ -803,6 +1392,25 @@ impl File {
      *
      * Cost:
      * It calls `vfprintf`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *report, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)report.close();    // which removes it
+     *
+     * e = report.printf("%s: %d%%", "battery", 80);
+     * assert(!e.failed());
+     *
+     * report.rewind();
+     * char line[32];
+     * io::Str text, io::Error read = report.read_line_slice(line);
+     * assert(!read.failed());
+     * assert(text == "battery: 80%");
+     * ```
      */
     [[discardable, gnu::format(printf, 2, 3)]] Error printf(const char *format, ...args) {
         // The indexes in gnu::format count the hidden self as parameter 1, so the format is 2 and its arguments start
@@ -821,6 +1429,26 @@ impl File {
      *
      * Cost:
      * A compare, then C's `fwrite`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     *
+     * io::Str path = "/usr/share/doc";
+     * file.write(path.slice(0, 4));    // a view needs no null byte after it
+     * file.write("/bin");              // on the same line: write adds no newline
+     *
+     * file.rewind();
+     * char line[32];
+     * io::Str text, io::Error read = file.read_line_slice(line);
+     * assert(!read.failed());
+     * assert(text == "/usr/bin");
+     * ```
      */
     [[discardable]] inline Error write(Str text) {
         // An empty Str's data may be null, which fwrite does not take (C23 7.1.4).
@@ -839,6 +1467,26 @@ impl File {
      *
      * Cost:
      * A compare, then C's `fwrite` and `fputc`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *list, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)list.close();    // which removes it
+     *
+     * list.write_line("milk");
+     * list.write_line("bread");
+     *
+     * list.rewind();
+     * char line[32];
+     * _, io::Error read = list.read_line_slice(line);
+     * io::Str second, io::Error read_too = list.read_line_slice(line);
+     * assert(!read.failed() && !read_too.failed());
+     * assert(second == "bread\n");    // each on a line of its own
+     * ```
      */
     [[discardable]] inline Error write_line(Str text) {
         return (text.len != 0 && fwrite(text.data, 1, text.len, self) < text.len) || fputc('\n', self) == EOF
@@ -856,6 +1504,26 @@ impl File {
      *
      * Cost:
      * C's `fputc`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *bar, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)bar.close();    // which removes it
+     *
+     * for (int i = 0; i < 5; i++) {
+     *     bar.write_byte(i < 3 ? '#' : '.');    // a progress bar at 3 of 5
+     * }
+     *
+     * bar.rewind();
+     * char line[16];
+     * io::Str text, io::Error read = bar.read_line_slice(line);
+     * assert(!read.failed());
+     * assert(text == "###..");
+     * ```
      */
     [[discardable]] inline Error write_byte(char c) {
         return fputc(c, self) == EOF ? error::from_errno() : (Error){};
@@ -873,6 +1541,33 @@ impl File {
      *
      * Cost:
      * C's `fwrite`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * struct Sample {
+     *     int channel;
+     *     float level;
+     * }
+     *
+     * int main() {
+     *     io::File *file, io::Error e = io::temp_file();
+     *     assert(!e.failed());
+     *     defer (void)file.close();    // which removes it
+     *
+     *     Sample taken = { .channel = 2, .level = 0.5f };
+     *     e = file.write_bytes(&taken, sizeof(taken));    // the bytes as they lie in memory
+     *     assert(!e.failed());
+     *
+     *     file.rewind();
+     *     Sample back = {};
+     *     e = file.read_exact(&back, sizeof(back));
+     *     assert(!e.failed());
+     *     assert(back.channel == 2 && back.level == 0.5f);
+     * }
+     * ```
      */
     [[discardable]] inline Error write_bytes(const void *data, size_t size) {
         return fwrite(data, 1, size, self) < size ? error::from_errno() : (Error){};
@@ -887,6 +1582,29 @@ impl File {
      *
      * Cost:
      * C's `fgetc`, whose cost the C library and the kernel decide. It calls `ferror` after `EOF`.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     * file.write("a\nb\n");
+     * file.rewind();
+     *
+     * int lines = 0;
+     * int c, io::Error read = file.read_byte();
+     *
+     * while (c != EOF) {
+     *     lines += c == '\n';
+     *     c, read = file.read_byte();
+     * }
+     *
+     * assert(!read.failed());    // it stopped at the end, not at a read error
+     * assert(lines == 2);
+     * ```
      */
     inline (int, Error) read_byte() {
         int c = fgetc(self);
@@ -911,6 +1629,29 @@ impl File {
      * Cost:
      * A compare, then C's `fgets`, whose cost the C library and the kernel decide. It calls `strlen` after the line,
      * `ferror` after a null result; debug builds add a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::libc::stdlib { malloc, free };
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     * file.write("GET /index.html HTTP/1.1\n");
+     * file.rewind();
+     *
+     * size_t size = 4096;    // a size known only at run time, such as from a setting
+     * char *buffer = malloc(size);
+     * assert(buffer != nullptr);
+     * defer free(buffer);
+     *
+     * io::Str request, io::Error read = file.read_line(buffer, size);
+     * assert(!read.failed());
+     * assert(request.starts_with("GET ") && request.ends_with("\n"));
+     * assert(request.data == buffer);    // a view: the next line read into buffer replaces it
+     * ```
      */
     inline (Str, Error) read_line(char *buffer, size_t size) {
         assert(size >= 2);    // fgets reads nothing with 1 or 0, which would look like the end
@@ -936,6 +1677,30 @@ impl File {
      *
      * Cost:
      * What `read_line` costs.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     * file.write("first\n\nlast");
+     * file.rewind();
+     *
+     * int lines = 0;
+     * char buffer[80];
+     * io::Str line, io::Error read = file.read_line_slice(buffer);
+     *
+     * while (line.len != 0) {    // the empty second line is "\n", so only the end is empty
+     *     lines++;
+     *     line, read = file.read_line_slice(buffer);
+     * }
+     *
+     * assert(!read.failed());
+     * assert(lines == 3);
+     * ```
      */
     inline (Str, Error) read_line_slice(Slice<char> buffer) {
         return self.read_line(buffer.data, buffer.len);
@@ -954,6 +1719,30 @@ impl File {
      *
      * Cost:
      * C's `fread`, whose cost the C library and the kernel decide. It calls `ferror` after a short count.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     * file.write("0123456789");
+     * file.rewind();
+     *
+     * char block[4];
+     * size_t total = 0;
+     * size_t n, io::Error read = file.read_bytes(block, sizeof(block));
+     *
+     * while (n > 0) {    // blocks of 4, 4 and 2 bytes, then 0 at the end
+     *     total += n;
+     *     n, read = file.read_bytes(block, sizeof(block));
+     * }
+     *
+     * assert(!read.failed());
+     * assert(total == 10);
+     * ```
      */
     inline (size_t, Error) read_bytes(void *buffer, size_t size) {
         size_t count = fread(buffer, 1, size, self);
@@ -974,6 +1763,23 @@ impl File {
      *
      * Cost:
      * C's `fread`, whose cost the C library and the kernel decide. It calls `ferror` after a short count.
+     *
+     * Example:
+     * ```cove
+     * import std::error;
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     * file.write("PNG\x0d");
+     * file.rewind();
+     *
+     * char header[8];
+     * io::Error read = file.read_exact(header, sizeof(header));
+     * assert(read.code == error::END_OF_FILE && read.domain == error::STD);    // too short for a header
+     * ```
      */
     inline Error read_exact(void *buffer, size_t size) {
         if (fread(buffer, 1, size, self) == size) {
@@ -995,6 +1801,23 @@ impl File {
      *
      * Cost:
      * C's `fseek`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();      // which removes it
+     * file.write("ada bob eve ");    // records of 4 bytes
+     *
+     * io::Error moved = file.seek(2 * 4, io::FROM_START);    // to the third record
+     * char name[3];
+     * io::Error read = file.read_exact(name, sizeof(name));
+     * assert(!moved.failed() && !read.failed());
+     * assert(name[0] == 'e' && name[1] == 'v' && name[2] == 'e');
+     * ```
      */
     inline Error seek(long offset, Origin origin) {
         return fseek(self, offset, origin) != 0 ? error::from_errno() : (Error){};
@@ -1009,6 +1832,27 @@ impl File {
      *
      * Cost:
      * C's `ftell`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     *
+     * file.write_line("# notes");
+     * long body, io::Error told = file.tell();    // where the body starts, to come back to
+     * assert(!told.failed());
+     * file.write_line("buy milk");
+     *
+     * io::Error moved = file.seek(body, io::FROM_START);
+     * char line[32];
+     * io::Str first, io::Error read = file.read_line_slice(line);
+     * assert(!moved.failed() && !read.failed());
+     * assert(first == "buy milk\n");
+     * ```
      */
     inline (long, Error) tell() {
         long position = ftell(self);
@@ -1021,6 +1865,25 @@ impl File {
      *
      * Cost:
      * C's `rewind`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::File *file, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)file.close();    // which removes it
+     * file.write("abc");
+     *
+     * for (int pass = 0; pass < 2; pass++) {
+     *     file.rewind();    // each pass reads the whole file
+     *     char text[8];
+     *     size_t n, io::Error read = file.read_bytes(text, sizeof(text));
+     *     assert(!read.failed());
+     *     assert(n == 3);
+     * }
+     * ```
      */
     inline void rewind() {
         rewind(self);
@@ -1034,6 +1897,19 @@ impl File {
      *
      * Cost:
      * C's `fflush`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::stdout.write("Checking the disk... ");    // no newline, so it may wait in the stream's buffer
+     * io::Error e = io::stdout.flush();             // show it before the slow part
+     * assert(!e.failed());
+     *
+     * // The slow part goes here.
+     * io::stdout.write_line("done");
+     * ```
      */
     inline Error flush() {
         return fflush(self) == EOF ? error::from_errno() : (Error){};
@@ -1047,6 +1923,30 @@ impl File {
      *
      * Cost:
      * C's `fclose`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::fs;
+     * import std::io;
+     * import std::libc::assert;
+     *
+     * io::Fd made, fs::String path, fs::Error e = fs::make_temp_file("draft-");
+     * defer path.free();
+     * io::Error closed = made.close();
+     * assert(!e.failed() && !closed.failed());
+     *
+     * io::File *draft, io::Error opened = io::open_file(path, io::WRITE);
+     * assert(!opened.failed());
+     * draft.write_line("Dear Ada,");    // may still wait in the stream's buffer
+     * closed = draft.close();           // writes it, and reports a failure to
+     * assert(!closed.failed());
+     *
+     * fs::String text, fs::Error read = fs::read_file(path);
+     * defer text.free();
+     * e = fs::remove(path);
+     * assert(!read.failed() && !e.failed());
+     * assert(text == "Dear Ada,\n");
+     * ```
      */
     inline Error close() {
         return fclose(self) == EOF ? error::from_errno() : (Error){};
@@ -1058,6 +1958,24 @@ impl File {
      *
      * Cost:
      * C's `clearerr`, whose cost the C library decides.
+     *
+     * Example:
+     * ```cove
+     * import std::io;
+     * import std::libc::assert;
+     * import std::libc::io as cio { feof };
+     *
+     * io::File *log, io::Error e = io::temp_file();
+     * assert(!e.failed());
+     * defer (void)log.close();    // which removes it
+     *
+     * int c, io::Error read = log.read_byte();
+     * assert(c == EOF && !read.failed());
+     * assert(feof(log) != 0);    // the end sticks to the stream
+     *
+     * log.clear_error();    // to read on from here, as tail -f does, once the log has grown
+     * assert(feof(log) == 0);
+     * ```
      */
     inline void clear_error() {
         clearerr(self);
@@ -1075,6 +1993,16 @@ impl File {
  *
  * Cost:
  * What `File::write` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ *
+ * io::write("Name: ");    // a prompt: the answer goes on the same line
+ * io::Str name = "Ada";
+ * io::write(name);
+ * io::write("\n");
+ * ```
  */
 [[discardable]] inline Error write(Str text) {
     return stdout.write(text);
@@ -1091,6 +2019,15 @@ impl File {
  *
  * Cost:
  * What `File::write_line` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ *
+ * io::Error e = io::write_line("3 files copied");    // the text and a newline, on the standard output
+ * assert(!e.failed());
+ * ```
  */
 [[discardable]] inline Error write_line(Str text) {
     return stdout.write_line(text);

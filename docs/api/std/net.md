@@ -59,10 +59,35 @@ Returns:
 Cost:  
 C's `accept4`, whose cost the C library and the kernel decide; it waits for a connection.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::posix::fcntl;
+import std::posix::socket;
+import std::posix::unistd;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+net::Address at, net::Error known = server.local_address();
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+
+int fd = net::accept4(server.raw(), nullptr, nullptr, SOCK_CLOEXEC);    // a bare descriptor, and no peer's address
+assert(fd >= 0);
+assert((fcntl::fcntl(fd, F_GETFD) & FD_CLOEXEC) != 0);    // set by the same call
+
+unistd::close(fd);
+net::Error closed = client.close();
+net::Error closed_too = server.close();
+assert(!closed.failed() && !closed_too.failed());
+```
+
 POSIX.1-2024 has it, and glibc declares it only under `_GNU_SOURCE`, so it is declared here, by its C name, where
 glibc's declaration is hidden.
 
-[lib/std/net.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L74)
+[lib/std/net.cove:98](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L98)
 
 ## <a id="Family"></a>`Family`
 
@@ -72,13 +97,27 @@ enum Family
 
 An address's family, with the values of C's `AF_` constants.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+
+net::Address typed, net::Error e = net::Address::parse("[::1]:8080");    // such as from a settings file
+assert(!e.failed());
+
+net::Family family = typed.family();
+const char *listen_on = family == net::IPV6 ? "[::1]:0" : "127.0.0.1:0";    // loopback of the same family
+assert(family == net::IPV6 && listen_on[0] == '[');
+```
+
 Values:
 
 - [`UNSPECIFIED`](#UNSPECIFIED) = 0: the zero [`Address`](#Address)'s: no address
 - [`IPV4`](#IPV4) = 2: an IPv4 address
 - [`IPV6`](#IPV6) = 10: an IPv6 address
 
-[lib/std/net.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L81)
+[lib/std/net.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L120)
 
 ## <a id="UNSPECIFIED"></a>`UNSPECIFIED`
 
@@ -88,7 +127,7 @@ UNSPECIFIED = AF_UNSPEC
 
 the zero [`Address`](#Address)'s: no address
 
-[lib/std/net.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L82)
+[lib/std/net.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L121)
 
 ## <a id="IPV4"></a>`IPV4`
 
@@ -98,7 +137,7 @@ IPV4 = AF_INET
 
 an IPv4 address
 
-[lib/std/net.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L83)
+[lib/std/net.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L122)
 
 ## <a id="IPV6"></a>`IPV6`
 
@@ -108,7 +147,7 @@ IPV6 = AF_INET6
 
 an IPv6 address
 
-[lib/std/net.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L84)
+[lib/std/net.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L123)
 
 ## <a id="Shutdown"></a>`Shutdown`
 
@@ -118,13 +157,37 @@ enum Shutdown
 
 Which directions [`TcpStream::shutdown`](#TcpStream.shutdown) ends, with the values of C's `SHUT_` constants.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::types { size_t };
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+defer (void)server.close();    // nothing here needs the result
+net::Address at, net::Error known = server.local_address();
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+defer (void)client.close();    // as above
+assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+
+net::Shutdown how = net::READING;    // this client only sends
+e = client.shutdown(how);
+assert(!e.failed());
+
+char byte;
+size_t n, net::Error read = client.read_some(&byte, 1);    // would wait for the server otherwise
+assert(!read.failed() && n == 0);
+```
+
 Values:
 
 - [`READING`](#READING) = 0: no more reads; a read returns 0
 - [`WRITING`](#WRITING) = 1: no more writes; the peer reads the end of the stream
 - [`READING_AND_WRITING`](#READING_AND_WRITING) = 2: both
 
-[lib/std/net.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L88)
+[lib/std/net.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L152)
 
 ## <a id="READING"></a>`READING`
 
@@ -134,7 +197,7 @@ READING = SHUT_RD
 
 no more reads; a read returns 0
 
-[lib/std/net.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L89)
+[lib/std/net.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L153)
 
 ## <a id="WRITING"></a>`WRITING`
 
@@ -144,7 +207,7 @@ WRITING = SHUT_WR
 
 no more writes; the peer reads the end of the stream
 
-[lib/std/net.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L90)
+[lib/std/net.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L154)
 
 ## <a id="READING_AND_WRITING"></a>`READING_AND_WRITING`
 
@@ -154,7 +217,7 @@ READING_AND_WRITING = SHUT_RDWR
 
 both
 
-[lib/std/net.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L91)
+[lib/std/net.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L155)
 
 ## <a id="ADDRESS_BUFFER_SIZE"></a>`ADDRESS_BUFFER_SIZE`
 
@@ -165,7 +228,7 @@ ADDRESS_BUFFER_SIZE = INET6_ADDRSTRLEN + 19
 The room [`Address::format`](#Address.format) writes into: "[", the address, "%", 10 digits of scope, "]", ":", 5 digits of port;
 INET6_ADDRSTRLEN counts the null byte.
 
-[lib/std/net.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L97)
+[lib/std/net.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L161)
 
 ## <a id="Address"></a>`Address`
 
@@ -178,13 +241,33 @@ An IPv4 or IPv6 address and a port, held by value in 28 bytes, laid out as C's `
 its family is [`UNSPECIFIED`](#UNSPECIFIED), and a socket call on it fails with `EAFNOSUPPORT`. [`Address::parse`](#Address.parse), [`resolve`](#resolve) and
 [`from_raw`](#Address.from_raw) make one.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::types { size_t };
+
+net::Address server, net::Error e = net::Address::parse("192.0.2.7:443");
+assert(!e.failed());
+assert(server.family() == net::IPV4 && server.port() == 443);
+
+net::Address previous = server;    // a value: a copy needs no cleanup
+char text[net::ADDRESS_BUFFER_SIZE];
+size_t n = previous.format(text);
+assert(n == 13);
+
+net::Address none = {};
+assert(none.family() == net::UNSPECIFIED);    // no address yet
+```
+
 Impls: [`impl Address`](#impl-Address).
 
-[lib/std/net.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L145)
+[lib/std/net.cove:228](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L228)
 
 ## <a id="impl-Address"></a>`impl Address`
 
-[lib/std/net.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L153)
+[lib/std/net.cove:236](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L236)
 
 ### <a id="Address.from_raw"></a>`Address::from_raw`
 
@@ -208,7 +291,32 @@ Returns:
 Cost:  
 A compare of the family and a copy of at most 28 bytes.
 
-[lib/std/net.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L169)
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::posix::socket;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+defer (void)server.close();    // nothing here needs the result
+net::Address at, net::Error known = server.local_address();
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+defer (void)client.close();    // as above
+assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+
+struct sockaddr_storage raw = {};    // room for an address of any family
+socklen_t size = sizeof(raw);
+int asked = socket::getpeername(client.raw(), (struct sockaddr *)&raw, &size);
+assert(asked == 0);
+
+net::Address peer, net::Error read = net::Address::from_raw((struct sockaddr *)&raw, size);
+assert(!read.failed());
+assert(peer.port() == at.port());
+```
+
+[lib/std/net.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L276)
 
 ### <a id="Address.raw"></a>`Address::raw`
 
@@ -226,7 +334,24 @@ Returns:
 Cost:  
 A few instructions.
 
-[lib/std/net.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L196)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string { strcmp };
+import std::net;
+import std::posix::netdb;
+
+net::Address server, net::Error e = net::Address::parse("[::1]:80");
+assert(!e.failed());
+
+const struct sockaddr *raw, socklen_t size = server.raw();
+char ip[NI_MAXHOST];
+int code = netdb::getnameinfo(raw, size, ip, sizeof(ip), nullptr, 0, NI_NUMERICHOST);
+assert(code == 0 && strcmp(ip, "::1") == 0);    // the IP without its port
+```
+
+[lib/std/net.cove:319](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L319)
 
 ### <a id="Address.family"></a>`Address::family`
 
@@ -243,7 +368,21 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/net.cove:209](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L209)
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+
+net::Address first, net::Error e = net::Address::parse("127.0.0.1:53");
+net::Address second, net::Error e2 = net::Address::parse("[::1]:53");
+assert(!e.failed() && !e2.failed());
+
+assert(first.family() == net::IPV4);
+assert(second.family() == net::IPV6);    // a socket of the first's family cannot send to it
+```
+
+[lib/std/net.cove:345](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L345)
 
 ### <a id="Address.port"></a>`Address::port`
 
@@ -260,7 +399,23 @@ Returns:
 Cost:  
 A load and a byte swap.
 
-[lib/std/net.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L222)
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");    // 0: the system picks one
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+net::Address at, net::Error known = server.local_address();
+net::Error closed = server.close();
+assert(!e.failed() && !bound.failed() && !known.failed() && !closed.failed());
+
+assert(any.port() == 0);
+assert(at.port() != 0);    // the one to tell the clients
+```
+
+[lib/std/net.cove:373](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L373)
 
 ### <a id="Address.format"></a>`Address::format`
 
@@ -283,9 +438,25 @@ Cost:
 `inet_ntop`, whose cost the C library decides, a `strlen`, and one [`fmt::format_uint`](fmt.md#format_uint) for the port and one for
 a nonzero scope.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::types { size_t };
+
+net::Address peer, net::Error e = net::Address::parse("[2001:DB8:0:0::1]:443");
+assert(!e.failed());
+
+char text[net::ADDRESS_BUFFER_SIZE];    // room for any address
+size_t n = peer.format(text);
+net::Str shown = { text, n };
+assert(shown == "[2001:db8::1]:443");    // for a log line
+```
+
 The family must be [`IPV4`](#IPV4) or [`IPV6`](#IPV6), which debug builds assert; without asserts, `{}` writes `0.0.0.0:0`.
 
-[lib/std/net.cove:242](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L242)
+[lib/std/net.cove:408](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L408)
 
 ### <a id="Address.parse"></a>`Address::parse`
 
@@ -311,7 +482,24 @@ Cost:
 O(n) in `text`'s bytes: a backward scan for `:`, [`fmt::parse_uint`](fmt.md#parse_uint) of the port, a copy of the IP into a stack
 array and `inet_pton`, whose cost the C library decides; for a scope, another [`fmt::parse_uint`](fmt.md#parse_uint).
 
-[lib/std/net.cove:286](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L286)
+Example:
+
+```cove
+import std::error;
+import std::libc::assert;
+import std::net;
+
+net::Address server, net::Error e = net::Address::parse("127.0.0.1:8080");
+assert(!e.failed());
+assert(server.port() == 8080);
+
+server, e = net::Address::parse("localhost:8080");    // a name is resolve's work
+assert(e.code == error::INVALID_ADDRESS && e.domain == error::STD);
+_, e = net::Address::parse("127.0.0.1");    // no port
+assert(e.failed());
+```
+
+[lib/std/net.cove:468](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L468)
 
 ## <a id="resolve"></a>`resolve`
 
@@ -342,7 +530,22 @@ A `memchr` and a copy of `host` into a stack array; then `getaddrinfo`, which al
 and may read `/etc/hosts` and ask a name server over the network, blocking until it answers or times out, so the
 C library and the network decide its cost; a copy per address; and `freeaddrinfo`.
 
-[lib/std/net.cove:429](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L429)
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::types { size_t };
+
+net::Address found[8];
+size_t n, net::Error e = net::resolve("127.0.0.1", 8080, found);    // or a name, such as "example.com"
+assert(!e.failed());
+
+assert(n == 1 && found[0].family() == net::IPV4);    // a name may have more, even more than found holds
+assert(found[0].port() == 8080);
+```
+
+[lib/std/net.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L625)
 
 ## <a id="TcpListener"></a>`TcpListener`
 
@@ -354,13 +557,39 @@ A TCP socket that listens for connections. The zero `TcpListener`, `{}`, is no s
 `EBADF`. The code that bound it closes it once with `close()`, promoted from [`io::Fd`](io.md#Fd), as are `raw()` and the
 descriptor's other methods.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+net::Address at, net::Error known = server.local_address();
+assert(!e.failed() && !bound.failed() && !known.failed());
+
+for (int i = 0; i < 2; i++) {    // one listener, a stream for each client
+    net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+    assert(!connected.failed());
+    net::TcpStream session, _, net::Error accepted = server.accept();
+    assert(!accepted.failed());
+
+    net::Error closed = session.close();
+    net::Error closed_too = client.close();
+    assert(!closed.failed() && !closed_too.failed());
+}
+
+e = server.close();
+assert(!e.failed());
+```
+
 Fields:
 
 - [`compose io::Fd fd`](#TcpListener.fd): the listening socket; its methods, close() among them, are the listener's
 
 Impls: [`impl TcpListener`](#impl-TcpListener).
 
-[lib/std/net.cove:539](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L539)
+[lib/std/net.cove:760](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L760)
 
 ### <a id="TcpListener.fd"></a>`TcpListener.fd`
 
@@ -370,7 +599,7 @@ compose io::Fd fd
 
 the listening socket; its methods, close() among them, are the listener's
 
-[lib/std/net.cove:540](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L540)
+[lib/std/net.cove:761](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L761)
 
 ## <a id="TcpStream"></a>`TcpStream`
 
@@ -384,13 +613,38 @@ connection: its calls fail with `EBADF`. The code that made it closes it once wi
 hide the descriptor's, which a peer that closed would answer with `SIGPIPE`, ending the process;
 `stream.fd.write_bytes` still makes that call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::types { size_t };
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+defer (void)server.close();    // nothing here needs the result
+net::Address at, net::Error known = server.local_address();
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+defer (void)client.close();    // as above
+assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+net::TcpStream session, _, net::Error accepted = server.accept();
+defer (void)session.close();    // as above
+assert(!accepted.failed());
+
+net::Error sent = client.write_bytes("ping", 4);
+char text[4];
+size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // the descriptor's own method
+assert(!sent.failed() && !read.failed());
+assert(n == 4 && text[0] == 'p');
+```
+
 Fields:
 
 - [`compose io::Fd fd`](#TcpStream.fd): the connected socket; read_some, read_bytes, close and raw are the stream's
 
 Impls: [`impl TcpStream`](#impl-TcpStream).
 
-[lib/std/net.cove:550](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L550)
+[lib/std/net.cove:795](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L795)
 
 ### <a id="TcpStream.fd"></a>`TcpStream.fd`
 
@@ -400,11 +654,11 @@ compose io::Fd fd
 
 the connected socket; read_some, read_bytes, close and raw are the stream's
 
-[lib/std/net.cove:551](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L551)
+[lib/std/net.cove:796](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L796)
 
 ## <a id="impl-TcpListener"></a>`impl TcpListener`
 
-[lib/std/net.cove:554](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L554)
+[lib/std/net.cove:799](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L799)
 
 ### <a id="TcpListener.bind"></a>`TcpListener::bind`
 
@@ -430,7 +684,27 @@ Cost:
 The system calls `socket`, `setsockopt`, `bind` and `listen`, whose cost the kernel decides; on failure, a
 `close`.
 
-[lib/std/net.cove:572](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L572)
+Example:
+
+```cove
+import std::error;
+import std::libc::assert;
+import std::libc::errno;
+import std::net;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");    // this machine only, any free port
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+net::Address at, net::Error known = server.local_address();
+assert(!e.failed() && !bound.failed() && !known.failed());
+
+_, net::Error taken = net::TcpListener::bind(at);    // as a second copy of the server would
+assert(taken.code == EADDRINUSE && taken.domain == error::ERRNO);
+
+e = server.close();
+assert(!e.failed());
+```
+
+[lib/std/net.cove:836](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L836)
 
 ### <a id="TcpListener.accept"></a>`TcpListener::accept`
 
@@ -454,7 +728,32 @@ Returns:
 Cost:  
 One [`accept4`](#accept4) system call, which waits for a connection and whose cost the kernel decides; again per `EINTR`.
 
-[lib/std/net.cove:605](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L605)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::net;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+defer (void)server.close();    // nothing here needs the result
+net::Address at, net::Error known = server.local_address();
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+defer (void)client.close();    // as above
+assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+
+net::TcpStream session, net::Address peer, net::Error accepted = server.accept(.nonblocking = true);
+defer (void)session.close();    // as above
+assert(!accepted.failed());
+assert(peer.family() == net::IPV4 && peer.port() != at.port());    // the client's end
+
+char byte;
+_, net::Error nothing = session.read_some(&byte, 1);
+assert(nothing.code == EAGAIN);    // the session does not wait
+```
+
+[lib/std/net.cove:893](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L893)
 
 ### <a id="TcpListener.local_address"></a>`TcpListener::local_address`
 
@@ -472,11 +771,31 @@ Returns:
 Cost:  
 One `getsockname` system call, whose cost the kernel decides.
 
-[lib/std/net.cove:633](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L633)
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+assert(!e.failed() && !bound.failed());
+
+net::Address at, net::Error known = server.local_address();    // where a test's client connects
+assert(!known.failed());
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+assert(!connected.failed());
+
+net::Error closed = client.close();
+net::Error closed_too = server.close();
+assert(!closed.failed() && !closed_too.failed());
+```
+
+[lib/std/net.cove:940](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L940)
 
 ## <a id="impl-TcpStream"></a>`impl TcpStream`
 
-[lib/std/net.cove:638](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L638)
+[lib/std/net.cove:945](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L945)
 
 ### <a id="TcpStream.connect"></a>`TcpStream::connect`
 
@@ -504,7 +823,29 @@ The system calls `socket` and `connect`, which waits for the handshake unless `n
 kernel and the network decide; after a signal, `poll` calls until the socket is writable, a `getsockopt` and a
 `getpeername`; on failure, a `close`.
 
-[lib/std/net.cove:658](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L658)
+Example:
+
+```cove
+import std::error;
+import std::libc::assert;
+import std::net;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+net::Address at, net::Error known = server.local_address();
+assert(!e.failed() && !bound.failed() && !known.failed());
+
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);    // waits for the handshake
+assert(!connected.failed());
+net::Error closed = client.close();
+net::Error stopped = server.close();
+assert(!closed.failed() && !stopped.failed());
+
+_, net::Error nowhere = net::TcpStream::connect((net::Address){});
+assert(nowhere.failed() && nowhere.domain == error::ERRNO);
+```
+
+[lib/std/net.cove:986](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L986)
 
 ### <a id="TcpStream.finish_connect"></a>`TcpStream::finish_connect`
 
@@ -525,7 +866,32 @@ success.
 Cost:  
 A `getsockopt` system call, and a `getpeername` when that reports no failure, whose cost the kernel decides.
 
-[lib/std/net.cove:713](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L713)
+Example:
+
+```cove
+import std::io;
+import std::libc::assert;
+import std::net;
+import std::time;
+import std::types { size_t };
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+defer (void)server.close();    // nothing here needs the result
+net::Address at, net::Error known = server.local_address();
+net::TcpStream client, net::Error started = net::TcpStream::connect(at, .nonblocking = true);
+defer (void)client.close();    // as above
+assert(!e.failed() && !bound.failed() && !known.failed() && !started.failed());
+
+io::PollEntry entries[] = { { .fd = client.fd, .asked = io::WRITABLE } };
+size_t ready, net::Error polled = io::poll(entries, time::FOREVER);    // or a limit
+assert(!polled.failed() && ready == 1);
+
+net::Error connected = client.finish_connect();    // ECONNREFUSED, had nothing listened there
+assert(!connected.failed());
+```
+
+[lib/std/net.cove:1065](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1065)
 
 ### <a id="TcpStream.write_some"></a>`TcpStream::write_some`
 
@@ -551,7 +917,43 @@ Returns:
 Cost:  
 One `send` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
 
-[lib/std/net.cove:749](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L749)
+Example:
+
+```cove
+import std::io;
+import std::libc::assert;
+import std::libc::errno;
+import std::net;
+import std::time;
+import std::types { size_t };
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+defer (void)server.close();    // nothing here needs the result
+net::Address at, net::Error known = server.local_address();
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+defer (void)client.close();    // as above
+net::Error set = client.set_nonblocking(true);
+assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed() && !set.failed());
+
+net::Str left = "GET / HTTP/1.0\r\n\r\n";
+
+while (left.len > 0 && !e.failed()) {
+    size_t n, net::Error sent = client.write_some(left.data, left.len);
+    left = left.slice(n, left.len);    // what the socket had no room for
+
+    if (sent.code == EAGAIN) {
+        io::PollEntry entries[] = { { .fd = client.fd, .asked = io::WRITABLE } };
+        _, e = io::poll(entries, time::FOREVER);
+    } else {
+        e = sent;
+    }
+}
+
+assert(!e.failed());
+```
+
+[lib/std/net.cove:1136](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1136)
 
 ### <a id="TcpStream.write_bytes"></a>`TcpStream::write_bytes`
 
@@ -577,7 +979,34 @@ Returns:
 Cost:  
 One `send` system call per short write, whose cost the kernel decides; one when the kernel takes every byte.
 
-[lib/std/net.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L784)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::net;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+defer (void)server.close();    // nothing here needs the result
+net::Address at, net::Error known = server.local_address();
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+defer (void)client.close();    // as above
+assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+net::TcpStream session, _, net::Error accepted = server.accept();
+net::Error hung_up = session.close();    // the peer leaves
+assert(!accepted.failed() && !hung_up.failed());
+
+net::Error sent = {};
+
+while (!sent.failed()) {    // a write before the news arrives may succeed
+    sent = client.write_bytes("ping\n", 5);
+}
+
+assert(sent.code == EPIPE || sent.code == ECONNRESET);    // an Error, where write(2) could raise SIGPIPE
+```
+
+[lib/std/net.cove:1197](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1197)
 
 ### <a id="TcpStream.shutdown"></a>`TcpStream::shutdown`
 
@@ -599,7 +1028,37 @@ Returns:
 Cost:  
 One `shutdown` system call, whose cost the kernel decides.
 
-[lib/std/net.cove:818](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L818)
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::types { size_t };
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::TcpListener server, net::Error bound = net::TcpListener::bind(any);
+defer (void)server.close();    // nothing here needs the result
+net::Address at, net::Error known = server.local_address();
+net::TcpStream client, net::Error connected = net::TcpStream::connect(at);
+defer (void)client.close();    // as above
+assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed());
+net::TcpStream session, _, net::Error accepted = server.accept();
+defer (void)session.close();    // as above
+assert(!accepted.failed());
+
+client.write_bytes("2 3 4", 5);
+e = client.shutdown(net::WRITING);    // the request ends here
+assert(!e.failed());
+
+char text[64];
+size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // reads to the end, not to 64 bytes
+assert(!read.failed() && n == 5);
+session.write_bytes("9", 1);
+n, read = client.read_some(text, sizeof(text));    // the other direction is still open
+assert(!read.failed() && n == 1 && text[0] == '9');
+```
+
+[lib/std/net.cove:1260](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1260)
 
 ## <a id="UdpSocket"></a>`UdpSocket`
 
@@ -611,13 +1070,38 @@ A UDP socket, bound to an address, that sends and receives datagrams. The zero `
 calls fail with `EBADF`. The code that bound it closes it once with `close()`, promoted from [`io::Fd`](io.md#Fd), as are
 `raw()` and `read_some`, which receives one datagram and drops its sender.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::types { size_t };
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::UdpSocket clock, net::Error bound = net::UdpSocket::bind(any);
+defer (void)clock.close();    // nothing here needs the result
+net::UdpSocket client, net::Error bound_too = net::UdpSocket::bind(any);
+defer (void)client.close();    // as above
+net::Address at, net::Error known = clock.local_address();
+assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed());
+
+client.send_to("time?", 5, at);    // no connection first
+char text[16];
+size_t n, net::Address from, net::Error asked = clock.receive_from(text, sizeof(text));
+assert(!asked.failed() && n == 5);
+clock.send_to("12:00", 5, from);
+
+n, from, asked = client.receive_from(text, sizeof(text));
+assert(!asked.failed() && n == 5 && text[0] == '1');
+```
+
 Fields:
 
 - [`compose io::Fd fd`](#UdpSocket.fd): the datagram socket; its methods, close() among them, are the socket's
 
 Impls: [`impl UdpSocket`](#impl-UdpSocket).
 
-[lib/std/net.cove:828](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L828)
+[lib/std/net.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1294)
 
 ### <a id="UdpSocket.fd"></a>`UdpSocket.fd`
 
@@ -627,11 +1111,11 @@ compose io::Fd fd
 
 the datagram socket; its methods, close() among them, are the socket's
 
-[lib/std/net.cove:829](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L829)
+[lib/std/net.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1295)
 
 ## <a id="impl-UdpSocket"></a>`impl UdpSocket`
 
-[lib/std/net.cove:832](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L832)
+[lib/std/net.cove:1298](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1298)
 
 ### <a id="UdpSocket.bind"></a>`UdpSocket::bind`
 
@@ -654,7 +1138,27 @@ success.
 Cost:  
 The system calls `socket` and `bind`, whose cost the kernel decides; on failure, a `close`.
 
-[lib/std/net.cove:847](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L847)
+Example:
+
+```cove
+import std::error;
+import std::libc::assert;
+import std::libc::errno;
+import std::net;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");    // a client's: any free port
+net::UdpSocket socket, net::Error bound = net::UdpSocket::bind(any);
+net::Address at, net::Error known = socket.local_address();
+assert(!e.failed() && !bound.failed() && !known.failed());
+
+_, net::Error taken = net::UdpSocket::bind(at);    // two sockets never share a port
+assert(taken.code == EADDRINUSE && taken.domain == error::ERRNO);
+
+net::Error closed = socket.close();
+assert(!closed.failed());
+```
+
+[lib/std/net.cove:1332](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1332)
 
 ### <a id="UdpSocket.send_to"></a>`UdpSocket::send_to`
 
@@ -678,7 +1182,31 @@ success.
 Cost:  
 One `sendto` system call, whose cost the kernel decides; again per `EINTR`.
 
-[lib/std/net.cove:878](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L878)
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+import std::types { size_t };
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::UdpSocket sensor, net::Error bound = net::UdpSocket::bind(any);
+defer (void)sensor.close();    // nothing here needs the result
+net::UdpSocket display, net::Error bound_too = net::UdpSocket::bind(any);
+defer (void)display.close();    // as above
+net::Address at, net::Error known = display.local_address();
+assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed());
+
+net::Error sent = sensor.send_to("21.5", 4, at);
+net::Error sent_too = sensor.send_to("21.7", 4, at);
+assert(!sent.failed() && !sent_too.failed());
+
+char text[64];
+size_t n, net::Error read = display.read_some(text, sizeof(text));
+assert(!read.failed() && n == 4);    // one datagram, where a stream could give both at once
+```
+
+[lib/std/net.cove:1386](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1386)
 
 ### <a id="UdpSocket.receive_from"></a>`UdpSocket::receive_from`
 
@@ -705,7 +1233,31 @@ and the sender; errno's [`Error`](error.md#Error) when `recvmsg` fails; else suc
 Cost:  
 One `recvmsg` system call, which waits for a datagram and whose cost the kernel decides; again per `EINTR`.
 
-[lib/std/net.cove:907](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L907)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::net;
+import std::types { size_t };
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::UdpSocket server, net::Error bound = net::UdpSocket::bind(any);
+defer (void)server.close();    // nothing here needs the result
+net::UdpSocket client, net::Error bound_too = net::UdpSocket::bind(any);
+defer (void)client.close();    // as above
+net::Address at, net::Error known = server.local_address();
+net::Address home, net::Error known_too = client.local_address();
+assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed() && !known_too.failed());
+
+client.send_to("hello, server", 13, at);
+char text[5];    // too small for it
+size_t n, net::Address from, net::Error cut = server.receive_from(text, sizeof(text));
+assert(cut.code == EMSGSIZE && n == 5);
+assert(from.port() == home.port());    // the sender comes with it all the same
+```
+
+[lib/std/net.cove:1438](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1438)
 
 ### <a id="UdpSocket.local_address"></a>`UdpSocket::local_address`
 
@@ -723,4 +1275,20 @@ Returns:
 Cost:  
 One `getsockname` system call, whose cost the kernel decides.
 
-[lib/std/net.cove:938](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L938)
+Example:
+
+```cove
+import std::libc::assert;
+import std::net;
+
+net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+net::UdpSocket socket, net::Error bound = net::UdpSocket::bind(any);
+assert(!e.failed() && !bound.failed());
+
+net::Address at, net::Error known = socket.local_address();
+net::Error closed = socket.close();
+assert(!known.failed() && !closed.failed());
+assert(at.port() != 0);    // to tell the peers where to send
+```
+
+[lib/std/net.cove:1484](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1484)
