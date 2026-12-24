@@ -124,7 +124,7 @@ The check takes as long as one check of each build, too long for each move of th
 In [src/sema/extract.h](../src/sema/extract.h):
 
 ```cpp
-/** What `function`, which returns no pointer to a function, returns, as declared, its own qualifiers aside. */
+/** What `function`, which returns no pointer to a function, returns, as declared. */
 std::string returned_text(const SourceFile &file, const Decl &function);
 ```
 
@@ -374,3 +374,21 @@ grep -vcE '^\+\s*($|//|/\*|\*)' "$added"
     each line would hold the edits of all uses: with 300 uses of `io::printf`, 300 lines of 300 edits. The compiler
     would also need a second name resolution that answers for a spelling nobody wrote. The extension has the uses,
     and the check of the edited text is the compiler's own resolution.
+
+---
+
+## Implementation Notes
+
+The branch was built from the plan's prototype, with each line reviewed. What differs from the plan:
+
+- **The five open questions** are decided as the plan recommends, pending the user's review: no `Cost:` in the layout, a refusal as a message when the name switch runs, no layout for fields, enumerators and function pointer typedefs, a refusal for a bare name on a line that cove does not read, and the refusal of a C typedef that two headers declare as a known gap.
+- **A result's type on both sides of the name** is told by the text: `returned_text` stops at the name, and an open `(` there means that the type goes on after the parameters. The prototype looked for a function type alone, so `int (*f(int a))[3]` got the label `int (*`.
+- **A typedef of a function type** (`typedef int F(int a);`) gets no layout, as the plan's table says. The prototype gave it the label `typedef int`.
+- **`doc_comment_edit` is `doc_comment_layout`**, which gives the text alone; `write_doc_rewrite` decides whether the declaration gets it.
+- **The name an entry binds** is its last word, not what follows the last blank. The prototype missed `{size}` and `{count,size}`, which have no blank before the name.
+- **The cursor on a type before `::`**, as on `Point` in `geo::Point::make`, offers the action for the type. The prototype offered none, since it read each record before a `::` as a module's.
+- **A name after a `::` with a line break or a comment beside it** counts as qualified. The prototype took it for a bare name, so the change from `size` to `geo::size` edited it too and was refused with a wrong cause.
+- **A new error** is shown as `In the changed text, <place>: <message>`, since a removed list entry can move the lines. A build that gives no index is refused with its first new error, else with the old one that stops it.
+- **A file of std** opened by itself offers the action, though the plan's table has "no action". It is then a loose file, whose edits stay in it, and the plan's own verification runs the change on such files.
+- **A result's own qualifiers** stay in its label, `const int` for `const int f()`, as docs/conventions.md asks for the type as the signature writes it. The plan left them out.
+- **The labels were compared with std's** by a build whose `write_rewrites` runs for all modules, over a copy of `lib/std` without its doc comments: 1,163 equal, none different, and the one line left is in a file with `[[doc(…)]]`, whose comments stayed.
