@@ -119,6 +119,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::posix::dirent",
     "std::posix::fcntl",
     "std::posix::mman",
+    "std::posix::netdb",
     "std::posix::poll",
     "std::posix::stat",
     "std::posix::unistd",
