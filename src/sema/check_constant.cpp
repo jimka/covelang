@@ -878,7 +878,7 @@ void Checker::decide_enum(TagInfo &tag) {
     question.head = written.declarations + written.definitions + written.stand_ins;
     question.tags = written.tags;
     EnumAnswer answer = blocking == nullptr ? _answers(question) : EnumAnswer{};
-    std::string cannot_ask = ", so Cove cannot ask libclang the underlying type of '" + tag.name + "'";
+    std::string cannot_ask = ", so Cove cannot ask libclang the underlying type of '" + tag.name() + "'";
     tag.underlying = blocking == nullptr        ? answer.underlying
                      : blocking->reason.empty() ? blocking
                                                 : _types.untold(blocking->reason + cannot_ask);

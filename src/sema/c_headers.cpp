@@ -1471,8 +1471,8 @@ void HeaderReader::read_declaration(CXCursor cursor) {
         TagInfo &tag = tag_of(cursor);
 
         for (CDeclarations *entry : entries) {
-            if (tag.name == c_tag_key(tag.kind, name)) {
-                entry->tags.emplace(tag.name, CTag{&tag});
+            if (tag.name() == c_tag_key(tag.kind, name)) {
+                entry->tags.emplace(tag.name(), CTag{&tag});
             }
         }
 
@@ -2654,7 +2654,7 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
 
         entry->second->c_definitions = met.own_name && !met.defined ? definitions : std::vector<CPlace>{};
         entry->second->transparent = met.transparent;
-        entry->second->underlying = met.too_large              ? _types.too_large_enum(entry->second->name)
+        entry->second->underlying = met.too_large              ? _types.too_large_enum(entry->second->name())
                                     : met.underlying != nullptr ? met.underlying
                                                                 : entry->second->underlying;
 

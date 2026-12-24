@@ -41,6 +41,9 @@ import ex_whole;
 import ex_bare;
 import ex_qual;
 import ex_star;
+import std::ops;
+import kbox;
+import showlong;
 
 // A trait's parameter's bound and a bound's argument use their modules (spec 8.7).
 trait Keyed<T: tkey::Key> {
@@ -53,6 +56,13 @@ trait Holds<T> {
 
 int fetch<X: Holds<targ::Arg>>(const X *x) {
     (void)x;
+
+    return 0;
+}
+
+// A key bound on an instance whose Key impl's bound rests on showlong's impl (spec 8.8).
+int key_of<K: ops::Key<L>, L>(const K *k) {
+    (void)k;
 
     return 0;
 }
@@ -82,6 +92,8 @@ int main() {
     ex_qual::Solo s3 = { 3 };
     ex_star::Solo s4 = { 4 };
     counted += s1.n + s2.n + s3.n + s4.n;
+    kbox::KBox<long> box = { 1 };
+    counted += key_of(&box);
     (void)counted;
 
     return one() + text::size() - 3 + (int)layout::offset() + exported_three() - 3 + calls::call_deep();

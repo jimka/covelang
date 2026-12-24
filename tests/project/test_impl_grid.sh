@@ -1161,3 +1161,51 @@ for _ in $(seq 13); do bits="Bit0<$bits>"; done
 decided "$counter"$'\n\nint main() {\n    Wrap<'"$bits"$'> w = {};\n\n    return w.next();\n}'
 fails "implements trait 'Inc' needs more than 256 such questions at once (spec 8.6)" timeout 20 "$COVE" check \
     other/main.cove
+# Each finished answer no cut-off touched is remembered, so a chain asking two questions per link, as a counter whose
+# impls of 'Next' and 'Other' both ask the next value's, takes no time: to the counter's overflow at 5 and 7 bits, the
+# most within 256 questions at once, and to spec 8.5's depth (spec 8.6).
+other=$'trait Other<T> {\n    int other() const;\n}'
+twin_bounds='impl<C: Inc<R>, R: Wrapped<W>, W: Next<S> + Other<T>, S, T>'
+twin="${counter/'impl<C: Inc<R>, R: Wrapped<W>, W: Next<S>, S>'/$twin_bounds}"$'\n\n'"$twin_bounds"$' Other<T> for Wrap<C> {\n    int other() const { return 0; }\n}'
+for width in 5 7; do
+    bits=End
+    zeros='struct End'
+    rest=$zeros
+    for _ in $(seq "$width"); do bits="Bit0<$bits>"; rest=$zeros; zeros="struct Bit0<$zeros>"; done
+    decided "$other"$'\n\n'"$twin"$'\n\nint main() {\n    Wrap<'"$bits"$'> w = {};\n\n    return w.next();\n}'
+    fails "cannot decide type parameter 'S' of the impl of 'Wrap::Next::next' for 'struct Wrap<$zeros>': 'struct \
+Wrap<struct Bit1<$rest>>', the type of 'W', has an impl of trait 'Next' that does not apply to it (spec 8.6)" \
+        timeout 20 "$COVE" check other/main.cove
+done
+twin_chain=$'trait Inc<R> {\n    int inc() const;\n}\n\ntrait Next<T> {\n    int next() const;\n}\n\ntrait Other<U> {\n    int other() const;\n}\n\nstruct End {\n    int x;\n}\n\nstruct S<K> {\n    K k;\n}\n\nstruct W<C> {\n    C c;\n}\n\nimpl<K> Inc<W<S<S<K>>>> for S<K> {\n    int inc() const { return 0; }\n}'
+chain_bounds='impl<K: Inc<R>, R: Next<T> + Other<U>, T, U>'
+decided "$twin_chain"$'\n\n'"$chain_bounds"$' Next<T> for W<K> {\n    int next() const { return 0; }\n}\n\n'"$chain_bounds"$' Other<U> for W<K> {\n    int other() const { return 0; }\n}\n\nint main() {\n    W<S<End>> w = {};\n\n    return w.next();\n}'
+fails "cannot decide type parameter 'T' of the impl of 'W::Next::next' for 'struct W<struct S<struct End>>': an impl's \
+parameter 'R', which trait 'Inc' decides, would nest more than 32 levels deep (spec 8.6)" timeout 20 "$COVE" check \
+    other/main.cove
+# A remembered answer is used only where asking afresh would not be cut off, so the answer of a use does not depend on
+# what was asked before: the 9-bit counter's value 362 finishes within 256 questions, but value 212 reaches it at about
+# 150 in progress and is cut off, as when asked alone (spec 8.6). Values are spelled least significant bit outermost.
+value() {
+    local spelled=End bit
+    for bit in $(seq 8 -1 0); do spelled="Bit$((($1 >> bit) & 1))<$spelled>"; done
+    echo "$spelled"
+}
+decided "$counter"$'\n\nint main() {\n    Wrap<'"$(value 362)"$'> late = {};\n    Wrap<'"$(value 212)"$'> early = {};\n\n    return late.next() + early.next();\n}'
+fails "has an impl of trait 'Next' that does not apply to it (spec 8.6)" timeout 20 "$COVE" check other/main.cove
+early=$(grep 'error:' <<<"$stderr" | sed -n 2p)
+[[ $early == *"main.cove:89:32: error: "*"implements trait 'Inc' needs more than 256 such questions at once (spec 8.6)" ]]
+decided "$counter"$'\n\nint main() {\n    Wrap<'"$(value 212)"$'> early = {};\n\n    return early.next();\n}'
+fails "implements trait 'Inc' needs more than 256 such questions at once (spec 8.6)" timeout 20 "$COVE" check \
+    other/main.cove
+[ "${early#*error: }" = "$(grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //')" ]
+# A remembered no gives its reason again: two uses of an unsatisfied bound get one error each, the same (spec 8.7).
+named_fetch=$'int fetch<T: Named>(const T *t) {\n    return t.name();\n}'
+decided "$named"$'\n\n'"$named_fetch"$'\n\nint main() {\n    Keyed<Plain> q = {};\n    fetch(&q);\n    fetch(&q);\n\n    return 0;\n}'
+fails "'struct Keyed<struct Plain>' does not satisfy the bound 'Named' of type parameter 'T' of 'fetch' (spec 8.7)" \
+    "$COVE" check other/main.cove
+[ "$(grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //' | uniq -c | awk '{ print $1 }')" = 2 ]
+decided "$grow"$'\n\n'"$named"$'\n\n'"$named_fetch"$'\n\nint main() {\n    Keyed<Keyed<int>> k = {};\n    fetch(&k);\n    fetch(&k);\n\n    return 0;\n}'
+fails "of 'fetch': an impl's parameter 'E', which trait 'Elem' decides, would nest more than 32 levels deep (spec 8.7)" \
+    "$COVE" check other/main.cove
+[ "$(grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //' | uniq -c | awk '{ print $1 }')" = 2 ]

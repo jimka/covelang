@@ -228,6 +228,7 @@ void Checker::lower_trait_arguments() {
     }
 
     _waiting_bounds = nullptr;
+    _impls.answers.clear();  // answers asked while lists were lowered read unlowered ones (impl_arguments)
 
     for (const std::function<void()> &check : waiting) {
         check();
@@ -571,7 +572,7 @@ const SemType *Checker::view_in(const Module *module, const SemType *type) {
 
     TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
     bool undefined = tag != nullptr && undefined_c_tag(*tag);
-    std::string name = undefined ? without_keyword(tag->name) : "";
+    std::string name = undefined ? without_keyword(tag->name()) : "";
     PrintedTag cove = undefined ? printed_c_tag(*module, _types, tag->kind, name) : PrintedTag{};
     TagInfo *definition = cove.tag != nullptr ? cove.tag : undefined ? c_tag_in(*module, tag->kind, name) : nullptr;
 
@@ -884,7 +885,7 @@ const Field *Checker::macro_member(TagInfo &tag, const Ident &member, const CNam
     const SemType *type = answer->value != nullptr
                               ? view(answer->value)
                               : _types.untold("libclang reports \"" + answer->problem + "\" for the member macro '" +
-                                              member.name + "' of '" + tag.name + "'");
+                                              member.name + "' of '" + tag.name() + "'");
 
     return _types.keep_field(Field{.name = member.name, .type = type,
                                    .c_place = {macro.file, macro.line, macro.col, macro.doc}, .is_macro = true});

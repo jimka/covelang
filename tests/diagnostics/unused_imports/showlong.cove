@@ -1,0 +1,8 @@
+// A free trait impl that only kbox's Key impl, through main's key bound, needs: the import counts as used.
+import show;
+
+impl show::Show for long {
+    int shown() const {
+        return (int)*self;
+    }
+}

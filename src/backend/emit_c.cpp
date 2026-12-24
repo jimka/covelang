@@ -642,7 +642,7 @@ void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo 
     Instances::Scope scope(instances, bind_type_params(def.type_params, instance.type_args));
     std::string attrs = attributes_text(def.attrs);
 
-    std::string name = instance.sym->module->name + "::" + without_keyword(instance.name);
+    std::string name = instance.sym->module->name + "::" + without_keyword(instance.name());
     instances.debug_names.push_back({"type", Instances::struct_name(instance), name, std::to_string(def.loc.line)});
     out.sync(def.loc);
     out.write("struct " + (attrs.empty() ? "" : attrs + " ") + Instances::struct_name(instance) + " {\n" +

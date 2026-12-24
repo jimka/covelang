@@ -2627,7 +2627,7 @@ std::string quoted_list(const std::vector<std::string> &names) {
 
 std::string incomplete_c_tag_message(const TagInfo &tag) {
     if (!tag.c_declared_only) {
-        return "'" + tag.name + "' is incomplete here: neither a header of this module's C file nor a Cove type its C " +
+        return "'" + tag.name() + "' is incomplete here: neither a header of this module's C file nor a Cove type its C " +
                "reads declares it, so C reads it as a new, incomplete type (spec 2.4)";
     }
 
@@ -2640,7 +2640,7 @@ std::string incomplete_c_tag_message(const TagInfo &tag) {
     std::string defining = files.empty() ? "no header of the program defines it"
                                          : quoted_list(files) + (files.size() == 1 ? " defines it" : " define it");
 
-    return "'" + tag.name + "' is incomplete here: this module's C file declares it but does not define it; " +
+    return "'" + tag.name() + "' is incomplete here: this module's C file declares it but does not define it; " +
            defining + " (spec 2.4)";
 }
 
@@ -2668,7 +2668,7 @@ const TagInfo *incomplete_held(const SemType *type, bool whole) {
 
 /** The warning for a use of `tag` that needs it complete when its name has the form of a generated C name. */
 std::string untold_tag_message(const TagInfo &tag) {
-    return "Cove cannot tell whether '" + tag.name + "' is complete here: its name has the form of a C name the " +
+    return "Cove cannot tell whether '" + tag.name() + "' is complete here: its name has the form of a C name the " +
            "generated C makes for an instance, a copy or a results struct (spec 3.6, 8.5), which Cove does not look " +
            "up, so the C compiler checks it";
 }
@@ -2693,14 +2693,14 @@ bool Checker::report_incomplete(const SemType *type, const Loc &loc, bool whole)
 
     std::string other = held->c_declared_only ? "" : other_kind_tag(*held);
 
-    if (generated_c_name(_program, without_keyword(held->name))) {
+    if (generated_c_name(_program, without_keyword(held->name()))) {
         warning(loc, untold_tag_message(*held));
 
         return false;
     }
 
     if (!other.empty()) {
-        error(loc, "'" + held->name + "' does not name a tag C can read here: this module's C declares '" + other +
+        error(loc, "'" + held->name() + "' does not name a tag C can read here: this module's C declares '" + other +
                        "', and C rejects a tag written with another keyword (spec 2.4)");
     } else {
         error(loc, incomplete_c_tag_message(*held));
@@ -2714,7 +2714,7 @@ bool Checker::report_incomplete(const SemType *type, const Loc &loc, bool whole)
  * spelled with its keyword: `struct shape` for `union shape`; else empty.
  */
 std::string Checker::other_kind_tag(const TagInfo &tag) {
-    std::string name = without_keyword(tag.name);
+    std::string name = without_keyword(tag.name());
 
     for (TagKind kind : {TagKind::Struct, TagKind::Union, TagKind::Enum}) {
         bool other = kind != tag.kind && _module != nullptr;
