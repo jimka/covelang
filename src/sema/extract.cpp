@@ -351,8 +351,8 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
     }
 }
 
-/** The storage-class keywords, which a parameter's declaration leaves out. */
-constexpr std::array<std::string_view, 5> STORAGE_WORDS = {"static", "extern", "auto", "thread_local", "constexpr"};
+/** The storage-class keywords that a parameter's declaration leaves out; for `constexpr` it has `const`. */
+constexpr std::array<std::string_view, 4> STORAGE_WORDS = {"static", "extern", "auto", "thread_local"};
 
 /** The qualifiers that a variable's return type leaves out where they are the variable's own. */
 constexpr std::array<std::string_view, 3> QUALIFIER_WORDS = {"const", "volatile", "restrict"};
@@ -377,6 +377,8 @@ struct Moved {
     const Decl *function = nullptr;
     std::vector<const Stmt *> statements;
     uint32_t next = NONE;  // the offset of the item after the last statement, or of the block's `}`
+    uint32_t selected = NONE;      // the offset of the first statement selected, which may stay before the call
+    const Stmt *blamed = nullptr;  // the statement whose declaration or compound literal causes the refusal
     std::vector<Local> locals;
     std::vector<Local> results;       // the variables they declare and later code names, in declaration order
     std::vector<std::string> passed;  // the objects of theirs whose address a call gets, as a message names them
@@ -402,6 +404,7 @@ void select_statements(Moved &moved, uint32_t begin, uint32_t end) {
     }
 
     moved.next = moved.next == NONE ? block->end_loc.offset : moved.next;
+    moved.selected = moved.statements.empty() ? NONE : moved.statements.front()->loc.offset;
 }
 
 /**
@@ -478,7 +481,8 @@ std::string_view project_macro(const Module &module, const std::string &root, ui
  * The declaration of the parameter `local` becomes: its own tokens, from its first one to the end of its declarator,
  * one space wherever the source has blanks or a comment between two, with `*name` for a pointer, `(*name)` for an
  * array, `(**name)` for an adjusted array parameter in place of its name and the first `[…]` after it, which is what
- * the adjustment makes a pointer, and no storage-class keyword.
+ * the adjustment makes a pointer, `const` for `constexpr`, and no other storage-class keyword, `alignas(…)` or
+ * `[[inline]]`, which no parameter takes.
  *
  * @param returned - give the type of the result `local` instead: a tab in place of its name, and none of its own
  * qualifiers, those directly before the name and, but in a pointer's declarator, those before any other word.
@@ -488,7 +492,8 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
     int depth = 0;
     int angles = 0;       // the type argument lists open outside brackets, of which a `>>` ends two
     int name_depth = -1;  // an adjusted array parameter's name's depth, until the first `[` after it not deeper
-    int dropping = -1;    // the depth of that `[`, until its `]`
+    int dropping = -1;    // the depth of that `[`, or of what `alignas` or `[[inline]]` opens, until its end
+    bool alignment = false;  // whether the token before is `alignas`
     bool pointee = returned && local.ref.decl->type->kind == TypeKind::Pointer;  // the first qualifiers' owner
     std::string name(local.name);
     std::string text;
@@ -502,9 +507,11 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
             break;
         }
 
-        bool opens = name_depth >= 0 && token.is("[") && depth <= name_depth;
+        bool opens = (name_depth >= 0 && token.is("[") && depth <= name_depth) || (alignment && token.is("(")) ||
+                     (depth == 0 && std::string_view(file.text).substr(token.loc.offset).starts_with("[[inline]]"));
+        alignment = token.is("alignas");
         bool qualifier = returned && contains(QUALIFIER_WORDS, token.text);
-        bool dropped = opens || dropping >= 0 || (qualifier && text.empty() && !pointee) ||
+        bool dropped = opens || alignment || dropping >= 0 || (qualifier && text.empty() && !pointee) ||
                        (token.kind == TokenKind::Keyword && contains(STORAGE_WORDS, token.text));
         dropping = opens ? depth : (dropping >= 0 && closing && depth == dropping + 1 ? -1 : dropping);
         name_depth = opens ? -1 : name_depth;
@@ -513,11 +520,12 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
         bool named = token.loc.offset == local.at;
         bool pointer = local.pointer && named;
         name_depth = pointer && local.adjusted ? depth : name_depth;
-        std::string word = returned && named ? "\t"
-                           : !pointer        ? std::string(token.text)
-                           : local.array     ? "(*" + name + ")"
-                           : local.adjusted  ? "(**" + name + ")"
-                                             : "*" + name;
+        std::string word = returned && named       ? "\t"
+                           : token.is("constexpr") ? "const"
+                           : !pointer              ? std::string(token.text)
+                           : local.array           ? "(*" + name + ")"
+                           : local.adjusted        ? "(**" + name + ")"
+                                                   : "*" + name;
 
         if (returned && named) {
             text.resize(unqualified);
@@ -533,6 +541,16 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
     return text;
 }
 
+/** The statement that declares `group`, itself or as a destructuring's element; null when none does or it is null. */
+const Stmt *declaring(const std::vector<const Stmt *> &statements, const DeclGroup *group) {
+    auto declares = [group](const Stmt *s) {
+        return s->decl == group || std::ranges::find(s->elements, group) != s->elements.end();
+    };
+    auto found = std::ranges::find_if(statements, declares);
+
+    return group == nullptr || found == statements.end() ? nullptr : *found;
+}
+
 /**
  * Why the new function cannot return `local`, a name the statements declare and later code names, in the order of the
  * list in docs/editors/refactoring.md, Extracting a function; empty when it can.
@@ -542,7 +560,8 @@ std::string result_refusal(const SourceFile &file, const Moved &moved, const Loc
     const DeclGroup *group = decl != nullptr ? decl->group : nullptr;
     uint8_t storage = group != nullptr ? group->storage : 0;
     // A destructuring's element has no initializer of its own, and gets its value from the call.
-    bool declared = std::ranges::any_of(moved.statements, [group](const Stmt *s) { return s->decl == group; });
+    const Stmt *statement = declaring(moved.statements, group);
+    bool declared = statement != nullptr && statement->decl == group;
     std::string_view reason =
         group == nullptr || (storage & STORAGE_TYPEDEF) != 0 || decl->is_function() ? "is no variable"
         : (storage & (LASTING_STORAGE | STORAGE_CONSTEXPR)) != 0 ? "is static, extern, thread_local or constexpr"
@@ -585,6 +604,8 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, M
         }
 
         if (decl != nullptr && innermost(decl->type)->kind == TypeKind::Inferred) {
+            moved.blamed = declaring(moved.statements, decl->group);
+
             return "'" + decl->name.name + "' is declared with auto; write its type first.";
         }
 
@@ -594,8 +615,11 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, M
             if (std::ranges::none_of(moved.results, same)) {
                 uint32_t first = decl != nullptr ? decl->group->loc.offset : 0;
                 moved.results.push_back({ref, declared->name, first, declared->loc.offset, false, false, false, {}});
-                result_message = result_message.empty() ? result_refusal(*module.file, moved, moved.results.back())
-                                                        : result_message;
+
+                if (result_message.empty()) {
+                    result_message = result_refusal(*module.file, moved, moved.results.back());
+                    moved.blamed = declaring(moved.statements, decl != nullptr ? decl->group : nullptr);
+                }
             }
 
             continue;
@@ -721,13 +745,13 @@ std::string address_refusal(Moved &moved) {
     bool carried = std::ranges::any_of(moved.results, holds_address, [](const Local &l) { return l.ref.decl->sem; });
     std::string refusal;
     std::vector<const Stmt *> path;
+    const Stmt *walked = nullptr;
     auto check = [&](const Expr *object, bool passed) {
         const LocalRef ref = object->kind == ExprKind::Name ? object->name.local : LocalRef{};
         const DeclGroup *group = ref.decl != nullptr ? ref.decl->group : nullptr;
-        bool own = group != nullptr && (group->storage & LASTING_STORAGE) == 0 && !ref.decl->is_function() &&
-                   std::ranges::any_of(moved.statements, [group](const Stmt *s) {
-                       return s->decl == group || std::ranges::find(s->elements, group) != s->elements.end();
-                   });
+        const Stmt *holder = declaring(moved.statements, group);
+        bool own = group != nullptr && holder != nullptr && (group->storage & LASTING_STORAGE) == 0 &&
+                   !ref.decl->is_function();
         bool result = own && std::ranges::find(moved.results, ref, &Local::ref) != moved.results.end();
 
         if (!result && !(carried && (own || (object->kind == ExprKind::CompoundLiteral && path.empty())))) {
@@ -739,18 +763,52 @@ std::string address_refusal(Moved &moved) {
         if (!passed && refusal.empty()) {
             refusal = "The selection keeps the address of " + name +
                       ", which would end when the new function returns; declare it before the selection.";
+            moved.blamed = own ? holder : walked;
         } else if (std::ranges::find(moved.passed, name) == moved.passed.end()) {
             moved.passed.push_back(name);
         }
     };
 
     for (const Stmt *statement : moved.statements) {
+        walked = statement;
         walk(statement, path, [&check](const Stmt *stmt, const std::vector<const Stmt *> &) {
             for_roots(stmt, [&check](const Expr *root) { for_addresses(root, false, false, check); });
         });
     }
 
     return refusal;
+}
+
+/**
+ * Leave the statements up to the one blamed for the refusal before the call, where the rest can use what they declare,
+ * and clear what was collected; false, changing nothing, unless each of them declares only variables and no type, and
+ * a statement is left to move, without an attribute before its place, which would stay and mark the call.
+ */
+bool keep_declarations(Moved &moved) {
+    auto variables = [](const DeclGroup *group) {
+        return group == nullptr ||  // a destructuring's `_`
+               (!group->decls.empty() && (group->storage & STORAGE_TYPEDEF) == 0 && group->defined_tag() == nullptr &&
+                !group->decls.front()->is_function());
+    };
+    auto declares = [&variables](const Stmt *s) {
+        return (s->kind == StmtKind::Decl && variables(s->decl)) ||
+               (s->kind == StmtKind::Destructure && std::ranges::all_of(s->elements, variables));
+    };
+    auto blamed = std::ranges::find(moved.statements, moved.blamed);
+    auto rest = blamed == moved.statements.end() ? blamed : blamed + 1;
+
+    if (rest == moved.statements.end() || !std::all_of(moved.statements.begin(), rest, declares) ||
+        (!(*rest)->attrs.empty() && (*rest)->kind != StmtKind::Decl && (*rest)->kind != StmtKind::Destructure)) {
+        return false;
+    }
+
+    moved.statements.erase(moved.statements.begin(), rest);
+    moved.locals.clear();
+    moved.results.clear();
+    moved.passed.clear();
+    moved.blamed = nullptr;
+
+    return true;
 }
 
 /**
@@ -785,9 +843,17 @@ std::string function_refusal(const Module &module, const std::string &root, uint
         refusal = "'" + std::string(macro) + "' is a macro of this project; its body is not looked into.";
     }
 
-    refusal = refusal.empty() ? collect_locals(module, begin, end, moved) : refusal;
+    if (!refusal.empty()) {
+        return refusal;
+    }
 
-    return refusal.empty() ? address_refusal(moved) : refusal;
+    // Each round leaves fewer statements to move, so this ends.
+    do {
+        refusal = collect_locals(module, moved.statements.front()->loc.offset, end, moved);
+        refusal = refusal.empty() ? address_refusal(moved) : refusal;
+    } while (!refusal.empty() && keep_declarations(moved));
+
+    return refusal;
 }
 
 /**
@@ -852,10 +918,12 @@ void write_function(const Module &module, const std::string &root, uint32_t begi
         return;
     }
 
-    mark_pointers(module, begin, end, moved);
+    uint32_t first = moved.statements.front()->loc.offset;
+    mark_pointers(module, first, end, moved);
 
     out << "function\t" << moved.function->group->loc.offset << '\t' << moved.function->body->end_loc.offset << '\t'
-        << moved.statements.front()->loc.offset << '\t' << moved.next << '\n';
+        << moved.selected << '\t' << moved.next << '\n'
+        << (first == moved.selected ? "" : "kept\t" + std::to_string(first) + "\n");
     std::vector<std::pair<uint32_t, std::string_view>> uses;
 
     for (const Local &local : moved.locals) {
