@@ -41,6 +41,30 @@ A view of [`len`](#Slice.len) elements of `T` at [`data`](#Slice.data), which it
 returned in registers. [`data`](#Slice.data) may be null when [`len`](#Slice.len) is 0, as in a zero-initialized `Slice`; a `Slice<const T>`
 gives read-only access. It is 16 bytes on 64-bit targets, and `{}` is empty.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::slice { Slice };
+
+// Sets every light to a level. The caller says which lights, by an array or a part of one.
+void dim(Slice<int> lights, int level) {
+    for (size_t i = 0; i < lights.len; i++) {
+        lights[i] = level;
+    }
+}
+
+int main() {
+    int hall[] = { 100, 100, 100, 100 };
+    dim(hall[1:3], 20);
+    assert(hall[0] == 100 && hall[1] == 20 && hall[2] == 20 && hall[3] == 100);
+
+    dim(hall, 0);
+    assert(hall[0] == 0 && hall[3] == 0);
+}
+```
+
 Fields:
 
 - [`T *data`](#Slice.data): the first element; may be null when [`len`](#Slice.len) is 0
@@ -48,7 +72,7 @@ Fields:
 
 Impls: [`impl<T> Slice<T>`](#impl-T-Slice-T), [`impl<T: ops::Ord> Slice<T>`](sort.md#impl-T-ops.Ord-Slice-T), [`impl<T> Slice<T>`](sort.md#impl-T-Slice-T).
 
-[lib/std/slice.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L38)
+[lib/std/slice.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L61)
 
 ### <a id="Slice.data"></a>`Slice.data`
 
@@ -58,7 +82,7 @@ T *data
 
 the first element; may be null when [`len`](#Slice.len) is 0
 
-[lib/std/slice.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L39)
+[lib/std/slice.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L62)
 
 ### <a id="Slice.len"></a>`Slice.len`
 
@@ -68,11 +92,11 @@ size_t len
 
 the number of elements at [`data`](#Slice.data)
 
-[lib/std/slice.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L40)
+[lib/std/slice.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L63)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/slice.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L78)
+[lib/std/slice.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L101)
 
 ### <a id="Slice.at"></a>`Slice::at`
 
@@ -95,7 +119,21 @@ Returns:
 Cost:  
 An add and a compare, which clang removes in a loop up to [`len`](#Slice.len).
 
-[lib/std/slice.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L93)
+Example:
+
+```cove
+import std::libc::assert;
+import std::slice { Slice };
+
+int stock[] = { 4, 0, 7 };
+Slice<int> shelves = stock;
+int *third = shelves.at(2);    // the address; shelves[2] is the element itself
+
+*third -= 1;
+assert(shelves[2] == 6 && stock[2] == 6);
+```
+
+[lib/std/slice.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L129)
 
 ### <a id="Slice.slice"></a>`Slice::slice`
 
@@ -120,7 +158,24 @@ Cost:
 An add, a subtract and a select that clang folds into the add, and two compares that clang removes when it can
 prove the bounds.
 
-[lib/std/slice.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L135)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::slice { Slice };
+
+const int results[] = { 9, 8, 7, 6, 5, 4, 3 };
+Slice<const int> all = results;
+size_t per_page = 3;
+size_t page = 1;    // counted from 0
+
+Slice<const int> shown = all.slice(page * per_page, (page + 1) * per_page);    // or all[a:b]
+assert(shown.len == 3);
+assert(shown[0] == 6 && shown[2] == 4);
+```
+
+[lib/std/slice.cove:187](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L187)
 
 ### <a id="Slice.slice_from"></a>`Slice::slice_from`
 
@@ -141,7 +196,23 @@ Returns:
 Cost:  
 As much as [`slice`](#Slice.slice).
 
-[lib/std/slice.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L151)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::slice { Slice };
+
+const char packet[] = { 2, 0, 'h', 'i' };    // a length, a flag, then the text
+Slice<const char> all = packet;
+Slice<const char> text = all.slice_from(2);    // or all[2:]
+
+assert(text.len == (size_t)all[0]);
+assert(text[0] == 'h');
+assert(all.slice_from(all.len).len == 0);    // from the end on, there is nothing
+```
+
+[lib/std/slice.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L218)
 
 ### <a id="Slice.as_const"></a>`Slice::as_const`
 
@@ -158,7 +229,21 @@ Returns:
 Cost:  
 A two-word copy, which the C compiler removes.
 
-[lib/std/slice.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L207)
+Example:
+
+```cove
+import std::libc::assert;
+import std::slice { Slice };
+
+int levels[] = { 3, 5 };
+Slice<int> mixer = levels;
+Slice<const int> meter = mixer.as_const();    // may read the levels, not set them
+
+mixer[0] = 4;
+assert(meter.len == 2 && meter[0] == 4);    // the same elements, not a copy of them
+```
+
+[lib/std/slice.cove:287](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L287)
 
 ### <a id="Slice.iter"></a>`Slice::iter`
 
@@ -175,7 +260,26 @@ Returns:
 Cost:  
 A copy of two words.
 
-[lib/std/slice.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L220)
+Example:
+
+```cove
+import std::libc::assert;
+import std::slice { Slice };
+
+const int laps[] = { 61, 58, 64 };
+Slice<const int> all = laps;
+int total = 0;
+auto walk = all.iter();
+
+for (const int *lap = walk.next(); lap != nullptr; lap = walk.next()) {
+    total += *lap;
+}
+
+assert(total == 183);
+assert(all.len == 3 && walk.len == 0);    // the walk is used up, and the slice is whole
+```
+
+[lib/std/slice.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L318)
 
 ### <a id="Slice.next"></a>`Slice::next`
 
@@ -193,4 +297,18 @@ Returns:
 Cost:  
 A test, an add and a subtract.
 
-[lib/std/slice.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L234)
+Example:
+
+```cove
+import std::libc::assert;
+import std::slice { Slice };
+
+const char *arguments[] = { "copy", "notes", "backup" };
+Slice<const char *> rest = arguments;
+const char **command = rest.next();    // takes the first off
+
+assert(*command == arguments[0]);
+assert(rest.len == 2 && rest[0] == arguments[1]);    // what the command gets
+```
+
+[lib/std/slice.cove:345](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L345)

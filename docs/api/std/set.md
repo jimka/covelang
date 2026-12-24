@@ -40,13 +40,34 @@ A hash set of `K`, [`std::map`](map.md)'s table with keys and no values. A zero-
 [`mem::heap`](mem.md#heap); a `Set` has one owner, since a copy shares its block. It is 48 bytes on 64-bit targets, and its field
 is private.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::set { Set };
+import std::string { Str };
+
+const Str visitors[] = { "ada", "bob", "ada", "cy", "bob" };
+Set<Str> distinct = {};
+defer distinct.free();
+
+for (size_t i = 0; i < 5; i++) {
+    _, set::Error e = distinct.insert(visitors[i]);
+    assert(!e.failed());
+}
+
+assert(distinct.len() == 3);
+assert(distinct.contains("cy") && !distinct.contains("di"));
+```
+
 Impls: [`impl<K: hash::Hash + ops::Eq + ops::Key<L>, L: hash::Hash + ops::Eq> Set<K>`](#impl-K-hash.Hash-ops.Eq-ops.Key-L-L-hash.Hash-ops.Eq-Set-K).
 
-[lib/std/set.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L40)
+[lib/std/set.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L60)
 
 ## <a id="impl-K-hash.Hash-ops.Eq-ops.Key-L-L-hash.Hash-ops.Eq-Set-K"></a>`impl<K: hash::Hash + ops::Eq + ops::Key<L>, L: hash::Hash + ops::Eq> Set<K>`
 
-[lib/std/set.cove:44](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L44)
+[lib/std/set.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L64)
 
 ### <a id="Set.make"></a>`Set::make`
 
@@ -67,7 +88,27 @@ Returns:
 Cost:  
 A few stores.
 
-[lib/std/set.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L57)
+Example:
+
+```cove
+import std::libc::assert;
+import std::mem;
+import std::mem::arena { Arena };
+import std::set { Set };
+
+Arena walk, set::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer walk.release();    // gives back the set's block too
+
+mem::Allocator from_walk = walk.allocator();
+Set<int> visited = Set<int>::make(&from_walk);    // the nodes of a graph
+_, e = visited.insert(4);
+
+assert(!e.failed());
+assert(visited.contains(4));
+```
+
+[lib/std/set.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L96)
 
 ### <a id="Set.len"></a>`Set::len`
 
@@ -84,7 +125,27 @@ Returns:
 Cost:  
 A read.
 
-[lib/std/set.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L70)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::set { Set };
+
+const int ids[] = { 7, 3, 7 };
+Set<int> unique = {};
+defer unique.free();
+
+for (size_t i = 0; i < 3; i++) {
+    _, set::Error e = unique.insert(ids[i]);
+    assert(!e.failed());
+}
+
+bool repeated = unique.len() < 3;
+assert(repeated);
+```
+
+[lib/std/set.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L128)
 
 ### <a id="Set.capacity"></a>`Set::capacity`
 
@@ -101,7 +162,26 @@ Returns:
 Cost:  
 An add.
 
-[lib/std/set.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L83)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::set { Set };
+
+Set<int> open_ports = {};
+defer open_ports.free();
+set::Error e = open_ports.reserve(20);
+assert(!e.failed());
+size_t room = open_ports.capacity();
+assert(room >= 20);
+
+_, e = open_ports.insert(443);
+assert(!e.failed());
+assert(open_ports.capacity() == room);    // it had room, so the insert allocated nothing
+```
+
+[lib/std/set.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L159)
 
 ### <a id="Set.contains"></a>`Set::contains`
 
@@ -122,7 +202,24 @@ Returns:
 Cost:  
 As much as [`map::Map::get`](map.md#Map.get).
 
-[lib/std/set.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L99)
+Example:
+
+```cove
+import std::libc::assert;
+import std::set { Set };
+import std::string { Str };
+
+Set<Str> reserved = {};
+defer reserved.free();
+_, set::Error e = reserved.insert("defer");
+_, set::Error e2 = reserved.insert("impl");
+assert(!e.failed() && !e2.failed());
+
+assert(reserved.contains("defer"));
+assert(!reserved.contains("deferred") && reserved.len() == 2);    // a lookup adds nothing
+```
+
+[lib/std/set.cove:191](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L191)
 
 ### <a id="Set.insert"></a>`Set::insert`
 
@@ -145,7 +242,28 @@ Returns:
 Cost:  
 As much as [`map::Map::insert`](map.md#Map.insert), without the value.
 
-[lib/std/set.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L117)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::set { Set };
+
+const int numbers[] = { 4, 8, 15, 8, 4 };
+Set<int> seen = {};
+defer seen.free();
+int first_repeat = 0;
+
+for (size_t i = 0; i < 5 && first_repeat == 0; i++) {
+    bool found, set::Error e = seen.insert(numbers[i]);    // adds it, and says whether it was there
+    assert(!e.failed());
+    first_repeat = found ? numbers[i] : 0;
+}
+
+assert(first_repeat == 8);
+```
+
+[lib/std/set.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L229)
 
 ### <a id="Set.remove"></a>`Set::remove`
 
@@ -167,7 +285,26 @@ Returns:
 Cost:  
 As much as [`map::Map::remove`](map.md#Map.remove).
 
-[lib/std/set.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L136)
+Example:
+
+```cove
+import std::libc::assert;
+import std::set { Set };
+import std::string { String };
+
+Set<String> online = {};    // its keys own their bytes
+defer online.free();
+String name, set::Error e = String::from("a visitor with quite a long name");
+assert(!e.failed());
+bool there, set::Error e2 = online.insert(name);
+assert(!e2.failed() && !there);    // it was not there, so the key is the set's now
+
+String left, bool found = online.remove("a visitor with quite a long name");
+defer left.free();    // the caller's again
+assert(found && online.len() == 0);
+```
+
+[lib/std/set.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L266)
 
 ### <a id="Set.reserve"></a>`Set::reserve`
 
@@ -188,7 +325,29 @@ Returns:
 Cost:  
 An add and a compare; when it must grow, a rebuild, as [`map::Map::reserve`](map.md#Map.reserve) describes.
 
-[lib/std/set.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L179)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::set { Set };
+
+Set<int> multiples = {};
+defer multiples.free();
+set::Error e = multiples.reserve(500);
+assert(!e.failed());
+size_t room = multiples.capacity();
+
+for (int i = 0; i < 500; i++) {
+    _, e = multiples.insert(3 * i);
+    assert(!e.failed());
+}
+
+assert(multiples.contains(300) && !multiples.contains(301));
+assert(multiples.capacity() == room);    // 500 keys, and no rebuild
+```
+
+[lib/std/set.cove:330](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L330)
 
 ### <a id="Set.iter"></a>`Set::iter`
 
@@ -205,7 +364,32 @@ Returns:
 Cost:  
 A copy of six words.
 
-[lib/std/set.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L192)
+Example:
+
+```cove
+import std::libc::assert;
+import std::set { Set };
+
+Set<int> mine = {};    // cards
+defer mine.free();
+Set<int> yours = {};
+defer yours.free();
+_, set::Error e = mine.insert(7);
+_, set::Error e2 = mine.insert(9);
+_, set::Error e3 = yours.insert(9);
+assert(!e.failed() && !e2.failed() && !e3.failed());
+
+int shared = 0;
+auto walk = mine.iter();    // in slot order, which serves a count
+
+for (const int *card = walk.next(); card != nullptr; card = walk.next()) {
+    shared += yours.contains(*card);
+}
+
+assert(shared == 1);
+```
+
+[lib/std/set.cove:367](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L367)
 
 ### <a id="Set.iter_mut"></a>`Set::iter_mut`
 
@@ -222,7 +406,31 @@ Returns:
 Cost:  
 As much as [`iter()`](#Set.iter).
 
-[lib/std/set.cove:205](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L205)
+Example:
+
+```cove
+import std::libc::assert;
+import std::set { Set };
+import std::string { String };
+
+Set<String> titles = {};
+defer titles.free();    // the set's own block, once the keys are freed
+String title, set::Error e = String::from("a title too long to be kept inline");
+bool found, set::Error e2 = titles.insert(title);
+assert(!e.failed() && !e2.failed() && !found);
+
+int freed = 0;
+auto walk = titles.iter_mut();
+
+for (String *t = walk.next(); t != nullptr; t = walk.next()) {
+    t.free();
+    freed++;
+}
+
+assert(freed == 1);
+```
+
+[lib/std/set.cove:403](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L403)
 
 ### <a id="Set.clear"></a>`Set::clear`
 
@@ -235,7 +443,25 @@ Removes every key, keeping the capacity.
 Cost:  
 A `memset` of one byte per slot.
 
-[lib/std/set.cove:215](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L215)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::set { Set };
+
+Set<char> letters = {};    // one set for every word
+defer letters.free();
+_, set::Error e = letters.insert('a');
+assert(!e.failed());
+size_t room = letters.capacity();
+
+letters.clear();
+assert(!letters.contains('a') && letters.len() == 0);
+assert(letters.capacity() == room);    // kept for the next word
+```
+
+[lib/std/set.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L430)
 
 ### <a id="Set.free"></a>`Set::free`
 
@@ -249,4 +475,23 @@ free keys that own memory first, through [`iter_mut`](#Set.iter_mut).
 Cost:  
 [`Allocator::free`](mem.md#Allocator.free) when it holds a block, then a few stores.
 
-[lib/std/set.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L226)
+Example:
+
+```cove
+import std::libc::assert;
+import std::set { Set };
+
+Set<int> blocked = {};
+_, set::Error e = blocked.insert(13);
+assert(!e.failed());
+
+blocked.free();
+assert(blocked.len() == 0 && blocked.capacity() == 0);    // clear would keep the block
+
+_, e = blocked.insert(21);    // usable again
+assert(!e.failed());
+assert(!blocked.contains(13));
+blocked.free();
+```
+
+[lib/std/set.cove:459](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L459)

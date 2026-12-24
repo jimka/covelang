@@ -44,12 +44,35 @@ struct Entry<K, V>
 What a map stores: a key and its value. The key must not be changed while the entry is in the map; `iter_mut` gives
 it writable, to free a key that owns memory.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map, Entry };
+import std::string { Str };
+
+Map<Str, int> votes = {};
+defer votes.free();
+map::Error e = votes.put("cats", 12);
+map::Error e2 = votes.put("dogs", 9);
+assert(!e.failed() && !e2.failed());
+
+Entry<Str, int> winner = {};
+auto walk = votes.iter();
+
+for (const Entry<Str, int> *v = walk.next(); v != nullptr; v = walk.next()) {
+    winner = v.value > winner.value ? *v : winner;
+}
+
+assert(winner.key == "cats" && winner.value == 12);
+```
+
 Fields:
 
 - [`K key`](#Entry.key): first, so a slot's key is at its start, as in a set's slots
 - [`V value`](#Entry.value): the value
 
-[lib/std/map.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L53)
+[lib/std/map.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L75)
 
 ### <a id="Entry.key"></a>`Entry.key`
 
@@ -59,7 +82,7 @@ K key
 
 first, so a slot's key is at its start, as in a set's slots
 
-[lib/std/map.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L54)
+[lib/std/map.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L76)
 
 ### <a id="Entry.value"></a>`Entry.value`
 
@@ -69,7 +92,7 @@ V value
 
 the value
 
-[lib/std/map.cove:55](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L55)
+[lib/std/map.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L77)
 
 ## <a id="Iter"></a>`Iter`
 
@@ -81,13 +104,35 @@ A walk over the full slots of a [`Map`](#Map) or a `Set` in slot order, from the
 slot's type, `const` in a read-only walk. It holds a copy of the table's pointers, so it is valid as long as the
 addresses `get` returns are. Its fields are private.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map, Entry, Iter };
+
+Map<int, int> rents = {};    // by flat
+defer rents.free();
+map::Error e = rents.put(101, 700);
+map::Error e2 = rents.put(102, 900);
+assert(!e.failed() && !e2.failed());
+
+int total = 0;
+Iter<const Entry<int, int>> walk = rents.iter();    // in slot order, which serves a sum
+
+for (const Entry<int, int> *r = walk.next(); r != nullptr; r = walk.next()) {
+    total += r.value;
+}
+
+assert(total == 1600);
+```
+
 Impls: [`impl<E> Iter<E>`](#impl-E-Iter-E).
 
-[lib/std/map.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L63)
+[lib/std/map.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L106)
 
 ## <a id="impl-E-Iter-E"></a>`impl<E> Iter<E>`
 
-[lib/std/map.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L72)
+[lib/std/map.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L115)
 
 ### <a id="Iter.next"></a>`Iter::next`
 
@@ -106,7 +151,31 @@ Cost:
 A mask test and a `ctz`; at each group of 16 slots on x86-64, 8 elsewhere, a load of its control bytes and a
 mask.
 
-[lib/std/map.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L84)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map, Entry };
+
+Map<int, int> sessions = {};    // the minutes that each one has been idle
+defer sessions.free();
+map::Error e = sessions.put(1, 5);
+map::Error e2 = sessions.put(2, 90);
+map::Error e3 = sessions.put(3, 45);
+assert(!e.failed() && !e2.failed() && !e3.failed());
+
+auto walk = sessions.iter();
+
+for (const Entry<int, int> *s = walk.next(); s != nullptr; s = walk.next()) {
+    if (s.value > 30) {
+        sessions.remove(s.key);    // the entry just returned may be removed during the walk
+    }
+}
+
+assert(sessions.len() == 1 && *sessions.get(1) == 5);
+```
+
+[lib/std/map.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L150)
 
 ## <a id="Map"></a>`Map`
 
@@ -118,13 +187,35 @@ A hash map from `K` to `V`, open addressing in the Swiss-table style. A zero-ini
 from [`mem::heap`](mem.md#heap); a `Map` has one owner, since a copy shares its block. It is 48 bytes on 64-bit targets, and its
 field is private.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::map { Map };
+import std::string { Str };
+
+const Str words[] = { "the", "cat", "saw", "the", "dog" };
+Map<Str, int> counts = {};
+defer counts.free();
+
+for (size_t i = 0; i < 5; i++) {
+    int *n, _, map::Error e = counts.insert(words[i]);
+    assert(!e.failed());
+    *n += 1;    // a new word's count starts at 0
+}
+
+assert(counts.len() == 4);
+assert(*counts.get("the") == 2);
+```
+
 Impls: [`impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V>`](#impl-K-hash.Hash-ops.Eq-ops.Key-L-V-L-hash.Hash-ops.Eq-Map-K-V).
 
-[lib/std/map.cove:461](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L461)
+[lib/std/map.cove:548](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L548)
 
 ## <a id="impl-K-hash.Hash-ops.Eq-ops.Key-L-V-L-hash.Hash-ops.Eq-Map-K-V"></a>`impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V>`
 
-[lib/std/map.cove:465](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L465)
+[lib/std/map.cove:552](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L552)
 
 ### <a id="Map.make"></a>`Map::make`
 
@@ -145,7 +236,28 @@ Returns:
 Cost:  
 A few stores.
 
-[lib/std/map.cove:478](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L478)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map };
+import std::mem;
+import std::mem::arena { Arena };
+import std::string { Str };
+
+Arena request, map::Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer request.release();    // gives back the map's block too
+
+mem::Allocator from_request = request.allocator();
+Map<Str, Str> headers = Map<Str, Str>::make(&from_request);
+e = headers.put("Host", "covelang.org");
+
+assert(!e.failed());
+assert(*headers.get("Host") == "covelang.org");
+```
+
+[lib/std/map.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L585)
 
 ### <a id="Map.len"></a>`Map::len`
 
@@ -162,7 +274,23 @@ Returns:
 Cost:  
 A read.
 
-[lib/std/map.cove:491](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L491)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map };
+
+Map<int, int> seats = {};    // the guest in each seat
+defer seats.free();
+map::Error e = seats.put(12, 1);
+assert(!e.failed());
+e = seats.put(12, 2);    // the same seat: another guest, no new entry
+assert(!e.failed());
+
+assert(seats.len() == 1);
+```
+
+[lib/std/map.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L613)
 
 ### <a id="Map.capacity"></a>`Map::capacity`
 
@@ -179,7 +307,27 @@ Returns:
 Cost:  
 An add.
 
-[lib/std/map.cove:504](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L504)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map };
+
+Map<int, int> scores = {};
+defer scores.free();
+map::Error e = scores.put(1, 50);
+assert(!e.failed());
+const int *first = scores.get(1);
+
+for (int id = 2; scores.len() < scores.capacity(); id++) {
+    e = scores.put(id, 0);    // below the capacity, so no entry moves
+    assert(!e.failed());
+}
+
+assert(*first == 50);    // its address is valid still
+```
+
+[lib/std/map.cove:645](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L645)
 
 ### <a id="Map.get"></a>`Map::get`
 
@@ -204,7 +352,25 @@ A hash of `key`, a test of the slot count, then probes of groups until one holds
 per tag match, usually one for a hit and none for a miss, a compare of `key` with the stored key's form, which a
 `String` key gives with `as_str()`'s cost.
 
-[lib/std/map.cove:524](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L524)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map };
+import std::string { Str };
+
+Map<Str, int> prices = {};
+defer prices.free();
+map::Error e = prices.put("tea", 3);
+assert(!e.failed());
+
+const int *tea = prices.get("tea");
+const int *cake = prices.get("cake");
+assert(tea != nullptr && *tea == 3);
+assert(cake == nullptr && prices.len() == 1);    // not there, and not added
+```
+
+[lib/std/map.cove:682](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L682)
 
 ### <a id="Map.get_mut"></a>`Map::get_mut`
 
@@ -225,7 +391,29 @@ Returns:
 Cost:  
 As much as [`get`](#Map.get).
 
-[lib/std/map.cove:546](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L546)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map };
+import std::string { Str };
+
+Map<Str, int> stock = {};
+defer stock.free();
+map::Error e = stock.put("bolts", 40);
+assert(!e.failed());
+
+int *bolts = stock.get_mut("bolts");
+
+if (bolts != nullptr) {
+    *bolts -= 15;    // in place, with one lookup
+}
+
+assert(*stock.get("bolts") == 25);
+assert(stock.get_mut("nuts") == nullptr);    // insert would add them
+```
+
+[lib/std/map.cove:725](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L725)
 
 ### <a id="Map.insert"></a>`Map::insert`
 
@@ -250,7 +438,26 @@ Cost:
 [`get`](#Map.get)'s work, then usually one more probe for a free slot and the stores of the tag, the key and the value; when
 the table is full, a rebuild, as [`reserve`](#Map.reserve) describes.
 
-[lib/std/map.cove:572](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L572)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map };
+import std::string { Str };
+
+Map<Str, int> ages = {};
+defer ages.free();
+int *age, bool found, map::Error e = ages.insert("Ada");
+assert(!e.failed());
+assert(!found && *age == 0);    // added, with a zero value to fill in
+*age = 36;
+
+age, found, e = ages.insert("Ada");
+assert(!e.failed());
+assert(found && *age == 36);    // there already: the value is kept, where put would overwrite it
+```
+
+[lib/std/map.cove:769](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L769)
 
 ### <a id="Map.put"></a>`Map::put`
 
@@ -273,7 +480,25 @@ Returns:
 Cost:  
 [`insert`](#Map.insert)'s work and a store.
 
-[lib/std/map.cove:603](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L603)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map };
+import std::string { Str };
+
+Map<Str, Str> settings = {};
+defer settings.free();
+map::Error e = settings.put("colour", "auto");    // the default
+assert(!e.failed());
+e = settings.put("colour", "never");    // the user's choice takes its place
+assert(!e.failed());
+
+assert(settings.len() == 1);
+assert(*settings.get("colour") == "never");
+```
+
+[lib/std/map.cove:817](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L817)
 
 ### <a id="Map.remove"></a>`Map::remove`
 
@@ -296,7 +521,27 @@ Returns:
 Cost:  
 [`get`](#Map.get)'s work, then one probe and two stores.
 
-[lib/std/map.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L627)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map, Entry };
+import std::string { String };
+
+Map<String, int> rooms = {};    // its keys own their bytes
+defer rooms.free();
+String name, map::Error e = String::from("the long hall on the first floor");
+int *number, bool there, map::Error e2 = rooms.insert(name);
+assert(!e.failed() && !e2.failed() && !there);    // it was not there, so the key is the map's now
+*number = 14;
+
+Entry<String, int> gone, bool found = rooms.remove("the long hall on the first floor");
+defer gone.key.free();    // the caller's again
+assert(found && gone.value == 14);
+assert(rooms.len() == 0);
+```
+
+[lib/std/map.cove:860](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L860)
 
 ### <a id="Map.reserve"></a>`Map::reserve`
 
@@ -320,7 +565,29 @@ never fewer slots, every key hashed again and every slot copied, the old block f
 [`Allocator::allocate`](mem.md#Allocator.allocate) and [`Allocator::free`](mem.md#Allocator.free), a `memset` of one byte per slot, a load of each group of the old
 control bytes, and per entry a hash, a probe and a copy of the slot.
 
-[lib/std/map.cove:673](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L673)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::map { Map };
+
+Map<int, int> squares = {};
+defer squares.free();
+map::Error e = squares.reserve(1000);    // one block for all of them
+assert(!e.failed());
+size_t room = squares.capacity();
+assert(room >= 1000);
+
+for (int i = 0; i < 1000; i++) {
+    e = squares.put(i, i * i);
+    assert(!e.failed());
+}
+
+assert(squares.capacity() == room);    // no rebuild on the way
+```
+
+[lib/std/map.cove:927](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L927)
 
 ### <a id="Map.iter"></a>`Map::iter`
 
@@ -337,7 +604,34 @@ Returns:
 Cost:  
 A copy of six words.
 
-[lib/std/map.cove:686](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L686)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+import std::map { Map, Entry };
+import std::sort;
+
+Map<int, bool> releases = {};
+defer releases.free();
+map::Error e = releases.put(1995, true);
+map::Error e2 = releases.put(1972, true);
+assert(!e.failed() && !e2.failed());
+
+List<int> years = {};    // a walk goes in slot order, so sort what it gives
+defer years.free();
+auto walk = releases.iter();
+
+for (const Entry<int, bool> *r = walk.next(); r != nullptr; r = walk.next()) {
+    list::Error pushed = years.push(r.key);
+    assert(!pushed.failed());
+}
+
+years.as_slice_mut().sort();
+assert(*years.at(0) == 1972 && *years.at(1) == 1995);
+```
+
+[lib/std/map.cove:966](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L966)
 
 ### <a id="Map.iter_mut"></a>`Map::iter_mut`
 
@@ -355,7 +649,29 @@ Returns:
 Cost:  
 As much as [`iter()`](#Map.iter).
 
-[lib/std/map.cove:700](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L700)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map, Entry };
+import std::string { Str };
+
+Map<Str, int> salaries = {};
+defer salaries.free();
+map::Error e = salaries.put("Ada", 5000);
+map::Error e2 = salaries.put("Bob", 4000);
+assert(!e.failed() && !e2.failed());
+
+auto walk = salaries.iter_mut();
+
+for (Entry<Str, int> *s = walk.next(); s != nullptr; s = walk.next()) {
+    s.value += 100;    // the values may change; the keys may not
+}
+
+assert(*salaries.get("Ada") == 5100 && *salaries.get("Bob") == 4100);
+```
+
+[lib/std/map.cove:1001](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1001)
 
 ### <a id="Map.clear"></a>`Map::clear`
 
@@ -368,7 +684,25 @@ Removes every entry, keeping the capacity.
 Cost:  
 A `memset` of one byte per slot.
 
-[lib/std/map.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L710)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::map { Map };
+
+Map<int, int> seen = {};    // one map for every level of a game
+defer seen.free();
+map::Error e = seen.put(7, 1);
+assert(!e.failed());
+size_t room = seen.capacity();
+
+seen.clear();
+assert(seen.len() == 0 && seen.get(7) == nullptr);
+assert(seen.capacity() == room);    // kept for the next level
+```
+
+[lib/std/map.cove:1028](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1028)
 
 ### <a id="Map.free"></a>`Map::free`
 
@@ -382,4 +716,27 @@ free keys and values that own memory first, through [`iter_mut`](#Map.iter_mut).
 Cost:  
 [`Allocator::free`](mem.md#Allocator.free) when it holds a block, then a few stores.
 
-[lib/std/map.cove:721](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L721)
+Example:
+
+```cove
+import std::libc::assert;
+import std::map { Map, Entry };
+import std::string { String };
+
+Map<String, int> visits = {};
+String page, map::Error e = String::from("a page with a name too long to be kept inline");
+int *count, bool found, map::Error e2 = visits.insert(page);
+assert(!e.failed() && !e2.failed() && !found);
+*count += 1;
+
+auto walk = visits.iter_mut();
+
+for (Entry<String, int> *v = walk.next(); v != nullptr; v = walk.next()) {
+    v.key.free();    // free gives back the map's own block, not what its keys own
+}
+
+visits.free();
+assert(visits.len() == 0);
+```
+
+[lib/std/map.cove:1061](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1061)
