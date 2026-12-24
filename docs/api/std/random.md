@@ -205,7 +205,7 @@ Parameters:
 Cost:  
 O(n) in `items.len`: n − 1 calls of [`below`](#Rng.below) and as many swaps of a `T`.
 
-[lib/std/random.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L237)
+[lib/std/random.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L241)
 
 ## <a id="fill_entropy"></a>`fill_entropy`
 
@@ -230,4 +230,4 @@ One `getrandom` call when the kernel returns the whole buffer, as it does for 25
 or short read. The C library and the kernel decide its cost; on glibc 2.39 each call is one system call. Before the
 kernel's pool is first initialized after boot, it blocks.
 
-[lib/std/random.cove:268](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L268)
+[lib/std/random.cove:272](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L272)
