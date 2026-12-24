@@ -228,6 +228,7 @@ private:
     void claim_copy(const Symbol &generic, const std::vector<const SemType *> &args, const std::string &name);
     std::string impl_function_name(const Symbol &function);
     bool fits(const std::vector<const SemType *> &args, const Symbol &generic) const;
+    const Symbol *endless_generic(const SemType *type);
 
     TypeTable &_types;
     const ImplTable &_impls;
@@ -242,8 +243,13 @@ private:
     std::set<std::tuple<const Symbol *, std::vector<const SemType *>, std::vector<std::string>, bool>> _function_keys;
     std::vector<TagInfo *> _structs;
     std::vector<const Module *> _impl_modules;
-    /** Each instance met, and whether it was registered: one nesting too deeply is reported once and left out. */
+    /**
+     * Each instance met, and whether it was registered: one that nests too deeply, or reaches through its fields one
+     * that does (endless_generic), is reported once and left out.
+     */
     std::unordered_map<const TagInfo *, bool> _registered;
+    /** endless_generic's answer for each type it met, null for one whose instances end; one being walked has null. */
+    std::unordered_map<const SemType *, const Symbol *> _endless;
 
     /** The registered instances spelled since start_file, in the order first spelled, and as a set. */
     std::vector<TagInfo *> _file_structs;

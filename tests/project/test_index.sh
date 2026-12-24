@@ -2244,6 +2244,22 @@ int main() {
     return w.next();
 }
 COVE
+cat >deep/field.cove <<'COVE'
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+struct G<T> {
+    T v;
+    G<Pair<T, T>> *next;
+}
+
+int main() {
+    G<int> g = { 1, nullptr };
+    return g.v;
+}
+COVE
 endless="does not end: its type arguments nest more than 32 levels deep (spec 8.5)"
 for name in doubling bound; do
     fails "instantiating 'grow' $endless" capped timeout 20 "$COVE" check --index deep/$name.cove
@@ -2259,6 +2275,54 @@ out=$(capped timeout 20 "$COVE" check --index deep/decided.cove 2>/dev/null | tr
 grep -q '^spelling|struct S<struct End>|' <<<"$out"
 grep -q '^spelling|struct W<struct S<struct End>>|' <<<"$out"
 lacks -q 'Pair<struct Pair' <<<"$out"
+fails "instantiating 'G' $endless" capped timeout 20 "$COVE" check --index deep/field.cove
+[ "$status" -eq 1 ]
+out=$(capped timeout 20 "$COVE" check --index deep/field.cove 2>/dev/null | tr '\t' '|')
+grep -q '^spelling|struct G<int>|' <<<"$out"
+lacks -q '^spelling|struct G<struct Pair' <<<"$out"
+lacks -q 'Pair<struct Pair' <<<"$out"
+fails "instantiating 'G' $endless" capped timeout 20 "$COVE" build deep/field.cove
+[ "$status" -eq 1 ]
+# An instance only a copy names is named where the generated C defines it, so cove query finds its impl's function;
+# where printing reports an error, the C is not generated, and only the instances the other lines spell are named.
+cat >deep/copied.cove <<'COVE'
+struct Box<T> {
+    T v;
+}
+
+impl<T> Box<T> {
+    T get() const {
+        return self.v;
+    }
+}
+
+T f<T>(T x) {
+    Box<T> b = { x };
+    return b.get();
+}
+
+int main() {
+    return f<int>(1);
+}
+COVE
+out=$(capped timeout 20 "$COVE" check --index deep/copied.cove | tr '\t' '|')
+grep -q '^spelling|struct Box<int>|' <<<"$out"
+grep -q '^alias|deep/copied.cove|6|7|deep/copied.cove|1|8|struct copied::Box<int>|1$' <<<"$out"
+answer=$(capped timeout 20 "$COVE" query def 'Box<int>::get' deep/copied.cove)
+grep -q '^deep/copied.cove:6:7: method Box::get' <<<"$answer"
+{ sed '/^int main/,$d' deep/copied.cove; sed '/^int main/,$d' deep/field.cove; } >deep/copied_field.cove
+printf 'int main() {\n    G<int> *g = nullptr;\n    return f<int>(1);\n}\n' >>deep/copied_field.cove
+fails "instantiating 'G' $endless" capped timeout 20 "$COVE" check --index deep/copied_field.cove
+[ "$status" -eq 1 ]
+out=$(capped timeout 20 "$COVE" check --index deep/copied_field.cove 2>/dev/null | tr '\t' '|')
+grep -q '^spelling|struct G<int>|' <<<"$out"
+lacks -q '^spelling|struct Box<int>|' <<<"$out"
+# A subject such a check names nothing for is an error, and the note that the check found errors still follows.
+status=0
+answer=$(capped timeout 20 "$COVE" query def 'Box<int>::get' deep/copied_field.cove 2>/dev/null) || status=$?
+[ "$status" -eq 1 ]
+grep -q "^note: 'cove check deep/copied_field.cove' found 1 error, shown on stderr, so answers may be incomplete$" \
+    <<<"$answer"
 # A C tag of a header counts among the program's tags, so a module's struct of its name gets its module and the C tag
 # keeps its own spelling; a struct a module only declares counts once.
 mkdir -p ctags/source

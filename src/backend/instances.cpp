@@ -119,7 +119,10 @@ std::vector<const SemType *> Instances::substituted(const std::vector<const SemT
     return args;
 }
 
-/** True if `args` nest at most MAX_TYPE_ARGUMENT_DEPTH levels; else report that instantiating `generic` never ends. */
+/**
+ * True if a copy's `args` nest at most MAX_TYPE_ARGUMENT_DEPTH levels; else report that instantiating `generic` never
+ * ends. An instance is checked with its fields by endless_generic.
+ */
 bool Instances::fits(const std::vector<const SemType *> &args, const Symbol &generic) const {
     bool deep = std::ranges::any_of(args, nests_too_deep);
 
@@ -130,10 +133,44 @@ bool Instances::fits(const std::vector<const SemType *> &args, const Symbol &gen
     return !deep;
 }
 
+/**
+ * The generic of the first instance whose arguments nest more than MAX_TYPE_ARGUMENT_DEPTH levels among `type`'s parts
+ * and, for each instance met, the types of its fields, followed depth-first, so that an instance growing through its
+ * fields is found in as many steps as it is deep (spec 8.5); null when there is none.
+ */
+const Symbol *Instances::endless_generic(const SemType *type) {
+    auto [known, is_new] = _endless.try_emplace(type, nullptr);
+
+    if (!is_new) {
+        return known->second;
+    }
+
+    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
+    const Symbol *found =
+        instance && std::ranges::any_of(type->tag->type_args, nests_too_deep) ? type->tag->sym : nullptr;
+
+    for (const SemType *part : type_parts(type)) {
+        found = found != nullptr ? found : endless_generic(part);
+    }
+
+    const std::vector<Field> *fields = instance && found == nullptr ? _types.instance_fields(*type->tag) : nullptr;
+
+    for (size_t i = 0; fields != nullptr && found == nullptr && i < fields->size(); i++) {
+        found = endless_generic((*fields)[i].type);
+    }
+
+    return _endless[type] = found;  // the recursion may have rehashed _endless, so `known` is stale
+}
+
 bool Instances::register_instance(TagInfo &instance) {
     auto [registered, is_new] = _registered.try_emplace(&instance, false);
+    const Symbol *endless = is_new ? endless_generic(_types.tag_type(instance)) : nullptr;
 
-    if (is_new && fits(instance.type_args, *instance.sym)) {
+    if (endless != nullptr) {
+        error(endless->loc, endless_instantiation(*endless));
+    }
+
+    if (is_new && endless == nullptr) {
         registered->second = true;
         _structs.push_back(&instance);
         const Symbol &generic = *instance.sym;
