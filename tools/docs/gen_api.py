@@ -1524,9 +1524,11 @@ class Reference:
         <name>: <fault>`, by file: each module's, each function's, each trait's and each named struct's, union's and
         enum's, by line, then each doc statement's (c_doc_faults), then each code span of a public one that names an
         internal declaration (internal_faults). A variable is checked as a type is. Any declaration's example is
-        checked, and required of the public ones that docs/conventions.md names, NO_EXAMPLE's apart.
+        checked, and required of the public ones that docs/conventions.md names, NO_EXAMPLE's apart. With no names, and
+        so over all of lib/, an entry of NO_EXAMPLE that names no declaration is a fault too.
         """
         faults: list[str] = []
+        places_met: set[str] = set()
 
         for path in self.modules_named(names):
             relative = os.path.relpath(path, ROOT)
@@ -1550,19 +1552,25 @@ class Reference:
                     and (is_function(record) or part in ("type", "variable"))
                 name = self.name_at((path, *at), int(record[4]))
                 place = f"{self.module_of[path]}::{entry.heading}" if entry else ""
+                places_met.add(place)
                 found += example_faults(text, [name], part == "trait", needs, place)
                 faults += [f"{relative}:{at[0]}: {name}: {fault}" for fault in found]
 
             for at, places, heading in self.c_doc_statements(path):
                 needs = any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places)
+                documented = f"{self.module_of[path]}::{heading}"
+                places_met.add(documented)
                 found = self.c_doc_faults(path, at, places)
                 found += example_faults(self.comment_at(path, at)[0], re.findall(r"\w+(?=,|$)", heading), False, needs,
-                                        f"{self.module_of[path]}::{heading}")
+                                        documented)
                 faults += [f"{relative}:{at[0]}: {heading}: {fault}" for fault in found]
 
             faults += self.internal_faults(self.module_of[path]) if base_of(path) == path else []
 
-        return faults
+        stale = [] if names else sorted(NO_EXAMPLE.keys() - places_met)
+
+        return faults + [f"tools/docs/gen_api.py: NO_EXAMPLE lists {place}, which lib/ does not declare"
+                         for place in stale]
 
     @functools.cached_property
     def internal(self) -> tuple[set[str], dict[str, set[str]]]:

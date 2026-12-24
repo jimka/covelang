@@ -18,6 +18,8 @@ cp "$repo/tools/docs/gen_api.py" "$root/tools/docs/"
 # The fixture's declarations have no examples, which its cases are not about.
 sed -i 's/ if required and not blocks else/ if False else/' "$root/tools/docs/gen_api.py"
 grep -qF ' if False else' "$root/tools/docs/gen_api.py"
+# The small lib/ has none of the declarations that NO_EXAMPLE lists.
+sed -i '/^NO_EXAMPLE/,/^}/{/^    /d}' "$root/tools/docs/gen_api.py"
 gen=("python3" "-B" "$root/tools/docs/gen_api.py")
 
 cat >"$root/lib/std/geo.cove" <<'COVE'
@@ -657,6 +659,11 @@ needed='twice log_to thrice, log_more SQ Point sum scaled diff twice Box area sc
 sed -i 's|^NO_EXAMPLE.*|&\n    "std::bind::SQ": "why",\n    "std::geo::step": "why",|' "$root/tools/docs/gen_api.py"
 out=$("${gen[@]}" --doc-format "$COVE" std::bind std::geo) && false
 [[ $out != *' SQ: '* && $out == *' step: has an example, but NO_EXAMPLE lists it'* ]]
+
+# Over all of lib/, an entry that names no declaration is a fault.
+sed -i 's|^NO_EXAMPLE.*|&\n    "std::bind::GONE": "why",|' "$root/tools/docs/gen_api.py"
+out=$("${gen[@]}" --doc-format "$COVE") && false
+[[ $out == *'NO_EXAMPLE lists std::bind::GONE, which lib/ does not declare'* && $out != *'lists std::bind::SQ,'* ]]
 
 # A package cove cannot get stops it with cove's error, which make test reports as a SKIP.
 printf 'import c "absent.h" pkg "cove-test-absent-package";\n' >"$root/lib/std/absent.cove"

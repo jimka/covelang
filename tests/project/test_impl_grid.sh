@@ -20,6 +20,8 @@ cp "$repo/tools/docs/gen_api.py" "$root/tools/docs/"
 # The fixture's declarations have no examples, which its cases are not about.
 sed -i 's/ if required and not blocks else/ if False else/' "$root/tools/docs/gen_api.py"
 grep -qF ' if False else' "$root/tools/docs/gen_api.py"
+# The small lib/ has none of the declarations that NO_EXAMPLE lists.
+sed -i '/^NO_EXAMPLE/,/^}/{/^    /d}' "$root/tools/docs/gen_api.py"
 cp "$repo/lib/std/ops.cove" "$root/lib/std/"
 mkdir -p "$root/docs/std"
 touch "$root/docs/std/ops.md"    # the guide its doc comment links
