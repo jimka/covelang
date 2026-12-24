@@ -8,7 +8,7 @@ depends-on: [doc-examples-groundwork]
 
 The functions of six POSIX headers get their examples: 211 doc statements, of which 41 are declared only under `-D_GNU_SOURCE`.
 
-This is a group plan of phase 2. It is carried out as [How a group plan is carried out](doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
+This is a group plan of phase 2. It is carried out as [How a group plan is carried out](implemented/doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
 
 **Budget:** 4,200 lines added under `lib/std`, a hard limit, for 211 examples. The pilot's examples took 17.4 lines each, the three lines around the code included. No line of code changes, and `docs/api/` is generated and not counted.
 
@@ -116,7 +116,7 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 
 ## Critical Files
 
-- [doc-examples-groundwork.md](doc-examples-groundwork.md): the common part.
+- [doc-examples-groundwork.md](implemented/doc-examples-groundwork.md): the common part.
 - [docs/conventions.md](../docs/conventions.md#examples-and-markdown).
 - The pilot: [lib/std/pool.cove](../lib/std/pool.cove), [lib/std/os.cove](../lib/std/os.cove), [lib/std/posix/wait.cove](../lib/std/posix/wait.cove).
 

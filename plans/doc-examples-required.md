@@ -6,7 +6,7 @@ depends-on: [doc-examples-groundwork, doc-examples-containers, doc-examples-libc
 
 ## Overview
 
-This plan ends the chain that [doc-examples-groundwork](doc-examples-groundwork.md) starts. Every module of `lib/std` has its examples by now. The plan deletes `EXAMPLE_MODULES`, the list of finished modules, so that every public declaration needs an example. It then brings the documents up to date for the whole chain, and tests the chain once in full.
+This plan ends the chain that [doc-examples-groundwork](implemented/doc-examples-groundwork.md) starts. Every module of `lib/std` has its examples by now. The plan deletes `EXAMPLE_MODULES`, the list of finished modules, so that every public declaration needs an example. It then brings the documents up to date for the whole chain, and tests the chain once in full.
 
 It is carried out on the tip of the chain, after all seven group plans.
 
@@ -111,7 +111,7 @@ The spec, the tour, the rationale and the guide pages do not change: neither the
 
 ## Critical Files
 
-- [doc-examples-groundwork.md](doc-examples-groundwork.md), [implemented/doc-example-section.md](implemented/doc-example-section.md).
+- [doc-examples-groundwork.md](implemented/doc-examples-groundwork.md), [implemented/doc-example-section.md](implemented/doc-example-section.md).
 - [tools/docs/gen_api.py](../tools/docs/gen_api.py): `doc_faults`, `example_faults`.
 - [tests/project/test_api_docs.sh](../tests/project/test_api_docs.sh), [tests/project/test_impl_grid.sh](../tests/project/test_impl_grid.sh).
 

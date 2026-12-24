@@ -2,17 +2,17 @@
 
 ## Overview
 
-Every public declaration of `lib/std` gets an `Example:` section that `make test` checks. The pilot ([implemented/doc-example-section.md](implemented/doc-example-section.md)) wrote 92 of them. This plan prepares the checker and the rules for the other 1,421. It then writes the two of `std::posix::poll`, one of which only `-D_GNU_SOURCE` declares.
+Every public declaration of `lib/std` gets an `Example:` section that `make test` checks. The pilot ([implemented/doc-example-section.md](doc-example-section.md)) wrote 92 of them. This plan prepares the checker and the rules for the other 1,421. It then writes the two of `std::posix::poll`, one of which only `-D_GNU_SOURCE` declares.
 
 The plans of the chain:
 
 | Phase | Plans, carried out at the same time | Examples |
 | --- | --- | --- |
 | 0 | `doc-examples-groundwork`, this one | 2 |
-| 1 | [`doc-examples-containers`](doc-examples-containers.md), [`doc-examples-libc`](doc-examples-libc.md), [`doc-examples-posix-files`](doc-examples-posix-files.md) | 225, 233, 207 |
-| 2 | [`doc-examples-math`](doc-examples-math.md), [`doc-examples-posix-network`](doc-examples-posix-network.md), [`doc-examples-text`](doc-examples-text.md) | 211, 211, 166 |
-| 3 | [`doc-examples-system`](doc-examples-system.md) | 166 |
-| 4 | [`doc-examples-required`](doc-examples-required.md) | none; the rule holds everywhere |
+| 1 | [`doc-examples-containers`](../doc-examples-containers.md), [`doc-examples-libc`](../doc-examples-libc.md), [`doc-examples-posix-files`](../doc-examples-posix-files.md) | 225, 233, 207 |
+| 2 | [`doc-examples-math`](../doc-examples-math.md), [`doc-examples-posix-network`](../doc-examples-posix-network.md), [`doc-examples-text`](../doc-examples-text.md) | 211, 211, 166 |
+| 3 | [`doc-examples-system`](../doc-examples-system.md) | 166 |
+| 4 | [`doc-examples-required`](../doc-examples-required.md) | none; the rule holds everywhere |
 
 The seven plans of phases 1 to 3 are the group plans. They follow [How a group plan is carried out](#how-a-group-plan-is-carried-out), which stands here once.
 
@@ -44,7 +44,7 @@ Everything below is a plan choice, open to change.
 
 ### The precedent is the pilot
 
-This plan extends the pilot's functions in [tools/docs/gen_api.py:849](../tools/docs/gen_api.py#L849) and [tests/run.sh:886](../tests/run.sh#L886), and adds no second mechanism.
+This plan extends the pilot's functions in [tools/docs/gen_api.py:849](../../tools/docs/gen_api.py#L849) and [tests/run.sh:886](../../tests/run.sh#L886), and adds no second mechanism.
 
 ### Examples of hidden names go into a second project
 
@@ -62,7 +62,7 @@ The example does not mention the flag. The doc comment's note directly below alr
 
 ### Two names have no example, and a table says why
 
-`std::posix::in::bindresvport6` and `std::posix::stat::getumask` are declared by glibc and defined nowhere, so a program that calls them does not link. A table `NO_EXAMPLE` in `gen_api.py` names them with the reason, as `NO_EXAMPLE` of [src/lex/words.h:2240](../src/lex/words.h#L2240) does for two attributes. A later plan adds an entry only when no example can hold.
+`std::posix::in::bindresvport6` and `std::posix::stat::getumask` are declared by glibc and defined nowhere, so a program that calls them does not link. A table `NO_EXAMPLE` in `gen_api.py` names them with the reason, as `NO_EXAMPLE` of [src/lex/words.h:2240](../../src/lex/words.h#L2240) does for two attributes. A later plan adds an entry only when no example can hold.
 
 ### Deprecated functions may be shown
 
@@ -103,7 +103,7 @@ The seven group plans link here. Each gives only its worklist, its hazards and i
 
 ### What an example shows
 
-- It follows [Examples and Markdown](../docs/conventions.md#examples-and-markdown). Copy the shape of the pilot: [lib/std/pool.cove](../lib/std/pool.cove), [lib/std/os.cove](../lib/std/os.cove), [lib/std/posix/wait.cove](../lib/std/posix/wait.cove).
+- It follows [Examples and Markdown](../../docs/conventions.md#examples-and-markdown). Copy the shape of the pilot: [lib/std/pool.cove](../../lib/std/pool.cove), [lib/std/os.cove](../../lib/std/os.cove), [lib/std/posix/wait.cove](../../lib/std/posix/wait.cove).
 - It answers "when would I use this one?", with names from a small real situation, not `foo` and `x`.
 - **Near-identical functions do not get copies of one template.** For each, first name the one fact that sets it apart from its neighbours, then write the example that shows the fact. When a family shares a doc statement, one example shows the member that says most.
 
@@ -232,16 +232,16 @@ elif example_project "$work/examples" &&
 ## Ordered Implementation Steps
 
 1. **The hidden names.** Change `write_project` and `write_examples` in `tools/docs/gen_api.py` as above, and the module docstring's sentence on `--examples`. Check: `python3 -B -m doctest tools/docs/gen_api.py` prints nothing.
-2. **`NO_EXAMPLE`.** Add the table. In `doc_faults` ([line 1523](../tools/docs/gen_api.py#L1523)), `needs` is false for a declaration or statement whose `<module>::<heading>` is a key; a declaration's heading is that of its entry in `by_place`. An entry of the table that has an example is a fault: `has an example, but NO_EXAMPLE lists it`.
-3. **The label of a test file.** In `example_faults` ([line 773](../tools/docs/gen_api.py#L773)), when `is_test(code)` holds and the label's "runs" differs from "a line starts with `[[test]]`", add the fault `the label is wrong: cove test runs [[test]], and never [[bench]]`. Add two doctests.
+2. **`NO_EXAMPLE`.** Add the table. In `doc_faults` ([line 1523](../../tools/docs/gen_api.py#L1523)), `needs` is false for a declaration or statement whose `<module>::<heading>` is a key; a declaration's heading is that of its entry in `by_place`. An entry of the table that has an example is a fault: `has an example, but NO_EXAMPLE lists it`.
+3. **The label of a test file.** In `example_faults` ([line 773](../../tools/docs/gen_api.py#L773)), when `is_test(code)` holds and the label's "runs" differs from "a line starts with `[[test]]`", add the fault `the label is wrong: cove test runs [[test]], and never [[bench]]`. Add two doctests.
 4. **The check.** In `tests/run.sh`:
     - add `example_project` and the call for `gnu`;
     - add `--cflag -Wno-error=deprecated-declarations` after `"${STRICT_C[@]}"` there;
-    - add `[examples]=2500` and `[examples]=1400` to the two `PEAK_MB` lines ([109](../tests/run.sh#L109), [116](../tests/run.sh#L116)), with the measured figures in the comment;
-    - start `api/examples` ([line 1208](../tests/run.sh#L1208)) in that class. `api/word-examples` stays `heavy`.
+    - add `[examples]=2500` and `[examples]=1400` to the two `PEAK_MB` lines ([109](../../tests/run.sh#L109), [116](../../tests/run.sh#L116)), with the measured figures in the comment;
+    - start `api/examples` ([line 1208](../../tests/run.sh#L1208)) in that class. `api/word-examples` stays `heavy`.
 
     Check: `make test ONLY='api/word-examples'` passes.
-5. **The generator's test.** In [tests/project/test_api_docs.sh](../tests/project/test_api_docs.sh), give the statement of `NOT_HERE` ([line 418](../tests/project/test_api_docs.sh#L418)) an example, and add the cases marked "fixture" below. Check: `make test ONLY='project/test_api_docs'` passes.
+5. **The generator's test.** In [tests/project/test_api_docs.sh](../../tests/project/test_api_docs.sh), give the statement of `NOT_HERE` ([line 418](../../tests/project/test_api_docs.sh#L418)) an example, and add the cases marked "fixture" below. Check: `make test ONLY='project/test_api_docs'` passes.
 6. **`std::posix::poll`.** Add it to `EXAMPLE_MODULES`. Write `poll`'s example: a pipe with nothing to read gives 0 with a timeout of 0; after a byte is written, a timeout of -1 gives 1 and `POLLIN`. Write `ppoll`'s: a `struct timespec` of 1 ms and no descriptors gives 0. Check: `make test ONLY='api/examples api/posix-gnu'` passes.
 7. **The documents.** See [Documentation Impact](#documentation-impact).
 8. **The API pages.** Run `make PROFILE=release api-docs`. Check: `make test ONLY='api*'` passes.
@@ -283,13 +283,13 @@ elif example_project "$work/examples" &&
 
 ## Documentation Impact
 
-- **`docs/conventions.md`,** Examples and Markdown ([line 581](../docs/conventions.md#L581)):
+- **`docs/conventions.md`,** Examples and Markdown ([line 581](../../docs/conventions.md#L581)):
     - Not run: "need a network, a terminal or a privilege" replaces "need a network or a privilege".
     - A new bullet with the three things a comment may say.
     - A new bullet: near-identical functions each show what sets them apart.
     - "What must not be asserted" in one sentence more: no error text, no refused permission, no file that a minimal container lacks.
-- **`docs/conventions.md`,** Libraries shipped with Cove: the check cannot tell whether a comment is true, a fifth item of the list at [line 744](../docs/conventions.md#L744). `make test` builds the examples of names that only `-D_GNU_SOURCE` declares with that flag. `NO_EXAMPLE` lists the names that can have none.
-- **`docs/std/README.md`** ([line 157](../docs/std/README.md#L157)): add `std::posix::poll` to the modules that have examples.
+- **`docs/conventions.md`,** Libraries shipped with Cove: the check cannot tell whether a comment is true, a fifth item of the list at [line 744](../../docs/conventions.md#L744). `make test` builds the examples of names that only `-D_GNU_SOURCE` declares with that flag. `NO_EXAMPLE` lists the names that can have none.
+- **`docs/std/README.md`** ([line 157](../../docs/std/README.md#L157)): add `std::posix::poll` to the modules that have examples.
 - **`tests/CLAUDE.md`:** the second project, the memory class and the deprecated functions, in the sentence on `api/examples`.
 - **`.agents/ssot/code-conventions.md`:** the four user decisions above under "Example section"; the plan choices of this plan; `getumask` and `bindresvport6` as known gaps.
 
@@ -300,9 +300,9 @@ elif example_project "$work/examples" &&
 
 ## Critical Files
 
-- [implemented/doc-example-section.md](implemented/doc-example-section.md) and [implemented/keyword-examples.md](implemented/keyword-examples.md), with their Implementation Notes.
-- [tools/docs/gen_api.py](../tools/docs/gen_api.py), [tests/run.sh](../tests/run.sh), [tests/project/test_api_docs.sh](../tests/project/test_api_docs.sh).
-- [docs/conventions.md](../docs/conventions.md), [WRITING.md](../WRITING.md).
+- [implemented/doc-example-section.md](doc-example-section.md) and [implemented/keyword-examples.md](keyword-examples.md), with their Implementation Notes.
+- [tools/docs/gen_api.py](../../tools/docs/gen_api.py), [tests/run.sh](../../tests/run.sh), [tests/project/test_api_docs.sh](../../tests/project/test_api_docs.sh).
+- [docs/conventions.md](../../docs/conventions.md), [WRITING.md](../../WRITING.md).
 
 ## Non-Goals
 
