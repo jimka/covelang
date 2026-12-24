@@ -19,6 +19,8 @@ After this plan, one function decides the name for both walks: `endless_generic_
 
 ## Architecture Decisions
 
+The user accepted the plan's three questions as recommended (2026-12-24): copies the written types do not decide are judged by the copies test alone; `Instances::fits` stays as it is; and the budget of at most 130 added code lines and a net of at most +110 in `src/`.
+
 ### Rule this plan changes
 
 **"Each walk names the generic of spec 8.5's error by its own rule."** It becomes: both walks ask `endless_generic_of`, which applies the rule below to the walk's chain. Three places read the old rules today:
