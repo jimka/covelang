@@ -146,19 +146,19 @@ struct Appended {
     String out = String::make(&mem::failing);
     test::succeeded(path::join(&out, "/a"));
     test::check(path::_normalize_onto(&out, "b/cdefghijklmnopqrstuvwxyz").is(error::OUT_OF_MEMORY, error::STD));
-    test::equal_text(out.as_str(), "/a");
+    test::equal_text(out, "/a");
 }
 
 [[test]] void normalize_onto_reserves_no_slash_it_does_not_write() {
     String full = String::make(&mem::failing);
     test::succeeded(path::join(&full, "/abcdefghijklmnopqrstu"));    // INLINE_CAPACITY bytes
     test::succeeded(path::_normalize_onto(&full, ""));
-    test::equal_text(full.as_str(), "/abcdefghijklmnopqrstu");
+    test::equal_text(full, "/abcdefghijklmnopqrstu");
 
     String root = String::make(&mem::failing);
     test::succeeded(path::join(&root, "/"));
     test::succeeded(path::_normalize_onto(&root, "abcdefghijklmnopqrstu"));
-    test::equal_text(root.as_str(), "/abcdefghijklmnopqrstu");
+    test::equal_text(root, "/abcdefghijklmnopqrstu");
 }
 
 /** What `join` makes of a path and a part. */
@@ -191,9 +191,9 @@ struct Joined {
     String out = String::make(&mem::failing);
     test::succeeded(path::join(&out, "source/lib"));
     test::check(path::join(&out, "a-name-past-the-inline-bytes").is(error::OUT_OF_MEMORY, error::STD));
-    test::equal_text(out.as_str(), "source/lib");
+    test::equal_text(out, "source/lib");
     test::check(path::join(&out, "/an/absolute/path/past/the/inline/bytes").is(error::OUT_OF_MEMORY, error::STD));
-    test::equal_text(out.as_str(), "source/lib");
+    test::equal_text(out, "source/lib");
 }
 
 /** A path, a leading directory, and what `strip_prefix` gives. */

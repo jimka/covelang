@@ -83,7 +83,7 @@ $ cove run counter.cove
 - Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale/named-variadic-parameters.md)).
 - Default arguments: `int indent(int depth, int width = 8)` lets a call leave out trailing arguments, filled in where it is compiled, so `String::from("name")` needs no `nullptr` allocator ([why](docs/rationale/default-arguments.md)).
 - Named arguments: `indent(2, .tabs = true)` names an argument and leaves the defaults before it out, so `sort_stable_with<Person>(people, n, .compare = by_name)` takes no allocator ([why](docs/rationale/named-arguments.md)).
-- String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted ([why](docs/rationale/string-literals-as-str.md)).
+- String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted, and a `String` or `Utf8` passes to a `Str` parameter as its view ([why](docs/rationale/string-literals-as-str.md)).
 - Arrays as slices: an array converts to a `Slice<T>` where one is wanted, `x[a:b]` gives a sub-slice, and `s[i]` and `x[a:b]` are checked in every build ([why](docs/rationale/arrays-as-slices.md)).
 - 128-bit integers: `int128_t` and `uint128_t` are built in, and C's `__int128` works, so a 64×64→128-bit multiply is one instruction ([why](docs/rationale/128-bit-integers.md)).
 - Vector types: `float<4>` is a SIMD vector with C's operators, `v.xyz` swizzles, `(float<4>){ v.xyz, 1 }` and one `bool` from `==`, lowered to the C compiler's vector extension ([why](docs/rationale/vector-types.md)).

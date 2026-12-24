@@ -153,9 +153,9 @@ turn; the growth step is out of line.
   `Map<String, V>` owns its keys. Look it up with a `Str`, such as a word just parsed, through `get_str`, `get_str_mut`
   and `remove_str`, which a map keyed by any string type has (a type with `string::AsStr`): they hash and compare views,
   as a `Map<Str, V>` lookup does, and make no `String`. With a `String` in hand, look up by its view too,
-  `counts.get_str(name.as_str())`: `get(name)` copies the 32-byte `String` per call, and reading a short one's inline
-  bytes from the copy at once made a lookup take 14.6 ns against 7.6 (a compiler fix is to be researched). Free its keys
-  through `iter_mut` before `free()`, and on `remove` or `remove_str` free the key it returns.
+  `counts.get_str(name)`: `get(name)` copies the 32-byte `String` per call, and reading a short one's inline bytes from
+  the copy at once made a lookup take 14.6 ns against 7.6 (a compiler fix is to be researched). Free its keys through
+  `iter_mut` before `free()`, and on `remove` or `remove_str` free the key it returns.
 
     ```cove
     const int *n = counts.get_str(word);

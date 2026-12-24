@@ -128,7 +128,7 @@ int main() {
         return 1;
     }
 
-    io::write(text.as_str());
+    io::write(text);
     text.free();
 
     return 0;
@@ -215,9 +215,9 @@ AArch64 are; a big-endian build stops with an error that says so.
 
 ## Parsing numbers
 
-Four functions read a whole `Str` as a number and return the value, then an `Error`. A string literal converts to
-`Str` where the call wants one, so `fmt::parse_int("42")` works; a `String` passes `s.as_str()`. `parse_int` and
-`parse_uint` read base 10 unless a base from 2 to 36 is passed, as in `fmt::parse_int("ff", 16)`.
+Four functions read a whole `Str` as a number and return the value, then an `Error`. A string literal or a `String`
+converts to `Str` where the parameter is declared `Str`, so `fmt::parse_int("42")` and `fmt::parse_int(s)` work.
+`parse_int` and `parse_uint` read base 10 unless a base from 2 to 36 is passed, as in `fmt::parse_int("ff", 16)`.
 
 ```cove
 // parsing.cove

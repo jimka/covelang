@@ -1,0 +1,21 @@
+// A user's string type: its impl of std::string's `AsStr` makes it pass where a `Str` parameter is declared, through
+// that impl's `as_str` even beside an inherent one (spec 7.7).
+import std::string { Str, AsStr };
+
+/** A name whose inherent `as_str` is not its bytes, which an argument never calls. */
+struct Name {
+    Str text;
+}
+
+impl Name {
+    /** Not the name's bytes, which a view never calls, as `x.as_str()` would. */
+    Str as_str() const {
+        return "zzz";
+    }
+}
+
+impl AsStr for Name {
+    Str as_str() const {
+        return self.text;
+    }
+}

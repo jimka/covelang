@@ -117,7 +117,7 @@ enum : size_t {
         rest = rest.slice(n, rest.len);
     }
 
-    test::equal_text(copy.as_str(), input);
+    test::equal_text(copy, input);
     copy.free();
 }
 

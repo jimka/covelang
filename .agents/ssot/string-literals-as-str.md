@@ -16,6 +16,8 @@ Not the user's; open to change (`plans/implemented/ast-structure.md`, 2026-12-02
 
 From plan `str-literal-comparison` (2026-12-23), accepted by the user: a literal converts as the operand beside a `Str` of an operator trait's operator, since the impl's function takes `const Str *`, the target known as an argument's is; `got == "x"` costs what `got.equals("x")` does. `String == "x"` compares `s.as_str()` with the literal, by plan `string-comparisons` (2026-12-23); the literal still converts only to `Str`.
 
+A value of a string type converts to `Str` as an argument for a parameter declared `Str` (plan `str-argument-conversion`, 2026-12-23); a literal's places are unchanged.
+
 ## Known gaps
 
 - A string literal in parentheses as a whole static initializer of a `Str` prints as a compound literal, which C does not accept there.

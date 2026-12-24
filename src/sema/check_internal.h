@@ -528,6 +528,7 @@ private:
     const SemType *float_literal_type(const std::string &text);
     void convert_to_item(Expr *expr, const SemType *target);
     void adopt_literal(Expr *expr, const Expr *literal, const SemType *target);
+    bool view_as_str(Expr *&value, const Loc &place);
 
     /**
      * Convert the operand beside a type parameter bounded by `ops::Float`, `a` or `b`, to it, as a binary operator or

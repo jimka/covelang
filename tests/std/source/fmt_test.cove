@@ -466,7 +466,7 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
     }
 
     test::equal<size_t>(t.len(), sizeof(full));
-    test::equal_text(t.as_str(), (Str){ full, sizeof(full) });
+    test::equal_text(t, (Str){ full, sizeof(full) });
     t.free();
 }
 

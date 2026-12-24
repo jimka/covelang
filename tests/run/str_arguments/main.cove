@@ -1,0 +1,106 @@
+// A value of a string type passed for a parameter the callee declares `Str` becomes its view, in every call form, and
+// a literal still converts (spec 7.7).
+import std::error { Error };
+import std::io;
+import std::string { Str, String };
+import std::text::utf8;
+import names;
+
+/** The length of `text`. */
+static int width(Str text) {
+    return (int)text.len;
+}
+
+/** A `String` that is no lvalue: its view is taken of a copy. */
+static String named(Str text) {
+    String s, Error e = String::from(text);
+    (void)e.failed();
+
+    return s;
+}
+
+/** A declared `Str` beside a `T` that its argument decides (spec 8.3). */
+static int both<T>(T value, Str text) {
+    (void)value;
+
+    return (int)text.len;
+}
+
+/** A view in a generic body is made once, for every copy (spec 8.4). */
+static int inside<T>(T value, String s) {
+    (void)value;
+
+    return width(s);
+}
+
+/** Two `Str` parameters, one with a default (spec 7.15, 7.16). */
+static int framed(Str left, Str right = "]") {
+    return (int)(left.len + right.len);
+}
+
+/** An [[exact]] `Str` parameter takes a view as it takes a literal (spec 7.13). */
+static int exactly([[exact]] Str text) {
+    return (int)text.len;
+}
+
+/** A callback over a type argument, called through an instance's field, whose type has `Str` put in (spec 7.7). */
+struct Callback<T> {
+    int (*call)(T);
+}
+
+/** A running total, for a method call. */
+struct Counter {
+    int total;
+}
+
+impl Counter {
+    /** Adds the length of `text`. */
+    void add(Str text) {
+        self.total += (int)text.len;
+    }
+}
+
+/** Measures text, for a call through a trait and through a bound (spec 3.4, 8.7). */
+trait Measure {
+    int measure(Str text) const;
+}
+
+impl Measure for Counter {
+    int measure(Str text) const {
+        return self.total + (int)text.len;
+    }
+}
+
+/** A bound's method called with a `Utf8` (spec 8.7). */
+static int through<M: Measure>(const M *m, utf8::Utf8 u) {
+    return m.measure(u);
+}
+
+int main() {
+    String s, Error e = String::from("abcd");
+    utf8::Utf8 u, bool ok = utf8::validate("abc");
+    names::Name n = { "ab" };
+    const String *p = &s;
+    Counter c = { 0 };
+    int (*f)(Str) = width;
+    defer s.free();
+
+    io::printf("made %d\n", !e.failed() && ok);
+    io::printf("direct %d %d %d %d %d %d\n", width(s), width(u), width(n), width(*p), width(named("xy")), width("lit"));
+    c.add(s);
+    c.add(u);
+    io::printf("method %d\n", c.total);
+    Callback<Str> back = { width };
+    io::printf("pointer %d %d\n", f(s), back.call(s));
+    io::printf("trait %d %d\n", Measure::measure(&c, s), through(&c, u));
+    io::printf("generic %d %d %d\n", both(1, s), both<double>(2.0, u), inside<int>(1, s) + inside<double>(2.0, s));
+    io::printf("named %d %d %d\n", framed(.left = u, .right = s), framed(n), framed(s, n));
+    io::printf("exact %d\n", exactly(s));
+
+    String t, Error g = String::from(s);
+    defer t.free();
+    io::printf("copy %d %d\n", !g.failed(), t == s);
+    io::write_line(s);
+
+    return 0;
+}

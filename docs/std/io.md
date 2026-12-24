@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
 ```
 
 Text is a `Str`. A string literal converts to one where a `Str` is expected (spec 7.7), so `io::write_line("done")`
-writes 4 bytes with `fwrite` and the newline with `fputc`; a `String` is written as `file.write(name.as_str())`, its
+writes 4 bytes with `fwrite` and the newline with `fputc`; a `String` is written as `file.write(name)`, its view's
 length known. A C string does not convert by itself: write `io::write_line(string::view(argv[i]))`, with
 `import std::string;`, whose `strlen` is the one `fputs` paid inside. A `char *` passed where a `Str` is expected is an
 error at the argument, `cannot convert 'char *' to 'struct Str'`, with a note naming `to_str()`. A `Str` holds its

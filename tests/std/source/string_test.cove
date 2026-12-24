@@ -555,7 +555,7 @@ static void bench_find(const char *name, Str needle) {
 
     for (int i = 0; i < 3; i++) {
         test::succeeded(s.reserve(2 * s.len()));
-        test::succeeded(s.append(s.as_str()));
+        test::succeeded(s.append(s));
     }
 
     test::equal<size_t>(s.len(), 80);

@@ -1,0 +1,76 @@
+// A string type becomes a `Str` by itself only as an argument whose parameter is declared `Str`: a type parameter that
+// a type argument makes `Str`, a trait's `Self`, a pointer, an initializer, an assignment and a return keep the
+// conversion error, with a note naming `as_str()` where that calls the value's impl of `AsStr` (spec 7.7, 8.3).
+import std::list { List };
+import std::string { Str, String, AsStr };
+
+/** The length of `text`. */
+static int width(Str text) {
+    return (int)text.len;
+}
+
+/** Two values of one type. */
+static int same<T>(T a, T b) {
+    (void)a;
+    (void)b;
+
+    return 1;
+}
+
+/** Matches another value of its type. */
+trait Matches {
+    int matches(Self other) const;
+}
+
+impl Matches for Str {
+    int matches(Str other) const {
+        return *self == other;
+    }
+}
+
+/** A name whose inherent `as_str` is not its view. */
+struct Name {
+    Str text;
+}
+
+impl Name {
+    /** Not the name's view. */
+    Str as_str() const {
+        return "zzz";
+    }
+}
+
+impl AsStr for Name {
+    Str as_str() const {
+        return self.text;
+    }
+}
+
+int keep(String s, const String *p, Str got) {
+    List<Str> names = {};
+    (void)names.push(s);
+    int n = same<Str>(got, s);
+    n += got.matches(s);
+    n += same(got, s);
+    n += width(p);
+    Str v = s;
+    v = s;
+    n += width(v);
+    names.free();
+
+    return n;
+}
+
+/** A view of a string passed by value. */
+Str give(String s) {
+    return s;
+}
+
+/** A name's view, which its inherent `as_str` does not write. */
+Str named(Name n) {
+    return n;
+}
+
+int main() {
+    return 0;
+}
