@@ -28,7 +28,7 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, s
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 10, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
-    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7 };
+    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -251,13 +251,13 @@ function definition(document, position) {
     });
 }
 
-/** The records whose target is in the group of the target of the record at the position (recordsOf). */
+/** The records, calls made where no name is written included, in the group of the position's target (recordsOf). */
 function references(document, position, context) {
     return ready(document, true, () => {
         const found = recordAt(document, position);
         const shown = r => context.includeDeclaration || r.role === 'use';
 
-        return found?.record.target ? recordsOf(found.index, found.record.target, currentPlaces())
+        return found?.record.target ? recordsOf(found.index, found.record.target, currentPlaces(), { made: true })
             .filter(m => shown(m.record)).map(m => m.location) : [];
     });
 }
@@ -270,10 +270,11 @@ function references(document, position, context) {
  *
  * @param now - currentPlaces' function.
  * @param options - `narrow`, whether to keep only the target and its trait's function, leaving out the trait's other
- * impls, and `only`, a file whose records alone are wanted.
+ * impls, `only`, a file whose records alone are wanted, and `made`, whether to read each file's calls made where no
+ * name is written after its records.
  * @returns `{ index, file, record, location }` for each record, `location` where it is now.
  */
-function recordsOf(index, target, now, { narrow = false, only = null } = {}) {
+function recordsOf(index, target, now, { narrow = false, only = null, made = false } = {}) {
     const place = now(index, target);
     const key = placeKey(place ?? target);
     const group = place ? [...related(key, now)] : [key];
@@ -282,7 +283,7 @@ function recordsOf(index, target, now, { narrow = false, only = null } = {}) {
 
     for (const each of place ? indexes.values() : [index]) {
         for (const [file, entry] of only ? [[only, each.get(only)]].filter(([, held]) => held) : each) {
-            for (const record of entry.records) {
+            for (const record of made ? [...entry.records, ...entry.made] : entry.records) {
                 const to = record.target && (place ? now(each, record.target) : record.target);
                 const matched = to && keys.has(placeKey(to));
                 const at = matched ? now(each, { file, line: record.line, character: record.start }) : null;
@@ -466,8 +467,10 @@ function semanticTokens(document, legend) {
  * @param cwd - the directory relative paths start from.
  * @param text - the index cove printed.
  * @param texts - the unsaved text the check read of each file it was given, which the others have as saved now.
- * @returns a Map from each Cove file to `{ lines, records, words }`, `words` its keywords, attribute names, import
- * line words and uses of clang builtins, `{ line, start, end, key }`, with properties: `members`, a Map from each type
+ * @returns a Map from each Cove file to `{ lines, records, words, made }`, `words` its keywords, attribute names,
+ * import line words and uses of clang builtins, `{ line, start, end, key }`, `made` the calls the checker makes where
+ * no name is written, as records with the called function's `name`, which references and the call hierarchy read, with
+ * properties: `members`, a Map from each type
  * number to its members in rank order, `{ name, kind, file, line, character, type, rank, scoped, container,
  * applies, path }`, `container` a C member's struct or union, as for a record, `applies` whether `x.name` can call it,
  * `path` the composed fields that reach its struct, as `a.c`, '' for the type's own; `dots`, from a file to its `.`, `->` and `?.` with the number of their receiver's type, `{ line, character,
@@ -527,8 +530,8 @@ function parseIndex(cwd, text, texts = new Map()) {
     // A place in a line's own file, `{ line, character }`.
     const spot = (name, line, column) => ({ line: line - 1, character: columnOf(fileOf(name), line - 1, column - 1) });
     const files = new Map();
-    const entryFor = file => files.get(file) ?? files.set(file, { lines: linesOf(file), records: [], words: [] })
-        .get(file);
+    const entryFor = file => files.get(file) ?? files.set(file, { lines: linesOf(file), records: [], words: [],
+        made: [] }).get(file);
     const [members, scopes, exports, passes, tests, imports, bindings] = [new Map(), new Map(), new Map(), new Map(),
         new Set(), new Map(), new Map()];
     const [blocks, keywords, links, partial, impls, unused, skips] = [new Map(), [], [], new Map(), [], new Map(),
@@ -633,6 +636,12 @@ function parseIndex(cwd, text, texts = new Map()) {
                 end: columnOf(file, line, column + Number(f[4])), key: f[5] });
         },
         worddoc: f => wordDocs.set(f[1], wordDocs.has(f[1]) ? `${wordDocs.get(f[1])}\n\n${f[2]}` : f[2]),
+        made: f => {
+            const [file, line, column] = [fileOf(f[1]), f[2] - 1, f[3] - 1];
+            entryFor(file).made.push({ role: 'use', line, start: columnOf(file, line, column),
+                end: columnOf(file, line, column + Number(f[4])), kind: 'method', target: placeAt(f, 5), name: f[8],
+                access: 'call', made: true });
+        },
     };
 
     for (const f of text.split('\n').map(row => row.split('\t'))) {

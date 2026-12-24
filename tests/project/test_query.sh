@@ -1255,6 +1255,135 @@ pkg-config --libs b" ]
 cd ..
 rm -r ordered
 
+# The calls Cove makes where no name is written, an operator of std::ops, a slice's `s[i]` or `x[a:b]`, a string
+# type's view or a lookup's key form: callers and callees count them as calls, on a line of their own after the spelled
+# uses, by place, worded so that a reader opening the line does not look for the name; one on a `T` or a `K` calls
+# through the trait; refs lists them after the names as written, saying so before the line. Each row is a subject, a
+# kind and the answer's lines that start with `made.cove:` or two blanks, std's places written `std/<file>`.
+cat >made.cove <<'COVE'
+import std::string { Str, String };
+import std::map { Map };
+import std::slice { Slice };
+import std::ops;
+import std::hash;
+
+struct Money {
+    int cents;
+}
+
+impl ops::Eq for Money {
+    bool equals(const Money *other) const {
+        return self.cents == other.cents;
+    }
+}
+
+impl ops::Ord for Money {
+    int compare(const Money *other) const {
+        return self.cents - other.cents;
+    }
+}
+
+impl ops::Add for Money {
+    Money add(const Money *other) const {
+        return (Money){ self.cents + other.cents };
+    }
+}
+
+size_t count(Str s) {
+    return s.len;
+}
+
+bool has<K: hash::Hash + ops::Eq + ops::Key<Str>>(const Map<K, int> *m, const K *k) {
+    return m.get(*k) != nullptr;
+}
+
+int same<T: ops::Eq>(const T *a, const T *b) {
+    return *a == *b;
+}
+
+int strings(const String *name) {
+    size_t n = count(*name);
+    int eq = *name == "x";
+    Map<String, int> m = {};
+    const int *got = m.get(*name);
+
+    return (int)n + eq + (got != nullptr) + has(&m, name);
+}
+
+int slices() {
+    int a[3] = { 1, 2, 3 };
+    Slice<int> s = a;
+    Slice<int> part = s[1:2];
+    Slice<int> rest = s[1:];
+
+    return s[0] + (int)part.len + (int)rest.len;
+}
+
+int money() {
+    Money x = { 1 };
+    Money y = x + x;
+
+    return (x == y) + (x < y) + x.equals(&y) + same(&x, &y);
+}
+
+int main() {
+    String name = {};
+
+    return strings(&name) + slices() + money();
+}
+COVE
+w='where no name is written (an operator, a subscript or a conversion)'
+made_rows=(
+    "String::AsStr::as_str|callers|made.cove:41:5: function strings: calls on lines 42, 43 $w"
+    "Str::Eq::equals|callers|made.cove:37:5: function same: calls through trait 'Eq' on line 38, which may call another impl
+made.cove:41:5: function strings: calls on line 43 $w"
+    "String::Key::key|callers|made.cove:33:6: function has: calls through trait 'Key' on line 34, which may call another impl
+made.cove:41:5: function strings: calls on line 45 $w"
+    "Slice::at|callers|made.cove:50:5: function slices: calls on line 56 $w"
+    "Slice::slice|callers|made.cove:50:5: function slices: calls on line 53 $w"
+    "Slice::slice_from|callers|made.cove:50:5: function slices: calls on line 54 $w"
+    "Money::Add::add|callers|made.cove:59:5: function money: calls on line 61 $w"
+    "Money::Ord::compare|callers|made.cove:59:5: function money: calls on line 63 $w"
+    "Money::Eq::equals|callers|made.cove:59:5: function money: calls on line 63
+made.cove:37:5: function same: calls through trait 'Eq' on line 38, which may call another impl
+made.cove:59:5: function money: calls on line 63 $w"
+    "strings|callees|made.cove:41:5: function strings: int strings(const String *name)
+  made.cove:29:8: function count: size_t count(Str s)
+  std/map: method Map::get: inline const V *get(L key) const
+  made.cove:33:6: function has: bool has<K: hash::Hash + ops::Eq + ops::Key<Str>>(const Map<K, int> *m, const K *k)
+  std/string: method String::AsStr::as_str: calls on lines 42, 43 $w
+  std/string: method Str::Eq::equals: calls on line 43 $w
+  std/string: method String::Key::key: calls on line 45 $w"
+    "has|callees|made.cove:33:6: function has: bool has<K: hash::Hash + ops::Eq + ops::Key<Str>>(const Map<K, int> *m, const K *k)
+  std/map: method Map::get: inline const V *get(L key) const
+  std/ops: method Key::key: calls on line 34 $w"
+    "slices|callees|made.cove:50:5: function slices: int slices()
+  std/slice: method Slice::slice: calls on line 53 $w
+  std/slice: method Slice::slice_from: calls on line 54 $w
+  std/slice: method Slice::at: calls on line 56 $w"
+    "money|callees|made.cove:59:5: function money: int money()
+  made.cove:12:10: method Money::Eq::equals: bool equals(const Money *other) const
+  made.cove:37:5: function same: int same<T: ops::Eq>(const T *a, const T *b)
+  made.cove:24:11: method Money::Add::add: calls on line 61 $w
+  made.cove:12:10: method Money::Eq::equals: calls on line 63 $w
+  made.cove:18:9: method Money::Ord::compare: calls on line 63 $w"
+    "same|callees|made.cove:37:5: function same: int same<T: ops::Eq>(const T *a, const T *b)
+  std/ops: method Eq::equals: calls on line 38 $w"
+    "Money::Eq::equals|refs|made.cove:63:35: in money: return (x == y) + (x < y) + x.equals(&y) + same(&x, &y);
+made.cove:38:15: in same: called $w: return *a == *b;
+made.cove:43:20: in strings: called $w: int eq = *name == \"x\";
+made.cove:63:15: in money: called $w: return (x == y) + (x < y) + x.equals(&y) + same(&x, &y);"
+    "Slice::at|refs|made.cove:56:13: in slices: called $w: return s[0] + (int)part.len + (int)rest.len;"
+)
+# made_answer KIND SUBJECT: the answer's lines in made.cove and under a callee, std's places written `std/<file>`.
+made_answer() {
+    q "$1" "$2" made.cove | grep -E '^(made\.cove:|  )' | sed -E 's#[^ ]*/std/([a-z_/]+)\.cove:[0-9]+:[0-9]+#std/\1#'
+}
+for row in "${made_rows[@]}"; do
+    IFS='|' read -r subject kind _ <<<"$row"
+    prints "${row#*|*|}" made_answer "$kind" "$subject"
+done
+
 # cove-mcp: the MCP stdio transport, a tool per kind over cove query.
 if command -v python3 >/dev/null; then
     cat >requests.txt <<'JSON'

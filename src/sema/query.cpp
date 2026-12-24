@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iomanip>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -39,13 +40,13 @@ namespace fs = std::filesystem;
  * twelve, ending in its access and container; a `block`'s and an `implements`' seven; a `span`'s nine, ending in two
  * columns; an `impl`'s ten, ending in its type's declaration; an `alias`'s nine, ending in the impl as a typedef spells
  * it and whether it applies to the typedef's type; a `cdoc`'s ten; a `doc`'s and a `designates`' eight, the latter a
- * macro's use, the function it designates there and its name; a `partial`'s, a `callable`'s and a `cdecl`'s four; a
- * `scope`'s, a `module`'s and a `spelling`'s three; a `header`'s two.
+ * macro's use, the function it designates there and its name; a `made`'s nine, a call no name spells; a `partial`'s,
+ * a `callable`'s and a `cdecl`'s four; a `scope`'s, a `module`'s and a `spelling`'s three; a `header`'s two.
  */
 const std::map<std::string, size_t> FIELDS = {
     {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
     {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 10}, {"cdecl", 4},   {"module", 3},
-    {"header", 2},  {"designates", 8}, {"alias", 9}, {"spelling", 3}};
+    {"header", 2},  {"designates", 8}, {"alias", 9}, {"spelling", 3}, {"made", 9}};
 
 /**
  * The source lines `show` prints of one declaration: about one screen, which keeps an answer under about 1,000 tokens;
@@ -109,6 +110,8 @@ struct Index {
     std::set<Place> callable;                   // each value a use names that can be called by its type
     std::map<Place, Record> designates;         // a use of an object-like macro -> a record standing for the
                                                 // function its value designates, at the function's declaration
+    std::vector<Record> made;                   // a call the checker makes where no name is written, a use with the
+                                                // access `made`, by place (`made` lines)
     std::set<std::string> modules;              // the file of each module a build loaded
     std::map<std::string, std::string> module_names;  // a module's file -> its name, `geo`, `std::io`
     std::set<std::string> headers;              // each file the reading of the C headers read
@@ -218,6 +221,10 @@ Index parse_index(const std::string &text) {
             auto length = static_cast<uint32_t>(f[7].size());
             index.designates.emplace(place_of(f, 1),
                                      Record{"decl", function, length, "function", function, "", "", nullptr, f[7]});
+        } else if (head == "made") {
+            Record &call =
+                index.made.emplace_back(Record{"use", place_of(f, 1), 0, "method", place_of(f, 5), "", "made"});
+            parse_number(f[4], call.length);
         } else if (head == "scope") {
             index.modules.insert(f[1]);
         } else if (head == "module") {
@@ -242,6 +249,8 @@ Index parse_index(const std::string &text) {
             parse_number(f[7], doc.end_col);
         }
     }
+
+    std::ranges::sort(index.made, {}, [](const Record &r) { return std::tie(r.at, r.target); });
 
     return index;
 }
@@ -277,6 +286,14 @@ bool is_function(const Record &r) {
     return r.kind == "function" || r.kind == "method";
 }
 
+/** Whether a use calls what it names, where its name is written or where Cove makes the call (a `made` line). */
+bool is_call(const Record &r) {
+    return r.access == "call" || r.access == "made";
+}
+
+/** What an answer says of a call made where no name is written, so that no reader looks for the name. */
+constexpr std::string_view MADE = "where no name is written (an operator, a subscript or a conversion)";
+
 /** `n` lines as an answer lists them: `line 4`, `lines 4, 6`. */
 std::string line_list(const std::vector<uint32_t> &lines) {
     std::string numbers;
@@ -290,7 +307,8 @@ std::string line_list(const std::vector<uint32_t> &lines) {
 
 /**
  * What a use of a callee does on `lines`, by its access (docs/build/editor-index.md, The editor index), and what an
- * answer cannot follow from there: a call, its address taken, a macro's argument or its value read.
+ * answer cannot follow from there: a call, its address taken, a macro's argument, its value read or a call made where
+ * no name is written.
  */
 std::string use_text(const std::string &access, const std::vector<uint32_t> &lines) {
     if (access == "address") {
@@ -303,6 +321,10 @@ std::string use_text(const std::string &access, const std::vector<uint32_t> &lin
 
     if (access == "macro") {
         return "passes it to a macro on " + line_list(lines) + " (what the expansion does with it is not followed)";
+    }
+
+    if (access == "made") {
+        return "calls on " + line_list(lines) + ' ' + std::string(MADE);
     }
 
     return "calls on " + line_list(lines);
@@ -411,6 +433,17 @@ private:
         call.use = &found->second;
 
         return _calls.try_emplace(&use, std::move(call)).first->second;
+    }
+
+    /** The records, then the calls made where no name is written (`made` lines), which callers and callees read. */
+    std::vector<const Record *> with_made() const {
+        std::vector<const Record *> all;
+
+        for (const std::vector<Record> *list : {&_index.records, &_index.made}) {
+            std::ranges::transform(*list, std::back_inserter(all), [](const Record &r) { return &r; });
+        }
+
+        return all;
     }
 
     /** A file, read once through load_source, so an unsaved text as the check read it; null if it cannot be read. */
@@ -912,7 +945,10 @@ private:
         }
     }
 
-    /** `refs`: every use of the subjects' groups, with the function it is in. */
+    /**
+     * `refs`: every use of the subjects' groups, with the function it is in, then each call made where no name is
+     * written, which says so before the line (MADE).
+     */
     void refs(const std::vector<Record> &subjects) {
         Targets keys;
         bool answered = false;
@@ -921,14 +957,15 @@ private:
             add_targets(keys, s, group(s.at));
         }
 
-        for (const Record &r : _index.records) {
-            if (r.role != "use" || !targets(keys, r)) {
+        for (const Record *r : with_made()) {
+            if (r->role != "use" || !targets(keys, *r)) {
                 continue;
             }
 
-            const Block *block = function_at(r.at);
+            const Block *block = function_at(r->at);
             std::string in = block != nullptr ? "in " + qualified(record(block->from)) + ": " : "";
-            _out << format(r.at) << ": " << in << trimmed(line(r.at.file, r.at.line)) << '\n';
+            std::string made = r->access == "made" ? "called " + std::string(MADE) + ": " : "";
+            _out << format(r->at) << ": " << in << made << trimmed(line(r->at.file, r->at.line)) << '\n';
             answered = true;
         }
 
@@ -940,7 +977,8 @@ private:
      * calls, of the calls through the subject's trait from an impl function's, and, for what can be called, a function,
      * a method or a pointer to a function (a `callable` line), of its address taken, of a macro call's arguments that
      * name it and of a pointer's value read, a use of a macro that designates it as its own (called); such uses outside
-     * every function body under their file.
+     * every function body under their file; a call made where no name is written counts as a call, on a line of its
+     * own after the spelled uses.
      */
     void callers(const std::vector<Record> &subjects) {
         Targets keys;
@@ -958,22 +996,22 @@ private:
             }
         }
 
-        for (const Record &each : _index.records) {
+        for (const Record *each : with_made()) {
             // A call of any kind, a macro's also of the function it designates; another use of a value only of what
             // can be called, by its type, as a read of a pointer passes on what it points to, while a function's is
             // its address (docs/build/editor-index.md, The editor index).
-            const Record &r = targets(keys, each) ? each : called(each);
+            const Record &r = targets(keys, *each) ? *each : called(*each);
             bool callable = is_function(r) || _index.callable.contains(r.target);
             bool passed = r.access == "address" || r.access == "macro" || r.access == "read";
-            bool as_function = r.access == "call" || (callable && passed);
+            bool as_function = is_call(r) || (callable && passed);
 
             if (r.role != "use" || !as_function || !targets(keys, r)) {
                 continue;
             }
 
             const Block *block = function_at(r.at);
-            bool through = r.access == "call" && traits.contains(r.target);
-            Use use{block != nullptr ? block->from : Place{r.at.file, 0, 0}, r.access,
+            bool through = is_call(r) && traits.contains(r.target);
+            Use use{block != nullptr ? block->from : Place{r.at.file, 0, 0}, through ? "call" : r.access,
                     through ? record(r.target).container : ""};
             std::vector<uint32_t> &calls = lines[use];
 
@@ -1016,7 +1054,7 @@ private:
      * first use: a function or method it calls, each once, a use of a macro that designates it as its own (called); a
      * pointer and any other macro it calls, with the lines of those calls and what the answer cannot follow; and what
      * can be called, a function, a method or a value of a `callable` line, whose address it takes, that it passes to a
-     * macro or whose value it reads, as `callers` says.
+     * macro or whose value it reads, as `callers` says; and after them each call made where no name is written.
      */
     void callees(const std::vector<Record> &subjects) {
         for (const Record &s : subjects) {
@@ -1026,13 +1064,13 @@ private:
             std::map<Use, std::pair<Record, std::vector<uint32_t>>> uses;  // its record and the lines
             _out << declaration_line(s) << '\n';
 
-            for (const Record &each : _index.records) {
-                const Record &r = called(each);  // a macro's use, of the function it designates
+            for (const Record *each : with_made()) {
+                const Record &r = called(*each);  // a macro's use, of the function it designates
                 bool inside = body != nullptr && body->from <= r.at && r.at <= body->to;
                 bool callable = is_function(r) || _index.callable.contains(r.target);
                 bool passed = r.access == "address" || r.access == "macro" || r.access == "read";
 
-                if (!inside || r.target.file.empty() || (r.access != "call" && !(callable && passed))) {
+                if (!inside || r.target.file.empty() || (!is_call(r) && !(callable && passed))) {
                     continue;
                 }
 
