@@ -127,6 +127,14 @@ constexpr const char *DEFAULT_SOURCE_FLAG = "-D_DEFAULT_SOURCE";
  */
 constexpr const char *PSABI_FLAG = "-Wno-psabi";
 
+/**
+ * Makes clang call the C library's `fmaximum_num` and `fminimum_num`: on x86-64, clang 20's own code for them returns
+ * the wrong one of two numbers, and it crashes on the `long double` forms.
+ */
+constexpr std::array<const char *, 6> MINMAX_NUM_FLAGS = {
+    "-fno-builtin-fmaximum_num", "-fno-builtin-fmaximum_numf", "-fno-builtin-fmaximum_numl",
+    "-fno-builtin-fminimum_num", "-fno-builtin-fminimum_numf", "-fno-builtin-fminimum_numl"};
+
 /** Link-time optimization for a profile with `lto`; `=auto` is clang's full LTO. */
 constexpr const char *LTO_FLAG = "-flto=auto";
 
@@ -584,8 +592,10 @@ std::vector<std::string> user_cflags(const Options &opts, const cove::Project &p
  */
 bool make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
                      const std::string &c_dir, const cove::Program &program, cove::CcCommand &cmd) {
-    cmd = {.cc = {CLANG}, .cflags = {C_STANDARD_FLAG, DEFAULT_SOURCE_FLAG, PSABI_FLAG, "-I", c_dir},
+    cmd = {.cc = {CLANG}, .cflags = {C_STANDARD_FLAG, DEFAULT_SOURCE_FLAG, PSABI_FLAG},
            .ldflags = {BIND_NOW_FLAG}};
+    cmd.cflags.insert(cmd.cflags.end(), MINMAX_NUM_FLAGS.begin(), MINMAX_NUM_FLAGS.end());
+    cmd.cflags.insert(cmd.cflags.end(), {"-I", c_dir});
 
     // A single file has no cove.project, and its --cflags reach the link, such as -L or -fsanitize=address.
     const std::vector<std::string> &user_ldflags = opts.entry.empty() ? project.ldflags : opts.cflags;

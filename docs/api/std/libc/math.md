@@ -2739,13 +2739,14 @@ double typed = NAN;    // a price that a customer left out
 double lowest_price = 3.5;
 double price = fmaximum_num(typed, lowest_price);
 
+assert(fmaximum_num(4.25, lowest_price) == 4.25);
 assert(price == 3.5);                            // the NaN is left out, as by fmax
 assert(isnan(fmaximum(typed, lowest_price)));    // and spoils the result here
 ```
 
 See: C23 7.12.12.8.
 
-[lib/std/libc/math.cove:2178](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2178)
+[lib/std/libc/math.cove:2179](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2179)
 
 ## <a id="fminimum_num-fminimum_numf-fminimum_numl"></a>`fminimum_num, fminimum_numf, fminimum_numl`
 
@@ -2778,13 +2779,14 @@ double own_limit = 30;        // seconds
 double server_limit = NAN;    // it names none
 double limit = fminimum_num(own_limit, server_limit);
 
+assert(fminimum_num(own_limit, 10) == 10);
 assert(limit == 30);                                 // the NaN is left out, as by fmin
 assert(isnan(fminimum(own_limit, server_limit)));    // and spoils the result here
 ```
 
 See: C23 7.12.12.9.
 
-[lib/std/libc/math.cove:2209](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2209)
+[lib/std/libc/math.cove:2211](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2211)
 
 ## <a id="fmaximum_mag_num-fmaximum_mag_numf-fmaximum_mag_numl"></a>`fmaximum_mag_num, fmaximum_mag_numf, fmaximum_mag_numl`
 
@@ -2823,7 +2825,7 @@ assert(fmaximum_mag_num(0.5, right) == -0.75);
 
 See: C23 7.12.12.10.
 
-[lib/std/libc/math.cove:2240](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2240)
+[lib/std/libc/math.cove:2242](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2242)
 
 ## <a id="fminimum_mag_num-fminimum_mag_numf-fminimum_mag_numl"></a>`fminimum_mag_num, fminimum_mag_numf, fminimum_mag_numl`
 
@@ -2864,7 +2866,7 @@ assert(nearest == -2);    // the point nearest to the line, and the side it is o
 
 See: C23 7.12.12.11.
 
-[lib/std/libc/math.cove:2273](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2273)
+[lib/std/libc/math.cove:2275](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2275)
 
 ## <a id="fma-fmaf-fmal"></a>`fma, fmaf, fmal`
 
@@ -2906,7 +2908,7 @@ assert(lost == 0x1p-60);
 
 See: C23 7.12.13.1.
 
-[lib/std/libc/math.cove:2307](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2307)
+[lib/std/libc/math.cove:2309](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2309)
 
 ## <a id="fadd-faddl-daddl"></a>`fadd, faddl, daddl`
 
@@ -2947,7 +2949,7 @@ assert(twice == 1);
 
 See: C23 7.12.14.1.
 
-[lib/std/libc/math.cove:2340](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2340)
+[lib/std/libc/math.cove:2342](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2342)
 
 ## <a id="fsub-fsubl-dsubl"></a>`fsub, fsubl, dsubl`
 
@@ -2987,7 +2989,7 @@ assert((float)now - (float)start == 0);    // a float cannot hold the first
 
 See: C23 7.12.14.2.
 
-[lib/std/libc/math.cove:2372](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2372)
+[lib/std/libc/math.cove:2374](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2374)
 
 ## <a id="fmul-fmull-dmull"></a>`fmul, fmull, dmull`
 
@@ -3027,7 +3029,7 @@ assert(isinf((float)mass));
 
 See: C23 7.12.14.3.
 
-[lib/std/libc/math.cove:2404](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2404)
+[lib/std/libc/math.cove:2406](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2406)
 
 ## <a id="fdiv-fdivl-ddivl"></a>`fdiv, fdivl, ddivl`
 
@@ -3067,7 +3069,7 @@ assert((float)travelled / (float)lap != 3);    // rounded to float before the di
 
 See: C23 7.12.14.4.
 
-[lib/std/libc/math.cove:2436](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2436)
+[lib/std/libc/math.cove:2438](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2438)
 
 ## <a id="ffma-ffmal-dfmal"></a>`ffma, ffmal, dfmal`
 
@@ -3109,7 +3111,7 @@ assert((float)(gain * raw) + (float)offset != 1.5f);    // rounded to float befo
 
 See: C23 7.12.14.5.
 
-[lib/std/libc/math.cove:2470](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2470)
+[lib/std/libc/math.cove:2472](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2472)
 
 ## <a id="fsqrt-fsqrtl-dsqrtl"></a>`fsqrt, fsqrtl, dsqrtl`
 
@@ -3146,7 +3148,7 @@ assert(distance == 0x1p100f);
 
 See: C23 7.12.14.6.
 
-[lib/std/libc/math.cove:2499](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2499)
+[lib/std/libc/math.cove:2501](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2501)
 
 ## <a id="fpclassify"></a>`fpclassify`
 
@@ -3195,7 +3197,7 @@ int main() {
 
 See: C23 7.12.3.1.
 
-[lib/std/libc/math.cove:2540](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2540)
+[lib/std/libc/math.cove:2542](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2542)
 
 ## <a id="iscanonical"></a>`iscanonical`
 
@@ -3230,7 +3232,7 @@ assert(iscanonical(0.1f) && iscanonical(NAN));    // as is every float, a quiet 
 
 See: C23 7.12.3.2.
 
-[lib/std/libc/math.cove:2567](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2567)
+[lib/std/libc/math.cove:2569](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2569)
 
 ## <a id="isfinite"></a>`isfinite`
 
@@ -3267,7 +3269,7 @@ assert(!isfinite(sum) && !isfinite(share));    // one test finds both
 
 See: C23 7.12.3.3.
 
-[lib/std/libc/math.cove:2596](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2596)
+[lib/std/libc/math.cove:2598](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2598)
 
 ## <a id="isinf"></a>`isinf`
 
@@ -3302,7 +3304,7 @@ assert(!isinf(sum - sum));        // that is a NaN
 
 See: C23 7.12.3.4.
 
-[lib/std/libc/math.cove:2623](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2623)
+[lib/std/libc/math.cove:2625](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2625)
 
 ## <a id="isnan"></a>`isnan`
 
@@ -3338,7 +3340,7 @@ assert(!(average == average));    // a NaN equals nothing, so == cannot find it
 
 See: C23 7.12.3.5.
 
-[lib/std/libc/math.cove:2651](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2651)
+[lib/std/libc/math.cove:2653](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2653)
 
 ## <a id="isnormal"></a>`isnormal`
 
@@ -3374,7 +3376,7 @@ assert(isinf(1 / tiny));    // which is why a program may test before it divides
 
 See: C23 7.12.3.6.
 
-[lib/std/libc/math.cove:2679](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2679)
+[lib/std/libc/math.cove:2681](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2681)
 
 ## <a id="signbit"></a>`signbit`
 
@@ -3409,7 +3411,7 @@ assert(signbit(drift));    // the side it came from is kept
 
 See: C23 7.12.3.7.
 
-[lib/std/libc/math.cove:2706](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2706)
+[lib/std/libc/math.cove:2708](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2708)
 
 ## <a id="issignaling"></a>`issignaling`
 
@@ -3445,7 +3447,7 @@ assert(!issignaling(NAN));    // NAN is a quiet one
 
 See: C23 7.12.3.8.
 
-[lib/std/libc/math.cove:2734](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2734)
+[lib/std/libc/math.cove:2736](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2736)
 
 ## <a id="issubnormal"></a>`issubnormal`
 
@@ -3482,7 +3484,7 @@ assert(!issubnormal(0.0));
 
 See: C23 7.12.3.9.
 
-[lib/std/libc/math.cove:2763](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2763)
+[lib/std/libc/math.cove:2765](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2765)
 
 ## <a id="iszero"></a>`iszero`
 
@@ -3517,7 +3519,7 @@ assert(!iszero(0x1p-1074));    // the least double above 0
 
 See: C23 7.12.3.10.
 
-[lib/std/libc/math.cove:2790](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2790)
+[lib/std/libc/math.cove:2792](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2792)
 
 ## <a id="iseqsig"></a>`iseqsig`
 
@@ -3557,7 +3559,7 @@ assert(errno == EDOM);    // measured == 1.0 would only be false
 
 See: C23 7.12.17.7.
 
-[lib/std/libc/math.cove:2822](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2822)
+[lib/std/libc/math.cove:2824](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2824)
 
 ## <a id="isgreater"></a>`isgreater`
 
@@ -3598,7 +3600,7 @@ assert(alarms == 1);
 
 See: C23 7.12.17.1.
 
-[lib/std/libc/math.cove:2855](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2855)
+[lib/std/libc/math.cove:2857](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2857)
 
 ## <a id="isgreaterequal"></a>`isgreaterequal`
 
@@ -3636,7 +3638,7 @@ assert(isless(NAN, pass_mark) == 0);        // nor does it fail
 
 See: C23 7.12.17.2.
 
-[lib/std/libc/math.cove:2885](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2885)
+[lib/std/libc/math.cove:2887](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2887)
 
 ## <a id="isless"></a>`isless`
 
@@ -3679,7 +3681,7 @@ assert(best == 2);
 
 See: C23 7.12.17.3.
 
-[lib/std/libc/math.cove:2920](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2920)
+[lib/std/libc/math.cove:2922](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2922)
 
 ## <a id="islessequal"></a>`islessequal`
 
@@ -3718,7 +3720,7 @@ assert(!unknown);
 
 See: C23 7.12.17.4.
 
-[lib/std/libc/math.cove:2951](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2951)
+[lib/std/libc/math.cove:2953](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2953)
 
 ## <a id="islessgreater"></a>`islessgreater`
 
@@ -3757,7 +3759,7 @@ assert(islessgreater(2.5, before));
 
 See: C23 7.12.17.5.
 
-[lib/std/libc/math.cove:2982](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2982)
+[lib/std/libc/math.cove:2984](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2984)
 
 ## <a id="isunordered"></a>`isunordered`
 
@@ -3795,7 +3797,7 @@ assert(!isunordered(a, 2.0));
 
 See: C23 7.12.17.6.
 
-[lib/std/libc/math.cove:3012](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3012)
+[lib/std/libc/math.cove:3014](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3014)
 
 ## <a id="FP_INFINITE-FP_NAN-FP_NORMAL-FP_SUBNORMAL-FP_ZERO"></a>`FP_INFINITE, FP_NAN, FP_NORMAL, FP_SUBNORMAL, FP_ZERO`
 
@@ -3808,7 +3810,7 @@ The classes `fpclassify` returns: an infinity, a NaN, a normal number, a subnorm
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:3020](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3020)
+[lib/std/libc/math.cove:3022](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3022)
 
 ## <a id="FP_ILOGB0-FP_ILOGBNAN"></a>`FP_ILOGB0, FP_ILOGBNAN`
 
@@ -3821,7 +3823,7 @@ What `ilogb` returns for a zero and for a NaN. C23 lets `FP_ILOGB0` be `INT_MIN`
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:3028](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3028)
+[lib/std/libc/math.cove:3030](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3030)
 
 ## <a id="FP_LLOGB0-FP_LLOGBNAN"></a>`FP_LLOGB0, FP_LLOGBNAN`
 
@@ -3834,7 +3836,7 @@ where those are `INT_MIN`, `-LONG_MAX` for `-INT_MAX` and `LONG_MAX` for `INT_MA
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:3036](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3036)
+[lib/std/libc/math.cove:3038](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3038)
 
 ## <a id="FP_INT_UPWARD-FP_INT_DOWNWARD-FP_INT_TOWARDZERO-FP_INT_TONEARESTFROMZERO-FP_INT_TONEAREST"></a>`FP_INT_UPWARD, FP_INT_DOWNWARD, FP_INT_TOWARDZERO, FP_INT_TONEARESTFROMZERO, FP_INT_TONEAREST`
 
@@ -3848,7 +3850,7 @@ nearest with ties to even, as `roundeven`.
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:3045](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3045)
+[lib/std/libc/math.cove:3047](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3047)
 
 ## <a id="HUGE_VAL-HUGE_VALF-HUGE_VALL"></a>`HUGE_VAL, HUGE_VALF, HUGE_VALL`
 
@@ -3861,7 +3863,7 @@ the true result. Where the type has infinities, as IEC 60559's types do, it is p
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:3053](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3053)
+[lib/std/libc/math.cove:3055](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3055)
 
 ## <a id="INFINITY"></a>`INFINITY`
 
@@ -3875,7 +3877,7 @@ obsolescent.
 
 See: C23 5.2.5.3.3, 7.12, 7.33.8.
 
-[lib/std/libc/math.cove:3062](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3062)
+[lib/std/libc/math.cove:3064](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3064)
 
 ## <a id="NAN"></a>`NAN`
 
@@ -3889,7 +3891,7 @@ obsolescent.
 
 See: C23 5.2.5.3.3, 7.12, 7.33.8.
 
-[lib/std/libc/math.cove:3071](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3071)
+[lib/std/libc/math.cove:3073](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3073)
 
 ## <a id="MATH_ERRNO-MATH_ERREXCEPT-math_errhandling"></a>`MATH_ERRNO, MATH_ERREXCEPT, math_errhandling`
 
@@ -3903,7 +3905,7 @@ default, only exceptions under `-fno-math-errno`, and gives 0 under `-ffast-math
 
 See: C23 7.12, 7.12.1.
 
-[lib/std/libc/math.cove:3080](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3080)
+[lib/std/libc/math.cove:3082](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3082)
 
 ## <a id="FP_FAST_FMA-FP_FAST_FMAF-FP_FAST_FMAL"></a>`FP_FAST_FMA, FP_FAST_FMAF, FP_FAST_FMAL`
 
@@ -3917,7 +3919,7 @@ fused multiply-add instruction, so `#ifdef FP_FAST_FMA` tells what the build has
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:3089](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3089)
+[lib/std/libc/math.cove:3091](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3091)
 
 ## <a id="float_t-double_t"></a>`float_t, double_t`
 
@@ -3930,7 +3932,7 @@ The types the target evaluates `float` and `double` expressions in, at least as 
 
 See: C23 7.12.
 
-[lib/std/libc/math.cove:3097](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3097)
+[lib/std/libc/math.cove:3099](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3099)
 
 ## <a id="_Float32-_Float64-_Float32x-_Float64x-_Float128"></a>`_Float32, _Float64, _Float32x, _Float64x, _Float128`
 
@@ -3946,7 +3948,7 @@ format, which the definition above shows. `_Float32` and `_Float64` have the bin
 
 See: C23 H.2.2, H.2.4.
 
-[lib/std/libc/math.cove:3108](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3108)
+[lib/std/libc/math.cove:3110](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3110)
 
 ## <a id="M_E-M_LOG2E-M_LOG10E-M_LN2-M_LN10-M_PI-M_PI_2-M_PI_4-M_1_PI-M_2_PI-M_2_SQRTPI-M_SQRT2-M_SQRT1_2"></a>`M_E, M_LOG2E, M_LOG10E, M_LN2, M_LN10, M_PI, M_PI_2, M_PI_4, M_1_PI, M_2_PI, M_2_SQRTPI, M_SQRT2, M_SQRT1_2`
 
@@ -3960,7 +3962,7 @@ Mathematical constants of type `double`: e, log2(e), log10(e), ln(2), ln(10), π
 
 See: POSIX.1-2024, math.h.
 
-[lib/std/libc/math.cove:3116](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3116)
+[lib/std/libc/math.cove:3118](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3118)
 
 ## <a id="drem-dremf-dreml"></a>`drem, dremf, dreml`
 
@@ -3997,7 +3999,7 @@ assert(rest == remainder(7, 4));    // drem is its older name
 
 See: `remainder`, C23 7.12.10.2.
 
-[lib/std/libc/math.cove:3146](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3146)
+[lib/std/libc/math.cove:3148](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3148)
 
 ## <a id="finite-finitef-finitel"></a>`finite, finitef, finitel`
 
@@ -4033,7 +4035,7 @@ assert(finite(1e308) && isfinite(1e308));    // isfinite takes any floating type
 
 See: `isfinite`, C23 7.12.3.3.
 
-[lib/std/libc/math.cove:3174](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3174)
+[lib/std/libc/math.cove:3176](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3176)
 
 ## <a id="gamma-gammaf-gammal"></a>`gamma, gammaf, gammal`
 
@@ -4070,7 +4072,7 @@ assert(fabs(tgamma(5) - 24) < 1e-9);
 
 See: `lgamma`, C23 7.12.8.3.
 
-[lib/std/libc/math.cove:3203](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3203)
+[lib/std/libc/math.cove:3205](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3205)
 
 ## <a id="isinff-isinfl"></a>`isinff, isinfl`
 
@@ -4107,7 +4109,7 @@ assert(isinff(1e38f) == 0);
 
 See: `isinf`, C23 7.12.3.4.
 
-[lib/std/libc/math.cove:3232](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3232)
+[lib/std/libc/math.cove:3234](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3234)
 
 ## <a id="isnanf-isnanl"></a>`isnanf, isnanl`
 
@@ -4143,7 +4145,7 @@ assert(!isnanf(HUGE_VALF));
 
 See: `isnan`, C23 7.12.3.5.
 
-[lib/std/libc/math.cove:3260](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3260)
+[lib/std/libc/math.cove:3262](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3262)
 
 ## <a id="j0-j0f-j0l"></a>`j0, j0f, j0l`
 
@@ -4181,7 +4183,7 @@ assert(fabs(rim) < 1e-9);
 
 See: POSIX.1-2024, j0.
 
-[lib/std/libc/math.cove:3290](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3290)
+[lib/std/libc/math.cove:3292](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3292)
 
 ## <a id="j1-j1f-j1l"></a>`j1, j1f, j1l`
 
@@ -4218,7 +4220,7 @@ assert(fabs(x / M_PI - 1.22) < 1e-3);
 
 See: POSIX.1-2024, j0.
 
-[lib/std/libc/math.cove:3319](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3319)
+[lib/std/libc/math.cove:3321](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3321)
 
 ## <a id="jn-jnf-jnl"></a>`jn, jnf, jnl`
 
@@ -4259,7 +4261,7 @@ assert(fabs(power - 1) < 1e-9);    // the bands share the power of the carrier
 
 See: POSIX.1-2024, j0.
 
-[lib/std/libc/math.cove:3352](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3352)
+[lib/std/libc/math.cove:3354](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3354)
 
 ## <a id="y0-y0f-y0l"></a>`y0, y0f, y0l`
 
@@ -4299,7 +4301,7 @@ assert(fabs(zero) < 1e-9);
 
 See: POSIX.1-2024, y0.
 
-[lib/std/libc/math.cove:3384](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3384)
+[lib/std/libc/math.cove:3386](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3386)
 
 ## <a id="y1-y1f-y1l"></a>`y1, y1f, y1l`
 
@@ -4337,7 +4339,7 @@ assert(fabs(tie - 2 / (M_PI * x)) < 1e-9);
 
 See: POSIX.1-2024, y0.
 
-[lib/std/libc/math.cove:3414](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3414)
+[lib/std/libc/math.cove:3416](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3416)
 
 ## <a id="yn-ynf-ynl"></a>`yn, ynf, ynl`
 
@@ -4377,7 +4379,7 @@ assert(fabs(yn(0, x) - y0(x)) < 1e-9);
 
 See: POSIX.1-2024, y0.
 
-[lib/std/libc/math.cove:3446](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3446)
+[lib/std/libc/math.cove:3448](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3448)
 
 ## <a id="lgamma_r-lgammaf_r-lgammal_r"></a>`lgamma_r, lgammaf_r, lgammal_r`
 
@@ -4417,7 +4419,7 @@ assert(fabs(value - tgamma(-0.5)) < 1e-9);
 
 See: `lgamma`, C23 7.12.8.3.
 
-[lib/std/libc/math.cove:3478](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3478)
+[lib/std/libc/math.cove:3480](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3480)
 
 ## <a id="scalb-scalbf-scalbl"></a>`scalb, scalbf, scalbl`
 
@@ -4456,7 +4458,7 @@ assert(scalbn(48, -5) == scaled);    // the standard function takes an int
 
 See: `scalbn`, C23 7.12.6.19.
 
-[lib/std/libc/math.cove:3509](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3509)
+[lib/std/libc/math.cove:3511](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3511)
 
 ## <a id="signgam"></a>`signgam`
 
@@ -4469,7 +4471,7 @@ it is one `int` for the whole program, so `lgamma_r` suits threads.
 
 See: POSIX.1-2024, lgamma.
 
-[lib/std/libc/math.cove:3517](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3517)
+[lib/std/libc/math.cove:3519](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3519)
 
 ## <a id="significand-significandf-significandl"></a>`significand, significandf, significandl`
 
@@ -4507,4 +4509,4 @@ assert(ldexp(digits, ilogb(x)) == x);
 
 See: `logb`, C23 7.12.6.17.
 
-[lib/std/libc/math.cove:3547](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3547)
+[lib/std/libc/math.cove:3549](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3549)

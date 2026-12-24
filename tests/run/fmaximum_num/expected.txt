@@ -1,0 +1,4 @@
+double 4.5 4.5 3 3
+float 4.5 3
+long double 4.5 3
+NaN 3 4.5
