@@ -1,0 +1,37 @@
+import helper_first;
+import helper_last;
+
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+void grow<T>(T x, int n) {
+    T y = x;
+    y = x;
+
+    if (n > 0) {
+        Pair<T, T> p = { x, x };
+        grow<Pair<T, T>>(p, n - 1);
+    }
+}
+
+void endless<T>(T x, int n) {
+    if (n > 0) {
+        endless<T *>(&x, n - 1);
+    }
+}
+
+void other<T>(T x) {
+    T y = x;
+    y = x;
+}
+
+int main() {
+    grow<const int>(1, 3);
+    endless<int>(1, 3);
+    other<const int>(1);
+    helper_first::f<int>(1, 3);
+    helper_last::f<int>(1, 3);
+    return 0;
+}

@@ -1,0 +1,24 @@
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+struct Box<T> {
+    T v;
+}
+
+void grow<T>(T x, int n) {
+    if (n > 0) {
+        Pair<T, int> l = { x, n };
+        Pair<int, T> r = { n, x };
+        Box<T> b = { x };
+        grow<Pair<T, int>>(l, n - 1);
+        grow<Pair<int, T>>(r, n - 1);
+        grow<Box<T>>(b, n - 1);
+    }
+}
+
+int main() {
+    grow<int>(1, 3);
+    return 0;
+}

@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -337,6 +338,9 @@ struct CopyUse {
     std::vector<const SemType *> args;
     Loc loc;
 };
+
+/** The copies a walk of copies has met, each a generic and its arguments (Checker::check_copies_of). */
+using CopySet = std::set<std::pair<const Symbol *, std::vector<const SemType *>>>;
 
 /** What a function body needs of the arguments of its copies, and the uses it makes that hold a type parameter. */
 struct CopyFacts {
@@ -735,6 +739,8 @@ private:
     void note_copy_use(CopyUse use);
     void note_self_pointers(const Expr *call, const Decl &declared, const SemType *bound_type, const Symbol &trait);
     void check_copies_of(const CopyUse &root);
+    const Symbol *endless_copy(const CopyUse &use, const Substitution &substitution, CopySet &seen,
+                               std::vector<const Symbol *> &chain, bool &breaks);
     std::optional<CopiedFunction> copied_by(const CopyUse &use, const Substitution &substitution);
     std::string broken_need(const CopyNeed &need, const Substitution &substitution);
     bool modifiable(const SemType *type);

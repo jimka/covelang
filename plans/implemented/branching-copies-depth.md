@@ -404,3 +404,17 @@ The walk itself, timed around `check_copy_needs` in an instrumented build, took 
 [^no-memo]: A memo across uses would remember a copy off the path to the copy too deep as ending even when its uses lead back to a copy on that path, which was still being walked. A later use reaching that copy would then run the breadth-first walk into the endless branch. Keeping each use's walk apart costs nothing measurable: the whole walk takes about 5 ms on `tests/std`.
 
 [^no-static]: A static rule, such as the finite-instantiation check of ECMA-335 that reports a cycle of generic calls that grows its arguments, would report generics no program instantiates and change spec 8.5's rule, which needs a user decision and a spec change.
+
+---
+
+## Implementation Notes
+
+**User decision, 2026-12-24: spec 8.5's error names the generic that recurs.** Audit round 1 found that the plan's `endless_copy` returned the generic of the first copy too deep, whichever use came first in the source. So `f<T>` calling `g<T **>(&p)` and then `f<T *>(p, n - 1)` reported only `g`, where the walk before this plan reported both `g` and `f`, and with the calls swapped, only `f`. The user chose to name the generic that recurs on the chain. `endless_copy` now takes `chain`, the generics of the copies the depth-first walk has entered from the root, pushed when a copy is entered and popped when it is left. At the copy too deep it names the nearest generic on the chain, that copy's own included, that the chain holds twice, else that copy's own generic. Invariant: at any call, `chain` holds exactly the copies between the root and the use being followed. An early return leaves it unpopped only while every caller returns at once, and nothing reads it after `check_copies_of` returns. Only `check_copies_of` reads `endless_copy`'s answer. The backend's `Instances::endless_generic` still names the first instance it finds too deep (`struct S<T> { G<T **> g; S<T *> *next; }` reports `G`). The user kept that as a gap in `.agents/ssot/generics.md`, for a separate follow-up plan.
+
+**Budget, passed with the user's agreement (2026-12-24).** The chain costs 7 more code lines. The branch adds 44 code lines and removes 7, a net of +37, against 40 and +33. With comments and blank lines it adds 69 and removes 12, a net of +57, against 60 and +50. The user accepted passing 40 added code lines for this, as small as the rule needs.
+
+**Exact diagnostics for the walk's answers.** `tests/errors` matches a substring of the output, so it could not show that a root reports spec 8.5's error *only*. Audit round 1 asked for exact checks, so `tests/diagnostics/generic_endless_roots` pins the whole output of four cases:
+
+- the mixed program reports spec 8.5's error only;
+- two roots, one endless and one with a broken need, report both errors;
+- the `f`/`g` program in both orders, one module each, names `f` both times.

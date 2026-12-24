@@ -1,0 +1,10 @@
+void g<T>(T x) {
+}
+
+void f<T>(T x, int n) {
+    if (n > 0) {
+        T *p = &x;
+        f<T *>(p, n - 1);
+        g<T **>(&p);
+    }
+}
