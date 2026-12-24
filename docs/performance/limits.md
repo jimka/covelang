@@ -85,18 +85,26 @@
   so they cannot be combined across calls. std's remaining rows below 1 are mostly of this kind. The lowest is glam's
   `Vec3d` normalize at default flags, at `Ratio` 0.374. A program that has its inputs in arrays can call std's
   [whole-array functions](../std/math.md#whole-arrays), which compute several items at once; their rows follow.
-- In the run of 2026-12-24 the compiler also computes two of glam's `Vec3d` normalize calls at once, which the `Vec3d`
-  normalize and normalize_fast rows both time. It does so with `x86-64-v3` in both Rust builds, and at default flags
-  in Rust 1.97.1's build but not in Rust 1.89's.
+- In the run of 2026-12-24 the compiler also computes several of glam's `Vec3d` normalize calls at once. The `Vec3d`
+  normalize and normalize_fast rows both time it: two at default flags in Rust 1.97.1's build, none in Rust 1.89's, and
+  four with `x86-64-v3` in both.
 - `Vec3d` normalize at the default flags takes about 1.35 times glm's time for another reason: std divides each of the
   three lanes, two SSE2 divisions, where glm divides once and multiplies, with a larger rounding error. Against glam,
   which also divides once and computes two calls at once there, it takes 2.7 times.
-- At default flags glam's `Mat4d` inverse, inverse affine and determinant and its `Mat3d` inverse took 30 to 42% less
-  time in the run of 2026-12-24 than in the run of 2026-12-20, in both Rust builds. Their source did not change, and
-  std's figures moved by 4% at most. So std, which led glam there by 1.05 to 1.48, now trails it: 0.865 to 0.907 for the
-  inverse, 0.724 to 0.749 for the inverse affine, 0.876 to 0.938 for the determinant and 0.768 to 0.792 for `Mat3d`
-  inverse. With `x86-64-v3` it trails glam's `Mat3d` inverse at 0.624 to 0.654. At default flags glam's `Mat4` transpose
-  took 17 to 28% less too and is now level with std's (0.968 to 0.994). The cause is not measured.
+- Since commit 381b8139 of 2026-12-20, the Rust loops run each pass through a closure that takes the inputs by
+  reference. LLVM therefore moves the arrays' addresses and the count out of the loop, as C's alias rules already let
+  clang do for the C++ loops. It then computes two of glam's calls at once at default flags, and four with `x86-64-v3`,
+  for `Mat4d` inverse, inverse affine and determinant and `Mat3d` inverse, in both Rust builds. The run of 2026-12-20
+  predates that change, which is why std led glam there in it and trails in the run of 2026-12-24. With the loop put
+  back to one call per item, on the same machine and code as the run of 2026-12-24, std's code for one call leads glam's
+  at default flags:
+    - `Mat4d` inverse: `Ratio` 1.33 to 1.37, against 0.865 to 0.907 with the calls combined.
+    - `Mat4d` inverse affine: 1.05, against 0.724 to 0.749.
+    - `Mat4d` determinant: 1.45 to 1.50, against 0.876 to 0.938.
+    - `Mat3d` inverse: 1.17 to 1.18, against 0.768 to 0.792.
+    - `Vec3d` normalize: 0.75 to 0.76, against 0.374, still behind for its three divisions (above).
+- The same change moved the two loads of glam's `Mat4` transpose out of the loop without combining calls: with one
+  load each per item it took 1,077 ns, `Ratio` 1.25, and now 874 ns, level with std's (0.968 to 0.994).
 - In the default table, std's whole-array functions lead every contender, but std runs AVX2 there and the contenders
   SSE2. The default-no-runtime-simd table, from the run of 2026-12-20, compares SSE2 with SSE2. There these rows are
   behind:

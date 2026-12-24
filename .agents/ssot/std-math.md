@@ -235,8 +235,9 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   since the run of 2026-12-24, `Vec3d` normalize, and the `Vec3d` cross of both. Two are choices: `Vec3d` normalize at
   the default flags, from std's second SSE2 division (decision 31), and `Mat3d` inverse, which keeps its form
   (decision 32). In that run glam's `Mat4d` inverse, inverse affine and determinant and `Mat3d` inverse also fell below
-  parity at default flags, 30 to 42% faster than on 2026-12-20 with their source and std's figures unchanged; the
-  cause is not measured.
+  parity: since commit 381b8139 the Rust loops take the inputs by reference, so LLVM computes two of their calls at once
+  (four with `x86-64-v3`); with one call per item std leads glam there by 1.05 to 1.50 (`docs/performance/limits.md`).
+  The harness keeps the new loop, which matches the C++ loops (user decision, 2026-12-24).
 - A whole-array function's abort on a short array names a line of `lib/std/math.cove`, not the caller's. Only
   `std::slice`'s methods report the caller's line, through a mechanism of the compiler that serves that module alone.
 - Some whole-array rows of `make bench-compare` are behind where both sides have the same instructions. In SSE2
