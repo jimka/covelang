@@ -9,6 +9,7 @@
 
 #include "sema/collect.h"
 #include "sema/fixes.h"
+#include "sema/index.h"
 #include "sema/module_names.h"
 #include "support/diag.h"
 
@@ -56,7 +57,7 @@ Symbol *typedef_target(const Symbol &typedef_sym) {
         return nullptr;
     }
 
-    Symbol *target = lookup_module_level(module, segments);
+    Symbol *target = lookup_module_level(module, segments, NameUse::Type);
 
     // `struct X` must name a tag; a type name may name a tag or another typedef.
     if (target == nullptr || (struct_reference && target->kind != SymbolKind::Tag)) {
@@ -99,7 +100,9 @@ const SemType *struct_reference_type(const Module &module, const TagDecl &tag, T
     }
 
     bool named_here = name.sym == nullptr && reference_length(module, name.segments) == name.segments.size();
-    Symbol *sym = name.sym != nullptr ? name.sym : named_here ? lookup_module_level(module, name.segments) : nullptr;
+    Symbol *sym = name.sym != nullptr ? name.sym
+                  : named_here        ? lookup_module_level(module, name.segments, NameUse::Type)
+                                      : nullptr;
 
     if (sym != nullptr && sym->kind == SymbolKind::Tag && !sym->is_generic()) {
         return types.tag_type(types.tag_for_symbol(*sym));
@@ -336,7 +339,9 @@ const SemType *named_head_type(const Module &module, const NamePath &path, TypeT
     bool named_here = path.sym == nullptr && reference_length(module, path.segments) == path.segments.size();
     const SemType *c_type = named_here && path.type_args.empty() ? c_typedef_type(module, path.segments) : nullptr;
     bool look_up = named_here && c_type == nullptr;  // a lookup of `m::name` reports a name m lacks
-    Symbol *sym = path.sym != nullptr ? path.sym : look_up ? lookup_module_level(module, path.segments) : nullptr;
+    Symbol *sym = path.sym != nullptr ? path.sym
+                  : look_up           ? lookup_module_level(module, path.segments, NameUse::Type)
+                                      : nullptr;
     std::string spelling = "'" + path.spelling() + "'";
 
     if (c_type != nullptr) {
@@ -496,15 +501,21 @@ PrintedTag printed_c_tag(const Module &module, TypeTable &types, TagKind kind, c
     }
 
     // The modules its imports reach at any depth: those of the import cycles whose types headers its C includes.
-    std::vector<const Module *> reached{&module};
-
-    for (size_t i = 0; i < reached.size(); i++) {
-        for (const auto &[spelling, sym] : reached[i]->scope.symbols) {
+    for (const Module *reached : reached_modules(module)) {
+        for (const auto &[spelling, sym] : reached->scope.symbols) {
             if (TagInfo *tag = own_c_tag(types, *sym, kind, name)) {
                 return {tag, sym.get()};
             }
         }
+    }
 
+    return {};
+}
+
+std::vector<const Module *> reached_modules(const Module &module) {
+    std::vector<const Module *> reached{&module};
+
+    for (size_t i = 0; i < reached.size(); i++) {
         for (const Import &import : reached[i]->imports.imports) {
             if (import.target != nullptr && std::ranges::find(reached, import.target) == reached.end()) {
                 reached.push_back(import.target);
@@ -512,7 +523,7 @@ PrintedTag printed_c_tag(const Module &module, TypeTable &types, TagKind kind, c
         }
     }
 
-    return {};
+    return reached;
 }
 
 bool generated_c_name(const Program &program, std::string_view name) {
@@ -528,11 +539,66 @@ bool generated_c_name(const Program &program, std::string_view name) {
     return generated && !cove_type;
 }
 
-Symbol *lookup_exported(const Module &from, const Module &target, const std::string &name, const Loc &loc) {
+namespace {
+
+/**
+ * Whether the variable `sym` can be called: by its type or, before the checker has lowered it, by its declarator or a
+ * typedef's, which does not tell for `auto`, `typeof` and a pointer to a typedef's function type.
+ */
+bool is_callable_variable(const Symbol &sym) {
+    Symbol *target = sym.decl->sem == nullptr ? typedef_target(sym) : nullptr;
+    const Decl *declared = target != nullptr ? chain_end(*target)->decl : sym.decl;  // null for a tag's
+    const Type *type = declared != nullptr ? declared->type : nullptr;
+
+    return is_callable(sym.decl->sem) ||
+           (type != nullptr && type->kind == TypeKind::Pointer && type->base->kind == TypeKind::Function);
+}
+
+/** Whether what `c` declares as `name`, if anything, can stand where `use` is. */
+bool can_stand(NameUse use, const CDeclarations &c, const std::string &name) {
+    auto found = c_declared(c, name);
+
+    // A function-like macro is only called, and no other one is.
+    return found.has_value() && fits(use, found->first) &&
+           (use == NameUse::Any || found->second->kind != CKind::Macro ||
+            found->second->function_like == (use == NameUse::Callee));
+}
+
+} // namespace
+
+bool can_stand(NameUse use, const Symbol &sym) {
+    if (use == NameUse::Callee && sym.kind == SymbolKind::Variable) {
+        return is_callable_variable(sym);
+    }
+
+    // A union has no impl.
+    bool is_union = sym.kind == SymbolKind::Tag && sym.tag_kind == TagKind::Union;
+
+    return fits(use, symbol_kind(sym)) && !(is_union && (use == NameUse::Struct || use == NameUse::Head));
+}
+
+bool names_use(const Module &module, const std::string &name, NameUse use) {
+    const Symbol *sym = find_unqualified(module.scope, name);
+
+    return sym != nullptr ? can_stand(use, *sym) : can_stand(use, module.c_visible, name);
+}
+
+bool exports_use(const Module &from, const Module &target, const std::string &name, NameUse use) {
+    std::vector<Symbol *> found = exported_declarations(target, name);
+    const Symbol *sym = found.empty() ? nullptr : found[0];
+
+    return sym == nullptr ? can_stand(use, target.c_exported, name)
+                          : found.size() == 1 && (!sym->is_static || from.is_test_file) && can_stand(use, *sym);
+}
+
+Symbol *lookup_exported(const Module &from, const Module &target, const std::string &name, const Loc &loc,
+                        NameUse use) {
     std::vector<Symbol *> found = exported_declarations(target, name);
 
     if (found.empty()) {
         error(loc, "module '" + target.name + "' has no declaration named '" + name + "'");
+        suggest_spelling(from, {name, loc}, {},
+                         [&](const std::string &meant) { return exports_use(from, target, meant, use); });
 
         return nullptr;
     }
@@ -559,7 +625,7 @@ Symbol *lookup_exported(const Module &from, const Module &target, const std::str
     return found[0];
 }
 
-Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference) {
+Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference, NameUse use) {
     const ModuleScope &scope = module.scope;
     const std::string &first = reference[0].name;
 
@@ -579,11 +645,11 @@ Symbol *lookup_module_level(const Module &module, std::span<const Ident> referen
         return nullptr;
     }
 
-    return lookup_exported(module, *binding->second, reference[1].name, reference[1].loc);
+    return lookup_exported(module, *binding->second, reference[1].name, reference[1].loc, use);
 }
 
 Symbol *lookup_trait(const Program &program, const Module &module, std::span<const Ident> reference, const Loc &loc) {
-    Symbol *sym = lookup_module_level(module, reference);
+    Symbol *sym = lookup_module_level(module, reference, NameUse::Trait);
     std::string spelling = reference.size() == 1 ? reference[0].name : reference[0].name + "::" + reference[1].name;
 
     if (sym == nullptr) {
@@ -591,6 +657,8 @@ Symbol *lookup_trait(const Program &program, const Module &module, std::span<con
         if (reference.size() == 1 && !module.scope.ambiguous_imports.contains(spelling)) {
             error(loc, "unknown trait '" + spelling + "'");
             note_declaring_modules(program, module, reference[0], NameUse::Trait);
+            suggest_spelling(module, reference[0], {},
+                             [&](const std::string &meant) { return names_use(module, meant, NameUse::Trait); });
         }
 
         return nullptr;

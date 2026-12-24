@@ -16,4 +16,5 @@ main.cove:76:24: error: 'va_arg' needs a type as its argument 2 (spec 2.4)
 main.cove:46:15: error: 'lenght' is not declared (spec 2.4)
 main.cove:47:22: error: 'lenght' is not declared (spec 2.4)
 main.cove:50:28: error: 'okk' is not declared (spec 2.4)
+main.cove:50:28: note: did you mean 'ok'?
 main.cove:75:24: error: 'my_t' is not a declared type (spec 2.4)

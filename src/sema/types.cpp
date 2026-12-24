@@ -1202,6 +1202,12 @@ bool is_record(const SemType *type) {
     return type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum;
 }
 
+bool is_callable(const SemType *type) {
+    const SemType *called = type != nullptr && type->kind == SemKind::Pointer ? type->base : type;
+
+    return called != nullptr && called->kind == SemKind::Function;
+}
+
 bool undefined_c_tag(const TagInfo &tag) {
     bool c_tag = tag.def == nullptr && (tag.sym == nullptr || tag.sym->is_c_struct());
 

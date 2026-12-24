@@ -538,7 +538,8 @@ private:
     MemberLookup find_member(Expr *member, bool called);
     void report_arrow_promotion(const Expr &member, const MemberLookup &found);
     void report_member_lookup(const Ident &member, const SemType *target, const MemberLookup &found,
-                              const Expr *access);
+                              const Expr *access, NameUse use);
+    void suggest_member(const Ident &member, const SemType *target, NameUse use);
     const SemType *assign_type(Expr *expr);
     const SemType *sizeof_type(Expr *expr);
     const SemType *cast_type(Expr *expr);

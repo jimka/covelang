@@ -437,7 +437,7 @@ void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &b
             continue;
         }
 
-        Symbol *sym = lookup_exported(module, target, name.name, name.loc);
+        Symbol *sym = lookup_exported(module, target, name.name, name.loc, NameUse::Any);
 
         if (sym == nullptr) {
             continue;
@@ -565,7 +565,7 @@ void check_exported_names(Module &module) {
                 report_unexported_entry(module, entry);
             } else if (target != nullptr && !entry.qualifier.empty() &&
                        (!exported_declarations(*target, entry.name).empty() || !target->c_exported.has(entry.name))) {
-                lookup_exported(module, *target, entry.name, entry.loc);
+                lookup_exported(module, *target, entry.name, entry.loc, NameUse::Any);
             }
         }
     }

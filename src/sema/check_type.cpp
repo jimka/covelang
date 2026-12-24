@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "sema/check_internal.h"
+#include "sema/fixes.h"
 #include "sema/lookup.h"
 #include "support/diag.h"
 
@@ -370,6 +371,13 @@ MemberLookup Checker::bound_member(const Ident &member, const SemType *target) {
     if (traits.empty()) {
         error(member.loc, "'" + param.name.name + "' has no method '" + member.name + "': no bound of type parameter '" +
                               param.name.name + "' declares it (spec 8.7)");
+        suggest_spelling(*_module, member, {}, [&](const std::string &meant) {
+            return std::ranges::any_of(param.bounds, [&](const NamePath &bound) {
+                const Decl *declared = bound_function(bound, meant);
+
+                return declared != nullptr && declared->has_self;
+            });
+        });
     } else if (found.outcome == MemberLookup::Outcome::Ambiguous) {
         error(member.loc, "'" + member.name + "' is declared by more than one bound of type parameter '" +
                               param.name.name + "' (" + traits + ") (spec 8.7)");

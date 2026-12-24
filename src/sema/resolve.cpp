@@ -391,7 +391,7 @@ private:
             }
         }
 
-        Symbol *sym = lookup_file_scope(path);
+        Symbol *sym = lookup_file_scope(path, NameUse::Type);
 
         if (sym == nullptr) {
             bind_c_name(path, true);
@@ -487,7 +487,7 @@ private:
             }
         }
 
-        Symbol *sym = lookup_file_scope(path);
+        Symbol *sym = lookup_file_scope(path, NameUse::Type);
         const std::string &name = path.segments[0].name;
         bool c_tag = sym == nullptr && !path.is_qualified() && !_scope.ambiguous_imports.contains(name);
         // Where the module's C file does not define the tag, a Cove type its generated C defines under that name does.
@@ -661,9 +661,9 @@ private:
      * module binding (spec 2.5). A bare name never refers to a module. Returns null for unknown unqualified names,
      * which bind_c_name and check_bound place, for `m::name` naming a C name m exports, and after errors.
      */
-    Symbol *lookup_file_scope(const NamePath &path) {
+    Symbol *lookup_file_scope(const NamePath &path, NameUse use) {
         if (!path.is_qualified()) {
-            return lookup_module_level(_module, path.segments);
+            return lookup_module_level(_module, path.segments, use);
         }
 
         const std::string &first = path.segments[0].name;
@@ -681,7 +681,7 @@ private:
         }
 
         // A C name the module exports is bound by bind_c_name (spec 2.5).
-        return c_exports_naming(path) != nullptr ? nullptr : lookup_module_level(_module, path.segments);
+        return c_exports_naming(path) != nullptr ? nullptr : lookup_module_level(_module, path.segments, use);
     }
 
     /** Report a qualified name with too many segments to be `module::name`. */
@@ -926,6 +926,7 @@ private:
             bind_export_name(path, *exported, as_type);
         } else if (in_file.entry == nullptr && !predefined) {
             add_finding(path, as_type, NameProblem::Unknown);
+            add_near(_module.name_findings.back());
         } else {
             path.left_to_c = true;
         }
@@ -949,7 +950,8 @@ private:
                                          .as_type = as_type,
                                          .problem = problem,
                                          .is_tag = tag.has_value(),
-                                         .tag_kind = tag.value_or(TagKind::Struct)});
+                                         .tag_kind = tag.value_or(TagKind::Struct),
+                                         .use = as_type ? NameUse::Type : use_of(path)});
     }
 
     /**
@@ -1046,7 +1048,7 @@ private:
             return;
         }
 
-        Symbol *sym = lookup_file_scope(path);
+        Symbol *sym = lookup_file_scope(path, use_of(path));
 
         if (sym == nullptr) {
             if (!bind_c_name(path, false, expanded)) {
@@ -1104,7 +1106,7 @@ private:
             return true;
         }
 
-        Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length));
+        Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length), NameUse::Head);
         path.qualifiers[head_length - 1].sym = is_self ? nullptr : head;
 
         if (is_self) {
@@ -1148,7 +1150,7 @@ private:
         std::span<const Ident> head = std::span(path.segments).first(head_length);
         path.qualifiers.assign(path.segments.size() - 1, {});
         Qualifier &qualifier = path.qualifiers[head_length - 1];
-        Symbol *sym = is_self ? nullptr : lookup_module_level(_module, head);
+        Symbol *sym = is_self ? nullptr : lookup_module_level(_module, head, NameUse::Head);
         qualifier = {sym, is_self ? nullptr : c_typedef_name(_module, head)};
         qualifier.type = qualifier.c_typedef != nullptr ? qualifier.c_typedef->type : qualifier_type(path, sym);
     }
@@ -1278,6 +1280,12 @@ private:
             error_out_of_scope(_module, path.loc(), "'" + written_type(path, 1) + "' has no " + kind + " named '" +
                                                         name + "'", name,
                                hidden != nullptr ? hidden->impl->module : nullptr);
+
+            if (hidden == nullptr) {
+                suggest_spelling(_module, path.segments.back(), {}, [&](const std::string &meant) {
+                    return lookup_impl_function(functions, meant, _module, ImplFunctionKind::Static).function != nullptr;
+                });
+            }
         }
     }
 
@@ -1378,7 +1386,7 @@ private:
     }
 
     /** `Tr::m`: check that the trait declares method `m`; the type checker picks the impl from the receiver. */
-    static void resolve_trait_method_path(NamePath &path, Symbol &trait, std::span<const Ident> rest) {
+    void resolve_trait_method_path(NamePath &path, Symbol &trait, std::span<const Ident> rest) const {
         if (rest.size() != 1) {
             report_not_module_level(path);
 
@@ -1390,6 +1398,11 @@ private:
 
         if (function == nullptr) {
             error(path.loc(), "trait '" + trait.name + "' has no function named '" + name + "'");
+            suggest_spelling(_module, rest[0], {}, [&](const std::string &meant) {
+                const Decl *found = find_trait_function(*trait.trait_def, meant);
+
+                return found != nullptr && found->has_self;
+            });
         } else if (!function->has_self) {
             error(path.loc(), "'" + name + "' is a static function of trait '" + trait.name + "'; call it through a "
                               "type, as in 'T::" + trait.name + "::" + name + "()' (spec 3.4)");
@@ -1537,6 +1550,33 @@ private:
         return nullptr;
     }
 
+    /** What `path`, a name in an expression, is used as. */
+    NameUse use_of(const NamePath &path) const {
+        auto is_all_of = [&](const Expr *expr) { return expr != nullptr && &path == &strip_parens(expr)->name; };
+
+        return is_all_of(_callee) ? NameUse::Callee : is_all_of(_sizeof_operand) ? NameUse::Value : NameUse::Read;
+    }
+
+    /** Fill NameFinding::near; a variable has no value yet in its own declaration, so it cannot stand there. */
+    void add_near(NameFinding &finding) const {
+        const Ident &name = finding.path->segments[0];
+
+        for (const std::string &local : _locals | std::views::transform(&BlockScope::names) | std::views::join |
+                                            std::views::keys) {
+            if (is_misspelling(name.name, local)) {
+                const LocalRef &ref = *find_local(local);
+                const Initializer *init = ref.decl != nullptr && _sizeof_operand == nullptr ? ref.decl->init : nullptr;
+                bool right_kind = finding.use == NameUse::Value || is_local_type(ref) == finding.as_type;
+                bool has_value = init == nullptr || name.loc.offset >= init->end;
+                finding.near[local] = right_kind && has_value ? ref : LocalRef{};
+            }
+        }
+
+        if (_declaring != nullptr && _declaring->kind == SymbolKind::Variable && _sizeof_operand == nullptr) {
+            finding.near.emplace(_declaring->name, LocalRef{});
+        }
+    }
+
     /** The innermost scope that is a block, as a member list's tags belong to the block around it (C23 6.7.2.3). */
     BlockScope &innermost_block() {
         return *std::ranges::find(_locals | std::views::reverse, false, &BlockScope::members);
@@ -1634,7 +1674,10 @@ private:
             _callee = expr->lhs;
         }
 
+        const Expr *outer_operand = _sizeof_operand;
+        _sizeof_operand = expr->kind == ExprKind::SizeofExpr ? expr->lhs : outer_operand;
         resolve_expr(expr->lhs);
+        _sizeof_operand = outer_operand;
 
         // The right operand of `.` and `->` is a member name, kept in expr->member; it needs no resolution here, but a
         // method's type arguments do (spec 8.6).
@@ -1999,6 +2042,9 @@ private:
      * its list (spec 8.3), and a function-like macro expands only where the name is all of it (spec 2.4).
      */
     const Expr *_callee = nullptr;
+
+    /** The operand of the `sizeof` being resolved, or null: a type may be all of it, and no variable in it is read. */
+    const Expr *_sizeof_operand = nullptr;
 
     /**
      * Inside an impl, its struct, the generic one for a generic impl or an impl on one instance; inside a trait, the

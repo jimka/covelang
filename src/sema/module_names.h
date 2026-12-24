@@ -23,14 +23,6 @@
 
 namespace cove {
 
-/** What a name is used as, which decides the kinds of declaration that can stand there (fits). */
-enum class NameUse : uint8_t {
-    Value,  // in an expression
-    Type,   // where a type is needed
-    Head,   // the first name before `::`
-    Trait,  // an impl's trait, or a bound
-};
-
 /** Whether a declaration of the index kind `kind` (symbol_kind) can stand where `use` is. */
 bool fits(NameUse use, std::string_view kind);
 

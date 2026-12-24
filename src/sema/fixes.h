@@ -4,8 +4,10 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "program.h"
@@ -15,8 +17,6 @@
 // given to, printed by `cove check --index` for the editor. Every fix goes through offer.
 
 namespace cove {
-
-enum class NameUse : uint8_t;
 
 /** Give the last error or warning a fix (fix), only in a module of the source root, whose files are the user's. */
 void offer(const Module &module, const std::string &title, const std::vector<Edit> &edits);
@@ -40,6 +40,24 @@ struct NameReach {
  * when `target` is `module` itself or its import lists `*`, which bring the name already, or no name is free.
  */
 std::optional<NameReach> reach_name(const Module &module, const std::string &target, const std::string &name);
+
+/**
+ * After a diagnostic that `name` names nothing this file can use: a note for each import whose module declares it as
+ * something that fits `use`, with its fixes (spec 2.5); true if there is one.
+ */
+bool note_imported_declaration(const Module &module, const Ident &name, NameUse use);
+
+/** Whether `written`, of 3 letters or more, is `meant` with a letter, no digit, added, missing or replaced, or 2 swapped. */
+bool is_misspelling(std::string_view written, std::string_view meant);
+
+/**
+ * After an error that `name` names nothing: a note asking whether a name it may be a misspelling of was meant, or one
+ * of two or three, each with the fix that writes it; nothing for more. The names tried are `more`, those `module`'s
+ * imports bind, the C names it sees, and every name in the text of the modules it reaches, so all they declare.
+ * @param fits - whether a name would be right in `name`'s place: the lookup that did not find `name`.
+ */
+void suggest_spelling(const Module &module, const Ident &name, const std::vector<std::string> &more,
+                      const std::function<bool(const std::string &)> &fits);
 
 /**
  * After an error that `name`, used as `use`, is not declared in `module`: a note for each import whose module declares
