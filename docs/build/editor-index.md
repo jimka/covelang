@@ -354,12 +354,12 @@ binding|source/main.cove|geo|source/geo.cove
 import|source/main.cove|Point|struct|source/geo.cove|2|8|0
 ```
 
-An `unused` line, five fields, gives each unused import of a module of the source root, as `warn_unused_imports` finds them, whether or not the key is on: `unused`, the file, the line and column of the import's `import` keyword, and what is unused, empty for the whole import, `*` for its `{ * }`, else a listed name as written before `as`. For the imports of the warning example under [cove.project](projects.md#coveproject):
+An `unused` line, seven fields, gives each unused import of a module of the source root, as `warn_unused_imports` finds them, whether or not the key is on: `unused`, the file, the line and column of the import's `import` keyword, what is unused, empty for the whole import, `*` for its `{ * }`, else a listed name as written before `as`, and that entry's line and column, `0` and `0` for the whole import. For the imports of the warning example under [cove.project](projects.md#coveproject):
 
 ```text
-unused|source/main.cove|2|1|two
-unused|source/main.cove|6|1|
-unused|source/main.cove|7|1|*
+unused|source/main.cove|2|1|two|2|20
+unused|source/main.cove|6|1||0|0
+unused|source/main.cove|7|1|*|7|15
 ```
 
 When the check found an error, no import is judged, and one `unused` line of two fields, `unused` and the number of errors, as in `unused|1`, comes before the `keyword` lines instead, so an editor knows that its unused imports are not known.

@@ -22,11 +22,11 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
 /**
  * The fields of each kind of index line (docs/build/editor-index.md, The editor index), by its first field: a record's
  * twelve, role, file, line, column, length, kind, target file, line and column, detail, access and container; a line of
- * another count is not read; `unused` has two, the error count of a check that judged no import, or five.
+ * another count is not read; `unused` has two, the error count of a check that judged no import, or seven.
  */
 const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
-    type: 7, untyped: 5, tag: 7, cname: 7, cprivate: 7, static: 10, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
+    type: 7, untyped: 5, tag: 7, cname: 7, cprivate: 7, static: 10, unused: 7, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
     argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9,
     reach: 5, rewrite: 5 };
@@ -492,7 +492,8 @@ function semanticTokens(document, legend) {
  * such a place, with its trait's and its type's declaration's places or null as `trait` and `type`; `partial`, from a
  * file to the place, `name` and `container` (its impl, else '') of each function whose body did not parse; `headers`,
  * the Set of files the checks' header reading read; `unused`, from a file to the places of its unused imports, `{ line,
- * character, name }`, name '' for a whole import and '*' for its `{ * }`; `paused`, the error count of a check that
+ * character, name, entry }`, name '' for a whole import and '*' for its `{ * }`, `entry` the place of the entry named or
+ * null; `paused`, the error count of a check that
  * judged no import, else 0; `skips`, from a file to the runs of lines the build skips, `{ first, last }` from 0;
  * `statements`, from a file to its import statements, `{ start, pathStart, pathEnd, headEnd, open, close, end, path,
  * binding, entries }`, its places `{ line, character }` or null for none, `entries` its list's `{ start, end, name }`;
@@ -570,7 +571,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         },
         unused: f => {
             const { file, line, character } = placeAt(f, 1);
-            add(unused, file, { line, character, name: f[4] });
+            add(unused, file, { line, character, name: f[4], entry: f[5] === '0' ? null : spot(f[1], f[5], f[6]) });
         },
         rewrite: f => add(rewrites, fileOf(f[1]), { from: Number(f[2]), to: Number(f[3]),
             ...parseFix(unescaped(f[4])) }),

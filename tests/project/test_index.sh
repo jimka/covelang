@@ -606,7 +606,8 @@ int main() {
 COVE
 out=$(cd unused && index)
 
-for line in 'unused|source/main.cove|2|1|two' 'unused|source/main.cove|6|1|' 'unused|source/main.cove|7|1|*'; do
+for line in 'unused|source/main.cove|2|1|two|2|20' 'unused|source/main.cove|6|1||0|0' \
+    'unused|source/main.cove|7|1|*|7|15'; do
     grep -qxF "$line" <<<"$out"
 done
 
@@ -672,7 +673,7 @@ printf 'import gen;\nimport wrap;\nimport wrap2;\n\nint main() {\n    return gen
 [[ $(unused_lines) == '' ]]
 rm unused3/source/wrap2.cove
 printf 'import intshow;\n\nint main() {\n    return 0;\n}\n' >unused3/source/main.cove
-[[ $(unused_lines) == 'unused|source/main.cove|1|1|' ]]
+[[ $(unused_lines) == 'unused|source/main.cove|1|1||0|0' ]]
 printf 'import std::libc::io;\nimport c "needs.h";\n\nint main() {\n    return NEEDS_OK;\n}\n' >unused3/source/main.cove
 [[ $(unused_lines) == '' ]]
 cat >unused3/source/main.cove <<'COVE'
@@ -687,7 +688,7 @@ int main() {
     return p.x + t.tm_sec - 1;
 }
 COVE
-[[ $(unused_lines) == $'unused|source/main.cove|2|1|Size\nunused|source/main.cove|3|1|' ]]
+[[ $(unused_lines) == $'unused|source/main.cove|2|1|Size|2|21\nunused|source/main.cove|3|1||0|0' ]]
 cat >unused3/source/main.cove <<'COVE'
 import more;
 import std::libc::io;
@@ -698,10 +699,10 @@ int main() {
     return 0;
 }
 COVE
-[[ $(unused_lines) == 'unused|source/main.cove|1|1|' ]]
+[[ $(unused_lines) == 'unused|source/main.cove|1|1||0|0' ]]
 printf 'import geo { Point as P, Size as S };\n\nint main() {\n    P p = { 1 };\n\n    return p.x - 1;\n}\n' \
     >unused3/source/main.cove
-[[ $(unused_lines) == 'unused|source/main.cove|1|1|Size' ]]
+[[ $(unused_lines) == 'unused|source/main.cove|1|1|Size|1|26' ]]
 printf 'trait Make {\n    static int make();\n}\n' >unused3/source/traits.cove
 printf 'import traits;\n\nstruct Spot {\n    int x;\n}\n\nimpl traits::Make for Spot {\n    static int make() {\n        return 7;\n    }\n}\n' \
     >unused3/source/spot.cove
@@ -718,7 +719,7 @@ printf '\nint main() {\n    return 0;\n}\n' >>unused3/source/main.cove
 [[ $(unused_lines) == '' ]]
 printf 'int main() {\n    return 0;\n}\n' >unused3/source/main.cove
 printf 'import std::test;\n\n[[test]] void passes() {\n}\n' >unused3/source/main_test.cove
-[[ $(unused_lines --tests) == 'unused|source/main_test.cove|1|1|' ]]
+[[ $(unused_lines --tests) == 'unused|source/main_test.cove|1|1||0|0' ]]
 
 keywords=$("$COVE" check --index | grep '^keyword' | tr '\t' '|')
 grep -qx 'keyword|return' <<<"$keywords"

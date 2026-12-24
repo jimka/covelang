@@ -115,7 +115,8 @@ function changeAt(index, file, record) {
     const edits = uses.map(({ record: { line, start, end }, qualifier }) => ({
         from: { line, character: qualifier?.start ?? start }, to: { line, character: end },
         text: name.module ? bare : qualified }));
-    const list = !name.module ? removal(lines, statement, [entry.name]).map(span => ({ ...span, text: '' }))
+    const list = !name.module
+        ? removal(lines, statement, [statement.entries.indexOf(entry)]).map(span => ({ ...span, text: '' }))
         : entry || statement.entries[0]?.name === '*' ? [] : [insertion(statement, name.text)];
 
     return { title: name.module ? `Write '${qualified}' as '${bare}'` : `Write '${bare}' as '${qualified}'`, bare,
