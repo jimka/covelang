@@ -109,6 +109,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::mem",
     "std::ordered",
     "std::os",
+    "std::path",
     "std::pool",
     "std::posix::poll",
     "std::posix::wait",
