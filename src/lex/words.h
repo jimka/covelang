@@ -1377,14 +1377,18 @@ int main() {
      "`[[unsequenced]]` on a function type states that its calls are stateless, effectless, idempotent and "
      "independent, as C23 defines them: roughly, a call reads nothing but its arguments, what they point to and "
      "constants, changes nothing but objects its pointer parameters reach, and gives the same result when repeated "
-     "at once. The C compiler may then reorder or merge calls.\n"
+     "at once. A C compiler may then reorder or merge calls.\n"
+     "clang 20, Cove's C compiler, ignores the attribute with a warning. The nearest one it honours is "
+     "`[[gnu::const]]`, whose function may not even read what its arguments point to.\n"
      "A test cannot mock a function that carries it.\n"
      "See: [spec 7.9](https://covelang.org/spec/7-9-mocks-and-statics-in-tests/); C23 6.7.13, attributes; C23 "
      "6.7.13.8.3, the unsequenced type attribute."},
     {WordKind::Attribute, "reproducible",
      "`[[reproducible]]` on a function type states that its calls are effectless and idempotent, as C23 defines "
      "them: roughly, a call changes nothing but objects its pointer parameters reach, and repeating it at once "
-     "changes neither its result nor the program's state. The C compiler may then merge calls.\n"
+     "changes neither its result nor the program's state. A C compiler may then merge calls.\n"
+     "clang 20, Cove's C compiler, ignores the attribute with a warning. The nearest one it honours is "
+     "`[[gnu::pure]]`, whose function may not even change what its arguments point to.\n"
      "A test cannot mock a function that carries it.\n"
      "See: [spec 7.9](https://covelang.org/spec/7-9-mocks-and-statics-in-tests/); C23 6.7.13, attributes; C23 "
      "6.7.13.8.2, the reproducible type attribute."},
