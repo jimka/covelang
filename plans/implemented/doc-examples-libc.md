@@ -8,7 +8,7 @@ depends-on: [doc-examples-groundwork]
 
 The C functions and function-like macros of `std::libc`, apart from `math` and the finished `ctype`, get their examples: 233 doc statements.
 
-This is a group plan of phase 1. It is carried out as [How a group plan is carried out](implemented/doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
+This is a group plan of phase 1. It is carried out as [How a group plan is carried out](doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
 
 **Budget:** 4,200 lines added under `lib/std`, a hard limit, for 233 examples. The pilot's examples took 17.4 lines each, the three lines around the code included. No line of code changes, and `docs/api/` is generated and not counted.
 
@@ -16,7 +16,7 @@ This is a group plan of phase 1. It is carried out as [How a group plan is carri
 
 ## Architecture Decisions
 
-The precedent is the pilot, [implemented/doc-example-section.md](implemented/doc-example-section.md).
+The precedent is the pilot, [implemented/doc-example-section.md](doc-example-section.md).
 
 ### Cove code, C functions
 
@@ -98,7 +98,7 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 ## Potential Challenges
 
 - **The linker warns** about `tmpnam`, `tmpnam_r`, `tempnam` and `mktemp`. The warning fails nothing.
-- **Locale functions,** such as `strcoll_l`, `strxfrm_l`, `strerror_l` and `strftime_l`: take the locale as [lib/std/libc/ctype.cove](../lib/std/libc/ctype.cove)'s `isalnum_l` example does. A program starts in the C locale; multibyte examples keep to ASCII or test only what holds there.
+- **Locale functions,** such as `strcoll_l`, `strxfrm_l`, `strerror_l` and `strftime_l`: take the locale as [lib/std/libc/ctype.cove](../../lib/std/libc/ctype.cove)'s `isalnum_l` example does. A program starts in the C locale; multibyte examples keep to ASCII or test only what holds there.
 - **Time zone.** `localtime`, `mktime`, `ctime`, `timelocal` and `tzset` set `TZ` to `UTC0` with `setenv` and call `tzset` first. Fixed dates come from a `struct tm` or a constant `time_t`.
 - **Sequences.** `srand` with the same seed gives the same sequence in the same program, which C23 promises. The numbers themselves are not promised.
 - **`strerror` and its siblings:** assert that the text is not empty. `strerror_r` is the default build's form, not GNU's.
@@ -110,9 +110,9 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 
 ## Critical Files
 
-- [doc-examples-groundwork.md](implemented/doc-examples-groundwork.md): the common part.
-- [docs/conventions.md](../docs/conventions.md#examples-and-markdown).
-- The pilot: [lib/std/pool.cove](../lib/std/pool.cove), [lib/std/os.cove](../lib/std/os.cove), [lib/std/posix/wait.cove](../lib/std/posix/wait.cove).
+- [doc-examples-groundwork.md](doc-examples-groundwork.md): the common part.
+- [docs/conventions.md](../../docs/conventions.md#examples-and-markdown).
+- The pilot: [lib/std/pool.cove](../../lib/std/pool.cove), [lib/std/os.cove](../../lib/std/os.cove), [lib/std/posix/wait.cove](../../lib/std/posix/wait.cove).
 
 ## Non-Goals
 
