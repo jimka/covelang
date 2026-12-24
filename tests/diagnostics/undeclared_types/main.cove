@@ -1,0 +1,95 @@
+// A statement that starts with a name nothing declares is a declaration where C could mean no expression, so only the
+// type is reported, and neither the declared name nor its uses are; a product stays one (spec 2.4).
+struct Node {
+    int x;
+}
+
+typedef struct {
+    int code;
+} Fault;
+
+int scale = 2;
+
+(Node *, Fault) first(Node *nodes) {
+    return nodes, (Fault){ 1 };
+}
+
+int uses(Node *nodes) {
+    Ndoe *node = nodes;
+    Ndoe *next;
+    next = node + 1;
+    node->x = 1;
+    node[0].x = next->x;
+    node->reset(*node);
+
+    return node->x + (int)sizeof(*next);
+}
+
+int forms(Node *nodes, int count) {
+    Ndoe **a = &nodes;
+    Ndoe **b;
+    Ndoe *c[4];
+    Ndoe *d[4] = {};
+    Ndoe *const e = nodes;
+    Ndoe *(*f)(int) = nullptr;
+    Ndoe *(*g)(int);
+    Ndoe (*h)(int) = nullptr;
+    Ndoe (*i)(int);
+    Lits<Node> *k = nullptr;
+    Lits<Ndoe> *l = nullptr;
+    [[maybe_unused]] Ndoe *m = nodes;
+
+    for (Ndoe *n = nodes; n != nullptr; n++) {
+        Ndoe *count = n;
+        Ndoe *scale = count;
+        scale->x = 1;
+    }
+
+    Ndoe *o, Fault fault = first(nodes);
+
+    return count + o->x + fault.code;
+}
+
+int specified(Node *nodes) {
+    const Ndoe *a = nodes;
+    static Ndoe *b;
+    const Ndoe c = nodes[0];
+    static const Ndoe d[2] = {};
+    const Lits<Ndoe> e = {};
+
+    return a->x + b->x + c.x + d[0].x + e.x;
+}
+
+int products(int count, int n2) {
+    cuont * n2;
+    cuont * scale;
+    count * n3;
+    count = cuont * n3;
+    cuont * n3 + 4;
+    cuont * n3 * n2;
+    cuont * area(n2);
+    cuont(*n3);
+    __LINE__ * n2;
+    cuont * (n3 + n2);
+    cuont * (n3);
+    cuont(*n3)(2);
+    cuont * n3[1](2);
+
+    return count;
+}
+
+int unfinished(int *out, int count) {
+    cuont
+    *out = count;
+
+    if (count > 1) {
+        cuont
+        *out = 1;
+    }
+
+    return count;
+}
+
+int main() {
+    return 0;
+}

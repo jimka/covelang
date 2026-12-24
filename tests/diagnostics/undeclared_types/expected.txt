@@ -1,0 +1,81 @@
+main.cove:18:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:18:5: note: did you mean 'Node'?
+main.cove:19:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:19:5: note: did you mean 'Node'?
+main.cove:29:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:29:5: note: did you mean 'Node'?
+main.cove:30:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:30:5: note: did you mean 'Node'?
+main.cove:31:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:31:5: note: did you mean 'Node'?
+main.cove:32:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:32:5: note: did you mean 'Node'?
+main.cove:33:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:33:5: note: did you mean 'Node'?
+main.cove:34:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:34:5: note: did you mean 'Node'?
+main.cove:35:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:35:5: note: did you mean 'Node'?
+main.cove:36:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:36:5: note: did you mean 'Node'?
+main.cove:37:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:37:5: note: did you mean 'Node'?
+main.cove:38:5: error: 'Lits' is not a declared type (spec 2.4)
+main.cove:39:5: error: 'Lits' is not a declared type (spec 2.4)
+main.cove:39:10: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:39:10: note: did you mean 'Node'?
+main.cove:40:22: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:40:22: note: did you mean 'Node'?
+main.cove:42:10: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:42:10: note: did you mean 'Node'?
+main.cove:43:9: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:43:9: note: did you mean 'Node'?
+main.cove:44:9: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:44:9: note: did you mean 'Node'?
+main.cove:48:5: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:48:5: note: did you mean 'Node'?
+main.cove:54:11: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:54:11: note: did you mean 'Node'?
+main.cove:55:12: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:55:12: note: did you mean 'Node'?
+main.cove:56:11: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:56:11: note: did you mean 'Node'?
+main.cove:57:18: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:57:18: note: did you mean 'Node'?
+main.cove:58:11: error: 'Lits' is not a declared type (spec 2.4)
+main.cove:58:16: error: 'Ndoe' is not a declared type (spec 2.4)
+main.cove:58:16: note: did you mean 'Node'?
+main.cove:64:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:64:5: note: did you mean 'count'?
+main.cove:65:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:65:5: note: did you mean 'count'?
+main.cove:66:13: error: 'n3' is not declared (spec 2.4)
+main.cove:67:13: error: 'cuont' is not declared (spec 2.4)
+main.cove:67:13: note: did you mean 'count'?
+main.cove:67:21: error: 'n3' is not declared (spec 2.4)
+main.cove:68:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:68:5: note: did you mean 'count'?
+main.cove:68:13: error: 'n3' is not declared (spec 2.4)
+main.cove:69:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:69:5: note: did you mean 'count'?
+main.cove:69:13: error: 'n3' is not declared (spec 2.4)
+main.cove:70:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:70:5: note: did you mean 'count'?
+main.cove:70:13: error: 'area' is not declared (spec 2.4)
+main.cove:71:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:71:12: error: 'n3' is not declared (spec 2.4)
+main.cove:73:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:73:5: note: did you mean 'count'?
+main.cove:73:14: error: 'n3' is not declared (spec 2.4)
+main.cove:74:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:74:5: note: did you mean 'count'?
+main.cove:74:14: error: 'n3' is not declared (spec 2.4)
+main.cove:75:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:75:12: error: 'n3' is not declared (spec 2.4)
+main.cove:76:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:76:5: note: did you mean 'count'?
+main.cove:76:13: error: 'n3' is not declared (spec 2.4)
+main.cove:82:5: error: 'cuont' is not declared (spec 2.4)
+main.cove:82:5: note: did you mean 'count'?
+main.cove:86:9: error: 'cuont' is not declared (spec 2.4)
+main.cove:86:9: note: did you mean 'count'?

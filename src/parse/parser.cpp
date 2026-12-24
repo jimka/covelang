@@ -824,19 +824,29 @@ bool Parser::at_parenthesized_type() const {
  *
  * @param force_type_name - set when the item is `name name ...`, which is never a valid expression, so the first
  * name must be a type even though it is unknown (typically a typedef from a C header), and for `Name<Arg> name`, whose
- * first argument is a name alone or before a `*`, when nothing declares any of the three, as a comparison's must be.
+ * first argument is a name alone or before a `*`, when nothing declares any of the three, as a comparison's must be;
+ * for a name nothing declares before a pointer declarator (at_pointer_declarator); and for an unknown name after a
+ * qualifier or storage class, where a name, `*` or `<` follows it.
  */
 bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
-    size_t i = skip_attribute_tokens(ahead);
-    const Token &tok = peek(i);
-    force_type_name = false;
+    size_t start = skip_attribute_tokens(ahead);
+    size_t i = start;
 
-    if (tok.kind == TokenKind::Keyword) {
-        return contains(TYPE_START_KEYWORDS, tok.text) || contains(DECLARATION_START_KEYWORDS, tok.text) ||
-               at_self_type(i);
+    while (contains(TYPE_START_KEYWORDS, peek(i).text) || contains(DECLARATION_START_KEYWORDS, peek(i).text)) {
+        i++;
     }
 
-    if (tok.kind != TokenKind::Identifier || at(":", i + 1)) {
+    size_t after = i + path_length(i);
+
+    if (i > start || at_self_type(i)) {
+        force_type_name = after > i && (at_identifier(after) || at("*", after) || at("<", after));
+
+        return true;
+    }
+
+    force_type_name = false;
+
+    if (!at_identifier(i) || at(":", i + 1)) {
         return false;
     }
 
@@ -848,13 +858,39 @@ bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
         return true;
     }
 
-    size_t after = i + path_length(i);
     size_t arg = after + 1 + path_length(after + 1);
     bool named = at(",", arg) || at("<", arg) || at(">", arg) || at(">>", arg) || at("*", arg);
     size_t end = named && is_undeclared(after + 1) ? unknown_generic_end(i) : 0;
-    force_type_name = at_identifier(after) || (end != 0 && at_identifier(end) && is_undeclared(end));
+    force_type_name = at_identifier(after) || (end != 0 && at_identifier(end) && is_undeclared(end)) ||
+                      (at_pointer_declarator(end != 0 ? end : after) && is_undeclared(i));
 
     return force_type_name;
+}
+
+/**
+ * True if the tokens `ahead` tokens on, after a name nothing declares, are a declarator that starts with `*`, or a
+ * function pointer's, `(*name)(`, and no operand: `=` follows it, as C assigns to no product and no call's result, or
+ * `;` or `,`, where nothing declares its name either. On a later line, `*p = 1;` follows a missing `;`.
+ */
+bool Parser::at_pointer_declarator(size_t ahead) const {
+    size_t name = declarator_name(ahead);
+    bool function = at(")", name + 1) && at("(", name + 2);
+    bool pointer = at("*", ahead) || (function && at("(", ahead) && at("*", ahead + 1));
+    size_t end = ahead;
+
+    if (!pointer || peek(ahead).loc.line != peek(ahead - 1).loc.line || !at_identifier(name) || at("(", name - 1)) {
+        return false;
+    }
+
+    // Past the name, the `)` after it, array sizes and a function pointer's parameters.
+    for (int depth = 0; (end <= name || depth > 0 || at("[", end) || (at("(", end) && at(")", end - 1))) &&
+                        peek(end).kind != TokenKind::Eof; end++) {
+        depth += at("(", end) || at("[", end) ? 1 : at(")", end) || at("]", end) ? -1 : 0;
+    }
+
+    bool call = function && !at(")", name + 3) && !at_type_name_start(name + 3);
+
+    return at("=", end) || (!call && (at(";", end) || at(",", end)) && is_undeclared(name));
 }
 
 /**

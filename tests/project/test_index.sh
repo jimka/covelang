@@ -3142,6 +3142,8 @@ LIST = FROM % ("List", "std::list")
 for use in ("List<int> xs = {};\n    (void)xs;", "(void)sizeof(List<int>);", "const List<int> *p = nullptr;\n    (void)p;",
             "const List<int> xs = {};\n    (void)xs;"):
     row(BODY % use, NO_TYPE % "List", LIST, expect={LIST: "import std::list { List };\n"})
+row(BODY % "int files = 1;\n    FILE *file = nullptr;\n    (void)file;\n    (void)files;", NO_TYPE % "FILE",
+    FROM % ("FILE", "std::libc"), FROM % ("FILE", "std::libc::io"))
 row("import std::string { Str };\n\n" + BODY % "List<Str> xs = {};\n    (void)xs;", NO_TYPE % "List", LIST)
 row(BODY % "List<Str> xs = {};\n    (void)xs;", NO_TYPE % "List", LIST, leaves=[NO_STR])
 row(BODY % "(void)twice<int>(2);", NO % "twice", FROM % ("twice", "unlisted"))
@@ -3204,6 +3206,7 @@ PLACES = "import places;\n\n"
 IMPL_FOR = PLACES + STRUCT + "impl places::%s for P {\n    int area() const {\n        return self.x;\n    }\n}\n\n" + BODY % ";"
 IMPL_ON = PLACES + "impl places::%s {\n    static int zero() {\n        return 0;\n    }\n}\n\n" + BODY % ";"
 BOUND = PLACES + "int size<T: places::%s>(const T *x) {\n    return x.area();\n}\n\n" + BODY % ";"
+NODES = "struct Node {\n    int x;\n}\n\n" + BODY % "Node nodes[2] = {};\n    %s"
 APPLY = "int apply(int x) {\n    return x;\n}\n\n"
 CALLBACK = "typedef int (*Callback)(int x);\n\n"
 NO_PLACE = "module 'places' has no declaration named '%s'"
@@ -3264,6 +3267,16 @@ for text, message, name, options in [
         (BOUND % "Shpe", NO_PLACE % "Shpe", "Shape", {}),
         ("static int base = 1;\nstatic int limit = bsae + 1;\n\n" + BODY % "return limit;", NO % "bsae", "base", {}),
         ("struct Node {\n    int x;\n}\n\n" + BODY % "return (int)sizeof(Ndoe);", NO % "Ndoe", "Node", {}),
+        # The type of a pointer declaration, of which nothing else is reported.
+        *((NODES % line, NO_TYPE % "Ndoe", "Node", {}) for line in (
+            "Ndoe *node = nodes;\n\n    return node->x;", "Ndoe *node;\n    node = nodes;\n\n    return node->x;",
+            "Ndoe *node[2] = {};\n\n    return node[0]->x;", "const Ndoe *node = nodes;\n\n    return node->x;",
+            "static Ndoe *node = nullptr;\n\n    return node->x;",
+            "for (Ndoe *node = nodes; node != nullptr; node = nullptr) {\n    }",
+            "Ndoe *(*node)(int) = nullptr;\n\n    return node(1)->x;")),
+        (PLACES + BODY % "int pont = 1;\n    places::Pont *point = nullptr;\n\n    return point->x + pont;",
+         NO_PLACE % "Pont", "Point", {}),
+        (BODY % "int count = 1;\n    int size = 2;\n    cuont * size;", NO % "cuont", "count", {}),
         (CALLBACK + "int run(Callback handler) {\n    return hander(1);\n}\n\n" + BODY % ";", NO % "hander", "handler",
          {"create": [CREATE % "hander"]}),
         ("import late;\n\n" + BODY % "return late::handlr(1);", "module 'late' has no declaration named 'handlr'", "handler", {}),
