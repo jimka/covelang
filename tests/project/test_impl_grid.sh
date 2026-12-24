@@ -1190,10 +1190,11 @@ parameter 'R', which trait 'Inc' decides, would nest more than 32 levels deep (s
     other/main.cove
 # A remembered answer is used only where asking afresh would not be cut off, so the answer of a use does not depend on
 # what was asked before: the 9-bit counter's value 362 finishes within 256 questions, but value 212 reaches it at about
-# 150 in progress and is cut off, as when asked alone (spec 8.6). Values are spelled least significant bit outermost.
+# 150 in progress and is cut off, as when asked alone (spec 8.6). Values are spelled least significant bit outermost,
+# in 9 bits unless a second argument gives the width.
 value() {
     local spelled=End bit
-    for bit in $(seq 8 -1 0); do spelled="Bit$((($1 >> bit) & 1))<$spelled>"; done
+    for bit in $(seq $((${2:-9} - 1)) -1 0); do spelled="Bit$((($1 >> bit) & 1))<$spelled>"; done
     echo "$spelled"
 }
 decided "$counter"$'\n\nint main() {\n    Wrap<'"$(value 362)"$'> late = {};\n    Wrap<'"$(value 212)"$'> early = {};\n\n    return late.next() + early.next();\n}'
@@ -1214,3 +1215,94 @@ decided "$grow"$'\n\n'"$named"$'\n\n'"$named_fetch"$'\n\nint main() {\n    Keyed
 fails "of 'fetch': an impl's parameter 'E', which trait 'Elem' decides, would nest more than 32 levels deep (spec 8.7)" \
     "$COVE" check other/main.cove
 [ "$(grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //' | uniq -c | awk '{ print $1 }')" = 2 ]
+# A cut-off fails every question of whether a type implements a trait in progress, for its reason, so a chain is
+# followed once: a wrapping counter whose impls of 'Next' and 'Other' both ask the next value's takes no time, at 4
+# and 5 bits, and at 8 bits, wrapping or not, it ends at 256 questions in progress, as the one-question counter does
+# (spec 8.6).
+wrap=$'impl Inc<End> for End {\n    int inc() const { return 0; }\n}'
+for width in 4 5 8; do
+    zeros=End
+    spelled='struct End'
+    for _ in $(seq "$width"); do zeros="Bit0<$zeros>"; spelled="struct Bit0<$spelled>"; done
+    one="${spelled/Bit0/Bit1}"
+    reason="whether 'struct Wrap<$one>' implements trait 'Next' depends on itself"
+    ones='struct End'
+    for _ in $(seq $((width - 1))); do ones="struct Bit1<$ones>"; done
+    [ "$width" != 8 ] || reason="answering whether '$ones' implements trait 'Inc' needs more than 256 such questions \
+at once"
+    error="cannot decide type parameter 'S' of the impl of 'Wrap::Next::next' for 'struct Wrap<$spelled>': $reason"
+    use=$'int main() {\n    Wrap<'"$zeros"$'> w = {};\n\n    return w.next();\n}'
+    decided "$other"$'\n\n'"$twin"$'\n\n'"$wrap"$'\n\n'"$use"
+    fails "$error (spec 8.6)" timeout 20 "$COVE" check other/main.cove
+    decided "$counter"$'\n\n'"$wrap"$'\n\n'"$use"
+    fails "$error (spec 8.6)" timeout 20 "$COVE" check other/main.cove
+
+    if [ "$width" = 8 ]; then
+        decided "$other"$'\n\n'"$twin"$'\n\n'"$use"
+        fails "$error (spec 8.6)" timeout 20 "$COVE" check other/main.cove
+    fi
+done
+# No answer a cut-off failed is remembered, so each use of the twin wrapping counter gets the same error in every order.
+uses() {
+    local body='' value
+    for value in "$@"; do body+=$'\n    Wrap<'"$(value "$value" 4)"$'> w'"$value"$' = {};\n    w'"$value"$'.next();'; done
+    decided "$other"$'\n\n'"$twin"$'\n\n'"$wrap"$'\n\nint main() {'"$body"$'\n\n    return 0;\n}'
+    fails "depends on itself (spec 8.6)" timeout 20 "$COVE" check other/main.cove || return 1
+    grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //'
+}
+zero=$(uses 0)
+five=$(uses 5)
+zero_five=$(uses 0 5)
+five_zero=$(uses 5 0)
+[[ $zero == *"whether 'struct Wrap<struct Bit1<struct Bit0<struct Bit0<struct Bit0<struct End>>>>>' implements trait \
+'Next' depends on itself (spec 8.6)" ]]
+[[ $five == *"whether 'struct Wrap<struct Bit0<struct Bit1<struct Bit1<struct Bit0<struct End>>>>>' implements trait \
+'Next' depends on itself (spec 8.6)" ]]
+[ "$zero_five" = "$zero"$'\n'"$five" ]
+[ "$five_zero" = "$five"$'\n'"$zero" ]
+# A type whose question of whether its impl of 'ops::Key' applies is cut off is not its own key (spec 8.8), and the
+# inference error gives the question's reason (spec 8.3).
+pair_cycle=$'impl Elem<Pair<Plain, int>> for Plain {\n    Pair<Plain, int> first() const { return (Pair<Plain, int>){}; }\n}'
+pair_key=$'impl<A: Elem<E>, B, E: ops::Key<L>, L> ops::Key<L> for Pair<A, B> {\n    L key() const { return self.a.first().key(); }\n\n    int compare_key([[maybe_unused]] const L *form) const { return 0; }\n}'
+form_size=$'int form_size<K: ops::Key<L>, L>([[maybe_unused]] const K *k) {\n    return (int)sizeof(L);\n}'
+decided "$pair_cycle"$'\n\n'"$pair_key"$'\n\n'"$form_size"$'\n\nint main() {\n    Pair<Plain, int> p = {};\n\n    return form_size(&p);\n}'
+fails "cannot infer type parameter 'L' of 'form_size': no argument decides it, and whether 'struct Pair<struct Plain, \
+int>' implements trait 'Key' depends on itself; write the type arguments after its name, as in 'form_size<struct \
+Pair<struct Plain, int>, int>(…)' (spec 8.3)" "$COVE" check other/main.cove
+# So is a type whose question fails with a cut-off within it that comes back to another question (spec 8.6, 8.8).
+plain_measure=$'trait Measure<M> {\n    M size() const;\n}\n\nimpl<K: Elem<E>, E: Measure<M>, M> Measure<M> for Keyed<K> {\n    M size() const { return self.key.first().size(); }\n}'
+measure_key=$'impl<A: Measure<L>, B, L> ops::Key<L> for Pair<A, B> {\n    L key() const { return self.a.size(); }\n\n    int compare_key([[maybe_unused]] const L *form) const { return 0; }\n}'
+decided "$cycle"$'\n\n'"$plain_measure"$'\n\n'"$measure_key"$'\n\n'"$form_size"$'\n\nint main() {\n    Pair<Keyed<Plain>, int> p = {};\n\n    return form_size(&p);\n}'
+fails "cannot infer type parameter 'L' of 'form_size': no argument decides it, and whether 'struct Keyed<struct \
+Plain>' implements trait 'Measure' depends on itself; write the type arguments after its name, as in 'form_size<struct \
+Pair<struct Keyed<struct Plain>, int>, int>(…)' (spec 8.3)" "$COVE" check other/main.cove
+# A use's own deciding is not a question, so it tries its next bound after a cut-off, but a bound's question fails
+# whole, its other bounds with it (spec 8.6, 8.7).
+measure_alt=$'trait Measure<M> {\n    M size() const;\n}\n\nimpl Alt<int> for Keyed<Plain> {\n    int alt() const { return 1; }\n}\n\nimpl<K: Elem<E>, E: Measure<M> + Alt<M>, M> Measure<M> for Keyed<K> {\n    M size() const { return self.key.first().alt(); }\n}'
+keyed=$'Keyed<Plain> k = {};\n\n    return'
+decided "$cycle"$'\n\n'"$alt"$'\n\n'"$measure_alt"$'\n\nint main() {\n    '"$keyed"$' (int)k.size();\n}'
+fails "'struct Keyed<struct Plain>' does not satisfy the bound 'Measure<int>' of type parameter 'E' of \
+'Keyed::Measure::size': whether 'struct Keyed<struct Plain>' implements trait 'Measure' depends on itself (spec 8.7)" \
+    "$COVE" check other/main.cove
+infer_f=$'int f<T: Measure<M>, M>([[maybe_unused]] const T *t) {\n    return 1;\n}'
+decided "$cycle"$'\n\n'"$alt"$'\n\n'"$measure_alt"$'\n\n'"$infer_f"$'\n\nint main() {\n    '"$keyed"$' f(&k);\n}'
+fails "cannot infer type parameter 'M' of 'f': no argument decides it, and whether 'struct Keyed<struct Plain>' \
+implements trait 'Measure' depends on itself; write the type arguments after its name, as in 'f<struct Keyed<struct \
+Plain>, int>(…)' (spec 8.3)" "$COVE" check other/main.cove
+decided "$cycle"$'\n\n'"$plain_measure"$'\n\n'"$infer_f"$'\n\nint main() {\n    '"$keyed"$' f(&k);\n}'
+fails "cannot infer type parameter 'M' of 'f': no argument decides it, and whether 'struct Keyed<struct Plain>' \
+implements trait 'Measure' depends on itself; write the type arguments after its name, as in 'f<struct Keyed<struct \
+Plain>, int>(…)' (spec 8.3)" "$COVE" check other/main.cove
+long_f=$'int f<T: Measure<long>>(const T *t) {\n    return (int)t.size();\n}'
+decided "$cycle"$'\n\n'"$alt"$'\n\n'"$measure_alt"$'\n\n'"$long_f"$'\n\nint main() {\n    '"$keyed"$' f(&k);\n}'
+fails "'struct Keyed<struct Plain>' does not satisfy the bound 'Measure<long>' of type parameter 'T' of 'f': whether \
+'struct Keyed<struct Plain>' implements trait 'Measure' depends on itself (spec 8.7)" "$COVE" check other/main.cove
+# Of two cut-offs, the error gives the first one's reason (spec 8.6).
+two_one=$'trait Measure<M> {\n    M size() const;\n}\n\ntrait Two<T> {\n    T two() const;\n}\n\ntrait One<T> {\n    T one() const;\n}\n\nimpl<K: Elem<E>, E: Measure<M>, M> Two<M> for Keyed<K> {\n    M two() const { return self.key.first().size(); }\n}\n\nimpl<K: Elem<E>, E: One<M>, M> One<M> for Keyed<K> {\n    M one() const { return self.key.first().one(); }\n}\n\nimpl<K: Elem<E>, E: Two<G> + One<F>, F, G> Measure<F> for Keyed<K> {\n    F size() const { return self.key.first().one(); }\n}'
+box_f=$'struct Box<T> {\n    T t;\n}\n\nimpl<T: Measure<M>, M> Box<T> {\n    int f() const { return 1; }\n}'
+decided "$cycle"$'\n\n'"$two_one"$'\n\n'"$box_f"$'\n\nint main() {\n    Box<Keyed<Plain>> b = {};\n\n    return b.f();\n}'
+fails "cannot decide type parameter 'M' of the impl of 'Box::f' for 'struct Box<struct Keyed<struct Plain>>': whether \
+'struct Keyed<struct Plain>' implements trait 'Measure' depends on itself (spec 8.6)" "$COVE" check other/main.cove
+decided "$cycle"$'\n\n'"$two_one"$'\n\nint main() {\n    '"$keyed"$' (int)k.size();\n}'
+fails "cannot decide type parameter 'F' of the impl of 'Keyed::Measure::size' for 'struct Keyed<struct Plain>': \
+whether 'struct Keyed<struct Plain>' implements trait 'One' depends on itself (spec 8.6)" "$COVE" check other/main.cove

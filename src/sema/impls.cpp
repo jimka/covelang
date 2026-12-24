@@ -457,36 +457,60 @@ bool satisfies_intrinsically(const SemType *type, const Symbol &trait) {
 }
 
 /**
- * Start answering whether `type` implements `trait`: false, the cut-off recorded, when that is being answered, or when
- * MAX_OPEN_QUESTIONS are, as a chain of decided types may be finite but too long to follow (spec 8.6).
+ * Start answering whether `type` implements `trait`, for answer_question: false, the cut-off recorded, when that is
+ * being answered, when MAX_OPEN_QUESTIONS are, as a chain of decided types may be finite but too long to follow, or
+ * while a cut-off fails every question in progress (spec 8.6).
  */
 static bool start_answering(const ImplTable &table, const SemType *type, const Symbol &trait) {
     auto question = [&] { return "whether '" + describe_type(type) + "' implements trait '" + trait.name + "'"; };
 
-    if (table.answering.size() == MAX_OPEN_QUESTIONS) {
-        table.cut_offs++;
-        table.cut_off = "answering " + question() + " needs more than " + std::to_string(MAX_OPEN_QUESTIONS) +
-                        " such questions at once";
-
-        return false;
-    }
-
-    if (table.answering.insert({type, &trait}).second) {
-        table.root_cut_offs = table.answering.size() == 1 ? table.cut_offs : table.root_cut_offs;
+    if (table.failing.empty() && table.answering.size() < MAX_OPEN_QUESTIONS &&
+        table.answering.insert({type, &trait}).second) {
         table.highest = std::max(table.highest, table.answering.size());
 
         return true;
     }
 
+    if (table.failing.empty()) {
+        table.failing = table.answering.size() == MAX_OPEN_QUESTIONS
+                            ? "answering " + question() + " needs more than " + std::to_string(MAX_OPEN_QUESTIONS) +
+                                  " such questions at once"
+                            : question() + " depends on itself";
+    }
+
     table.cut_offs++;
-    table.cut_off = question() + " depends on itself";
+    table.cut_off = table.failing;
 
     return false;
 }
 
 /**
+ * `answer`'s answer to whether `type` implements `trait`, with that question in progress (answering): no where it is
+ * cut off, or where a cut-off within fails every question in progress, which leaves its reason in cut_off; the last
+ * question in progress to end ends the failing (spec 8.6).
+ */
+template <typename Answer>
+static bool answer_question(const ImplTable &table, const SemType *type, const Symbol &trait, Answer answer) {
+    if (!start_answering(table, type, trait)) {
+        return false;
+    }
+
+    bool yes = answer();
+    table.answering.erase({type, &trait});
+    bool failed = !table.failing.empty();
+    table.cut_off = failed ? table.failing : table.cut_off;
+
+    if (table.answering.empty()) {
+        table.failing.clear();
+    }
+
+    return yes && !failed;
+}
+
+/**
  * `compute`'s answer to `question`, kept when no cut-off touched it, and used again only where asking afresh would not
- * be cut off either: no cut-off since the questions in progress began, and room for the questions it needs at once.
+ * be cut off either: room for the questions it needs at once; after a cut-off no question starts until the questions
+ * in progress end (failing).
  * A no leaves its reason in cut_off, a yes leaves cut_off as the caller had it (spec 8.6).
  */
 template <typename Compute>
@@ -496,8 +520,7 @@ static ImplTable::Answer remembered(const ImplTable &table, const ImplTable::Que
     size_t prior = table.highest;
     ImplTable::Answer answer;
 
-    if (found != table.answers.end() && (open == 0 || table.cut_offs == table.root_cut_offs) &&
-        open + found->second.depth <= MAX_OPEN_QUESTIONS) {
+    if (found != table.answers.end() && open + found->second.depth <= MAX_OPEN_QUESTIONS) {
         answer = found->second;
     } else {
         size_t cut_offs = table.cut_offs;
@@ -521,19 +544,17 @@ static ImplTable::Answer remembered(const ImplTable &table, const ImplTable::Que
     return answer;
 }
 
-/** `type`'s entry of `trait`, but for `Key` none when its impl's bounds fail: then it is its own key (spec 8.8). */
+/**
+ * `type`'s entry of `trait`, but for `Key` none when its impl's bounds fail (spec 8.8): implemented_arguments asks it
+ * within its question on `type`, which a none makes its own key unless a cut-off fails that question (spec 8.6), and
+ * satisfies and called_by_bound ask it after that question's yes, when impl_applies' answer within it is remembered.
+ */
 static const TraitFunctions *applying_entry(const ImplTable &table, TypeTable &types, const SemType *type,
                                             const Symbol &trait) {
     const TraitFunctions *entry = functions_of(table, type).implemented(trait);
 
-    if (entry == nullptr || !is_key_trait(trait) || !start_answering(table, type, trait)) {
-        return entry;
-    }
-
-    bool applies = impl_applies(table, types, *entry->impl, type, nullptr);
-    table.answering.erase({type, &trait});
-
-    return applies ? entry : nullptr;
+    return entry == nullptr || !is_key_trait(trait) || impl_applies(table, types, *entry->impl, type, nullptr) ? entry
+                                                                                                             : nullptr;
 }
 
 std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTable &table, TypeTable &types,
@@ -553,16 +574,18 @@ std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTabl
 
     ImplTable::Answer answer = remembered(table, {unqualified, &trait, nullptr}, [&] {
         ImplTable::Answer computed;
-        const TraitFunctions *entry = applying_entry(table, types, unqualified, trait);
+        computed.yes = is_key_trait(trait);  // its own key (spec 8.8)
+        computed.arguments = {unqualified};
 
-        if (entry == nullptr) {
-            computed.yes = is_key_trait(trait);  // its own key (spec 8.8)
-            computed.arguments = {unqualified};
-        } else if (start_answering(table, unqualified, trait)) {
-            std::optional<std::vector<const SemType *>> args = entry->arguments(table, types, unqualified);
-            table.answering.erase({unqualified, &trait});
-            computed.yes = args.has_value();
-            computed.arguments = args.value_or(std::vector<const SemType *>{});
+        if (functions_of(table, unqualified).implemented(trait) != nullptr) {
+            computed.yes = answer_question(table, unqualified, trait, [&] {
+                const TraitFunctions *entry = applying_entry(table, types, unqualified, trait);
+                std::optional<std::vector<const SemType *>> args =
+                    entry != nullptr ? entry->arguments(table, types, unqualified) : computed.arguments;
+                computed.arguments = args.value_or(std::vector<const SemType *>{});
+
+                return args.has_value();
+            });
         }
 
         return computed;
@@ -616,14 +639,8 @@ bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, co
         }
     }
 
-    if (!start_answering(table, unqualified, trait)) {
-        return false;
-    }
-
-    bool applies = impl_applies(table, types, *entry->impl, unqualified, used);
-    table.answering.erase({unqualified, &trait});
-
-    return applies;
+    return answer_question(table, unqualified, trait,
+                           [&] { return impl_applies(table, types, *entry->impl, unqualified, used); });
 }
 
 BoundCall called_by_bound(const ImplTable &table, TypeTable &types, const SemType *receiver, const Symbol &trait,
