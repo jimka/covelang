@@ -1613,6 +1613,8 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
         return false;
     }
 
+    program.instances.assign(instances.structs().begin(), instances.structs().end());
+
     // `cove check` prints the program for the errors printing finds, and writes none of it.
     if (out_dir.empty()) {
         return true;

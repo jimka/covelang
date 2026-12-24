@@ -1,0 +1,14 @@
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+struct G<T> {
+    T v;
+    G<Pair<T, T>> *next;
+}
+
+int main() {
+    G<int> g = { 1, nullptr };
+    return g.v;
+}

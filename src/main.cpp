@@ -1544,10 +1544,9 @@ int run_query(Options opts, const cove::Project *project, const fs::path &start_
         return EXIT_COMPILE_ERROR;
     }
 
-    if (!cove::answer_query({opts.query_kind, opts.query_subject, start_dir.string(), checks, stopped}, index.str(),
-                            std::cout)) {
-        return EXIT_COMPILE_ERROR;
-    }
+    // A subject that names nothing is an error, which the notes still follow: a check's errors may be why.
+    bool answered = cove::answer_query({opts.query_kind, opts.query_subject, start_dir.string(), checks, stopped},
+                                       index.str(), std::cout);
 
     for (const QueryBuild &build : builds) {
         std::string errors = std::to_string(build.errors) + (build.errors == 1 ? " error" : " errors");
@@ -1560,7 +1559,7 @@ int run_query(Options opts, const cove::Project *project, const fs::path &start_
         }
     }
 
-    return 0;
+    return answered ? 0 : EXIT_COMPILE_ERROR;
 }
 
 /**
