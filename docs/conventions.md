@@ -123,6 +123,18 @@ impl Classify for Str {
 /**
  * Counts of bytes by class. The zero `Tally`, `{}`, has counted nothing. It owns no memory, so it needs no cleanup,
  * and a copy counts on by itself. `total` is always the sum of `counts`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import tally { Tally };
+ *
+ * Tally seen = {};
+ * seen.add("Room 12");
+ *
+ * assert(seen.count(tally::LETTER) == 4);
+ * assert(seen.total == 7);
+ * ```
  */
 struct Tally {
     size_t counts[OTHER + 1];    // the bytes of each class, indexed by `Class`
@@ -186,6 +198,19 @@ impl Tally {
      *
      * Cost:
      * A compare of the counts for each of the three classes after `LETTER`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import tally { Tally, Class };
+     *
+     * Tally seen = {};
+     * seen.add("a1 b2");
+     * Class which, size_t bytes = seen.most();
+     *
+     * assert(which == tally::LETTER && bytes == 2);    // as many digits, but letters come first
+     * ```
      */
     (Class, size_t) most() const {
         Class best = LETTER;
@@ -364,8 +389,8 @@ return path.append(".txt");
 
 ### A function's doc comment
 
-A function's doc comment has five parts, in a fixed order. Hover and completion show the comment, so fixed sections
-let a reader find a parameter, a result or the cost at a glance, without reading the signature.
+A function's doc comment has six parts, in a fixed order. Hover and completion show the comment, so fixed sections
+let a reader find a parameter, a result, the cost or an example at a glance, without reading the signature.
 
 ```cove
 /**
@@ -379,6 +404,19 @@ let a reader find a parameter, a result or the cost at a glance, without reading
  *
  * Cost:
  * O(n) in the bytes of `text`, which `memcpy` copies; when the block must grow, also what `reserve` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::string { String };
+ *
+ * String path = {};
+ * defer path.free();
+ * string::Error e = path.append("notes.txt");
+ *
+ * assert(!e.failed());
+ * assert(path == "notes.txt");
+ * ```
  *
  * See: [std::string](https://covelang.org/std/string/).
  */
@@ -397,13 +435,16 @@ let a reader find a parameter, a result or the cost at a glance, without reading
    store." Where the cost depends on code that Cove does not see, such as the C library, the kernel, a function
    pointer or a trait impl, the paragraph names that code and says that it decides. A library's functions all have
    the section; a program's function has it where its cost matters to its caller.
-5. **Notes,** optional: paragraphs after the sections. A deprecation comes first and starts with `Deprecated:`,
+5. **`Example:`** A label line, then directly below it a fenced `cove` block that calls the function and shows the
+   result ([Examples and Markdown](#examples-and-markdown)). It shows the usual use, and what sets the function apart
+   from its neighbours. A library's public functions all have one; a program's function has one where it helps.
+6. **Notes,** optional: paragraphs after the sections. A deprecation comes first and starts with `Deprecated:`,
    naming what to use instead. References start with `See:`, followed by links or spec sections ("See: spec 7.5.").
    Any other note is a plain paragraph.
 
-A blank comment line separates the parts. A label line is followed directly by its list, or by its paragraph for
-`Cost:`, with no blank line between them. Leave out an empty section: it would add two lines that say what the
-signature already shows.
+A blank comment line separates the parts. A label line is followed directly by its list, its paragraph for
+`Cost:` or its fence for `Example:`, with no blank line between them. Leave out an empty section: it would add two
+lines that say what the signature already shows.
 
 | Case | Rule |
 | --- | --- |
@@ -415,7 +456,9 @@ signature already shows.
 | `...args`, or C's `...` | listed as `` - `...args`: `` or `` - `...`: `` |
 | A function-pointer parameter | listed by its name, saying what it returns for which arguments |
 | A type parameter `T` | no section; the description or an item says what `T` is when that matters |
-| A trait's function | the layout; its description states the contract that every impl keeps, and its `Cost:` the cost of each impl of the library that states none; where they differ by the trait's type argument, each is stated, the first argument's first: "In `float`, …; in `double`, …" |
+| A trait's function | the layout; its description states the contract that every impl keeps, and its `Cost:` the cost of each impl of the library that states none; where they differ by the trait's type argument, each is stated, the first argument's first: "In `float`, …; in `double`, …"; its `Example:` calls it on a type of the library that implements the trait |
+| A function of a trait impl | an `Example:` only where its use differs from the trait function's |
+| A function whose example cannot run | `Example (not run):` in place of `Example:` ([below](#examples-and-markdown)) |
 | A typedef or field of function-pointer type | the layout, by the parameter names its type writes, without `Cost:`, which the function it points to decides |
 | A precondition on one parameter | in that parameter's item: "below `len()`; debug builds assert it" |
 | A call to code Cove does not see | `Cost:` names the code and says that it decides: "then C's `remove`, whose cost the C library and the kernel decide" |
@@ -444,8 +487,11 @@ looks for it:
   glance. A target file has a module doc comment of its own: one sentence on what it adds, and the same `See:` links.
 - A program's modules may have a module doc comment; a library's must.
 - **A struct's, union's or enum's doc comment** describes the type: what a value represents, its zero value, who
-  owns what it points to and for how long, and the rules between its fields. Optional `Example:` and `See:` sections
-  follow.
+  owns what it points to and for how long, and the rules between its fields. `Example:` and `See:` sections follow. A
+  library's public type has an `Example:`: a struct's or union's makes a value, uses it and frees it, and an enum's
+  passes or tests a value.
+- **A variable's doc comment** is laid out as a type's. A library's public variable has an `Example:` with one typical
+  use. A typedef has one where its use is not obvious, which its author judges.
 - A type's doc comment never lists the members. Each member has its own comment, so a list by hand would say each
   thing twice and drift from the declaration. The editor and the API reference generate the list from the members'
   comments, as below.
@@ -496,6 +542,16 @@ A module that imports a C header documents the names it brings with a doc statem
  * Cost:
  * One call of the C library, which decides its cost.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::math;
+ *
+ * double height = 10 * sin(M_PI / 6);    // a slope of 10 at 30 degrees
+ *
+ * assert(fabs(height - 5) < 1e-9);
+ * ```
+ *
  * See: C23 7.12.4.6.
  */
 [[doc(sin, sinf, sinl)]];
@@ -508,10 +564,12 @@ A module that imports a C header documents the names it brings with a doc statem
   compare their names. A function-like macro's `Returns:` follows a function's: it labels the type of a call with the
   arguments the parameters describe, and a macro whose call has no value has none.
 - **A family** of names that differ only in type, as `sin`, `sinf` and `sinl`, takes one statement. Its `Returns:`
-  item lists the family's types, one per member, as `` - `double`, `float`, `long double`: ``.
+  item lists the family's types, one per member, as `` - `double`, `float`, `long double`: ``. Its `Example:` calls
+  one member or more.
 - **A type, a tag, a member, a variable, a constant or an object-like macro** takes a type's prose: what it is, then
   its contract, in one `//` line or a `/** … */` block.
-- `Cost:` stands on its own line with its paragraph below it, as in any function's doc comment.
+- `Cost:` stands on its own line with its paragraph below it, as in any function's doc comment. `Example:` follows it
+  in the statement of a function or a function-like macro. Any other statement may leave it out.
 - Every statement's comment ends with a `See:` reference, as its last paragraph or its last sentence: the C23 clause,
   the POSIX page or the header.
 - Mark a statement `optional` only for names that some target or C library may lack, as
@@ -522,8 +580,21 @@ A module that imports a C header documents the names it brings with a doc statem
 
 ### Examples and Markdown
 
-- **An `Example:` block** is a whole file: its imports, then declarations, with any statements inside a function the
-  example declares. It defines no `main`. A reader copies it as it is. Its own declarations need no doc comments.
+- **An example** has one of three forms. A reader copies it as it is, imports included. Its own declarations need no
+  doc comments.
+
+    | Form | Used for | What it holds |
+    | --- | --- | --- |
+    | Statements | the default | one paragraph of `import` lines, a blank line, then statements |
+    | Program | an example that must declare something, such as a comparison function | imports, declarations and `int main() {`, on a line of its own; its `main` has no `return` |
+    | Whole file | a module's or a trait's example | imports, then declarations, with any statements inside a function; no `main` |
+
+- **`Example:`** labels an example that runs. **`Example (not run):`** labels one that would end or replace the
+  process, wait for something outside the program, or need a network or a privilege. It is compiled only.
+- An example names what it documents, and states each result with `assert`. A release build drops an `assert`, so make
+  the call in a statement of its own and test its result. Aim for at most 12 lines after the imports.
+- An example holds wherever the library runs: in a container as well as on a desktop, on any processor. It asserts what
+  the doc comment or a standard promises, never one machine's value. It removes the files it makes.
 - Doc comments are Markdown. Put code in backticks: names, types, expressions and literals. Always do so when the code
   holds `<`, `>` or `*`, which Markdown would otherwise read as markup.
 - Any other declaration's doc comment, such as a field's, an enumerator's or a constant's, is prose: what it is, then
@@ -648,20 +719,34 @@ This section is for contributors to `std`, and to the `ext` libraries that
   enum a structured doc comment.
 - Every function's doc comment has the sectioned layout, with its `Cost:` section: public or internal, method, static
   function or trait function alike.
+- Every public function, struct, union, enum and variable has an `Example:`, and so has each doc statement of a C
+  function or function-like macro. A function of a trait impl, a typedef and a doc statement of anything else may have
+  one. A `static` or `_` name, a field and an enumerator need none, nor does a target file. std gets its examples module
+  by module: `EXAMPLE_MODULES` in `tools/docs/gen_api.py` lists the modules that have them all.
 - When the compiler or a C library stands in the way, fix it there or record the limit as a known gap. Do not work
   around it inside the library.
 
 In Cove's repository, `make test` checks the layout of every function, type, trait and module doc comment in `lib/`,
-from the compiler's index, and compiles every `Example:` block, each as a module of one project. Where node is
-installed, it also checks that every declaration of `lib/std` but a function of a trait impl has a doc comment. The API
+from the compiler's index. It checks each example with `cove fmt --check`, compiles it as a module of one project, and
+runs it under AddressSanitizer and UBSan, in an empty directory that it must leave empty. A module's or a trait's
+example and one labelled `Example (not run):` are compiled only. Where node is installed, it also
+checks that every declaration of `lib/std` but a function of a trait impl has a doc comment. The API
 reference's generator accepts the sections' items and fenced `Example:` blocks. It stops at any fault of the layouts,
 and at a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no
 language or one that does not close, or a `<`, `>` or `*` outside a code span and a fence. It also names each code
 span of a public doc comment that names an internal declaration of std, a `static` one or a `_` name.
 
+The check finds a missing example, one in the wrong place or form, and one that never names what it documents. It
+cannot tell:
+
+- whether an example shows the usual way to use the name;
+- whether a typedef's use is obvious;
+- whether the example needs each of its imports;
+- a leak of a block that the program can still reach, or of a `String` short enough to need no block.
+
 `python3 tools/docs/gen_api.py --doc-format build/release/cove [MODULE ...]` checks the doc-comment layouts of a few
-modules alone: a module's functions, its module doc comment, and its traits, structs, unions and enums, and the
-internal names of its public doc comments. It says where it
+modules alone: a module's functions, its module doc comment, its traits, structs, unions, enums and variables, their
+examples, and the internal names of its public doc comments. It says where it
 cannot tell a function's parameters or results. Every std module follows the layouts. The check reads the target files
 of the host's architecture, and knows only the internal names of those, so `make test` on x86-64 and on AArch64
 together check every target file.
