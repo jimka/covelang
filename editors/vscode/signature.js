@@ -15,7 +15,7 @@ const { targetsOf, checkTarget } = require('./check');
 const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf, isExact } = require('./index');
 const { CALLABLE } = require('./navigation');
 const { NOT_CURRENT, NOT_CHECKED, isLocal, nameError, currentIndexes, reportUnsearched, checkProposed, newErrors,
-    workspaceEdit } = require('./refactor');
+    workspaceEdit, textOf, placeAt, within } = require('./refactor');
 const { preprocessorWords } = require('./rename');
 
 /** An identifier as cove's lexer reads one, unanchored. */
@@ -404,21 +404,6 @@ function listOf(m, file) {
         }) };
 }
 
-/** A file's text now and the offset where each of its lines starts. */
-function textOf(file) {
-    const lines = currentLines(file);
-    let at = 0;
-
-    return { text: lines.join('\n'), starts: lines.map(line => (at += line.length + 1) - line.length - 1) };
-}
-
-/** The place of an offset as `{ line, character }`, from 0. */
-function placeAt(file, offset) {
-    const line = file.starts.findLastIndex(start => start <= offset);
-
-    return { line, character: offset - file.starts[line] };
-}
-
 /**
  * The edits of a change: the declarations' parameter lists and the calls' argument lists of each file, rewritten
  * inside out (rewriteFile), with the places to look at.
@@ -471,11 +456,7 @@ function signatureEdits(plan, change) {
  * lines place them.
  */
 function importing(plan, m) {
-    const at = { line: m.record.line, character: m.record.start };
-    const before = (a, b) => a.line < b.line || (a.line === b.line && a.character <= b.character);
-    const statements = [...m.index.statements.get(m.file) ?? [], ...m.index.exportStatements.get(m.file) ?? []];
-
-    return statements.some(statement => before(statement.start, at) && before(at, statement.end));
+    return within(m.index.statements.get(m.file), m.record) || within(m.index.exportStatements.get(m.file), m.record);
 }
 
 /**
@@ -602,4 +583,4 @@ function rewriteFile(file, now, lists) {
     }) };
 }
 
-module.exports = { registerChangeSignature, listAt, paramName, parseParameters, planChange, signatureEdits };
+module.exports = { registerChangeSignature, listAt, paramName, parseParameters, planChange, signatureEdits, GAP };
