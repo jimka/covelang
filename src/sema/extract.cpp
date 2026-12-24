@@ -354,7 +354,13 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
 /** The storage-class keywords, which a parameter's declaration leaves out. */
 constexpr std::array<std::string_view, 5> STORAGE_WORDS = {"static", "extern", "auto", "thread_local", "constexpr"};
 
-/** A variable or parameter of the enclosing function, declared outside the selection, that it names: a parameter. */
+/** The qualifiers that a variable's return type leaves out where they are the variable's own. */
+constexpr std::array<std::string_view, 3> QUALIFIER_WORDS = {"const", "volatile", "restrict"};
+
+/** The storage classes that give an object a lifetime other than its block's. */
+constexpr uint8_t LASTING_STORAGE = STORAGE_STATIC | STORAGE_EXTERN | STORAGE_THREAD_LOCAL;
+
+/** A name of the enclosing function: declared outside the selection, a parameter; in it and used after it, a result. */
 struct Local {
     LocalRef ref;  // its `decl` or `param`
     std::string_view name;
@@ -366,12 +372,14 @@ struct Local {
     std::vector<uint32_t> uses;  // the offsets of its names in the selection
 };
 
-/** What extract function moves: the enclosing function, the statements selected and the locals they name. */
+/** What extract function moves: the enclosing function, the statements selected and the locals they name or declare. */
 struct Moved {
     const Decl *function = nullptr;
     std::vector<const Stmt *> statements;
     uint32_t next = NONE;  // the offset of the item after the last statement, or of the block's `}`
     std::vector<Local> locals;
+    std::vector<Local> results;       // the variables they declare and later code names, in declaration order
+    std::vector<std::string> passed;  // the objects of theirs whose address a call gets, as a message names them
 };
 
 /** Take the items of the innermost block around bytes `begin` to `end` that start in them, and where the next does. */
@@ -467,49 +475,142 @@ std::string_view project_macro(const Module &module, const std::string &root, ui
 }
 
 /**
- * Collect the variables and parameters that bytes `begin` to `end` of `function` name and do not declare, in
- * declaration order, with their uses. Why they cannot become a function, when they cannot: a local that cannot be
- * passed, an enum constant declared in the function, or a variable they declare that code after them uses.
+ * The declaration of the parameter `local` becomes: its own tokens, from its first one to the end of its declarator,
+ * one space wherever the source has blanks or a comment between two, with `*name` for a pointer, `(*name)` for an
+ * array, `(**name)` for an adjusted array parameter in place of its name and the first `[…]` after it, which is what
+ * the adjustment makes a pointer, and no storage-class keyword.
+ *
+ * @param returned - give the type of the result `local` instead: a tab in place of its name, and none of its own
+ * qualifiers, those directly before the name and, but in a pointer's declarator, those before any other word.
  */
-std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, const Decl &function,
-                           std::vector<Local> &locals) {
+std::string parameter_text(const SourceFile &file, const Local &local, bool returned = false) {
+    Lexer lexer(file, local.first);
+    int depth = 0;
+    int angles = 0;       // the type argument lists open outside brackets, of which a `>>` ends two
+    int name_depth = -1;  // an adjusted array parameter's name's depth, until the first `[` after it not deeper
+    int dropping = -1;    // the depth of that `[`, until its `]`
+    bool pointee = returned && local.ref.decl->type->kind == TypeKind::Pointer;  // the first qualifiers' owner
+    std::string name(local.name);
+    std::string text;
+    size_t unqualified = 0;     // the length of `text` after its last word that is no qualifier
+    size_t last = local.first;  // the end of the token before
+
+    for (Token token = lexer.next(); token.kind != TokenKind::Eof; token = lexer.next()) {
+        bool closing = token.is(")") || token.is("]") || token.is("}");
+
+        if (depth == 0 && (token.is("=") || token.is(";") || (token.is(",") && angles == 0) || closing)) {
+            break;
+        }
+
+        bool opens = name_depth >= 0 && token.is("[") && depth <= name_depth;
+        bool qualifier = returned && contains(QUALIFIER_WORDS, token.text);
+        bool dropped = opens || dropping >= 0 || (qualifier && text.empty() && !pointee) ||
+                       (token.kind == TokenKind::Keyword && contains(STORAGE_WORDS, token.text));
+        dropping = opens ? depth : (dropping >= 0 && closing && depth == dropping + 1 ? -1 : dropping);
+        name_depth = opens ? -1 : name_depth;
+        angles += depth > 0 ? 0 : token.is("<") ? 1 : token.is(">") ? -1 : token.is(">>") ? -2 : 0;
+        depth += token.is("(") || token.is("[") || token.is("{") ? 1 : closing ? -1 : 0;
+        bool named = token.loc.offset == local.at;
+        bool pointer = local.pointer && named;
+        name_depth = pointer && local.adjusted ? depth : name_depth;
+        std::string word = returned && named ? "\t"
+                           : !pointer        ? std::string(token.text)
+                           : local.array     ? "(*" + name + ")"
+                           : local.adjusted  ? "(**" + name + ")"
+                                             : "*" + name;
+
+        if (returned && named) {
+            text.resize(unqualified);
+            text += text.ends_with('*') ? word : " " + word;
+        } else if (!dropped) {
+            text += (text.empty() || token.loc.offset == last ? "" : " ") + word;
+        }
+
+        unqualified = qualifier ? unqualified : text.size();
+        last = token.loc.offset + token.text.size();
+    }
+
+    return text;
+}
+
+/**
+ * Why the new function cannot return `local`, a name the statements declare and later code names, in the order of the
+ * list in docs/editors/refactoring.md, Extracting a function; empty when it can.
+ */
+std::string result_refusal(const SourceFile &file, const Moved &moved, const Local &local) {
+    const Decl *decl = local.ref.decl;
+    const DeclGroup *group = decl != nullptr ? decl->group : nullptr;
+    uint8_t storage = group != nullptr ? group->storage : 0;
+    // A destructuring's element has no initializer of its own, and gets its value from the call.
+    bool declared = std::ranges::any_of(moved.statements, [group](const Stmt *s) { return s->decl == group; });
+    std::string_view reason =
+        group == nullptr || (storage & STORAGE_TYPEDEF) != 0 || decl->is_function() ? "is no variable"
+        : (storage & (LASTING_STORAGE | STORAGE_CONSTEXPR)) != 0 ? "is static, extern, thread_local or constexpr"
+        : decl->sem != nullptr && decl->sem->kind == SemKind::Array ? "is an array, which no function returns"
+        : declared && !decl->has_init
+            ? "has no initializer, so the new function might return it without a value"
+        : group->defined_tag() != nullptr ? "defines its type"
+        : group->align_type != nullptr || group->align_expr != nullptr ||
+                parameter_text(file, local).find("[[") != std::string::npos
+            ? "has an attribute or alignment, which its declaration at the call could not keep"
+            : "";
+
+    return reason.empty() ? ""
+                          : "'" + std::string(local.name) + "' is declared in the selection and used after it, but " +
+                                std::string(reason) + "; declare it before the selection.";
+}
+
+/**
+ * Collect into `moved`, in declaration order, the locals that bytes `begin` to `end` of its function name and do not
+ * declare, with their uses, and those they declare that later code names. Why they cannot become a function, when they
+ * cannot: a local that cannot be passed or returned, or an enum constant declared in the function.
+ */
+std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, Moved &moved) {
     auto inside = [begin, end](const Loc &loc) { return begin <= loc.offset && loc.offset < end; };
-    std::string used_after;
+    std::vector<Local> &locals = moved.locals;
+    std::string result_message;
 
     for (const Expr &e : module.ast.all<Expr>()) {
         const LocalRef &ref = e.name.local;
         const Decl *decl = ref.decl;
         uint8_t storage = decl != nullptr ? decl->group->storage : 0;
-        bool object = decl != nullptr && (storage & STORAGE_TYPEDEF) == 0 && !decl->is_function();
-        bool variable = object || ref.param != nullptr;
-        bool after = end <= e.loc.offset && e.loc.offset < function.body->end_loc.offset;
+        bool after = end <= e.loc.offset && e.loc.offset < moved.function->body->end_loc.offset;
         const Ident *declared = decl != nullptr              ? &decl->name
                                 : ref.enumerator != nullptr ? &ref.enumerator->name
                                                             : nullptr;
+        bool own = declared != nullptr && inside(declared->loc);
 
-        if (e.kind == ExprKind::Name && after && declared != nullptr && inside(declared->loc) && used_after.empty()) {
-            used_after = "'" + declared->name + "' is declared in the selection and used after it; declare it before "
-                                                "the selection.";
-        }
-
-        if (e.kind != ExprKind::Name || !inside(e.loc)) {
+        if (e.kind != ExprKind::Name || (own ? !after : !inside(e.loc))) {
             continue;
         }
 
-        if (ref.enumerator != nullptr && !inside(ref.enumerator->name.loc)) {
+        if (decl != nullptr && innermost(decl->type)->kind == TypeKind::Inferred) {
+            return "'" + decl->name.name + "' is declared with auto; write its type first.";
+        }
+
+        auto same = [&ref](const Local &l) { return l.ref == ref; };
+
+        if (own) {
+            if (std::ranges::none_of(moved.results, same)) {
+                uint32_t first = decl != nullptr ? decl->group->loc.offset : 0;
+                moved.results.push_back({ref, declared->name, first, declared->loc.offset, false, false, false, {}});
+                result_message = result_message.empty() ? result_refusal(*module.file, moved, moved.results.back())
+                                                        : result_message;
+            }
+
+            continue;
+        }
+
+        if (ref.enumerator != nullptr) {
             return "The selection names '" + ref.enumerator->name.name +
                    "', an enum constant declared in the function.";
         }
 
-        if (!variable || (decl != nullptr && inside(decl->name.loc))) {
+        if (ref.param == nullptr && (decl == nullptr || (storage & STORAGE_TYPEDEF) != 0 || decl->is_function())) {
             continue;
         }
 
         const Ident &name = decl != nullptr ? decl->name : ref.param->name;
-
-        if (decl != nullptr && innermost(decl->type)->kind == TypeKind::Inferred) {
-            return "'" + name.name + "' is declared with auto; write its type first.";
-        }
 
         if (decl != nullptr && decl->type->kind == TypeKind::Array && decl->type->array_size == nullptr) {
             return "'" + name.name + "' is an array sized by its initializer; write its size first.";
@@ -519,7 +620,7 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, c
             return "'" + name.name + "' cannot be passed to another function.";
         }
 
-        auto local = std::find_if(locals.begin(), locals.end(), [&ref](const Local &l) { return l.ref == ref; });
+        auto local = std::find_if(locals.begin(), locals.end(), same);
 
         if (local == locals.end()) {
             uint32_t first = decl != nullptr ? decl->group->loc.offset : ref.param->loc.offset;
@@ -528,7 +629,7 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, c
             // Only an automatic scalar may go by value: a copy of anything else could miss a change.
             bool scalar = e.sem != nullptr && (e.sem->quals & QUAL_VOLATILE) == 0 &&
                           (e.sem->kind == SemKind::Builtin || e.sem->kind == SemKind::Pointer);
-            bool automatic = (storage & (STORAGE_STATIC | STORAGE_EXTERN | STORAGE_THREAD_LOCAL)) == 0;
+            bool automatic = (storage & LASTING_STORAGE) == 0;
             locals.push_back({ref, name.name, first, name.loc.offset, array, adjusted, !scalar || !automatic, {}});
             local = locals.end() - 1;
         }
@@ -536,9 +637,120 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, c
         local->uses.push_back(e.loc.offset);
     }
 
-    std::sort(locals.begin(), locals.end(), [](const Local &a, const Local &b) { return a.at < b.at; });
+    std::ranges::sort(locals, {}, &Local::at);
+    std::ranges::sort(moved.results, {}, &Local::at);
 
-    return used_after;
+    return result_message;
+}
+
+/** The object `e` is or is a part of: what its members, an array's elements by `*` or `->` too, and `(…)` start with. */
+const Expr *whole_object(const Expr *e) {
+    auto array = [](const Expr *of) { return of->sem != nullptr && of->sem->kind == SemKind::Array; };
+
+    while (e->kind == ExprKind::Paren || (e->kind == ExprKind::Unary && e->op == "*" && array(e->lhs)) ||
+           (e->kind == ExprKind::Member && (e->op == "." ? e->auto_derefs == 0 : array(e->lhs))) ||
+           (e->kind == ExprKind::Index && (e->lhs->sem == nullptr || e->lhs->sem->kind != SemKind::Pointer))) {
+        e = e->lhs;
+    }
+
+    return e;
+}
+
+/**
+ * Call f(object, passed) for each place under `e` that takes an object's address: `&`, a receiver or operand passed by
+ * address, an array that decays or becomes a slice, and an argument whose address a C macro takes, or may take.
+ *
+ * @param passed - whether `e` is in an argument of a call, which then gets the address; else the address is kept.
+ * @param in_place - whether the expression around `e` uses it as an object, so that an array does not decay.
+ */
+template <typename F> void for_addresses(const Expr *e, bool passed, bool in_place, F &&f) {
+    const SemType *type = e->converted_from != nullptr ? e->converted_from : e->sem;  // an array's, made a slice
+    bool array = type != nullptr && type->kind == SemKind::Array;
+    bool call = e->kind == ExprKind::Call;
+    const Expr *receiver = call && e->receiver != ReceiverKind::None ? e->lhs->lhs : e->lhs;
+    // The call that a slice's `s[i]` or `s[a:b]` is made into, whose `self` std::slice does not keep.
+    bool subscript = call && e->lhs->made && slice_element(receiver->sem) != nullptr;
+    bool part = e->kind == ExprKind::Member || e->kind == ExprKind::Assign || e->kind == ExprKind::Unary ||
+                (e->kind == ExprKind::Index && e->op != ":");
+    std::vector<std::pair<const Expr *, Edge>> parts = operands(e);
+    size_t macro_args = call && parts.back().second == Edge::Macro ? e->args.size() : 0;
+
+    if (array && (!in_place || e->converted_from != nullptr)) {
+        f(whole_object(e), passed);
+    }
+
+    if (e->kind == ExprKind::Unary && e->op == "&") {
+        f(whole_object(e->lhs), passed);
+    }
+
+    if (e->receiver == ReceiverKind::Address && !subscript) {
+        f(whole_object(receiver), true);
+    }
+
+    if (e->rhs_receiver == ReceiverKind::Address) {
+        f(whole_object(e->rhs), true);
+    }
+
+    for (size_t i = 0; i < macro_args; i++) {
+        std::string_view accesses = e->macro_answer != nullptr ? e->macro_answer->accesses : std::string_view();
+
+        if (i >= accesses.size() || accesses[i] == 'a' || accesses[i] == '?') {
+            f(whole_object(e->args[i]), true);
+        }
+    }
+
+    for (auto [operand, edge] : parts) {
+        if (edge != Edge::Unevaluated) {
+            bool left = operand == e->lhs;
+            for_addresses(operand, (passed && e->kind != ExprKind::Assign) || (call && !left),
+                          left && (e->kind == ExprKind::Paren ? in_place : part), f);
+        }
+    }
+}
+
+/**
+ * Why a result may dangle: the statements keep the address of a result, or of any object of theirs when a result's type
+ * can hold one; empty when they do not. Objects whose address only calls get go in `moved.passed`; those of an
+ * inner block, which end with it, extracted or not, do not count.
+ */
+std::string address_refusal(Moved &moved) {
+    auto holds_address = [](const SemType *type) {
+        return is_unknown(type) ||
+               (!is_arithmetic(type) && type->kind != SemKind::Vector && type->kind != SemKind::Matrix);
+    };
+    bool carried = std::ranges::any_of(moved.results, holds_address, [](const Local &l) { return l.ref.decl->sem; });
+    std::string refusal;
+    std::vector<const Stmt *> path;
+    auto check = [&](const Expr *object, bool passed) {
+        const LocalRef ref = object->kind == ExprKind::Name ? object->name.local : LocalRef{};
+        const DeclGroup *group = ref.decl != nullptr ? ref.decl->group : nullptr;
+        bool own = group != nullptr && (group->storage & LASTING_STORAGE) == 0 && !ref.decl->is_function() &&
+                   std::ranges::any_of(moved.statements, [group](const Stmt *s) {
+                       return s->decl == group || std::ranges::find(s->elements, group) != s->elements.end();
+                   });
+        bool result = own && std::ranges::find(moved.results, ref, &Local::ref) != moved.results.end();
+
+        if (!result && !(carried && (own || (object->kind == ExprKind::CompoundLiteral && path.empty())))) {
+            return;
+        }
+
+        std::string name = own ? "'" + ref.decl->name.name + "'" : "a compound literal";
+
+        if (!passed && refusal.empty()) {
+            refusal = "The selection keeps the address of " + name +
+                      ", which would end when the new function returns; declare it before the selection.";
+        } else if (std::ranges::find(moved.passed, name) == moved.passed.end()) {
+            moved.passed.push_back(name);
+        }
+    };
+
+    for (const Stmt *statement : moved.statements) {
+        walk(statement, path, [&check](const Stmt *stmt, const std::vector<const Stmt *> &) {
+            for_roots(stmt, [&check](const Expr *root) { for_addresses(root, false, false, check); });
+        });
+    }
+
+    return refusal;
 }
 
 /**
@@ -573,7 +785,9 @@ std::string function_refusal(const Module &module, const std::string &root, uint
         refusal = "'" + std::string(macro) + "' is a macro of this project; its body is not looked into.";
     }
 
-    return refusal.empty() ? collect_locals(module, begin, end, *function, moved.locals) : refusal;
+    refusal = refusal.empty() ? collect_locals(module, begin, end, moved) : refusal;
+
+    return refusal.empty() ? address_refusal(moved) : refusal;
 }
 
 /**
@@ -622,52 +836,9 @@ void mark_pointers(const Module &module, uint32_t begin, uint32_t end, Moved &mo
 }
 
 /**
- * The declaration of the parameter `local` becomes: its own tokens, from its first one to the end of its declarator,
- * one space wherever the source has blanks or a comment between two, with `*name` for a pointer, `(*name)` for an
- * array, `(**name)` for an adjusted array parameter in place of its name and the first `[…]` after it, which is what
- * the adjustment makes a pointer, and no storage-class keyword.
- */
-std::string parameter_text(const SourceFile &file, const Local &local) {
-    Lexer lexer(file, local.first);
-    int depth = 0;
-    int name_depth = -1;  // an adjusted array parameter's name's depth, until the first `[` after it not deeper
-    int dropping = -1;    // the depth of that `[`, until its `]`
-    std::string name(local.name);
-    std::string text;
-    size_t last = local.first;  // the end of the token before
-
-    for (Token token = lexer.next(); token.kind != TokenKind::Eof; token = lexer.next()) {
-        bool closing = token.is(")") || token.is("]") || token.is("}");
-
-        if (depth == 0 && (token.is("=") || token.is(";") || token.is(",") || closing)) {
-            break;
-        }
-
-        bool opens = name_depth >= 0 && token.is("[") && depth <= name_depth;
-        bool dropped = opens || dropping >= 0;
-        dropping = opens ? depth : (dropping >= 0 && closing && depth == dropping + 1 ? -1 : dropping);
-        name_depth = opens ? -1 : name_depth;
-        depth += token.is("(") || token.is("[") || token.is("{") ? 1 : closing ? -1 : 0;
-        bool pointer = local.pointer && token.loc.offset == local.at;
-        name_depth = pointer && local.adjusted ? depth : name_depth;
-        std::string word = !pointer      ? std::string(token.text)
-                           : local.array ? "(*" + name + ")"
-                           : local.adjusted ? "(**" + name + ")"
-                                            : "*" + name;
-
-        if (!dropped && (token.kind != TokenKind::Keyword || !contains(STORAGE_WORDS, token.text))) {
-            text += (text.empty() || token.loc.offset == last ? "" : " ") + word;
-        }
-
-        last = token.loc.offset + token.text.size();
-    }
-
-    return text;
-}
-
-/**
  * Answer a `function` request: where the enclosing function and the statements are, each parameter with how it is
- * passed and its declaration, and the uses of the pointer ones; or why the statements cannot become a function.
+ * passed and its declaration, each result with its declaration and its type around the name, the objects whose address
+ * a call gets, and the uses of the pointer parameters; or why the statements cannot become a function.
  *
  * @param root - the source root, whose C headers' macros are the project's.
  */
@@ -694,6 +865,15 @@ void write_function(const Module &module, const std::string &root, uint32_t begi
         for (uint32_t use : local.pointer ? local.uses : std::vector<uint32_t>{}) {
             uses.emplace_back(use, local.name);
         }
+    }
+
+    for (const Local &result : moved.results) {
+        out << "result\t" << result.name << '\t' << parameter_text(*module.file, result) << '\t'
+            << parameter_text(*module.file, result, true) << '\n';
+    }
+
+    for (const std::string &name : moved.passed) {
+        out << "passed\t" << name << '\n';
     }
 
     std::sort(uses.begin(), uses.end());

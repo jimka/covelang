@@ -3633,6 +3633,50 @@ static void helper(Point *p, int *total) {
         '-Wundef', '-Wformat=2'].flatMap(flag => ['--cflag', flag]);
     const built = childProcess.spawnSync(process.env.COVE, ['run', ...strict, 'extracted/fill.cove'], { cwd: '.' });
     assert.strictEqual(built.status, 0, built.stderr.toString());
+    // Variables the statements declare and later code uses: three come back through a destructuring, the rename box on
+    // the call's name there; one with a function pointer's declarator; and one that a call in the statements gets the
+    // address of, which a notification after the edit names. The program builds and runs as before. In VS Code, by
+    // hand: the rename box opens on the name after `=`, and the notification leaves it open.
+    const returning = ['import std::list { List };', '', 'int add(int a, int b) {', '    return a + b;', '}', '',
+        'int main() {', '    int base = 3;', '    int w = base * 2;', '    const int h = w + 1;', '    int pad = h - w;',
+        '    int (*cmp)(int, int) = add;', '    List<int> xs = {};', '    (void)xs.push(1);',
+        '    return cmp(w * h, pad) + (int)xs.len();', '}', ''].join('\n');
+    fs.writeFileSync(extDoc.uri.fsPath, returning);
+    extDoc.text = returning;
+    const told = infos.length;
+    const three = await outline('int w = base * 2;', 'int pad = h - w;');
+    assert.deepStrictEqual([three.errors, three.executed, infos.length], [[], [['editor.action.rename']], told]);
+    assert.ok(extDoc.text.includes('    int base = 3;\n    int w, const int h, int pad = helper(base);\n'), extDoc.text);
+    assert.ok(extDoc.text.endsWith(`}
+
+static (int, int, int) helper(int base) {
+    int w = base * 2;
+    const int h = w + 1;
+    int pad = h - w;
+    return w, h, pad;
+}
+`), extDoc.text);
+    assert.deepStrictEqual(vscode.window.activeTextEditor.selection.active, { line: 8, character: 34 });
+    // The query checks the text of the file, which the next extraction starts from.
+    fs.writeFileSync(extDoc.uri.fsPath, extDoc.text);
+    const pointer = await outline('int (*cmp)', ' = add;');
+    assert.deepStrictEqual([pointer.errors, infos.length], [[], told]);
+    assert.ok(extDoc.text.includes('    int (*cmp)(int, int) = helper2();\n') &&
+        extDoc.text.includes('\n\nstatic int (*helper2())(int, int) {\n    int (*cmp)(int, int) = add;\n    return cmp;\n}\n'),
+        extDoc.text);
+    fs.writeFileSync(extDoc.uri.fsPath, extDoc.text);
+    const listed = await outline('List<int> xs', '(void)xs.push(1);');
+    assert.deepStrictEqual([listed.errors, infos.slice(told)], [[], ['The new function returns copies. If a call in it '
+        + "keeps the address of 'xs', that address is invalid once the function returns."]]);
+    assert.ok(extDoc.text.includes('    List<int> xs = helper3();\n') && extDoc.text.includes('static List<int> helper3() {'),
+        extDoc.text);
+    fs.writeFileSync(extDoc.uri.fsPath, original);
+    const statuses = [returning, extDoc.text].map((text, i) => {
+        fs.writeFileSync(`extracted/returning${i}.cove`, text);
+        const run = childProcess.spawnSync(process.env.COVE, ['run', ...strict, `extracted/returning${i}.cove`]);
+        return [run.status, run.stderr.toString()];
+    });
+    assert.deepStrictEqual(statuses, [[44, ''], [44, '']]);
     vscode.workspace.applyEdit = applyEdit;
     vscode.workspace.textDocuments = [];
 }).then(async () => {

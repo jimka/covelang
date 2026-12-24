@@ -325,3 +325,16 @@ The final text then builds with the strict flags the `fill` case uses and exits 
 [^other-objects]: Before this plan, a selection whose pointer variable was used later was always refused, so `int x = 1; int *p = &x;` with only `p` used later could not go wrong. Returning `p` would make it dangle with no message, so objects that are not returned count too when a result can carry their address. A struct counts as able to hold an address without looking at its fields, which can give a message that turns out not to matter; the message says "if".
 
 [^qualifiers]: A return type list accepts `const int`, but a single `static const int helper()` gives clang's `-Wignored-qualifiers` under `-Wextra`, which is an error in a project with `-Werror`. Leaving the variable's own qualifiers out of both forms avoids a second rule. A qualifier in the middle, as in `unsigned const long x`, stays, which is valid and at worst warned about. `atomic` stays for the same reason.
+
+---
+
+## Implementation Notes
+
+Made while implementing, and open to the user's review:
+
+- **Objects of inner blocks do not count.** The plan looked at every automatic variable the selection declares, "at any depth". Only the variables that the selected items themselves declare count now, and compound literals outside an inner block. An object of an inner block ends there whether or not the statements are extracted, so the plan's rule refused `for (…) { int tmp = i; int *p = &tmp; … }` beside a returned `List` for a problem the extraction does not cause.
+- **A slice's subscript gives no message.** The checker turns `s[i]` and `s[a:b]` into calls that receive the address of `s`. The plan's rule would have named `s` in the notification for a plain `s[0]`. std::slice keeps no `self`, so `for_addresses` leaves these out.
+- **An array that becomes a slice counts wherever it stands.** In `a[0:n]` with `n` no constant, the array is the object of a made `.`, where the plan's `in_place` would have hidden it. Its address is now found there, and through parentheses.
+- **The `auto` refusal is one check** for parameters and results, which the plan had in two places.
+- **Known gaps added**: an address that is only compared, read through, thrown away or kept in a variable of an inner block is refused as kept, and an address a call stores goes unnoticed when no result can hold one.
+- **An array's first element by `*a` and `a->x` counts** as part of the array, which the audit found the plan's `whole_object` missed: `int *p = &a->x;` returned a dangling pointer without a word.
