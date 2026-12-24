@@ -52,9 +52,25 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *text = "max_2+1";
+const char *end = text;
+
+while (isalnum((unsigned char)*end) || *end == '_') {    // the characters of a name in C
+    end++;
+}
+
+assert(*end == '+');
+```
+
 See: C23 7.4.2.1.
 
-[lib/std/libc/ctype.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L48)
+[lib/std/libc/ctype.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L63)
 
 ## <a id="isalpha"></a>`isalpha`
 
@@ -77,9 +93,26 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *size = "250ml";
+size_t unit = 0;
+
+while (size[unit] != '\0' && !isalpha((unsigned char)size[unit])) {
+    unit++;
+}
+
+assert(size[unit] == 'm');    // where the letters start
+```
+
 See: C23 7.4.2.2.
 
-[lib/std/libc/ctype.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L66)
+[lib/std/libc/ctype.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L97)
 
 ## <a id="isblank"></a>`isblank`
 
@@ -102,9 +135,25 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *line = " \tname = cove\n";
+
+while (isblank((unsigned char)*line)) {
+    line++;
+}
+
+assert(*line == 'n');
+assert(!isblank('\n') && isspace('\n'));    // so skipping blanks never leaves the line
+```
+
 See: C23 7.4.2.3.
 
-[lib/std/libc/ctype.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L84)
+[lib/std/libc/ctype.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L130)
 
 ## <a id="iscntrl"></a>`iscntrl`
 
@@ -127,9 +176,24 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+char title[] = "Red\x1b[31m";    // holds an escape, which a terminal would act on
+
+for (char *p = title; *p != '\0'; p++) {
+    *p = iscntrl((unsigned char)*p) ? '?' : *p;
+}
+
+assert(title[3] == '?' && title[4] == '[');
+```
+
 See: C23 7.4.2.4.
 
-[lib/std/libc/ctype.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L102)
+[lib/std/libc/ctype.cove:162](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L162)
 
 ## <a id="isdigit"></a>`isdigit`
 
@@ -151,9 +215,26 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *version = "20.1";
+int major = 0;
+
+for (; isdigit((unsigned char)*version); version++) {
+    major = major * 10 + (*version - '0');
+}
+
+assert(major == 20);
+assert(*version == '.');
+```
+
 See: C23 7.4.2.5.
 
-[lib/std/libc/ctype.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L119)
+[lib/std/libc/ctype.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L195)
 
 ## <a id="isgraph"></a>`isgraph`
 
@@ -176,9 +257,19 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+assert(isgraph('a') && isgraph('#'));
+assert(!isgraph(' ') && isprint(' '));    // the one character that sets it apart from isprint
+```
+
 See: C23 7.4.2.6.
 
-[lib/std/libc/ctype.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L137)
+[lib/std/libc/ctype.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L222)
 
 ## <a id="islower"></a>`islower`
 
@@ -201,9 +292,19 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+assert(islower('q') && !islower('Q'));
+assert(!islower('3') && !isupper('3'));    // not uppercase does not mean lowercase
+```
+
 See: C23 7.4.2.7.
 
-[lib/std/libc/ctype.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L155)
+[lib/std/libc/ctype.cove:249](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L249)
 
 ## <a id="isprint"></a>`isprint`
 
@@ -226,9 +327,26 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+import std::libc::io;
+
+const unsigned char packet[] = { 'G', 'E', 'T', ' ', 0x01, 0xff };
+
+for (int i = 0; i < 6; i++) {
+    putchar(isprint(packet[i]) ? packet[i] : '.');    // the text column of a hex dump: GET ..
+}
+
+putchar('\n');
+assert(isprint(' ') && !isprint(0x01));
+```
+
 See: C23 7.4.2.8.
 
-[lib/std/libc/ctype.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L173)
+[lib/std/libc/ctype.cove:283](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L283)
 
 ## <a id="ispunct"></a>`ispunct`
 
@@ -251,9 +369,26 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *password = "correct-horse!";
+int marks = 0;
+
+for (const char *p = password; *p != '\0'; p++) {
+    marks += ispunct((unsigned char)*p) ? 1 : 0;
+}
+
+assert(marks == 2);
+assert(!ispunct(' '));
+```
+
 See: C23 7.4.2.9.
 
-[lib/std/libc/ctype.cove:191](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L191)
+[lib/std/libc/ctype.cove:317](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L317)
 
 ## <a id="isspace"></a>`isspace`
 
@@ -276,9 +411,28 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *text = "one  two\n\tthree";
+int words = 0;
+bool in_word = false;
+
+for (const char *p = text; *p != '\0'; p++) {
+    bool space = isspace((unsigned char)*p);
+    words += !space && !in_word ? 1 : 0;
+    in_word = !space;
+}
+
+assert(words == 3);
+```
+
 See: C23 7.4.2.10.
 
-[lib/std/libc/ctype.cove:209](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L209)
+[lib/std/libc/ctype.cove:353](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L353)
 
 ## <a id="isupper"></a>`isupper`
 
@@ -301,9 +455,25 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *name = "readLineSlice";
+int humps = 0;
+
+for (const char *p = name; *p != '\0'; p++) {
+    humps += isupper((unsigned char)*p) ? 1 : 0;
+}
+
+assert(humps == 2);    // L and S
+```
+
 See: C23 7.4.2.11.
 
-[lib/std/libc/ctype.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L227)
+[lib/std/libc/ctype.cove:386](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L386)
 
 ## <a id="isxdigit"></a>`isxdigit`
 
@@ -326,9 +496,26 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *color = "#ff8C00";
+int digits = 0;
+
+while (isxdigit((unsigned char)color[1 + digits])) {
+    digits++;
+}
+
+assert(digits == 6);
+assert(!isxdigit('x'));    // the x of 0x is no digit
+```
+
 See: C23 7.4.2.12.
 
-[lib/std/libc/ctype.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L245)
+[lib/std/libc/ctype.cove:420](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L420)
 
 ## <a id="isalnum_l-isalpha_l-isblank_l-iscntrl_l-isdigit_l-isgraph_l-islower_l-isprint_l-ispunct_l-isspace_l-isupper_l-isxdigit_l"></a>`isalnum_l, isalpha_l, isblank_l, iscntrl_l, isdigit_l, isgraph_l, islower_l, isprint_l, ispunct_l, isspace_l, isupper_l, isxdigit_l`
 
@@ -353,9 +540,25 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import c "locale.h";
+import std::libc::assert;
+import std::libc::ctype;
+
+locale_t c_locale = newlocale(LC_CTYPE_MASK, "C", nullptr);
+assert(c_locale != nullptr);
+
+assert(isalpha_l('e', c_locale));
+assert(!isalpha_l(0xe9, c_locale));    // a letter in Latin-1, but not here, whatever setlocale chose
+
+freelocale(c_locale);
+```
+
 See: POSIX.1-2024, isalnum_l.
 
-[lib/std/libc/ctype.cove:264](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L264)
+[lib/std/libc/ctype.cove:454](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L454)
 
 ## <a id="tolower"></a>`tolower`
 
@@ -377,9 +580,27 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *typed = "Yes";
+const char *wanted = "yes";
+
+while (*wanted != '\0' && tolower((unsigned char)*typed) == *wanted) {
+    typed++;
+    wanted++;
+}
+
+assert(*typed == '\0' && *wanted == '\0');    // equal but for case
+assert(tolower('7') == '7');
+```
+
 See: C23 7.4.3.1.
 
-[lib/std/libc/ctype.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L282)
+[lib/std/libc/ctype.cove:489](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L489)
 
 ## <a id="toupper"></a>`toupper`
 
@@ -401,9 +622,22 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+char name[] = "ada";
+name[0] = (char)toupper((unsigned char)name[0]);
+
+assert(name[0] == 'A' && name[1] == 'd');
+assert(toupper('!') == '!');    // no other case, so unchanged
+```
+
 See: C23 7.4.3.2.
 
-[lib/std/libc/ctype.cove:299](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L299)
+[lib/std/libc/ctype.cove:518](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L518)
 
 ## <a id="tolower_l-toupper_l"></a>`tolower_l, toupper_l`
 
@@ -426,9 +660,26 @@ Returns:
 Cost:  
 Constant: glibc looks the character up in a table of the locale.
 
+Example:
+
+```cove
+import c "locale.h";
+import std::libc::assert;
+import std::libc::ctype;
+
+locale_t c_locale = newlocale(LC_CTYPE_MASK, "C", nullptr);
+assert(c_locale != nullptr);
+
+// For a file format or a protocol: a Turkish user's locale may pair i with another letter.
+assert(toupper_l('i', c_locale) == 'I');
+assert(tolower_l('I', c_locale) == 'i');
+
+freelocale(c_locale);
+```
+
 See: POSIX.1-2024, tolower_l.
 
-[lib/std/libc/ctype.cove:317](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L317)
+[lib/std/libc/ctype.cove:552](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L552)
 
 ## <a id="isascii-isascii_l"></a>`isascii, isascii_l`
 
@@ -451,9 +702,25 @@ Returns:
 Cost:  
 A mask and a compare.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+const char *name = "Zo\xc3\xab";    // Zoë in UTF-8
+bool ascii = true;
+
+for (const char *p = name; *p != '\0'; p++) {
+    ascii = ascii && isascii((unsigned char)*p);
+}
+
+assert(!ascii);
+```
+
 See: glibc's ctype.h.
 
-[lib/std/libc/ctype.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L335)
+[lib/std/libc/ctype.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L585)
 
 ## <a id="toascii-toascii_l"></a>`toascii, toascii_l`
 
@@ -476,9 +743,20 @@ Returns:
 Cost:  
 A mask.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+int received = 'A' | 0x80;    // a parity bit above the 7 bits of the character
+
+assert(toascii(received) == 'A');
+```
+
 See: glibc's ctype.h.
 
-[lib/std/libc/ctype.cove:353](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L353)
+[lib/std/libc/ctype.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L613)
 
 ## <a id="_tolower-_toupper"></a>`_tolower, _toupper`
 
@@ -502,9 +780,19 @@ Returns:
 Cost:  
 A table lookup.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+
+unsigned char typed = 'a';    // no char, which may be negative: the range is not checked
+assert(_toupper(typed) == 'A' && _tolower('A') == 'a');
+```
+
 See: glibc's ctype.h.
 
-[lib/std/libc/ctype.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L372)
+[lib/std/libc/ctype.cove:641](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L641)
 
 ## <a id="locale_t"></a>`locale_t`
 
@@ -518,4 +806,4 @@ in place of the current locale.
 
 See: POSIX.1-2024, locale.h.
 
-[lib/std/libc/ctype.cove:381](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L381)
+[lib/std/libc/ctype.cove:650](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L650)

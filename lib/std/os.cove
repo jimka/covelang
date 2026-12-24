@@ -57,6 +57,29 @@ export { Error, Str, String, exit, SIGABRT, SIGINT, SIGKILL, SIGTERM };
  * Where a started program's descriptors 0, 1 and 2 come from. The zero value, `{}`, keeps this process's three. The
  * child gets them in the order input, output, errors, as a shell's redirections act: after `output`, an `errors` of
  * `io::Fd::from_raw(1)` sends errors where output goes, as `>log 2>&1` does. The descriptors are borrowed.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::io;
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * io::Fd log, os::Error e = fs::open("out.log", io::WRITE);
+ * assert(!e.failed());
+ *
+ * os::Redirects to = { .output = log, .errors = io::Fd::from_raw(1) };    // >out.log 2>&1
+ * os::Str args[] = { "sh", "-c", "echo built; echo warned >&2" };
+ * os::Status status, os::Error ran = os::run(args, &to);
+ * os::Error closed = log.close();
+ * assert(!ran.failed() && status.success() && !closed.failed());
+ *
+ * os::String text, os::Error read = fs::read_file("out.log");
+ * defer text.free();
+ * os::Error removed = fs::remove("out.log");
+ * assert(!read.failed() && !removed.failed());
+ * assert(text == "built\nwarned\n");
+ * ```
  */
 struct Redirects {
     io::Fd input;     // the child's descriptor 0; `{}` keeps this process's
@@ -67,6 +90,25 @@ struct Redirects {
 /**
  * How a child ended, as a wait reports it: it exited with a code or was killed by a signal. The zero value, `{}`, is
  * an exit with 0.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * os::Str args[] = { "sh", "-c", "exit 3" };
+ * os::Status status, os::Error e = os::run(args);
+ * assert(!e.failed());
+ *
+ * if (status.signal() != 0) {
+ *     io::stderr.write_line(os::signal_text(status.signal()));
+ * } else if (!status.success()) {
+ *     io::stderr.printf("tool failed with exit code %d\n", status.code());
+ * }
+ *
+ * assert(status.signal() == 0 && status.code() == 3);
+ * ```
  */
 struct Status {
     int _raw;    // the wait status waitpid wrote; 0 for exited with 0
@@ -81,6 +123,22 @@ impl Status {
      *
      * Cost:
      * A few instructions.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::os;
+     *
+     * os::Str found[] = { "sh", "-c", "echo apple | grep -q apple" };
+     * os::Status status, os::Error e = os::run(found);
+     * assert(!e.failed());         // the shell ran
+     * assert(status.success());    // and grep found the word
+     *
+     * os::Str missing[] = { "sh", "-c", "echo apple | grep -q pear" };
+     * status, e = os::run(missing);
+     * assert(!e.failed());
+     * assert(!status.success());
+     * ```
      */
     inline bool success() const {
         return WIFEXITED(self._raw) && WEXITSTATUS(self._raw) == 0;
@@ -95,6 +153,22 @@ impl Status {
      *
      * Cost:
      * A few instructions.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::os;
+     *
+     * os::Str exits[] = { "sh", "-c", "exit 3" };
+     * os::Status status, os::Error e = os::run(exits);
+     * assert(!e.failed());
+     * assert(status.code() == 3);
+     *
+     * os::Str killed[] = { "sh", "-c", "kill -KILL $$" };
+     * status, e = os::run(killed);
+     * assert(!e.failed());
+     * assert(status.code() == 128 + os::SIGKILL);    // 137, as a shell's $? says
+     * ```
      */
     inline int code() const {
         return WIFSIGNALED(self._raw) ? 128 + WTERMSIG(self._raw) : WEXITSTATUS(self._raw);    // 128: the shell's
@@ -108,6 +182,22 @@ impl Status {
      *
      * Cost:
      * A few instructions.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::os;
+     *
+     * os::Str killed[] = { "sh", "-c", "kill -TERM $$" };
+     * os::Status status, os::Error e = os::run(killed);
+     * assert(!e.failed());
+     * assert(status.signal() == os::SIGTERM);
+     *
+     * os::Str exits[] = { "sh", "-c", "exit 143" };    // the same code() as the killed one
+     * status, e = os::run(exits);
+     * assert(!e.failed());
+     * assert(status.signal() == 0);
+     * ```
      */
     inline int signal() const {
         return WIFSIGNALED(self._raw) ? WTERMSIG(self._raw) : 0;
@@ -122,6 +212,24 @@ impl Status {
  * false frees nothing. Once a wait has reported the end, set the `Child` to `{}`, and every other copy of it, such as
  * the one `spawn` or `fork` gave when `wait_any` or `try_wait_any` returned it: a later wait or signal through the old
  * id could reach that other process.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * os::Str args[] = { "sleep", "60" };
+ * os::Child child, os::Error e = os::spawn(args);
+ * assert(!e.failed());
+ *
+ * e = child.send_signal(os::SIGTERM);
+ * assert(!e.failed());
+ *
+ * os::Status status, os::Error e2 = child.wait();    // every child is waited for once
+ * child = (os::Child){};                             // its process id may now be another's
+ * assert(!e2.failed());
+ * assert(status.signal() == os::SIGTERM);
+ * ```
  */
 struct Child {
     int _pid;    // the process id; 0 for no child
@@ -167,6 +275,20 @@ impl Child {
      *
      * Cost:
      * A load.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::os;
+     *
+     * os::Str args[] = { "sh", "-c", "exit 0" };
+     * os::Child child, os::Error e = os::spawn(args);
+     * assert(!e.failed() && child.id() > 0);
+     *
+     * os::Child ended, _, os::Error waited = os::wait_any();
+     * assert(!waited.failed());
+     * assert(ended.id() == child.id());    // which of its children this was
+     * ```
      */
     inline int id() const {
         return self._pid;
@@ -182,6 +304,22 @@ impl Child {
      *
      * Cost:
      * A `waitpid`, whose cost the kernel decides; it blocks until the child ends.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::os;
+     *
+     * os::Str args[] = { "sh", "-c", "exit 4" };
+     * os::Child child, os::Error e = os::spawn(args);
+     * assert(!e.failed());
+     *
+     * // Other work goes here, while the child runs.
+     * os::Status status, os::Error waited = child.wait();
+     * child = (os::Child){};
+     * assert(!waited.failed());
+     * assert(status.code() == 4);
+     * ```
      */
     (Status, Error) wait() const {
         if (self._pid == 0) {
@@ -205,6 +343,24 @@ impl Child {
      *
      * Cost:
      * A `waitpid`, whose cost the kernel decides.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::os;
+     *
+     * os::Str args[] = { "sleep", "60" };
+     * os::Child child, os::Error e = os::spawn(args);
+     * assert(!e.failed());
+     *
+     * _, bool ended, os::Error tried = child.try_wait();
+     * assert(!tried.failed());
+     * assert(!ended);    // still asleep, and still to be waited for
+     *
+     * e = child.send_signal(os::SIGKILL);
+     * _, os::Error waited = child.wait();
+     * assert(!e.failed() && !waited.failed());
+     * ```
      */
     (Status, bool, Error) try_wait() const {
         if (self._pid == 0) {
@@ -229,6 +385,23 @@ impl Child {
      *
      * Cost:
      * A `kill` system call, whose cost the kernel decides.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::os;
+     *
+     * os::Str args[] = { "sleep", "60" };
+     * os::Child child, os::Error e = os::spawn(args);
+     * assert(!e.failed());
+     *
+     * e = child.send_signal(os::SIGTERM);    // asks it to end; SIGKILL makes it
+     * assert(!e.failed());
+     *
+     * os::Status status, os::Error waited = child.wait();
+     * assert(!waited.failed());
+     * assert(status.signal() == os::SIGTERM);
+     * ```
      */
     Error send_signal(int signal) const {
         if (self._pid == 0) {
@@ -251,6 +424,30 @@ impl Child {
  *
  * Cost:
  * A `waitpid`, whose cost the kernel decides; it blocks until a child ends.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::os;
+ *
+ * for (int i = 0; i < 3; i++) {
+ *     os::Str args[] = { "sh", "-c", "exit 0" };
+ *     _, os::Error e = os::spawn(args);
+ *     assert(!e.failed());
+ * }
+ *
+ * int ended = 0;
+ * _, os::Status status, os::Error e = os::wait_any();
+ *
+ * while (!e.failed()) {    // each call reports one, in no fixed order
+ *     ended += status.success() ? 1 : 0;
+ *     _, status, e = os::wait_any();
+ * }
+ *
+ * assert(e.is(ECHILD, error::ERRNO) && ended == 3);    // no child is left
+ * ```
  */
 (Child, Status, Error) wait_any() {
     Child child, Status status, _, Error e = wait_for(-1, 0);
@@ -271,6 +468,25 @@ impl Child {
  *
  * Cost:
  * A `waitpid`, whose cost the kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * os::Str args[] = { "sleep", "60" };
+ * os::Child child, os::Error e = os::spawn(args);
+ * assert(!e.failed());
+ *
+ * _, _, bool ended, os::Error tried = os::try_wait_any();    // returns at once
+ * assert(!tried.failed());
+ * assert(!ended);
+ *
+ * e = child.send_signal(os::SIGKILL);
+ * os::Child first, _, os::Error waited = os::wait_any();
+ * assert(!e.failed() && !waited.failed());
+ * assert(first.id() == child.id());
+ * ```
  */
 (Child, Status, bool, Error) try_wait_any() {
     return wait_for(-1, WNOHANG);
@@ -288,6 +504,21 @@ impl Child {
  *
  * Cost:
  * A walk of the environment with a `strncmp` per entry, and a `strlen` of the value found.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * os::Error e = os::set_env("EDITOR", "");
+ * assert(!e.failed());
+ *
+ * os::Str editor, bool set = os::env("EDITOR");
+ * assert(set && editor == "");    // set, but empty
+ *
+ * _, bool other_set = os::env("NOT_SET_ANYWHERE");
+ * assert(!other_set);
+ * ```
  *
  * Not safe while another thread changes the environment, as in C.
  */
@@ -316,6 +547,18 @@ impl Child {
  *
  * Cost:
  * A `sysconf`, which reads `/sys/devices/system/cpu/online`; the C library and the kernel decide its cost.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * const size_t rows = 1000;
+ * size_t workers = os::cpu_count();
+ * size_t rows_each = (rows + workers - 1) / workers;    // rounded up, so that no row is left over
+ * assert(rows_each * workers >= rows);
+ * ```
  */
 size_t cpu_count() {
     long online = unistd::sysconf(_SC_NPROCESSORS_ONLN);
@@ -334,6 +577,18 @@ size_t cpu_count() {
  *
  * Cost:
  * A `strsignal`, whose cost the C library decides, and a `strlen`.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * os::Str text = os::signal_text(os::SIGKILL);
+ *
+ * assert(text == "Killed");
+ * io::stdout.write_line(text);    // before the next signal_text, which may reuse the text's memory
+ * ```
  */
 Str signal_text(int signal) {
     const char *text = cstring::strsignal(signal);
@@ -411,6 +666,22 @@ static (char **, size_t, Error) c_strings(Slice<const Str> texts, const Allocato
  * Cost:
  * One allocation of the texts, and `setenv`, whose cost the C library decides.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * os::Error e = os::set_env("BUILD_MODE", "debug");
+ * assert(!e.failed());
+ * e = os::set_env("BUILD_MODE", "release");    // replaces the value
+ * assert(!e.failed());
+ *
+ * os::Str args[] = { "sh", "-c", "[ \"$BUILD_MODE\" = release ]" };
+ * os::Status status, os::Error e2 = os::run(args);    // children started from now on see it
+ * assert(!e2.failed());
+ * assert(status.success());
+ * ```
+ *
  * A view from `env` is valid until the environment changes. Not safe while another thread reads or changes the
  * environment, as in C.
  */
@@ -441,6 +712,23 @@ Error set_env(Str name, Str value, const Allocator *alloc = nullptr) {
  *
  * Cost:
  * One allocation of the name, and `unsetenv`, whose cost the C library decides.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * os::Error e = os::set_env("API_TOKEN", "s3cret");
+ * assert(!e.failed());
+ *
+ * e = os::unset_env("API_TOKEN");    // so that no child gets it
+ * assert(!e.failed());
+ * _, bool set = os::env("API_TOKEN");
+ * assert(!set);
+ *
+ * e = os::unset_env("API_TOKEN");    // not set any more, which is no failure
+ * assert(!e.failed());
+ * ```
  *
  * Not safe while another thread reads or changes the environment, as in C.
  */
@@ -592,6 +880,22 @@ static (const char *, Error) program_path(Str name, io::PathBuffer *buffer, bool
  * Cost:
  * The search: a walk of the environment for `PATH`, and a `stat` and an `access` system call per candidate, whose
  * costs the kernel decides. Then one allocation, for a path past 22 bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::os;
+ *
+ * os::String shell, os::Error e = os::find_program("sh");    // /usr/bin/sh on many systems
+ * defer shell.free();
+ * assert(!e.failed());
+ * assert(shell.as_str().ends_with("/sh"));
+ *
+ * _, os::Error missing = os::find_program("no-such-program");
+ * assert(missing.is(ENOENT, error::ERRNO));
+ * ```
  */
 (String, Error) find_program(Str name, const Allocator *alloc = nullptr) {
     io::PathBuffer buffer;
@@ -659,6 +963,20 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  * arguments' bytes; an `fflush` of C's streams; the file actions; `posix_spawn`, whose cost does not grow with this
  * process's memory. The C library and the kernel decide the cost of each call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::os;
+ *
+ * os::Str args[] = { "sh", "-c", "exit $(($1 + $2))", "add", "2", "3" };    // one Str per argument
+ * os::Child child, os::Error e = os::spawn(args);
+ * assert(!e.failed());
+ *
+ * os::Status status, os::Error waited = child.wait();
+ * assert(!waited.failed());
+ * assert(status.code() == 5);
+ * ```
+ *
  * Under QEMU's user mode, `posix_spawn` returns success for an `execve` that fails, and the child exits with 127. So
  * there a file named with a `/` that is missing or cannot be run, or a failure inside `execve` itself, such as a
  * missing dynamic loader, reads as an exit with 127; the search of a name without a `/` still reports `ENOENT` and
@@ -716,6 +1034,23 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  *
  * Cost:
  * `spawn`'s, and a `waitpid`, whose cost the kernel decides; it blocks until the program ends.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::os;
+ *
+ * os::Str args[] = { "expr", "2", "+", "3" };    // prints 5 to this process's output
+ * os::Status status, os::Error e = os::run(args);
+ * assert(!e.failed());
+ * assert(status.success());
+ *
+ * os::Str missing[] = { "no-such-program" };
+ * _, e = os::run(missing);
+ * assert(e.is(ENOENT, error::ERRNO));    // it never started, so there is no status
+ * ```
  */
 (Status, Error) run(Slice<const Str> args, const Redirects *redirects = nullptr, const Allocator *alloc = nullptr) {
     Child child, Error e = spawn(args, redirects, alloc);
@@ -738,6 +1073,27 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  * Cost:
  * An `fflush` and a `fork`, which copies this process's page tables: about 8 ms with 512 MiB in use. The C library
  * and the kernel decide their cost.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::os;
+ * import std::posix::unistd;
+ *
+ * int answer = 1;
+ * os::Child child, os::Error e = os::fork();
+ * assert(!e.failed());
+ *
+ * if (child.id() == 0) {    // the new process, with its own copy of answer
+ *     answer = 42;
+ *     unistd::_exit(answer);
+ * }
+ *
+ * os::Status status, os::Error waited = child.wait();
+ * assert(!waited.failed());
+ * assert(status.code() == 42);
+ * assert(answer == 1);
+ * ```
  */
 (Child, Error) fork() {
     (void)stdio::fflush(nullptr);    // a stream that cannot be flushed loses its bytes either way
@@ -765,6 +1121,24 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  * Cost:
  * One allocation of the arguments, an `fflush`, and `fexecve`; after a failure an `fcntl`, and for a program started
  * through an interpreter two more and a second `fexecve`. The C library and the kernel decide the cost of each call.
+ *
+ * Example (not run):
+ * ```cove
+ * import std::error;
+ * import std::fs;
+ * import std::io;
+ * import std::os;
+ *
+ * io::Fd program, os::Error e = fs::open("/bin/ls", io::READ);
+ *
+ * if (!e.failed()) {
+ *     os::Str args[] = { "ls", "-l" };
+ *     e = os::exec(program, args);    // this process is ls from here
+ * }
+ *
+ * io::stderr.printf("cannot run ls: %s\n", error::message(e));    // reached only on failure
+ * os::exit(127);
+ * ```
  */
 Error exec(io::Fd program, Slice<const Str> args, const Allocator *alloc = nullptr) {
     if (args.len == 0) {

@@ -42,13 +42,37 @@ Where a started program's descriptors 0, 1 and 2 come from. The zero value, `{}`
 child gets them in the order input, output, errors, as a shell's redirections act: after [`output`](#Redirects.output), an [`errors`](#Redirects.errors) of
 `io::Fd::from_raw(1)` sends errors where output goes, as `>log 2>&1` does. The descriptors are borrowed.
 
+Example:
+
+```cove
+import std::fs;
+import std::io;
+import std::libc::assert;
+import std::os;
+
+io::Fd log, os::Error e = fs::open("out.log", io::WRITE);
+assert(!e.failed());
+
+os::Redirects to = { .output = log, .errors = io::Fd::from_raw(1) };    // >out.log 2>&1
+os::Str args[] = { "sh", "-c", "echo built; echo warned >&2" };
+os::Status status, os::Error ran = os::run(args, &to);
+os::Error closed = log.close();
+assert(!ran.failed() && status.success() && !closed.failed());
+
+os::String text, os::Error read = fs::read_file("out.log");
+defer text.free();
+os::Error removed = fs::remove("out.log");
+assert(!read.failed() && !removed.failed());
+assert(text == "built\nwarned\n");
+```
+
 Fields:
 
 - [`io::Fd input`](#Redirects.input): the child's descriptor 0; `{}` keeps this process's
 - [`io::Fd output`](#Redirects.output): the child's descriptor 1; `{}` keeps this process's
 - [`io::Fd errors`](#Redirects.errors): the child's descriptor 2; `{}` keeps this process's
 
-[lib/std/os.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L61)
+[lib/std/os.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L84)
 
 ### <a id="Redirects.input"></a>`Redirects.input`
 
@@ -58,7 +82,7 @@ io::Fd input
 
 the child's descriptor 0; `{}` keeps this process's
 
-[lib/std/os.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L62)
+[lib/std/os.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L85)
 
 ### <a id="Redirects.output"></a>`Redirects.output`
 
@@ -68,7 +92,7 @@ io::Fd output
 
 the child's descriptor 1; `{}` keeps this process's
 
-[lib/std/os.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L63)
+[lib/std/os.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L86)
 
 ### <a id="Redirects.errors"></a>`Redirects.errors`
 
@@ -78,7 +102,7 @@ io::Fd errors
 
 the child's descriptor 2; `{}` keeps this process's
 
-[lib/std/os.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L64)
+[lib/std/os.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L87)
 
 ## <a id="Status"></a>`Status`
 
@@ -89,13 +113,33 @@ struct Status
 How a child ended, as a wait reports it: it exited with a code or was killed by a signal. The zero value, `{}`, is
 an exit with 0.
 
+Example:
+
+```cove
+import std::io;
+import std::libc::assert;
+import std::os;
+
+os::Str args[] = { "sh", "-c", "exit 3" };
+os::Status status, os::Error e = os::run(args);
+assert(!e.failed());
+
+if (status.signal() != 0) {
+    io::stderr.write_line(os::signal_text(status.signal()));
+} else if (!status.success()) {
+    io::stderr.printf("tool failed with exit code %d\n", status.code());
+}
+
+assert(status.signal() == 0 && status.code() == 3);
+```
+
 Impls: [`impl Status`](#impl-Status).
 
-[lib/std/os.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L71)
+[lib/std/os.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L113)
 
 ## <a id="impl-Status"></a>`impl Status`
 
-[lib/std/os.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L75)
+[lib/std/os.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L117)
 
 ### <a id="Status.success"></a>`Status::success`
 
@@ -112,7 +156,24 @@ Returns:
 Cost:  
 A few instructions.
 
-[lib/std/os.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L85)
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str found[] = { "sh", "-c", "echo apple | grep -q apple" };
+os::Status status, os::Error e = os::run(found);
+assert(!e.failed());         // the shell ran
+assert(status.success());    // and grep found the word
+
+os::Str missing[] = { "sh", "-c", "echo apple | grep -q pear" };
+status, e = os::run(missing);
+assert(!e.failed());
+assert(!status.success());
+```
+
+[lib/std/os.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L143)
 
 ### <a id="Status.code"></a>`Status::code`
 
@@ -130,7 +191,24 @@ Returns:
 Cost:  
 A few instructions.
 
-[lib/std/os.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L99)
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str exits[] = { "sh", "-c", "exit 3" };
+os::Status status, os::Error e = os::run(exits);
+assert(!e.failed());
+assert(status.code() == 3);
+
+os::Str killed[] = { "sh", "-c", "kill -KILL $$" };
+status, e = os::run(killed);
+assert(!e.failed());
+assert(status.code() == 128 + os::SIGKILL);    // 137, as a shell's $? says
+```
+
+[lib/std/os.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L173)
 
 ### <a id="Status.signal"></a>`Status::signal`
 
@@ -147,7 +225,24 @@ Returns:
 Cost:  
 A few instructions.
 
-[lib/std/os.cove:112](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L112)
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str killed[] = { "sh", "-c", "kill -TERM $$" };
+os::Status status, os::Error e = os::run(killed);
+assert(!e.failed());
+assert(status.signal() == os::SIGTERM);
+
+os::Str exits[] = { "sh", "-c", "exit 143" };    // the same code() as the killed one
+status, e = os::run(exits);
+assert(!e.failed());
+assert(status.signal() == 0);
+```
+
+[lib/std/os.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L202)
 
 ## <a id="Child"></a>`Child`
 
@@ -163,13 +258,32 @@ false frees nothing. Once a wait has reported the end, set the `Child` to `{}`, 
 the one [`spawn`](#spawn) or [`fork`](#fork) gave when [`wait_any`](#wait_any) or [`try_wait_any`](#try_wait_any) returned it: a later wait or signal through the old
 id could reach that other process.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str args[] = { "sleep", "60" };
+os::Child child, os::Error e = os::spawn(args);
+assert(!e.failed());
+
+e = child.send_signal(os::SIGTERM);
+assert(!e.failed());
+
+os::Status status, os::Error e2 = child.wait();    // every child is waited for once
+child = (os::Child){};                             // its process id may now be another's
+assert(!e2.failed());
+assert(status.signal() == os::SIGTERM);
+```
+
 Impls: [`impl Child`](#impl-Child).
 
-[lib/std/os.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L126)
+[lib/std/os.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L234)
 
 ## <a id="impl-Child"></a>`impl Child`
 
-[lib/std/os.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L161)
+[lib/std/os.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L269)
 
 ### <a id="Child.id"></a>`Child::id`
 
@@ -186,7 +300,22 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/os.cove:171](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L171)
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str args[] = { "sh", "-c", "exit 0" };
+os::Child child, os::Error e = os::spawn(args);
+assert(!e.failed() && child.id() > 0);
+
+os::Child ended, _, os::Error waited = os::wait_any();
+assert(!waited.failed());
+assert(ended.id() == child.id());    // which of its children this was
+```
+
+[lib/std/os.cove:293](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L293)
 
 ### <a id="Child.wait"></a>`Child::wait`
 
@@ -205,7 +334,24 @@ later child has its id; else errno's [`Error`](error.md#Error) when `waitpid` fa
 Cost:  
 A `waitpid`, whose cost the kernel decides; it blocks until the child ends.
 
-[lib/std/os.cove:186](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L186)
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str args[] = { "sh", "-c", "exit 4" };
+os::Child child, os::Error e = os::spawn(args);
+assert(!e.failed());
+
+// Other work goes here, while the child runs.
+os::Status status, os::Error waited = child.wait();
+child = (os::Child){};
+assert(!waited.failed());
+assert(status.code() == 4);
+```
+
+[lib/std/os.cove:324](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L324)
 
 ### <a id="Child.try_wait"></a>`Child::try_wait`
 
@@ -226,7 +372,26 @@ later child has its id; else errno's [`Error`](error.md#Error) when `waitpid` fa
 Cost:  
 A `waitpid`, whose cost the kernel decides.
 
-[lib/std/os.cove:209](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L209)
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str args[] = { "sleep", "60" };
+os::Child child, os::Error e = os::spawn(args);
+assert(!e.failed());
+
+_, bool ended, os::Error tried = child.try_wait();
+assert(!tried.failed());
+assert(!ended);    // still asleep, and still to be waited for
+
+e = child.send_signal(os::SIGKILL);
+_, os::Error waited = child.wait();
+assert(!e.failed() && !waited.failed());
+```
+
+[lib/std/os.cove:365](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L365)
 
 ### <a id="Child.send_signal"></a>`Child::send_signal`
 
@@ -249,7 +414,25 @@ ended takes the signal with no effect until a wait reports its end; after that t
 Cost:  
 A `kill` system call, whose cost the kernel decides.
 
-[lib/std/os.cove:233](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L233)
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str args[] = { "sleep", "60" };
+os::Child child, os::Error e = os::spawn(args);
+assert(!e.failed());
+
+e = child.send_signal(os::SIGTERM);    // asks it to end; SIGKILL makes it
+assert(!e.failed());
+
+os::Status status, os::Error waited = child.wait();
+assert(!waited.failed());
+assert(status.signal() == os::SIGTERM);
+```
+
+[lib/std/os.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L406)
 
 ## <a id="wait_any"></a>`wait_any`
 
@@ -270,7 +453,32 @@ or success.
 Cost:  
 A `waitpid`, whose cost the kernel decides; it blocks until a child ends.
 
-[lib/std/os.cove:255](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L255)
+Example:
+
+```cove
+import std::error;
+import std::libc::assert;
+import std::libc::errno;
+import std::os;
+
+for (int i = 0; i < 3; i++) {
+    os::Str args[] = { "sh", "-c", "exit 0" };
+    _, os::Error e = os::spawn(args);
+    assert(!e.failed());
+}
+
+int ended = 0;
+_, os::Status status, os::Error e = os::wait_any();
+
+while (!e.failed()) {    // each call reports one, in no fixed order
+    ended += status.success() ? 1 : 0;
+    _, status, e = os::wait_any();
+}
+
+assert(e.is(ECHILD, error::ERRNO) && ended == 3);    // no child is left
+```
+
+[lib/std/os.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L452)
 
 ## <a id="try_wait_any"></a>`try_wait_any`
 
@@ -292,7 +500,27 @@ or success.
 Cost:  
 A `waitpid`, whose cost the kernel decides.
 
-[lib/std/os.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L275)
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str args[] = { "sleep", "60" };
+os::Child child, os::Error e = os::spawn(args);
+assert(!e.failed());
+
+_, _, bool ended, os::Error tried = os::try_wait_any();    // returns at once
+assert(!tried.failed());
+assert(!ended);
+
+e = child.send_signal(os::SIGKILL);
+os::Child first, _, os::Error waited = os::wait_any();
+assert(!e.failed() && !waited.failed());
+assert(first.id() == child.id());
+```
+
+[lib/std/os.cove:491](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L491)
 
 ## <a id="env"></a>`env`
 
@@ -314,9 +542,25 @@ Returns:
 Cost:  
 A walk of the environment with a `strncmp` per entry, and a `strlen` of the value found.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Error e = os::set_env("EDITOR", "");
+assert(!e.failed());
+
+os::Str editor, bool set = os::env("EDITOR");
+assert(set && editor == "");    // set, but empty
+
+_, bool other_set = os::env("NOT_SET_ANYWHERE");
+assert(!other_set);
+```
+
 Not safe while another thread changes the environment, as in C.
 
-[lib/std/os.cove:294](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L294)
+[lib/std/os.cove:525](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L525)
 
 ## <a id="cpu_count"></a>`cpu_count`
 
@@ -334,7 +578,20 @@ Returns:
 Cost:  
 A `sysconf`, which reads `/sys/devices/system/cpu/online`; the C library and the kernel decide its cost.
 
-[lib/std/os.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L320)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::os;
+
+const size_t rows = 1000;
+size_t workers = os::cpu_count();
+size_t rows_each = (rows + workers - 1) / workers;    // rounded up, so that no row is left over
+assert(rows_each * workers >= rows);
+```
+
+[lib/std/os.cove:563](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L563)
 
 ## <a id="signal_text"></a>`signal_text`
 
@@ -355,7 +612,20 @@ Returns:
 Cost:  
 A `strsignal`, whose cost the C library decides, and a `strlen`.
 
-[lib/std/os.cove:338](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L338)
+Example:
+
+```cove
+import std::io;
+import std::libc::assert;
+import std::os;
+
+os::Str text = os::signal_text(os::SIGKILL);
+
+assert(text == "Killed");
+io::stdout.write_line(text);    // before the next signal_text, which may reuse the text's memory
+```
+
+[lib/std/os.cove:593](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L593)
 
 ## <a id="set_env"></a>`set_env`
 
@@ -380,10 +650,27 @@ On failure the variable keeps its value.
 Cost:  
 One allocation of the texts, and `setenv`, whose cost the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Error e = os::set_env("BUILD_MODE", "debug");
+assert(!e.failed());
+e = os::set_env("BUILD_MODE", "release");    // replaces the value
+assert(!e.failed());
+
+os::Str args[] = { "sh", "-c", "[ \"$BUILD_MODE\" = release ]" };
+os::Status status, os::Error e2 = os::run(args);    // children started from now on see it
+assert(!e2.failed());
+assert(status.success());
+```
+
 A view from [`env`](#env) is valid until the environment changes. Not safe while another thread reads or changes the
 environment, as in C.
 
-[lib/std/os.cove:417](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L417)
+[lib/std/os.cove:688](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L688)
 
 ## <a id="unset_env"></a>`unset_env`
 
@@ -406,9 +693,27 @@ allocated, else errno's [`Error`](error.md#Error) when `unsetenv` fails, `EINVAL
 Cost:  
 One allocation of the name, and `unsetenv`, whose cost the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Error e = os::set_env("API_TOKEN", "s3cret");
+assert(!e.failed());
+
+e = os::unset_env("API_TOKEN");    // so that no child gets it
+assert(!e.failed());
+_, bool set = os::env("API_TOKEN");
+assert(!set);
+
+e = os::unset_env("API_TOKEN");    // not set any more, which is no failure
+assert(!e.failed());
+```
+
 Not safe while another thread reads or changes the environment, as in C.
 
-[lib/std/os.cove:447](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L447)
+[lib/std/os.cove:735](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L735)
 
 ## <a id="find_program"></a>`find_program`
 
@@ -439,7 +744,24 @@ Cost:
 The search: a walk of the environment for `PATH`, and a `stat` and an `access` system call per candidate, whose
 costs the kernel decides. Then one allocation, for a path past 22 bytes.
 
-[lib/std/os.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L596)
+Example:
+
+```cove
+import std::error;
+import std::libc::assert;
+import std::libc::errno;
+import std::os;
+
+os::String shell, os::Error e = os::find_program("sh");    // /usr/bin/sh on many systems
+defer shell.free();
+assert(!e.failed());
+assert(shell.as_str().ends_with("/sh"));
+
+_, os::Error missing = os::find_program("no-such-program");
+assert(missing.is(ENOENT, error::ERRNO));
+```
+
+[lib/std/os.cove:900](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L900)
 
 ## <a id="spawn"></a>`spawn`
 
@@ -475,12 +797,27 @@ The search of a name without a `/`, a `stat` and an `access` system call per can
 arguments' bytes; an `fflush` of C's streams; the file actions; `posix_spawn`, whose cost does not grow with this
 process's memory. The C library and the kernel decide the cost of each call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+
+os::Str args[] = { "sh", "-c", "exit $(($1 + $2))", "add", "2", "3" };    // one Str per argument
+os::Child child, os::Error e = os::spawn(args);
+assert(!e.failed());
+
+os::Status status, os::Error waited = child.wait();
+assert(!waited.failed());
+assert(status.code() == 5);
+```
+
 Under QEMU's user mode, `posix_spawn` returns success for an `execve` that fails, and the child exits with 127. So
 there a file named with a `/` that is missing or cannot be run, or a failure inside `execve` itself, such as a
 missing dynamic loader, reads as an exit with 127; the search of a name without a `/` still reports `ENOENT` and
 `EACCES`.
 
-[lib/std/os.cove:667](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L667)
+[lib/std/os.cove:985](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L985)
 
 ## <a id="run"></a>`run`
 
@@ -505,7 +842,25 @@ Returns:
 Cost:  
 [`spawn`](#spawn)'s, and a `waitpid`, whose cost the kernel decides; it blocks until the program ends.
 
-[lib/std/os.cove:720](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L720)
+Example:
+
+```cove
+import std::error;
+import std::libc::assert;
+import std::libc::errno;
+import std::os;
+
+os::Str args[] = { "expr", "2", "+", "3" };    // prints 5 to this process's output
+os::Status status, os::Error e = os::run(args);
+assert(!e.failed());
+assert(status.success());
+
+os::Str missing[] = { "no-such-program" };
+_, e = os::run(missing);
+assert(e.is(ENOENT, error::ERRNO));    // it never started, so there is no status
+```
+
+[lib/std/os.cove:1055](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1055)
 
 ## <a id="fork"></a>`fork`
 
@@ -525,7 +880,29 @@ Cost:
 An `fflush` and a `fork`, which copies this process's page tables: about 8 ms with 512 MiB in use. The C library
 and the kernel decide their cost.
 
-[lib/std/os.cove:742](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L742)
+Example:
+
+```cove
+import std::libc::assert;
+import std::os;
+import std::posix::unistd;
+
+int answer = 1;
+os::Child child, os::Error e = os::fork();
+assert(!e.failed());
+
+if (child.id() == 0) {    // the new process, with its own copy of answer
+    answer = 42;
+    unistd::_exit(answer);
+}
+
+os::Status status, os::Error waited = child.wait();
+assert(!waited.failed());
+assert(status.code() == 42);
+assert(answer == 1);
+```
+
+[lib/std/os.cove:1098](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1098)
 
 ## <a id="exec"></a>`exec`
 
@@ -554,4 +931,23 @@ Cost:
 One allocation of the arguments, an `fflush`, and `fexecve`; after a failure an `fcntl`, and for a program started
 through an interpreter two more and a second `fexecve`. The C library and the kernel decide the cost of each call.
 
-[lib/std/os.cove:769](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L769)
+Example (not run):
+
+```cove
+import std::error;
+import std::fs;
+import std::io;
+import std::os;
+
+io::Fd program, os::Error e = fs::open("/bin/ls", io::READ);
+
+if (!e.failed()) {
+    os::Str args[] = { "ls", "-l" };
+    e = os::exec(program, args);    // this process is ls from here
+}
+
+io::stderr.printf("cannot run ls: %s\n", error::message(e));    // reached only on failure
+os::exit(127);
+```
+
+[lib/std/os.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1143)

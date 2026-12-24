@@ -79,9 +79,29 @@ left to wait for, or `EINTR` when a signal interrupted the wait.
 Cost:  
 One system call, `wait4`, which waits for a child to end.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::unistd;
+import std::posix::wait;
+
+pid_t child = unistd::fork();
+assert(child >= 0);
+
+if (child == 0) {
+    unistd::_exit(3);
+}
+
+int status = 0;
+pid_t ended = wait::wait(&status);    // any child; here there is one
+assert(ended == child);
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+```
+
 See: POSIX `wait`.
 
-[lib/std/posix/wait.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L65)
+[lib/std/posix/wait.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L84)
 
 ## <a id="waitid"></a>`waitid`
 
@@ -111,9 +131,33 @@ with `errno` set.
 Cost:  
 One system call, `waitid`, which waits for a change unless `WNOHANG` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::unistd;
+import std::posix::wait;
+
+pid_t child = unistd::fork();
+assert(child >= 0);
+
+if (child == 0) {
+    unistd::_exit(3);
+}
+
+siginfo_t info = {};
+int looked = wait::waitid(P_PID, (id_t)child, &info, WEXITED | WNOWAIT);    // reports the end, but leaves the child
+assert(looked == 0);
+assert(info.si_pid == child && info.si_code == CLD_EXITED && info.si_status == 3);
+
+pid_t ended = wait::waitpid(child, nullptr, 0);    // so it can still be waited for
+assert(ended == child);
+```
+
 See: POSIX `waitid`.
 
-[lib/std/posix/wait.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L90)
+[lib/std/posix/wait.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L132)
 
 ## <a id="waitpid"></a>`waitpid`
 
@@ -139,9 +183,35 @@ report; -1 on failure, with `errno` set, as `ECHILD` when no such child exists.
 Cost:  
 One system call, `wait4`, which waits for a child unless `WNOHANG` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::unistd;
+import std::posix::wait;
+
+pid_t child = unistd::fork();
+assert(child >= 0);
+
+if (child == 0) {
+    unistd::pause();    // until a signal ends it
+    unistd::_exit(0);
+}
+
+int status = 0;
+pid_t ended = wait::waitpid(child, &status, WNOHANG);
+assert(ended == 0);    // still running
+
+int sent = signal::kill(child, SIGKILL);
+ended = wait::waitpid(child, &status, 0);    // waits for the end
+assert(sent == 0 && ended == child);
+assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+```
+
 See: POSIX `waitpid`.
 
-[lib/std/posix/wait.cove:111](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L111)
+[lib/std/posix/wait.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L178)
 
 ## <a id="WIFEXITED-WEXITSTATUS-WIFSIGNALED-WTERMSIG-WCOREDUMP-WIFSTOPPED-WSTOPSIG-WIFCONTINUED"></a>`WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WCOREDUMP, WIFSTOPPED, WSTOPSIG, WIFCONTINUED`
 
@@ -179,9 +249,26 @@ Returns:
 Cost:  
 No call: a few operations, which the C compiler inlines.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::posix::signal;
+import std::posix::wait;
+
+int status = stdlib::system("exit 3");
+assert(status != 3);    // the code is packed with how the command ended
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+
+status = stdlib::system("kill -TERM $$");
+assert(!WIFEXITED(status));
+assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+```
+
 See: POSIX `<sys/wait.h>`.
 
-[lib/std/posix/wait.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L144)
+[lib/std/posix/wait.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L227)
 
 ## <a id="wait3"></a>`wait3`
 
@@ -205,9 +292,31 @@ Returns:
 Cost:  
 One system call, `wait4`, which waits for a child unless `WNOHANG` is given.
 
+Example:
+
+```cove
+import c "sys/resource.h";
+import std::libc::assert;
+import std::libc::io;
+import std::posix::unistd;
+import std::posix::wait;
+
+pid_t child = unistd::fork();
+assert(child >= 0);
+
+if (child == 0) {
+    unistd::_exit(0);
+}
+
+struct rusage used = {};
+pid_t ended = wait::wait3(nullptr, 0, &used);    // any child, as wait does
+assert(ended == child);
+printf("%ld s of processor time in the child's own code\n", (long)used.ru_utime.tv_sec);
+```
+
 See: Linux `wait3(2)`.
 
-[lib/std/posix/wait.cove:163](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L163)
+[lib/std/posix/wait.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L267)
 
 ## <a id="wait4"></a>`wait4`
 
@@ -232,9 +341,31 @@ Returns:
 Cost:  
 One system call, `wait4`, which waits for a child unless `WNOHANG` is given.
 
+Example:
+
+```cove
+import c "sys/resource.h";
+import std::libc::assert;
+import std::libc::io;
+import std::posix::unistd;
+import std::posix::wait;
+
+pid_t child = unistd::fork();
+assert(child >= 0);
+
+if (child == 0) {
+    unistd::_exit(0);
+}
+
+struct rusage used = {};
+pid_t ended = wait::wait4(child, nullptr, 0, &used);    // this child, not any
+assert(ended == child);
+printf("the child used %ld KiB of memory at most\n", used.ru_maxrss);
+```
+
 See: Linux `wait4(2)`.
 
-[lib/std/posix/wait.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L183)
+[lib/std/posix/wait.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L308)
 
 ## <a id="W_EXITCODE-W_STOPCODE"></a>`W_EXITCODE, W_STOPCODE`
 
@@ -261,9 +392,26 @@ Returns:
 Cost:  
 No call: a few operations, which the C compiler inlines.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::wait;
+
+int exited = W_EXITCODE(3, 0);    // a status to test code with, with no child to wait for
+assert(WIFEXITED(exited) && WEXITSTATUS(exited) == 3);
+
+int killed = W_EXITCODE(0, SIGKILL);
+assert(WIFSIGNALED(killed) && WTERMSIG(killed) == SIGKILL);
+
+int stopped = W_STOPCODE(SIGSTOP);
+assert(WIFSTOPPED(stopped) && WSTOPSIG(stopped) == SIGSTOP);
+```
+
 See: glibc's `sys/wait.h`.
 
-[lib/std/posix/wait.cove:205](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L205)
+[lib/std/posix/wait.cove:346](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L346)
 
 ## <a id="P_ALL-P_PID-P_PGID"></a>`P_ALL, P_PID, P_PGID`
 
@@ -281,7 +429,7 @@ The values of `waitid`'s `idtype`, which say what its `id` names.
 
 See: POSIX `<sys/wait.h>`.
 
-[lib/std/posix/wait.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L218)
+[lib/std/posix/wait.cove:359](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L359)
 
 ## <a id="WNOHANG-WUNTRACED-WCONTINUED-WEXITED-WSTOPPED-WNOWAIT"></a>`WNOHANG, WUNTRACED, WCONTINUED, WEXITED, WSTOPPED, WNOWAIT`
 
@@ -305,7 +453,7 @@ The flags of `waitpid` and `waitid`. Join them with `|`.
 
 See: POSIX `<sys/wait.h>`.
 
-[lib/std/posix/wait.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L237)
+[lib/std/posix/wait.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L378)
 
 ## <a id="P_PIDFD"></a>`P_PIDFD`
 
@@ -318,7 +466,7 @@ waits for the child it names.
 
 See: Linux `waitid(2)`.
 
-[lib/std/posix/wait.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L245)
+[lib/std/posix/wait.cove:386](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L386)
 
 ## <a id="WAIT_ANY-WAIT_MYPGRP"></a>`WAIT_ANY, WAIT_MYPGRP`
 
@@ -334,7 +482,7 @@ Names for two values of `waitpid`'s and `wait4`'s `pid`.
 
 See: glibc's `sys/wait.h`.
 
-[lib/std/posix/wait.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L256)
+[lib/std/posix/wait.cove:397](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L397)
 
 ## <a id="WCOREFLAG"></a>`WCOREFLAG`
 
@@ -347,4 +495,4 @@ ended.
 
 See: glibc's `sys/wait.h`.
 
-[lib/std/posix/wait.cove:264](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L264)
+[lib/std/posix/wait.cove:405](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L405)

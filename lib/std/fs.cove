@@ -69,6 +69,18 @@ static constexpr size_t PROBE_SIZE = 32;    // read_file's read past an exact re
 /**
  * The kind of a file, as `metadata` and a `Dir` entry report it. The values are `dirent.h`'s `DT_` constants, so an
  * entry's kind is `readdir`'s as it is.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Metadata info, fs::Error e = fs::metadata("/dev/null");
+ * assert(!e.failed());
+ *
+ * fs::Kind kind = info.kind;
+ * assert(kind == fs::CHAR_DEVICE && kind != fs::REGULAR);
+ * ```
  */
 enum Kind {
     FIFO = DT_FIFO,           // a named pipe
@@ -83,6 +95,23 @@ enum Kind {
 /**
  * A file's metadata, as `metadata` reads it. The zero value, `{}`, is what a failed call gives. The device and the
  * inode together name one file, whatever path reaches it.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Error e = fs::write_file("notes.txt", "Buy milk\n");
+ * assert(!e.failed());
+ *
+ * fs::Metadata info, fs::Error found = fs::metadata("notes.txt");
+ * assert(!found.failed());
+ * assert(info.kind == fs::REGULAR);
+ * assert(info.size == 9);
+ *
+ * e = fs::remove("notes.txt");
+ * assert(!e.failed());
+ * ```
  */
 struct Metadata {
     uint64_t size;      // the size in bytes
@@ -104,6 +133,26 @@ impl Metadata {
      *
      * Cost:
      * Two compares.
+     *
+     * Example:
+     * ```cove
+     * import std::fs;
+     * import std::libc::assert;
+     * import std::posix::unistd;
+     *
+     * fs::Error made = fs::write_file("june.log", "started\n");
+     * int linked = unistd::symlink("june.log", "current.log");
+     * assert(!made.failed() && linked == 0);
+     *
+     * fs::Metadata june, fs::Error e = fs::metadata("june.log");
+     * fs::Metadata current, fs::Error e2 = fs::metadata("current.log");    // follows the link
+     * assert(!e.failed() && !e2.failed());
+     * assert(june.is_same_file(&current));
+     *
+     * fs::Error unlinked = fs::remove("current.log");
+     * fs::Error removed = fs::remove("june.log");
+     * assert(!unlinked.failed() && !removed.failed());
+     * ```
      */
     inline bool is_same_file(const Metadata *other) const {
         return self.device == other.device && self.inode == other.inode;
@@ -156,6 +205,20 @@ static (Metadata, Error) metadata_at(int dir, const char *name, int flags) {
  * Cost:
  * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `fstatat` system call, whose cost the
  * kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::fs;
+ * import std::libc::assert;
+ * import std::libc::errno;
+ *
+ * fs::Metadata here, fs::Error e = fs::metadata(".");
+ * assert(!e.failed() && here.kind == fs::DIRECTORY);
+ *
+ * _, fs::Error missing = fs::metadata("no-such-file");    // how to ask whether a path exists
+ * assert(missing.is(ENOENT, error::ERRNO));
+ * ```
  */
 (Metadata, Error) metadata(Str path) {
     io::PathBuffer name;
@@ -168,7 +231,31 @@ static (Metadata, Error) metadata_at(int dir, const char *name, int flags) {
     return metadata_at(AT_FDCWD, c_name, 0);
 }
 
-/** One entry of a directory, as `Dir::next` writes it. */
+/**
+ * One entry of a directory, as `Dir::next` writes it.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Error made = fs::create_dir_all("album/june");
+ * assert(!made.failed());
+ *
+ * fs::Dir walk, fs::Error e = fs::open_dir("album");
+ * assert(!e.failed());
+ * fs::Entry entry = {};
+ *
+ * while (walk.next(&entry)) {
+ *     assert(entry.name == "june");    // not album/june; copy the name to keep it
+ *     assert(entry.kind == fs::DIRECTORY);
+ * }
+ *
+ * e = walk.close();
+ * fs::Error removed = fs::remove_all("album");
+ * assert(!e.failed() && !removed.failed());
+ * ```
+ */
 struct Entry {
     Str name;     // the entry's name, valid until the walk's next step or `close`; a null byte follows it
     Kind kind;    // its kind; a symbolic link is `SYMLINK`, not followed
@@ -178,6 +265,26 @@ struct Entry {
  * A walk over one directory's entries, from `open_dir`, in the order the system lists them, `.` and `..` left out.
  * It is its own walk: `next` writes each entry. A failure ends the walk and stays until `close`, which returns it, so
  * one check after the loop covers the whole walk. Its owner calls `close` once.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * size_t directories = 0;
+ * fs::Dir walk, fs::Error e = fs::open_dir("/");
+ * assert(!e.failed());
+ * fs::Entry entry = {};
+ *
+ * while (walk.next(&entry)) {
+ *     directories += entry.kind == fs::DIRECTORY ? 1 : 0;
+ * }
+ *
+ * e = walk.close();    // reports a failure of the walk too
+ * assert(!e.failed());
+ * assert(directories > 0);
+ * ```
  */
 struct Dir {
     DIR *_dir;       // the C library's directory stream, open until `close`
@@ -199,6 +306,31 @@ impl Dir {
      * Cost:
      * One `readdir` per entry, which reads many entries per `getdents64` system call, and one `fstatat` more for an
      * entry whose kind `readdir` leaves unknown; the C library and the kernel decide their cost.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::fs;
+     * import std::libc::assert;
+     *
+     * fs::Error made = fs::create_dir_all("queue/one");
+     * fs::Error made_too = fs::create_dir("queue/two");
+     * assert(!made.failed() && !made_too.failed());
+     *
+     * fs::Dir walk, fs::Error e = fs::open_dir("queue");
+     * assert(!e.failed());
+     * fs::Entry entry = {};
+     * size_t count = 0;
+     *
+     * while (walk.next(&entry)) {    // one and two, in either order; never . or ..
+     *     count++;
+     * }
+     *
+     * assert(count == 2);
+     * e = walk.close();
+     * fs::Error removed = fs::remove_all("queue");
+     * assert(!e.failed() && !removed.failed());
+     * ```
      */
     bool next(Entry *out) {
         while (!self._error.failed()) {
@@ -248,6 +380,25 @@ impl Dir {
      *
      * Cost:
      * C's `closedir`, whose cost the C library and the kernel decide.
+     *
+     * Example:
+     * ```cove
+     * import std::fs;
+     * import std::libc::assert;
+     *
+     * fs::Dir walk, fs::Error e = fs::open_dir("/dev");
+     * assert(!e.failed());
+     * fs::Entry entry = {};
+     * bool has_null = false;
+     *
+     * while (!has_null && walk.next(&entry)) {
+     *     has_null = entry.name == "null";
+     * }
+     *
+     * e = walk.close();    // needed after an early stop too, and the walk's one check for failure
+     * assert(!e.failed());
+     * assert(has_null);
+     * ```
      */
     Error close() const {
         int closed = dirent::closedir(self._dir);
@@ -274,6 +425,22 @@ impl Dir {
  * Cost:
  * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `opendir`, whose cost the C library and
  * the kernel decide.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::fs;
+ * import std::libc::assert;
+ * import std::libc::errno;
+ *
+ * fs::Dir root, fs::Error e = fs::open_dir("/");
+ * assert(!e.failed());
+ * e = root.close();
+ * assert(!e.failed());
+ *
+ * _, fs::Error not_dir = fs::open_dir("/dev/null");
+ * assert(not_dir.is(ENOTDIR, error::ERRNO));
+ * ```
  */
 (Dir, Error) open_dir(Str path) {
     io::PathBuffer name;
@@ -303,6 +470,27 @@ impl Dir {
  * Cost:
  * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `open` system call, whose cost the
  * kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::io;
+ * import std::libc::assert;
+ *
+ * for (int day = 1; day <= 2; day++) {
+ *     io::Fd log, fs::Error e = fs::open("visits.log", io::APPEND);    // makes the file the first time
+ *     assert(!e.failed());
+ *
+ *     fs::Error written = log.write_bytes("visit\n", 6);
+ *     fs::Error closed = log.close();
+ *     assert(!written.failed() && !closed.failed());
+ * }
+ *
+ * fs::Metadata info, fs::Error e = fs::metadata("visits.log");
+ * fs::Error removed = fs::remove("visits.log");
+ * assert(!e.failed() && !removed.failed());
+ * assert(info.size == 12);
+ * ```
  */
 (io::Fd, Error) open(Str path, io::Mode mode) {
     static const int flags[] = {
@@ -399,6 +587,23 @@ static Error read_rest(io::Fd fd, String *text) {
  * Cost:
  * What `open` costs, one `fstat`, two `read` system calls and one `close` for a regular file, with one exact
  * allocation past 22 bytes; the kernel decides the system calls' cost.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Error e = fs::write_file("motd.txt", "Welcome aboard\n");
+ * assert(!e.failed());
+ *
+ * fs::String text, fs::Error read = fs::read_file("motd.txt");
+ * defer text.free();
+ * assert(!read.failed());
+ * assert(text == "Welcome aboard\n");
+ *
+ * e = fs::remove("motd.txt");
+ * assert(!e.failed());
+ * ```
  */
 (String, Error) read_file(Str path, const Allocator *alloc = nullptr) {
     String text = String::make(alloc);
@@ -430,6 +635,24 @@ static Error read_rest(io::Fd fd, String *text) {
  *
  * Cost:
  * What `open` costs, one `write` system call per short write and one `close`, whose cost the kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Error e = fs::write_file("count.txt", "one hundred");
+ * assert(!e.failed());
+ * e = fs::write_file("count.txt", "two");    // replaces everything the file held
+ * assert(!e.failed());
+ *
+ * fs::Metadata info, fs::Error found = fs::metadata("count.txt");
+ * assert(!found.failed());
+ * assert(info.size == 3);
+ *
+ * e = fs::remove("count.txt");
+ * assert(!e.failed());
+ * ```
  */
 Error write_file(Str path, Str bytes) {
     io::Fd fd, Error e = open(path, io::WRITE);
@@ -456,6 +679,23 @@ Error write_file(Str path, Str bytes) {
  * Cost:
  * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `mkdir` system call, whose cost the
  * kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::fs;
+ * import std::libc::assert;
+ * import std::libc::errno;
+ *
+ * fs::Error e = fs::create_dir("cache");
+ * assert(!e.failed());
+ *
+ * fs::Error again = fs::create_dir("cache");
+ * assert(again.is(EEXIST, error::ERRNO));
+ *
+ * e = fs::remove("cache");
+ * assert(!e.failed());
+ * ```
  */
 Error create_dir(Str path) {
     io::PathBuffer name;
@@ -543,6 +783,20 @@ static size_t parent_end(const char *bytes, size_t end) {
  * Cost:
  * O(n) in `path`'s bytes, for `to_c_path` and the walk; then one `mkdir` system call when the parent exists, and two
  * per missing part more; one `fstatat` for a part that exists. The kernel decides their cost.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Error e = fs::create_dir_all("site/images/icons");    // makes site and images too
+ * assert(!e.failed());
+ * e = fs::create_dir_all("site/images");    // already there, which is no failure
+ * assert(!e.failed());
+ *
+ * e = fs::remove_all("site");
+ * assert(!e.failed());
+ * ```
  */
 Error create_dir_all(Str path) {
     io::PathBuffer name;
@@ -661,6 +915,26 @@ static Error remove_at(int dir, const char *name, Kind kind, bool dir_only) {
  * O(n) in `path`'s bytes, for `to_c_path`; one `fstatat`; then per directory an `openat`, the C library's
  * `fdopendir` with its `fstat` and two `fcntl` calls, its `readdir`s, `closedir` and an `unlinkat`, and per other
  * entry one `unlinkat`. The C library and the kernel decide their cost.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::fs;
+ * import std::libc::assert;
+ * import std::libc::errno;
+ *
+ * fs::Error made = fs::create_dir_all("build/objects");
+ * fs::Error written = fs::write_file("build/objects/main.o", "");
+ * assert(!made.failed() && !written.failed());
+ *
+ * fs::Error e = fs::remove_all("build");    // the whole tree
+ * assert(!e.failed());
+ * _, fs::Error gone = fs::metadata("build");
+ * assert(gone.is(ENOENT, error::ERRNO));
+ *
+ * e = fs::remove_all("build");    // nothing to remove is no failure
+ * assert(!e.failed());
+ * ```
  */
 Error remove_all(Str path) {
     Str last = path::file_name(path);
@@ -711,6 +985,20 @@ Error remove_all(Str path) {
  *
  * Cost:
  * One `getcwd` system call, whose cost the kernel decides, then a `strlen`, and one exact allocation past 22 bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Error e = fs::set_current_dir("/dev/..");
+ * assert(!e.failed());
+ *
+ * fs::String here, fs::Error found = fs::current_dir();
+ * defer here.free();
+ * assert(!found.failed());
+ * assert(here == "/");    // resolved by the system
+ * ```
  */
 (String, Error) current_dir(const Allocator *alloc = nullptr) {
     char buffer[io::PATH_BUFFER_SIZE];
@@ -734,6 +1022,19 @@ Error remove_all(Str path) {
  * Cost:
  * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `chdir` system call, whose cost the
  * kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Error e = fs::set_current_dir("/dev");
+ * assert(!e.failed());
+ *
+ * fs::Metadata info, fs::Error found = fs::metadata("null");    // relative paths now start in /dev
+ * assert(!found.failed());
+ * assert(info.kind == fs::CHAR_DEVICE);
+ * ```
  */
 Error set_current_dir(Str path) {
     io::PathBuffer name;
@@ -800,6 +1101,20 @@ static (String, Error) normalized_under(Str dir, Str rest, const Allocator *allo
  * `path`, and one allocation when the most the result can take comes past 22 bytes: `path`'s length, and for a
  * relative `path` the current directory's length and 1 for a `/`, counted when `path` is not empty and the directory
  * is not `"/"`.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Error moved = fs::set_current_dir("/");
+ * assert(!moved.failed());
+ *
+ * fs::String path, fs::Error e = fs::absolute("srv/./www/../logs");    // none of these need to exist
+ * defer path.free();
+ * assert(!e.failed());
+ * assert(path == "/srv/logs");
+ * ```
  */
 (String, Error) absolute(Str path, const Allocator *alloc = nullptr) {
     if (path::is_absolute(path)) {
@@ -834,6 +1149,28 @@ static (String, Error) normalized_under(Str dir, Str rest, const Allocator *allo
  * cost the C library and the kernel decide; then one allocation when the most the result can take comes past 22
  * bytes: the resolved part's length, the missing rest's length and 1 for a `/`, counted when the rest is not empty
  * and the resolved part is not `"/"`.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ * import std::posix::unistd;
+ *
+ * fs::Error made = fs::create_dir("v2");
+ * int linked = unistd::symlink("v2", "latest");
+ * assert(!made.failed() && linked == 0);
+ *
+ * fs::String direct, fs::Error e = fs::canonical("v2/app.conf");    // app.conf need not exist
+ * defer direct.free();
+ * fs::String by_link, fs::Error e2 = fs::canonical("latest/app.conf");
+ * defer by_link.free();
+ * assert(!e.failed() && !e2.failed());
+ * assert(by_link == direct);
+ *
+ * fs::Error unlinked = fs::remove("latest");
+ * fs::Error removed = fs::remove("v2");
+ * assert(!unlinked.failed() && !removed.failed());
+ * ```
  */
 (String, Error) canonical(Str path, const Allocator *alloc = nullptr) {
     io::PathBuffer name;
@@ -887,6 +1224,24 @@ static (String, Error) normalized_under(Str dir, Str rest, const Allocator *allo
  * Cost:
  * O(n) in `path`'s bytes, for `to_c_path`; one `readlink` system call, whose cost the kernel decides; then one exact
  * allocation past 22 bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ * import std::posix::unistd;
+ *
+ * int linked = unistd::symlink("releases/v2", "latest");
+ * assert(linked == 0);
+ *
+ * fs::String target, fs::Error e = fs::read_link("latest");
+ * defer target.free();
+ * assert(!e.failed());
+ * assert(target == "releases/v2");    // the link's own text, whether or not it leads anywhere
+ *
+ * e = fs::remove("latest");
+ * assert(!e.failed());
+ * ```
  */
 (String, Error) read_link(Str path, const Allocator *alloc = nullptr) {
     io::PathBuffer name;
@@ -989,6 +1344,23 @@ static (char *, Error) temp_pattern(Str prefix, io::PathBuffer *name) {
  * Cost:
  * C's `getenv`, a copy of the name, and `mkdtemp`, whose cost the C library and the kernel decide; then one exact
  * allocation past 22 bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::String dir, fs::Error e = fs::make_temp_dir("render-");    // such as /tmp/render-k3Xq9a
+ * defer dir.free();
+ * assert(!e.failed());
+ *
+ * fs::Metadata info, fs::Error found = fs::metadata(dir);
+ * assert(!found.failed());
+ * assert(info.kind == fs::DIRECTORY);
+ *
+ * e = fs::remove_all(dir);    // with whatever was put into it
+ * assert(!e.failed());
+ * ```
  */
 (String, Error) make_temp_dir(Str prefix, const Allocator *alloc = nullptr) {
     io::PathBuffer name;
@@ -1029,6 +1401,24 @@ static (char *, Error) temp_pattern(Str prefix, io::PathBuffer *name) {
  * Cost:
  * C's `getenv`, a copy of the name, and `mkostemp`, whose cost the C library and the kernel decide; then one exact
  * allocation past 22 bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::io;
+ * import std::libc::assert;
+ *
+ * io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("upload-");
+ * defer path.free();
+ * assert(!e.failed());
+ *
+ * fs::Error written = file.write_bytes("partial", 7);
+ * fs::Error closed = file.close();
+ * assert(!written.failed() && !closed.failed());
+ *
+ * e = fs::remove(path);
+ * assert(!e.failed());
+ * ```
  */
 (io::Fd, String, Error) make_temp_file(Str prefix, const Allocator *alloc = nullptr) {
     io::PathBuffer name;
@@ -1069,6 +1459,22 @@ static (char *, Error) temp_pattern(Str prefix, io::PathBuffer *name) {
  * Cost:
  * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `remove`, whose cost the C library and
  * the kernel decide.
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::fs;
+ * import std::libc::assert;
+ * import std::libc::errno;
+ *
+ * fs::Error made = fs::write_file("draft.txt", "");
+ * assert(!made.failed());
+ *
+ * fs::Error e = fs::remove("draft.txt");
+ * assert(!e.failed());
+ * e = fs::remove("draft.txt");    // unlike remove_all, a missing file is a failure
+ * assert(e.is(ENOENT, error::ERRNO));
+ * ```
  */
 Error remove(Str path) {
     io::PathBuffer name;
@@ -1094,6 +1500,27 @@ Error remove(Str path) {
  * Cost:
  * O(n) in the bytes of `old_path` and `new_path`, for `to_c_path`'s `memchr` and `memcpy`; then C's `rename`, whose
  * cost the C library and the kernel decide.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ * import std::libc::assert;
+ *
+ * fs::Error old = fs::write_file("config", "color = red\n");
+ * fs::Error next = fs::write_file("config.new", "color = blue\n");
+ * assert(!old.failed() && !next.failed());
+ *
+ * fs::Error e = fs::rename("config.new", "config");    // replaces config in one step
+ * assert(!e.failed());
+ *
+ * fs::String text, fs::Error read = fs::read_file("config");
+ * defer text.free();
+ * assert(!read.failed());
+ * assert(text == "color = blue\n");
+ *
+ * e = fs::remove("config");
+ * assert(!e.failed());
+ * ```
  */
 Error rename(Str old_path, Str new_path) {
     io::PathBuffer old_name;

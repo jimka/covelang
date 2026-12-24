@@ -22,7 +22,7 @@ internal declaration, and exits 1 when there is one. Each `--cflag FLAG` goes to
 `cove check --index` it runs, so that a doc statement marked `optional` is checked in a build whose flags declare its
 names, as `-D_GNU_SOURCE` does for std::posix's. --doc-dump prints the doc text of each function there, under a
 heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that imports each `Example:` block of
-lib/'s doc comments as a module of its own, which `make test` builds. These three read the files of the host's index,
+lib/'s doc comments as a module of its own, which `make test` runs. These three read the files of the host's index,
 and name on stderr each target file of another architecture that they do not read.
 """
 
@@ -68,8 +68,22 @@ FENCED: re.Pattern[str] = re.compile(r"^```\S.*?^```$", re.MULTILINE | re.DOTALL
 SECTIONS: tuple[str, ...] = ("Parameters:", "Returns:")
 # The label of a function's cost, a paragraph directly below it (docs/conventions.md, A function's doc comment).
 COST: str = "Cost:"
+# The labels of an example that `make test` runs and of one that it only compiles, each with a fence directly below, and
+# the line that makes an example a program, whose `main` is the function to run.
+EXAMPLE: str = "Example:"
+NOT_RUN: str = "Example (not run):"
+MAIN: str = "int main() {"
 # The labels of the function layout's sections, in their order.
-ORDER: tuple[str, ...] = (*SECTIONS, COST)
+ORDER: tuple[str, ...] = (*SECTIONS, COST, EXAMPLE)
+# The modules, without their submodules, whose public declarations need an example, until every module's do.
+EXAMPLE_MODULES: tuple[str, ...] = (
+    "std::fs",
+    "std::libc::ctype",
+    "std::mem",
+    "std::os",
+    "std::pool",
+    "std::posix::wait",
+)
 # An item of a section's list: `- `, its label as code spans separated by `, `, then `:`; group 1 holds the spans.
 ITEM: re.Pattern[str] = re.compile(r"^- (`[^`]+`(?:, `[^`]+`)*):")
 # What a function's name line holds before the name besides its return type: attributes and specifiers.
@@ -420,24 +434,32 @@ def labelled_paragraphs(text: str) -> tuple[list[list[str]], list[str]]:
     """
     Return a doc text's paragraphs, a label line alone, `Parameters:`, `Returns:`, `Cost:` or `Example:`, joined to the
     list, the paragraph or the fence after it, and a fault for each blank line between a label and what it labels.
+    An example's label, `Example (not run):` too, with no fence below it or no blank line above it is a fault.
 
     >>> labelled_paragraphs("Example:\\n\\n```cove\\nx();\\n```")
     ([['Example:', '```cove', 'x();', '```']], ['a blank line between Example: and its fence'])
+    >>> labelled_paragraphs("Example:\\nx()")[1], labelled_paragraphs("Cost:\\nA.\\nExample:\\n```cove\\nx();\\n```")[1]
+    (['Example: is not followed by a fence'], ['no blank line before Example:'])
     """
     found: list[list[str]] = []
     faults: list[str] = []
 
     for lines in paragraphs(text):
         label = found[-1][0] if found and len(found[-1]) == 1 else ""
-        joined = label in SECTIONS and lines[0].startswith("- ") or label == "Example:" and lines[0].startswith("```") \
-            or label == COST
+        joined = label in SECTIONS and lines[0].startswith("- ") or label == COST \
+            or label in (EXAMPLE, NOT_RUN) and lines[0].startswith("```")
 
         if joined:
-            what = {"Example:": "fence", COST: "text"}.get(label, "list")
+            what = {EXAMPLE: "fence", NOT_RUN: "fence", COST: "text"}.get(label, "list")
             faults.append(f"a blank line between {label} and its {what}")
             found[-1] += lines
         else:
             found.append(lines)
+
+    for lines, label in ((lines, label) for lines in found for label in (EXAMPLE, NOT_RUN)):
+        fenced = lines[0] == label and lines[1:] and lines[1].startswith("```")
+        faults += [f"{label} is not followed by a fence"] if lines[0].startswith(label) and not fenced else []
+        faults += [f"no blank line before {label}"] if label in lines[1:] else []
 
     return found, faults
 
@@ -576,6 +598,7 @@ def layout_faults(text: str, parameters: list[str | None] | None, results: list[
     for a function of a trait impl, whose doc comment is optional and says only what differs, so each section holds
     some of the items, in order. Then `Cost:`, a label line with a paragraph directly below it, required but for a trait
     impl's function, after the other sections and before any note.
+    `Example:` or `Example (not run):` comes directly after `Cost:`, and only example_faults requires it.
 
     >>> cost = "\\n\\nCost:\\nO(1)."
     >>> append = "Appends `text`.\\n\\nParameters:\\n- `text`: the bytes;\\nmay be empty.\\n\\nReturns:\\n- `Error`: a failure." + cost
@@ -621,6 +644,16 @@ def layout_faults(text: str, parameters: list[str | None] | None, results: list[
     ['Cost: comes before Returns:']
     >>> layout_faults("F.\\n\\nReturns:\\n- `int`: a\\n\\nA note.\\n\\nCost:\\nO(1).", [], ["int"], False)
     ['a note comes before Cost:']
+    >>> example = "\\n\\nExample:\\n```cove\\nf();\\n```"
+    >>> not_run = example.replace(":", " (not run):")
+    >>> [layout_faults("F." + cost + e + "\\n\\nSee: spec 7.5.", [], [], False) for e in (example, not_run)]
+    [[], []]
+    >>> layout_faults("F.\\n\\nReturns:\\n- `int`: a" + example + cost, [], ["int"], False)
+    ['Example: comes before Cost:']
+    >>> layout_faults("F." + cost + "\\n\\nSee: spec 7.5." + example, [], [], False)
+    ['a note comes before Example:']
+    >>> layout_faults("F." + cost + example + not_run, [], [], False)
+    ['Example: comes twice']
 
     A function of a trait impl:
 
@@ -655,7 +688,8 @@ def layout_faults(text: str, parameters: list[str | None] | None, results: list[
     items: dict[str, list[str]] = {}
 
     for n, lines in enumerate(found):
-        label = COST if lines[0].startswith(COST) else lines[0]
+        label = COST if lines[0].startswith(COST) else EXAMPLE if lines[0] == NOT_RUN else lines[0]
+        before = found[n - 1][0]
 
         if label in ORDER:
             faults += ["the description is missing"] if n == 0 and not partial else []
@@ -670,8 +704,12 @@ def layout_faults(text: str, parameters: list[str | None] | None, results: list[
             faults += [f"{COST} is a label line, with its text on the line below"] if lines[0] != COST else []
             faults += [f"{COST} has no text"] if lines == [COST] else []
             after_sections = any(section in items for section in SECTIONS)
-            faults += [f"a note comes before {COST}"] if after_sections and found[n - 1][0] not in SECTIONS else []
+            faults += [f"a note comes before {COST}"] if after_sections and before not in (*ORDER, NOT_RUN) else []
             items[COST] = lines[1:]
+        elif label == EXAMPLE:
+            after_note = COST in items and not before.startswith((COST, EXAMPLE, NOT_RUN))
+            faults += [f"a note comes before {EXAMPLE}"] if after_note else []
+            items[EXAMPLE] = lines[1:]
 
     order = list(items)
     faults += [f"{a} comes before {b}" for a, b in zip(order, order[1:]) if ORDER.index(a) > ORDER.index(b)]
@@ -700,25 +738,70 @@ def layout_faults(text: str, parameters: list[str | None] | None, results: list[
     return faults
 
 
-def examples(text: str) -> list[tuple[int, list[str]]]:
+def examples(text: str) -> list[tuple[int, list[str], bool]]:
     """
-    Return the `Example:` blocks of a doc text: for each line `Example:` whose next line that is not empty opens a
-    fence, that line, counted from 0, and the lines inside the fence.
+    Return the examples of a doc text: for each line `Example:` or `Example (not run):` whose next line that is not
+    empty opens a fence, that line, counted from 0, the lines inside the fence, and whether the example runs.
 
     >>> examples("Adds.\\n\\nExample:\\n```cove\\nimport m;\\n\\nint f() {\\n```\\n\\nSee: here")
-    [(3, ['import m;', '', 'int f() {'])]
+    [(3, ['import m;', '', 'int f() {'], True)]
     """
     lines = text.split("\n")
-    found: list[tuple[int, list[str]]] = []
+    found: list[tuple[int, list[str], bool]] = []
 
-    for n in (n for n, line in enumerate(lines) if line == "Example:"):
+    for n in (n for n, line in enumerate(lines) if line in (EXAMPLE, NOT_RUN)):
         start = next((m for m in range(n + 1, len(lines)) if lines[m]), len(lines))
 
         if start < len(lines) and lines[start].startswith("```"):
             end = next((m for m in range(start + 1, len(lines)) if lines[m] == "```"), len(lines))
-            found.append((start, lines[start + 1:end]))
+            found.append((start, lines[start + 1:end], lines[n] == EXAMPLE))
 
     return found
+
+
+def example_faults(text: str, names: list[str], whole: bool, required: bool) -> list[str]:
+    """
+    Return the faults of a doc text's examples (docs/conventions.md, Examples and Markdown): none where one is
+    `required`, one that holds none of `names`, the names documented, as a word past its imports, and one that is
+    neither a program nor, for a module or trait, a `whole` file, and does not open with a paragraph of imports.
+
+    >>> pop = "Example:\\n```cove\\nimport m { push };\\n\\nm::pop();\\n```"
+    >>> example_faults(pop, ["pop"], False, True), example_faults("Pops.", ["pop"], False, True)
+    ([], ['no Example: section'])
+    >>> example_faults(pop, ["push"], False, True), example_faults(pop, ["pop", "popl"], False, True)
+    (['the example names none of push'], [])
+    >>> [example_faults(pop.replace(*cut), ["pop"], False, True) for cut in (("import m { push };", "m::f();"), ("\\n\\n", "\\n"))]
+    [['the example does not open with a paragraph of imports, then its statements'], ['the example does not open with a paragraph of imports, then its statements']]
+    """
+    blocks = examples(text)
+    faults = [f"no {EXAMPLE} section"] if required and not blocks else []
+
+    for _, code, _ in blocks:
+        head = code[:code.index("")] if "" in code else []
+        opens = whole or MAIN in code or head and head[0].startswith("import ")
+        words = re.findall(r"\w+", re.sub(r"^import [^;]*;", "", "\n".join(code), flags=re.MULTILINE))
+        faults += [] if set(words) & set(names) else [f"the example names none of {', '.join(names)}"]
+        faults += [] if opens else ["the example does not open with a paragraph of imports, then its statements"]
+
+    return faults
+
+
+def example_module(code: list[str], whole: bool) -> tuple[list[str], bool]:
+    """
+    Return the lines of the module that compiles an example, and whether it has a function `example` to run: a
+    program's `main`, or one that holds the statements after the imports. Each line keeps its number.
+
+    >>> example_module(["import m;", "", "m::f();", "", "m::g();"], False)
+    (['import m;', 'void example() {', '    m::f();', '', '    m::g();', '}'], True)
+    >>> example_module(["import m;", "", "int main() {", "    m::f();", "}"], True)
+    (['import m;', '', 'void example() {', '    m::f();', '}'], True)
+    """
+    if whole or MAIN in code:
+        return ["void example() {" if line == MAIN else line for line in code], MAIN in code
+
+    start = code.index("")
+
+    return [*code[:start], "void example() {", *(line and "    " + line for line in code[start + 1:]), "}"], True
 
 
 def part_faults(text: str, kind: str) -> list[str]:
@@ -728,7 +811,7 @@ def part_faults(text: str, kind: str) -> list[str]:
     then `Example:`, a label line followed directly by a fence, then `See: ` links. A module needs all three, a
     description of at most DESCRIPTION_WORDS words and an example of at most EXAMPLE_LINES lines; a target file the
     description and the links; a trait the description and the example; a type the description. No part lists a
-    type's members, which hover lists from their comments.
+    type's members, which hover lists from their comments. The kind `variable` has a type's layout.
 
     >>> tally = "Counts of a text's bytes.\\n\\nExample:\\n```cove\\nimport tally;\\n```\\n\\nSee: [std::text::ascii](https://covelang.org/api/std/text/ascii/)."
     >>> part_faults(tally, "module")
@@ -783,10 +866,9 @@ def part_faults(text: str, kind: str) -> list[str]:
     module = kind in ("module", "target")
 
     for lines in found:
-        if lines[0] == "Example:":
-            parts.append("Example:")
+        if lines[0] in (EXAMPLE, NOT_RUN):
+            parts.append(EXAMPLE)
             code = examples("\n".join(lines))
-            faults += [] if code else ["Example: is not followed by a fence"]
             too_long = module and code and len(code[0][1]) > EXAMPLE_LINES
             faults += [f"the example has {len(code[0][1])} lines; at most {EXAMPLE_LINES}"] if too_long else []
         elif lines[0].startswith("See:"):
@@ -1349,7 +1431,8 @@ class Reference:
         Return each layout fault of the doc comments of the modules named (modules_named), as `<file>:<line>:
         <name>: <fault>`, by file: each module's, each function's, each trait's and each named struct's, union's and
         enum's, by line, then each doc statement's (c_doc_faults), then each code span of a public one that names an
-        internal declaration (internal_faults).
+        internal declaration (internal_faults). A variable is checked as a type is. Any declaration's example is
+        checked, and required of the public ones of EXAMPLE_MODULES that docs/conventions.md names.
         """
         faults: list[str] = []
 
@@ -1359,21 +1442,30 @@ class Reference:
             faults += [f"{relative}:1: {self.module_of[path]}: {fault}"
                        for fault in part_faults(self.comment_at(path, (1, 1))[0], kind)]
 
+            listed = self.module_of[path] in EXAMPLE_MODULES
+
             for record in self.own_records(path):
                 at = (int(record[2]), int(record[3]))
+                text = self.comment_at(path, at)[0]
+                kind = record[5] if record[0] == "top" and int(record[4]) else ""
+                part = {"interface": "trait", "struct": "type", "enum": "type", "variable": "variable"}.get(kind, "")
 
                 if is_function(record):
                     found = self.function_faults(path, record)
-                elif record[0] == "top" and record[5] in ("interface", "struct", "enum") and int(record[4]):
-                    found = part_faults(self.comment_at(path, at)[0], "trait" if record[5] == "interface" else "type")
                 else:
-                    continue
+                    found = part_faults(text, part) if part else []
 
-                faults += [f"{relative}:{at[0]}: {self.name_at((path, *at), int(record[4]))}: {fault}"
-                           for fault in found]
+                needs = listed and (path, *at) in self.by_place and at not in self.files[path].implements \
+                    and (is_function(record) or part in ("type", "variable"))
+                name = self.name_at((path, *at), int(record[4]))
+                found += example_faults(text, [name], part == "trait", needs)
+                faults += [f"{relative}:{at[0]}: {name}: {fault}" for fault in found]
 
             for at, places, heading in self.c_doc_statements(path):
-                faults += [f"{relative}:{at[0]}: {heading}: {fault}" for fault in self.c_doc_faults(path, at, places)]
+                needs = listed and any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places)
+                found = self.c_doc_faults(path, at, places)
+                found += example_faults(self.comment_at(path, at)[0], re.findall(r"\w+(?=,|$)", heading), False, needs)
+                faults += [f"{relative}:{at[0]}: {heading}: {fault}" for fault in found]
 
             faults += self.internal_faults(self.module_of[path]) if base_of(path) == path else []
 
@@ -1455,29 +1547,40 @@ class Reference:
 
     def write_examples(self, out: Path) -> None:
         """
-        Write a Cove project into `out`: cove.project; source/example_<n>.cove for each `Example:` block of a doc
-        comment of lib/, by file and line, its fence's lines after a line `// <file>:<line>` naming the comment's file
-        and the fence's line; and source/main.cove, which imports each and returns 0. A file of source/ from an earlier
-        run is removed.
+        Write a Cove project into `out`: cove.project, with AddressSanitizer and UBSan; source/example_<n>.cove for
+        each example of a doc comment of lib/, by file and line, its module (example_module) after a line
+        `// <file>:<line>` naming the comment's file and the fence's line; and source/examples_test.cove, a test for
+        each that runs, in an empty directory of its own, scratch/example_<n>. An earlier run's files are removed.
         """
         blocks = []
 
         for path in self.modules_named([]):
-            for doc in sorted(set(self.files[path].docs.values())):
+            docs, names = self.files[path].docs, self.files[path].names
+            whole = {docs.get((1, 1)), *(docs.get((int(r[2]), int(r[3]))) for r in names if r[5] == "interface")}
+
+            for doc in sorted(set(docs.values())):
                 lines = self.source(path, *doc)
                 start = text_start(doc, lines)
-                blocks += [(f"// {os.path.relpath(path, ROOT)}:{start + at}", code)
-                           for at, code in examples(comment_text(lines))]
+                blocks += [(f"// {os.path.relpath(path, ROOT)}:{start + at}", runs, *example_module(code, doc in whole))
+                           for at, code, runs in examples(comment_text(lines))]
 
         shutil.rmtree(out / "source", ignore_errors=True)
+        shutil.rmtree(out / "scratch", ignore_errors=True)
         (out / "source").mkdir(parents=True)
-        (out / "cove.project").write_text('[project]\nname = "examples"\n')
+        flags = "".join(f'{kind} = ["-fsanitize=address,undefined"]\n' for kind in ("cflags", "ldflags"))
+        (out / "cove.project").write_text(f'[project]\nname = "examples"\n\n[build]\n{flags}')
+        test = ["import std::fs;\nimport std::libc::assert;", *(f"import example_{n + 1};" for n in range(len(blocks)))]
 
-        for n, (where, code) in enumerate(blocks, 1):
+        for n, (where, runs, code, callable) in enumerate(blocks, 1):
             (out / "source" / f"example_{n}.cove").write_text("\n".join([where, *code]) + "\n")
 
-        imports = "".join(f"import example_{n};\n" for n in range(1, len(blocks) + 1))
-        (out / "source" / "main.cove").write_text(imports + "\nint main() {\n    return 0;\n}\n")
+            if runs and callable:
+                (out / "scratch" / f"example_{n}").mkdir(parents=True)
+                test += ["", "[[test]]", f"void run_{n}() {{",
+                         f'    assert(!fs::set_current_dir("scratch/example_{n}").failed());',
+                         f"    example_{n}::example();", "}"]
+
+        (out / "source" / "examples_test.cove").write_text("\n".join(test) + "\n")
 
 
 def text_start(doc: tuple[int, ...], lines: list[str]) -> int:
@@ -1572,7 +1675,7 @@ def main(argv: list[str]) -> int:
         print(f"gen_api.py: {os.path.relpath(path, ROOT)}: not read, a target file of another architecture",
               file=sys.stderr)
 
-    if mode in ("", "--check") and (faults := reference.doc_faults([])):
+    if mode in fixed and (faults := reference.doc_faults([])):
         print("\n".join(faults), file=sys.stderr)
 
         return 1

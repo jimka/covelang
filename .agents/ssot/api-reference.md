@@ -14,6 +14,8 @@ Two checks of the generator (user decisions, 2026-12-15, given to the branch `fe
 - `make api-docs` works the first time for a new module: a `See:` link to a page of `docs/api/` is judged by the pages the run writes, so a new module's doc comment may link its own page, and a link to a page that no run writes stays a fault, which `--check` names.
 - `--doc-format`, and so `make test`'s `api-docs` check, rejects a code span in a public doc comment that names an internal declaration of std, a `static` one or one whose name starts with `_`, which the reference leaves out and a reader cannot look up.
 
+Examples (user decisions, 2026-12-24): a page shows each declaration's `Example:` beneath its `Cost:`, whole; `gen_api.py` checks and writes them for `make test` ([Code conventions](code-conventions.md)).
+
 ## Plan choices
 
 Not the user's; open to change (`plans/implemented/std-api-reference.md`):

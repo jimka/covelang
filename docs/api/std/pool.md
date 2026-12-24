@@ -45,13 +45,39 @@ A link to an item in a `Pool<T, I>`, of `I`'s size, 4 bytes by default: its slot
 zero-initialized handle is the null handle. `T` is never stored; it makes handles to different types different
 types. Its field is private.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Handle, Pool };
+
+struct Track {
+    const char *title;
+    Handle<Track> next;    // null for the last track
+}
+
+int main() {
+    Pool<Track> tracks = {};
+    defer tracks.free();
+
+    Handle<Track> outro, Error e = tracks.add((Track){ .title = "Outro" });
+    Handle<Track> intro, Error e2 = tracks.add((Track){ .title = "Intro", .next = outro });
+    assert(!e.failed() && !e2.failed());
+
+    Handle<Track> second = tracks.at(intro).next;
+    assert(second == outro);
+    assert(tracks.at(second).next.is_null());
+}
+```
+
 Impls: [`impl<T, I: Index> Handle<T, I>`](#impl-T-I-Index-Handle-T-I), [`impl<T, I: Index> ops::Eq for Handle<T, I>`](#impl-T-I-Index-ops.Eq-for-Handle-T-I).
 
-[lib/std/pool.cove:44](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L44)
+[lib/std/pool.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L69)
 
 ## <a id="impl-T-I-Index-Handle-T-I"></a>`impl<T, I: Index> Handle<T, I>`
 
-[lib/std/pool.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L48)
+[lib/std/pool.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L73)
 
 ### <a id="Handle.is_null"></a>`Handle::is_null`
 
@@ -68,7 +94,26 @@ Returns:
 Cost:  
 A compare.
 
-[lib/std/pool.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L58)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Handle, Pool };
+
+Pool<int> scores = {};
+defer scores.free();
+
+Handle<int> best = {};    // no score yet
+assert(best.is_null());
+
+Error e = {};
+best, e = scores.add(90);
+assert(!e.failed());
+assert(!best.is_null());
+```
+
+[lib/std/pool.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L101)
 
 ### <a id="Handle.index"></a>`Handle::index`
 
@@ -85,11 +130,30 @@ Returns:
 Cost:  
 A subtraction.
 
-[lib/std/pool.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L71)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Handle, Pool };
+
+Pool<const char *> cities = {};
+defer cities.free();
+
+Handle<const char *> oslo, Error e = cities.add("Oslo");
+Handle<const char *> rome, Error e2 = cities.add("Rome");
+assert(!e.failed() && !e2.failed());
+
+bool visited[2] = {};    // facts about the cities, kept beside the pool
+visited[rome.index()] = true;
+assert(visited[1] && !visited[oslo.index()]);
+```
+
+[lib/std/pool.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L132)
 
 ## <a id="impl-T-I-Index-ops.Eq-for-Handle-T-I"></a>`impl<T, I: Index> ops::Eq for Handle<T, I>`
 
-[lib/std/pool.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L79)
+[lib/std/pool.cove:140](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L140)
 
 ### <a id="Handle.Eq.equals"></a>`Handle::Eq::equals`
 
@@ -119,7 +183,7 @@ The impl's function, whose cost the impl decides. `==` calls it directly, and th
 negates its result. Each operand is passed by its address, or copied into a one-element array when it is not an
 lvalue qualified at most `const`. A built-in type has no impl: its `==` and `!=` are C's operators.
 
-[lib/std/pool.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L86)
+[lib/std/pool.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L147)
 
 ## <a id="Pool"></a>`Pool`
 
@@ -131,13 +195,32 @@ A grow-only array of slots with a free list. A zero-initialized `Pool` is empty 
 `Pool` has one owner, since a copy shares its block, while handles copy freely. It holds the slots, a free list, a
 count and an allocator, 40 bytes on 64-bit targets, 48 with `I` `uint64_t`; its fields are private.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Handle, Pool };
+
+Pool<double> prices = {};
+defer prices.free();
+
+Handle<double> tea, Error e = prices.add(2.5);
+Handle<double> cake, Error e2 = prices.add(4.0);
+assert(!e.failed() && !e2.failed());
+
+*prices.at_mut(cake) += 0.5;
+prices.remove(tea);
+assert(prices.len() == 1 && *prices.at(cake) == 4.5);
+```
+
 Impls: [`impl<T, I: Index> Pool<T, I>`](#impl-T-I-Index-Pool-T-I).
 
-[lib/std/pool.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L104)
+[lib/std/pool.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L183)
 
 ## <a id="impl-T-I-Index-Pool-T-I"></a>`impl<T, I: Index> Pool<T, I>`
 
-[lib/std/pool.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L110)
+[lib/std/pool.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L189)
 
 ### <a id="Pool.make"></a>`Pool::make`
 
@@ -158,7 +241,28 @@ Returns:
 Cost:  
 A copy and a few stores.
 
-[lib/std/pool.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L123)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::mem;
+import std::mem::arena { Arena };
+import std::pool { Handle, Pool };
+
+Arena arena, Error e = Arena::reserve(1 << 20);
+assert(!e.failed());
+defer arena.release();    // gives back the pool's slots too
+
+mem::Allocator in_arena = arena.allocator();
+Pool<int> scores = Pool<int>::make(&in_arena);
+Handle<int> ada, Error e2 = scores.add(90);
+
+assert(!e2.failed());
+assert(*scores.at(ada) == 90);
+```
+
+[lib/std/pool.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L222)
 
 ### <a id="Pool.len"></a>`Pool::len`
 
@@ -175,7 +279,27 @@ Returns:
 Cost:  
 A read of the count.
 
-[lib/std/pool.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L136)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Handle, Pool };
+
+Pool<int> tasks = {};
+defer tasks.free();
+
+Handle<int> first, Error e = tasks.add(1);
+assert(!e.failed());
+_, e = tasks.add(2);
+assert(!e.failed());
+assert(tasks.len() == 2);
+
+tasks.remove(first);
+assert(tasks.len() == 1);    // the items in use, not the slots
+```
+
+[lib/std/pool.cove:254](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L254)
 
 ### <a id="Pool.at"></a>`Pool::at`
 
@@ -197,7 +321,28 @@ Returns:
 Cost:  
 A read of the slots' pointer and an address computation; debug builds add a compare.
 
-[lib/std/pool.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L153)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Handle, Pool };
+
+Pool<int> scores = {};
+defer scores.free();
+
+Handle<int> ada, Error e = scores.add(90);
+assert(!e.failed());
+
+for (int i = 0; i < 100; i++) {
+    _, e = scores.add(i);    // may move the slots, so keep the handle, not the address
+    assert(!e.failed());
+}
+
+assert(*scores.at(ada) == 90);
+```
+
+[lib/std/pool.cove:291](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L291)
 
 ### <a id="Pool.at_mut"></a>`Pool::at_mut`
 
@@ -218,7 +363,24 @@ Returns:
 Cost:  
 As much as [`at`](#Pool.at).
 
-[lib/std/pool.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L169)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Handle, Pool };
+
+Pool<int> scores = {};
+defer scores.free();
+
+Handle<int> ada, Error e = scores.add(90);
+assert(!e.failed());
+
+*scores.at_mut(ada) += 5;
+assert(*scores.at(ada) == 95);
+```
+
+[lib/std/pool.cove:323](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L323)
 
 ### <a id="Pool.add"></a>`Pool::add`
 
@@ -242,7 +404,23 @@ Cost:
 A compare; reusing a slot, a read of the free link, a store of `x` and two field updates; a new slot, a check
 that the new id fits in `I`, a shift and a branch for `uint32_t`, [`List::push`](list.md#List.push) and a field update.
 
-[lib/std/pool.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L188)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Handle, Pool };
+
+Pool<int> scores = {};
+defer scores.free();
+
+Handle<int> ada, Error e = scores.add(90);
+
+assert(!e.failed());
+assert(*scores.at(ada) == 90);
+```
+
+[lib/std/pool.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L357)
 
 ### <a id="Pool.remove"></a>`Pool::remove`
 
@@ -259,7 +437,26 @@ Parameters:
 Cost:  
 A store of the link and two field updates; debug builds add a compare.
 
-[lib/std/pool.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L226)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Handle, Pool };
+
+Pool<int> scores = {};
+defer scores.free();
+
+Handle<int> ada, Error e = scores.add(90);
+assert(!e.failed());
+scores.remove(ada);
+
+Handle<int> bob, Error e2 = scores.add(70);    // takes the slot just removed
+assert(!e2.failed());
+assert(bob == ada && *scores.at(ada) == 70);    // so the stale handle names Bob's score
+```
+
+[lib/std/pool.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L413)
 
 ### <a id="Pool.free"></a>`Pool::free`
 
@@ -272,4 +469,23 @@ Gives the slots back to the allocator and leaves the pool empty and reusable; a 
 Cost:  
 What [`List::free`](list.md#List.free) costs, then two stores.
 
-[lib/std/pool.cove:238](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L238)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error { Error };
+import std::pool { Pool };
+
+Pool<int> scores = {};
+_, Error e = scores.add(90);
+assert(!e.failed());
+
+scores.free();    // every handle into the pool is stale from here
+assert(scores.len() == 0);
+
+_, e = scores.add(70);    // the pool starts over
+assert(!e.failed());
+scores.free();
+```
+
+[lib/std/pool.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L443)

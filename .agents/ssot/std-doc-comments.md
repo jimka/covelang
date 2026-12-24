@@ -8,6 +8,8 @@ Std doc comments (user decisions, 2026-11-28): every std library symbol gets a c
 
 Cost section (user decision, 2026-12-15): a function's cost is its `Cost:` section, after `Returns:`, required for every function of `lib/std` ([Code conventions](code-conventions.md)); hover, completion and the API reference show the label on its own line.
 
+Examples (user decisions, 2026-12-24): every public function, type and variable of `lib/std` gets an `Example:` beneath `Cost:`, which runs in `make test` ([Code conventions](code-conventions.md)).
+
 The C names a std module's headers bring are documented by doc statements, whose comments follow the same layouts ([Doc comments for C names](c-name-docs.md)).
 
 ## Plan choices

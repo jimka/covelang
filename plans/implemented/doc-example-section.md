@@ -380,6 +380,42 @@ What `--examples` writes and the check reports:
 - **A limit on an example's length** outside module doc comments, since longer hovers are acceptable.
 - **`docs/std/` guide pages,** which keep their own examples.
 
+## Implementation Notes
+
+Deviations, each open to the user's review:
+
+- **Removed lines of `gen_api.py`:** 37 against the budget's 25. `write_examples`, `examples` and the loop of `doc_faults` change in place, so their old lines count as removed. The added lines are at the limit, 140.
+- **Two faults the plan does not list.** `Example:` directly under the cost's paragraph, with no blank line, is `no blank line before Example:`: such an example would have run while no check saw its place. A label with text on its own line, as `Example: x()`, is `Example: is not followed by a fence`.
+- **`example_faults` checks every declaration's example,** a typedef's, a field's and a `static` function's included, though it requires none of them. `--examples` writes those too, and an example with no blank line would have stopped it with a Python error.
+- **`--examples` stops at a layout fault,** as writing the pages and `--check` do, for the same reason. `api/examples` then prints the fault's line.
+- **`api/examples` says which step failed.** `cove fmt --check` and `find` print only file names, so a line after them says what is wrong with the files.
+- **The fixture module in the list is not a new one.** The copied `gen_api.py` lists `std::geo` and `std::bind`, which already hold every kind of declaration; `std::geo` gained two variables.
+- **One more file changed, `tests/project/test_impl_grid.sh`.** It runs the generator on a fixture whose trait `Elem` had an example that never named the trait, which is now a fault. The full test run found it, and one line of the fixture names it now.
+- **Results are tested in a statement of their own.** The examples never call inside `assert`, since a release build drops it, and `docs/conventions.md` says so.
+- **More than 12 lines.** Several examples are longer, as a child process or a file must be made and removed; `AllocatorFunctions` has the longest, a whole counting allocator.
+- **Two user decisions of 2026-12-24 came during the work** and are in `code-conventions.md` and `c-name-docs.md`: no required example for C types, constants and `errno` codes for now, and a separate plan for the examples of keywords, attributes and builtins.
+
+The audit's first round found two examples that broke a rule of `docs/conventions.md`, that an example claims and asserts only what is promised, and both now keep it:
+
+- `wait_any`'s comment said that children are reported in the order they end. `waitpid(-1)` promises no order, and neither does the comment now.
+- `Dir`'s example counted the character devices of `/dev` by `readdir`'s kinds. A rootless container mounts each device over a regular file, whose kind `readdir` reports. It now counts the directories of `/`. The other examples that name a file of `/dev` read its kind by `metadata`, which follows the mount.
+
+With them, the check looks for the documented name past the example's imports, and the examples of `Allocator`, `wait4` and `_tolower` show better what sets each apart.
+
+The cases tried by hand, each undone, with what `make test ONLY='api/examples'` printed:
+
+| Case | Printed |
+| --- | --- |
+| `Pool::at_mut`'s last `assert` compares with 96 | `FAIL examples_test::run_139 (95 ms): Aborted`, `source/example_139.cove:13: example: assertion failed: *scores.at(ada) == 96`, `example_139 is the example whose fence opens at lib/std/pool.cove:308` |
+| `mem::heap`'s example without `defer named.free();` | `FAIL examples_test::run_90 (669 ms): Aborted after the test returned`, then LeakSanitizer's `Direct leak of 16 byte(s) in 1 object(s) allocated from:` with the stack down to `source/example_90.cove:10` |
+| `Metadata`'s example without its `fs::remove` | `scratch/example_12/notes.txt`, `the examples left the files named above behind`, `example_12 is the example whose fence opens at lib/std/fs.cove:100` |
+| The result of that `fs::remove` unused | `source/example_12.cove:13:5: error: result of 'fs::remove()' is unused; cast it to (void) to discard it (spec 6) [-Werror]` and the example's place |
+| `assert(info.size==9);` | `source/example_12.cove`, `cove fmt would change the examples named above, or cannot parse them` and the example's place |
+
+Hover was checked by calling `docTextOf` of `editors/vscode/index.js`, the function that hover and completion show, on the index of a program that uses `Pool::add`, `mem::failing`, `isdigit`, `waitpid` and a `uint32_t`'s `as_size()`. Each text holds the example under its cost, and `as_size`'s stands under "From `Index::as_size`:". It was not looked at in VS Code itself.
+
+**Measured** on 24 cores, run alone: `api/examples` takes 17.2 s, 33 s of processor time for the whole `make test` call, and MemAvailable drops by about 860 MB, within the heavy class's 1,000 MB. Two later runs while other work ran took about 50 s.
+
 ## Notes
 
 [^modules-list]: `Cost:` became required in one last step, after all of std was rewritten. This chain is longer, so a finished module needs protection while the others are written. The list also gives each later plan its worklist: add the module, and `--doc-format` names every declaration without an example. It is a stage of the work and not a feature, so the last plan removes it.
