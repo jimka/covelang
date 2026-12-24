@@ -12,6 +12,8 @@ After this plan, `check_copies_of` first walks a root's copies depth-first (`Che
 
 ## Architecture Decisions
 
+The user accepted the plan's two questions as recommended (2026-12-24): a root whose copies both break a need and reach a copy too deep reports spec 8.5's error only, and the breadth-first walk runs only after the depth-first walk found a broken need, rather than a separate depth-first pass.
+
 ### Rule this plan changes
 
 **"The walk of copies is breadth-first and reports spec 8.5 wherever it meets a copy too deep, then goes on."** It becomes: each root's copies are walked depth-first first, and that walk alone reports spec 8.5, at the first copy too deep, and stops the root. One place reads the depth rule in the checker's walk, the `reach` lambda of `check_copies_of` ([src/sema/check_copies.cpp:113](src/sema/check_copies.cpp#L113)); this plan moves that test into `endless_copy` and removes it from `reach`. `check_copy_needs` ([src/sema/check_copies.cpp:99](src/sema/check_copies.cpp#L99)) is its one caller and does not change. Three other readers of `nests_too_deep` stay as they are, as none walks copies: the backend's `Instances::fits` for a copy the walk did not reach and `Instances::endless_generic` for instances ([src/backend/instances.cpp:126](src/backend/instances.cpp#L126), [:141](src/backend/instances.cpp#L141)), and spec 8.6's decided parameters ([src/sema/check_infer.cpp:228](src/sema/check_infer.cpp#L228)). No tool outside the compiler reads the walk.

@@ -16,6 +16,8 @@ The user chose the new rule (2026-12-24): **a cut-off fails every trait question
 
 ## Architecture Decisions
 
+The user accepted the four questions of the report as recommended (2026-12-24): a type whose `ops::Key` impl is cut off is no longer its own key (row 7); programs that already fail may get another error (rows 9 and 10); the 8.3 inference error gives a question's reason, on `main`'s plain cycle too; of two cut-offs, the first one's reason is given (row 11). The user asked that the timings be checked: on `main` at ef6005b4, release build, core 7, the twin wrapping counter took 0.06 s at 3 bits, 3.85 s at 4 and over 189 s at 5, while the one-question wrapping counter of 4 bits gives the twin's error text in 0.03 s.
+
 ### The rule this plan changes
 
 **"A cut-off answers only the question cut off"** (spec 8.6; `start_answering`, [src/sema/impls.cpp:463](src/sema/impls.cpp#L463)). It becomes: a cut-off fails every trait question in progress, until the last of them ends. A use's own deciding of an impl's parameters is not a trait question, so a use still tries its next bound after a question it asked was cut off.[^root-deciding]
