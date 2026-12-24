@@ -3689,6 +3689,40 @@ static (int, int, int) helper(int base) {
         return [run.status, run.stderr.toString()];
     });
     assert.deepStrictEqual(statuses, [[44, ''], [44, '']]);
+    // Declarations that start the selection and cannot move stay before the call, with the comments up to the first
+    // statement that moves, and only the statements after them become the function's body.
+    const staying = ['import std::list { List };', '', 'int main() {', '    char buf[4] = "abc"; // the text',
+        '    // its bytes', '    List<int> xs = {};', '    for (char *c = buf; *c != 0; c++) {',
+        '        (void)xs.push(*c);', '    }', '    return (int)xs.len();', '}', ''].join('\n');
+    fs.writeFileSync(extDoc.uri.fsPath, staying);
+    extDoc.text = staying;
+    const stayed = await outline('char buf', '(void)xs.push(*c);\n    }');
+    assert.deepStrictEqual([stayed.errors, stayed.executed], [[], [['editor.action.rename']]]);
+    assert.strictEqual(extDoc.text, `import std::list { List };
+
+int main() {
+    char buf[4] = "abc"; // the text
+    // its bytes
+    List<int> xs = helper(&buf);
+    return (int)xs.len();
+}
+
+static List<int> helper(char (*buf)[4]) {
+    List<int> xs = {};
+    for (char *c = (*buf); *c != 0; c++) {
+        (void)xs.push(*c);
+    }
+    return xs;
+}
+`);
+    assert.deepStrictEqual(vscode.window.activeTextEditor.selection.active, { line: 5, character: 19 });
+    fs.writeFileSync(extDoc.uri.fsPath, original);
+    const stayStatuses = [staying, extDoc.text].map((text, i) => {
+        fs.writeFileSync(`extracted/staying${i}.cove`, text);
+        const run = childProcess.spawnSync(process.env.COVE, ['run', ...strict, `extracted/staying${i}.cove`]);
+        return [run.status, run.stderr.toString()];
+    });
+    assert.deepStrictEqual(stayStatuses, [[3, ''], [3, '']]);
     vscode.workspace.applyEdit = applyEdit;
     vscode.workspace.textDocuments = [];
 }).then(async () => {

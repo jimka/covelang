@@ -620,10 +620,23 @@ int addresses() {
 
     return 0;
 }
+
+int leading(int n) {
+    int low; static int hits = 0; alignas(16) int wide[2] = { 1, 2 }; [[inline]] int got = add(1, 2); auto guess = 1; int sum = got + wide[0]; low = sum + ++hits;
+    n++; int late = 1; int *to = &late;
+    typedef int Word; int arr[2] = {}; int part = arr[0];
+    int arr2[2] = {}; [[inline]] n = add(1, 2);
+    char s[] = "hi"; const char *c = s;
+    int e, int g = pair(1); int *h = &e;
+    const struct P *held = &(struct P){ "a", 1 }; int x = held->x;
+    constexpr int table[2] = { 1, 2 }; int entry = table[0];
+    return table[1] + entry + low + hits + wide[0] + guess + sum + *to + (int)sizeof(Word) + arr[0] + part + arr2[0] + *c + g + *h +
+           held->x + x;
+}
 COVE
 
 # results BEGIN END: the answer for the bytes from the first BEGIN to the start of the first END after it in
-# results.cove, but its `function` and `use` lines.
+# results.cove, but its `function` and `use` lines, and with `kept` alone for a `kept` line.
 results() {
     local text from to
     text=$(<../results/results.cove)
@@ -631,7 +644,7 @@ results() {
     to=${text#"$from"}
     to=${to%%"$2"*}
     "$COVE" check --extract "function:${#from}:$((${#from} + ${#to})):../results/results.cove" \
-        ../results/results.cove | tr '\t' '|' | sed '/^function|/d; /^use|/d'
+        ../results/results.cove | tr '\t' '|' | sed '/^function|/d; /^use|/d; s/^kept|.*/kept/'
 }
 
 prints 'param|v|value|int v
@@ -675,23 +688,61 @@ refused unset 'int unset;' 'has no initializer, so the new function might return
 refused made 'struct { int x; }' 'defines its type'
 attribute='has an attribute or alignment, which its declaration at the call could not keep'
 refused marked '[[maybe_unused]]' "$attribute"
-refused inlined '[[inline]]' "$attribute"
 refused aligned 'alignas(16)' "$attribute"
+# `[[inline]]` marks the statement, which moves whole, so its variable has no attribute of its own.
+prints 'result|inlined|int inlined|int |' results '[[inline]] int inlined' $'\n'
 
-# kept WHAT TEXT: extracting the line of TEXT refuses the address of WHAT, which it keeps.
-kept() {
+# keeps TEXT ANSWER: extracting the line of TEXT, which keeps the address of an object its first declarations declare,
+# leaves those before the call, and gives ANSWER for the rest.
+keeps() {
+    prints "kept
+$2" results "$1" $'\n'
+}
+keeps 'int x = 1; int *p' 'param|x|pointer|int *x
+result|p|int *p|int *|'
+keeps 'int x2 = 1;' 'param|x2|pointer|int *x2
+result|q|int *q|int *|'
+keeps 'int a[3]' 'param|a|pointer|int (*a)[3]
+result|all|Slice<int> all|Slice<int> |'
+keeps 'int a2[3]' 'param|to|value|size_t to
+param|a2|pointer|int (*a2)[3]
+result|some|Slice<int> some|Slice<int> |'
+keeps 'struct P o = {' 'param|o|pointer|struct P *o
+result|part|const char *part|const char *|'
+keeps 'struct P many[2]' 'param|many|pointer|struct P (*many)[2]
+result|arrow|int *arrow|int *|'
+keeps 'int a4[2]' 'param|a4|pointer|int (*a4)[2]
+result|star|int *star|int *|'
+keeps 'struct P many2[2]' 'param|many2|pointer|struct P (*many2)[2]
+result|name|const char *name|const char *|'
+keeps 'int e, int g' 'param|e|pointer|int *e
+result|h|int *h|int *|'
+keeps 'const struct P *held' 'param|held|value|const struct P *held
+result|x|int x|int |'
+# Every declaration up to the last one that cannot move stays, whatever its reason; a parameter has no storage class,
+# `alignas` or `[[inline]]`.
+keeps 'int low;' 'param|low|pointer|int *low
+param|hits|pointer|int *hits
+param|wide|pointer|int (*wide)[2]
+param|got|value|int got
+result|sum|int sum|int |'
+
+# The address of a `constexpr` object is one of a `const` object.
+keeps 'constexpr int table[2]' 'param|table|pointer|const int (*table)[2]
+result|entry|int entry|int |'
+
+# Refused as before: nothing is left to move, a statement before the declaration is none, a type would stay behind, or
+# the call would get the attribute of the first statement that moves. The refusal of the rest is shown when it has one.
+address() {
     prints "refuse|The selection keeps the address of $1, which would end when the new function returns; declare it \
 before the selection." results "$2" $'\n'
 }
-kept "'x'" 'int x = 1; int *p'
-kept "'x2'" 'int x2 = 1;'
-kept "'a'" 'int a[3]'
-kept "'a2'" 'int a2[3]'
-kept 'a compound literal' 'const struct P *made'
-kept "'o'" 'struct P o = {'
-kept "'many'" 'struct P many[2]'
-kept "'a4'" 'int a4[2]'
-kept "'many2'" 'struct P many2[2]'
+address 'a compound literal' 'const struct P *made'
+address "'late'" 'n++; int late'
+refused arr 'typedef int Word; int arr' 'is an array, which no function returns'
+refused arr2 'int arr2[2]' 'is an array, which no function returns'
+prints "refuse|'s' is an array sized by its initializer; write its size first." results 'char s[] = "hi"' $'\n'
+
 # No result can hold the address; a call gets it; a slice's subscript and sub-slice are no calls of the user's.
 prints 'result|w|int w|int |' results 'int x3 = 1;' $'\n'
 prints "result|found|const char *found|const char *|
@@ -702,3 +753,32 @@ result|one|int one|int |
 result|rest|Slice<int> rest|Slice<int> |' results 'Slice<int> view' $'\n'
 # An object of a block inside the statements ends there before the extraction too.
 prints 'result|none|List<const int *> none|List<const int *> |' results 'List<const int *> none' $'\n'
+
+# The whole answer when a declaration stays: `function` gives the first statement selected, `kept` the first that moves,
+# and the other lines describe what moves.
+cat >../results/kept.cove <<'COVE'
+import std::list { List };
+
+int main() {
+    char buf[4] = "abc";
+    List<int> xs = {};
+    for (char *c = buf; *c != 0; c++) {
+        (void)xs.push(*c);
+    }
+    return (int)xs.len();
+} // end
+COVE
+# spot TEXT: the byte offset of TEXT in kept.cove.
+spot() {
+    grep -bo -F -- "$1" ../results/kept.cove | head -1 | cut -d: -f1
+}
+whole() {
+    "$COVE" check --extract "function:$(spot 'char buf')":"$(spot '    return')":../results/kept.cove \
+        ../results/kept.cove | tr '\t' '|'
+}
+prints "function|$(spot 'int main')|$(spot '} // end')|$(spot 'char buf')|$(spot 'return (int)')
+kept|$(spot 'List<int> xs')
+param|buf|pointer|char (*buf)[4]
+result|xs|List<int> xs|List<int> |
+passed|'xs'
+use|$(spot 'buf; *c')|buf" whole

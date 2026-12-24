@@ -82,7 +82,8 @@ async function extractVariable(document, range) {
 /**
  * Turn the selected statements, without the blanks around them, into a call of a new `static` function after the
  * enclosing one, which they become the body of and which returns the variables they declare that later code uses, then
- * open the rename box on the call's name and say which objects of theirs the function passes by address.
+ * open the rename box on the call's name and say which objects of theirs the function passes by address. Declarations
+ * at their start that cove answers must stay do, before the call.
  *
  * @throws Error - with the reason, when cove refuses the selection or finds an error in the edited text.
  */
@@ -95,17 +96,19 @@ async function extractFunction(document, range) {
         throw new Error('Select whole statements of one block.');
     }
 
+    const kept = lines.find(line => line[0] === 'kept');
+    const from = kept ? charOf(text, Number(kept[1])) : start;
     const name = freshName([text], 'helper');
     const [params, results, passed] = ['param', 'result', 'passed'].map(kind => lines.filter(line => line[0] === kind));
     const body = lines.filter(([kind]) => kind === 'use').reverse().reduce((code, [, byte, local]) => {
-        const at = charOf(text, Number(byte)) - start;
+        const at = charOf(text, Number(byte)) - from;
 
         return `${code.slice(0, at)}(*${local})${code.slice(at + local.length)}`;
-    }, text.slice(start, end));
+    }, text.slice(from, end));
     const outer = /^[ \t]*/.exec(text.slice(text.lastIndexOf('\n', head - 1) + 1))[0];
     const options = vscode.window.activeTextEditor?.options;
     const step = options?.insertSpaces === false ? '\t' : ' '.repeat(Number(options?.tabSize) || DEFAULT_TAB_SIZE);
-    const prefix = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
+    const prefix = text.slice(text.lastIndexOf('\n', from - 1) + 1, from);
     const after = text.includes('\n', close) ? text.indexOf('\n', close) : text.length;
     // The results' declarations at the call, and the return type, which a function pointer's puts around the name.
     const target = results.length ? `${results.map(result => result[2]).join(', ')} = ` : '';
@@ -117,8 +120,8 @@ async function extractFunction(document, range) {
     const helper = `\n\n${outer}static ${before}${name}(${params.map(param => param[3]).join(', ')})${behind} {\n`
         + `${reindent(body, prefix, outer + step)}${returned}\n${outer}}`;
 
-    await apply(document, [{ start, end, text: call }, { start: after, end: after, text: helper }],
-        start + target.length);
+    await apply(document, [{ start: from, end, text: call }, { start: after, end: after, text: helper }],
+        from + target.length);
 
     if (passed.length) {
         vscode.window.showInformationMessage('The new function returns copies. If a call in it keeps the address of '
