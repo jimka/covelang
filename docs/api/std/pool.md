@@ -183,6 +183,22 @@ The impl's function, whose cost the impl decides. `==` calls it directly, and th
 negates its result. Each operand is passed by its address, or copied into a one-element array when it is not an
 lvalue qualified at most `const`. A built-in type has no impl: its `==` and `!=` are C's operators.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { String };
+
+String typed, string::Error e = String::from("se-4711");
+String stored, string::Error e2 = String::from("se-4711");
+defer typed.free();
+defer stored.free();
+assert(!e.failed() && !e2.failed());
+
+assert(typed.equals(&stored));    // the bytes are compared, not the addresses
+assert(typed == stored);          // calls equals
+```
+
 [lib/std/pool.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L147)
 
 ## <a id="Pool"></a>`Pool`

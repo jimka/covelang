@@ -40,7 +40,25 @@ const uint8_t FIRST_HIGH[16]
 
 Keiser–Lemire's table by the high nibble of a byte's predecessor; internal to the target files.
 
-[lib/std/text/utf8/scan/portable.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L74)
+Example:
+
+```cove
+import std::types { uint8_t };
+import std::libc::assert;
+import std::text::utf8::scan::portable;
+
+// `a`, then a byte that only continues a sequence: too long, for the three entries share a bit.
+uint8_t before = 'a';
+uint8_t byte = 0xA9;
+int errors = portable::FIRST_HIGH[before >> 4] & portable::FIRST_LOW[before & 15] & portable::SECOND_HIGH[byte >> 4];
+assert(errors != 0);
+
+before = 0xC3;    // starts a sequence of two bytes: C3 A9 is `é`
+errors = portable::FIRST_HIGH[before >> 4] & portable::FIRST_LOW[before & 15] & portable::SECOND_HIGH[byte >> 4];
+assert(errors == 0);
+```
+
+[lib/std/text/utf8/scan/portable.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L93)
 
 ## <a id="FIRST_LOW"></a>`FIRST_LOW`
 
@@ -50,7 +68,21 @@ const uint8_t FIRST_LOW[16]
 
 Keiser–Lemire's table by the low nibble of a byte's predecessor; internal to the target files.
 
-[lib/std/text/utf8/scan/portable.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L84)
+Example:
+
+```cove
+import std::libc::assert;
+import std::text::utf8::scan::portable;
+
+// C0 and C2 share their high nibble, so only this table tells the overlong C0 80 from the valid C2 80.
+int second = portable::SECOND_HIGH[0x80 >> 4];
+int first = portable::FIRST_HIGH[0xC0 >> 4];
+
+assert((first & portable::FIRST_LOW[0xC0 & 15] & second) != 0);
+assert((first & portable::FIRST_LOW[0xC2 & 15] & second) == 0);
+```
+
+[lib/std/text/utf8/scan/portable.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L118)
 
 ## <a id="SECOND_HIGH"></a>`SECOND_HIGH`
 
@@ -60,7 +92,20 @@ const uint8_t SECOND_HIGH[16]
 
 Keiser–Lemire's table by the high nibble of the byte itself; internal to the target files.
 
-[lib/std/text/utf8/scan/portable.cove:98](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L98)
+Example:
+
+```cove
+import std::libc::assert;
+import std::text::utf8::scan::portable;
+
+// C3 starts a sequence of two bytes; what the second byte may be shows in its high nibble.
+int after_c3 = portable::FIRST_HIGH[0xC3 >> 4] & portable::FIRST_LOW[0xC3 & 15];
+
+assert((after_c3 & portable::SECOND_HIGH['a' >> 4]) != 0);     // too short
+assert((after_c3 & portable::SECOND_HIGH[0xA9 >> 4]) == 0);    // `é`
+```
+
+[lib/std/text/utf8/scan/portable.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L146)
 
 ## <a id="boundary"></a>`boundary`
 
@@ -84,7 +129,22 @@ byte that is invalid in itself, such as F8, also moves it back, for `utf8::decod
 Cost:  
 At most three compares of `i`, and three loads and compares of a byte.
 
-[lib/std/text/utf8/scan/portable.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L122)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::utf8::scan::portable;
+
+Str text = "is 5 €";     // `€` is the 3 bytes from offset 5
+size_t block_end = 7;    // where a kernel's block stopped, inside it
+
+assert(portable::boundary(text, block_end) == 5);
+assert(portable::boundary(text, text.len) == text.len);
+```
+
+[lib/std/text/utf8/scan/portable.cove:184](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L184)
 
 ## <a id="valid_prefix"></a>`valid_prefix`
 
@@ -110,7 +170,24 @@ O(n) in the ASCII bytes at the start of `s`: an 8-byte `memcpy` and a mask test 
 step, four words ORed and one test, then per 8-byte word a `memcpy` and a test, and one more for the last 8 bytes of
 `s`. Below 8 bytes, a compare.
 
-[lib/std/text/utf8/scan/portable.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L159)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::utf8;
+import std::text::utf8::scan::portable;
+
+Str text = "temperature: 21 °C";
+size_t known = portable::valid_prefix(text);
+_, bool ok = utf8::validate(text.slice(known, text.len));    // only the rest is left to decode
+assert(ok);
+
+assert(portable::valid_prefix("all of it ASCII") == 15);
+```
+
+[lib/std/text/utf8/scan/portable.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L237)
 
 ## <a id="count"></a>`count`
 
@@ -134,4 +211,17 @@ the 16 lanes, by masks, shifts, adds and two multiplies, every 255 steps and aft
 `memcpy`, shifts, masks and a multiply each, the last of them overlapping the ones before and masked to the bytes
 they left. A text below 8 bytes costs a test and an add per byte instead of the words.
 
-[lib/std/text/utf8/scan/portable.cove:217](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L217)
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str };
+import std::text::utf8::scan::portable;
+
+Str checked = "één, twee, drie";    // known to be valid, as std::text::utf8's count asks by its type
+
+assert(checked.len == 17);
+assert(portable::count(checked) == 15);
+```
+
+[lib/std/text/utf8/scan/portable.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L307)

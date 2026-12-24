@@ -33,12 +33,25 @@ struct Significand128
 
 A 128-bit significand as two words, since no Cove literal has a 128-bit type (spec 7.10).
 
+Example:
+
+```cove
+import std::fmt::pow10;
+import std::libc::assert;
+
+pow10::Significand128 million = pow10::POW10_SIGNIFICANDS[6 - pow10::POW10_MIN];
+
+// 1,000,000 takes 20 bits, which stand at the top of the 128.
+assert(million.hi >> 44 == 1000000);
+assert(million.lo == 0);
+```
+
 Fields:
 
 - [`uint64_t hi`](#Significand128.hi): bits 127 to 64; bit 63 of `hi` is always set
 - [`uint64_t lo`](#Significand128.lo): bits 63 to 0
 
-[lib/std/fmt/pow10.cove:29](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L29)
+[lib/std/fmt/pow10.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L43)
 
 ### <a id="Significand128.hi"></a>`Significand128.hi`
 
@@ -48,7 +61,7 @@ uint64_t hi
 
 bits 127 to 64; bit 63 of `hi` is always set
 
-[lib/std/fmt/pow10.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L30)
+[lib/std/fmt/pow10.cove:44](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L44)
 
 ### <a id="Significand128.lo"></a>`Significand128.lo`
 
@@ -58,7 +71,7 @@ uint64_t lo
 
 bits 63 to 0
 
-[lib/std/fmt/pow10.cove:31](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L31)
+[lib/std/fmt/pow10.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L45)
 
 ## <a id="POW10_MIN"></a>`POW10_MIN`
 
@@ -68,7 +81,7 @@ POW10_MIN = -342
 
 the smallest power of ten in the table
 
-[lib/std/fmt/pow10.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L35)
+[lib/std/fmt/pow10.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L49)
 
 ## <a id="POW10_MAX"></a>`POW10_MAX`
 
@@ -78,7 +91,7 @@ POW10_MAX = 324
 
 the largest
 
-[lib/std/fmt/pow10.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L36)
+[lib/std/fmt/pow10.cove:50](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L50)
 
 ## <a id="POW10_SIGNIFICANDS"></a>`POW10_SIGNIFICANDS`
 
@@ -88,4 +101,18 @@ const Significand128 POW10_SIGNIFICANDS[POW10_MAX - POW10_MIN + 1]
 
 The significand of 10^k at `[k - POW10_MIN]`: 10^k times a power of two, so that bit 127 is set, rounded down.
 
-[lib/std/fmt/pow10.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L40)
+Example:
+
+```cove
+import std::fmt::pow10;
+import std::libc::assert;
+
+pow10::Significand128 thousand = pow10::POW10_SIGNIFICANDS[3 - pow10::POW10_MIN];
+pow10::Significand128 tenth = pow10::POW10_SIGNIFICANDS[-1 - pow10::POW10_MIN];
+
+assert(thousand.hi >> 54 == 1000);         // 10 bits
+assert(thousand.lo == 0);                  // and exact
+assert(tenth.lo == 0xcccccccccccccccc);    // 0.1 never ends in binary, so its last bits are rounded down
+```
+
+[lib/std/fmt/pow10.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L69)

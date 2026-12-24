@@ -44,13 +44,31 @@ struct Arg
 One argument, as [`Args`](#Args)'s `next()` gives it. Its text points into `argv`, so it lives as long as `argv` does: the
 whole run for `main`'s. The zero `Arg` is an empty argument at index 0 that is no option.
 
+Example:
+
+```cove
+import std::cli { Arg, Args };
+import std::libc::assert;
+
+char *argv[] = { (char[]){ "wc" }, (char[]){ "-l" }, (char[]){ "notes.txt" } };    // as main gets them
+Args args = Args::make(3, argv);
+Arg arg = {};
+
+bool more = args.next(&arg);
+assert(more && arg.is_option && arg.text == "-l");
+
+more = args.next(&arg);
+assert(more && !arg.is_option && arg.text == "notes.txt");
+assert(arg.index == 2);    // where it stands in argv, for a message
+```
+
 Fields:
 
 - [`Str text`](#Arg.text): the argument as given, dashes included; it points into `argv`
 - [`bool is_option`](#Arg.is_option): starts with `-`, is longer than that, and no `--` came before it
 - [`size_t index`](#Arg.index): its index in `argv`: 1 for the first argument after the program's name
 
-[lib/std/cli.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L40)
+[lib/std/cli.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L57)
 
 ### <a id="Arg.text"></a>`Arg.text`
 
@@ -60,7 +78,7 @@ Str text
 
 the argument as given, dashes included; it points into `argv`
 
-[lib/std/cli.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L41)
+[lib/std/cli.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L58)
 
 ### <a id="Arg.is_option"></a>`Arg.is_option`
 
@@ -70,7 +88,7 @@ bool is_option
 
 starts with `-`, is longer than that, and no `--` came before it
 
-[lib/std/cli.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L42)
+[lib/std/cli.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L59)
 
 ### <a id="Arg.index"></a>`Arg.index`
 
@@ -80,7 +98,7 @@ size_t index
 
 its index in `argv`: 1 for the first argument after the program's name
 
-[lib/std/cli.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L43)
+[lib/std/cli.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L60)
 
 ## <a id="Args"></a>`Args`
 
@@ -94,13 +112,38 @@ is one option and `-` alone is none. `--` is given as an option, and every argum
 holds a copy of `argv`'s pointer and changes nothing in `argv`. The zero `Args` walks nothing. Its fields are
 private.
 
+Example:
+
+```cove
+import std::cli { Arg, Args };
+import std::libc::assert;
+import std::string { Str };
+
+char *argv[] = { (char[]){ "cat" }, (char[]){ "-n" }, (char[]){ "--" }, (char[]){ "-draft.txt" } };
+Args args = Args::make(4, argv);
+Arg arg = {};
+bool numbered = false;
+Str file = {};
+
+while (args.next(&arg)) {
+    if (!arg.is_option) {
+        file = arg.text;
+    } else if (arg.text == "-n") {
+        numbered = true;
+    }
+}
+
+assert(numbered);
+assert(file == "-draft.txt");    // no option, as it comes after `--`
+```
+
 Impls: [`impl Args`](#impl-Args).
 
-[lib/std/cli.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L53)
+[lib/std/cli.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L94)
 
 ## <a id="impl-Args"></a>`impl Args`
 
-[lib/std/cli.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L60)
+[lib/std/cli.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L101)
 
 ### <a id="Args.make"></a>`Args::make`
 
@@ -122,7 +165,32 @@ Returns:
 Cost:  
 A few stores.
 
-[lib/std/cli.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L74)
+Example:
+
+```cove
+import std::cli { Arg, Args };
+import std::libc::assert;
+
+int count_files(int argc, char **argv) {
+    Args args = Args::make(argc, argv);    // main passes on its own two parameters
+    Arg arg;
+    int files = 0;
+
+    while (args.next(&arg)) {
+        files += arg.is_option ? 0 : 1;
+    }
+
+    return files;
+}
+
+int main() {
+    char *argv[] = { (char[]){ "sort" }, (char[]){ "a.txt" }, (char[]){ "b.txt" }, nullptr };
+
+    assert(count_files(3, argv) == 2);    // the program's name is not one of them
+}
+```
+
+[lib/std/cli.cove:139](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L139)
 
 ### <a id="Args.next"></a>`Args::next`
 
@@ -143,7 +211,30 @@ Returns:
 Cost:  
 A `strlen` of the argument and a few compares.
 
-[lib/std/cli.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L90)
+Example:
+
+```cove
+import std::cli { Arg, Args };
+import std::libc::assert;
+
+char *argv[] = { (char[]){ "gzip" }, (char[]){ "-" }, (char[]){ "-9" } };
+Args args = Args::make(3, argv);
+Arg arg = {};
+int level = 6;
+bool from_input = false;
+
+while (args.next(&arg)) {
+    if (arg.is_option) {
+        level = arg.text == "-9" ? 9 : level;
+    } else {
+        from_input = arg.text == "-";    // `-` alone is no option: it often names standard input
+    }
+}
+
+assert(level == 9 && from_input);
+```
+
+[lib/std/cli.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L177)
 
 ### <a id="Args.value"></a>`Args::value`
 
@@ -162,7 +253,32 @@ Returns:
 Cost:  
 A `strlen` of the argument.
 
-[lib/std/cli.cove:116](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L116)
+Example:
+
+```cove
+import std::cli { Arg, Args };
+import std::libc::assert;
+import std::string { Str };
+
+char *argv[] = { (char[]){ "cc" }, (char[]){ "-o" }, (char[]){ "app" }, (char[]){ "-o" } };
+Args args = Args::make(4, argv);
+Arg arg = {};
+Str output = {};
+int missing = 0;
+
+while (args.next(&arg)) {
+    if (arg.text == "-o") {
+        Str value, bool found = args.value();
+        output = found ? value : output;
+        missing += found ? 0 : 1;    // the last `-o` has nothing after it
+    }
+}
+
+assert(output == "app");
+assert(missing == 1);
+```
+
+[lib/std/cli.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L227)
 
 ### <a id="Args.rest"></a>`Args::rest`
 
@@ -179,4 +295,24 @@ Returns:
 Cost:  
 A few stores.
 
-[lib/std/cli.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L136)
+Example:
+
+```cove
+import std::cli { Arg, Args, Slice };
+import std::libc::assert;
+
+// `run tool -v x`: what follows the tool's name belongs to the tool.
+char *argv[] = { (char[]){ "run" }, (char[]){ "tool" }, (char[]){ "-v" }, (char[]){ "x" } };
+Args args = Args::make(4, argv);
+Arg tool = {};
+bool found = args.next(&tool);
+Slice<char *> passed = args.rest();
+
+assert(found && tool.text == "tool");
+assert(passed.len == 2);
+assert(passed.at(0).to_str() == "-v");
+bool more = args.next(&tool);
+assert(!more);    // the walk is over
+```
+
+[lib/std/cli.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/cli.cove#L266)

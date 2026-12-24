@@ -43,13 +43,35 @@ and [`std::text::simdutf`](simdutf.md)'s conversions to UTF-8. A zero-initialize
 works on it, promoted. Like the [`Str`](../string.md#Str) it composes, it views bytes it does not own. `==`, `<` and the other
 comparisons compare its bytes, with another `Utf8`, a [`Str`](../string.md#Str), a `String` or a literal (spec 8.8).
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::utf8 { Utf8 };
+
+// Takes a Utf8, so no caller can pass bytes that were not checked.
+bool fits(Utf8 title, size_t columns) {
+    return utf8::count(title) <= columns;
+}
+
+int main() {
+    Utf8 title, bool ok = utf8::validate("Smörgåsbord");
+    assert(ok);
+
+    assert(fits(title, 11));
+    assert(title.starts_with("Smör"));    // Str's methods work on it
+}
+```
+
 Fields:
 
 - [`compose Str bytes`](#Utf8.bytes): the text's bytes, valid UTF-8
 
 Impls: [`impl AsStr for Utf8`](#impl-AsStr-for-Utf8), [`impl ops::Key<Str> for Utf8`](#impl-ops.Key-Str-for-Utf8).
 
-[lib/std/text/utf8.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L43)
+[lib/std/text/utf8.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L64)
 
 ### <a id="Utf8.bytes"></a>`Utf8.bytes`
 
@@ -59,11 +81,11 @@ compose Str bytes
 
 the text's bytes, valid UTF-8
 
-[lib/std/text/utf8.cove:44](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L44)
+[lib/std/text/utf8.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L65)
 
 ## <a id="impl-AsStr-for-Utf8"></a>`impl AsStr for Utf8`
 
-[lib/std/text/utf8.cove:47](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L47)
+[lib/std/text/utf8.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L68)
 
 ### <a id="Utf8.AsStr.as_str"></a>`Utf8::AsStr::as_str`
 
@@ -82,11 +104,26 @@ Returns:
 Cost:  
 O(1): an impl reads what the value holds and scans nothing.
 
-[lib/std/text/utf8.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L48)
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str, String };
+
+String line, string::Error e = String::from("GET /index.html");
+defer line.free();
+assert(!e.failed());
+
+Str text = line.as_str();    // Str's methods, such as cut, work on the view
+Str method, Str target, _ = text.cut(" ");
+assert(method == "GET" && target == "/index.html");
+```
+
+[lib/std/text/utf8.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L69)
 
 ## <a id="impl-ops.Key-Str-for-Utf8"></a>`impl ops::Key<Str> for Utf8`
 
-[lib/std/text/utf8.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L53)
+[lib/std/text/utf8.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L74)
 
 ### <a id="Utf8.Key.key"></a>`Utf8::Key::key`
 
@@ -115,7 +152,22 @@ Cost:
 The impl's function, whose cost the impl decides; it should read what the key holds and copy no bytes. An own
 key has no impl: its form is its value.
 
-[lib/std/text/utf8.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L63)
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str, String };
+
+String owner, string::Error e = String::from("ada");
+defer owner.free();
+assert(!e.failed());
+
+Str form = owner.key();    // what a Map<String, V> compares with the Str it is looked up by
+assert(form == "ada");
+assert(form.data == owner.data());    // no bytes are copied
+```
+
+[lib/std/text/utf8.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L84)
 
 ### <a id="Utf8.Key.compare_key"></a>`Utf8::Key::compare_key`
 
@@ -144,7 +196,21 @@ Cost:
 The impl's function, whose cost the impl decides. An own key has no impl: it calls its `Ord`'s `compare`, or for
 a built-in type two copies into temporaries and at most two compares.
 
-[lib/std/text/utf8.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L73)
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str, String };
+
+String middle, string::Error e = String::from("kiwi");    // a key stored in an ordered map
+defer middle.free();
+assert(!e.failed());
+
+Str wanted = "mango";
+assert(middle.compare_key(&wanted) < 0);    // the search goes on after "kiwi", and no String is made of `wanted`
+```
+
+[lib/std/text/utf8.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L94)
 
 ## <a id="REPLACEMENT"></a>`REPLACEMENT`
 
@@ -154,7 +220,7 @@ REPLACEMENT = 0xFFFD
 
 U+FFFD REPLACEMENT CHARACTER, what [`decode`](#decode) gives for invalid bytes
 
-[lib/std/text/utf8.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L79)
+[lib/std/text/utf8.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L100)
 
 ## <a id="decode"></a>`decode`
 
@@ -178,7 +244,34 @@ Cost:
 It reads at most 4 bytes: compares of the first two that pick the sequence's length and range, then a mask test, a
 shift and an or per later byte.
 
-[lib/std/text/utf8.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L97)
+Example:
+
+```cove
+import std::types { size_t, uint32_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::utf8;
+
+Str text = "a€\xff!";    // the byte FF occurs nowhere in UTF-8
+int points = 0;
+int invalid = 0;
+
+for (Str rest = text; rest.len > 0;) {
+    uint32_t c, size_t n = utf8::decode(rest);
+
+    if (c == utf8::REPLACEMENT && n == 1) {
+        invalid++;
+    } else {
+        points++;
+    }
+
+    rest = rest.slice(n, rest.len);
+}
+
+assert(points == 3 && invalid == 1);
+```
+
+[lib/std/text/utf8.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L144)
 
 ## <a id="validate"></a>`validate`
 
@@ -205,7 +298,22 @@ reads once at startup, per call of the kernel. When the flags enable AVX2 or the
 `COVE_STD_NO_RUNTIME_SIMD`, the kernel is the widest the flags enable. On AArch64, it runs Neon. Elsewhere it tests
 ASCII in 8-byte words, 32 bytes a step. The decoder takes the rest.
 
-[lib/std/text/utf8.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L160)
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str };
+import std::text::utf8;
+
+Str received = "name=Zo\xeb";    // `ë` in Latin-1, not in UTF-8
+utf8::Utf8 valid, bool ok = utf8::validate(received);
+
+assert(!ok);
+assert(valid.len == 7);    // the offset to report
+assert(valid == "name=Zo");
+```
+
+[lib/std/text/utf8.cove:221](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L221)
 
 ## <a id="count"></a>`count`
 
@@ -230,7 +338,20 @@ defines `COVE_STD_NO_RUNTIME_SIMD`, it does so also where the processor has AVX2
 which the runtime library reads once at startup. Otherwise it counts 16 bytes a step in portable vectors, then 8-byte
 words.
 
-[lib/std/text/utf8.cove:200](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L200)
+Example:
+
+```cove
+import std::libc::assert;
+import std::text::utf8;
+
+utf8::Utf8 name, bool ok = utf8::validate("Malmö");
+assert(ok);
+
+assert(name.len == 6);             // bytes
+assert(utf8::count(name) == 5);    // code points
+```
+
+[lib/std/text/utf8.cove:273](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L273)
 
 ## <a id="encode"></a>`encode`
 
@@ -252,4 +373,20 @@ Returns:
 Cost:  
 At most 4 stores.
 
-[lib/std/text/utf8.cove:217](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L217)
+Example:
+
+```cove
+import std::types { uint32_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::utf8;
+
+uint32_t point = 0x20AC;    // what "\u20ac" in a JSON text stands for
+char bytes[4];
+Str character = { bytes, utf8::encode(point, bytes) };
+
+assert(character == "€");
+assert(character.len == 3);
+```
+
+[lib/std/text/utf8.cove:305](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L305)

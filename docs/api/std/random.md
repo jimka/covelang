@@ -42,13 +42,28 @@ every method, on every target and in every Cove version. The zero value, `{}`, i
 builds, and gives 0 forever in release; make one with [`make`](#Rng.make) or [`from_entropy`](#Rng.from_entropy). A copy continues the same sequence by
 itself. It owns no memory.
 
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::libc::assert;
+import std::random { Rng };
+
+Rng level = Rng::make(2026);    // a game's level, built again from the number that names it
+Rng replay = level;             // a copy goes on from here by itself
+
+uint64_t first = level.below(100);
+uint64_t again = replay.below(100);
+assert(again == first);
+```
+
 Impls: [`impl Rng`](#impl-Rng).
 
-[lib/std/random.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L48)
+[lib/std/random.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L62)
 
 ## <a id="impl-Rng"></a>`impl Rng`
 
-[lib/std/random.cove:52](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L52)
+[lib/std/random.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L66)
 
 ### <a id="Rng.make"></a>`Rng::make`
 
@@ -70,9 +85,24 @@ Returns:
 Cost:  
 Four steps of SplitMix64, each an add, three shifts, three XORs and two multiplies.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::random { Rng };
+
+Rng yesterday = Rng::make(7);    // the seed a failed test printed
+Rng today = Rng::make(7);
+
+for (int i = 0; i < 3; i++) {
+    bool same = today.bits() == yesterday.bits();
+    assert(same);    // so its random input comes back
+}
+```
+
 See: ported from `splitmix64.c`'s `next`.
 
-[lib/std/random.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L68)
+[lib/std/random.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L96)
 
 ### <a id="Rng.from_entropy"></a>`Rng::from_entropy`
 
@@ -90,7 +120,22 @@ Returns:
 Cost:  
 What [`fill_entropy`](#fill_entropy) costs for 32 bytes, then an OR of the four words.
 
-[lib/std/random.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L92)
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::libc::assert;
+import std::random { Rng };
+
+Rng rng, random::Error e = Rng::from_entropy();      // another sequence in each run
+uint64_t spread = e.failed() ? 0 : rng.below(50);    // no draw from the {} of a failure
+uint64_t delay = 100 + spread;                       // milliseconds before a retry
+
+assert(!e.failed());
+assert(delay >= 100 && delay < 150);
+```
+
+[lib/std/random.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L134)
 
 ### <a id="Rng.bits"></a>`Rng::bits`
 
@@ -107,9 +152,25 @@ Returns:
 Cost:  
 Two adds, a shift, five XORs and two rotations; in debug builds also the assert's three ORs and a test.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::random { Rng };
+
+Rng rng = Rng::make(1);
+int heads = 0;
+
+for (int i = 0; i < 1000; i++) {
+    heads += __builtin_popcountll(rng.bits());    // 64 coins at once
+}
+
+assert(heads > 31000 && heads < 33000);    // near half of the 64,000
+```
+
 See: ported from `xoshiro256plusplus.c`'s `next`.
 
-[lib/std/random.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L119)
+[lib/std/random.cove:176](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L176)
 
 ### <a id="Rng.below"></a>`Rng::below`
 
@@ -131,9 +192,24 @@ Cost:
 What [`bits`](#Rng.bits) costs and a 64×64→128-bit multiply. With odds `bound / 2^64`, also a modulo and further draws, fewer
 than two draws on average for any bound.
 
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::libc::assert;
+import std::random { Rng };
+
+Rng rng = Rng::make(6);
+
+for (int i = 0; i < 100; i++) {
+    uint64_t die = 1 + rng.below(6);    // each side equally likely, which `bits() % 6` is not
+    assert(die >= 1 && die <= 6);
+}
+```
+
 See: Lemire, "Fast Random Integer Generation in an Interval".
 
-[lib/std/random.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L151)
+[lib/std/random.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L222)
 
 ### <a id="Rng.fraction"></a>`Rng::fraction`
 
@@ -151,7 +227,26 @@ Returns:
 Cost:  
 What [`bits`](#Rng.bits) costs, a shift, a conversion and a multiply.
 
-[lib/std/random.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L179)
+Example:
+
+```cove
+import std::libc::assert;
+import std::random { Rng };
+
+Rng rng = Rng::make(3);
+int dropped = 0;
+
+for (int i = 0; i < 1000; i++) {
+    dropped += rng.fraction() < 0.25 ? 1 : 0;    // a quarter of the packets, on average
+}
+
+assert(dropped > 0 && dropped < 1000);
+
+double angle = rng.fraction() * 360;
+assert(angle >= 0 && angle < 360);
+```
+
+[lib/std/random.cove:268](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L268)
 
 ### <a id="Rng.fraction_float"></a>`Rng::fraction_float`
 
@@ -169,7 +264,22 @@ Returns:
 Cost:  
 What [`bits`](#Rng.bits) costs, a shift, a conversion and a multiply.
 
-[lib/std/random.cove:193](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L193)
+Example:
+
+```cove
+import std::libc::assert;
+import std::random { Rng };
+
+Rng rng = Rng::make(9);
+float color[3];    // red, green and blue, as a graphics API takes them
+
+for (int i = 0; i < 3; i++) {
+    color[i] = rng.fraction_float();
+    assert(color[i] >= 0 && color[i] < 1);    // (float)fraction() can round up to 1
+}
+```
+
+[lib/std/random.cove:296](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L296)
 
 ### <a id="Rng.fill"></a>`Rng::fill`
 
@@ -188,7 +298,25 @@ Parameters:
 Cost:  
 O(n) in `len`: one [`bits`](#Rng.bits) and an 8-byte copy per 8 bytes, and one more for a tail.
 
-[lib/std/random.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L208)
+Example:
+
+```cove
+import std::types { uint8_t };
+import std::libc::assert;
+import std::libc::string { memcmp };
+import std::random { Rng };
+
+uint8_t sent[1000];    // a test's packet, the same in each run
+Rng rng = Rng::make(11);
+rng.fill(sent, sizeof(sent));
+
+uint8_t expected[1000];
+rng = Rng::make(11);
+rng.fill(expected, sizeof(expected));
+assert(memcmp(sent, expected, sizeof(sent)) == 0);
+```
+
+[lib/std/random.cove:328](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L328)
 
 ### <a id="Rng.shuffle"></a>`Rng::shuffle`
 
@@ -205,7 +333,34 @@ Parameters:
 Cost:  
 O(n) in `items.len`: n − 1 calls of [`below`](#Rng.below) and as many swaps of a `T`.
 
-[lib/std/random.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L241)
+Example:
+
+```cove
+import std::types { uint64_t };
+import std::libc::assert;
+import std::random { Rng };
+
+int deck[52];
+
+for (int i = 0; i < 52; i++) {
+    deck[i] = i;
+}
+
+Rng rng = Rng::make(52);
+rng.shuffle<int>(deck);
+uint64_t cards = 0;    // a bit for each card found
+int moved = 0;
+
+for (int i = 0; i < 52; i++) {
+    cards |= (uint64_t)1 << deck[i];
+    moved += deck[i] != i ? 1 : 0;
+}
+
+assert(cards == ((uint64_t)1 << 52) - 1);    // all 52 are still there
+assert(moved > 0);
+```
+
+[lib/std/random.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L387)
 
 ## <a id="fill_entropy"></a>`fill_entropy`
 
@@ -230,4 +385,18 @@ One `getrandom` call when the kernel returns the whole buffer, as it does for 25
 or short read. The C library and the kernel decide its cost; on glibc 2.39 each call is one system call. Before the
 kernel's pool is first initialized after boot, it blocks.
 
-[lib/std/random.cove:272](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L272)
+Example:
+
+```cove
+import std::types { uint8_t };
+import std::libc::assert;
+import std::random;
+
+uint8_t token[32];    // for a session's cookie, which no one may guess
+random::Error e = random::fill_entropy(token, sizeof(token));
+bool ready = !e.failed();    // when false, the program refuses the login: the bytes are not random
+
+assert(ready);
+```
+
+[lib/std/random.cove:431](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L431)

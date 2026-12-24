@@ -47,7 +47,25 @@ Returns:
 Cost:  
 At most four compares.
 
-[lib/std/text/ascii.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L42)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::ascii;
+
+Str version = "20-rc1";
+size_t end = 0;
+
+while (end < version.len && ascii::is_digit(version.data[end])) {
+    end++;
+}
+
+assert(version.slice(0, end) == "20");
+```
+
+[lib/std/text/ascii.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L59)
 
 ## <a id="is_upper"></a>`is_upper`
 
@@ -68,7 +86,25 @@ Returns:
 Cost:  
 At most four compares.
 
-[lib/std/text/ascii.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L58)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::ascii;
+
+Str type_name = "FileReader";
+int words = 0;
+
+for (size_t i = 0; i < type_name.len; i++) {
+    words += ascii::is_upper(type_name.data[i]) ? 1 : 0;    // each word of a CamelCase name starts with one
+}
+
+assert(words == 2);
+```
+
+[lib/std/text/ascii.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L92)
 
 ## <a id="is_lower"></a>`is_lower`
 
@@ -89,7 +125,20 @@ Returns:
 Cost:  
 At most four compares.
 
-[lib/std/text/ascii.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L74)
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str };
+import std::text::ascii;
+
+Str variable = "path_len";
+
+assert(ascii::is_lower(variable.data[0]));     // as a snake_case name starts
+assert(!ascii::is_lower(variable.data[4]));    // `_` has no case
+```
+
+[lib/std/text/ascii.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L120)
 
 ## <a id="is_alpha"></a>`is_alpha`
 
@@ -110,7 +159,22 @@ Returns:
 Cost:  
 At most four compares.
 
-[lib/std/text/ascii.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L90)
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str };
+import std::text::ascii;
+
+Str path = "c:\\temp";
+bool drive = path.len >= 2 && ascii::is_alpha(path.data[0]) && path.data[1] == ':';
+assert(drive);
+
+assert(ascii::is_alpha('C'));     // either case
+assert(!ascii::is_alpha('7'));    // is_alnum takes it
+```
+
+[lib/std/text/ascii.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L150)
 
 ## <a id="is_alnum"></a>`is_alnum`
 
@@ -131,7 +195,25 @@ Returns:
 Cost:  
 At most four compares.
 
-[lib/std/text/ascii.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L106)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::ascii;
+
+Str code = "x2 = x1";
+size_t end = 0;
+
+while (end < code.len && (ascii::is_alnum(code.data[end]) || code.data[end] == '_')) {
+    end++;    // a name in most languages: letters, digits and `_`
+}
+
+assert(code.slice(0, end) == "x2");
+```
+
+[lib/std/text/ascii.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L183)
 
 ## <a id="is_hex_digit"></a>`is_hex_digit`
 
@@ -152,7 +234,26 @@ Returns:
 Cost:  
 At most four compares.
 
-[lib/std/text/ascii.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L122)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::ascii;
+
+Str commit = "b93ff83e";
+bool valid = commit.len >= 7;    // the shortest this program takes for a commit
+
+for (size_t i = 0; i < commit.len; i++) {
+    valid = valid && ascii::is_hex_digit(commit.data[i]);
+}
+
+assert(valid);
+assert(!ascii::is_hex_digit('g'));    // the first letter past them
+```
+
+[lib/std/text/ascii.cove:217](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L217)
 
 ## <a id="is_space"></a>`is_space`
 
@@ -173,7 +274,26 @@ Returns:
 Cost:  
 Two compares.
 
-[lib/std/text/ascii.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L138)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str };
+import std::text::ascii;
+
+Str text = "one\ttwo \n three";
+int words = 0;
+
+for (size_t i = 0; i < text.len; i++) {
+    bool starts = i == 0 || ascii::is_space(text.data[i - 1]);
+    words += starts && !ascii::is_space(text.data[i]) ? 1 : 0;
+}
+
+assert(words == 3);
+```
+
+[lib/std/text/ascii.cove:251](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L251)
 
 ## <a id="to_upper"></a>`to_upper`
 
@@ -194,7 +314,28 @@ Returns:
 Cost:  
 One or two compares.
 
-[lib/std/text/ascii.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L154)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::string { Str, String };
+import std::text::ascii;
+
+Str option = "log-level";
+String variable = {};    // the environment variable that stands for the option
+defer variable.free();
+
+for (size_t i = 0; i < option.len; i++) {
+    char c = option.data[i];
+    string::Error e = variable.append_byte(c == '-' ? '_' : ascii::to_upper(c));
+    assert(!e.failed());
+}
+
+assert(variable == "LOG_LEVEL");
+```
+
+[lib/std/text/ascii.cove:287](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L287)
 
 ## <a id="to_lower"></a>`to_lower`
 
@@ -215,7 +356,20 @@ Returns:
 Cost:  
 One or two compares.
 
-[lib/std/text/ascii.cove:170](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L170)
+Example:
+
+```cove
+import std::libc::assert;
+import std::text::ascii;
+
+char key = 'Q';    // typed with Shift or Caps Lock on
+bool quit = ascii::to_lower(key) == 'q';
+
+assert(quit);
+assert(ascii::to_lower('?') == '?');    // what is no upper-case letter stays
+```
+
+[lib/std/text/ascii.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L315)
 
 ## <a id="equals_ignore_case"></a>`equals_ignore_case`
 
@@ -237,7 +391,23 @@ Returns:
 Cost:  
 One pass, 16 bytes a step in portable vectors, and no allocation.
 
-[lib/std/text/ascii.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L207)
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str };
+import std::text::ascii;
+
+Str header = "content-TYPE: text/html";
+Str name, Str value, bool found = header.cut(":");
+assert(found);
+
+assert(name != "Content-Type");
+assert(ascii::equals_ignore_case(name, "Content-Type"));
+assert(ascii::trim(value) == "text/html");
+```
+
+[lib/std/text/ascii.cove:367](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L367)
 
 ## <a id="trim"></a>`trim`
 
@@ -258,4 +428,19 @@ Returns:
 Cost:  
 One scan from each end.
 
-[lib/std/text/ascii.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L241)
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str };
+import std::text::ascii;
+
+Str line = "  width = 80 \r\n";
+Str name, Str value, bool found = line.cut("=");
+assert(found);
+
+assert(ascii::trim(name) == "width");
+assert(ascii::trim(value) == "80");
+```
+
+[lib/std/text/ascii.cove:415](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L415)
