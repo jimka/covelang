@@ -425,3 +425,38 @@ The first three were tried in the prototype and gave these results.
 [^where]: Other places for the code were compared. Ordinary string literals need `\n\"` on every line, which is hard to write and to read, and no editor shows the code as code. A file per word, or one file for all, read by clang's `#embed` or by a build step, separates an example from the text it illustrates, needs a list that pairs the two, and `#embed` is only an extension in C++20. Reading a file at run time would make hover depend on an installed file. Raw strings already hold `cove init`'s program in `src/project/init.cpp`. Measured with 102 examples of 12 lines: about 19 KB of code; `lexer.cpp` compiles in 1.3 s as before; the release binary grows by about 0.5 %; the `worddoc` lines grow from 61 KB to about 120 KB in an index of 4.5 MB for a program that imports `std::io`, 1.3 %; and `cove check --index` takes the same 0.17 s.
 
 [^pkg]: Any package can be missing on some machine. `libxcrypt` comes with the C library's development files on Ubuntu, which `clang-20` depends on, so the CI image, which installs nothing for this, has it. A stub package made by the check would let an example pass that does not work for the reader.
+
+## Implementation Notes
+
+Deviations, each open to the user's review:
+
+- **Removed lines in `WORDS`:** 104 against the budget's 0. An entry's last text line ended in `"},` and now ends in `",`, as the plan's own sample of `while` shows, so 102 lines count as changed. Two more belong to the corrected texts.
+- **Two examples differ in form or content from the table.** `__atomic_signal_fence` is a program with a real signal handler, not statements: a fence orders a thread against a handler, and without one the comment would describe something the reader cannot see. `__builtin_assume` is a program too, and states that a size is not negative, not a fact about a divisor: `bytes / 8` in a function of its own then compiles to one shift at `-O2` on x86-64, AArch64 and RISC-V 64, which was checked in clang's output.
+- **`deprecated`'s comment does not quote the warning.** clang names the C symbol, `'deprecated__size_of' is deprecated: use area()`, so the comment says "A call of size_of() warns that it is deprecated: use area()."
+- **The two corrected texts say "A C compiler may then"** in place of "The C compiler", and name how the attribute that clang honours is stricter: `[[gnu::const]]` forbids even reading what the arguments point to, `[[gnu::pure]]` changing it.
+- **A failure of `api/examples` reads "is the example of"** too, as both modes share the line.
+- **Some examples are longer than about 12 lines,** up to 25 without the imports: most declare a type, its impl and a `main`, and `switch` and `default` need several cases. The longest are `trait`, `thread_local`, `compose` and `__atomic_signal_fence`.
+
+The claims in the examples' comments were checked against the compiler: each warning or error that a comment names was provoked (`deprecated`, `nodiscard`, `gnu::format`, `gnu::sentinel`, `[[exact]]`, a non-const method on a const value, a `noreturn` function without the attribute, `maybe_unused` in a release build, `FNM_CASEFOLD` without `-D_GNU_SOURCE`), `m::stem` and `m::Str` compile in a file that imports `export`'s example, `[[inline]]`'s program holds no call of `dot`, and `[[export]]`'s has the symbol `shop_total`. All 101 examples that run also passed in a release build with asserts, with `COVE_STD_NO_RUNTIME_SIMD`, and for AArch64 and RISC-V 64 under QEMU, `pkg`'s apart there, as the cross toolchains hold no libxcrypt.
+
+The cases tried by hand, each undone, with what `make test ONLY='api/word-examples'` printed:
+
+| Case | Printed |
+| --- | --- |
+| `while`'s last `assert` compares with 6 | `FAIL examples_test::run_44 (167 ms): Aborted`, `source/example_44.cove:12: example: assertion failed: halvings == 6`, `example_44 is the example of while in src/lex/words.h` |
+| `[[test]]`'s last `assert` negated | `FAIL example_71_test::a_comment_starts_with_a_hash (206 ms): Aborted`, `source/example_71_test.cove:15: a_comment_starts_with_a_hash: assertion failed: code`, `example_71 is the example of [[test]] in src/lex/words.h` |
+| `goto` only in a comment | `source/example_20.cove	goto`, `the examples named above do not use their word`, `example_20 is the example of goto in src/lex/words.h` |
+| `__builtin_sqrtf` without its example | cove does not compile: `static assertion failed due to requirement 'well_formed()': every entry of WORDS needs the form well_formed checks, and an example` |
+| `if`'s example without its import | `gen_api.py: if: the example does not open with a paragraph of imports, then its statements` |
+| `int volume=130;` | `source/example_21.cove`, `cove fmt would change the examples named above, or cannot parse them`, `example_21 is the example of if in src/lex/words.h` |
+
+The audit's first round found four comments that said something false, though every `assert` held. The check cannot see such an error, so every comment was read again for the builds and processors it holds on:
+
+- `export` named `m::path::stem`, an error: a module passed on is reached as `m::name`.
+- `__builtin_assume` promised one shift for a value that the compiler had in sight and folded.
+- `[[cpu]]` said "compiled twice" of every build; only one for x86-64 has two copies.
+- `[[doc]]`'s comment left out `fnmatch`'s error result.
+
+The second round had no blocking finding, and found one more such comment, now corrected: `int128_t`'s said that no literal is as wide as 100 bits, but C23's `wb` literals are; none has the type.
+
+**Measured** on 24 cores, by `make test FRESH=1 ONLY='api/word-examples'` with little other work running: the check takes 4.3 to 9.1 s, 9.4 s of processor time for the whole call, and MemAvailable drops by about 430 MB, within the heavy class's 1,000 MB.
