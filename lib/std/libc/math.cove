@@ -2169,6 +2169,7 @@ export c "math.h";
  * double lowest_price = 3.5;
  * double price = fmaximum_num(typed, lowest_price);
  *
+ * assert(fmaximum_num(4.25, lowest_price) == 4.25);
  * assert(price == 3.5);                            // the NaN is left out, as by fmax
  * assert(isnan(fmaximum(typed, lowest_price)));    // and spoils the result here
  * ```
@@ -2200,6 +2201,7 @@ export c "math.h";
  * double server_limit = NAN;    // it names none
  * double limit = fminimum_num(own_limit, server_limit);
  *
+ * assert(fminimum_num(own_limit, 10) == 10);
  * assert(limit == 30);                                 // the NaN is left out, as by fmin
  * assert(isnan(fminimum(own_limit, server_limit)));    // and spoils the result here
  * ```

@@ -1,0 +1,21 @@
+// fmaximum_num and fminimum_num give the right one of two numbers, in each type: clang 20's own code for them does not
+// on x86-64, so Cove has it call the C library's. The volatile operands keep clang from computing the results itself.
+import std::io;
+import std::libc::math;
+
+int main() {
+    volatile double a = 4.5;
+    volatile double b = 3;
+    io::printf("double %g %g %g %g\n", fmaximum_num(a, b), fmaximum_num(b, a), fminimum_num(a, b), fminimum_num(b, a));
+
+    volatile float c = 4.5f;
+    volatile float d = 3;
+    io::printf("float %g %g\n", (double)fmaximum_numf(c, d), (double)fminimum_numf(c, d));
+
+    volatile long double e = 4.5L;
+    volatile long double f = 3;
+    io::printf("long double %g %g\n", (double)fmaximum_numl(e, f), (double)fminimum_numl(e, f));
+
+    volatile double missing = NAN;
+    io::printf("NaN %g %g\n", fmaximum_num(missing, b), fminimum_num(a, missing));
+}
