@@ -165,6 +165,8 @@ Reading the headers named by `import c` is the slowest part of `cove` itself. li
 - a section file, `<digest>.section`, with what libclang read from the C file;
 - an answers file, `<digest>.answers`, with libclang's answers to the questions Cove asked about it.
 
+It also holds a `<digest>.names` file, of about 2 MB with std, for each set of modules whose names Cove looked for an undeclared name in ([Names](editor-index.md#names)). Each project and each directory of single files has its own when its modules or C flags differ.
+
 A later command reads a module's C file from its section instead of from the headers when all of these are unchanged:
 
 - the `cove` executable and libclang's version;
