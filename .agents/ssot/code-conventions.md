@@ -19,7 +19,7 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
 - Module and trait documentation: every module of a library opens with a module doc comment (a description, an `Example:` and `See:` links to its guide and API pages); a trait's doc comment states what implementing it promises and shows an `Example:` impl; both required in `lib/std` and `ext`.
 - A trait impl's function gets a doc comment of its own only when the impl deviates from, or adds to, the trait function's documentation ("Trait function implementations should only get its own documentation if there's something in that implementation that deviates from the documentation on the trait declaration."); hover, completion and the API pages show the trait function's doc for such a function.
 - Struct, union and enum doc comments are structured: a description, then optional `Example:` and `See:`; members keep their own doc comments and are never listed by hand; hover, completion and the API pages generate "Fields:" and "Values:" lists from them, each enumerator with its value.
-- Every `Example:` block compiles: module, trait and type examples include their imports, and a check compiles each one, as `make test` compiles the documents' whole-file examples; so does a function's example.
+- Every `Example:` block compiles: module, trait and type examples include their imports, and a check compiles each one, as `make test` compiles the documents' whole-file examples; so does a function's example. Since 2026-12-24 a function's, a type's and a variable's example also runs (Example section, below).
 - The page's example module shows every kind of doc comment: a module doc comment, a struct and an enum with structured doc comments and documented members, a trait with its doc comment, a trait impl function without a doc comment and one with a deviation doc, and functions in the sectioned layout.
 - A blank line separates the import lines from the export lines.
 - No one-line bodies: a function body always holds its statements on lines of their own, even a single statement.
@@ -27,6 +27,11 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
 - At the review (2026-12-12, "all as recommended"): `docs/std/README.md` says an enumerator or `constexpr` constant is uppercase and no longer names a one-line struct or impl, so it agrees with the page until plan std-code-conventions shortens its bullets; the review's advisory findings were all applied.
 - Integer types (user decision, 2026-12-12): import `int32_t`, `uint64_t`, `size_t` and their limits from `std::types`; `std::libc` exists mostly for std's own modules and for porting C code. std's own imports from `std::libc::stdint` and `std::libc::stddef` stay internal use.
 - Cost section (user decisions, 2026-12-15, on `plans/implemented/doc-cost-section.md`): a function's cost gets its own labelled section, `Cost:`, so that hover and the API reference show it clearly. It comes after `Returns:` and before the notes and `See:`: description, `Parameters:`, `Returns:`, `Cost:`, notes, `See:`. `Cost:` is a label line with a paragraph directly below it, no blank line between, like the list sections' labels. It is required for every function and method of `lib/std`, trait functions included, and `gen_api.py --doc-format` checks it; a function of a trait impl without its own doc comment shows its trait function's, as before, and one with its own doc comment repeats `Cost:` only where its cost differs, the trait function's `Cost:` standing for it otherwise. Hover, completion and the API reference show `Cost:` on its own line, like `Parameters:` and `Returns:`, by a hard line break after the label. Trivial cases state it too, such as `O(1).` or a single C call. std's doc comments are rewritten to it: each existing cost statement moves into the section, and one is written where a function had none, stating facts the code shows.
+- Example section (user decisions, 2026-12-24, on `plans/implemented/doc-example-section.md`):
+    - A function's doc comment has a section beneath `Cost:` with a usage example; types, variables and similar declarations have something similar. Only public functions need one.
+    - The C names of `std::libc` and `std::posix` get examples too: "I would like a developer to have everything in front of him, instead of having to constantly go to a separate documentation source."
+    - Examples run, not only compile, so that a wrong claimed result fails. Longer hovers are acceptable, so nothing is trimmed or hidden.
+    - C types, constants and `errno` codes get no required example for now; something may be wanted later. Keywords, attributes and builtins (`src/lex/words.h`) get examples in hover too, in a separate plan.
 
 ## Plan choices
 
@@ -47,7 +52,7 @@ Not the user's; open to change (`plans/implemented/cove-code-conventions.md`):
 - Continuation lines free, `case` labels at the `switch`'s indentation and on their own line, preprocessor lines in column 1.
 - Functions that call each other keep any order.
 - A type's member list generated where the text is shown, internal members left out, a field by its declaration as written, an enumerator by the value the compiler computes for it, or "value unknown" with the reason.
-- An example as a whole file with no wrapping rule, and all of `lib/`'s examples built as one project.
+- An example in one of three forms, told apart by its text and by what it documents: statements after a paragraph of imports, which the check wraps in a function; a program, with the line `int main() {`; and a module's or trait's whole file. All of `lib/`'s examples are one project (`plans/implemented/doc-example-section.md`).
 - The page stated the tooling the rules need as planned, not present: until plans std-doc-format-* were in, the std modules they had not yet rewritten kept prose function doc comments, no `Example:` blocks and a doc comment on each function of a trait impl. Plan module-and-trait-docs (2026-12-12) brought the rest: hover, completion, `cove query show` and the API reference show a trait function's doc comment and a type's member list, the generator accepts the layout's items and fenced examples, and `test_vscode.sh` exempts a trait impl's functions. Plan std-doc-format-text (2026-12-12) added the layout check, run by hand as `gen_api.py --doc-format`, and `api/examples` in `make test`, which builds every `Example:` block of `lib/`, and brought `std::string`, `std::text` and `std::fmt` into the layouts. Plan std-doc-format-containers (2026-12-12) brought `std::list`, `std::deque`, `std::heap`, `std::slice`, `std::pool` and `std::sort` into them. Plan std-doc-format-tables (2026-12-12) brought `std::map`, `std::set`, `std::ordered`, `std::hash` and `std::bitset` into them: `Hash` states its contract and how integers up to 64 bits, `bool` and pointers hash once, and only the impls that add to it keep a doc comment. Plan std-doc-format-system (2026-12-12) brought `std::io`, `std::fs`, `std::posix`, `std::mem`, `std::error`, `std::ops`, `std::test`, `std::bench`, `std::libc` and `std::types` into them, so every module of `lib/` follows the layouts, and made the check part of `make test`.
 
 Not the user's; open to change (`plans/implemented/std-code-conventions.md`):
@@ -61,7 +66,7 @@ Not the user's; open to change (`plans/implemented/std-code-conventions.md`):
 Not the user's; open to change (`plans/implemented/std-doc-format-text.md`):
 
 - The layout check lives in `tools/docs/gen_api.py` (`--doc-format`), reading each function's parameters from the index's parameter records within its signature, its results from the text of its name's line before the name, and the trait impl pairs from `implements` lines; where the index's function type counts otherwise, it says it cannot tell. It also checks that a `See:` link to `https://covelang.org/` names a page of `docs/`. Since plan std-doc-format-system it runs in `make test` too (below).
-- Every `Example:` block of `lib/` is built by `make test` as `api/examples`: `gen_api.py --examples` writes each as a module of one project, after a line naming its doc comment's file and fence line; where cove cannot get simdutf's flags, the whole check is skipped, as `api-docs` is, not only simdutf's examples. Examples come from the host's index, so an `Example:` in another architecture's target file is built on that architecture only; likewise `--doc-format` checks such a file only there, and `--doc-format`, `--doc-dump` and `--examples` name on stderr each one they do not read.
+- Every `Example:` block of `lib/` is formatted, built and, but for a module's or a trait's, run by `make test` as `api/examples`: `gen_api.py --examples` writes each as a module of one project, after a line naming its doc comment's file and fence line, and a test for each that runs; where cove cannot get simdutf's flags, the whole check is skipped, as `api-docs` is, not only simdutf's examples. Examples come from the host's index, so an `Example:` in another architecture's target file is built on that architecture only; likewise `--doc-format` checks such a file only there, and `--doc-format`, `--doc-dump` and `--examples` name on stderr each one they do not read.
 - `--doc-dump` prints each function's own doc text for `prose_check.py --before`; module and type comments are compared by reading their word diff.
 
 Not the user's; open to change (`plans/implemented/std-doc-format-system.md`, for the four doc-format plans):
@@ -78,6 +83,15 @@ Not the user's; open to change (`plans/implemented/doc-cost-section.md`):
 - No `Cost:` on function-pointer typedefs and fields, which the function pointed to decides.
 - The check's faults: a blank line between the label and its text, a label with its text on its line, no text, the section twice, out of order, a note before it, and a missing section, except in a trait impl's function; `Cost:` in a module's, trait's or type's doc comment is a fault too.
 - The rewrite in the four groups of the std-doc-format plans, the check last.
+
+Not the user's; open to change (`plans/implemented/doc-example-section.md`):
+
+- `EXAMPLE_MODULES` in `gen_api.py` lists the modules whose public declarations need an example, until the chain's last plan removes it. A trait impl's function, a typedef and a doc statement that names no function may have one.
+- `Example (not run):` labels an example that is compiled only, visibly, so that the reader learns that its result was not checked. An example that runs is one test in an empty directory of its own, under AddressSanitizer and UBSan, and leaves no file behind.
+
+## Known gaps
+
+- Hover on a name declared in a target file shows that file's comment, without an example: only the base file's public names, which the API page lists, need one (2026-12-24).
 
 ## Open questions
 
