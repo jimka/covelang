@@ -425,6 +425,12 @@ struct Program {
     std::vector<std::array<std::string, 4>> debug_names;
 
     /**
+     * The instances the generated C defines, as emit_program registered them (spec 8.5); empty where errors stopped the
+     * C. The index names these and the instances its other lines spell (Indexer::typedef_names).
+     */
+    std::vector<const TagInfo *> instances;
+
+    /**
      * Print `[[gnu::used]]` on each copy of a `[[cpu]]` function and record each set's copy in cpu_copies, so the
      * gain warning can read both copies from the program (spec 7.18): a release build for x86-64, set by the driver.
      */

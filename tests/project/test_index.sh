@@ -2140,6 +2140,125 @@ grep -qP '^member\|\d+\|first\|method\|source/a\.cove\|27\|9\|int \(const struct
 for text in 'struct Box<struct P>' 'struct Wrap<int>' 'struct Box<struct Box<struct P>>' 'spelling|struct Box<T>'; do
     [[ $out != *"$text"* ]] || { echo "unexpected $text" >&2; false; }
 done
+# A program that breaks spec 8.5's limit reports it at once with bounded memory, as an instance the walk of copies, a
+# bound's decided chain (spec 8.6) or the check of an instance's fields made on the way has no C and no line that spells
+# it, so the index names none of them; an instance a record spells keeps its lines.
+mkdir -p deep
+cat >deep/doubling.cove <<'COVE'
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+void grow<T>(T x, int n) {
+    if (n > 0) {
+        Pair<T, T> p = { x, x };
+        grow<Pair<T, T>>(p, n - 1);
+    }
+}
+
+int main() {
+    grow<int>(1, 3);
+    return 0;
+}
+COVE
+cat >deep/bound.cove <<'COVE'
+trait Tr {
+    int tr() const;
+}
+
+struct Leaf {
+    int v;
+}
+
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+impl Tr for Leaf {
+    int tr() const {
+        return self.v;
+    }
+}
+
+impl<A: Tr, B: Tr> Tr for Pair<A, B> {
+    int tr() const {
+        return self.a.tr() + self.b.tr();
+    }
+}
+
+int grow<T: Tr>(T t, int n) {
+    if (n > 0) {
+        Pair<T, T> p = { t, t };
+        return grow<Pair<T, T>>(p, n - 1);
+    }
+
+    return t.tr();
+}
+
+int main() {
+    Leaf leaf = { 1 };
+    return grow<Leaf>(leaf, 3);
+}
+COVE
+cat >deep/decided.cove <<'COVE'
+struct End {
+    int e;
+}
+
+struct Pair<A, B> {
+    A a;
+}
+
+struct S<K> {
+    K k;
+}
+
+struct W<C> {
+    C c;
+}
+
+trait Inc<R> {
+    int inc() const;
+}
+
+trait Next<T> {
+    int next() const;
+}
+
+impl<K> Inc<W<S<Pair<K, K>>>> for S<K> {
+    int inc() const {
+        return 1;
+    }
+}
+
+impl<K: Inc<R>, R: Next<T>, T> Next<T> for W<K> {
+    int next() const {
+        return 2;
+    }
+}
+
+int main() {
+    W<S<End>> w = {};
+    return w.next();
+}
+COVE
+endless="does not end: its type arguments nest more than 32 levels deep (spec 8.5)"
+for name in doubling bound; do
+    fails "instantiating 'grow' $endless" capped timeout 20 "$COVE" check --index deep/$name.cove
+    [ "$status" -eq 1 ]
+    out=$(capped timeout 20 "$COVE" check --index deep/$name.cove 2>/dev/null | tr '\t' '|')
+    lacks -q '^spelling|' <<<"$out"
+done
+fails "cannot decide type parameter 'T' of the impl of 'W::Next::next' for 'struct W<struct S<struct End>>': an impl's \
+parameter 'R', which trait 'Inc' decides, would nest more than 32 levels deep (spec 8.6)" \
+    capped timeout 20 "$COVE" check --index deep/decided.cove
+[ "$status" -eq 1 ]
+out=$(capped timeout 20 "$COVE" check --index deep/decided.cove 2>/dev/null | tr '\t' '|')
+grep -q '^spelling|struct S<struct End>|' <<<"$out"
+grep -q '^spelling|struct W<struct S<struct End>>|' <<<"$out"
+lacks -q 'Pair<struct Pair' <<<"$out"
 # A C tag of a header counts among the program's tags, so a module's struct of its name gets its module and the C tag
 # keeps its own spelling; a struct a module only declares counts once.
 mkdir -p ctags/source

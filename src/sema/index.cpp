@@ -14,6 +14,7 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "lex/lexer.h"
 #include "lex/words.h"
@@ -1280,18 +1281,23 @@ private:
     /**
      * The typedefs that name each type impls can be on, as `T::f` takes them (spec 3.4): each type, the typedef's place
      * as a target and its name. They are every module's own Cove typedefs, the C typedefs its `import c` lines make
-     * visible, each instance's own spelling, `struct Pair<int>`, at its generic struct's place, but for an instance
-     * over a type parameter, which is no one type, as each impl's or function's `Box<T>` spells alike, and each
-     * family's `float` and `double` members' own spellings, `double<3>`, at NO_TARGET (spec 8.6). Notes the places of
-     * the Cove typedefs in _own_typedefs, and keeps a `spelling` line for each such instance: its spelling and its
-     * spelling with every module path, which `cove query` reads.
+     * visible, the own spelling of each instance the generated C defines (Program::instances) or another line spells
+     * (_spelled_instances), `struct Pair<int>`, at its generic struct's place, but for an instance over a type
+     * parameter, which is no one type, as each impl's or function's `Box<T>` spells alike, and each family's `float`
+     * and `double` members' own spellings, `double<3>`, at NO_TARGET (spec 8.6). Notes the places of the Cove typedefs
+     * in _own_typedefs, and keeps a `spelling` line for each such instance: its spelling and its spelling with every
+     * module path, which `cove query` reads. An instance a walk made on its way to spec 8.5's limit is neither, so no
+     * line spells it in full, 2^32 parts for a doubling one.
      */
     std::set<std::tuple<const SemType *, std::string, std::string>> typedef_names() {
         std::set<std::tuple<const SemType *, std::string, std::string>> names;
         TypeTable &types = _program.types;
+        // Taken now: the spelling lines below describe instances too (described).
+        std::unordered_set<const TagInfo *> listed(_spelled_instances.begin(), _spelled_instances.end());
+        listed.insert(_program.instances.begin(), _program.instances.end());
 
         for (TagInfo &tag : types.tags()) {
-            if (!tag.type_args.empty() && std::ranges::none_of(tag.type_args, holds_param)) {
+            if (listed.contains(&tag) && !tag.type_args.empty() && std::ranges::none_of(tag.type_args, holds_param)) {
                 const SemType *type = types.tag_type(tag);
                 std::string full = in_full(type);
                 names.emplace(type, impl_type_place(*tag.sym), full);
@@ -2324,7 +2330,28 @@ private:
     std::string described(const SemType *type) const {
         auto shared = [this](const Symbol &tag) { return _tag_keys.count(tag_key(tag)) > 1; };
 
-        return type == nullptr || type->kind == SemKind::Unknown ? "" : describe_type(type, shared);
+        if (is_unknown(type)) {
+            return "";
+        }
+
+        note_spelled(type);
+
+        return describe_type(type, shared);
+    }
+
+    /** Note each instance among `type`'s parts in _spelled_instances, each part once, as described spells them. */
+    void note_spelled(const SemType *type) const {
+        if (!_spelled_types.insert(type).second) {
+            return;
+        }
+
+        if (type->kind == SemKind::Tag && !type->tag->type_args.empty()) {
+            _spelled_instances.insert(type->tag);
+        }
+
+        for (const SemType *part : type_parts(type)) {
+            note_spelled(part);
+        }
     }
 
     /**
@@ -2377,6 +2404,10 @@ private:
 
     /** The struct or union whose fields hold each field, built on owner_of's first call. */
     std::unordered_map<const Field *, const TagInfo *> _owners;
+
+    /** The types described has spelled, each walked once (note_spelled), and the instances among their parts. */
+    mutable std::unordered_set<const SemType *> _spelled_types;
+    mutable std::unordered_set<const TagInfo *> _spelled_instances;
 
     /** What each impl's head names (head_target). */
     std::unordered_map<const ImplDecl *, std::pair<const char *, std::string>> _heads;
