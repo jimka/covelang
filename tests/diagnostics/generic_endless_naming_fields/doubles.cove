@@ -1,0 +1,9 @@
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+struct G<T> {
+    T v;
+    G<Pair<T, T>> *next;
+}

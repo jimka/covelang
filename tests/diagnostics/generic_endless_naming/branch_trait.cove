@@ -1,0 +1,41 @@
+trait Grow {
+    void grow(int n);
+}
+
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+struct Box<T> {
+    T v;
+}
+
+impl Grow for int {
+    void grow(int n) {
+    }
+}
+
+impl<A: Grow, B: Grow> Grow for Pair<A, B> {
+    void grow(int n) {
+        if (n > 0) {
+            Pair<Pair<A, B>, int> l = { *self, n };
+            Pair<int, Pair<A, B>> r = { n, *self };
+            Pair<Box<Pair<A, B>>, int> b = { { *self }, n };
+            l.grow(n - 1);
+            r.grow(n - 1);
+            b.grow(n - 1);
+        }
+    }
+}
+
+impl<T: Grow> Grow for Box<T> {
+    void grow(int n) {
+        self.v.grow(n);
+    }
+}
+
+void run() {
+    Pair<int, int> p = { 1, 2 };
+    p.grow(3);
+}

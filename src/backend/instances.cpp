@@ -133,38 +133,91 @@ bool Instances::fits(const std::vector<const SemType *> &args, const Symbol &gen
     return !deep;
 }
 
-/**
- * The generic of the first instance whose arguments nest more than MAX_TYPE_ARGUMENT_DEPTH levels among `type`'s parts
- * and, for each instance met, the types of its fields, followed depth-first, so that an instance growing through its
- * fields is found in as many steps as it is deep (spec 8.5); null when there is none.
- */
-const Symbol *Instances::endless_generic(const SemType *type) {
-    auto [known, is_new] = _endless.try_emplace(type, nullptr);
+/** The types endless_generic follows from `type`: its parts (type_parts), then for an instance its fields' types. */
+std::vector<const SemType *> Instances::followed_types(const SemType *type) {
+    std::vector<const SemType *> types = type_parts(type);
+    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
+    const std::vector<Field> *fields = instance ? _types.instance_fields(*type->tag) : nullptr;
 
-    if (!is_new) {
-        return known->second;
+    for (size_t i = 0; fields != nullptr && i < fields->size(); i++) {
+        types.push_back((*fields)[i].type);
     }
 
+    return types;
+}
+
+/**
+ * The generic spec 8.5's error names for the first instance whose arguments nest more than MAX_TYPE_ARGUMENT_DEPTH
+ * levels among `type`, the `index`th of followed_types of the type before it on _endless_path, and what it follows,
+ * followed depth-first, so that an instance growing through its fields is found in as many steps as it is deep
+ * (endless_named); null when there is none.
+ */
+const Symbol *Instances::endless_generic(const SemType *type, size_t index) {
+    // A type that leads to an instance too deep is walked again, for the path from this instance; one this walk met
+    // before ends here, as the walk follows what it leads to once.
+    if (_ends.contains(type) || !_endless_walked.insert(type).second) {
+        return nullptr;
+    }
+
+    _endless_path.emplace_back(type, index);
     bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
     const Symbol *found =
-        instance && std::ranges::any_of(type->tag->type_args, nests_too_deep) ? type->tag->sym : nullptr;
+        instance && std::ranges::any_of(type->tag->type_args, nests_too_deep) ? endless_named() : nullptr;
+    std::vector<const SemType *> followed = found == nullptr ? followed_types(type) : std::vector<const SemType *>{};
 
-    for (const SemType *part : type_parts(type)) {
-        found = found != nullptr ? found : endless_generic(part);
+    for (size_t i = 0; found == nullptr && i < followed.size(); i++) {
+        found = endless_generic(followed[i], i);
     }
 
-    const std::vector<Field> *fields = instance && found == nullptr ? _types.instance_fields(*type->tag) : nullptr;
+    _endless_path.pop_back();
 
-    for (size_t i = 0; fields != nullptr && found == nullptr && i < fields->size(); i++) {
-        found = endless_generic((*fields)[i].type);
+    // A walk from the instance asked about that found none followed all its types lead to, so each ends.
+    if (_endless_path.empty()) {
+        for (auto walked = _endless_walked.begin(); found == nullptr && walked != _endless_walked.end(); ++walked) {
+            _ends.insert(*walked);
+        }
+
+        _endless_walked.clear();
     }
 
-    return _endless[type] = found;  // the recursion may have rehashed _endless, so `known` is stale
+    return found;
+}
+
+/** The generic spec 8.5's error names for the instances on _endless_path, the last too deep (endless_generic_of). */
+const Symbol *Instances::endless_named() {
+    std::vector<GenericCopy> chain;
+    std::vector<size_t> at;
+
+    for (size_t i = 0; i < _endless_path.size(); i++) {
+        const SemType *type = _endless_path[i].first;
+
+        if (type->kind == SemKind::Tag && !type->tag->type_args.empty()) {
+            chain.push_back({type->tag->sym, type->tag->type_args});
+            at.push_back(i);
+        }
+    }
+
+    // From instance i with `args`, the types the path followed to instance i + 1, by their indexes.
+    auto step = [&](size_t i, const std::vector<const SemType *> &args) {
+        const SemType *type = _types.tag_type(_types.instance_tag(*chain[i].generic, args));
+
+        for (size_t p = at[i] + 1; type != nullptr && p <= at[i + 1]; p++) {
+            std::vector<const SemType *> followed = followed_types(type);
+            type = _endless_path[p].second < followed.size() ? followed[_endless_path[p].second] : nullptr;
+        }
+
+        bool reached = type != nullptr && type->kind == SemKind::Tag && type->tag->sym == chain[i + 1].generic &&
+                       !type->tag->type_args.empty();
+
+        return reached ? std::optional(type->tag->type_args) : std::nullopt;
+    };
+
+    return endless_generic_of(_types, chain, step);
 }
 
 bool Instances::register_instance(TagInfo &instance) {
     auto [registered, is_new] = _registered.try_emplace(&instance, false);
-    const Symbol *endless = is_new ? endless_generic(_types.tag_type(instance)) : nullptr;
+    const Symbol *endless = is_new ? endless_generic(_types.tag_type(instance), 0) : nullptr;
 
     if (endless != nullptr) {
         error(endless->loc, endless_instantiation(*endless));

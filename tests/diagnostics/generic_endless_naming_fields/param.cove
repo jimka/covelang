@@ -1,0 +1,12 @@
+struct G<T> {
+    T v;
+}
+
+struct W<U> {
+    U v;
+}
+
+struct A<T> {
+    G<T **> g;
+    W<A<T *>> *w;
+}

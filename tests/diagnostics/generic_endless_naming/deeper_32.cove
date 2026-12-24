@@ -1,0 +1,18 @@
+void x<A, B>(A a, B b, int n) {
+    if (n > 0) {
+        B *p = &b;
+        x<B *, B>(p, b, n - 1);
+    }
+}
+
+void e<T>(T v, int n) {
+    if (n > 0) {
+        T *p = &v;
+        x<char, T *>('c', p, n);
+        e<T *>(p, n - 1);
+    }
+}
+
+void run() {
+    e<int>(1, 3);
+}

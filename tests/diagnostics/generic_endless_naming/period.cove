@@ -1,0 +1,16 @@
+void h<T>(T x) {
+}
+
+void x<A, B>(A a, B b, int n) {
+    if (n > 0) {
+        B **q = nullptr;
+        h<B **>(q);
+        A *p = &a;
+        x<B, A *>(b, p, n - 1);
+    }
+}
+
+void run() {
+    int ****************************** v = nullptr;
+    x<int ******************************, char>(v, 'c', 3);
+}

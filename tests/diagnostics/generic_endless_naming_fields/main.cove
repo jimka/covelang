@@ -1,0 +1,25 @@
+import branches;
+import cut;
+import doubles;
+import grows;
+import inner;
+import param;
+import period;
+import shared;
+import swaps;
+
+grows::S<int> s;
+swaps::E<int> e;
+param::A<int> a;
+period::X<int ******************************, char> x;
+doubles::G<int> d;
+inner::G<int> i;
+shared::X<int *******************************, char> first;
+shared::E<int> later;
+cut::U<int *******************************> ua;
+cut::R<int *******************************> rb;
+cut::W<int *******************************> wc;
+
+int main() {
+    return branches::run();
+}

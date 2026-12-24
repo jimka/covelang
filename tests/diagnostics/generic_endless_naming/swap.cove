@@ -1,0 +1,21 @@
+void g<T>(T x) {
+}
+
+void x<A, B>(A a, B b, int n) {
+    if (n > 0) {
+        B *p = &b;
+        g<B **>(&p);
+        x<B, A>(b, a, n - 1);
+    }
+}
+
+void e<T>(T v, int n) {
+    if (n > 0) {
+        x<T, char>(v, 'c', n);
+        e<T *>(&v, n - 1);
+    }
+}
+
+void run() {
+    e<int>(1, 3);
+}

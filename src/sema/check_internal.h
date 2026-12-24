@@ -343,6 +343,9 @@ struct CopyUse {
 /** The copies a walk of copies has met, each a generic and its arguments (Checker::check_copies_of). */
 using CopySet = std::set<std::pair<const Symbol *, std::vector<const SemType *>>>;
 
+/** The copies a depth-first walk of copies has entered from its root, each with the use that made it (endless_copy). */
+using CopyChain = std::vector<std::pair<const CopyUse *, CopySet::const_iterator>>;
+
 /** What a function body needs of the arguments of its copies, and the uses it makes that hold a type parameter. */
 struct CopyFacts {
     std::vector<CopyNeed> needs;
@@ -740,8 +743,8 @@ private:
     void note_copy_use(CopyUse use);
     void note_self_pointers(const Expr *call, const Decl &declared, const SemType *bound_type, const Symbol &trait);
     void check_copies_of(const CopyUse &root);
-    const Symbol *endless_copy(const CopyUse &use, const Substitution &substitution, CopySet &seen,
-                               std::vector<const Symbol *> &chain, bool &breaks);
+    const Symbol *endless_copy(const CopyUse &use, const Substitution &substitution, CopySet &seen, CopyChain &chain,
+                               bool &breaks);
     std::optional<CopiedFunction> copied_by(const CopyUse &use, const Substitution &substitution);
     std::string broken_need(const CopyNeed &need, const Substitution &substitution);
     bool modifiable(const SemType *type);

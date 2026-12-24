@@ -1,0 +1,24 @@
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+struct Node<T> {
+    T v;
+}
+
+impl<T> Node<T> {
+    void grow(int n) {
+        if (n > 0) {
+            Node<Pair<T, int>> l = { { self.v, n } };
+            Node<Pair<int, T>> r = { { n, self.v } };
+            l.grow(n - 1);
+            r.grow(n - 1);
+        }
+    }
+}
+
+void run() {
+    Node<int> node = { 1 };
+    node.grow(3);
+}

@@ -102,14 +102,14 @@ void Checker::check_copy_needs() {
 }
 
 /**
- * Walk the copies `root` makes depth-first, each once, and report the first too deep for spec 8.5 at the generic that
- * recurs on its chain (endless_copy); when none is and one breaks a need, walk them again breadth-first and report the
- * nearest such one: an error at the root, a note per use on the way, and one where the body needs it (spec 8.4).
+ * Walk the copies `root` makes depth-first, each once, and report the first too deep for spec 8.5 at the generic
+ * endless_generic_of names (endless_copy); when none is and one breaks a need, walk them again breadth-first and report
+ * the nearest such one: an error at the root, a note per use on the way, and one where the body needs it (spec 8.4).
  */
 void Checker::check_copies_of(const CopyUse &root) {
     std::vector<CopyStep> steps;
     CopySet seen;
-    std::vector<const Symbol *> chain;
+    CopyChain chain;
     bool breaks = false;
     const Symbol *endless = endless_copy(root, {}, seen, chain, breaks);
 
@@ -170,14 +170,13 @@ void Checker::check_copies_of(const CopyUse &root) {
 }
 
 /**
- * The generic that does not end, for the first copy too deep for spec 8.5 that `use` makes with `substitution` put
- * in: of the generics of the copies on the chain to that copy (`chain`, the root's first), the nearest to it that the
- * chain holds twice, which recurs, else that copy's own; null when no copy is too deep. The copies are walked
- * depth-first, each once (`seen`), so that copies that branch reach the limit in as many steps as it is deep. Sets
- * `breaks` when a copy met needs of its arguments what they lack (spec 8.4).
+ * The generic spec 8.5's error names for the first copy too deep that `use` makes with `substitution` put in
+ * (endless_generic_of, given the chain to it: `chain`, the root's copy first, each with the use that made it); null
+ * when no copy is too deep. The copies are walked depth-first, each once (`seen`), so that copies that branch reach the
+ * limit in as many steps as it is deep. Sets `breaks` when a copy met needs of its arguments what they lack (spec 8.4).
  */
 const Symbol *Checker::endless_copy(const CopyUse &use, const Substitution &substitution, CopySet &seen,
-                                    std::vector<const Symbol *> &chain, bool &breaks) {
+                                    CopyChain &chain, bool &breaks) {
     std::optional<CopiedFunction> copy = copied_by(use, substitution);
 
     if (!copy || !copy->function->is_generic()) {
@@ -185,18 +184,41 @@ const Symbol *Checker::endless_copy(const CopyUse &use, const Substitution &subs
     }
 
     if (std::ranges::any_of(copy->args, nests_too_deep)) {
-        chain.push_back(copy->function);
-        auto twice = [&](const Symbol *generic) { return std::ranges::count(chain, generic) > 1; };
-        auto recurs = std::find_if(chain.rbegin(), chain.rend(), twice);
+        std::vector<GenericCopy> copies;
 
-        return recurs != chain.rend() ? *recurs : copy->function;
+        for (const auto &[made_by, entered] : chain) {
+            copies.push_back({entered->first, entered->second});
+        }
+
+        copies.push_back({copy->function, copy->args});
+
+        std::map<std::pair<const CopyUse *, CopySet::value_type>, std::optional<CopiedFunction>> resolved;
+
+        // The use that made copy i + 1, resolved from copy i's generic with `args` put in, as the walk resolves it,
+        // once for each use, generic and arguments, as the stretches of a generic make the same ones again.
+        auto step = [&](size_t i, const std::vector<const SemType *> &args) {
+            const CopyUse &next = i + 1 < chain.size() ? *chain[i + 1].first : use;
+            auto [entry, is_new] = resolved.try_emplace({&next, {copies[i].generic, args}});
+
+            if (is_new) {
+                entry->second = copied_by(next, bind_function_type_args(*copies[i].generic, args));
+            }
+
+            const std::optional<CopiedFunction> &made = entry->second;
+
+            return made && made->function == copies[i + 1].generic ? std::optional(made->args) : std::nullopt;
+        };
+
+        return endless_generic_of(_types, copies, step);
     }
 
-    if (!seen.insert({copy->function, copy->args}).second) {
+    auto [entered, is_new] = seen.insert({copy->function, copy->args});
+
+    if (!is_new) {
         return nullptr;
     }
 
-    chain.push_back(copy->function);
+    chain.emplace_back(&use, entered);
     Substitution inner = bind_function_type_args(*copy->function, copy->args);
     const CopyFacts &facts = _copy_facts[copy->function->definition];
     auto broken = [&](const CopyNeed &need) { return !broken_need(need, inner).empty(); };

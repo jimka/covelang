@@ -1,0 +1,11 @@
+void x<A, B>(A a, B b, int n) {
+    if (n > 0) {
+        B *p = &b;
+        x<B *, char>(p, 'c', n - 1);
+        x<char, A>('c', a, n - 1);
+    }
+}
+
+void run() {
+    x<int, int>(1, 2, 3);
+}

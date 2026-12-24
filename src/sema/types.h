@@ -322,11 +322,35 @@ bool nests_too_deep(const SemType *type);
 /** Spec 8.5's error for a generic whose copies or instances would nest too deep, at the generic. */
 std::string endless_instantiation(const Symbol &generic);
 
+/** A copy of a generic function or an instance of a generic struct, as a walk meets it: its generic and arguments. */
+struct GenericCopy {
+    const Symbol *generic = nullptr;
+    std::vector<const SemType *> args;
+};
+
+/**
+ * A step of a walk's chain made again: from `args`, arguments of the generic of the chain's copy `i`, the arguments
+ * of the copy that the use or member leading from copy `i` to copy `i + 1` makes from them; none when it makes no
+ * copy of copy `i + 1`'s generic.
+ */
+using RepeatStep =
+    std::function<std::optional<std::vector<const SemType *>>(size_t, const std::vector<const SemType *> &)>;
+
+/**
+ * The generic spec 8.5's error names for `chain`, a walk's copies from its root to the first too deep, whose steps
+ * `step` makes again: of the generics that recur without end through a stretch of the chain to their last copy on it,
+ * the one whose last copy is nearest the end, else the last copy's own (spec 8.5).
+ */
+const Symbol *endless_generic_of(TypeTable &types, const std::vector<GenericCopy> &chain, const RepeatStep &step);
+
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type);
 
 /** True if `type` holds a type parameter anywhere. */
 bool holds_param(const SemType *type);
+
+/** True if `type` holds the type parameter `param` anywhere. */
+bool holds(const SemType *type, const TypeParam &param);
 
 bool is_void(const SemType *type);
 bool is_integer(const SemType *type);     // integer builtins including bool, char and `_BitInt(N)`, and enums

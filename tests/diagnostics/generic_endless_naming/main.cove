@@ -1,0 +1,30 @@
+import alternate;
+import branch_method;
+import branch_three;
+import branch_trait;
+import branch_two;
+import deeper_31;
+import deeper_32;
+import dispatch;
+import hidden;
+import period;
+import swap;
+import transient;
+import visitor;
+
+int main() {
+    swap::run();
+    deeper_31::run();
+    deeper_32::run();
+    transient::run();
+    period::run();
+    alternate::run();
+    dispatch::run();
+    visitor::run();
+    hidden::run();
+    branch_two::run();
+    branch_three::run();
+    branch_method::run();
+    branch_trait::run();
+    return 0;
+}

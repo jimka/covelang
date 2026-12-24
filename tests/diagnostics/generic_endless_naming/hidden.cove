@@ -1,0 +1,34 @@
+struct Node<T> {
+    T v;
+}
+
+void g<T>(T x) {
+}
+
+impl<T> Node<T> {
+    void grow(int n) {
+        if (n > 0) {
+            Node<T *> next = { nullptr };
+            next.grow(n - 1);
+            T **q = nullptr;
+            g<T **>(q);
+        }
+    }
+}
+
+impl Node<int ********************************> {
+    void grow(int n) {
+    }
+}
+
+void e<T>(T v, int n) {
+    if (n > 0) {
+        Node<T> node = { v };
+        node.grow(n);
+        e<T *>(&v, n - 1);
+    }
+}
+
+void run() {
+    e<int>(1, 3);
+}
