@@ -47,9 +47,21 @@ Returns:
 Cost:  
 O(n) in the bytes copied.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const unsigned char packet[] = { 0, 0, 0, 0x80, 0x3f };    // a float after a byte that says something else
+float gain;
+memcpy(&gain, packet + 1, sizeof(gain));    // reading it through a float * would be undefined behavior
+assert(memcmp(&gain, packet + 1, sizeof(gain)) == 0);
+```
+
 See: C23 7.26.2.1.
 
-[lib/std/libc/string.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L43)
+[lib/std/libc/string.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L54)
 
 ## <a id="memccpy"></a>`memccpy`
 
@@ -74,9 +86,23 @@ Returns:
 Cost:  
 O(n) in the bytes copied.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *name = "ada";
+char greeting[16] = "hello ";
+char *end = memccpy(greeting + 6, name, '\0', sizeof(greeting) - 6);    // null when the null byte did not fit
+assert(end != nullptr);
+assert(strcmp(greeting, "hello ada") == 0);
+assert(end == greeting + 10);    // past the null byte
+```
+
 See: C23 7.26.2.2.
 
-[lib/std/libc/string.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L63)
+[lib/std/libc/string.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L87)
 
 ## <a id="memmove"></a>`memmove`
 
@@ -99,9 +125,20 @@ Returns:
 Cost:  
 O(n) in the bytes copied.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+int queue[] = { 10, 20, 30, 40 };
+memmove(&queue[0], &queue[1], 3 * sizeof(int));    // the ranges overlap, which memcpy does not allow
+assert(queue[0] == 20 && queue[1] == 30 && queue[2] == 40);
+```
+
 See: C23 7.26.2.3.
 
-[lib/std/libc/string.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L81)
+[lib/std/libc/string.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L115)
 
 ## <a id="memchr"></a>`memchr`
 
@@ -124,9 +161,20 @@ Returns:
 Cost:  
 O(n) in the bytes searched, up to the byte found.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char record[] = { 'i', 'd', '\0', '4', '2', '\n', 'n', 'e', 'x', 't' };
+const char *end = memchr(record, '\n', sizeof(record));    // goes on past the null byte, where strchr would stop
+assert(end == record + 5);
+```
+
 See: C23 7.26.5.2.
 
-[lib/std/libc/string.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L99)
+[lib/std/libc/string.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L143)
 
 ## <a id="memcmp"></a>`memcmp`
 
@@ -150,9 +198,24 @@ when it is the larger.
 Cost:  
 O(n) in the bytes compared, up to the first difference.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const unsigned char png[] = { 0x89, 'P', 'N', 'G' };
+const unsigned char file[] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
+assert(memcmp(file, png, sizeof(png)) == 0);
+
+const unsigned char low[] = { 0x7f };
+const unsigned char high[] = { 0x80 };
+assert(memcmp(low, high, 1) < 0);    // bytes count as 0 to 255
+```
+
 See: C23 7.26.4.1.
 
-[lib/std/libc/string.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L118)
+[lib/std/libc/string.cove:176](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L176)
 
 ## <a id="memset"></a>`memset`
 
@@ -176,9 +239,25 @@ Returns:
 Cost:  
 O(n) in the bytes set.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char board[3][3];
+memset(board, '.', sizeof(board));    // every byte of the array, whatever its shape
+board[1][1] = 'x';
+assert(board[0][0] == '.' && board[2][2] == '.');
+
+int distances[8];
+memset(distances, 0xff, sizeof(distances));    // sets bytes, not ints: four bytes 0xff are -1
+assert(distances[7] == -1);
+```
+
 See: C23 7.26.6.1.
 
-[lib/std/libc/string.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L137)
+[lib/std/libc/string.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L210)
 
 ## <a id="strcpy"></a>`strcpy`
 
@@ -201,9 +280,27 @@ Returns:
 Cost:  
 O(n) in the string's length.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *title = "Chapter 1";
+char header[32];
+
+if (strlen(title) < sizeof(header)) {    // strcpy itself checks no size
+    strcpy(header, title);
+} else {
+    header[0] = '\0';
+}
+
+assert(strcmp(header, "Chapter 1") == 0);
+```
+
 See: C23 7.26.2.4.
 
-[lib/std/libc/string.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L155)
+[lib/std/libc/string.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L245)
 
 ## <a id="strncpy"></a>`strncpy`
 
@@ -227,9 +324,23 @@ Returns:
 Cost:  
 O(n): it always writes `n` bytes.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char tag[4];    // a field of a fixed width, as some file formats have, not a string
+strncpy(tag, "ab", sizeof(tag));
+assert(memcmp(tag, "ab\0\0", 4) == 0);    // the rest is filled with null bytes
+
+strncpy(tag, "abcdef", sizeof(tag));
+assert(memcmp(tag, "abcd", 4) == 0);    // full, so there is no null byte
+```
+
 See: C23 7.26.2.5.
 
-[lib/std/libc/string.cove:174](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L174)
+[lib/std/libc/string.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L277)
 
 ## <a id="strdup"></a>`strdup`
 
@@ -250,9 +361,25 @@ Returns:
 Cost:  
 O(n) in the string's length, and an allocation.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+char line[] = "ada\n";    // a buffer that the next line will overwrite
+char *name = strdup(line);
+assert(name != nullptr);
+
+strcpy(line, "bob");
+assert(strcmp(name, "ada\n") == 0);    // the copy is its own
+free(name);
+```
+
 See: C23 7.26.2.6.
 
-[lib/std/libc/string.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L190)
+[lib/std/libc/string.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L308)
 
 ## <a id="strndup"></a>`strndup`
 
@@ -275,9 +402,23 @@ Returns:
 Cost:  
 O(n) in the bytes copied, and an allocation.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+const char *setting = "color=blue";
+size_t length = strcspn(setting, "=");
+char *key = strndup(setting, length);    // a string from part of another
+assert(key != nullptr && strcmp(key, "color") == 0);
+free(key);
+```
+
 See: C23 7.26.2.7.
 
-[lib/std/libc/string.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L208)
+[lib/std/libc/string.cove:339](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L339)
 
 ## <a id="strcat"></a>`strcat`
 
@@ -300,9 +441,26 @@ Returns:
 Cost:  
 O(n) in the lengths of both strings, since it finds the end of `s1` first.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *folder = "/etc";
+const char *file = "/hosts";
+char path[16];
+
+if (strlen(folder) + strlen(file) < sizeof(path)) {    // strcat itself checks no size
+    strcpy(path, folder);
+    strcat(path, file);
+    assert(strcmp(path, "/etc/hosts") == 0);
+}
+```
+
 See: C23 7.26.3.1.
 
-[lib/std/libc/string.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L226)
+[lib/std/libc/string.cove:373](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L373)
 
 ## <a id="strncat"></a>`strncat`
 
@@ -326,9 +484,20 @@ Returns:
 Cost:  
 O(n) in the length of `s1` and the bytes appended.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char label[8] = "id:";
+strncat(label, "1234567", sizeof(label) - strlen(label) - 1);    // the room left, without the null byte
+assert(strcmp(label, "id:1234") == 0);    // unlike after strncpy, there is always a null byte
+```
+
 See: C23 7.26.3.2.
 
-[lib/std/libc/string.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L245)
+[lib/std/libc/string.cove:402](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L402)
 
 ## <a id="strcmp"></a>`strcmp`
 
@@ -350,9 +519,23 @@ Returns:
 Cost:  
 O(n) in the bytes compared, up to the first difference.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *command = "stop";
+bool stop = strcmp(command, "stop") == 0;    // 0 means equal; == on two pointers would compare addresses
+assert(stop);
+
+assert(strcmp("apple", "banana") < 0);
+assert(strcmp("Zebra", "apple") < 0);    // by byte values, so uppercase ASCII comes before lowercase
+```
+
 See: C23 7.26.4.2.
 
-[lib/std/libc/string.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L262)
+[lib/std/libc/string.cove:432](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L432)
 
 ## <a id="strncmp"></a>`strncmp`
 
@@ -375,9 +558,22 @@ Returns:
 Cost:  
 O(n) in the bytes compared, up to the first difference.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *argument = "--output=report.txt";
+const char *option = "--output=";
+size_t length = strlen(option);
+assert(strncmp(argument, option, length) == 0);    // tests a prefix: what follows does not matter
+assert(strcmp(argument + length, "report.txt") == 0);
+```
+
 See: C23 7.26.4.4.
 
-[lib/std/libc/string.cove:280](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L280)
+[lib/std/libc/string.cove:462](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L462)
 
 ## <a id="strcoll"></a>`strcoll`
 
@@ -399,9 +595,25 @@ Returns:
 Cost:  
 C23 sets no bound; the C library and the locale's rules decide.
 
+Example:
+
+```cove
+import c "locale.h";
+import std::libc::assert;
+import std::libc::string;
+
+int plain = strcoll("Zebra", "apple");
+assert(plain < 0);    // a program starts in the C locale, which orders as strcmp does
+
+setlocale(LC_COLLATE, "");    // the user's locale from here on, which may put apple first
+int forward = strcoll("Zebra", "apple");
+int backward = strcoll("apple", "Zebra");
+assert((forward < 0) == (backward > 0));
+```
+
 See: C23 7.26.4.3.
 
-[lib/std/libc/string.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L297)
+[lib/std/libc/string.cove:494](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L494)
 
 ## <a id="strcoll_l"></a>`strcoll_l`
 
@@ -424,9 +636,24 @@ Returns:
 Cost:  
 POSIX sets no bound; the C library and the locale's rules decide.
 
+Example:
+
+```cove
+import c "locale.h";
+import std::libc::assert;
+import std::libc::string;
+
+locale_t c_locale = newlocale(LC_COLLATE_MASK, "C", nullptr);
+assert(c_locale != nullptr);
+
+int order = strcoll_l("Zebra", "apple", c_locale);    // the same for every user, whatever setlocale chose
+assert(order < 0);
+freelocale(c_locale);
+```
+
 See: POSIX.1-2024, strcoll_l.
 
-[lib/std/libc/string.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L315)
+[lib/std/libc/string.cove:526](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L526)
 
 ## <a id="strxfrm"></a>`strxfrm`
 
@@ -450,9 +677,29 @@ text; call again with that much room and one more byte.
 Cost:  
 C23 sets no bound; the C library and the locale's rules decide.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+const char *name = "banana";
+size_t length = strxfrm(nullptr, name, 0);    // asks for the length first
+char *key = malloc(length + 1);
+assert(key != nullptr);
+strxfrm(key, name, length + 1);    // a sort key: worked out once, then compared many times
+
+char other[64];
+size_t other_length = strxfrm(other, "cherry", sizeof(other));
+assert(other_length < sizeof(other));
+assert(strcmp(key, other) < 0);    // the order that strcoll gives the names
+free(key);
+```
+
 See: C23 7.26.4.5.
 
-[lib/std/libc/string.cove:334](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L334)
+[lib/std/libc/string.cove:564](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L564)
 
 ## <a id="strxfrm_l"></a>`strxfrm_l`
 
@@ -477,9 +724,28 @@ text; call again with that much room and one more byte.
 Cost:  
 POSIX sets no bound; the C library and the locale's rules decide.
 
+Example:
+
+```cove
+import c "locale.h";
+import std::libc::assert;
+import std::libc::string;
+
+locale_t c_locale = newlocale(LC_COLLATE_MASK, "C", nullptr);
+assert(c_locale != nullptr);
+char apple[32];
+char zebra[32];
+size_t apple_length = strxfrm_l(apple, "apple", sizeof(apple), c_locale);
+size_t zebra_length = strxfrm_l(zebra, "Zebra", sizeof(zebra), c_locale);    // no setlocale changes these keys
+freelocale(c_locale);
+
+assert(apple_length < sizeof(apple) && zebra_length < sizeof(zebra));
+assert(strcmp(zebra, apple) < 0);
+```
+
 See: POSIX.1-2024, strxfrm_l.
 
-[lib/std/libc/string.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L354)
+[lib/std/libc/string.cove:602](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L602)
 
 ## <a id="strchr"></a>`strchr`
 
@@ -501,9 +767,23 @@ Returns:
 Cost:  
 O(n) in the bytes searched.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *setting = "path=/a=b";
+const char *equals = strchr(setting, '=');    // the first of the two
+assert(equals == setting + 4);
+assert(strcmp(equals + 1, "/a=b") == 0);
+
+assert(strchr(setting, '#') == nullptr);
+```
+
 See: C23 7.26.5.3.
 
-[lib/std/libc/string.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L371)
+[lib/std/libc/string.cove:632](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L632)
 
 ## <a id="strrchr"></a>`strrchr`
 
@@ -525,9 +805,21 @@ Returns:
 Cost:  
 O(n) in the string's length.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *path = "/home/ada/notes.txt";
+const char *slash = strrchr(path, '/');    // the last one, after which the file's name starts
+const char *name = slash != nullptr ? slash + 1 : path;
+assert(strcmp(name, "notes.txt") == 0);
+```
+
 See: C23 7.26.5.6.
 
-[lib/std/libc/string.cove:388](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L388)
+[lib/std/libc/string.cove:660](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L660)
 
 ## <a id="strcspn"></a>`strcspn`
 
@@ -549,9 +841,23 @@ Returns:
 Cost:  
 O(n) in the span's length; the C library decides what each byte costs against `s2`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char line[] = "hello\r\n";
+line[strcspn(line, "\r\n")] = '\0';    // cuts the line ending off
+assert(strcmp(line, "hello") == 0);
+
+line[strcspn(line, "\r\n")] = '\0';    // and does no harm without one: the span is then the whole string
+assert(strcmp(line, "hello") == 0);
+```
+
 See: C23 7.26.5.4.
 
-[lib/std/libc/string.cove:405](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L405)
+[lib/std/libc/string.cove:690](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L690)
 
 ## <a id="strspn"></a>`strspn`
 
@@ -573,9 +879,24 @@ Returns:
 Cost:  
 O(n) in the span's length; the C library decides what each byte costs against `s2`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *line = "    return 0;";
+size_t indent = strspn(line, " \t");
+assert(indent == 4);
+
+const char *code = "12a4";
+bool digits_only = code[strspn(code, "0123456789")] == '\0';    // whether the span reaches the end
+assert(!digits_only);
+```
+
 See: C23 7.26.5.7.
 
-[lib/std/libc/string.cove:422](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L422)
+[lib/std/libc/string.cove:721](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L721)
 
 ## <a id="strpbrk"></a>`strpbrk`
 
@@ -597,9 +918,21 @@ Returns:
 Cost:  
 O(n) in the bytes searched; the C library decides what each byte costs against `s2`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *expression = "price*3+tax";
+const char *operation = strpbrk(expression, "+-/*");    // whichever comes first
+assert(operation != nullptr && *operation == '*');
+assert(operation - expression == 5);
+```
+
 See: C23 7.26.5.5.
 
-[lib/std/libc/string.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L439)
+[lib/std/libc/string.cove:749](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L749)
 
 ## <a id="strstr"></a>`strstr`
 
@@ -621,9 +954,21 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *url = "https://covelang.org/std/";
+const char *separator = strstr(url, "://");
+assert(separator == url + 5);
+assert(strncmp(separator + 3, "covelang.org", 12) == 0);
+```
+
 See: C23 7.26.5.8.
 
-[lib/std/libc/string.cove:456](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L456)
+[lib/std/libc/string.cove:777](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L777)
 
 ## <a id="strtok"></a>`strtok`
 
@@ -648,9 +993,27 @@ Returns:
 Cost:  
 O(n) in the bytes scanned, as `strspn` and `strcspn` cost.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char sentence[] = "the  quick fox";    // an array, as strtok writes into it
+const char *words[4];
+int count = 0;
+
+for (char *word = strtok(sentence, " "); word != nullptr && count < 4; word = strtok(nullptr, " ")) {
+    words[count++] = word;
+}
+
+assert(count == 3);    // two spaces in a row make no empty word
+assert(strcmp(words[1], "quick") == 0);
+```
+
 See: C23 7.26.5.9.
 
-[lib/std/libc/string.cove:476](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L476)
+[lib/std/libc/string.cove:814](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L814)
 
 ## <a id="strtok_r"></a>`strtok_r`
 
@@ -674,9 +1037,30 @@ Returns:
 Cost:  
 O(n) in the bytes scanned, as `strspn` and `strcspn` cost.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char table[] = "a=1;b=2";
+char *rows;
+char last = '\0';
+
+for (char *row = strtok_r(table, ";", &rows); row != nullptr; row = strtok_r(nullptr, ";", &rows)) {
+    char *fields;    // a second split inside the first, which strtok cannot do
+    char *key = strtok_r(row, "=", &fields);
+    char *value = strtok_r(nullptr, "=", &fields);
+    assert(key != nullptr && value != nullptr);
+    last = value[0];
+}
+
+assert(last == '2');
+```
+
 See: POSIX.1-2024, strtok_r.
 
-[lib/std/libc/string.cove:495](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L495)
+[lib/std/libc/string.cove:853](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L853)
 
 ## <a id="strerror"></a>`strerror`
 
@@ -698,9 +1082,26 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+import std::libc::string;
+
+FILE *in = fopen("missing.txt", "r");
+int error = errno;    // saved, as the calls below may change it
+assert(in == nullptr);
+
+const char *reason = strerror(error);    // a text to put anywhere, where perror writes a line of its own
+fprintf(stderr, "no missing.txt (%s), so the defaults are used\n", reason);
+assert(strlen(reason) > 0);
+```
+
 See: C23 7.26.6.3.
 
-[lib/std/libc/string.cove:512](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L512)
+[lib/std/libc/string.cove:886](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L886)
 
 ## <a id="strerror_l"></a>`strerror_l`
 
@@ -723,9 +1124,24 @@ Returns:
 Cost:  
 POSIX sets no bound; the C library decides.
 
+Example:
+
+```cove
+import c "locale.h";
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::string;
+
+locale_t c_locale = newlocale(LC_MESSAGES_MASK, "C", nullptr);
+assert(c_locale != nullptr);
+const char *message = strerror_l(ENOENT, c_locale);    // for a log file, in one language for every user
+assert(strlen(message) > 0);
+freelocale(c_locale);
+```
+
 See: POSIX.1-2024, strerror_l.
 
-[lib/std/libc/string.cove:530](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L530)
+[lib/std/libc/string.cove:918](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L918)
 
 ## <a id="strerror_r"></a>`strerror_r`
 
@@ -749,9 +1165,25 @@ Returns:
 Cost:  
 O(n) in the message's length.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::string;
+
+char message[128];    // the caller's, so another thread's call cannot overwrite it
+int failed = strerror_r(ENOENT, message, sizeof(message));
+assert(failed == 0 && strlen(message) > 0);
+
+char tiny[2];
+failed = strerror_r(ENOENT, tiny, sizeof(tiny));
+assert(failed == ERANGE);
+```
+
 See: POSIX.1-2024, strerror_r.
 
-[lib/std/libc/string.cove:549](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L549)
+[lib/std/libc/string.cove:952](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L952)
 
 ## <a id="strlen"></a>`strlen`
 
@@ -772,9 +1204,24 @@ Returns:
 Cost:  
 O(n) in the length.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char name[32] = "ada";
+size_t length = strlen(name);    // the text's length, while sizeof gives the array's size
+assert(length == 3 && sizeof(name) == 32);
+
+name[length] = '!';    // the null byte is at this index, so appending starts here
+name[length + 1] = '\0';
+assert(strcmp(name, "ada!") == 0);
+```
+
 See: C23 7.26.6.4.
 
-[lib/std/libc/string.cove:565](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L565)
+[lib/std/libc/string.cove:982](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L982)
 
 ## <a id="strnlen"></a>`strnlen`
 
@@ -796,9 +1243,24 @@ Returns:
 Cost:  
 O(n) in the bytes looked at.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char field[4] = { 'd', 'a', 't', 'a' };    // full, with no null byte, so strlen would run past it
+size_t length = strnlen(field, sizeof(field));
+assert(length == 4);
+
+const char shorter[4] = "ab";
+length = strnlen(shorter, sizeof(shorter));
+assert(length == 2);
+```
+
 See: POSIX.1-2024, strnlen.
 
-[lib/std/libc/string.cove:582](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L582)
+[lib/std/libc/string.cove:1013](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1013)
 
 ## <a id="mempcpy"></a>`mempcpy`
 
@@ -821,9 +1283,24 @@ Returns:
 Cost:  
 O(n) in the bytes copied.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const unsigned char header[] = { 1, 2 };
+const unsigned char body[] = { 3, 4, 5 };
+unsigned char message[8];
+
+unsigned char *end = mempcpy(message, header, sizeof(header));
+end = mempcpy(end, body, sizeof(body));    // each part goes where the last one ended
+assert(end - message == 5 && message[2] == 3);
+```
+
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:600](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L600)
+[lib/std/libc/string.cove:1045](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1045)
 
 ## <a id="memmem"></a>`memmem`
 
@@ -848,9 +1325,20 @@ Returns:
 Cost:  
 The C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char body[] = "\0\0--part\0data";    // binary: strstr would stop at the first null byte
+const char *part = memmem(body, sizeof(body) - 1, "--part", 6);
+assert(part == body + 2);
+```
+
 See: POSIX.1-2024, memmem.
 
-[lib/std/libc/string.cove:620](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L620)
+[lib/std/libc/string.cove:1075](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1075)
 
 ## <a id="stpcpy"></a>`stpcpy`
 
@@ -872,9 +1360,23 @@ Returns:
 Cost:  
 O(n) in the string's length.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char path[32];    // longer than the three parts together
+char *end = stpcpy(path, "/usr");
+end = stpcpy(end, "/share");    // goes on at the null byte, where strcat would search for it from the start
+end = stpcpy(end, "/doc");
+assert(strcmp(path, "/usr/share/doc") == 0);
+assert(end == path + strlen(path));
+```
+
 See: POSIX.1-2024, stpcpy.
 
-[lib/std/libc/string.cove:637](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L637)
+[lib/std/libc/string.cove:1105](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1105)
 
 ## <a id="stpncpy"></a>`stpncpy`
 
@@ -898,9 +1400,24 @@ Returns:
 Cost:  
 O(n): it always writes `n` bytes.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char field[8];    // a field of a fixed width, filled with null bytes
+char *end = stpncpy(field, "cove", sizeof(field));
+assert(end - field == 4);    // the length of what was copied, with no strlen
+assert(field[7] == '\0');
+
+end = stpncpy(field, "covelang.org", sizeof(field));
+assert(end == field + sizeof(field));    // full, with no null byte
+```
+
 See: POSIX.1-2024, stpncpy.
 
-[lib/std/libc/string.cove:656](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L656)
+[lib/std/libc/string.cove:1138](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1138)
 
 ## <a id="strlcpy"></a>`strlcpy`
 
@@ -924,9 +1441,27 @@ Returns:
 Cost:  
 O(n) in the length of `src`, which it reads to the end.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *title = "The C Programming Language";
+char shown[12];
+size_t length = strlcpy(shown, title, sizeof(shown));
+assert(strcmp(shown, "The C Progr") == 0);    // cut, but still a string
+
+if (length >= sizeof(shown)) {    // length is the title's, so it tells of the cut
+    memcpy(shown + sizeof(shown) - 4, "...", 4);
+}
+
+assert(strcmp(shown, "The C Pr...") == 0);
+```
+
 See: POSIX.1-2024, strlcpy.
 
-[lib/std/libc/string.cove:675](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L675)
+[lib/std/libc/string.cove:1174](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1174)
 
 ## <a id="strlcat"></a>`strlcat`
 
@@ -950,9 +1485,24 @@ Returns:
 Cost:  
 O(n) in the lengths of both strings.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char path[16] = "/srv/data";
+size_t length = strlcat(path, "/logs", sizeof(path));    // the size of the whole array, not of the room left
+assert(length < sizeof(path));
+assert(strcmp(path, "/srv/data/logs") == 0);
+
+length = strlcat(path, "/today", sizeof(path));
+assert(length == 20 && strcmp(path, "/srv/data/logs/") == 0);    // 20 bytes were wanted, so it was cut
+```
+
 See: POSIX.1-2024, strlcat.
 
-[lib/std/libc/string.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L694)
+[lib/std/libc/string.cove:1207](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1207)
 
 ## <a id="strcasecmp-strcasecmp_l"></a>`strcasecmp, strcasecmp_l`
 
@@ -976,9 +1526,20 @@ Returns:
 Cost:  
 O(n) in the bytes compared, up to the first difference.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *header = "content-TYPE";    // the case of an HTTP header's name has no meaning
+assert(strcasecmp(header, "Content-Type") == 0);
+assert(strcmp(header, "Content-Type") != 0);
+```
+
 See: POSIX.1-2024, strcasecmp.
 
-[lib/std/libc/string.cove:713](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L713)
+[lib/std/libc/string.cove:1236](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1236)
 
 ## <a id="strncasecmp-strncasecmp_l"></a>`strncasecmp, strncasecmp_l`
 
@@ -1003,9 +1564,20 @@ Returns:
 Cost:  
 O(n) in the bytes compared, up to the first difference.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *line = "HOST: covelang.org";
+bool is_host = strncasecmp(line, "Host:", 5) == 0;    // only the name before the value, in any case
+assert(is_host);
+```
+
 See: POSIX.1-2024, strcasecmp.
 
-[lib/std/libc/string.cove:733](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L733)
+[lib/std/libc/string.cove:1266](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1266)
 
 ## <a id="strcasestr"></a>`strcasestr`
 
@@ -1027,9 +1599,21 @@ Returns:
 Cost:  
 The C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *title = "The Art of Computer Programming";
+const char *match = strcasestr(title, "computer");    // a search as a user types it
+assert(match == title + 11);
+assert(strstr(title, "computer") == nullptr);
+```
+
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:750](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L750)
+[lib/std/libc/string.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1294)
 
 ## <a id="strchrnul"></a>`strchrnul`
 
@@ -1051,9 +1635,24 @@ Returns:
 Cost:  
 O(n) in the bytes searched.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *line = "timeout=30";
+const char *end = strchrnul(line, '#');    // where a comment starts, or the end of a line that has none
+assert(end - line == 10);
+
+const char *commented = "timeout=30#seconds";
+end = strchrnul(commented, '#');
+assert(end - commented == 10);
+```
+
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:767](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L767)
+[lib/std/libc/string.cove:1325](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1325)
 
 ## <a id="strsep"></a>`strsep`
 
@@ -1076,9 +1675,26 @@ Returns:
 Cost:  
 O(n) in the token's length; the C library decides what each byte costs against `delim`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char row[] = "ada,,London";    // an array, as strsep writes into it
+char *rest = row;
+const char *name = strsep(&rest, ",");
+const char *phone = strsep(&rest, ",");
+const char *city = strsep(&rest, ",");
+assert(strcmp(name, "ada") == 0 && strcmp(city, "London") == 0);
+assert(*phone == '\0');    // the empty field is kept, where strtok would give London
+
+assert(rest == nullptr);    // no field is left
+```
+
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:785](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L785)
+[lib/std/libc/string.cove:1359](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1359)
 
 ## <a id="strsignal"></a>`strsignal`
 
@@ -1100,9 +1716,23 @@ Returns:
 Cost:  
 The C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+import std::posix::signal;
+
+int ended_by = SIGSEGV;    // as WTERMSIG gives it for a child
+const char *reason = strsignal(ended_by);
+assert(reason != nullptr && strlen(reason) > 0);
+printf("worker ended: %s\n", reason);
+```
+
 See: POSIX.1-2024, strsignal.
 
-[lib/std/libc/string.cove:802](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L802)
+[lib/std/libc/string.cove:1389](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1389)
 
 ## <a id="explicit_bzero"></a>`explicit_bzero`
 
@@ -1121,9 +1751,22 @@ Parameters:
 Cost:  
 O(n) in the bytes cleared.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char password[16] = "hunter2";
+size_t length = strlen(password);    // stands for the use of the password
+
+explicit_bzero(password, sizeof(password));    // stays in the program, where a last memset may be removed
+assert(length == 7 && password[0] == '\0');
+```
+
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:817](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L817)
+[lib/std/libc/string.cove:1416](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1416)
 
 ## <a id="bzero"></a>`bzero`
 
@@ -1141,9 +1784,20 @@ Parameters:
 Cost:  
 O(n) in the bytes cleared.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+int totals[4] = { 3, 1, 4, 1 };
+bzero(totals, sizeof(totals));    // in older code; new code writes memset(totals, 0, sizeof(totals))
+assert(totals[0] == 0 && totals[3] == 0);
+```
+
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:831](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L831)
+[lib/std/libc/string.cove:1440](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1440)
 
 ## <a id="bcopy"></a>`bcopy`
 
@@ -1163,9 +1817,21 @@ Parameters:
 Cost:  
 O(n) in the bytes copied.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+char text[8] = "cove";
+bcopy(text, text + 1, 5);    // from the first to the second, the other way round than memmove
+text[0] = '~';
+assert(strcmp(text, "~cove") == 0);
+```
+
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:847](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L847)
+[lib/std/libc/string.cove:1467](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1467)
 
 ## <a id="bcmp"></a>`bcmp`
 
@@ -1188,9 +1854,21 @@ Returns:
 Cost:  
 O(n) in the bytes compared, up to the first difference.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const unsigned char sent[] = { 1, 2, 3 };
+const unsigned char received[] = { 1, 9, 3 };
+bool damaged = bcmp(sent, received, sizeof(sent)) != 0;    // equal or not: its sign means nothing
+assert(damaged);
+```
+
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:865](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L865)
+[lib/std/libc/string.cove:1496](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1496)
 
 ## <a id="index"></a>`index`
 
@@ -1212,9 +1890,20 @@ Returns:
 Cost:  
 O(n) in the bytes searched.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *address = "ada@example.org";
+const char *at = index(address, '@');    // in older code; new code calls strchr
+assert(at == address + 3 && at == strchr(address, '@'));
+```
+
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:882](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L882)
+[lib/std/libc/string.cove:1523](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1523)
 
 ## <a id="rindex"></a>`rindex`
 
@@ -1236,9 +1925,20 @@ Returns:
 Cost:  
 O(n) in the string's length.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+const char *file = "backup.tar.gz";
+const char *extension = rindex(file, '.');    // in older code; new code calls strrchr
+assert(extension == strrchr(file, '.') && strcmp(extension, ".gz") == 0);
+```
+
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:899](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L899)
+[lib/std/libc/string.cove:1550](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1550)
 
 ## <a id="ffs-ffsl-ffsll"></a>`ffs, ffsl, ffsll`
 
@@ -1259,6 +1959,21 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+
+unsigned free_slots = 0b1011000;    // a bit set for each free slot
+int position = ffs((int)free_slots);
+assert(position == 4);    // counted from 1, so this is slot 3
+
+free_slots &= ~(1u << (position - 1));    // takes the slot
+assert(ffs((int)free_slots) == 5);
+assert(ffs(0) == 0);    // no slot is free
+```
+
 See: POSIX.1-2024, ffs.
 
-[lib/std/libc/string.cove:915](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L915)
+[lib/std/libc/string.cove:1580](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1580)

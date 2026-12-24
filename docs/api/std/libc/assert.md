@@ -46,6 +46,17 @@ it happens only in debug builds.
 Cost:  
 One test and a branch without `NDEBUG`; nothing with it. A failure costs the write and the abort.
 
+Example:
+
+```cove
+import std::libc::assert;
+
+int seats = 2;
+
+seats--;    // not inside the assert, which evaluates nothing where NDEBUG is defined
+assert(seats >= 0);
+```
+
 See: C23 7.2.2.1.
 
-[lib/std/libc/assert.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/libc/assert.cove#L43)
+[lib/std/libc/assert.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/libc/assert.cove#L53)

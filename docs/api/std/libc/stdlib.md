@@ -117,9 +117,22 @@ Returns:
 Cost:  
 A few instructions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+int target = 70;
+int left = 68;
+int right = 75;
+int nearest = abs(left - target) <= abs(right - target) ? left : right;    // distances, on either side
+assert(nearest == 68);
+```
+
 See: C23 7.24.6.1.
 
-[lib/std/libc/stdlib.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L77)
+[lib/std/libc/stdlib.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L89)
 
 ## <a id="div-ldiv-lldiv"></a>`div, ldiv, lldiv`
 
@@ -143,9 +156,22 @@ Returns:
 Cost:  
 One division.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+div_t time = div(135, 60);    // 135 minutes, as hours and what is left over
+assert(time.quot == 2 && time.rem == 15);
+
+div_t behind = div(-135, 60);
+assert(behind.quot == -2 && behind.rem == -15);    // rounded toward zero, not down to -3
+```
+
 See: C23 7.24.6.2.
 
-[lib/std/libc/stdlib.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L96)
+[lib/std/libc/stdlib.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L120)
 
 ## <a id="atoi-atol-atoll"></a>`atoi, atol, atoll`
 
@@ -167,9 +193,23 @@ Returns:
 Cost:  
 O(n) in the bytes read.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+const char *line = "retries=5";    // text the program wrote itself, so the number is known to be good
+int retries = atoi(line + 8);
+assert(retries == 5);
+
+int typed = atoi("five");
+assert(typed == 0);    // no way to tell it from "0": use strtol for what a user typed
+```
+
 See: C23 7.24.1.2.
 
-[lib/std/libc/stdlib.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L113)
+[lib/std/libc/stdlib.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L150)
 
 ## <a id="atof"></a>`atof`
 
@@ -191,9 +231,22 @@ Returns:
 Cost:  
 O(n) in the bytes read; the C library decides the cost of each.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+double ratio = atof("0.75 of the total");    // stops after the number
+assert(ratio == 0.75);
+
+double missing = atof("n/a");
+assert(missing == 0);    // no error is reported
+```
+
 See: C23 7.24.1.1.
 
-[lib/std/libc/stdlib.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L130)
+[lib/std/libc/stdlib.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L179)
 
 ## <a id="strtol-strtoll"></a>`strtol, strtoll`
 
@@ -219,9 +272,25 @@ largest or smallest value and sets `errno` to `ERANGE`.
 Cost:  
 O(n) in the bytes read.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::stdlib;
+
+const char *typed = "80a";
+char *end;
+errno = 0;
+long port = strtol(typed, &end, 10);
+bool valid = end != typed && *end == '\0' && errno == 0 && port > 0 && port < 65536;
+assert(port == 80 && *end == 'a');
+assert(!valid);    // the end pointer finds the letter that atoi would pass over
+```
+
 See: C23 7.24.1.7.
 
-[lib/std/libc/stdlib.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L151)
+[lib/std/libc/stdlib.cove:215](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L215)
 
 ## <a id="strtoq"></a>`strtoq`
 
@@ -245,9 +314,20 @@ value and sets `errno` to `ERANGE`.
 Cost:  
 O(n) in the bytes read.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+long long bytes = strtoq("-5000000000", nullptr, 10);    // a name found in BSD code
+long long same = strtoll("-5000000000", nullptr, 10);
+assert(bytes == -5000000000 && same == bytes);
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:170](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L170)
+[lib/std/libc/stdlib.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L244)
 
 ## <a id="strtoul-strtoull"></a>`strtoul, strtoull`
 
@@ -272,9 +352,23 @@ type's largest value and sets `errno` to `ERANGE`.
 Cost:  
 O(n) in the bytes read.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+unsigned long color = strtoul("ff8000", nullptr, 16);
+assert(color >> 16 == 255 && (color >> 8 & 255) == 128);
+
+const char *count = "-1";
+unsigned long wrapped = strtoul(count, nullptr, 10);
+assert(wrapped == -1UL);    // a minus sign is no error, so test for one before the call
+```
+
 See: C23 7.24.1.7.
 
-[lib/std/libc/stdlib.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L190)
+[lib/std/libc/stdlib.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L277)
 
 ## <a id="strtouq"></a>`strtouq`
 
@@ -298,9 +392,20 @@ value and sets `errno` to `ERANGE`.
 Cost:  
 O(n) in the bytes read.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+unsigned long long id = strtouq("18446744073709551615", nullptr, 10);    // a name found in BSD code
+unsigned long long same = strtoull("18446744073709551615", nullptr, 10);
+assert(id == same && id > 9223372036854775807);    // more than a signed number holds
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:209](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L209)
+[lib/std/libc/stdlib.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L306)
 
 ## <a id="strtod-strtof-strtold"></a>`strtod, strtof, strtold`
 
@@ -326,9 +431,23 @@ too.
 Cost:  
 O(n) in the bytes read; the C library decides the cost of each.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+const char *point = "2.5 -1e3";
+char *rest;
+double x = strtod(point, &rest);
+double y = strtod(rest, &rest);    // goes on where the first number ended
+assert(x == 2.5 && y == -1000);
+assert(*rest == '\0');
+```
+
 See: C23 7.24.1.5.
 
-[lib/std/libc/stdlib.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L230)
+[lib/std/libc/stdlib.cove:340](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L340)
 
 ## <a id="strfromd-strfromf-strfroml"></a>`strfromd, strfromf, strfroml`
 
@@ -353,9 +472,22 @@ Returns:
 Cost:  
 O(n) in the bytes written; the C library decides the cost of each.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+float reading = 0.5f;
+char text[16];
+int length = strfromf(text, sizeof(text), "%.3f", reading);    // takes the float itself, not a double
+assert(length == 5 && strcmp(text, "0.500") == 0);
+```
+
 See: C23 7.24.1.3.
 
-[lib/std/libc/stdlib.cove:250](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L250)
+[lib/std/libc/stdlib.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L372)
 
 ## <a id="malloc"></a>`malloc`
 
@@ -377,9 +509,27 @@ Returns:
 Cost:  
 The C library decides; glibc takes a free block from its lists, or asks the kernel for more memory.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+size_t count = 100;
+int *squares = malloc(count * sizeof(int));
+assert(squares != nullptr);
+
+for (size_t i = 0; i < count; i++) {    // every element is set before any is read
+    squares[i] = (int)(i * i);
+}
+
+assert(squares[99] == 9801);
+free(squares);
+```
+
 See: C23 7.24.3.6.
 
-[lib/std/libc/stdlib.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L267)
+[lib/std/libc/stdlib.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L406)
 
 ## <a id="calloc"></a>`calloc`
 
@@ -401,9 +551,26 @@ Returns:
 Cost:  
 What `malloc` costs, and O(n) to clear the bytes unless the memory came from the kernel already zeroed.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+int *counts = calloc(256, sizeof(int));    // zeros, ready to count in
+assert(counts != nullptr);
+
+for (const char *p = "banana"; *p != '\0'; p++) {
+    counts[(unsigned char)*p]++;
+}
+
+assert(counts['a'] == 3 && counts['z'] == 0);
+free(counts);
+```
+
 See: C23 7.24.3.2.
 
-[lib/std/libc/stdlib.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L284)
+[lib/std/libc/stdlib.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L439)
 
 ## <a id="realloc"></a>`realloc`
 
@@ -428,9 +595,34 @@ Cost:
 The C library decides: in place when the block can grow or shrink there, else an allocation and a copy of the
 contents.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+size_t room = 2;
+int *numbers = malloc(room * sizeof(int));
+assert(numbers != nullptr);
+
+for (size_t i = 0; i < 10; i++) {
+    if (i == room) {
+        int *grown = realloc(numbers, 2 * room * sizeof(int));    // not into numbers: null would lose the old block
+        assert(grown != nullptr);
+        numbers = grown;
+        room *= 2;
+    }
+
+    numbers[i] = (int)i;
+}
+
+assert(room == 16 && numbers[1] == 1 && numbers[9] == 9);
+free(numbers);
+```
+
 See: C23 7.24.3.7.
 
-[lib/std/libc/stdlib.cove:304](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L304)
+[lib/std/libc/stdlib.cove:483](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L483)
 
 ## <a id="free"></a>`free`
 
@@ -448,9 +640,24 @@ Parameters:
 Cost:  
 The C library decides; glibc puts the block on its lists, and may give memory back to the kernel.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+char *cache = malloc(4096);
+assert(cache != nullptr);
+
+free(cache);
+cache = nullptr;    // so that a second free does nothing
+free(cache);
+assert(cache == nullptr);
+```
+
 See: C23 7.24.3.3.
 
-[lib/std/libc/stdlib.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L318)
+[lib/std/libc/stdlib.cove:511](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L511)
 
 ## <a id="aligned_alloc"></a>`aligned_alloc`
 
@@ -472,9 +679,22 @@ Returns:
 Cost:  
 What `malloc` costs, and some memory lost to the alignment.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint;
+import std::libc::stdlib;
+
+float *samples = aligned_alloc(64, 1024 * sizeof(float));    // for a processor with cache lines of 64 bytes
+assert(samples != nullptr);
+assert((uintptr_t)samples % 64 == 0);
+free(samples);
+```
+
 See: C23 7.24.3.1.
 
-[lib/std/libc/stdlib.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L335)
+[lib/std/libc/stdlib.cove:540](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L540)
 
 ## <a id="exit"></a>`exit`
 
@@ -493,9 +713,25 @@ low 8 bits.
 Cost:  
 The registered functions and the flushes, then the system call that ends the process.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::libc::stdlib;
+
+FILE *in = fopen("input.txt", "r");
+
+if (in == nullptr) {
+    perror("input.txt");
+    exit(EXIT_FAILURE);    // from any depth of calls; stdout is flushed on the way out
+}
+
+fclose(in);
+```
+
 See: C23 7.24.4.4.
 
-[lib/std/libc/stdlib.cove:350](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L350)
+[lib/std/libc/stdlib.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L570)
 
 ## <a id="_Exit"></a>`_Exit`
 
@@ -513,9 +749,25 @@ Parameters:
 Cost:  
 The system call that ends the process.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::libc::stdlib;
+
+void on_corruption() {
+    fputs("the heap is corrupt\n", stderr);
+    _Exit(EXIT_FAILURE);    // exit would call the functions of atexit, which may touch the heap
+}
+
+int main() {
+    on_corruption();
+}
+```
+
 See: C23 7.24.4.5.
 
-[lib/std/libc/stdlib.cove:364](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L364)
+[lib/std/libc/stdlib.cove:599](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L599)
 
 ## <a id="quick_exit"></a>`quick_exit`
 
@@ -533,9 +785,26 @@ Parameters:
 Cost:  
 The registered functions, then the system call that ends the process.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::libc::stdlib;
+
+void say_stopped() {
+    fputs("stopped\n", stderr);
+}
+
+int main() {
+    at_quick_exit(say_stopped);
+
+    quick_exit(EXIT_SUCCESS);    // calls say_stopped, and no function of atexit
+}
+```
+
 See: C23 7.24.4.7.
 
-[lib/std/libc/stdlib.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L378)
+[lib/std/libc/stdlib.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L629)
 
 ## <a id="abort"></a>`abort`
 
@@ -549,9 +818,23 @@ function of `atexit` runs, and glibc flushes no stream. It does not return. A fa
 Cost:  
 Raising the signal, then the end of the process, which may write a core dump.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::libc::stdlib;
+
+int balance = -1;
+
+if (balance < 0) {    // a bug, not a user's mistake, and tested in release builds too, unlike an assert
+    fprintf(stderr, "impossible balance %d\n", balance);
+    abort();    // ends by SIGABRT, where a debugger or a core dump shows the state
+}
+```
+
 See: C23 7.24.4.1.
 
-[lib/std/libc/stdlib.cove:389](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L389)
+[lib/std/libc/stdlib.cove:653](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L653)
 
 ## <a id="atexit"></a>`atexit`
 
@@ -573,9 +856,28 @@ Returns:
 Cost:  
 Constant, apart from an allocation when glibc's table is full.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+
+void say_goodbye() {
+    puts("goodbye");
+}
+
+int main() {
+    int registered = atexit(say_goodbye);    // runs at every exit or return from main, wherever it comes from
+    assert(registered == 0);
+
+    puts("hello");
+}
+```
+
 See: C23 7.24.4.2.
 
-[lib/std/libc/stdlib.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L406)
+[lib/std/libc/stdlib.cove:688](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L688)
 
 ## <a id="at_quick_exit"></a>`at_quick_exit`
 
@@ -597,9 +899,27 @@ Returns:
 Cost:  
 Constant, apart from an allocation when glibc's table is full.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+
+void say_stopped() {
+    fputs("stopped\n", stderr);
+}
+
+int main() {
+    int quick = at_quick_exit(say_stopped);    // quick_exit calls only these functions; exit calls atexit's
+    int normal = atexit(say_stopped);
+    assert(quick == 0 && normal == 0);
+}
+```
+
 See: C23 7.24.4.3.
 
-[lib/std/libc/stdlib.cove:423](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L423)
+[lib/std/libc/stdlib.cove:722](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L722)
 
 ## <a id="getenv"></a>`getenv`
 
@@ -621,9 +941,25 @@ Returns:
 Cost:  
 O(n) in the size of the environment, which it searches from the start.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+const char *editor = getenv("COVE_EXAMPLE_EDITOR");
+
+if (editor == nullptr) {    // not set, so the program picks one
+    editor = "vi";
+}
+
+assert(strlen(editor) > 0);
+```
+
 See: C23 7.24.4.6.
 
-[lib/std/libc/stdlib.cove:440](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L440)
+[lib/std/libc/stdlib.cove:754](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L754)
 
 ## <a id="system"></a>`system`
 
@@ -645,9 +981,20 @@ Returns:
 Cost:  
 A new process for the shell, and the command's own time.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+int status = system("test -d . && exit 4");    // the shell's syntax works, as at a prompt
+assert(WIFEXITED(status));
+assert(WEXITSTATUS(status) == 4);    // the status holds more than the exit code
+```
+
 See: C23 7.24.4.8; POSIX.1-2024, system.
 
-[lib/std/libc/stdlib.cove:457](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L457)
+[lib/std/libc/stdlib.cove:781](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L781)
 
 ## <a id="rand"></a>`rand`
 
@@ -665,9 +1012,24 @@ Returns:
 Cost:  
 Constant: a few arithmetic steps, and in glibc a lock.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+int heads = 0;
+
+for (int toss = 0; toss < 100; toss++) {
+    heads += rand() > RAND_MAX / 2;    // the same tosses in every run, as no srand came before
+}
+
+assert(heads >= 0 && heads <= 100);
+```
+
 See: C23 7.24.2.1.
 
-[lib/std/libc/stdlib.cove:471](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L471)
+[lib/std/libc/stdlib.cove:809](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L809)
 
 ## <a id="srand"></a>`srand`
 
@@ -684,9 +1046,26 @@ Parameters:
 Cost:  
 The C library decides; glibc fills and stirs a small table of state.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+unsigned seed = 2024;    // printed with a failing test, it brings the same numbers back
+srand(seed);
+int first = rand();
+int second = rand();
+
+srand(seed);
+int first_again = rand();
+int second_again = rand();
+assert(first_again == first && second_again == second);
+```
+
 See: C23 7.24.2.2.
 
-[lib/std/libc/stdlib.cove:484](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L484)
+[lib/std/libc/stdlib.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L838)
 
 ## <a id="qsort"></a>`qsort`
 
@@ -708,9 +1087,34 @@ it must be a consistent order.
 Cost:  
 C23 sets no bound; the C library decides. It calls `compar` through a pointer for each comparison.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+struct Player {
+    const char *name;
+    int score;
+}
+
+int by_score(const void *a, const void *b) {
+    const Player *left = a;
+    const Player *right = b;
+
+    return (right->score > left->score) - (right->score < left->score);    // the highest score first
+}
+
+int main() {
+    Player players[] = { { "ada", 40 }, { "grace", 95 }, { "linus", 70 } };
+    qsort(players, 3, sizeof(Player), by_score);
+    assert(players[0].score == 95 && players[2].score == 40);
+}
+```
+
 See: C23 7.24.5.2.
 
-[lib/std/libc/stdlib.cove:502](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L502)
+[lib/std/libc/stdlib.cove:880](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L880)
 
 ## <a id="bsearch"></a>`bsearch`
 
@@ -736,9 +1140,35 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides. glibc's binary search calls `compar` O(log n) times.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+struct Country {
+    int code;
+    const char *name;
+}
+
+int by_code(const void *key, const void *element) {    // the key is a plain int, the element a Country
+    int code = *(const int *)key;
+    const Country *country = element;
+
+    return (code > country->code) - (code < country->code);
+}
+
+int main() {
+    const Country countries[] = { { 33, "France" }, { 46, "Sweden" }, { 81, "Japan" } };    // sorted by code
+    int dialled = 46;
+    const Country *found = bsearch(&dialled, countries, 3, sizeof(Country), by_code);
+    assert(found == &countries[1]);
+}
+```
+
 See: C23 7.24.5.1.
 
-[lib/std/libc/stdlib.cove:523](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L523)
+[lib/std/libc/stdlib.cove:926](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L926)
 
 ## <a id="mblen"></a>`mblen`
 
@@ -761,9 +1191,30 @@ Returns:
 Cost:  
 O(n) in the bytes looked at, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+const char *text = "naive";
+const char *end = text + strlen(text);
+int characters = 0;
+
+while (text < end) {
+    int bytes = mblen(text, (size_t)(end - text));    // 1 for each here; more for some characters of a UTF-8 locale
+    assert(bytes > 0);
+    text += bytes;
+    characters++;
+}
+
+assert(characters == 5);
+```
+
 See: C23 7.24.7.1.
 
-[lib/std/libc/stdlib.cove:541](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L541)
+[lib/std/libc/stdlib.cove:964](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L964)
 
 ## <a id="mbtowc"></a>`mbtowc`
 
@@ -786,9 +1237,25 @@ Returns:
 Cost:  
 O(n) in the bytes looked at, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stddef;
+import std::libc::stdlib;
+
+const char *input = "=5";
+wchar_t symbol;
+int bytes = mbtowc(&symbol, input, 2);
+assert(bytes == 1 && symbol == L'=');
+
+int digit_bytes = mbtowc(&symbol, input + bytes, 1);    // the result leads to the next character
+assert(digit_bytes == 1 && symbol == L'5');
+```
+
 See: C23 7.24.7.2.
 
-[lib/std/libc/stdlib.cove:559](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L559)
+[lib/std/libc/stdlib.cove:997](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L997)
 
 ## <a id="wctomb"></a>`wctomb`
 
@@ -811,9 +1278,21 @@ Returns:
 Cost:  
 Constant, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::limits;
+import std::libc::stdlib;
+
+char bytes[MB_LEN_MAX];    // room for one character in any locale
+int length = wctomb(bytes, L'A');
+assert(length == 1 && bytes[0] == 'A');    // no null byte follows
+```
+
 See: C23 7.24.7.3.
 
-[lib/std/libc/stdlib.cove:577](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L577)
+[lib/std/libc/stdlib.cove:1026](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1026)
 
 ## <a id="mbstowcs"></a>`mbstowcs`
 
@@ -837,9 +1316,27 @@ Returns:
 Cost:  
 O(n) in the bytes converted.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stddef;
+import std::libc::stdlib;
+
+const char *name = "Ada";
+size_t length = mbstowcs(nullptr, name, 0);    // only counts
+assert(length == 3);
+
+wchar_t *wide = malloc((length + 1) * sizeof(wchar_t));
+assert(wide != nullptr);
+mbstowcs(wide, name, length + 1);
+assert(wide[0] == L'A' && wide[3] == L'\0');
+free(wide);
+```
+
 See: C23 7.24.8.1.
 
-[lib/std/libc/stdlib.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L596)
+[lib/std/libc/stdlib.cove:1062](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1062)
 
 ## <a id="wcstombs"></a>`wcstombs`
 
@@ -863,9 +1360,24 @@ Returns:
 Cost:  
 O(n) in the characters converted.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+char label[4];
+size_t length = wcstombs(label, L"total", sizeof(label));
+assert(length == sizeof(label));    // full, so no null byte was written
+
+label[sizeof(label) - 1] = '\0';
+assert(strcmp(label, "tot") == 0);
+```
+
 See: C23 7.24.8.2.
 
-[lib/std/libc/stdlib.cove:615](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L615)
+[lib/std/libc/stdlib.cove:1095](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1095)
 
 ## <a id="setenv"></a>`setenv`
 
@@ -888,9 +1400,24 @@ Returns:
 Cost:  
 O(n) in the size of the environment, and an allocation.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+int set = setenv("COVE_EXAMPLE_LANG", "sv", 1);    // for the programs this one starts
+assert(set == 0);
+
+setenv("COVE_EXAMPLE_LANG", "en", 0);    // a default: the value that is there stays
+const char *lang = getenv("COVE_EXAMPLE_LANG");
+assert(lang != nullptr && strcmp(lang, "sv") == 0);
+```
+
 See: POSIX.1-2024, setenv.
 
-[lib/std/libc/stdlib.cove:633](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L633)
+[lib/std/libc/stdlib.cove:1127](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1127)
 
 ## <a id="unsetenv"></a>`unsetenv`
 
@@ -911,9 +1438,21 @@ Returns:
 Cost:  
 O(n) in the size of the environment.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+setenv("COVE_EXAMPLE_TOKEN", "secret", 1);
+int removed = unsetenv("COVE_EXAMPLE_TOKEN");    // before a program starts that should not see it
+assert(removed == 0);
+assert(getenv("COVE_EXAMPLE_TOKEN") == nullptr);
+```
+
 See: POSIX.1-2024, unsetenv.
 
-[lib/std/libc/stdlib.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L649)
+[lib/std/libc/stdlib.cove:1154](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1154)
 
 ## <a id="putenv"></a>`putenv`
 
@@ -935,9 +1474,25 @@ Returns:
 Cost:  
 O(n) in the size of the environment.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+static char level[] = "COVE_EXAMPLE_LEVEL=1";    // static: the array itself becomes part of the environment
+int set = putenv(level);
+assert(set == 0);
+
+level[strlen(level) - 1] = '2';    // so a change to it changes the variable
+const char *value = getenv("COVE_EXAMPLE_LEVEL");
+assert(value != nullptr && strcmp(value, "2") == 0);
+```
+
 See: POSIX.1-2024, putenv.
 
-[lib/std/libc/stdlib.cove:666](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L666)
+[lib/std/libc/stdlib.cove:1186](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1186)
 
 ## <a id="clearenv"></a>`clearenv`
 
@@ -954,9 +1509,23 @@ Returns:
 Cost:  
 Constant: it drops the whole environment at once.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+int cleared = clearenv();    // a clean start for a program run with more rights than its caller
+assert(cleared == 0);
+setenv("PATH", "/usr/bin:/bin", 1);
+
+assert(getenv("HOME") == nullptr);
+assert(getenv("PATH") != nullptr);
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:679](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L679)
+[lib/std/libc/stdlib.cove:1212](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1212)
 
 ## <a id="posix_memalign"></a>`posix_memalign`
 
@@ -979,9 +1548,28 @@ Returns:
 Cost:  
 What `malloc` costs, and some memory lost to the alignment.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::stdint;
+import std::libc::stdlib;
+
+void *block;
+int error = posix_memalign(&block, 4096, 8192);    // the result is an error number; errno is not set
+
+if (error == ENOMEM) {
+    abort();    // no memory left, where another error would mean a bad alignment
+}
+
+assert(error == 0 && (uintptr_t)block % 4096 == 0);
+free(block);
+```
+
 See: POSIX.1-2024, posix_memalign.
 
-[lib/std/libc/stdlib.cove:697](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L697)
+[lib/std/libc/stdlib.cove:1248](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1248)
 
 ## <a id="valloc"></a>`valloc`
 
@@ -1003,9 +1591,24 @@ Returns:
 Cost:  
 What `malloc` costs, and up to a page lost to the alignment.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint;
+import std::libc::stdlib;
+import std::posix::unistd;
+
+long page = unistd::sysconf(_SC_PAGESIZE);
+void *buffer = valloc(100);    // starts a page, whatever size the pages have
+assert(buffer != nullptr);
+assert((uintptr_t)buffer % (uintptr_t)page == 0);
+free(buffer);
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:714](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L714)
+[lib/std/libc/stdlib.cove:1279](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1279)
 
 ## <a id="reallocarray"></a>`reallocarray`
 
@@ -1029,9 +1632,25 @@ Returns:
 Cost:  
 What `realloc` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+int *cells = reallocarray(nullptr, 80, sizeof(int));
+assert(cells != nullptr);
+cells[79] = 7;
+
+size_t count = 2000;    // from a file; a product past SIZE_MAX would give null, not a small block
+int *grown = reallocarray(cells, count, sizeof(int));
+assert(grown != nullptr && grown[79] == 7);
+free(grown);
+```
+
 See: POSIX.1-2024, reallocarray.
 
-[lib/std/libc/stdlib.cove:733](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L733)
+[lib/std/libc/stdlib.cove:1313](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1313)
 
 ## <a id="alloca"></a>`alloca`
 
@@ -1053,9 +1672,26 @@ Returns:
 Cost:  
 A few instructions that move the stack pointer.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+const char *name = "report";
+size_t length = strlen(name);
+assert(length < 256);    // a size too large would not be reported
+
+char *path = alloca(length + 5);    // freed when this function returns
+memcpy(path, name, length);
+memcpy(path + length, ".txt", 5);
+assert(strcmp(path, "report.txt") == 0);
+```
+
 See: glibc's alloca.h.
 
-[lib/std/libc/stdlib.cove:750](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L750)
+[lib/std/libc/stdlib.cove:1346](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1346)
 
 ## <a id="realpath"></a>`realpath`
 
@@ -1078,9 +1714,25 @@ Returns:
 Cost:  
 A system call or more for each component, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+char *root = realpath("/./..", nullptr);    // the root is its own parent
+assert(root != nullptr && strcmp(root, "/") == 0);
+free(root);
+
+char *here = realpath(".", nullptr);
+assert(here != nullptr && here[0] == '/');
+free(here);
+```
+
 See: POSIX.1-2024, realpath.
 
-[lib/std/libc/stdlib.cove:768](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L768)
+[lib/std/libc/stdlib.cove:1379](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1379)
 
 ## <a id="mkstemp-mkstemps"></a>`mkstemp, mkstemps`
 
@@ -1103,9 +1755,29 @@ Returns:
 Cost:  
 A system call or more, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+import std::libc::string;
+import std::posix::unistd;
+
+char path[] = "draft-XXXXXX";
+int fd = mkstemp(path);    // made and opened in one step, so no other process can take the name
+assert(fd >= 0);
+assert(strncmp(path, "draft-", 6) == 0 && strcmp(path, "draft-XXXXXX") != 0);
+
+ssize_t written = unistd::write(fd, "hello", 5);
+unistd::close(fd);
+remove(path);
+assert(written == 5);
+```
+
 See: POSIX.1-2024, mkstemp; glibc's stdlib.h for `mkstemps`.
 
-[lib/std/libc/stdlib.cove:786](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L786)
+[lib/std/libc/stdlib.cove:1416](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1416)
 
 ## <a id="mkdtemp"></a>`mkdtemp`
 
@@ -1127,9 +1799,24 @@ Returns:
 Cost:  
 A system call or more, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+
+char workspace[] = "build-XXXXXX";
+char *made = mkdtemp(workspace);    // a directory of its own, where any file name is free
+assert(made == workspace);
+
+int removed = remove(workspace);
+assert(removed == 0);
+```
+
 See: POSIX.1-2024, mkdtemp.
 
-[lib/std/libc/stdlib.cove:803](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L803)
+[lib/std/libc/stdlib.cove:1447](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1447)
 
 ## <a id="mktemp"></a>`mktemp`
 
@@ -1151,9 +1838,28 @@ Returns:
 Cost:  
 A system call or more, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+
+char path[] = "draft-XXXXXX";
+mktemp(path);    // only a name: nothing is created
+assert(path[0] == 'd');
+
+FILE *out = fopen(path, "wx");    // x fails if another process took the name in the meantime
+
+if (out != nullptr) {
+    fclose(out);
+    remove(path);
+}
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L820)
+[lib/std/libc/stdlib.cove:1482](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1482)
 
 ## <a id="on_exit"></a>`on_exit`
 
@@ -1176,9 +1882,27 @@ Returns:
 Cost:  
 Constant, apart from an allocation when glibc's table is full.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+
+void report(int status, void *name) {    // atexit's functions get neither
+    printf("%s ended with status %d\n", (const char *)name, status);
+}
+
+int main() {
+    static char name[] = "backup";
+    int registered = on_exit(report, name);
+    assert(registered == 0);
+}
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L838)
+[lib/std/libc/stdlib.cove:1517](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1517)
 
 ## <a id="random"></a>`random`
 
@@ -1197,9 +1921,33 @@ Returns:
 Cost:  
 Constant: a few arithmetic steps, and in glibc a lock.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+long deck[] = { 1, 2, 3, 4, 5, 6 };
+
+for (long i = 5; i > 0; i--) {    // a shuffle: each card changes places with one before it, or stays
+    long j = random() % (i + 1);
+    long card = deck[i];
+    deck[i] = deck[j];
+    deck[j] = card;
+}
+
+long sum = 0;
+
+for (int i = 0; i < 6; i++) {
+    sum += deck[i];
+}
+
+assert(sum == 21);    // the same six cards
+```
+
 See: POSIX.1-2024, random.
 
-[lib/std/libc/stdlib.cove:853](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L853)
+[lib/std/libc/stdlib.cove:1555](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1555)
 
 ## <a id="srandom"></a>`srandom`
 
@@ -1216,9 +1964,30 @@ Parameters:
 Cost:  
 The C library decides; glibc fills and stirs its table of state.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+long map[2][8];
+
+for (int run = 0; run < 2; run++) {
+    srandom(1234);    // the number of a game's map: the same number builds the same map
+
+    for (int i = 0; i < 8; i++) {
+        map[run][i] = random() % 10;
+    }
+}
+
+for (int i = 0; i < 8; i++) {
+    assert(map[0][i] == map[1][i]);
+}
+```
+
 See: POSIX.1-2024, initstate.
 
-[lib/std/libc/stdlib.cove:866](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L866)
+[lib/std/libc/stdlib.cove:1588](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1588)
 
 ## <a id="initstate-setstate"></a>`initstate, setstate`
 
@@ -1242,9 +2011,33 @@ Returns:
 Cost:  
 O(n) in the size of the array for `initstate`; constant for `setstate`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+static char weather[256];    // the state of a second sequence
+char *usual = initstate(7, weather, sizeof(weather));
+assert(usual != nullptr);
+long today = random();
+long tomorrow = random();
+
+srandom(7);    // the weather once more, from the start
+long today_again = random();
+
+setstate(usual);
+random();    // for something else, from the usual sequence
+
+setstate(weather);    // goes on where the weather was
+long tomorrow_again = random();
+setstate(usual);
+assert(today_again == today && tomorrow_again == tomorrow);
+```
+
 See: POSIX.1-2024, initstate.
 
-[lib/std/libc/stdlib.cove:885](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L885)
+[lib/std/libc/stdlib.cove:1630](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1630)
 
 ## <a id="random_r-srandom_r-initstate_r-setstate_r"></a>`random_r, srandom_r, initstate_r, setstate_r`
 
@@ -1270,9 +2063,26 @@ Returns:
 Cost:  
 As for the functions they stand for, without a lock.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint;
+import std::libc::stdlib;
+
+struct random_data worker = {};    // one per thread, zeroed before initstate_r
+char state[128];
+int failed = initstate_r(42, state, sizeof(state), &worker);
+assert(failed == 0);
+
+int32_t number;
+failed = random_r(&worker, &number);    // the number comes through a pointer
+assert(failed == 0 && number >= 0);
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:906](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L906)
+[lib/std/libc/stdlib.cove:1667](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1667)
 
 ## <a id="struct-random_data"></a>`struct random_data`
 
@@ -1284,7 +2094,7 @@ The state of glibc's `random_r` family. Zero it before `initstate_r`, which sets
 
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:913](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L913)
+[lib/std/libc/stdlib.cove:1674](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1674)
 
 ## <a id="struct-random_data.fptr-struct-random_data.rptr-struct-random_data.state-struct-random_data.rand_type-struct-random_data.rand_deg-struct-random_data.rand_sep-struct-random_data.end_ptr"></a>`struct random_data.fptr, struct random_data.rptr, struct random_data.state, struct random_data.rand_type, struct random_data.rand_deg, struct random_data.rand_sep, struct random_data.end_ptr`
 
@@ -1300,7 +2110,7 @@ the size of the state, and `rand_deg` is the state's length in 32-bit words.
 
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L923)
+[lib/std/libc/stdlib.cove:1684](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1684)
 
 ## <a id="drand48-erand48"></a>`drand48, erand48`
 
@@ -1322,9 +2132,28 @@ Returns:
 Cost:  
 Constant: a 48-bit multiply and add.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+srand48(1);
+int inside = 0;
+
+for (int i = 0; i < 1000; i++) {
+    double x = drand48();    // from 0 up to 1, so a point in the unit square
+    double y = drand48();
+    inside += x * x + y * y < 1;
+}
+
+double pi = 4.0 * inside / 1000;    // the share of points in the quarter circle, times 4
+assert(pi > 2.5 && pi < 3.8);
+```
+
 See: POSIX.1-2024, drand48.
 
-[lib/std/libc/stdlib.cove:941](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L941)
+[lib/std/libc/stdlib.cove:1720](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1720)
 
 ## <a id="lrand48-nrand48"></a>`lrand48, nrand48`
 
@@ -1346,9 +2175,24 @@ Returns:
 Cost:  
 Constant: a 48-bit multiply and add.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+unsigned short state[3] = { 1, 2, 3 };    // the whole generator, in the caller's hands
+unsigned short saved[3] = { state[0], state[1], state[2] };
+long id = nrand48(state);
+assert(id >= 0 && id <= 2147483647);
+
+long replayed = nrand48(saved);
+assert(replayed == id);
+```
+
 See: POSIX.1-2024, drand48.
 
-[lib/std/libc/stdlib.cove:958](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L958)
+[lib/std/libc/stdlib.cove:1751](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1751)
 
 ## <a id="mrand48-jrand48"></a>`mrand48, jrand48`
 
@@ -1370,9 +2214,28 @@ Returns:
 Cost:  
 Constant: a 48-bit multiply and add.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+srand48(5);
+long lowest = 0;
+long highest = 0;
+
+for (int i = 0; i < 100; i++) {
+    long step = mrand48();    // of either sign, for a walk that can go left or right
+    lowest = step < lowest ? step : lowest;
+    highest = step > highest ? step : highest;
+}
+
+assert(lowest < 0 && highest > 0);
+```
+
 See: POSIX.1-2024, drand48.
 
-[lib/std/libc/stdlib.cove:975](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L975)
+[lib/std/libc/stdlib.cove:1786](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1786)
 
 ## <a id="srand48"></a>`srand48`
 
@@ -1390,9 +2253,25 @@ Parameters:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+srand48(2024);
+double noise = drand48();
+long pick = lrand48();    // takes the next step of the same sequence
+
+srand48(2024);    // both start over together
+double noise_again = drand48();
+long pick_again = lrand48();
+assert(noise_again == noise && pick_again == pick);
+```
+
 See: POSIX.1-2024, drand48.
 
-[lib/std/libc/stdlib.cove:989](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L989)
+[lib/std/libc/stdlib.cove:1815](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1815)
 
 ## <a id="seed48"></a>`seed48`
 
@@ -1414,9 +2293,28 @@ Returns:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+srand48(7);
+unsigned short other[3] = { 1, 2, 3 };
+unsigned short *before = seed48(other);
+unsigned short saved[3] = { before[0], before[1], before[2] };    // copied, as the next call overwrites it
+lrand48();
+
+seed48(saved);    // back to the first sequence, where it was
+long resumed = lrand48();
+srand48(7);
+long expected = lrand48();
+assert(resumed == expected);
+```
+
 See: POSIX.1-2024, drand48.
 
-[lib/std/libc/stdlib.cove:1006](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1006)
+[lib/std/libc/stdlib.cove:1850](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1850)
 
 ## <a id="lcong48"></a>`lcong48`
 
@@ -1433,9 +2331,24 @@ Parameters:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+unsigned short lab[7] = { 0x330e, 1, 0, 0xe66d, 0xdeec, 0x5, 0xb };    // state, multiplier, addend, low bits first
+lcong48(lab);
+long first = lrand48();
+
+srand48(1);    // the same state, and POSIX's own multiplier and addend
+long expected = lrand48();
+assert(first == expected);
+```
+
 See: POSIX.1-2024, drand48.
 
-[lib/std/libc/stdlib.cove:1019](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1019)
+[lib/std/libc/stdlib.cove:1877](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1877)
 
 ## <a id="drand48_r-erand48_r-lrand48_r-nrand48_r-mrand48_r-jrand48_r-srand48_r-seed48_r-lcong48_r"></a>`drand48_r, erand48_r, lrand48_r, nrand48_r, mrand48_r, jrand48_r, srand48_r, seed48_r, lcong48_r`
 
@@ -1462,9 +2375,27 @@ Returns:
 Cost:  
 Constant: a 48-bit multiply and add.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+struct drand48_data workers[2];    // one state per thread, so none waits for another
+double numbers[2];
+
+for (int i = 0; i < 2; i++) {
+    srand48_r(99, &workers[i]);
+    int failed = drand48_r(&workers[i], &numbers[i]);
+    assert(failed == 0);
+}
+
+assert(numbers[0] == numbers[1]);    // the same seed, and no state shared between them
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1041](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1041)
+[lib/std/libc/stdlib.cove:1916](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1916)
 
 ## <a id="struct-drand48_data"></a>`struct drand48_data`
 
@@ -1476,7 +2407,7 @@ The state of glibc's `drand48_r` family; its members are the C library's own.
 
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1048](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1048)
+[lib/std/libc/stdlib.cove:1923](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1923)
 
 ## <a id="rand_r"></a>`rand_r`
 
@@ -1498,9 +2429,24 @@ Returns:
 Cost:  
 Constant: a few arithmetic steps.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+unsigned state = 17;    // small enough to keep in each object
+unsigned copy = state;
+int delay = rand_r(&state) % 100;    // up to 99 ms, so that clients do not all retry at once
+assert(delay >= 0 && delay < 100);
+
+int same = rand_r(&copy) % 100;
+assert(same == delay && copy == state);
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1065](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1065)
+[lib/std/libc/stdlib.cove:1954](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1954)
 
 ## <a id="arc4random"></a>`arc4random`
 
@@ -1518,9 +2464,22 @@ Returns:
 Cost:  
 The C library decides; glibc asks the kernel for random bytes.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdint;
+import std::libc::stdlib;
+
+char session[17];    // a name nobody can guess, with no seed to set
+int length = snprintf(session, sizeof(session), "%08" PRIx32 "%08" PRIx32, arc4random(), arc4random());
+assert(length == 16);
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1079](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1079)
+[lib/std/libc/stdlib.cove:1980](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1980)
 
 ## <a id="arc4random_buf"></a>`arc4random_buf`
 
@@ -1538,9 +2497,27 @@ Parameters:
 Cost:  
 O(n) in the bytes; glibc asks the kernel for them.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+unsigned char key[32] = {};
+arc4random_buf(key, sizeof(key));    // a whole key in one call
+
+int zeros = 0;
+
+for (size_t i = 0; i < sizeof(key); i++) {
+    zeros += key[i] == 0;
+}
+
+assert(zeros < 32);    // all 32 bytes zero has a chance of 1 in 2 to the power 256
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1093](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1093)
+[lib/std/libc/stdlib.cove:2011](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2011)
 
 ## <a id="arc4random_uniform"></a>`arc4random_uniform`
 
@@ -1561,9 +2538,20 @@ Returns:
 Cost:  
 What `arc4random` costs, sometimes more than once.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint;
+import std::libc::stdlib;
+
+uint32_t die = 1 + arc4random_uniform(6);    // each side equally likely, which arc4random() % 6 is not
+assert(die >= 1 && die <= 6);
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1109](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1109)
+[lib/std/libc/stdlib.cove:2037](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2037)
 
 ## <a id="a64l"></a>`a64l`
 
@@ -1585,9 +2573,19 @@ Returns:
 Cost:  
 Constant: at most six characters.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+long stamp = a64l("/2");    // / is 1 and 2 is 4, the least significant digit first
+assert(stamp == 1 + 4 * 64);
+```
+
 See: POSIX.1-2024, a64l.
 
-[lib/std/libc/stdlib.cove:1126](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1126)
+[lib/std/libc/stdlib.cove:2063](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2063)
 
 ## <a id="l64a"></a>`l64a`
 
@@ -1608,9 +2606,25 @@ Returns:
 Cost:  
 Constant: at most six characters.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+long serial = 987654321;
+char code[7];
+strcpy(code, l64a(serial));    // six characters at most; copied, as the next call overwrites them
+assert(strlen(code) <= 6);
+
+long back = a64l(code);
+assert(back == serial);
+```
+
 See: POSIX.1-2024, a64l.
 
-[lib/std/libc/stdlib.cove:1142](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1142)
+[lib/std/libc/stdlib.cove:2094](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2094)
 
 ## <a id="ecvt-fcvt-qecvt-qfcvt"></a>`ecvt, fcvt, qecvt, qfcvt`
 
@@ -1636,9 +2650,23 @@ Returns:
 Cost:  
 O(n) in the digits, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+int point;
+int negative;
+const char *digits = ecvt(-123.456, 5, &point, &negative);
+assert(strcmp(digits, "12346") == 0);
+assert(point == 3 && negative);    // so -123.46, rounded to 5 digits
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1163](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1163)
+[lib/std/libc/stdlib.cove:2128](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2128)
 
 ## <a id="ecvt_r-fcvt_r-qecvt_r-qfcvt_r"></a>`ecvt_r, fcvt_r, qecvt_r, qfcvt_r`
 
@@ -1664,9 +2692,24 @@ Returns:
 Cost:  
 O(n) in the digits, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+char digits[32];    // the caller's, so another thread's call cannot overwrite it
+int point;
+int negative;
+int failed = fcvt_r(19.5, 2, &point, &negative, digits, sizeof(digits));
+assert(failed == 0);
+assert(strcmp(digits, "1950") == 0 && point == 2);    // fcvt counts the digits after the point
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1184](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1184)
+[lib/std/libc/stdlib.cove:2163](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2163)
 
 ## <a id="gcvt-qgcvt"></a>`gcvt, qgcvt`
 
@@ -1690,9 +2733,21 @@ Returns:
 Cost:  
 O(n) in the digits, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+
+char text[16];
+char *same = gcvt(1234.56, 5, text);    // 5 digits in all, wherever the point is
+assert(same == text && strcmp(text, "1234.6") == 0);
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1203](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1203)
+[lib/std/libc/stdlib.cove:2193](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2193)
 
 ## <a id="getloadavg"></a>`getloadavg`
 
@@ -1715,9 +2770,25 @@ Returns:
 Cost:  
 glibc reads `/proc/loadavg`: an open, a read and a close.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+
+double load[3];
+int count = getloadavg(load, 3);
+assert(count <= 3);    // -1 where the averages cannot be read
+
+if (count == 3) {
+    printf("%s\n", load[0] > load[2] ? "getting busier" : "calming down");    // the last minute against the last 15
+}
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1221](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1221)
+[lib/std/libc/stdlib.cove:2226](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2226)
 
 ## <a id="getsubopt"></a>`getsubopt`
 
@@ -1741,9 +2812,37 @@ Returns:
 Cost:  
 O(n) in the option's length and the names compared.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+char options[] = "ro,size=10";    // an array, as getsubopt writes into it
+char *const names[] = { (char[]){ "ro" }, (char[]){ "size" }, nullptr };
+char *next = options;
+bool read_only = false;
+int size = 0;
+
+while (*next != '\0') {
+    char *value;
+
+    switch (getsubopt(&next, names, &value)) {
+    case 0:
+        read_only = true;
+        break;
+    case 1:
+        size = value != nullptr ? atoi(value) : 0;
+        break;
+    }
+}
+
+assert(read_only && size == 10);
+```
+
 See: POSIX.1-2024, getsubopt.
 
-[lib/std/libc/stdlib.cove:1240](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1240)
+[lib/std/libc/stdlib.cove:2272](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2272)
 
 ## <a id="rpmatch"></a>`rpmatch`
 
@@ -1764,9 +2863,22 @@ Returns:
 Cost:  
 A match against the locale's patterns, which the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+int answer = rpmatch("yes");
+assert(answer == 1);
+
+answer = rpmatch("maybe");
+assert(answer == -1);    // neither, so ask again
+```
+
 See: glibc's stdlib.h.
 
-[lib/std/libc/stdlib.cove:1256](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1256)
+[lib/std/libc/stdlib.cove:2300](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2300)
 
 ## <a id="loff_t"></a>`loff_t`
 
@@ -1779,7 +2891,7 @@ Linux's signed type of a 64-bit file offset, as `copy_file_range` and `splice` t
 
 See: glibc's sys/types.h.
 
-[lib/std/libc/stdlib.cove:1264](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1264)
+[lib/std/libc/stdlib.cove:2308](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2308)
 
 ## <a id="id_t"></a>`id_t`
 
@@ -1792,7 +2904,7 @@ An integer type that can hold a process ID, a process group ID, a user ID or a g
 
 See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/stdlib.cove:1272](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1272)
+[lib/std/libc/stdlib.cove:2316](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2316)
 
 ## <a id="blksize_t-blkcnt_t-fsblkcnt_t-fsfilcnt_t"></a>`blksize_t, blkcnt_t, fsblkcnt_t, fsfilcnt_t`
 
@@ -1812,7 +2924,7 @@ Integer types of the sizes in a file's and a file system's metadata, as `struct 
 
 See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/stdlib.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1287)
+[lib/std/libc/stdlib.cove:2331](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2331)
 
 ## <a id="fsid_t"></a>`fsid_t`
 
@@ -1824,7 +2936,7 @@ glibc's ID of a file system, as `statfs` gives it: a struct of two `int`s.
 
 See: glibc's sys/types.h.
 
-[lib/std/libc/stdlib.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1294)
+[lib/std/libc/stdlib.cove:2338](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2338)
 
 ## <a id="key_t"></a>`key_t`
 
@@ -1834,7 +2946,7 @@ See: glibc's sys/types.h.
 
 A key for System V message queues, semaphores and shared memory, as `ftok` makes one. See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/stdlib.cove:1299](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1299)
+[lib/std/libc/stdlib.cove:2343](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2343)
 
 ## <a id="suseconds_t"></a>`suseconds_t`
 
@@ -1846,7 +2958,7 @@ A signed integer type for microseconds, from -1 to at least 1,000,000, as `struc
 
 See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/stdlib.cove:1306](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1306)
+[lib/std/libc/stdlib.cove:2350](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2350)
 
 ## <a id="caddr_t-daddr_t-quad_t-u_quad_t-register_t-u_char-u_short-u_int-u_long-ushort-uint-ulong-u_int8_t-u_int16_t-u_int32_t-u_int64_t"></a>`caddr_t, daddr_t, quad_t, u_quad_t, register_t, u_char, u_short, u_int, u_long, ushort, uint, ulong, u_int8_t, u_int16_t, u_int32_t, u_int64_t`
 
@@ -1874,7 +2986,7 @@ Older types that glibc's `sys/types.h` keeps for BSD programs. POSIX does not de
 
 See: glibc's sys/types.h.
 
-[lib/std/libc/stdlib.cove:1328](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1328)
+[lib/std/libc/stdlib.cove:2372](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2372)
 
 ## <a id="struct-timeval"></a>`struct timeval`
 
@@ -1886,7 +2998,7 @@ A time as seconds and microseconds, as `select` takes a timeout and `gettimeofda
 
 See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:1336](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1336)
+[lib/std/libc/stdlib.cove:2380](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2380)
 
 ## <a id="struct-timeval.tv_sec"></a>`struct timeval.tv_sec`
 
@@ -1896,7 +3008,7 @@ See: POSIX.1-2024, sys/select.h.
 
 The whole seconds. See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:1338](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1338)
+[lib/std/libc/stdlib.cove:2382](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2382)
 
 ## <a id="struct-timeval.tv_usec"></a>`struct timeval.tv_usec`
 
@@ -1906,7 +3018,7 @@ The whole seconds. See: POSIX.1-2024, sys/select.h.
 
 The microseconds, 0 to 999,999. See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:1340](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1340)
+[lib/std/libc/stdlib.cove:2384](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2384)
 
 ## <a id="fd_set"></a>`fd_set`
 
@@ -1919,7 +3031,7 @@ it.
 
 See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:1348](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1348)
+[lib/std/libc/stdlib.cove:2392](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2392)
 
 ## <a id="fd_mask-NFDBITS"></a>`fd_mask, NFDBITS`
 
@@ -1936,7 +3048,7 @@ words.
 
 See: glibc's sys/select.h.
 
-[lib/std/libc/stdlib.cove:1360](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1360)
+[lib/std/libc/stdlib.cove:2404](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2404)
 
 ## <a id="FD_SETSIZE"></a>`FD_SETSIZE`
 
@@ -1949,7 +3061,7 @@ One more than the largest descriptor an `fd_set` holds. A descriptor of `FD_SETS
 
 See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:1368](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1368)
+[lib/std/libc/stdlib.cove:2412](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2412)
 
 ## <a id="FD_ZERO-FD_SET-FD_CLR-FD_ISSET"></a>`FD_ZERO, FD_SET, FD_CLR, FD_ISSET`
 
@@ -1972,9 +3084,24 @@ Returns:
 Cost:  
 Constant: a word's bit operation, or clearing the set's words.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+
+fd_set waiting;
+FD_ZERO(&waiting);    // an unset fd_set holds anything
+FD_SET(4, &waiting);
+FD_SET(7, &waiting);
+
+FD_CLR(4, &waiting);    // that connection is gone
+assert(!FD_ISSET(4, &waiting) && FD_ISSET(7, &waiting));
+```
+
 See: POSIX.1-2024, FD_CLR.
 
-[lib/std/libc/stdlib.cove:1386](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1386)
+[lib/std/libc/stdlib.cove:2444](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2444)
 
 ## <a id="select-pselect"></a>`select, pselect`
 
@@ -2001,9 +3128,32 @@ Returns:
 Cost:  
 A system call, which the kernel decides; its work grows with `nfds`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::posix::unistd;
+
+int ends[2];
+int made = unistd::pipe(ends);
+assert(made == 0 && ends[0] < FD_SETSIZE);
+unistd::write(ends[1], "x", 1);
+
+fd_set readable;
+FD_ZERO(&readable);
+FD_SET(ends[0], &readable);
+struct timeval limit = { .tv_sec = 1 };
+int ready = select(ends[0] + 1, &readable, nullptr, nullptr, &limit);
+assert(ready == 1 && FD_ISSET(ends[0], &readable));    // a read of it would not wait
+
+unistd::close(ends[0]);
+unistd::close(ends[1]);
+```
+
 See: POSIX.1-2024, select.
 
-[lib/std/libc/stdlib.cove:1408](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1408)
+[lib/std/libc/stdlib.cove:2488](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2488)
 
 ## <a id="BYTE_ORDER-LITTLE_ENDIAN-BIG_ENDIAN-PDP_ENDIAN"></a>`BYTE_ORDER, LITTLE_ENDIAN, BIG_ENDIAN, PDP_ENDIAN`
 
@@ -2020,7 +3170,7 @@ target. `PDP_ENDIAN`, an order of old machines, is glibc's.
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:1420](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1420)
+[lib/std/libc/stdlib.cove:2500](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2500)
 
 ## <a id="htobe16-htobe32-htobe64-htole16-htole32-htole64"></a>`htobe16, htobe32, htobe64, htole16, htole32, htole64`
 
@@ -2042,9 +3192,23 @@ Returns:
 Cost:  
 Nothing, or one byte-swap instruction.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint;
+import std::libc::stdlib;
+import std::libc::string;
+
+uint32_t length = htobe32(258);    // network protocols send the most significant byte first
+unsigned char packet[4];
+memcpy(packet, &length, sizeof(length));
+assert(packet[2] == 1 && packet[3] == 2);    // 258 is 1 * 256 + 2, on any processor
+```
+
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:1437](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1437)
+[lib/std/libc/stdlib.cove:2530](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2530)
 
 ## <a id="be16toh-be32toh-be64toh-le16toh-le32toh-le64toh"></a>`be16toh, be32toh, be64toh, le16toh, le32toh, le64toh`
 
@@ -2066,6 +3230,21 @@ Returns:
 Cost:  
 Nothing, or one byte-swap instruction.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint;
+import std::libc::stdlib;
+import std::libc::string;
+
+const unsigned char header[] = { 0x89, 'P', 0x01, 0x00 };    // a file whose format puts the low byte first
+uint16_t version;
+memcpy(&version, header + 2, sizeof(version));
+version = le16toh(version);
+assert(version == 1);
+```
+
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:1454](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1454)
+[lib/std/libc/stdlib.cove:2561](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2561)

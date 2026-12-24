@@ -124,9 +124,33 @@ Returns:
 Cost:  
 A constant; nothing at run time.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stddef;
+
+struct Link {
+    Link *next;
+}
+
+struct Task {
+    int priority;
+    Link link;    // what a queue of tasks chains together
+}
+
+int main() {
+    Task urgent = { .priority = 9 };
+    Link *first = &urgent.link;
+
+    Task *task = (Task *)((char *)first - offsetof(Task, link));    // from the member back to its struct
+    assert(task == &urgent && task.priority == 9);
+}
+```
+
 See: C23 7.21.
 
-[lib/std/libc/stddef.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L90)
+[lib/std/libc/stddef.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L113)
 
 ## <a id="unreachable"></a>`unreachable`
 
@@ -140,6 +164,33 @@ that leads to it and the tests that guard it.
 Cost:  
 Nothing at run time.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stddef;
+
+char suit_letter(unsigned card) {
+    switch (card / 13 % 4) {
+    case 0:
+        return 'C';
+    case 1:
+        return 'D';
+    case 2:
+        return 'H';
+    case 3:
+        return 'S';
+    }
+
+    unreachable();    // a remainder by 4 is 0 to 3
+}
+
+int main() {
+    char suit = suit_letter(51);    // the last of 52 cards
+    assert(suit == 'S');
+}
+```
+
 See: C23 7.21.1.
 
-[lib/std/libc/stddef.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L101)
+[lib/std/libc/stddef.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L150)
