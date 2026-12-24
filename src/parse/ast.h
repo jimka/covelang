@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -1168,6 +1169,11 @@ struct CDoc {
 
 /** Owns all AST nodes of one module and lists its top-level declarations in source order. */
 class Ast {
+    // std::deque never relocates elements on push_back, so node pointers stay valid.
+    using Nodes =
+        std::tuple<std::deque<Expr>, std::deque<Stmt>, std::deque<Type>, std::deque<TagDecl>, std::deque<Decl>,
+                   std::deque<DeclGroup>, std::deque<Initializer>, std::deque<ImplDecl>, std::deque<TraitDecl>>;
+
 public:
     std::vector<DeclGroup *> items;
     std::vector<CDoc> c_docs;                     // its doc statements, filled by pass 1 and never grown after it
@@ -1184,6 +1190,20 @@ public:
     template <typename Node>
     std::deque<Node> &all() {
         return std::get<std::deque<Node>>(_nodes);
+    }
+
+    /** How many nodes of each kind there are, in the order of `_nodes`. */
+    using NodeCounts = std::array<size_t, std::tuple_size_v<Nodes>>;
+
+    /** The nodes made so far, for drop_nodes_after. */
+    NodeCounts node_counts() const {
+        return std::apply([](const auto &...nodes) { return NodeCounts{nodes.size()...}; }, _nodes);
+    }
+
+    /** Drop every node made since node_counts gave `counts`, which no node made before may point to. */
+    void drop_nodes_after(const NodeCounts &counts) {
+        auto drop = [count = counts.begin()](auto &nodes) mutable { nodes.resize(*count++); };
+        std::apply([&](auto &...nodes) { (drop(nodes), ...); }, _nodes);
     }
 
     /** Make a node with default fields (a Decl). */
@@ -1243,10 +1263,7 @@ private:
         }
     }
 
-    // std::deque never relocates elements on push_back, so node pointers stay valid.
-    std::tuple<std::deque<Expr>, std::deque<Stmt>, std::deque<Type>, std::deque<TagDecl>, std::deque<Decl>,
-               std::deque<DeclGroup>, std::deque<Initializer>, std::deque<ImplDecl>, std::deque<TraitDecl>>
-        _nodes;
+    Nodes _nodes;
 };
 
 /** `expr` without the parentheses around it; `E` is `Expr` or `const Expr`. */
