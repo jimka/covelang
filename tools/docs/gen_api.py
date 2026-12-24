@@ -112,6 +112,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::math::arrays::portable",
     "std::math::simd::portable",
     "std::mem",
+    "std::mem::arena",
     "std::net",
     "std::ops",
     "std::ordered",
