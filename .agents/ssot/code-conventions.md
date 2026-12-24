@@ -101,6 +101,7 @@ Not the user's; open to change (`plans/implemented/doc-examples-groundwork.md`, 
 - Deprecated C functions are shown: `api/examples` passes `-Wno-error=deprecated-declarations`.
 - `api/examples` stays one check, with the memory class `examples`; smaller projects would need less memory, at the price of a batch size to maintain.
 - A comment in an example says what an `assert` tests, what its sources promise, or what a value or the example's own code stands for; the plan's author and its audit each read every one.
+- An example never harms a file, directory or process that it did not make, in a release build either, where its asserts are gone; the page's Examples and Markdown says how. No check sees a breach, so the author and the reviewer read for it. Every example of `lib/` was tried by hand on 2026-12-24, in release, in directories that held its names, and with `fork` and `posix_spawn` failing.
 
 ## Known gaps
 
