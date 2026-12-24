@@ -1055,9 +1055,10 @@ export c "signal.h";
 [[doc(sigprocmask)]];
 
 /**
- * Queues a signal, with a value, for a process. Being queued, two sent before the first is delivered arrive as two,
- * where a plain signal may arrive once. A handler with `SA_SIGINFO` finds the value in `si_value` and `SI_QUEUE` in
- * `si_code`.
+ * Sends a signal, with a value, to a process. Real-time signals, `SIGRTMIN` to `SIGRTMAX`, are queued: two sent before
+ * the first is delivered arrive as two, each with its value. On Linux, a standard signal such as `SIGUSR1` is not
+ * queued: while one is pending, a second is dropped with its value, and the call still returns 0. A handler with
+ * `SA_SIGINFO` finds the value in `si_value` and `SI_QUEUE` in `si_code`.
  *
  * Parameters:
  * - `pid`: the process.

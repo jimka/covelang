@@ -1038,11 +1038,13 @@ export c "netinet/in.h";
  *
  * Parameters:
  * - `cmsg`: the control message, as `recvmsg` gave it.
- * - `tptrp`: on entry, the option to start after, or null for the first; on return, the option found, or null.
+ * - `tptrp`: on entry, the option to start after, or null for the first; on return, when one was found, that
+ *   option.
  * - `type`: the option's type.
  *
  * Returns:
- * - `int`: 0 when an option was found; -1 when none was, with `*tptrp` null, or when the message is malformed.
+ * - `int`: 0 when an option was found; -1 when none was or the message is malformed; glibc then leaves `*tptrp` as it
+ *   was.
  *
  * Cost:
  * No system call: a walk over the control message.
@@ -1124,16 +1126,17 @@ export c "netinet/in.h";
 [[doc(inet6_option_init), optional]];
 
 /**
- * Steps to the next option of a control message of hop-by-hop or destination options, skipping padding. RFC 2292's
- * interface, which RFC 3542 replaced with `inet6_opt_init` and its siblings; glibc marks it deprecated, and the linker
- * warns at each use.
+ * Steps to the next option of a control message of hop-by-hop or destination options. Padding is not skipped: it comes
+ * as options of type 0, one byte long, and type 1. RFC 2292's interface, which RFC 3542 replaced with `inet6_opt_init`
+ * and its siblings; glibc marks it deprecated, and the linker warns at each use.
  *
  * Parameters:
  * - `cmsg`: the control message, as `recvmsg` gave it.
- * - `tptrp`: on entry, the option to start after, or null for the first; on return, the next option, or null.
+ * - `tptrp`: on entry, the option to start after, or null for the first; on return, when one was found, that option.
  *
  * Returns:
- * - `int`: 0 when an option was found; -1 when none is left, with `*tptrp` null, or when the message is malformed.
+ * - `int`: 0 when an option was found; -1 when none is left or the message is malformed. RFC 2292 tells the two apart
+ *   by a null `*tptrp` when none is left; glibc leaves the pointer non-null after the last option.
  *
  * Cost:
  * No system call: a walk over the control message.
@@ -1155,15 +1158,19 @@ export c "netinet/in.h";
  * assert(begun == 0 && added == 0);
  *
  * int count = 0;
+ * int padding = 0;
  * uint8_t *at = nullptr;    // null: from the first option
+ *
  * while (in::inet6_option_next(message, &at) == 0) {
  *     if (at[0] == 0x1e) {    // the option's type, then its length
  *         assert(at[1] == 2 && at[2] == 'a');
  *         count++;
+ *     } else {
+ *         padding++;    // type 0 or 1
  *     }
  * }
  *
- * assert(count == 1);
+ * assert(count == 1 && padding == 1);    // 2 bytes fill the message up to a multiple of 8
  * stdlib::free(room);
  * ```
  *
@@ -1366,8 +1373,10 @@ export c "netinet/in.h";
 [[doc(inet6_rth_reverse), optional]];
 
 /**
- * Counts the addresses in a routing header. RFC 3542 defines these functions; glibc supports type 0 alone, which RFC
- * 5095 deprecated, and which Linux no longer sends.
+ * Counts the addresses that a routing header has room for. In one that `inet6_rth_init` began, that is the count it was
+ * given, however many `inet6_rth_add` has added since; in a complete header, it is the number of its addresses. RFC
+ * 3542 defines these functions; glibc supports type 0 alone, which RFC 5095 deprecated, and which Linux no longer
+ * sends.
  *
  * Parameters:
  * - `bp`: the routing header.
@@ -1390,9 +1399,12 @@ export c "netinet/in.h";
  * int read = inet::inet_pton(AF_INET6, "2001:db8::1", &near) + inet::inet_pton(AF_INET6, "2001:db8::2", &far);
  * unsigned char header[64] = {};
  * void *route = in::inet6_rth_init(header, sizeof(header), IPV6_RTHDR_TYPE_0, 2);
- * int added = in::inet6_rth_add(route, &near) + in::inet6_rth_add(route, &far);
- * assert(read == 2 && added == 0);
+ * int added = in::inet6_rth_add(route, &near);
+ * int room = in::inet6_rth_segments(route);
+ * assert(added == 0 && room == 2);    // though one address is still to be added
  *
+ * added = in::inet6_rth_add(route, &far);
+ * assert(read == 2 && added == 0);
  * int count = in::inet6_rth_segments(route);
  * struct in6_addr *last = in::inet6_rth_getaddr(route, count - 1);
  * assert(count == 2 && IN6_ARE_ADDR_EQUAL(last, &far));
