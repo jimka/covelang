@@ -89,6 +89,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::fs",
     "std::heap",
     "std::libc::ctype",
+    "std::libc::math",
     "std::list",
     "std::map",
     "std::map::group::portable",
