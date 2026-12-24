@@ -471,15 +471,20 @@ void Parser::reject_declarator_list(DeclContext ctx) const {
     fail_here("a declaration declares only one name in Cove (spec 7.3); declare " + what + where);
 }
 
-/** The name declared by the declarator after the `,` at the cursor, or empty if there is none to quote. */
-std::string Parser::name_after_comma() const {
-    size_t ahead = 1;
-
+/** The offset of the name of the declarator that starts `ahead` tokens on; the token there may be no name. */
+size_t Parser::declarator_name(size_t ahead) const {
     while (at("*", ahead) || at("(", ahead) || qualifier_bit(peek(ahead)) != 0) {
         ahead++;
     }
 
-    return at_identifier(ahead) ? std::string(peek(ahead).text) : "";
+    return ahead;
+}
+
+/** The name declared by the declarator after the `,` at the cursor, or empty if there is none to quote. */
+std::string Parser::name_after_comma() const {
+    size_t name = declarator_name(1);
+
+    return at_identifier(name) ? std::string(peek(name).text) : "";
 }
 
 Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {

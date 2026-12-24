@@ -181,6 +181,7 @@ private:
     bool at_macro_type(size_t ahead) const;
     bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
+    bool at_pointer_declarator(size_t ahead) const;
     bool at_self_type(size_t ahead) const;
     bool at_generic_name(size_t ahead) const;
     size_t angle_list_end(size_t ahead) const;
@@ -208,6 +209,7 @@ private:
     void finish_named_tag_definition(const DeclGroup *group, const TagDecl *tag);
     void parse_one_declarator(DeclGroup *group, DeclContext ctx);
     [[noreturn]] void reject_declarator_list(DeclContext ctx) const;
+    size_t declarator_name(size_t ahead) const;
     std::string name_after_comma() const;
     Decl *parse_init_declarator(DeclGroup *group, DeclContext ctx);
     void record_function_body(Decl *decl, DeclContext ctx);
