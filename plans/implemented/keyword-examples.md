@@ -6,7 +6,7 @@ depends-on: [doc-example-section]
 
 ## Overview
 
-Hover and completion on a keyword, an import line word (`c`, `as`, `pkg`, `link`), an attribute or a clang builtin show an explanation from the table `WORDS` ([src/lex/words.h:33](../src/lex/words.h#L33)). This plan adds a usage example to 102 of its 106 entries. The example stands where `lib/std`'s doc comments have theirs, and `make test` runs it with the same code.
+Hover and completion on a keyword, an import line word (`c`, `as`, `pkg`, `link`), an attribute or a clang builtin show an explanation from the table `WORDS` ([src/lex/words.h:33](../../src/lex/words.h#L33)). This plan adds a usage example to 102 of its 106 entries. The example stands where `lib/std`'s doc comments have theirs, and `make test` runs it with the same code.
 
 The example is a new field of the entry. `cove check --index` puts it into the text it already prints in `worddoc` lines. `tools/docs/gen_api.py` reads the examples back from those lines and builds them as a Cove project.
 
@@ -40,7 +40,7 @@ Everything below is a plan choice, open to change.
 
 ### The precedent is the `Example:` section of std's doc comments
 
-[plans/implemented/doc-example-section.md](implemented/doc-example-section.md) fixed the section's place, its labels, its forms and its check. This plan uses all four. It departs in one point: the examples get a project and a check of their own, `api/word-examples`.[^own-check]
+[plans/implemented/doc-example-section.md](doc-example-section.md) fixed the section's place, its labels, its forms and its check. This plan uses all four. It departs in one point: the examples get a project and a check of their own, `api/word-examples`.[^own-check]
 
 ### The example is a raw string beside the text it belongs to
 
@@ -91,7 +91,7 @@ Today a `worddoc` line holds a paragraph, and the extension joins the paragraphs
 ### Four entries have no example
 
 - **The two entries with an empty name** hold the text shared by every other builtin and every other compiler attribute. An example there would show some other name than the one hovered.
-- **`unsequenced` and `reproducible`** cannot have a correct example today. C23 puts them after the parameter list, where Cove's parser reports a syntax error, a [known gap](../.agents/ssot/parsing.md). Before the declaration, Cove accepts them, but clang 20 warns that it ignores them, which `-Werror` turns into an error.
+- **`unsequenced` and `reproducible`** cannot have a correct example today. C23 puts them after the parameter list, where Cove's parser reports a syntax error, a [known gap](../../.agents/ssot/parsing.md). Before the declaration, Cove accepts them, but clang 20 warns that it ignores them, which `-Werror` turns into an error.
 
 The texts of these two attributes say that the C compiler may then merge or reorder calls, which clang 20 never does. Both texts now state that clang 20, Cove's C compiler, ignores the attribute with a warning, and name the nearest one it honours: `[[gnu::const]]` for `unsequenced` and `[[gnu::pure]]` for `reproducible`.
 
@@ -320,13 +320,13 @@ example_9 is the example of while in src/lex/words.h
 
 ### `editors/vscode/index.js`
 
-The `worddoc` entry ([line 638](../editors/vscode/index.js#L638)) joins with `\n` in place of `\n\n`. Hover and completion both show `wordDocs`, so neither changes.
+The `worddoc` entry ([line 638](../../editors/vscode/index.js#L638)) joins with `\n` in place of `\n\n`. Hover and completion both show `wordDocs`, so neither changes.
 
 ---
 
 ## Ordered Implementation Steps
 
-1. **The index lines.** Add the two fields to `Word`, `word_markdown`, the new `word_docs` and the change in `index.js`. No entry has an example yet, and `well_formed` does not require one. In [tests/project/test_index.sh](../tests/project/test_index.sh), line 821's paragraph count 2 becomes a line count of 3, and line 824's `tail -n 2` becomes `tail -n 3`. Check: `make PROFILE=release`, then `make test ONLY='project/test_index project/test_vscode'`.
+1. **The index lines.** Add the two fields to `Word`, `word_markdown`, the new `word_docs` and the change in `index.js`. No entry has an example yet, and `well_formed` does not require one. In [tests/project/test_index.sh](../../tests/project/test_index.sh), line 821's paragraph count 2 becomes a line count of 3, and line 824's `tail -n 2` becomes `tail -n 3`. Check: `make PROFILE=release`, then `make test ONLY='project/test_index project/test_vscode'`.
 2. **The generator.** Make the changes to `gen_api.py`, with doctests for a test file in `example_module` and `example_faults` and for empty `names`. Update the module docstring and `USAGE`. Check: `make test ONLY='api/examples tools project/test_api_docs project/test_impl_grid'`.
 3. **The check.** Change `tests/run.sh`, and start `api/word-examples` as a `heavy` check with `API_INPUTS`. The run stamp already holds the compiler, so a changed example runs again. Add `while`'s example first, since `cove test` fails on a project with no test. Check: `make test ONLY='api/word-examples'`.
 4. **The examples.** Write them in the table's order: keywords, import line words, attributes, builtins. Run the check after each group.
@@ -386,7 +386,7 @@ The first three were tried in the prototype and gave these results.
 
 ## Documentation Impact
 
-- [docs/build/editor-index.md](../docs/build/editor-index.md), the `worddoc` paragraph: one line of the text per line, and the example, with the sample extended by an empty line.
+- [docs/build/editor-index.md](../../docs/build/editor-index.md), the `worddoc` paragraph: one line of the text per line, and the example, with the sample extended by an empty line.
 - `docs/editors/checking-and-navigation.md`, the Hover row: a keyword's, attribute's, import line word's or builtin's text has an example.
 - `docs/conventions.md`, Examples and Markdown: the test file form.
 - `ARCHITECTURE.md`: `word_docs`, `word_markdown` and what `well_formed` checks.
@@ -404,11 +404,11 @@ The first three were tried in the prototype and gave these results.
 
 ## Critical Files
 
-- [plans/implemented/doc-example-section.md](implemented/doc-example-section.md), the precedent, with its Implementation Notes.
-- [src/lex/words.h](../src/lex/words.h), [src/sema/index.cpp:251](../src/sema/index.cpp#L251).
-- [tools/docs/gen_api.py](../tools/docs/gen_api.py): `example_faults`, `example_module`, `Reference.write_examples`, `main`.
-- [tests/run.sh:876](../tests/run.sh#L876): `check_api_examples`.
-- [docs/conventions.md](../docs/conventions.md), [WRITING.md](../WRITING.md).
+- [plans/implemented/doc-example-section.md](doc-example-section.md), the precedent, with its Implementation Notes.
+- [src/lex/words.h](../../src/lex/words.h), [src/sema/index.cpp:251](../../src/sema/index.cpp#L251).
+- [tools/docs/gen_api.py](../../tools/docs/gen_api.py): `example_faults`, `example_module`, `Reference.write_examples`, `main`.
+- [tests/run.sh:876](../../tests/run.sh#L876): `check_api_examples`.
+- [docs/conventions.md](../../docs/conventions.md), [WRITING.md](../../WRITING.md).
 
 ## Non-Goals
 

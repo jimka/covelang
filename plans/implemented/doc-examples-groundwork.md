@@ -9,10 +9,10 @@ The plans of the chain:
 | Phase | Plans, carried out at the same time | Examples |
 | --- | --- | --- |
 | 0 | `doc-examples-groundwork`, this one | 2 |
-| 1 | [`doc-examples-containers`](../doc-examples-containers.md), [`doc-examples-libc`](../doc-examples-libc.md), [`doc-examples-posix-files`](../doc-examples-posix-files.md) | 225, 233, 207 |
-| 2 | [`doc-examples-math`](../doc-examples-math.md), [`doc-examples-posix-network`](../doc-examples-posix-network.md), [`doc-examples-text`](../doc-examples-text.md) | 211, 211, 166 |
-| 3 | [`doc-examples-system`](../doc-examples-system.md) | 166 |
-| 4 | [`doc-examples-required`](../doc-examples-required.md) | none; the rule holds everywhere |
+| 1 | [`doc-examples-containers`](doc-examples-containers.md), [`doc-examples-libc`](doc-examples-libc.md), [`doc-examples-posix-files`](doc-examples-posix-files.md) | 225, 233, 207 |
+| 2 | [`doc-examples-math`](doc-examples-math.md), [`doc-examples-posix-network`](doc-examples-posix-network.md), [`doc-examples-text`](doc-examples-text.md) | 211, 211, 166 |
+| 3 | [`doc-examples-system`](doc-examples-system.md) | 166 |
+| 4 | [`doc-examples-required`](doc-examples-required.md) | none; the rule holds everywhere |
 
 The seven plans of phases 1 to 3 are the group plans. They follow [How a group plan is carried out](#how-a-group-plan-is-carried-out), which stands here once.
 
