@@ -2828,7 +2828,8 @@ lacks -q '^use|made.cove|56|13|' <<<"$out"
 
 # The `fix` lines on stderr (docs/build/editor-index.md, Fixes): for each file, the titles of a diagnostic's fixes in
 # order, and for each fix that the file with its edits applied has neither the diagnostic nor, but for those the row
-# names, another; a build of the file whose impl a fix filled prints no warning.
+# names, another; the same for the edits of the `rewrite` lines on stdout, after which the switch has none; a build of the
+# files the fixes and rewrites wrote code to prints no warning.
 mkdir -p fixes/x fixes/lib
 cat >fixes/fixes.py <<'PY'
 import os
@@ -3734,5 +3735,81 @@ for argument, errors in [("n", []), ("nomod::a", []), ("P", []), ("zz", []), ("p
 write("main.cove", ARGUMENT % "n")
 run = subprocess.run([COVE, "check", "--index", "main.cove"], capture_output=True, text=True)
 assert "use\tmain.cove\t6\t12\t1\tparameter\tmain.cove\t5\t17\tint\tread\t" in run.stdout.splitlines(), run.stdout
+
+# The cases a switch over an enum lacks, by the `rewrite` lines.
+write("kinds.h", "enum kind { KIND_A, KIND_B };\n")
+
+
+def unescaped(field):
+    """A field of a line, as it was before `\\`, line breaks and tabs were written with a `\\`."""
+    return re.sub(r"\\[\\nt]", lambda m: UNESCAPED[m[0]], field)
+
+
+def rewrites(text):
+    """The `rewrite` lines of `text`: the place of each and its edits."""
+    write("main.cove", text)
+    run = subprocess.run([COVE, "check", "--index", "main.cove"], capture_output=True, text=True, check=True)
+    assert not run.stderr, run.stderr
+    found = []
+
+    for line in run.stdout.splitlines():
+        if line.startswith("rewrite\t"):
+            path, start, end, change = line.split("\t")[1:]
+            title, *edit = map(unescaped, unescaped(change).split("\t"))
+            assert path == "main.cove" and title == "Add the missing cases", line
+            assert text.encode()[int(start):int(end)].startswith(b"switch ("), line
+            found.append([(int(a), int(b), new) for a, b, new in zip(*[iter(edit)] * 3)])
+
+    return found
+
+
+KIND = "enum Kind {\n    ROUND,\n    FLAT = 4,\n    OLD = 4,\n    LAST,\n}\n\n"
+SWITCH = "int f(%s) {\n    %s\n\n    return 0;\n}\n\nint main() {\n    return 0;\n}\n"
+OF_RED = "switch (c) {\n    case RED:\n        break;\n    }"
+CASE = "    case %s:\n        break;\n"
+BLUE = CASE % "BLUE"
+for before, parameters, switch, after in [
+        ("/* é */\n" + ENUM, "Color c", OF_RED, OF_RED[:-5] + BLUE + "    }"),
+        ("import color;\n\n", "color::Color c", OF_RED.replace("RED", "color::RED"),
+         OF_RED.replace("RED", "color::RED")[:-5] + CASE % "color::BLUE" + "    }"),
+        ("import color { Color };\n\n", "Color c", "switch (c) {\n    }",
+         "switch (c) {\n" + CASE % "color::RED" + CASE % "color::BLUE" + "    }"),
+        (KIND, "Kind k", "switch (k) {\n    }",
+         "switch (k) {\n" + CASE % "ROUND" + CASE % "FLAT" + CASE % "LAST" + "    }"),
+        (ENUM, "Color c, int n", "switch (c) { case RED: n++; }", "switch (c) { case RED: n++;\n" + BLUE + "    }"),
+        ("", "", "enum Side { LEFT, RIGHT };\n    enum Side c = LEFT;\n    switch (c) {\n    case LEFT:\n        break;\n    }",
+         CASE % "LEFT" + CASE % "RIGHT" + "    }"),
+        (ENUM, "Color c, int n", "switch (c) {\n    case RED:\n        switch (n) {\n        case 1:\n            break;\n        }\n    }",
+         "            break;\n        }\n" + BLUE + "    }")]:
+    text = before + SWITCH % (parameters, switch)
+    edits, = rewrites(text)
+    fixed = apply(text, edits)
+    assert after in fixed and not rewrites(fixed), fixed
+    assert "{ case" in text or formatted(fixed) == fixed, fixed
+
+# No case is missing, or Cove cannot tell which, or an added one would name a local or jump past a `defer`.
+for before, parameters, switch in [
+        (ENUM, "Color c", OF_RED[:-5] + BLUE + "    }"),
+        (KIND, "Kind k", "switch (k) {\n" + CASE % "ROUND" + CASE % "OLD" + CASE % "LAST" + "    }"),
+        (ENUM, "Color c", "switch (c) {\n    case RED:\n    default:\n        break;\n    }"),
+        (ENUM, "int c", "switch (c) {\n    case 0:\n        break;\n    }"),
+        ('import c "kinds.h";\n\n', "enum kind c", "switch (c) {\n    case KIND_A:\n        break;\n    }"),
+        (ENUM, "Color c", "switch (c) {\n    case (Color)1:\n        break;\n    }"),
+        (ENUM, "Color c, int BLUE", OF_RED),
+        (ENUM, "Color c", OF_RED[:-5] + "#ifdef OTHER\n" + BLUE + "#endif\n    }"),
+        (ENUM + "void g() {\n}\n\n", "Color c", "switch (c) {\n    case RED:\n        g();\n        defer g();\n    }")]:
+    assert not rewrites(before + SWITCH % (parameters, switch)), switch
+
+# A file that each action wrote to, which test_index.sh builds.
+WHOLE = IMPORT_COLOR + STRUCT + "enum Way { UP, DOWN }\n\nint f(P *p, Way way) {\n    switch (way) {\n    case UP:\n" \
+    "        break;\n    }\n\n    return color::need(p);\n}\n\nint main() {\n    P p = { 1 };\n    helper(&p);\n    p.grow(2);\n\n" \
+    "    return f(&p, DOWN);\n}\n"
+ERRORS = [(NO % "helper", CREATE % "helper"), (NO_METHOD % "grow", CREATE_METHOD % "grow"),
+          (BOUND_ERROR % "Show", IMPLEMENT % ("Show", "P"))]
+for count, (message, title) in enumerate(ERRORS):
+    WHOLE = written(WHOLE, message, title, leaves=[later for later, _ in ERRORS[count + 1:]])
+edits, = rewrites(WHOLE)
+write("written.cove", apply(WHOLE, edits))
 PY
-(cd fixes && python3 fixes.py "$COVE" && "$COVE" build filled.cove -o filled 2>filled.txt && [ ! -s filled.txt ])
+(cd fixes && python3 fixes.py "$COVE" && "$COVE" build filled.cove -o filled 2>filled.txt && [ ! -s filled.txt ] &&
+    "$COVE" build written.cove -o written --cflag -Wall --cflag -Werror)

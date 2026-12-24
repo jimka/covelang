@@ -78,6 +78,9 @@ bool fixes_enabled();
 /** `text` as a field of a `fix` or index line: a backslash, a newline and a tab written `\\`, `\n` and `\t`. */
 std::string escaped_field(const std::string &text);
 
+/** The fields of a `fix` line after its kind: `title`, then the offsets of each edit's start and end and its text. */
+std::string fix_fields(const std::string &title, const std::vector<Edit> &edits);
+
 /**
  * Give the last error or warning a fix, dropped or postponed with it, as a note is: a line `fix`, the title, then the
  * offsets of each edit's start and end and its text, separated by tabs (docs/build/editor-index.md, Fixes).

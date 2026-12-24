@@ -86,6 +86,7 @@ const appliedEdits = []; // each WorkspaceEdit applied
 const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
 const written = []; // what each check started was given on stdin
+let rewriter;
 const vscode = {
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
     DiagnosticTag: { Unnecessary: 1 },
@@ -166,7 +167,9 @@ const vscode = {
         registerCallHierarchyProvider: (selector, provider) => { navigators.calls = provider; },
         registerWorkspaceSymbolProvider: provider => { navigators.symbols = provider; },
         registerCodeActionsProvider: (selector, provider, meta) => {
-            if (meta.providedCodeActionKinds.includes('refactor.rewrite')) {
+            if (provider.provideCodeActions.name === 'rewritesFor') {
+                rewriter = provider;
+            } else if (meta.providedCodeActionKinds.includes('refactor.rewrite')) {
                 refactorer = provider;
             } else if (meta.providedCodeActionKinds[0].value === 'refactor.extract') {
                 extractor = provider;
@@ -269,6 +272,26 @@ assert.deepStrictEqual(fixActions.map(a => [a.title, a.kind, a.isPreferred, a.di
 assert.deepStrictEqual(fixActions[0].edit.replaced.map(({ at, text }) => [at, text]), [[[0, 0, 0, 0], 'import a;\n'],
     [[0, 0, 0, 0], 'import b;\n'], [[2, 11, 2, 12], 'y']]);
 assert.deepStrictEqual(fixesFor(fixedDocument(`${fixedText} `), null, { diagnostics: [unfixed, once] }), []);
+
+// An index's `rewrite` lines are offered where the cursor touches their bytes, and none once the document has changed.
+{
+    const { rewritesFor } = require(`${process.env.EXT}/fixes.js`);
+    const { indexes, parseIndex } = require(`${process.env.EXT}/index.js`);
+    const { checkTarget, keyOf } = require(`${process.env.EXT}/check.js`);
+    const document = text => ({ ...fixedDocument(text), offsetAt: at => text.split('\n').slice(0, at.line)
+        .reduce((sum, line) => sum + line.length + 1, at.character) });
+    const key = keyOf(checkTarget(fixedFile));
+    const held = indexes.get(key);
+    indexes.set(key, parseIndex(proj, 'use\tsource/main.cove\t3\t12\t1\tvariable\t\t0\t0\t\t\t\n' +
+        'rewrite\tsource/main.cove\t23\t29\tAdd\\t30\\t30\\ta\\\\n\\\\tb\n', new Map([[fixedFile, fixedText]])));
+    const at = (line, character) => new vscode.Range(line, character, line, character);
+    const titles = (text, range) => rewritesFor(document(text), range).map(a => [a.title, a.kind, a.edit.replaced
+        .map(({ at, text }) => [at, text])]);
+    assert.deepStrictEqual(titles(fixedText, at(2, 4)), [['Add', 'refactor.rewrite', [[[2, 11, 2, 11], 'a\n\tb']]]]);
+    assert.deepStrictEqual(titles(fixedText, at(2, 11)), []);
+    assert.deepStrictEqual(titles(`${fixedText} `, at(2, 4)), []);
+    held ? indexes.set(key, held) : indexes.delete(key);
+}
 
 // A failure with no located diagnostic warns once, not at every save, until its text changes or a check succeeds: in
 // a library with neither source/main.cove nor a test file, cove has nothing to check. Each check hands its stdout, the

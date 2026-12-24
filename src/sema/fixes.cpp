@@ -492,6 +492,77 @@ struct FunctionWriter : DeclarationWriter {
     }
 };
 
+/** Collect into `values` those of a switch's own cases under `stmt`; false for a `default` or another value. */
+bool collect_cases(const Program &program, const Stmt *stmt, std::set<std::string_view> &values) {
+    if (stmt == nullptr || stmt->kind == StmtKind::Switch) {
+        return true;
+    }
+
+    if (stmt->kind == StmtKind::Case) {
+        const NamePath &name = strip_parens(stmt->expr)->name;
+        auto found = program.enumerator_values.find(name.sym != nullptr ? name.sym->enumerator : name.local.enumerator);
+
+        if (found == program.enumerator_values.end() || found->second.starts_with("-\t")) {
+            return false;
+        }
+
+        values.insert(found->second);
+    }
+
+    return stmt->kind != StmtKind::Default && collect_cases(program, stmt->body, values) &&
+           collect_cases(program, stmt->else_body, values) &&
+           std::ranges::all_of(stmt->items, [&](const Stmt *item) { return collect_cases(program, item, values); });
+}
+
+/** The edits that add the cases `stmt`, a switch, lacks; none if it is not over a Cove enum or lacks none. */
+std::vector<Edit> missing_cases(const Program &program, const Module &module, const Stmt &stmt,
+                                const std::set<std::string_view> &locals) {
+    const SemType *type = stmt.expr->sem;
+    bool over_enum = type != nullptr && type->kind == SemKind::Tag && type->tag->kind == TagKind::Enum;
+    std::set<std::string_view> values;
+    // A skipped line may hold a case that another build has.
+    auto skipped = std::ranges::upper_bound(module.skipped, std::pair(stmt.loc.line, UINT32_MAX));
+    bool skips = skipped != module.skipped.end() && skipped->first < stmt.body->end_loc.line;
+    // No case may jump past a `defer` of its block (spec 7.12).
+    bool defers = std::ranges::find(stmt.body->items, StmtKind::Defer, &Stmt::kind) != stmt.body->items.end();
+
+    if (!over_enum || type->tag->def == nullptr || stmt.body->kind != StmtKind::Compound || skips || defers ||
+        !collect_cases(program, stmt.body, values)) {
+        return {};
+    }
+
+    DeclarationWriter writer{.program = program, .module = module};
+    const std::string &source = module.file->text;
+    uint32_t line = module.file->line_starts[stmt.loc.line - 1];
+    std::string indent = source.substr(line, source.find_first_not_of(" \t", line) - line);
+    std::string text;
+
+    for (const Enumerator &enumerator : type->tag->def->enumerators) {
+        const std::string &value = program.enumerator_values.at(&enumerator);
+
+        if (!values.insert(value).second) {
+            continue;
+        }
+
+        auto name = enumerator.sym == nullptr ? enumerator.name.name : writer.name_of(*enumerator.sym);
+
+        if (value.starts_with("-\t") || !name || locals.contains(*name)) {
+            return {};  // a value Cove cannot tell, or a name that is not the enumerator's here
+        }
+
+        text += indent + "case " + *name + ":\n" + indent + "    break;\n";
+    }
+
+    uint32_t close = stmt.body->end_loc.offset;
+    auto before = static_cast<uint32_t>(source.find_last_not_of(" \t", close - 1)) + 1;
+    bool alone = source[before - 1] == '\n';  // the `}` on its line
+
+    writer.edits.push_back({.at = loc_at(*module.file, before), .length = alone ? 0 : close - before,
+                            .text = alone ? text : "\n" + text + indent});
+
+    return text.empty() ? std::vector<Edit>{} : writer.edits;
+}
+
 } // namespace
 
 bool is_misspelling(std::string_view written, std::string_view meant) {
@@ -830,6 +901,29 @@ void offer_impl(const Program &program, const Module &module, const Loc &loc, co
         std::string head = "impl " + *name + args + (args.empty() ? "" : ">") + " for " + *target;
         writer.edits.push_back(declaration_edit(module, loc, head + (text->empty() ? " {}" : " {\n" + *text + "}")));
         offer(module, "Implement '" + trait.name + "' for '" + *target + "'", writer.edits);
+    }
+}
+
+void write_rewrites(const Program &program, const Module &module, std::ostream &out) {
+    // The names a function may declare, any of which hides the file scope's.
+    std::set<std::string_view> locals;
+
+    for (const Decl &decl : module.ast.all<Decl>()) {
+        locals.insert(decl.name.name);
+
+        for (const Param &param : decl.type->params) {
+            locals.insert(param.name.name);
+        }
+    }
+
+    for (const Stmt &stmt : module.ast.all<Stmt>()) {
+        bool own = module.in_source_root && stmt.kind == StmtKind::Switch;
+        std::vector<Edit> edits = own ? missing_cases(program, module, stmt, locals) : std::vector<Edit>{};
+
+        if (!edits.empty()) {
+            out << "rewrite\t" << module.file->path << '\t' << stmt.loc.offset << '\t' << stmt.body->loc.offset << '\t'
+                << escaped_field(fix_fields("Add the missing cases", edits)) << '\n';
+        }
     }
 }
 

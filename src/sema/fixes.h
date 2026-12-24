@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -100,5 +101,8 @@ void offer_function(const Program &program, const Module &module, const Ident &c
 /** Offer an impl of `trait` with `trait_args` for `type`, which has none, above the declaration at `loc`. */
 void offer_impl(const Program &program, const Module &module, const Loc &loc, const SemType *type, const Symbol &trait,
                 const std::vector<const SemType *> &trait_args);
+
+/** Write `module`'s `rewrite` lines (docs/build/editor-index.md): edits an editor offers where no error stands. */
+void write_rewrites(const Program &program, const Module &module, std::ostream &out);
 
 } // namespace cove
