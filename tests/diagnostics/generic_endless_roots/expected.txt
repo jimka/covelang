@@ -1,0 +1,6 @@
+main.cove:9:6: error: instantiating 'grow' does not end: its type arguments nest more than 32 levels deep (spec 8.5)
+main.cove:19:6: error: instantiating 'endless' does not end: its type arguments nest more than 32 levels deep (spec 8.5)
+main.cove:33:5: error: 'main::other<const int>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:27:7: note: 'main::other<const int>' assigns here
+helper_first.cove:4:6: error: instantiating 'f' does not end: its type arguments nest more than 32 levels deep (spec 8.5)
+helper_last.cove:4:6: error: instantiating 'f' does not end: its type arguments nest more than 32 levels deep (spec 8.5)

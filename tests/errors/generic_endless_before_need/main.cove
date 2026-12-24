@@ -1,0 +1,19 @@
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+void grow<T>(T x, int n) {
+    T y = x;
+    y = x;
+
+    if (n > 0) {
+        Pair<T, T> p = { x, x };
+        grow<Pair<T, T>>(p, n - 1);
+    }
+}
+
+int main() {
+    grow<const int>(1, 3);
+    return 0;
+}

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <ranges>
-#include <set>
 
 #include "sema/check_internal.h"
 #include "support/diag.h"
@@ -103,24 +102,32 @@ void Checker::check_copy_needs() {
 }
 
 /**
- * Walk the copies `root` makes breadth-first, each once, and report the nearest one whose body needs of its arguments
- * what they lack: an error at the root, a note per use on the way, and one where the body needs it (spec 8.4).
+ * Walk the copies `root` makes depth-first, each once, and report the first too deep for spec 8.5 at the generic that
+ * recurs on its chain (endless_copy); when none is and one breaks a need, walk them again breadth-first and report the
+ * nearest such one: an error at the root, a note per use on the way, and one where the body needs it (spec 8.4).
  */
 void Checker::check_copies_of(const CopyUse &root) {
     std::vector<CopyStep> steps;
-    std::set<std::pair<const Symbol *, std::vector<const SemType *>>> seen;
+    CopySet seen;
+    std::vector<const Symbol *> chain;
+    bool breaks = false;
+    const Symbol *endless = endless_copy(root, {}, seen, chain, breaks);
 
-    // A copy too deep is spec 8.5's error, reported here before the backend spells any copy; a function that is not
-    // generic is ordinary code.
+    if (endless != nullptr) {
+        error(endless->loc, endless_instantiation(*endless));
+    }
+
+    if (endless != nullptr || !breaks) {
+        return;
+    }
+
+    seen.clear();
+
+    // A function that is not generic is ordinary code.
     auto reach = [&](const CopyUse &use, const Substitution &substitution, size_t from) {
         std::optional<CopiedFunction> copy = copied_by(use, substitution);
-        bool fits = copy && std::ranges::none_of(copy->args, nests_too_deep);
 
-        if (copy && !fits && copy->function->is_generic()) {
-            error(copy->function->loc, endless_instantiation(*copy->function));
-        }
-
-        if (fits && copy->function->is_generic() && seen.insert({copy->function, copy->args}).second) {
+        if (copy && copy->function->is_generic() && seen.insert({copy->function, copy->args}).second) {
             steps.push_back(CopyStep{*copy, from, use.loc});
         }
     };
@@ -160,6 +167,50 @@ void Checker::check_copies_of(const CopyUse &root) {
             reach(use, substitution, i);
         }
     }
+}
+
+/**
+ * The generic that does not end, for the first copy too deep for spec 8.5 that `use` makes with `substitution` put
+ * in: of the generics of the copies on the chain to that copy (`chain`, the root's first), the nearest to it that the
+ * chain holds twice, which recurs, else that copy's own; null when no copy is too deep. The copies are walked
+ * depth-first, each once (`seen`), so that copies that branch reach the limit in as many steps as it is deep. Sets
+ * `breaks` when a copy met needs of its arguments what they lack (spec 8.4).
+ */
+const Symbol *Checker::endless_copy(const CopyUse &use, const Substitution &substitution, CopySet &seen,
+                                    std::vector<const Symbol *> &chain, bool &breaks) {
+    std::optional<CopiedFunction> copy = copied_by(use, substitution);
+
+    if (!copy || !copy->function->is_generic()) {
+        return nullptr;
+    }
+
+    if (std::ranges::any_of(copy->args, nests_too_deep)) {
+        chain.push_back(copy->function);
+        auto twice = [&](const Symbol *generic) { return std::ranges::count(chain, generic) > 1; };
+        auto recurs = std::find_if(chain.rbegin(), chain.rend(), twice);
+
+        return recurs != chain.rend() ? *recurs : copy->function;
+    }
+
+    if (!seen.insert({copy->function, copy->args}).second) {
+        return nullptr;
+    }
+
+    chain.push_back(copy->function);
+    Substitution inner = bind_function_type_args(*copy->function, copy->args);
+    const CopyFacts &facts = _copy_facts[copy->function->definition];
+    auto broken = [&](const CopyNeed &need) { return !broken_need(need, inner).empty(); };
+    breaks = breaks || std::ranges::any_of(facts.needs, broken);
+
+    for (const CopyUse &next : facts.uses) {
+        if (const Symbol *endless = endless_copy(next, inner, seen, chain, breaks)) {
+            return endless;
+        }
+    }
+
+    chain.pop_back();
+
+    return nullptr;
 }
 
 /**
