@@ -56,14 +56,54 @@ static constexpr int MESSAGE_MAX = 256;
 /** A record: its word, the text, four numbers of up to 20 digits, spaces, newline. */
 static constexpr int RECORD_MAX = MESSAGE_MAX + 96;
 
-/** The result of a check. Cove adds the call's file, line and text to every call that returns one. */
+/**
+ * The result of a check. Cove adds the call's file, line and text to every call that returns one.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::test;
+ *
+ * static test::Outcome near(double got, double expected) {    // a check of the test's own
+ *     double off = got - expected;
+ *
+ *     return test::check(off > -0.001 && off < 0.001);
+ * }
+ *
+ * int main() {
+ *     test::Outcome third = near(1.0 / 3, 0.3333);    // a failure is reported, as test::check's is
+ *     assert(third == test::PASSED);
+ * }
+ * ```
+ */
 enum Outcome : int {
     FATAL = -1,    // a failed `require` or `succeeded`: the test stops
     FAILED = 0,    // a failed check: the test goes on
     PASSED = 1,    // a passed check
 };
 
-/** One test, as the generated main lists it. */
+/**
+ * One test, as the generated main lists it.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::test;
+ *
+ * static int runs = 0;
+ *
+ * static void starts_empty() {
+ *     runs++;
+ * }
+ *
+ * int main() {
+ *     test::Case one = { .name = "list::starts_empty", .body = starts_empty };    // cove test writes a table of these
+ *
+ *     one.body();
+ *     assert(runs == 1);
+ * }
+ * ```
+ */
 struct Case {
     const char *name;    // the test's name, `module::function`, which selects it on the command line
     void (*body)();      // the test's function
@@ -99,6 +139,22 @@ static pid_t main_process;
  *
  * Cost:
  * A hook test per call of a mocked function, in debug test builds only.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::time;
+ * import std::test;
+ *
+ * static time_t noon(time_t *) {
+ *     return 43200;    // 12:00 on 1 January 1970
+ * }
+ *
+ * [[test]]
+ * void the_clock_says_noon() {
+ *     test::mock(time, noon);
+ *     test::equal<time_t>(time(nullptr), 43200);
+ * }
+ * ```
  */
 void mock(...);
 
@@ -110,6 +166,28 @@ void mock(...);
  *
  * Cost:
  * One store, of null to `f`'s hook; under `--release`, what `skip` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::stdlib;
+ * import std::test;
+ *
+ * static int three(void) {
+ *     return 3;    // a die that always shows 3
+ * }
+ *
+ * [[test]]
+ * void the_seed_decides_again_after_unmock() {
+ *     test::mock(rand, three);
+ *     test::equal<int>(rand(), 3);
+ *
+ *     test::unmock(rand);    // the rest of the test wants the real one
+ *     srand(1);
+ *     int first = rand();
+ *     srand(1);
+ *     test::equal<int>(rand(), first);
+ * }
+ * ```
  */
 void unmock(...);
 
@@ -219,6 +297,18 @@ static void record(Str line) {
  * A compare. An outcome other than `PASSED` adds C's `fflush` of `stdout`; for a failure no report printed yet, one
  * to four `fprintf`s to `stderr` and, after a failed `succeeded`, what `error::message` costs; for `FATAL`, `_Exit`.
  * The C library decides the costs of `fflush`, `fprintf` and `_Exit`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::test;
+ *
+ * int total = 1 + 2 + 3;
+ *
+ * // What Cove writes for the statement `test::check(total == 6);`, so that a failure names its place.
+ * test::Outcome seen = test::report(test::check(total == 6), __FILE__, __LINE__, "test::check(total == 6);");
+ * assert(seen == test::PASSED);
+ * ```
  */
 [[discardable]] inline Outcome report(Outcome outcome, const char *file, int line, const char *text) {
     if (outcome != PASSED) {
@@ -239,6 +329,17 @@ static void record(Str line) {
  *
  * Cost:
  * A pass costs one branch.
+ *
+ * Example:
+ * ```cove
+ * import std::string { Str };
+ * import std::test;
+ *
+ * Str version = "1.4.2";
+ *
+ * test::check(version.starts_with("1."));    // had it failed, the test would go on
+ * test::check(version.len == 5);             // and test this too
+ * ```
  */
 [[discardable]] inline Outcome check(bool ok) {
     if (ok) {
@@ -261,6 +362,18 @@ static void record(Str line) {
  *
  * Cost:
  * A pass costs one branch.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::string { strchr };
+ * import std::test;
+ *
+ * const char *header = "Host: example.com";
+ * const char *colon = strchr(header, ':');
+ *
+ * test::require(colon != nullptr);    // had it failed, the test would stop here,
+ * test::check(colon[1] == ' ');       // before a null pointer is read
+ * ```
  */
 [[discardable]] inline Outcome require(bool ok) {
     if (ok) {
@@ -285,6 +398,27 @@ static void record(Str line) {
  *
  * Cost:
  * A pass costs a call.
+ *
+ * Example:
+ * ```cove
+ * import std::test;
+ *
+ * struct Row {
+ *     int year;
+ *     bool leap;
+ * }
+ *
+ * int main() {
+ *     const Row rows[] = { { 1900, false }, { 2000, true }, { 2023, false }, { 2024, true } };
+ *
+ *     for (int i = 0; i < 4; i++) {
+ *         int y = rows[i].year;
+ *         bool leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+ *
+ *         test::checkf(leap == rows[i].leap, "year %d", y);    // a failure says which row
+ *     }
+ * }
+ * ```
  */
 [[discardable, gnu::format(printf, 2, 3)]] Outcome checkf(bool ok, const char *format, ...args) {
     if (ok) {
@@ -308,6 +442,19 @@ static void record(Str line) {
  *
  * Cost:
  * A pass costs a call.
+ *
+ * Example:
+ * ```cove
+ * import std::string { String };
+ * import std::test;
+ *
+ * String name = {};
+ * defer name.free();
+ * test::Error e = name.append("Ada");
+ *
+ * test::succeeded(e);    // a failure would print e's message and stop the test
+ * test::equal_text(name, "Ada");
+ * ```
  */
 [[discardable]] Outcome succeeded(Error e) {
     if (e.code == 0) {    // not failed(), which a test may mock
@@ -356,6 +503,19 @@ trait Show {
      *
      * Cost:
      * An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::string { strcmp };
+     * import std::test;
+     *
+     * int retries = 3;
+     * char text[16];
+     *
+     * retries.show_value(text, sizeof(text));    // as equal shows it when a check fails
+     * assert(strcmp(text, "3") == 0);
+     * ```
      */
     void show_value(char *out, size_t size) const;
 }
@@ -516,6 +676,20 @@ impl Show for const void * {
  *
  * Cost:
  * A pass costs a call, inline where the C compiler chooses; the printing is out of line.
+ *
+ * Example:
+ * ```cove
+ * import std::list { List };
+ * import std::test;
+ *
+ * List<int> scores = {};
+ * defer scores.free();
+ * test::Error e = scores.push(90);
+ *
+ * test::succeeded(e);
+ * test::equal<test::size_t>(scores.len(), 1);    // a failure would print both values, where check prints none
+ * test::equal<int>(*scores.at(0), 90);
+ * ```
  */
 [[discardable]] Outcome equal<T: ops::Eq + Show>([[exact]] T got, [[exact]] T expected) {
     if (got == expected) {
@@ -555,6 +729,21 @@ static void quote(char *out, Str text) {
  *
  * Cost:
  * A pass costs a call.
+ *
+ * Example:
+ * ```cove
+ * import std::string { String };
+ * import std::test;
+ *
+ * String path = {};
+ * defer path.free();
+ * test::Error e = path.append("notes");
+ * test::succeeded(e);
+ * e = path.append(".txt");
+ * test::succeeded(e);
+ *
+ * test::equal_text(path, "notes.txt");    // a String, a Str or a literal
+ * ```
  */
 [[discardable]] Outcome equal_text([[exact]] Str got, [[exact]] Str expected) {
     if (same_bytes(got, expected)) {
@@ -582,6 +771,17 @@ static void quote(char *out, Str text) {
  *
  * Cost:
  * A pass costs a call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::string { strrchr };
+ * import std::test;
+ *
+ * const char *file = "archive.tar.gz";
+ *
+ * test::equal_c_text(strrchr(file, '.'), ".gz");    // the bytes, not the addresses
+ * test::equal_c_text(strrchr(file, '/'), nullptr);
+ * ```
  */
 [[discardable]] Outcome equal_c_text([[exact]] const char *got, [[exact]] const char *expected) {
     if (got != nullptr && expected != nullptr) {
@@ -608,6 +808,21 @@ static void quote(char *out, Str text) {
  *
  * Cost:
  * A volatile store and a volatile load.
+ *
+ * Example:
+ * ```cove
+ * import std::test;
+ *
+ * static unsigned halved(unsigned n) {
+ *     return n / 2;
+ * }
+ *
+ * int main() {
+ *     unsigned n = test::opaque<unsigned>(9);    // else the compiler may work out the answer itself
+ *
+ *     test::equal<unsigned>(halved(n), 4);
+ * }
+ * ```
  */
 T opaque<T>(T x) {
     volatile T hidden = x;
@@ -623,6 +838,25 @@ T opaque<T>(T x) {
  *
  * Cost:
  * None: an inline function that returns a constant.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::test;
+ *
+ * static bool tested = false;
+ *
+ * static bool in_order() {
+ *     tested = true;
+ *
+ *     return true;
+ * }
+ *
+ * int main() {
+ *     assert(in_order());    // gone in a build with NDEBUG
+ *     test::equal<bool>(tested, test::debug_checks());
+ * }
+ * ```
  */
 inline bool debug_checks() {
 #ifdef NDEBUG
@@ -669,6 +903,28 @@ inline bool debug_checks() {
  * an `fwrite` of a line to the results file. A misuse, such as a text over 256 bytes, adds `snprintf`, `fflush` of
  * `stdout`, `fprintf` to `stderr`, an `fwrite` to the results file under cove's runner, then `_Exit`. The C library and
  * the kernel decide the costs of their functions.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::test;
+ *
+ * static int tens(int score) {
+ *     assert(score >= 0);
+ *
+ *     return score / 10;
+ * }
+ *
+ * [[test]]
+ * void tens_refuses_a_negative_score() {
+ *     if (!test::debug_checks()) {
+ *         test::skip("built without asserts");
+ *     }
+ *
+ *     test::expect_abort("score >= 0");     // the text the assert prints
+ *     (void)tens(test::opaque<int>(-1));    // does not return
+ * }
+ * ```
  */
 void expect_abort(Str text) {
     fflush(stdout);
@@ -729,6 +985,27 @@ void expect_abort(Str text) {
  * Cost:
  * C's `printf` and `fflush` of `stdout`; under cove's runner, an `fwrite` of a line to the results file; then C's
  * `_Exit`. The C library and the kernel decide the costs of their functions.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::test;
+ *
+ * [[test]]
+ * void the_status_starts_with_the_name() {
+ *     io::File *status, test::Error e = io::open_file("/proc/self/status", io::READ);
+ *
+ *     if (e.failed()) {
+ *         test::skip("/proc is not mounted");    // reported as skipped, not as passed
+ *     }
+ *
+ *     char line[64];
+ *     test::Str first, test::Error read = status.read_line_slice(line);
+ *     test::Error closed = status.close();
+ *     test::check(!read.failed() && !closed.failed());
+ *     test::check(first.starts_with("Name:"));
+ * }
+ * ```
  */
 [[noreturn]] void skip(const char *reason) {
     printf("skipped: %s\n", reason);
@@ -775,6 +1052,23 @@ static void leave_no_core() {
  * of `argv[4]`, a `strtoul` and an `alarm`; then two `getpid`s, `setvbuf` of `stdout`, the test's function, whose cost
  * the test decides, and, under cove's runner, an `fwrite` of a line to the results file. A name no test has gives an
  * `fprintf` per test instead. The C library and the kernel decide the costs of their functions.
+ *
+ * Example (not run):
+ * ```cove
+ * import std::test;
+ *
+ * static void adds() {
+ *     test::equal<int>(2 + 2, 4);
+ * }
+ *
+ * int main() {
+ *     const test::Case cases[] = { { "sums::adds", adds } };
+ *     char *arguments[] = { (char[]){ "sums" }, (char[]){ "sums::adds" } };    // as ./sums sums::adds gives them
+ *
+ *     int status = test::run(2, arguments, cases, 1);
+ *     test::equal<int>(status, 0);
+ * }
+ * ```
  */
 int run(int argc, char **argv, const Case *cases, size_t count) {
     for (size_t i = 0; argc > 1 && i < count; i++) {

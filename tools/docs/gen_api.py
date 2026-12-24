@@ -138,6 +138,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::sort",
     "std::string",
     "std::string::search::portable",
+    "std::test",
     "std::text::ascii",
     "std::text::simdutf",
     "std::text::utf8",
