@@ -8,7 +8,7 @@ depends-on: [doc-examples-groundwork]
 
 The functions of five POSIX headers get their examples: 207 doc statements, of which 49 are declared only under `-D_GNU_SOURCE`.
 
-This is a group plan of phase 1. It is carried out as [How a group plan is carried out](implemented/doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
+This is a group plan of phase 1. It is carried out as [How a group plan is carried out](doc-examples-groundwork.md#how-a-group-plan-is-carried-out) says; that section moves with its plan to `plans/implemented/` and is required reading. This plan adds the worklist, the hazards and the budget.
 
 **Budget:** 4,000 lines added under `lib/std`, a hard limit, for 207 examples. The pilot's examples took 17.4 lines each, the three lines around the code included. No line of code changes, and `docs/api/` is generated and not counted.
 
@@ -16,7 +16,7 @@ This is a group plan of phase 1. It is carried out as [How a group plan is carri
 
 ## Architecture Decisions
 
-The precedent is the pilot, [implemented/doc-example-section.md](implemented/doc-example-section.md).
+The precedent is the pilot, [implemented/doc-example-section.md](doc-example-section.md).
 
 ### `exec` functions run in a child
 
@@ -24,7 +24,7 @@ Each `exec` example forks, calls `execv("/bin/sh", …)` or its sibling in the c
 
 ### `crypt` brings its library in the example
 
-glibc declares `crypt` and does not define it. The example imports `c "crypt.h" pkg "libxcrypt"` as the example of `pkg` in [src/lex/words.h](../src/lex/words.h) does. This was tried and links.
+glibc declares `crypt` and does not define it. The example imports `c "crypt.h" pkg "libxcrypt"` as the example of `pkg` in [src/lex/words.h](../../src/lex/words.h) does. This was tried and links.
 
 ### A call that sets an ID sets the one it has
 
@@ -113,9 +113,9 @@ Counted from the index on 2026-12-24. `--doc-format` prints the names of a modul
 
 ## Critical Files
 
-- [doc-examples-groundwork.md](implemented/doc-examples-groundwork.md): the common part.
-- [docs/conventions.md](../docs/conventions.md#examples-and-markdown).
-- The pilot: [lib/std/pool.cove](../lib/std/pool.cove), [lib/std/os.cove](../lib/std/os.cove), [lib/std/posix/wait.cove](../lib/std/posix/wait.cove).
+- [doc-examples-groundwork.md](doc-examples-groundwork.md): the common part.
+- [docs/conventions.md](../../docs/conventions.md#examples-and-markdown).
+- The pilot: [lib/std/pool.cove](../../lib/std/pool.cove), [lib/std/os.cove](../../lib/std/os.cove), [lib/std/posix/wait.cove](../../lib/std/posix/wait.cove).
 
 ## Non-Goals
 
