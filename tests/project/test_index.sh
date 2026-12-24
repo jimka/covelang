@@ -202,6 +202,32 @@ out=$(index 2>/dev/null)
 [[ $out == *"partial|source/geo.cove|23|5"* && $out == *"partial|source/geo.cove|24|5"* ]]
 sed -i '22,$d' source/geo.cove
 
+# An expression unfinished inside parentheses, as while it is typed, in each place that holds one, and in a body whose
+# earlier statements are whole: every such body gives its error and its partial line, and no line for what it holds.
+forms=(
+    'return (a < );' 'return sizeof(a + );' 'return ( );' 'return ((a + ));' 'return (a, );' 'return (-);'
+    'return (int)(a + );' 'return a ? (1 + ) : 2;' 'return (a ? );' 'return v[(a + )];' 'return twice((a + ));'
+    'return pick<int>((a + ), 1);' 'int w[2] = { 1, (a + ) };' 'return ((struct Pair){ .x = }).x;'
+    'struct Local { int z : (1 + ); };' 'enum Local { A = (1 + ) };' 'for (int i = (0 + ); ; ) { }'
+    '{ int whole = a; whole++; } defer (a + );' 'static_assert((1 + ));' 'void (*made)(int) = (;'
+)
+mkdir forms
+{
+    printf 'struct Pair { int x; int y; };\nT pick<T>(T a, T b) { return a; }\nint twice(int a) { return a * 2; }\n'
+    for i in "${!forms[@]}"; do
+        printf 'int broken_%d(int a, int *v) { %s }\n' "$i" "${forms[i]}"
+    done
+    printf 'int main() { return twice(1); }\nimpl Pair { int broken_method() const { return (self.x + ); } }\n'
+} >forms/forms.cove
+fails "expected an expression, found ')'" "$COVE" check --index forms/forms.cove
+[ "$status" -eq 1 ]
+[ "$(grep -c ': error: ' <<<"$stderr")" -eq $((${#forms[@]} + 1)) ]  # and the method's
+out=$("$COVE" check --index forms/forms.cove 2>/dev/null | tr '\t' '|') || true
+[ "$(grep -c '^partial|' <<<"$out")" -eq $((${#forms[@]} + 1)) ]
+[[ $out == *"use|forms/forms.cove|24|21|5|function|forms/forms.cove|3|5|"* ]]
+# The bodies start after column 30 of lines 4 to 23; `word` lines are the text's keywords.
+[ -z "$(awk -F'|' '$1 != "word" && $3 >= 4 && $3 <= 23 && $4 > 30' <<<"$out")" ]
+
 # The syntax errors of a statement being typed are reported, and the body parses on, with no partial line: a member
 # name missing after `.`, a `;` missing at a line's end, and a name missing after `::`.
 cp source/main.cove main.saved
