@@ -268,7 +268,11 @@ static String test_dir() {
         bytes[i] = (char)('a' + i % 23);
     }
 
-    test::succeeded(fs::write_file(f, (Str){ bytes, sizeof bytes }));
+    size_t half = sizeof bytes / 2;
+    test::succeeded(fs::write_file(f, (Str){ bytes, half }));
+    test::succeeded(fs::write_file(f, (Str){ bytes + half, half }, io::APPEND));    // adds the rest at the end
+    test::check(fs::write_file(f, "x", io::READ).is(EBADF, error::ERRNO));
+    test::succeeded(fs::write_file(f, "", io::READ));    // nothing to write
     String text, fs::Error read_e = fs::read_file(f);
     defer text.free();
     test::succeeded(read_e);
@@ -803,4 +807,76 @@ static size_t entry_count(Str dir) {
     _, _, fs::Error file_long = fs::make_temp_file(long_prefix);
     test::check(file_long.is(ENAMETOOLONG, error::ERRNO));
     test::equal<size_t>(entry_count(d), 0);
+}
+
+/** The modes that make a new file only, with whether each also reads. */
+static const struct {
+    io::Mode mode;
+    bool reads;
+} new_modes[] = {
+    { io::WRITE_NEW, false },
+    { io::WRITE_NEW_UPDATE, true },
+    { io::WRITE_NEW_BINARY, false },
+    { io::WRITE_NEW_UPDATE_BINARY, true },
+};
+
+/**
+ * Checks that every way of opening a path in a mode refuses it with `EEXIST`.
+ *
+ * Parameters:
+ * - `path`: a path that exists.
+ * - `mode`: one of `new_modes`.
+ */
+static void refuses_a_taken_name(Str path, io::Mode mode) {
+    _, fs::Error open_e = fs::open(path, mode);
+    test::check(open_e.is(EEXIST, error::ERRNO));
+    _, fs::Error stream_e = io::open_file(path, mode);
+    test::check(stream_e.is(EEXIST, error::ERRNO));
+    test::check(fs::write_file(path, "new", mode).is(EEXIST, error::ERRNO));
+}
+
+[[test]] void new_modes_make_a_file_and_refuse_a_taken_name() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    String f = under(d, "f");
+    defer f.free();
+    String link = under(d, "link");
+    defer link.free();
+    String target = under(d, "target");
+    defer target.free();
+    test::equal<int>(unistd::symlink("target", link.data()), 0);
+
+    for (size_t i = 0; i < sizeof new_modes / sizeof new_modes[0]; i++) {
+        io::Mode mode = new_modes[i].mode;
+
+        io::Fd fd, fs::Error fd_e = fs::open(f, mode);
+        test::succeeded(fd_e);
+        test::check(closes_on_exec(fd.raw()));
+        int access = fcntl(fd.raw(), F_GETFL) & O_ACCMODE;
+        test::equal<int>(access, new_modes[i].reads ? O_RDWR : O_WRONLY);
+        test::succeeded(fd.close());
+        test::succeeded(fs::remove(f));
+
+        io::File *file, fs::Error file_e = io::open_file(f, mode);
+        test::succeeded(file_e);
+        test::check(closes_on_exec(cio::fileno(file)));
+        access = fcntl(cio::fileno(file), F_GETFL) & O_ACCMODE;
+        test::equal<int>(access, new_modes[i].reads ? O_RDWR : O_WRONLY);
+        test::succeeded(file.close());
+        test::succeeded(fs::remove(f));
+
+        test::succeeded(fs::write_file(f, "old", mode));
+        refuses_a_taken_name(f, mode);
+        String text, fs::Error read_e = fs::read_file(f);
+        defer text.free();
+        test::succeeded(read_e);
+        test::equal_text(text, "old");
+        test::succeeded(fs::remove(f));
+
+        refuses_a_taken_name(d, mode);
+        refuses_a_taken_name(link, mode);    // a check that followed the link would find nothing there
+        _, fs::Error target_e = fs::metadata(target);
+        test::check(target_e.is(ENOENT, error::ERRNO));
+    }
 }

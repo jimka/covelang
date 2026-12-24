@@ -199,6 +199,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | A comment above a prototype, in a header you wrap | `[[doc(name)]];` under a doc comment in the module that imports the header | [Documenting C names](rationale/documenting-c-names.md) |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale/the-standard-library.md) |
 | `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;`; `path` a `Str`, `p.to_str()` for a C string | [The standard library](rationale/the-standard-library.md) |
+| `fopen(path, "wx")`, or `open` with `O_CREAT \| O_EXCL` | `io::open_file(path, io::WRITE_NEW)`, `fs::open` for a descriptor, or `fs::write_file(path, bytes, io::WRITE_NEW)` for a whole file | [Files and paths](rationale/files-and-paths.md) |
 | `remove(path)` and a test of its result | `fs::Error e = fs::remove(path);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
 | `rename(a, b)` and a test of its result | `fs::Error e = fs::rename(a, b);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
 | `fork`, `execvp` and `waitpid` to run a program | `os::Child c, os::Error e = os::spawn(args);`, then `c.wait()`, with `import std::os;` | [Processes](rationale/processes.md) |

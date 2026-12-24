@@ -100,6 +100,9 @@ whether the file ended, as Rust's `std::fs::read` does. A regular file so costs 
 does not report, such as a pipe behind `/dev/fd/N`, grows its `String` by doubling. A failure frees the block and
 returns an empty `String`.
 
+`write_file` takes an `io::Mode` last, `io::WRITE` by default: `fs::write_file(path, bytes, io::WRITE_NEW)` fails with
+`EEXIST` if the path exists.
+
 ## Descriptors
 
 `fs::open(path, mode)` opens a file as an [`io::Fd`](io.md#descriptors-fd), which the caller closes with `close()`.
@@ -111,9 +114,11 @@ twin.
 | --- | --- |
 | `READ` | `O_RDONLY` |
 | `WRITE` | `O_WRONLY \| O_CREAT \| O_TRUNC` |
+| `WRITE_NEW` | `O_WRONLY \| O_CREAT \| O_EXCL \| O_TRUNC` |
 | `APPEND` | `O_WRONLY \| O_CREAT \| O_APPEND` |
 | `READ_UPDATE` | `O_RDWR` |
 | `WRITE_UPDATE` | `O_RDWR \| O_CREAT \| O_TRUNC` |
+| `WRITE_NEW_UPDATE` | `O_RDWR \| O_CREAT \| O_EXCL \| O_TRUNC` |
 | `APPEND_UPDATE` | `O_RDWR \| O_CREAT \| O_APPEND` |
 
 ## Metadata

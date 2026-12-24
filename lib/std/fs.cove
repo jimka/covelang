@@ -508,15 +508,19 @@ impl Dir {
     static const int flags[] = {
         [io::READ] = O_RDONLY | O_CLOEXEC,
         [io::WRITE] = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
+        [io::WRITE_NEW] = O_WRONLY | O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC,
         [io::APPEND] = O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
         [io::READ_UPDATE] = O_RDWR | O_CLOEXEC,
         [io::WRITE_UPDATE] = O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC,
+        [io::WRITE_NEW_UPDATE] = O_RDWR | O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC,
         [io::APPEND_UPDATE] = O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC,
         [io::READ_BINARY] = O_RDONLY | O_CLOEXEC,
         [io::WRITE_BINARY] = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
+        [io::WRITE_NEW_BINARY] = O_WRONLY | O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC,
         [io::APPEND_BINARY] = O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
         [io::READ_UPDATE_BINARY] = O_RDWR | O_CLOEXEC,
         [io::WRITE_UPDATE_BINARY] = O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC,
+        [io::WRITE_NEW_UPDATE_BINARY] = O_RDWR | O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC,
         [io::APPEND_UPDATE_BINARY] = O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC,
     };
 
@@ -641,14 +645,19 @@ static Error read_rest(io::Fd fd, String *text) {
 }
 
 /**
- * Writes a whole file: it creates or truncates the file, writes every byte and closes it.
+ * Writes a whole file: it opens the file, writes every byte and closes it. By default it creates the file, or
+ * replaces everything the file held.
  *
  * Parameters:
  * - `path`: the file's path.
- * - `bytes`: the file's new contents; may be empty.
+ * - `bytes`: the bytes to write; may be empty.
+ * - `mode`: how to open it, as for `io::open_file`; `io::WRITE`, its default, replaces the file, `io::WRITE_NEW` fails
+ *   with `EEXIST` if the path exists, and `io::APPEND` adds at the end. With `io::READ`, a write fails with `EBADF`,
+ *   and an empty `bytes` writes nothing and succeeds.
  *
  * Returns:
- * - `Error`: `open`'s failures, else the first failure of the writes, else the close's; or success.
+ * - `Error`: `open`'s failures, else the first failure of the writes, else the close's; or success. When a write
+ *   fails, the file stays, with the bytes written so far.
  *
  * Cost:
  * What `open` costs, one `write` system call per short write and one `close`, whose cost the kernel decides.
@@ -656,23 +665,23 @@ static Error read_rest(io::Fd fd, String *text) {
  * Example:
  * ```cove
  * import std::fs;
+ * import std::io;
  * import std::libc::assert;
  *
- * fs::Error e = fs::write_file("count.txt", "one hundred");
- * assert(!e.failed());
- * e = fs::write_file("count.txt", "two");    // replaces everything the file held
+ * fs::Error e = fs::write_file("count.txt", "one hundred", io::WRITE_NEW);    // fails if the path exists
  * assert(!e.failed());
  *
- * fs::Metadata info, fs::Error found = fs::metadata("count.txt");
- * assert(!found.failed());
- * assert(info.size == 3);
- *
- * e = fs::remove("count.txt");
- * assert(!e.failed());
+ * if (!e.failed()) {
+ *     e = fs::write_file("count.txt", "two");    // replaces everything the file held
+ *     fs::Metadata info, fs::Error found = fs::metadata("count.txt");
+ *     fs::Error removed = fs::remove("count.txt");
+ *     assert(!e.failed() && !found.failed() && !removed.failed());
+ *     assert(info.size == 3);
+ * }
  * ```
  */
-Error write_file(Str path, Str bytes) {
-    io::Fd fd, Error e = open(path, io::WRITE);
+Error write_file(Str path, Str bytes, io::Mode mode = io::WRITE) {
+    io::Fd fd, Error e = open(path, mode);
 
     if (e.failed()) {
         return e;

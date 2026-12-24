@@ -5,7 +5,7 @@
 source "$(dirname "$0")/lib.sh"
 
 # std::io's files by path (docs/std/io.md): each of open_file's modes as fopen's, then std::fs's rename and remove,
-# each reporting an Error.
+# each reporting an Error. The WRITE_NEW modes are tested in tests/std/source/fs_test.cove.
 cat >source/main.cove <<'COVE'
 import std::io;
 import std::fs;

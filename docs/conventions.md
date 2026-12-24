@@ -600,8 +600,8 @@ A module that imports a C header documents the names it brings with a doc statem
   no file that a minimal container lacks. It removes the files it makes.
 - An example is safe to copy into a directory that holds the reader's own files. It never empties, overwrites or removes
   a file or directory that it did not make. It takes a new name from `mkstemp`, `mkdtemp` or `fs::make_temp_file`, or
-  makes the name with a call that refuses one already there, as `mkdir`, `O_EXCL` and `fopen`'s `"wx"` do. Where a
-  function has no such mode, its own example may write an ordinary name, as `fs::write_file`'s writes `count.txt`.
+  makes the name with a call that refuses one already there, as `mkdir`, `O_EXCL`, `fopen`'s `"wx"` and
+  `io::WRITE_NEW` do.
 - An `assert` is no guard where going on would do harm, as a release build drops it. Test such a result with an `if`:
   that of `mkdir` before the directory's files are removed, and that of `fork` before `kill`, to which -1 means every
   process.

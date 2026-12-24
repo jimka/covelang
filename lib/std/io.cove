@@ -59,6 +59,9 @@ typedef FILE File;
  * mode also opens the file close-on-exec, with `fopen`'s `e` (POSIX.1-2024), so a program the process starts does not
  * get it.
  *
+ * A `WRITE_NEW` mode makes the file or fails, in one step of the system, so of two programs that open the same path
+ * only one succeeds. A symbolic link at the path counts as existing, even one that leads nowhere.
+ *
  * Example:
  * ```cove
  * import std::fs;
@@ -87,18 +90,22 @@ typedef FILE File;
  * ```
  */
 enum Mode {
-    READ,                    // `"r"`: read from the start; fails if the file does not exist
-    WRITE,                   // `"w"`: create or truncate, then write
-    APPEND,                  // `"a"`: create or open, then write at the end
-    READ_UPDATE,             // `"r+"`: read and write from the start, without truncating
-    WRITE_UPDATE,            // `"w+"`: create or truncate, then read and write
-    APPEND_UPDATE,           // `"a+"`: create or open, then read anywhere and write at the end
-    READ_BINARY,             // `"rb"`: `READ` in binary mode
-    WRITE_BINARY,            // `"wb"`: `WRITE` in binary mode
-    APPEND_BINARY,           // `"ab"`: `APPEND` in binary mode
-    READ_UPDATE_BINARY,      // `"r+b"`: `READ_UPDATE` in binary mode
-    WRITE_UPDATE_BINARY,     // `"w+b"`: `WRITE_UPDATE` in binary mode
-    APPEND_UPDATE_BINARY,    // `"a+b"`: `APPEND_UPDATE` in binary mode
+    READ,                       // `"r"`: read from the start; fails if the file does not exist
+    WRITE,                      // `"w"`: create or truncate, then write
+    WRITE_NEW,                  // `"wx"`: create, then write; fails with `EEXIST` if the path exists
+    APPEND,                     // `"a"`: create or open, then write at the end
+    READ_UPDATE,                // `"r+"`: read and write from the start, without truncating
+    WRITE_UPDATE,               // `"w+"`: create or truncate, then read and write
+    WRITE_NEW_UPDATE,           // `"w+x"`: create, then read and write; fails with `EEXIST` if the path exists
+    APPEND_UPDATE,              // `"a+"`: create or open, then read anywhere and write at the end
+    READ_BINARY,                // `"rb"`: `READ` in binary mode
+    WRITE_BINARY,               // `"wb"`: `WRITE` in binary mode
+    WRITE_NEW_BINARY,           // `"wbx"`: `WRITE_NEW` in binary mode
+    APPEND_BINARY,              // `"ab"`: `APPEND` in binary mode
+    READ_UPDATE_BINARY,         // `"r+b"`: `READ_UPDATE` in binary mode
+    WRITE_UPDATE_BINARY,        // `"w+b"`: `WRITE_UPDATE` in binary mode
+    WRITE_NEW_UPDATE_BINARY,    // `"w+bx"`: `WRITE_NEW_UPDATE` in binary mode
+    APPEND_UPDATE_BINARY,       // `"a+b"`: `APPEND_UPDATE` in binary mode
 }
 
 /**
@@ -1289,15 +1296,19 @@ enum : short {
     static const char *const modes[] = {
         [READ] = "re",
         [WRITE] = "we",
+        [WRITE_NEW] = "wxe",
         [APPEND] = "ae",
         [READ_UPDATE] = "r+e",
         [WRITE_UPDATE] = "w+e",
+        [WRITE_NEW_UPDATE] = "w+xe",
         [APPEND_UPDATE] = "a+e",
         [READ_BINARY] = "rbe",
         [WRITE_BINARY] = "wbe",
+        [WRITE_NEW_BINARY] = "wbxe",
         [APPEND_BINARY] = "abe",
         [READ_UPDATE_BINARY] = "r+be",
         [WRITE_UPDATE_BINARY] = "w+be",
+        [WRITE_NEW_UPDATE_BINARY] = "w+bxe",
         [APPEND_UPDATE_BINARY] = "a+be",
     };
 

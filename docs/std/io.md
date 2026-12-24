@@ -23,7 +23,7 @@ import std::io;
 import std::error;
 
 int main() {
-    io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE);
+    io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE_NEW);    // fails if notes.txt exists
 
     if (e.failed()) {
         stderr.printf("notes.txt: %s\n", error::message(e));
@@ -48,10 +48,16 @@ Removing and renaming files by path are [std::fs](fs.md)'s `fs::remove` and `fs:
 | --- | --- | --- | --- |
 | `READ` | `"re"` | `READ_BINARY` | `"rbe"` |
 | `WRITE` | `"we"` | `WRITE_BINARY` | `"wbe"` |
+| `WRITE_NEW` | `"wxe"` | `WRITE_NEW_BINARY` | `"wbxe"` |
 | `APPEND` | `"ae"` | `APPEND_BINARY` | `"abe"` |
 | `READ_UPDATE` | `"r+e"` | `READ_UPDATE_BINARY` | `"r+be"` |
 | `WRITE_UPDATE` | `"w+e"` | `WRITE_UPDATE_BINARY` | `"w+be"` |
+| `WRITE_NEW_UPDATE` | `"w+xe"` | `WRITE_NEW_UPDATE_BINARY` | `"w+bxe"` |
 | `APPEND_UPDATE` | `"a+e"` | `APPEND_UPDATE_BINARY` | `"a+be"` |
+
+A `WRITE_NEW` mode makes a new file, and fails with `EEXIST` if the path exists. Use it where a file already there must
+not be lost. A test of the path before the call is not enough, since another program can make the file between the two.
+The caller tests the failure with `e.is(EEXIST, error::ERRNO)`.
 
 Every mode ends in `e`, POSIX.1-2024's close-on-exec, which glibc and musl take: the stream's descriptor is closed
 when the process runs another program, so a program it starts does not get the file. `temp_file()`'s stream is the
