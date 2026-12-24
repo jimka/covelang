@@ -1724,8 +1724,8 @@ for line in 'alias|source/main.cove|17|19|source/main.cove|41|18|IntBox|1' \
     'alias|source/main.cove|22|16|source/main.cove|42|16|PBox|0' \
     'alias|source/main.cove|31|29|source/main.cove|42|16|PBox::Named|0' \
     'alias|source/main.cove|32|9|source/main.cove|42|16|PBox::Named|0' \
-    'alias|source/main.cove|7|9|source/main.cove|3|8|struct Box<struct P>|1' \
-    'alias|source/main.cove|18|9|source/main.cove|3|8|struct Box<struct P>|0' \
+    'alias|source/main.cove|7|9|source/main.cove|3|8|struct main::Box<struct main::P>|1' \
+    'alias|source/main.cove|18|9|source/main.cove|3|8|struct main::Box<struct main::P>|0' \
     'static|source/main.cove|56|34|ordered|source/main.cove|22|16|int (void)|1' \
     'static|source/main.cove|56|53|make|source/main.cove|12|16|int (void)|1'; do
     grep -qxF "$line" <<<"$out"
@@ -2019,6 +2019,146 @@ for line in "member|$(twin_dot 66 27)|count|property|source/main.cove|9|9|int|1|
 done
 [ "$(grep '^shadowed|' <<<"$out" | LC_ALL=C sort)" = "shadowed|source/main.cove|$(twin_dot 66 13)|mid.bi|source/main.cove|13|9
 shadowed|source/main.cove|$(twin_dot 66 27)|bi|source/main.cove|13|9" ]
+
+# An instance's spelling gives a struct its module where another struct, union or enum of the program has its keyword
+# and name: the generic's and each argument's, through nested instances, so `Box<a::P>` and `Box<b::P>` get their own
+# lines, while `Box<b::Q>`, a struct outside an instance and diagnostics keep the short spelling; a spelling line holds
+# each instance's spelling with every module path beside it, which its alias lines and cove query read.
+mkdir -p spellings/source
+printf '[project]\nname = "spell"\n' >spellings/cove.project
+cat >spellings/source/box.cove <<'COVE'
+import std::ops;
+
+struct Box<T> {
+    T value;
+}
+
+impl<T: ops::Ord> Box<T> {
+    int least() const {
+        return 3;
+    }
+}
+COVE
+cat >spellings/source/a.cove <<'COVE'
+import box;
+import std::ops;
+
+struct P {
+    int x;
+}
+
+impl ops::Ord for P {
+    int compare(const P *other) const {
+        return self.x - other.x;
+    }
+}
+
+struct Wrap<T> {
+    T w;
+}
+
+impl<T> Wrap<T> {
+    static int make() {
+        return 1;
+    }
+}
+
+typedef box::Box<P> ABox;
+
+impl box::Box<P> {
+    int first() const {
+        return self.value.x;
+    }
+}
+COVE
+cat >spellings/source/b.cove <<'COVE'
+import box;
+
+struct P {
+    int x;
+}
+
+struct Q {
+    int y;
+}
+
+struct Wrap<T> {
+    T w;
+}
+
+impl<T> Wrap<T> {
+    static int make() {
+        return 2;
+    }
+}
+
+typedef box::Box<P> BBox;
+typedef box::Box<Q> QBox;
+COVE
+cat >spellings/source/main.cove <<'COVE'
+import a;
+import b;
+import box;
+
+int main() {
+    a::Wrap<int> x = {};
+    b::Wrap<int> y = {};
+    box::Box<box::Box<a::P>> n = {};
+
+    return x.w + y.w + n.value.value.x;
+}
+COVE
+out=$(cd spellings && index)
+for line in 'top|source/a.cove|24|21|4|type|source/a.cove|24|21|struct Box<struct a::P>||' \
+    'top|source/b.cove|21|21|4|type|source/b.cove|21|21|struct Box<struct b::P>||' \
+    'top|source/b.cove|22|21|4|type|source/b.cove|22|21|struct Box<struct Q>||' \
+    'top|source/a.cove|27|9|5|method|source/a.cove|27|9|int (const struct Box<struct a::P> *)||'\
+'struct box::Box<struct a::P>' \
+    'top|source/a.cove|9|9|7|method|source/a.cove|9|9|int (const struct P *, const struct P *)||P::Ord' \
+    'top|source/a.cove|19|16|4|function|source/a.cove|19|16|int (void)||Wrap' \
+    'decl|source/main.cove|6|18|1|variable|source/main.cove|6|18|struct a::Wrap<int>||' \
+    'decl|source/main.cove|7|18|1|variable|source/main.cove|7|18|struct b::Wrap<int>||' \
+    'decl|source/main.cove|8|30|1|variable|source/main.cove|8|30|struct Box<struct Box<struct a::P>>||' \
+    'use|source/main.cove|10|26|5|property|source/box.cove|4|7|struct Box<struct a::P>|read|' \
+    'use|source/main.cove|10|32|5|property|source/box.cove|4|7|struct P|read|' \
+    'alias|source/box.cove|8|9|source/box.cove|3|8|struct box::Box<struct a::P>|1' \
+    'alias|source/box.cove|8|9|source/box.cove|3|8|struct box::Box<struct b::P>|0' \
+    'alias|source/box.cove|8|9|source/box.cove|3|8|struct box::Box<struct b::Q>|0' \
+    'alias|source/box.cove|8|9|source/box.cove|3|8|struct box::Box<struct box::Box<struct a::P>>|0' \
+    'alias|source/a.cove|27|9|source/box.cove|3|8|struct box::Box<struct a::P>|1' \
+    'alias|source/a.cove|19|16|source/a.cove|14|8|struct a::Wrap<int>|1' \
+    'alias|source/b.cove|16|16|source/b.cove|11|8|struct b::Wrap<int>|1' \
+    'spelling|struct Box<struct a::P>|struct box::Box<struct a::P>' \
+    'spelling|struct Box<struct b::P>|struct box::Box<struct b::P>' \
+    'spelling|struct Box<struct Q>|struct box::Box<struct b::Q>' \
+    'spelling|struct a::Wrap<int>|struct a::Wrap<int>' \
+    'spelling|struct b::Wrap<int>|struct b::Wrap<int>' \
+    'spelling|struct Box<struct Box<struct a::P>>|struct box::Box<struct box::Box<struct a::P>>'; do
+    grep -qxF "$line" <<<"$out" || { echo "missing $line" >&2; false; }
+done
+grep -qP '^member\|\d+\|first\|method\|source/a\.cove\|27\|9\|int \(const struct Box<struct a::P> \*\)\|' <<<"$out"
+for text in 'struct Box<struct P>' 'struct Wrap<int>' 'struct Box<struct Box<struct P>>' 'spelling|struct Box<T>'; do
+    [[ $out != *"$text"* ]] || { echo "unexpected $text" >&2; false; }
+done
+# A C tag of a header counts among the program's tags, so a module's struct of its name gets its module and the C tag
+# keeps its own spelling; a struct a module only declares counts once.
+mkdir -p ctags/source
+printf '[project]\nname = "ctags"\n' >ctags/cove.project
+printf 'struct W {\n    int w;\n};\n' >ctags/source/w.h
+printf 'struct Box<T> {\n    T value;\n}\n' >ctags/source/box.cove
+printf 'import box;\nimport c "w.h";\n\ntypedef box::Box<struct W> CBox;\n' >ctags/source/c.cove
+printf 'import box;\n\nstruct W {\n    int z;\n}\n\nstruct H;\n\ntypedef box::Box<W> DBox;
+typedef box::Box<H *> HBox;\n' >ctags/source/d.cove
+printf 'import c;\nimport d;\n\nint main() {\n    return 0;\n}\n' >ctags/source/main.cove
+out=$(cd ctags && index)
+for line in 'top|source/c.cove|4|28|4|type|source/c.cove|4|28|struct Box<struct W>||' \
+    'top|source/d.cove|9|21|4|type|source/d.cove|9|21|struct Box<struct d::W>||' \
+    'top|source/d.cove|10|23|4|type|source/d.cove|10|23|struct Box<struct H *>||' \
+    'spelling|struct Box<struct W>|struct box::Box<struct W>' \
+    'spelling|struct Box<struct d::W>|struct box::Box<struct d::W>' \
+    'spelling|struct Box<struct H *>|struct box::Box<struct d::H *>'; do
+    grep -qxF "$line" <<<"$out" || { echo "missing $line" >&2; false; }
+done
 
 # A typed discard `T _` declares nothing (spec 6.3), so it has no decl line, and a later `_` is the variable before it.
 mkdir -p discards/source

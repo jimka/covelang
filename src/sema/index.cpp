@@ -127,9 +127,39 @@ std::string declared(const Symbol &sym) {
     return std::string(symbol_kind(sym)) + '\t' + target_of(declared_at(sym)) + '\t' + (sym.is_static ? "1" : "0");
 }
 
+/** A struct, union or enum's key among the program's tags: its keyword and its name, `struct P` (tag_keys). */
+std::string tag_key(const Symbol &tag) {
+    return std::string(tag_keyword(tag.tag_kind)) + " " + tag.name;
+}
+
+/**
+ * The key of each of the program's structs, unions and enums, once per tag: every module's own, std's included
+ * (tag_key), and each C tag of the headers it reads, whose name is its key (TypeTable::tags): a tag with no Cove
+ * definition and no module's symbol, which a struct a module only declares has.
+ */
+std::multiset<std::string> tag_keys(Program &program) {
+    std::multiset<std::string> keys;
+
+    for (const auto &module : program.modules) {
+        for (const auto &sym : module->scope.symbols | std::views::values) {
+            if (sym->kind == SymbolKind::Tag && sym->module == module.get()) {
+                keys.insert(tag_key(*sym));
+            }
+        }
+    }
+
+    for (const TagInfo &tag : program.types.tags()) {
+        if (tag.def == nullptr && (tag.sym == nullptr || tag.sym->is_c_struct())) {
+            keys.insert(tag.name);
+        }
+    }
+
+    return keys;
+}
+
 class Indexer {
 public:
-    Indexer(Program &program, std::ostream &out) : _program(program), _out(out) {}
+    Indexer(Program &program, std::ostream &out) : _program(program), _out(out), _tag_keys(tag_keys(program)) {}
 
     /**
      * Write the sorted lines: an `impl` line for each impl, with the declaration of the type it is on; an `alias` line
@@ -139,9 +169,9 @@ public:
      * it; the `static` lines at each segment before `::` that names a type (qualifiers); an `unused` line for each
      * unused import; with them the `alias`, `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `designates`, `doc`,
      * `export`, `exported`, `exportstmt`, `impl`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`,
-     * `module`, `qualifier`, `span`, `type`, `tag`, `test` and `value` lines (docs/build/editor-index.md, The editor
-     * index). Then the `member` lines of each type a `dot` line numbered, each type's followed by its `shadowed` lines,
-     * in the order completion offers them.
+     * `module`, `qualifier`, `span`, `spelling`, `type`, `tag`, `test` and `value` lines (docs/build/editor-index.md,
+     * The editor index). Then the `member` lines of each type a `dot` line numbered, each type's followed by its
+     * `shadowed` lines, in the order completion offers them.
      */
     void members(const std::vector<UnusedImport> &unused) {
         for (const ImplInfo &impl : _program.impls.all) {
@@ -1180,6 +1210,24 @@ private:
         return impl.trait != nullptr ? "::" + impl.trait->name : "";
     }
 
+    /**
+     * An impl as its functions' `top` lines name it: its type, `Point`, or for a type with no declaration of its own the
+     * type in full (in_full), `float<3>` or `struct geo::Box<struct geo::P>`, then `::` and its trait.
+     */
+    static std::string impl_spelling(const ImplInfo &impl) {
+        const Symbol &type = *impl.type;
+
+        return (type.type != nullptr ? in_full(type.type) : type.name) + trait_part(impl);
+    }
+
+    /**
+     * A type as the index's containers, `alias` lines and `cove query`'s answers name it, the same in every build: as
+     * described, but an instance with every module path, `struct geo::Box<struct geo::P>`.
+     */
+    static std::string in_full(const SemType *type) {
+        return describe_type(type, [](const Symbol &) { return true; });
+    }
+
     /** The type of impl function `function` as `type` has it: a generic impl's parameters bound (impl_arguments). */
     const SemType *function_type(const SemType *type, const Symbol &function) {
         Substitution substitution = bind_function_type_args(function, impl_arguments(*function.impl, type));
@@ -1191,7 +1239,7 @@ private:
      * A `static` line at `to`, the place of a name written before `::`, for impl function `function` typed `type`,
      * ending in whether its impl applies.
      */
-    static std::string static_line(const std::string &to, const Symbol &function, const SemType *type, bool applies) {
+    std::string static_line(const std::string &to, const Symbol &function, const SemType *type, bool applies) const {
         return "static\t" + to + '\t' + function.name + '\t' + target_of(function.loc) + '\t' + described(type) +
                (applies ? "\t1\n" : "\t0\n");
     }
@@ -1221,7 +1269,8 @@ private:
      * visible, each instance's own spelling, `struct Pair<int>`, at its generic struct's place, but for an instance
      * over a type parameter, which is no one type, as each impl's or function's `Box<T>` spells alike, and each
      * family's `float` and `double` members' own spellings, `double<3>`, at NO_TARGET (spec 8.6). Notes the places of
-     * the Cove typedefs in _own_typedefs.
+     * the Cove typedefs in _own_typedefs, and keeps a `spelling` line for each such instance: its spelling and its
+     * spelling with every module path, which `cove query` reads.
      */
     std::set<std::tuple<const SemType *, std::string, std::string>> typedef_names() {
         std::set<std::tuple<const SemType *, std::string, std::string>> names;
@@ -1230,14 +1279,16 @@ private:
         for (TagInfo &tag : types.tags()) {
             if (!tag.type_args.empty() && std::ranges::none_of(tag.type_args, holds_param)) {
                 const SemType *type = types.tag_type(tag);
-                names.emplace(type, impl_type_place(*tag.sym), describe_type(type));
+                std::string full = in_full(type);
+                names.emplace(type, impl_type_place(*tag.sym), full);
+                _sorted.push_back("spelling\t" + described(type) + '\t' + full + '\n');
             }
         }
 
         for (const Family &family : _program.impls.families | std::views::values) {
             for (BuiltinKind lane : {BuiltinKind::Float, BuiltinKind::Double}) {
                 const SemType *member = owner_instance(types, family.symbol, {types.builtin(lane)});
-                names.emplace(member, NO_TARGET, describe_type(member));
+                names.emplace(member, NO_TARGET, described(member));
             }
         }
 
@@ -1465,8 +1516,7 @@ private:
             return;
         }
 
-        std::string spelling = sym->impl != nullptr ? impl_function_spelling(*sym) : "";
-        std::string impl = spelling.empty() ? "" : spelling.substr(0, spelling.size() - sym->name.size() - 2);
+        std::string impl = sym->impl != nullptr ? impl_spelling(*sym->impl) : "";
         std::string detail =
             sym->kind == SymbolKind::Function || sym->kind == SymbolKind::Typedef ? described(type) : "";
         record("top", name, symbol_kind(*sym), target_of(declared_at(*sym)), detail, impl);
@@ -2212,9 +2262,15 @@ private:
         return bound != _module->scope.module_bindings.end();
     }
 
-    /** A value's type as a hover shows it; empty when the frontend does not know it. */
-    static std::string described(const SemType *type) {
-        return type == nullptr || type->kind == SemKind::Unknown ? "" : describe_type(type);
+    /**
+     * How the index spells a type: as cove's messages do, but an instance's spelling gives its generic and each struct,
+     * union or enum in its arguments the module path where another of the program's tags has its key (_tag_keys), as
+     * `struct Box<struct geo::P>`; empty when the frontend does not know the type.
+     */
+    std::string described(const SemType *type) const {
+        auto shared = [this](const Symbol &tag) { return _tag_keys.count(tag_key(tag)) > 1; };
+
+        return type == nullptr || type->kind == SemKind::Unknown ? "" : describe_type(type, shared);
     }
 
     /**
@@ -2254,6 +2310,12 @@ private:
 
     Program &_program;
     std::ostream &_out;
+
+    /**
+     * The key of each of the program's tags (tag_keys); one held twice is shared, and instance spellings give its tags
+     * their module (described).
+     */
+    std::multiset<std::string> _tag_keys;
     const Module *_module = nullptr;
 
     /** How the current module's expressions use each name, by its offset (accesses). */

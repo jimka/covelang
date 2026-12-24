@@ -120,23 +120,25 @@ std::string builtin_text(const SemType *type, Spelling spelling) {
     return std::string(builtin_spelling(type->builtin, spelling)) + width;
 }
 
-/** Describe a return type list as `(int, struct Error)`. */
-std::string describe_results(const SemType *type) {
+std::string describe(const SemType *type, const WithModule &with_module, bool inside);
+
+/** Describe a return type list as `(int, struct Error)`, as describe would (describe_type). */
+std::string describe_results(const SemType *type, const WithModule &with_module, bool inside) {
     std::string out = "(";
 
     for (size_t i = 0; i < type->results.size(); i++) {
-        out += (i > 0 ? ", " : "") + describe_type(type->results[i]);
+        out += (i > 0 ? ", " : "") + describe(type->results[i], with_module, inside);
     }
 
     return out + ")";
 }
 
-/** Describe a function type as `result (params)`. */
-std::string describe_function(const SemType *type) {
-    std::string out = describe_type(type->base) + " (";
+/** Describe a function type as `result (params)`, as describe would (describe_type). */
+std::string describe_function(const SemType *type, const WithModule &with_module, bool inside) {
+    std::string out = describe(type->base, with_module, inside) + " (";
 
     for (size_t i = 0; i < type->params.size(); i++) {
-        out += (i > 0 ? ", " : "") + describe_type(type->params[i]);
+        out += (i > 0 ? ", " : "") + describe(type->params[i], with_module, inside);
     }
 
     if (type->variadic) {
@@ -933,8 +935,34 @@ const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) 
     return is_bit_int(higher) ? bit_int(true, higher->bits) : builtin(row->second);
 }
 
-/** How a type is shown in diagnostics. */
-std::string describe_type(const SemType *type) {
+namespace {
+
+/**
+ * A struct, union or enum as describe_type names it: as messages do, but with `with_module` an instance by its
+ * generic's name and its arguments, and inside an instance's spelling one a module declares with that module's path
+ * where `with_module` takes its symbol, `struct geo::P`.
+ */
+std::string tag_spelling(const TagInfo &tag, const WithModule &with_module, bool inside) {
+    const Symbol *sym = tag.sym;
+    bool instance = !tag.type_args.empty();
+
+    if (!with_module || (!instance && !inside) || sym == nullptr || sym->module == nullptr) {
+        return tag.name;
+    }
+
+    std::string path = with_module(*sym) ? sym->module->name + "::" : "";
+    std::string name = std::string(tag_keyword(tag.kind)) + " " + path + sym->name;
+    std::string args;
+
+    for (const SemType *arg : tag.type_args) {
+        args += (args.empty() ? "" : ", ") + describe(arg, with_module, true);
+    }
+
+    return instance ? name + "<" + args + ">" : name;
+}
+
+/** describe_type, `inside` an instance's spelling or not (tag_spelling). */
+std::string describe(const SemType *type, const WithModule &with_module, bool inside) {
     std::string quals = qualifiers_text(type->quals, Spelling::Cove);
 
     switch (type->kind) {
@@ -949,7 +977,7 @@ std::string describe_type(const SemType *type) {
             quals.pop_back();
         }
 
-        return describe_type(type->base) + " *" + quals;
+        return describe(type->base, with_module, inside) + " *" + quals;
     }
     case SemKind::Array: {
         // An array of arrays shows its lengths in declared order, as `int[2][3]`.
@@ -960,24 +988,30 @@ std::string describe_type(const SemType *type) {
             lengths += "[" + (element->length ? std::to_string(*element->length) : "") + "]";
         }
 
-        return describe_type(element) + lengths;
+        return describe(element, with_module, inside) + lengths;
     }
     case SemKind::Function:
-        return describe_function(type);
+        return describe_function(type, with_module, inside);
     case SemKind::Tag:
-        return quals + type->tag->name;
+        return quals + tag_spelling(*type->tag, with_module, inside);
     case SemKind::Results:
-        return describe_results(type);
+        return describe_results(type, with_module, inside);
     case SemKind::Param:
         return quals + type->param->name.name;
     case SemKind::Vector:
-        return quals + describe_type(type->base) + "<" + std::to_string(type->lanes) + ">";
+        return quals + describe(type->base, with_module, inside) + "<" + std::to_string(type->lanes) + ">";
     case SemKind::Matrix:
-        return quals + describe_type(type->base->base) + "<" + std::to_string(type->lanes) +
+        return quals + describe(type->base->base, with_module, inside) + "<" + std::to_string(type->lanes) +
                "," + std::to_string(type->base->lanes) + ">";
     }
 
     return "<unknown>";
+}
+
+}
+
+std::string describe_type(const SemType *type, const WithModule &with_module) {
+    return describe(type, with_module, false);
 }
 
 /** True for `void`. */

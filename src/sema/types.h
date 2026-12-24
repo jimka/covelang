@@ -287,11 +287,16 @@ private:
  */
 const std::string &c_prelude();
 
+/** Which structs, unions and enums an instance's spelling gives their module path, by their symbol (describe_type). */
+using WithModule = std::function<bool(const Symbol &)>;
+
 /**
  * How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, an unknown type's
- * spelling, `_Float16`, or `<unknown>`.
+ * spelling, `_Float16`, or `<unknown>`; with `with_module`, as the editor index shows it: an instance's generic and
+ * each struct, union or enum in its arguments that a module declares and `with_module` takes get that module's path,
+ * `struct Box<struct geo::P>`, `struct geo::Wrap<int>`.
  */
-std::string describe_type(const SemType *type);
+std::string describe_type(const SemType *type, const WithModule &with_module = {});
 
 /** `text` without its leading `struct `, `union ` or `enum `. */
 std::string without_keyword(const std::string &text);
