@@ -86,6 +86,8 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::bitset",
     "std::bitset::popcount::portable",
     "std::deque",
+    "std::fmt",
+    "std::fmt::pow10",
     "std::fs",
     "std::heap",
     "std::libc::assert",

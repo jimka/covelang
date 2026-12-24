@@ -156,6 +156,19 @@ static inline void write_digits(char *end, uint64_t v) {
  * A `clz`, a multiply, a table compare, then per four digits a divide by 10,000 (a multiply and a shift), a multiply
  * and a shift that split them into two pairs, and two 2-byte copies; then at most one pair and the last one or two
  * digits; no allocation, locale or check.
+ *
+ * Example:
+ * ```cove
+ * import std::types { UINT64_MAX };
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * char text[fmt::BUFFER_SIZE];
+ * Str digits = { text, fmt::format_uint(text, UINT64_MAX) };    // the largest, past INT64_MAX
+ *
+ * assert(digits == "18446744073709551615");
+ * ```
  */
 size_t format_uint(char *out, uint64_t value) {
     int n = count_digits(value);
@@ -177,6 +190,19 @@ size_t format_uint(char *out, uint64_t value) {
  *
  * Cost:
  * `format_uint`'s work plus a sign test and a store.
+ *
+ * Example:
+ * ```cove
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * char text[fmt::BUFFER_SIZE];
+ * Str digits = { text, fmt::format_int(text, -40) };
+ *
+ * assert(digits == "-40");
+ * assert(text[digits.len] == '\0');    // the array goes to a C function as it is
+ * ```
  */
 size_t format_int(char *out, int64_t value) {
     if (value < 0) {
@@ -780,6 +806,23 @@ static inline size_t write_shortest(char *out, uint64_t bin_sig, int raw_exp, bo
  * The bit split; for a normal value, two 64×64→128-bit multiplies against a 10,672-byte table of powers of ten, one
  * more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17 bytes; a subnormal
  * adds a multiply by 10 per digit it lacks.
+ *
+ * Example:
+ * ```cove
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * double third = 1.0 / 3;
+ * char text[fmt::BUFFER_SIZE];
+ * Str digits = { text, fmt::format_double(text, third) };
+ *
+ * double back, fmt::Error e = fmt::parse_double(digits);
+ * assert(!e.failed() && back == third);    // no digit missing
+ *
+ * digits.len = fmt::format_double(text, 0.1);
+ * assert(digits == "0.1");    // and none too many
+ * ```
  */
 size_t format_double(char *out, double value) {
     uint64_t bits;
@@ -801,6 +844,21 @@ size_t format_double(char *out, double value) {
  *
  * Cost:
  * As `format_double`, with one 64×64→128-bit multiply against the table and a 64-bit one by 10.
+ *
+ * Example:
+ * ```cove
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * float step = 0.1f;
+ * char text[fmt::BUFFER_SIZE];
+ * Str digits = { text, fmt::format_float(text, step) };
+ * assert(digits == "0.1");
+ *
+ * digits.len = fmt::format_double(text, step);    // tells the float's value from every other double
+ * assert(digits == "0.10000000149011612");
+ * ```
  */
 size_t format_float(char *out, float value) {
     uint32_t bits;
@@ -822,6 +880,21 @@ size_t format_float(char *out, float value) {
  *
  * Cost:
  * `format_int` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+ *
+ * Example:
+ * ```cove
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::string { String };
+ *
+ * String reading, fmt::Error e = String::from("outside: ");
+ * defer reading.free();
+ * fmt::Error e2 = fmt::append_int(&reading, -12);
+ * fmt::Error e3 = reading.append(" degrees");
+ *
+ * assert(!e.failed() && !e2.failed() && !e3.failed());
+ * assert(reading == "outside: -12 degrees");
+ * ```
  */
 inline Error append_int(String *s, int64_t value) {
     char text[BUFFER_SIZE];
@@ -842,6 +915,22 @@ inline Error append_int(String *s, int64_t value) {
  *
  * Cost:
  * `format_uint` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint64_t };
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::string { String };
+ *
+ * uint64_t top_bit = (uint64_t)1 << 63;    // negative as an int64_t
+ * String flags, fmt::Error e = String::from("flags=");
+ * defer flags.free();
+ * fmt::Error e2 = fmt::append_uint(&flags, top_bit);
+ *
+ * assert(!e.failed() && !e2.failed());
+ * assert(flags == "flags=9223372036854775808");
+ * ```
  */
 inline Error append_uint(String *s, uint64_t value) {
     char text[BUFFER_SIZE];
@@ -862,6 +951,25 @@ inline Error append_uint(String *s, uint64_t value) {
  *
  * Cost:
  * `format_double` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+ *
+ * Example:
+ * ```cove
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::string { String };
+ *
+ * double prices[] = { 9.95, 12, 0.5 };
+ * String row = {};    // a line of a CSV file
+ * defer row.free();
+ *
+ * for (int i = 0; i < 3; i++) {
+ *     fmt::Error e = i > 0 ? row.append(",") : (fmt::Error){};
+ *     fmt::Error e2 = fmt::append_double(&row, prices[i]);
+ *     assert(!e.failed() && !e2.failed());
+ * }
+ *
+ * assert(row == "9.95,12,0.5");
+ * ```
  */
 inline Error append_double(String *s, double value) {
     char text[BUFFER_SIZE];
@@ -882,6 +990,21 @@ inline Error append_double(String *s, double value) {
  *
  * Cost:
  * `format_float` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+ *
+ * Example:
+ * ```cove
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::string { String };
+ *
+ * float gain = 0.7f;
+ * String setting, fmt::Error e = String::from("gain=");
+ * defer setting.free();
+ * fmt::Error e2 = fmt::append_float(&setting, gain);
+ *
+ * assert(!e.failed() && !e2.failed());
+ * assert(setting == "gain=0.7");    // append_double would write 0.699999988079071
+ * ```
  */
 inline Error append_float(String *s, float value) {
     char text[BUFFER_SIZE];
@@ -1103,6 +1226,25 @@ impl Builder {
      * Cost:
      * With room for `BUFFER_SIZE` bytes, `format_int` straight into the builder's room and an add; near the end of the
      * room, `format_int` into a buffer on the stack and `Builder::append`.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * int moves[] = { 3, -1, 4 };
+     * Builder list = {};
+     * defer list.free();
+     *
+     * for (int i = 0; i < 3; i++) {
+     *     list.append(i > 0 ? " " : "");
+     *     list.append_int(moves[i]);    // no result to test at each step
+     * }
+     *
+     * assert(!list.error().failed());
+     * assert(list.as_str() == "3 -1 4");
+     * ```
      */
     inline void append_int(int64_t value) {
         if (self.capacity() - self.len() < BUFFER_SIZE) {
@@ -1129,6 +1271,25 @@ impl Builder {
      * Cost:
      * With room for `BUFFER_SIZE` bytes, `format_uint` straight into the builder's room and an add; near the end of the
      * room, `format_uint` into a buffer on the stack and `Builder::append`.
+     *
+     * Example:
+     * ```cove
+     * import std::types { uint64_t };
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::mem;
+     * import std::string { Builder };
+     *
+     * uint64_t id = 10000000000000000000u;    // past INT64_MAX
+     * char local[24];
+     * Builder key = Builder::over_slice(local, &mem::failing);    // a fixed buffer: "id:", 20 digits and a terminator
+     * defer key.free();
+     * key.append("id:");
+     * key.append_uint(id);
+     *
+     * assert(!key.error().failed());
+     * assert(key.as_str() == "id:10000000000000000000");
+     * ```
      */
     inline void append_uint(uint64_t value) {
         if (self.capacity() - self.len() < BUFFER_SIZE) {
@@ -1155,6 +1316,24 @@ impl Builder {
      * Cost:
      * With room for `BUFFER_SIZE` bytes, `format_double` straight into the builder's room and an add; near the end of
      * the room, `format_double` into a buffer on the stack and `Builder::append`.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * Builder json = {};
+     * defer json.free();
+     * json.append("{\"lat\":");
+     * json.append_double(59.3293);
+     * json.append(",\"lon\":");
+     * json.append_double(18.0686);
+     * json.append("}");
+     *
+     * assert(!json.error().failed());
+     * assert(json.as_str() == "{\"lat\":59.3293,\"lon\":18.0686}");
+     * ```
      */
     inline void append_double(double value) {
         if (self.capacity() - self.len() < BUFFER_SIZE) {
@@ -1181,6 +1360,26 @@ impl Builder {
      * Cost:
      * With room for `BUFFER_SIZE` bytes, `format_float` straight into the builder's room and an add; near the end of
      * the room, `format_float` into a buffer on the stack and `Builder::append`.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { Builder };
+     *
+     * float corner[] = { 0.1f, -2.6f, 1 };    // a vertex of a 3D model
+     * Builder line = {};
+     * defer line.free();
+     * line.append("v");
+     *
+     * for (int i = 0; i < 3; i++) {
+     *     line.append(" ");
+     *     line.append_float(corner[i]);
+     * }
+     *
+     * assert(!line.error().failed());
+     * assert(line.as_str() == "v 0.1 -2.6 1");
+     * ```
      */
     inline void append_float(float value) {
         if (self.capacity() - self.len() < BUFFER_SIZE) {
@@ -1212,6 +1411,22 @@ impl Builder {
      * A scan of the format, copying literal runs into the builder while it scans; per conversion it reads itself, a
      * `va_arg` and an append; at any other conversion, `vsnprintf` for the rest of the format, twice when the text does
      * not fit the room.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { Builder, Str };
+     *
+     * Str file = "main.cove";
+     * Builder message = {};
+     * defer message.free();
+     * message.printf("%.*s:%d: ", (int)file.len, file.data, 12);    // a Str goes as its length and its bytes
+     * message.printf("%d%% done, %6.2f s", 40, 1.5);
+     *
+     * assert(!message.error().failed());
+     * assert(message.as_str() == "main.cove:12: 40% done,   1.50 s");
+     * ```
      */
     [[gnu::format(printf, 2, 3)]] void printf(const char *format, ...args) {
         // The indexes in gnu::format count the hidden self as parameter 1. Every va_arg stays in this function: after
@@ -1287,6 +1502,30 @@ impl Writer {
      *
      * Cost:
      * `format_int` into a buffer on the stack, then one write: an indirect call.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { Builder, Str, Writer };
+     *
+     * // A line of a report, to whatever sink the caller has: a file's writer as well as a builder's.
+     * void write_balance(Writer out, Str account, int cents) {
+     *     out.write(account);
+     *     out.write(": ");
+     *     out.write_int(cents);
+     *     out.write_byte('\n');
+     * }
+     *
+     * int main() {
+     *     Builder report = {};
+     *     defer report.free();
+     *     write_balance(report.writer(), "food", -1250);
+     *
+     *     assert(!report.error().failed());
+     *     assert(report.as_str() == "food: -1250\n");
+     * }
+     * ```
      */
     [[discardable]] inline Error write_int(int64_t value) const {
         char text[BUFFER_SIZE];
@@ -1305,6 +1544,25 @@ impl Writer {
      *
      * Cost:
      * `format_uint` into a buffer on the stack, then one write: an indirect call.
+     *
+     * Example:
+     * ```cove
+     * import std::types { uint64_t };
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { Builder, Writer };
+     *
+     * uint64_t checksum = 14695981039346656037u;    // past INT64_MAX
+     * Builder page = {};
+     * defer page.free();
+     * Writer out = page.writer();
+     * out.write("ETag: \"");
+     * out.write_uint(checksum);
+     * fmt::Error e = out.write("\"\r\n");    // the first failure of the three
+     *
+     * assert(!e.failed());
+     * assert(page.as_str() == "ETag: \"14695981039346656037\"\r\n");
+     * ```
      */
     [[discardable]] inline Error write_uint(uint64_t value) const {
         char text[BUFFER_SIZE];
@@ -1323,6 +1581,24 @@ impl Writer {
      *
      * Cost:
      * `format_double` into a buffer on the stack, then one write: an indirect call.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { Builder, Writer };
+     *
+     * Builder page = {};
+     * defer page.free();
+     * Writer out = page.writer();
+     * out.write("load ");
+     * out.write_double(0.75);
+     * out.write(", distance ");
+     * out.write_double(4.2e19);    // 10^16 and more are written with an exponent
+     *
+     * assert(!page.error().failed());
+     * assert(page.as_str() == "load 0.75, distance 4.2e+19");
+     * ```
      */
     [[discardable]] inline Error write_double(double value) const {
         char text[BUFFER_SIZE];
@@ -1341,6 +1617,24 @@ impl Writer {
      *
      * Cost:
      * `format_float` into a buffer on the stack, then one write: an indirect call.
+     *
+     * Example:
+     * ```cove
+     * import std::fmt;
+     * import std::libc::assert;
+     * import std::string { Builder, Writer };
+     *
+     * float opacity = 0.3f;
+     * Builder svg = {};
+     * defer svg.free();
+     * Writer out = svg.writer();
+     * out.write("<rect opacity=\"");
+     * out.write_float(opacity);    // write_double would write 0.30000001192092896
+     * out.write("\"/>");
+     *
+     * assert(!svg.error().failed());
+     * assert(svg.as_str() == "<rect opacity=\"0.3\"/>");
+     * ```
      */
     [[discardable]] inline Error write_float(float value) const {
         char text[BUFFER_SIZE];
@@ -1529,6 +1823,20 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  * and three multiplies), then per digit a test, a multiply and an add, and one compare with the limit at the end; in
  * other bases and longer texts, per digit a digit test and a 64×64→128-bit multiply-add; no allocation or locale; a
  * compare of the base, and the base `assert` in builds with asserts.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint64_t };
+ * import std::error;
+ * import std::fmt;
+ * import std::libc::assert;
+ *
+ * uint64_t color, fmt::Error e = fmt::parse_uint("ff8800", 16);
+ * assert(!e.failed() && color == 0xff8800);
+ *
+ * _, e = fmt::parse_uint("-1");    // no sign is taken, where C's strtoul wraps around
+ * assert(e.is(error::INVALID_NUMBER, error::STD));
+ * ```
  */
 (uint64_t, Error) parse_uint(Str text, int base = 10) {
     assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
@@ -1549,6 +1857,23 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  *
  * Cost:
  * `parse_uint`'s work plus a sign test.
+ *
+ * Example:
+ * ```cove
+ * import std::types { int64_t };
+ * import std::error;
+ * import std::fmt;
+ * import std::libc::assert;
+ *
+ * int64_t offset, fmt::Error e = fmt::parse_int("-90");
+ * assert(!e.failed() && offset == -90);
+ *
+ * _, e = fmt::parse_int("90px");    // all of the text must be the number
+ * assert(e.is(error::INVALID_NUMBER, error::STD));
+ *
+ * _, e = fmt::parse_int("9223372036854775808");    // one more than INT64_MAX
+ * assert(e.is(error::OUT_OF_RANGE, error::STD));
+ * ```
  */
 (int64_t, Error) parse_int(Str text, int base = 10) {
     assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
@@ -2217,6 +2542,21 @@ static (uint64_t, Error) parse_bits(Str text, const _FloatFormat *f) {
  * differ, the exact path: about 700 bytes of stack and big-integer arithmetic over the digits down to the halfway
  * point's last, at most 768, about 0.5 µs for 781-digit texts near a halfway point, where glibc's `strtod` took 1.0 µs
  * (measured 2026-12-05).
+ *
+ * Example:
+ * ```cove
+ * import std::error;
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::libc::math { isinf };
+ *
+ * double mass, fmt::Error e = fmt::parse_double("5.97e24");
+ * assert(!e.failed() && mass == 5.97e24);
+ *
+ * double huge, fmt::Error e2 = fmt::parse_double("1e999");
+ * assert(e2.is(error::OUT_OF_RANGE, error::STD));
+ * assert(isinf(huge));    // still usable, by a program that takes infinity for too large
+ * ```
  */
 (double, Error) parse_double(Str text) {
     uint64_t bits, Error e = parse_bits(text, &DOUBLE_FORMAT);
@@ -2238,6 +2578,22 @@ static (uint64_t, Error) parse_bits(Str text, const _FloatFormat *f) {
  *
  * Cost:
  * As `parse_double`, with at most 113 digits on the exact path.
+ *
+ * Example:
+ * ```cove
+ * import std::fmt;
+ * import std::libc::assert;
+ * import std::string { Str };
+ *
+ * // Just below the middle of two floats, and so close that the nearest double is that middle.
+ * Str text = "1.00000017881393432617187499";
+ * float weight, fmt::Error e = fmt::parse_float(text);
+ * double wide, fmt::Error e2 = fmt::parse_double(text);
+ * assert(!e.failed() && !e2.failed());
+ *
+ * assert(weight == 1.0000001f);
+ * assert((float)wide == 1.0000002f);    // rounded twice, to the wrong neighbour
+ * ```
  */
 (float, Error) parse_float(Str text) {
     uint64_t bits, Error e = parse_bits(text, &FLOAT_FORMAT);
