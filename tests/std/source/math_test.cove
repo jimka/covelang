@@ -503,7 +503,8 @@ static double determinant_by_minors(Mat4d m) {
     Mat4f r = Mat4f::rotation(axis, 0.7f) * Mat4f::translation(t);
     Mat4f a = Mat4f::translation(t) * Mat4f::scaling((Vec3f){ 2, 3, 4 });
 
-    test::check(close_m4f(r.inverse_rigid(), r.inverse(), 1e-6f));
+    // 4 ulp of the translation column's elements, up to 6 in size; the sine's last bits move the two inverses apart.
+    test::check(close_m4f(r.inverse_rigid(), r.inverse(), 2e-6f));
     test::check(close_m4f(r.inverse_affine(), r.inverse(), 1e-6f));
     test::check(close_m4f(a.inverse_affine(), a.inverse(), 1e-6f));
 }
