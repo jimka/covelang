@@ -41,6 +41,19 @@ enum Kind
 The kind of a file, as [`metadata`](#metadata) and a [`Dir`](#Dir) entry report it. The values are `dirent.h`'s `DT_` constants, so an
 entry's kind is `readdir`'s as it is.
 
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Metadata info, fs::Error e = fs::metadata("/dev/null");
+assert(!e.failed());
+
+fs::Kind kind = info.kind;
+assert(kind == fs::CHAR_DEVICE && kind != fs::REGULAR);
+```
+
 Values:
 
 - [`FIFO`](#FIFO) = 1: a named pipe
@@ -51,7 +64,7 @@ Values:
 - [`SYMLINK`](#SYMLINK) = 10: a symbolic link
 - [`SOCKET`](#SOCKET) = 12: a socket
 
-[lib/std/fs.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L73)
+[lib/std/fs.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L85)
 
 ## <a id="FIFO"></a>`FIFO`
 
@@ -61,7 +74,7 @@ FIFO = DT_FIFO
 
 a named pipe
 
-[lib/std/fs.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L74)
+[lib/std/fs.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L86)
 
 ## <a id="CHAR_DEVICE"></a>`CHAR_DEVICE`
 
@@ -71,7 +84,7 @@ CHAR_DEVICE = DT_CHR
 
 a character device, such as a terminal
 
-[lib/std/fs.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L75)
+[lib/std/fs.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L87)
 
 ## <a id="DIRECTORY"></a>`DIRECTORY`
 
@@ -81,7 +94,7 @@ DIRECTORY = DT_DIR
 
 a directory
 
-[lib/std/fs.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L76)
+[lib/std/fs.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L88)
 
 ## <a id="BLOCK_DEVICE"></a>`BLOCK_DEVICE`
 
@@ -91,7 +104,7 @@ BLOCK_DEVICE = DT_BLK
 
 a block device, such as a disk
 
-[lib/std/fs.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L77)
+[lib/std/fs.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L89)
 
 ## <a id="REGULAR"></a>`REGULAR`
 
@@ -101,7 +114,7 @@ REGULAR = DT_REG
 
 a regular file
 
-[lib/std/fs.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L78)
+[lib/std/fs.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L90)
 
 ## <a id="SYMLINK"></a>`SYMLINK`
 
@@ -111,7 +124,7 @@ SYMLINK = DT_LNK
 
 a symbolic link
 
-[lib/std/fs.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L79)
+[lib/std/fs.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L91)
 
 ## <a id="SOCKET"></a>`SOCKET`
 
@@ -121,7 +134,7 @@ SOCKET = DT_SOCK
 
 a socket
 
-[lib/std/fs.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L80)
+[lib/std/fs.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L92)
 
 ## <a id="Metadata"></a>`Metadata`
 
@@ -132,6 +145,24 @@ struct Metadata
 A file's metadata, as [`metadata`](#metadata) reads it. The zero value, `{}`, is what a failed call gives. The device and the
 inode together name one file, whatever path reaches it.
 
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Error e = fs::write_file("notes.txt", "Buy milk\n");
+assert(!e.failed());
+
+fs::Metadata info, fs::Error found = fs::metadata("notes.txt");
+assert(!found.failed());
+assert(info.kind == fs::REGULAR);
+assert(info.size == 9);
+
+e = fs::remove("notes.txt");
+assert(!e.failed());
+```
+
 Fields:
 
 - [`uint64_t size`](#Metadata.size): the size in bytes
@@ -141,7 +172,7 @@ Fields:
 
 Impls: [`impl Metadata`](#impl-Metadata).
 
-[lib/std/fs.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L87)
+[lib/std/fs.cove:116](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L116)
 
 ### <a id="Metadata.size"></a>`Metadata.size`
 
@@ -151,7 +182,7 @@ uint64_t size
 
 the size in bytes
 
-[lib/std/fs.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L88)
+[lib/std/fs.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L117)
 
 ### <a id="Metadata.device"></a>`Metadata.device`
 
@@ -161,7 +192,7 @@ uint64_t device
 
 the device that holds the file
 
-[lib/std/fs.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L89)
+[lib/std/fs.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L118)
 
 ### <a id="Metadata.inode"></a>`Metadata.inode`
 
@@ -171,7 +202,7 @@ uint64_t inode
 
 the file's number on its device
 
-[lib/std/fs.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L90)
+[lib/std/fs.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L119)
 
 ### <a id="Metadata.kind"></a>`Metadata.kind`
 
@@ -181,11 +212,11 @@ Kind kind
 
 the file's kind
 
-[lib/std/fs.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L91)
+[lib/std/fs.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L120)
 
 ## <a id="impl-Metadata"></a>`impl Metadata`
 
-[lib/std/fs.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L94)
+[lib/std/fs.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L123)
 
 ### <a id="Metadata.is_same_file"></a>`Metadata::is_same_file`
 
@@ -207,7 +238,28 @@ Returns:
 Cost:  
 Two compares.
 
-[lib/std/fs.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L108)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+import std::posix::unistd;
+
+fs::Error made = fs::write_file("june.log", "started\n");
+int linked = unistd::symlink("june.log", "current.log");
+assert(!made.failed() && linked == 0);
+
+fs::Metadata june, fs::Error e = fs::metadata("june.log");
+fs::Metadata current, fs::Error e2 = fs::metadata("current.log");    // follows the link
+assert(!e.failed() && !e2.failed());
+assert(june.is_same_file(&current));
+
+fs::Error unlinked = fs::remove("current.log");
+fs::Error removed = fs::remove("june.log");
+assert(!unlinked.failed() && !removed.failed());
+```
+
+[lib/std/fs.cove:157](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L157)
 
 ## <a id="metadata"></a>`metadata`
 
@@ -231,7 +283,22 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `fstatat` system call, whose cost the
 kernel decides.
 
-[lib/std/fs.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L160)
+Example:
+
+```cove
+import std::error;
+import std::fs;
+import std::libc::assert;
+import std::libc::errno;
+
+fs::Metadata here, fs::Error e = fs::metadata(".");
+assert(!e.failed() && here.kind == fs::DIRECTORY);
+
+_, fs::Error missing = fs::metadata("no-such-file");    // how to ask whether a path exists
+assert(missing.is(ENOENT, error::ERRNO));
+```
+
+[lib/std/fs.cove:223](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L223)
 
 ## <a id="Entry"></a>`Entry`
 
@@ -241,12 +308,35 @@ struct Entry
 
 One entry of a directory, as [`Dir::next`](#Dir.next) writes it.
 
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Error made = fs::create_dir_all("album/june");
+assert(!made.failed());
+
+fs::Dir walk, fs::Error e = fs::open_dir("album");
+assert(!e.failed());
+fs::Entry entry = {};
+
+while (walk.next(&entry)) {
+    assert(entry.name == "june");    // not album/june; copy the name to keep it
+    assert(entry.kind == fs::DIRECTORY);
+}
+
+e = walk.close();
+fs::Error removed = fs::remove_all("album");
+assert(!e.failed() && !removed.failed());
+```
+
 Fields:
 
 - [`Str name`](#Entry.name): the entry's name, valid until the walk's next step or `close`; a null byte follows it
 - [`Kind kind`](#Entry.kind): its kind; a symbolic link is [`SYMLINK`](#SYMLINK), not followed
 
-[lib/std/fs.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L172)
+[lib/std/fs.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L259)
 
 ### <a id="Entry.name"></a>`Entry.name`
 
@@ -256,7 +346,7 @@ Str name
 
 the entry's name, valid until the walk's next step or `close`; a null byte follows it
 
-[lib/std/fs.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L173)
+[lib/std/fs.cove:260](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L260)
 
 ### <a id="Entry.kind"></a>`Entry.kind`
 
@@ -266,7 +356,7 @@ Kind kind
 
 its kind; a symbolic link is [`SYMLINK`](#SYMLINK), not followed
 
-[lib/std/fs.cove:174](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L174)
+[lib/std/fs.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L261)
 
 ## <a id="Dir"></a>`Dir`
 
@@ -278,13 +368,34 @@ A walk over one directory's entries, from [`open_dir`](#open_dir), in the order 
 It is its own walk: [`next`](#Dir.next) writes each entry. A failure ends the walk and stays until [`close`](#Dir.close), which returns it, so
 one check after the loop covers the whole walk. Its owner calls [`close`](#Dir.close) once.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::fs;
+import std::libc::assert;
+
+size_t directories = 0;
+fs::Dir walk, fs::Error e = fs::open_dir("/");
+assert(!e.failed());
+fs::Entry entry = {};
+
+while (walk.next(&entry)) {
+    directories += entry.kind == fs::DIRECTORY ? 1 : 0;
+}
+
+e = walk.close();    // reports a failure of the walk too
+assert(!e.failed());
+assert(directories > 0);
+```
+
 Impls: [`impl Dir`](#impl-Dir).
 
-[lib/std/fs.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L182)
+[lib/std/fs.cove:289](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L289)
 
 ## <a id="impl-Dir"></a>`impl Dir`
 
-[lib/std/fs.cove:187](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L187)
+[lib/std/fs.cove:294](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L294)
 
 ### <a id="Dir.next"></a>`Dir::next`
 
@@ -308,7 +419,33 @@ Cost:
 One `readdir` per entry, which reads many entries per `getdents64` system call, and one `fstatat` more for an
 entry whose kind `readdir` leaves unknown; the C library and the kernel decide their cost.
 
-[lib/std/fs.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L203)
+Example:
+
+```cove
+import std::types { size_t };
+import std::fs;
+import std::libc::assert;
+
+fs::Error made = fs::create_dir_all("queue/one");
+fs::Error made_too = fs::create_dir("queue/two");
+assert(!made.failed() && !made_too.failed());
+
+fs::Dir walk, fs::Error e = fs::open_dir("queue");
+assert(!e.failed());
+fs::Entry entry = {};
+size_t count = 0;
+
+while (walk.next(&entry)) {    // one and two, in either order; never . or ..
+    count++;
+}
+
+assert(count == 2);
+e = walk.close();
+fs::Error removed = fs::remove_all("queue");
+assert(!e.failed() && !removed.failed());
+```
+
+[lib/std/fs.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L335)
 
 ### <a id="Dir.close"></a>`Dir::close`
 
@@ -325,7 +462,27 @@ Returns:
 Cost:  
 C's `closedir`, whose cost the C library and the kernel decide.
 
-[lib/std/fs.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L252)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Dir walk, fs::Error e = fs::open_dir("/dev");
+assert(!e.failed());
+fs::Entry entry = {};
+bool has_null = false;
+
+while (!has_null && walk.next(&entry)) {
+    has_null = entry.name == "null";
+}
+
+e = walk.close();    // needed after an early stop too, and the walk's one check for failure
+assert(!e.failed());
+assert(has_null);
+```
+
+[lib/std/fs.cove:403](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L403)
 
 ## <a id="open_dir"></a>`open_dir`
 
@@ -349,7 +506,24 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `opendir`, whose cost the C library and
 the kernel decide.
 
-[lib/std/fs.cove:278](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L278)
+Example:
+
+```cove
+import std::error;
+import std::fs;
+import std::libc::assert;
+import std::libc::errno;
+
+fs::Dir root, fs::Error e = fs::open_dir("/");
+assert(!e.failed());
+e = root.close();
+assert(!e.failed());
+
+_, fs::Error not_dir = fs::open_dir("/dev/null");
+assert(not_dir.is(ENOTDIR, error::ERRNO));
+```
+
+[lib/std/fs.cove:445](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L445)
 
 ## <a id="open"></a>`open`
 
@@ -374,7 +548,29 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `open` system call, whose cost the
 kernel decides.
 
-[lib/std/fs.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L307)
+Example:
+
+```cove
+import std::fs;
+import std::io;
+import std::libc::assert;
+
+for (int day = 1; day <= 2; day++) {
+    io::Fd log, fs::Error e = fs::open("visits.log", io::APPEND);    // makes the file the first time
+    assert(!e.failed());
+
+    fs::Error written = log.write_bytes("visit\n", 6);
+    fs::Error closed = log.close();
+    assert(!written.failed() && !closed.failed());
+}
+
+fs::Metadata info, fs::Error e = fs::metadata("visits.log");
+fs::Error removed = fs::remove("visits.log");
+assert(!e.failed() && !removed.failed());
+assert(info.size == 12);
+```
+
+[lib/std/fs.cove:495](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L495)
 
 ## <a id="read_file"></a>`read_file`
 
@@ -400,7 +596,25 @@ Cost:
 What [`open`](#open) costs, one `fstat`, two `read` system calls and one `close` for a regular file, with one exact
 allocation past 22 bytes; the kernel decides the system calls' cost.
 
-[lib/std/fs.cove:403](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L403)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Error e = fs::write_file("motd.txt", "Welcome aboard\n");
+assert(!e.failed());
+
+fs::String text, fs::Error read = fs::read_file("motd.txt");
+defer text.free();
+assert(!read.failed());
+assert(text == "Welcome aboard\n");
+
+e = fs::remove("motd.txt");
+assert(!e.failed());
+```
+
+[lib/std/fs.cove:608](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L608)
 
 ## <a id="write_file"></a>`write_file`
 
@@ -422,7 +636,26 @@ Returns:
 Cost:  
 What [`open`](#open) costs, one `write` system call per short write and one `close`, whose cost the kernel decides.
 
-[lib/std/fs.cove:434](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L434)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Error e = fs::write_file("count.txt", "one hundred");
+assert(!e.failed());
+e = fs::write_file("count.txt", "two");    // replaces everything the file held
+assert(!e.failed());
+
+fs::Metadata info, fs::Error found = fs::metadata("count.txt");
+assert(!found.failed());
+assert(info.size == 3);
+
+e = fs::remove("count.txt");
+assert(!e.failed());
+```
+
+[lib/std/fs.cove:657](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L657)
 
 ## <a id="create_dir"></a>`create_dir`
 
@@ -444,7 +677,25 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `mkdir` system call, whose cost the
 kernel decides.
 
-[lib/std/fs.cove:460](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L460)
+Example:
+
+```cove
+import std::error;
+import std::fs;
+import std::libc::assert;
+import std::libc::errno;
+
+fs::Error e = fs::create_dir("cache");
+assert(!e.failed());
+
+fs::Error again = fs::create_dir("cache");
+assert(again.is(EEXIST, error::ERRNO));
+
+e = fs::remove("cache");
+assert(!e.failed());
+```
+
+[lib/std/fs.cove:700](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L700)
 
 ## <a id="create_dir_all"></a>`create_dir_all`
 
@@ -469,7 +720,22 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path` and the walk; then one `mkdir` system call when the parent exists, and two
 per missing part more; one `fstatat` for a part that exists. The kernel decides their cost.
 
-[lib/std/fs.cove:547](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L547)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Error e = fs::create_dir_all("site/images/icons");    // makes site and images too
+assert(!e.failed());
+e = fs::create_dir_all("site/images");    // already there, which is no failure
+assert(!e.failed());
+
+e = fs::remove_all("site");
+assert(!e.failed());
+```
+
+[lib/std/fs.cove:801](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L801)
 
 ## <a id="remove_all"></a>`remove_all`
 
@@ -500,7 +766,28 @@ O(n) in `path`'s bytes, for `to_c_path`; one `fstatat`; then per directory an `o
 `fdopendir` with its `fstat` and two `fcntl` calls, its `readdir`s, `closedir` and an `unlinkat`, and per other
 entry one `unlinkat`. The C library and the kernel decide their cost.
 
-[lib/std/fs.cove:665](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L665)
+Example:
+
+```cove
+import std::error;
+import std::fs;
+import std::libc::assert;
+import std::libc::errno;
+
+fs::Error made = fs::create_dir_all("build/objects");
+fs::Error written = fs::write_file("build/objects/main.o", "");
+assert(!made.failed() && !written.failed());
+
+fs::Error e = fs::remove_all("build");    // the whole tree
+assert(!e.failed());
+_, fs::Error gone = fs::metadata("build");
+assert(gone.is(ENOENT, error::ERRNO));
+
+e = fs::remove_all("build");    // nothing to remove is no failure
+assert(!e.failed());
+```
+
+[lib/std/fs.cove:939](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L939)
 
 ## <a id="current_dir"></a>`current_dir`
 
@@ -522,7 +809,22 @@ Returns:
 Cost:  
 One `getcwd` system call, whose cost the kernel decides, then a `strlen`, and one exact allocation past 22 bytes.
 
-[lib/std/fs.cove:715](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L715)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Error e = fs::set_current_dir("/dev/..");
+assert(!e.failed());
+
+fs::String here, fs::Error found = fs::current_dir();
+defer here.free();
+assert(!found.failed());
+assert(here == "/");    // resolved by the system
+```
+
+[lib/std/fs.cove:1003](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1003)
 
 ## <a id="set_current_dir"></a>`set_current_dir`
 
@@ -544,7 +846,21 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `chdir` system call, whose cost the
 kernel decides.
 
-[lib/std/fs.cove:738](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L738)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Error e = fs::set_current_dir("/dev");
+assert(!e.failed());
+
+fs::Metadata info, fs::Error found = fs::metadata("null");    // relative paths now start in /dev
+assert(!found.failed());
+assert(info.kind == fs::CHAR_DEVICE);
+```
+
+[lib/std/fs.cove:1039](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1039)
 
 ## <a id="absolute"></a>`absolute`
 
@@ -572,7 +888,22 @@ For a relative `path`, one `getcwd` system call, whose cost the kernel decides, 
 relative `path` the current directory's length and 1 for a `/`, counted when `path` is not empty and the directory
 is not `"/"`.
 
-[lib/std/fs.cove:804](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L804)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Error moved = fs::set_current_dir("/");
+assert(!moved.failed());
+
+fs::String path, fs::Error e = fs::absolute("srv/./www/../logs");    // none of these need to exist
+defer path.free();
+assert(!e.failed());
+assert(path == "/srv/logs");
+```
+
+[lib/std/fs.cove:1119](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1119)
 
 ## <a id="canonical"></a>`canonical`
 
@@ -601,7 +932,30 @@ cost the C library and the kernel decide; then one allocation when the most the 
 bytes: the resolved part's length, the missing rest's length and 1 for a `/`, counted when the rest is not empty
 and the resolved part is not `"/"`.
 
-[lib/std/fs.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L838)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+import std::posix::unistd;
+
+fs::Error made = fs::create_dir("v2");
+int linked = unistd::symlink("v2", "latest");
+assert(!made.failed() && linked == 0);
+
+fs::String direct, fs::Error e = fs::canonical("v2/app.conf");    // app.conf need not exist
+defer direct.free();
+fs::String by_link, fs::Error e2 = fs::canonical("latest/app.conf");
+defer by_link.free();
+assert(!e.failed() && !e2.failed());
+assert(by_link == direct);
+
+fs::Error unlinked = fs::remove("latest");
+fs::Error removed = fs::remove("v2");
+assert(!unlinked.failed() && !removed.failed());
+```
+
+[lib/std/fs.cove:1175](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1175)
 
 ## <a id="read_link"></a>`read_link`
 
@@ -627,7 +981,26 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`; one `readlink` system call, whose cost the kernel decides; then one exact
 allocation past 22 bytes.
 
-[lib/std/fs.cove:891](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L891)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+import std::posix::unistd;
+
+int linked = unistd::symlink("releases/v2", "latest");
+assert(linked == 0);
+
+fs::String target, fs::Error e = fs::read_link("latest");
+defer target.free();
+assert(!e.failed());
+assert(target == "releases/v2");    // the link's own text, whether or not it leads anywhere
+
+e = fs::remove("latest");
+assert(!e.failed());
+```
+
+[lib/std/fs.cove:1246](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1246)
 
 ## <a id="make_temp_dir"></a>`make_temp_dir`
 
@@ -655,7 +1028,25 @@ Cost:
 C's `getenv`, a copy of the name, and `mkdtemp`, whose cost the C library and the kernel decide; then one exact
 allocation past 22 bytes.
 
-[lib/std/fs.cove:993](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L993)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::String dir, fs::Error e = fs::make_temp_dir("render-");    // such as /tmp/render-k3Xq9a
+defer dir.free();
+assert(!e.failed());
+
+fs::Metadata info, fs::Error found = fs::metadata(dir);
+assert(!found.failed());
+assert(info.kind == fs::DIRECTORY);
+
+e = fs::remove_all(dir);    // with whatever was put into it
+assert(!e.failed());
+```
+
+[lib/std/fs.cove:1365](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1365)
 
 ## <a id="make_temp_file"></a>`make_temp_file`
 
@@ -683,7 +1074,26 @@ Cost:
 C's `getenv`, a copy of the name, and `mkostemp`, whose cost the C library and the kernel decide; then one exact
 allocation past 22 bytes.
 
-[lib/std/fs.cove:1033](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1033)
+Example:
+
+```cove
+import std::fs;
+import std::io;
+import std::libc::assert;
+
+io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("upload-");
+defer path.free();
+assert(!e.failed());
+
+fs::Error written = file.write_bytes("partial", 7);
+fs::Error closed = file.close();
+assert(!written.failed() && !closed.failed());
+
+e = fs::remove(path);
+assert(!e.failed());
+```
+
+[lib/std/fs.cove:1423](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1423)
 
 ## <a id="remove"></a>`remove`
 
@@ -705,7 +1115,24 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `remove`, whose cost the C library and
 the kernel decide.
 
-[lib/std/fs.cove:1073](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1073)
+Example:
+
+```cove
+import std::error;
+import std::fs;
+import std::libc::assert;
+import std::libc::errno;
+
+fs::Error made = fs::write_file("draft.txt", "");
+assert(!made.failed());
+
+fs::Error e = fs::remove("draft.txt");
+assert(!e.failed());
+e = fs::remove("draft.txt");    // unlike remove_all, a missing file is a failure
+assert(e.is(ENOENT, error::ERRNO));
+```
+
+[lib/std/fs.cove:1479](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1479)
 
 ## <a id="rename"></a>`rename`
 
@@ -728,4 +1155,26 @@ Cost:
 O(n) in the bytes of `old_path` and `new_path`, for `to_c_path`'s `memchr` and `memcpy`; then C's `rename`, whose
 cost the C library and the kernel decide.
 
-[lib/std/fs.cove:1098](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1098)
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::Error old = fs::write_file("config", "color = red\n");
+fs::Error next = fs::write_file("config.new", "color = blue\n");
+assert(!old.failed() && !next.failed());
+
+fs::Error e = fs::rename("config.new", "config");    // replaces config in one step
+assert(!e.failed());
+
+fs::String text, fs::Error read = fs::read_file("config");
+defer text.free();
+assert(!read.failed());
+assert(text == "color = blue\n");
+
+e = fs::remove("config");
+assert(!e.failed());
+```
+
+[lib/std/fs.cove:1525](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1525)

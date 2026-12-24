@@ -270,7 +270,7 @@ int mat_f<T: ops::Float>(const T<2,2> *x) { return x.f(); }
  *
  * Example:
  * ```cove
- * int n = bag.first(0);
+ * impl Elem<int> for Bag {}
  * ```
  */
 trait Elem<E> {

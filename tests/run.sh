@@ -85,7 +85,8 @@ set -u
 # The developer's own module search path, pkg-config program, UBSan, TSan and QEMU options must not change the results.
 unset COVE_PATH COVE_HOME PKG_CONFIG UBSAN_OPTIONS TSAN_OPTIONS "${!QEMU_@}"
 # ASan's abort_on_error=1 makes its report end cove by SIGABRT. It comes after the developer's own ASAN_OPTIONS, which
-# stay, as a later option wins; the generated programs are not built with ASan and do not read it.
+# stay, as a later option wins. Of the generated programs, only api/examples' are built with ASan: a report there ends
+# the example's test by SIGABRT, which fails it.
 export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}abort_on_error=1"
 
 COVE=$(realpath "$1")
@@ -867,19 +868,27 @@ check_api_posix_gnu() {
     fi
 }
 
-# Every Example: block of lib/'s doc comments compiles (docs/conventions.md, Examples and Markdown): gen_api.py writes
-# each into a module of one project, built with the strict C flags as a document's whole file with main is. A failure
-# names the doc comment of each example cove's diagnostics name, from the example's first line.
+# Every example of lib/'s doc comments is formatted, compiles and, but for a module's, a trait's and one labelled
+# `Example (not run):`, runs (docs/conventions.md, Examples and Markdown): gen_api.py writes each into a module of one
+# project, with a test for each that runs, built with the strict C flags as a document's whole file with main is, and
+# with ASan and UBSan. An example starts in an empty directory of its own and leaves it empty. A failure names the doc
+# comment of each example that the output names, from the example's first line.
 check_api_examples() {
     local example
 
     if ! python3 tools/docs/gen_api.py --examples "$COVE" "$work/examples" </dev/null >"$work/stderr" 2>&1; then
         report_gen_api_failure "$check" "lib/'s examples are not built"
-    elif (cd "$work/examples" && "$COVE" build -Werror "${STRICT_C[@]}") </dev/null >/dev/null 2>"$work/stderr"; then
+    elif (cd "$work/examples" &&
+        { "$COVE" fmt --check || ! echo "cove fmt would change the examples named above, or cannot parse them"; } &&
+        "$COVE" test -Werror -j "$JOBS" "${STRICT_C[@]}" &&
+        { ! find scratch -mindepth 2 | grep . || ! echo "the examples left the files named above behind"; }
+    ) </dev/null >"$work/output" 2>&1; then
         report_pass "$check"
     else
-        for example in $(grep -o 'example_[0-9]*\.cove' "$work/stderr" | sort -u); do
-            echo "$example is the example whose fence opens at $(head -n 1 "$work/examples/source/$example" | cut -c4-)"
+        grep -v '^ok ' "$work/output" >"$work/stderr"
+
+        for example in $(grep -oE '(example|run)_[0-9]+' "$work/stderr" | sed 's/run/example/' | sort -u); do
+            echo "$example is the example whose fence opens at $(head -n 1 "$work/examples/source/$example.cove" | cut -c4-)"
         done >>"$work/stderr"
         report_failure "$check"
     fi

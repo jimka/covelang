@@ -35,6 +35,47 @@ export { size_t, Error };
 /**
  * An allocator's functions, in C's convention: a failure returns null. Each takes the allocator's context and the
  * block's alignment, a power of two.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::list { List };
+ * import std::mem;
+ *
+ * // An allocator that counts the blocks in use; its context is the count.
+ * void *counted_allocate(void *context, size_t size, size_t align) {
+ *     void *p, mem::Error e = mem::heap.allocate(size, align);
+ *     *(int *)context += e.failed() ? 0 : 1;
+ *
+ *     return p;
+ * }
+ *
+ * void *counted_resize([[maybe_unused]] void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+ *     void *resized, _ = mem::heap.resize(p, old_size, new_size, align);
+ *
+ *     return resized;    // null on failure, as the table's functions report one
+ * }
+ *
+ * void counted_free(void *context, void *p, size_t size, size_t align) {
+ *     *(int *)context -= p != nullptr ? 1 : 0;
+ *     mem::heap.free(p, size, align);
+ * }
+ *
+ * int main() {
+ *     int blocks = 0;
+ *     mem::AllocatorFunctions functions = { counted_allocate, counted_resize, counted_free };
+ *     mem::Allocator counted = { &blocks, &functions };
+ *
+ *     List<int> primes = List<int>::make(&counted);
+ *     mem::Error e = primes.push(2);
+ *     assert(!e.failed());
+ *     assert(blocks == 1);
+ *
+ *     primes.free();
+ *     assert(blocks == 0);
+ * }
+ * ```
  */
 struct AllocatorFunctions {
     /**
@@ -108,6 +149,19 @@ trait Index {
      *
      * Cost:
      * A conversion, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once inlined.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t, uint32_t };
+     * import std::libc::assert;
+     * import std::mem;
+     *
+     * const char *names[] = { "Ada", "Bob", "Cy" };
+     * uint32_t link = 2;    // 4 bytes in the structure that holds it
+     *
+     * size_t i = link.as_size();
+     * assert(names[i][0] == 'C');
+     * ```
      */
     size_t as_size() const;
 
@@ -120,6 +174,20 @@ trait Index {
      * Cost:
      * A conversion and a store, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once
      * inlined.
+     *
+     * Example:
+     * ```cove
+     * import std::types { uint32_t, UINT32_MAX };
+     * import std::libc::assert;
+     * import std::mem;
+     *
+     * uint32_t link = 0;
+     * link.set_size(7);
+     * assert(link == 7);
+     *
+     * link.set_size((size_t)UINT32_MAX + 3);    // does not fit: the low 32 bits are kept
+     * assert(link.as_size() == 2);
+     * ```
      */
     void set_size(size_t n);
 }
@@ -147,6 +215,34 @@ impl Index for uint64_t {
 /**
  * An allocator: the state its functions change, and the table of those functions. Blocks have at least the alignment
  * asked for; sizes are greater than 0, and `resize` and `free` take only blocks this allocator returned.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::list { List };
+ * import std::mem;
+ *
+ * // A function that allocates lets its caller say from where.
+ * (List<int>, mem::Error) squares(int n, const mem::Allocator *from) {
+ *     List<int> out = List<int>::make(from);
+ *     mem::Error e = {};
+ *
+ *     for (int i = 1; i <= n && !e.failed(); i++) {
+ *         e = out.push(i * i);
+ *     }
+ *
+ *     return out, e;
+ * }
+ *
+ * int main() {
+ *     List<int> few, mem::Error e = squares(4, &mem::heap);
+ *     defer few.free();
+ *     assert(!e.failed() && *few.at(3) == 16);
+ *
+ *     _, mem::Error none = squares(4, &mem::failing);
+ *     assert(none.failed());
+ * }
+ * ```
  */
 struct Allocator {
     void *context;                          // the allocator's own state, passed to each function
@@ -237,6 +333,23 @@ static const AllocatorFunctions heap_functions = { _heap_allocate, _heap_resize,
 /**
  * The allocator over `malloc`, `realloc` and `free`: a container takes `&mem::heap`. Above `malloc`'s alignment it
  * calls `aligned_alloc`. Any thread may call it at any time, as it may call `malloc`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::list { List };
+ * import std::mem;
+ *
+ * List<int> named = List<int>::make(&mem::heap);
+ * defer named.free();
+ * List<int> zero = {};    // allocates from mem::heap too
+ * defer zero.free();
+ *
+ * mem::Error e = named.push(1);
+ * assert(!e.failed());
+ * e = zero.push(1);
+ * assert(!e.failed());
+ * ```
  */
 const Allocator heap = { nullptr, &heap_functions };
 
@@ -302,6 +415,20 @@ static const AllocatorFunctions failing_functions = { failing_allocate, failing_
  * The allocator with no memory: `allocate` and `resize` return null, `free` does nothing. A `string::Builder` over a
  * caller's array with it is a fixed buffer, and a container given it tests its failure paths. Its methods give
  * `OUT_OF_MEMORY`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::error;
+ * import std::list { List };
+ * import std::mem;
+ *
+ * List<int> scores = List<int>::make(&mem::failing);
+ * mem::Error e = scores.push(90);
+ *
+ * assert(e.is(error::OUT_OF_MEMORY, error::STD));
+ * assert(scores.len() == 0);    // a failed push changes nothing
+ * ```
  */
 const Allocator failing = { nullptr, &failing_functions };
 
@@ -320,6 +447,24 @@ impl Allocator {
      * Cost:
      * A compare and a call, direct for `mem::heap` and indirect for any other allocator, then a test, and a debug
      * `assert` of the power of two.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::mem;
+     *
+     * const size_t size = 256 * sizeof(float);
+     * const size_t align = 64;    // a cache line, more than malloc promises
+     *
+     * void *block, mem::Error e = mem::heap.allocate(size, align);
+     * assert(!e.failed());
+     * defer mem::heap.free(block, size, align);
+     *
+     * float *samples = block;    // not zeroed
+     * samples[0] = 0.5f;
+     * assert((size_t)samples % align == 0);
+     * ```
      */
     inline (void *, Error) allocate(size_t size, size_t align) const {
         assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
@@ -350,6 +495,28 @@ impl Allocator {
      * Cost:
      * A compare and a call, direct for `mem::heap` and indirect for any other allocator, then a test, and a debug
      * `assert` of the power of two.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::mem;
+     *
+     * size_t size = 4 * sizeof(int);
+     * void *block, mem::Error e = mem::heap.allocate(size, alignof(int));
+     * assert(!e.failed());
+     * *(int *)block = 42;
+     *
+     * void *larger, mem::Error e2 = mem::heap.resize(block, size, 2 * size, alignof(int));
+     *
+     * if (!e2.failed()) {    // on failure, block is still valid
+     *     block = larger;
+     *     size *= 2;
+     * }
+     *
+     * assert(*(int *)block == 42);
+     * mem::heap.free(block, size, alignof(int));
+     * ```
      */
     inline (void *, Error) resize(void *p, size_t old_size, size_t new_size, size_t align) const {
         assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
@@ -374,6 +541,18 @@ impl Allocator {
      *
      * Cost:
      * A compare and a call, direct for `mem::heap` and indirect for any other allocator.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::mem;
+     *
+     * const size_t size = 80;
+     * void *line, mem::Error e = mem::heap.allocate(size, alignof(char));
+     * mem::heap.free(line, size, alignof(char));    // as allocated; a null block does nothing
+     * assert(!e.failed());
+     * ```
      */
     inline void free(void *p, size_t size, size_t align) const {
         if (self == &heap) {

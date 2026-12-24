@@ -40,6 +40,31 @@ export { size_t, uint32_t, Error };
  * A link to an item in a `Pool<T, I>`, of `I`'s size, 4 bytes by default: its slot's index plus one, so a
  * zero-initialized handle is the null handle. `T` is never stored; it makes handles to different types different
  * types. Its field is private.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::error { Error };
+ * import std::pool { Handle, Pool };
+ *
+ * struct Track {
+ *     const char *title;
+ *     Handle<Track> next;    // null for the last track
+ * }
+ *
+ * int main() {
+ *     Pool<Track> tracks = {};
+ *     defer tracks.free();
+ *
+ *     Handle<Track> outro, Error e = tracks.add((Track){ .title = "Outro" });
+ *     Handle<Track> intro, Error e2 = tracks.add((Track){ .title = "Intro", .next = outro });
+ *     assert(!e.failed() && !e2.failed());
+ *
+ *     Handle<Track> second = tracks.at(intro).next;
+ *     assert(second == outro);
+ *     assert(tracks.at(second).next.is_null());
+ * }
+ * ```
  */
 struct Handle<T, I: Index = uint32_t> {
     I _id;    // the slot's index plus one; 0 for the null handle
@@ -54,6 +79,24 @@ impl<T, I: Index> Handle<T, I> {
      *
      * Cost:
      * A compare.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::error { Error };
+     * import std::pool { Handle, Pool };
+     *
+     * Pool<int> scores = {};
+     * defer scores.free();
+     *
+     * Handle<int> best = {};    // no score yet
+     * assert(best.is_null());
+     *
+     * Error e = {};
+     * best, e = scores.add(90);
+     * assert(!e.failed());
+     * assert(!best.is_null());
+     * ```
      */
     bool is_null() const {
         return self._id.as_size() == 0;
@@ -67,6 +110,24 @@ impl<T, I: Index> Handle<T, I> {
      *
      * Cost:
      * A subtraction.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::error { Error };
+     * import std::pool { Handle, Pool };
+     *
+     * Pool<const char *> cities = {};
+     * defer cities.free();
+     *
+     * Handle<const char *> oslo, Error e = cities.add("Oslo");
+     * Handle<const char *> rome, Error e2 = cities.add("Rome");
+     * assert(!e.failed() && !e2.failed());
+     *
+     * bool visited[2] = {};    // facts about the cities, kept beside the pool
+     * visited[rome.index()] = true;
+     * assert(visited[1] && !visited[oslo.index()]);
+     * ```
      */
     I index() const {
         I i = self._id;
@@ -100,6 +161,24 @@ struct _Slot<T, I = uint32_t> {
  * A grow-only array of slots with a free list. A zero-initialized `Pool` is empty and allocates from `mem::heap`. A
  * `Pool` has one owner, since a copy shares its block, while handles copy freely. It holds the slots, a free list, a
  * count and an allocator, 40 bytes on 64-bit targets, 48 with `I` `uint64_t`; its fields are private.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::error { Error };
+ * import std::pool { Handle, Pool };
+ *
+ * Pool<double> prices = {};
+ * defer prices.free();
+ *
+ * Handle<double> tea, Error e = prices.add(2.5);
+ * Handle<double> cake, Error e2 = prices.add(4.0);
+ * assert(!e.failed() && !e2.failed());
+ *
+ * *prices.at_mut(cake) += 0.5;
+ * prices.remove(tea);
+ * assert(prices.len() == 1 && *prices.at(cake) == 4.5);
+ * ```
  */
 struct Pool<T, I: Index = uint32_t> {
     List<_Slot<T, I>> _slots;    // every slot used since the last free, in use or free; never shrinks
@@ -119,6 +198,26 @@ impl<T, I: Index> Pool<T, I> {
      *
      * Cost:
      * A copy and a few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::error { Error };
+     * import std::mem;
+     * import std::mem::arena { Arena };
+     * import std::pool { Handle, Pool };
+     *
+     * Arena arena, Error e = Arena::reserve(1 << 20);
+     * assert(!e.failed());
+     * defer arena.release();    // gives back the pool's slots too
+     *
+     * mem::Allocator in_arena = arena.allocator();
+     * Pool<int> scores = Pool<int>::make(&in_arena);
+     * Handle<int> ada, Error e2 = scores.add(90);
+     *
+     * assert(!e2.failed());
+     * assert(*scores.at(ada) == 90);
+     * ```
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._slots = List<_Slot<T, I>>::make(alloc) };
@@ -132,6 +231,25 @@ impl<T, I: Index> Pool<T, I> {
      *
      * Cost:
      * A read of the count.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::error { Error };
+     * import std::pool { Handle, Pool };
+     *
+     * Pool<int> tasks = {};
+     * defer tasks.free();
+     *
+     * Handle<int> first, Error e = tasks.add(1);
+     * assert(!e.failed());
+     * _, e = tasks.add(2);
+     * assert(!e.failed());
+     * assert(tasks.len() == 2);
+     *
+     * tasks.remove(first);
+     * assert(tasks.len() == 1);    // the items in use, not the slots
+     * ```
      */
     size_t len() const {
         return self._len.as_size();
@@ -149,6 +267,26 @@ impl<T, I: Index> Pool<T, I> {
      *
      * Cost:
      * A read of the slots' pointer and an address computation; debug builds add a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::error { Error };
+     * import std::pool { Handle, Pool };
+     *
+     * Pool<int> scores = {};
+     * defer scores.free();
+     *
+     * Handle<int> ada, Error e = scores.add(90);
+     * assert(!e.failed());
+     *
+     * for (int i = 0; i < 100; i++) {
+     *     _, e = scores.add(i);    // may move the slots, so keep the handle, not the address
+     *     assert(!e.failed());
+     * }
+     *
+     * assert(*scores.at(ada) == 90);
+     * ```
      */
     const T *at(Handle<T, I> h) const {
         return &self._slots.at(h._id.as_size() - 1)._item;
@@ -165,6 +303,22 @@ impl<T, I: Index> Pool<T, I> {
      *
      * Cost:
      * As much as `at`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::error { Error };
+     * import std::pool { Handle, Pool };
+     *
+     * Pool<int> scores = {};
+     * defer scores.free();
+     *
+     * Handle<int> ada, Error e = scores.add(90);
+     * assert(!e.failed());
+     *
+     * *scores.at_mut(ada) += 5;
+     * assert(*scores.at(ada) == 95);
+     * ```
      */
     T *at_mut(Handle<T, I> h) {
         return &self._slots.at_mut(h._id.as_size() - 1)._item;
@@ -184,6 +338,21 @@ impl<T, I: Index> Pool<T, I> {
      * Cost:
      * A compare; reusing a slot, a read of the free link, a store of `x` and two field updates; a new slot, a check
      * that the new id fits in `I`, a shift and a branch for `uint32_t`, `List::push` and a field update.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::error { Error };
+     * import std::pool { Handle, Pool };
+     *
+     * Pool<int> scores = {};
+     * defer scores.free();
+     *
+     * Handle<int> ada, Error e = scores.add(90);
+     *
+     * assert(!e.failed());
+     * assert(*scores.at(ada) == 90);
+     * ```
      */
     inline (Handle<T, I>, Error) add(T x) {
         I id = self._free;
@@ -222,6 +391,24 @@ impl<T, I: Index> Pool<T, I> {
      *
      * Cost:
      * A store of the link and two field updates; debug builds add a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::error { Error };
+     * import std::pool { Handle, Pool };
+     *
+     * Pool<int> scores = {};
+     * defer scores.free();
+     *
+     * Handle<int> ada, Error e = scores.add(90);
+     * assert(!e.failed());
+     * scores.remove(ada);
+     *
+     * Handle<int> bob, Error e2 = scores.add(70);    // takes the slot just removed
+     * assert(!e2.failed());
+     * assert(bob == ada && *scores.at(ada) == 70);    // so the stale handle names Bob's score
+     * ```
      */
     void remove(Handle<T, I> h) {
         self._slots.at_mut(h._id.as_size() - 1)._next = self._free;
@@ -234,6 +421,24 @@ impl<T, I: Index> Pool<T, I> {
      *
      * Cost:
      * What `List::free` costs, then two stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::error { Error };
+     * import std::pool { Pool };
+     *
+     * Pool<int> scores = {};
+     * _, Error e = scores.add(90);
+     * assert(!e.failed());
+     *
+     * scores.free();    // every handle into the pool is stale from here
+     * assert(scores.len() == 0);
+     *
+     * _, e = scores.add(70);    // the pool starts over
+     * assert(!e.failed());
+     * scores.free();
+     * ```
      */
     void free() {
         self._slots.free();

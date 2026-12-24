@@ -39,13 +39,55 @@ struct AllocatorFunctions
 An allocator's functions, in C's convention: a failure returns null. Each takes the allocator's context and the
 block's alignment, a power of two.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::list { List };
+import std::mem;
+
+// An allocator that counts the blocks in use; its context is the count.
+void *counted_allocate(void *context, size_t size, size_t align) {
+    void *p, mem::Error e = mem::heap.allocate(size, align);
+    *(int *)context += e.failed() ? 0 : 1;
+
+    return p;
+}
+
+void *counted_resize([[maybe_unused]] void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    void *resized, _ = mem::heap.resize(p, old_size, new_size, align);
+
+    return resized;    // null on failure, as the table's functions report one
+}
+
+void counted_free(void *context, void *p, size_t size, size_t align) {
+    *(int *)context -= p != nullptr ? 1 : 0;
+    mem::heap.free(p, size, align);
+}
+
+int main() {
+    int blocks = 0;
+    mem::AllocatorFunctions functions = { counted_allocate, counted_resize, counted_free };
+    mem::Allocator counted = { &blocks, &functions };
+
+    List<int> primes = List<int>::make(&counted);
+    mem::Error e = primes.push(2);
+    assert(!e.failed());
+    assert(blocks == 1);
+
+    primes.free();
+    assert(blocks == 0);
+}
+```
+
 Fields:
 
 - [`void *(*allocate)(void *context, size_t size, size_t align)`](#AllocatorFunctions.allocate): Allocates a block.  Parameters:  - `context`: the allocator's state. - `size`: the block's size in bytes. - `align`: its alignment, a power of two.  Returns:  - `void *`: the block, aligned to `align`; null on failure.
 - [`void *(*resize)(void *context, void *p, size_t old_size, size_t new_size, size_t align)`](#AllocatorFunctions.resize): Resizes a block, with `realloc`'s meaning: it may move the block, copying the smaller of the two sizes.  Parameters:  - `context`: the allocator's state. - `p`: the block. - `old_size`: its size in bytes, from its [`allocate`](#AllocatorFunctions.allocate) or last `resize`. - `new_size`: the size it gets. - `align`: the alignment it was allocated with.  Returns:  - `void *`: the block, possibly moved; null on failure, which leaves `p` valid.
 - [`void (*free)(void *context, void *p, size_t size, size_t align)`](#AllocatorFunctions.free): Gives back a block.  Parameters:  - `context`: the allocator's state. - `p`: the block; null does nothing. - `size`: its size in bytes, from its [`allocate`](#AllocatorFunctions.allocate) or last [`resize`](#AllocatorFunctions.resize). - `align`: the alignment it was allocated with.
 
-[lib/std/mem.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L39)
+[lib/std/mem.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L80)
 
 ### <a id="AllocatorFunctions.allocate"></a>`AllocatorFunctions.allocate`
 
@@ -65,7 +107,7 @@ Returns:
 
 - `void *`: the block, aligned to `align`; null on failure.
 
-[lib/std/mem.cove:51](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L51)
+[lib/std/mem.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L92)
 
 ### <a id="AllocatorFunctions.resize"></a>`AllocatorFunctions.resize`
 
@@ -87,7 +129,7 @@ Returns:
 
 - `void *`: the block, possibly moved; null on failure, which leaves `p` valid.
 
-[lib/std/mem.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L66)
+[lib/std/mem.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L107)
 
 ### <a id="AllocatorFunctions.free"></a>`AllocatorFunctions.free`
 
@@ -104,7 +146,7 @@ Parameters:
 - `size`: its size in bytes, from its [`allocate`](#AllocatorFunctions.allocate) or last [`resize`](#AllocatorFunctions.resize).
 - `align`: the alignment it was allocated with.
 
-[lib/std/mem.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L77)
+[lib/std/mem.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L118)
 
 ## <a id="Index"></a>`Index`
 
@@ -136,7 +178,7 @@ impl mem::Index for uint16_t {
 
 Impls: [`impl Index for uint32_t`](#impl-Index-for-uint32_t), [`impl Index for uint64_t`](#impl-Index-for-uint64_t).
 
-[lib/std/mem.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L102)
+[lib/std/mem.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L143)
 
 ### <a id="Index.as_size"></a>`Index::as_size`
 
@@ -153,7 +195,21 @@ Returns:
 Cost:  
 A conversion, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once inlined.
 
-[lib/std/mem.cove:112](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L112)
+Example:
+
+```cove
+import std::types { size_t, uint32_t };
+import std::libc::assert;
+import std::mem;
+
+const char *names[] = { "Ada", "Bob", "Cy" };
+uint32_t link = 2;    // 4 bytes in the structure that holds it
+
+size_t i = link.as_size();
+assert(names[i][0] == 'C');
+```
+
+[lib/std/mem.cove:166](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L166)
 
 ### <a id="Index.set_size"></a>`Index::set_size`
 
@@ -171,11 +227,26 @@ Cost:
 A conversion and a store, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once
 inlined.
 
-[lib/std/mem.cove:124](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L124)
+Example:
+
+```cove
+import std::types { uint32_t, UINT32_MAX };
+import std::libc::assert;
+import std::mem;
+
+uint32_t link = 0;
+link.set_size(7);
+assert(link == 7);
+
+link.set_size((size_t)UINT32_MAX + 3);    // does not fit: the low 32 bits are kept
+assert(link.as_size() == 2);
+```
+
+[lib/std/mem.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L192)
 
 ## <a id="impl-Index-for-uint32_t"></a>`impl Index for uint32_t`
 
-[lib/std/mem.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L127)
+[lib/std/mem.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L195)
 
 ### <a id="uint32_t.Index.as_size"></a>`uint32_t::Index::as_size`
 
@@ -194,7 +265,21 @@ Returns:
 Cost:  
 A conversion, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once inlined.
 
-[lib/std/mem.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L128)
+Example:
+
+```cove
+import std::types { size_t, uint32_t };
+import std::libc::assert;
+import std::mem;
+
+const char *names[] = { "Ada", "Bob", "Cy" };
+uint32_t link = 2;    // 4 bytes in the structure that holds it
+
+size_t i = link.as_size();
+assert(names[i][0] == 'C');
+```
+
+[lib/std/mem.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L196)
 
 ### <a id="uint32_t.Index.set_size"></a>`uint32_t::Index::set_size`
 
@@ -214,11 +299,26 @@ Cost:
 A conversion and a store, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once
 inlined.
 
-[lib/std/mem.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L132)
+Example:
+
+```cove
+import std::types { uint32_t, UINT32_MAX };
+import std::libc::assert;
+import std::mem;
+
+uint32_t link = 0;
+link.set_size(7);
+assert(link == 7);
+
+link.set_size((size_t)UINT32_MAX + 3);    // does not fit: the low 32 bits are kept
+assert(link.as_size() == 2);
+```
+
+[lib/std/mem.cove:200](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L200)
 
 ## <a id="impl-Index-for-uint64_t"></a>`impl Index for uint64_t`
 
-[lib/std/mem.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L137)
+[lib/std/mem.cove:205](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L205)
 
 ### <a id="uint64_t.Index.as_size"></a>`uint64_t::Index::as_size`
 
@@ -237,7 +337,21 @@ Returns:
 Cost:  
 A conversion, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once inlined.
 
-[lib/std/mem.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L138)
+Example:
+
+```cove
+import std::types { size_t, uint32_t };
+import std::libc::assert;
+import std::mem;
+
+const char *names[] = { "Ada", "Bob", "Cy" };
+uint32_t link = 2;    // 4 bytes in the structure that holds it
+
+size_t i = link.as_size();
+assert(names[i][0] == 'C');
+```
+
+[lib/std/mem.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L206)
 
 ### <a id="uint64_t.Index.set_size"></a>`uint64_t::Index::set_size`
 
@@ -257,7 +371,22 @@ Cost:
 A conversion and a store, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once
 inlined.
 
-[lib/std/mem.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L142)
+Example:
+
+```cove
+import std::types { uint32_t, UINT32_MAX };
+import std::libc::assert;
+import std::mem;
+
+uint32_t link = 0;
+link.set_size(7);
+assert(link == 7);
+
+link.set_size((size_t)UINT32_MAX + 3);    // does not fit: the low 32 bits are kept
+assert(link.as_size() == 2);
+```
+
+[lib/std/mem.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L210)
 
 ## <a id="Allocator"></a>`Allocator`
 
@@ -268,6 +397,35 @@ struct Allocator
 An allocator: the state its functions change, and the table of those functions. Blocks have at least the alignment
 asked for; sizes are greater than 0, and [`resize`](#Allocator.resize) and [`free`](#Allocator.free) take only blocks this allocator returned.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+import std::mem;
+
+// A function that allocates lets its caller say from where.
+(List<int>, mem::Error) squares(int n, const mem::Allocator *from) {
+    List<int> out = List<int>::make(from);
+    mem::Error e = {};
+
+    for (int i = 1; i <= n && !e.failed(); i++) {
+        e = out.push(i * i);
+    }
+
+    return out, e;
+}
+
+int main() {
+    List<int> few, mem::Error e = squares(4, &mem::heap);
+    defer few.free();
+    assert(!e.failed() && *few.at(3) == 16);
+
+    _, mem::Error none = squares(4, &mem::failing);
+    assert(none.failed());
+}
+```
+
 Fields:
 
 - [`void *context`](#Allocator.context): the allocator's own state, passed to each function
@@ -275,7 +433,7 @@ Fields:
 
 Impls: [`impl Allocator`](#impl-Allocator).
 
-[lib/std/mem.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L151)
+[lib/std/mem.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L247)
 
 ### <a id="Allocator.context"></a>`Allocator.context`
 
@@ -285,7 +443,7 @@ void *context
 
 the allocator's own state, passed to each function
 
-[lib/std/mem.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L152)
+[lib/std/mem.cove:248](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L248)
 
 ### <a id="Allocator.functions"></a>`Allocator.functions`
 
@@ -295,7 +453,7 @@ const AllocatorFunctions *functions
 
 what allocates, resizes and frees
 
-[lib/std/mem.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L153)
+[lib/std/mem.cove:249](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L249)
 
 ## <a id="heap"></a>`heap`
 
@@ -306,7 +464,25 @@ const Allocator heap
 The allocator over `malloc`, `realloc` and `free`: a container takes `&mem::heap`. Above `malloc`'s alignment it
 calls `aligned_alloc`. Any thread may call it at any time, as it may call `malloc`.
 
-[lib/std/mem.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L241)
+Example:
+
+```cove
+import std::libc::assert;
+import std::list { List };
+import std::mem;
+
+List<int> named = List<int>::make(&mem::heap);
+defer named.free();
+List<int> zero = {};    // allocates from mem::heap too
+defer zero.free();
+
+mem::Error e = named.push(1);
+assert(!e.failed());
+e = zero.push(1);
+assert(!e.failed());
+```
+
+[lib/std/mem.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L354)
 
 ## <a id="failing"></a>`failing`
 
@@ -318,11 +494,26 @@ The allocator with no memory: `allocate` and `resize` return null, `free` does n
 caller's array with it is a fixed buffer, and a container given it tests its failure paths. Its methods give
 `OUT_OF_MEMORY`.
 
-[lib/std/mem.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L306)
+Example:
+
+```cove
+import std::libc::assert;
+import std::error;
+import std::list { List };
+import std::mem;
+
+List<int> scores = List<int>::make(&mem::failing);
+mem::Error e = scores.push(90);
+
+assert(e.is(error::OUT_OF_MEMORY, error::STD));
+assert(scores.len() == 0);    // a failed push changes nothing
+```
+
+[lib/std/mem.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L433)
 
 ## <a id="impl-Allocator"></a>`impl Allocator`
 
-[lib/std/mem.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L308)
+[lib/std/mem.cove:435](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L435)
 
 ### <a id="Allocator.allocate"></a>`Allocator::allocate`
 
@@ -346,7 +537,26 @@ Cost:
 A compare and a call, direct for `mem::heap` and indirect for any other allocator, then a test, and a debug
 `assert` of the power of two.
 
-[lib/std/mem.cove:324](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L324)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::mem;
+
+const size_t size = 256 * sizeof(float);
+const size_t align = 64;    // a cache line, more than malloc promises
+
+void *block, mem::Error e = mem::heap.allocate(size, align);
+assert(!e.failed());
+defer mem::heap.free(block, size, align);
+
+float *samples = block;    // not zeroed
+samples[0] = 0.5f;
+assert((size_t)samples % align == 0);
+```
+
+[lib/std/mem.cove:469](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L469)
 
 ### <a id="Allocator.resize"></a>`Allocator::resize`
 
@@ -372,7 +582,30 @@ Cost:
 A compare and a call, direct for `mem::heap` and indirect for any other allocator, then a test, and a debug
 `assert` of the power of two.
 
-[lib/std/mem.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L354)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::mem;
+
+size_t size = 4 * sizeof(int);
+void *block, mem::Error e = mem::heap.allocate(size, alignof(int));
+assert(!e.failed());
+*(int *)block = 42;
+
+void *larger, mem::Error e2 = mem::heap.resize(block, size, 2 * size, alignof(int));
+
+if (!e2.failed()) {    // on failure, block is still valid
+    block = larger;
+    size *= 2;
+}
+
+assert(*(int *)block == 42);
+mem::heap.free(block, size, alignof(int));
+```
+
+[lib/std/mem.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L521)
 
 ### <a id="Allocator.free"></a>`Allocator::free`
 
@@ -391,4 +624,17 @@ Parameters:
 Cost:  
 A compare and a call, direct for `mem::heap` and indirect for any other allocator.
 
-[lib/std/mem.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L378)
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::mem;
+
+const size_t size = 80;
+void *line, mem::Error e = mem::heap.allocate(size, alignof(char));
+mem::heap.free(line, size, alignof(char));    // as allocated; a null block does nothing
+assert(!e.failed());
+```
+
+[lib/std/mem.cove:557](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L557)

@@ -105,10 +105,13 @@ int twice(Point p) { return 2 * p.sum(); }
  *
  * Example:
  * ```cove
- * int *p = nullptr;
+ * import std::geo { Point, step };
  *
- * bool less(int a, int b) {
- *     return a < b;    // see `Point::sum`
+ * Point points[] = { { 1, 2 }, { 3, 4 } };
+ * Point *p = points;
+ *
+ * for (int i = 0; i < 2; i++) {
+ *     p[i] = step(p[i], i);    // see `Point::sum`
  * }
  * ```
  */
@@ -192,6 +195,9 @@ impl Area for Box {
     int area() const { return self.w * self.w; }
 }
 
+int scale = 2;           // how far apart the lines are
+static int drawn = 0;    // not listed
+
 /** A direction on the grid. */
 enum Way {
     NORTH,        // up
@@ -272,6 +278,13 @@ export { Point };
  *
  * Cost:
  * O(1).
+ *
+ * Example (not run):
+ * ```cove
+ * import std::shape { Point, origin };
+ *
+ * Point p = origin();
+ * ```
  */
 Point origin(void) { return (Point){ 0, 0 }; }
 COVE
@@ -295,6 +308,15 @@ cat >"$root/lib/top.cove" <<'COVE'
  *
  * Cost:
  * A return of 1.
+ *
+ * Example:
+ * ```cove
+ * import top { one };
+ *
+ * int main() {
+ *     int n = one();
+ * }
+ * ```
  */
 int one(void) { return 1; }
 COVE
@@ -418,8 +440,8 @@ grep -qxF 'Twice the sum of `p`, by [`Point::sum`](#Point.sum).' "$page"
 # its code spans unlinked.
 [ "$(grep -B2 -xF -- '- `p`: where to start.' "$page")" = $'Parameters:\n\n- `p`: where to start.' ]
 [ "$(grep -A3 -F -- '- `k`: how far' "$page")" = $'- `k`: how far, in steps of one,\neither way.\n\nReturns:' ]
-[ "$(grep -B3 -xF 'int *p = nullptr;' "$page")" = $'Example:\n\n```cove\nint *p = nullptr;' ]
-grep -qxF '    return a < b;    // see `Point::sum`' "$page"
+[ "$(grep -B3 -xF 'import std::geo { Point, step };' "$page")" = $'Example:\n\n```cove\nimport std::geo { Point, step };' ]
+grep -qxF '    p[i] = step(p[i], i);    // see `Point::sum`' "$page"
 # A function of a trait impl shows its own doc comment, if any, then its trait function's after a line naming it.
 [ "$(grep -A6 -F '`Point::Area::area`' "$page")" = \
     $'### <a id="Point.Area.area"></a>`Point::Area::area`\n\n```cove\nint area() const\n```\n\nFrom [`Area::area`](#Area.area):' ]
@@ -435,7 +457,7 @@ grep -qxF '    return a < b;    // see `Point::sum`' "$page"
 # A Cost: label ends with a hard line break, directly above its text, so that it stands on its own line.
 [ "$(grep -A1 -xF 'Cost:  ' "$root/docs/api/top.md")" = $'Cost:  \nA return of 1.' ]
 [ "$(grep -A5 -xF 'which way to turn' "$page")" = $'which way to turn\n\nValues:\n\n- [`LEFT`](#LEFT) = 0\n- [`RIGHT`](#RIGHT) = 1' ]
-[ "$(grep -A2 -xF 'int *p = nullptr;' "$page")" = $'int *p = nullptr;\n\nbool less(int a, int b) {' ]
+[ "$(grep -A2 -xF 'Point *p = points;' "$page")" = $'Point *p = points;\n\nfor (int i = 0; i < 2; i++) {' ]
 # A signature keeps its attributes, a code span may hold `<` across lines, and a page links each name it passes on.
 grep -qxF 'struct [[gnu::aligned(16)]] Box' "$page"
 grep -qxF 'A box as wide as `w <' "$page"
@@ -493,7 +515,7 @@ spans=' * Twice the sum of `p`, by `hidden`, `geo::hidden`, `_internal()` and\n 
 sed -i -e 's|^ \* Points on a grid\.$| * Points on a grid, which `hidden` counts.|' \
     -e "s|^ \\* Twice the sum of \`p\`, by \`Point::sum\`\\.\$|$spans \`Point::sum\`.|" \
     -e 's|^    int x;    // across$|    int x;    // across, as `_internal` reads it|' \
-    -e 's|^ \*     return a < b;    // see `Point::sum`$| *     return a < b;    // see `hidden`|' \
+    -e 's|^\( \*     p\[i\] = .*\)`Point::sum`$|\1`hidden`|' \
     "$root/lib/std/geo.cove"
 sed -i 's|^ \* Shapes on the grid, from|& `hidden` and|' "$root/lib/std/shape.cove"
 line=$(grep -n '^ \* Twice the sum of `p`, by `hidden`' "$root/lib/std/geo.cove" | cut -d: -f1)
@@ -571,6 +593,31 @@ cp top.cove "$root/lib/top.cove"
 sed -i '1,/^ \*\/$/d' "$root/lib/std/geo.cove"
 fails 'lib/std/geo.cove:1: std::geo: no module doc comment' "${gen[@]}" --check "$COVE"
 cp geo.cove "$root/lib/std/geo.cove"
+
+# --examples writes a module per example: statements in a function, a program with its `main` renamed, a module's or a
+# trait's as it is. Each that runs has a test, in a directory of its own; one labelled `(not run)` has none.
+"${gen[@]}" --examples "$COVE" examples
+# module TEXT: the module of the one example that holds TEXT, after its first line, which names its doc comment.
+module() { tail -n +2 "$(grep -lF "$1" examples/source/example_*.cove)"; }
+statements=$(module 'Point *p')
+[ "$(head -n 5 <<<"$statements")" = $'import std::geo { Point, step };\nvoid example() {\n    Point points[] = { { 1, 2 }, { 3, 4 } };\n    Point *p = points;' ]
+[ "$(tail -n 3 <<<"$statements")" = $'        p[i] = step(p[i], i);    // see `Point::sum`\n    }\n}' ]
+[ "$(module 'n = one()')" = $'import top { one };\n\nvoid example() {\n    int n = one();\n}' ]
+[ "$(module '= origin()')" = $'import std::shape { Point, origin };\nvoid example() {\n    Point p = origin();\n}' ]
+[ "$(module 'impl Area')" = 'impl Area for Point {}' ]
+runs=$(grep -lE 'Point \*p|n = one\(\)' examples/source/example_*.cove | sed 's|.*/||; s|\.cove$||')
+[ "$(grep -o 'example_[0-9]*::example' examples/source/examples_test.cove)" = "$(sed 's/$/::example/' <<<"$runs")" ]
+[ "$(ls examples/scratch)" = "$runs" ]
+[ "$(grep -c '^import example_' examples/source/examples_test.cove)" = "$(ls examples/source | grep -c '^example_')" ]
+
+# In a module of EXAMPLE_MODULES each public function, struct, enum and variable, and each doc statement of a function or
+# a function-like macro, needs an example: not a trait impl's function, a static or `_` name, a typedef, a field, an
+# enumerator, or a doc statement of anything else. In any other module, as these two until here, none does.
+sed -i 's|^EXAMPLE_MODULES.*|&\n    "std::bind",\n    "std::geo",|' "$root/tools/docs/gen_api.py"
+out=$("${gen[@]}" --doc-format "$COVE" std::bind std::geo) && false
+needed='twice log_to thrice, log_more SQ Point sum scaled diff twice Box area scale Way Shape Turn Crate size surface'
+[ "$(sed -E 's/^[^ ]* (.*): no Example: section$/\1/' <<<"$out" | tr '\n' ' ')" = "$needed " ] ||
+    { printf 'got:\n%s\n' "$out" >&2; false; }
 
 # A package cove cannot get stops it with cove's error, which make test reports as a SKIP.
 printf 'import c "absent.h" pkg "cove-test-absent-package";\n' >"$root/lib/std/absent.cove"
