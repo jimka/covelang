@@ -4331,6 +4331,9 @@ export c "unistd.h";
  * }
  * ```
  *
+ * A null `buf` is the only way to stop the sampling, yet glibc declares the parameter as never null: a literal null
+ * compiles with a warning, and a build with `-fsanitize=undefined` reports any null.
+ *
  * See: Linux `profil(3)`.
  */
 [[doc(profil)]];

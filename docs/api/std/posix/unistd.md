@@ -5236,9 +5236,12 @@ int main() {
 }
 ```
 
+A null `buf` is the only way to stop the sampling, yet glibc declares the parameter as never null: a literal null
+compiles with a warning, and a build with `-fsanitize=undefined` reports any null.
+
 See: Linux `profil(3)`.
 
-[lib/std/posix/unistd.cove:4336](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4336)
+[lib/std/posix/unistd.cove:4339](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4339)
 
 ## <a id="revoke"></a>`revoke`
 
@@ -5273,7 +5276,7 @@ assert(cut == -1 && errno == ENOSYS);    // glibc has only the name
 
 See: glibc's `unistd.h`.
 
-[lib/std/posix/unistd.cove:4363](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4363)
+[lib/std/posix/unistd.cove:4366](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4366)
 
 ## <a id="sbrk"></a>`sbrk`
 
@@ -5313,7 +5316,7 @@ assert(last == memory + 4096);
 
 See: Linux `brk(2)`.
 
-[lib/std/posix/unistd.cove:4395](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4395)
+[lib/std/posix/unistd.cove:4398](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4398)
 
 ## <a id="setdomainname"></a>`setdomainname`
 
@@ -5350,7 +5353,7 @@ assert(set == 0);
 
 See: Linux `getdomainname(2)`.
 
-[lib/std/posix/unistd.cove:4424](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4424)
+[lib/std/posix/unistd.cove:4427](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4427)
 
 ## <a id="sethostid"></a>`sethostid`
 
@@ -5385,7 +5388,7 @@ assert(unistd::gethostid() == 0x0a00020f);
 
 See: Linux `gethostid(3)`.
 
-[lib/std/posix/unistd.cove:4451](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4451)
+[lib/std/posix/unistd.cove:4454](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4454)
 
 ## <a id="sethostname"></a>`sethostname`
 
@@ -5422,7 +5425,7 @@ assert(set == 0);
 
 See: Linux `gethostname(2)`.
 
-[lib/std/posix/unistd.cove:4480](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4480)
+[lib/std/posix/unistd.cove:4483](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4483)
 
 ## <a id="setlogin"></a>`setlogin`
 
@@ -5457,7 +5460,7 @@ assert(set == -1 && errno == ENOSYS);    // BSD has it; glibc has only the name
 
 See: glibc's `unistd.h`.
 
-[lib/std/posix/unistd.cove:4507](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4507)
+[lib/std/posix/unistd.cove:4510](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4510)
 
 ## <a id="setpgrp"></a>`setpgrp`
 
@@ -5498,7 +5501,7 @@ if (child > 0) {
 
 See: Linux `setpgid(2)`.
 
-[lib/std/posix/unistd.cove:4541](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4541)
+[lib/std/posix/unistd.cove:4544](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4544)
 
 ## <a id="setusershell"></a>`setusershell`
 
@@ -5537,7 +5540,7 @@ unistd::endusershell();
 
 See: Linux `getusershell(3)`.
 
-[lib/std/posix/unistd.cove:4574](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4574)
+[lib/std/posix/unistd.cove:4577](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4577)
 
 ## <a id="syncfs"></a>`syncfs`
 
@@ -5577,7 +5580,7 @@ what another C library declares.
 
 See: Linux `syncfs(2)`.
 
-[lib/std/posix/unistd.cove:4606](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4606)
+[lib/std/posix/unistd.cove:4609](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4609)
 
 ## <a id="syscall"></a>`syscall`
 
@@ -5615,7 +5618,7 @@ io::printf("[%ld] started\n", thread);
 
 See: Linux `syscall(2)`.
 
-[lib/std/posix/unistd.cove:4636](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4636)
+[lib/std/posix/unistd.cove:4639](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4639)
 
 ## <a id="TEMP_FAILURE_RETRY"></a>`TEMP_FAILURE_RETRY`
 
@@ -5663,7 +5666,7 @@ what another C library declares.
 
 See: glibc's `unistd.h`.
 
-[lib/std/posix/unistd.cove:4676](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4676)
+[lib/std/posix/unistd.cove:4679](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4679)
 
 ## <a id="ttyslot"></a>`ttyslot`
 
@@ -5698,7 +5701,7 @@ if (slot > 0) {
 
 See: Linux `ttyslot(3)`.
 
-[lib/std/posix/unistd.cove:4704](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4704)
+[lib/std/posix/unistd.cove:4707](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4707)
 
 ## <a id="ualarm"></a>`ualarm`
 
@@ -5750,7 +5753,7 @@ int main() {
 
 See: Linux `ualarm(3)`.
 
-[lib/std/posix/unistd.cove:4748](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4748)
+[lib/std/posix/unistd.cove:4751](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4751)
 
 ## <a id="usleep"></a>`usleep`
 
@@ -5784,7 +5787,7 @@ assert(slept == 0);
 
 See: Linux `usleep(3)`.
 
-[lib/std/posix/unistd.cove:4774](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4774)
+[lib/std/posix/unistd.cove:4777](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4777)
 
 ## <a id="vfork"></a>`vfork`
 
@@ -5828,7 +5831,7 @@ if (child > 0) {
 
 See: Linux `vfork(2)`.
 
-[lib/std/posix/unistd.cove:4811](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4811)
+[lib/std/posix/unistd.cove:4814](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4814)
 
 ## <a id="vhangup"></a>`vhangup`
 
@@ -5862,7 +5865,7 @@ assert(hung_up == 0);
 
 See: Linux `vhangup(2)`.
 
-[lib/std/posix/unistd.cove:4838](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4838)
+[lib/std/posix/unistd.cove:4841](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4841)
 
 ## <a id="F_OK-R_OK-W_OK-X_OK"></a>`F_OK, R_OK, W_OK, X_OK`
 
@@ -5876,7 +5879,7 @@ three with `|` to ask for each of them at once.
 
 See: POSIX `access`.
 
-[lib/std/posix/unistd.cove:4847](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4847)
+[lib/std/posix/unistd.cove:4850](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4850)
 
 ## <a id="F_ULOCK-F_LOCK-F_TLOCK-F_TEST"></a>`F_ULOCK, F_LOCK, F_TLOCK, F_TEST`
 
@@ -5899,7 +5902,7 @@ section, and succeeds otherwise.
 
 See: POSIX `lockf`.
 
-[lib/std/posix/unistd.cove:4865](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4865)
+[lib/std/posix/unistd.cove:4868](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4868)
 
 ## <a id="SEEK_DATA-SEEK_HOLE"></a>`SEEK_DATA, SEEK_HOLE`
 
@@ -5923,7 +5926,7 @@ tell what another C library declares.
 
 See: POSIX `lseek`.
 
-[lib/std/posix/unistd.cove:4884](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4884)
+[lib/std/posix/unistd.cove:4887](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4887)
 
 ## <a id="STDIN_FILENO-STDOUT_FILENO-STDERR_FILENO"></a>`STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO`
 
@@ -5941,7 +5944,7 @@ The descriptors of the standard streams. A process usually inherits them open fr
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:4897](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4897)
+[lib/std/posix/unistd.cove:4900](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4900)
 
 ## <a id="_CS_PATH-_CS_POSIX_V7_ILP32_OFF32_CFLAGS-_CS_POSIX_V7_ILP32_OFF32_LDFLAGS-_CS_POSIX_V7_ILP32_OFF32_LIBS-_CS_POSIX_V7_ILP32_OFFBIG_CFLAGS-_CS_POSIX_V7_ILP32_OFFBIG_LDFLAGS-_CS_POSIX_V7_ILP32_OFFBIG_LIBS-_CS_POSIX_V7_LP64_OFF64_CFLAGS-_CS_POSIX_V7_LP64_OFF64_LDFLAGS-_CS_POSIX_V7_LP64_OFF64_LIBS-_CS_POSIX_V7_LPBIG_OFFBIG_CFLAGS-_CS_POSIX_V7_LPBIG_OFFBIG_LDFLAGS-_CS_POSIX_V7_LPBIG_OFFBIG_LIBS-_CS_POSIX_V7_WIDTH_RESTRICTED_ENVS-_CS_V7_ENV"></a>`_CS_PATH, _CS_POSIX_V7_ILP32_OFF32_CFLAGS, _CS_POSIX_V7_ILP32_OFF32_LDFLAGS, _CS_POSIX_V7_ILP32_OFF32_LIBS, _CS_POSIX_V7_ILP32_OFFBIG_CFLAGS, _CS_POSIX_V7_ILP32_OFFBIG_LDFLAGS, _CS_POSIX_V7_ILP32_OFFBIG_LIBS, _CS_POSIX_V7_LP64_OFF64_CFLAGS, _CS_POSIX_V7_LP64_OFF64_LDFLAGS, _CS_POSIX_V7_LP64_OFF64_LIBS, _CS_POSIX_V7_LPBIG_OFFBIG_CFLAGS, _CS_POSIX_V7_LPBIG_OFFBIG_LDFLAGS, _CS_POSIX_V7_LPBIG_OFFBIG_LIBS, _CS_POSIX_V7_WIDTH_RESTRICTED_ENVS, _CS_V7_ENV`
 
@@ -5978,7 +5981,7 @@ glibc gives `POSIXLY_CORRECT=1`; Cove cannot tell what another C library gives.
 
 See: POSIX `confstr`.
 
-[lib/std/posix/unistd.cove:4925](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4925)
+[lib/std/posix/unistd.cove:4928](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4928)
 
 ## <a id="_PC_FILESIZEBITS-_PC_LINK_MAX-_PC_MAX_CANON-_PC_MAX_INPUT-_PC_NAME_MAX-_PC_PATH_MAX-_PC_PIPE_BUF-_PC_2_SYMLINKS-_PC_ALLOC_SIZE_MIN-_PC_REC_INCR_XFER_SIZE-_PC_REC_MAX_XFER_SIZE-_PC_REC_MIN_XFER_SIZE-_PC_REC_XFER_ALIGN-_PC_SYMLINK_MAX-_PC_CHOWN_RESTRICTED-_PC_NO_TRUNC-_PC_VDISABLE-_PC_ASYNC_IO-_PC_PRIO_IO-_PC_SYNC_IO"></a>`_PC_FILESIZEBITS, _PC_LINK_MAX, _PC_MAX_CANON, _PC_MAX_INPUT, _PC_NAME_MAX, _PC_PATH_MAX, _PC_PIPE_BUF, _PC_2_SYMLINKS, _PC_ALLOC_SIZE_MIN, _PC_REC_INCR_XFER_SIZE, _PC_REC_MAX_XFER_SIZE, _PC_REC_MIN_XFER_SIZE, _PC_REC_XFER_ALIGN, _PC_SYMLINK_MAX, _PC_CHOWN_RESTRICTED, _PC_NO_TRUNC, _PC_VDISABLE, _PC_ASYNC_IO, _PC_PRIO_IO, _PC_SYNC_IO`
 
@@ -6034,7 +6037,7 @@ directory, some give the limit for the files in it. A limit without a bound give
 
 See: POSIX `fpathconf`.
 
-[lib/std/posix/unistd.cove:4977](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4977)
+[lib/std/posix/unistd.cove:4980](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4980)
 
 ## <a id="_POSIX2_C_BIND-_POSIX2_C_DEV-_POSIX2_CHAR_TERM-_POSIX2_LOCALEDEF-_POSIX2_SW_DEV"></a>`_POSIX2_C_BIND, _POSIX2_C_DEV, _POSIX2_CHAR_TERM, _POSIX2_LOCALEDEF, _POSIX2_SW_DEV`
 
@@ -6058,7 +6061,7 @@ supported. The definition above gives the value.
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:4999](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L4999)
+[lib/std/posix/unistd.cove:5002](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5002)
 
 ## <a id="_POSIX_ADVISORY_INFO-_POSIX_FSYNC-_POSIX_IPV6-_POSIX_JOB_CONTROL-_POSIX_MAPPED_FILES-_POSIX_MEMLOCK-_POSIX_MEMLOCK_RANGE-_POSIX_MEMORY_PROTECTION-_POSIX_RAW_SOCKETS-_POSIX_REGEXP-_POSIX_SAVED_IDS-_POSIX_SHELL-_POSIX_SPAWN-_POSIX_TYPED_MEMORY_OBJECTS"></a>`_POSIX_ADVISORY_INFO, _POSIX_FSYNC, _POSIX_IPV6, _POSIX_JOB_CONTROL, _POSIX_MAPPED_FILES, _POSIX_MEMLOCK, _POSIX_MEMLOCK_RANGE, _POSIX_MEMORY_PROTECTION, _POSIX_RAW_SOCKETS, _POSIX_REGEXP, _POSIX_SAVED_IDS, _POSIX_SHELL, _POSIX_SPAWN, _POSIX_TYPED_MEMORY_OBJECTS`
 
@@ -6102,7 +6105,7 @@ value.
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5036](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5036)
+[lib/std/posix/unistd.cove:5039](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5039)
 
 ## <a id="_POSIX_ASYNC_IO"></a>`_POSIX_ASYNC_IO`
 
@@ -6115,7 +6118,7 @@ defined, `pathconf` with `_PC_ASYNC_IO` tells for each file.
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5046](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5046)
+[lib/std/posix/unistd.cove:5049](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5049)
 
 ## <a id="_POSIX_CHOWN_RESTRICTED-_POSIX_NO_TRUNC"></a>`_POSIX_CHOWN_RESTRICTED, _POSIX_NO_TRUNC`
 
@@ -6133,7 +6136,7 @@ may change a file's group only to its effective group ID or to one of its supple
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5059](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5059)
+[lib/std/posix/unistd.cove:5062](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5062)
 
 ## <a id="_POSIX_ASYNCHRONOUS_IO-_POSIX_CLOCK_SELECTION-_POSIX_CPUTIME-_POSIX_MESSAGE_PASSING-_POSIX_MONOTONIC_CLOCK-_POSIX_PRIORITIZED_IO-_POSIX_PRIORITY_SCHEDULING-_POSIX_REALTIME_SIGNALS-_POSIX_SEMAPHORES-_POSIX_SHARED_MEMORY_OBJECTS-_POSIX_SPORADIC_SERVER-_POSIX_SYNCHRONIZED_IO-_POSIX_TIMEOUTS-_POSIX_TIMERS"></a>`_POSIX_ASYNCHRONOUS_IO, _POSIX_CLOCK_SELECTION, _POSIX_CPUTIME, _POSIX_MESSAGE_PASSING, _POSIX_MONOTONIC_CLOCK, _POSIX_PRIORITIZED_IO, _POSIX_PRIORITY_SCHEDULING, _POSIX_REALTIME_SIGNALS, _POSIX_SEMAPHORES, _POSIX_SHARED_MEMORY_OBJECTS, _POSIX_SPORADIC_SERVER, _POSIX_SYNCHRONIZED_IO, _POSIX_TIMEOUTS, _POSIX_TIMERS`
 
@@ -6178,7 +6181,7 @@ run time, and a positive value means always supported. The definition above give
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5097](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5097)
+[lib/std/posix/unistd.cove:5100](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5100)
 
 ## <a id="_POSIX_BARRIERS-_POSIX_READER_WRITER_LOCKS-_POSIX_SPIN_LOCKS-_POSIX_THREADS-_POSIX_THREAD_ATTR_STACKADDR-_POSIX_THREAD_ATTR_STACKSIZE-_POSIX_THREAD_CPUTIME-_POSIX_THREAD_PRIORITY_SCHEDULING-_POSIX_THREAD_PRIO_INHERIT-_POSIX_THREAD_PRIO_PROTECT-_POSIX_THREAD_PROCESS_SHARED-_POSIX_THREAD_ROBUST_PRIO_INHERIT-_POSIX_THREAD_ROBUST_PRIO_PROTECT-_POSIX_THREAD_SAFE_FUNCTIONS-_POSIX_THREAD_SPORADIC_SERVER"></a>`_POSIX_BARRIERS, _POSIX_READER_WRITER_LOCKS, _POSIX_SPIN_LOCKS, _POSIX_THREADS, _POSIX_THREAD_ATTR_STACKADDR, _POSIX_THREAD_ATTR_STACKSIZE, _POSIX_THREAD_CPUTIME, _POSIX_THREAD_PRIORITY_SCHEDULING, _POSIX_THREAD_PRIO_INHERIT, _POSIX_THREAD_PRIO_PROTECT, _POSIX_THREAD_PROCESS_SHARED, _POSIX_THREAD_ROBUST_PRIO_INHERIT, _POSIX_THREAD_ROBUST_PRIO_PROTECT, _POSIX_THREAD_SAFE_FUNCTIONS, _POSIX_THREAD_SPORADIC_SERVER`
 
@@ -6224,7 +6227,7 @@ at run time, and a positive value means always supported. The definition above g
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5137](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5137)
+[lib/std/posix/unistd.cove:5140](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5140)
 
 ## <a id="_POSIX_V7_ILP32_OFF32-_POSIX_V7_ILP32_OFFBIG"></a>`_POSIX_V7_ILP32_OFF32, _POSIX_V7_ILP32_OFFBIG`
 
@@ -6244,7 +6247,7 @@ glibc 2.39 declares them on AArch64 and RISC-V 64, not on x86-64. Cove cannot te
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5155](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5155)
+[lib/std/posix/unistd.cove:5158](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5158)
 
 ## <a id="_POSIX_V7_LP64_OFF64-_POSIX_V7_LPBIG_OFFBIG"></a>`_POSIX_V7_LP64_OFF64, _POSIX_V7_LPBIG_OFFBIG`
 
@@ -6262,7 +6265,7 @@ Whether the system offers the programming environments with a 32-bit `int` and w
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5168](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5168)
+[lib/std/posix/unistd.cove:5171](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5171)
 
 ## <a id="_POSIX_VDISABLE"></a>`_POSIX_VDISABLE`
 
@@ -6275,7 +6278,7 @@ such as the one for `VINTR`, and the terminal no longer treats that character as
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5176](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5176)
+[lib/std/posix/unistd.cove:5179](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5179)
 
 ## <a id="_POSIX_VERSION-_POSIX2_VERSION-_XOPEN_VERSION"></a>`_POSIX_VERSION, _POSIX2_VERSION, _XOPEN_VERSION`
 
@@ -6297,7 +6300,7 @@ cannot tell what another C library gives.
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5193](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5193)
+[lib/std/posix/unistd.cove:5196](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5196)
 
 ## <a id="_SC_AIO_LISTIO_MAX-_SC_AIO_MAX-_SC_AIO_PRIO_DELTA_MAX-_SC_ARG_MAX-_SC_ATEXIT_MAX-_SC_BC_BASE_MAX-_SC_BC_DIM_MAX-_SC_BC_SCALE_MAX-_SC_BC_STRING_MAX-_SC_CHILD_MAX-_SC_CLK_TCK-_SC_COLL_WEIGHTS_MAX-_SC_DELAYTIMER_MAX-_SC_EXPR_NEST_MAX-_SC_GETGR_R_SIZE_MAX-_SC_GETPW_R_SIZE_MAX-_SC_HOST_NAME_MAX-_SC_IOV_MAX-_SC_LINE_MAX-_SC_LOGIN_NAME_MAX-_SC_MQ_OPEN_MAX-_SC_MQ_PRIO_MAX-_SC_NGROUPS_MAX-_SC_NPROCESSORS_CONF-_SC_NPROCESSORS_ONLN-_SC_OPEN_MAX-_SC_PAGESIZE-_SC_PAGE_SIZE-_SC_RE_DUP_MAX-_SC_RTSIG_MAX-_SC_SEM_NSEMS_MAX-_SC_SEM_VALUE_MAX-_SC_SIGQUEUE_MAX-_SC_SS_REPL_MAX-_SC_STREAM_MAX-_SC_SYMLOOP_MAX-_SC_THREAD_DESTRUCTOR_ITERATIONS-_SC_THREAD_KEYS_MAX-_SC_THREAD_STACK_MIN-_SC_THREAD_THREADS_MAX-_SC_TIMER_MAX-_SC_TTY_NAME_MAX-_SC_TZNAME_MAX-_SC_ADVISORY_INFO-_SC_FSYNC-_SC_IPV6-_SC_JOB_CONTROL-_SC_MAPPED_FILES-_SC_MEMLOCK-_SC_MEMLOCK_RANGE-_SC_MEMORY_PROTECTION-_SC_RAW_SOCKETS-_SC_REGEXP-_SC_SAVED_IDS-_SC_SHELL-_SC_SPAWN-_SC_TYPED_MEMORY_OBJECTS-_SC_ASYNCHRONOUS_IO-_SC_CLOCK_SELECTION-_SC_CPUTIME-_SC_MESSAGE_PASSING-_SC_MONOTONIC_CLOCK-_SC_PRIORITIZED_IO-_SC_PRIORITY_SCHEDULING-_SC_REALTIME_SIGNALS-_SC_SEMAPHORES-_SC_SHARED_MEMORY_OBJECTS-_SC_SPORADIC_SERVER-_SC_SYNCHRONIZED_IO-_SC_TIMEOUTS-_SC_TIMERS-_SC_BARRIERS-_SC_READER_WRITER_LOCKS-_SC_SPIN_LOCKS-_SC_THREADS-_SC_THREAD_ATTR_STACKADDR-_SC_THREAD_ATTR_STACKSIZE-_SC_THREAD_CPUTIME-_SC_THREAD_PRIORITY_SCHEDULING-_SC_THREAD_PRIO_INHERIT-_SC_THREAD_PRIO_PROTECT-_SC_THREAD_PROCESS_SHARED-_SC_THREAD_ROBUST_PRIO_INHERIT-_SC_THREAD_ROBUST_PRIO_PROTECT-_SC_THREAD_SAFE_FUNCTIONS-_SC_THREAD_SPORADIC_SERVER-_SC_2_C_BIND-_SC_2_C_DEV-_SC_2_CHAR_TERM-_SC_2_FORT_RUN-_SC_2_LOCALEDEF-_SC_2_SW_DEV-_SC_2_UPE-_SC_XOPEN_CRYPT-_SC_XOPEN_ENH_I18N-_SC_XOPEN_REALTIME-_SC_XOPEN_REALTIME_THREADS-_SC_XOPEN_SHM-_SC_XOPEN_UNIX-_SC_VERSION-_SC_2_VERSION-_SC_XOPEN_VERSION-_SC_V7_ILP32_OFF32-_SC_V7_ILP32_OFFBIG-_SC_V7_LP64_OFF64-_SC_V7_LPBIG_OFFBIG"></a>`_SC_AIO_LISTIO_MAX, _SC_AIO_MAX, _SC_AIO_PRIO_DELTA_MAX, _SC_ARG_MAX, _SC_ATEXIT_MAX, _SC_BC_BASE_MAX, _SC_BC_DIM_MAX, _SC_BC_SCALE_MAX, _SC_BC_STRING_MAX, _SC_CHILD_MAX, _SC_CLK_TCK, _SC_COLL_WEIGHTS_MAX, _SC_DELAYTIMER_MAX, _SC_EXPR_NEST_MAX, _SC_GETGR_R_SIZE_MAX, _SC_GETPW_R_SIZE_MAX, _SC_HOST_NAME_MAX, _SC_IOV_MAX, _SC_LINE_MAX, _SC_LOGIN_NAME_MAX, _SC_MQ_OPEN_MAX, _SC_MQ_PRIO_MAX, _SC_NGROUPS_MAX, _SC_NPROCESSORS_CONF, _SC_NPROCESSORS_ONLN, _SC_OPEN_MAX, _SC_PAGESIZE, _SC_PAGE_SIZE, _SC_RE_DUP_MAX, _SC_RTSIG_MAX, _SC_SEM_NSEMS_MAX, _SC_SEM_VALUE_MAX, _SC_SIGQUEUE_MAX, _SC_SS_REPL_MAX, _SC_STREAM_MAX, _SC_SYMLOOP_MAX, _SC_THREAD_DESTRUCTOR_ITERATIONS, _SC_THREAD_KEYS_MAX, _SC_THREAD_STACK_MIN, _SC_THREAD_THREADS_MAX, _SC_TIMER_MAX, _SC_TTY_NAME_MAX, _SC_TZNAME_MAX, _SC_ADVISORY_INFO, _SC_FSYNC, _SC_IPV6, _SC_JOB_CONTROL, _SC_MAPPED_FILES, _SC_MEMLOCK, _SC_MEMLOCK_RANGE, _SC_MEMORY_PROTECTION, _SC_RAW_SOCKETS, _SC_REGEXP, _SC_SAVED_IDS, _SC_SHELL, _SC_SPAWN, _SC_TYPED_MEMORY_OBJECTS, _SC_ASYNCHRONOUS_IO, _SC_CLOCK_SELECTION, _SC_CPUTIME, _SC_MESSAGE_PASSING, _SC_MONOTONIC_CLOCK, _SC_PRIORITIZED_IO, _SC_PRIORITY_SCHEDULING, _SC_REALTIME_SIGNALS, _SC_SEMAPHORES, _SC_SHARED_MEMORY_OBJECTS, _SC_SPORADIC_SERVER, _SC_SYNCHRONIZED_IO, _SC_TIMEOUTS, _SC_TIMERS, _SC_BARRIERS, _SC_READER_WRITER_LOCKS, _SC_SPIN_LOCKS, _SC_THREADS, _SC_THREAD_ATTR_STACKADDR, _SC_THREAD_ATTR_STACKSIZE, _SC_THREAD_CPUTIME, _SC_THREAD_PRIORITY_SCHEDULING, _SC_THREAD_PRIO_INHERIT, _SC_THREAD_PRIO_PROTECT, _SC_THREAD_PROCESS_SHARED, _SC_THREAD_ROBUST_PRIO_INHERIT, _SC_THREAD_ROBUST_PRIO_PROTECT, _SC_THREAD_SAFE_FUNCTIONS, _SC_THREAD_SPORADIC_SERVER, _SC_2_C_BIND, _SC_2_C_DEV, _SC_2_CHAR_TERM, _SC_2_FORT_RUN, _SC_2_LOCALEDEF, _SC_2_SW_DEV, _SC_2_UPE, _SC_XOPEN_CRYPT, _SC_XOPEN_ENH_I18N, _SC_XOPEN_REALTIME, _SC_XOPEN_REALTIME_THREADS, _SC_XOPEN_SHM, _SC_XOPEN_UNIX, _SC_VERSION, _SC_2_VERSION, _SC_XOPEN_VERSION, _SC_V7_ILP32_OFF32, _SC_V7_ILP32_OFFBIG, _SC_V7_LP64_OFF64, _SC_V7_LPBIG_OFFBIG`
 
@@ -6436,7 +6439,7 @@ offers each programming environment, as `_POSIX_V7_ILP32_OFF32` and its kin say.
 
 See: POSIX `sysconf`.
 
-[lib/std/posix/unistd.cove:5309](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5309)
+[lib/std/posix/unistd.cove:5312](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5312)
 
 ## <a id="_XOPEN_ENH_I18N-_XOPEN_REALTIME-_XOPEN_REALTIME_THREADS-_XOPEN_SHM-_XOPEN_UNIX"></a>`_XOPEN_ENH_I18N, _XOPEN_REALTIME, _XOPEN_REALTIME_THREADS, _XOPEN_SHM, _XOPEN_UNIX`
 
@@ -6458,7 +6461,7 @@ The X/Open options. Each is supported when its macro is defined, to any value bu
 
 See: POSIX `<unistd.h>`.
 
-[lib/std/posix/unistd.cove:5344](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5344)
+[lib/std/posix/unistd.cove:5347](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5347)
 
 ## <a id="L_SET-L_INCR-L_XTND"></a>`L_SET, L_INCR, L_XTND`
 
@@ -6476,7 +6479,7 @@ BSD's old names for the values of `lseek`'s `whence`.
 
 See: glibc's `unistd.h`.
 
-[lib/std/posix/unistd.cove:5357](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5357)
+[lib/std/posix/unistd.cove:5360](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5360)
 
 ## <a id="_CS_GNU_LIBC_VERSION-_CS_GNU_LIBPTHREAD_VERSION"></a>`_CS_GNU_LIBC_VERSION, _CS_GNU_LIBPTHREAD_VERSION`
 
@@ -6492,7 +6495,7 @@ The values of `confstr`'s `name` that name the C library itself, glibc's own.
 
 See: Linux `confstr(3)`.
 
-[lib/std/posix/unistd.cove:5368](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5368)
+[lib/std/posix/unistd.cove:5371](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5371)
 
 ## <a id="_CS_LFS_CFLAGS-_CS_LFS_LDFLAGS-_CS_LFS_LIBS-_CS_LFS_LINTFLAGS-_CS_LFS64_CFLAGS-_CS_LFS64_LDFLAGS-_CS_LFS64_LIBS-_CS_LFS64_LINTFLAGS"></a>`_CS_LFS_CFLAGS, _CS_LFS_LDFLAGS, _CS_LFS_LIBS, _CS_LFS_LINTFLAGS, _CS_LFS64_CFLAGS, _CS_LFS64_LDFLAGS, _CS_LFS64_LIBS, _CS_LFS64_LINTFLAGS`
 
@@ -6513,7 +6516,7 @@ such as `lseek64`.
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5383](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5383)
+[lib/std/posix/unistd.cove:5386](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5386)
 
 ## <a id="_CS_POSIX_V7_ILP32_OFF32_LINTFLAGS-_CS_POSIX_V7_ILP32_OFFBIG_LINTFLAGS-_CS_POSIX_V7_LP64_OFF64_LINTFLAGS-_CS_POSIX_V7_LPBIG_OFFBIG_LINTFLAGS"></a>`_CS_POSIX_V7_ILP32_OFF32_LINTFLAGS, _CS_POSIX_V7_ILP32_OFFBIG_LINTFLAGS, _CS_POSIX_V7_LP64_OFF64_LINTFLAGS, _CS_POSIX_V7_LPBIG_OFFBIG_LINTFLAGS`
 
@@ -6527,7 +6530,7 @@ define. The environment is the one that `_CS_POSIX_V7_ILP32_OFF32_CFLAGS` and it
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5392](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5392)
+[lib/std/posix/unistd.cove:5395](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5395)
 
 ## <a id="_CS_POSIX_V6_ILP32_OFF32_CFLAGS-_CS_POSIX_V6_ILP32_OFF32_LDFLAGS-_CS_POSIX_V6_ILP32_OFF32_LIBS-_CS_POSIX_V6_ILP32_OFF32_LINTFLAGS-_CS_POSIX_V6_ILP32_OFFBIG_CFLAGS-_CS_POSIX_V6_ILP32_OFFBIG_LDFLAGS-_CS_POSIX_V6_ILP32_OFFBIG_LIBS-_CS_POSIX_V6_ILP32_OFFBIG_LINTFLAGS-_CS_POSIX_V6_LP64_OFF64_CFLAGS-_CS_POSIX_V6_LP64_OFF64_LDFLAGS-_CS_POSIX_V6_LP64_OFF64_LIBS-_CS_POSIX_V6_LP64_OFF64_LINTFLAGS-_CS_POSIX_V6_LPBIG_OFFBIG_CFLAGS-_CS_POSIX_V6_LPBIG_OFFBIG_LDFLAGS-_CS_POSIX_V6_LPBIG_OFFBIG_LIBS-_CS_POSIX_V6_LPBIG_OFFBIG_LINTFLAGS-_CS_XBS5_ILP32_OFF32_CFLAGS-_CS_XBS5_ILP32_OFF32_LDFLAGS-_CS_XBS5_ILP32_OFF32_LIBS-_CS_XBS5_ILP32_OFF32_LINTFLAGS-_CS_XBS5_ILP32_OFFBIG_CFLAGS-_CS_XBS5_ILP32_OFFBIG_LDFLAGS-_CS_XBS5_ILP32_OFFBIG_LIBS-_CS_XBS5_ILP32_OFFBIG_LINTFLAGS-_CS_XBS5_LP64_OFF64_CFLAGS-_CS_XBS5_LP64_OFF64_LDFLAGS-_CS_XBS5_LP64_OFF64_LIBS-_CS_XBS5_LP64_OFF64_LINTFLAGS-_CS_XBS5_LPBIG_OFFBIG_CFLAGS-_CS_XBS5_LPBIG_OFFBIG_LDFLAGS-_CS_XBS5_LPBIG_OFFBIG_LIBS-_CS_XBS5_LPBIG_OFFBIG_LINTFLAGS"></a>`_CS_POSIX_V6_ILP32_OFF32_CFLAGS, _CS_POSIX_V6_ILP32_OFF32_LDFLAGS, _CS_POSIX_V6_ILP32_OFF32_LIBS, _CS_POSIX_V6_ILP32_OFF32_LINTFLAGS, _CS_POSIX_V6_ILP32_OFFBIG_CFLAGS, _CS_POSIX_V6_ILP32_OFFBIG_LDFLAGS, _CS_POSIX_V6_ILP32_OFFBIG_LIBS, _CS_POSIX_V6_ILP32_OFFBIG_LINTFLAGS, _CS_POSIX_V6_LP64_OFF64_CFLAGS, _CS_POSIX_V6_LP64_OFF64_LDFLAGS, _CS_POSIX_V6_LP64_OFF64_LIBS, _CS_POSIX_V6_LP64_OFF64_LINTFLAGS, _CS_POSIX_V6_LPBIG_OFFBIG_CFLAGS, _CS_POSIX_V6_LPBIG_OFFBIG_LDFLAGS, _CS_POSIX_V6_LPBIG_OFFBIG_LIBS, _CS_POSIX_V6_LPBIG_OFFBIG_LINTFLAGS, _CS_XBS5_ILP32_OFF32_CFLAGS, _CS_XBS5_ILP32_OFF32_LDFLAGS, _CS_XBS5_ILP32_OFF32_LIBS, _CS_XBS5_ILP32_OFF32_LINTFLAGS, _CS_XBS5_ILP32_OFFBIG_CFLAGS, _CS_XBS5_ILP32_OFFBIG_LDFLAGS, _CS_XBS5_ILP32_OFFBIG_LIBS, _CS_XBS5_ILP32_OFFBIG_LINTFLAGS, _CS_XBS5_LP64_OFF64_CFLAGS, _CS_XBS5_LP64_OFF64_LDFLAGS, _CS_XBS5_LP64_OFF64_LIBS, _CS_XBS5_LP64_OFF64_LINTFLAGS, _CS_XBS5_LPBIG_OFFBIG_CFLAGS, _CS_XBS5_LPBIG_OFFBIG_LDFLAGS, _CS_XBS5_LPBIG_OFFBIG_LIBS, _CS_XBS5_LPBIG_OFFBIG_LINTFLAGS`
 
@@ -6551,7 +6554,7 @@ way does, such as `_CS_POSIX_V7_LP64_OFF64_CFLAGS`. A `_LINTFLAGS` name gives th
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5402](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5402)
+[lib/std/posix/unistd.cove:5405](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5405)
 
 ## <a id="_CS_V7_WIDTH_RESTRICTED_ENVS-_CS_V6_WIDTH_RESTRICTED_ENVS-_CS_POSIX_V6_WIDTH_RESTRICTED_ENVS-_CS_V5_WIDTH_RESTRICTED_ENVS-_CS_POSIX_V5_WIDTH_RESTRICTED_ENVS-_CS_V6_ENV"></a>`_CS_V7_WIDTH_RESTRICTED_ENVS, _CS_V6_WIDTH_RESTRICTED_ENVS, _CS_POSIX_V6_WIDTH_RESTRICTED_ENVS, _CS_V5_WIDTH_RESTRICTED_ENVS, _CS_POSIX_V5_WIDTH_RESTRICTED_ENVS, _CS_V6_ENV`
 
@@ -6575,7 +6578,7 @@ POSIX.1-2008.
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5430](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5430)
+[lib/std/posix/unistd.cove:5433](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5433)
 
 ## <a id="_LFS_LARGEFILE-_LFS_ASYNCHRONOUS_IO-_LFS64_LARGEFILE-_LFS64_ASYNCHRONOUS_IO-_LFS64_STDIO"></a>`_LFS_LARGEFILE, _LFS_ASYNCHRONOUS_IO, _LFS64_LARGEFILE, _LFS64_ASYNCHRONOUS_IO, _LFS64_STDIO`
 
@@ -6599,7 +6602,7 @@ is supported when its macro is defined.
 
 See: glibc's `bits/posix_opt.h`.
 
-[lib/std/posix/unistd.cove:5450](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5450)
+[lib/std/posix/unistd.cove:5453](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5453)
 
 ## <a id="_PC_SOCK_MAXBUF"></a>`_PC_SOCK_MAXBUF`
 
@@ -6612,7 +6615,7 @@ POSIX.1-2024 does not define.
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5458](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5458)
+[lib/std/posix/unistd.cove:5461](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5461)
 
 ## <a id="_POSIX2_C_VERSION-_XOPEN_LEGACY-_XOPEN_XCU_VERSION-_XOPEN_XPG2-_XOPEN_XPG3-_XOPEN_XPG4"></a>`_POSIX2_C_VERSION, _XOPEN_LEGACY, _XOPEN_XCU_VERSION, _XOPEN_XPG2, _XOPEN_XPG3, _XOPEN_XPG4`
 
@@ -6632,7 +6635,7 @@ Markers of older editions, which glibc keeps for old programs. Each is defined w
 
 See: glibc's `unistd.h`.
 
-[lib/std/posix/unistd.cove:5473](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5473)
+[lib/std/posix/unistd.cove:5476](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5476)
 
 ## <a id="_POSIX_REENTRANT_FUNCTIONS"></a>`_POSIX_REENTRANT_FUNCTIONS`
 
@@ -6645,7 +6648,7 @@ thread-safe functions are present.
 
 See: glibc's `bits/posix_opt.h`.
 
-[lib/std/posix/unistd.cove:5481](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5481)
+[lib/std/posix/unistd.cove:5484](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5484)
 
 ## <a id="_POSIX_TRACE-_POSIX_TRACE_EVENT_FILTER-_POSIX_TRACE_INHERIT-_POSIX_TRACE_LOG"></a>`_POSIX_TRACE, _POSIX_TRACE_EVENT_FILTER, _POSIX_TRACE_INHERIT, _POSIX_TRACE_LOG`
 
@@ -6666,7 +6669,7 @@ Each follows POSIX's rule for an option: -1 means not supported. glibc has no tr
 
 See: glibc's `bits/posix_opt.h`.
 
-[lib/std/posix/unistd.cove:5497](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5497)
+[lib/std/posix/unistd.cove:5500](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5500)
 
 ## <a id="_POSIX_V6_ILP32_OFF32-_POSIX_V6_ILP32_OFFBIG-_XBS5_ILP32_OFF32-_XBS5_ILP32_OFFBIG"></a>`_POSIX_V6_ILP32_OFF32, _POSIX_V6_ILP32_OFFBIG, _XBS5_ILP32_OFF32, _XBS5_ILP32_OFFBIG`
 
@@ -6682,7 +6685,7 @@ glibc 2.39 declares them on AArch64 and RISC-V 64, not on x86-64. Cove cannot te
 
 See: glibc's `bits/environments.h`.
 
-[lib/std/posix/unistd.cove:5508](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5508)
+[lib/std/posix/unistd.cove:5511](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5511)
 
 ## <a id="_POSIX_V6_LP64_OFF64-_POSIX_V6_LPBIG_OFFBIG-_XBS5_LP64_OFF64-_XBS5_LPBIG_OFFBIG"></a>`_POSIX_V6_LP64_OFF64, _POSIX_V6_LPBIG_OFFBIG, _XBS5_LP64_OFF64, _XBS5_LPBIG_OFFBIG`
 
@@ -6696,7 +6699,7 @@ same way does, such as `_POSIX_V7_LP64_OFF64`: 1 for always, -1 for never.
 
 See: glibc's `bits/environments.h`.
 
-[lib/std/posix/unistd.cove:5517](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5517)
+[lib/std/posix/unistd.cove:5520](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5520)
 
 ## <a id="_SC_LEVEL1_ICACHE_SIZE-_SC_LEVEL1_ICACHE_ASSOC-_SC_LEVEL1_ICACHE_LINESIZE-_SC_LEVEL1_DCACHE_SIZE-_SC_LEVEL1_DCACHE_ASSOC-_SC_LEVEL1_DCACHE_LINESIZE-_SC_LEVEL2_CACHE_SIZE-_SC_LEVEL2_CACHE_ASSOC-_SC_LEVEL2_CACHE_LINESIZE-_SC_LEVEL3_CACHE_SIZE-_SC_LEVEL3_CACHE_ASSOC-_SC_LEVEL3_CACHE_LINESIZE-_SC_LEVEL4_CACHE_SIZE-_SC_LEVEL4_CACHE_ASSOC-_SC_LEVEL4_CACHE_LINESIZE"></a>`_SC_LEVEL1_ICACHE_SIZE, _SC_LEVEL1_ICACHE_ASSOC, _SC_LEVEL1_ICACHE_LINESIZE, _SC_LEVEL1_DCACHE_SIZE, _SC_LEVEL1_DCACHE_ASSOC, _SC_LEVEL1_DCACHE_LINESIZE, _SC_LEVEL2_CACHE_SIZE, _SC_LEVEL2_CACHE_ASSOC, _SC_LEVEL2_CACHE_LINESIZE, _SC_LEVEL3_CACHE_SIZE, _SC_LEVEL3_CACHE_ASSOC, _SC_LEVEL3_CACHE_LINESIZE, _SC_LEVEL4_CACHE_SIZE, _SC_LEVEL4_CACHE_ASSOC, _SC_LEVEL4_CACHE_LINESIZE`
 
@@ -6727,7 +6730,7 @@ where the kernel passes nothing, and 0 for the fourth level. Cove cannot tell wh
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5540](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5540)
+[lib/std/posix/unistd.cove:5543](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5543)
 
 ## <a id="_SC_PHYS_PAGES-_SC_AVPHYS_PAGES"></a>`_SC_PHYS_PAGES, _SC_AVPHYS_PAGES`
 
@@ -6744,7 +6747,7 @@ to get bytes.
 
 See: Linux `sysconf(3)`.
 
-[lib/std/posix/unistd.cove:5555](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5555)
+[lib/std/posix/unistd.cove:5558](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5558)
 
 ## <a id="_SC_MINSIGSTKSZ-_SC_SIGSTKSZ"></a>`_SC_MINSIGSTKSZ, _SC_SIGSTKSZ`
 
@@ -6761,7 +6764,7 @@ answers come from the kernel and the processor, so they can differ between machi
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5567](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5567)
+[lib/std/posix/unistd.cove:5570](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5570)
 
 ## <a id="_SC_CHAR_BIT-_SC_CHAR_MAX-_SC_CHAR_MIN-_SC_SCHAR_MAX-_SC_SCHAR_MIN-_SC_UCHAR_MAX-_SC_SHRT_MAX-_SC_SHRT_MIN-_SC_USHRT_MAX-_SC_INT_MAX-_SC_INT_MIN-_SC_UINT_MAX-_SC_LONG_BIT-_SC_ULONG_MAX-_SC_WORD_BIT-_SC_SSIZE_MAX-_SC_MB_LEN_MAX-_SC_NZERO-_SC_NL_ARGMAX-_SC_NL_LANGMAX-_SC_NL_MSGMAX-_SC_NL_NMAX-_SC_NL_SETMAX-_SC_NL_TEXTMAX-_SC_CHARCLASS_NAME_MAX"></a>`_SC_CHAR_BIT, _SC_CHAR_MAX, _SC_CHAR_MIN, _SC_SCHAR_MAX, _SC_SCHAR_MIN, _SC_UCHAR_MAX, _SC_SHRT_MAX, _SC_SHRT_MIN, _SC_USHRT_MAX, _SC_INT_MAX, _SC_INT_MIN, _SC_UINT_MAX, _SC_LONG_BIT, _SC_ULONG_MAX, _SC_WORD_BIT, _SC_SSIZE_MAX, _SC_MB_LEN_MAX, _SC_NZERO, _SC_NL_ARGMAX, _SC_NL_LANGMAX, _SC_NL_MSGMAX, _SC_NL_NMAX, _SC_NL_SETMAX, _SC_NL_TEXTMAX, _SC_CHARCLASS_NAME_MAX`
 
@@ -6789,7 +6792,7 @@ of message catalogs and of numbered `printf` arguments, such as `%1$d`.
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5587](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5587)
+[lib/std/posix/unistd.cove:5590](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5590)
 
 ## <a id="_SC_EQUIV_CLASS_MAX-_SC_PASS_MAX-_SC_UIO_MAXIOV-_SC_T_IOV_MAX"></a>`_SC_EQUIV_CLASS_MAX, _SC_PASS_MAX, _SC_UIO_MAXIOV, _SC_T_IOV_MAX`
 
@@ -6809,7 +6812,7 @@ Other limits of `sysconf`'s `name`, glibc's own, from older standards and drafts
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5605](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5605)
+[lib/std/posix/unistd.cove:5608](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5608)
 
 ## <a id="_SC_2_C_VERSION-_SC_2_FORT_DEV-_SC_2_PBS-_SC_2_PBS_ACCOUNTING-_SC_2_PBS_CHECKPOINT-_SC_2_PBS_LOCATE-_SC_2_PBS_MESSAGE-_SC_2_PBS_TRACK-_SC_TRACE-_SC_TRACE_EVENT_FILTER-_SC_TRACE_INHERIT-_SC_TRACE_LOG-_SC_TRACE_EVENT_NAME_MAX-_SC_TRACE_NAME_MAX-_SC_TRACE_SYS_MAX-_SC_TRACE_USER_EVENT_MAX-_SC_XOPEN_LEGACY-_SC_XOPEN_XCU_VERSION-_SC_XOPEN_XPG2-_SC_XOPEN_XPG3-_SC_XOPEN_XPG4-_SC_XOPEN_STREAMS-_SC_STREAMS-_SC_V6_ILP32_OFF32-_SC_V6_ILP32_OFFBIG-_SC_V6_LP64_OFF64-_SC_V6_LPBIG_OFFBIG-_SC_XBS5_ILP32_OFF32-_SC_XBS5_ILP32_OFFBIG-_SC_XBS5_LP64_OFF64-_SC_XBS5_LPBIG_OFFBIG"></a>`_SC_2_C_VERSION, _SC_2_FORT_DEV, _SC_2_PBS, _SC_2_PBS_ACCOUNTING, _SC_2_PBS_CHECKPOINT, _SC_2_PBS_LOCATE, _SC_2_PBS_MESSAGE, _SC_2_PBS_TRACK, _SC_TRACE, _SC_TRACE_EVENT_FILTER, _SC_TRACE_INHERIT, _SC_TRACE_LOG, _SC_TRACE_EVENT_NAME_MAX, _SC_TRACE_NAME_MAX, _SC_TRACE_SYS_MAX, _SC_TRACE_USER_EVENT_MAX, _SC_XOPEN_LEGACY, _SC_XOPEN_XCU_VERSION, _SC_XOPEN_XPG2, _SC_XOPEN_XPG3, _SC_XOPEN_XPG4, _SC_XOPEN_STREAMS, _SC_STREAMS, _SC_V6_ILP32_OFF32, _SC_V6_ILP32_OFFBIG, _SC_V6_LP64_OFF64, _SC_V6_LPBIG_OFFBIG, _SC_XBS5_ILP32_OFF32, _SC_XBS5_ILP32_OFFBIG, _SC_XBS5_LP64_OFF64, _SC_XBS5_LPBIG_OFFBIG`
 
@@ -6849,7 +6852,7 @@ programming environment of POSIX.1-2001 or of X/Open's of 1998, as `_POSIX_V6_LP
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5635](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5635)
+[lib/std/posix/unistd.cove:5638](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5638)
 
 ## <a id="_SC_BASE-_SC_C_LANG_SUPPORT-_SC_C_LANG_SUPPORT_R-_SC_DEVICE_IO-_SC_DEVICE_SPECIFIC-_SC_DEVICE_SPECIFIC_R-_SC_FD_MGMT-_SC_FIFO-_SC_FILE_ATTRIBUTES-_SC_FILE_LOCKING-_SC_FILE_SYSTEM-_SC_MULTI_PROCESS-_SC_NETWORKING-_SC_PIPE-_SC_REGEX_VERSION-_SC_SIGNALS-_SC_SINGLE_PROCESS-_SC_SYSTEM_DATABASE-_SC_SYSTEM_DATABASE_R-_SC_USER_GROUPS-_SC_USER_GROUPS_R"></a>`_SC_BASE, _SC_C_LANG_SUPPORT, _SC_C_LANG_SUPPORT_R, _SC_DEVICE_IO, _SC_DEVICE_SPECIFIC, _SC_DEVICE_SPECIFIC_R, _SC_FD_MGMT, _SC_FIFO, _SC_FILE_ATTRIBUTES, _SC_FILE_LOCKING, _SC_FILE_SYSTEM, _SC_MULTI_PROCESS, _SC_NETWORKING, _SC_PIPE, _SC_REGEX_VERSION, _SC_SIGNALS, _SC_SINGLE_PROCESS, _SC_SYSTEM_DATABASE, _SC_SYSTEM_DATABASE_R, _SC_USER_GROUPS, _SC_USER_GROUPS_R`
 
@@ -6900,7 +6903,7 @@ functions.
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5683](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5683)
+[lib/std/posix/unistd.cove:5686](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5686)
 
 ## <a id="_SC_PII-_SC_PII_SOCKET-_SC_PII_XTI-_SC_PII_INTERNET-_SC_PII_INTERNET_STREAM-_SC_PII_INTERNET_DGRAM-_SC_PII_OSI-_SC_PII_OSI_COTS-_SC_PII_OSI_CLTS-_SC_PII_OSI_M"></a>`_SC_PII, _SC_PII_SOCKET, _SC_PII_XTI, _SC_PII_INTERNET, _SC_PII_INTERNET_STREAM, _SC_PII_INTERNET_DGRAM, _SC_PII_OSI, _SC_PII_OSI_COTS, _SC_PII_OSI_CLTS, _SC_PII_OSI_M`
 
@@ -6924,7 +6927,7 @@ and without connections, and their minimal set.
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5704](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5704)
+[lib/std/posix/unistd.cove:5707](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5707)
 
 ## <a id="_SC_POLL-_SC_SELECT"></a>`_SC_POLL, _SC_SELECT`
 
@@ -6941,4 +6944,4 @@ for yes.
 
 See: glibc's `bits/confname.h`.
 
-[lib/std/posix/unistd.cove:5717](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5717)
+[lib/std/posix/unistd.cove:5720](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L5720)
