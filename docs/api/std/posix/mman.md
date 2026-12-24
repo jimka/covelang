@@ -149,12 +149,13 @@ Example:
 
 ```cove
 import std::libc::assert;
+import std::libc::stdlib;
 import std::libc::string;
-import std::posix::fcntl;
 import std::posix::mman;
 import std::posix::unistd;
 
-int fd = fcntl::open("words.txt", O_RDWR | O_CREAT | O_TRUNC, 0600);
+char path[] = "words-XXXXXX";
+int fd = stdlib::mkstemp(path);
 unistd::write(fd, "apple\npear\n", 11);
 
 char *text = mman::mmap(nullptr, 11, PROT_READ, MAP_PRIVATE, fd, 0);
@@ -165,12 +166,12 @@ const char *end = string::memchr(text, '\n', 11);    // the file's bytes, with n
 assert(end == text + 5);
 
 mman::munmap(text, 11);
-unistd::unlink("words.txt");
+unistd::unlink(path);
 ```
 
 See: POSIX `mmap`.
 
-[lib/std/posix/mman.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L147)
+[lib/std/posix/mman.cove:148](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L148)
 
 ## <a id="mprotect"></a>`mprotect`
 
@@ -217,7 +218,7 @@ mman::munmap(table, page);
 
 See: POSIX `mprotect`.
 
-[lib/std/posix/mman.cove:186](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L186)
+[lib/std/posix/mman.cove:187](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L187)
 
 ## <a id="msync"></a>`msync`
 
@@ -246,12 +247,13 @@ Example:
 ```cove
 import std::types { size_t };
 import std::libc::assert;
-import std::posix::fcntl;
+import std::libc::stdlib;
 import std::posix::mman;
 import std::posix::unistd;
 
 size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
-int fd = fcntl::open("counter.dat", O_RDWR | O_CREAT | O_TRUNC, 0600);
+char path[] = "counter-XXXXXX";
+int fd = stdlib::mkstemp(path);
 int grown = unistd::ftruncate(fd, sizeof(int));
 int *counter = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 assert(grown == 0 && counter != MAP_FAILED);
@@ -264,12 +266,12 @@ assert(stored == 0 && got == sizeof(value) && value == 7);
 
 mman::munmap(counter, page);
 unistd::close(fd);
-unistd::unlink("counter.dat");
+unistd::unlink(path);
 ```
 
 See: POSIX `msync`.
 
-[lib/std/posix/mman.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L230)
+[lib/std/posix/mman.cove:232](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L232)
 
 ## <a id="munlock"></a>`munlock`
 
@@ -313,7 +315,7 @@ if (locked == -1) {
 
 See: POSIX `munlock`.
 
-[lib/std/posix/mman.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L266)
+[lib/std/posix/mman.cove:268](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L268)
 
 ## <a id="munlockall"></a>`munlockall`
 
@@ -349,7 +351,7 @@ assert(unlocked == 0);
 
 See: POSIX `munlockall`.
 
-[lib/std/posix/mman.cove:295](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L295)
+[lib/std/posix/mman.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L297)
 
 ## <a id="munmap"></a>`munmap`
 
@@ -394,7 +396,7 @@ assert(removed == 0);
 
 See: POSIX `munmap`.
 
-[lib/std/posix/mman.cove:332](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L332)
+[lib/std/posix/mman.cove:334](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L334)
 
 ## <a id="posix_madvise"></a>`posix_madvise`
 
@@ -441,7 +443,7 @@ mman::munmap(index, 4 * page);
 
 See: POSIX `posix_madvise`.
 
-[lib/std/posix/mman.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L371)
+[lib/std/posix/mman.cove:373](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L373)
 
 ## <a id="shm_open"></a>`shm_open`
 
@@ -476,29 +478,34 @@ import std::posix::unistd;
 import std::posix::wait;
 
 int fd = mman::shm_open("/scoreboard", O_RDWR | O_CREAT | O_EXCL, 0600);    // other programs open it by this name
-int sized = unistd::ftruncate(fd, sizeof(int));
-int *score = mman::mmap(nullptr, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-assert(fd >= 0 && sized == 0 && score != MAP_FAILED);
+assert(fd >= 0);
 
-pid_t child = unistd::fork();
-assert(child >= 0);
+if (fd >= 0) {
+    int sized = unistd::ftruncate(fd, sizeof(int));
+    int *score = mman::mmap(nullptr, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    assert(sized == 0 && score != MAP_FAILED);
 
-if (child == 0) {
-    *score = 42;
-    unistd::_exit(0);
+    pid_t child = unistd::fork();
+
+    if (child == 0) {
+        *score = 42;
+        unistd::_exit(0);
+    }
+
+    if (child > 0) {
+        wait::waitpid(child, nullptr, 0);
+        assert(*score == 42);    // written by the other process
+    }
+
+    mman::munmap(score, sizeof(int));
+    unistd::close(fd);
+    mman::shm_unlink("/scoreboard");
 }
-
-wait::waitpid(child, nullptr, 0);
-assert(*score == 42);    // written by the other process
-
-mman::munmap(score, sizeof(int));
-unistd::close(fd);
-mman::shm_unlink("/scoreboard");
 ```
 
 See: POSIX `shm_open`.
 
-[lib/std/posix/mman.cove:420](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L420)
+[lib/std/posix/mman.cove:427](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L427)
 
 ## <a id="shm_unlink"></a>`shm_unlink`
 
@@ -530,18 +537,22 @@ import std::posix::mman;
 import std::posix::unistd;
 
 int fd = mman::shm_open("/frames", O_RDWR | O_CREAT | O_EXCL, 0600);
-int removed = mman::shm_unlink("/frames");    // the object now goes when its last user does
-assert(fd >= 0 && removed == 0);
+assert(fd >= 0);
 
-int sized = unistd::ftruncate(fd, 4096);    // still usable through the descriptor
-int again = mman::shm_open("/frames", O_RDWR, 0);
-assert(sized == 0 && again == -1 && errno == ENOENT);
-unistd::close(fd);
+if (fd >= 0) {
+    int removed = mman::shm_unlink("/frames");    // the object now goes when its last user does
+    assert(removed == 0);
+
+    int sized = unistd::ftruncate(fd, 4096);    // still usable through the descriptor
+    int again = mman::shm_open("/frames", O_RDWR, 0);
+    assert(sized == 0 && again == -1 && errno == ENOENT);
+    unistd::close(fd);
+}
 ```
 
 See: POSIX `shm_unlink`.
 
-[lib/std/posix/mman.cove:455](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L455)
+[lib/std/posix/mman.cove:466](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L466)
 
 ## <a id="madvise"></a>`madvise`
 
@@ -586,7 +597,7 @@ mman::munmap(arena, 4 * page);
 
 See: Linux `madvise(2)`.
 
-[lib/std/posix/mman.cove:492](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L492)
+[lib/std/posix/mman.cove:503](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L503)
 
 ## <a id="memfd_create"></a>`memfd_create`
 
@@ -633,7 +644,7 @@ what another C library declares.
 
 See: Linux `memfd_create(2)`.
 
-[lib/std/posix/mman.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L531)
+[lib/std/posix/mman.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L542)
 
 ## <a id="mincore"></a>`mincore`
 
@@ -683,7 +694,7 @@ mman::munmap(cache, 4 * page);
 
 See: Linux `mincore(2)`.
 
-[lib/std/posix/mman.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L573)
+[lib/std/posix/mman.cove:584](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L584)
 
 ## <a id="mlock2"></a>`mlock2`
 
@@ -733,7 +744,7 @@ what another C library declares.
 
 See: Linux `mlock2(2)`.
 
-[lib/std/posix/mman.cove:615](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L615)
+[lib/std/posix/mman.cove:626](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L626)
 
 ## <a id="mmap64"></a>`mmap64`
 
@@ -764,13 +775,14 @@ Example:
 ```cove
 import std::types { size_t };
 import std::libc::assert;
-import std::posix::fcntl;
+import std::libc::stdlib;
 import std::posix::mman;
 import std::posix::unistd;
 
 size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
 off64_t start = 5LL * 1024 * 1024 * 1024;    // 5 GiB: past what 32 bits hold, and a multiple of the page size
-int fd = fcntl::open("disk.img", O_RDWR | O_CREAT | O_TRUNC, 0600);
+char path[] = "disk-XXXXXX";
+int fd = stdlib::mkstemp(path);
 ssize_t written = unistd::pwrite64(fd, "tail", 4, start);
 assert(fd >= 0 && written == 4);
 
@@ -779,7 +791,7 @@ assert(tail != MAP_FAILED && tail[0] == 't');
 
 mman::munmap(tail, page);
 unistd::close(fd);
-unistd::unlink("disk.img");
+unistd::unlink(path);
 ```
 
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
@@ -787,7 +799,7 @@ Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGE
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:661](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L661)
+[lib/std/posix/mman.cove:673](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L673)
 
 ## <a id="mremap"></a>`mremap`
 
@@ -837,7 +849,7 @@ what another C library declares.
 
 See: Linux `mremap(2)`.
 
-[lib/std/posix/mman.cove:703](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L703)
+[lib/std/posix/mman.cove:715](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L715)
 
 ## <a id="pkey_alloc"></a>`pkey_alloc`
 
@@ -885,7 +897,7 @@ what another C library declares.
 
 See: Linux `pkey_alloc(2)`.
 
-[lib/std/posix/mman.cove:743](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L743)
+[lib/std/posix/mman.cove:755](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L755)
 
 ## <a id="pkey_free"></a>`pkey_free`
 
@@ -928,7 +940,7 @@ what another C library declares.
 
 See: Linux `pkey_alloc(2)`.
 
-[lib/std/posix/mman.cove:778](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L778)
+[lib/std/posix/mman.cove:790](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L790)
 
 ## <a id="pkey_get"></a>`pkey_get`
 
@@ -972,7 +984,7 @@ what another C library declares.
 
 See: Linux `pkey_get(3)`.
 
-[lib/std/posix/mman.cove:814](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L814)
+[lib/std/posix/mman.cove:826](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L826)
 
 ## <a id="pkey_mprotect"></a>`pkey_mprotect`
 
@@ -1025,7 +1037,7 @@ what another C library declares.
 
 See: Linux `pkey_mprotect(2)`.
 
-[lib/std/posix/mman.cove:859](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L859)
+[lib/std/posix/mman.cove:871](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L871)
 
 ## <a id="pkey_set"></a>`pkey_set`
 
@@ -1083,7 +1095,7 @@ what another C library declares.
 
 See: Linux `pkey_set(3)`.
 
-[lib/std/posix/mman.cove:909](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L909)
+[lib/std/posix/mman.cove:921](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L921)
 
 ## <a id="process_madvise"></a>`process_madvise`
 
@@ -1123,24 +1135,27 @@ import std::posix::wait;
 size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
 void *cache = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 pid_t child = unistd::fork();
-assert(cache != MAP_FAILED && child >= 0);
+assert(cache != MAP_FAILED);
 
 if (child == 0) {
     unistd::pause();    // a program that is idle
     unistd::_exit(0);
 }
 
-int process = pidfd_open(child, 0);
-struct iovec range = { cache, page };    // an address in the child
-ssize_t advised = mman::process_madvise(process, &range, 1, MADV_COLD, 0);
+if (child > 0) {    // never signal the -1 of a failed fork: it means every process
+    int process = pidfd_open(child, 0);
+    struct iovec range = { cache, page };    // an address in the child
+    ssize_t advised = mman::process_madvise(process, &range, 1, MADV_COLD, 0);
 
-if (advised == -1) {
-    io::perror("process_madvise");    // as on an older kernel
+    if (advised == -1) {
+        io::perror("process_madvise");    // as on an older kernel
+    }
+
+    signal::kill(child, SIGKILL);
+    wait::waitpid(child, nullptr, 0);
+    unistd::close(process);
 }
 
-signal::kill(child, SIGKILL);
-wait::waitpid(child, nullptr, 0);
-unistd::close(process);
 mman::munmap(cache, page);
 ```
 
@@ -1149,7 +1164,7 @@ what another C library declares.
 
 See: Linux `process_madvise(2)`.
 
-[lib/std/posix/mman.cove:967](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L967)
+[lib/std/posix/mman.cove:982](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L982)
 
 ## <a id="process_mrelease"></a>`process_mrelease`
 
@@ -1183,24 +1198,25 @@ import std::posix::unistd;
 import std::posix::wait;
 
 pid_t child = unistd::fork();
-assert(child >= 0);
 
 if (child == 0) {
     unistd::pause();    // a program that took too much memory
     unistd::_exit(0);
 }
 
-int process = pidfd_open(child, 0);
-int sent = signal::kill(child, SIGKILL);
-assert(sent == 0);
+if (child > 0) {    // never signal the -1 of a failed fork: it means every process
+    int process = pidfd_open(child, 0);
+    int sent = signal::kill(child, SIGKILL);
+    assert(sent == 0);
 
-if (mman::process_mrelease(process, 0) == -1) {    // the memory now, however long the exit takes
-    io::perror("process_mrelease");                // as when the child is gone already
+    if (mman::process_mrelease(process, 0) == -1) {    // the memory now, however long the exit takes
+        io::perror("process_mrelease");                // as when the child is gone already
+    }
+
+    pid_t ended = wait::waitpid(child, nullptr, 0);
+    assert(ended == child);
+    unistd::close(process);
 }
-
-pid_t ended = wait::waitpid(child, nullptr, 0);
-assert(ended == child);
-unistd::close(process);
 ```
 
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -1208,7 +1224,7 @@ what another C library declares.
 
 See: Linux `process_mrelease(2)`.
 
-[lib/std/posix/mman.cove:1018](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1018)
+[lib/std/posix/mman.cove:1034](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1034)
 
 ## <a id="remap_file_pages"></a>`remap_file_pages`
 
@@ -1240,12 +1256,13 @@ Example:
 import std::types { size_t };
 import std::libc::assert;
 import std::libc::io;
-import std::posix::fcntl;
+import std::libc::stdlib;
 import std::posix::mman;
 import std::posix::unistd;
 
 size_t page = (size_t)unistd::sysconf(_SC_PAGESIZE);
-int fd = fcntl::open("book.dat", O_RDWR | O_CREAT | O_TRUNC, 0600);
+char path[] = "book-XXXXXX";
+int fd = stdlib::mkstemp(path);
 unistd::pwrite(fd, "one", 3, 0);
 unistd::pwrite(fd, "two", 3, (off_t)page);
 char *shown = mman::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -1259,7 +1276,7 @@ if (mman::remap_file_pages(shown, page, 0, 1, 0) == -1) {    // turns to the fil
 
 mman::munmap(shown, page);
 unistd::close(fd);
-unistd::unlink("book.dat");
+unistd::unlink(path);
 ```
 
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -1267,7 +1284,7 @@ what another C library declares.
 
 See: Linux `remap_file_pages(2)`.
 
-[lib/std/posix/mman.cove:1069](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1069)
+[lib/std/posix/mman.cove:1086](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1086)
 
 ## <a id="MAP_SHARED-MAP_PRIVATE-MAP_FIXED-MAP_ANONYMOUS-MAP_ANON"></a>`MAP_SHARED, MAP_PRIVATE, MAP_FIXED, MAP_ANONYMOUS, MAP_ANON`
 
@@ -1290,7 +1307,7 @@ others to it with `|`.
 
 See: POSIX `mmap`.
 
-[lib/std/posix/mman.cove:1087](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1087)
+[lib/std/posix/mman.cove:1104](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1104)
 
 ## <a id="MAP_FAILED"></a>`MAP_FAILED`
 
@@ -1302,7 +1319,7 @@ The value `mmap` returns when it fails: `(void *)-1`, not null, since null may b
 
 See: POSIX `<sys/mman.h>`.
 
-[lib/std/posix/mman.cove:1094](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1094)
+[lib/std/posix/mman.cove:1111](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1111)
 
 ## <a id="MCL_CURRENT-MCL_FUTURE"></a>`MCL_CURRENT, MCL_FUTURE`
 
@@ -1318,7 +1335,7 @@ The flags of `mlockall`. Join them with `|`.
 
 See: POSIX `mlockall`.
 
-[lib/std/posix/mman.cove:1105](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1105)
+[lib/std/posix/mman.cove:1122](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1122)
 
 ## <a id="MS_ASYNC-MS_SYNC-MS_INVALIDATE"></a>`MS_ASYNC, MS_SYNC, MS_INVALIDATE`
 
@@ -1336,7 +1353,7 @@ The flags of `msync`.
 
 See: POSIX `msync`.
 
-[lib/std/posix/mman.cove:1118](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1118)
+[lib/std/posix/mman.cove:1135](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1135)
 
 ## <a id="POSIX_MADV_NORMAL-POSIX_MADV_SEQUENTIAL-POSIX_MADV_RANDOM-POSIX_MADV_WILLNEED-POSIX_MADV_DONTNEED"></a>`POSIX_MADV_NORMAL, POSIX_MADV_SEQUENTIAL, POSIX_MADV_RANDOM, POSIX_MADV_WILLNEED, POSIX_MADV_DONTNEED`
 
@@ -1358,7 +1375,7 @@ The advice values of `posix_madvise`, which say how the program will use a range
 
 See: POSIX `posix_madvise`.
 
-[lib/std/posix/mman.cove:1135](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1135)
+[lib/std/posix/mman.cove:1152](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1152)
 
 ## <a id="PROT_READ-PROT_WRITE-PROT_EXEC-PROT_NONE"></a>`PROT_READ, PROT_WRITE, PROT_EXEC, PROT_NONE`
 
@@ -1381,7 +1398,7 @@ A system may allow more than `prot` asks, such as reads of a page that may only 
 
 See: POSIX `mmap`.
 
-[lib/std/posix/mman.cove:1153](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1153)
+[lib/std/posix/mman.cove:1170](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1170)
 
 ## <a id="MADV_NORMAL-MADV_RANDOM-MADV_SEQUENTIAL-MADV_WILLNEED-MADV_DONTNEED-MADV_REMOVE-MADV_DONTFORK-MADV_DOFORK-MADV_HWPOISON-MADV_MERGEABLE-MADV_UNMERGEABLE-MADV_HUGEPAGE-MADV_NOHUGEPAGE-MADV_COLLAPSE-MADV_DONTDUMP-MADV_DODUMP-MADV_FREE-MADV_WIPEONFORK-MADV_KEEPONFORK-MADV_COLD-MADV_PAGEOUT-MADV_POPULATE_READ-MADV_POPULATE_WRITE-MADV_DONTNEED_LOCKED"></a>`MADV_NORMAL, MADV_RANDOM, MADV_SEQUENTIAL, MADV_WILLNEED, MADV_DONTNEED, MADV_REMOVE, MADV_DONTFORK, MADV_DOFORK, MADV_HWPOISON, MADV_MERGEABLE, MADV_UNMERGEABLE, MADV_HUGEPAGE, MADV_NOHUGEPAGE, MADV_COLLAPSE, MADV_DONTDUMP, MADV_DODUMP, MADV_FREE, MADV_WIPEONFORK, MADV_KEEPONFORK, MADV_COLD, MADV_PAGEOUT, MADV_POPULATE_READ, MADV_POPULATE_WRITE, MADV_DONTNEED_LOCKED`
 
@@ -1448,7 +1465,7 @@ then keeps its new contents.
 
 See: Linux `madvise(2)`.
 
-[lib/std/posix/mman.cove:1212](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1212)
+[lib/std/posix/mman.cove:1229](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1229)
 
 ## <a id="MAP_SHARED_VALIDATE-MAP_DENYWRITE-MAP_EXECUTABLE-MAP_FILE-MAP_FIXED_NOREPLACE-MAP_GROWSDOWN-MAP_HUGETLB-MAP_LOCKED-MAP_NONBLOCK-MAP_NORESERVE-MAP_POPULATE-MAP_STACK-MAP_SYNC"></a>`MAP_SHARED_VALIDATE, MAP_DENYWRITE, MAP_EXECUTABLE, MAP_FILE, MAP_FIXED_NOREPLACE, MAP_GROWSDOWN, MAP_HUGETLB, MAP_LOCKED, MAP_NONBLOCK, MAP_NORESERVE, MAP_POPULATE, MAP_STACK, MAP_SYNC`
 
@@ -1494,7 +1511,7 @@ files `mmap` fails with `EOPNOTSUPP`.
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:1255](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1255)
+[lib/std/posix/mman.cove:1272](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1272)
 
 ## <a id="MAP_HUGE_SHIFT-MAP_HUGE_MASK-MAP_TYPE"></a>`MAP_HUGE_SHIFT, MAP_HUGE_MASK, MAP_TYPE`
 
@@ -1513,7 +1530,7 @@ Write `(n << MAP_HUGE_SHIFT)` for pages of 2 to the power `n` bytes.
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:1270](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1270)
+[lib/std/posix/mman.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1287)
 
 ## <a id="MAP_32BIT-MAP_ABOVE4G"></a>`MAP_32BIT, MAP_ABOVE4G`
 
@@ -1531,7 +1548,7 @@ glibc 2.39 declares them on x86-64 only. Cove cannot tell what another C library
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:1283](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1283)
+[lib/std/posix/mman.cove:1300](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1300)
 
 ## <a id="MCL_ONFAULT"></a>`MCL_ONFAULT`
 
@@ -1544,7 +1561,7 @@ touched, rather than all at once.
 
 See: Linux `mlockall(2)`.
 
-[lib/std/posix/mman.cove:1291](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1291)
+[lib/std/posix/mman.cove:1308](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1308)
 
 ## <a id="MFD_CLOEXEC-MFD_ALLOW_SEALING-MFD_HUGETLB-MFD_NOEXEC_SEAL-MFD_EXEC"></a>`MFD_CLOEXEC, MFD_ALLOW_SEALING, MFD_HUGETLB, MFD_NOEXEC_SEAL, MFD_EXEC`
 
@@ -1569,7 +1586,7 @@ tell what another C library declares.
 
 See: Linux `memfd_create(2)`.
 
-[lib/std/posix/mman.cove:1311](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1311)
+[lib/std/posix/mman.cove:1328](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1328)
 
 ## <a id="MLOCK_ONFAULT"></a>`MLOCK_ONFAULT`
 
@@ -1584,7 +1601,7 @@ what another C library declares.
 
 See: Linux `mlock2(2)`.
 
-[lib/std/posix/mman.cove:1321](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1321)
+[lib/std/posix/mman.cove:1338](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1338)
 
 ## <a id="MREMAP_MAYMOVE-MREMAP_FIXED-MREMAP_DONTUNMAP"></a>`MREMAP_MAYMOVE, MREMAP_FIXED, MREMAP_DONTUNMAP`
 
@@ -1605,7 +1622,7 @@ tell what another C library declares.
 
 See: Linux `mremap(2)`.
 
-[lib/std/posix/mman.cove:1337](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1337)
+[lib/std/posix/mman.cove:1354](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1354)
 
 ## <a id="PKEY_DISABLE_ACCESS-PKEY_DISABLE_WRITE"></a>`PKEY_DISABLE_ACCESS, PKEY_DISABLE_WRITE`
 
@@ -1624,7 +1641,7 @@ tell what another C library declares.
 
 See: Linux `pkey_alloc(2)`.
 
-[lib/std/posix/mman.cove:1351](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1351)
+[lib/std/posix/mman.cove:1368](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1368)
 
 ## <a id="PROT_GROWSDOWN-PROT_GROWSUP"></a>`PROT_GROWSDOWN, PROT_GROWSUP`
 
@@ -1641,7 +1658,7 @@ at most one.
 
 See: Linux `mprotect(2)`.
 
-[lib/std/posix/mman.cove:1363](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1363)
+[lib/std/posix/mman.cove:1380](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1380)
 
 ## <a id="PROT_BTI-PROT_MTE"></a>`PROT_BTI, PROT_MTE`
 
@@ -1660,7 +1677,7 @@ glibc 2.39 declares them on AArch64 only. Cove cannot tell what another C librar
 
 See: Linux `mprotect(2)`.
 
-[lib/std/posix/mman.cove:1377](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1377)
+[lib/std/posix/mman.cove:1394](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1394)
 
 ## <a id="SHADOW_STACK_SET_TOKEN"></a>`SHADOW_STACK_SET_TOKEN`
 
@@ -1675,4 +1692,4 @@ glibc 2.39 declares it on x86-64 only. Cove cannot tell what another C library d
 
 See: glibc's `bits/mman.h`.
 
-[lib/std/posix/mman.cove:1387](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1387)
+[lib/std/posix/mman.cove:1404](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1404)
