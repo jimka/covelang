@@ -90,6 +90,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::heap",
     "std::libc::assert",
     "std::libc::ctype",
+    "std::libc::io",
     "std::libc::math",
     "std::libc::stddef",
     "std::libc::stdint",
