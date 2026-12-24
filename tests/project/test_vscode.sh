@@ -2742,18 +2742,21 @@ for (const [before, names, after] of [
 ]) {
     const text = `${before}\n\nint main() {\n    return 0;\n}\n`;
     const [statement] = statementsOf(before);
-    assert.strictEqual(applied(text, removal(text.split('\n'), statement, names)), text.replace(before, after), before);
+    const numbers = names && statement.entries.flatMap((entry, n) => (names.includes(entry.name) ? [n] : []));
+    assert.strictEqual(applied(text, removal(text.split('\n'), statement, numbers)), text.replace(before, after), before);
 }
 // The findings of main.cove at the places of three unused lines, by range and message, a hint over its name and
 // alias; the same places in a text whose line 6 is no longer an import give two, as a statement
 // shows only while its lines keep one shift.
 const unusedMain = ['import shapes;', 'import util { one, two };', 'import ext;', 'import std::libc::io;',
     'import std::libc::stdlib as cstd;', 'import std::libc::math;', 'import text { * };', 'import c "calc.h";'];
-const unusedPlaces = [{ line: 1, character: 0, name: 'two' }, { line: 5, character: 0, name: '' },
-    { line: 6, character: 0, name: '*' }];
+const unusedPlaces = [{ line: 1, character: 0, name: 'two', entry: { line: 1, character: 19 } },
+    { line: 5, character: 0, name: '', entry: null },
+    { line: 6, character: 0, name: '*', entry: { line: 6, character: 14 } }];
 const findingText = f => `${f.from.line}:${f.from.character}-${f.to.line}:${f.to.character} ${f.message}`;
 const aliased = 'import geometrie { Flaeche as F, Punkt };';
-assert.deepStrictEqual(findingsIn(statementsOf(aliased), [{ line: 0, character: 0, name: 'Flaeche' }],
+assert.deepStrictEqual(findingsIn(statementsOf(aliased), [{ line: 0, character: 0, name: 'Flaeche',
+    entry: { line: 0, character: 19 } }],
     lineMapping([aliased], [aliased])).map(findingText), ["0:19-0:31 'Flaeche' is listed but never used"]);
 const unusedBase = uimpIndex(unusedMain.join('\n')).split('\n').filter(line => !line.startsWith('unused\t')).join('\n');
 const unusedLines = fs.readFileSync(unusedFile, 'utf8').split('\n');
@@ -2763,10 +2766,24 @@ assert.deepStrictEqual(findingsIn(unusedStatements, unusedPlaces, lineMapping(un
         "6:14-6:15 no name that '*' brings from 'text' is used"]);
 assert.strictEqual(findingsIn(unusedStatements, unusedPlaces, lineMapping(unusedLines, unusedLines.map((text, n) =>
     (n === 5 ? 'int x;' : text)))).length, 2);
+// A list that names one declaration twice, of which the program uses one entry: the other alone is found and removed.
+for (const [used, after] of [['one', 'import util { one };'], ['uno', 'import util { one as uno };']]) {
+    const text = `import util { one, one as uno };\n\nint main() {\n    return ${used}();\n}\n`;
+    fs.writeFileSync(unusedFile, text);
+    const index = parseIndex(uimp, childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+        { maxBuffer: indexBytes, cwd: uimp }).toString());
+    const lines = text.split('\n');
+    const [finding, ...rest] = findingsIn(index.statements.get(unusedFile), index.unused.get(unusedFile),
+        lineMapping(lines, lines));
+    assert.deepStrictEqual([rest, applied(text, removal(lines, finding.statement, [finding.number])).split('\n')[0]],
+        [[], after]);
+}
+fs.writeFileSync(unusedFile, unusedLines.join('\n'));
 // The unused lines of an index: places per file, and the error count of a check that judged none as `paused`.
-const unusedIndex = parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\nunused\t2\n');
-assert.deepStrictEqual(unusedIndex.unused.get(`${proj}/source/main.cove`), [{ line: 1, character: 0, name: 'two' }]);
-assert.deepStrictEqual([unusedIndex.paused, parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\n').paused], [2, 0]);
+const unusedIndex = parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\t2\t6\nunused\t2\n');
+assert.deepStrictEqual(unusedIndex.unused.get(`${proj}/source/main.cove`), [{ line: 1, character: 0, name: 'two',
+    entry: { line: 1, character: 5 } }]);
+assert.deepStrictEqual([unusedIndex.paused, parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\t2\t6\n').paused], [2, 0]);
 // After a check, the open file's findings are faded hints with a quick fix each, and "Remove all unused imports"
 // removes the three; after a check with an error none show and the status bar says so, with the count; after a check
 // that printed no index, which keeps the earlier one, none show and index.js's item says why instead; a file without
@@ -2778,7 +2795,8 @@ const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'co
 vscode.workspace.textDocuments = [unusedDoc];
 vscode.window.activeTextEditor = { document: unusedDoc };
 const unusedCheck = lines => unusedStore.update(checkTarget(unusedFile), `${unusedBase}\n${lines}`);
-unusedCheck('unused\tsource/main.cove\t2\t1\ttwo\nunused\tsource/main.cove\t6\t1\t\nunused\tsource/main.cove\t7\t1\t*\n');
+unusedCheck('unused\tsource/main.cove\t2\t1\ttwo\t2\t20\nunused\tsource/main.cove\t6\t1\t\t0\t0\n' +
+    'unused\tsource/main.cove\t7\t1\t*\t7\t15\n');
 const hints = shown.get(unusedFile);
 assert.deepStrictEqual(hints.map(d => [d.severity, d.tags, d.source]), Array(3).fill([3, [1], 'cove']));
 assert.ok(!statusItem.shown);
@@ -2793,7 +2811,7 @@ assert.deepStrictEqual(applied(unusedLines.join('\n'), spansOf(fixes[1].edit)).s
 unusedCheck('unused\t1\n');
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, statusItem.text], [[], true,
     '$(eye-closed) Unused imports paused: 1 error']);
-unusedCheck('unused\tsource/main.cove\t6\t1\t\n');
+unusedCheck('unused\tsource/main.cove\t6\t1\t\t0\t0\n');
 assert.deepStrictEqual([shown.get(unusedFile).length, statusItem.shown], [1, false]);
 unusedStore.update(checkTarget(unusedFile), '');
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, unusedIndexItem.shown], [[], false, true]);
@@ -4145,6 +4163,8 @@ static List<int> helper(char (*buf)[4]) {
             `import geo { size as gs };\n\n${body('gs();')}`],
         ["Write 'gs' as 'geo::size'", `import geo {size as gs};\n\n${body('¦gs();')}`,
             `import geo;\n\n${body('geo::size();')}`],
+        ["Write 'gs' as 'geo::size'", `import geo { size, size as gs };\n\n${body('¦gs();', 'size();')}`,
+            `import geo { size };\n\n${body('geo::size();', 'size();')}`],
         [qualified, `import geo {count,size};\n\n${body('¦size();')}`, `import geo {count};\n\n${body('geo::size();')}`],
         // A `::` with a line break or a comment beside it stays as written, and its name offers no action.
         [qualified, `import geo { size };\n\n${body('¦size();', 'geo::', 'size();', 'geo /* a */ ::size();')}`,

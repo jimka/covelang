@@ -76,16 +76,20 @@ function unusedIn(document) {
  * entry the index does not hold gives none.
  *
  * @param statements - the file's import statements (parseIndex's `statements`).
- * @param places - `{ line, character, name }`, name '' for the whole import and '*' for its `{ * }`.
+ * @param places - `{ line, character, name, entry }`, name '' for the whole import and '*' for its `{ * }`, `entry` the
+ * place of the entry named or null.
  * @param mapping - lineMapping's, from the lines the check read to the document's.
- * @returns `{ statement, name, from, to, message, title }`, the statement with its places moved, `from` and `to` the
- * range as `{ line, character }`.
+ * @returns `{ statement, number, from, to, message, title }`, the statement with its places moved, `number` the entry's
+ * in its list, -1 for the whole import, `from` and `to` the range as `{ line, character }`.
  */
 function findingsIn(statements, places, mapping) {
-    return places.flatMap(({ line, character, name }) => {
+    return places.flatMap(({ line, character, name, entry: at }) => {
         const held = statements.find(each => each.start.line === line && each.start.character === character);
         const statement = held && moved(held, mapping);
-        const entry = statement?.entries.find(each => each.name === name);
+        // By its place, as a list may name one declaration twice, `{ n, n as z }`.
+        const number = at && held ? held.entries.findIndex(({ start }) => start.line === at.line &&
+            start.character === at.character) : -1;
+        const entry = statement?.entries[number];
 
         if (!statement || (name && !entry)) {
             return [];
@@ -99,7 +103,7 @@ function findingsIn(statements, places, mapping) {
             : name === '*' ? [`no name that '*' brings from '${binding}' is used`, "Remove '{ * }'"]
                 : [`'${name}' is listed but never used`, `Remove '${name}' from the import`];
 
-        return [{ statement, name, from, to, message, title }];
+        return [{ statement, number, from, to, message, title }];
     });
 }
 
@@ -133,16 +137,16 @@ function after(place) {
  * the list, from the end of what stands before `{`, when none is kept.
  *
  * @param statement - a finding's, with its places in the document.
- * @param names - the names of the entries to remove, `*` for `{ * }`; null for the whole import.
+ * @param numbers - the entries to remove, by their place in `statement.entries`; null for the whole import.
  * @returns `{ from, to }` places as `{ line, character }`, which do not overlap.
  */
-function removal(lines, statement, names) {
-    if (!names) {
+function removal(lines, statement, numbers) {
+    if (!numbers) {
         return wholeRemoval(lines, statement);
     }
 
     const { entries } = statement;
-    const kept = entries.filter(entry => !names.includes(entry.name));
+    const kept = entries.filter((_, n) => !numbers.includes(n));
 
     if (kept.length === 0) {
         return [{ from: statement.headEnd, to: after(statement.close) }];
@@ -219,9 +223,9 @@ function editOf(uri, lines, findings) {
     }
 
     for (const group of groups.values()) {
-        const names = group.some(finding => !finding.name) ? null : group.map(finding => finding.name);
+        const numbers = group.some(finding => finding.number < 0) ? null : group.map(finding => finding.number);
 
-        for (const { from, to } of removal(lines, group[0].statement, names)) {
+        for (const { from, to } of removal(lines, group[0].statement, numbers)) {
             edit.delete(uri, new vscode.Range(from.line, from.character, to.line, to.character));
         }
     }

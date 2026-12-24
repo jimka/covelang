@@ -199,7 +199,8 @@ public:
         for (const UnusedImport &finding : unused) {
             const Loc &at = finding.import->loc;
             _sorted.push_back("unused\t" + at.file->path + '\t' + std::to_string(at.line) + '\t' +
-                              std::to_string(at.col) + '\t' + finding.entry + '\n');
+                              std::to_string(at.col) + '\t' + finding.entry + '\t' +
+                              fields_of(finding.entry.empty() ? Loc{} : finding.loc) + '\n');
         }
 
         std::ranges::sort(_sorted);
