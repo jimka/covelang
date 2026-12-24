@@ -827,6 +827,12 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
         if (found == params.end()) {
             error(named.name.loc, callee + " has no parameter '" + name + "' (spec 7.16)");
             note(declaration.name.loc, callee + " is declared here");
+            suggest_spelling(*_module, named.name, {}, [&](const std::string &meant) {
+                auto is_meant = [&](const auto &each) { return each.name.name == meant; };
+
+                return std::ranges::any_of(params | std::views::drop(next), is_meant) &&
+                       std::ranges::none_of(call->arg_names, is_meant);
+            });
 
             continue;
         }
@@ -2403,6 +2409,7 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
 MemberLookup Checker::find_member(Expr *member, bool called) {
     const SemType *object = check_unread(member->lhs);
     const std::string &name = member->member.name;
+    NameUse use = called ? NameUse::Callee : NameUse::Read;
     int depth = 0;
 
     // A member name not yet typed, which the parser reported: nothing to look up.
@@ -2416,7 +2423,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
 
         if (found.outcome != MemberLookup::Outcome::NotFound) {
             member->auto_derefs = depth;
-            report_member_lookup(member->member, level, found, member);
+            report_member_lookup(member->member, level, found, member, use);
 
             return found;
         }
@@ -2484,7 +2491,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
                                    "'" + describe_type(target) + "' has no method named '" + name + "'", name,
                                    found.function->impl->module);
             } else {
-                report_member_lookup(member->member, target, found, member);
+                report_member_lookup(member->member, target, found, member, use);
             }
 
             return found;
@@ -2495,6 +2502,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         // `->` to a non-record: the C compiler reports it. A call found no impl's method above.
         if (member->op == "." && called) {
             error(member->member.loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
+            suggest_member(member->member, target, use);
         } else if (member->op == "." && target->kind == SemKind::Vector) {
             error(member->member.loc, "'." + name + "' is neither a swizzle, written with 'x', 'y', 'z' and 'w', nor a "
                                       "method of '" + describe_type(target) + "' (spec 7.11)");
@@ -2513,7 +2521,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         return found;
     }
 
-    report_member_lookup(member->member, target, found, member);
+    report_member_lookup(member->member, target, found, member, use);
 
     // A field prints as written, as does its composed path.
     bool field = found.outcome == MemberLookup::Outcome::Field;
@@ -2817,18 +2825,40 @@ void report_clash(const Ident &member, const std::string &record, const MemberLo
  * @param target the record looked into
  * @param found the lookup's outcome
  * @param access the `.m` or `->m` expression, or null for a designator
+ * @param use what the member is used as: Callee, Read or, for a designator, Field
  */
 void Checker::report_member_lookup(const Ident &member, const SemType *target, const MemberLookup &found,
-                                   const Expr *access) {
+                                   const Expr *access, NameUse use) {
     std::string record = describe_type(target);
 
     if (found.outcome == MemberLookup::Outcome::NotFound) {
         report_missing_member(*_module, member, record, found);
+
+        if (found.function == nullptr) {
+            suggest_member(member, target, use);
+        }
     } else if (found.outcome == MemberLookup::Outcome::Ambiguous) {
         report_ambiguous_traits(member, record, found, access);
     } else if (found.outcome == MemberLookup::Outcome::Clash) {
         report_clash(member, record, found);
     }
+}
+
+/** Suggest for `member`, which `target` lacks, a field or, unless `use` is Field, a method; in a call, a callable one. */
+void Checker::suggest_member(const Ident &member, const SemType *target, NameUse use) {
+    const std::vector<Field> fields = is_record(target) ? target->tag->fields : std::vector<Field>{};
+    std::vector<std::string> own;  // a C struct's fields are in no module's text
+    std::ranges::transform(fields, std::back_inserter(own), &Field::name);
+
+    suggest_spelling(*_module, member, own, [&](const std::string &meant) {
+        MemberLookup found = is_record(target)
+                                 ? lookup_member(*target->tag, Ident{meant, member.loc}, use == NameUse::Callee)
+                                 : lookup_impl_member(target, meant);
+
+        return (found.field != nullptr && (use != NameUse::Callee || is_callable(found.field->type))) ||
+               (use != NameUse::Field && found.outcome == MemberLookup::Outcome::Method &&
+                found.function->decl->has_self);
+    });
 }
 
 /** The type of `.m` or `->m` used as a value: a field's type (spec 4.1); a method must be called (spec 3.4). */

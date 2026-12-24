@@ -29,7 +29,8 @@ Where Cove knows the correction of an error or warning, Ctrl+. on it offers the 
 | the same, when a module the file imports declares it | `Add 'Str' to the import of 'std::string'` and `Write 'string::Str'`, for each such import | the entry in the import's list; the module's name before the use |
 | `'[a:b]' needs 'import std::slice;'`, and the same for `[]` | `Import 'std::slice'` | the import |
 | a function or trait impl `is defined in an impl in module 'm', which this file does not import` | `Import 'm'` | the import |
-| a C name or tag that is not visible and that module `m` exposes | `Import 'm'` | the import |
+| an unknown name with the note `did you mean 'count'?` | `Change to 'count'`, one for each name the note gives | that name in place of the misspelled one |
+| a C name or tag that is not visible and that module `m` exposes | `Import 'm'`; before it, when a module the file imports declares a function of its own by that name, as `std::io` does for `printf`, `Add 'printf' to the import of 'std::io'` and `Write 'io::printf'` | the import; the entry in the import's list; the module's name before the use |
 | an item of a brace list `needs braces of its own` | `Add the braces` | each brace, leaving comments and line breaks as they are |
 | `result of 'f()' is unused` | `Cast to (void)`, when the call is the whole statement | `(void)` before the statement |
 | `impl of trait 'Area' for 'P' is missing 'area'` | `Add the missing functions of 'Area'` | every missing function as the trait declares it, with the names and imports this file needs and `__builtin_trap();` as its body, which stops the program if it is called before you write it |
@@ -57,6 +58,30 @@ main.cove:2:5: note: 'totl' may be declared in module 'shapes', which Cove canno
 [`cove check --names`](../build/editor-index.md#names) lists every module that cannot be read. It is the only place that shows a module that passes on a whole C header Cove cannot read, as `std::text::simdutf::raw` does without simdutf's package: Cove cannot tell the header's names, so no note mentions it.
 
 The first such error after an update of cove takes a few seconds, because Cove reads every module. It keeps what it read beside the C headers' cache and reads again only when a file or a package changes, or when a new C header would be found first.
+
+### Misspelled names
+
+When a name does not exist, a note asks whether a similar name was meant:
+
+```text
+main.cove:3:9: error: module 'std::io' has no declaration named 'prinft'
+main.cove:3:9: note: did you mean 'printf'?
+```
+
+A name is similar if it differs by one letter, added, missing or replaced, or by two neighbouring letters swapped. A different digit does not count, as `row2` is seldom a misspelled `row1`. The written name must have at least three letters. If more than three names are similar, the note is left out. A name that starts with `_` is internal to its library, so it is suggested only for a written name that starts with `_` too.
+
+Cove suggests only a name that would be found in the same place:
+
+- for a name on its own: a local in scope, or if none hides it a declaration of the file, a name that an import brings, a C name the file sees, or a keyword such as `nullptr` or `float`;
+- for `m::name`: a declaration of the module of the kind the place needs, such as a type, a trait for a bound or a value, or another module's name for `m`;
+- after `.`, `->` or `?.`: a field, or a method the file can call;
+- for `T::name` and `Trait::name`: a static function of the type, or a method of the trait;
+- in an impl: the trait, the struct, or a function of the trait that the impl does not define yet;
+- for a named argument: a parameter of the function that has no argument yet.
+
+In the calls `total(1)` and `p.area()`, only what can be called is suggested, such as a function, a method or a function pointer, not an `int` variable `totals` or field `areas`. A variable is not suggested in its own initializer.
+
+A name from a module that the file does not import is not suggested, nor is one for a misspelled path in an import.
 
 ### When a fix is offered
 

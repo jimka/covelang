@@ -57,27 +57,40 @@ struct PrintedTag {
  */
 PrintedTag printed_c_tag(const Module &module, TypeTable &types, TagKind kind, const std::string &name);
 
+/** `module` and every module its imports reach, at any depth, each once, the nearest first. */
+std::vector<const Module *> reached_modules(const Module &module);
+
 /**
  * True if `name` is a generated C name of the program (spec 3.6, 8.5): it starts with the C name, own or `[[export]]`,
  * of a generic or of a function with several results, then `__`, and no Cove type has it as its C name.
  */
 bool generated_c_name(const Program &program, std::string_view name);
 
+/** Whether `sym` can stand where `use` is. */
+bool can_stand(NameUse use, const Symbol &sym);
+
+/** Whether `name` alone, in `module`, names something that can stand where `use` is. */
+bool names_use(const Module &module, const std::string &name, NameUse use);
+
+/** Whether `m::name`, `m` naming `target` in `from`, names something `from` may use where `use` is. */
+bool exports_use(const Module &from, const Module &target, const std::string &name, NameUse use);
+
 /**
  * The one declaration `m::name` names (spec 2.5), or null after reporting at `loc` that there is none, that two
  * re-exported modules at one depth declare it, or that target's own declaration is static and `from`, the module that
  * names it, is no test file of a test build. A test file reaches it (spec 7.9), and with a static generic every static
- * of target, since the generic's copy in the test file names them.
+ * of target, since the generic's copy in the test file names them. What is suggested fits `use`.
  */
-Symbol *lookup_exported(const Module &from, const Module &target, const std::string &name, const Loc &loc);
+Symbol *lookup_exported(const Module &from, const Module &target, const std::string &name, const Loc &loc,
+                        NameUse use);
 
 /**
  * Look up a one- or two-segment module-level reference in `module`'s file scope (spec 2.5). One segment: the module's
  * own symbols, then selective imports; null without an error if neither has it (a name from C). Two segments: the
  * declaration `m::name` names through module m and its re-exports; reports an error and returns null if it is
- * missing, ambiguous or static.
+ * missing, with a suggestion that fits `use`, ambiguous or static.
  */
-Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference);
+Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference, NameUse use);
 
 /**
  * Look up the trait a one- or two-segment reference names (spec 3.3). Returns null after reporting an error at `loc`

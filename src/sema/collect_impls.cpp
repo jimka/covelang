@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "sema/collect_internal.h"
+#include "sema/fixes.h"
 #include "sema/lookup.h"
 #include "support/diag.h"
 
@@ -254,7 +255,9 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
     std::string spelling = (is_tag ? "struct " : "") + path.segments.back().name;
     TagInfo *c_struct = is_tag ? nullptr : c_typedef_struct(module, path.segments);
     const SemType *c_type = is_tag || c_struct != nullptr ? nullptr : c_typedef_type(module, path.segments);
-    Symbol *sym = c_struct != nullptr || c_type != nullptr ? nullptr : lookup_module_level(module, path.segments);
+    Symbol *sym = c_struct != nullptr || c_type != nullptr
+                      ? nullptr
+                      : lookup_module_level(module, path.segments, NameUse::Struct);
     bool typedef_head = !is_tag && sym != nullptr && sym->kind == SymbolKind::Typedef && path.type_args.empty();
     const SemType *instance = typedef_head ? typedef_head_type(*sym, program.types) : nullptr;
 
@@ -314,6 +317,9 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
     } else if (target == nullptr && !path.is_qualified() && !ambiguous) {
         error(path.loc(), "unknown struct '" + spelling + "' in impl; impl blocks need a struct declared in a Cove "
                           "module or a C header (spec 3)");
+        suggest_spelling(module, path.segments[0], {}, [&](const std::string &meant) {
+            return !is_tag && names_use(module, meant, NameUse::Struct);
+        });
     }
 
     return target;

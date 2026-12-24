@@ -5,8 +5,9 @@
 #include "sema/fixes.h"
 
 #include <algorithm>
-#include <functional>
 #include <map>
+#include <ranges>
+#include <set>
 
 #include "modules/module_graph.h"
 #include "sema/index.h"
@@ -95,15 +96,13 @@ Edit list_edit(const Module &module, const Import &import, const std::string &na
             .text = (listed ? " " : " { ") + name + (listed ? "" : " }")};
 }
 
-/**
- * After `name` was reported as not declared, a note for each import whose module declares it as something that fits
- * `use`, with its fixes (spec 2.5); true if there is one.
- */
+} // namespace
+
 bool note_imported_declaration(const Module &module, const Ident &name, NameUse use) {
     bool noted = false;
 
     for (const Import &import : module.imports.imports) {
-        auto fitting = [&](const Symbol *sym) { return !sym->is_static && fits(use, symbol_kind(*sym)); };
+        auto fitting = [&](const Symbol *sym) { return !sym->is_static && can_stand(use, *sym); };
 
         if (import.target != nullptr && std::ranges::any_of(exported_declarations(*import.target, name.name), fitting)) {
             const std::string &target = import.target->name;
@@ -117,6 +116,8 @@ bool note_imported_declaration(const Module &module, const Ident &name, NameUse 
 
     return noted;
 }
+
+namespace {
 
 /** Writes the declarations of a trait's functions as the file of an impl of the trait must write them (spec 3.3). */
 struct DeclarationWriter {
@@ -228,6 +229,64 @@ struct DeclarationWriter {
 
 } // namespace
 
+bool is_misspelling(std::string_view written, std::string_view meant) {
+    // In a shorter name, one letter is half of it or more: `j` for `i`, `id` for `fd`.
+    constexpr size_t MIN_MISSPELLED = 3;
+
+    auto [left, right] = std::ranges::mismatch(written, meant);
+    std::string_view extra(left, written.end());
+    std::string_view missing(right, meant.end());
+
+    while (!extra.empty() && !missing.empty() && extra.back() == missing.back()) {
+        extra.remove_suffix(1);
+        missing.remove_suffix(1);
+    }
+
+    bool swapped = extra.size() == 2 && missing.size() == 2 && extra[0] == missing[1] && extra[1] == missing[0];
+    bool one_letter = extra.size() <= 1 && missing.size() <= 1 && written != meant &&
+                      (std::string(extra) += missing).find_first_of("0123456789") == std::string::npos;
+
+    // `cap` is no misspelling of `_cap`, as the `_` marks a name internal to its library (spec 2.2).
+    return written.size() >= MIN_MISSPELLED && written.starts_with('_') == meant.starts_with('_') &&
+           (swapped || one_letter);
+}
+
+void suggest_spelling(const Module &module, const Ident &name, const std::vector<std::string> &more,
+                      const std::function<bool(const std::string &)> &fits) {
+    // More names near one say little of which was meant, and fill the editor's list of fixes.
+    constexpr size_t MAX_SUGGESTIONS = 3;
+
+    std::set<std::string> meant;  // sorted, as the order must not follow the hash tables'
+    auto add = [&](std::string_view near) {
+        if (is_misspelling(name.name, near)) {
+            meant.emplace(near);
+        }
+    };
+
+    std::ranges::for_each(reached_modules(module) | std::views::transform(&Module::tokens) | std::views::join, add,
+                          &Token::text);
+    std::ranges::for_each(more, add);
+    std::ranges::for_each(module.scope.module_bindings | std::views::keys, add);
+    std::ranges::for_each(module.scope.imported | std::views::keys, add);
+
+    for (const auto *names : {&module.c_visible.typedefs, &module.c_visible.values, &module.c_visible.macros}) {
+        std::ranges::for_each(*names | std::views::keys, add);
+    }
+
+    std::erase_if(meant, [&](const std::string &near) { return !fits(near); });
+
+    if (meant.empty() || meant.size() > MAX_SUGGESTIONS) {
+        return;
+    }
+
+    note(name.loc, "did you mean '" + join_path({meant.begin(), meant.end()}, "' or '") + "'?");
+
+    for (const std::string &each : meant) {
+        offer(module, "Change to '" + each + "'",
+              {{.at = name.loc, .length = static_cast<uint32_t>(name.name.size()), .text = each}});
+    }
+}
+
 void offer(const Module &module, const std::string &title, const std::vector<Edit> &edits) {
     if (module.in_source_root) {
         fix(title, edits);
@@ -320,6 +379,13 @@ void error_unknown_module(const Program &program, const Module &module, const Na
     error(path.loc(), "unknown module '" + path.segments[0].name + "' in '" + path.spelling() + "'; is it imported?");
     offer_matching_modules(program, module, path);
     note_declaring_modules(program, module, path.segments[0], NameUse::Head);
+    suggest_spelling(module, path.segments[0], {}, [&](const std::string &meant) {
+        auto bound = module.scope.module_bindings.find(meant);
+
+        return bound != module.scope.module_bindings.end()
+                   ? exports_use(module, *bound->second, path.segments[1].name, NameUse::Any)
+                   : names_use(module, meant, NameUse::Head);
+    });
 }
 
 void offer_import(const Module &module, const std::string &target) {

@@ -16,7 +16,9 @@ main.cove:35:13: error: '__builtin_expct' is not declared (spec 2.4)
 main.cove:36:13: error: 'size_t' is a type, not a value (spec 2.4)
 main.cove:37:13: error: 'u8' is a type, not a value (spec 2.4)
 main.cove:69:31: error: 'lenght' is not declared (spec 2.4)
+main.cove:69:31: note: did you mean 'length'?
 main.cove:73:12: error: 'lenght' is not declared (spec 2.4)
+main.cove:73:12: note: did you mean 'length'?
 main.cove:90:17: error: 'printf' is not a type (spec 2.4)
 main.cove:102:5: error: 'no_else' is not declared (spec 2.4)
 main.cove:105:44: error: 'after_endif' is not declared (spec 2.4)

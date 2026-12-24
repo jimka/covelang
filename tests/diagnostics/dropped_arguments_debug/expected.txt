@@ -1,1 +1,2 @@
 main.cove:13:18: error: 'struct Arena' has no member named '_lsat'
+main.cove:13:18: note: did you mean '_last'?

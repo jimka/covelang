@@ -708,7 +708,7 @@ const SemType *Checker::designated_field(Designator &designator, const SemType *
     }
 
     if (found.outcome != MemberLookup::Outcome::Field) {
-        report_member_lookup(designator.field, record, found, nullptr);
+        report_member_lookup(designator.field, record, found, nullptr, NameUse::Field);
 
         return nullptr;
     }

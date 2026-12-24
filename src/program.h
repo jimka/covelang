@@ -53,6 +53,19 @@ enum class Printed : uint8_t {
     Constant,       // a file-scope constexpr object: the types header or its `.c`, which place_constants decides
 };
 
+/** What a name is used as, which decides the kinds of declaration that can stand there (fits). */
+enum class NameUse : uint8_t {
+    Any,     // in an import or export list
+    Value,   // in an expression, or where `sizeof` or a macro takes a type
+    Read,    // in an expression, for its value
+    Callee,  // called
+    Field,   // a designator
+    Type,    // where a type is needed
+    Struct,  // the type an impl is on
+    Head,    // the first name before `::`
+    Trait,   // an impl's trait, or a bound
+};
+
 /** One name resolution could not place, in source order within its module. */
 struct NameFinding {
     const NamePath *path = nullptr;  // null for MacroReplacesName, whose name is `local`
@@ -70,6 +83,15 @@ struct NameFinding {
     /** MacroReplacesName: a field's name, or a function-like macro's at a `name(` declarator. */
     bool field = false;
     bool called = false;
+
+    /** What the name is used as: Type, Callee, Read or, for the operand of `sizeof`, Value. */
+    NameUse use = NameUse::Read;
+
+    /**
+     * Unknown: the locals in scope that the name may be a misspelling of, and the variable whose declaration holds
+     * it, or none for one that cannot stand there, which hides a declaration of its name all the same.
+     */
+    std::map<std::string, LocalRef> near{};
 
     /** UntoldArgument: the call's callee. */
     const NamePath *callee = nullptr;

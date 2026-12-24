@@ -353,6 +353,9 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
             } else {
                 error(defined->name.loc, "'" + defined->name.name + "' is not a function of trait '" + trait.name.name +
                                              "' (spec 3.3)");
+                suggest_spelling(*impl.module, defined->name, {}, [&](const std::string &meant) {
+                    return find_trait_function(trait, meant) != nullptr && !impl.defined.contains(meant);
+                });
             }
         }
     }

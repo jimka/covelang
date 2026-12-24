@@ -137,10 +137,20 @@ std::string header_names_digest(const std::string &dir) {
 
 bool fits(NameUse use, std::string_view kind) {
     switch (use) {
+    case NameUse::Any:
+        return true;
     case NameUse::Value:
         return kind != "interface";
+    case NameUse::Read:
+        return kind != "interface" && !fits(NameUse::Type, kind);
+    case NameUse::Callee:
+        return kind == "function" || kind == "macro";
+    case NameUse::Field:
+        return kind == "property";
     case NameUse::Type:
         return kind == "struct" || kind == "enum" || kind == "type";
+    case NameUse::Struct:
+        return kind == "struct" || kind == "type";
     case NameUse::Head:
         return kind == "struct" || kind == "type" || kind == "interface";
     case NameUse::Trait:

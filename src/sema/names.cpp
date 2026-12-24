@@ -123,6 +123,29 @@ std::string where_to_find(const Program &program, const Module &module, const Na
     return ": '" + file_name(program, *entry, finding) + "' declares it, which " + header + brought;
 }
 
+/** Suggest for `finding`, an Unknown one, a keyword, a local or, where none hides it, a name of the module. */
+void suggest_name(const Module &module, const NameFinding &finding) {
+    using Names = std::vector<std::string>;
+    Names more = finding.as_type ? Names{"void", "char", "short", "int", "long", "float", "double", "unsigned", "bool"}
+                                 : Names{"nullptr", "true", "false"};
+    const Names keywords = more;
+    std::ranges::copy(finding.near | std::views::keys, std::back_inserter(more));
+
+    suggest_spelling(module, finding.path->segments[0], more, [&](const std::string &meant) {
+        bool called = finding.use == NameUse::Callee;
+
+        if (auto near = finding.near.find(meant); near != finding.near.end()) {
+            const auto &[local, ref] = *near;
+            const SemType *type = ref.decl != nullptr ? ref.decl->sem : ref.param != nullptr ? ref.param->sem : nullptr;
+
+            return ref != LocalRef{} && (!called || is_callable(type));
+        }
+
+        return (!called && std::ranges::find(keywords, meant) != keywords.end()) ||
+               (meant != "main" && names_use(module, meant, finding.use));
+    });
+}
+
 /**
  * Report one Unknown finding by the C compiler's answer: not declared, with notes for the modules that declare
  * it and for the header of a C library function, a builtin used as a type, which is not one, or declared by C but given
@@ -139,6 +162,7 @@ void report_unknown(const Program &program, const Module &module, const NameFind
         std::string what = finding.as_type ? "a declared type" : "declared";
         error(path.loc(), "'" + name + "' is not " + what + " (spec 2.4)");
         note_declaring_modules(program, module, path.segments[0], finding.as_type ? NameUse::Type : NameUse::Value);
+        suggest_name(module, finding);
 
         auto header = program.c_library_headers.find(name);
 
@@ -210,6 +234,10 @@ void report_finding(const Program &program, const Module &module, const NameFind
     }
 
     bool unseen = finding.problem == NameProblem::NotVisible || finding.problem == NameProblem::NotInCFile;
+
+    if (unseen && !finding.is_tag) {
+        note_imported_declaration(module, path.segments[0], finding.use);
+    }
 
     if (const Module *exposing = unseen ? exposing_module(program, module, key) : nullptr) {
         offer_import(module, exposing->name);

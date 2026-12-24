@@ -70,10 +70,8 @@ const char *c_kind(const CName &c, bool as_type) {
     return as_type ? "type" : c.kind == CKind::Macro ? "macro" : function ? "function" : "variable";
 }
 
-/**
- * The C name or macro `c` declares as `name`, a typedef first, then a value, then a macro: its kind and its
- * declaration; nothing if it declares none.
- */
+} // namespace
+
 std::optional<std::pair<const char *, const CName *>> c_declared(const CDeclarations &c, const std::string &name) {
     const auto *names = c.typedefs.contains(name) ? &c.typedefs : c.values.contains(name) ? &c.values : &c.macros;
     auto decl = names->find(name);
@@ -84,6 +82,8 @@ std::optional<std::pair<const char *, const CName *>> c_declared(const CDeclarat
 
     return std::pair{c_kind(decl->second, names == &c.typedefs || decl->second.names_type), &decl->second};
 }
+
+namespace {
 
 /**
  * Where a C file declares a doc statement's entry, as find_c_doc_entry found it there (spec 2.8): its member's place,

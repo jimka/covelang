@@ -593,7 +593,7 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
         if (!field) {
             bool function =
                 found.outcome == MemberLookup::Outcome::Method || found.outcome == MemberLookup::Outcome::Bound;
-            report_member_lookup(member, type, function ? MemberLookup{} : found, nullptr);
+            report_member_lookup(member, type, function ? MemberLookup{} : found, nullptr, NameUse::Field);
 
             return;
         }

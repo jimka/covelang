@@ -30,6 +30,12 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
 const char *symbol_kind(const Symbol &sym);
 
 /**
+ * The C name or macro `c` declares as `name`, a typedef first, then a value, then a macro: its kind and its
+ * declaration; nothing if it declares none.
+ */
+std::optional<std::pair<const char *, const CName *>> c_declared(const CDeclarations &c, const std::string &name);
+
+/**
  * Write what each of `modules` declares for its importers, for ModuleNames: sorted `module`, `export`, `cdecl`, `doc`
  * and `span` lines, as write_index's, but an `export` line for a name that `m::name` reaches (spec 2.5) only if the
  * module, or an `import c` header of its own, declares it, or if the module declares nothing and only passes names on;
