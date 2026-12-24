@@ -8,10 +8,14 @@
 - Boost is not installed, so `boost::circular_buffer` is not compared.
 - `List`'s `extend` by 8 ints took 1.08 to 1.30 times the time of Rust's `Vec` (`Ratio` 0.772 to 0.928) and 1.06 to
   1.20 times that of Zig's `ArrayList` (0.832 to 0.939), in the release profile, at `-O3` and on clang 22, in both
-  flag sets. Each loop is a compare, a `memcpy` call and an add; std's differs from `Vec`'s by its test of an empty
-  slice and by calling `memcpy` through the PLT where Rust calls it through the GOT, and one run per build cannot tell
-  those from code layout. Both loops move between runs: std's took 1,149.62 to 1,388.82 ns across the eight runs, and
+  flag sets. Both loops moved between those runs: std's took 1,149.62 to 1,388.82 ns across the eight runs, and
   `Vec`'s 1,050.00 to 1,160.65 in Rust 1.97.1's six (944.53 and 1,067.80 in the `Rust LLVM 20` runs).
+- Each `extend` loop is a compare, a `memcpy` call and an add, and runs at one of two levels by where its branches
+  fall. In a build of the benchmark's loops alone, std's took 1,123 to 1,146 ns in seven code placements. `Vec`'s,
+  the same code each time, took 1,027 to 1,143. std's test of an empty slice took a branch of its own, so its loop
+  stayed at the higher level. Since that test became part of the room compare, std's took 1,032 to 1,060 ns in three
+  of six placements and 1,129 to 1,134 in the others. Calling `memcpy` through the GOT, as Rust does, changed nothing
+  (1,127 against 1,123 ns).
 - `Arena::make` read 0.69 to 0.73 ns in the `std` column's run at default flags and 0.61 to 0.64 in every other run,
   the same build included. So that column's 0.874 against bumpalo compares a high reading; the other runs give 0.976
   to 1.03.
