@@ -98,6 +98,8 @@ Not the user's; open to change (`plans/implemented/instance-depth-through-fields
 
 Not the user's; open to change (`plans/implemented/keyword-examples.md`, 2026-12-24): the example is a field of the entry in `WORDS`, a raw string beside its text, in the place and forms of std's `Example:` sections, with a test file as a fourth form for `[[test]]` and `[[bench]]`; a `worddoc` line holds a line of the Markdown, not a paragraph; `api/word-examples` builds the examples as a project of their own, since `api/examples` is skipped without simdutf, and asks that project's index whether each uses its word; each example shows one use of its word; `pkg`'s names `libxcrypt`, which comes with the C library's development files.
 
+From the unimported-names plan (`plans/implemented/unimported-names.md`, 2026-12-24), not the user's and open to change: `cove check --names FILE` prints the names of all modules an import could name in the index's own `module`, `export`, `cdecl`, `doc` and `span` lines, with `unread` and `reach` lines of its own, so an editor holds no rule about imports.
+
 ## Known gaps
 
 - `[[unsequenced]]` and `[[reproducible]]` have no example (`NO_EXAMPLE` in `src/lex/words.h`): C23 puts them after the parameter list, where Cove's parser reports an error ([parsing.md](parsing.md)), and clang 20 ignores both with a warning, wherever they stand (plan `keyword-examples`, 2026-12-24).
