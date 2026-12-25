@@ -47,6 +47,9 @@ enum : size_t {
 /**
  * Finds the least of a node's children.
  *
+ * Type parameters:
+ * - `T`: an element, ordered by `compare`.
+ *
  * Parameters:
  * - `data`: the heap's elements.
  * - `first`: the index of the node's first child.
@@ -80,6 +83,9 @@ inline size_t _least_child<T>(const T *data, size_t first, size_t n, inline int 
 /**
  * Puts an element in a free place of a heap and moves it up past greater parents.
  *
+ * Type parameters:
+ * - `T`: an element, ordered by `compare`.
+ *
  * Parameters:
  * - `data`: the heap's elements.
  * - `top`: the index it rises no higher than.
@@ -110,6 +116,9 @@ void _sift_up<T>(T *data, size_t top, size_t hole, T x, inline int (*compare)(co
  * Puts an element in a free place of a heap whose subtrees below the place are heaps: Floyd's way, moving the free
  * place down to a leaf along the least children, then the element up from there, no higher than the place.
  *
+ * Type parameters:
+ * - `T`: an element, ordered by `compare`.
+ *
  * Parameters:
  * - `data`: the heap's elements.
  * - `n`: the elements at `data`.
@@ -138,6 +147,9 @@ void _sift_down<T>(T *data, size_t n, size_t hole, T x, inline int (*compare)(co
 /**
  * Orders elements into a heap in place, first the element that `compare` orders before the others. Each function
  * `compare` names gets its own copy, so the C compiler can inline it.
+ *
+ * Type parameters:
+ * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
  * - `items`: the elements to order.
@@ -179,6 +191,9 @@ void heapify_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)
 /**
  * Orders elements into a heap in place, the least first: `heapify_with` by `sort::less`.
  *
+ * Type parameters:
+ * - `T`: an element, ordered by its `<`.
+ *
  * Parameters:
  * - `items`: the elements to order.
  *
@@ -207,6 +222,9 @@ void heapify<T: ops::Ord>(Slice<T> items) {
 /**
  * Adds the last element of a slice to the heap that the elements before it form by `compare`, as `push_last` does by
  * `<`.
+ *
+ * Type parameters:
+ * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
  * - `items`: the heap and the element after it; must not be empty, which debug builds assert.
@@ -249,6 +267,9 @@ void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T 
 /**
  * Adds the last element of a slice to the heap the elements before it form.
  *
+ * Type parameters:
+ * - `T`: an element, ordered by its `<`.
+ *
  * Parameters:
  * - `items`: the heap and the element after it; must not be empty, which debug builds assert.
  *
@@ -282,6 +303,9 @@ void push_last<T: ops::Ord>(Slice<T> items) {
 /**
  * Moves the first element of a heap by `compare` to its last place, leaving the elements before it a heap by
  * `compare`, as `pop_to_last` does by `<`.
+ *
+ * Type parameters:
+ * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
  * - `items`: the heap; must not be empty, which debug builds assert.
@@ -327,6 +351,9 @@ void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const 
 /**
  * Moves the least element of a heap to its last place, leaving the elements before it a heap.
  *
+ * Type parameters:
+ * - `T`: an element, ordered by its `<`.
+ *
  * Parameters:
  * - `items`: the heap; must not be empty, which debug builds assert.
  *
@@ -360,6 +387,10 @@ void pop_to_last<T: ops::Ord>(Slice<T> items) {
  * A priority queue of `T`: `pop` gives the least element by `<` first. A zero-initialized `Heap` is empty and allocates
  * from `mem::heap`. A `Heap` has one owner, since a copy shares its block. It is a `List<T>`, 32 bytes on 64-bit
  * targets, and its field is private.
+ *
+ * Type parameters:
+ * - `T`: an element, whose size must not be 0. It must satisfy `ops::Ord`, whose `<` decides which element comes
+ *   first. It is stored by value. A call that reserves room, or adds, removes or sorts elements, may move it.
  *
  * Example:
  * ```cove
@@ -844,6 +875,9 @@ impl<T: ops::Ord> Heap<T> {
 
 /**
  * A `T` in the opposite order, by `T`'s `compare`: a `Heap<Reverse<T>>` gives the greatest element first.
+ *
+ * Type parameters:
+ * - `T`: the value that is ordered the other way round. It must satisfy `ops::Ord` for `Reverse<T>` to have an order.
  *
  * Example:
  * ```cove

@@ -146,6 +146,10 @@ trait Ord {
  * the form: a `Map<String, V>` is looked up by a `String`, a `Str` or a literal, and copies no key. A key and its form
  * hash alike, compare equal alike and order alike; a debug build's insert into a `Map` or `Set` checks the hash.
  *
+ * Type parameters:
+ * - `L`: the form that the key is looked up by, such as `Str` for a `String` key. A type with no impl of `Key` is its
+ *   own form.
+ *
  * Example:
  * ```cove
  * import std::ops;

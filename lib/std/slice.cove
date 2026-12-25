@@ -35,6 +35,9 @@ export { size_t };
  * returned in registers. `data` may be null when `len` is 0, as in a zero-initialized `Slice`; a `Slice<const T>`
  * gives read-only access. It is 16 bytes on 64-bit targets, and `{}` is empty.
  *
+ * Type parameters:
+ * - `T`: an element; `const`, as in `Slice<const int>`, for read-only access.
+ *
  * Example:
  * ```cove
  * import std::types { size_t };

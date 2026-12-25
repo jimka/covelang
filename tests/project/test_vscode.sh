@@ -2328,6 +2328,13 @@ for (const [marked, item] of [
     assert.strictEqual(itemOf(shown), item, `${marked}: ${shown}`);
 }
 assert.ok(itemHover('@Self twin').includes('`Self`') && !itemHover('@Self twin').includes('From `'));
+// In a method of std's `List<T>` the item comes from the struct, its own of `impl<T> List<T>` being none.
+const listFile = /^span\t(\S*\/std\/list\.cove)\t/m.exec(itemsIndex)[1];
+const listText = fs.readFileSync(listFile, 'utf8');
+const listItem = itemOf(itemHover('struct List<@T>', listText, listFile));
+assert.ok(listItem.startsWith('`T`: an element, whose size must not be 0.'), listItem);
+const listImpl = itemHover('\nimpl<@T> List<T> {', listText, listFile);
+assert.strictEqual(itemOf(listImpl), `From \`List\`:\n\n${listItem}`);
 assert.deepStrictEqual([['T pick<', '    '], ['Y second(', '    '], ['N inner(', '    ']].map(([head, typed], n) =>
     itemDetails(head, typed)('TYN'[n])), ['`T`: any value', ofLast, ofInner]);
 // A typedef of a file's top level shows, after its doc comment, a vector's lanes and operators or a matrix's columns

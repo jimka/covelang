@@ -37,6 +37,9 @@ export { size_t, Error, Iter };
  * `mem::heap`; a `Set` has one owner, since a copy shares its block. It is 48 bytes on 64-bit targets, and its field
  * is private.
  *
+ * Type parameters:
+ * - `K`: a key; keys that compare equal must hash alike.
+ *
  * Example:
  * ```cove
  * import std::types { size_t };

@@ -53,6 +53,10 @@ void heapify_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)
 Orders elements into a heap in place, first the element that `compare` orders before the others. Each function
 `compare` names gets its own copy, so the C compiler can inline it.
 
+Type parameters:
+
+- `T`: an element; `compare` gives its order, so it needs no [`ops::Ord`](ops.md#Ord) impl.
+
 Parameters:
 
 - `items`: the elements to order.
@@ -82,7 +86,7 @@ int main() {
 }
 ```
 
-[lib/std/heap.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L169)
+[lib/std/heap.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L181)
 
 ## <a id="heapify"></a>`heapify`
 
@@ -91,6 +95,10 @@ void heapify<T: ops::Ord>(Slice<T> items)
 ```
 
 Orders elements into a heap in place, the least first: [`heapify_with`](#heapify_with) by [`sort::less`](sort.md#less).
+
+Type parameters:
+
+- `T`: an element, ordered by its `<`.
 
 Parameters:
 
@@ -115,7 +123,7 @@ heap::pop_to_last<int>(queue);
 assert(queue[4] == 7 && queue[0] == 12);
 ```
 
-[lib/std/heap.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L203)
+[lib/std/heap.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L218)
 
 ## <a id="push_last_with"></a>`push_last_with`
 
@@ -125,6 +133,10 @@ void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T 
 
 Adds the last element of a slice to the heap that the elements before it form by `compare`, as [`push_last`](#push_last) does by
 `<`.
+
+Type parameters:
+
+- `T`: an element; `compare` gives its order, so it needs no [`ops::Ord`](ops.md#Ord) impl.
 
 Parameters:
 
@@ -161,7 +173,7 @@ int main() {
 }
 ```
 
-[lib/std/heap.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L244)
+[lib/std/heap.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L262)
 
 ## <a id="push_last"></a>`push_last`
 
@@ -170,6 +182,10 @@ void push_last<T: ops::Ord>(Slice<T> items)
 ```
 
 Adds the last element of a slice to the heap the elements before it form.
+
+Type parameters:
+
+- `T`: an element, ordered by its `<`.
 
 Parameters:
 
@@ -199,7 +215,7 @@ for (size_t i = 0; i < 3; i++) {
 assert(*alarms.at(0) == 630);
 ```
 
-[lib/std/heap.cove:278](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L278)
+[lib/std/heap.cove:299](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L299)
 
 ## <a id="pop_to_last_with"></a>`pop_to_last_with`
 
@@ -209,6 +225,10 @@ void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const 
 
 Moves the first element of a heap by `compare` to its last place, leaving the elements before it a heap by
 `compare`, as [`pop_to_last`](#pop_to_last) does by `<`.
+
+Type parameters:
+
+- `T`: an element; `compare` gives its order, so it needs no [`ops::Ord`](ops.md#Ord) impl.
 
 Parameters:
 
@@ -246,7 +266,7 @@ int main() {
 }
 ```
 
-[lib/std/heap.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L320)
+[lib/std/heap.cove:344](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L344)
 
 ## <a id="pop_to_last"></a>`pop_to_last`
 
@@ -255,6 +275,10 @@ void pop_to_last<T: ops::Ord>(Slice<T> items)
 ```
 
 Moves the least element of a heap to its last place, leaving the elements before it a heap.
+
+Type parameters:
+
+- `T`: an element, ordered by its `<`.
 
 Parameters:
 
@@ -283,7 +307,7 @@ assert(any && next == 12);
 assert(*waiting.at(0) == 25);    // the rest is a heap still
 ```
 
-[lib/std/heap.cove:355](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L355)
+[lib/std/heap.cove:382](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L382)
 
 ## <a id="Heap"></a>`Heap`
 
@@ -294,6 +318,11 @@ struct Heap<T>
 A priority queue of `T`: [`pop`](#Heap.pop) gives the least element by `<` first. A zero-initialized `Heap` is empty and allocates
 from [`mem::heap`](mem.md#heap). A `Heap` has one owner, since a copy shares its block. It is a `List<T>`, 32 bytes on 64-bit
 targets, and its field is private.
+
+Type parameters:
+
+- `T`: an element, whose size must not be 0. It must satisfy [`ops::Ord`](ops.md#Ord), whose `<` decides which element comes
+first. It is stored by value. A call that reserves room, or adds, removes or sorts elements, may move it.
 
 Example:
 
@@ -328,11 +357,11 @@ int main() {
 
 Impls: [`impl<T: ops::Ord> Heap<T>`](#impl-T-ops.Ord-Heap-T).
 
-[lib/std/heap.cove:394](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L394)
+[lib/std/heap.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L425)
 
 ## <a id="impl-T-ops.Ord-Heap-T"></a>`impl<T: ops::Ord> Heap<T>`
 
-[lib/std/heap.cove:398](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L398)
+[lib/std/heap.cove:429](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L429)
 
 ### <a id="Heap.make"></a>`Heap::make`
 
@@ -373,7 +402,7 @@ assert(!e.failed());
 assert(*costs.peek() == 14);
 ```
 
-[lib/std/heap.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L430)
+[lib/std/heap.cove:461](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L461)
 
 ### <a id="Heap.from_list"></a>`Heap::from_list`
 
@@ -412,7 +441,7 @@ int size, bool any = smallest.pop();
 assert(any && size == 10);
 ```
 
-[lib/std/heap.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L463)
+[lib/std/heap.cove:494](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L494)
 
 ### <a id="Heap.len"></a>`Heap::len`
 
@@ -452,7 +481,7 @@ for (size_t i = 0; i < 4; i++) {
 assert(best.len() == 2 && *best.peek() == 75);
 ```
 
-[lib/std/heap.cove:500](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L500)
+[lib/std/heap.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L531)
 
 ### <a id="Heap.capacity"></a>`Heap::capacity`
 
@@ -488,7 +517,7 @@ assert(!e.failed());
 assert(timers.capacity() == room);    // it had room, so it did not grow
 ```
 
-[lib/std/heap.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L531)
+[lib/std/heap.cove:562](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L562)
 
 ### <a id="Heap.peek"></a>`Heap::peek`
 
@@ -524,7 +553,7 @@ bool due = *deadlines.peek() <= now;    // looks at the first, and leaves it the
 assert(due && deadlines.len() == 2);
 ```
 
-[lib/std/heap.cove:562](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L562)
+[lib/std/heap.cove:593](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L593)
 
 ### <a id="Heap.as_slice"></a>`Heap::as_slice`
 
@@ -561,7 +590,7 @@ assert(!e.failed());
 assert(saved.len() == 2 && *saved.at(0) == 3);
 ```
 
-[lib/std/heap.cove:594](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L594)
+[lib/std/heap.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L625)
 
 ### <a id="Heap.iter"></a>`Heap::iter`
 
@@ -601,7 +630,7 @@ for (const int *t = walk.next(); t != nullptr; t = walk.next()) {
 assert(total == 25 && jobs.len() == 2);
 ```
 
-[lib/std/heap.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L629)
+[lib/std/heap.cove:660](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L660)
 
 ### <a id="Heap.reserve"></a>`Heap::reserve`
 
@@ -644,7 +673,7 @@ assert(distances.capacity() == room);
 assert(*distances.peek() == 1);
 ```
 
-[lib/std/heap.cove:666](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L666)
+[lib/std/heap.cove:697](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L697)
 
 ### <a id="Heap.push"></a>`Heap::push`
 
@@ -683,7 +712,7 @@ assert(!e.failed());
 assert(*fares.peek() == 12);
 ```
 
-[lib/std/heap.cove:699](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L699)
+[lib/std/heap.cove:730](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L730)
 
 ### <a id="Heap.pop"></a>`Heap::pop`
 
@@ -722,7 +751,7 @@ _, any = landings.pop();
 assert(!any);
 ```
 
-[lib/std/heap.cove:739](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L739)
+[lib/std/heap.cove:770](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L770)
 
 ### <a id="Heap.sort"></a>`Heap::sort`
 
@@ -761,7 +790,7 @@ assert(!e.failed());
 assert(*marks.peek() == 1);
 ```
 
-[lib/std/heap.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L784)
+[lib/std/heap.cove:815](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L815)
 
 ### <a id="Heap.clear"></a>`Heap::clear`
 
@@ -792,7 +821,7 @@ assert(frontier.peek() == nullptr);
 assert(frontier.capacity() == room);
 ```
 
-[lib/std/heap.cove:813](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L813)
+[lib/std/heap.cove:844](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L844)
 
 ### <a id="Heap.free"></a>`Heap::free`
 
@@ -823,7 +852,7 @@ assert(!e.failed());
 alerts.free();
 ```
 
-[lib/std/heap.cove:840](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L840)
+[lib/std/heap.cove:871](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L871)
 
 ## <a id="Reverse"></a>`Reverse`
 
@@ -832,6 +861,10 @@ struct Reverse<T>
 ```
 
 A `T` in the opposite order, by `T`'s `compare`: a `Heap<Reverse<T>>` gives the greatest element first.
+
+Type parameters:
+
+- `T`: the value that is ordered the other way round. It must satisfy [`ops::Ord`](ops.md#Ord) for `Reverse<T>` to have an order.
 
 Example:
 
@@ -858,7 +891,7 @@ Fields:
 
 Impls: [`impl<T: ops::Ord> ops::Ord for Reverse<T>`](#impl-T-ops.Ord-ops.Ord-for-Reverse-T).
 
-[lib/std/heap.cove:866](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L866)
+[lib/std/heap.cove:900](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L900)
 
 ### <a id="Reverse.value"></a>`Reverse.value`
 
@@ -868,11 +901,11 @@ T value
 
 the value, ordered the other way round
 
-[lib/std/heap.cove:867](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L867)
+[lib/std/heap.cove:901](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L901)
 
 ## <a id="impl-T-ops.Ord-ops.Ord-for-Reverse-T"></a>`impl<T: ops::Ord> ops::Ord for Reverse<T>`
 
-[lib/std/heap.cove:870](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L870)
+[lib/std/heap.cove:904](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L904)
 
 ### <a id="Reverse.Ord.compare"></a>`Reverse::Ord::compare`
 
@@ -922,4 +955,4 @@ assert(offered > installed);
 assert(installed.compare(&installed) == 0);
 ```
 
-[lib/std/heap.cove:878](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L878)
+[lib/std/heap.cove:912](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L912)

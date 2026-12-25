@@ -44,6 +44,11 @@ struct Entry<K, V>
 What a map stores: a key and its value. The key must not be changed while the entry is in the map; `iter_mut` gives
 it writable, to free a key that owns memory.
 
+Type parameters:
+
+- `K`: a key of the map.
+- `V`: the value kept for the key.
+
 Example:
 
 ```cove
@@ -72,7 +77,7 @@ Fields:
 - [`K key`](#Entry.key): first, so a slot's key is at its start, as in a set's slots
 - [`V value`](#Entry.value): the value
 
-[lib/std/map.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L75)
+[lib/std/map.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L79)
 
 ### <a id="Entry.key"></a>`Entry.key`
 
@@ -82,7 +87,7 @@ K key
 
 first, so a slot's key is at its start, as in a set's slots
 
-[lib/std/map.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L76)
+[lib/std/map.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L80)
 
 ### <a id="Entry.value"></a>`Entry.value`
 
@@ -92,7 +97,7 @@ V value
 
 the value
 
-[lib/std/map.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L77)
+[lib/std/map.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L81)
 
 ## <a id="Iter"></a>`Iter`
 
@@ -100,9 +105,12 @@ the value
 struct Iter<E>
 ```
 
-A walk over the full slots of a [`Map`](#Map) or a `Set` in slot order, from their `iter()` or `iter_mut()`; `E` is the
-slot's type, `const` in a read-only walk. It holds a copy of the table's pointers, so it is valid as long as the
-addresses `get` returns are. Its fields are private.
+A walk over the full slots of a [`Map`](#Map) or a `Set` in slot order, from their `iter()` or `iter_mut()`. It holds a copy
+of the table's pointers, so it is valid as long as the addresses `get` returns are. Its fields are private.
+
+Type parameters:
+
+- `E`: what the walk gives the address of: an [`Entry`](#Entry) of a map or a key of a set, `const` in a read-only walk.
 
 Example:
 
@@ -128,11 +136,11 @@ assert(total == 1600);
 
 Impls: [`impl<E> Iter<E>`](#impl-E-Iter-E).
 
-[lib/std/map.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L106)
+[lib/std/map.cove:112](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L112)
 
 ## <a id="impl-E-Iter-E"></a>`impl<E> Iter<E>`
 
-[lib/std/map.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L115)
+[lib/std/map.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L121)
 
 ### <a id="Iter.next"></a>`Iter::next`
 
@@ -175,7 +183,7 @@ for (const Entry<int, int> *s = walk.next(); s != nullptr; s = walk.next()) {
 assert(sessions.len() == 1 && *sessions.get(1) == 5);
 ```
 
-[lib/std/map.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L150)
+[lib/std/map.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L156)
 
 ## <a id="Map"></a>`Map`
 
@@ -186,6 +194,11 @@ struct Map<K: hash::Hash + ops::Eq, V>
 A hash map from `K` to `V`, open addressing in the Swiss-table style. A zero-initialized `Map` is empty and allocates
 from [`mem::heap`](mem.md#heap); a `Map` has one owner, since a copy shares its block. It is 48 bytes on 64-bit targets, and its
 field is private.
+
+Type parameters:
+
+- `K`: a key; keys that compare equal must hash alike.
+- `V`: the value kept for a key; [`insert`](#Map.insert) gives a new key a zero-initialized one.
 
 Example:
 
@@ -211,11 +224,11 @@ assert(*counts.get("the") == 2);
 
 Impls: [`impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V>`](#impl-K-hash.Hash-ops.Eq-ops.Key-L-V-L-hash.Hash-ops.Eq-Map-K-V).
 
-[lib/std/map.cove:548](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L548)
+[lib/std/map.cove:581](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L581)
 
 ## <a id="impl-K-hash.Hash-ops.Eq-ops.Key-L-V-L-hash.Hash-ops.Eq-Map-K-V"></a>`impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V>`
 
-[lib/std/map.cove:552](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L552)
+[lib/std/map.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L585)
 
 ### <a id="Map.make"></a>`Map::make`
 
@@ -257,7 +270,7 @@ assert(!e.failed());
 assert(*headers.get("Host") == "covelang.org");
 ```
 
-[lib/std/map.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L585)
+[lib/std/map.cove:618](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L618)
 
 ### <a id="Map.len"></a>`Map::len`
 
@@ -290,7 +303,7 @@ assert(!e.failed());
 assert(seats.len() == 1);
 ```
 
-[lib/std/map.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L613)
+[lib/std/map.cove:646](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L646)
 
 ### <a id="Map.capacity"></a>`Map::capacity`
 
@@ -327,7 +340,7 @@ for (int id = 2; scores.len() < scores.capacity(); id++) {
 assert(*first == 50);    // its address is valid still
 ```
 
-[lib/std/map.cove:645](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L645)
+[lib/std/map.cove:678](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L678)
 
 ### <a id="Map.get"></a>`Map::get`
 
@@ -370,7 +383,7 @@ assert(tea != nullptr && *tea == 3);
 assert(cake == nullptr && prices.len() == 1);    // not there, and not added
 ```
 
-[lib/std/map.cove:682](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L682)
+[lib/std/map.cove:715](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L715)
 
 ### <a id="Map.get_mut"></a>`Map::get_mut`
 
@@ -413,7 +426,7 @@ assert(*stock.get("bolts") == 25);
 assert(stock.get_mut("nuts") == nullptr);    // insert would add them
 ```
 
-[lib/std/map.cove:725](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L725)
+[lib/std/map.cove:758](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L758)
 
 ### <a id="Map.insert"></a>`Map::insert`
 
@@ -457,7 +470,7 @@ assert(!e.failed());
 assert(found && *age == 36);    // there already: the value is kept, where put would overwrite it
 ```
 
-[lib/std/map.cove:769](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L769)
+[lib/std/map.cove:802](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L802)
 
 ### <a id="Map.put"></a>`Map::put`
 
@@ -498,7 +511,7 @@ assert(settings.len() == 1);
 assert(*settings.get("colour") == "never");
 ```
 
-[lib/std/map.cove:817](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L817)
+[lib/std/map.cove:850](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L850)
 
 ### <a id="Map.remove"></a>`Map::remove`
 
@@ -541,7 +554,7 @@ assert(found && gone.value == 14);
 assert(rooms.len() == 0);
 ```
 
-[lib/std/map.cove:860](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L860)
+[lib/std/map.cove:893](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L893)
 
 ### <a id="Map.reserve"></a>`Map::reserve`
 
@@ -587,7 +600,7 @@ for (int i = 0; i < 1000; i++) {
 assert(squares.capacity() == room);    // no rebuild on the way
 ```
 
-[lib/std/map.cove:927](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L927)
+[lib/std/map.cove:960](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L960)
 
 ### <a id="Map.iter"></a>`Map::iter`
 
@@ -631,7 +644,7 @@ years.as_slice_mut().sort();
 assert(*years.at(0) == 1972 && *years.at(1) == 1995);
 ```
 
-[lib/std/map.cove:966](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L966)
+[lib/std/map.cove:999](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L999)
 
 ### <a id="Map.iter_mut"></a>`Map::iter_mut`
 
@@ -671,7 +684,7 @@ for (Entry<Str, int> *s = walk.next(); s != nullptr; s = walk.next()) {
 assert(*salaries.get("Ada") == 5100 && *salaries.get("Bob") == 4100);
 ```
 
-[lib/std/map.cove:1001](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1001)
+[lib/std/map.cove:1034](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1034)
 
 ### <a id="Map.clear"></a>`Map::clear`
 
@@ -702,7 +715,7 @@ assert(seen.len() == 0 && seen.get(7) == nullptr);
 assert(seen.capacity() == room);    // kept for the next level
 ```
 
-[lib/std/map.cove:1028](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1028)
+[lib/std/map.cove:1061](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1061)
 
 ### <a id="Map.free"></a>`Map::free`
 
@@ -739,4 +752,4 @@ visits.free();
 assert(visits.len() == 0);
 ```
 
-[lib/std/map.cove:1061](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1061)
+[lib/std/map.cove:1094](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1094)
