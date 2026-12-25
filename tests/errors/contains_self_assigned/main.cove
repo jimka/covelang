@@ -1,0 +1,4 @@
+struct Tree { Tree left; Tree right; }
+void put<T>(T *to, T value) { *to = value; }
+void fill(Tree *to, Tree *from) { put(to, *from); }
+int main() { return 0; }

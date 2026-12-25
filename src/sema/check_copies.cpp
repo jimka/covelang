@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <unordered_set>
 
 #include "sema/check_internal.h"
 #include "support/diag.h"
@@ -56,11 +57,10 @@ struct CopyStep {
 
 /** Record that the body assigns to `target`: each type parameter it holds by value needs a modifiable argument. */
 void Checker::note_assigned(const SemType *target, const Loc &loc) {
-    std::vector<const TypeParam *> params;
-    held_params(target, params);
-
-    for (const TypeParam *param : params) {
-        note_copy_need(*param, nullptr, false, loc);
+    for (const SemType *held : held_types(target)) {
+        if (held->kind == SemKind::Param && (held->quals & QUAL_CONST) == 0) {
+            note_copy_need(*held->param, nullptr, false, loc);
+        }
     }
 }
 
@@ -363,40 +363,40 @@ bool Checker::has_unnamed_bits(const TagDecl &def) {
     });
 }
 
-/** True for a type an assignment can write (C23 6.3.2.1): not `const`, nor a struct or union with such a member. */
-bool Checker::modifiable(const SemType *type) {
-    if ((type->quals & QUAL_CONST) != 0) {
-        return false;
-    }
-
-    while (type->kind == SemKind::Array) {
-        type = type->base;
-    }
-
-    const std::vector<Field> *fields = is_record(type) ? fields_of(*type->tag) : nullptr;
-
-    return fields == nullptr ||
-           std::ranges::all_of(*fields, [this](const Field &field) { return modifiable(field.type); });
-}
-
 /**
- * Collect into `out` the type parameters a value of `type` holds by value: itself, an array's element, an instance's
- * fields; none below a `const` level, where C reports a write in every copy.
+ * `type` and all it holds by value: an array's elements and a struct's or union's fields, each type once, but nothing
+ * inside a `const` one, where C reports a write in every copy. A type that holds itself so ends too, and one that
+ * grows without end stops at the depth spec 8.5 allows; the backend reports both.
  */
-void Checker::held_params(const SemType *type, std::vector<const TypeParam *> &out) {
-    if ((type->quals & QUAL_CONST) != 0) {
-        return;
-    }
+std::vector<const SemType *> Checker::held_types(const SemType *type) {
+    std::vector<const SemType *> held{type};
+    std::unordered_set<const SemType *> met{type};
 
-    if (type->kind == SemKind::Param) {
-        out.push_back(type->param);
-    } else if (type->kind == SemKind::Array) {
-        held_params(type->base, out);
-    } else if (type->kind == SemKind::Tag && !type->tag->type_args.empty() && fields_of(*type->tag) != nullptr) {
-        for (const Field &field : *fields_of(*type->tag)) {
-            held_params(field.type, out);
+    for (size_t i = 0; i < held.size() && !nests_too_deep(held[i]); i++) {
+        const SemType *holder = held[i];
+        auto add = [&](const SemType *part) {
+            if (met.insert(part).second) {
+                held.push_back(part);
+            }
+        };
+
+        if ((holder->quals & QUAL_CONST) != 0) {
+            continue;
+        }
+
+        if (holder->kind == SemKind::Array) {
+            add(holder->base);
+        } else if (const std::vector<Field> *fields = is_record(holder) ? fields_of(*holder->tag) : nullptr) {
+            std::ranges::for_each(*fields, add, &Field::type);
         }
     }
+
+    return held;
+}
+
+/** True for a type an assignment can write (C23 6.3.2.1): neither `const` itself nor holding a `const` part. */
+bool Checker::modifiable(const SemType *type) {
+    return std::ranges::none_of(held_types(type), [](const SemType *held) { return (held->quals & QUAL_CONST) != 0; });
 }
 
 } // namespace cove
