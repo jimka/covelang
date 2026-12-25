@@ -1357,7 +1357,9 @@ Adds to an atomic object and returns the value it held, in one step.
 
 Type parameters:
 
-- `T`: the value in the `atomic` object: a lock-free integer or floating type, such as `int` or `float`.
+- `T`: the value in the `atomic` object: `float`, `double` or a lock-free integer type other than `bool`, which C
+leaves out. Another type that satisfies [`ops::Add`](ops.md#Add), such as `long double` or a struct with its own `add`, is an
+error of the C compiler.
 
 Parameters:
 
@@ -1386,7 +1388,7 @@ int second = thread::fetch_add(&next_ticket, 1, thread::RELAXED);    // so no tw
 assert(first == 1 && second == 2);
 ```
 
-[lib/std/thread.cove:1431](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1431)
+[lib/std/thread.cove:1433](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1433)
 
 ## <a id="fetch_sub"></a>`fetch_sub`
 
@@ -1398,7 +1400,9 @@ Subtracts from an atomic object and returns the value it held, in one step.
 
 Type parameters:
 
-- `T`: the value in the `atomic` object: a lock-free integer or floating type, such as `int` or `float`.
+- `T`: the value in the `atomic` object: `float`, `double` or a lock-free integer type other than `bool`, which C
+leaves out. Another type that satisfies [`ops::Sub`](ops.md#Sub), such as `long double` or a struct with its own `sub`, is an
+error of the C compiler.
 
 Parameters:
 
@@ -1434,7 +1438,7 @@ for (int i = 0; i < 2; i++) {    // each owner, when done with it
 assert(freed);
 ```
 
-[lib/std/thread.cove:1472](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1472)
+[lib/std/thread.cove:1476](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1476)
 
 ## <a id="fetch_and"></a>`fetch_and`
 
@@ -1483,7 +1487,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1514](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1514)
+[lib/std/thread.cove:1518](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1518)
 
 ## <a id="fetch_or"></a>`fetch_or`
 
@@ -1527,7 +1531,7 @@ before = thread::fetch_or(&visited, page, thread::RELAXED);
 assert((before & page) != 0);    // the next one leaves it alone
 ```
 
-[lib/std/thread.cove:1551](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1551)
+[lib/std/thread.cove:1555](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1555)
 
 ## <a id="fetch_xor"></a>`fetch_xor`
 
@@ -1569,7 +1573,7 @@ assert(drawn == 0);    // the old front, free to draw in now
 assert(thread::load(&front, thread::ACQUIRE) == 1);
 ```
 
-[lib/std/thread.cove:1586](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1586)
+[lib/std/thread.cove:1590](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1590)
 
 ## <a id="fence"></a>`fence`
 
@@ -1625,4 +1629,4 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1637](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1637)
+[lib/std/thread.cove:1641](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1641)

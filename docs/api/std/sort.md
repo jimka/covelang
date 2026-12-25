@@ -368,7 +368,7 @@ order, never an access outside the elements.
 
 Type parameters:
 
-- `T`: an element; `compare` gives its order, so it needs no [`ops::Ord`](ops.md#Ord) impl. Its size must not be 0.
+- `T`: an element; `compare` gives its order, so it needs no [`ops::Ord`](ops.md#Ord) impl.
 
 Parameters:
 
@@ -415,7 +415,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1474](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1474)
+[lib/std/sort.cove:1485](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1485)
 
 ## <a id="sort_stable"></a>`sort_stable`
 
@@ -428,7 +428,7 @@ its scratch, its result and its rules.
 
 Type parameters:
 
-- `T`: an element, ordered by its `<`; its size must not be 0.
+- `T`: an element, ordered by its `<`.
 
 Parameters:
 
@@ -472,7 +472,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1531](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1531)
+[lib/std/sort.cove:1542](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1542)
 
 ## <a id="sort_stable_scratch"></a>`sort_stable_scratch`
 
@@ -485,7 +485,7 @@ Sorts as [`sort_stable_with`](#sort_stable_with) does, through the caller's scra
 
 Type parameters:
 
-- `T`: an element; `compare` gives its order, so it needs no [`ops::Ord`](ops.md#Ord) impl. Its size must not be 0.
+- `T`: an element; `compare` gives its order, so it needs no [`ops::Ord`](ops.md#Ord) impl.
 
 Parameters:
 
@@ -523,11 +523,11 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1575](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1575)
+[lib/std/sort.cove:1586](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1586)
 
 ## <a id="impl-T-ops.Ord-Slice-T"></a>`impl<T: ops::Ord> Slice<T>`
 
-[lib/std/sort.cove:1589](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1589)
+[lib/std/sort.cove:1600](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1600)
 
 ### <a id="Slice.sort"></a>`Slice::sort`
 
@@ -558,7 +558,7 @@ assert(*hand.at(0) == 9 && *hand.at(1) == 7);
 assert(*hand.at(2) == 2 && *hand.at(3) == 4 && *hand.at(4) == 6);
 ```
 
-[lib/std/sort.cove:1613](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1613)
+[lib/std/sort.cove:1624](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1624)
 
 ### <a id="Slice.search"></a>`Slice::search`
 
@@ -604,7 +604,7 @@ if (!found) {
 assert(*sorted.at(2) == 30 && *sorted.at(3) == 40);
 ```
 
-[lib/std/sort.cove:1653](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1653)
+[lib/std/sort.cove:1664](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1664)
 
 ### <a id="Slice.sort_stable"></a>`Slice::sort_stable`
 
@@ -655,11 +655,11 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1698](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1698)
+[lib/std/sort.cove:1709](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1709)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/sort.cove:1703](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1703)
+[lib/std/sort.cove:1714](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1714)
 
 ### <a id="Slice.sort_stable_with"></a>`Slice::sort_stable_with`
 
@@ -710,7 +710,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1744](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1744)
+[lib/std/sort.cove:1755](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1755)
 
 ### <a id="Slice.sort_with"></a>`Slice::sort_with`
 
@@ -747,7 +747,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1777](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1777)
+[lib/std/sort.cove:1788](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1788)
 
 ### <a id="Slice.search_with"></a>`Slice::search_with`
 
@@ -795,7 +795,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1818](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1818)
+[lib/std/sort.cove:1829](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1829)
 
 ### <a id="Slice.sort_stable_scratch"></a>`Slice::sort_stable_scratch`
 
@@ -841,7 +841,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1859](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1859)
+[lib/std/sort.cove:1870](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1870)
 
 ### <a id="Slice.heapsort"></a>`Slice::heapsort`
 
@@ -872,7 +872,7 @@ all.heapsort(sort::less<double>);    // O(n log n) comparisons whatever the orde
 assert(all[0] == 3.25 && all[1] == 5.5 && all[2] == 8.0 && all[3] == 12.5);
 ```
 
-[lib/std/sort.cove:1885](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1885)
+[lib/std/sort.cove:1896](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1896)
 
 ### <a id="Slice.small_sort"></a>`Slice::small_sort`
 
@@ -903,4 +903,4 @@ window.small_sort(sort::less<int>);
 assert(window[1] == 7);    // their median, as a filter takes it
 ```
 
-[lib/std/sort.cove:1911](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1911)
+[lib/std/sort.cove:1922](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1922)

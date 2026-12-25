@@ -1057,7 +1057,7 @@ inline size_t _next_run<T>(T *v, size_t n, T *scratch, size_t min_run, bool eage
  * element of the left first among equal ones: driftsort's merge. A step of `sort_stable`.
  *
  * Type parameters:
- * - `T`: an element, ordered by `compare`; its size must not be 0.
+ * - `T`: an element, ordered by `compare`.
  *
  * Parameters:
  * - `v`: the runs, `v[0, mid)` and `v[mid, n)`.
@@ -1091,7 +1091,7 @@ inline void _merge_runs<T>(T *v, size_t n, size_t mid, T *scratch, inline int (*
             out++;
         }
 
-        memcpy(out, left, (size_t)(left_end - left) * sizeof(T));
+        memcpy(out, left, (size_t)((const char *)left_end - (const char *)left));
     } else {
         memcpy(scratch, v + mid, (n - mid) * sizeof(T));
         T *left = v + mid;    // one past the left run's last unmerged element
@@ -1106,7 +1106,7 @@ inline void _merge_runs<T>(T *v, size_t n, size_t mid, T *scratch, inline int (*
             right -= !take_left;
         }
 
-        memcpy(left, scratch, (size_t)(right - scratch) * sizeof(T));
+        memcpy(left, scratch, (size_t)((char *)right - (char *)scratch));
     }
 }
 
@@ -1187,7 +1187,7 @@ inline size_t _partition_stable<T>(T *v, size_t n, T *scratch, size_t at, bool n
  * length shifted left once, its lowest bit set when it is sorted. A step of `sort_stable`.
  *
  * Type parameters:
- * - `T`: an element, ordered by `compare`; its size must not be 0.
+ * - `T`: an element, ordered by `compare`.
  *
  * Parameters:
  * - `data`: the elements.
@@ -1259,7 +1259,7 @@ void _driftsort<T>(T *data, size_t n, T *scratch, size_t scratch_n, bool eager,
  * scratch, else each unsorted one sorted by `_quicksort_stable` and the two merged. A step of `sort_stable`.
  *
  * Type parameters:
- * - `T`: an element, ordered by `compare`; its size must not be 0.
+ * - `T`: an element, ordered by `compare`.
  *
  * Parameters:
  * - `v`: the runs' elements.
@@ -1305,7 +1305,7 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  * and those are split off and skipped. A step of `sort_stable`.
  *
  * Type parameters:
- * - `T`: an element, ordered by `compare`; its size must not be 0.
+ * - `T`: an element, ordered by `compare`.
  *
  * Parameters:
  * - `v`: the elements.
@@ -1324,6 +1324,10 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  */
 [[gnu::noinline]] void _quicksort_stable<T>(T *v, size_t n, T *scratch, size_t scratch_n, size_t limit,
                                             const T *ancestor, inline int (*compare)(const T *, const T *)) {
+    if (sizeof(T) == 0) {    // elements without bytes are in every order at once
+        return;
+    }
+
     while (n > SMALL_SORT) {
         if (limit == 0) {
             _driftsort<T>(v, n, scratch, scratch_n, true, compare);
@@ -1334,7 +1338,9 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
         limit--;
         size_t n8 = n / 8;    // the unit of ipnsort's samples at 0, 4/8 and 7/8
         T *pivot = _pseudo_median<T>(v, v + n8 * 4, v + n8 * 7, n8, compare);    // ipnsort's samples, as quicksort
-        size_t at = (size_t)(pivot - v);
+
+        // By bytes, as the C compiler warns of `pivot - v` for a T of size 0.
+        size_t at = (size_t)((char *)pivot - (char *)v) / sizeof(T);
         T copy = *pivot;    // the right part's ancestor; the partition moves *pivot
         bool equal = ancestor != nullptr && !(compare(ancestor, &copy) < 0);
         size_t left = 0;
@@ -1368,7 +1374,7 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  * has no stack buffer. A step of `sort_stable`.
  *
  * Type parameters:
- * - `T`: an element, ordered by `compare`; its size must not be 0.
+ * - `T`: an element, ordered by `compare`.
  *
  * Parameters:
  * - `data`: the elements.
@@ -1387,11 +1393,16 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  */
 [[gnu::noinline]] Error _sort_stable_buffered<T>(T *data, size_t n, const Allocator *alloc,
                                                  inline int (*compare)(const T *, const T *)) {
+    if (sizeof(T) == 0) {    // elements without bytes are in every order at once
+        return (Error){};
+    }
+
     size_t full = STABLE_FULL / sizeof(T);
     size_t want = n < full ? n : full;
     want = want > n - n / 2 ? want : n - n / 2;
     want = want > STABLE_SCRATCH ? want : STABLE_SCRATCH;
-    T stack[sizeof(T) <= STABLE_STACK / STABLE_SCRATCH ? STABLE_STACK / sizeof(T) : 1];    // 1: never used
+    // Of length 1, and never used, for a T of size 0 or one too large for the buffer.
+    T stack[sizeof(T) > 0 && sizeof(T) <= STABLE_STACK / STABLE_SCRATCH ? STABLE_STACK / sizeof(T) : 1];
     bool fits = want <= sizeof(stack) / sizeof(T);
     bool eager = n <= 2 * SMALL_SORT;    // driftsort's eager mode: small sorts and merges, no quicksort
 
@@ -1427,7 +1438,7 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  * order, never an access outside the elements.
  *
  * Type parameters:
- * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl. Its size must not be 0.
+ * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
  * - `data`: the elements; may be null when `n` is 0.
@@ -1487,7 +1498,7 @@ Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
  * its scratch, its result and its rules.
  *
  * Type parameters:
- * - `T`: an element, ordered by its `<`; its size must not be 0.
+ * - `T`: an element, ordered by its `<`.
  *
  * Parameters:
  * - `data`: the elements; may be null when `n` is 0.
@@ -1536,7 +1547,7 @@ Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullp
  * Sorts as `sort_stable_with` does, through the caller's scratch. It cannot fail.
  *
  * Type parameters:
- * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl. Its size must not be 0.
+ * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
  * - `data`: the elements; may be null when `n` is 0.

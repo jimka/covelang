@@ -43,6 +43,9 @@ export { size_t, stdint::uint64_t };
  * to store and look them up. A typedef of a built-in type, such as `size_t`, has its type's impl. An impl's outputs are
  * for memory only and may change between Cove versions.
  *
+ * Two values that the type's `ops::Eq` finds equal must hash equally under the same seed: a map or set may otherwise
+ * not find a key it holds, or hold it twice. An impl therefore hashes only what `equals` compares.
+ *
  * Integers up to 64 bits, `bool` and pointers hash with `word`, as C converts them to `uint64_t`: a `bool` as 0 or 1, a
  * negative value as C converts it, so -1 hashes as `UINT64_MAX`, a pointer by its address.
  *
