@@ -1872,7 +1872,7 @@ const itemsProject = `${process.cwd()}/items`;
 fs.mkdirSync(`${itemsProject}/source`, { recursive: true });
 fs.writeFileSync(`${itemsProject}/cove.project`, '[project]\nname = "items"\n');
 const itemsFile = `${itemsProject}/source/main.cove`;
-const itemsText = `import std::io;
+let itemsText = `import std::io;
 import std::math { Vec4f };
 
 /**
@@ -2063,19 +2063,22 @@ int main() {
 `;
 fs.writeFileSync(itemsFile, itemsText);
 const itemsStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
-const itemsIndex = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
+let itemsIndex = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
     cwd: itemsProject }).toString();
 itemsStore.update(checkTarget(itemsFile), itemsIndex);
-const itemsDocument = text => ({ uri: { fsPath: itemsFile }, getText: () => text,
+const itemsDocument = (text, file = itemsFile) => ({ uri: { fsPath: file }, getText: () => text,
     lineAt: n => ({ text: text.split('\n')[n] }) });
 // The hover on the name at the `@` of `marked`, a piece of the text with an `@` put before the name.
-const itemHover = marked => {
-    const at = itemsText.indexOf(marked.replace('@', ''));
-    assert.ok(at >= 0 && itemsText.indexOf(marked.replace('@', ''), at + 1) < 0, `not one: ${marked}`);
-    const before = itemsText.slice(0, at + marked.indexOf('@')).split('\n');
-    return hoverer.provideHover(itemsDocument(itemsText), { line: before.length - 1,
+const itemHover = (marked, text = itemsText, file = itemsFile) => {
+    const at = text.indexOf(marked.replace('@', ''));
+    assert.ok(at >= 0 && text.indexOf(marked.replace('@', ''), at + 1) < 0, `not one: ${marked}`);
+    const before = text.slice(0, at + marked.indexOf('@')).split('\n');
+    return hoverer.provideHover(itemsDocument(text, file), { line: before.length - 1,
         character: before.at(-1).length }).contents.value;
 };
+// What hover shows after the declaration and its type.
+const itemOf = shown => shown.slice(shown.lastIndexOf('```') + 3).split('\n\n').map(part => part.trim())
+    .filter(part => part && !part.startsWith('Type: ')).join('\n\n');
 const multiple = '`f`: a multiple of `a`: 2 or 4,\n**never** 0';
 const fromTrait = item => `From \`Area::scaled\`:\n\n${item}`;
 const ownExtra = `\`extra\`: its own extra\n\n${fromTrait('`extra`: the extra')}`;
@@ -2103,9 +2106,7 @@ for (const [marked, item] of [
     ['Compare(int @left', '`left`: the first'], ['int left, int @right', ''], ['apply(@x', ''],
 ]) {
     const shown = itemHover(marked);
-    const doc = shown.slice(shown.lastIndexOf('```') + 3).split('\n\n').map(part => part.trim())
-        .filter(part => part && !part.startsWith('Type: ')).join('\n\n');
-    assert.strictEqual(doc, item, `${marked}: ${shown}`);
+    assert.strictEqual(itemOf(shown), item, `${marked}: ${shown}`);
 }
 assert.ok(order(itemHover('return @self.side * by'), 'Type: `struct P *`\n\n`self` is the implicit first'));
 assert.ok(itemHover('.@low = lanes').endsWith("\n\n`low`: each lane's lower bound."));
@@ -2124,6 +2125,211 @@ const itemDetails = (head, typed) => {
 };
 assert.deepStrictEqual(['a', 'f'].map(itemDetails('int apply(', '    ar')), ['`a`: the base', multiple]);
 assert.strictEqual(itemDetails('void show(', '    ar')('args'), '`...args`: the values');
+// Hover shows on a type parameter, in its list, a signature, a body and a bound, its item in its declaration's doc
+// comment, then in that of the declaration an impl takes it from, after a line naming that: the struct's parameter at
+// its position, that of the trait it is the type argument for, or the trait function's. Nothing where no comment has an
+// item: a declaration without a doc comment, a section with a blank line below its label, or `E` in `Elem<E *>`.
+itemsText = `import std::list { List };
+import std::ops;
+
+/**
+ * Two values.
+ *
+ * Type parameters:
+ * - \`A\`: the first half
+ * - \`B\`: the second half,
+ *   **last**
+ */
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+/**
+ * Leads to an element.
+ *
+ * Type parameters:
+ * - \`E\`: what it leads to
+ */
+trait Elem<E> {
+    E elem() const;
+}
+
+/**
+ * Scales.
+ *
+ * Type parameters:
+ * - \`S\`: the scale
+ */
+trait Scale<S> {
+    /**
+     * By a factor of another type.
+     *
+     * Type parameters:
+     * - \`U\`: the factor
+     */
+    S scaled<U>(S by, U factor) const;
+}
+
+trait Twin<D> {
+    Self twin(D by) const;
+}
+
+/** A pointer-like value. */
+struct Ptr<K> {
+    K k;
+}
+
+/**
+ * A holder.
+ *
+ * Type parameters:
+ * - \`H\`: what is held
+ */
+struct Hold<H> {
+    H h;
+}
+
+/**
+ * Picks.
+ *
+ * Type parameters:
+ * - \`T\`: any value
+ *
+ * Parameters:
+ * - \`one\`: the value
+ */
+T pick<T: Elem<int>, O: Elem<T>>(T one, O other) {
+    T copy = one;
+    (void)other;
+    return copy;
+}
+
+impl<X: ops::Eq, Y> Pair<X, Y> {
+    Y second(Y instead) const {
+        Y kept = instead;
+        return self.a == self.a ? self.b : kept;
+    }
+
+    /**
+     * Both.
+     *
+     * Type parameters:
+     * - \`W\`: a weight
+     */
+    W both<W, Z: Elem<W>>(W weight, Z z) const {
+        W copy = weight;
+        (void)z;
+        return copy;
+    }
+}
+
+/**
+ * Of what it holds.
+ *
+ * Type parameters:
+ * - \`G\`: held, and an element
+ * - \`N\`: the inner one
+ */
+impl<G: Elem<N>, N> Hold<G> {
+    N inner(N other) const {
+        N got = self.h.elem();
+        (void)other;
+        return got;
+    }
+}
+
+impl<K: Elem<E *>, E> Ptr<K> {
+    E *to() const {
+        return self.k.elem();
+    }
+}
+
+impl<Q, R> Scale<Q> for Pair<Q, R> {
+    Q scaled<V>(Q by, V factor) const {
+        V copy = factor;
+        (void)copy;
+        return by;
+    }
+}
+
+impl<F: ops::Float> Scale<F> for F<3> {
+    F scaled<U>(F by, U factor) const {
+        F lane = self.x;
+        (void)factor;
+        return lane * by;
+    }
+}
+
+/**
+ * Of three lanes.
+ *
+ * Type parameters:
+ * - \`L\`: a lane
+ */
+impl<L: ops::Float> L<3> {
+    L first_of(L other) const {
+        L lane = self.x;
+        return lane + other;
+    }
+}
+
+M bare<M>(M m) {
+    return m;
+}
+
+/**
+ * Spaced.
+ *
+ * Type parameters:
+ *
+ * - \`J\`: not read
+ */
+J spaced<J>(J j) {
+    return j;
+}
+
+int main() {
+    List<int> none = {};
+    none.free();
+    return bare(0) + spaced(0);
+}
+`;
+fs.writeFileSync(itemsFile, itemsText);
+const typesRun = childProcess.spawnSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
+    cwd: itemsProject });
+assert.strictEqual(typesRun.stderr.toString(), '');
+itemsIndex = typesRun.stdout.toString();
+itemsStore.update(checkTarget(itemsFile), itemsIndex);
+const [ofHalf, ofLast] = ['From `Pair`:\n\n`A`: the first half', 'From `Pair`:\n\n`B`: the second half,\n**last**'];
+const [ofScale, ofFactor] = ['From `Scale`:\n\n`S`: the scale', 'From `Scale::scaled`:\n\n`U`: the factor'];
+const [ofHeld, ofInner] = ['`G`: held, and an element\n\nFrom `Hold`:\n\n`H`: what is held',
+    '`N`: the inner one\n\nFrom `Elem`:\n\n`E`: what it leads to'];
+for (const [marked, item] of [
+    ['pick<@T', '`T`: any value'], ['(@T one', '`T`: any value'], ['@T copy = one', '`T`: any value'],
+    ['O: Elem<@T>', '`T`: any value'], ['Elem<T>>(T @one', '`one`: the value'], ['@O: Elem<T>', ''],
+    ['Pair<@A, B> {', '`A`: the first half'], ['@B b;', '`B`: the second half,\n**last**'],
+    ['trait Elem<@E>', '`E`: what it leads to'], ['@E elem()', '`E`: what it leads to'],
+    ['trait Scale<@S>', '`S`: the scale'], ['@S scaled<U>(S', '`S`: the scale'],
+    ['S scaled<@U>', '`U`: the factor'], ['S by, @U factor', '`U`: the factor'],
+    ['<@X: ops', ofHalf], ['Eq, @Y>', ofLast], ['second(@Y', ofLast], ['@Y kept', ofLast],
+    ['both<@W', '`W`: a weight'], ['(@W weight', '`W`: a weight'], ['@W copy', '`W`: a weight'],
+    ['Z: Elem<@W>', '`W`: a weight'], ['W, @Z', ''],
+    ['<@G: Elem', ofHeld], ['> Hold<@G>', ofHeld], ['<G: Elem<@N>', ofInner], ['Elem<N>, @N>', ofInner], ['inner(@N', ofInner],
+    ['@N got', ofInner],
+    ['impl<@K: Elem', ''], ['@E *>, E', ''], ['@E *to', ''],
+    ['impl<@Q, R', ofHalf], ['Q, @R> Scale', ofLast], ['Scale<@Q> for', ofHalf], ['@Q scaled', ofHalf],
+    ['scaled<@V>', ofFactor], ['by, @V factor', ofFactor], ['@V copy', ofFactor],
+    ['<@F: ops', ofScale], ['Scale<@F>', ofScale], ['@F lane', ofScale], ['F scaled<@U>', ofFactor],
+    ['<@L: ops', '`L`: a lane'], ['(@L other', '`L`: a lane'], ['@L lane', '`L`: a lane'],
+    ['bare<@M', ''], ['(@M m', ''], ['spaced<@J', ''], ['(@J j', ''],
+]) {
+    const shown = itemHover(marked);
+    assert.strictEqual(itemOf(shown), item, `${marked}: ${shown}`);
+}
+assert.ok(itemHover('@Self twin').includes('`Self`') && !itemHover('@Self twin').includes('From `'));
+assert.deepStrictEqual([['T pick<', '    '], ['Y second(', '    '], ['N inner(', '    ']].map(([head, typed], n) =>
+    itemDetails(head, typed)('TYN'[n])), ['`T`: any value', ofLast, ofInner]);
 // A typedef of a file's top level shows, after its doc comment, a vector's lanes and operators or a matrix's columns
 // and operators, then the impls in scope through it, each by its head as written, by file and line, with its module
 // and its functions as called, those of a module the file cannot call and a `_` name left out, in hover and in

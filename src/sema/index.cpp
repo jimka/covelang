@@ -175,9 +175,9 @@ public:
      * it; the `static` lines at each segment before `::` that names a type (qualifiers); an `unused` line for each
      * unused import; with them the `alias`, `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `designates`, `doc`,
      * `export`, `exported`, `exportstmt`, `impl`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`,
-     * `module`, `qualifier`, `span`, `spelling`, `type`, `tag`, `test` and `value` lines (docs/build/editor-index.md,
-     * The editor index). Then the `member` lines of each type a `dot` line numbered, each type's followed by its
-     * `shadowed` lines, in the order completion offers them.
+     * `module`, `qualifier`, `span`, `spelling`, `type`, `typeparam`, `tag`, `test` and `value` lines
+     * (docs/build/editor-index.md, The editor index). Then the `member` lines of each type a `dot` line numbered, each
+     * type's followed by its `shadowed` lines, in the order completion offers them.
      */
     void members(const std::vector<UnusedImport> &unused) {
         for (const ImplInfo &impl : _program.impls.all) {
@@ -190,6 +190,7 @@ public:
                 if (declared != nullptr) {
                     _sorted.push_back("implements\t" + target_of(function->loc) + '\t' + target_of(declared->name.loc) +
                                       '\n');
+                    inherited_type_params(*function, *declared);
                 }
             }
         }
@@ -1123,6 +1124,7 @@ private:
         }
 
         _module->ast.each_type_param_list([this](const std::vector<TypeParam> &params) { type_params(params); });
+        type_param_docs();
 
         for (const ImplDecl &impl : _module->ast.all<ImplDecl>()) {
             impl_head(impl);
@@ -1145,8 +1147,7 @@ private:
 
     /**
      * Keep the `impl` line of `impl`: where its head is (head_place), where its trait is, and `type`, where the type it
-     * is on is declared (impl_type_place); and a `span` line at its head, from its `impl` to its `{`, with no doc
-     * comment.
+     * is on is declared (impl_type_place); and a `span` line at its head, from its `impl` to its `{`.
      */
     void impl_line(const ImplInfo &impl, const std::string &type) {
         const ImplDecl &decl = *impl.decl;
@@ -1158,9 +1159,12 @@ private:
 
     /** Where an impl's head is, as a target: its last name segment, else its `impl` keyword (`impl int`). */
     static std::string head_place(const ImplInfo &impl) {
-        const ImplDecl &decl = *impl.decl;
+        return target_of(head_loc(*impl.decl));
+    }
 
-        return target_of(decl.target.segments.empty() ? decl.loc : decl.target.segments.back().loc);
+    /** The place head_place spells, of `impl`. */
+    static const Loc &head_loc(const ImplDecl &impl) {
+        return impl.target.segments.empty() ? impl.loc : impl.target.segments.back().loc;
     }
 
     /**
@@ -1553,6 +1557,91 @@ private:
         }
 
         return _heads.emplace(&impl, found).first->second;
+    }
+
+    /**
+     * Keep the `typeparam` lines of the module's functions, types, traits and generic impls: each type parameter's to
+     * its own declaration, and an impl's to the struct's or the trait's too (impl_param_docs). A generic impl gets the
+     * lines its doc comment is looked for by, which start before its type parameters'.
+     */
+    void type_param_docs() {
+        for (const Decl &decl : _module->ast.all<Decl>()) {
+            own_type_params(decl.type_params, decl.name.loc);
+        }
+
+        for (const TagDecl &tag : _module->ast.all<TagDecl>()) {
+            if (tag.has_name()) {
+                own_type_params(tag.type_params, tag.name.segments.back().loc);
+            }
+        }
+
+        for (const TraitDecl &trait : _module->ast.all<TraitDecl>()) {
+            own_type_params(trait.type_params, trait.name.loc);
+        }
+
+        for (const ImplDecl &impl : _module->ast.all<ImplDecl>()) {
+            if (!impl.type_params.empty()) {
+                own_type_params(impl.type_params, head_loc(impl));
+                impl_param_docs(impl);
+                _docs[target_of(head_loc(impl))] = {impl.loc.line, impl.loc.col, impl.signature_end.line};
+            }
+        }
+    }
+
+    /** Keep the `typeparam` line of each of `params` to its own declaration, that of the name at `owner`. */
+    void own_type_params(const std::vector<TypeParam> &params, const Loc &owner) {
+        for (const TypeParam &param : params) {
+            type_param_line(param, owner, param);
+        }
+    }
+
+    /**
+     * Keep the `typeparam` line of each type parameter of `impl` that another declaration describes: the struct's at
+     * its position, as spec 8.6 has an impl name the struct's in order; of a later one, or one of an impl on no generic
+     * struct, the trait's that it is the type argument for, of the impl's trait, else of the first bound.
+     */
+    void impl_param_docs(const ImplDecl &impl) {
+        const std::vector<TypeParam> *owned = impl.target.sym != nullptr ? impl.target.sym->type_params() : nullptr;
+        std::vector<const NamePath *> traits{&impl.trait};
+
+        for (const TypeParam &param : impl.type_params) {
+            std::ranges::transform(param.bounds, std::back_inserter(traits), [](const NamePath &b) { return &b; });
+        }
+
+        for (size_t i = 0; i < impl.type_params.size(); i++) {
+            const TypeParam &param = impl.type_params[i];
+
+            if (owned != nullptr && i < owned->size()) {
+                type_param_line(param, impl.target.sym->tag_def->name.segments.back().loc, (*owned)[i]);
+                continue;
+            }
+
+            for (const NamePath *trait : traits) {
+                const std::vector<const SemType *> &args = trait->type_arg_types;
+                auto n = static_cast<size_t>(std::ranges::find(args, _program.types.type_param(param)) - args.begin());
+                const TraitDecl *decl = trait->sym != nullptr ? trait->sym->trait_def : nullptr;
+
+                if (n < args.size() && decl != nullptr && n < decl->type_params.size()) {
+                    type_param_line(param, decl->name.loc, decl->type_params[n]);
+                    break;
+                }
+            }
+        }
+    }
+
+    /** Keep the `typeparam` line of each type parameter of `function`, a trait impl's, to that of the trait's. */
+    void inherited_type_params(const Symbol &function, const Decl &declared) {
+        const std::vector<TypeParam> *params = function.type_params();
+
+        for (size_t i = 0; params != nullptr && i < std::min(params->size(), declared.type_params.size()); i++) {
+            type_param_line((*params)[i], declared.name.loc, declared.type_params[i]);
+        }
+    }
+
+    /** Keep a `typeparam` line: `param`, then `described`, the one the doc comment of the name at `owner` describes. */
+    void type_param_line(const TypeParam &param, const Loc &owner, const TypeParam &described) {
+        _sorted.push_back("typeparam\t" + target_of(param.name.loc) + '\t' + target_of(owner) + '\t' +
+                          target_of(described.name.loc) + '\n');
     }
 
     /** Type parameters, and the traits their bounds name. */

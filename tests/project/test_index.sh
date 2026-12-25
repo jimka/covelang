@@ -1498,6 +1498,100 @@ grep -qE "^item\|$printf\|1\|.*\|\|$at\|$(column 'args)')$" <<<"$out"
 [ -z "$(awk -F'|' '$1 == "item" && $2 !~ /^source\// && $10 != ""' <<<"$out")" ]
 grep -qE '^item\|source/main.cove\|3\|5\|1\|3\|16\|3\|20\|\|0\|0$' <<<"$out"
 
+# Each type parameter has a `typeparam` line to its own declaration, and one to the declaration that describes it too: an
+# impl's to the struct's at its position, a later one's or one of a family's impl to the parameter of the trait it is
+# the type argument for, the impl's trait before the bounds, and none where it is only a part of one (`E *`); a trait
+# impl's function's to the trait function's. The comment above a generic impl is the impl's, not its parameters'.
+mkdir -p typeparams/source
+printf '[project]\nname = "typeparams"\n' >typeparams/cove.project
+cat >typeparams/source/main.cove <<'COVE'
+import std::ops;
+
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+struct Ptr<K> {
+    K k;
+}
+
+trait Scale<U> {
+    U by(U factor);
+    V scaled<V>(V factor);
+}
+
+trait Elem<E> {
+    E elem();
+}
+
+trait Mark<M> {
+    M mark();
+}
+
+/** Its own comment. */
+impl<X, Y> Pair<X, Y> {
+    X first() { return self.a; }
+}
+
+impl<Q, R> Scale<Q> for Pair<Q, R> {
+    Q by(Q factor) { return factor; }
+    W scaled<W>(W factor) { return factor; }
+}
+
+impl<K: Elem<E *> + Mark<F>, E, F> Ptr<K> {
+    E *of() { return self.k.elem(); }
+}
+
+impl<T: ops::Float> Mark<T> for T<3> {
+    T mark() { return self.x; }
+}
+
+impl<T: ops::Float> T<3> {
+    T twice() { return self.x * 2; }
+}
+
+impl Mark<int> for Pair<int, int> {
+    int mark() { return self.a; }
+}
+
+int main() {
+    return 0;
+}
+COVE
+out=$(cd typeparams && index | grep '^\(typeparam\|doc\)|source/')
+diff - <(sed -n 's/source\/main.cove|//g; s/^typeparam|//p' <<<"$out" | awk -F'|' '$1 FS $2 != $5 FS $6' | sort -V) <<'LINES'
+26|6|3|8|3|13
+26|9|3|8|3|16
+30|6|3|8|3|13
+30|9|3|8|3|16
+32|14|14|7|14|14
+35|6|8|8|8|12
+35|33|21|7|21|12
+39|6|21|7|21|12
+LINES
+diff - <(sed -n 's/source\/main.cove|//g; s/^typeparam|//p' <<<"$out" | awk -F'|' '$1 FS $2 == $5 FS $6 { print $1 FS $2 FS $3 FS $4 }' |
+    sort -V) <<'LINES'
+3|13|3|8
+3|16|3|8
+8|12|8|8
+12|13|12|7
+14|14|14|7
+17|12|17|7
+21|12|21|7
+26|6|26|12
+26|9|26|12
+30|6|30|25
+30|9|30|25
+32|14|32|7
+35|6|35|36
+35|30|35|36
+35|33|35|36
+39|6|39|1
+43|6|43|1
+LINES
+[ "$(grep '^doc|' <<<"$out")" = 'doc|source/main.cove|26|12|25|1|25|24' ]
+
 # A module doc comment, keyed at its file's line 1, column 1: the first `/**` comment alone on its lines before the
 # file's first import, export line or declaration, after the license header and before `//` notes; none in a file of
 # `//` comments only, and none when the comment stands directly above the file's first declaration, whose it is.
