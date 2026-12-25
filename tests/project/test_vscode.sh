@@ -3155,11 +3155,16 @@ const checkHovers = (project, lines, keys) => {
     }
     return hovers;
 };
-checkHovers('libchover', ['import std::libc;', '', 'int main() {', '    char buffer[8];', '    struct tm when = {};',
+const libcHovers = checkHovers('libchover', ['import std::libc;', '', 'int main() {', '    char buffer[8];', '    struct tm when = {};',
     '    FILE *out = stdout;', '    size_t n = sizeof buffer;', '', '    memcpy(buffer, "1234567", n);',
     '    printf("%" PRId64 " %d\\n", (int64_t)n, INT_MAX);',
     '    return EDOM + when.tm_year + (out == nullptr ? 1 : 0);', '}', ''],
     ['memcpy', 'printf', 'size_t', 'FILE', 'EDOM', 'INT_MAX', 'PRId64', 'struct tm']);
+// A documented function's declaration has its doc comment's parameter names; `printf`'s comment, which `vprintf` and
+// others with other parameters share, gives none, so the header's line shows.
+assert.strictEqual(libcHovers.get('memcpy').split('```')[1],
+    'c\nvoid *memcpy(void *restrict dest, const void *restrict src, size_t n);\n');
+assert.match(libcHovers.get('printf').split('```')[1], /^c\nextern int printf \(/);
 // The same for std::posix's names, members that a macro gives, as `st_mtime` and `sa_handler`, among them; a call
 // through `sa_handler`, a pointer to a function, has the call's type, as every call of a macro.
 const posixHovers = checkHovers('posixhover', ['import std::posix::unistd;', 'import std::posix::stat;',
@@ -4909,13 +4914,45 @@ int main() {
     const file = `${dir}/source/main.cove`;
     fs.mkdirSync(`${dir}/source`, { recursive: true });
     fs.writeFileSync(`${dir}/cove.project`, '[project]\nname = "hints"\n');
-    fs.writeFileSync(`${dir}/source/own.h`, 'int own(int alpha, char *beta);\n#define MAC(a, b) ((a) + (b))\n');
+    fs.writeFileSync(`${dir}/source/own.h`, 'int own(int alpha, char *beta);\n#define MAC(a, b) ((a) + (b))\n' +
+        'int each(int (*__visit)(int, char *), void *__state);\nint logs(const char *__f, ...);\nint none(void);\n' +
+        'int twice(int x);\nint vlogs(const char *__f, __builtin_va_list __v);\nint sum(int n, int a[n]);\n');
     const head = `import std::string { String };
 import std::io;
 import std::libc::string as cstr;
 import std::libc::io as cio;
 import c "assert.h";
 import c "own.h";
+
+/**
+ * Visits.
+ *
+ * Parameters:
+ * - \`$visit\`: what to call
+ * - \`state\`: what it gets
+ */
+[[doc(each)]];
+
+/**
+ * Logs.
+ *
+ * Parameters:
+ * - \`format\`: the text
+ * - \`...\`: the values
+ */
+[[doc(logs, vlogs)]];
+
+/**
+ * Sums.
+ *
+ * Parameters:
+ * - \`count\`: how many
+ * - \`all\`: the numbers
+ */
+[[doc(sum)]];
+
+/** Documents no parameter. */
+[[doc(none, twice, MAC)]];
 
 /**
  * Scales.
@@ -4982,7 +5019,9 @@ int link(const char *s = "http://x  y", int n = 0) { return n; }
     const b = '`b`: what to add';
     const m = 'int m(int from, int to)';
     const from = part => `From \`Tr::m\`:\n\n${part}`;
-    const memcpy = 'void * memcpy(void *, const void *, unsigned long)';
+    const memcpy = 'void *memcpy(void *restrict dest, const void *restrict src, size_t n)';
+    const each = 'int each(int (*$visit)(int, char *), void *state)';
+    const logs = 'int logs(const char *format, ...)';
     const rows = [
         ['f(|)', f, 'int a', a], ['f(1,|)', f, 'int b = 2', b], ['f(1, |)', f, 'int b = 2', b],
         ['f(.b = |)', f, 'int b = 2', b], ['f(1|, 2)', f, 'int a', a], ['f(1, .|)', f, '', ''],
@@ -5004,8 +5043,17 @@ int link(const char *s = "http://x  y", int n = 0) { return n; }
         ['wide(|)', 'int wide(int a, ...args)', 'int a', '`a`: the first'],
         ['wide(1, 2, 3|)', 'int wide(int a, ...args)', '...args', '`...args`: the others'],
         ['wide(1, 2, 3, |)', 'int wide(int a, ...args)', '...args', '`...args`: the others'],
-        ['memcpy(|)', memcpy, 'void *', /^`dest`: /], ['memcpy(buf, |)', memcpy, 'const void *', /^`src`: /],
-        ['memcpy(buf, .n = |)', memcpy, '', ''], ['memcpy(b|uf, buf, 1)', memcpy, 'void *', /^`dest`: /],
+        ['memcpy(|)', memcpy, 'void *restrict dest', /^`dest`: /],
+        ['memcpy(buf, |)', memcpy, 'const void *restrict src', /^`src`: /], ['memcpy(buf, .n = |)', memcpy, '', ''],
+        ['memcpy(b|uf, buf, 1)', memcpy, 'void *restrict dest', /^`dest`: /],
+        // A C function's declaration from its types, each parameter named by the item at its position.
+        ['each(|)', each, 'int (*$visit)(int, char *)', '`$visit`: what to call'],
+        ['each(nullptr, |)', each, 'void *state', '`state`: what it gets'],
+        ['logs(|)', logs, 'const char *format', '`format`: the text'],
+        ['logs("", 1, |)', logs, '...', '`...`: the values'], ['none(|)', 'int none(void)', '', ''],
+        // By types, where the items are not one per parameter, `...` for `...`, or a type names a parameter.
+        ['twice(|)', 'int twice(int)', 'int', ''],
+        ['vlogs(|)', /^int vlogs\(const char \*, /, 'const char *', ''], ['sum(1, |)', 'int sum(int, int *)', 'int *', ''],
         ['own(|)', 'int own(int, char *)', 'int', ''], ['own(1, |)', 'int own(int, char *)', 'char *', ''],
         ['cio::printf(|)', 'int printf(const char *, ...)', 'const char *', ''],
         ['cio::printf("", 1, |)', 'int printf(const char *, ...)', '...', ''],
@@ -5066,12 +5114,28 @@ int link(const char *s = "http://x  y", int n = 0) { return n; }
     for (const [n, [statement, label, highlighted, doc]] of rows.entries()) {
         const shown = popup(await ask(document, cursors[n], TriggerCharacter));
 
+        if (label instanceof RegExp) {
+            assert.match(shown?.[0] ?? '', label, statement);
+            assert.deepStrictEqual(shown.slice(1), [highlighted, doc], statement);
+            continue;
+        }
+
         if (doc instanceof RegExp) {
             assert.match(shown?.[2] ?? '', doc, statement);
         }
 
         assert.deepStrictEqual(shown?.slice(0, doc instanceof RegExp ? 2 : 3) ?? null,
             label && [label, highlighted, ...(doc instanceof RegExp ? [] : [doc])], statement);
+    }
+
+    // Hover on the same calls' names shows the same declaration, else the header's line.
+    for (const [statement, declaration] of [['memcpy(', `${memcpy};`], ['each(', `${each};`], ['logs(', `${logs};`],
+        ['none(', 'int none(void);'], ['twice(', 'int twice(int x);'],
+        ['vlogs(', 'int vlogs(const char *__f, __builtin_va_list __v);'], ['sum(', 'int sum(int n, int a[n]);'],
+        ['own(', 'int own(int alpha, char *beta);'], ['MAC(', '#define MAC(a, b) ((a) + (b))']]) {
+        const line = text.split('\n').findIndex(each => each.startsWith(`    ${statement}`));
+        const shown = await hoverer.provideHover(document, { line, character: 5 });
+        assert.strictEqual(shown.contents.value.split('```')[1], `c\n${declaration}\n`, statement);
     }
 
     // A std method's parameter has the text its doc comment gives.

@@ -27,7 +27,7 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
 const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, cname: 7, cprivate: 7, static: 10, unused: 7, importstmt: 18, exportstmt: 11, importentry: 9,
-    exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
+    exported: 5, doc: 8, cdoc: 11, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
     argument: 9, call: 7, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9,
     reach: 5, rewrite: 5, typeparam: 10 };
 
@@ -360,7 +360,8 @@ function related(key, now) {
 }
 
 /**
- * The declaration's signature, from its first line to its signature's last, or `module <name>` for a module, for a
+ * The declaration's signature, from its first line to its signature's last, for a C function that a doc statement
+ * documents its declaration with that comment's names (documentedSignature), or `module <name>` for a module, for a
  * use of a value its type, for a macro's call the call's type or why Cove cannot tell it, and the declaration's doc
  * comment, a C header's as plain text unless a doc statement gives its own Markdown, or the module's doc comment; then
  * a keyword's, attribute's or import line word's text, after its key where no name is; from a kept index, a last line
@@ -387,12 +388,15 @@ function hoverAt(document, position) {
         character: record.start }));
     const linesOf = file => found.index.get(file)?.lines ?? readLines(file);
     const name = found.entry.lines[record.line].slice(record.start, record.end);
+    const cdoc = target && cdocOf(found.index, target, { ...record, name });
     let doc = '';
 
     if (target) {
         const { first, signature } = spanOf(found.index, target);
         const range = found.index.docs.get(placeKey(target));
+        const documented = documentedSignature(cdoc, linesOf);
         text.appendCodeblock(record.kind === 'namespace' ? `module ${found.index.modules.get(target.file)}`
+            : documented ? `${documented.label};`
             : declarationOf(linesOf(target.file), first, signature, range), inCove ? 'cove' : 'c');
         doc = docTextOf(found.index, target, linesOf, { ...record, name }, document.uri.fsPath);
     } else if (found.word) {
@@ -412,7 +416,7 @@ function hoverAt(document, position) {
         text.appendMarkdown(`\n\nType: \`${record.detail}\``);
     }
 
-    if (doc && (inCove || cdocOf(found.index, target, { ...record, name }))) {
+    if (doc && (inCove || cdoc)) {
         text.appendMarkdown(`\n\n${doc}`);
     } else if (doc) {
         text.appendMarkdown('\n\n');
@@ -510,7 +514,8 @@ function semanticTokens(document, legend) {
  * binding, entries }`, its places `{ line, character }` or null for none, `entries` its list's `{ start, end, name }`;
  * `exportStatements`, from a file to its export lines, `{ start, end, pathStart, pathEnd, path }`, placed so too;
  * `exporteds`, from a declaration's placeKey to its `[[export]]` C name; `docs`, from a declaration's placeKey to its
- * doc comment's range, `{ line, character, endLine, end }`; `cdecls`, the placeKeys of the C declarations targets name;
+ * doc comment's range, `{ line, character, endLine, end }`; `cdocs`, from a C declaration's place and key (cdocOf) to
+ * its doc comment's range with its `file` and a function's `prototype`; `cdecls`, the C declarations' placeKeys;
  * `modules`, from a module's file to its name; `lists`, from the placeKey of a callee's or a declared function's name
  * to its list, `{ open, close, receiver, comment, items }`, its brackets' places, whether its first item is a receiver
  * and whether a `//` comment is inside, and its items in order, `{ start, end, effect, name }`, `name` a parameter's
@@ -641,7 +646,8 @@ function parseIndex(cwd, text, texts = new Map()) {
         },
         cdoc: f => {
             const [from, to] = [placeOf(f[5], f[6], f[7]), placeOf(f[5], f[8], f[9])];
-            cdocs.set(`${placeKey(placeAt(f, 1))}\t${f[4]}`, { ...from, endLine: to.line, end: to.character });
+            cdocs.set(`${placeKey(placeAt(f, 1))}\t${f[4]}`, { ...from, endLine: to.line, end: to.character,
+                prototype: f[10] });
         },
         cdecl: f => cdecls.add(placeKey(placeAt(f, 1))),
         module: f => modules.set(fileOf(f[1]), f[2]),
@@ -867,6 +873,35 @@ function cdocOf(index, place, { name, kind, container }) {
     return keys.map(key => index.cdocs.get(`${placeKey(place)}\t${key}`)).find(Boolean);
 }
 
+/**
+ * The declaration of the function that `cdoc`, a cdocOf answer, documents, `{ label, ranges, items }`: each parameter
+ * with the name of the `Parameters:` item at its position, its `[start, end]` in `label`, and the items. Null for no
+ * function, and where the items are not one per parameter, as where functions with other parameters share the comment.
+ */
+function documentedSignature(cdoc, linesOf) {
+    if (!cdoc?.prototype) {
+        return null;
+    }
+
+    const parts = cdoc.prototype.split(/[{}]/); // the parameters at the odd positions
+    const items = docItems(commentLines(linesOf(cdoc.file), cdoc), 'Parameters:');
+    const ranges = [];
+    let label = '';
+
+    if (parts.length !== 2 * items.length + 1 ||
+        items.some(({ name }, n) => (name === '`...`') !== (parts[2 * n + 1] === '...'))) {
+        return null;
+    }
+
+    for (const [n, part] of parts.entries()) {
+        const from = label.length; // a function gives the replacement, in which `$` has no meaning
+        label += n % 2 ? part.replace('@', () => items[(n - 1) / 2].name.slice(1, -1)) : part;
+        ranges.push([from, label.length]);
+    }
+
+    return { label, ranges: ranges.filter((_, n) => n % 2), items };
+}
+
 /** The place of the trait's function that the impl's function at `place` defines, or undefined. */
 function traitOf(index, place) {
     return index.implements.find(([impl]) => placeKey(impl) === placeKey(place))?.[1];
@@ -1074,4 +1109,4 @@ function typedefLists(index, place, linesOf, file) {
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, docTextOf, spanOf, entryOf, related,
     currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact,
-    exportsOf, reachedFrom, ownNames, declaredAt, commentLines, cdocOf, docItems };
+    exportsOf, reachedFrom, ownNames, declaredAt, commentLines, cdocOf, documentedSignature };

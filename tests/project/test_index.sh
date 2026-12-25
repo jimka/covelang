@@ -2925,7 +2925,8 @@ grep -qxF 'argument|source/main.cove|50|19|w|int|source/main.cove|44|25' <<<"$ou
 # Doc statements (spec 2.8): at a statement's first entry, a span line from its `[` to after its `;` and a doc line of
 # its comment; per entry a cdocentry line with its length, its parameters and results, `?` for what the build does not
 # declare, and a use record at a found entry's name, at the member for a member; and a cdoc line at each place the
-# header declares a documented name, tag or member, with the name and the comment's place, none for what is not found.
+# header declares a documented name, tag or member, with the name, the comment's place and a function's prototype, each
+# parameter in braces with `@` for its name, none for what is not found.
 mkdir -p cdocs/source
 printf '[project]\nname = "cdocs"\n' >cdocs/cove.project
 cat >cdocs/source/dt.h <<'C'
@@ -2989,14 +2990,14 @@ cdocentry|source/main.cove|12|32|7|?|?
 INDEX
 cdocs=$(grep '^cdoc|' <<<"$out")
 [ "$cdocs" == "$(cat <<'INDEX'
-cdoc|source/dt.h|1|5|twice|source/main.cove|3|1|3|16
-cdoc|source/dt.h|2|5|log_to|source/main.cove|3|1|3|16
-cdoc|source/dt.h|3|6|reset|source/main.cove|3|1|3|16
-cdoc|source/dt.h|4|26|struct pair.b|source/main.cove|8|1|8|30
-cdoc|source/dt.h|4|8|struct pair|source/main.cove|8|1|8|30
-cdoc|source/dt.h|5|23|box_t.q|source/main.cove|8|1|8|30
-cdoc|source/dt.h|6|9|SQ|source/main.cove|6|22|6|32
-cdoc|source/dt.h|7|9|LIMIT|source/main.cove|6|22|6|32
+cdoc|source/dt.h|1|5|twice|source/main.cove|3|1|3|16|int twice({int @})
+cdoc|source/dt.h|2|5|log_to|source/main.cove|3|1|3|16|int log_to({const char *@}, {...})
+cdoc|source/dt.h|3|6|reset|source/main.cove|3|1|3|16|void reset(void)
+cdoc|source/dt.h|4|26|struct pair.b|source/main.cove|8|1|8|30|
+cdoc|source/dt.h|4|8|struct pair|source/main.cove|8|1|8|30|
+cdoc|source/dt.h|5|23|box_t.q|source/main.cove|8|1|8|30|
+cdoc|source/dt.h|6|9|SQ|source/main.cove|6|22|6|32|
+cdoc|source/dt.h|7|9|LIMIT|source/main.cove|6|22|6|32|
 INDEX
 )" ]
 # No record at the statements' entries that the build does not declare.
@@ -3022,10 +3023,62 @@ int main() {
 COVE
 out=$(cd cdoclens && index)
 [ "$(grep '^cdoc|' <<<"$out")" == "$(cat <<'INDEX'
-cdoc|source/lens.h|2|1|len|source/main.cove|5|30|5|42
-cdoc|source/lens.h|2|1|struct other.len|source/main.cove|4|29|4|47
-cdoc|source/lens.h|2|1|struct sized|source/main.cove|5|30|5|42
-cdoc|source/lens.h|2|1|struct sized.len|source/main.cove|3|29|3|41
+cdoc|source/lens.h|2|1|len|source/main.cove|5|30|5|42|int len({const struct sized *@})
+cdoc|source/lens.h|2|1|struct other.len|source/main.cove|4|29|4|47|
+cdoc|source/lens.h|2|1|struct sized|source/main.cove|5|30|5|42|
+cdoc|source/lens.h|2|1|struct sized.len|source/main.cove|3|29|3|41|
+INDEX
+)" ]
+# A prototype comes from the types as clang spells them, whatever declares the function: a declarator's name inside its
+# parentheses, an array's size kept, a parameter declared as a function its own way; it is empty where a type may name a
+# parameter, in an array's size or `typeof`, or has `_Atomic`'s parentheses, while a tag or typedef of a parameter's
+# name is no such type.
+mkdir -p prototypes/source
+printf '[project]\nname = "prototypes"\n' >prototypes/cove.project
+cat >prototypes/source/pt.h <<'C'
+#define DECL(r, n, a) extern r n a
+typedef int F(int);
+struct foo { int x; };
+extern const int limit;
+int any(...);
+void arrays(int [4], char *const argv[], int (*m)[4], void (*fns[])(int));
+int (*pick(int (*cmp)(const void *), int (*(*f)(int))(char)))(char);
+int (*grid(void))[4];
+DECL(double, wave, (double __x));
+F named;
+void functions(F f, int g(void (*)(int)), int *h(int), int (*i(int))(char));
+void same_name(struct foo *foo, int sizes[limit]);
+void vla(int n, int a[n]);
+void vlap(int n, int (*a)[n]);
+int same(int x, __typeof__(x) y);
+extern int count;
+void globals(int a[(*(&count))]);
+int atom(_Atomic(int (*)(void)) f);
+C
+cat >prototypes/source/main.cove <<'COVE'
+import c "pt.h";
+
+/** All. */
+[[doc(any, arrays, pick, grid, wave, named, functions, same_name, vla, vlap, same, globals, atom)]];
+
+int main() {
+    return 0;
+}
+COVE
+[ "$(cd prototypes && index | grep '^cdoc|' | cut -d'|' -f5,11 | LC_ALL=C sort)" == "$(cat <<'INDEX'
+any|int any({...})
+arrays|void arrays({int @[4]}, {char *const @[]}, {int (*@)[4]}, {void (*@[])(int)})
+atom|
+functions|void functions({F @}, {int @ (void (*)(int))}, {int *@(int)}, {int (*@(int))(char)})
+globals|void globals({int @[(*(&count))]})
+grid|int (*grid(void))[4]
+named|int named({int @})
+pick|int (*pick({int (*@)(const void *)}, {int (*(*@)(int))(char)}))(char)
+same_name|void same_name({struct foo *@}, {int @[limit]})
+same|
+vlap|
+vla|
+wave|double wave({double @})
 INDEX
 )" ]
 grep -qxF 'use|source/main.cove|9|14|3|property|source/lens.h|2|1|int|read|struct sized' <<<"$out"
@@ -3046,7 +3099,7 @@ long seconds(struct when *w) {
 COVE
 out=$(cd mdocs && index)
 grep -qxF 'use|source/main.cove|6|14|5|macro|source/mm.h|2|9|long|read|' <<<"$out"
-grep -qxF 'cdoc|source/mm.h|2|9|stamp|source/main.cove|3|20|3|46' <<<"$out"
+grep -qxF 'cdoc|source/mm.h|2|9|stamp|source/main.cove|3|20|3|46|' <<<"$out"
 
 # A use of an object-like macro whose value designates a function, a lone name in its replacement list, as `cb` and
 # `PAREN`, through another macro, as `CHAIN`, or a macro that names itself, as `same`, has a `designates` line to that
