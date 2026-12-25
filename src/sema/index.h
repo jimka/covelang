@@ -40,8 +40,9 @@ std::optional<std::pair<const char *, const CName *>> c_declared(const CDeclarat
 /**
  * Write what each of `modules` declares for its importers, for ModuleNames: sorted `module`, `export`, `cdecl`, `doc`
  * and `span` lines, as write_index's, but an `export` line for a name that `m::name` reaches (spec 2.5) only if the
- * module, or an `import c` header of its own, declares it, or if the module declares nothing and only passes names on;
- * none for a static or a Cove name that starts with `_`. Needs collected declarations only.
+ * module, or an `import c` header of its own, declares it, or if the module declares nothing and only passes names on,
+ * but for a C name whose header one of its submodules imports; none for a static or a Cove name that starts with `_`.
+ * Needs collected declarations only.
  */
 void write_names(Program &program, const std::vector<const Module *> &modules, std::ostream &out);
 

@@ -456,7 +456,7 @@ fix|Import 'std::string'|0|0|import std::string;\n\n|13|24|string
 The modules are those of the index's `importable` lines, but beside a single file only those directly in its directory. Each one's names come as `module`, `export`, `cdecl`, `doc` and `span` lines, with the fields they have in [the editor index](#the-editor-index). A module has an `export` line for a name that `m::name` reaches ([spec 2.5](../spec/2-modules.md#25-qualified-names)) if one of these holds:
 
 - The module declares the name, or one of its own `import c` headers does and the module passes it on.
-- The module declares nothing of its own and only passes names on, as `std::types` and `std::libc` do.
+- The module declares nothing of its own and only passes names on, as `std::types` does. A C name has no line there if a submodule that the module passes on imports its header itself: `printf` has one for `std::libc::io`, not for `std::libc`.
 
 Statics and Cove names that start with `_` have no line, a C name that contains `__`, which no import can list (spec 3.6), has one, and no `passes` or `none` line is needed, since each module's lines are complete.
 
