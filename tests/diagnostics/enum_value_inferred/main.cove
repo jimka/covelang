@@ -1,0 +1,23 @@
+// An enum's value that calls a generic whose bound decides a type parameter: the enum is decided once the traits' type
+// arguments are read, so the call infers 'E', and the one error is that a type definition cannot name it (spec 7.4).
+trait Get<E> {
+    E get() const;
+}
+
+struct Pair { int a; int b; }
+
+impl Get<int> for Pair {
+    int get() const {
+        return self.a;
+    }
+}
+
+E get_of<E, T: Get<E>>(const T *t) {
+    return t.get();
+}
+
+enum Size { SIZE = sizeof(typeof(get_of((struct Pair *)nullptr))) }
+
+int main() {
+    return SIZE - 4;
+}

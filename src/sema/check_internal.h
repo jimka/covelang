@@ -46,6 +46,14 @@ struct ConstantValue {
     const SemType *type = nullptr;  // Known: its C type, an integer builtin or an enum
 };
 
+/** An enumerator's value as Cove knows it (spec 7.13) and as the C compiler has it, which its enum's type needs. */
+struct EnumeratorValue {
+    ConstantValue value{};          // without its type, which the enum decides (Checker::enumerator_type)
+    std::optional<WideInt> in_c{};  // none for a value C or Cove cannot tell
+    const SemType *type = nullptr;  // its type (C23 6.7.3.3), inside its enum until that is decided; or why no in_c
+    bool exact = true;              // in_c is the same wherever the enumerator stands, and rests on no Cove tag
+};
+
 /**
  * Names in [[exact]] messages: `argument 2 of 'same'`, `its [[exact]] parameter` and `argument`, or a default's; and
  * for a constant of an inferred call (spec 8.3), what was inferred and the call to write, put before the citation.
@@ -147,7 +155,9 @@ struct MacroQuestion {
     size_t stand_in_count = 0;
     std::string locals;              // the stand-ins of the locals an expansion names, first in the function's body
     std::string subject;             // what a constant is written for, `the value of 'N'`; empty in other questions
-    const Enumerator *at = nullptr;  // the enumerator whose value is written, in an enum question
+    std::unordered_map<const Decl *, std::string> constants;  // each `constexpr` object's value, or name in `locals`
+    bool unevaluated = false;        // what is being written is an operand of `sizeof`
+    std::string unwritten;           // what it holds whose value C may need but a stand-in lacks; empty for none
     bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
     bool exact = true;               // all it writes for Cove's part is as the program has it, but for its tags
     const SemType *blocking = nullptr;  // the unknown or generic type of what the question cannot write
@@ -411,10 +421,10 @@ public:
     explicit Checker(Program &program);
 
     /**
-     * Record every Cove enum's underlying type (TagInfo::underlying) before any module is checked (spec 7.4), each when
+     * Have every Cove enum's underlying type (TagInfo::underlying) recorded (spec 7.4), each when
      * tag_type first makes its type (decide_enum), as a value may need another enum's type.
      */
-    void decide_enum_types();
+    void open_enums();
 
     /**
      * Decide each enum with a body, inside a function body or outside, that nothing asked for yet, and keep its values
@@ -423,8 +433,8 @@ public:
     void decide_enums(bool in_body);
 
     /**
-     * Decide `tag` once if it is an open Cove enum (_open_enums): its fixed type, else libclang's for its definition as C
-     * writes it (written_constant), which CReader::ask reads.
+     * Decide `tag` once if it is an open Cove enum (_open_enums): its fixed type, else libclang's for an enum of values
+     * that need as many bits as its own (enum_values), or why one of them has no value.
      */
     void decide_enum(TagInfo &tag);
 
@@ -730,12 +740,13 @@ private:
     ConstantValue binary_constant(const Expr *expr);
     ConstantValue logical_constant(const Expr *expr);
     ConstantValue computing(ConstantValue value);
-    const std::vector<ConstantValue> &enum_values(const TagDecl &tag);
+    const std::vector<EnumeratorValue> &enum_values(const TagDecl &tag);
+    const EnumeratorValue *built_value(const Enumerator &enumerator);
+    EnumeratorValue next_value(const TagDecl &tag, const std::vector<EnumeratorValue> &values);
+    EnumeratorValue written_value(const Enumerator &enumerator);
     std::string unknown_value(const TagDecl &decl, size_t index);
     void keep_enum_values(const TagDecl &decl);
-    const SemType *enum_constants_type(const TagDecl &tag);
     const SemType *c_value_type(const NamePath &path);
-    /** The type an enumerator has outside its enum's list (C23 6.7.3.3), unknown when Cove cannot tell it (spec 7.4). */
     const SemType *enumerator_type(const Enumerator &enumerator);
     ConstantValue enumerator_value(const Enumerator &enumerator);
     const Decl *constexpr_object(const NamePath &path);
@@ -743,11 +754,11 @@ private:
     ConstantValue called_constant(const Expr *use);
     std::string written_constant(const Expr *expr, MacroQuestion &question);
     std::string written_name(const NamePath &path, MacroQuestion &question);
+    std::string written_initializer(const Initializer &init, MacroQuestion &question);
+    std::string written_object(const Decl &object, MacroQuestion &question);
     std::string written_call(const Expr *call, MacroQuestion &question);
     std::string written_stand_in(const SemType *type, MacroQuestion &question);
     const SemType *declared_type(const NamePath &path);
-    std::optional<const SemType *> indexed_type(const Expr *expr);
-    std::string cove_operator(const Expr *expr);
     std::string written_type(const SemType *type, const std::string &name, MacroQuestion &question);
     std::string written_type(Type *type, MacroQuestion &question);
     std::string written_object_type(const Decl &object, MacroQuestion &question);
@@ -926,11 +937,11 @@ private:
     /** Each Cove enum with a body not decided yet (decide_enum). */
     std::unordered_set<TagInfo *> _open_enums;
 
-    /** True until every enum outside a function body is decided: a constant may still get its type (object_value). */
-    bool _deciding_enums = true;
-
     /** Each enum's enumerator values, in order, filled by enum_values; partly built while one is evaluated. */
-    std::unordered_map<const TagDecl *, std::vector<ConstantValue>> _enum_values;
+    std::unordered_map<const TagDecl *, std::vector<EnumeratorValue>> _enum_values;
+
+    /** Which enumerator a value names before C declares it (built_value), for its reason, or empty. */
+    std::string _named_early;
 
     /**
      * The value of each `constexpr` object asked about, by the object, whether an array's length was computed and
@@ -943,9 +954,6 @@ private:
 
     /** The macro calls misread has warned about. */
     std::set<const Expr *> _misread;
-
-    /** The enumerators of other enums whose values an enum question is writing, so a cycle blocks it (written_name). */
-    std::unordered_set<const Enumerator *> _enumerators_in_progress;
 
     std::unordered_map<const Decl *, const SemType *> _decl_types;
     std::map<std::pair<const Module *, const SemType *>, const SemType *> _views;  // view's, by module and type

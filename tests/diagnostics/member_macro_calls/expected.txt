@@ -1,3 +1,4 @@
+main.cove:44:26: error: 'struct pt' has no member named 'at'
 main.cove:17:13: error: the member 'at' is called here, but 'calls.h' defines it as a function-like macro, which the C preprocessor expands at this call; to call the member, put it in parentheses, as in '(s.at)(…)', which the preprocessor does not expand, or write what the macro expands to (spec 2.4)
 main.cove:18:14: error: the member 'at' is called here, but 'calls.h' defines it as a function-like macro, which the C preprocessor expands at this call; to call the member, put it in parentheses, as in '(s.at)(…)', which the preprocessor does not expand, or write what the macro expands to (spec 2.4)
 main.cove:19:13: error: the member 'twice' is called here, but 'calls.h' defines it as a function-like macro, which the C preprocessor expands at this call; to call the member, put it in parentheses, as in '(s.twice)(…)', which the preprocessor does not expand, or write what the macro expands to (spec 2.4)
@@ -9,4 +10,3 @@ main.cove:47:15: error: 'struct pt' has no member named 'at'
 main.cove:48:15: error: 'struct pt' has no member named 'u'
 main.cove:30:37: error: 'struct pt' has no member named 'at'
 main.cove:30:68: error: 'struct pt' has no member named 'at'
-main.cove:44:26: error: 'struct pt' has no member named 'at'
