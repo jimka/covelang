@@ -1,0 +1,6 @@
+/** Passes on the C names of names.h. */
+import c "names.h";
+
+export c "names.h";
+
+int cove_limit = 5;

@@ -308,8 +308,9 @@ private:
 
         for (Param &param : function->params) {
             resolve_type(param.type);
+            _in_default = true;
             resolve_initializer(param.default_value);  // a default sees the parameters before it (spec 7.15)
-
+            _in_default = false;
             declare_local(param.name, LocalRef{.param = &param});
         }
 
@@ -774,11 +775,44 @@ private:
             warn_unknown_definition(path, *path.c_decl);
         }
 
+        if (through != nullptr) {
+            reject_hidden_by_local(loc, spelling, path);
+        }
+
         if (path.c_decl != nullptr && _warn_c_names && !is_quiet_c_name(through, name)) {
             warning(loc, "'" + spelling + "' is a C name, not a Cove declaration (warn_c_names)");
         }
 
         return true;
+    }
+
+    /** True if `call`, libclang's answer about a macro call or null, declares `name` at the statement's level. */
+    static bool declares(const MacroAnswer *call, const std::string &name) {
+        return call != nullptr && std::ranges::any_of(call->declares, [&](const auto &d) { return d.name == name; });
+    }
+
+    /**
+     * Report `path`, written `spelling` at `loc`, an `m::name` bound to a C name, where the generated C prints it as
+     * `name` and would read a local of that name (spec 2.5). A macro is replaced whatever a local is called, a default
+     * prints as its value, and a type argument as part of a copy's name; a local with linkage is the same C object.
+     * So is one in an argument of a macro call that declares `name`, wherever its expansion reads the argument.
+     */
+    void reject_hidden_by_local(const Loc &loc, const std::string &spelling, const NamePath &path) const {
+        const LocalRef *local = local_at(path.segments[0]);
+        bool hides = local != nullptr && (is_ordinary(*local) || local->c_name != nullptr) && !has_linkage(*local);
+        bool printed = path.c_decl != nullptr && path.c_decl->kind != CKind::Macro && !_in_default &&
+                       !_type_arguments && _printed != Printed::Nowhere;
+
+        if (printed && hides) {
+            const std::string &name = path.segments[0].name;
+            error(loc, "'" + spelling + "' names the C name '" + name + "', but the generated C would read the local '" +
+                           name + "' declared on line " + std::to_string(declared_line(*local)) +
+                           ": rename the local (spec 2.5)");
+        } else if (printed && declares(_declaring_call, path.segments[0].name)) {
+            const std::string &name = path.segments[0].name;
+            error(loc, "'" + spelling + "' names the C name '" + name + "', but this call declares a '" + name +
+                           "', which the generated C may read instead: rename the declared one (spec 2.5)");
+        }
     }
 
     /**
@@ -1027,11 +1061,7 @@ private:
         if (!path.is_qualified()) {
             note_deferred_use(path.segments[0].name);
 
-            auto declared = _declared_uses.find(path.loc().offset);
-            const LocalRef *local = declared != _declared_uses.end() ? &declared->second
-                                                                     : find_local(path.segments[0].name);
-
-            if (local != nullptr) {
+            if (const LocalRef *local = local_at(path.segments[0])) {
                 if (is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is a type, not a value");
                 }
@@ -1486,32 +1516,44 @@ private:
         }
     }
 
-    /** The line of the declaration `ref` names: a variable, typedef, function, parameter or enumeration constant. */
+    /** The line of the declaration `ref` names, ordinary (is_ordinary) or a macro call statement's. */
     static uint32_t declared_line(const LocalRef &ref) {
-        return ref.decl != nullptr ? ref.decl->name.loc.line
-               : ref.param != nullptr ? ref.param->name.loc.line
-                                      : ref.enumerator->name.loc.line;
+        return ref.decl != nullptr     ? ref.decl->name.loc.line
+               : ref.param != nullptr  ? ref.param->name.loc.line
+               : ref.c_name != nullptr ? ref.c_name->line
+                                       : ref.enumerator->name.loc.line;
     }
 
     /**
-     * Whether two declarations of one name in one block break C23 6.7.1's constraint: both are ordinary identifiers, a
-     * variable, function, typedef, parameter or enumeration constant, and not both declarations with linkage, an
-     * `extern` or a function's, nor both typedefs, which C allows when they name the same type and the C compiler
-     * judges. A function's parameters and its body's outermost block are one block (C23 6.2.1).
+     * True for a declaration of an ordinary identifier (C23 6.2.3) that Cove prints: a variable, function, typedef,
+     * parameter or enumeration constant; false for a tag, and for a type parameter, which prints as its argument.
+     */
+    static bool is_ordinary(const LocalRef &ref) {
+        return ref.decl != nullptr || ref.param != nullptr || ref.enumerator != nullptr;
+    }
+
+    /** True for a declaration with linkage (C23 6.2.2): an `extern`'s, or a function's, also one a macro declares. */
+    static bool has_linkage(const LocalRef &ref) {
+        bool function = ref.decl != nullptr && ref.decl->type->kind == TypeKind::Function;
+
+        return (storage_of(ref) & STORAGE_EXTERN) != 0 || (function && (storage_of(ref) & STORAGE_TYPEDEF) == 0) ||
+               (ref.c_name != nullptr && ref.c_name->kind == CKind::Function);
+    }
+
+    /** The storage classes a local's declaration is written with. */
+    static uint8_t storage_of(const LocalRef &ref) {
+        return ref.decl != nullptr ? ref.decl->group->storage : 0;
+    }
+
+    /**
+     * Whether two declarations of one name in one block break C23 6.7.1's constraint: both are ordinary identifiers,
+     * and not both declarations with linkage, nor both typedefs, which C allows when they name the same type and the C
+     * compiler judges. A function's parameters and its body's outermost block are one block (C23 6.2.1).
      */
     static bool redeclares(const LocalRef &earlier, const LocalRef &later) {
-        auto ordinary = [](const LocalRef &ref) {
-            return ref.decl != nullptr || ref.param != nullptr || ref.enumerator != nullptr;
-        };
-        auto storage = [](const LocalRef &ref) { return ref.decl != nullptr ? ref.decl->group->storage : 0; };
-        auto linked = [&](const LocalRef &ref) {
-            bool function = ref.decl != nullptr && ref.decl->type->kind == TypeKind::Function;
+        bool typedefs = (storage_of(earlier) & storage_of(later) & STORAGE_TYPEDEF) != 0;
 
-            return (storage(ref) & STORAGE_EXTERN) != 0 || (function && (storage(ref) & STORAGE_TYPEDEF) == 0);
-        };
-        bool typedefs = (storage(earlier) & storage(later) & STORAGE_TYPEDEF) != 0;
-
-        return ordinary(earlier) && ordinary(later) && !(linked(earlier) && linked(later)) && !typedefs;
+        return is_ordinary(earlier) && is_ordinary(later) && !(has_linkage(earlier) && has_linkage(later)) && !typedefs;
     }
 
     /**
@@ -1538,6 +1580,13 @@ private:
                                              .field = field,
                                              .called = called && macro->function_like});
         }
+    }
+
+    /** The local `name` means where it is written, or null: in a declaring macro call's arguments, also what it declares. */
+    const LocalRef *local_at(const Ident &name) const {
+        auto declared = _declared_uses.find(name.loc.offset);
+
+        return declared != _declared_uses.end() ? &declared->second : find_local(name.name);
     }
 
     const LocalRef *find_local(const std::string &name) const {
@@ -1998,9 +2047,11 @@ private:
 
         _declared_uses = stmt->macro_answer != nullptr ? declared_uses(*stmt->expr, *stmt->macro_answer, declared)
                                                        : decltype(_declared_uses){};
+        const MacroAnswer *outer = std::exchange(_declaring_call, stmt->macro_answer);
         resolve_stmt(stmt->init);
         resolve_expr(stmt->expr);
         resolve_expr(stmt->inc);
+        _declaring_call = outer;
         _declared_uses.clear();
 
         for (const auto &[name, local] : declared) {
@@ -2054,6 +2105,9 @@ private:
 
     /** True anywhere in an argument of an expansion call, also inside another call there (Expr::in_expansion). */
     bool _in_expansion = false;
+
+    /** True in a parameter's default, which prints as its value at the calls, never as a name (spec 7.15). */
+    bool _in_default = false;
 
     /** True in type arguments, which name a generic's copy, so C sees no member written there (Expr::in_expansion). */
     bool _type_arguments = false;
@@ -2112,6 +2166,9 @@ private:
 
     /** Resolving a declaring macro call: by offset, the names of its arguments C binds to what it declares. */
     std::unordered_map<uint32_t, LocalRef> _declared_uses;
+
+    /** Resolving a declaring macro call: libclang's answer about it, whose names an `m::name` in it may not have. */
+    const MacroAnswer *_declaring_call = nullptr;
 };
 
 } // namespace
