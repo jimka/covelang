@@ -33,7 +33,7 @@ From the spelling-suggestions plan (`plans/implemented/spelling-suggestions.md`,
 
 From the mistyped-pointer-declaration plan (`plans/implemented/mistyped-pointer-declaration.md`, 2026-12-24), not the user's and open to change:
 
-- The parser reads `Ndoe *node = nodes;` as a declaration when nothing declares `Ndoe`, since C assigns to no product, and `Ndoe *node;` when nothing declares `node` either, as a product of two unknown names whose result is dropped is no likelier code. So only the type is reported, and `node` is declared with a type that reports nothing more (`Parser::at_pointer_declarator`). A `*` on a later line than the name starts a statement after a missing `;`, `tota`, then `*out = 1;`, so the name stays a value.
+- The parser reads `Ndoe *node = nodes;` as a declaration when nothing declares `Ndoe`, since C assigns to no product, and `Ndoe *node;` when nothing declares `node` either, as a product of two unknown names whose result is dropped is no likelier code (this second reading kept by user decision, 2026-12-25). So only the type is reported, and `node` is declared with a type that reports nothing more (`Parser::at_pointer_declarator`). A `*` on a later line than the name starts a statement after a missing `;`, `tota`, then `*out = 1;`, so the name stays a value.
 
 From the unimported-names plan (`plans/implemented/unimported-names.md`, 2026-12-24), not the user's and open to change:
 
