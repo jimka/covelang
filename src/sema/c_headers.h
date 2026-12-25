@@ -301,7 +301,10 @@ inline constexpr const char *BUILTIN_NOT_CALLED = "builtin functions must be dir
 /** How clang 20's note on an undeclared C library function starts, before the header it records (probe_c_names). */
 inline constexpr std::string_view INCLUDE_HEADER = "include the header <";
 
-/** libclang's version and the cove executable's digest: what any answer of libclang depends on besides its input. */
+/**
+ * What any answer of libclang depends on besides its input: libclang's version and the build of cove, by its
+ * executable's build ID, or its digest where the linker wrote it none.
+ */
 std::string reader_identity();
 
 /** The target triple libclang parses C for with `cflags` (spec 2.7); "" with `problem` set when it cannot. */
