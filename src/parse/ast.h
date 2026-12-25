@@ -903,7 +903,10 @@ struct Expr {
     /** Type checking: for `.`, how many pointer levels auto-deref removes from `lhs` (spec 4.1); 0 otherwise. */
     int auto_derefs = 0;
 
-    /** Type checking: for a call of an impl function through `x.m()` or `Tr::m(p)`, the function's symbol. */
+    /**
+     * Type checking: the impl's function that a call `x.m()` or `Tr::m(p)`, or an operator with a struct operand (spec
+     * 8.8), calls; null for a bound's (bound_trait) and for `f()` and `T::f()`, whose name is bound to the function.
+     */
     const Symbol *method = nullptr;
 
     /** Type checking: for `x.m()`, how `x` is passed as `self`. */
@@ -911,29 +914,23 @@ struct Expr {
 
     /**
      * Type checking: for a call of a generic impl's method, the receiver's instance, with the type parameters of the
-     * enclosing generic still in it (spec 8.6).
+     * enclosing generic still in it (spec 8.6); for a struct's operator, the struct; with `bound_trait`, the `T`.
      */
     const SemType *receiver_type = nullptr;
 
     /**
-     * Type checking: for an operator trait's operator with a struct operand or on two `T`, or a bound's method called
-     * on a `T`, the trait (spec 8.7, 8.8); receiver_type is then the left operand's or receiver's type.
+     * Type checking: for a bound's method called on a `T`, or an operator trait's operator on two `T`, the trait, whose
+     * function each copy finds (bound_callee, spec 8.7, 8.8); never set with `method`.
      */
     const Symbol *bound_trait = nullptr;
 
-    /** Type checking: for such an operator, how its right operand is passed; `receiver` says how its left one is. */
+    /** Type checking: for an operator that calls an impl's function, how its right operand is passed, as `receiver`. */
     ReceiverKind rhs_receiver = ReceiverKind::None;
 
-    /**
-     * Type checking: for a call of an exported `inline` function, or one an `[[inline]]` statement holds, the function
-     * whose copy the call calls (spec 7.5).
-     */
-    const Symbol *inline_callee = nullptr;
-
-    /** Type checking: with inline_callee, true if the call calls the always-inline copy, from an `[[inline]]` statement. */
+    /** Type checking: a call or operator of an `[[inline]]` statement, which calls the always-inline copy (spec 7.5). */
     bool always_inline = false;
 
-    /** Parser: for a call, its last argument was written `...e`, forwarding the va_list e (spec 7.6). */
+    /** Parser: a call whose last argument is written `...e`, forwarding e to the va_list variant (spec 7.6). */
     bool forwards_va = false;
 
     /** Parser: an argument of a function-like macro call, its tokens as C's `#` would spell them (tokens_text). */
@@ -965,9 +962,6 @@ struct Expr {
      * pointer constant (C23 6.3.2.3, MacroAnswer); CannotTell where a stand-in, never a constant, took an operand's place.
      */
     NullAnswer null_pointer = NullAnswer::NotAsked;
-
-    /** Type checking: for a forwarding call, the function whose va_list variant it calls (spec 7.6). */
-    const Symbol *va_callee = nullptr;
 
     /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
     const Symbol *str_literal = nullptr;

@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "sema/impls.h"
 #include "sema/types.h"
 
 // The copies of generic declarations the backend prints (spec 8.5). Copies are found while the C is printed: printing a
@@ -22,7 +23,6 @@
 namespace cove {
 
 struct CpuCopy;
-struct ImplTable;
 struct Mocks;
 struct Module;
 struct Program;
@@ -65,6 +65,12 @@ struct Expansion {
 struct MacroGuard {
     std::string save;
     std::string restore;
+};
+
+/** The C name a call or an operator calls; empty where the callee prints as written or `how` is not Function. */
+struct CalledName {
+    BoundCallee::How how = BoundCallee::How::Function;
+    std::string name;
 };
 
 /** The registry of the function copies of the module being printed and the struct instances of the program. */
@@ -135,22 +141,9 @@ public:
 
     /**
      * The C name for `path`, a name written with type arguments: `struct <name>` for a generic struct (the bare name
-     * unless `as_type`), the copy's name for a generic function, its always-inline copy's when `inline_call`, the
-     * `[[inline]]` call it is the callee of, is given (spec 7.5). Registers what it names.
+     * unless `as_type`), the copy's name for a generic function. Registers what it names.
      */
-    std::string name_text(const NamePath &path, bool as_type, const Expr *inline_call = nullptr,
-                          const std::vector<std::string> &functions = {});
-
-    /**
-     * The C name of the copy of the generic impl method `method` for the type `receiver`, which gives a generic impl's
-     * parameters their arguments (impl_arguments), and the method's own `args`: substituted, registered, or the
-     * instance's own function that hides it (spec 8.6); the always-inline copy when `inline_call`, the `[[inline]]`
-     * call it is the callee of, is given; the copy for `functions`, those its `inline` parameters receive
-     * (called_functions), when one names a function.
-     */
-    std::string method_copy_name(const Symbol &method, const SemType *receiver,
-                                 const std::vector<const SemType *> &args, const Expr *inline_call = nullptr,
-                                 const std::vector<std::string> &functions = {});
+    std::string name_text(const NamePath &path, bool as_type);
 
     /**
      * Per parameter of `callee`, the C name of the function its argument in `call` names, argument `i` meeting
@@ -162,12 +155,11 @@ public:
     std::vector<std::string> called_functions(const Symbol *callee, const Expr &call, size_t skipped);
 
     /**
-     * The C name to call for `method` of `trait` on `type` with the method's own `args`, after substitution (spec 8.7,
-     * 8.8): the impl function, its inline copy or a copy; empty when no impl defines it, for a built-in type that
-     * satisfies an operator trait as C does. Its module joins impl_modules.
+     * The C name `call`, a call or an operator, calls in the copy being printed: that of `function`, called_function's
+     * or its placed_twin, or of what a bound's method or operator calls there; a copy's is registered. `skipped` is 1
+     * when `self` goes before the written arguments, else 0.
      */
-    std::string bound_callee(const SemType *type, const Symbol &trait, const std::string &method,
-                             const std::vector<const SemType *> &args);
+    CalledName called_name(const Expr &call, const Symbol *function, size_t skipped);
 
     /** The function copy being printed; one with no generic and empty names outside one. */
     const FunctionCopy &printed_copy() const;
@@ -242,7 +234,6 @@ private:
                           std::vector<std::string> functions);
     std::string function_named(const Expr *arg);
     void claim_copy(const Symbol &generic, const std::vector<const SemType *> &args, const std::string &name);
-    std::string impl_function_name(const Symbol &function);
     bool fits(const std::vector<const SemType *> &args, const Symbol &generic) const;
     std::vector<const SemType *> followed_types(const SemType *type);
     const Symbol *endless_generic(const SemType *type, size_t index);

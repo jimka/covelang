@@ -563,7 +563,6 @@ private:
     void warn_if_discarded(const Expr *expr, const Loc *cast_at = nullptr);
     void warn_unused_result(const Expr *call, const Loc *cast_at);
     void warn_unused_operator(const Expr *expr);
-    static const Symbol *called_function(const Expr *call);
     static bool is_discardable(const Symbol &function);
 
     // check_expr.cpp
@@ -859,14 +858,13 @@ private:
     bool check_destructuring_assignment(Stmt *stmt);
     static void check_destructured_count(const Expr *call, const SemType *results, size_t count);
     const SemType *multi_value_result(const Expr *call, const SemType *result);
-    static Ident callee_ident(const Expr *call);
     void reject_dangling_slice(const Expr *value, bool pointer = false);
     bool is_automatic(const Expr *expr) const;
 
     // check_inline.cpp: inlining (spec 7.5)
     const Attribute *inline_statement(const Stmt *stmt);
     static void reject_inline_attribute(const DeclGroup &group);
-    void note_call(Expr *call);
+    void note_call(Expr *expr);
     void note_static_use(const NamePath &path);
     void note_static_local(const Stmt *stmt);
     static void check_inline_function(const Decl &function);

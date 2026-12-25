@@ -190,8 +190,9 @@ const SemType *Checker::check_expr(Expr *expr) {
         expr->in_function = _at.function;
     }
 
+    note_call(expr);
+
     if (expr->kind == ExprKind::Call) {
-        note_call(expr);
         check_mock(_program, *_at.module, *expr, _at.function);
         check_forwarding(expr);
     }
@@ -1982,7 +1983,7 @@ const SemType *Checker::call_type(Expr *expr) {
         return macro_call_type(expr, statement);
     }
 
-    check_call_arguments(expr, callee_type, 0, declaration_of(called_function(expr)));
+    check_call_arguments(expr, callee_type, 0, declaration_of(called_function(*expr)));
 
     return function_result(callee_type);
 }
@@ -2007,11 +2008,9 @@ void Checker::check_forwarding(Expr *call) {
         return;
     }
 
-    const Symbol *callee = called_function(call);
+    const Symbol *callee = called_function(*call);
 
     if (callee != nullptr && callee->definition != nullptr && callee->definition->has_va_param()) {
-        call->va_callee = callee;
-
         return;
     }
 

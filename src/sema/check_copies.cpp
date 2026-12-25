@@ -239,38 +239,17 @@ const Symbol *Checker::endless_copy(const CopyUse &use, const Substitution &subs
 }
 
 /**
- * The copy `use` makes with `substitution` put in, as Instances::copy_name and bound_callee find it: for a bound's
- * method or an operator, the function of the impl for the receiver of the trait called_by_bound names, its instance's
- * arguments first when its impl is generic; none when no impl or function is found.
+ * The copy `use` makes with `substitution` put in, as printing finds it: for a bound's method or operator the function
+ * of bound_callee, none when it calls none.
  */
 std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Substitution &substitution) {
-    std::vector<const SemType *> args;
-    const Symbol *function = use.function;
-
-    if (use.trait != nullptr) {
-        const SemType *receiver = _types.without_quals(_types.substitute(use.receiver, substitution));
-        BoundCall called = called_by_bound(_impls, _types, use.receiver, *use.trait, use.method, substitution);
-        function = called.trait != nullptr ? trait_function(_impls, receiver, *called.trait, called.method) : nullptr;
-
-        if (function == nullptr) {
-            return std::nullopt;
-        }
-
-        std::optional<std::vector<const SemType *>> decided =
-            impl_arguments(_impls, _types, *function->impl, receiver);
-
-        if (!decided.has_value()) {
-            return std::nullopt;
-        }
-
-        args = std::move(*decided);
+    if (use.trait == nullptr) {
+        return copied_function(_impls, _types, *use.function, _types.substitute_all(use.args, substitution));
     }
 
-    for (const SemType *arg : use.args) {
-        args.push_back(_types.substitute(arg, substitution));
-    }
+    BoundCallee called = bound_callee(_impls, _types, use.receiver, *use.trait, use.method, use.args, substitution);
 
-    return copied_function(_impls, _types, *function, std::move(args));
+    return called.how == BoundCallee::How::Function ? std::optional(std::move(called.copied)) : std::nullopt;
 }
 
 /**

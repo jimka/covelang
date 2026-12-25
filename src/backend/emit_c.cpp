@@ -510,9 +510,8 @@ private:
         }
 
         if (expr->method != nullptr) {
-            bool member = expr->lhs->kind == ExprKind::Member;  // else `Tr::m(p)`, a name of the trait
-            report_use(*expr->method, member ? expr->lhs->member.loc : expr->lhs->loc,
-                       member ? expr->lhs->member.name : expr->lhs->name.spelling());
+            Ident callee = callee_ident(expr);
+            report_use(*expr->method, callee.loc, callee.name);
         }
 
         if (expr->bound_trait != nullptr) {
@@ -559,21 +558,14 @@ private:
     }
 
     /**
-     * Report an operator of std::ops or a bound's method that calls an impl function, as Instances::bound_callee finds
-     * the callee for the printer: with a struct operand, and in an instance by the type argument bound, which the
-     * message names (spec 7.4, 8.7, 8.8). The operator is spelled as its trait's function, a method as written, as
-     * report_use does.
+     * Report a bound's method or operator on a type parameter that calls an impl's function in an instance, by the type
+     * argument bound, which the message names (spec 7.4, 8.7, 8.8).
      */
     void report_bound_call(const Expr &expr) {
-        static const std::vector<const SemType *> NO_ARGS;
-        bool op = expr.kind == ExprKind::Binary;  // else a call of a bound's method, `x.m()`
-        std::string method = op ? std::string(find_operator(expr.op)->method) : expr.lhs->member.name;
-
-        if (!_instances.bound_callee(expr.receiver_type, *expr.bound_trait, method,
-                                     op ? NO_ARGS : expr.lhs->name.type_arg_types).empty()) {
+        if (_instances.called_name(expr, nullptr, 0).how == BoundCallee::How::Function) {
+            Ident callee = callee_ident(&expr);
             std::string definition = _instance.empty() ? "a type definition" : "the instance '" + _instance + "'";
-            report_object(op ? expr.loc : expr.lhs->member.loc, op ? expr.bound_trait->name + "::" + method : method,
-                          true, definition);
+            report_object(callee.loc, callee.name, true, definition);
         }
     }
 

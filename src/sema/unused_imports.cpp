@@ -504,7 +504,7 @@ void impl_head(ImportUses &uses, const ImplDecl &impl) {
 }
 
 /** Mark the uses of the names, impl functions, struct operators and macro expansions of `module`'s arenas. */
-void walk(ImportUses &uses, const Program &program, const Module &module) {
+void walk(ImportUses &uses, const Module &module) {
     auto bounds = [&uses](const std::vector<TypeParam> &params) {
         for (const TypeParam &param : params) {
             for (const NamePath &bound : param.bounds) {
@@ -577,18 +577,6 @@ void walk(ImportUses &uses, const Program &program, const Module &module) {
         if (expr.op == ":" && expr.converted_from != nullptr) {
             uses.brings(*expr.sem->tag->sym->module);
         }
-
-        bool typed = expr.receiver_type != nullptr && expr.receiver_type->kind != SemKind::Param;
-
-        // An operator on a struct calls its trait's function; a bound's method call has a type parameter receiver.
-        const OperatorTrait *row = typed && expr.bound_trait != nullptr ? find_operator(expr.op) : nullptr;
-        const Symbol *found = row != nullptr ? trait_function(program.impls, expr.receiver_type, *expr.bound_trait,
-                                                              std::string(row->method))
-                                             : nullptr;
-
-        if (found != nullptr) {
-            uses.brings(*found->impl->module);
-        }
     }
 }
 
@@ -631,7 +619,7 @@ std::vector<UnusedImport> find_unused_imports(Program &program) {
     for (const auto &module : program.modules) {
         if (module->in_source_root) {
             ImportUses uses(program, *module, linked);
-            walk(uses, program, *module);
+            walk(uses, *module);
             uses.free_impls(needed);
             auto owners = program.c_tag_owners.find(module.get());
 
