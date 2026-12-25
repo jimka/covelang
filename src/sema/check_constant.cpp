@@ -614,9 +614,44 @@ const Decl *Checker::constexpr_object(const NamePath &path) {
 }
 
 /**
- * The value of the name `path` binds (spec 7.13): an enumerator's, a `constexpr` object's initializer converted to its
- * type, a C name's that libclang gave; None for anything else, and for a `constexpr` object while its own initializer
- * is being evaluated.
+ * The value of the `constexpr` object `object`, its initializer's converted to its type (spec 7.13), evaluated once; None
+ * for one of no integer type, and while its own initializer is being evaluated. It is kept by whether an array's length
+ * is computed and whether that array stands in a deferred statement, which decide what a macro's use gives
+ * (called_constant). Two cases keep nothing: a copy's `static_assert`, where `sizeof` may be 0, and a value not known
+ * while an enum is open, whose constants may have a type later.
+ */
+ConstantValue Checker::object_value(const Decl &object) {
+    std::tuple asked{&object, _length_of != nullptr, _length_of != nullptr && _length_of->in_defer};
+    auto kept = _object_values.find(asked);
+
+    if (_copy_args == nullptr && kept != _object_values.end()) {
+        return kept->second;
+    }
+
+    if (!_constants_in_progress.insert(&object).second) {
+        return {};
+    }
+
+    ConstantValue value = constant_value(object.init->expr);
+    _constants_in_progress.erase(&object);
+    const SemType *type = _types.without_quals(decl_type(&object));
+
+    if (!is_integer(type)) {
+        value = {};
+    } else if (value.state == State::Known) {
+        value = fit(value.value, type, integer_type_of(type));
+    }
+
+    if (_copy_args == nullptr && (value.state == State::Known || _open_enums.empty())) {
+        _object_values.emplace(asked, value);
+    }
+
+    return value;
+}
+
+/**
+ * The value of the name `path` binds (spec 7.13): an enumerator's, a `constexpr` object's (object_value), a C name's
+ * that libclang gave; None for anything else.
  */
 ConstantValue Checker::named_constant(const NamePath &path) {
     const Enumerator *enumerator = path.sym != nullptr ? path.sym->enumerator : path.local.enumerator;
@@ -625,18 +660,8 @@ ConstantValue Checker::named_constant(const NamePath &path) {
         return enumerator_value(*enumerator);
     }
 
-    const Decl *decl = constexpr_object(path);
-
-    if (decl != nullptr && _constants_in_progress.insert(decl).second) {
-        ConstantValue value = constant_value(decl->init->expr);
-        _constants_in_progress.erase(decl);
-        const SemType *type = _types.without_quals(decl_type(decl));
-
-        if (!is_integer(type) || value.state != State::Known) {
-            return is_integer(type) ? value : ConstantValue{};
-        }
-
-        return fit(value.value, type, integer_type_of(type));
+    if (const Decl *decl = constexpr_object(path)) {
+        return object_value(*decl);
     }
 
     // A macro whose expansion names a local is typed with it where it is used (expansion_type), as its value is.
@@ -1354,8 +1379,8 @@ std::string Checker::written_call(const Expr *call, MacroQuestion &question) {
 
 /**
  * The C declaration of `name` of `type`, or `type` as C spells it with an empty `name`, in a constant `question` asks
- * about, with its Cove tags added (add_value_tags); a placeholder, with the question blocked, for a type Cove cannot tell or one a type parameter
- * decides, as a blocked question is not asked.
+ * about, with its Cove tags added (add_value_tags); a placeholder, with the question blocked, for a type Cove cannot
+ * tell or one a type parameter decides, as a blocked question is not asked.
  */
 std::string Checker::written_type(const SemType *type, const std::string &name, MacroQuestion &question) {
     const SemType *param = type_param_in(type);

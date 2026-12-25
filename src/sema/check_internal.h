@@ -12,6 +12,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -636,6 +637,7 @@ private:
     ConstantValue constant_value(const Expr *expr);
     std::optional<uint64_t> constant_count(const Expr *expr, const Type *array = nullptr);
     ConstantValue named_constant(const NamePath &path);
+    ConstantValue object_value(const Decl &object);
     ConstantValue cast_constant(const Expr *expr);
     ConstantValue unary_constant(const Expr *expr);
     ConstantValue binary_constant(const Expr *expr);
@@ -883,6 +885,12 @@ private:
 
     /** Each enum's enumerator values, in order, filled by enum_values; partly built while one is evaluated. */
     std::unordered_map<const TagDecl *, std::vector<ConstantValue>> _enum_values;
+
+    /**
+     * The value of each `constexpr` object asked about, by the object, whether an array's length was computed and
+     * whether that array is in a deferred statement (object_value).
+     */
+    std::map<std::tuple<const Decl *, bool, bool>, ConstantValue> _object_values;
 
     /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
     std::unordered_set<const Decl *> _constants_in_progress;
