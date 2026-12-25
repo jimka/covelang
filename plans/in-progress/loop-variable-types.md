@@ -329,3 +329,8 @@ No program behaves differently, so no test is added. The existing tests cover ea
 [^check]: The index of `cove check --index` has a declaration's type and each use of its name, but not whether a use is inside a subscript. Recording that for a check with 19 hand-kept exceptions is not worth its cost.
 
 [^quat]: `Mat3f::to_quat` on random rotations, best of 60 passes, five runs each, on this machine. Over 262,144 matrices: 16.0 to 17.6 ns before, 14.1 to 14.3 ns after; with `x86-64-v3` 14.9 to 15.9 and 13.4 to 14.2 ns. Over 4,096 matrices, whose order the processor learns: 15.0 and 4.5 ns. With an `int`, clang picks the biggest component by conditional moves; with a `size_t`, by branches. Changing only the loop's variable and leaving `biggest` an `int` keeps the old code and speed.
+
+## Implementation Notes
+
+- **Two hover examples joined the scope** (user decision, 2026-12-25, after the plan was written): the examples of the `for` keyword and of `__builtin_unpredictable` in `src/lex/words.h` index with `size_t` and import it, 4 added lines outside the budget. The `goto` example, found by the audit, follows the same rule: 1 added and 2 changed lines, not named by the user. `api/word-examples` covers them. The Non-Goals and the budget's "`src/` does not change" hold for the rest of `src/`.
+- **Step 7's comparison** gave 45 lines `mov $0x…,%r8d` on each side and nothing else. Its build, with `-fno-lto`, fails one test before and after the change alike, `math_test::the_sine_kernels_run_their_fma_copy_where_the_processor_has_it`; the same test passes in every std run of `make test`, which keep link-time optimization.
