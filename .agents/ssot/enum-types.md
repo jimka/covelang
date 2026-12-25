@@ -26,3 +26,4 @@ Plan choices, not the user's and open to change (`plans/implemented/clang-only.m
 ## Known gaps
 
 - An operator trait's operator, `==` or `!=` on vectors, or a `?:` or `=` that converts to a slice or `Str`, with an operand Cove types only when it checks the value, as a function-like macro's result in `ID(g) + ID(g)`, is written into the question as C, so the enum's reason is libclang's `invalid operands`: the question types operands from declarations, before the values are checked, and only the check types a macro call's result (enum-underlying-from-libclang plan, 2026-12-17 fold). The other cases Cove cannot tell are rules of spec 7.4.
+- A `constexpr` object whose value Cove does not know, as `sizeof(int)`, is written out in full at each use in a question, so a chain of them that each name the one before three times takes 0.8 s at 11 objects and 5.8 s at 13 in an enumerator's value (plan `silent-wrong-results`).

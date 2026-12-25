@@ -22,5 +22,4 @@ A value of a string type converts to `Str` as an argument for a parameter declar
 
 - A string literal in parentheses as a whole static initializer of a `Str` prints as a compound literal, which C does not accept there.
 - A literal with a piece libclang does not know, which only the C compiler is asked about, has a type Cove cannot tell, with that piece's reason, so it does not convert to `Str`, and a warning gives the reason where a `Str` is expected (`plans/implemented/unknown-reasons.md`).
-- A string literal beside a `Str` in `?:` that no `Str` target converts is reported when its module's check ends (`report_literals_beside_str`), as a target found later may still convert it, so the error comes after those of the lines below it (stack-fixups' question 4; left by the 2026-12-03 stopping rule).
 - A literal of several pieces reports only its first piece that cannot join, and gives no type, so a second such piece is reported once the first is fixed (`string_literal_type`; ast-structure's advisory; left by the 2026-12-03 stopping rule).
