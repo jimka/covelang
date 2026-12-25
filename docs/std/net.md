@@ -227,7 +227,8 @@ non-blocking in one of three ways:
 
 - `net::TcpStream::connect(address, .nonblocking = true)` returns as soon as the handshake has started. Poll the stream
   for `io::WRITABLE`, then call `s.finish_connect()`, which gives the connection's result: success, its failure, such
-  as `ECONNREFUSED`, or `ENOTCONN` while the handshake has not finished.
+  as `ECONNREFUSED`, or `ENOTCONN` while the handshake has not finished. Call it whatever `io::poll` found: a failed
+  connection may be found as `io::ERROR` alone.
 - `listener.accept(.nonblocking = true)` makes the accepted stream non-blocking, with no extra call, for a server that
   polls its connections. Whether `accept` itself waits follows the listener's own mode.
 - `set_nonblocking(true)`, promoted from `io::Fd`, makes a listener, a UDP socket or any stream non-blocking, at the

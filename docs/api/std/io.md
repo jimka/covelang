@@ -1297,7 +1297,7 @@ urgent data, such as TCP's out-of-band byte
 ERROR = POLLERR
 ```
 
-found only, whether asked or not: an error is pending, such as a refused connection
+found only, asked or not, also without WRITABLE: an error, such as a refused connection
 
 [lib/std/io.cove:1173](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1173)
 

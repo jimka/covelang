@@ -264,7 +264,7 @@ writes. An entry is laid out as C's `struct pollfd`, and `poll` passes the array
 | `io::READABLE` | `POLLIN` | yes | data to read, a connection to accept, or the end of the stream |
 | `io::WRITABLE` | `POLLOUT` | yes | a write would not wait; a non-blocking connect has finished |
 | `io::PRIORITY` | `POLLPRI` | yes | urgent data, such as TCP's out-of-band byte |
-| `io::ERROR` | `POLLERR` | no, always found | an error is pending, such as a refused connection |
+| `io::ERROR` | `POLLERR` | no, always found | an error is pending, such as a refused connection, with `io::WRITABLE` or alone |
 | `io::HANG_UP` | `POLLHUP` | no, always found | the peer closed, or a pipe's writers are gone |
 | `io::NOT_OPEN` | `POLLNVAL` | no, always found | `fd` is not an open descriptor |
 

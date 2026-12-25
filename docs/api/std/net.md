@@ -805,7 +805,8 @@ static (TcpStream, Error) connect(Address address, bool nonblocking = false)
 
 A connection to an address, close-on-exec. A blocking connect waits for the handshake, and waits on to its end
 when a signal interrupts it. A non-blocking one returns as soon as the handshake has started, with a
-non-blocking stream: poll it for [`io::WRITABLE`](io.md#WRITABLE), then call [`finish_connect()`](#TcpStream.finish_connect) for the result.
+non-blocking stream: poll it for [`io::WRITABLE`](io.md#WRITABLE) and, once [`io::poll`](io.md#poll) finds anything, call [`finish_connect()`](#TcpStream.finish_connect) for
+the result, as a failed connection may be found as [`io::ERROR`](io.md#ERROR) alone.
 
 Parameters:
 
@@ -845,7 +846,7 @@ _, net::Error nowhere = net::TcpStream::connect((net::Address){});
 assert(nowhere.failed() && nowhere.domain == error::ERRNO);
 ```
 
-[lib/std/net.cove:986](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L986)
+[lib/std/net.cove:987](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L987)
 
 ### <a id="TcpStream.finish_connect"></a>`TcpStream::finish_connect`
 
@@ -853,9 +854,9 @@ assert(nowhere.failed() && nowhere.domain == error::ERRNO);
 Error finish_connect() const
 ```
 
-The result of a non-blocking connect, once [`io::poll`](io.md#poll) found the stream [`io::WRITABLE`](io.md#WRITABLE). It reads the socket's
-pending error, then asks for the peer, so a call made before the handshake ended reports `ENOTCONN` rather than
-a false success.
+The result of a non-blocking connect, once [`io::poll`](io.md#poll), asked for [`io::WRITABLE`](io.md#WRITABLE), found the stream ready or in
+error. It reads the socket's pending error, then asks for the peer, so a call made before the handshake ended
+reports `ENOTCONN` rather than a false success.
 
 Returns:
 
@@ -891,7 +892,7 @@ net::Error connected = client.finish_connect();    // ECONNREFUSED, had nothing 
 assert(!connected.failed());
 ```
 
-[lib/std/net.cove:1065](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1065)
+[lib/std/net.cove:1066](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1066)
 
 ### <a id="TcpStream.write_some"></a>`TcpStream::write_some`
 
@@ -953,7 +954,7 @@ while (left.len > 0 && !e.failed()) {
 assert(!e.failed());
 ```
 
-[lib/std/net.cove:1136](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1136)
+[lib/std/net.cove:1137](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1137)
 
 ### <a id="TcpStream.write_bytes"></a>`TcpStream::write_bytes`
 
@@ -1006,7 +1007,7 @@ while (!sent.failed()) {    // a write before the news arrives may succeed
 assert(sent.code == EPIPE || sent.code == ECONNRESET);    // an Error, where write(2) could raise SIGPIPE
 ```
 
-[lib/std/net.cove:1197](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1197)
+[lib/std/net.cove:1198](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1198)
 
 ### <a id="TcpStream.shutdown"></a>`TcpStream::shutdown`
 
@@ -1058,7 +1059,7 @@ n, read = client.read_some(text, sizeof(text));    // the other direction is sti
 assert(!read.failed() && n == 1 && text[0] == '9');
 ```
 
-[lib/std/net.cove:1260](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1260)
+[lib/std/net.cove:1261](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1261)
 
 ## <a id="UdpSocket"></a>`UdpSocket`
 
@@ -1101,7 +1102,7 @@ Fields:
 
 Impls: [`impl UdpSocket`](#impl-UdpSocket).
 
-[lib/std/net.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1294)
+[lib/std/net.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1295)
 
 ### <a id="UdpSocket.fd"></a>`UdpSocket.fd`
 
@@ -1111,11 +1112,11 @@ compose io::Fd fd
 
 the datagram socket; its methods, close() among them, are the socket's
 
-[lib/std/net.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1295)
+[lib/std/net.cove:1296](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1296)
 
 ## <a id="impl-UdpSocket"></a>`impl UdpSocket`
 
-[lib/std/net.cove:1298](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1298)
+[lib/std/net.cove:1299](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1299)
 
 ### <a id="UdpSocket.bind"></a>`UdpSocket::bind`
 
@@ -1158,7 +1159,7 @@ net::Error closed = socket.close();
 assert(!closed.failed());
 ```
 
-[lib/std/net.cove:1332](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1332)
+[lib/std/net.cove:1333](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1333)
 
 ### <a id="UdpSocket.send_to"></a>`UdpSocket::send_to`
 
@@ -1206,7 +1207,7 @@ size_t n, net::Error read = display.read_some(text, sizeof(text));
 assert(!read.failed() && n == 4);    // one datagram, where a stream could give both at once
 ```
 
-[lib/std/net.cove:1386](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1386)
+[lib/std/net.cove:1387](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1387)
 
 ### <a id="UdpSocket.receive_from"></a>`UdpSocket::receive_from`
 
@@ -1257,7 +1258,7 @@ assert(cut.code == EMSGSIZE && n == 5);
 assert(from.port() == home.port());    // the sender comes with it all the same
 ```
 
-[lib/std/net.cove:1438](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1438)
+[lib/std/net.cove:1439](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1439)
 
 ### <a id="UdpSocket.local_address"></a>`UdpSocket::local_address`
 
@@ -1291,4 +1292,4 @@ assert(!known.failed() && !closed.failed());
 assert(at.port() != 0);    // to tell the peers where to send
 ```
 
-[lib/std/net.cove:1484](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1484)
+[lib/std/net.cove:1485](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1485)
