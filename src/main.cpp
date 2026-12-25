@@ -1014,11 +1014,7 @@ bool check_unloaded_files(const Options &opts, const cove::Project &project, con
         return ok;
     }
 
-    scan.target_triple = program.target_triple;
-    scan.target_arch = program.target_arch;
-    scan.target_problem = program.target_problem;
-    scan.strict_c_visibility = program.strict_c_visibility;
-    scan.project_build = program.project_build;
+    static_cast<cove::BuildSettings &>(scan) = program;
 
     bool loaded = cove::load_files(files, "source", opts.library_dirs, scan);
 

@@ -289,7 +289,31 @@ struct CpuCopy {
     std::string flags_copy;  // the flags' copy's C name, `geo__scale__cpu__`
 };
 
-struct Program {
+/**
+ * The settings of a build that decide how its modules are found and read, set by the driver. A program read beside the
+ * build's own, as check_unloaded_files and ModuleNames load one, takes them whole.
+ */
+struct BuildSettings {
+    /**
+     * Built from a project's `source/`, not from a file named on the command line: only a project has test files
+     * (spec 7.8); set by the driver.
+     */
+    bool project_build = false;
+
+    /** Read the source root's `import c` headers with strict visibility (spec 2.4): the default, set by the driver. */
+    bool strict_c_visibility = false;
+
+    /** The architecture whose target files the import pre-pass picks (spec 2.7), set by the driver; empty picks none. */
+    std::string target_arch;
+
+    /** The target triple libclang gives for the build's flags (c_target), set by the driver. */
+    std::string target_triple;
+
+    /** Why libclang gave no target triple, which an import of a module with a target file reports; or "". */
+    std::string target_problem;
+};
+
+struct Program : BuildSettings {
     /**
      * The source root, then each other search directory that supplied a module, in the order first used (spec 2.6).
      * The C compiler searches each for headers.
@@ -325,12 +349,6 @@ struct Program {
 
     /** Whether this is the program `cove test` builds. */
     bool is_test_build() const { return !test_modules.empty(); }
-
-    /**
-     * Built from a project's `source/`, not from a file named on the command line: only a project has test files
-     * (spec 7.8); set by the driver.
-     */
-    bool project_build = false;
 
     /**
      * Strongly connected components of the import graph, dependencies first. Modules in one component import each
@@ -457,23 +475,11 @@ struct Program {
     /** Each set's copy of each `[[cpu]]` function the module files define, while keep_cpu_copies (check_cpu_gains). */
     std::vector<CpuCopy> cpu_copies;
 
-    /** Read the source root's `import c` headers with strict visibility (spec 2.4): the default, set by the driver. */
-    bool strict_c_visibility = false;
-
     /** Warn at each use of a C name in the source root's modules but test files (warn_c_names); set by the driver. */
     bool warn_c_names = false;
 
     /** Warn at each unused import, entry or `*` of source-root modules (warn_unused_imports); set by the driver. */
     bool warn_unused_imports = false;
-
-    /** The architecture whose target files the import pre-pass picks (spec 2.7), set by the driver; empty picks none. */
-    std::string target_arch;
-
-    /** The target triple libclang gives for the build's flags (c_target), set by the driver. */
-    std::string target_triple;
-
-    /** Why libclang gave no target triple, which an import of a module with a target file reports; or "". */
-    std::string target_problem;
 
     /**
      * The components the modules of `component` import, other than itself, each once, in the order the modules and
