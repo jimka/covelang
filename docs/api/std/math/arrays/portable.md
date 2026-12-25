@@ -100,7 +100,7 @@ float around = 0;
 
 length_f(sides, lengths, 3);
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     around += lengths[i];
 }
 

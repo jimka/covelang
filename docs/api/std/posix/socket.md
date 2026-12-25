@@ -1146,7 +1146,7 @@ string::memcpy(&copy, CMSG_DATA(item), sizeof(int));
 assert(copy >= 0 && copy != file[0]);    // a new descriptor, the receiver's own
 
 int used[] = { channel[0], channel[1], file[0], file[1], copy };
-for (int i = 0; i < 5; i++) {
+for (size_t i = 0; i < 5; i++) {
     unistd::close(used[i]);
 }
 ```
@@ -1191,7 +1191,7 @@ import std::posix::unistd;
 
 int receivers[2];
 struct sockaddr_in addresses[2] = {};
-for (int i = 0; i < 2; i++) {
+for (size_t i = 0; i < 2; i++) {
     receivers[i] = socket::socket(AF_INET, SOCK_DGRAM, 0);
     addresses[i].sin_family = AF_INET;
     addresses[i].sin_addr.s_addr = in::htonl(INADDR_LOOPBACK);
@@ -1202,7 +1202,7 @@ for (int i = 0; i < 2; i++) {
 }
 
 int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
-for (int i = 0; i < 2; i++) {    // one socket, and a destination for each datagram
+for (size_t i = 0; i < 2; i++) {    // one socket, and a destination for each datagram
     ssize_t sent = socket::sendto(fd, "ping", 4, 0, (struct sockaddr *)&addresses[i], sizeof(addresses[i]));
     assert(sent == 4);
 
@@ -1722,7 +1722,7 @@ is_socket = socket::isfdtype(ends[0], S_IFSOCK);
 assert(is_socket == 0);    // a pipe: read it with read, not recv
 
 int used[] = { pair[0], pair[1], ends[0], ends[1] };
-for (int i = 0; i < 4; i++) {
+for (size_t i = 0; i < 4; i++) {
     unistd::close(used[i]);
 }
 ```
@@ -1771,7 +1771,7 @@ assert(made == 0 && sent == 8);
 char texts[4][64];
 struct iovec parts[4];
 struct mmsghdr messages[4] = {};
-for (int i = 0; i < 4; i++) {
+for (size_t i = 0; i < 4; i++) {
     parts[i] = (struct iovec){ .iov_base = texts[i], .iov_len = sizeof(texts[i]) };
     messages[i].msg_hdr.msg_iov = &parts[i];
     messages[i].msg_hdr.msg_iovlen = 1;
@@ -1834,7 +1834,7 @@ struct iovec parts[] = {
     { .iov_base = heat, .iov_len = sizeof(heat) - 1 },
 };
 struct mmsghdr messages[2] = {};
-for (int i = 0; i < 2; i++) {
+for (size_t i = 0; i < 2; i++) {
     messages[i].msg_hdr.msg_iov = &parts[i];
     messages[i].msg_hdr.msg_iovlen = 1;
 }

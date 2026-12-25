@@ -74,7 +74,7 @@ import std::string { Str };
 Str parts[] = { "1234", "56789" };    // a file read in two blocks
 uint32_t crc = 0;
 
-for (int i = 0; i < 2; i++) {
+for (size_t i = 0; i < 2; i++) {
     crc = portable::update(crc, parts[i].data, parts[i].len);
 }
 

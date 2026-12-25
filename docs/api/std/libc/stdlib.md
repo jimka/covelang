@@ -1938,7 +1938,7 @@ for (long i = 5; i > 0; i--) {    // a shuffle: each card changes places with on
 
 long sum = 0;
 
-for (int i = 0; i < 6; i++) {
+for (size_t i = 0; i < 6; i++) {
     sum += deck[i];
 }
 
@@ -1972,15 +1972,15 @@ import std::libc::stdlib;
 
 long map[2][8];
 
-for (int run = 0; run < 2; run++) {
+for (size_t run = 0; run < 2; run++) {
     srandom(1234);    // the number of a game's map: the same number builds the same map
 
-    for (int i = 0; i < 8; i++) {
+    for (size_t i = 0; i < 8; i++) {
         map[run][i] = random() % 10;
     }
 }
 
-for (int i = 0; i < 8; i++) {
+for (size_t i = 0; i < 8; i++) {
     assert(map[0][i] == map[1][i]);
 }
 ```
@@ -2384,7 +2384,7 @@ import std::libc::stdlib;
 struct drand48_data workers[2];    // one state per thread, so none waits for another
 double numbers[2];
 
-for (int i = 0; i < 2; i++) {
+for (size_t i = 0; i < 2; i++) {
     srand48_r(99, &workers[i]);
     int failed = drand48_r(&workers[i], &numbers[i]);
     assert(failed == 0);

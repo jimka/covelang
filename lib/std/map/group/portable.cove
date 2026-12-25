@@ -101,7 +101,7 @@ inline Group load(const uint8_t *ctrl) {
     // clang compiles the shifts to one 8-byte load.
     uint64_t x = 0;
 
-    for (int i = 0; i < 8; i++) {
+    for (size_t i = 0; i < 8; i++) {
         x |= (uint64_t)ctrl[i] << (8 * i);    // 8: the bytes of a uint64_t, and the bits of a byte
     }
 

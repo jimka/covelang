@@ -1425,6 +1425,7 @@ export c "math.h";
  *
  * Example:
  * ```cove
+ * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::math;
  *
@@ -1432,7 +1433,7 @@ export c "math.h";
  * double even = 0;
  * double away = 0;
  *
- * for (int i = 0; i < 3; i++) {
+ * for (size_t i = 0; i < 3; i++) {
  *     even += roundeven(halves[i]);
  *     away += round(halves[i]);
  * }
@@ -1747,6 +1748,7 @@ export c "math.h";
  *
  * Example:
  * ```cove
+ * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::math;
  *
@@ -1754,7 +1756,7 @@ export c "math.h";
  * double sum = 0;
  * int count = 0;
  *
- * for (int i = 0; i < 3; i++) {
+ * for (size_t i = 0; i < 3; i++) {
  *     if (!isnan(readings[i])) {
  *         sum += readings[i];
  *         count++;
@@ -1969,13 +1971,14 @@ export c "math.h";
  *
  * Example:
  * ```cove
+ * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::math;
  *
  * double readings[] = { 2.25, NAN, 3.5 };    // the second sensor failed
  * double highest = NAN;                      // none so far
  *
- * for (int i = 0; i < 3; i++) {
+ * for (size_t i = 0; i < 3; i++) {
  *     highest = fmax(highest, readings[i]);
  * }
  *
@@ -2033,13 +2036,14 @@ export c "math.h";
  *
  * Example:
  * ```cove
+ * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::math;
  *
  * double errors[] = { 0.25, NAN, 0.5 };    // the second computation went wrong
  * double worst = 0;
  *
- * for (int i = 0; i < 3; i++) {
+ * for (size_t i = 0; i < 3; i++) {
  *     worst = fmaximum(worst, errors[i]);
  * }
  *
@@ -2097,13 +2101,14 @@ export c "math.h";
  *
  * Example:
  * ```cove
+ * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::math;
  *
  * double samples[] = { 0.25, -0.75, 0.5 };    // of a sound wave
  * double peak = 0;
  *
- * for (int i = 0; i < 3; i++) {
+ * for (size_t i = 0; i < 3; i++) {
  *     peak = fmaximum_mag(peak, samples[i]);
  * }
  *
@@ -2257,13 +2262,14 @@ export c "math.h";
  *
  * Example:
  * ```cove
+ * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::math;
  *
  * double offsets[] = { 6, NAN, -2, 3 };    // from a line to the points beside it, one not measured
  * double nearest = NAN;
  *
- * for (int i = 0; i < 4; i++) {
+ * for (size_t i = 0; i < 4; i++) {
  *     nearest = fminimum_mag_num(nearest, offsets[i]);
  * }
  *
@@ -2839,13 +2845,14 @@ export c "math.h";
  *
  * Example:
  * ```cove
+ * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::math;
  *
  * double temperatures[] = { 71, NAN, 93 };
  * int alarms = 0;
  *
- * for (int i = 0; i < 3; i++) {
+ * for (size_t i = 0; i < 3; i++) {
  *     alarms += isgreater(temperatures[i], 90);    // quiet about the missing one: no invalid exception
  * }
  *

@@ -331,20 +331,21 @@ One vector minimum.
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::math { Vec2f };
 
 Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
 Vec2f low = corners[0];
 
-for (int i = 1; i < 3; i++) {
+for (size_t i = 1; i < 3; i++) {
     low = low.min(corners[i]);
 }
 
 assert(low.x == 3 && low.y == 2);    // the corner of the box around them, not one of the three
 ```
 
-[lib/std/math.cove:821](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L821)
+[lib/std/math.cove:822](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L822)
 
 ### <a id="Vector.max"></a>`Vector::max`
 
@@ -380,7 +381,7 @@ assert(usable.x == 21.5f && usable.z == 0);
 assert(usable.y == 0);    // a NaN gives way to the other lane
 ```
 
-[lib/std/math.cove:849](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L849)
+[lib/std/math.cove:850](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L850)
 
 ### <a id="Vector.clamp"></a>`Vector::clamp`
 
@@ -414,7 +415,7 @@ Vec3f shown = lit.clamp((Vec3f){}, (Vec3f){ 1, 1, 1 });
 assert(shown.x == 1 && shown.y == 0.25f && shown.z == 0);
 ```
 
-[lib/std/math.cove:875](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L875)
+[lib/std/math.cove:876](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L876)
 
 ### <a id="Vector.abs"></a>`Vector::abs`
 
@@ -445,7 +446,7 @@ assert(past.x < 0 && past.y < 0);
 assert(past.z == 1);    // 1 unit outside along z
 ```
 
-[lib/std/math.cove:899](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L899)
+[lib/std/math.cove:900](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L900)
 
 ### <a id="Vector.sqrt"></a>`Vector::sqrt`
 
@@ -475,7 +476,7 @@ assert(deviations.x == 2 && deviations.y == 3);
 assert(deviations.z == 0.5 && deviations.w == 0);
 ```
 
-[lib/std/math.cove:922](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L922)
+[lib/std/math.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L923)
 
 ### <a id="Vector.floor"></a>`Vector::floor`
 
@@ -506,7 +507,7 @@ assert(tile.x == 2 && tile.y == -1);
 assert(inside.x == 0.75f && inside.y == 0.75f);
 ```
 
-[lib/std/math.cove:946](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L946)
+[lib/std/math.cove:947](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L947)
 
 ### <a id="Vector.ceil"></a>`Vector::ceil`
 
@@ -536,7 +537,7 @@ assert(tiles.x == 4);    // 3 and a part
 assert(tiles.y == 2);    // 2 and no rest
 ```
 
-[lib/std/math.cove:969](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L969)
+[lib/std/math.cove:970](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L970)
 
 ### <a id="Vector.round"></a>`Vector::round`
 
@@ -566,7 +567,7 @@ assert(snapped.x == 2);
 assert(snapped.y == 3 && snapped.z == -3);    // halves go away from zero
 ```
 
-[lib/std/math.cove:992](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L992)
+[lib/std/math.cove:993](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L993)
 
 ### <a id="Vector.sin"></a>`Vector::sin`
 
@@ -609,7 +610,7 @@ Vec4f height = phase.sin();
 assert(height.distance((Vec4f){ 0, 0.5f, 1, -1 }) < 1e-6f);
 ```
 
-[lib/std/math.cove:1028](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1028)
+[lib/std/math.cove:1029](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1029)
 
 ### <a id="Vector.cos"></a>`Vector::cos`
 
@@ -639,7 +640,7 @@ Vec3d parallel = latitude.cos();               // the circle of each latitude, a
 assert(parallel.distance((Vec3d){ 1, 0.5, 0 }) < 1e-9);
 ```
 
-[lib/std/math.cove:1051](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1051)
+[lib/std/math.cove:1052](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1052)
 
 ### <a id="Vector.sincos"></a>`Vector::sincos`
 
@@ -672,7 +673,7 @@ assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
 assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
 ```
 
-[lib/std/math.cove:1077](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1077)
+[lib/std/math.cove:1078](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1078)
 
 ### <a id="Vector.sin_fast"></a>`Vector::sin_fast`
 
@@ -717,7 +718,7 @@ for (int frame = 0; frame < 3; frame++) {
 }
 ```
 
-[lib/std/math.cove:1115](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1115)
+[lib/std/math.cove:1116](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1116)
 
 ### <a id="Vector.cos_fast"></a>`Vector::cos_fast`
 
@@ -747,7 +748,7 @@ Vec4d error = (estimate - angles.cos()).abs();
 assert(error.x < 1e-7 && error.y < 1e-7 && error.z < 1e-7 && error.w < 1e-7);    // a float's accuracy, in double
 ```
 
-[lib/std/math.cove:1138](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1138)
+[lib/std/math.cove:1139](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1139)
 
 ### <a id="Vector.sincos_fast"></a>`Vector::sincos_fast`
 
@@ -780,11 +781,11 @@ assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle
 assert(y.y > 0.999f && x.z < -0.999f);
 ```
 
-[lib/std/math.cove:1164](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1164)
+[lib/std/math.cove:1165](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1165)
 
 ## <a id="impl-T-ops.Float-Vector-T-for-T-2"></a>`impl<T: ops::Float> Vector<T> for T<2>`
 
-[lib/std/math.cove:1167](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1167)
+[lib/std/math.cove:1168](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1168)
 
 ### <a id="T-2-.Vector.dot"></a>`T<2>::Vector::dot`
 
@@ -820,7 +821,7 @@ float ahead = forward.dot(to_player);
 assert(ahead == 4);    // 4 units in front of the guard; behind would be below 0
 ```
 
-[lib/std/math.cove:1168](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1168)
+[lib/std/math.cove:1169](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1169)
 
 ### <a id="T-2-.Vector.length"></a>`T<2>::Vector::length`
 
@@ -851,7 +852,7 @@ float speed = velocity.length();
 assert(speed == 5);
 ```
 
-[lib/std/math.cove:1174](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1174)
+[lib/std/math.cove:1175](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1175)
 
 ### <a id="T-2-.Vector.length_squared"></a>`T<2>::Vector::length_squared`
 
@@ -884,7 +885,7 @@ bool picked_up = (coin - player).length_squared() < reach * reach;    // no squa
 assert(picked_up);
 ```
 
-[lib/std/math.cove:1178](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1178)
+[lib/std/math.cove:1179](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1179)
 
 ### <a id="T-2-.Vector.distance"></a>`T<2>::Vector::distance`
 
@@ -920,7 +921,7 @@ double trip = harbour.distance(island);
 assert(trip == 10);
 ```
 
-[lib/std/math.cove:1182](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1182)
+[lib/std/math.cove:1183](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1183)
 
 ### <a id="T-2-.Vector.normalize"></a>`T<2>::Vector::normalize`
 
@@ -957,7 +958,7 @@ if (stick.length_squared() > 0) {       // a stick at rest has no direction, and
 assert(step.distance((Vec2f){ 1.2f, 1.6f }) < 1e-5f);
 ```
 
-[lib/std/math.cove:1186](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1186)
+[lib/std/math.cove:1187](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1187)
 
 ### <a id="T-2-.Vector.normalize_fast"></a>`T<2>::Vector::normalize_fast`
 
@@ -1003,7 +1004,7 @@ float brightness = normal.normalize_fast().dot(light);
 assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
 ```
 
-[lib/std/math.cove:1190](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1190)
+[lib/std/math.cove:1191](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1191)
 
 ### <a id="T-2-.Vector.lerp"></a>`T<2>::Vector::lerp`
 
@@ -1040,7 +1041,7 @@ Vec3f orange = red.lerp(yellow, 0.5f);
 assert(orange.x == 1 && orange.y == 0.5f && orange.z == 0);
 ```
 
-[lib/std/math.cove:1196](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1196)
+[lib/std/math.cove:1197](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1197)
 
 ### <a id="T-2-.Vector.min"></a>`T<2>::Vector::min`
 
@@ -1066,20 +1067,21 @@ One vector minimum.
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::math { Vec2f };
 
 Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
 Vec2f low = corners[0];
 
-for (int i = 1; i < 3; i++) {
+for (size_t i = 1; i < 3; i++) {
     low = low.min(corners[i]);
 }
 
 assert(low.x == 3 && low.y == 2);    // the corner of the box around them, not one of the three
 ```
 
-[lib/std/math.cove:1200](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1200)
+[lib/std/math.cove:1201](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1201)
 
 ### <a id="T-2-.Vector.max"></a>`T<2>::Vector::max`
 
@@ -1117,7 +1119,7 @@ assert(usable.x == 21.5f && usable.z == 0);
 assert(usable.y == 0);    // a NaN gives way to the other lane
 ```
 
-[lib/std/math.cove:1204](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1204)
+[lib/std/math.cove:1205](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1205)
 
 ### <a id="T-2-.Vector.clamp"></a>`T<2>::Vector::clamp`
 
@@ -1153,7 +1155,7 @@ Vec3f shown = lit.clamp((Vec3f){}, (Vec3f){ 1, 1, 1 });
 assert(shown.x == 1 && shown.y == 0.25f && shown.z == 0);
 ```
 
-[lib/std/math.cove:1208](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1208)
+[lib/std/math.cove:1209](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1209)
 
 ### <a id="T-2-.Vector.abs"></a>`T<2>::Vector::abs`
 
@@ -1186,7 +1188,7 @@ assert(past.x < 0 && past.y < 0);
 assert(past.z == 1);    // 1 unit outside along z
 ```
 
-[lib/std/math.cove:1212](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1212)
+[lib/std/math.cove:1213](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1213)
 
 ### <a id="T-2-.Vector.sqrt"></a>`T<2>::Vector::sqrt`
 
@@ -1218,7 +1220,7 @@ assert(deviations.x == 2 && deviations.y == 3);
 assert(deviations.z == 0.5 && deviations.w == 0);
 ```
 
-[lib/std/math.cove:1216](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1216)
+[lib/std/math.cove:1217](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1217)
 
 ### <a id="T-2-.Vector.floor"></a>`T<2>::Vector::floor`
 
@@ -1251,7 +1253,7 @@ assert(tile.x == 2 && tile.y == -1);
 assert(inside.x == 0.75f && inside.y == 0.75f);
 ```
 
-[lib/std/math.cove:1220](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1220)
+[lib/std/math.cove:1221](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1221)
 
 ### <a id="T-2-.Vector.ceil"></a>`T<2>::Vector::ceil`
 
@@ -1283,7 +1285,7 @@ assert(tiles.x == 4);    // 3 and a part
 assert(tiles.y == 2);    // 2 and no rest
 ```
 
-[lib/std/math.cove:1224](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1224)
+[lib/std/math.cove:1225](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1225)
 
 ### <a id="T-2-.Vector.round"></a>`T<2>::Vector::round`
 
@@ -1315,7 +1317,7 @@ assert(snapped.x == 2);
 assert(snapped.y == 3 && snapped.z == -3);    // halves go away from zero
 ```
 
-[lib/std/math.cove:1228](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1228)
+[lib/std/math.cove:1229](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1229)
 
 ### <a id="T-2-.Vector.sin"></a>`T<2>::Vector::sin`
 
@@ -1360,7 +1362,7 @@ Vec4f height = phase.sin();
 assert(height.distance((Vec4f){ 0, 0.5f, 1, -1 }) < 1e-6f);
 ```
 
-[lib/std/math.cove:1232](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1232)
+[lib/std/math.cove:1233](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1233)
 
 ### <a id="T-2-.Vector.cos"></a>`T<2>::Vector::cos`
 
@@ -1392,7 +1394,7 @@ Vec3d parallel = latitude.cos();               // the circle of each latitude, a
 assert(parallel.distance((Vec3d){ 1, 0.5, 0 }) < 1e-9);
 ```
 
-[lib/std/math.cove:1238](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1238)
+[lib/std/math.cove:1239](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1239)
 
 ### <a id="T-2-.Vector.sincos"></a>`T<2>::Vector::sincos`
 
@@ -1427,7 +1429,7 @@ assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
 assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
 ```
 
-[lib/std/math.cove:1244](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1244)
+[lib/std/math.cove:1245](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1245)
 
 ### <a id="T-2-.Vector.sin_fast"></a>`T<2>::Vector::sin_fast`
 
@@ -1474,7 +1476,7 @@ for (int frame = 0; frame < 3; frame++) {
 }
 ```
 
-[lib/std/math.cove:1251](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1251)
+[lib/std/math.cove:1252](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1252)
 
 ### <a id="T-2-.Vector.cos_fast"></a>`T<2>::Vector::cos_fast`
 
@@ -1506,7 +1508,7 @@ Vec4d error = (estimate - angles.cos()).abs();
 assert(error.x < 1e-7 && error.y < 1e-7 && error.z < 1e-7 && error.w < 1e-7);    // a float's accuracy, in double
 ```
 
-[lib/std/math.cove:1257](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1257)
+[lib/std/math.cove:1258](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1258)
 
 ### <a id="T-2-.Vector.sincos_fast"></a>`T<2>::Vector::sincos_fast`
 
@@ -1541,11 +1543,11 @@ assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle
 assert(y.y > 0.999f && x.z < -0.999f);
 ```
 
-[lib/std/math.cove:1263](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1263)
+[lib/std/math.cove:1264](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1264)
 
 ## <a id="impl-Vector-float-for-Vec2f"></a>`impl Vector<float> for Vec2f`
 
-[lib/std/math.cove:1272](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1272)
+[lib/std/math.cove:1273](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1273)
 
 ### <a id="Vec2f.Vector.normalize_fast"></a>`Vec2f::Vector::normalize_fast`
 
@@ -1591,7 +1593,7 @@ float brightness = normal.normalize_fast().dot(light);
 assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
 ```
 
-[lib/std/math.cove:1273](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1273)
+[lib/std/math.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1274)
 
 ### <a id="Vec2f.Vector.sincos"></a>`Vec2f::Vector::sincos`
 
@@ -1626,7 +1628,7 @@ assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
 assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
 ```
 
-[lib/std/math.cove:1277](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1277)
+[lib/std/math.cove:1278](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1278)
 
 ### <a id="Vec2f.Vector.sincos_fast"></a>`Vec2f::Vector::sincos_fast`
 
@@ -1661,11 +1663,11 @@ assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle
 assert(y.y > 0.999f && x.z < -0.999f);
 ```
 
-[lib/std/math.cove:1281](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1281)
+[lib/std/math.cove:1282](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1282)
 
 ## <a id="impl-Vector-double-for-Vec2d"></a>`impl Vector<double> for Vec2d`
 
-[lib/std/math.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1287)
+[lib/std/math.cove:1288](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1288)
 
 ### <a id="Vec2d.Vector.normalize_fast"></a>`Vec2d::Vector::normalize_fast`
 
@@ -1711,11 +1713,11 @@ float brightness = normal.normalize_fast().dot(light);
 assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
 ```
 
-[lib/std/math.cove:1288](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1288)
+[lib/std/math.cove:1289](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1289)
 
 ## <a id="impl-T-ops.Float-Vector-T-for-T-3"></a>`impl<T: ops::Float> Vector<T> for T<3>`
 
-[lib/std/math.cove:1293](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1293)
+[lib/std/math.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1294)
 
 ### <a id="T-3-.Vector.dot"></a>`T<3>::Vector::dot`
 
@@ -1751,7 +1753,7 @@ float ahead = forward.dot(to_player);
 assert(ahead == 4);    // 4 units in front of the guard; behind would be below 0
 ```
 
-[lib/std/math.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1294)
+[lib/std/math.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1295)
 
 ### <a id="T-3-.Vector.length"></a>`T<3>::Vector::length`
 
@@ -1782,7 +1784,7 @@ float speed = velocity.length();
 assert(speed == 5);
 ```
 
-[lib/std/math.cove:1300](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1300)
+[lib/std/math.cove:1301](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1301)
 
 ### <a id="T-3-.Vector.length_squared"></a>`T<3>::Vector::length_squared`
 
@@ -1815,7 +1817,7 @@ bool picked_up = (coin - player).length_squared() < reach * reach;    // no squa
 assert(picked_up);
 ```
 
-[lib/std/math.cove:1304](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1304)
+[lib/std/math.cove:1305](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1305)
 
 ### <a id="T-3-.Vector.distance"></a>`T<3>::Vector::distance`
 
@@ -1851,7 +1853,7 @@ double trip = harbour.distance(island);
 assert(trip == 10);
 ```
 
-[lib/std/math.cove:1308](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1308)
+[lib/std/math.cove:1309](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1309)
 
 ### <a id="T-3-.Vector.normalize"></a>`T<3>::Vector::normalize`
 
@@ -1888,7 +1890,7 @@ if (stick.length_squared() > 0) {       // a stick at rest has no direction, and
 assert(step.distance((Vec2f){ 1.2f, 1.6f }) < 1e-5f);
 ```
 
-[lib/std/math.cove:1312](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1312)
+[lib/std/math.cove:1313](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1313)
 
 ### <a id="T-3-.Vector.normalize_fast"></a>`T<3>::Vector::normalize_fast`
 
@@ -1934,7 +1936,7 @@ float brightness = normal.normalize_fast().dot(light);
 assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
 ```
 
-[lib/std/math.cove:1316](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1316)
+[lib/std/math.cove:1317](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1317)
 
 ### <a id="T-3-.Vector.lerp"></a>`T<3>::Vector::lerp`
 
@@ -1971,7 +1973,7 @@ Vec3f orange = red.lerp(yellow, 0.5f);
 assert(orange.x == 1 && orange.y == 0.5f && orange.z == 0);
 ```
 
-[lib/std/math.cove:1322](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1322)
+[lib/std/math.cove:1323](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1323)
 
 ### <a id="T-3-.Vector.min"></a>`T<3>::Vector::min`
 
@@ -1997,20 +1999,21 @@ One vector minimum.
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::math { Vec2f };
 
 Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
 Vec2f low = corners[0];
 
-for (int i = 1; i < 3; i++) {
+for (size_t i = 1; i < 3; i++) {
     low = low.min(corners[i]);
 }
 
 assert(low.x == 3 && low.y == 2);    // the corner of the box around them, not one of the three
 ```
 
-[lib/std/math.cove:1326](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1326)
+[lib/std/math.cove:1327](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1327)
 
 ### <a id="T-3-.Vector.max"></a>`T<3>::Vector::max`
 
@@ -2048,7 +2051,7 @@ assert(usable.x == 21.5f && usable.z == 0);
 assert(usable.y == 0);    // a NaN gives way to the other lane
 ```
 
-[lib/std/math.cove:1330](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1330)
+[lib/std/math.cove:1331](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1331)
 
 ### <a id="T-3-.Vector.clamp"></a>`T<3>::Vector::clamp`
 
@@ -2084,7 +2087,7 @@ Vec3f shown = lit.clamp((Vec3f){}, (Vec3f){ 1, 1, 1 });
 assert(shown.x == 1 && shown.y == 0.25f && shown.z == 0);
 ```
 
-[lib/std/math.cove:1334](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1334)
+[lib/std/math.cove:1335](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1335)
 
 ### <a id="T-3-.Vector.abs"></a>`T<3>::Vector::abs`
 
@@ -2117,7 +2120,7 @@ assert(past.x < 0 && past.y < 0);
 assert(past.z == 1);    // 1 unit outside along z
 ```
 
-[lib/std/math.cove:1338](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1338)
+[lib/std/math.cove:1339](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1339)
 
 ### <a id="T-3-.Vector.sqrt"></a>`T<3>::Vector::sqrt`
 
@@ -2149,7 +2152,7 @@ assert(deviations.x == 2 && deviations.y == 3);
 assert(deviations.z == 0.5 && deviations.w == 0);
 ```
 
-[lib/std/math.cove:1342](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1342)
+[lib/std/math.cove:1343](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1343)
 
 ### <a id="T-3-.Vector.floor"></a>`T<3>::Vector::floor`
 
@@ -2182,7 +2185,7 @@ assert(tile.x == 2 && tile.y == -1);
 assert(inside.x == 0.75f && inside.y == 0.75f);
 ```
 
-[lib/std/math.cove:1346](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1346)
+[lib/std/math.cove:1347](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1347)
 
 ### <a id="T-3-.Vector.ceil"></a>`T<3>::Vector::ceil`
 
@@ -2214,7 +2217,7 @@ assert(tiles.x == 4);    // 3 and a part
 assert(tiles.y == 2);    // 2 and no rest
 ```
 
-[lib/std/math.cove:1350](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1350)
+[lib/std/math.cove:1351](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1351)
 
 ### <a id="T-3-.Vector.round"></a>`T<3>::Vector::round`
 
@@ -2246,7 +2249,7 @@ assert(snapped.x == 2);
 assert(snapped.y == 3 && snapped.z == -3);    // halves go away from zero
 ```
 
-[lib/std/math.cove:1354](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1354)
+[lib/std/math.cove:1355](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1355)
 
 ### <a id="T-3-.Vector.sin"></a>`T<3>::Vector::sin`
 
@@ -2291,7 +2294,7 @@ Vec4f height = phase.sin();
 assert(height.distance((Vec4f){ 0, 0.5f, 1, -1 }) < 1e-6f);
 ```
 
-[lib/std/math.cove:1361](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1361)
+[lib/std/math.cove:1362](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1362)
 
 ### <a id="T-3-.Vector.cos"></a>`T<3>::Vector::cos`
 
@@ -2323,7 +2326,7 @@ Vec3d parallel = latitude.cos();               // the circle of each latitude, a
 assert(parallel.distance((Vec3d){ 1, 0.5, 0 }) < 1e-9);
 ```
 
-[lib/std/math.cove:1367](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1367)
+[lib/std/math.cove:1368](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1368)
 
 ### <a id="T-3-.Vector.sincos"></a>`T<3>::Vector::sincos`
 
@@ -2358,7 +2361,7 @@ assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
 assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
 ```
 
-[lib/std/math.cove:1373](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1373)
+[lib/std/math.cove:1374](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1374)
 
 ### <a id="T-3-.Vector.sin_fast"></a>`T<3>::Vector::sin_fast`
 
@@ -2405,7 +2408,7 @@ for (int frame = 0; frame < 3; frame++) {
 }
 ```
 
-[lib/std/math.cove:1379](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1379)
+[lib/std/math.cove:1380](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1380)
 
 ### <a id="T-3-.Vector.cos_fast"></a>`T<3>::Vector::cos_fast`
 
@@ -2437,7 +2440,7 @@ Vec4d error = (estimate - angles.cos()).abs();
 assert(error.x < 1e-7 && error.y < 1e-7 && error.z < 1e-7 && error.w < 1e-7);    // a float's accuracy, in double
 ```
 
-[lib/std/math.cove:1385](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1385)
+[lib/std/math.cove:1386](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1386)
 
 ### <a id="T-3-.Vector.sincos_fast"></a>`T<3>::Vector::sincos_fast`
 
@@ -2472,11 +2475,11 @@ assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle
 assert(y.y > 0.999f && x.z < -0.999f);
 ```
 
-[lib/std/math.cove:1391](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1391)
+[lib/std/math.cove:1392](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1392)
 
 ## <a id="impl-Vector-float-for-Vec3f"></a>`impl Vector<float> for Vec3f`
 
-[lib/std/math.cove:1399](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1399)
+[lib/std/math.cove:1400](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1400)
 
 ### <a id="Vec3f.Vector.normalize_fast"></a>`Vec3f::Vector::normalize_fast`
 
@@ -2522,11 +2525,11 @@ float brightness = normal.normalize_fast().dot(light);
 assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
 ```
 
-[lib/std/math.cove:1400](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1400)
+[lib/std/math.cove:1401](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1401)
 
 ## <a id="impl-Vector-double-for-Vec3d"></a>`impl Vector<double> for Vec3d`
 
-[lib/std/math.cove:1409](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1409)
+[lib/std/math.cove:1410](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1410)
 
 ### <a id="Vec3d.Vector.normalize_fast"></a>`Vec3d::Vector::normalize_fast`
 
@@ -2572,7 +2575,7 @@ float brightness = normal.normalize_fast().dot(light);
 assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
 ```
 
-[lib/std/math.cove:1410](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1410)
+[lib/std/math.cove:1411](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1411)
 
 ### <a id="Vec3d.Vector.sincos"></a>`Vec3d::Vector::sincos`
 
@@ -2607,11 +2610,11 @@ assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
 assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
 ```
 
-[lib/std/math.cove:1414](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1414)
+[lib/std/math.cove:1415](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1415)
 
 ## <a id="impl-T-ops.Float-Vector-T-for-T-4"></a>`impl<T: ops::Float> Vector<T> for T<4>`
 
-[lib/std/math.cove:1421](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1421)
+[lib/std/math.cove:1422](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1422)
 
 ### <a id="T-4-.Vector.dot"></a>`T<4>::Vector::dot`
 
@@ -2647,7 +2650,7 @@ float ahead = forward.dot(to_player);
 assert(ahead == 4);    // 4 units in front of the guard; behind would be below 0
 ```
 
-[lib/std/math.cove:1422](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1422)
+[lib/std/math.cove:1423](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1423)
 
 ### <a id="T-4-.Vector.length"></a>`T<4>::Vector::length`
 
@@ -2678,7 +2681,7 @@ float speed = velocity.length();
 assert(speed == 5);
 ```
 
-[lib/std/math.cove:1428](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1428)
+[lib/std/math.cove:1429](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1429)
 
 ### <a id="T-4-.Vector.length_squared"></a>`T<4>::Vector::length_squared`
 
@@ -2711,7 +2714,7 @@ bool picked_up = (coin - player).length_squared() < reach * reach;    // no squa
 assert(picked_up);
 ```
 
-[lib/std/math.cove:1432](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1432)
+[lib/std/math.cove:1433](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1433)
 
 ### <a id="T-4-.Vector.distance"></a>`T<4>::Vector::distance`
 
@@ -2747,7 +2750,7 @@ double trip = harbour.distance(island);
 assert(trip == 10);
 ```
 
-[lib/std/math.cove:1436](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1436)
+[lib/std/math.cove:1437](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1437)
 
 ### <a id="T-4-.Vector.normalize"></a>`T<4>::Vector::normalize`
 
@@ -2784,7 +2787,7 @@ if (stick.length_squared() > 0) {       // a stick at rest has no direction, and
 assert(step.distance((Vec2f){ 1.2f, 1.6f }) < 1e-5f);
 ```
 
-[lib/std/math.cove:1440](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1440)
+[lib/std/math.cove:1441](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1441)
 
 ### <a id="T-4-.Vector.normalize_fast"></a>`T<4>::Vector::normalize_fast`
 
@@ -2830,7 +2833,7 @@ float brightness = normal.normalize_fast().dot(light);
 assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
 ```
 
-[lib/std/math.cove:1444](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1444)
+[lib/std/math.cove:1445](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1445)
 
 ### <a id="T-4-.Vector.lerp"></a>`T<4>::Vector::lerp`
 
@@ -2867,7 +2870,7 @@ Vec3f orange = red.lerp(yellow, 0.5f);
 assert(orange.x == 1 && orange.y == 0.5f && orange.z == 0);
 ```
 
-[lib/std/math.cove:1450](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1450)
+[lib/std/math.cove:1451](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1451)
 
 ### <a id="T-4-.Vector.min"></a>`T<4>::Vector::min`
 
@@ -2893,20 +2896,21 @@ One vector minimum.
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::math { Vec2f };
 
 Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
 Vec2f low = corners[0];
 
-for (int i = 1; i < 3; i++) {
+for (size_t i = 1; i < 3; i++) {
     low = low.min(corners[i]);
 }
 
 assert(low.x == 3 && low.y == 2);    // the corner of the box around them, not one of the three
 ```
 
-[lib/std/math.cove:1454](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1454)
+[lib/std/math.cove:1455](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1455)
 
 ### <a id="T-4-.Vector.max"></a>`T<4>::Vector::max`
 
@@ -2944,7 +2948,7 @@ assert(usable.x == 21.5f && usable.z == 0);
 assert(usable.y == 0);    // a NaN gives way to the other lane
 ```
 
-[lib/std/math.cove:1458](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1458)
+[lib/std/math.cove:1459](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1459)
 
 ### <a id="T-4-.Vector.clamp"></a>`T<4>::Vector::clamp`
 
@@ -2980,7 +2984,7 @@ Vec3f shown = lit.clamp((Vec3f){}, (Vec3f){ 1, 1, 1 });
 assert(shown.x == 1 && shown.y == 0.25f && shown.z == 0);
 ```
 
-[lib/std/math.cove:1462](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1462)
+[lib/std/math.cove:1463](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1463)
 
 ### <a id="T-4-.Vector.abs"></a>`T<4>::Vector::abs`
 
@@ -3013,7 +3017,7 @@ assert(past.x < 0 && past.y < 0);
 assert(past.z == 1);    // 1 unit outside along z
 ```
 
-[lib/std/math.cove:1466](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1466)
+[lib/std/math.cove:1467](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1467)
 
 ### <a id="T-4-.Vector.sqrt"></a>`T<4>::Vector::sqrt`
 
@@ -3045,7 +3049,7 @@ assert(deviations.x == 2 && deviations.y == 3);
 assert(deviations.z == 0.5 && deviations.w == 0);
 ```
 
-[lib/std/math.cove:1470](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1470)
+[lib/std/math.cove:1471](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1471)
 
 ### <a id="T-4-.Vector.floor"></a>`T<4>::Vector::floor`
 
@@ -3078,7 +3082,7 @@ assert(tile.x == 2 && tile.y == -1);
 assert(inside.x == 0.75f && inside.y == 0.75f);
 ```
 
-[lib/std/math.cove:1474](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1474)
+[lib/std/math.cove:1475](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1475)
 
 ### <a id="T-4-.Vector.ceil"></a>`T<4>::Vector::ceil`
 
@@ -3110,7 +3114,7 @@ assert(tiles.x == 4);    // 3 and a part
 assert(tiles.y == 2);    // 2 and no rest
 ```
 
-[lib/std/math.cove:1478](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1478)
+[lib/std/math.cove:1479](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1479)
 
 ### <a id="T-4-.Vector.round"></a>`T<4>::Vector::round`
 
@@ -3142,7 +3146,7 @@ assert(snapped.x == 2);
 assert(snapped.y == 3 && snapped.z == -3);    // halves go away from zero
 ```
 
-[lib/std/math.cove:1482](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1482)
+[lib/std/math.cove:1483](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1483)
 
 ### <a id="T-4-.Vector.sin"></a>`T<4>::Vector::sin`
 
@@ -3187,7 +3191,7 @@ Vec4f height = phase.sin();
 assert(height.distance((Vec4f){ 0, 0.5f, 1, -1 }) < 1e-6f);
 ```
 
-[lib/std/math.cove:1486](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1486)
+[lib/std/math.cove:1487](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1487)
 
 ### <a id="T-4-.Vector.cos"></a>`T<4>::Vector::cos`
 
@@ -3219,7 +3223,7 @@ Vec3d parallel = latitude.cos();               // the circle of each latitude, a
 assert(parallel.distance((Vec3d){ 1, 0.5, 0 }) < 1e-9);
 ```
 
-[lib/std/math.cove:1492](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1492)
+[lib/std/math.cove:1493](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1493)
 
 ### <a id="T-4-.Vector.sincos"></a>`T<4>::Vector::sincos`
 
@@ -3254,7 +3258,7 @@ assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
 assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
 ```
 
-[lib/std/math.cove:1498](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1498)
+[lib/std/math.cove:1499](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1499)
 
 ### <a id="T-4-.Vector.sin_fast"></a>`T<4>::Vector::sin_fast`
 
@@ -3301,7 +3305,7 @@ for (int frame = 0; frame < 3; frame++) {
 }
 ```
 
-[lib/std/math.cove:1512](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1512)
+[lib/std/math.cove:1513](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1513)
 
 ### <a id="T-4-.Vector.cos_fast"></a>`T<4>::Vector::cos_fast`
 
@@ -3333,7 +3337,7 @@ Vec4d error = (estimate - angles.cos()).abs();
 assert(error.x < 1e-7 && error.y < 1e-7 && error.z < 1e-7 && error.w < 1e-7);    // a float's accuracy, in double
 ```
 
-[lib/std/math.cove:1518](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1518)
+[lib/std/math.cove:1519](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1519)
 
 ### <a id="T-4-.Vector.sincos_fast"></a>`T<4>::Vector::sincos_fast`
 
@@ -3368,11 +3372,11 @@ assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle
 assert(y.y > 0.999f && x.z < -0.999f);
 ```
 
-[lib/std/math.cove:1524](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1524)
+[lib/std/math.cove:1525](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1525)
 
 ## <a id="impl-Vector-float-for-Vec4f"></a>`impl Vector<float> for Vec4f`
 
-[lib/std/math.cove:1532](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1532)
+[lib/std/math.cove:1533](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1533)
 
 ### <a id="Vec4f.Vector.normalize_fast"></a>`Vec4f::Vector::normalize_fast`
 
@@ -3418,7 +3422,7 @@ float brightness = normal.normalize_fast().dot(light);
 assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
 ```
 
-[lib/std/math.cove:1533](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1533)
+[lib/std/math.cove:1534](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1534)
 
 ### <a id="Vec4f.Vector.sincos"></a>`Vec4f::Vector::sincos`
 
@@ -3453,7 +3457,7 @@ assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
 assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
 ```
 
-[lib/std/math.cove:1537](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1537)
+[lib/std/math.cove:1538](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1538)
 
 ### <a id="Vec4f.Vector.sincos_fast"></a>`Vec4f::Vector::sincos_fast`
 
@@ -3488,11 +3492,11 @@ assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle
 assert(y.y > 0.999f && x.z < -0.999f);
 ```
 
-[lib/std/math.cove:1541](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1541)
+[lib/std/math.cove:1542](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1542)
 
 ## <a id="impl-Vector-double-for-Vec4d"></a>`impl Vector<double> for Vec4d`
 
-[lib/std/math.cove:1547](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1547)
+[lib/std/math.cove:1548](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1548)
 
 ### <a id="Vec4d.Vector.normalize_fast"></a>`Vec4d::Vector::normalize_fast`
 
@@ -3538,7 +3542,7 @@ float brightness = normal.normalize_fast().dot(light);
 assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
 ```
 
-[lib/std/math.cove:1548](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1548)
+[lib/std/math.cove:1549](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1549)
 
 ### <a id="Vec4d.Vector.sincos"></a>`Vec4d::Vector::sincos`
 
@@ -3573,7 +3577,7 @@ assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
 assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
 ```
 
-[lib/std/math.cove:1552](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1552)
+[lib/std/math.cove:1553](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1553)
 
 ### <a id="Vec4d.Vector.sincos_fast"></a>`Vec4d::Vector::sincos_fast`
 
@@ -3608,7 +3612,7 @@ assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle
 assert(y.y > 0.999f && x.z < -0.999f);
 ```
 
-[lib/std/math.cove:1556](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1556)
+[lib/std/math.cove:1557](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1557)
 
 ## <a id="impl-T-ops.Float-T-3"></a>`impl<T: ops::Float> T<3>`
 
@@ -3618,7 +3622,7 @@ Type parameters:
 
 - `T`: a lane: `float` for [`Vec3f`](types/vector.md#Vec3f), `double` for [`Vec3d`](types/vector.md#Vec3d).
 
-[lib/std/math.cove:1567](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1567)
+[lib/std/math.cove:1568](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1568)
 
 ### <a id="T-3-.cross"></a>`T<3>::cross`
 
@@ -3654,7 +3658,7 @@ assert(normal.x == 0 && normal.y == 0);
 assert(normal.z == 6);    // toward the viewer, as long as twice the triangle's area
 ```
 
-[lib/std/math.cove:1594](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1594)
+[lib/std/math.cove:1595](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1595)
 
 ### <a id="T-3-.translate_all"></a>`T<3>::translate_all`
 
@@ -3689,7 +3693,7 @@ assert(platform[0].y == 0.5f && platform[2].y == 0.5f);
 assert(platform[2].x == 4 && platform[2].z == 2);
 ```
 
-[lib/std/math.cove:1630](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1630)
+[lib/std/math.cove:1631](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1631)
 
 ### <a id="T-3-.scale_all"></a>`T<3>::scale_all`
 
@@ -3725,11 +3729,11 @@ assert(model[0].x == 375 && model[0].z == -10);
 assert(scanned[0].x == 1500);    // the scan is kept
 ```
 
-[lib/std/math.cove:1665](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1665)
+[lib/std/math.cove:1666](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1666)
 
 ## <a id="impl-Vec3f"></a>`impl Vec3f`
 
-[lib/std/math.cove:1674](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1674)
+[lib/std/math.cove:1675](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1675)
 
 ### <a id="Vec3f.normalize_all"></a>`Vec3f::normalize_all`
 
@@ -3763,7 +3767,7 @@ assert(normals[0].z == 1 && normals[2].x == 1);
 assert(normals[1].distance((Vec3f){ 0, 0.6f, 0.8f }) < 1e-6f);
 ```
 
-[lib/std/math.cove:1700](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1700)
+[lib/std/math.cove:1701](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1701)
 
 ### <a id="Vec3f.normalize_all_fast"></a>`Vec3f::normalize_all_fast`
 
@@ -3797,7 +3801,7 @@ assert(arrows[0].distance((Vec3f){ 0.6f, 0.8f, 0 }) < 1e-6f);
 assert(arrows[1].distance((Vec3f){ 0, 0.6f, 0.8f }) < 1e-6f);
 ```
 
-[lib/std/math.cove:1729](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1729)
+[lib/std/math.cove:1730](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1730)
 
 ### <a id="Vec3f.length_all"></a>`Vec3f::length_all`
 
@@ -3821,27 +3825,28 @@ shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 wh
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::math { Vec3f };
 
 const Vec3f to_enemy[] = { { 2, 3, 6 }, { 1, 2, 2 }, { 4, 4, 7 } };
 float distances[3];
-int nearest = 0;
+size_t nearest = 0;
 
 Vec3f::length_all(to_enemy, distances);
 
-for (int i = 1; i < 3; i++) {
+for (size_t i = 1; i < 3; i++) {
     nearest = distances[i] < distances[nearest] ? i : nearest;
 }
 
 assert(nearest == 1 && distances[1] == 3);
 ```
 
-[lib/std/math.cove:1764](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1764)
+[lib/std/math.cove:1766](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1766)
 
 ## <a id="impl-Vec3d"></a>`impl Vec3d`
 
-[lib/std/math.cove:1769](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1769)
+[lib/std/math.cove:1771](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1771)
 
 ### <a id="Vec3d.normalize_all"></a>`Vec3d::normalize_all`
 
@@ -3876,7 +3881,7 @@ assert(stars[0].distance((Vec3d){ 0.6, 0, 0.8 }) < 1e-9);
 assert(stars[1].distance((Vec3d){ 0, -0.6, 0.8 }) < 1e-9);
 ```
 
-[lib/std/math.cove:1796](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1796)
+[lib/std/math.cove:1798](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1798)
 
 ### <a id="Vec3d.normalize_all_fast"></a>`Vec3d::normalize_all_fast`
 
@@ -3910,7 +3915,7 @@ assert(directions[0].distance((Vec3d){ 0, 5.0 / 13, 12.0 / 13 }) < 1e-14);    //
 assert(directions[1].distance((Vec3d){ 8.0 / 17, 0, 15.0 / 17 }) < 1e-14);
 ```
 
-[lib/std/math.cove:1825](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1825)
+[lib/std/math.cove:1827](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1827)
 
 ### <a id="Vec3d.length_all"></a>`Vec3d::length_all`
 
@@ -3946,7 +3951,7 @@ double drift = lengths[1] - lengths[0];
 assert(drift > 0.9e-6 && drift < 1.1e-6);    // a micrometre in a kilometre
 ```
 
-[lib/std/math.cove:1856](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1856)
+[lib/std/math.cove:1858](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1858)
 
 ## <a id="Matrix"></a>`Matrix`
 
@@ -3983,7 +3988,7 @@ T determinant_of<X: math::Matrix<T>, T: ops::Float>(const X *m) {
 
 Impls: [`impl<T: ops::Float> Matrix<T> for T<2,2>`](#impl-T-ops.Float-Matrix-T-for-T-2-2), [`impl<T: ops::Float> Matrix<T> for T<3,3>`](#impl-T-ops.Float-Matrix-T-for-T-3-3), [`impl Matrix<double> for Mat3d`](#impl-Matrix-double-for-Mat3d), [`impl<T: ops::Float> Matrix<T> for T<4,4>`](#impl-T-ops.Float-Matrix-T-for-T-4-4), [`impl Matrix<float> for Mat4f`](#impl-Matrix-float-for-Mat4f), [`impl Matrix<double> for Mat4d`](#impl-Matrix-double-for-Mat4d).
 
-[lib/std/math.cove:1887](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1887)
+[lib/std/math.cove:1889](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1889)
 
 ### <a id="Matrix.transpose"></a>`Matrix::transpose`
 
@@ -4014,7 +4019,7 @@ assert(m[0].x == 1 && m[0].y == 4 && m[0].z == 7);
 assert(sums.x == 6 && sums.y == 15 && sums.z == 24);    // of each row
 ```
 
-[lib/std/math.cove:1910](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1910)
+[lib/std/math.cove:1912](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1912)
 
 ### <a id="Matrix.determinant"></a>`Matrix::determinant`
 
@@ -4048,7 +4053,7 @@ assert(area == 6);
 assert(flipped == -6);    // below 0, as the second side is clockwise from the first
 ```
 
-[lib/std/math.cove:1937](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1937)
+[lib/std/math.cove:1939](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1939)
 
 ### <a id="Matrix.inverse"></a>`Matrix::inverse`
 
@@ -4081,11 +4086,11 @@ Vec4f again = back * (projection * seen);
 assert(again.distance(seen) < 1e-4f);
 ```
 
-[lib/std/math.cove:1963](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1963)
+[lib/std/math.cove:1965](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1965)
 
 ## <a id="impl-T-ops.Float-Matrix-T-for-T-2-2"></a>`impl<T: ops::Float> Matrix<T> for T<2,2>`
 
-[lib/std/math.cove:1966](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1966)
+[lib/std/math.cove:1968](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1968)
 
 ### <a id="T-2-2-.Matrix.transpose"></a>`T<2,2>::Matrix::transpose`
 
@@ -4118,7 +4123,7 @@ assert(m[0].x == 1 && m[0].y == 4 && m[0].z == 7);
 assert(sums.x == 6 && sums.y == 15 && sums.z == 24);    // of each row
 ```
 
-[lib/std/math.cove:1967](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1967)
+[lib/std/math.cove:1969](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1969)
 
 ### <a id="T-2-2-.Matrix.determinant"></a>`T<2,2>::Matrix::determinant`
 
@@ -4154,7 +4159,7 @@ assert(area == 6);
 assert(flipped == -6);    // below 0, as the second side is clockwise from the first
 ```
 
-[lib/std/math.cove:1973](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1973)
+[lib/std/math.cove:1975](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1975)
 
 ### <a id="T-2-2-.Matrix.inverse"></a>`T<2,2>::Matrix::inverse`
 
@@ -4189,11 +4194,11 @@ Vec4f again = back * (projection * seen);
 assert(again.distance(seen) < 1e-4f);
 ```
 
-[lib/std/math.cove:1979](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1979)
+[lib/std/math.cove:1981](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1981)
 
 ## <a id="impl-T-ops.Float-Matrix-T-for-T-3-3"></a>`impl<T: ops::Float> Matrix<T> for T<3,3>`
 
-[lib/std/math.cove:1986](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1986)
+[lib/std/math.cove:1988](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1988)
 
 ### <a id="T-3-3-.Matrix.transpose"></a>`T<3,3>::Matrix::transpose`
 
@@ -4226,7 +4231,7 @@ assert(m[0].x == 1 && m[0].y == 4 && m[0].z == 7);
 assert(sums.x == 6 && sums.y == 15 && sums.z == 24);    // of each row
 ```
 
-[lib/std/math.cove:1987](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1987)
+[lib/std/math.cove:1989](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1989)
 
 ### <a id="T-3-3-.Matrix.determinant"></a>`T<3,3>::Matrix::determinant`
 
@@ -4262,7 +4267,7 @@ assert(area == 6);
 assert(flipped == -6);    // below 0, as the second side is clockwise from the first
 ```
 
-[lib/std/math.cove:2002](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2002)
+[lib/std/math.cove:2004](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2004)
 
 ### <a id="T-3-3-.Matrix.inverse"></a>`T<3,3>::Matrix::inverse`
 
@@ -4297,11 +4302,11 @@ Vec4f again = back * (projection * seen);
 assert(again.distance(seen) < 1e-4f);
 ```
 
-[lib/std/math.cove:2008](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2008)
+[lib/std/math.cove:2010](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2010)
 
 ## <a id="impl-Matrix-double-for-Mat3d"></a>`impl Matrix<double> for Mat3d`
 
-[lib/std/math.cove:2018](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2018)
+[lib/std/math.cove:2020](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2020)
 
 ### <a id="Mat3d.Matrix.inverse"></a>`Mat3d::Matrix::inverse`
 
@@ -4336,11 +4341,11 @@ Vec4f again = back * (projection * seen);
 assert(again.distance(seen) < 1e-4f);
 ```
 
-[lib/std/math.cove:2019](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2019)
+[lib/std/math.cove:2021](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2021)
 
 ## <a id="impl-T-ops.Float-Matrix-T-for-T-4-4"></a>`impl<T: ops::Float> Matrix<T> for T<4,4>`
 
-[lib/std/math.cove:2029](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2029)
+[lib/std/math.cove:2031](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2031)
 
 ### <a id="T-4-4-.Matrix.transpose"></a>`T<4,4>::Matrix::transpose`
 
@@ -4373,7 +4378,7 @@ assert(m[0].x == 1 && m[0].y == 4 && m[0].z == 7);
 assert(sums.x == 6 && sums.y == 15 && sums.z == 24);    // of each row
 ```
 
-[lib/std/math.cove:2030](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2030)
+[lib/std/math.cove:2032](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2032)
 
 ### <a id="T-4-4-.Matrix.determinant"></a>`T<4,4>::Matrix::determinant`
 
@@ -4409,7 +4414,7 @@ assert(area == 6);
 assert(flipped == -6);    // below 0, as the second side is clockwise from the first
 ```
 
-[lib/std/math.cove:2045](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2045)
+[lib/std/math.cove:2047](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2047)
 
 ### <a id="T-4-4-.Matrix.inverse"></a>`T<4,4>::Matrix::inverse`
 
@@ -4444,11 +4449,11 @@ Vec4f again = back * (projection * seen);
 assert(again.distance(seen) < 1e-4f);
 ```
 
-[lib/std/math.cove:2056](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2056)
+[lib/std/math.cove:2058](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2058)
 
 ## <a id="impl-Matrix-float-for-Mat4f"></a>`impl Matrix<float> for Mat4f`
 
-[lib/std/math.cove:2062](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2062)
+[lib/std/math.cove:2064](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2064)
 
 ### <a id="Mat4f.Matrix.inverse"></a>`Mat4f::Matrix::inverse`
 
@@ -4483,11 +4488,11 @@ Vec4f again = back * (projection * seen);
 assert(again.distance(seen) < 1e-4f);
 ```
 
-[lib/std/math.cove:2063](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2063)
+[lib/std/math.cove:2065](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2065)
 
 ## <a id="impl-Matrix-double-for-Mat4d"></a>`impl Matrix<double> for Mat4d`
 
-[lib/std/math.cove:2069](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2069)
+[lib/std/math.cove:2071](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2071)
 
 ### <a id="Mat4d.Matrix.determinant"></a>`Mat4d::Matrix::determinant`
 
@@ -4523,7 +4528,7 @@ assert(area == 6);
 assert(flipped == -6);    // below 0, as the second side is clockwise from the first
 ```
 
-[lib/std/math.cove:2070](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2070)
+[lib/std/math.cove:2072](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2072)
 
 ## <a id="impl-T-ops.Float-T-2-2"></a>`impl<T: ops::Float> T<2,2>`
 
@@ -4533,7 +4538,7 @@ Type parameters:
 
 - `T`: an element: `float` for [`Mat2f`](types/matrix.md#Mat2f), `double` for [`Mat2d`](types/matrix.md#Mat2d).
 
-[lib/std/math.cove:2092](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2092)
+[lib/std/math.cove:2094](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2094)
 
 ### <a id="T-2-2-.identity"></a>`T<2,2>::identity`
 
@@ -4566,7 +4571,7 @@ for (int n = 0; n < 10; n++) {
 assert(power[1].x == 55);    // the tenth Fibonacci number
 ```
 
-[lib/std/math.cove:2117](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2117)
+[lib/std/math.cove:2119](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2119)
 
 ## <a id="impl-T-ops.Float-T-3-3"></a>`impl<T: ops::Float> T<3,3>`
 
@@ -4577,7 +4582,7 @@ Type parameters:
 
 - `T`: an element: `float` for [`Mat3f`](types/matrix.md#Mat3f), `double` for [`Mat3d`](types/matrix.md#Mat3d).
 
-[lib/std/math.cove:2176](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2176)
+[lib/std/math.cove:2178](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2178)
 
 ### <a id="T-3-3-.identity"></a>`T<3,3>::identity`
 
@@ -4607,7 +4612,7 @@ Vec3f point = undo * (Vec3f){ 4, 5, 6 };
 assert(point.x == 4 && point.y == 5 && point.z == 6);    // left as it was
 ```
 
-[lib/std/math.cove:2198](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2198)
+[lib/std/math.cove:2200](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2200)
 
 ### <a id="T-3-3-.load_packed"></a>`T<3,3>::load_packed`
 
@@ -4643,7 +4648,7 @@ assert(sizeof(from_file) == 36 && sizeof(move) == 48);    // so a memcpy would n
 assert(moved.x == 6 && moved.y == 9);
 ```
 
-[lib/std/math.cove:2228](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2228)
+[lib/std/math.cove:2230](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2230)
 
 ### <a id="T-3-3-.store_packed"></a>`T<3,3>::store_packed`
 
@@ -4674,7 +4679,7 @@ assert(uniform[0][2] == 3);    // the last of column 0, and directly after it
 assert(uniform[1][0] == 4);    // the first of column 1
 ```
 
-[lib/std/math.cove:2255](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2255)
+[lib/std/math.cove:2257](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2257)
 
 ### <a id="T-3-3-.to_quat"></a>`T<3,3>::to_quat`
 
@@ -4705,11 +4710,11 @@ Vec3f bow = heading.rotate((Vec3f){ 1, 0, 0 });
 assert(bow.distance((Vec3f){ 0, 1, 0 }) < 1e-5f);
 ```
 
-[lib/std/math.cove:2285](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2285)
+[lib/std/math.cove:2287](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2287)
 
 ## <a id="impl-Mat3f"></a>`impl Mat3f`
 
-[lib/std/math.cove:2290](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2290)
+[lib/std/math.cove:2292](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2292)
 
 ### <a id="Mat3f.transform_all"></a>`Mat3f::transform_all`
 
@@ -4745,11 +4750,11 @@ assert(normals[0].distance((Vec3f){ 0.5f, 1, 0 }) < 1e-5f);    // the surface no
 assert(normals[1].distance((Vec3f){ 0, 0, 1 }) < 1e-5f);
 ```
 
-[lib/std/math.cove:2318](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2318)
+[lib/std/math.cove:2320](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2320)
 
 ## <a id="impl-Mat3d"></a>`impl Mat3d`
 
-[lib/std/math.cove:2324](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2324)
+[lib/std/math.cove:2326](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2326)
 
 ### <a id="Mat3d.transform_all"></a>`Mat3d::transform_all`
 
@@ -4785,7 +4790,7 @@ assert(scene[0].x == 3 && scene[0].y == 5 && scene[0].z == -4);
 assert(scene[1].y == 1.5);
 ```
 
-[lib/std/math.cove:2352](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2352)
+[lib/std/math.cove:2354](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2354)
 
 ## <a id="impl-T-ops.Float-T-4-4"></a>`impl<T: ops::Float> T<4,4>`
 
@@ -4796,7 +4801,7 @@ Type parameters:
 
 - `T`: an element: `float` for [`Mat4f`](types/matrix.md#Mat4f), `double` for [`Mat4d`](types/matrix.md#Mat4d).
 
-[lib/std/math.cove:2365](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2365)
+[lib/std/math.cove:2367](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2367)
 
 ### <a id="T-4-4-.identity"></a>`T<4,4>::identity`
 
@@ -4816,6 +4821,7 @@ A constant.
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::math { Mat4f, Vec3f, Vec4f };
 
@@ -4823,7 +4829,7 @@ import std::math { Mat4f, Vec3f, Vec4f };
 const Vec3f joints[] = { { 0, 1, 0 }, { 2, 0, 0 }, { 1, 0, 0 } };
 Mat4f world = Mat4f::identity();
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     world = world * Mat4f::translation(joints[i]);
 }
 
@@ -4831,7 +4837,7 @@ Vec4f hand = world * (Vec4f){ 0, 0, 0, 1 };
 assert(hand.x == 3 && hand.y == 1);
 ```
 
-[lib/std/math.cove:2438](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2438)
+[lib/std/math.cove:2441](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2441)
 
 ### <a id="T-4-4-.translation"></a>`T<4,4>::translation`
 
@@ -4866,7 +4872,7 @@ assert(point.x == 11 && point.y == 2 && point.z == 8);
 assert(direction.x == 1 && direction.y == 2 && direction.z == 3);
 ```
 
-[lib/std/math.cove:2467](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2467)
+[lib/std/math.cove:2470](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2470)
 
 ### <a id="T-4-4-.rotation"></a>`T<4,4>::rotation`
 
@@ -4902,7 +4908,7 @@ Vec4f nose = quarter * (Vec4f){ 0, 0, -1, 1 };    // a plane that flies toward -
 assert(nose.distance((Vec4f){ -1, 0, 0, 1 }) < 1e-5f);    // turned left, counterclockwise from above
 ```
 
-[lib/std/math.cove:2497](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2497)
+[lib/std/math.cove:2500](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2500)
 
 ### <a id="T-4-4-.scaling"></a>`T<4,4>::scaling`
 
@@ -4936,7 +4942,7 @@ Vec4f reflected = mirror * tree_top;
 assert(reflected.x == 3 && reflected.y == -8 && reflected.z == 2);
 ```
 
-[lib/std/math.cove:2533](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2533)
+[lib/std/math.cove:2536](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2536)
 
 ### <a id="T-4-4-.affine"></a>`T<4,4>::affine`
 
@@ -4977,7 +4983,7 @@ Vec4f corner = model * (Vec4f){ 1, 0, 0, 1 };    // scaled to x = 3, turned to y
 assert(corner.distance((Vec4f){ 10, 3, 0, 1 }) < 1e-5f);
 ```
 
-[lib/std/math.cove:2568](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2568)
+[lib/std/math.cove:2571](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2571)
 
 ### <a id="T-4-4-.look_at"></a>`T<4,4>::look_at`
 
@@ -5018,7 +5024,7 @@ assert(center.distance((Vec4f){ 0, 0, -5, 1 }) < 1e-5f);    // 5 units straight 
 assert(beside.distance((Vec4f){ 2, 0, -5, 1 }) < 1e-5f);    // 2 units to the right of it
 ```
 
-[lib/std/math.cove:2605](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2605)
+[lib/std/math.cove:2608](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2608)
 
 ### <a id="T-4-4-.perspective"></a>`T<4,4>::perspective`
 
@@ -5063,7 +5069,7 @@ assert(near.distance((Vec4f){ 1, 1, 0, 1 }) < 1e-5f);
 assert(far.distance((Vec4f){ 0, 0, 1, 1 }) < 1e-5f);
 ```
 
-[lib/std/math.cove:2651](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2651)
+[lib/std/math.cove:2654](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2654)
 
 ### <a id="T-4-4-.perspective_gl"></a>`T<4,4>::perspective_gl`
 
@@ -5106,7 +5112,7 @@ assert(depth_near > -1 - 1e-5f && depth_near < -1 + 1e-5f);    // where perspect
 assert(depth_far > 1 - 1e-5f && depth_far < 1 + 1e-5f);
 ```
 
-[lib/std/math.cove:2693](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2693)
+[lib/std/math.cove:2696](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2696)
 
 ### <a id="T-4-4-.ortho"></a>`T<4,4>::ortho`
 
@@ -5148,7 +5154,7 @@ assert(corner.distance((Vec4f){ -1, 1, 0, 1 }) < 1e-5f);    // the upper left, a
 assert(middle.distance((Vec4f){ 0, 0, 0, 1 }) < 1e-5f);
 ```
 
-[lib/std/math.cove:2735](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2735)
+[lib/std/math.cove:2738](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2738)
 
 ### <a id="T-4-4-.ortho_gl"></a>`T<4,4>::ortho_gl`
 
@@ -5190,7 +5196,7 @@ assert(nearest.distance((Vec4f){ 1, 0, -1, 1 }) < 1e-5f);    // the near plane i
 assert(halfway.distance((Vec4f){ 0, 0.5f, 0, 1 }) < 1e-5f);
 ```
 
-[lib/std/math.cove:2776](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2776)
+[lib/std/math.cove:2779](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2779)
 
 ### <a id="T-4-4-.inverse_affine"></a>`T<4,4>::inverse_affine`
 
@@ -5224,7 +5230,7 @@ Vec4f hit = to_local * (Vec4f){ 9, 4, 3, 1 };    // where a shot met the model, 
 assert(hit.distance((Vec4f){ 1, 1, 3, 1 }) < 1e-5f);
 ```
 
-[lib/std/math.cove:2810](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2810)
+[lib/std/math.cove:2813](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2813)
 
 ### <a id="T-4-4-.inverse_rigid"></a>`T<4,4>::inverse_rigid`
 
@@ -5256,7 +5262,7 @@ Vec4f origin = camera * (Vec4f){ 0, 0, 0, 1 };
 assert(origin.distance((Vec4f){ eye, 1 }) < 1e-5f);
 ```
 
-[lib/std/math.cove:2851](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2851)
+[lib/std/math.cove:2854](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2854)
 
 ### <a id="T-4-4-.translate"></a>`T<4,4>::translate`
 
@@ -5293,7 +5299,7 @@ assert((door * (Vec4f){ 2, 0, 0, 1 }).distance((Vec4f){ 2, 0, 0, 1 }) < 1e-5f);
 assert((door * (Vec4f){ 3, 0, 0, 1 }).distance((Vec4f){ 2, 1, 0, 1 }) < 1e-5f);
 ```
 
-[lib/std/math.cove:2887](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2887)
+[lib/std/math.cove:2890](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2890)
 
 ### <a id="T-4-4-.scale"></a>`T<4,4>::scale`
 
@@ -5327,7 +5333,7 @@ Vec4f corner = model * (Vec4f){ 1, 1, 0, 1 };
 assert(corner.x == 102 && corner.y == 2);    // the place itself is not scaled
 ```
 
-[lib/std/math.cove:2919](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2919)
+[lib/std/math.cove:2922](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2922)
 
 ### <a id="T-4-4-.to_quat"></a>`T<4,4>::to_quat`
 
@@ -5358,7 +5364,7 @@ Quatf half = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, 0.5f);
 assert(between.dot(half) > 1 - 1e-5f);    // 1 for the same rotation
 ```
 
-[lib/std/math.cove:2947](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2947)
+[lib/std/math.cove:2950](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2950)
 
 ### <a id="T-4-4-.project"></a>`T<4,4>::project`
 
@@ -5396,7 +5402,7 @@ assert(label.xy.distance((Vec2f){ 400, 300 }) < 0.01f);    // the middle of the 
 assert(label.z > 0 && label.z < 1);                        // between the near and the far plane
 ```
 
-[lib/std/math.cove:2979](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2979)
+[lib/std/math.cove:2982](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2982)
 
 ### <a id="T-4-4-.project_gl"></a>`T<4,4>::project_gl`
 
@@ -5434,7 +5440,7 @@ assert(near.distance((Vec3f){ 256, 256, 0 }) < 0.01f);    // depth -1 of the pro
 assert(far.distance((Vec3f){ 256, 256, 1 }) < 0.01f);
 ```
 
-[lib/std/math.cove:3015](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3015)
+[lib/std/math.cove:3018](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3018)
 
 ### <a id="T-4-4-.unproject"></a>`T<4,4>::unproject`
 
@@ -5474,7 +5480,7 @@ assert(from.distance((Vec3f){ 0, 0, 4 }) < 1e-3f);
 assert(ray.distance((Vec3f){ 0, 0, -1 }) < 1e-3f);
 ```
 
-[lib/std/math.cove:3053](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3053)
+[lib/std/math.cove:3056](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3056)
 
 ### <a id="T-4-4-.unproject_gl"></a>`T<4,4>::unproject_gl`
 
@@ -5512,11 +5518,11 @@ Vec3f again = projection.inverse().unproject_gl(window, viewport);
 assert(again.distance(point) < 1e-3f);
 ```
 
-[lib/std/math.cove:3088](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3088)
+[lib/std/math.cove:3091](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3091)
 
 ## <a id="impl-Mat4f"></a>`impl Mat4f`
 
-[lib/std/math.cove:3096](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3096)
+[lib/std/math.cove:3099](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3099)
 
 ### <a id="Mat4f.affine_all"></a>`Mat4f::affine_all`
 
@@ -5557,7 +5563,7 @@ Vec4f top = models[1] * (Vec4f){ 0, 1, 0, 1 };
 assert(top.x == 4 && top.y == 3);
 ```
 
-[lib/std/math.cove:3128](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3128)
+[lib/std/math.cove:3131](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3131)
 
 ### <a id="Mat4f.transform_points"></a>`Mat4f::transform_points`
 
@@ -5594,7 +5600,7 @@ assert(placed[0].x == 10);    // the translation counts, as each is a point
 assert(placed[1].x == 12 && placed[2].y == 2);
 ```
 
-[lib/std/math.cove:3164](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3164)
+[lib/std/math.cove:3167](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3167)
 
 ### <a id="Mat4f.transform_all"></a>`Mat4f::transform_all`
 
@@ -5631,7 +5637,7 @@ assert(clip[0].w == 2);
 assert(clip[1].w == -3);    // below 0: behind the camera
 ```
 
-[lib/std/math.cove:3197](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3197)
+[lib/std/math.cove:3200](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3200)
 
 ### <a id="Mat4f.transform_matrices"></a>`Mat4f::transform_matrices`
 
@@ -5669,11 +5675,11 @@ Vec4f clip = models[1] * (Vec4f){ 0, 0, 0, 1 };
 assert(clip.w > 6 - 1e-5f && clip.w < 6 + 1e-5f);    // 6 units in front of the camera
 ```
 
-[lib/std/math.cove:3230](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3230)
+[lib/std/math.cove:3233](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3233)
 
 ## <a id="impl-Mat4d"></a>`impl Mat4d`
 
-[lib/std/math.cove:3238](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3238)
+[lib/std/math.cove:3241](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3241)
 
 ### <a id="Mat4d.inverse_rigid"></a>`Mat4d::inverse_rigid`
 
@@ -5705,7 +5711,7 @@ Vec4d back = pose.inverse_rigid() * (pose * antenna);
 assert(back.distance(antenna) < 1e-6);    // within a micrometre
 ```
 
-[lib/std/math.cove:3305](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3305)
+[lib/std/math.cove:3308](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3308)
 
 ### <a id="Mat4d.affine_all"></a>`Mat4d::affine_all`
 
@@ -5745,7 +5751,7 @@ Vec4d corner = models[0] * (Vec4d){ 0.5, 0, 0, 1 };
 assert(corner.x == 16777217.5);    // which a float would round
 ```
 
-[lib/std/math.cove:3343](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3343)
+[lib/std/math.cove:3346](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3346)
 
 ### <a id="Mat4d.transform_points"></a>`Mat4d::transform_points`
 
@@ -5782,7 +5788,7 @@ assert(near[0].x == 1 && near[0].z == 2);
 assert(near[1].x == 0 && near[1].y == 1);
 ```
 
-[lib/std/math.cove:3379](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3379)
+[lib/std/math.cove:3382](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3382)
 
 ### <a id="Mat4d.transform_all"></a>`Mat4d::transform_all`
 
@@ -5818,7 +5824,7 @@ assert(ray[0].y == 102);
 assert(ray[1].y == 0 && ray[1].z == -1);    // transform_points would have moved the direction too
 ```
 
-[lib/std/math.cove:3411](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3411)
+[lib/std/math.cove:3414](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3414)
 
 ### <a id="Mat4d.transform_matrices"></a>`Mat4d::transform_matrices`
 
@@ -5856,7 +5862,7 @@ assert(in_world[0][3].x == 51);    // column 3 is where the origin goes
 assert(in_world[1][3].x == 50 && in_world[1][3].z == 2);
 ```
 
-[lib/std/math.cove:3444](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3444)
+[lib/std/math.cove:3447](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3447)
 
 ## <a id="Quat"></a>`Quat`
 
@@ -5895,7 +5901,7 @@ Fields:
 
 Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl Quatd`](#impl-Quatd), [`impl<T: ops::Float> ops::Mul for Quat<T>`](#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd).
 
-[lib/std/math.cove:3476](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3476)
+[lib/std/math.cove:3479](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3479)
 
 ### <a id="Quat.v"></a>`Quat.v`
 
@@ -5905,7 +5911,7 @@ T<4> v
 
 (x, y, z, w); public, so a quaternion uploads or swizzles as its vector
 
-[lib/std/math.cove:3477](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3477)
+[lib/std/math.cove:3480](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3480)
 
 ## <a id="Quatf"></a>`Quatf`
 
@@ -5917,7 +5923,7 @@ the quaternion of floats, in one Vec4f
 
 Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf).
 
-[lib/std/math.cove:3480](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3480)
+[lib/std/math.cove:3483](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3483)
 
 ## <a id="Quatd"></a>`Quatd`
 
@@ -5929,11 +5935,11 @@ the quaternion of doubles, in one Vec4d
 
 Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatd`](#impl-Quatd), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd).
 
-[lib/std/math.cove:3481](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3481)
+[lib/std/math.cove:3484](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3484)
 
 ## <a id="impl-T-ops.Float-Quat-T"></a>`impl<T: ops::Float> Quat<T>`
 
-[lib/std/math.cove:3483](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3483)
+[lib/std/math.cove:3486](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3486)
 
 ### <a id="Quat.identity"></a>`Quat::identity`
 
@@ -5969,7 +5975,7 @@ int main() {
 }
 ```
 
-[lib/std/math.cove:3511](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3511)
+[lib/std/math.cove:3514](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3514)
 
 ### <a id="Quat.from_axis_angle"></a>`Quat::from_axis_angle`
 
@@ -6005,7 +6011,7 @@ Vec3f x = third.rotate((Vec3f){ 1, 0, 0 });
 assert(x.distance((Vec3f){ 0, 1, 0 }) < 1e-5f);    // a third of a turn takes the x axis to the y axis
 ```
 
-[lib/std/math.cove:3541](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3541)
+[lib/std/math.cove:3544](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3544)
 
 ### <a id="Quat.rotate"></a>`Quat::rotate`
 
@@ -6041,7 +6047,7 @@ Vec3f muzzle = ship + heading.rotate((Vec3f){ 0, 0, -2 });    // 2 units before 
 assert(muzzle.distance((Vec3f){ 98, 0, 0 }) < 1e-4f);
 ```
 
-[lib/std/math.cove:3574](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3574)
+[lib/std/math.cove:3577](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3577)
 
 ### <a id="Quat.conjugate"></a>`Quat::conjugate`
 
@@ -6078,7 +6084,7 @@ int main() {
 }
 ```
 
-[lib/std/math.cove:3615](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3615)
+[lib/std/math.cove:3618](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3618)
 
 ### <a id="Quat.inverse"></a>`Quat::inverse`
 
@@ -6107,7 +6113,7 @@ Quatf nothing = q * q.inverse();
 assert(nothing.v.distance(Quatf::identity().v) < 1e-5f);
 ```
 
-[lib/std/math.cove:3641](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3641)
+[lib/std/math.cove:3644](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3644)
 
 ### <a id="Quat.normalize"></a>`Quat::normalize`
 
@@ -6140,7 +6146,7 @@ for (int frame = 0; frame < 1000; frame++) {
 assert(spin.v.length() > 1 - 1e-6f && spin.v.length() < 1 + 1e-6f);
 ```
 
-[lib/std/math.cove:3669](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3669)
+[lib/std/math.cove:3672](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3672)
 
 ### <a id="Quat.dot"></a>`Quat::dot`
 
@@ -6175,7 +6181,7 @@ float angle = 2 * acosf(fabsf(turret.dot(aim)));    // fabsf, as q and -q are th
 assert(fabsf(angle - (float)(M_PI / 3)) < 1e-5f);    // 60 degrees left to turn
 ```
 
-[lib/std/math.cove:3698](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3698)
+[lib/std/math.cove:3701](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3701)
 
 ### <a id="Quat.nlerp"></a>`Quat::nlerp`
 
@@ -6212,7 +6218,7 @@ Quatf halfway = from.nlerp(to, 0.5f);    // of two poses a frame apart, where th
 assert(halfway.v.distance(Quatf::from_axis_angle(up, 0.05f).v) < 1e-6f);
 ```
 
-[lib/std/math.cove:3729](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3729)
+[lib/std/math.cove:3732](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3732)
 
 ### <a id="Quat.slerp"></a>`Quat::slerp`
 
@@ -6251,7 +6257,7 @@ Quatf quarter = from.slerp(to, 0.25f);    // a camera that turns at a constant r
 assert(quarter.v.distance(Quatf::from_axis_angle(up, 0.5f).v) < 1e-5f);    // a quarter of the angle too
 ```
 
-[lib/std/math.cove:3768](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3768)
+[lib/std/math.cove:3771](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3771)
 
 ### <a id="Quat.slerp_fast"></a>`Quat::slerp_fast`
 
@@ -6293,7 +6299,7 @@ assert(knee.v.distance(exact.v) < 1e-4f);
 
 See: David Eberly, "A Fast and Accurate Estimate for SLERP".
 
-[lib/std/math.cove:3838](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3838)
+[lib/std/math.cove:3841](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3841)
 
 ### <a id="Quat.to_mat3"></a>`Quat::to_mat3`
 
@@ -6324,7 +6330,7 @@ assert(right.x == -1 && right.y == 0 && right.z == 0);
 assert(m[2].z == 1);
 ```
 
-[lib/std/math.cove:3884](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3884)
+[lib/std/math.cove:3887](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3887)
 
 ### <a id="Quat.to_mat4"></a>`Quat::to_mat4`
 
@@ -6354,11 +6360,11 @@ Vec4f nose = model * (Vec4f){ 0, 0, -1, 1 };
 assert(nose.y == 3 && nose.z == 1);
 ```
 
-[lib/std/math.cove:3911](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3911)
+[lib/std/math.cove:3914](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3914)
 
 ## <a id="impl-Quatf"></a>`impl Quatf`
 
-[lib/std/math.cove:3932](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3932)
+[lib/std/math.cove:3935](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3935)
 
 ### <a id="Quatf.conjugate"></a>`Quatf::conjugate`
 
@@ -6389,7 +6395,7 @@ Vec3f upright = tilt.conjugate().rotate(tilted);    // turns back
 assert(upright.distance(point) < 1e-5f);
 ```
 
-[lib/std/math.cove:3955](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3955)
+[lib/std/math.cove:3958](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3958)
 
 ### <a id="Quatf.rotate_all"></a>`Quatf::rotate_all`
 
@@ -6424,11 +6430,11 @@ assert(rim[0].distance((Vec3f){ 0, -1, 0 }) < 1e-6f);    // the valve is at the 
 assert(rim[3].distance((Vec3f){ 0, 0, 1 }) < 1e-6f);
 ```
 
-[lib/std/math.cove:3987](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3987)
+[lib/std/math.cove:3990](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3990)
 
 ## <a id="impl-Quatd"></a>`impl Quatd`
 
-[lib/std/math.cove:3992](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3992)
+[lib/std/math.cove:3995](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3995)
 
 ### <a id="Quatd.conjugate"></a>`Quatd::conjugate`
 
@@ -6459,7 +6465,7 @@ Quatd turned = after * before.conjugate();    // the rotation from one reading o
 assert(turned.v.distance(Quatd::from_axis_angle(axis, 0.25).v) < 1e-12);
 ```
 
-[lib/std/math.cove:4015](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4015)
+[lib/std/math.cove:4018](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4018)
 
 ### <a id="Quatd.slerp"></a>`Quatd::slerp`
 
@@ -6498,7 +6504,7 @@ Quatd logged = dusk.slerp(dawn, 0.1);    // and wanted at a time between them
 assert(logged.v.distance(Quatd::from_axis_angle(axis, 0.3).v) < 1e-12);
 ```
 
-[lib/std/math.cove:4050](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4050)
+[lib/std/math.cove:4053](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4053)
 
 ### <a id="Quatd.slerp_fast"></a>`Quatd::slerp_fast`
 
@@ -6534,7 +6540,7 @@ double error = from.slerp_fast(to, 0.25).v.distance(from.slerp(to, 0.25).v);
 assert(error < 1e-4);    // the polynomial's error, in double as in float
 ```
 
-[lib/std/math.cove:4100](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4100)
+[lib/std/math.cove:4103](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4103)
 
 ### <a id="Quatd.rotate_all"></a>`Quatd::rotate_all`
 
@@ -6571,11 +6577,11 @@ assert(seen[0].x < 1);     // by 5e-13, which a float cannot hold beside 1
 assert(seen[1].z == 1);    // the pole star stays
 ```
 
-[lib/std/math.cove:4152](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4152)
+[lib/std/math.cove:4155](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4155)
 
 ## <a id="impl-T-ops.Float-ops.Mul-for-Quat-T"></a>`impl<T: ops::Float> ops::Mul for Quat<T>`
 
-[lib/std/math.cove:4157](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4157)
+[lib/std/math.cove:4160](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4160)
 
 ### <a id="Quat.Mul.mul"></a>`Quat::Mul::mul`
 
@@ -6641,11 +6647,11 @@ int main() {
 }
 ```
 
-[lib/std/math.cove:4164](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4164)
+[lib/std/math.cove:4167](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4167)
 
 ## <a id="impl-ops.Mul-for-Quatf"></a>`impl ops::Mul for Quatf`
 
-[lib/std/math.cove:4176](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4176)
+[lib/std/math.cove:4179](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4179)
 
 ### <a id="Quatf.Mul.mul"></a>`Quatf::Mul::mul`
 
@@ -6711,11 +6717,11 @@ int main() {
 }
 ```
 
-[lib/std/math.cove:4183](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4183)
+[lib/std/math.cove:4186](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4186)
 
 ## <a id="impl-ops.Mul-for-Quatd"></a>`impl ops::Mul for Quatd`
 
-[lib/std/math.cove:4195](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4195)
+[lib/std/math.cove:4198](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4198)
 
 ### <a id="Quatd.Mul.mul"></a>`Quatd::Mul::mul`
 
@@ -6781,4 +6787,4 @@ int main() {
 }
 ```
 
-[lib/std/math.cove:4202](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4202)
+[lib/std/math.cove:4205](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4205)

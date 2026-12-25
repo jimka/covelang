@@ -771,7 +771,7 @@ for (struct hostent *host = netdb::gethostent(); host != nullptr; host = netdb::
     assert(host.h_length == (host.h_addrtype == AF_INET ? 4 : 16));
     io::printf("%s", host.h_name);
 
-    for (int i = 0; host.h_aliases[i] != nullptr; i++) {
+    for (size_t i = 0; host.h_aliases[i] != nullptr; i++) {
         io::printf(" or %s", host.h_aliases[i]);
     }
 
@@ -3522,7 +3522,7 @@ struct gaicb *list[] = { &primary, &backup };
 int failed = netdb::getaddrinfo_a(GAI_WAIT, list, 2, nullptr);    // both at once, not one after the other
 assert(failed == 0);
 
-for (int i = 0; i < 2; i++) {
+for (size_t i = 0; i < 2; i++) {
     assert(netdb::gai_error(list[i]) == 0);
     netdb::freeaddrinfo(list[i].ar_result);
 }

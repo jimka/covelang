@@ -74,6 +74,7 @@ trait Task {
      *
      * Example:
      * ```cove
+     * import std::types { size_t };
      * import std::libc::assert;
      * import std::thread;
      *
@@ -84,7 +85,7 @@ trait Task {
      *
      * impl thread::Task for Average {
      *     void run() {
-     *         for (int i = 0; i < 4; i++) {
+     *         for (size_t i = 0; i < 4; i++) {
      *             self.mean += self.readings[i] / 4;
      *         }
      *     }
@@ -114,18 +115,19 @@ trait Task {
  *
  * Example:
  * ```cove
+ * import std::types { size_t };
  * import std::libc::assert;
  * import std::thread;
  *
  * struct Sum {
  *     const int *from;
- *     int count;
+ *     size_t count;
  *     long total;
  * }
  *
  * impl thread::Task for Sum {
  *     void run() {
- *         for (int i = 0; i < self.count; i++) {
+ *         for (size_t i = 0; i < self.count; i++) {
  *             self.total += self.from[i];
  *         }
  *     }
@@ -136,13 +138,13 @@ trait Task {
  *     Sum halves[] = { { prices, 3, 0 }, { prices + 3, 3, 0 } };
  *     thread::Thread threads[2] = {};
  *
- *     for (int i = 0; i < 2; i++) {
+ *     for (size_t i = 0; i < 2; i++) {
  *         thread::Error e = {};
  *         threads[i], e = thread::spawn(&halves[i]);
  *         assert(!e.failed());
  *     }
  *
- *     for (int i = 0; i < 2; i++) {
+ *     for (size_t i = 0; i < 2; i++) {
  *         threads[i].join();
  *     }
  *
@@ -647,13 +649,14 @@ impl Mutex {
      *
      * Example:
      * ```cove
+     * import std::types { size_t };
      * import std::libc::assert;
      * import std::thread;
      *
      * struct Jobs {
      *     thread::Mutex lock;
      *     int waiting[8];
-     *     int count;
+     *     size_t count;
      * }
      *
      * int main() {

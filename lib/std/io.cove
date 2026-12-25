@@ -819,7 +819,7 @@ impl Fd {
      *
      * io::Fd both[] = { io::Fd::from_raw(ends[0]), io::Fd::from_raw(ends[1]) };
      *
-     * for (int i = 0; i < 2; i++) {
+     * for (size_t i = 0; i < 2; i++) {
      *     io::Error e = both[i].close();
      *     both[i] = (io::Fd){};    // its number may now be another file's
      *     assert(!e.failed());

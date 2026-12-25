@@ -159,7 +159,7 @@ Str needle = ".json";
 size_t i1, size_t i2 = portable::rare_pair(needle.data, needle.len);    // once for all the lines
 int matches = 0;
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     size_t at = portable::find_pair(lines[i].data, lines[i].len, needle.data, needle.len, i1, i2);
     matches += at != SIZE_MAX ? 1 : 0;
 }

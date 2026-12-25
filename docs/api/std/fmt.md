@@ -307,7 +307,7 @@ double prices[] = { 9.95, 12, 0.5 };
 String row = {};    // a line of a CSV file
 defer row.free();
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     fmt::Error e = i > 0 ? row.append(",") : (fmt::Error){};
     fmt::Error e2 = fmt::append_double(&row, prices[i]);
     assert(!e.failed() && !e2.failed());
@@ -388,7 +388,7 @@ int moves[] = { 3, -1, 4 };
 Builder list = {};
 defer list.free();
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     list.append(i > 0 ? " " : "");
     list.append_int(moves[i]);    // no result to test at each step
 }
@@ -505,7 +505,7 @@ Builder line = {};
 defer line.free();
 line.append("v");
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     line.append(" ");
     line.append_float(corner[i]);
 }

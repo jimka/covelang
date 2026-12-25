@@ -368,7 +368,7 @@ struct Row {
 int main() {
     const Row rows[] = { { 1900, false }, { 2000, true }, { 2023, false }, { 2024, true } };
 
-    for (int i = 0; i < 4; i++) {
+    for (size_t i = 0; i < 4; i++) {
         int y = rows[i].year;
         bool leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
 

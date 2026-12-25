@@ -945,7 +945,7 @@ const char *path[] = { "usr", "share", "doc" };
 FILE *out = tmpfile();
 assert(out != nullptr);
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     fputs("/", out);    // no newline comes between the parts
     fputs(path[i], out);
 }
@@ -1237,7 +1237,7 @@ assert(out != nullptr);
 
 flockfile(out);    // one lock for the whole picture, not one for each byte
 
-for (int i = 0; i < 16; i++) {
+for (size_t i = 0; i < 16; i++) {
     putc_unlocked(pixels[i / 4][i % 4] > 0 ? '#' : ' ', out);
 }
 

@@ -394,7 +394,7 @@ static constexpr double C6 = -1.13596475577881948265e-11;         // k_cos.c's C
     Vec4d sine = {};
     Vec4d cosine = {};
 
-    for (int i = 0; i < 4; i++) {
+    for (size_t i = 0; i < 4; i++) {
         sine[i] = sin(angles[i]);
         cosine[i] = cos(angles[i]);
     }
@@ -805,13 +805,14 @@ trait Vector<T: ops::Float> {
      *
      * Example:
      * ```cove
+     * import std::types { size_t };
      * import std::libc::assert;
      * import std::math { Vec2f };
      *
      * Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
      * Vec2f low = corners[0];
      *
-     * for (int i = 1; i < 3; i++) {
+     * for (size_t i = 1; i < 3; i++) {
      *     low = low.min(corners[i]);
      * }
      *
@@ -1501,7 +1502,7 @@ impl<T: ops::Float> Vector<T> for T<4> {
         Self s = *self;
         Self c = *self;
 
-        for (int i = 0; i < 4; i++) {
+        for (size_t i = 0; i < 4; i++) {
             s[i] = (T)sin((double)s[i]);
             c[i] = (T)cos((double)c[i]);
         }
@@ -1745,16 +1746,17 @@ impl Vec3f {
      *
      * Example:
      * ```cove
+     * import std::types { size_t };
      * import std::libc::assert;
      * import std::math { Vec3f };
      *
      * const Vec3f to_enemy[] = { { 2, 3, 6 }, { 1, 2, 2 }, { 4, 4, 7 } };
      * float distances[3];
-     * int nearest = 0;
+     * size_t nearest = 0;
      *
      * Vec3f::length_all(to_enemy, distances);
      *
-     * for (int i = 1; i < 3; i++) {
+     * for (size_t i = 1; i < 3; i++) {
      *     nearest = distances[i] < distances[nearest] ? i : nearest;
      * }
      *
@@ -2141,9 +2143,9 @@ impl<T: ops::Float> T<2,2> {
  */
 inline Quat<T> _quat_of_rotation<T: ops::Float>(T<3> c0, T<3> c1, T<3> c2) {
     T<4> squares = { c0.x - c1.y - c2.z, c1.y - c0.x - c2.z, c2.z - c0.x - c1.y, c0.x + c1.y + c2.z };
-    int biggest = 3;
+    size_t biggest = 3;
 
-    for (int i = 0; i < 3; i++) {
+    for (size_t i = 0; i < 3; i++) {
         if (squares[i] > squares[biggest]) {
             biggest = i;
         }
@@ -2253,8 +2255,8 @@ impl<T: ops::Float> T<3,3> {
      * ```
      */
     inline void store_packed(T packed[3][3]) const {
-        for (int c = 0; c < 3; c++) {
-            for (int r = 0; r < 3; r++) {
+        for (size_t c = 0; c < 3; c++) {
+            for (size_t r = 0; r < 3; r++) {
                 packed[c][r] = (*self)[c][r];
             }
         }
@@ -2420,6 +2422,7 @@ impl<T: ops::Float> T<4,4> {
      *
      * Example:
      * ```cove
+     * import std::types { size_t };
      * import std::libc::assert;
      * import std::math { Mat4f, Vec3f, Vec4f };
      *
@@ -2427,7 +2430,7 @@ impl<T: ops::Float> T<4,4> {
      * const Vec3f joints[] = { { 0, 1, 0 }, { 2, 0, 0 }, { 1, 0, 0 } };
      * Mat4f world = Mat4f::identity();
      *
-     * for (int i = 0; i < 3; i++) {
+     * for (size_t i = 0; i < 3; i++) {
      *     world = world * Mat4f::translation(joints[i]);
      * }
      *
@@ -3850,7 +3853,7 @@ impl<T: ops::Float> Quat<T> {
         T<2> squares = weights * weights;
         T<2> c = { 1, 1 };
 
-        for (int i = 7; i >= 0; i--) {
+        for (size_t i = 8; i-- > 0;) {
             c = 1 + ((T)EBERLY_U_F[i] * squares - (T)EBERLY_V_F[i]) * (x - 1) * c;
         }
 
@@ -4112,7 +4115,7 @@ impl Quatd {
         Vec2d squares = weights * weights;
         Vec2d c = { 1, 1 };
 
-        for (int i = 7; i >= 0; i--) {
+        for (size_t i = 8; i-- > 0;) {
             c = 1 + (EBERLY_U_D[i] * squares - EBERLY_V_D[i]) * (x - 1) * c;
         }
 

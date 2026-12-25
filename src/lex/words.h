@@ -380,12 +380,13 @@ assert(lanes.w == 3.5f);
      "Each clause may be left out; a missing condition is true.\n"
      "See: C23 6.8.6.4, the for statement.",
      R"cove(
+import std::types { size_t };
 import std::libc::assert;
 
 int scores[] = { 90, 75, 60 };
 int total = 0;
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     total += scores[i];
 }
 
@@ -398,10 +399,11 @@ assert(total == 225);
      "See: [spec 7.12](https://covelang.org/spec/7-12-deferred-statements/); C23 6.8.7.2, the goto statement.",
      R"cove(
 import std::libc::assert;
+import std::types { size_t };
 
 int grid[2][3] = { { 4, 7, 1 }, { 9, 0, 5 } };
-int row = 0;
-int col = 0;
+size_t row = 0;
+size_t col = 0;
 
 for (row = 0; row < 2; row++) {
     for (col = 0; col < 3; col++) {
@@ -2162,12 +2164,13 @@ assert(reversed.x == 40 && reversed.w == 10);
      "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
      "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-unpredictable).",
      R"cove(
+import std::types { size_t };
 import std::libc::assert;
 
 int values[] = { 7, 1, 9, 4, 8, 2 };
 int below = 0;
 
-for (int i = 0; i < 6; i++) {
+for (size_t i = 0; i < 6; i++) {
     if (__builtin_unpredictable(values[i] < 5)) {    // as often true as false
         below++;
     }
