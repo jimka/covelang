@@ -42,8 +42,13 @@ struct Handle<T, I: Index = uint32_t>
 ```
 
 A link to an item in a `Pool<T, I>`, of `I`'s size, 4 bytes by default: its slot's index plus one, so a
-zero-initialized handle is the null handle. `T` is never stored; it makes handles to different types different
-types. Its field is private.
+zero-initialized handle is the null handle. Its field is private.
+
+Type parameters:
+
+- `T`: the item linked to. The handle holds no `T`; it only keeps handles to different types apart.
+- `I`: the integer that the handle holds, which limits the slots of its pool: `UINT32_MAX` with `uint32_t`, its
+default, more with `uint64_t`.
 
 Example:
 
@@ -73,11 +78,11 @@ int main() {
 
 Impls: [`impl<T, I: Index> Handle<T, I>`](#impl-T-I-Index-Handle-T-I), [`impl<T, I: Index> ops::Eq for Handle<T, I>`](#impl-T-I-Index-ops.Eq-for-Handle-T-I).
 
-[lib/std/pool.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L69)
+[lib/std/pool.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L73)
 
 ## <a id="impl-T-I-Index-Handle-T-I"></a>`impl<T, I: Index> Handle<T, I>`
 
-[lib/std/pool.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L73)
+[lib/std/pool.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L77)
 
 ### <a id="Handle.is_null"></a>`Handle::is_null`
 
@@ -113,7 +118,7 @@ assert(!e.failed());
 assert(!best.is_null());
 ```
 
-[lib/std/pool.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L101)
+[lib/std/pool.cove:105](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L105)
 
 ### <a id="Handle.index"></a>`Handle::index`
 
@@ -149,11 +154,11 @@ visited[rome.index()] = true;
 assert(visited[1] && !visited[oslo.index()]);
 ```
 
-[lib/std/pool.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L132)
+[lib/std/pool.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L136)
 
 ## <a id="impl-T-I-Index-ops.Eq-for-Handle-T-I"></a>`impl<T, I: Index> ops::Eq for Handle<T, I>`
 
-[lib/std/pool.cove:140](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L140)
+[lib/std/pool.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L144)
 
 ### <a id="Handle.Eq.equals"></a>`Handle::Eq::equals`
 
@@ -199,7 +204,7 @@ assert(typed.equals(&stored));    // the bytes are compared, not the addresses
 assert(typed == stored);          // calls equals
 ```
 
-[lib/std/pool.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L147)
+[lib/std/pool.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L151)
 
 ## <a id="Pool"></a>`Pool`
 
@@ -210,6 +215,12 @@ struct Pool<T, I: Index = uint32_t>
 A grow-only array of slots with a free list. A zero-initialized `Pool` is empty and allocates from [`mem::heap`](mem.md#heap). A
 `Pool` has one owner, since a copy shares its block, while handles copy freely. It holds the slots, a free list, a
 count and an allocator, 40 bytes on 64-bit targets, 48 with `I` `uint64_t`; its fields are private.
+
+Type parameters:
+
+- `T`: an item, stored by value. [`add`](#Pool.add) may move the items to new addresses, while their handles stay valid.
+- `I`: the integer that a handle holds, which limits the slots: `UINT32_MAX` with `uint32_t`, its default, more with
+`uint64_t`.
 
 Example:
 
@@ -232,11 +243,11 @@ assert(prices.len() == 1 && *prices.at(cake) == 4.5);
 
 Impls: [`impl<T, I: Index> Pool<T, I>`](#impl-T-I-Index-Pool-T-I).
 
-[lib/std/pool.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L183)
+[lib/std/pool.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L198)
 
 ## <a id="impl-T-I-Index-Pool-T-I"></a>`impl<T, I: Index> Pool<T, I>`
 
-[lib/std/pool.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L189)
+[lib/std/pool.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L204)
 
 ### <a id="Pool.make"></a>`Pool::make`
 
@@ -278,7 +289,7 @@ assert(!e2.failed());
 assert(*scores.at(ada) == 90);
 ```
 
-[lib/std/pool.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L222)
+[lib/std/pool.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L237)
 
 ### <a id="Pool.len"></a>`Pool::len`
 
@@ -315,7 +326,7 @@ tasks.remove(first);
 assert(tasks.len() == 1);    // the items in use, not the slots
 ```
 
-[lib/std/pool.cove:254](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L254)
+[lib/std/pool.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L269)
 
 ### <a id="Pool.at"></a>`Pool::at`
 
@@ -358,7 +369,7 @@ for (int i = 0; i < 100; i++) {
 assert(*scores.at(ada) == 90);
 ```
 
-[lib/std/pool.cove:291](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L291)
+[lib/std/pool.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L306)
 
 ### <a id="Pool.at_mut"></a>`Pool::at_mut`
 
@@ -396,7 +407,7 @@ assert(!e.failed());
 assert(*scores.at(ada) == 95);
 ```
 
-[lib/std/pool.cove:323](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L323)
+[lib/std/pool.cove:338](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L338)
 
 ### <a id="Pool.add"></a>`Pool::add`
 
@@ -436,7 +447,7 @@ assert(!e.failed());
 assert(*scores.at(ada) == 90);
 ```
 
-[lib/std/pool.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L357)
+[lib/std/pool.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L372)
 
 ### <a id="Pool.remove"></a>`Pool::remove`
 
@@ -472,7 +483,7 @@ assert(!e2.failed());
 assert(bob == ada && *scores.at(ada) == 70);    // so the stale handle names Bob's score
 ```
 
-[lib/std/pool.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L413)
+[lib/std/pool.cove:428](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L428)
 
 ### <a id="Pool.free"></a>`Pool::free`
 
@@ -504,4 +515,4 @@ assert(!e.failed());
 scores.free();
 ```
 
-[lib/std/pool.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L443)
+[lib/std/pool.cove:458](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L458)

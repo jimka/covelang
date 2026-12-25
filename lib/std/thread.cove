@@ -157,6 +157,9 @@ struct Thread {
 /**
  * The function a new thread starts in, one copy per task type: it calls the task's `run`.
  *
+ * Type parameters:
+ * - `T`: the task that the argument points to, whose `run` the thread calls.
+ *
  * Parameters:
  * - `task`: the `T *` that `spawn` was given.
  *
@@ -176,6 +179,9 @@ void *_run_task<T: Task>(void *task) {
 
 /**
  * Starts a thread that calls `task.run()`. Whatever this thread wrote before the call, the new thread sees.
+ *
+ * Type parameters:
+ * - `T`: the task, usually a struct that holds the thread's input and its results. The thread calls its `run`.
  *
  * Parameters:
  * - `task`: the work; it must stay valid, and unwritten by other threads, until `join` returns, or for a detached
@@ -1173,6 +1179,9 @@ inline Order _release_part(Order order) {
 /**
  * Reads an atomic object.
  *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
+ *
  * Parameters:
  * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
  * - `order`: its acquire part: `RELEASE` reads as `RELAXED`, `ACQ_REL` as `ACQUIRE`.
@@ -1221,6 +1230,9 @@ inline T load<T>(const atomic T *object, Order order) {
 /**
  * Writes an atomic object.
  *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
+ *
  * Parameters:
  * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
  * - `value`: the value to write.
@@ -1266,6 +1278,9 @@ inline void store<T>(atomic T *object, T value, Order order) {
 /**
  * Writes an atomic object and returns the value it held, in one step.
  *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
+ *
  * Parameters:
  * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
  * - `value`: the value to write.
@@ -1296,6 +1311,10 @@ inline T exchange<T>(atomic T *object, T value, Order order) {
 
 /**
  * Writes `desired` to an atomic object if it holds `expected`, in one step.
+ *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
+ *   Its bytes are compared, not its value by `==`.
  *
  * Parameters:
  * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
@@ -1335,6 +1354,10 @@ inline (T, bool) compare_exchange<T>(atomic T *object, T expected, T desired, Or
 /**
  * Writes `desired` to an atomic object if it holds `expected`, as `compare_exchange` does, but it may fail while the
  * object holds `expected`, so it belongs in a loop. On some processors, such as AArch64 without LSE, it is cheaper.
+ *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
+ *   Its bytes are compared, not its value by `==`.
  *
  * Parameters:
  * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
@@ -1378,6 +1401,9 @@ inline (T, bool) compare_exchange_weak<T>(atomic T *object, T expected, T desire
 /**
  * Adds to an atomic object and returns the value it held, in one step.
  *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object: a lock-free integer or floating type, such as `int` or `float`.
+ *
  * Parameters:
  * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
  * - `operand`: the value to add; an integer type wraps, signed ones too, as C's atomics define, and a floating type
@@ -1408,6 +1434,9 @@ inline T fetch_add<T: ops::Add>(atomic T *object, T operand, Order order) {
 
 /**
  * Subtracts from an atomic object and returns the value it held, in one step.
+ *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object: a lock-free integer or floating type, such as `int` or `float`.
  *
  * Parameters:
  * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
@@ -1446,6 +1475,9 @@ inline T fetch_sub<T: ops::Sub>(atomic T *object, T operand, Order order) {
 
 /**
  * ANDs an integer into an atomic object and returns the value it held, in one step.
+ *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object: a lock-free integer type, such as `unsigned`.
  *
  * Parameters:
  * - `object`: an `atomic` object of an integer type, lock-free; another type needs libatomic, which Cove does not
@@ -1486,6 +1518,9 @@ inline T fetch_and<T>(atomic T *object, T operand, Order order) {
 /**
  * ORs an integer into an atomic object and returns the value it held, in one step.
  *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object: a lock-free integer type, such as `unsigned`.
+ *
  * Parameters:
  * - `object`: an `atomic` object of an integer type, lock-free; another type needs libatomic, which Cove does not
  *   link.
@@ -1519,6 +1554,9 @@ inline T fetch_or<T>(atomic T *object, T operand, Order order) {
 
 /**
  * XORs an integer into an atomic object and returns the value it held, in one step.
+ *
+ * Type parameters:
+ * - `T`: the value in the `atomic` object: a lock-free integer type, such as `unsigned`.
  *
  * Parameters:
  * - `object`: an `atomic` object of an integer type, lock-free; another type needs libatomic, which Cove does not

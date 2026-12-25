@@ -34,6 +34,9 @@ export { Vec4f, Vec4d, Mat4f, Mat4d };
 /**
  * The product of two 2×2 blocks.
  *
+ * Type parameters:
+ * - `T`: an element of the blocks, `float` or `double`.
+ *
  * Parameters:
  * - `a`: the left block.
  * - `b`: the right block.
@@ -52,6 +55,9 @@ inline T<4> _mul2<T: ops::Float>(T<4> a, T<4> b) {
 
 /**
  * The adjugate of one 2×2 block times another.
+ *
+ * Type parameters:
+ * - `T`: an element of the blocks, `float` or `double`.
  *
  * Parameters:
  * - `a`: the block whose adjugate is taken.
@@ -72,6 +78,9 @@ inline T<4> _adj_mul2<T: ops::Float>(T<4> a, T<4> b) {
 /**
  * One 2×2 block times the adjugate of another.
  *
+ * Type parameters:
+ * - `T`: an element of the blocks, `float` or `double`.
+ *
  * Parameters:
  * - `a`: the left block.
  * - `b`: the block whose adjugate is taken.
@@ -91,6 +100,9 @@ inline T<4> _mul_adj2<T: ops::Float>(T<4> a, T<4> b) {
 /**
  * The inverse of a 4×4 matrix of `float` or `double` elements, by its 2×2 blocks: exact for a well-conditioned
  * matrix, but less stable than LU decomposition with pivoting on a nearly singular one.
+ *
+ * Type parameters:
+ * - `T`: an element of the matrix, `float` or `double`.
  *
  * Parameters:
  * - `m`: the matrix; a singular one gives infinities or NaNs, and no trap.

@@ -38,8 +38,12 @@ export { size_t, uint32_t, Error };
 
 /**
  * A link to an item in a `Pool<T, I>`, of `I`'s size, 4 bytes by default: its slot's index plus one, so a
- * zero-initialized handle is the null handle. `T` is never stored; it makes handles to different types different
- * types. Its field is private.
+ * zero-initialized handle is the null handle. Its field is private.
+ *
+ * Type parameters:
+ * - `T`: the item linked to. The handle holds no `T`; it only keeps handles to different types apart.
+ * - `I`: the integer that the handle holds, which limits the slots of its pool: `UINT32_MAX` with `uint32_t`, its
+ *   default, more with `uint64_t`.
  *
  * Example:
  * ```cove
@@ -149,7 +153,13 @@ impl<T, I: Index> ops::Eq for Handle<T, I> {
     }
 }
 
-/** One slot of a pool, internal: the item, or, once removed, the link to the next free slot. */
+/**
+ * One slot of a pool, internal: the item, or, once removed, the link to the next free slot.
+ *
+ * Type parameters:
+ * - `T`: an item of the pool.
+ * - `I`: the integer that links to the next free slot, the pool's `I`.
+ */
 struct _Slot<T, I = uint32_t> {
     union {
         T _item;    // the item, while the slot is in use
@@ -161,6 +171,11 @@ struct _Slot<T, I = uint32_t> {
  * A grow-only array of slots with a free list. A zero-initialized `Pool` is empty and allocates from `mem::heap`. A
  * `Pool` has one owner, since a copy shares its block, while handles copy freely. It holds the slots, a free list, a
  * count and an allocator, 40 bytes on 64-bit targets, 48 with `I` `uint64_t`; its fields are private.
+ *
+ * Type parameters:
+ * - `T`: an item, stored by value. `add` may move the items to new addresses, while their handles stay valid.
+ * - `I`: the integer that a handle holds, which limits the slots: `UINT32_MAX` with `uint32_t`, its default, more with
+ *   `uint64_t`.
  *
  * Example:
  * ```cove

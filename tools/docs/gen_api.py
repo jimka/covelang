@@ -90,10 +90,6 @@ WORDING: dict[str, tuple[str, str, str]] = {
     "Parameters:": ("names", "the function takes", "the function takes none"),
     "Returns:": ("labels", "the signature returns", "the function returns nothing"),
 }
-# The modules whose `Type parameters:` sections are not written yet, where a missing one is no fault.
-TYPE_PARAMETERS_PENDING: frozenset[str] = frozenset([
-    "std::math", "std::math::simd::portable", "std::mem::arena", "std::pool", "std::random", "std::test", "std::thread",
-])
 # The declarations that no example can show, each as `<module>::<heading>`, and why.
 NO_EXAMPLE: dict[str, str] = {
     "std::posix::in::bindresvport6": "glibc declares it and defines no such function, so a call does not link",
@@ -1654,10 +1650,6 @@ class Reference:
                 faults += [f"{relative}:{at[0]}: {heading}: {fault}" for fault in found]
 
             faults += self.internal_faults(self.module_of[path]) if base_of(path) == path else []
-
-            if self.module_of[path] in TYPE_PARAMETERS_PENDING:
-                missing = (f"no {TYPE_PARAMETERS} section", "no doc comment")
-                faults = [f for f in faults if not (f.startswith(relative) and any(m in f for m in missing))]
 
         stale = [] if names else sorted(NO_EXAMPLE.keys() - places_met)
 

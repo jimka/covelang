@@ -262,6 +262,10 @@ T *make<T>()
 Allocates room for one `T`, aligned for it: `alloc_aligned(sizeof(T), alignof(T))`, with a copy per type in each
 module.
 
+Type parameters:
+
+- `T`: the value to make room for. Its size and alignment decide those of the allocation.
+
 Returns:
 
 - `T *`: the room for one `T`.
@@ -296,7 +300,7 @@ int main() {
 }
 ```
 
-[lib/std/mem/arena.cove:317](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L317)
+[lib/std/mem/arena.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L320)
 
 ### <a id="Arena.make_n"></a>`Arena::make_n`
 
@@ -306,6 +310,10 @@ T *make_n<T>(size_t n)
 
 Allocates room for uninitialized values of `T`, aligned for `T`. When they do not fit, `n * sizeof(T)` past
 `PTRDIFF_MAX` included, it prints the request and the room left, then aborts.
+
+Type parameters:
+
+- `T`: one value, whose size must not be 0. Its size and alignment decide those of the allocation.
 
 Parameters:
 
@@ -342,7 +350,7 @@ assert(rain[0] == 0 && rain[30] == 4.5);
 
 It has a copy per type in each module.
 
-[lib/std/mem/arena.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L357)
+[lib/std/mem/arena.cove:363](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L363)
 
 ### <a id="Arena.at"></a>`Arena::at`
 
@@ -351,6 +359,11 @@ const T *at<T, I: Index>(Ref<T, I> r) const
 ```
 
 The address a link leads to, read-only.
+
+Type parameters:
+
+- `T`: what the link leads to.
+- `I`: the integer that the link holds, which sets its size, such as `uint32_t` for 4 bytes or `uint64_t` for 8.
 
 Parameters:
 
@@ -393,7 +406,7 @@ int main() {
 
 It has a copy per type and width in each module.
 
-[lib/std/mem/arena.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L406)
+[lib/std/mem/arena.cove:416](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L416)
 
 ### <a id="Arena.at_mut"></a>`Arena::at_mut`
 
@@ -402,6 +415,11 @@ T *at_mut<T, I: Index>(Ref<T, I> r)
 ```
 
 The address a link leads to, writable.
+
+Type parameters:
+
+- `T`: what the link leads to.
+- `I`: the integer that the link holds, which sets its size, such as `uint32_t` for 4 bytes or `uint64_t` for 8.
 
 Parameters:
 
@@ -434,7 +452,7 @@ assert(*lives == 2);
 
 It has a copy per type and width in each module.
 
-[lib/std/mem/arena.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L443)
+[lib/std/mem/arena.cove:457](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L457)
 
 ### <a id="Arena.ref"></a>`Arena::ref`
 
@@ -442,8 +460,13 @@ It has a copy per type and width in each module.
 Ref<T, I> ref<T, I: Index = uint32_t>(const T *p) const
 ```
 
-A link to a `T` in this arena, where `T` is the pointer's target type. `I` is `uint32_t` unless written:
-`arena.ref<Item, uint64_t>(p)` makes the 64-bit link.
+A link to a `T` in this arena.
+
+Type parameters:
+
+- `T`: what the link leads to, the target type of the pointer given. The link counts in units of its alignment.
+- `I`: the integer that the link holds, which sets its size and reach: `uint32_t`, its default, for 4 bytes, or
+another, such as `uint64_t`, as in `arena.ref<Item, uint64_t>(p)`, for 8.
 
 Parameters:
 
@@ -480,7 +503,7 @@ assert(sizeof(last) == 4 && sizeof(far) == 8);
 
 It has a copy per type and width in each module.
 
-[lib/std/mem/arena.cove:485](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L485)
+[lib/std/mem/arena.cove:503](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L503)
 
 ### <a id="Arena.copy_str"></a>`Arena::copy_str`
 
@@ -518,7 +541,7 @@ line[5] = '?';
 assert(name == "Ada");    // a copy of its own
 ```
 
-[lib/std/mem/arena.cove:526](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L526)
+[lib/std/mem/arena.cove:544](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L544)
 
 ### <a id="Arena.grow_top"></a>`Arena::grow_top`
 
@@ -557,7 +580,7 @@ arena.grow_top(text, 7);    // gives back what is not needed
 assert(arena.mark() == text + 8);
 ```
 
-[lib/std/mem/arena.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L609)
+[lib/std/mem/arena.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L627)
 
 ### <a id="Arena.mark"></a>`Arena::mark`
 
@@ -594,7 +617,7 @@ assert(title == "Report");
 assert(arena.mark() == before);
 ```
 
-[lib/std/mem/arena.cove:643](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L643)
+[lib/std/mem/arena.cove:661](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L661)
 
 ### <a id="Arena.reset"></a>`Arena::reset`
 
@@ -630,7 +653,7 @@ int *second = arena.make<int>();
 assert(second == first);    // the memory goes to the next allocation
 ```
 
-[lib/std/mem/arena.cove:674](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L674)
+[lib/std/mem/arena.cove:692](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L692)
 
 ### <a id="Arena.allocator"></a>`Arena::allocator`
 
@@ -668,7 +691,7 @@ assert(e.failed());          // an Error, where the arena's own alloc aborts
 assert(*ids.at(0) == 7);
 ```
 
-[lib/std/mem/arena.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L710)
+[lib/std/mem/arena.cove:728](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L728)
 
 ## <a id="Builder"></a>`Builder`
 
@@ -679,6 +702,10 @@ struct Builder<T>
 A vector built at an arena's top: [`push`](#Builder.push) appends after one compare with the room found at [`start`](#Builder.start), and [`finish`](#Builder.finish)
 commits the elements to the arena. Nothing else may allocate from the arena between [`start`](#Builder.start) and [`finish`](#Builder.finish). Its fields
 are private. Its methods are generic, so each module that uses them holds a copy of each for each `T`.
+
+Type parameters:
+
+- `T`: an element, whose size must not be 0. [`push`](#Builder.push) copies it by plain assignment.
 
 Example:
 
@@ -711,11 +738,11 @@ assert(found.len == 10 && found[9] == 29);
 
 Impls: [`impl<T> Builder<T>`](#impl-T-Builder-T).
 
-[lib/std/mem/arena.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L838)
+[lib/std/mem/arena.cove:859](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L859)
 
 ## <a id="impl-T-Builder-T"></a>`impl<T> Builder<T>`
 
-[lib/std/mem/arena.cove:845](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L845)
+[lib/std/mem/arena.cove:866](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L866)
 
 ### <a id="Builder.start"></a>`Builder::start`
 
@@ -757,7 +784,7 @@ counts.finish();
 assert(word.data()[1] == 'i' && counts.data()[0] == 2);
 ```
 
-[lib/std/mem/arena.cove:878](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L878)
+[lib/std/mem/arena.cove:899](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L899)
 
 ### <a id="Builder.data"></a>`Builder::data`
 
@@ -796,7 +823,7 @@ path.finish();
 assert(strcmp(path.data(), "a_b") == 0);    // for C that takes a pointer
 ```
 
-[lib/std/mem/arena.cove:914](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L914)
+[lib/std/mem/arena.cove:935](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L935)
 
 ### <a id="Builder.data_mut"></a>`Builder::data_mut`
 
@@ -839,7 +866,7 @@ message.finish();
 assert(message.len() == 6 && message.data()[4] == 'h');
 ```
 
-[lib/std/mem/arena.cove:952](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L952)
+[lib/std/mem/arena.cove:973](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L973)
 
 ### <a id="Builder.as_slice"></a>`Builder::as_slice`
 
@@ -879,7 +906,7 @@ size_t at, bool found = all.search(25);
 assert(found && at == 1);
 ```
 
-[lib/std/mem/arena.cove:987](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L987)
+[lib/std/mem/arena.cove:1008](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1008)
 
 ### <a id="Builder.as_slice_mut"></a>`Builder::as_slice_mut`
 
@@ -916,7 +943,7 @@ times.finish();
 assert(times.data()[0] == 12 && times.data()[2] == 31);
 ```
 
-[lib/std/mem/arena.cove:1019](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1019)
+[lib/std/mem/arena.cove:1040](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1040)
 
 ### <a id="Builder.len"></a>`Builder::len`
 
@@ -954,7 +981,7 @@ assert(digits.len() == 4);
 assert(digits.data()[digits.len() - 1] == 2);
 ```
 
-[lib/std/mem/arena.cove:1052](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1052)
+[lib/std/mem/arena.cove:1073](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1073)
 
 ### <a id="Builder.push"></a>`Builder::push`
 
@@ -994,7 +1021,7 @@ evens.finish();
 assert(evens.len() == 500);
 ```
 
-[lib/std/mem/arena.cove:1087](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1087)
+[lib/std/mem/arena.cove:1108](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1108)
 
 ### <a id="Builder.finish"></a>`Builder::finish`
 
@@ -1030,7 +1057,7 @@ int *next = arena.make<int>();    // comes after them
 assert(ids.data()[1] == 8);
 ```
 
-[lib/std/mem/arena.cove:1125](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1125)
+[lib/std/mem/arena.cove:1146](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1146)
 
 ## <a id="Ref"></a>`Ref`
 
@@ -1043,6 +1070,12 @@ zero-initialized link is the null link. `arena.ref(p)` makes one and `arena.at(r
 follow it with the arena that made it, or with an arena holding a copy of that arena's bytes from its start. It
 copies freely. With the default `uint32_t` it reaches (2^32 - 1) × `alignof(T)` bytes from the start: just under
 4 GiB for `Ref<char>`, 16 GiB for 4-aligned targets, 32 GiB for 8-aligned ones. Its field is private.
+
+Type parameters:
+
+- `T`: what the link leads to. The link counts in units of its alignment.
+- `I`: the integer that the link holds, which sets its size and reach: `uint32_t`, its default, for 4 bytes and
+2^32 - 1 units, or another, such as `uint64_t` for 8 bytes and an arena of any size.
 
 Example:
 
@@ -1079,11 +1112,11 @@ int main() {
 
 Impls: [`impl<T, I: Index> Ref<T, I>`](#impl-T-I-Index-Ref-T-I), [`impl<T, I: Index> ops::Eq for Ref<T, I>`](#impl-T-I-Index-ops.Eq-for-Ref-T-I).
 
-[lib/std/mem/arena.cove:1169](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1169)
+[lib/std/mem/arena.cove:1195](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1195)
 
 ## <a id="impl-T-I-Index-Ref-T-I"></a>`impl<T, I: Index> Ref<T, I>`
 
-[lib/std/mem/arena.cove:1173](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1173)
+[lib/std/mem/arena.cove:1199](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1199)
 
 ### <a id="Ref.is_null"></a>`Ref::is_null`
 
@@ -1119,11 +1152,11 @@ best = arena.ref(score);
 assert(!best.is_null());    // so at may follow it
 ```
 
-[lib/std/mem/arena.cove:1201](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1201)
+[lib/std/mem/arena.cove:1227](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1227)
 
 ## <a id="impl-T-I-Index-ops.Eq-for-Ref-T-I"></a>`impl<T, I: Index> ops::Eq for Ref<T, I>`
 
-[lib/std/mem/arena.cove:1206](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1206)
+[lib/std/mem/arena.cove:1232](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1232)
 
 ### <a id="Ref.Eq.equals"></a>`Ref::Eq::equals`
 
@@ -1169,4 +1202,4 @@ assert(typed.equals(&stored));    // the bytes are compared, not the addresses
 assert(typed == stored);          // calls equals
 ```
 
-[lib/std/mem/arena.cove:1213](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1213)
+[lib/std/mem/arena.cove:1239](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L1239)

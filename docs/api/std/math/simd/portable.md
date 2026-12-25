@@ -38,6 +38,10 @@ inline T<4,4> inverse4<T: ops::Float>(const T<4,4> *m)
 The inverse of a 4×4 matrix of `float` or `double` elements, by its 2×2 blocks: exact for a well-conditioned
 matrix, but less stable than LU decomposition with pivoting on a nearly singular one.
 
+Type parameters:
+
+- `T`: an element of the matrix, `float` or `double`.
+
 Parameters:
 
 - `m`: the matrix; a singular one gives infinities or NaNs, and no trap.
@@ -66,7 +70,7 @@ assert(solution.y == 2 && solution.z == 3);
 
 See: ported from Eric Zhang's `GetInverse`.
 
-[lib/std/math/simd/portable.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L120)
+[lib/std/math/simd/portable.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L132)
 
 ## <a id="inverse4f"></a>`inverse4f`
 
@@ -100,7 +104,7 @@ Vec4f point = to_local * (Vec4f){ 8, 4, 3, 1 };
 assert(point.x == 1 && point.y == 1 && point.z == 3);
 ```
 
-[lib/std/math/simd/portable.cove:186](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L186)
+[lib/std/math/simd/portable.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L198)
 
 ## <a id="rsqrtf"></a>`rsqrtf`
 
@@ -135,7 +139,7 @@ assert(unit.z > 0.6f - 1e-6f && unit.z < 0.6f + 1e-6f);
 assert(unit.w > 0.8f - 1e-6f && unit.w < 0.8f + 1e-6f);
 ```
 
-[lib/std/math/simd/portable.cove:215](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L215)
+[lib/std/math/simd/portable.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L227)
 
 ## <a id="rsqrtd"></a>`rsqrtd`
 
@@ -171,4 +175,4 @@ assert(x * scale > 0.6 - 1e-9 && x * scale < 0.6 + 1e-9);
 assert(y * scale > 0.8 - 1e-9 && y * scale < 0.8 + 1e-9);
 ```
 
-[lib/std/math/simd/portable.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L245)
+[lib/std/math/simd/portable.cove:257](https://github.com/jimka/covelang/blob/main/lib/std/math/simd/portable.cove#L257)

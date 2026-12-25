@@ -648,6 +648,9 @@ impl Show for const void * {
 /**
  * `_unequal` of two values. Out of line, so a check in a hot loop adds only its compare.
  *
+ * Type parameters:
+ * - `T`: what both values are. Its `show_value` writes each as text.
+ *
  * Parameters:
  * - `got`: the value the test got.
  * - `expected`: the value it expects.
@@ -666,6 +669,10 @@ impl Show for const void * {
 /**
  * Counts a failure and prints both values if `got == expected` is false; the test goes on. Its arguments take no
  * conversion (spec 7.13).
+ *
+ * Type parameters:
+ * - `T`: what both values are, such as `size_t` for a length. Its `==` compares them, and its `show_value` writes them
+ *   when they differ.
  *
  * Parameters:
  * - `got`: the value the test got.
@@ -799,6 +806,9 @@ static void quote(char *out, Str text) {
 
 /**
  * A value, read back through volatile memory, so the optimizer cannot compute the result of a call on it.
+ *
+ * Type parameters:
+ * - `T`: what the value is, such as the parameter type of the function under test.
  *
  * Parameters:
  * - `x`: the value.
