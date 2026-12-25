@@ -32,17 +32,17 @@ export c "string.h";
 [[doc(memcpy)]];
 ```
 
-Copies `n` bytes from `s2` to `s1`. The two ranges must not overlap; `memmove` copies between ranges that may.
+Copies `n` bytes from `src` to `dest`. The two ranges must not overlap; `memmove` copies between ranges that may.
 
 Parameters:
 
-- `s1`: where the bytes go, with room for `n` of them.
-- `s2`: where the bytes come from.
+- `dest`: where the bytes go, with room for `n` of them.
+- `src`: where the bytes come from.
 - `n`: how many bytes to copy.
 
 Returns:
 
-- `void *`: `s1`.
+- `void *`: `dest`.
 
 Cost:  
 O(n) in the bytes copied.
@@ -69,19 +69,19 @@ See: C23 7.26.2.1.
 [[doc(memccpy)]];
 ```
 
-Copies bytes from `s2` to `s1` up to and including the first byte equal to `c`, or `n` bytes when none is. The two
+Copies bytes from `src` to `dest` up to and including the first byte equal to `c`, or `n` bytes when none is. The two
 ranges must not overlap.
 
 Parameters:
 
-- `s1`: where the bytes go, with room for `n` of them.
-- `s2`: where the bytes come from.
+- `dest`: where the bytes go, with room for `n` of them.
+- `src`: where the bytes come from.
 - `c`: the byte to stop after, converted to `unsigned char`.
 - `n`: the most bytes to copy.
 
 Returns:
 
-- `void *`: the byte in `s1` after the copy of `c`, or null when `c` was not among the `n` bytes.
+- `void *`: the byte in `dest` after the copy of `c`, or null when `c` was not among the `n` bytes.
 
 Cost:  
 O(n) in the bytes copied.
@@ -110,17 +110,17 @@ See: C23 7.26.2.2.
 [[doc(memmove)]];
 ```
 
-Copies `n` bytes from `s2` to `s1`, as if through a temporary buffer, so the two ranges may overlap.
+Copies `n` bytes from `src` to `dest`, as if through a temporary buffer, so the two ranges may overlap.
 
 Parameters:
 
-- `s1`: where the bytes go, with room for `n` of them.
-- `s2`: where the bytes come from.
+- `dest`: where the bytes go, with room for `n` of them.
+- `src`: where the bytes come from.
 - `n`: how many bytes to copy.
 
 Returns:
 
-- `void *`: `s1`.
+- `void *`: `dest`.
 
 Cost:  
 O(n) in the bytes copied.
@@ -265,17 +265,17 @@ See: C23 7.26.6.1.
 [[doc(strcpy)]];
 ```
 
-Copies the string at `s2`, its null byte included, to `s1`. The two must not overlap, and `s1` needs room for the
-whole string; nothing checks that.
+Copies the string at `src`, its null byte included, to `dest`. The two must not overlap, and `dest` needs room for
+the whole string; nothing checks that.
 
 Parameters:
 
-- `s1`: where the string goes.
-- `s2`: the string.
+- `dest`: where the string goes.
+- `src`: the string.
 
 Returns:
 
-- `char *`: `s1`.
+- `char *`: `dest`.
 
 Cost:  
 O(n) in the string's length.
@@ -308,18 +308,18 @@ See: C23 7.26.2.4.
 [[doc(strncpy)]];
 ```
 
-Copies at most `n` bytes of the string at `s2` to `s1`, then fills the rest of the `n` bytes with null bytes. When
-the string has `n` bytes or more, `s1` gets no null byte.
+Copies at most `n` bytes of the string at `src` to `dest`, then fills the rest of the `n` bytes with null bytes. When
+the string has `n` bytes or more, `dest` gets no null byte.
 
 Parameters:
 
-- `s1`: where the bytes go, with room for `n` of them.
-- `s2`: the string.
+- `dest`: where the bytes go, with room for `n` of them.
+- `src`: the string.
 - `n`: how many bytes to write.
 
 Returns:
 
-- `char *`: `s1`.
+- `char *`: `dest`.
 
 Cost:  
 O(n): it always writes `n` bytes.
@@ -426,20 +426,20 @@ See: C23 7.26.2.7.
 [[doc(strcat)]];
 ```
 
-Appends the string at `s2`, its null byte included, to the string at `s1`. The two must not overlap, and `s1` needs
-room for both; nothing checks that.
+Appends the string at `src`, its null byte included, to the string at `dest`. The two must not overlap, and `dest`
+needs room for both; nothing checks that.
 
 Parameters:
 
-- `s1`: the string to append to.
-- `s2`: the string to append.
+- `dest`: the string to append to.
+- `src`: the string to append.
 
 Returns:
 
-- `char *`: `s1`.
+- `char *`: `dest`.
 
 Cost:  
-O(n) in the lengths of both strings, since it finds the end of `s1` first.
+O(n) in the lengths of both strings, since it finds the end of `dest` first.
 
 Example:
 
@@ -468,21 +468,21 @@ See: C23 7.26.3.1.
 [[doc(strncat)]];
 ```
 
-Appends at most `n` bytes of the string at `s2` to the string at `s1`, then a null byte. `s1` needs room for its
+Appends at most `n` bytes of the string at `src` to the string at `dest`, then a null byte. `dest` needs room for its
 string, up to `n` more bytes and the null byte.
 
 Parameters:
 
-- `s1`: the string to append to.
-- `s2`: the string to append.
+- `dest`: the string to append to.
+- `src`: the string to append.
 - `n`: the most bytes to append, the null byte not counted.
 
 Returns:
 
-- `char *`: `s1`.
+- `char *`: `dest`.
 
 Cost:  
-O(n) in the length of `s1` and the bytes appended.
+O(n) in the length of `dest` and the bytes appended.
 
 Example:
 
@@ -665,14 +665,14 @@ Transforms a string so that `strcmp` on two results orders them as `strcoll` ord
 
 Parameters:
 
-- `s1`: where the result goes; may be null when `n` is 0.
-- `s2`: the string.
-- `n`: the room at `s1`, the null byte included.
+- `dest`: where the result goes; may be null when `n` is 0.
+- `src`: the string.
+- `n`: the room at `dest`, the null byte included.
 
 Returns:
 
-- `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `s1` holds no defined
-text; call again with that much room and one more byte.
+- `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `dest` holds no
+defined text; call again with that much room and one more byte.
 
 Cost:  
 C23 sets no bound; the C library and the locale's rules decide.
@@ -711,15 +711,15 @@ Transforms a string as `strxfrm` does, by the collation of the locale `locale` i
 
 Parameters:
 
-- `s1`: where the result goes; may be null when `n` is 0.
-- `s2`: the string.
-- `n`: the room at `s1`, the null byte included.
+- `dest`: where the result goes; may be null when `n` is 0.
+- `src`: the string.
+- `n`: the room at `dest`, the null byte included.
 - `locale`: the locale to transform by.
 
 Returns:
 
-- `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `s1` holds no defined
-text; call again with that much room and one more byte.
+- `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `dest` holds no
+defined text; call again with that much room and one more byte.
 
 Cost:  
 POSIX sets no bound; the C library and the locale's rules decide.
@@ -827,19 +827,19 @@ See: C23 7.26.5.6.
 [[doc(strcspn)]];
 ```
 
-Measures the longest start of a string made of bytes that the string `s2` does not hold.
+Measures the longest start of a string made of bytes that the string `reject` does not hold.
 
 Parameters:
 
-- `s1`: the string to measure.
-- `s2`: the bytes that end the span.
+- `s`: the string to measure.
+- `reject`: the bytes that end the span.
 
 Returns:
 
 - `size_t`: the span's length.
 
 Cost:  
-O(n) in the span's length; the C library decides what each byte costs against `s2`.
+O(n) in the span's length; the C library decides what each byte costs against `reject`.
 
 Example:
 
@@ -865,19 +865,19 @@ See: C23 7.26.5.4.
 [[doc(strspn)]];
 ```
 
-Measures the longest start of a string made only of bytes that the string `s2` holds.
+Measures the longest start of a string made only of bytes that the string `accept` holds.
 
 Parameters:
 
-- `s1`: the string to measure.
-- `s2`: the bytes the span may hold.
+- `s`: the string to measure.
+- `accept`: the bytes the span may hold.
 
 Returns:
 
 - `size_t`: the span's length.
 
 Cost:  
-O(n) in the span's length; the C library decides what each byte costs against `s2`.
+O(n) in the span's length; the C library decides what each byte costs against `accept`.
 
 Example:
 
@@ -904,19 +904,19 @@ See: C23 7.26.5.7.
 [[doc(strpbrk)]];
 ```
 
-Finds the first byte of a string that the string `s2` holds.
+Finds the first byte of a string that the string `accept` holds.
 
 Parameters:
 
-- `s1`: the string to search.
-- `s2`: the bytes to look for.
+- `s`: the string to search.
+- `accept`: the bytes to look for.
 
 Returns:
 
 - `char *`: the byte found, or null.
 
 Cost:  
-O(n) in the bytes searched; the C library decides what each byte costs against `s2`.
+O(n) in the bytes searched; the C library decides what each byte costs against `accept`.
 
 Example:
 
@@ -940,16 +940,17 @@ See: C23 7.26.5.5.
 [[doc(strstr)]];
 ```
 
-Finds the first place where the string `s2` occurs in the string `s1`. An empty `s2` is found at the start.
+Finds the first place where the string `needle` occurs in the string `haystack`. An empty `needle` is found at the
+start.
 
 Parameters:
 
-- `s1`: the string to search.
-- `s2`: the string to find.
+- `haystack`: the string to search.
+- `needle`: the string to find.
 
 Returns:
 
-- `char *`: the start of the match in `s1`, or null.
+- `char *`: the start of the match in `haystack`, or null.
 
 Cost:  
 C23 sets no bound; the C library decides.
@@ -968,7 +969,7 @@ assert(strncmp(separator + 3, "covelang.org", 12) == 0);
 
 See: C23 7.26.5.8.
 
-[lib/std/libc/string.cove:777](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L777)
+[lib/std/libc/string.cove:778](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L778)
 
 ## <a id="strtok"></a>`strtok`
 
@@ -976,15 +977,15 @@ See: C23 7.26.5.8.
 [[doc(strtok)]];
 ```
 
-Splits a string into tokens separated by bytes of `s2`, one token per call. The first call passes the string, and
+Splits a string into tokens separated by bytes of `delim`, one token per call. The first call passes the string, and
 later calls pass null to go on. It writes a null byte over the separator after each token. It keeps its place in
 static state, so two splits cannot interleave and it is not safe across threads; `strtok_r` keeps it in the caller's
 pointer.
 
 Parameters:
 
-- `s1`: the string, for the first call; null to go on. The string is changed.
-- `s2`: the separator bytes; may differ from call to call.
+- `s`: the string, for the first call; null to go on. The string is changed.
+- `delim`: the separator bytes; may differ from call to call.
 
 Returns:
 
@@ -1013,7 +1014,7 @@ assert(strcmp(words[1], "quick") == 0);
 
 See: C23 7.26.5.9.
 
-[lib/std/libc/string.cove:814](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L814)
+[lib/std/libc/string.cove:815](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L815)
 
 ## <a id="strtok_r"></a>`strtok_r`
 
@@ -1026,8 +1027,8 @@ splits can interleave and threads can split at once.
 
 Parameters:
 
-- `s1`: the string, for the first call; null to go on. The string is changed.
-- `s2`: the separator bytes; may differ from call to call.
+- `s`: the string, for the first call; null to go on. The string is changed.
+- `delim`: the separator bytes; may differ from call to call.
 - `saveptr`: where it keeps its place between calls.
 
 Returns:
@@ -1060,7 +1061,7 @@ assert(last == '2');
 
 See: POSIX.1-2024, strtok_r.
 
-[lib/std/libc/string.cove:853](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L853)
+[lib/std/libc/string.cove:854](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L854)
 
 ## <a id="strerror"></a>`strerror`
 
@@ -1101,7 +1102,7 @@ assert(strlen(reason) > 0);
 
 See: C23 7.26.6.3.
 
-[lib/std/libc/string.cove:886](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L886)
+[lib/std/libc/string.cove:887](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L887)
 
 ## <a id="strerror_l"></a>`strerror_l`
 
@@ -1141,7 +1142,7 @@ freelocale(c_locale);
 
 See: POSIX.1-2024, strerror_l.
 
-[lib/std/libc/string.cove:918](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L918)
+[lib/std/libc/string.cove:919](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L919)
 
 ## <a id="strerror_r"></a>`strerror_r`
 
@@ -1183,7 +1184,7 @@ assert(failed == ERANGE);
 
 See: POSIX.1-2024, strerror_r.
 
-[lib/std/libc/string.cove:952](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L952)
+[lib/std/libc/string.cove:953](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L953)
 
 ## <a id="strlen"></a>`strlen`
 
@@ -1221,7 +1222,7 @@ assert(strcmp(name, "ada!") == 0);
 
 See: C23 7.26.6.4.
 
-[lib/std/libc/string.cove:982](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L982)
+[lib/std/libc/string.cove:983](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L983)
 
 ## <a id="strnlen"></a>`strnlen`
 
@@ -1260,7 +1261,7 @@ assert(length == 2);
 
 See: POSIX.1-2024, strnlen.
 
-[lib/std/libc/string.cove:1013](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1013)
+[lib/std/libc/string.cove:1014](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1014)
 
 ## <a id="mempcpy"></a>`mempcpy`
 
@@ -1300,7 +1301,7 @@ assert(end - message == 5 && message[2] == 3);
 
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:1045](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1045)
+[lib/std/libc/string.cove:1046](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1046)
 
 ## <a id="memmem"></a>`memmem`
 
@@ -1338,7 +1339,7 @@ assert(part == body + 2);
 
 See: POSIX.1-2024, memmem.
 
-[lib/std/libc/string.cove:1075](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1075)
+[lib/std/libc/string.cove:1076](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1076)
 
 ## <a id="stpcpy"></a>`stpcpy`
 
@@ -1350,12 +1351,12 @@ Copies a string, its null byte included, as `strcpy` does, and returns the end o
 
 Parameters:
 
-- `s1`: where the string goes, with room for it.
-- `s2`: the string; must not overlap `s1`.
+- `dest`: where the string goes, with room for it.
+- `src`: the string; must not overlap `dest`.
 
 Returns:
 
-- `char *`: the null byte written in `s1`.
+- `char *`: the null byte written in `dest`.
 
 Cost:  
 O(n) in the string's length.
@@ -1376,7 +1377,7 @@ assert(end == path + strlen(path));
 
 See: POSIX.1-2024, stpcpy.
 
-[lib/std/libc/string.cove:1105](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1105)
+[lib/std/libc/string.cove:1106](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1106)
 
 ## <a id="stpncpy"></a>`stpncpy`
 
@@ -1389,13 +1390,13 @@ returns the end of the copied text.
 
 Parameters:
 
-- `s1`: where the bytes go, with room for `n` of them.
-- `s2`: the string; must not overlap `s1`.
+- `dest`: where the bytes go, with room for `n` of them.
+- `src`: the string; must not overlap `dest`.
 - `n`: how many bytes to write.
 
 Returns:
 
-- `char *`: the first null byte written, or `s1 + n` when none was.
+- `char *`: the first null byte written, or `dest + n` when none was.
 
 Cost:  
 O(n): it always writes `n` bytes.
@@ -1417,7 +1418,7 @@ assert(end == field + sizeof(field));    // full, with no null byte
 
 See: POSIX.1-2024, stpncpy.
 
-[lib/std/libc/string.cove:1138](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1138)
+[lib/std/libc/string.cove:1139](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1139)
 
 ## <a id="strlcpy"></a>`strlcpy`
 
@@ -1461,7 +1462,7 @@ assert(strcmp(shown, "The C Pr...") == 0);
 
 See: POSIX.1-2024, strlcpy.
 
-[lib/std/libc/string.cove:1174](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1174)
+[lib/std/libc/string.cove:1175](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1175)
 
 ## <a id="strlcat"></a>`strlcat`
 
@@ -1502,7 +1503,7 @@ assert(length == 20 && strcmp(path, "/srv/data/logs/") == 0);    // 20 bytes wer
 
 See: POSIX.1-2024, strlcat.
 
-[lib/std/libc/string.cove:1207](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1207)
+[lib/std/libc/string.cove:1208](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1208)
 
 ## <a id="strcasecmp-strcasecmp_l"></a>`strcasecmp, strcasecmp_l`
 
@@ -1539,7 +1540,7 @@ assert(strcmp(header, "Content-Type") != 0);
 
 See: POSIX.1-2024, strcasecmp.
 
-[lib/std/libc/string.cove:1236](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1236)
+[lib/std/libc/string.cove:1237](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1237)
 
 ## <a id="strncasecmp-strncasecmp_l"></a>`strncasecmp, strncasecmp_l`
 
@@ -1577,7 +1578,7 @@ assert(is_host);
 
 See: POSIX.1-2024, strcasecmp.
 
-[lib/std/libc/string.cove:1266](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1266)
+[lib/std/libc/string.cove:1267](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1267)
 
 ## <a id="strcasestr"></a>`strcasestr`
 
@@ -1613,7 +1614,7 @@ assert(strstr(title, "computer") == nullptr);
 
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1294)
+[lib/std/libc/string.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1295)
 
 ## <a id="strchrnul"></a>`strchrnul`
 
@@ -1652,7 +1653,7 @@ assert(end - commented == 10);
 
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:1325](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1325)
+[lib/std/libc/string.cove:1326](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1326)
 
 ## <a id="strsep"></a>`strsep`
 
@@ -1694,7 +1695,7 @@ assert(rest == nullptr);    // no field is left
 
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:1359](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1359)
+[lib/std/libc/string.cove:1360](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1360)
 
 ## <a id="strsignal"></a>`strsignal`
 
@@ -1732,7 +1733,7 @@ printf("worker ended: %s\n", reason);
 
 See: POSIX.1-2024, strsignal.
 
-[lib/std/libc/string.cove:1389](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1389)
+[lib/std/libc/string.cove:1390](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1390)
 
 ## <a id="explicit_bzero"></a>`explicit_bzero`
 
@@ -1766,7 +1767,7 @@ assert(length == 7 && password[0] == '\0');
 
 See: glibc's string.h.
 
-[lib/std/libc/string.cove:1416](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1416)
+[lib/std/libc/string.cove:1417](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1417)
 
 ## <a id="bzero"></a>`bzero`
 
@@ -1797,7 +1798,7 @@ assert(totals[0] == 0 && totals[3] == 0);
 
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:1440](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1440)
+[lib/std/libc/string.cove:1441](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1441)
 
 ## <a id="bcopy"></a>`bcopy`
 
@@ -1831,7 +1832,7 @@ assert(strcmp(text, "~cove") == 0);
 
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:1467](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1467)
+[lib/std/libc/string.cove:1468](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1468)
 
 ## <a id="bcmp"></a>`bcmp`
 
@@ -1868,7 +1869,7 @@ assert(damaged);
 
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:1496](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1496)
+[lib/std/libc/string.cove:1497](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1497)
 
 ## <a id="index"></a>`index`
 
@@ -1903,7 +1904,7 @@ assert(at == address + 3 && at == strchr(address, '@'));
 
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:1523](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1523)
+[lib/std/libc/string.cove:1524](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1524)
 
 ## <a id="rindex"></a>`rindex`
 
@@ -1938,7 +1939,7 @@ assert(extension == strrchr(file, '.') && strcmp(extension, ".gz") == 0);
 
 See: glibc's strings.h.
 
-[lib/std/libc/string.cove:1550](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1550)
+[lib/std/libc/string.cove:1551](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1551)
 
 ## <a id="ffs-ffsl-ffsll"></a>`ffs, ffsl, ffsll`
 
@@ -1976,4 +1977,4 @@ assert(ffs(0) == 0);    // no slot is free
 
 See: POSIX.1-2024, ffs.
 
-[lib/std/libc/string.cove:1580](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1580)
+[lib/std/libc/string.cove:1581](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L1581)
