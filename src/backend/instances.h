@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <set>
 #include <string>
 #include <tuple>
@@ -60,6 +61,12 @@ struct Expansion {
     std::vector<ExpansionLeaf> leaves;
 };
 
+/** The lines around a piece of printed text that give its names the macros its module has (guarded, spec 8.5). */
+struct MacroGuard {
+    std::string save;
+    std::string restore;
+};
+
 /** The registry of the function copies of the module being printed and the struct instances of the program. */
 class Instances {
 public:
@@ -110,6 +117,12 @@ public:
 
     /** Program::cpu_copies, which printing fills, where the program keeps its `[[cpu]]` copies; else null. */
     std::vector<CpuCopy> *cpu_copies = nullptr;
+
+    /**
+     * The guard of each module's pieces per reader, null for a header's piece, each made once (guarded): what it is
+     * made of, the modules' written_names and macros, is complete before printing.
+     */
+    std::map<std::pair<const Module *, const Module *>, MacroGuard> guards;
 
     /** Forget the previous module's function copies: each module that uses a copy has a `static` copy of its own. */
     void start_module();
