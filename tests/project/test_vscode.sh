@@ -81,6 +81,7 @@ const dialogs = []; // each modal warning's question and detail
 let dialogAnswer; // what the next modal warning returns
 const errors = []; // each error message shown
 const infos = []; // each information message shown
+let configured = null; // the settings' change handler examples.js registers
 let closed = null; // the close handler check.js registers
 let didRename = null; // the after-rename handler module.js registers
 let projectFiles = []; // what findFiles answers, as the workspace's cove.project files
@@ -212,6 +213,7 @@ const vscode = {
         onDidSaveTextDocument: handler => { saved = handler; },
         onDidChangeTextDocument: handler => { changes = handler; },
         onDidOpenTextDocument() {},
+        onDidChangeConfiguration: handler => { configured = handler; },
         onDidCloseTextDocument: handler => { closed = handler; },
         onDidGrantWorkspaceTrust() {},
         onWillRenameFiles: handler => { willRename = handler; },
@@ -5002,6 +5004,229 @@ int link(const char *s = "http://x  y", int n = 0) { return n; }
         [['b', 'int', b]]);
     store.useSettle(null);
     vscode.workspace.textDocuments = [];
+}).then(async () => {
+    // Go to definition in the examples of doc comments (examples.js), with the real cove, which reads std through a link,
+    // as this repository's does. In VS Code itself, by hand: Ctrl+click on names in the example of `Quat::rotate_all`.
+    const { registerExamples } = require(`${process.env.EXT}/examples.js`);
+    const dir = `${process.cwd()}/docex`;
+    const [shapes, more, alone] = [`${dir}/source/shapes.cove`, `${dir}/source/more_test.cove`, `${dir}/alone.cove`];
+    const std = fs.realpathSync(`${process.env.EXT}/../../lib/std`);
+    fs.mkdirSync(`${dir}/source`, { recursive: true });
+    fs.mkdirSync(`${dir}/home`);
+    fs.symlinkSync(std, `${dir}/home/std`);
+    process.env.COVE_HOME = `${dir}/home`;
+    fs.writeFileSync(`${dir}/cove.project`, '[project]\nname = "docex"\n\n[build]\ncflags = ["-DLIMIT=4"]\n');
+    const shapesText = `/**
+ * Twice \`x\`, not twice.
+ *
+ * Example:
+ *
+ * \`\`\`cove
+ * import shapes;
+ * import c "assert.h";
+ *
+ * int four = shapes::twice(2);    // twice as much
+ * assert(four == LIMIT);
+ * const char *said = "é twice"; int six = shapes::twice(3);
+ * \`\`\`
+ *
+ * \`\`\`c
+ * int plain = twice(4);
+ * \`\`\`
+ */
+int twice(int x) {
+    return 2 * x;
+}
+
+// \`\`\`cove
+// import shapes;
+//
+// int main() {
+//     return shapes::halved(2);
+// }
+// \`\`\`
+int halved(int x) {
+    return x / 2;
+}
+
+/**
+ * \`\`\`cove
+ * int broken = twice(;
+ * \`\`\`
+ *
+ * \`\`\`cove
+ * int unclosed = 1;
+ */
+int thrice(int x) {
+    return 3 * twice(x);
+}
+
+/**
+ * \`\`\`cove
+ * int next = 5 + LIMIT;
+ * int after = next;
+ * \`\`\`
+ */
+int last;
+`;
+    fs.writeFileSync(shapes, shapesText);
+    // A test file is checked as the program too, not as the test build.
+    fs.writeFileSync(more, '/**\n * ```cove\n * import shapes;\n *\n * int two = shapes::twice(1);\n * ```\n */\nint one;\n');
+    fs.writeFileSync(alone, '/**\n * ```cove\n * int two = 2;\n * int four = two + two;\n * ```\n */\nint one;\n');
+    vscode.workspace.textDocuments = [];
+    const [olderDefiner, olderChanges, olderSaved, olderClosed] = [definer, changes, saved, closed];
+    registerExamples({ subscriptions: [] });
+    const [provider, change, save, configure, close] = [definer, changes, saved, configured, closed];
+    [definer, changes, saved, closed] = [olderDefiner, olderChanges, olderSaved, olderClosed];
+
+    const open = (file, text = fs.readFileSync(file, 'utf8')) => ({ languageId: 'cove', isDirty: true,
+        uri: { scheme: 'file', fsPath: file }, getText: () => text });
+    // The answer for `name` on the first line of `document` holding `line`, as `[file, the target's line]`; null for none.
+    const ask = async (document, line, name) => {
+        const lines = document.getText().split('\n');
+        const n = lines.findIndex(each => each.includes(line));
+        assert.ok(n >= 0, line);
+        const character = lines[n].indexOf(line) + line.lastIndexOf(name) + 1;
+        const found = await provider.provideDefinition(document, { line: n, character });
+
+        return found && [found.uri.fsPath, found.range.start];
+    };
+    const rows = [
+        [shapes, 'int four = shapes::twice(2)', 'twice', shapes, /^int ¦twice\(int x\) \{/],
+        [shapes, 'assert(four', 'four', shapes, /^ \* int ¦four = /],
+        [shapes, 'assert(four', 'assert', 'assert.h', /define\s+¦assert\(/],
+        [shapes, 'int four = shapes', 'shapes', shapes, /^¦\/\*\*$/],
+        [shapes, 'four == LIMIT', 'LIMIT', null],
+        [shapes, 'int six = shapes::twice(3)', 'twice', shapes, /^int ¦twice\(int x\) \{/],
+        [shapes, 'return shapes::halved(2)', 'halved', shapes, /^int ¦halved\(/],
+        [shapes, 'int broken = twice', 'twice', null],
+        [shapes, 'int after = next', 'next', shapes, /^ \* int ¦next = /], // after a fence its comment leaves open
+        [more, 'shapes::twice(1)', 'twice', shapes, /^int ¦twice\(int x\) \{/],
+        [alone, 'two + two', 'two', alone, /^ \* int ¦two = 2;/],
+        [`${std}/math.cove`, 'half_turn.rotate_all(rim', 'rotate_all', `${std}/math.cove`,
+            /^ {4}inline void ¦rotate_all\(Slice<const Vec3f>/],
+        [`${std}/libc/string.cove`, '* memcpy(&gain', 'memcpy', 'string.h', /¦memcpy \(/],
+        [`${std}/posix/netdb.cove`, 'netdb::getaddrinfo_a(GAI_NOWAIT', 'getaddrinfo_a', 'netdb.h', /¦getaddrinfo_a \(/],
+        [`${std}/test.cove`, 'test::mock(time, noon)', 'noon', `${std}/test.cove`, /^ \* static time_t ¦noon\(/],
+    ];
+
+    for (const [file, line, name, to, declaration] of rows) {
+        const got = await ask(open(file), line, name);
+
+        if (!to) {
+            assert.strictEqual(got, null, line);
+            continue;
+        }
+
+        assert.ok(got, line);
+        const [target, at] = got;
+        assert.strictEqual(to.includes('/') ? target : path.basename(target), to, line);
+        const written = fs.readFileSync(target, 'utf8').split('\n')[at.line];
+        assert.match(`${written.slice(0, at.character)}¦${written.slice(at.character)}`, declaration, line);
+    }
+
+    // Nothing at a comment, a string, a number or a keyword; outside a cove fence, no check starts either.
+    const document = open(shapes);
+
+    for (const [line, text] of [['// twice as much', 'twice'], ['"é twice"', 'twice'], ['twice(2)', '2'],
+        ['* import shapes', 'import']]) {
+        assert.strictEqual(await ask(document, line, text), null, line);
+    }
+
+    change({ document, contentChanges: [] });
+    let count = spawned.length;
+
+    for (const [line, text] of [['```cove', 'cove'], ['Twice `x`, not twice', 'twice'], ['plain = twice', 'twice'],
+        ['return 2 * x', 'x'], ['int thrice(', 'thrice']]) {
+        assert.strictEqual(await ask(document, line, text), null, line);
+    }
+
+    assert.strictEqual(spawned.length, count);
+
+    // One example is checked once, as a file and as a body, until a document or a setting changes.
+    const twice = () => ask(document, 'int four = shapes::twice(2)', 'twice');
+    await Promise.all([twice(), ask(document, 'assert(four', 'four')]);
+    await twice();
+    assert.strictEqual(spawned.length, count + 2);
+    assert.ok(spawned.slice(count).every(args => args === 'check --index --entry source/cove_doc_example.cove --unsaved'));
+
+    for (const forget of [change, save, configure, close]) {
+        count = spawned.length;
+        forget({ document, contentChanges: [] });
+        assert.ok(await twice());
+        assert.strictEqual(spawned.length, count + 2);
+    }
+
+    // An unsaved line above the declaration moves the example and its target.
+    const [, before] = await twice();
+    const moved = open(shapes, `\n${shapesText}`);
+    vscode.workspace.textDocuments = [moved];
+    change({ document: moved, contentChanges: [{}] });
+    const [, after] = await ask(moved, 'int four = shapes::twice(2)', 'twice');
+    assert.deepStrictEqual([after.line, after.character], [before.line + 1, before.character]);
+    vscode.workspace.textDocuments = [];
+
+    // Also in a file of std, which cove names through its link: the target is a place of the open file, its column too,
+    // from the text sent; and a target in another unsaved file of std is a place of that file.
+    // The same where the editor names the files through a link of its own.
+    fs.symlinkSync(std, `${dir}/linked`);
+    for (const [asked, edited, line, name, declaration, root = std] of [
+        ['math', 'math', 'half_turn.rotate_all(rim', 'rotate_all', 'inline void rotate_all(Slice<const Vec3f>',
+            `${dir}/linked`],
+        ['math', 'math', 'half_turn.rotate_all(rim', 'rotate_all', 'inline void rotate_all(Slice<const Vec3f>'],
+        ['ops', 'string', 'String typed, string::Error e = String::from(', 'from', ' from(']]) {
+        const [from, to] = [`${root}/${asked}.cove`, `${root}/${edited}.cove`];
+
+        for (const added of [1, 2, 3, 4]) {
+            const lines = `${'\n'.repeat(added)}${fs.readFileSync(to, 'utf8')}`;
+            const unsaved = open(to, lines);
+            vscode.workspace.textDocuments = [unsaved];
+            change({ document: unsaved, contentChanges: [{}] });
+            const [file, at] = await ask(from === to ? unsaved : open(from), line, name);
+
+            assert.strictEqual(file, to);
+            assert.ok(lines.split('\n')[at.line].slice(at.character).startsWith(name), `${added} lines added`);
+            assert.ok(lines.split('\n')[at.line].includes(declaration));
+        }
+    }
+
+    // A diagnostic in such a file has its column, and its fixes their offsets, from the text sent.
+    const sentText = '\n\n\n    int wrong = x;\n';
+    const [wrong] = parseDiagnostics(dir, 'home/std/string.cove:4:17: error: no x\nfix\tOne\t0\t0\tz\n',
+        new Map([[`${std}/string.cove`, sentText]])).get(`${dir}/home/std/string.cove`);
+    assert.deepStrictEqual([wrong.range.at, wrong.text], [[3, 16, 3, 17], sentText]);
+    vscode.workspace.textDocuments = [];
+    change({ document, contentChanges: [] });
+
+    // A target's file that changes on disk with no event of the editor: the kept answer no longer holds.
+    const askedFrom = open(more);
+    const inShapes = async () => (await ask(askedFrom, 'shapes::twice(1)', 'twice'))[1].line;
+    const unchanged = await inShapes();
+    fs.writeFileSync(shapes, `\n\n${shapesText}`);
+    assert.strictEqual(await inShapes(), unchanged + 2);
+    fs.writeFileSync(shapes, shapesText);
+    assert.strictEqual(await inShapes(), unchanged);
+
+    // No check where the extension may start none, and no message from a cove that rejects --entry or cannot start.
+    count = spawned.length;
+    checkOnSave = false;
+    assert.strictEqual(await twice(), null);
+    checkOnSave = true;
+    vscode.workspace.isTrusted = false;
+    assert.strictEqual(await twice(), null);
+    vscode.workspace.isTrusted = true;
+    assert.strictEqual(spawned.length, count);
+    const told = warnings.length;
+
+    for (const cove of [`${process.cwd()}/old-cove`, `${process.cwd()}/no-cove`]) {
+        covePath = cove;
+        configure();
+        assert.strictEqual(await twice(), null);
+    }
+
+    assert.strictEqual(warnings.length, told);
+    covePath = process.env.COVE;
+    delete process.env.COVE_HOME;
 }).catch(error => {
     console.error(error);
     process.exit(1);

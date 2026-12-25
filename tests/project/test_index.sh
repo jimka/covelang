@@ -373,6 +373,53 @@ fails "unknown module 'zz'" "$COVE" check --index
 sed -i 's/    return total - zz::f();/    return total - 36;/' source/main.cove
 prints "$expected" index
 
+# --entry: a file that is only on stdin is checked in the program's place, in a project with the project's modules and
+# flags, also a library's, which has no source/main.cove, and in a file's directory; the lines are of its own names and
+# blocks alone. A syntax error at file scope, unfinished arguments among them, prints no index, so that the editor
+# tries an example's other form.
+mkdir -p entry/library/source entry/files
+cp source/geo.cove source/calc.h entry/library/source
+cp source/geo.cove entry/files
+printf '[project]\nname = "library"\n\n[build]\ncflags = ["-DFROM_PROJECT=3"]\n' >entry/library/cove.project
+printf 'int main() {\n    return 0;\n}\n' >entry/files/main.cove
+
+# entry FILE TEXT ARGS...: the index, as index prints it, of TEXT as FILE, with --entry FILE and ARGS.
+entry() {
+    printf '%s %s\n%s' "${#2}" "$1" "$2" | index --entry "$1" --unsaved "${@:3}"
+}
+
+# entry_lines FILE TEXT ARGS...: entry succeeds and prints TEXT's `Point` and `p.x` with their targets in the geo.cove
+# beside FILE, and no line of another file or of the whole program.
+entry_lines() {
+    local lines target
+    target=$(dirname "$1")/geo.cove
+    lines=$(set -o pipefail; entry "$@")
+    grep -qxF "use|$1|4|5|5|struct|${target#./}|2|8|||" <<<"$lines"
+    grep -qxF "use|$1|5|14|1|property|${target#./}|3|9|int|read|" <<<"$lines"
+    [ "$(grep -E '^(use|decl|top|block)\|' <<<"$lines" | cut -d'|' -f2 | sort -u)" = "$1" ]
+    lacks -E '^(scope|header|span|doc|unused|skip|export|module)\|' <<<"$lines"
+}
+
+example=$'import geo { Point };\n\nint f() {\n    Point p = {};\n    return p.x;\n}\n'
+entry_lines source/x.cove "$example"
+[ ! -e source/x.cove ]
+lacks -P '^(keyword|worddoc|importable)\t' <(printf '%s source/x.cove\n%s' "${#example}" "$example" |
+    "$COVE" check --index --entry source/x.cove --unsaved)
+(cd entry/library && entry_lines source/x.cove "$example")
+(cd entry/library && entry source/x.cove $'int three = FROM_PROJECT;\n' | grep -qxF 'use|source/x.cove|1|13|12|macro||0|0|int|read|')
+(cd entry/files && entry_lines x.cove "$example" main.cove)
+
+for broken in 'assert(1 == 1);' 'geo::f(1' 'f(1, 2' 'return 1;' 'int x = f(1, ;'; do
+    fails "error:" "$COVE" check --index --entry source/x.cove --unsaved < <(printf '%s source/x.cove\n%s\n' $((${#broken} + 1)) "$broken")
+    [ -z "$(entry source/x.cove "$broken"$'\n' 2>/dev/null)" ]
+done
+
+fails "'--entry' needs '--index'" "$COVE" check --entry source/x.cove
+[ "$status" -eq 2 ]
+fails "'--entry' replaces the program that '--tests' checks" "$COVE" check --index --tests --entry source/x.cove
+[ "$status" -eq 2 ]
+rm -r entry
+
 # The test build: its test file and what it imports, not main.cove.
 cat >source/geo_test.cove <<'COVE'
 import std::test;

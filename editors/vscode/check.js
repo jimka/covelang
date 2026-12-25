@@ -52,10 +52,9 @@ function registerCheckOnSave(context, index) {
     const collection = vscode.languages.createDiagnosticCollection('cove');
     const checks = new Map(); // target key -> { child, done }: the check a project's builds, or a file alone, run
     const reports = new Map(); // keyOf(target) -> { found, failure, sent }: what the build's last check showed and read
-    const allowed = () => vscode.workspace.getConfiguration('cove').get('checkOnSave') && vscode.workspace.isTrusted;
-    const enabled = document => allowed() && document.languageId === 'cove' && document.uri.scheme === 'file';
+    const enabled = document => checksAllowed() && document.languageId === 'cove' && document.uri.scheme === 'file';
     // A header is any file an index lists among those its header reading read, whatever its name.
-    const isHeader = document => allowed() && document.uri.scheme === 'file' &&
+    const isHeader = document => checksAllowed() && document.uri.scheme === 'file' &&
         index.readersOf(document.uri.fsPath).length > 0;
     const run = target => runCheck(target, collection, checks, reports, index);
 
@@ -166,6 +165,11 @@ function registerCheckOnSave(context, index) {
     vscode.workspace.textDocuments.forEach(onOpen);
 
     return { checkNow: run, settle };
+}
+
+/** Whether the extension may run checks: in a trusted workspace, unless `cove.checkOnSave` is off. */
+function checksAllowed() {
+    return vscode.workspace.getConfiguration('cove').get('checkOnSave') && vscode.workspace.isTrusted;
 }
 
 /**
@@ -377,12 +381,12 @@ function checkWith(target, texts) {
  */
 function parseDiagnostics(cwd, text, texts = new Map()) {
     const found = new Map();
-    const lines = new Map(); // file -> its lines, read once
+    const linesOf = linesRead(texts);
     let last = null; // the last error or warning, whose fixes follow it and its notes, and its file
 
     for (const [, fix, name, row, column, severity, message] of text.matchAll(DIAGNOSTIC)) {
         if (fix !== undefined) {
-            last.diagnostic.text ??= lines.get(last.file).join('\n');
+            last.diagnostic.text ??= linesOf(last.file).join('\n');
             (last.diagnostic.fixes ??= []).push(parseFix(fix));
 
             continue;
@@ -390,12 +394,8 @@ function parseDiagnostics(cwd, text, texts = new Map()) {
 
         const file = path.resolve(cwd, name);
 
-        if (!lines.has(file)) {
-            lines.set(file, texts.get(file)?.split('\n') ?? readLines(file));
-        }
-
         const line = Number(row) - 1;
-        const lineText = lines.get(file)[line] ?? '';
+        const lineText = linesOf(file)[line] ?? '';
         const start = Buffer.from(lineText).subarray(0, Number(column) - 1).toString().length;
         const word = /^\w+/.exec(lineText.slice(start));
         const range = new vscode.Range(line, start, line, start + (word ? word[0].length : 1));
@@ -444,5 +444,26 @@ function readLines(file) {
     }
 }
 
+/** A file's path without symbolic links; as it is when the file is not on disk. */
+function realPath(file) {
+    try {
+        return fs.realpathSync(file);
+    } catch {
+        return file;
+    }
+}
+
+/**
+ * How a check that was sent `texts` read files: a function giving a file's lines. Cove finds a text by its file's real
+ * path, whatever path the editor sent and whatever path cove names the file by, as std's through build/lib.
+ */
+function linesRead(texts) {
+    const sent = new Map([...texts].map(([file, text]) => [realPath(file), text]));
+    const read = new Map();
+
+    return file => read.get(file) ??
+        read.set(file, sent.get(realPath(file))?.split('\n') ?? readLines(file)).get(file);
+}
+
 module.exports = { registerCheckOnSave, checkTarget, targetsOf, keyOf, parseDiagnostics, readLines, checkWith,
-    CHECK_DELAY_MS, unescaped, parseFix };
+    checksAllowed, realPath, linesRead, CHECK_DELAY_MS, unescaped, parseFix };

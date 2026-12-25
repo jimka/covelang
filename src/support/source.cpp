@@ -30,11 +30,14 @@ constexpr size_t MAX_UNSAVED_BYTES = size_t{64} << 20;
 /** The texts read_unsaved read, by canonical path, which load_source gives instead of the saved files. */
 std::unordered_map<std::string, std::string> g_unsaved;
 
-/** `path` made absolute, with its symbolic links resolved as far as it exists, so that two names of a file agree. */
+/**
+ * `path` made absolute, with its symbolic links resolved as far as it exists, so that two names of a file agree;
+ * absolute comes first, as weakly_canonical leaves a relative path relative when nothing of it exists.
+ */
 std::string canonical_path(const std::string &path) {
     std::error_code ec;
 
-    return std::filesystem::weakly_canonical(path, ec).string();
+    return std::filesystem::weakly_canonical(std::filesystem::absolute(path, ec), ec).string();
 }
 
 /**

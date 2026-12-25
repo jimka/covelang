@@ -429,6 +429,9 @@ struct Program {
     /** Whether `cove check --index` wrote the program's index; set by generate_c. */
     bool indexed = false;
 
+    /** Whether write_index writes only the entry's own lines, for `cove check --entry`; set by the driver. */
+    bool index_entry_only = false;
+
     /** Whether `cove fmt` parsed the program without an error and went on to format it; set by generate_c. */
     bool formatted = false;
 

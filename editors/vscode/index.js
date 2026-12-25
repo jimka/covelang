@@ -9,7 +9,7 @@
 
 const path = require('path');
 const vscode = require('vscode');
-const { checkTarget, keyOf, readLines, targetsOf, unescaped, parseFix } = require('./check');
+const { checkTarget, keyOf, linesRead, readLines, targetsOf, unescaped, parseFix } = require('./check');
 
 /** The index's kinds, which are VS Code's semantic token types, in the order of the legend. */
 const KINDS = ['namespace', 'struct', 'enum', 'type', 'typeParameter', 'interface', 'function', 'method', 'variable',
@@ -527,10 +527,9 @@ function semanticTokens(document, legend) {
  * the module can call but that its call `x.name()` does not reach.
  */
 function parseIndex(cwd, text, texts = new Map()) {
-    const read = new Map(); // file -> its lines as the check read them
     const paths = new Map();
     const fileOf = name => paths.get(name) ?? paths.set(name, path.resolve(cwd, name)).get(name);
-    const linesOf = file => read.get(file) ?? read.set(file, texts.get(file)?.split('\n') ?? readLines(file)).get(file);
+    const linesOf = linesRead(texts);
     const unitsOf = (written, bytes) => Buffer.from(written).subarray(0, bytes).toString().length;
     const columnOf = (file, line, bytes) => unitsOf(linesOf(file)[line] ?? '', bytes);
     const placeOf = (name, line, column) => ({ file: fileOf(name), line: line - 1,
@@ -758,8 +757,10 @@ function declarationOf(lines, first, last = first, doc = undefined) {
 
 /**
  * The lines of a doc comment of `lines` at `doc`, its range (parseIndex's `docs`), none for no range: each its `text`,
- * without its marker and the space after it but with its indentation, and whether it is `code`, a line inside a fence,
- * from a line starting with three backticks to the next line of three alone.
+ * without its marker and the space after it but with its indentation, and the `language` of the fence it is inside, ''
+ * for a fence that names none, undefined outside one and on its own two lines: from a line starting with three
+ * backticks to the next line of three alone, or to the end of its comment, a line starting with the closing marker, or
+ * the next comment's start, so that in a range of several comments one left open does not reach the next.
  */
 function commentLines(lines, doc) {
     if (!doc) {
@@ -769,15 +770,18 @@ function commentLines(lines, doc) {
     const text = lines.slice(doc.line, doc.endLine + 1);
     text[text.length - 1] = text.at(-1).slice(0, doc.end);
     text[0] = text[0].slice(doc.character);
-    let fence = false;
+    let fence; // the language of the fence the line is in
 
     return text.map(line => {
+        fence = /^\s*(?:\/\*|\*+\/)/.test(line) ? undefined : fence;
+
         const bare = line.trimEnd().replace(MARKERS, '').trimEnd();
         const trimmed = bare.trim();
-        const code = fence && trimmed !== '```';
-        fence = fence ? trimmed !== '```' : trimmed.startsWith('```');
+        const language = trimmed === '```' ? undefined : fence;
+        const opened = fence === undefined ? /^```\s*(\S*)/.exec(trimmed)?.[1] : undefined;
+        fence = language ?? opened;
 
-        return { text: bare, code };
+        return { text: bare, language };
     });
 }
 
@@ -787,8 +791,8 @@ function commentLines(lines, doc) {
  * hard line break, so hover shows the label on its own line.
  */
 function docOf(lines, doc) {
-    return commentLines(lines, doc).map(({ text, code }) => (code ? text : text.trim().replace(/^Cost:$/, 'Cost:  ')))
-        .join('\n').trim();
+    return commentLines(lines, doc).map(({ text, language }) => (language === undefined
+        ? text.trim().replace(/^Cost:$/, 'Cost:  ') : text)).join('\n').trim();
 }
 
 /** The record declaring what is at `place`, a target, or undefined. */
@@ -934,7 +938,8 @@ function docItem(comment, label, name) {
  * lines are indented.
  */
 function docItems(comment, label) {
-    const from = comment.findIndex(({ text, code }, n) => !code && text === label && !comment[n - 1]?.text) + 1;
+    const starts = ({ text, language }, n) => language === undefined && text === label && !comment[n - 1]?.text;
+    const from = comment.findIndex(starts) + 1;
     // Up to a blank line, but for one inside the list, which the layout does not have.
     const section = comment.slice(from).map(({ text }) => text).join('\n').trimEnd().split(/\n\n(?!\n*(?: |- ))/)[0];
     const labels = item => /^`[^`]+`(?:, `[^`]+`)*(?=:)/.exec(item)?.[0].split(', ') ?? [];
