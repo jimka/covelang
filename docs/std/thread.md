@@ -43,7 +43,7 @@ int main() {
         return 1;
     }
 
-    for (int i = 0; i < 4; i++) {
+    for (size_t i = 0; i < 4; i++) {
         workers[i] = (Worker){ &totals };
         thread::Error e = {};
         threads[i], e = thread::spawn(&workers[i]);
@@ -53,7 +53,7 @@ int main() {
         }
     }
 
-    for (int i = 0; i < 4; i++) {
+    for (size_t i = 0; i < 4; i++) {
         threads[i].join();
     }
 

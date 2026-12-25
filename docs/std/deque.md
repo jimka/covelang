@@ -40,8 +40,8 @@ static const char *const rows[HEIGHT] = {
     const int moves[4][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } };
     int steps[HEIGHT][WIDTH];
 
-    for (int y = 0; y < HEIGHT; y++) {
-        for (int x = 0; x < WIDTH; x++) {
+    for (size_t y = 0; y < HEIGHT; y++) {
+        for (size_t x = 0; x < WIDTH; x++) {
             steps[y][x] = -1;
         }
     }
@@ -60,7 +60,7 @@ static const char *const rows[HEIGHT] = {
         int y = cell / WIDTH;
         int x = cell % WIDTH;
 
-        for (int m = 0; m < 4 && !e.failed(); m++) {
+        for (size_t m = 0; m < 4 && !e.failed(); m++) {
             int ny = y + moves[m][0];
             int nx = x + moves[m][1];
 
