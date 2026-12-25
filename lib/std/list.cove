@@ -596,6 +596,8 @@ impl<T> List<T> {
      * ```
      */
     inline Error reserve(size_t n) {
+        static_assert(sizeof(T) > 0, "an element's size must not be 0");
+
         if (n <= self._cap) {
             return (Error){};
         }
@@ -1552,6 +1554,8 @@ impl<T, C> SmallList<T, C> {
      * ```
      */
     inline Error reserve(size_t n) {
+        static_assert(sizeof(T) > 0, "an element's size must not be 0");
+
         if (n <= self.capacity()) {
             return (Error){};
         }
@@ -2440,6 +2444,8 @@ impl<T> SegmentedList<T> {
      * ```
      */
     size_t capacity() const {
+        static_assert(sizeof(T) > 0, "an element's size must not be 0");
+
         size_t first = (size_t)1 << _first_shelf_bits(sizeof(T));
 
         return (first << self._shelves._len) - first;
@@ -2692,6 +2698,8 @@ impl<T> SegmentedList<T> {
      * ```
      */
     void free() {
+        static_assert(sizeof(T) > 0, "an element's size must not be 0");
+
         _free_shelves(self._shelves, sizeof(T), alignof(T));
         self._shelves = List<void *>::make(self._shelves._alloc);
         self.clear();
@@ -2731,6 +2739,8 @@ impl<T> SegmentedList<T> {
      * ```
      */
     SegmentedIter<const T> iter() const {
+        static_assert(sizeof(T) > 0, "an element's size must not be 0");
+
         return (SegmentedIter<const T>){ ._shelf = self._shelves._data, ._left = self._len,
                                          ._size = (size_t)1 << _first_shelf_bits(sizeof(T)) };
     }
@@ -2767,6 +2777,8 @@ impl<T> SegmentedList<T> {
      * ```
      */
     SegmentedIter<T> iter_mut() {
+        static_assert(sizeof(T) > 0, "an element's size must not be 0");
+
         return (SegmentedIter<T>){ ._shelf = self._shelves._data, ._left = self._len,
                                    ._size = (size_t)1 << _first_shelf_bits(sizeof(T)) };
     }

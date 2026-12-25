@@ -361,6 +361,8 @@ impl Arena {
      * It has a copy per type in each module.
      */
     T *make_n<T>(size_t n) {
+        static_assert(sizeof(T) > 0, "a value's size must not be 0");
+
         if (n > (size_t)PTRDIFF_MAX / sizeof(T)) {    // a constant per T; above it n * sizeof(T) could wrap
             self._overrun(n, sizeof(T), alignof(T));
         }
@@ -897,6 +899,8 @@ impl<T> Builder<T> {
      * ```
      */
     static Builder<T> start(Arena *arena) {
+        static_assert(sizeof(T) > 0, "an element's size must not be 0");
+
         T *data = arena.alloc_aligned(0, alignof(T));
 
         return (Builder<T>){ data, 0, (size_t)(arena._end - (char *)data) / sizeof(T), arena };

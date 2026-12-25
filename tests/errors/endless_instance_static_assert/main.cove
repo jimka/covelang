@@ -1,0 +1,3 @@
+struct Grow<T> { Grow<T *> next; Grow<T **> other; }
+int sized<T>() { static_assert(sizeof(T) > 0); return 0; }
+int main() { return sized<Grow<int>>(); }

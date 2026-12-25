@@ -320,7 +320,8 @@ struct InlineCall {
  * type, since the body assigns to a value holding it; else no qualifier the pointee of `target`, the pointer type a
  * `T *` converts to, lacks, or with `to_self` no qualifier, as for a bound's `Self *`. With `value`, and no `param`,
  * that converting `value` to `target` as if by assignment keeps spec 7.11's and 7.17's rules, with `members` for an
- * argument at a header's transparent union `target` by one of its members' types (Checker::judge_conversion).
+ * argument at a header's transparent union `target` by one of its members' types (Checker::judge_conversion). With
+ * `assertion`, and no `param`, that this `static_assert` holds in the copy, as far as Cove can value its condition.
  */
 struct CopyNeed {
     const TypeParam *param = nullptr;
@@ -329,6 +330,7 @@ struct CopyNeed {
     Loc loc;
     const SemType *value = nullptr;
     bool members = false;
+    const DeclGroup *assertion = nullptr;
 };
 
 /**
@@ -753,6 +755,8 @@ private:
                                bool &breaks);
     std::optional<CopiedFunction> copied_by(const CopyUse &use, const Substitution &substitution);
     std::string broken_need(const CopyNeed &need, const Substitution &substitution);
+    bool has_size_zero(const SemType *type, size_t depth = 0);
+    bool has_unnamed_bits(const TagDecl &def);
     bool modifiable(const SemType *type);
     void held_params(const SemType *type, std::vector<const TypeParam *> &out);
 
@@ -827,6 +831,9 @@ private:
 
     /** What each function body, by its declaration, needs of its copies' arguments and its CopyFacts::uses (8.4). */
     std::unordered_map<const Decl *, CopyFacts> _copy_facts;
+
+    /** The type arguments of the copy whose `static_assert` broken_need judges; null outside it. */
+    const Substitution *_copy_args = nullptr;
 
     /** The uses whose type arguments hold no type parameter, in the order checked (check_copy_needs). */
     std::vector<CopyUse> _copy_roots;

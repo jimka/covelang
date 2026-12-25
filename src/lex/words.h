@@ -610,6 +610,7 @@ int main() {
      "0, and reports the message. The message may be left out.\n"
      "It may stand at file scope, in a block or among a struct's members. Its condition may name a type or a "
      "constant declared later or in another module.\n"
+     "In a generic body each copy checks it, and one that fails is reported at the use where Cove can tell.\n"
      "See: [spec 2.3](https://covelang.org/spec/2-modules/#23-namespace-and-cycles); C23 6.7.12, static assertions.",
      R"cove(
 import std::libc::assert;

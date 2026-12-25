@@ -176,6 +176,8 @@ impl _Head {
      * An add of the slots' offset to the node's address.
      */
     inline S *slots<S>() {
+        static_assert(sizeof(S) > 0, "the size of a set's key or a map's entry must not be 0");
+
         return ((_Node<S> *)(void *)self).slots;
     }
 
@@ -192,6 +194,8 @@ impl _Head {
      * An add of the edges' offset to the node's address.
      */
     inline _Head **edges<S>() {
+        static_assert(sizeof(S) > 0, "the size of a set's key or a map's entry must not be 0");
+
         return ((_Inner<S> *)(void *)self).edges;
     }
 
@@ -1111,7 +1115,8 @@ struct Entry<K, V> {
  *
  * Type parameters:
  * - `K`: a key. The map is kept in its order, which must be total.
- * - `V`: the value kept for a key; `insert` gives a new key a zero-initialized one.
+ * - `V`: the value kept for a key, whose size may be 0 only when `K`'s is not; `insert` gives a new key a
+ *   zero-initialized one.
  *
  * Example:
  * ```cove

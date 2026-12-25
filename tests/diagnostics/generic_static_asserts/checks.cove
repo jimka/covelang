@@ -1,0 +1,17 @@
+import std::types { size_t };
+
+constexpr size_t LEAST = 1;
+struct Pair<A, B> { A a; B b; }
+size_t bytes<T>() { static_assert(sizeof(T) > 0, "no size"); return sizeof(T); }
+size_t silent<T>() { static_assert(sizeof(T) >= LEAST); return sizeof(T); }
+size_t pieces<T>() { static_assert(sizeof(T) > 0, "no " "size"); return sizeof(T); }
+size_t pointed<T>(const T *p) { static_assert(sizeof *p > 0, "no size"); return sizeof *p; }
+size_t both<A, B>() { static_assert(sizeof(Pair<A, B>) != 0, "no size"); return sizeof(Pair<A, B>); }
+size_t each<A, B>() { static_assert(sizeof(A) > 0 && sizeof(B) > 0, "no size"); return sizeof(A); }
+size_t outer<T>() { return bytes<T>(); }
+size_t small<T>() { static_assert(sizeof(T) <= 4, "large"); return sizeof(T); }
+size_t divided<T>() { static_assert(8 / sizeof(T) > 0, "divided"); return sizeof(T); }
+size_t never<T>() { static_assert(false, "never"); return sizeof(T); }
+size_t unused<T>() { static_assert(sizeof(T) == 0, "unused"); return bytes<T>(); }
+size_t named<T>() { constexpr size_t n = sizeof(T); static_assert(n > 0, "no size"); return n; }
+impl<A, B> Pair<A, B> { size_t size() const { static_assert(sizeof(Self) > 0, "no size"); return sizeof(Self); } }

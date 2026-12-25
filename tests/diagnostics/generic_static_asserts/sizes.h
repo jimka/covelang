@@ -1,0 +1,12 @@
+struct CEmpty {};
+typedef struct CEmpty CAlias;
+union CNone {};
+struct CZero { int a[0]; };
+struct CZeroN { struct CEmpty e[4]; };
+struct COuter { struct { struct CEmpty q; }; union { struct CEmpty z; }; };
+struct CFlex { struct CEmpty e; int f[]; };
+struct CNoBits { int : 0; };
+struct CBits { int : 5; };
+struct CInnerBits { struct { int : 5; }; struct CEmpty e; };
+struct CAligned { _Alignas(16) struct CEmpty e; };
+struct CMixed { struct CEmpty e; char c; };

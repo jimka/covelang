@@ -597,6 +597,7 @@ struct MetTag {
     const SemType *underlying = nullptr;  // an enum's integer type, as libclang gives it; null for none
     bool too_large = false;               // an enum whose values fit no integer type (-Wenum-too-large)
     bool transparent = false;             // a union definition clang keeps `transparent_union` on
+    bool size_zero = false;               // a definition of size 0, as GNU C's `struct X {}`
     TagInfo *tag = nullptr;               // what register_tag gave
 };
 
@@ -2710,6 +2711,7 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
     auto warned = [&](auto at) { return clang_equalLocations(at, clang_getCursorLocation(definition)) != 0; };
     met.too_large = met.defined && std::ranges::any_of(_too_large, warned);
     met.transparent = met.kind == TagKind::Union && met.defined && is_transparent_union(definition);
+    met.size_zero = met.defined && clang_Type_getSizeOf(clang_getCursorType(definition)) == 0;
     met.underlying = underlying != nullptr && underlying->kind == SemKind::Builtin && is_integer(underlying)
                          ? underlying
                          : nullptr;
@@ -2784,6 +2786,7 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
 
         entry->second->c_definitions = met.own_name && !met.defined ? definitions : std::vector<CPlace>{};
         entry->second->transparent = met.transparent;
+        entry->second->size_zero = met.size_zero;
         entry->second->underlying = met.too_large              ? _types.too_large_enum(entry->second->name())
                                     : met.underlying != nullptr ? met.underlying
                                                                 : entry->second->underlying;
@@ -3669,8 +3672,8 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
         if (word == "tag") {
             MetTag &met = record.tags.emplace_back();
             int kind = 0;
-            in.read(kind, met.defined, met.own_name, type, met.too_large, met.transparent, met.place.line,
-                    met.place.col, doc);
+            in.read(kind, met.defined, met.own_name, type, met.too_large, met.transparent, met.size_zero,
+                    met.place.line, met.place.col, doc);
             in.skip();  // the space before the USR, which may contain spaces
             met.kind = static_cast<TagKind>(kind);
             met.underlying = types.at(type);
@@ -3991,8 +3994,8 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
         tag_ids.emplace(met.tag, i + 1);
         head << "tag " << static_cast<int>(met.kind) << ' ' << static_cast<int>(met.defined) << ' '
              << static_cast<int>(met.own_name) << ' ' << underlying << ' ' << static_cast<int>(met.too_large) << ' '
-             << static_cast<int>(met.transparent) << ' ' << met.place.line << ' ' << met.place.col << ' '
-             << range_word(met.place.doc) << ' ' << met.usr << '\n'
+             << static_cast<int>(met.transparent) << ' ' << static_cast<int>(met.size_zero) << ' '
+             << met.place.line << ' ' << met.place.col << ' ' << range_word(met.place.doc) << ' ' << met.usr << '\n'
              << met.name << '\n' << place_word(met.place.file) << '\n';
     }
 

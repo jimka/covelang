@@ -1,0 +1,3 @@
+struct Tree { Tree left[2]; Tree right; }
+int sized<T>() { static_assert(sizeof(T) > 0); return 0; }
+int main() { return sized<Tree>(); }
