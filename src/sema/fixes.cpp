@@ -616,9 +616,15 @@ bool holds_function(const Type *type) {
     return is_derived(type->kind) && (type->kind == TypeKind::Function || holds_function(type->base));
 }
 
-/** The doc comment of `decl`, or of a type for null, without its texts, each line after `indent`; "" for no layout. */
-std::string doc_comment_layout(const Module &module, const Decl *decl, const std::string &indent) {
-    std::string text = indent + "/**\n" + indent + " *\n";
+/**
+ * The doc comment of `decl`, or of a type or trait for null, with `type_params`, without its texts, each line after
+ * `indent`; "" for no layout.
+ */
+std::string doc_comment_layout(const Module &module, const Decl *decl, const std::vector<TypeParam> &type_params,
+                               const std::string &indent) {
+    std::vector<std::string> type_names;
+    std::ranges::transform(type_params, std::back_inserter(type_names), [](const TypeParam &p) { return p.name.name; });
+    std::vector sections{std::pair(" * Type parameters:", type_names)};
 
     if (decl != nullptr && holds_function(decl->type)) {
         auto names = parameter_labels(*decl->type);
@@ -629,14 +635,19 @@ std::string doc_comment_layout(const Module &module, const Decl *decl, const std
             return {};
         }
 
-        for (const auto &[label, items] : {std::pair(" * Parameters:", *names), std::pair(" * Returns:", *types)}) {
-            if (!items.empty()) {
-                text += indent + " *\n" + indent + label + "\n";
-            }
+        sections.emplace_back(" * Parameters:", *names);
+        sections.emplace_back(" * Returns:", *types);
+    }
 
-            for (const std::string &item : items) {
-                text += indent + " * - `" + item + "`:\n";
-            }
+    std::string text = indent + "/**\n" + indent + " *\n";
+
+    for (const auto &[label, items] : sections) {
+        if (!items.empty()) {
+            text += indent + " *\n" + indent + label + "\n";
+        }
+
+        for (const std::string &item : items) {
+            text += indent + " * - `" + item + "`:\n";
         }
     }
 
@@ -668,7 +679,10 @@ void write_doc_rewrite(const Module &module, const DeclGroup &group, std::ostrea
         return;
     }
 
-    std::string text = doc_comment_layout(module, decl, indent);
+    const std::vector<TypeParam> &type_params = decl != nullptr          ? decl->type_params
+                                                : group.trait != nullptr ? group.trait->type_params
+                                                                         : tag->type_params;
+    std::string text = doc_comment_layout(module, decl, type_params, indent);
 
     if (!text.empty()) {
         write_rewrite(module, name->loc.offset, end_of(*name), "Add a doc comment",

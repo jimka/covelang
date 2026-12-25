@@ -147,11 +147,11 @@ for before, parameters, switch in [
     assert not rewrites(before + SWITCH % (parameters, switch)), switch
 
 
-def layout(parameters=(), returns=(), indent=""):
+def layout(parameters=(), returns=(), indent="", types=()):
     """The doc comment of a declaration, without its texts (docs/conventions.md, A function's doc comment)."""
     lines = ["/**", " *"]
 
-    for label, items in (("Parameters:", parameters), ("Returns:", returns)):
+    for label, items in (("Type parameters:", types), ("Parameters:", parameters), ("Returns:", returns)):
         lines += [" *", " * " + label, *(f" * - `{item}`:" for item in items)] if items else []
 
     return "".join(indent + line + "\n" for line in [*lines, " */"])
@@ -178,12 +178,14 @@ for before, declared, comment in [
         (PAIR, "Pair<int, long> wanted()" + RETURNS, layout(returns=["Pair<int, long>"])),
         ("", "int wanted(const char *format, ...args)" + RETURNS, layout(["format", "...args"], ["int"])),
         ("", "int wanted(const char *format, ...);\n", layout(["format", "..."], ["int"])),
-        ("", "T *wanted<T>(T *each, int n = 1)" + RETURNS, layout(["each", "n"], ["T *"])),
+        ("", "T *wanted<T>(T *each, int n = 1)" + RETURNS, layout(["each", "n"], ["T *"], types=["T"])),
         ("struct Box<T> {\n    T v;\n}\n\nimpl<T> Box<T> {\n", "    const T *wanted(size_t n) const {\n        return n > 0 ? &self.v : nullptr;\n    }\n}\n",
          layout(["n"], ["const T *"], "    ")),
         ("trait Tr {\n", "    int wanted(int a) const;\n}\n", layout(["a"], ["int"], "    ")),
         ("", "trait wanted {\n    int m(int a) const;\n}\n", layout()),
         ("", "struct wanted {\n    int a;\n}\n", layout()),
+        ("", "struct wanted<T, U> {\n    T a;\n    U b;\n}\n", layout(types=["T", "U"])),
+        ("", "trait wanted<T> {\n    T m(int a) const;\n}\n", layout(types=["T"])),
         ("", "union wanted {\n    int a;\n    float b;\n}\n", layout()),
         ("", "enum wanted {\n    ONE,\n}\n", layout()),
         ("", "typedef struct {\n    int a;\n} wanted;\n", layout()),
@@ -217,9 +219,9 @@ offered = [line.split("\t")[1] for line in run.stdout.splitlines() if line.start
 assert offered == ["source/a_test.cove"], (offered, run.stderr)
 
 # The layout is the one the API reference's generator checks, once it has its texts and a cost.
-lines = [line[2:].strip() for line in layout(["s", "...args"], ["int", "const Str *"]).splitlines()[1:-1]]
+lines = [line[2:].strip() for line in layout(["s", "...args"], ["int", "const Str *"], types=["T"]).splitlines()[1:-1]]
 filled = ["What it does.", *(line + " a value" if line.startswith("- ") else line for line in lines[1:]), "", "Cost:", "A load."]
-assert not gen_api.layout_faults("\n".join(filled), ["s", "...args"], ["int", "const Str *"], False)
+assert not gen_api.layout_faults("\n".join(filled), ["s", "...args"], ["int", "const Str *"], False, ["T"])
 
 # A file that each action wrote to, which is built below.
 WHOLE = IMPORT_COLOR + STRUCT + "enum Way { UP, DOWN }\n\nint f(P *p, Way way) {\n    switch (way) {\n    case UP:\n" \
