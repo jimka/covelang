@@ -452,6 +452,12 @@ std::string Instances::spelled_type(const SemType *type) {
     return c_type_spelling(spelled);
 }
 
+bool Instances::promotes(const SemType *type) {
+    const SemType *own = _types.without_quals(substituted(type));
+
+    return is_integer(own) && _types.promoted(own) != own;
+}
+
 std::string Instances::type_parameter_text(const TypeParam &param) {
     const SemType *argument = type_argument(param);
 

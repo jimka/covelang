@@ -1390,6 +1390,20 @@ bool float_copy_literal(const Expr *literal) {
     return narrow && !literal->text.ends_with('f') && !literal->text.ends_with('F');
 }
 
+/**
+ * `text`, the C of the operator `expr`, converted to `expr`'s type where that is a type parameter whose argument in the
+ * copy being printed C promotes, such as `uint8_t` or an enum, so that the result is a `T` as Cove types it (spec 8.8).
+ */
+std::string operator_result_text(const Expr *expr, const std::string &text) {
+    if (expr->sem == nullptr || expr->sem->kind != SemKind::Param) {
+        return text;
+    }
+
+    Instances &instances = active_instances();
+
+    return instances.promotes(expr->sem) ? "(" + instances.spelled_type(expr->sem) + ")(" + text + ")" : text;
+}
+
 } // namespace
 
 /** An expression as written, before any conversion to std::slice's `Slice` (expr_text, spec 7.14). */
@@ -1417,13 +1431,14 @@ std::string unconverted_text(const Expr *expr) {
     case ExprKind::PostIncDec:
         return expr_text(expr->lhs) + expr->op;
     case ExprKind::Binary:
-        return binary_text(expr);
+        return operator_result_text(expr, binary_text(expr));
     case ExprKind::Assign:
         return holds(expr, VALUE_TEMPORARY)
                    ? swizzle_write_text(expr)
                    : expr_text(expr->lhs) + " " + mark + expr->op + " " + expr_text(expr->rhs);
     case ExprKind::Conditional:
-        return expr_text(expr->cond) + " " + mark + "? " + expr_text(expr->lhs) + " : " + expr_text(expr->rhs);
+        return operator_result_text(expr, expr_text(expr->cond) + " " + mark + "? " + expr_text(expr->lhs) + " : " +
+                                              expr_text(expr->rhs));
     case ExprKind::Comma:
         return expr_text(expr->lhs) + ", " + expr_text(expr->rhs);
     case ExprKind::Call:
@@ -1447,7 +1462,7 @@ std::string unconverted_text(const Expr *expr) {
     case ExprKind::MacroTokens:
         return expr->macro_arg_text;
     case ExprKind::Coalesce:
-        return coalesce_text(expr);
+        return operator_result_text(expr, coalesce_text(expr));
     case ExprKind::Chain:
         // A chain under `??` or `&` never gets here, because its parent prints it.
         return expr->any_chain_value ? chain_text(expr, "(void)", "(void)0") : chain_text(expr, "", "nullptr");
