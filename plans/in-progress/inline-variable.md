@@ -390,6 +390,31 @@ Then repeat the prototype's trial once, with a script outside the repo: in a cop
     - the query reads one build, while the check of the edited text reads both.
 - **The `effect` field of the index's `item` lines.** `effect_of` in `src/sema/index.cpp` does not count a trait's operator or a `va_arg`, so Change Signature's note about removed arguments misses these. It is an existing error in another feature and a change of its own.
 
+## Implementation Notes
+
+Every choice below was made while implementing and is pending the user's review.
+
+- **Base.** `feature/std-module-names` may be merged and deleted, so the line counts are taken against its tip, `58b17e0e`.
+- **Block-scope `extern`.** Such a variable is never `FIXED`, since other functions store to it. The prototype allowed `extern int g; int x = g; bump(); use(x);`.
+- **A local that the initializer names.** It counts as fixed when no store to it stands after the declaration within the variable's block, so `n = abs(n); int x = n * 2; f(); use(x);` is allowed. The plan refused every such local that is assigned anywhere. A local whose type Cove does not know stays changed by `q[0] = …`, as it may be a pointer.
+- **`defer` between.** A `defer` statement between the declaration and a use, as an item of a block, counts as `FIXED`: it runs only when the block is left.
+- **Preprocessor lines.** The plan's "The declaration holds a preprocessor line." became "Cove does not read the preprocessor line on line N, which may name 'x' or change what runs, here or in another build." It also holds up to the block's end when the initializer is not `FIXED`. In `int r = close(fd);` followed by `#ifndef NDEBUG`, `log(r);` and `#endif`, inlining would drop the call from the other build.
+- **A statement with several expressions of its own**, a declaration with a brace list, evaluates them in an order Cove does not rely on: `P p = { next(), x };` counts `next()` as evaluated between, like the arguments of a call. `follow_use` is the one place that counts a statement's own expressions, all but the one that holds the use (audit round 1).
+- **`#pragma`** counts as any other preprocessor line, since Cove passes it to C unread: `#pragma omp parallel` changes how often a call runs. A line that names the variable, as `#pragma clang loop unroll_count(x)`, refuses a fixed initializer too (audit round 2).
+- **The same type** is C's, `same_c_type`: a pointer to a `volatile` or `const` type and an array's length count, only the variable's own qualifiers do not. `volatile int *p = &ready;` gets the cast `(volatile int *)`, without which a loop on `*p` may never end, and a `char[8]` from `"abc"` is refused. A type Cove does not know stays refused, since C may compute `_Float16` with more precision until it is stored (audit round 3).
+- **Later values of `return a, b;`** and the right of a comma run exactly once, so a call moves there when nothing before it matters (audit round 3).
+- **A name after `::`** is not the variable's: `lib::len` beside a local `len` (audit round 3).
+- **Fixes after the last audit round**, found by one more review, take `src/` above its budget, to 493 lines of code and 643 in all, since the user wants wrong suggestions fixed even then:
+    - a number literal in a variable of a type parameter bounded by `ops::Float`, whose type Cove gives the literal only there, gets the cast `(T)`;
+    - what a macro reaches through other macros counts as its own (`close_names`): `__LINE__`, `__COUNTER__`, the variable's name, and an atomic operation or `va_arg`, which make a macro without parameters an effect;
+    - a use inside `__builtin_constant_p(…)` is refused.
+- **Rounding.** A product after a comma counts too. The message is "The C compiler may round the product otherwise where it is used on line N.". The rule leaves out integer products and always holds for a product with a matrix operand.
+- **String literals** are `FIXED`, those with macros such as `PRId64` included.
+- **Bit-fields** get a cast only when the variable is a number or a pointer.
+- **Bounds of a range** `a[x:b]` keep parentheses around an initializer that is not primary.
+- **`instance_fields`** copies the whole `Field` and replaces its type, instead of listing every member, so that a new member is not lost.
+- **Invariant of `Changed`:** a local absent from it is fixed. Whoever adds a way to change a local must add it to `changed_in`.
+
 ---
 
 ## Notes
