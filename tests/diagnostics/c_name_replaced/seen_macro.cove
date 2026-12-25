@@ -1,0 +1,8 @@
+// Module b passes evil.h on, so the macro is seen.
+import good;
+import a;
+import b;
+
+long seen_macro(void) {
+    return limit;
+}

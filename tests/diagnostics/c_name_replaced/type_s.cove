@@ -1,0 +1,5 @@
+import c "sub2.h";
+
+int type_s_value(void) {
+    return 1;
+}

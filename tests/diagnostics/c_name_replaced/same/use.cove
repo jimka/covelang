@@ -1,0 +1,8 @@
+// Both headers define it alike.
+import same::b;
+import same::a;
+import c "same/one.h";
+
+int same(void) {
+    return SAME;
+}

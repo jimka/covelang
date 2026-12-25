@@ -1,0 +1,7 @@
+import num;
+import longer;
+
+long replaced_type(void) {
+    Num n = 1;
+    return n;
+}

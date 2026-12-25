@@ -1,0 +1,8 @@
+// The macro one.h skips is the one C reads.
+import guarded_alike::a;
+import guarded_alike::b;
+import c "guarded_alike/one.h";
+
+int guarded_alike(void) {
+    return CAP;
+}

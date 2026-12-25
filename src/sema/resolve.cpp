@@ -729,7 +729,7 @@ private:
      * has reported. `m::` is dropped, so the name prints as C spells it. The first that applies decides:
      * - a type for a value or a value for a type, a macro's expansion included: a finding;
      * - what C reads there, a macro with the declaration it hides (NamePath::c_hidden): bound to it, with a warning
-     *   where the module does not see that record;
+     *   where the module does not see that record or, in its place, sees another;
      * - only a function-like macro, which does not expand there: a finding;
      * - the C symbol of a function or variable the generated C declares, an `[[export]]` name: bound to it;
      * - no C name at all: a finding, which the C compiler settles where the name is (report_names).
@@ -787,6 +787,8 @@ private:
             add_finding(path, as_type, NameProblem::WrongKind, {}, expanded);
         } else if (used != nullptr && c->visible && c->reads(as_type, expanded).seen) {
             return;
+        } else if (used != nullptr && c->visible && c->replaced_name(as_type, expanded) != nullptr) {
+            add_finding(path, as_type, NameProblem::Replaced, {}, expanded);
         } else if (used != nullptr && c->in_file && !reserved) {
             path.c_decl = used;
             add_finding(path, as_type, NameProblem::NotVisible, {}, expanded);

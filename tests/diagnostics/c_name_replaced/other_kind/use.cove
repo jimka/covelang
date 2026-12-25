@@ -1,0 +1,9 @@
+// one.h gives only the macro, and two.h the typedef.
+import other_kind::b;
+import other_kind::a;
+import c "other_kind/one.h";
+
+int other_kind(void) {
+    S w = 4;
+    return S(w);
+}

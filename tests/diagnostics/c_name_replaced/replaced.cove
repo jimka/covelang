@@ -1,0 +1,16 @@
+// Names good.h gives, which C reads as evil.h's macros (spec 2.4).
+import good;
+import a;
+
+long replaced(void) {
+    long sum = limit + good::limit;
+    sum += twice(2);
+    int (*f)(int) = twice;                // C does not expand it
+    sum += f(1);
+    sum += WIDE;
+    sum += SAME;                          // the same definition
+    sum += ONE;                           // the same value by other tokens
+    sum += INF;                           // the same tokens
+    sum += SELF;                          // it expands to the name itself
+    return sum;
+}

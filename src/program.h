@@ -35,6 +35,7 @@ enum class NameProblem : uint8_t {
     WrongKind,          // a C type used as a value, or a C value used as a type
     Unexpanded,         // a function-like macro not followed by `(`, which C does not expand, that hides nothing
     NotVisible,         // a warning: the module's C file declares it, but it is not visible there
+    Replaced,           // a warning: C reads a record the module does not see in place of one it sees
     NotInCFile,         // a tag that only other modules' C files declare
     MacroReplacesName,  // a local, parameter, label or field spelled like a macro of the module's C file
     UntoldArgument,     // a warning: libclang cannot tell how a call uses a name argument, left to the C compiler

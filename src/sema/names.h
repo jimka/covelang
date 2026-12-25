@@ -31,6 +31,7 @@ void report_names(const Program &program);
 /**
  * Settle `leaf`, a name or member printed in an expansion call of `module`'s source, by `uses`, how C uses it in one
  * printing (spec 2.4): rebind a C name C leaves a name to the declaration the macro hides, or report it where none is;
+ * warn of a macro in place of what the module sees where C calls it;
  * report a local or member C calls, and warn where Cove cannot tell; only what `uses` adds to Expr::uses acts.
  */
 void settle_expansion(const Program &program, const Module &module, Expr &leaf, uint8_t uses);

@@ -1,0 +1,8 @@
+// The private macro makes one.h skip its own.
+import guarded_macro::a;
+import guarded_macro::b;
+import c "guarded_macro/one.h";
+
+int guarded_macro(void) {
+    return CAP;
+}

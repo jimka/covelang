@@ -1,0 +1,26 @@
+// Names whose record C reads the module does not see, and what replaces what it sees (spec 2.4).
+import s_first;
+import s_second;
+import replaced;
+import replaced_call;
+import replaced_type;
+import given_back;
+import own_macro;
+import seen_macro;
+import unused;
+import same::use as same_use;
+import diff::use as diff_use;
+import guarded_enum::use as guarded_enum_use;
+import guarded_macro::use as guarded_macro_use;
+import guarded_alike::use as guarded_alike_use;
+import undefined::use as undefined_use;
+import other_kind::use as other_kind_use;
+import config::use as config_use;
+import config::use_through;
+import config::use_first;
+import config::use_facade;
+import config::use_passes_good;
+
+int main(void) {
+    return 0;
+}

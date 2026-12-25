@@ -1,0 +1,4 @@
+import config::options;
+import c "config/lib.h";
+
+export c "config/lib.h";

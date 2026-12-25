@@ -1,0 +1,7 @@
+import good;
+import a;
+import c "undef.h";
+
+int given_back(void) {
+    return limit;
+}

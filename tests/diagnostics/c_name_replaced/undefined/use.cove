@@ -1,0 +1,8 @@
+// The private header takes the macro away.
+import undefined::b;
+import undefined::a;
+import c "undefined/one.h";
+
+int undefined(void) {
+    return rate;
+}

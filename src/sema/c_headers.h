@@ -245,6 +245,9 @@ struct CMeaning {
 
     /** The name reads(as_type, called) finds, or null. */
     const CName *used(bool as_type, bool called) const { return reads(as_type, called).name; }
+
+    /** What the module sees there instead, where C reads a record it does not see; null for none (spec 2.4). */
+    const CName *replaced_name(bool as_type, bool called) const;
 };
 
 /**

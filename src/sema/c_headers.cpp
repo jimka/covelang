@@ -4973,6 +4973,22 @@ const CMeaning &c_meaning(const Module &module, const std::string &key) {
     return meaning;
 }
 
+const CName *CMeaning::replaced_name(bool as_type, bool called) const {
+    const CFound &read = reads(as_type, called);
+
+    if (read.name == nullptr || read.seen) {
+        return nullptr;
+    }
+
+    if (replaced != nullptr && (called || !replaced->function_like)) {
+        return replaced;
+    }
+
+    const CFound &wanted = as_type ? type : value;
+
+    return wanted.seen ? wanted.name : (as_type ? value : type).seen ? (as_type ? value : type).name : nullptr;
+}
+
 bool gives(const Import &import, const std::string &key, const CHeaderLine *line) {
     return import.target != nullptr && import.target->c_exposed.contains(key) &&
            (line == nullptr || is_reserved_c_name(key) ||

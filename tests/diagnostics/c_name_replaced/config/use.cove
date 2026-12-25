@@ -1,0 +1,8 @@
+// The module that passes MAX_CONN and real on configures their header itself, so its importers read what it reads.
+import config::net;
+
+int use(void) {
+    real r = 1.5;
+
+    return r > 1 ? net::MAX_CONN : MAX_CONN;
+}

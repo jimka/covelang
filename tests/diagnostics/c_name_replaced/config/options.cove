@@ -1,0 +1,3 @@
+import c "config/config.h";
+
+export c "config/config.h";

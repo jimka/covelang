@@ -1,0 +1,8 @@
+// The macro takes the call that ID's expansion forms.
+import good;
+import a;
+import c "id.h";
+
+long replaced_call(void) {
+    return ID(twice)(2);
+}

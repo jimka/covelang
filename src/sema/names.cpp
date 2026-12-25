@@ -198,6 +198,34 @@ size_t unreadable_own_line(const Module &module) {
     return module.c_file_lines.size();
 }
 
+/**
+ * Warn that `finding`, a Replaced one, reads what a header `module` does not see gives the name (spec 2.4), in place of
+ * what: with how to get that back, but where a conditional skips the declaration, which nothing gives back.
+ */
+void report_replaced(const Module &module, const NameFinding &finding) {
+    const std::string &name = finding.path->segments[0].name;
+    const CMeaning &meaning = c_meaning(module, name);
+    const CFound &read = meaning.reads(finding.as_type, finding.called);
+    const CName &seen = *meaning.replaced_name(finding.as_type, finding.called);
+    bool macro = read.name->kind == CKind::Macro;
+    bool seen_macro = seen.kind == CKind::Macro;
+    auto place = [](const CName &c) {
+        return std::string(c.kind == CKind::Macro ? "macro" : "declaration") +
+               (c.command_line ? " a '-D' flag defines" : " in '" + last_part(c.file) + "'");
+    };
+    std::string brought = read.line->module != &module
+                              ? "which module '" + read.line->module->name + "' brings"
+                              : "which '" + read.line->import->header + "' includes but does not make visible";
+    std::string header = " in a header this module imports itself, after its others, ";
+    std::string fix = seen_macro && macro ? "; '#undef " + name + "' and that '#define' again," + header + "give it back"
+                      : seen_macro        ? "; that '#define' again," + header + "gives it back"
+                      : macro && &seen != meaning.replaced
+                          ? "; '#undef " + name + "'" + header + "gives the declaration back"
+                          : "";
+    warning(finding.path->loc(), "'" + name + "' reads the " + place(*read.name) + ", " + brought + ", not the " +
+                                     place(seen) + fix + " (spec 2.4)");
+}
+
 /** Report one finding other than an Unknown one (spec 2.2, 2.4). */
 void report_finding(const Program &program, const Module &module, const NameFinding &finding) {
     const NamePath &path = *finding.path;
@@ -205,7 +233,7 @@ void report_finding(const Program &program, const Module &module, const NameFind
 
     switch (finding.problem) {
     case NameProblem::WrongKind:
-        if (path.c_decl != nullptr && path.c_hidden != nullptr) {
+        if (path.c_decl != nullptr && c_meaning(module, key).replaced_name(finding.as_type, finding.called)) {
             error(path.loc(), macro_collision_message("'" + key + "'", *path.c_decl, false));
             break;
         }
@@ -216,14 +244,21 @@ void report_finding(const Program &program, const Module &module, const NameFind
         error(path.loc(), "'" + key + "' names only a function-like macro, and C leaves it a name here, which nothing "
                                       "declares (spec 2.4)");
         break;
+    case NameProblem::Replaced:
     case NameProblem::NotVisible: {
         if (size_t i = unreadable_own_line(module); i < module.c_file_lines.size()) {
-            warning(path.loc(), "Cove cannot tell whether '" + key + "' is visible here: '" +
-                                    module.c_file_lines[i].import->header +
+            warning(path.loc(), "Cove cannot tell whether " +
+                                    std::string(finding.problem == NameProblem::Replaced ? "what C reads as '" : "'") +
+                                    key + "' is visible here: '" + module.c_file_lines[i].import->header +
                                     "' may declare it alone, but does not compile alone: " +
                                     module.c_context->unreadable[i] + " (spec 2.4)");
 
             return;
+        }
+
+        if (finding.problem == NameProblem::Replaced) {
+            report_replaced(module, finding);
+            break;
         }
 
         std::string where = where_to_find(program, module, finding, "includes but does not make visible");
@@ -291,8 +326,8 @@ void report_names(const Program &program) {
                 report_untold(program, *module, finding);
             } else if (finding.problem == NameProblem::Unknown) {
                 report_unknown(program, *module, finding);
-            } else {
-                report_finding(program, *module, finding);
+            } else if (finding.problem != NameProblem::Replaced || !finding.path->printing_settles) {
+                report_finding(program, *module, finding);  // else settle_expansion does, where C expands the name
             }
         }
     }
@@ -314,6 +349,10 @@ void settle_expansion(const Program &program, const Module &module, Expr &leaf, 
 
         if ((added & Bare) != 0 && path.c_hidden == nullptr) {
             report_finding(program, module, {.path = &path, .as_type = false, .problem = NameProblem::Unexpanded});
+        }
+
+        if ((added & Called) != 0 && c_meaning(module, name.name).replaced_name(false, true) != nullptr) {
+            report_finding(program, module, {.path = &path, .problem = NameProblem::Replaced, .called = true});
         }
 
         added = (leaf.uses & Bare) != 0 ? 0 : added;
