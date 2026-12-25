@@ -1379,7 +1379,7 @@ private:
             for (const auto &[name, sym] : module->scope.symbols) {
                 if (sym->kind == SymbolKind::Typedef) {
                     _own_typedefs.insert(target_of(declared_at(*sym)));
-                    names.emplace(typedef_head_type(*sym, _program.types), target_of(declared_at(*sym)), name);
+                    names.emplace(sym->decl->sem, target_of(declared_at(*sym)), name);
                 }
             }
 
@@ -2535,8 +2535,8 @@ private:
 
     /**
      * The segments before a name's last, by what resolution recorded (NamePath::qualifiers): a module, `Self` by what
-     * its impl's head names, a symbol at its declaration, a C typedef at its header place; at the segment's own place,
-     * for a type, the static functions `T::f` reaches there (statics_at).
+     * its impl's head names, a symbol or a block's type at its declaration, a C typedef at its header place; at the
+     * segment's own place, for a type, the static functions `T::f` reaches there (statics_at).
      */
     void qualifiers(const NamePath &name) {
         for (size_t i = 0; i + 1 < name.segments.size(); i++) {
@@ -2556,6 +2556,12 @@ private:
                 statics_at(at, qualifier.type);
             } else if (qualifier.sym != nullptr && qualifier.sym->module != nullptr) {
                 record("use", ident, symbol_kind(*qualifier.sym), target_of(declared_at(*qualifier.sym)));
+                statics_at(at, qualifier.type);
+            } else if (qualifier.local != LocalRef{}) {
+                NamePath named;
+                named.local = qualifier.local;
+                auto [kind, to] = name_target(named, true);
+                record("use", ident, kind, to);
                 statics_at(at, qualifier.type);
             } else if (qualifier.c_typedef != nullptr) {
                 record("use", ident, "type", c_target(*qualifier.c_typedef, ident.name));

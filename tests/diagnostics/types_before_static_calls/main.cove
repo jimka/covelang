@@ -1,0 +1,86 @@
+// What a static call says when the type before `::` has no such function or cannot be read (spec 3.4).
+import m;
+
+typedef long L;
+
+struct T {
+    char c[99];
+}
+
+struct P {
+    int y;
+}
+
+struct Box<V> {
+    V v;
+}
+
+trait Tag {
+    static int tag();
+}
+
+trait Tr {
+    static int tr();
+}
+
+impl T {
+    static int size() { return 99; }
+}
+
+impl P {
+    static int make() { return 1; }
+}
+
+impl<V> Box<V> {
+    static int any() { return 0; }
+}
+
+impl<V> Tr for Box<V> {
+    static int tr() { return 0; }
+}
+
+impl Tag for Box<int> {
+    static int tag() { return 4; }
+}
+
+impl Tag for Box<struct T> {
+    static int tag() { return 99; }
+}
+
+impl Box<int> {
+    static int only() { return 4; }
+}
+
+impl Box<long> {
+    static int wide() { return 8; }
+}
+
+typedef struct { int x; } Pt;
+typedef Box<Pt> OfPt;
+typedef typeof(((P *)0)->y) Y;
+
+int h<T>(T value) {
+    (void)value;
+
+    return Box<T>::tag() + T::size();
+}
+
+int blocks(void) {
+    typedef char L;
+    typedef Box<int> B;
+    struct P { char c; };
+
+    return Box<L>::wide() + B::nope() + P::make() + B<int>::only();
+}
+
+int causes(int x) {
+    int known = Box<typeof(x)>::any() + Box<typeof(x)>::Tr::tr();
+
+    return known + OfPt::any() + Y::size() + Box<typeof(x)>::only() + Box<typeof(x)>::tr() + Box<Undeclared>::only() +
+           Box<m::Nope>::only() + Box<x>::only() + Box<m::number>::only() + Box<int, int>::only() +
+           Box<typeof(x)>::Tag::tag() + Box<typeof(x)>::Nope::any();
+}
+
+int main(void) {
+    return h(1) + blocks() + causes(1);
+}

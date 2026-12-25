@@ -147,6 +147,12 @@ const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTa
                               HeadProblem *problem = nullptr);
 
 /**
+ * The type `head` names, the part of a name before `::`, its type arguments included, once resolution has bound it
+ * (spec 3.4): any type but `typeof` of an expression. Null with the cause in `problem`.
+ */
+const SemType *bound_type(const Module &module, const NamePath &head, TypeTable &types, HeadProblem &problem);
+
+/**
  * The type a Cove typedef declares, read in its own module as impl heads read types (impl_head_type), its vector
  * attribute applied (spec 7.11); null when it names no type an impl head can take.
  */

@@ -1,0 +1,141 @@
+// The type before `::` is the one its name is bound to, in a block, a type parameter or a C name alike (spec 3.4).
+// Each name a block or a type parameter uses also names a type of another size at file scope.
+import std::list { List };
+import m;
+import std::io;
+
+typedef long L;
+typedef long cnum;
+
+struct T {
+    char c[99];
+}
+
+impl char {
+    [[discardable]] static int size() { return 1; }
+}
+
+impl short {
+    static int size() { return 2; }
+}
+
+impl int {
+    static int size() { return 4; }
+}
+
+impl long {
+    static int size() { return 8; }
+}
+
+struct Box<V> {
+    V v;
+}
+
+impl<V> Box<V> {
+    static int size_of() { return (int)sizeof(V); }
+}
+
+impl Box<char> {
+    static int only() { return 1; }
+}
+
+impl Box<int> {
+    static int only() { return 4; }
+}
+
+impl Box<long> {
+    static int only() { return 8; }
+}
+
+impl Box<struct T> {
+    static int size_of() { return 99; }
+}
+
+trait Tr {
+    static int f();
+}
+
+impl Tr for char {
+    static int f() { return 11; }
+}
+
+impl Tr for long {
+    static int f() { return 88; }
+}
+
+typedef char F;
+typedef Box<F> BF;
+
+typedef m::cnum X;  // above its use
+typedef Box<X> BX;
+typedef Box<m::cnum> BC;
+
+typedef typeof(char) Q;
+typedef Box<Q> BQ;
+typedef Box<typeof(char)> BT;
+
+typedef MYINT M;
+typedef Box<M> BM;
+typedef Box<MYINT> BR;
+
+typedef atomic(int) A;
+typedef Box<A> BA;
+
+typedef int (*Cb)(int);
+typedef Box<Cb> BCb;
+typedef Box<bitint(24)> BB;
+typedef Box<struct Nowhere *> BN;
+typedef List<int (*)(int)> Hooks;
+
+void file_scope(void) {
+    io::printf("file %d %d %d\n", F::size(), Box<F>::only(), BF::only());
+    io::printf("above %d %d %d\n", X::size(), Box<X>::only(), BX::only());
+    io::printf("below %d %d %d\n", Below::size(), Box<Below>::only(), BBelow::only());
+    io::printf("direct %d %d %d\n", m::cnum::size(), Box<m::cnum>::only(), BC::only());
+    io::printf("typeof %d %d %d %d %d\n", Q::size(), Box<Q>::only(), BQ::only(), Box<typeof(char)>::only(),
+               BT::only());
+    io::printf("macro %d %d %d %d %d\n", M::size(), Box<M>::only(), BM::only(), Box<MYINT>::only(), BR::only());
+    io::printf("atomic %d %d %d\n", A::size(), Box<A>::size_of(), BA::size_of());
+    io::printf("forms %d %d %d\n", BCb::size_of(), BB::size_of(), BN::size_of());
+
+    List<int (*)(int)> hooks = Hooks::make();
+    io::printf("hooks %zu\n", hooks.len());
+}
+
+typedef m::cnum Below;
+typedef Box<Below> BBelow;
+
+int parameter<T>(T value) {
+    typedef Box<T> BoxT;
+    (void)value;
+
+    return Box<T>::size_of() * 10 + BoxT::size_of();
+}
+
+void blocks(void) {
+    io::printf("outside %d %d\n", L::size(), Box<L>::only());
+    typedef char L;
+    typedef Box<L> BL;
+    io::printf("block %d %d %d %d\n", L::size(), Box<L>::only(), BL::only(), L::Tr::f());
+    L::size();
+
+    {
+        typedef short L;
+        io::printf("inner %d %d\n", L::size(), Box<L>::size_of());
+    }
+
+    io::printf("outer %d %d\n", L::size(), Box<L>::only());
+}
+
+int main(void) {
+    file_scope();
+    blocks();
+    io::printf("parameter %d\n", parameter(1));
+
+    int F = 1;
+    typedef int m;
+    io::printf("variable %d, module %d\n", F::size(), m::sum(F, (m)2));
+    io::printf("expression %d\n", Box<typeof(F)>::size_of());
+
+    return 0;
+}

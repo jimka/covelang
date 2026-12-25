@@ -738,6 +738,7 @@ impl Cell<char> {
 }
 
 typedef Cell<char> CharCell;
+typedef typeof(Point) PointAgain;
 
 int main() {
     return 0;
@@ -745,6 +746,7 @@ int main() {
 COVE
 prints 'aliases.cove:11:9: method Point::sum: int sum() const' q def Pt::sum aliases.cove
 prints 'aliases.cove:10:6: impl Point' q impls Pt aliases.cove
+prints 'aliases.cove:10:6: impl Point' q impls PointAgain aliases.cove
 
 for subject in File::put FILE::put; do
     prints 'aliases.cove:17:16: function struct _IO_FILE::put: static int put()' q def "$subject" aliases.cove

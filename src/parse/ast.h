@@ -95,7 +95,10 @@ struct LocalRef {
 /** Resolution: what a segment before a name's last names, in `T::f`, `T::Tr::f` and `Tr::m` (spec 3.4). */
 struct Qualifier {
     /** A struct, typedef, generic or trait, as the segment names it. */
-    const Symbol *sym = nullptr;
+    Symbol *sym = nullptr;
+
+    /** A type of a block around the name, a typedef or a tag (spec 3.4). */
+    LocalRef local{};
 
     /** A C typedef, of a struct or any other type an impl can be on (spec 3.4, 3.7). */
     const CName *c_typedef = nullptr;
@@ -517,6 +520,12 @@ struct Decl {
 
     /** Resolution. */
     Symbol *sym = nullptr;
+
+    /**
+     * Resolution, for a block's typedef: a use before `::` or in type arguments, which the generated C spells by the
+     * type, so that the C compiler may see no use of it.
+     */
+    bool used_by_type = false;
 
     /** Type checking: the type it declares, for cove check --index; null until checked. */
     const SemType *sem = nullptr;
