@@ -420,6 +420,14 @@ Each segment of an import path is a `namespace` name, pointing to the module the
 
 What the index leaves out: attribute arguments, which name no Cove declaration, though their keywords have `word` lines, and string pieces a `.cove` file defines. The type of an impl on a built-in type or a pointer to one, such as `int` in `impl int`, has a keyword, not a declaration, and so no target.
 
+### One file's index
+
+`cove check --index --entry FILE` checks FILE in place of the program's entry file: `source/main.cove` in a project, also in a library, which has none, or the file named on the command line. FILE sees the same modules and gets the same flags as that file would. It does not have to exist on disk if `--unsaved` gives its text.
+
+The index then holds only what FILE itself writes: the lines of its names, and its `block`, `partial`, `dot`, `argument`, `word` and `passes` lines. The names point to other files as usual, but no other file has lines, and the lines about the whole program are left out.
+
+The VS Code extension checks the examples in doc comments this way ([Examples in doc comments](../editors/checking-and-navigation.md#examples-in-doc-comments)). `--entry` does not go with `--tests`, which has no entry file.
+
 ## Fixes
 
 `cove check --index` also prints, on stderr, the fixes it knows for its errors and warnings: a `fix` line after the diagnostic it belongs to and that diagnostic's notes, one line per fix. A check that stops before it writes an index prints them too. Without `--index`, `cove check` prints none, nor do the other commands. [Quick fixes](../editors/checking-and-navigation.md#quick-fixes) lists the diagnostics that have one.
