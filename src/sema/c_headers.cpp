@@ -5046,6 +5046,20 @@ void close_names(const Module &module, std::set<std::string> &names) {
     }
 }
 
+std::set<std::string> names_through(const Module &module, const std::string &name) {
+    std::set<std::string> names = {name};
+    close_names(module, names);
+
+    return names;
+}
+
+bool hides_effect(const Module &module, const std::string &name) {
+    return std::ranges::any_of(names_through(module, name), [](const std::string &reached) {
+        return reached == "__builtin_va_arg" || reached.starts_with("__c11_atomic_") ||
+               reached.starts_with("__atomic_");
+    });
+}
+
 void close_written_names(Program &program) {
     for (const auto &module : program.modules) {
         close_names(*module, module->written_names);

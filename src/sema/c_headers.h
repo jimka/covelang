@@ -266,6 +266,12 @@ void close_written_names(Program &program);
 /** Add to `names` the names that each macro among them reaches in the C file of `module`, as close_written_names does. */
 void close_names(const Module &module, std::set<std::string> &names);
 
+/** The names that the macro `name` reaches in `module`'s C file, its own included. */
+std::set<std::string> names_through(const Module &module, const std::string &name);
+
+/** Whether `name` is or reaches an atomic operation or `va_arg`, whose effect libclang's reading of a macro misses. */
+bool hides_effect(const Module &module, const std::string &name);
+
 /** The key of a C tag in CDeclarations::tags and find_in_c_file, as TagInfo::name spells it: `struct tm`. */
 inline std::string c_tag_key(TagKind kind, const std::string &name) {
     return std::string(tag_keyword(kind)) + " " + name;

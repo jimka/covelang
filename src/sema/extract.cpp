@@ -1195,14 +1195,6 @@ struct Inlined {
     std::string cast{};               // `(T)` when the initializer has another type
 };
 
-/** The names that the macro `name` reaches in `module`'s C file, its own included. */
-std::set<std::string> names_through(const Module &module, const std::string &name) {
-    std::set<std::string> names = {name};
-    close_names(module, names);
-
-    return names;
-}
-
 /** What the function changes (Changed), for the variable whose `decl`, `statement` and `block` are in `inlined`. */
 Changed changed_in(const Module &module, const Inlined &inlined) {
     Changed changed;
@@ -1233,11 +1225,7 @@ Changed changed_in(const Module &module, const Inlined &inlined) {
                 }
 
                 if (const CName *c = e->name.c_decl; c != nullptr && c->kind == CKind::Macro) {
-                    std::set<std::string> names = names_through(module, e->name.segments.back().name);
-                    change(c, e, "acts", std::ranges::any_of(names, [](const std::string &name) {
-                               return name == "__builtin_va_arg" || name.starts_with("__c11_atomic_") ||
-                                      name.starts_with("__atomic_");
-                           }));
+                    change(c, e, "acts", hides_effect(module, e->name.segments.back().name));
                 }
 
                 for (const auto &[name, ref] : e->name.expansion_locals) {

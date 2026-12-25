@@ -392,7 +392,7 @@ Then repeat the prototype's trial once, with a script outside the repo: in a cop
 
 ## Implementation Notes
 
-Every choice below was made while implementing and is pending the user's review.
+Every choice below was made while implementing; the user accepted them on 2026-12-25.
 
 - **Base.** `feature/std-module-names` may be merged and deleted, so the line counts are taken against its tip, `58b17e0e`.
 - **Block-scope `extern`.** Such a variable is never `FIXED`, since other functions store to it. The prototype allowed `extern int g; int x = g; bump(); use(x);`.
