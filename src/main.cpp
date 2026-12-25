@@ -818,7 +818,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     if (resolved && !extract.empty()) {
         ok = cove::write_extract(program, extract, std::cout) && ok;
     } else if (index != nullptr && resolved) {
-        cove::write_index(program, *index, clean ? &unused : nullptr);
+        cove::write_index(program, cmd.cflags, *index, clean ? &unused : nullptr);
         program.indexed = true;
     }
 

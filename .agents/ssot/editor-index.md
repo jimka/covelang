@@ -124,6 +124,17 @@ Not the user's; open to change (`plans/implemented/parameter-hints.md`, 2026-12-
 
 Not the user's; open to change (`plans/implemented/doc-example-links.md`, 2026-12-25): cove checks the example's own text (`--entry`) and the extension guesses nothing; the parser decides the form, as both texts are checked at once and the first index is used, the file's before the body's, so the editor has no copy of `gen_api.py`'s wrapping rule; both again with `_GNU_SOURCE` when neither gives an index; an example is checked as the file that holds its comment is, wherever it is shown, so the flags of a project that uses a library do not count; no message for an example cove cannot check; `--entry` prints the entry's own lines only, as the whole index is about 2.8 MB for an example of `std::math`; answers are kept until a document changes, is saved or closed, a file they point to reads otherwise, or a setting changes. In a hover, only the example's part is HTML, a `<pre>` block; its colours are the theme colours nearest to code's, one table by the index's kinds and a token pattern that decides colours alone; the hover waits one second for the check, then shows the plain block; a parameter's or type parameter's hover shows items, which hold no example; links to glibc's functions declared by a macro, such as `cos`, go to the macro's use on the right line.
 
+## Plan choices of type-limits-hover
+
+The user decided (2026-12-25) that hover shows a number type's size and limits on the build's target, as clang gives them, and that the line always names the target. Not the user's; open to change (`plans/implemented/type-limits-hover.md`, 2026-12-25):
+
+- `number` lines (six fields) give the number type at each of its keywords and at each typedef's declaration, and `limits` lines (three fields) each type's text. The extension joins the two and writes no type's name itself.
+- The values come from one small parse with the build's own flags (`number_limits`), about 1 to 2 ms per index, and no size or limit is written in Cove's source.
+- The parser records which keywords make a type (`Module::type_words`), as only it knows that `long const unsigned int` is one type.
+- Floating limits have all of clang's digits, without the suffixes `F` and `L`.
+- A header place that two modules read as different number types shows no line.
+- The line stands before the doc comment or the keyword's text, and in completion's details too. A keyword there has the type it names alone, so `long` has a line and `unsigned` none.
+
 ## Doc comment skeletons
 
 The action `Add a doc comment` is a feature (user decision, 2026-12-24: "the rest of your suggestions").
@@ -137,6 +148,7 @@ Its form is the plan's choice, not the user's, and open to change (`plans/implem
 
 ## Known gaps
 
+- Size and limits on hover (plan `type-limits-hover`): none for a struct, a union, a pointer, a vector, a matrix, a complex type, an enum or `bitint(N)`; none for a type keyword in an attribute's arguments, as in `[[gnu::aligned(alignof(long))]]`, which Cove does not parse; none in completion for a typedef that is not imported yet, whose list comes from `--names`, until it is imported. The line is of the one build that answers, so it does not say that another profile's flags differ.
 - Examples in doc comments: hover, semantic colours, completion, references and rename do not work inside them. The examples in completion's documentation, parameter hints and the texts of keywords, attributes and builtins have no links. While the index is older than the file, a hover's example that the file no longer holds as the hover shows it, or holds in another order, can stay a plain block. A linked example takes many times its length as HTML, and VS Code cuts a Markdown text at 100,000 characters: the longest of std takes 35,000. A kept answer for a name without a target does not notice a change on disk outside the editor until a document or a setting changes; one with a target does, by its file's text. An example that starts with imports and has no empty line after them, or one between them, is checked only as a file. A fence left open in a `//` comment, or in one whose `*/` ends a line of text, takes in the code below it, up to the next `/*` (plan `doc-example-links`).
 - `[[unsequenced]]` and `[[reproducible]]` have no example (`NO_EXAMPLE` in `src/lex/words.h`): C23 puts them after the parameter list, where Cove's parser reports an error ([parsing.md](parsing.md)), and clang 20 ignores both with a warning, wherever they stand (plan `keyword-examples`, 2026-12-24).
 - The doc comment layout leaves out a module's doc comment, `Example:` and `See:`, and the cursor stays where it was after the edit (plan `doc-and-import-rewrites`).

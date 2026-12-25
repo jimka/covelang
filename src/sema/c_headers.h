@@ -316,6 +316,12 @@ inline constexpr std::string_view INCLUDE_HEADER = "include the header <";
  */
 std::string reader_identity();
 
+/**
+ * The size and limits of each type from `bool` to `long double`, as hover shows them after the type's name: `4 bytes,
+ * -2,147,483,648 to 2,147,483,647`, as clang has them with `cflags`; empty when libclang cannot parse with them.
+ */
+std::vector<std::pair<BuiltinKind, std::string>> number_limits(const std::vector<std::string> &cflags);
+
 /** The target triple libclang parses C for with `cflags` (spec 2.7); "" with `problem` set when it cannot. */
 std::string c_target(const std::vector<std::string> &cflags, std::string &problem);
 

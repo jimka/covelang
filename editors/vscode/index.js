@@ -29,7 +29,7 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, s
     type: 7, untyped: 5, tag: 7, cname: 7, cprivate: 7, static: 10, unused: 7, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 11, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
     argument: 9, call: 7, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9,
-    reach: 5, rewrite: 5, typeparam: 10 };
+    reach: 5, rewrite: 5, typeparam: 10, number: 6, limits: 3 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^\s*(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -362,8 +362,9 @@ function related(key, now) {
 /**
  * The declaration's signature, from its first line to its signature's last, for a C function that a doc statement
  * documents its declaration with that comment's names (documentedSignature), or `module <name>` for a module, for a
- * use of a value its type, for a macro's call the call's type or why Cove cannot tell it, and the declaration's doc
- * comment, a C header's as plain text unless a doc statement gives its own Markdown, or the module's doc comment; then
+ * use of a value its type, for a macro's call the call's type or why Cove cannot tell it, for a number type's keyword
+ * or typedef the type's size and limits (limitsOf), and the declaration's doc comment, a C header's as plain text
+ * unless a doc statement gives its own Markdown, or the module's doc comment; then
  * a keyword's, attribute's or import line word's text, after its key where no name is; from a kept index, a last line
  * saying why it is kept.
  */
@@ -384,8 +385,8 @@ function hoverAt(document, position) {
     const target = record.target;
     const text = new vscode.MarkdownString();
     const inCove = found.index.scopes.has(target?.file);
-    const why = found.index.untyped.get(placeKey({ file: document.uri.fsPath, line: record.line,
-        character: record.start }));
+    const here = { file: document.uri.fsPath, line: record.line, character: record.start };
+    const why = found.index.untyped.get(placeKey(here));
     const linesOf = file => found.index.get(file)?.lines ?? readLines(file);
     const name = found.entry.lines[record.line].slice(record.start, record.end);
     const cdoc = target && cdocOf(found.index, target, { ...record, name });
@@ -406,14 +407,19 @@ function hoverAt(document, position) {
     // A macro's call (a `macrocall` line), a function-like one's or one through an object-like macro's value, as of
     // glibc's `sa_handler` or `#define cb real`, has the call's type, as a direct call of a function, or an `untyped`
     // reason; any other use of a macro its value's, which `detail` gives.
-    const callType = found.index.macroCalls.get(placeKey({ file: document.uri.fsPath, line: record.line,
-        character: record.start }));
+    const callType = found.index.macroCalls.get(placeKey(here));
 
     if (callType !== undefined) {
         text.appendMarkdown(why ? `\n\nCove cannot tell this call's type: ${why}`
             : callType ? `\n\nType of this call: \`${callType}\`` : '');
     } else if (record.detail && record.role === 'use' && record.kind !== 'function' && record.kind !== 'method') {
         text.appendMarkdown(`\n\nType: \`${record.detail}\``);
+    }
+
+    const limits = limitsOf(found.index, target ?? here, name);
+
+    if (limits) {
+        text.appendMarkdown(`\n\n${limits}`);
     }
 
     if (doc && (inCove || cdoc)) {
@@ -539,7 +545,9 @@ function semanticTokens(document, legend) {
  * `unreached`, the Set of the keys `<module file>\n<function's placeKey>\n<typedef's placeKey>` of the impl functions
  * that the module can call but that its call through the typedef does not reach; `shadowed`, the Set of the keys
  * `<module file>\n<type number>\n<path>\n<method's placeKey>` of the methods of a type's members, by their path, that
- * the module can call but that its call `x.name()` does not reach.
+ * the module can call but that its call `x.name()` does not reach; `limits`, from a number type to its size and limits;
+ * `numbers`, from `<placeKey>\t<C name>` to the number type of the keyword or the typedef there, the C name '' for
+ * Cove's own, or null where two modules read it as different types.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const paths = new Map();
@@ -569,7 +577,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     const [values, named, cdocs, wordDocs, designates, macroCalls, aliases] = [new Map(), new Map(), new Map(),
         new Map(), new Map(), new Map(), new Map()];
     const [reaches, rewrites, parameters, typeParameters] = [new Map(), new Map(), new Map(), new Map()];
-    const calls = new Map();
+    const [calls, limits, numbers] = [new Map(), new Map(), new Map()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
@@ -670,6 +678,11 @@ function parseIndex(cwd, text, texts = new Map()) {
         designates: f => designates.set(placeKey(placeAt(f, 1)), { use: placeAt(f, 1), target: placeAt(f, 4),
             name: f[7] }),
         macrocall: f => macroCalls.set(placeKey(placeAt(f, 1)), f[4]),
+        limits: f => limits.set(f[1], f[2]),
+        number: f => {
+            const key = `${placeKey(placeAt(f, 1))}\t${f[4]}`;
+            numbers.set(key, !numbers.has(key) || numbers.get(key) === f[5] ? f[5] : null);
+        },
         word: f => {
             const [file, line, column] = [fileOf(f[1]), f[2] - 1, f[3] - 1];
             entryFor(file).words.push({ line, start: columnOf(file, line, column),
@@ -717,7 +730,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
         importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached, shadowed, reaches,
-        rewrites, parameters, typeParameters, calls });
+        rewrites, parameters, typeParameters, calls, limits, numbers });
 
     return files;
 }
@@ -900,6 +913,18 @@ function documentedSignature(cdoc, linesOf) {
     }
 
     return { label, ranges: ranges.filter((_, n) => n % 2), items };
+}
+
+/** The size and limits of the number type `type` as hover shows them, or '' where the index has none. */
+function limitsText(index, type) {
+    return index.limits.has(type) ? `\`${type}\`: ${index.limits.get(type)}` : '';
+}
+
+/** limitsText of the number type that the keyword or typedef at `place` names, by `name` where C declares it. */
+function limitsOf(index, place, name) {
+    const key = placeKey(place);
+
+    return limitsText(index, index.numbers.get(`${key}\t${index.cdecls.has(key) ? name : ''}`));
 }
 
 /** The place of the trait's function that the impl's function at `place` defines, or undefined. */
@@ -1109,4 +1134,4 @@ function typedefLists(index, place, linesOf, file) {
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, docTextOf, spanOf, entryOf, related,
     currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact,
-    exportsOf, reachedFrom, ownNames, declaredAt, commentLines, cdocOf, documentedSignature };
+    exportsOf, reachedFrom, ownNames, declaredAt, commentLines, cdocOf, documentedSignature, limitsText, limitsOf };

@@ -439,6 +439,9 @@ uint32_t integer_width(const SemType *type);
 /** An integer constant's value: every value of a 64-bit C type, exactly (spec 7.13). */
 __extension__ typedef __int128 WideInt;
 
+/** The magnitude of a WideInt, which holds that of the most negative value too. */
+__extension__ typedef unsigned __int128 WideMagnitude;
+
 /**
  * True if `type`, an unqualified builtin, holds `value` exactly on every 64-bit target (spec 7.13): an integer type by
  * its LP64 width, `_BitInt(N)` by N, `char` as 0 to 127, `bool` as 0 and 1, a real floating type when the value's

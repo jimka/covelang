@@ -977,6 +977,7 @@ void Parser::add_self_parameter(Decl *method) {
 void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_type_name) {
     spec.loc = peek().loc;
     uint64_t specifiers = 0;
+    std::vector<size_t> words;  // the keywords `specifiers` adds up, for Module::type_words
     Type *explicit_type = nullptr;
     Type *bitint = nullptr;  // the type `bitint(N)` gives, made at the keyword for its width (parse_bitint_width)
     uint8_t quals = 0;
@@ -1006,6 +1007,7 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
             specifiers = add_specifier(specifiers, BITINT);
         } else if (explicit_type == nullptr && peek().kind == TokenKind::Keyword &&
                    specifier_weight(peek().text) != 0) {
+            words.push_back(_pos);
             specifiers = add_specifier(specifiers, specifier_weight(advance().text));
         } else if (explicit_type == nullptr && specifiers == 0 && at("(") && allows_return_list(ctx) &&
                    (spec.storage & STORAGE_AUTO) == 0) {
@@ -1048,6 +1050,8 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
 
         explicit_type = bitint != nullptr ? bitint : _ast.make<Type>(TypeKind::Builtin, spec.loc);
         explicit_type->builtin = *kind;
+        std::ranges::transform(words, std::back_inserter(_type_words),
+                               [&](size_t at) { return std::pair(at, *kind); });
     }
 
     if (explicit_type != nullptr && (spec.storage & STORAGE_AUTO) != 0) {

@@ -247,7 +247,7 @@ bool parse_module_expressions(Module &module, const TypeOracle &oracle) {
 
 Parser::Parser(Module &module, const TypeOracle &oracle)
     : _ast(module.ast), _tokens(module.tokens), _skipped(module.skipped_tokens), _oracle(oracle),
-      _marks(module.token_marks), _in_test_file(module.is_test_file) {
+      _marks(module.token_marks), _type_words(module.type_words), _in_test_file(module.is_test_file) {
     _marks.resize(_tokens.size());  // a module's later parsers keep its marks
 }
 
