@@ -895,11 +895,17 @@ std::map<std::string, Importable> importable_modules(const Program &program) {
         add(module->name, module->file->path, module->in_source_root);
     }
 
+    // A single file of std has its directory as the source root, which holds std's files under other names.
+    std::error_code ignored;
+    fs::path in_std = fs::weakly_canonical(dirs.front(), ignored)
+                          .lexically_relative(fs::weakly_canonical(dirs.back() / STD_SEGMENT, ignored));
+    bool root_in_std = !in_std.empty() && *in_std.begin() != "..";
+
     for (const std::vector<std::string> &path : module_candidates(dirs, program.target_arch)) {
         Located at = std::ranges::all_of(path, is_valid_module_segment) ? locate(program, dirs, path, nullptr)
                                                                          : Located{};
 
-        if (!at.file.empty()) {
+        if (!at.file.empty() && (at.dir != 0 || !root_in_std)) {
             add(join_path(path, "::"), at.file.string(), at.dir == 0);
         }
     }
