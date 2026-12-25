@@ -15,7 +15,9 @@ This plan gives the questions one answer:
 
 Four of the five tables go. The fifth, what a module passes on, becomes a set of names.
 
-**Size budget (hard), `src/`:** at most **680** added lines, and at least **80** more lines removed than added. All lines count: code, comments, blank lines and lines with only a brace. If a limit is passed, stop and report.[^size]
+Cove also warns where another module's private macro replaces a C name that the module sees.
+
+**Size budget (hard), `src/`:** at most **770** added lines, and at least **10** more lines removed than added. The warning for a macro the module does not see takes 90 of the added lines. All lines count: code, comments, blank lines and lines with only a brace. If a limit is passed, stop and report.[^size]
 
 ---
 
@@ -88,7 +90,37 @@ What a module passes on is still computed by repeating until nothing changes, as
 
 ### A macro from a header the user does not see
 
-In rows 4 and 5 the name is bound to that macro without a message. The type, the value and hover are then those of the program that runs. In row 8 the macro is of the wrong kind, a value where a type is wanted. The error then names the macro and its file, through `macro_collision_message`, in place of "is not a type".
+In rows 4 and 5 the name is bound to that macro, with a warning (user decision, 2026-12-25). The type, the value and hover are those of the program that runs. In row 8 the macro is of the wrong kind, a value where a type is wanted. That is an error, which names the macro and its file through `macro_collision_message`, in place of "is not a type".
+
+The warning is given at a use of `name` or `m::name` when all of these hold:
+
+- the module sees the name;
+- C reads a macro there, so a function-like one only where C expands it;
+- the module does not see that macro;
+- the macro changes what the name means.
+
+Nothing is said at the import, or of a name the module does not use.
+
+`CMeaning::visible` is known per name, so it cannot tell whether the macro itself is seen. `replaced_name` can. It compares the macro with what the header lines that give the module this name hold. Those are the module's own lines, and the lines that other modules pass on to it. Both are in the C files already.[^seen]
+
+| The macro C reads | Warning |
+|---|---|
+| `#define limit 9L`, private to `a`; the module sees `enum { limit = 5 };` | yes |
+| `#define WIDE 7L`, private to `a`; the module sees `#define WIDE 1` | yes |
+| `#define IPPROTO_TCP IPPROTO_TCP`: it expands to the name itself | no |
+| `#define F_OK 0`, private to `a`; the module sees `#define F_OK 0` from another header | no: the same definition |
+| `#define WIDE 0x1`, private to `a`; the module sees `#define WIDE 1` | no: the same type and value |
+| a macro on a line of the module's own, or on one passed on to it | no: the module sees it |
+| a macro from a `-D` flag, or a predefined one | no: every module has it |
+
+The warning follows the "not visible here" warning: it is given at every use, in every module, library modules included, and does not depend on `warn_c_names`. It offers no edit in the editor.
+
+```text
+'limit' reads the macro in 'evil.h', which module 'a' brings, not the declaration in 'good.h'; '#undef limit' in a header this module imports itself, after its others, gives the declaration back (spec 2.4)
+'WIDE' reads the macro in 'evil.h', which module 'a' brings, not the macro in 'good.h'; '#undef WIDE' and that '#define' again, in a header this module imports itself, after its others, give it back (spec 2.4)
+```
+
+The suggested header works because a module's own headers come last in its C file.[^undef] The message does not suggest a rename, as Cove cannot tell whether the header is the user's to edit.
 
 ---
 
@@ -125,6 +157,12 @@ TagInfo *c_tag_in(const Module &module, TagKind kind, const std::string &name); 
 /** Whether `module`'s own headers bring `key`; a `__` name only when its import lines list it (spec 2.4). */
 bool owns(const Module &module, const std::string &key);
 
+/**
+ * Where C reads a macro under `key` that `module` does not see, the macro or declaration it sees instead (spec 2.4);
+ * null where it sees that macro, or the macro changes nothing.
+ */
+const CName *replaced_name(const Module &module, const std::string &key);
+
 /** The keys `module` sees, or with `own` those its own headers bring; one may come twice. */
 std::vector<std::string_view> c_keys(const Module &module, bool own);
 
@@ -149,6 +187,8 @@ NameMeaning meaning(const Module &module, std::string_view m, const std::string 
 /** `m::name` in `module`, where `m` names `target`. The index asks it with `target` as `module` too. */
 NameMeaning meaning_in(const Module &module, const Module &target, const std::string &name);
 ```
+
+In `src/program.h`, `NameProblem` gains `UnseenMacro`: a warning, C reads a macro the module does not see in place of what it sees.
 
 In `src/sema/index.h`, `c_declared` takes a `const CMeaning &` and returns the macro, else the typedef, else the value, with its index kind.
 
@@ -176,6 +216,22 @@ if (is_reserved_c_name(key)) {
 // else: some own line i of c_file_lines has c_context->names[i].has(key)
 ```
 
+**`replaced_name`** reads `c_meaning(module, key).macro`, called the macro below. It returns null at once when any of these holds:
+
+- there is no macro, or it has no header line;
+- its line is the module's own and not `hidden`;
+- the key starts with `__`;
+- the macro is `shape_unknown`;
+- its `definition` is one text twice with a space between, as `limit limit` or `twice(x) twice(x)`.
+
+Else it visits the givers of the name. The first is the module. From each giver it goes on to the imports whose target has the key in `c_exposed`, each target once. Past the module itself, `Import::passes_on(key)` must hold too. A giver's lines are those with an `own_import(giver, line)`. For a giver other than the module, that import must have `passes_whole`, or `giver.c_listed` must have the key.
+
+1. If a giver's line in the module's own C file has the key in `names[i].macros`, the module sees the macro: null.
+2. A giver's line in the giver's C file gives what the module sees: the entry's macro, else its typedef, else its value. If that is a macro with the same `definition`, or anything with the same `type` and an equal `constant`, the macro changes nothing: null.
+3. Else the result is the first one found in 2.
+
+It is called only by `bind_c_name`, for a visible name that `used` binds to a macro, and by `names.cpp` for the names it reports. It is not kept.
+
 **What a module exposes of its own** (`expose_own_names`, in place of `export_own_names`) is the sum of three parts:
 
 1. The keys of each own line whose import has `passes_whole`, where `!is_reserved_c_name(key)` or a line lists the key.
@@ -187,6 +243,7 @@ if (is_reserved_c_name(key)) {
 | Condition | `c_decl` | Result |
 |---|---|---|
 | visible, `wrong` | what `used` gives | `WrongKind` |
+| visible, `used` gives a macro, `replaced_name` is not null | that macro | `UnseenMacro` |
 | visible, `used` gives a name | that name | bound |
 | visible, a macro remains | null | `Unexpanded` |
 | not visible, `in_file`, not a `__` name, `wrong` | null | `WrongKind` |
@@ -208,9 +265,10 @@ Before step 1, build the base and keep its compiler as `cove-old` for `## Verifi
 
 1. **`src/modules/imports.{h,cpp}`:** `Import::passes_on` takes a `std::string_view`.
 
-2. **`src/sema/c_headers.h` and `c_headers.cpp`, the lookup.** Add `CFound`, `CMeaning`, `c_meaning`, `owns`, `c_keys`, `is_tag_key` and `Context::predefined`, which `read_exports` sets when it makes a context. Remove `CFileDeclaration`, `find_in_c_file`, `macro_at` and `CDeclarations::names_type`. `replacing_macro` and `c_tag_in` read `c_meaning`. `c_keys(module, true)` is the keys of the module's own lines without the unlisted `__` names, then the listed ones. `c_keys(module, false)` adds the `c_exposed` of each import's target and the command line's keys that are not `__` names.
+2. **`src/sema/c_headers.h` and `c_headers.cpp`, the lookup.** Add `CFound`, `CMeaning`, `c_meaning`, `owns`, `replaced_name`, `c_keys`, `is_tag_key` and `Context::predefined`, which `read_exports` sets when it makes a context. Remove `CFileDeclaration`, `find_in_c_file`, `macro_at` and `CDeclarations::names_type`. `replacing_macro` and `c_tag_in` read `c_meaning`. `c_keys(module, true)` is the keys of the module's own lines without the unlisted `__` names, then the listed ones. `c_keys(module, false)` adds the `c_exposed` of each import's target and the command line's keys that are not `__` names.
 
 3. **`src/program.h` and `c_headers.cpp`, the tables.**
+   - Add `NameProblem::UnseenMacro`.
    - Remove `Module::c_own`, `c_visible`, `c_visible_hidden`, `c_exported` and `c_exported_hidden`.
    - Add `std::unordered_set<std::string_view> c_exposed` and `mutable std::unordered_map<std::string, CMeaning> c_meanings`.
    - `drop_unlisted` keeps only its error for a listed name that no entry and no predefined macro has. Rename it `check_listed`.
@@ -238,6 +296,9 @@ Before step 1, build the base and keep its compiler as `cove-old` for `## Verifi
    - `check_c_tag` and `report_unknown_head` read `c_meaning(...).visible`.
 
 8. **`src/sema/names.cpp`.** `exposing_module` reads `c_exposed`. `where_to_find` takes the line and `hidden` of the kind the finding asks for, else of any kind found, and `owns` for the owner. `file_name` reads the `CMeaning`: value, else typedef, else macro. In `report_finding`, `WrongKind` with a macro in `c_decl` and a declaration in `c_hidden` reports `macro_collision_message("'" + key + "'", *path.c_decl, false)`.
+   - `UnseenMacro` gives the warning of `## Architecture Decisions`. The files are the last parts of `CName::file`, of the macro and of what `replaced_name` returns. The module is `macro.line->module`. Where the line is the module's own and `hidden`, "which 'h.h' includes but does not make visible" stands in place of "which module 'a' brings". The part after `;` is left out when `replaced_name` returns a declaration and the module's C file has none.
+   - Where an own header does not compile alone (`unreadable_own_line`), the "Cove cannot tell whether" warning of `NotVisible` is given instead, with "the macro 'limit'" as its subject.
+   - `report_names` skips an `UnseenMacro` finding whose path has `printing_settles`: a function-like macro's name in another macro's argument. `settle_expansion` reports it when `added` has `Called` and `replaced_name` is not null, so only where C expands it.
 
 9. **`src/sema/unused_imports.cpp`.** `word` reads `meaning_in`. `exposed` reads `c_exposed`. `c_name_use` reads `c_meaning`: visible as today; else it marks the line of every kind found, so an import that brings only the typedef of a name counts too.
 
@@ -316,6 +377,8 @@ All cases are testable by the suite. Write them before the code.
 | `#define twice(x) ((x) * 3L)` | `static inline int twice(int x) { return x * 2; }` | `twice(2).show();` and `good::twice(2).show();` | int, int | long, long |
 | `#define WIDE` | `#ifdef WIDE`, `typedef long W;`, `#else`, `typedef int W;`, `#endif` | `W w = 1; w.show();` | int | long |
 
+The uses of `limit`, `Num` and `twice` now also give the `UnseenMacro` warning. The test needs no change for it, as `tests/run` compares only what the program prints.
+
 For all rows but the last, `main` imports `good` before `a`, or the macro would replace the name inside `good`'s header. The last row uses two modules of its own, `wide` and `w`, and `main` imports `wide` first, so that `WIDE` is defined when `w.h` is read.
 
 Also here: `good` passes on `#define lim 5`, and `main`'s own header has `#undef lim` and `typedef int lim;`. Both `lim *p = &a;` and `m::lim *q = &a;` compile.
@@ -333,6 +396,24 @@ Each row is a module of its own, which `main` imports, as each needs its own C f
 | `Thinng t;` for the `Thing` above | not a declared type, with `did you mean 'Thing'?` |
 | `N`, passed on as a macro that the module's own header undefines | `'N' is not declared`, as today |
 
+The rows below are for the `UnseenMacro` warning. `good` passes on `enum { limit = 5 };`, `static inline int twice(int x) …`, `typedef int Num;`, `#define WIDE 1`, `#define SAME 4`, `#define ONE 1` and `enum { SELF = 3 };`. `a` has a private `evil.h` that defines each again as a macro, after an `#undef` where it was one. `Num` is in a pair of modules of its own, as this `evil.h` has it as `long`. Each module imports `good` first.
+
+| The module writes | Definition in `evil.h` | Expected |
+|---|---|---|
+| `limit`, then `good::limit` | `#define limit 9L` | the warning at both uses, "not the declaration in 'good.h'" |
+| `twice(2)` | `#define twice(x) (3L * (x))` | the warning |
+| `int (*f)(int) = twice;` | the same | none: C does not expand it |
+| `ID(twice)(2)`, with `#define ID(x) x` in an own header | the same | the warning, once |
+| `Num n = 1;` | `#define Num long` | the warning |
+| `WIDE` | `#define WIDE 7L` | the warning, "not the macro in 'good.h'" |
+| `SAME` | `#define SAME 4` | none |
+| `ONE` | `#define ONE 0x1` | none |
+| `SELF` | `#define SELF SELF` | none |
+| `limit`, with `#undef limit` in an own header | `#define limit 9L` | none |
+| `limit`, with `#define limit 9L` in an own header after an `#undef` | the same | none |
+| `limit`, and a module `b` it imports passes on `evil.h` | the same | none |
+| nothing of these names | all | none |
+
 ### Unused imports and the index
 
 - `tests/diagnostics/c_name_two_imports`, with `--warn-unused-imports` in `flags`, is a program without errors, as imports are judged only then: `a` passes on the macro `T`, `b` has the typedef `T` in a private header, and `main` uses both. No import is reported.
@@ -349,7 +430,7 @@ git diff --numstat <base>...feature/c-name-lookup -- src |
     awk '{ a += $1; d += $2 } END { print "added", a, "net", a - d }'
 ```
 
-Added is at most 680, net at most -80.
+Added is at most 770, net at most -10.
 
 **Same output.** For each `tests/run/*/main.cove` and `tests/diagnostics/*/main.cove`, with the test's `flags` file, in the test's directory, with `cove-old` and the new `cove`, each with its own `XDG_CACHE_HOME`:
 
@@ -362,6 +443,8 @@ Do the same for a copy of `tests/std` with `cove check --tests --index`. Only th
 2. In the index, the place of a C name that several headers declare, such as `off_t`, `pid_t`, `mode_t` or `lockf`. It is now the declaration that the using module's C file reads. A line may differ only in such a place, in the `span`, `cdecl`, `type`, `number` and `doc` lines of that place, or in an `export` line that appears or goes because it now differs from, or equals, the passed module's. In std's index, 66 names have more than one place.
 
 Check each differing index line against rule 2 with a small script: both places must declare the same name. Any other difference is a defect until it is explained. **The generated C has no intended difference.**
+
+**No new warning in std or the existing tests.** The stderr comparisons above cover `tests/run` and `tests/diagnostics`. For std, compare the stderr of the `cove check --tests --index` runs on the copy of `tests/std`. `grep "reads the macro in"` on the new stderr finds nothing in any of them. If one appears, either the program does read another module's macro, or the condition is wrong. Look at the generated C to decide, and report the first or fix the second. Never exempt a name, a header or a module.
 
 **Time and memory.** On a copy of `tests/std`, with nothing else running, take the median of 7 warm runs of each compiler, with `/usr/bin/time -f '%U %S %M'`. The base measured 0.98 s and 580 MB for `cove check --tests`, and 1.40 s and 627 MB with `--index`. Neither the time nor the peak memory of either command may be higher. About 6 % less time and 40 MB less memory are expected.[^cost]
 
@@ -377,12 +460,14 @@ make test ONLY='run/* diagnostics/* errors/* api/* project/test_index* project/t
 
 ## Documentation Impact
 
-- **`docs/spec/2-modules.md`, 2.4:** the rule list for an unqualified name says that a visible C name "names it". Add that a name, also as `m::name`, means what the using module's C file makes of it after its headers. A macro left defined under the name replaces it, whichever header brings it, and a function-like one only where `(` follows. Give the `T` example and the `limit` example in one sentence each.
-- **`docs/rationale/macros-by-place.md`:** the paragraph "Why" names `macro_at`; it is `c_meaning` now.
+- **`docs/spec/2-modules.md`, 2.4:** the rule list for an unqualified name says that a visible C name "names it". Add that a name, also as `m::name`, means what the using module's C file makes of it after its headers. A macro left defined under the name replaces it, whichever header brings it, and a function-like one only where `(` follows. Give the `T` example and the `limit` example in one sentence each. Then add: "A use of a visible C name that reads a macro the module does not see, in place of what it sees, gets a warning, unless the macro has the same definition, or the same type and value, or expands to the name itself."
+- **`docs/rationale/macros-by-place.md`:** the paragraph "Why" names `macro_at`; it is `c_meaning` now. Add to it that another module's private macro can so replace a name the module sees, that Cove takes the macro's meaning because the C does, and that it warns because the source does not show it. Add the `limit` example with its warning, and to "Not chosen": hiding the macro from the importing module's C, which its own headers may need.
 - **`ARCHITECTURE.md`, items 2, 3, 6 and 7:** replace the descriptions of the tables, `macro_at`, `find_in_c_file`, `bind_c_name` with `check_bound`, `drop_macros` and `exported_declarations` by `c_meaning`, `owns`, `c_exposed` and `meaning`. `grep -oE 'c_own|c_visible|c_exported|macro_at|find_in_c_file|check_bound|drop_macros|drop_unlisted|names_type|export_own_names' ARCHITECTURE.md` lists what to visit.
 - **`.agents/ssot/c-headers.md`, Plan choices:** correct "Private headers", "Macro collisions", "Shared sub-headers" and "Clang's own typedefs", which name the removed tables and functions. Add the plan choice that a C name means what the user's C file makes of it, with rows 4 to 6 as the reason.
+- **`.agents/ssot/c-headers.md`, Decisions:** add "Another module's private macro (user decision, 2026-12-25): Cove warns when another module's private macro replaces a C name the module sees. The name still takes the macro's type and value, and a macro of the wrong kind is an error." The conditions and the text are plan choices, and go under Plan choices.
 - **`.agents/ssot/checked-names.md`:** correct the entry on a callee's name in parentheses, which names `check_bound`. **`c-name-docs.md`:** `Module::c_own` is `owns`.
-- **Known gaps:** no recorded gap is closed, as none of the twelve rows was recorded. Add two:
+- **Known gaps:** no recorded gap is closed, as none of the twelve rows was recorded. Add three:
+    - `c-headers.md`: a macro's record is kept only for the header whose definition is in effect. Where a module's own header, imported earlier by another module too, defines `SAME` and a private header of `a` defines it again, the module gets "'SAME' is not visible here", even when both definitions are the same.
     - `c-headers.md`: visibility is by spelling. Where a module sees only the macro `T` and its C file has a typedef `T` from another module's private header, `T w;` binds the typedef without the "not visible here" warning.
     - `editor-completion.md`: a C name that is both a typedef and a macro is listed once, as the macro.
 
@@ -417,7 +502,8 @@ The tour, `docs/from-c.md` and the README do not change, as no feature does.
 
 - **Keeping `m::` and its import on the path** (`NamePath::c_module`, and what unused imports and the index look up again). It is a plan of its own, after this one.
 - **`lookup_module_level` returning null both for "not found" and for "ambiguous, reported".** Its callers go on asking `ambiguous_imports`.
-- **A warning where a private macro of another module replaces a visible name** (rows 4 and 5). The name now has the meaning that the program gives it.
+- **A warning where a private macro changes a header's text**, as `WIDE` decides the type of `W` in row 6. C reads a declaration there, not a macro in the name's place.
+- **Keeping the macro definitions that a later header replaced.** See the first gap above.
 - **Visibility per kind.** See the gap above.
 - **`close_names`**, which walks every entry of a C file. It asks for every definition, not for a name's meaning.
 - **Fewer copies inside a C file**, where a name is kept once per header line that reaches it.
@@ -426,7 +512,11 @@ The tour, `docs/from-c.md` and the README do not change, as no feature does.
 
 ## Notes
 
-[^size]: Estimated by file, added and removed: `c_headers.cpp` 219 and 268, `c_headers.h` 62 and 35, `program.h` 18 and 26, `lookup` 80 and 75, `resolve.cpp` 95 and 150, `collect` 55 and 75, `index` 60 and 70, `names.cpp` 18 and 25, `unused_imports.cpp` 12 and 15, `fixes.cpp` 8 and 8, `check*.cpp` 20 and 25, the parser 10 and 6, the backend 6 and 6: 663 added, 784 removed. No prototype was built. The report's estimate for this change, 80 added and 250 removed, left out the lines that change in place.
+[^size]: Estimated by file, added and removed: `c_headers.cpp` 267 and 268, `c_headers.h` 69 and 35, `program.h` 19 and 26, `lookup` 80 and 75, `resolve.cpp` 99 and 150, `collect` 55 and 75, `index` 60 and 70, `names.cpp` 48 and 25, `unused_imports.cpp` 12 and 15, `fixes.cpp` 8 and 8, `check*.cpp` 20 and 25, the parser 10 and 6, the backend 6 and 6: 753 added, 784 removed. The warning is 90 of the added lines: 48 in `c_headers.cpp`, 7 in `c_headers.h`, 1 in `program.h`, 4 in `resolve.cpp` and 30 in `names.cpp`. No prototype was built. The report's estimate for this change, 80 added and 250 removed, left out the lines that change in place.
+
+[^seen]: Recording in `c_exposed` which definition each key was passed on with would bring back a table of records per module, which this plan removes. The comparison needs both C files. The module's own shows a passed line that holds this very macro, also where a conditional gives it another value than in the giver's C file. The giver's shows a definition that the private macro has since replaced, which the module's C file no longer has.
+
+[^undef]: Run on the base with `limit`, `twice` and `WIDE` replaced by a private header, and an own header with the three `#undef` lines and `#define WIDE 1`: the program printed the values of `good.h`, where it had printed those of `evil.h`. `#undef Num` gave back the typedef in the same way.
 
 [^walk]: Three representations were compared. The report proposes tables of pointers into the C files. They keep one entry per module and name, and still need the tables of hidden names or a macro-first rule in each. Storing nothing and walking the imports at each question, as `exported_declarations` does, needs the least code, but the index lists every name each module passes on, and a walk for each was judged too slow. A set of the exposed names alone gives the index its list, and needs no copy of any declaration.
 
