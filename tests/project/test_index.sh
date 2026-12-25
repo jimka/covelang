@@ -1951,6 +1951,13 @@ unsaved_lines=$(printf '0 source/net/new.cove\n0 linked/fresh.cove\n' | importab
 for line in 'source/net/new.cove|net::new|0' 'source/alias/new.cove|alias::new|0' 'source/far/fresh.cove|far::fresh|0'; do
     grep -qxF "$line" <<<"$unsaved_lines" || { echo "missing $line" >&2; false; }
 done
+# A file of std checked alone has std's directory as its source root, whose other files import by their std names only.
+printf 'int g(void);\n' >home/std/line.cove
+std_lines=$(cd home/std && COVE_HOME=.. "$COVE" check --index line.cove | tr '\t' '|' | sed -n 's/^importable|//p')
+[ "$std_lines" = "line.cove|line|0
+$P/home/std/line.cove|std::line|0
+$P/home/std/text.cove|std::text|0" ]
+rm home/std/line.cove
 # With flags libclang cannot parse, the C file the modules share fails to parse, as Cove passes -D_DEFAULT_SOURCE, so
 # the check writes no index.
 (cd imp && fails "cove: note: no index: libclang cannot parse C with the build's C flags" \

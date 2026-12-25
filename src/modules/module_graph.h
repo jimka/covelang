@@ -104,7 +104,8 @@ struct Importable {
 
 /**
  * Every module an import could name in `program`'s build, by module path: each loaded module, then each module path of
- * a `.cove` file under a search directory, unsaved ones included, that module search finds (spec 2.6, 2.7).
+ * a `.cove` file under a search directory, unsaved ones included, that module search finds (spec 2.6, 2.7). A source
+ * root inside the system directory's `std` gives only loaded ones: its files are `std::…` there.
  */
 std::map<std::string, Importable> importable_modules(const Program &program);
 
