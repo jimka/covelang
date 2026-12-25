@@ -377,3 +377,12 @@ git diff --shortstat "$base" -- src                      # insertions less delet
 [^guard-inputs]: `written_names` is written only by name resolution, by `Checker::check_written_member` and by `close_written_names`, all before `emit_program`. `Program::c_macros`, `Program::predefined_macros` and the contexts are filled while the headers are read. The prototype kept guards the same way, and the C of 117 programs was identical.
 
 [^caches]: The run compared 558 test directories. The script removes cove's cache files, which hold a digest of the compiler that wrote them, and directories left empty by that; which run writes such a file depends on what an earlier run cached. Without this, tests differ though their C is the same.
+
+---
+
+## Implementation Notes
+
+- **The size passes two of the three limits, slightly (pending review).** `src/` gains 160 lines against 150, of which 99 are code against 100, and grows by 30 lines against 20. The plan says to stop there; the run's rules say to decide and go on. The overrun is comments, blank lines and the function head `write_c_docs` needs of its own; the only way down would have been to drop documentation.
+- **`reached_components` is filled in the loop that sets `Module::component`**, not in one after it. A component's dependencies come before it, so their components and their rows are known by then, and one loop does both.
+- **`write_c_docs` keeps its entries in an `std::unordered_multimap`**, not in a map of vectors: a name that is not documented is then an empty range and needs no test of its own.
+- **`copy_c_name` moved above `drop_unlisted`** in the diff, which is the same change as moving `drop_unlisted` below it.
