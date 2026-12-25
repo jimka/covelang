@@ -533,6 +533,9 @@ std::string c_type_spelling(const SemType *type);
  */
 std::string c_tag_spelling(const TagInfo &tag);
 
+/** True for a Cove tag with a name of its own declared in a block, which C spells by that name alone (C23 6.2.1). */
+bool is_block_tag(const TagInfo &tag);
+
 /**
  * A declaration of `name` with semantic type `type` as C spells it, for a question's definitions (CReader::ask): an
  * array has its length where Cove computes it, else one element, as a question then needs only its element type, or

@@ -140,9 +140,10 @@ struct NamePath {
     bool left_to_c = false;
 
     /**
-     * Resolution: for a use of an object-like macro, or the callee of a function-like one's call, each local or
-     * parameter its expansion names there, through the macros it reaches, by name, which the checker declares to
-     * libclang in its questions about the use (spec 2.4). For a macro's argument kept as its tokens, each name of them
+     * Resolution: for a use of an object-like macro, or the callee of a function-like one's call, each local,
+     * parameter and block-scope tag its expansion names there, through the macros it reaches, by name, which the
+     * checker declares to libclang in its questions about the use (spec 2.4); a name twice where it names both a
+     * variable and a tag, which C keeps apart (C23 6.2.3). For a macro's argument kept as its tokens, each name of them
      * that Cove binds, without its local (Checker::misread).
      */
     std::vector<std::pair<std::string, LocalRef>> expansion_locals;

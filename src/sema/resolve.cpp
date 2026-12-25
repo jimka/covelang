@@ -1814,9 +1814,20 @@ private:
                     continue;
                 }
 
-                if (const LocalRef *local = find_local(name)) {
+                const LocalRef *local = find_local(name);
+                TagDecl *tag = find_local_tag(name);  // which C keeps apart from a variable of its name (C23 6.2.3)
+
+                if (local != nullptr && local->tag == nullptr) {
                     path.expansion_locals.emplace_back(name, *local);
-                } else if (const CName *reached = macro_here(name)) {
+                }
+
+                if (tag != nullptr) {
+                    path.expansion_locals.emplace_back(name, LocalRef{.tag = tag});
+                }
+
+                const CName *reached = local == nullptr && tag == nullptr ? macro_here(name) : nullptr;
+
+                if (reached != nullptr) {
                     pending.push_back(reached);
                 }
             }

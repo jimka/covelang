@@ -419,7 +419,7 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
 
     bool constant_use = answer != nullptr && answer->constant == true;
     bool fixed = answer != nullptr && answer->fixed && c != nullptr && c->kind == CKind::Macro;
-    bool reads = question.told_exactly() || !question.stand_ins.empty() || !question.locals.empty();
+    bool reads = question.told_exactly() || question.stand_in_count > 0 || !question.locals.empty();
 
     // Of a use that reads no object, a size the question has wrong may be why, as in a division by zero.
     if (answer != nullptr && answer->constant == false && !fixed && reads) {
@@ -549,10 +549,12 @@ const MacroAnswer *Checker::constant_answer(const Expr *use, const NamePath &pat
 
     if (question.blocking == nullptr && _program.c_reader != nullptr) {
         answer = &_program.c_reader->ask(
-            *_module, question.head() + "void __cove_value__(void) {\n" + question.locals + "    { __typeof__(" + text +
-                          ") *__cove_result__; }\n    { __typeof__(char[" + text + " ? 1 : 1]) *__cove_constant__; }\n" +
-                          "    { " + computed_length_type("!~" + text) + " *__cove_fixed__; }\n" + refused_names() +
-                          "    { __auto_type __cove_integer__ = " + text + "; }\n}\n",
+            *_module, question.in_function("__cove_value__", "void",
+                                           "    { __typeof__(" + text + ") *__cove_result__; }\n    { __typeof__(char[" +
+                                               text + " ? 1 : 1]) *__cove_constant__; }\n    { " +
+                                               computed_length_type("!~" + text) + " *__cove_fixed__; }\n" +
+                                               refused_names() + "    { __auto_type __cove_integer__ = " + text +
+                                               "; }\n"),
             question.tags);
     }
 
@@ -1195,8 +1197,8 @@ std::string Checker::written_name(const NamePath &path, MacroQuestion &question)
  * nothing is evaluated, as in `sizeof` (question_argument); its typedef goes to `question`.
  */
 std::string Checker::written_stand_in(const SemType *type, MacroQuestion &question) {
-    std::string stand_in = "__cove_value_" + std::to_string(std::ranges::count(question.stand_ins, '\n'));
-    question.stand_ins += "typedef " + written_type(type, stand_in, question) + ";\n";
+    std::string stand_in = "__cove_value_" + std::to_string(question.stand_in_count);
+    question.add_stand_in(type, "typedef " + written_type(type, stand_in, question) + ";\n");
     question.exact = false;
 
     return "(*(" + stand_in + " *)0)";
@@ -1352,8 +1354,7 @@ std::string Checker::written_call(const Expr *call, MacroQuestion &question) {
 
 /**
  * The C declaration of `name` of `type`, or `type` as C spells it with an empty `name`, in a constant `question` asks
- * about, with its Cove tags added (add_cove_tags), defined also where reached through pointers and arrays, as the value
- * may need them complete; a placeholder, with the question blocked, for a type Cove cannot tell or one a type parameter
+ * about, with its Cove tags added (add_value_tags); a placeholder, with the question blocked, for a type Cove cannot tell or one a type parameter
  * decides, as a blocked question is not asked.
  */
 std::string Checker::written_type(const SemType *type, const std::string &name, MacroQuestion &question) {
@@ -1369,13 +1370,7 @@ std::string Checker::written_type(const SemType *type, const std::string &name, 
         return "int " + name;  // a placeholder: a blocked question is not asked
     }
 
-    add_cove_tags(type, true, question);
-
-    // A value may reach through pointers and arrays what C needs complete, as `sizeof(*p)` does (C23 6.5.4.4).
-    for (const SemType *level = type; level->kind == SemKind::Pointer || level->kind == SemKind::Array;
-         level = level->base) {
-        add_cove_tags(level->base, true, question);
-    }
+    add_value_tags(type, question);
 
     return c_declaration(type, name);
 }

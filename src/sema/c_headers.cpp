@@ -1806,6 +1806,14 @@ CXChildVisitResult visit_child(CXCursor cursor, CXCursor /*parent*/, CXClientDat
     return CXChildVisit_Continue;
 }
 
+/** The presumed file of `cursor`'s place, which a `#line` gives a question's own C (QUESTION_FILE). */
+std::string presumed_file(CXCursor cursor) {
+    CXString file;
+    clang_getPresumedLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr);
+
+    return take(file);
+}
+
 /** The children of `cursor` of kind `kind`. */
 std::vector<CXCursor> children_of(CXCursor cursor, CXCursorKind kind) {
     std::vector<CXCursor> children;
@@ -2726,9 +2734,12 @@ const SemType *HeaderReader::convert_function(CXType type) {
 TagInfo &HeaderReader::tag_of(CXCursor declaration) {
     std::string spelling = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
 
-    // A Cove tag a question defines or declares is never a C tag (CReader::ask).
+    // A Cove tag a question defines or declares is never a C tag (CReader::ask), and a block's only the one the
+    // question's own C declares, as a header may have another tag of its name.
+    bool own = !_question_tags.empty() && presumed_file(declaration) == QUESTION_FILE;
+
     for (TagInfo *tag : _question_tags) {
-        if (c_tag_spelling(*tag) == spelling) {
+        if (c_tag_spelling(*tag) == spelling && (own || !is_block_tag(*tag))) {
             return *tag;
         }
     }
@@ -4276,14 +4287,6 @@ std::vector<uint16_t> declared_uses(CXTranslationUnit unit, CXCursor body, CXCur
     clang_disposeTokens(unit, tokens, count);
 
     return uses;
-}
-
-/** The presumed file of `cursor`'s place, which a `#line` gives a question's own C (QUESTION_FILE). */
-std::string presumed_file(CXCursor cursor) {
-    CXString file;
-    clang_getPresumedLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr);
-
-    return take(file);
 }
 
 /**
