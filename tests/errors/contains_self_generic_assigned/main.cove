@@ -1,0 +1,4 @@
+struct G<T> { G<T> left; G<T> right; T v; }
+void put<T>(G<T> *to, G<T> *from) { *to = *from; }
+void fill(G<int> *to, G<int> *from) { put(to, from); }
+int main() { return 0; }

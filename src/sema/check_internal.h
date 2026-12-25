@@ -757,8 +757,8 @@ private:
     std::string broken_need(const CopyNeed &need, const Substitution &substitution);
     bool has_size_zero(const SemType *type, size_t depth = 0);
     bool has_unnamed_bits(const TagDecl &def);
+    std::vector<const SemType *> held_types(const SemType *type);
     bool modifiable(const SemType *type);
-    void held_params(const SemType *type, std::vector<const TypeParam *> &out);
 
     /** The program being checked, whose mocks check_mock records (spec 7.9). */
     Program &_program;
