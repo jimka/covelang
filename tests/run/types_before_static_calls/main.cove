@@ -75,6 +75,11 @@ typedef Box<Q> BQ;
 typedef Box<typeof(char)> BT;
 
 typedef MYINT M;
+
+impl M {
+    static int twice() { return 2 * M::size(); }
+}
+
 typedef Box<M> BM;
 typedef Box<MYINT> BR;
 
@@ -95,6 +100,7 @@ void file_scope(void) {
     io::printf("typeof %d %d %d %d %d\n", Q::size(), Box<Q>::only(), BQ::only(), Box<typeof(char)>::only(),
                BT::only());
     io::printf("macro %d %d %d %d %d\n", M::size(), Box<M>::only(), BM::only(), Box<MYINT>::only(), BR::only());
+    io::printf("macro's impl %d %d\n", M::twice(), X::twice());
     io::printf("atomic %d %d %d\n", A::size(), Box<A>::size_of(), BA::size_of());
     io::printf("forms %d %d %d\n", BCb::size_of(), BB::size_of(), BN::size_of());
 

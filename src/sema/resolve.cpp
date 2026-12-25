@@ -235,7 +235,7 @@ private:
         // typedef of the instance, which writes none, the instance's symbol, as for `impl int` (spec 8.6).
         bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag &&
                         !impl.target.type_args.empty();
-        _self_sym = instance ? struct_behind(*impl.head) : impl.target.sym;
+        _self_sym = instance ? impl.head : impl.target.sym;
         _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
         _self_impl = &impl;
 
@@ -709,10 +709,9 @@ private:
     void note_hidden_by_module(const NamePath &path) const {
         const std::string &name = path.segments[1].name;
         Symbol *head = find_unqualified(_scope, path.segments[0].name);
-        Symbol *type = head != nullptr ? struct_behind(*head) : nullptr;
-        const TypeFunctions &functions = functions_of(_impls, type != nullptr ? owner_type(_types, *type) : nullptr);
-        bool type_has = type != nullptr &&
-                        lookup_impl_function(functions, name, _module, ImplFunctionKind::Static).any() != nullptr;
+        std::optional<HeadProblem> problem;
+        const TypeFunctions &functions = functions_of(_impls, qualifier_type(path, {.sym = head}, problem));
+        bool type_has = lookup_impl_function(functions, name, _module, ImplFunctionKind::Static).any() != nullptr;
         const Decl *method =
             head != nullptr && head->kind == SymbolKind::Trait ? find_trait_function(*head->trait_def, name) : nullptr;
 
@@ -1184,8 +1183,10 @@ private:
             return {.local = *local};
         }
 
-        if (const CName *c_typedef = c_typedef_name(_module, head)) {
-            return {.c_typedef = c_typedef};
+        const CName *c_type = c_type_name(_module, head);
+
+        if (c_type != nullptr && c_type->kind == CKind::Typedef) {
+            return {.c_typedef = c_type};
         }
 
         return {.sym = lookup_module_level(_module, head, NameUse::Head)};

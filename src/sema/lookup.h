@@ -10,7 +10,8 @@
 #include "program.h"
 
 // Module-level name lookup (spec 2.5), shared by declaration collection (impl targets and traits) and name
-// resolution, and C structs named through C or Cove typedefs (spec 3.7). Block scopes are the resolver's own business.
+// resolution, and the types impl heads, defaults and names before `::` give (spec 3.4, 8.2, 8.6). Block scopes are the
+// resolver's own business.
 
 namespace cove {
 
@@ -104,26 +105,11 @@ Symbol *lookup_trait(const Program &program, const Module &module, std::span<con
 Symbol *lookup_trait_path(const Program &program, const Module &module, const NamePath &path);
 
 /**
- * The Cove struct a type symbol denotes exactly, or null (spec 3; a scaffold choice the spec does not cover). A struct
- * tag denotes itself. A typedef denotes the struct its declared type names when that type is a plain base type (no
- * declarator parts, no qualifiers, no attributes) that is a struct reference or a type name, looked up from the
- * typedef's own module and followed through typedef chains. Anything else is null: unions, enums, pointers, qualified
- * or C types, names that do not resolve, and typedef cycles.
+ * The C typedef, or else the macro whose expansion is a type, that a one- or two-segment reference names when no Cove
+ * declaration takes the name (spec 2.4, 2.5): unqualified, one the module sees; `m::name`, one module m's headers
+ * export, when m declares no `name`. Null if there is none.
  */
-Symbol *struct_behind(Symbol &sym);
-
-/**
- * The C typedef a one- or two-segment reference names when no Cove declaration takes the name (spec 2.4, 2.5):
- * unqualified, a typedef the module sees; `m::name`, one module m's headers export, when m declares no `name`. Null if
- * there is none.
- */
-const CName *c_typedef_name(const Module &module, std::span<const Ident> reference);
-
-/** The type of the C typedef c_typedef_name finds, or null. */
-const SemType *c_typedef_type(const Module &module, std::span<const Ident> reference);
-
-/** The C struct c_typedef_type names (spec 3.7), or null unless the typedef denotes an unqualified struct. */
-TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference);
+const CName *c_type_name(const Module &module, std::span<const Ident> reference);
 
 /**
  * Why impl_head_type read no type: where, and a clause after what was read, "names 'uint32', which is not a declared
@@ -132,6 +118,7 @@ TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference
 struct HeadProblem {
     Loc loc;
     std::string why;
+    bool form = false;  // the type is only of a kind that neither a head nor a default takes, as a function pointer
 };
 
 /**
@@ -153,12 +140,6 @@ const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTa
 const SemType *bound_type(const Module &module, const NamePath &head, TypeTable &types, HeadProblem &problem);
 
 /**
- * The type a Cove typedef declares, read in its own module as impl heads read types (impl_head_type), its vector
- * attribute applied (spec 7.11); null when it names no type an impl head can take.
- */
-const SemType *typedef_head_type(const Symbol &typedef_sym, TypeTable &types);
-
-/**
  * The default of type parameter `param` of the generic `generic` of `module`, read once there as an impl head's type
  * argument is (impl_head_type, spec 8.2), the defaults it takes too; null if it cannot be, reported by its cause when
  * first read: what it names, a default it takes that cannot be read, or a cycle through defaults and typedefs.
@@ -178,12 +159,5 @@ size_t required_type_args(const std::vector<TypeParam> &params);
 
 /** How many type arguments `params` takes, as messages say it: "1 type argument", "1 to 2 type arguments". */
 std::string expected_type_args(const std::vector<TypeParam> &params);
-
-/**
- * The C struct a Cove typedef denotes (spec 3.7): its chain of plain typedefs, as struct_behind follows it, ends at a
- * C typedef of an unqualified struct or at `struct X` for a struct tag a header declares. Null otherwise, also when
- * the chain ends at a Cove struct.
- */
-TagInfo *c_struct_behind(Symbol &sym, const TypeTable &types);
 
 } // namespace cove
