@@ -76,11 +76,9 @@ void Checker::check_condition(const Stmt *stmt, const SemType *type) {
 
 /** Check `expr`, allowing `call` to return several values (spec 6.4). */
 const SemType *Checker::check_expr_allowing(Expr *expr, const Expr *call) {
-    _multi_value_call = call;
-    const SemType *type = check_expr(expr);
-    _multi_value_call = nullptr;
+    Scoped allowed(_at.multi_value_call, call);
 
-    return type;
+    return check_expr(expr);
 }
 
 /** The call an expression statement `call;` or `(void)call;` consists of, parentheses stripped; else null. */
@@ -100,7 +98,7 @@ Expr *Checker::discarded_call(Expr *expr) {
 
 /** The return type of the function being checked; null outside a function. */
 const SemType *Checker::function_return() {
-    const SemType *type = _function != nullptr ? decl_type(_function) : nullptr;
+    const SemType *type = _at.function != nullptr ? decl_type(_at.function) : nullptr;
 
     return type != nullptr && type->kind == SemKind::Function ? type->base : nullptr;
 }
@@ -116,7 +114,7 @@ const SemType *Checker::function_results() {
  * Check `return a, b;` or `return g();` in a function with a return type list (spec 6.2), and check_conversion.
  */
 void Checker::check_results_return(Stmt *stmt, const SemType *results) {
-    stmt->results_function = _function;
+    stmt->results_function = _at.function;
     Expr *call = stmt->expr != nullptr ? strip_parens(stmt->expr) : nullptr;
 
     if (call != nullptr && call->kind == ExprKind::Call) {
@@ -125,7 +123,7 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
         if (type->kind == SemKind::Results) {
             if (!results_match(results, type)) {
                 Ident callee = callee_ident(call);
-                error(callee.loc, "'" + _function->name.name + "' returns '" + describe_type(results) + "', but " +
+                error(callee.loc, "'" + _at.function->name.name + "' returns '" + describe_type(results) + "', but " +
                                       call_description(callee) + " returns '" + describe_type(type) + "' (spec 6.2)");
             }
 
@@ -146,7 +144,7 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
     }
 
     if (values.size() != results->results.size()) {
-        error(stmt->loc, "'" + _function->name.name + "' returns " + std::to_string(results->results.size()) +
+        error(stmt->loc, "'" + _at.function->name.name + "' returns " + std::to_string(results->results.size()) +
                              " values, but this return gives " + std::to_string(values.size()) + " (spec 6.2)");
     }
 }
@@ -157,7 +155,7 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
  */
 void Checker::check_destructuring_declaration(Stmt *stmt) {
     Expr *call = strip_parens(stmt->expr);
-    int misplaced_before = _misplaced_calls;
+    int misplaced_before = _at.misplaced_calls;
 
     // Before the call, so that the fix that creates its function knows them.
     for (DeclGroup *element : stmt->elements) {
@@ -169,7 +167,7 @@ void Checker::check_destructuring_declaration(Stmt *stmt) {
     const SemType *type = check_expr_allowing(stmt->expr, call->kind == ExprKind::Call ? call : nullptr);
 
     // A misplaced multi-value call inside the value was already reported; a second error would repeat it.
-    if (_misplaced_calls != misplaced_before) {
+    if (_at.misplaced_calls != misplaced_before) {
         return;
     }
 
@@ -215,7 +213,7 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
     const std::vector<const SemType *> &results = assign->rhs->sem->results;
 
     // A `_` target names nothing, so name resolution's finding for it goes (spec 2.4, 6.3).
-    std::vector<NameFinding> &findings = _program.modules[static_cast<size_t>(_module->index)]->name_findings;
+    std::vector<NameFinding> &findings = _program.modules[static_cast<size_t>(_at.module->index)]->name_findings;
 
     for (size_t i = 0; i < targets.size(); i++) {
         const NamePath *discarded = is_discard(targets[i]) ? &targets[i]->name : nullptr;
@@ -263,12 +261,12 @@ void Checker::check_destructured_count(const Expr *call, const SemType *results,
 
 /** `result`, or unknown after an error when `call` returns several values where that is not allowed (spec 6.4). */
 const SemType *Checker::multi_value_result(const Expr *call, const SemType *result) {
-    if (result->kind != SemKind::Results || call == _multi_value_call) {
+    if (result->kind != SemKind::Results || call == _at.multi_value_call) {
         return result;
     }
 
     Ident callee = callee_ident(call);
-    _misplaced_calls++;
+    _at.misplaced_calls++;
     error(callee.loc, call_description(callee) + " returns " + std::to_string(result->results.size()) +
                           " values, so it can only be destructured, returned by a function with the same return "
                           "types, or called as a statement (spec 6.4)");
@@ -329,7 +327,7 @@ bool Checker::is_automatic(const Expr *expr) const {
     uint8_t lasting = STORAGE_STATIC | STORAGE_EXTERN | STORAGE_THREAD_LOCAL;
 
     return (local != nullptr && (local->group->storage & lasting) == 0) || expr->name.local.param != nullptr ||
-           (expr->kind == ExprKind::CompoundLiteral && _function != nullptr);
+           (expr->kind == ExprKind::CompoundLiteral && _at.function != nullptr);
 }
 
 } // namespace cove

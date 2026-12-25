@@ -103,6 +103,8 @@ private:
      * @param declares_locals - declare the declared names in the current block scope (block-level groups).
      */
     void resolve_group(DeclGroup *group, bool declares_locals) {
+        group->in_body = _in_function;
+
         if (group->kind == GroupKind::StaticAssert) {
             Printed outer = std::exchange(_printed, Printed::InPlace);
             resolve_expr(group->assert_cond);
@@ -418,6 +420,7 @@ private:
     }
 
     void resolve_tag(TagDecl *tag) {
+        tag->in_body = _in_function;
         bool local_definition = _in_function && tag->has_body;
 
         if (tag->has_name() && local_definition) {

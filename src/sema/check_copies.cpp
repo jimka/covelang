@@ -65,12 +65,12 @@ void Checker::note_assigned(const SemType *target, const Loc &loc) {
 }
 
 void Checker::note_copy_need(const TypeParam &param, const SemType *target, bool to_self, const Loc &loc) {
-    _copy_facts[_function].needs.push_back(CopyNeed{&param, target, to_self, loc});
+    _copy_facts[_at.function].needs.push_back(CopyNeed{&param, target, to_self, loc});
 }
 
 /** Record a generic use: a concrete one is checked on its own (check_copy_needs), any other from each copy. */
 void Checker::note_copy_use(CopyUse use) {
-    (is_concrete(use) ? _copy_roots : _copy_facts[_function].uses).push_back(std::move(use));
+    (is_concrete(use) ? _copy_roots : _copy_facts[_at.function].uses).push_back(std::move(use));
 }
 
 /**
@@ -97,6 +97,7 @@ void Checker::note_self_pointers(const Expr *call, const Decl &declared, const S
 
 void Checker::check_copy_needs() {
     for (const CopyUse &root : _copy_roots) {
+        Enter use(*this, {.module = spelling_module(root.loc)});
         check_copies_of(root);
     }
 }
@@ -279,9 +280,8 @@ std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Subst
 std::string Checker::broken_need(const CopyNeed &need, const Substitution &substitution) {
     if (need.assertion != nullptr) {
         const Expr *message = need.assertion->assert_message;
-        _copy_args = &substitution;
+        Enter copy(*this, {.module = spelling_module(need.loc), .copy_args = &substitution});
         ConstantValue value = constant_value(need.assertion->assert_cond);
-        _copy_args = nullptr;
 
         return value.state != ConstantValue::State::Known || value.value != 0
                    ? ""

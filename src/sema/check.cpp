@@ -19,21 +19,26 @@ namespace cove {
 Checker::Checker(Program &program)
     : _program(program), _types(program.types), _impls(program.impls) {}
 
-/** Check the constants of the module, recording in `_constant` what each calls that only the checker finds. */
+/** Check the constants of the module, each recording what it calls that only the checker finds. */
 void Checker::check_constants(Module &module) {
-    _module = &module;
-
     for (DeclGroup *group : module.ast.items) {
-        _constant = defined_constant(*group);
-
-        if (_constant != nullptr) {
-            _constants.push_back(_constant);
+        if (Symbol *constant = defined_constant(*group)) {
+            Enter own(*this, place_of(*group));
+            _constants.push_back(constant);
             reject_inline_attribute(*group);
             check_group(group);
         }
     }
+}
 
-    _constant = nullptr;
+/** The place of `group`, declared at file scope, in an impl or in a trait, whoever asks for it first. */
+Checker::Place Checker::place_of(const DeclGroup &group) {
+    const Decl *decl = group.decls.empty() ? nullptr : group.decls.front();
+
+    return {.module = spelling_module(group.loc),
+            .constant = defined_constant(group),
+            .in_header = decl != nullptr ? header_declaration(*decl) : nullptr,
+            .in_initializer = decl != nullptr && decl->type->kind == TypeKind::Inferred};
 }
 
 /**
@@ -42,19 +47,17 @@ void Checker::check_constants(Module &module) {
  * header prints names `function` (emit_declarations); `function` is null where a type parameter's impl decides.
  */
 void Checker::note_impl_call(const Ident &use, const Symbol *function) {
-    if (_constant != nullptr && _constant->object_use.name.empty()) {
-        _constant->object_use = use;
+    if (_at.constant != nullptr && _at.constant->object_use.name.empty()) {
+        _at.constant->object_use = use;
     }
 
-    if (_in_header != nullptr && function != nullptr) {
-        _in_header->sym->declaration_uses.push_back({function, _in_initializer});
+    if (_at.in_header != nullptr && function != nullptr) {
+        _at.in_header->sym->declaration_uses.push_back({function, _at.in_initializer});
     }
 }
 
 /** Check every top-level group of the module but its constants, including the items of impl and trait blocks. */
 void Checker::check_module(Module &module) {
-    _module = &module;
-
     for (DeclGroup *group : module.ast.items) {
         if (group->kind == GroupKind::Impl) {
             for (DeclGroup *item : group->impl->items) {
@@ -62,15 +65,12 @@ void Checker::check_module(Module &module) {
             }
         } else if (group->kind == GroupKind::Trait) {
             for (DeclGroup *item : group->trait->items) {
+                Enter own(*this, place_of(*item));
                 check_group(item);
             }
         } else {
             check_definitions(group);
         }
-
-        // A `?:` outside a function body meets its target within its declaration (check_stmt settles one inside).
-        report_literals_beside_str();
-        settle_slice_conditionals();
     }
 }
 
@@ -78,6 +78,7 @@ void Checker::check_module(Module &module) {
 void Checker::check_definitions(DeclGroup *group) {
     // A constant's group was checked before every other (check_constants).
     if (defined_constant(*group) == nullptr) {
+        Enter own(*this, place_of(*group));
         reject_inline_attribute(*group);
         check_group(group);
     }
@@ -88,7 +89,7 @@ void Checker::check_definitions(DeclGroup *group) {
 
     for (Decl *decl : group->decls) {
         if (decl->body != nullptr) {
-            _function = decl;
+            Enter body(*this, {.module = spelling_module(group->loc), .function = decl});
 
             if (decl->has_va_param()) {
                 va_param_type(decl->type->va_param);
@@ -117,8 +118,6 @@ void Checker::check_definitions(DeclGroup *group) {
             if (decl->sym != nullptr && decl->sym->is_generic()) {
                 check_generic_function(*decl);
             }
-
-            _function = nullptr;
         }
     }
 }
@@ -132,8 +131,8 @@ void Checker::check_group(DeclGroup *group) {
         check_expr(group->assert_message);
 
         // A copy whose arguments break it is reported at the use (spec 8.4).
-        if (_function != nullptr) {
-            _copy_facts[_function].needs.push_back(CopyNeed{.loc = group->loc, .assertion = group});
+        if (_at.function != nullptr) {
+            _copy_facts[_at.function].needs.push_back(CopyNeed{.loc = group->loc, .assertion = group});
         }
 
         return;
@@ -143,8 +142,6 @@ void Checker::check_group(DeclGroup *group) {
         return;
     }
 
-    const Decl *enclosing = _in_header;  // restored after a tag body's member group
-    _in_header = _function == nullptr && !group->decls.empty() ? header_declaration(*group->decls.front()) : nullptr;
     check_base_exprs(group->base);
     check_type_exprs(group->align_type);
     check_expr(group->align_expr);
@@ -157,7 +154,7 @@ void Checker::check_group(DeclGroup *group) {
 
         // Only the parameters of a function declared at file scope, in an impl or in a trait may be [[exact]]; of one
         // of them outside a trait and a trait impl have a default, and of such a one that is generic be `inline`.
-        bool declares = decl->is_function() && (group->storage & STORAGE_TYPEDEF) == 0 && _function == nullptr;
+        bool declares = decl->is_function() && (group->storage & STORAGE_TYPEDEF) == 0 && _at.function == nullptr;
         const Symbol *sym = decl->sym;
         bool plain = declares && sym != nullptr && (sym->impl == nullptr || sym->impl->trait == nullptr);
         bool splits = plain && sym->is_generic();
@@ -172,15 +169,10 @@ void Checker::check_group(DeclGroup *group) {
         bool object = !decl->is_function() && (group->storage & STORAGE_TYPEDEF) == 0 && !external;
         report_incomplete(decl->sem, decl->name.loc, object);
 
-        // A reached `constexpr` is defined in the header (spec 7.9); any other initializer is printed in the `.c`.
-        bool defined_in_header = _in_header != nullptr && (group->storage & STORAGE_CONSTEXPR) != 0;
-        _in_header = defined_in_header ? _in_header : nullptr;
-        bool outer_initializer = std::exchange(_in_initializer, true);
+        Scoped header(_at.in_header, initializer_header(*group));  // spec 7.9
+        Scoped initializer(_at.in_initializer, true);
         check_initializer(decl->init, decl->init != nullptr ? decl->sem : nullptr);
-        _in_initializer = outer_initializer;
     }
-
-    _in_header = enclosing;
 }
 
 /**
@@ -193,8 +185,8 @@ const Decl *Checker::header_declaration(const Decl &decl) {
     bool object = sym != nullptr && (sym->kind == SymbolKind::Function || sym->kind == SymbolKind::Variable);
     bool primary = object && &decl == (sym->definition != nullptr ? sym->definition : sym->decl);
 
-    // A constant being checked is not placed yet: the errors it may get wait for its place (note_static_use).
-    bool types_header = object && sym != _constant && sym->is_types_header_constant();
+    // Until the constants are placed, the errors one may get wait for its place (note_static_use).
+    bool types_header = object && _constants_placed && sym->is_types_header_constant();
 
     return primary && !sym->is_generic() && !types_header && (!sym->is_static || sym->is_reached) ? &decl : nullptr;
 }
@@ -307,9 +299,8 @@ void Checker::check_default(Param &param, bool allowed) {
     }
 
     // Calls print the default's value, never the module's header, so a static it names is no error there.
-    const Decl *header = std::exchange(_in_header, nullptr);
+    Scoped header(_at.in_header, nullptr);
     check_expr(value);
-    _in_header = header;
 
     // A default that names what nothing declares gets that error only (spec 2.4).
     if (holds_undeclared(value)) {
@@ -429,13 +420,14 @@ void Checker::check_tag(TagDecl *tag) {
     check_type_defaults(tag->type_params, tag->name.spelling());
 
     for (DeclGroup *member : tag->members) {
+        Scoped header(_at.in_header, nullptr);
         check_group(member);
     }
 
     // The backend finds a generic's fields built, to print each instance's (spec 8.5), and cove check --index every
-    // struct's, block-scope ones included, to list its members.
+    // struct's, block-scope ones included, to list its members. This decides a body's enum, before its values are read.
     if (tag->has_body) {
-        fields_of(tag->name.sym != nullptr ? _types.tag_for_symbol(*tag->name.sym) : _types.tag_for_definition(*tag));
+        fields_of(*lower_tag(tag)->tag);
     }
 
     for (Enumerator &enumerator : tag->enumerators) {
@@ -497,13 +489,12 @@ void Checker::check_stmt(Stmt *stmt) {
         return;
     }
 
-    Stmt *enclosing = _statement;
-    _statement = stmt;
+    Scoped statement(_at.statement, stmt);
     bool scoped = enter_jump_scope(stmt);
     note_jump(stmt);
     const Attribute *inline_attr = inline_statement(stmt);  // null unless [[inline]] marks a leaf statement
     size_t calls_before = _inline_calls.size();
-    _in_inline_statement = inline_attr != nullptr;
+    Scoped inlined(_at.in_inline_statement, inline_attr != nullptr);
     note_static_local(stmt);
 
     if (stmt->decl != nullptr) {
@@ -528,10 +519,7 @@ void Checker::check_stmt(Stmt *stmt) {
 
     // A `?:` meets its target within its statement's own expressions, so it is settled before the statements inside,
     // and its errors come in line order.
-    report_literals_beside_str();
-    settle_slice_conditionals();
-
-    _in_inline_statement = false;
+    settle_conditionals();
 
     if (inline_attr != nullptr && _inline_calls.size() == calls_before) {
         error(inline_attr->loc, "'[[inline]]' statement calls no Cove function it can inline (spec 7.5)");
@@ -547,8 +535,6 @@ void Checker::check_stmt(Stmt *stmt) {
     if (scoped) {
         leave_jump_scope(stmt);
     }
-
-    _statement = enclosing;
 }
 
 // ---- must-use (spec 6)
@@ -623,7 +609,7 @@ void Checker::warn_unused_result(const Expr *call, const Loc *cast_at) {
     warning(callee.loc, "result of '" + callee.name + "()' is unused; cast it to (void) to discard it (spec 6)");
 
     if (cast_at != nullptr) {
-        offer(*_module, "Cast to (void)", {{.at = *cast_at, .text = "(void)"}});
+        offer(*_at.module, "Cast to (void)", {{.at = *cast_at, .text = "(void)"}});
     }
 }
 
@@ -688,6 +674,8 @@ void Checker::place_constants() {
         }
     }
 
+    _constants_placed = true;
+
     for (const auto &[constant, loc, text, in_place] : _program.placed_diagnostics) {
         if (constant->is_types_header_constant() != in_place) {
             in_place ? error(loc, text) : warning(loc, text);
@@ -720,6 +708,8 @@ bool check_types(Program &program) {
         checker.check_module(*module);
     }
 
+    checker.decide_enums(true);
+    program.types.decide_enum = nullptr;
     checker.check_inline_calls();
     checker.check_copy_needs();
     checker.check_c_names();

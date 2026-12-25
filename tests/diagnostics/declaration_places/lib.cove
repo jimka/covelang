@@ -1,0 +1,17 @@
+// Imports std::slice, which main.cove, whose code asks for these types first, does not.
+import std::slice;
+import slices { data, whole };
+
+typeof(whole()[0]) element;
+
+struct Record {
+    typeof(data[0:2][0]) x;
+}
+
+trait Show {
+    int show(typeof(whole()[0]) x);
+}
+
+static int secret(void) { return 1; }
+
+typeof(secret()) revealed = 4;  // names 'revealed', not main's 'asked'

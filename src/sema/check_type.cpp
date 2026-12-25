@@ -188,11 +188,12 @@ const SemType *Checker::lower_named(NamePath &path) {
     bool typed = path.c_decl != nullptr && (path.c_decl->kind != CKind::Macro || path.c_decl->names_type);
 
     if (typed) {
-        return view_in(spelling_module(path), path.c_decl->type);
+        return view_in(spelling_module(path.loc()), path.c_decl->type);
     }
 
-    return path.c_decl != nullptr || c_name_answer(_program, *_module, path) == CAnswer::Builtin ? _types.unknown()
-                                                                                                 : c_name_type(path);
+    return path.c_decl != nullptr || c_name_answer(_program, *_at.module, path) == CAnswer::Builtin
+               ? _types.unknown()
+               : c_name_type(path);
 }
 
 /**
@@ -217,13 +218,13 @@ void Checker::lower_trait_arguments() {
 
     for (const ImplInfo &impl : _impls.all) {
         if (impl.trait != nullptr) {
-            _module = impl.module;
+            Enter head(*this, {.module = impl.module});
             lower_trait_list(impl.decl->trait, impl_type(_types, *impl.decl));
         }
     }
 
     for (const auto &module : _program.modules) {
-        _module = module.get();
+        Enter own(*this, {.module = module.get()});
         module->ast.each_type_param_list([&](std::vector<TypeParam> &params) {
             for (TypeParam &param : params) {
                 for (NamePath &bound : param.bounds) {
@@ -240,8 +241,6 @@ void Checker::lower_trait_arguments() {
     for (const std::function<void()> &check : waiting) {
         check();
     }
-
-    _module = nullptr;
 }
 
 /** Lower `trait`'s arguments once, then check them against its parameters' bounds, `Self` being `self` (spec 3.3). */
@@ -272,7 +271,7 @@ void Checker::mark_key_form(const NamePath &bound, std::vector<TypeParam> &param
 
 /** Where the bounds of the module checked record the impls they rest on (Program::bound_impls); null outside one. */
 std::unordered_set<const ImplInfo *> *Checker::module_bound_impls() {
-    return _module != nullptr ? &_program.bound_impls[_module] : nullptr;
+    return _at.module != nullptr ? &_program.bound_impls[_at.module] : nullptr;
 }
 
 /**
@@ -284,8 +283,8 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
                            const Loc &loc, const std::string &generic, Substitution binding) {
     if (_waiting_bounds != nullptr) {
         // satisfies records bound_impls for the module that uses the impl.
-        _waiting_bounds->push_back([=, this, module = _module] {
-            _module = module;
+        _waiting_bounds->push_back([=, this, module = _at.module] {
+            Enter own(*this, {.module = module});
             check_bounds(params, args, loc, generic, binding);
         });
 
@@ -317,7 +316,7 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
                            (_impls.cut_off.empty() ? "" : ": " + _impls.cut_off) + " (spec 8.7)");
 
             if (_impls.cut_off.empty() && functions_of(_impls, args[i]).implemented(*bound.sym) == nullptr) {
-                offer_impl(_program, *_module, loc, args[i], *bound.sym, required);
+                offer_impl(_program, *_at.module, loc, args[i], *bound.sym, required);
             }
         }
     }
@@ -379,7 +378,7 @@ MemberLookup Checker::bound_member(const Ident &member, const SemType *target) {
     if (traits.empty()) {
         error(member.loc, "'" + param.name.name + "' has no method '" + member.name + "': no bound of type parameter '" +
                               param.name.name + "' declares it (spec 8.7)");
-        suggest_spelling(*_module, member, {}, [&](const std::string &meant) {
+        suggest_spelling(*_at.module, member, {}, [&](const std::string &meant) {
             return std::ranges::any_of(param.bounds, [&](const NamePath &bound) {
                 const Decl *declared = bound_function(bound, meant);
 
@@ -543,19 +542,17 @@ const SemType *Checker::decl_type(const Decl *decl) {
     }
 
     _decls_in_progress.insert(decl);
-
+    const Module *asking = _at.module;
+    Enter own(*this, place_of(*decl->group), decl->group->in_body);
     const SemType *result = _types.unknown();
 
     if (decl->type->kind != TypeKind::Inferred) {
         result = lower_type(decl->type);
     } else if (decl->init != nullptr && !decl->init->is_list) {
         // C23 `auto`: the declared type is the initializer's, after array and function decay, with the declaration's
-        // qualifiers for its own. Its calls are its own constant's, or no constant's, whatever is being checked when it
-        // is first typed.
-        Symbol *outer = std::exchange(_constant, defined_constant(*decl->group));
+        // qualifiers for its own.
         result = _types.with_quals(_types.without_quals(_types.decayed(check_expr(decl->init->expr))),
                                    decl->type->quals);
-        _constant = outer;
     }
 
     const Attribute *vector = (decl->group->storage & STORAGE_TYPEDEF) != 0 ? vector_attribute(decl->attrs) : nullptr;
@@ -572,15 +569,16 @@ const SemType *Checker::decl_type(const Decl *decl) {
     }
 
     bool constant = (decl->group->storage & STORAGE_CONSTEXPR) != 0;  // implicitly const (C23 6.7.2)
+    Scoped header(_at.in_header, initializer_header(*decl->group));
     result = _types.with_quals(completed_array(result, decl->init), constant ? QUAL_CONST : 0);
     _decls_in_progress.erase(decl);
     _decl_types[decl] = result;
 
-    return view(result);
+    return view_in(asking, result);
 }
 
 const SemType *Checker::view(const SemType *type) {
-    return _module != nullptr ? view_in(_module, type) : type;
+    return view_in(_at.module, type);
 }
 
 const SemType *Checker::view_in(const Module *module, const SemType *type) {
@@ -623,14 +621,14 @@ const SemType *Checker::view_in(const Module *module, const SemType *type) {
     return _views[{module, type}] = _types.with_quals(viewed, type->quals);
 }
 
-const Module *Checker::spelling_module(const NamePath &path) const {
+const Module *Checker::spelling_module(const Loc &loc) const {
     for (const auto &module : _program.modules) {
-        if (module->file.get() == path.loc().file) {
+        if (module->file.get() == loc.file) {
             return module.get();
         }
     }
 
-    return nullptr;  // a name no module's file spells; none is, as resolution binds only written names
+    return nullptr;  // a place in no module's file; none is, as every declaration and bound name is written in one
 }
 
 /** The type of a parameter after C's adjustment of arrays and functions to pointers. */
@@ -657,7 +655,7 @@ const SemType *Checker::param_type(Param &param) {
  * adjusted as a parameter (spec 7.6); unknown where libclang could not read the C file.
  */
 void Checker::va_param_type(Param &param) {
-    const CDeclarations &clang_own = _module->c_context->names[_module->c_file_lines.size() + CLANG_OWN];
+    const CDeclarations &clang_own = _at.module->c_context->names[_at.module->c_file_lines.size() + CLANG_OWN];
     auto found = clang_own.typedefs.find("__builtin_va_list");
     const SemType *type = found != clang_own.typedefs.end() ? found->second.type : _types.unknown();
     param.sem = _param_types[&param] = _types.decayed(type);
@@ -684,6 +682,7 @@ const std::vector<Field> *Checker::fields_of(TagInfo &tag) {
     }
 
     if (tag.fields_state == FieldsState::NotBuilt) {
+        Enter own(*this, {.module = spelling_module(tag.def->loc)}, tag.def->in_body);
         tag.fields_state = FieldsState::Building;
         collect_fields(*tag.def, tag.fields);
         tag.fields_state = FieldsState::Built;
@@ -872,7 +871,7 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
 
     hidden = hidden != nullptr ? hidden : statics.out_of_scope;
 
-    const CName *macro = tag.def == nullptr ? replacing_macro(_program, *_module, member, called)
+    const CName *macro = tag.def == nullptr ? replacing_macro(_program, *_at.module, member, called)
                                             : nullptr;
     const Field *field = macro != nullptr && !macro->function_like ? macro_member(tag, member, *macro) : nullptr;
 
@@ -899,7 +898,7 @@ const Field *Checker::macro_member(TagInfo &tag, const Ident &member, const CNam
     std::string snippet = "void __cove_value__(void) {\n    __typeof__((((" + record + ")0)->" + member.name +
                           ")) *__cove_result__;\n}\n";
     const MacroAnswer *answer =
-        _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, snippet, {}) : nullptr;
+        _program.c_reader != nullptr ? &_program.c_reader->ask(*_at.module, snippet, {}) : nullptr;
 
     if (answer == nullptr) {
         return nullptr;
@@ -920,7 +919,7 @@ const Field *Checker::macro_member(TagInfo &tag, const Ident &member, const CNam
  * among them.
  */
 ImplLookup Checker::lookup_type_impls(const SemType *type, const std::string &name, ImplFunctionKind kind) {
-    return lookup_impl_function(functions_of(_impls, type), name, *_module, kind);
+    return lookup_impl_function(functions_of(_impls, type), name, *_at.module, kind);
 }
 
 /** Spec 3.4 steps 3–4 for `x.m`: the method `m`, inherent first, then exactly one trait impl. */

@@ -37,7 +37,7 @@ T idt<T>(T x) {
 static struct pt gq = {};
 static auto late = gq.at;
 
-int typed(typeof(gq.at) x) {
+static int typed(typeof(gq.at) x) {
     return x;
 }
 

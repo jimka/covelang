@@ -469,6 +469,7 @@ struct TagDecl {
 
     bool has_body = false;
     Loc body_end;
+    bool in_body = false;  // Resolution: as DeclGroup::in_body
 
     /** Parser: the place after the head's last token, before its `{`, for cove check --index's span lines. */
     Loc signature_end;
@@ -623,6 +624,7 @@ struct DeclGroup {
 
     /** A `compose T name;` struct member (spec 5.1): `base` is the type name T and `decls` holds the one field. */
     bool is_compose = false;
+    bool in_body = false;  // Resolution: declared inside a function body, so it is checked in its turn there
 
     /** The tag this group's specifiers define (has a body), or null. */
     TagDecl *defined_tag() const;

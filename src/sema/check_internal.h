@@ -13,8 +13,10 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "program.h"
@@ -391,6 +393,18 @@ struct JumpScope {
     std::vector<const Stmt *> defers;
 };
 
+/** Sets a field to a value until the end of the scope, then gives it its earlier value back. */
+template <typename T> class Scoped {
+public:
+    Scoped(T &field, std::type_identity_t<T> value) : _field(field), _outer(std::exchange(field, std::move(value))) {}
+    ~Scoped() { _field = std::move(_outer); }
+    Scoped(const Scoped &) = delete;
+
+private:
+    T &_field;
+    T _outer;
+};
+
 /** Types every expression of the modules it is given. */
 class Checker {
 public:
@@ -401,6 +415,12 @@ public:
      * tag_type first makes its type (decide_enum), as a value may need another enum's type.
      */
     void decide_enum_types();
+
+    /**
+     * Decide each enum with a body, inside a function body or outside, that nothing asked for yet, and keep its values
+     * for the index. One in a body is decided at its declaration, where what its values name is typed.
+     */
+    void decide_enums(bool in_body);
 
     /**
      * Decide `tag` once if it is an open Cove enum (_open_enums): its fixed type, else libclang's for its definition as C
@@ -433,6 +453,65 @@ public:
     void check_c_names();
 
 private:
+    /** Where the expression being checked stands. A field left out has the value it has outside every declaration. */
+    struct Place {
+        /** The module being checked; impl functions are looked up from it (spec 3.5). */
+        const Module *module = nullptr;
+        /** The file-scope constexpr object being checked; null elsewhere. */
+        Symbol *constant = nullptr;
+        /** The function whose body is being checked; it decides what `return` means (spec 6.2). */
+        Decl *function = nullptr;
+        /** The statement checked; `?.` and `??` record their temporaries on it (spec 7.4); null outside bodies. */
+        Stmt *statement = nullptr;
+        /** The declaration whose text its module's header prints, while its expressions are checked (spec 7.4). */
+        const Decl *in_header = nullptr;
+        /** Whether the expressions being checked are in `in_header`'s initializer, which only a definition prints. */
+        bool in_initializer = false;
+        /** True while the expressions of an `[[inline]]` statement are checked. */
+        bool in_inline_statement = false;
+        /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
+        const Expr *multi_value_call = nullptr;
+        /** The operand of `&`, `sizeof`, `alignof` or `typeof`, or a member's object, checked: C reads no value. */
+        const Expr *unread = nullptr;
+        /** The whole argument of a function-like macro's call being checked, which the macro places (spec 2.4). */
+        const Expr *macro_argument = nullptr;
+        /** The call whose callee is checked: there a generic infers its arguments, a builtin may stand (call_of). */
+        const Expr *called_by = nullptr;
+        /** The array whose length is judged or computed, by macros that must mean the same to it (called_constant). */
+        const Type *length_of = nullptr;
+        /** The type arguments of the copy whose `static_assert` broken_need judges. */
+        const Substitution *copy_args = nullptr;
+        /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
+        int misplaced_calls = 0;
+        /** The `?:`s with a string literal beside a `Str` that wait for a target (settle_conditionals). */
+        std::vector<const Expr *> literal_beside_str{};
+        /** The `?:`s with a slice branch that wait for a target (settle_conditionals). */
+        std::vector<Expr *> slice_conditionals{};
+    };
+
+    /**
+     * Checks in `place` until the end of the scope, then settles the `?:`s that wait there and goes back. What is
+     * declared `in_body` stays in the present place, as its declaration comes before every use of it.
+     */
+    class Enter {
+    public:
+        Enter(Checker &checker, Place place, bool in_body = false) : _checker(checker) {
+            if (!in_body) {
+                _outer.emplace(checker._at, std::move(place));
+            }
+        }
+
+        ~Enter() {
+            if (_outer.has_value()) {
+                _checker.settle_conditionals();
+            }
+        }
+
+    private:
+        Checker &_checker;
+        std::optional<Scoped<Place>> _outer;
+    };
+
     // check_c_names.cpp: Cove's C names against the C files (spec 2.4, 3.6)
     void check_c_name(const Module &module, Symbol &sym, bool printed);
     std::string standing_declaration(const Symbol &sym, MacroQuestion &question);
@@ -441,6 +520,11 @@ private:
     void check_definitions(DeclGroup *group);
     void note_impl_call(const Ident &use, const Symbol *function);
     void check_group(DeclGroup *group);
+    Place place_of(const DeclGroup &group);
+    /** `in_header` for an initializer of `group`: a reached `constexpr`'s is in the header, any other in the `.c`. */
+    const Decl *initializer_header(const DeclGroup &group) const {
+        return (group.storage & STORAGE_CONSTEXPR) != 0 ? _at.in_header : nullptr;
+    }
     void check_type_exprs(Type *type);     // mirrors Resolver::resolve_type
     void check_type_args(const std::vector<Type *> &args);
     void check_derived_exprs(Type *type, bool declares_function = false, bool splits_copies = false,
@@ -489,6 +573,10 @@ private:
     bool literal_beside_str(const Expr *a, const Expr *b);
     void report_literals_beside_str();
     void settle_slice_conditionals();
+    void settle_conditionals() {
+        report_literals_beside_str();
+        settle_slice_conditionals();
+    }
     bool end_slice_wait(Expr *expr, const SemType *target);
     void check_slice_position(const Expr *position, const std::string &what);
     const SemType *branches_type(Expr *a, Expr *b, const Loc &loc, const std::string &op);
@@ -530,8 +618,8 @@ private:
      */
     const SemType *view_in(const Module *module, const SemType *type);
 
-    /** The module whose file spells `path`, which name resolution bound there. */
-    const Module *spelling_module(const NamePath &path) const;
+    /** The module whose file `loc` is in: the one that writes a declaration or spells a name there. */
+    const Module *spelling_module(const Loc &loc) const;
     bool check_macro_call(Expr *call);
     void check_designator(Expr *arg, const Expr *base);
     static const Expr *macro_argument_at(const Expr *call, size_t piece);
@@ -794,32 +882,19 @@ private:
 
     TypeTable &_types;
 
-    /** The `?:`s of the group being checked with a string literal beside a `Str` (report_literals_beside_str). */
-    std::vector<const Expr *> _literal_beside_str;
-    /** The `?:`s of the group being checked with a slice branch and no target yet (settle_slice_conditionals). */
-    std::vector<Expr *> _slice_conditionals;
     const ImplTable &_impls;
 
-    /** The module being checked; impl functions are looked up from it (spec 3.5). */
-    const Module *_module = nullptr;
+    /** Where the checker is now; only Enter and Scoped change it. */
+    Place _at;
 
     /** While lower_trait_arguments runs, the bound checks that wait until every list of trait arguments is lowered. */
     std::vector<std::function<void()>> *_waiting_bounds = nullptr;
 
-    /** The file-scope constexpr object being checked (check_constants); null elsewhere. */
-    Symbol *_constant = nullptr;
-
     /** Every file-scope constexpr object of the program, which check_constants checked. */
     std::vector<Symbol *> _constants;
 
-    /** The function whose body is being checked; it decides what `return` means (spec 6.2). */
-    Decl *_function = nullptr;
-
-    /** The declaration whose text its module's header prints, while its expressions are checked (spec 7.4). */
-    const Decl *_in_header = nullptr;
-
-    /** Whether the expressions being checked are in `_in_header`'s initializer, which only a definition prints. */
-    bool _in_initializer = false;
+    /** Whether place_constants has told which constants the types header defines (Symbol::object_use). */
+    bool _constants_placed = false;
 
     /** The blocks, loops, switches and deferred statements around the statement being checked, outermost first. */
     std::vector<JumpScope> _jump_scopes;
@@ -830,39 +905,14 @@ private:
     /** Each `goto` of the function being checked, with the scopes around it; resolved after the body. */
     std::vector<std::pair<Stmt *, std::vector<JumpScope>>> _goto_scopes;
 
-    /** The one call the statement being checked may hold with several values (spec 6.4), or null. */
-    const Expr *_multi_value_call = nullptr;
-
-    /** The statement being checked; `?.` and `??` record their temporaries on it (spec 7.4). Null outside bodies. */
-    Stmt *_statement = nullptr;
-
-    /** The operand of `&`, `sizeof`, `alignof` or `typeof`, or a member's object, being checked: C reads no value. */
-    const Expr *_unread = nullptr;
-
-    /** The whole argument of a function-like macro's call being checked, which the macro places (spec 2.4), or null. */
-    const Expr *_macro_argument = nullptr;
-
-    /**
-     * The call whose callee is being checked; call_of tells the name that is that callee, parentheses aside, where a
-     * generic function without its own type arguments infers them from the call's (spec 8.3) and a builtin may stand
-     * (spec 2.4). Null elsewhere.
-     */
-    const Expr *_called_by = nullptr;
-
     /**
      * Each fitted constant of an inferred call, with the text its 7.13 error ends with (spec 8.3); check_call_arguments
      * takes an entry out when it checks the argument.
      */
     std::unordered_map<const Expr *, std::string> _fitting_constants;
 
-    /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
-    int _misplaced_calls = 0;
-
     /** What each function body, by its declaration, needs of its copies' arguments and its CopyFacts::uses (8.4). */
     std::unordered_map<const Decl *, CopyFacts> _copy_facts;
-
-    /** The type arguments of the copy whose `static_assert` broken_need judges; null outside it. */
-    const Substitution *_copy_args = nullptr;
 
     /** The uses whose type arguments hold no type parameter, in the order checked (check_copy_needs). */
     std::vector<CopyUse> _copy_roots;
@@ -870,14 +920,14 @@ private:
     /** The calls of `[[inline]]` statements, in the order checked. */
     std::vector<InlineCall> _inline_calls;
 
-    /** True while the checker checks the expressions of an `[[inline]]` statement. */
-    bool _in_inline_statement = false;
-
     /** The type of each prefix of a character constant in each module, as libclang gives it (prefixed_character_type). */
     std::map<std::pair<const Module *, std::string>, const SemType *> _prefixed_types;
 
-    /** While decide_enum_types runs, each Cove enum with a body not decided yet, with its module (decide_enum). */
-    std::unordered_map<TagInfo *, const Module *> _open_enums;
+    /** Each Cove enum with a body not decided yet (decide_enum). */
+    std::unordered_set<TagInfo *> _open_enums;
+
+    /** True until every enum outside a function body is decided: a constant may still get its type (object_value). */
+    bool _deciding_enums = true;
 
     /** Each enum's enumerator values, in order, filled by enum_values; partly built while one is evaluated. */
     std::unordered_map<const TagDecl *, std::vector<ConstantValue>> _enum_values;
@@ -890,9 +940,6 @@ private:
 
     /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
     std::unordered_set<const Decl *> _constants_in_progress;
-
-    /** The array whose length is judged or computed, by macros that must mean the same to it (called_constant). */
-    const Type *_length_of = nullptr;
 
     /** The macro calls misread has warned about. */
     std::set<const Expr *> _misread;

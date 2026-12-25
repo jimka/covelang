@@ -440,7 +440,7 @@ struct Program {
 
     /**
      * Each Cove enumerator's value (spec 7.13), as the last two fields of its `value` line in cove check --index: its
-     * value in decimal and nothing, or `-` and why Cove cannot tell it; set by Checker::decide_enum_types.
+     * value in decimal and nothing, or `-` and why Cove cannot tell it; set by Checker::decide_enums.
      */
     std::unordered_map<const Enumerator *, std::string> enumerator_values;
 

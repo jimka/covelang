@@ -1,0 +1,7 @@
+main.cove:28:11: error: this vector or matrix operation stores a value in a temporary, so it is allowed only in a function body (spec 7.11, 7.17)
+main.cove:32:8: error: 'helper' is static in its module, but the module's header prints it in the declaration of 'static_result' (spec 7.4)
+main.cove:37:15: error: '__builtin_popcount' is a clang builtin, which must be called (spec 2.4)
+lib.cove:17:8: error: 'secret' is static in its module, but the module's header prints it in the declaration of 'revealed' (spec 7.4)
+main.cove:46:22: error: '.nope' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)
+without.cove:5:15: error: '[]' on 'struct Slice<int>' needs 'import std::slice;' (spec 7.14)
+without.cove:7:8: error: 'struct node' is incomplete here: this module's C file declares it but does not define it; 'full.h' defines it (spec 2.4)

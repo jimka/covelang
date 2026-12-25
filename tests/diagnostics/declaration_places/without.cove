@@ -1,0 +1,7 @@
+// Lacks `import std::slice;` and the definition of struct node, both of which user.cove has.
+import slices { whole };
+import c "d.h";
+
+typeof(whole()[0]) element;
+typeof(make_node()) head;
+typeof(sizeof(*head)) size;

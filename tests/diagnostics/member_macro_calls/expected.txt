@@ -4,7 +4,7 @@ main.cove:19:13: error: the member 'twice' is called here, but 'calls.h' defines
 main.cove:20:15: error: the member 'twice' is called here, but 'calls.h' defines it as a function-like macro, which the C preprocessor expands at this call; to call the member, put it in parentheses, as in '(s.twice)(…)', which the preprocessor does not expand, or write what the macro expands to (spec 2.4)
 main.cove:21:21: error: the member 'twice' is called here, but 'calls.h' defines it as a function-like macro, which the C preprocessor expands at this call; to call the member, put it in parentheses, as in '(s.twice)(…)', which the preprocessor does not expand, or write what the macro expands to (spec 2.4)
 main.cove:38:23: error: 'struct pt' has no member named 'at'
-main.cove:40:21: error: 'struct pt' has no member named 'at'
+main.cove:40:28: error: 'struct pt' has no member named 'at'
 main.cove:47:15: error: 'struct pt' has no member named 'at'
 main.cove:48:15: error: 'struct pt' has no member named 'u'
 main.cove:30:37: error: 'struct pt' has no member named 'at'

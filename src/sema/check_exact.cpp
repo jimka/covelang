@@ -240,7 +240,7 @@ void Checker::check_exact_branches(const Expr *leaf, const SemType *param, const
  */
 const SemType *Checker::untold_constant_type(const Expr *name) {
     const CName *c = name->name.c_decl;
-    const Module *module = spelling_module(name->name);
+    const Module *module = spelling_module(name->name.loc());
     std::vector<const SemType *> types{name->sem};
 
     for (const std::string &key : c != nullptr ? c->references : std::vector<std::string>{}) {

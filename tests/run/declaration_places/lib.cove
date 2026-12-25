@@ -1,0 +1,17 @@
+// Its module name is part of its functions' C names, which `__func__` never shows (spec 7.4).
+import std::io { printf };
+
+int bad(void) {
+    auto name = __func__;
+    enum E { A = sizeof(name) };
+    printf("%s %d\n", name, A);
+
+    return A;
+}
+
+int own(void) {
+    enum E { A = sizeof(typeof(__func__)) };
+    printf("%d %zu\n", A, sizeof(typeof(__func__)));
+
+    return A;
+}

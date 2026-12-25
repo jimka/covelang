@@ -148,7 +148,7 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
                    arg->kind == ExprKind::BoolLiteral || arg->kind == ExprKind::NullptrLiteral;
     const NamePath *name = arg->kind == ExprKind::Name ? &arg->name : nullptr;
     bool c_name = name != nullptr && name->sym == nullptr && name->local == LocalRef{} && name->expansion_locals.empty() &&
-                  (name->c_decl == nullptr || std::ranges::none_of(_module->c_locals, [&](const CName &local) {
+                  (name->c_decl == nullptr || std::ranges::none_of(_at.module->c_locals, [&](const CName &local) {
                        return &local == name->c_decl;
                    }));
 
@@ -197,7 +197,7 @@ const SemType *Checker::blocked_call_type(const SemType *blocking, const std::st
  * printed into its va_list variant, which takes a `va_list` instead (spec 2.4, 7.6).
  */
 std::string Checker::question_parameters() const {
-    bool variadic = _function != nullptr && _function->type->variadic && !_function->has_va_param();
+    bool variadic = _at.function != nullptr && _at.function->type->variadic && !_at.function->has_va_param();
 
     return variadic ? "..." : "void";
 }
@@ -264,12 +264,12 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
 
     std::string parameters = question_parameters();
     auto ask_statement = [&](const std::string &body) -> const MacroAnswer & {
-        return _program.c_reader->ask(*_module, question.in_function("__cove_stmt__", parameters, "    " + body + ";\n"),
-                                      question.tags);
+        return _program.c_reader->ask(
+            *_at.module, question.in_function("__cove_stmt__", parameters, "    " + body + ";\n"), question.tags);
     };
     const MacroAnswer &answer =
         statement ? ask_statement(text)
-                  : _program.c_reader->ask(*_module, value_snippet(text, question, parameters), question.tags);
+                  : _program.c_reader->ask(*_at.module, value_snippet(text, question, parameters), question.tags);
     const SemType *blocking = by_argument != nullptr || answer.value == nullptr ? question.blocking : nullptr;
     call->macro_answer = &answer;
     call->addressable = blocking == nullptr && answer.addressable;
@@ -291,7 +291,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
         !ask_statement("(void)0, " + text).problem.empty()) {
         std::string what = "'" + name + "' expands to a statement, which has no value";
 
-        if (call == _macro_argument) {
+        if (call == _at.macro_argument) {
             return _types.untold(what + ", and the macro it is passed to decides whether C takes it there");
         }
 
@@ -322,7 +322,7 @@ const SemType *Checker::expansion_type(Expr *expr) {
     }
 
     std::string snippet = value_snippet(name, question, question_parameters());
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags);
+    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, question.tags);
     expr->macro_answer = &answer;
 
     if (answer.value == nullptr && question.blocking != nullptr) {
@@ -456,7 +456,7 @@ const MacroAnswer *Checker::initializer_answer(const Expr *value, const SemType 
 
     std::string object = "    " + c_declaration(target, "__cove_object__") + " = " + text + ";\n";
     const MacroAnswer &answer = _program.c_reader->ask(
-        *_module, question.in_function("__cove_value__", "void", object), question.tags);
+        *_at.module, question.in_function("__cove_value__", "void", object), question.tags);
 
     // A `void` value has its own error.
     return (answer.value != nullptr ? !misread(value, answer) : !is_void(value->sem)) ? &answer : nullptr;
@@ -505,7 +505,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
     }
 
     std::string snippet = value_snippet(literal_text(*literal));
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, {});
+    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, {});
 
     if (answer.value == nullptr && unbound == nullptr) {
         error(literal->loc, "C does not read these pieces as one string literal: libclang reports \"" +
@@ -677,7 +677,7 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
  * @returns true if it reported.
  */
 bool Checker::check_written_member(const Ident &member, const TagInfo *owner, bool called, const SemType *unknown) {
-    _program.modules.at(static_cast<size_t>(_module->index))->written_names.insert(member.name);
+    _program.modules.at(static_cast<size_t>(_at.module->index))->written_names.insert(member.name);
     const Module *defining = owner != nullptr && owner->def != nullptr && owner->sym != nullptr ? owner->sym->module
                                                                                                 : nullptr;
 
@@ -685,7 +685,7 @@ bool Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
         return false;
     }
 
-    const CName *macro = replacing_macro(_program, *_module, member, called);
+    const CName *macro = replacing_macro(_program, *_at.module, member, called);
     bool reported = defining != nullptr && replacing_macro(_program, *defining, member, false) != nullptr;
     bool call = called && macro != nullptr && macro->function_like;
 
@@ -711,7 +711,7 @@ bool Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
                                 " as a macro, as for a C struct, or one the macro replaces in the generated C: " +
                                 unknown->reason + " (spec 2.4)");
     } else {
-        std::string name = (defining != _module ? defining->name + "::" : "") + owner->sym->name;
+        std::string name = (defining != _at.module ? defining->name + "::" : "") + owner->sym->name;
         std::string subject = "'" + member.name + "', a field of '" + name + "'," + named;
         error(member.loc, macro_collision_message(subject, *macro, call, "; rename the field"));
     }
@@ -732,7 +732,7 @@ void Checker::note_unknown(const SemType *type, const std::string &use, const Lo
 const MacroAnswer *Checker::macro_value(const NamePath &path) {
     const std::string &name = path.segments.back().name;
 
-    return _program.c_reader != nullptr ? &_program.c_reader->ask(*_module, value_snippet(name), {})
+    return _program.c_reader != nullptr ? &_program.c_reader->ask(*_at.module, value_snippet(name), {})
                                         : nullptr;
 }
 

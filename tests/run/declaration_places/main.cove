@@ -1,0 +1,86 @@
+// What a declaration's type or an enum's values name is checked where it stands, not where it is first asked for: a
+// file-scope variable whatever its order, and an enum inside a body in its turn (spec 7.4).
+import lib { bad, own };
+import std::io { printf };
+
+struct Node {
+    struct Node *next;
+    int value;
+}
+
+struct Pair {
+    int a;
+}
+
+// The header declares an array without its initializer, so a designator may name a static, above and below a use.
+static const char key[] = "abc";
+int above[] = { [sizeof(key)] = 1 };
+
+int use_arrays(void) { return above[4] + (int)sizeof(below) + key[3]; }
+
+int below[] = { [sizeof(key) - 1] = 2 };
+
+typeof(total) before;
+struct Pair pair = { 5 };
+typeof(pair.get()) total = 4;
+
+impl Pair {
+    int get() const { return self.a; }
+}
+
+inline int one(int a) { return a; }
+
+int lanes(float<4> v, float<4> w) {
+    auto same = v == w;
+    enum Size { SAME = sizeof(same) };
+
+    return SAME;
+}
+
+int chained(struct Node *n) {
+    auto got = n?.next;
+    enum Size { GOT = sizeof(got) };
+
+    return got == nullptr ? GOT : 0;
+}
+
+int inlined(void) {
+    [[inline]] auto k = one(1);
+    enum Size { KEPT = sizeof(k) };
+
+    return KEPT;
+}
+
+/** An enum in a deferred statement, one in a struct, and one a later enum's value names. */
+int nested(void) {
+    int sum = 0;
+
+    {
+        defer {
+            enum Late { LATE = sizeof(sum) + 1 };
+            sum += LATE;
+        }
+
+        struct Holder {
+            enum { INNER = 7 } inner;
+        };
+        struct Holder held = { 7 };
+        enum Next { NEXT = sizeof(held.inner) };
+        sum += held.inner + NEXT;
+    }
+
+    return sum;
+}
+
+int main(void) {
+    before = 3;
+    struct Node last = { nullptr, 1 };
+    printf("%d %d\n", before, total + pair.get());
+    printf("%d %d %d\n", lanes((float<4>){ 1 }, (float<4>){ 1 }), chained(nullptr), inlined());
+    int sizes = bad();
+    sizes += own();
+    printf("%d %d %d\n", chained(&last), nested(), sizes);
+    printf("%d %zu\n", use_arrays(), sizeof(above));
+
+    return 0;
+}

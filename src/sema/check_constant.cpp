@@ -458,7 +458,7 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
     }
 
     // A copy of a deferred statement may stand where a local hides a name of the expansion.
-    computed = computed || !constant_use || !question.told_exactly() || _length_of->in_defer;
+    computed = computed || !constant_use || !question.told_exactly() || _at.length_of->in_defer;
 
     return nullptr;
 }
@@ -468,9 +468,8 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
  * (length_operand), which Cove does not support, and note one the C compiler is to judge (spec 7.1).
  */
 void Checker::check_array_length(Type &array) {
-    const Type *outer = std::exchange(_length_of, &array);
+    Scoped length(_at.length_of, &array);
     const Expr *e = length_operand(array.array_size, array.computed_length);
-    _length_of = outer;
     bool call = e != nullptr && e->kind == ExprKind::Call && e->close.file != nullptr;
     uint32_t from = call ? e->lhs->loc.offset : 0;
     std::string source = call ? e->loc.file->text.substr(from, e->close.offset + 1 - from) : "";
@@ -492,9 +491,8 @@ void Checker::check_array_length(Type &array) {
  * nullopt.
  */
 std::optional<uint64_t> Checker::constant_count(const Expr *expr, const Type *array) {
-    const Type *outer = std::exchange(_length_of, array);
+    Scoped length(_at.length_of, array);
     ConstantValue value = constant_value(expr);
-    _length_of = outer;
     bool known = value.state == ConstantValue::State::Known && value.value >= 0 && value.value <= UINT64_MAX;
 
     return known ? std::optional(static_cast<uint64_t>(value.value)) : std::nullopt;
@@ -540,7 +538,7 @@ ConstantValue Checker::constant_value(const Expr *expr) {
     if (expr->kind == ExprKind::Name) {
         bool macro = expr->name.c_decl != nullptr && expr->name.c_decl->kind == CKind::Macro;
 
-        return _length_of != nullptr && macro ? called_constant(expr) : named_constant(expr->name);
+        return _at.length_of != nullptr && macro ? called_constant(expr) : named_constant(expr->name);
     }
 
     if (expr->kind == ExprKind::Cast) {
@@ -552,11 +550,12 @@ ConstantValue Checker::constant_value(const Expr *expr) {
     }
 
     // In a copy's `static_assert`, the one size Cove knows: 0 (has_size_zero).
-    if (_copy_args != nullptr && (expr->kind == ExprKind::SizeofType || expr->kind == ExprKind::SizeofExpr)) {
+    if (_at.copy_args != nullptr && (expr->kind == ExprKind::SizeofType || expr->kind == ExprKind::SizeofExpr)) {
         const SemType *type = expr->kind == ExprKind::SizeofType ? lower_type(expr->type) : expr->lhs->sem;
 
-        return has_size_zero(_types.substitute(type, *_copy_args)) ? known(0, _types.builtin(BuiltinKind::UnsignedLong))
-                                                                   : without_value(State::Unevaluated);
+        return has_size_zero(_types.substitute(type, *_at.copy_args))
+                   ? known(0, _types.builtin(BuiltinKind::UnsignedLong))
+                   : without_value(State::Unevaluated);
     }
 
     return expr->kind == ExprKind::Binary ? binary_constant(expr) : called_constant(expr);
@@ -573,14 +572,13 @@ const MacroAnswer *Checker::constant_answer(const Expr *use, const NamePath &pat
     question.subject = "this use of '" + path.segments.back().name + "'";
 
     // A `constexpr` object's initializer is read in its own module's C.
-    const Module *home = spelling_module(path);
-    const Module *outer = std::exchange(_module, home != nullptr ? home : _module);
+    Scoped home(_at.module, spelling_module(path.loc()));
     std::string text = "(" + written_constant(use, question) + ")";
     const MacroAnswer *answer = nullptr;
 
     if (question.blocking == nullptr && _program.c_reader != nullptr) {
         answer = &_program.c_reader->ask(
-            *_module, question.in_function("__cove_value__", "void",
+            *_at.module, question.in_function("__cove_value__", "void",
                                            "    { __typeof__(" + text + ") *__cove_result__; }\n    { __typeof__(char[" +
                                                text + " ? 1 : 1]) *__cove_constant__; }\n    { " +
                                                computed_length_type("!~" + text) + " *__cove_fixed__; }\n" +
@@ -588,8 +586,6 @@ const MacroAnswer *Checker::constant_answer(const Expr *use, const NamePath &pat
                                                "; }\n"),
             question.tags);
     }
-
-    _module = outer;
 
     return answer;
 }
@@ -606,7 +602,7 @@ ConstantValue Checker::called_constant(const Expr *use) {
     const CName *c = named ? use->name.c_decl : calls_c(use) ? use->lhs->name.c_decl : nullptr;
 
     if ((!named && (!calls_c(use) || (c != nullptr && !c->function_like))) ||
-        (_length_of != nullptr && _length_of->in_defer)) {
+        (_at.length_of != nullptr && _at.length_of->in_defer)) {
         return {};
     }
 
@@ -649,13 +645,13 @@ const Decl *Checker::constexpr_object(const NamePath &path) {
  * for one of no integer type, and while its own initializer is being evaluated. It is kept by whether an array's length
  * is computed and whether that array stands in a deferred statement, which decide what a macro's use gives
  * (called_constant). Two cases keep nothing: a copy's `static_assert`, where `sizeof` may be 0, and a value not known
- * while an enum is open, whose constants may have a type later.
+ * while the enums outside bodies are decided, whose constants may have a type later.
  */
 ConstantValue Checker::object_value(const Decl &object) {
-    std::tuple asked{&object, _length_of != nullptr, _length_of != nullptr && _length_of->in_defer};
+    std::tuple asked{&object, _at.length_of != nullptr, _at.length_of != nullptr && _at.length_of->in_defer};
     auto kept = _object_values.find(asked);
 
-    if (_copy_args == nullptr && kept != _object_values.end()) {
+    if (_at.copy_args == nullptr && kept != _object_values.end()) {
         return kept->second;
     }
 
@@ -663,6 +659,11 @@ ConstantValue Checker::object_value(const Decl &object) {
         return {};
     }
 
+    // The array and the copy belong to what asks for the value, not to where the object stands.
+    Place place = place_of(*object.group);
+    place.length_of = _at.length_of;
+    place.copy_args = _at.copy_args;
+    Enter own(*this, std::move(place), object.group->in_body);
     ConstantValue value = constant_value(object.init->expr);
     _constants_in_progress.erase(&object);
     const SemType *type = _types.without_quals(decl_type(&object));
@@ -673,7 +674,7 @@ ConstantValue Checker::object_value(const Decl &object) {
         value = fit(value.value, type, integer_type_of(type));
     }
 
-    if (_copy_args == nullptr && (value.state == State::Known || _open_enums.empty())) {
+    if (_at.copy_args == nullptr && (value.state == State::Known || !_deciding_enums)) {
         _object_values.emplace(asked, value);
     }
 
@@ -863,6 +864,7 @@ const std::vector<ConstantValue> &Checker::enum_values(const TagDecl &tag) {
     }
 
     std::vector<ConstantValue> &values = _enum_values[&tag];
+    Enter own(*this, {.module = spelling_module(tag.loc)}, tag.in_body);
 
     for (const Enumerator &enumerator : tag.enumerators) {
         ConstantValue value = known(0, nullptr);
@@ -925,7 +927,7 @@ const SemType *Checker::enumerator_type(const Enumerator &enumerator) {
  * (CName::type, spec 7.4), as the headers give any other.
  */
 const SemType *Checker::c_value_type(const NamePath &path) {
-    return view_in(spelling_module(path), path.c_decl->type);
+    return view_in(spelling_module(path.loc()), path.c_decl->type);
 }
 
 /**
@@ -987,47 +989,42 @@ void Checker::decide_enum_types() {
     for (const auto &module : _program.modules) {
         for (const TagDecl &decl : module->ast.all<TagDecl>()) {
             if (decl.kind == TagKind::Enum && decl.has_body) {
-                _module = module.get();
-                _open_enums.emplace(lower_tag(&decl)->tag, module.get());
+                _open_enums.insert(lower_tag(&decl)->tag);
             }
         }
     }
 
-    // Each in module order, unless an earlier one's values or fixed type needed it first.
     _types.decide_enum = [this](TagInfo &tag) { decide_enum(tag); };
+    decide_enums(false);
+    _deciding_enums = false;
+}
 
+void Checker::decide_enums(bool in_body) {
     for (const auto &module : _program.modules) {
         for (const TagDecl &decl : module->ast.all<TagDecl>()) {
-            if (decl.kind == TagKind::Enum && decl.has_body) {
-                _module = module.get();
+            if (decl.kind == TagKind::Enum && decl.has_body && decl.in_body == in_body) {
+                Enter own(*this, {.module = module.get()});
                 lower_tag(&decl);
                 keep_enum_values(decl);
             }
         }
     }
-
-    _types.decide_enum = nullptr;
 }
 
 void Checker::decide_enum(TagInfo &tag) {
-    auto open = _open_enums.find(&tag);
-
-    if (open == _open_enums.end()) {
+    // Erased first, so that a cycle through a `typeof`, which C rejects, finds it decided, with the silent unknown.
+    if (_open_enums.erase(&tag) == 0) {
         return;
     }
 
-    // Erased first, so that a cycle through a `typeof`, which C rejects, finds it decided, with the silent unknown.
-    const Module *module = open->second;
-    _open_enums.erase(open);
-    const Module *outer = std::exchange(_module, module);
     const TagDecl &decl = *tag.def;
+    Enter own(*this, {.module = spelling_module(decl.loc)}, decl.in_body);
 
     // C23 6.7.3.3 allows a fixed type that is an integer type but not bit-precise, and clang reports any other.
     if (decl.enum_base != nullptr) {
         const SemType *base = _types.without_quals(lower_type(decl.enum_base));
         bool integer = base->kind == SemKind::Builtin && is_integer(base) && !is_bit_int(base);
         tag.underlying = integer ? base : _types.unknown();
-        _module = outer;
 
         return;
     }
@@ -1043,8 +1040,6 @@ void Checker::decide_enum(TagInfo &tag) {
         values.push_back(enumerator.value != nullptr ? written_constant(enumerator.value, written) : "");
     }
 
-    _module = outer;
-
     if (const SemType *blocking = written.blocking) {
         std::string cannot_ask = ", so Cove cannot ask libclang the underlying type of '" + tag.name() + "'";
         tag.underlying = blocking->reason.empty() ? blocking : _types.untold(blocking->reason + cannot_ask);
@@ -1053,7 +1048,7 @@ void Checker::decide_enum(TagInfo &tag) {
     }
 
     std::string text = enum_question(written.head(), decl, values);
-    const MacroAnswer &answer = _program.c_reader->ask(*module, text, written.tags, nullptr, true);
+    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, text, written.tags, nullptr, true);
     const SemType *type = answer.problem.empty() ? answer.value : nullptr;  // an error's recovery is no answer
     tag.enum_typed_constants = type != nullptr && type->kind == SemKind::Pointer;
     tag.underlying = tag.enum_typed_constants           ? type->base
@@ -1455,7 +1450,7 @@ std::string Checker::written_type(Type *type, MacroQuestion &question) {
     const NamePath &path = base->name;
 
     if (plain(*base) && base->kind == TypeKind::Named && path.c_decl != nullptr && path.sym == nullptr &&
-        path.local == LocalRef{} && spelling_module(path) == _module) {
+        path.local == LocalRef{} && spelling_module(path.loc()) == _at.module) {
         return path.segments.back().name + " " + stars;
     }
 

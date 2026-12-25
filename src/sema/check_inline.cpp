@@ -153,8 +153,8 @@ void Checker::note_call(Expr *call) {
         return;  // a C function, a macro or a function pointer: left alone
     }
 
-    if (_in_inline_statement) {
-        _inline_calls.push_back({call, callee, _function});
+    if (_at.in_inline_statement) {
+        _inline_calls.push_back({call, callee, _at.function});
     }
 
     if (callee->is_exported_inline()) {
@@ -171,15 +171,15 @@ void Checker::note_static_use(const NamePath &path) {
     bool object = path.sym != nullptr && path.sym->is_static &&
                   (path.sym->kind == SymbolKind::Function || path.sym->kind == SymbolKind::Variable);
     bool is_static_object = object && !path.sym->is_types_header_constant();
-    bool waits = object && _constant != nullptr && path.sym->is_constexpr_object();  // placed after (place_constants)
+    bool waits = object && !_constants_placed && path.sym->is_constexpr_object();  // placed after (place_constants)
 
-    if (_function != nullptr && is_static_object && _function->static_name.name.empty()) {
-        _function->static_name = Ident{path.spelling(), path.loc()};
+    if (_at.function != nullptr && is_static_object && _at.function->static_name.name.empty()) {
+        _at.function->static_name = Ident{path.spelling(), path.loc()};
     }
 
-    if (_in_header != nullptr && (is_static_object || waits) && !path.sym->is_reached) {
+    if (_at.in_header != nullptr && (is_static_object || waits) && !path.sym->is_reached) {
         std::string text = "'" + path.spelling() + "' is static in its module, but the module's header prints it in " +
-                           "the declaration of '" + _in_header->name.name + "' (spec 7.4)";
+                           "the declaration of '" + _at.in_header->name.name + "' (spec 7.4)";
 
         if (waits) {
             _program.placed_diagnostics.emplace_back(path.sym, path.loc(), text, true);
@@ -192,11 +192,11 @@ void Checker::note_static_use(const NamePath &path) {
 /** Remember the first `static` local that is not constant in the function being checked. */
 void Checker::note_static_local(const Stmt *stmt) {
     const DeclGroup *group = stmt->decl;
-    bool is_static = _function != nullptr && group != nullptr && !group->decls.empty() &&
+    bool is_static = _at.function != nullptr && group != nullptr && !group->decls.empty() &&
                      (group->storage & STORAGE_STATIC) != 0 && (group->storage & STORAGE_CONSTEXPR) == 0;
 
-    if (is_static && _function->static_local.name.empty() && !is_const_object(decl_type(group->decls.front()))) {
-        _function->static_local = group->decls.front()->name;
+    if (is_static && _at.function->static_local.name.empty() && !is_const_object(decl_type(group->decls.front()))) {
+        _at.function->static_local = group->decls.front()->name;
     }
 }
 

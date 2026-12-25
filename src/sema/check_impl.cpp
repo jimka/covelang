@@ -123,7 +123,7 @@ uint8_t receiver_quals(const Expr *member) {
 /** Check every impl block before any function body, so conformance errors come first. */
 void Checker::check_impls() {
     for (const ImplInfo &impl : _impls.all) {
-        _module = impl.module;
+        Enter own(*this, {.module = impl.module});
         check_field_clashes(impl);
         const SemType *head = impl_type(_types, *impl.decl);
         const NamePath &target = impl.decl->target;
@@ -177,8 +177,6 @@ void Checker::check_impls() {
             }
         }
     }
-
-    _module = nullptr;
 }
 
 /**
@@ -642,7 +640,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
         return _types.unknown();
     }
 
-    if (three_way && _statement == nullptr) {
+    if (three_way && _at.statement == nullptr) {
         error(member->member.loc, "'" + name + "' on '" + param + "' reads both values into temporaries, so it is " +
                                       "allowed only in a function body (spec 8.8)");
 
@@ -727,7 +725,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
     const std::string &name = callee->name.segments.back().name;
     const ImplInfo *scope = implemented != nullptr ? implemented->scope_of(name) : nullptr;
 
-    if (scope == nullptr || !impl_in_scope(*_module, *scope->module)) {
+    if (scope == nullptr || !impl_in_scope(*_at.module, *scope->module)) {
         report_missing_trait_impl(call, receiver->base, trait, scope);
 
         return _types.unknown();
@@ -785,12 +783,12 @@ const SemType *Checker::trait_call_type(Expr *call) {
 void Checker::report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
                                         const ImplInfo *impl) {
     const Expr *first = call->args.front();
-    error_out_of_scope(*_module, first->loc,
+    error_out_of_scope(*_at.module, first->loc,
                        "'" + describe_type(type) + "' does not implement trait '" + trait.name + "'",
                        call->lhs->name.segments.back().name, impl != nullptr ? impl->module : nullptr);
 
     if (impl == nullptr && trait.trait_def->type_params.empty()) {
-        offer_impl(_program, *_module, first->loc, _types.without_quals(type), trait, {});
+        offer_impl(_program, *_at.module, first->loc, _types.without_quals(type), trait, {});
     }
 }
 
