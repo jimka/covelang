@@ -6,6 +6,8 @@ Orphan rule for trait impls, inherent impls in any module; impls and `compose` t
 
 Trait impls follow an orphan rule; inherent impls may live in any module (extension methods). Impls may attach to C structs and `compose` may take one (user decision, 2026-11-13); any module may implement a trait for a C struct, a built-in type or a pointer type, with at most one impl per trait and type program-wide, and `std::ops` traits only for C structs, since C defines the operators of arithmetic and pointer types (user decisions, 2026-11-21, replacing 2026-11-17's trait-module rule); the functions are named `<impl module>__<T>__m`, `T` as the impl writes it for a C struct (spec 3.7, 3.8).
 
+`typeof` in an impl's head, and `typeof` of an expression before `::`, stay errors, with a message that says so; `impl MYINT`, `MYINT` a header's macro that names a type, is an error of its own, which says that it is a macro and points to a typedef (user decisions, 2026-12-25, plan `types-before-static-calls`).
+
 ## Details
 
 From the impl-blocks plan (decided 2026-11-07) and the C-struct phase (decided 2026-11-13 and 2026-11-17).
@@ -39,5 +41,8 @@ Accepted by the user (2026-12-22, decided first as the plan recommended): the fi
 ## Known gaps
 
 - Impl blocks attach to structs declared in Cove modules (named by tag or by a typedef that denotes exactly that struct) and to C structs named by a C typedef, a Cove typedef of one, or `struct tag` (a struct named only by its tag has no `T::f` form outside its impls) and to built-in and pointer types (spec 3.8; their static functions are called as `Self::f()` or through a typedef), `->` cannot call methods, `[[discardable]]` on a trait declaration has no effect and is warned about, `Tr::m(p)` needs `p` of type `T *` exactly, a method call on a struct-typed `_Generic` selection is an error, and preprocessor lines inside impl and trait bodies pass through in place: scaffold choices the spec does not cover.
+- `typeof` of an expression before `::`, in a typedef or a type argument, is an error, but for a function the generic's impls give every instance: Cove finds functions before it types expressions, and only one lowering of types for all stages would change that (spec 3.4).
+- `typeof` in an impl's head or a type parameter's default is an error, also of a type, for the same reason (spec 3.7, 8.2).
+- A typedef of a function-like macro's type is refused as an impl's head as no struct: `typedef NODE(int) ND; impl ND`, with `#define NODE(T) struct node`, while a typedef of an object-like type macro works (spec 3.7).
 - Trait signatures match leniently where a type the frontend cannot see is involved.
 - `T::Tr<A>::f`, a trait's arguments between a type and a static function of the trait, is the parse error "expected an expression, found 'float'": `T` already picks the impl, and `T::Tr::f` reaches it (plan `traits-with-type-parameters`, pending user review).
