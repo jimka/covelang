@@ -9,7 +9,7 @@
 namespace cove {
 
 Loc NamePath::loc() const {
-    return segments.empty() ? Loc{} : segments.front().loc;
+    return segments.empty() ? Loc{} : from_c ? segments.back().loc : segments.front().loc;
 }
 
 bool NamePath::is_qualified() const {
@@ -19,8 +19,8 @@ bool NamePath::is_qualified() const {
 std::string NamePath::spelling() const {
     std::string out;
 
-    for (size_t i = 0; i < segments.size(); i++) {
-        out += (i > 0 ? "::" : "") + segments[i].name;
+    for (size_t i = from_c ? segments.size() - 1 : 0; i < segments.size(); i++) {
+        out += (out.empty() ? "" : "::") + segments[i].name;
     }
 
     return out;

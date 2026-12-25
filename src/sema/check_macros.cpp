@@ -308,7 +308,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
  */
 const SemType *Checker::expansion_type(Expr *expr) {
     const NamePath &path = expr->name;
-    const std::string &name = path.segments[0].name;
+    const std::string &name = path.segments.back().name;
     MacroQuestion question;
     declare_expansion_locals(path, question);
 
@@ -363,7 +363,7 @@ void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &ques
  */
 void Checker::declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,
                                       MacroQuestion &question) {
-    std::string names = "the expansion of '" + path.segments[0].name + "' names '" + name + "', ";
+    std::string names = "the expansion of '" + path.segments.back().name + "' names '" + name + "', ";
     const SemType *type = local_type(local);
     const SemType *param = type != nullptr ? type_param_in(type) : nullptr;
     const SemType *untold = is_unknown(type) ? type : nullptr;

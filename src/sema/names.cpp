@@ -19,7 +19,7 @@ namespace {
 
 /** The C name or tag a finding is about, as messages spell it: `printf`, `struct tm`. */
 std::string finding_key(const NameFinding &finding) {
-    const std::string &name = finding.path->segments[0].name;
+    const std::string &name = finding.path->segments.back().name;
 
     return finding.is_tag ? c_tag_key(finding.tag_kind, name) : name;
 }
@@ -35,7 +35,7 @@ std::optional<CAnswer> c_name_answer(const Program &program, const Module &modul
         return std::nullopt;
     }
 
-    const std::string &problem = program.c_reader->name_question(module, path.segments[0].name).problem;
+    const std::string &problem = program.c_reader->name_question(module, path.segments.back().name).problem;
 
     return problem.empty()                 ? CAnswer::Known
            : problem == BUILTIN_NOT_CALLED ? CAnswer::Builtin
@@ -133,7 +133,7 @@ void suggest_name(const Module &module, const NameFinding &finding) {
     const Names keywords = more;
     std::ranges::copy(finding.near | std::views::keys, std::back_inserter(more));
 
-    suggest_spelling(module, finding.path->segments[0], more, [&](const std::string &meant) {
+    suggest_spelling(module, finding.path->segments.back(), more, [&](const std::string &meant) {
         bool called = finding.use == NameUse::Callee;
 
         if (auto near = finding.near.find(meant); near != finding.near.end()) {
@@ -155,7 +155,7 @@ void suggest_name(const Module &module, const NameFinding &finding) {
  */
 void report_unknown(const Program &program, const Module &module, const NameFinding &finding) {
     const NamePath &path = *finding.path;
-    const std::string &name = path.segments[0].name;
+    const std::string &name = path.segments.back().name;
     auto answer = c_name_answer(program, module, path);
 
     if (answer == CAnswer::CannotTell) {
@@ -163,7 +163,7 @@ void report_unknown(const Program &program, const Module &module, const NameFind
     } else if (answer == CAnswer::Unknown) {
         std::string what = finding.as_type ? "a declared type" : "declared";
         error(path.loc(), "'" + name + "' is not " + what + " (spec 2.4)");
-        note_declaring_modules(program, module, path.segments[0], finding.as_type ? NameUse::Type : NameUse::Value);
+        note_declaring_modules(program, module, path.segments.back(), finding.as_type ? NameUse::Type : NameUse::Value);
         suggest_name(module, finding);
 
         // The header clang records for a C library function, if including it after the C file declares it (spec 2.4).
@@ -175,7 +175,7 @@ void report_unknown(const Program &program, const Module &module, const NameFind
             note(path.loc(), "the C compiler knows '" + name + "' as a function of the C library that \"" + header +
                                  "\" declares: write 'import c \"" + header + "\";' (spec 2.4)");
         } else {
-            offer_function(program, module, path.segments[0], nullptr);
+            offer_function(program, module, path.segments.back(), nullptr);
         }
     } else if (answer == CAnswer::Builtin && finding.as_type) {
         error(path.loc(), "'" + name + "' is not a type (spec 2.4)");
@@ -203,7 +203,7 @@ size_t unreadable_own_line(const Module &module) {
  * what: with how to get that back, but where a conditional skips the declaration, which nothing gives back.
  */
 void report_replaced(const Module &module, const NameFinding &finding) {
-    const std::string &name = finding.path->segments[0].name;
+    const std::string &name = finding.path->segments.back().name;
     const CMeaning &meaning = c_meaning(module, name);
     const CFound &read = meaning.reads(finding.as_type, finding.called);
     const CName &seen = *meaning.replaced_name(finding.as_type, finding.called);
@@ -280,7 +280,7 @@ void report_finding(const Program &program, const Module &module, const NameFind
     bool unseen = finding.problem == NameProblem::NotVisible || finding.problem == NameProblem::NotInCFile;
 
     if (unseen && !finding.is_tag) {
-        note_imported_declaration(module, path.segments[0], finding.use);
+        note_imported_declaration(module, path.segments.back(), finding.use);
     }
 
     if (const Module *exposing = unseen ? exposing_module(program, module, key) : nullptr) {
@@ -303,7 +303,7 @@ void report_untold(const Program &program, const Module &module, const NameFindi
                                                : "does not know '" + name + "', which only the C compiler declares";
 
     if (callee.c_decl != nullptr || known) {
-        const std::string &argument = finding.path->segments[0].name;
+        const std::string &argument = finding.path->segments.back().name;
         warning(finding.path->loc(), "Cove cannot tell how '" + name + "' uses '" + argument + "': libclang, through " +
                                          "which Cove reads C, " + why + ", so '" + argument + "' is left to the C " +
                                          "compiler (spec 2.4)");

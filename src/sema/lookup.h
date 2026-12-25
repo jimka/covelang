@@ -28,9 +28,15 @@ Symbol *find_unqualified(const ModuleScope &scope, const std::string &name);
 struct NameMeaning {
     std::vector<Symbol *> cove;   // the Cove declaration; two or more make the name ambiguous
     const CMeaning *c = nullptr;  // set when `cove` is empty: for `name` always, for `m::name` when m passes it on
+    const ImportBinding *import = nullptr;  // of `m` or, for `name`, of its declaration; null for none
 
-    /** The one Cove declaration the name means, or null. */
-    Symbol *sym() const { return cove.size() == 1 ? cove[0] : nullptr; }
+    bool reported = false;  // lookup_module_level: missing, static or ambiguous, and the error is out
+
+    /** The one Cove declaration the name means, or null, as after an error. */
+    Symbol *sym() const { return cove.size() == 1 && !reported ? cove[0] : nullptr; }
+
+    /** The C typedef, or else the macro whose expansion is a type, that the name means, or null (spec 2.4). */
+    const CName *c_type() const;
 };
 
 /** What `name` means in `module`, or `m::name` when `m` is not empty; nothing when the file binds no module `m`. */
@@ -99,29 +105,23 @@ Symbol *lookup_exported(const Module &from, const Module &target, const std::str
 
 /**
  * Look up a one- or two-segment module-level reference in `module`'s file scope (spec 2.5). One segment: the module's
- * own symbols, then selective imports; null without an error if neither has it (a name from C). Two segments: the
- * declaration `m::name` names through module m and its re-exports; reports an error and returns null if it is
- * missing, with a suggestion that fits `use`, ambiguous or static.
+ * own symbols, then what its imports bind, an error if ambiguous, else what C makes of it. Two segments: the
+ * declaration or C name `m::name` names through module m and its re-exports; an error if it is missing, with a
+ * suggestion that fits `use`, ambiguous or static, and nothing where the file binds no module `m`.
  */
-Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference, NameUse use);
+NameMeaning lookup_module_level(const Module &module, std::span<const Ident> reference, NameUse use);
 
 /**
- * Look up the trait a one- or two-segment reference names (spec 3.3). Returns null after reporting an error at `loc`
+ * Look up the trait a one- or two-segment reference names (spec 3.3). `sym` is null after an error at `loc`
  * if the reference is an unknown unqualified name, with the modules of `program` and beyond that declare it
  * (note_declaring_modules), or names something that is not a trait; a bad qualified name is
  * reported by the module-level lookup.
  */
-Symbol *lookup_trait(const Program &program, const Module &module, std::span<const Ident> reference, const Loc &loc);
+NameMeaning lookup_trait(const Program &program, const Module &module, std::span<const Ident> reference,
+                         const Loc &loc);
 
-/** The trait `path` names, for `impl Tr for T` and a bound (spec 3.3, 8.7); reports and returns null if none. */
-Symbol *lookup_trait_path(const Program &program, const Module &module, const NamePath &path);
-
-/**
- * The C typedef, or else the macro whose expansion is a type, that a one- or two-segment reference names when no Cove
- * declaration takes the name (spec 2.4, 2.5): unqualified, one the module sees; `m::name`, one module m's headers
- * export, when m declares no `name`. Null if there is none.
- */
-const CName *c_type_name(const Module &module, std::span<const Ident> reference);
+/** Bind `path` to the trait it names, for `impl Tr for T` and a bound (spec 3.3, 8.7); no `sym` after an error. */
+void bind_trait_path(const Program &program, const Module &module, NamePath &path);
 
 /**
  * Why impl_head_type read no type: where, and a clause after what was read, "names 'uint32', which is not a declared

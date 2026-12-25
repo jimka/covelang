@@ -730,7 +730,7 @@ bool bind_import_modules(Module &module) {
         }
 
         if (bind_name(module_names, import.binding, import.binding_loc)) {
-            module.scope.module_bindings[import.binding] = import.target;
+            module.scope.module_bindings[import.binding].imports = {&import};
         } else {
             ok = false;
         }
@@ -868,12 +868,12 @@ bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name
 }
 
 bool ModuleTypeOracle::declares(std::string_view module, std::string_view name) const {
-    if (!module.empty() && !_module.scope.module_bindings.contains(std::string(module))) {
-        return declares("", module);  // `S::make` of a struct `S`
-    }
-
     std::string text(name);
     NameMeaning found = meaning(_module, module, text);
+
+    if (!module.empty() && found.import == nullptr) {
+        return declares("", module);  // `S::make` of a struct `S`
+    }
 
     if (found.c == nullptr || !module.empty()) {
         return found.c != nullptr || !found.cove.empty();

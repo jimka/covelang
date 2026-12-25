@@ -32,9 +32,9 @@ const SemType *struct_reference_type(const Module &module, const TagDecl &tag, T
     }
 
     bool named_here = name.sym == nullptr && reference_length(module, name.segments) == name.segments.size();
-    Symbol *sym = name.sym != nullptr ? name.sym
-                  : named_here        ? lookup_module_level(module, name.segments, NameUse::Type)
-                                      : nullptr;
+    const NameMeaning found =
+        named_here ? lookup_module_level(module, name.segments, NameUse::Type) : NameMeaning{{name.sym}};
+    Symbol *sym = found.sym();
 
     if (sym != nullptr && sym->kind == SymbolKind::Tag && !sym->is_generic()) {
         return types.tag_type(types.tag_for_symbol(*sym));
@@ -54,12 +54,9 @@ const SemType *struct_reference_type(const Module &module, const TagDecl &tag, T
         }
     }
 
-    // lookup_module_level reports `m::name` and a name `*` imports make ambiguous (spec 2.5).
-    bool reported = named_here && sym == nullptr &&
-                    (name.is_qualified() || module.scope.ambiguous_imports.contains(name.spelling()));
     std::string spelling = "'" + std::string(tag_keyword(tag.kind)) + " " + name.spelling() + "'";
     bool generic_tag = sym != nullptr && sym->kind == SymbolKind::Tag;  // a plain tag was returned above
-    problem = {name.loc(), reported      ? ""
+    problem = {name.loc(), found.reported ? ""
                            : generic_tag ? "names " + spelling + ", a generic struct, without its type arguments"
                            : sym != nullptr ? "names " + spelling + ", but '" + name.spelling() + "' is no struct, "
                                                                     "union or enum"
@@ -353,11 +350,10 @@ const SemType *named_head_type(const Module &module, const NamePath &path, TypeT
     }
 
     bool named_here = path.sym == nullptr && reference_length(module, path.segments) == path.segments.size();
-    const CName *c_type = named_here && path.type_args.empty() ? c_type_name(module, path.segments) : nullptr;
-    bool look_up = named_here && c_type == nullptr;  // a lookup of `m::name` reports a name m lacks
-    Symbol *sym = path.sym != nullptr ? path.sym
-                  : look_up           ? lookup_module_level(module, path.segments, NameUse::Type)
-                                      : nullptr;
+    const NameMeaning found =
+        named_here ? lookup_module_level(module, path.segments, NameUse::Type) : NameMeaning{{path.sym}};
+    const CName *c_type = path.type_args.empty() ? found.c_type() : nullptr;
+    Symbol *sym = found.sym();
     std::string spelling = "'" + path.spelling() + "'";
 
     // Heads and defaults take a type macro only through a typedef (spec 3.8, 8.2).
@@ -374,9 +370,7 @@ const SemType *named_head_type(const Module &module, const NamePath &path, TypeT
     }
 
     if (sym == nullptr) {
-        // lookup_module_level reports `m::name` and a name `*` imports make ambiguous (spec 2.5).
-        bool reported = look_up && (path.is_qualified() || module.scope.ambiguous_imports.contains(path.spelling()));
-        read.problem = {path.loc(), reported    ? ""
+        read.problem = {path.loc(), found.reported ? ""
                                     : named_here ? "names " + spelling + ", which is not a declared type"
                                                  : "names " + spelling + ", which is not a module-level name of a "
                                                                          "module this file imports"};
@@ -492,16 +486,25 @@ NameMeaning meaning(const Module &module, std::string_view m, const std::string 
 
     if (!m.empty()) {
         auto binding = scope.module_bindings.find(std::string(m));
+        bool bound = binding != scope.module_bindings.end();
+        NameMeaning found = bound ? meaning_in(module, *binding->second.module(), name) : NameMeaning{};
+        found.import = bound ? &binding->second : nullptr;
 
-        return binding != scope.module_bindings.end() ? meaning_in(module, *binding->second, name) : NameMeaning{};
+        return found;
     }
 
-    Symbol *sym = find_unqualified(scope, name);
+    if (Symbol *own = scope.find_own(name)) {
+        return {{own}};
+    }
+
+    if (auto imported = scope.imported.find(name); imported != scope.imported.end()) {
+        return {{imported->second.sym}, nullptr, &imported->second};
+    }
+
     auto ambiguous = scope.ambiguous_imports.find(name);
 
-    return sym != nullptr                             ? NameMeaning{{sym}}
-           : ambiguous != scope.ambiguous_imports.end() ? NameMeaning{ambiguous->second}
-                                                        : NameMeaning{{}, &c_meaning(module, name)};
+    return ambiguous != scope.ambiguous_imports.end() ? NameMeaning{ambiguous->second}
+                                                      : NameMeaning{{}, &c_meaning(module, name)};
 }
 
 NameMeaning meaning_in(const Module &module, const Module &target, const std::string &name) {
@@ -614,8 +617,8 @@ bool is_callable_variable(const Symbol &sym) {
 
     while (type != nullptr && type->kind == TypeKind::Named && followed.insert(type).second) {
         const NamePath &name = type->name;
-        bool known = name.sym != nullptr || name.c_decl != nullptr || c_type_name(*module, name.segments) != nullptr;
-        const Symbol *named = known ? name.sym : lookup_module_level(*module, name.segments, NameUse::Type);
+        bool known = name.sym != nullptr || name.c_decl != nullptr;
+        const Symbol *named = known ? name.sym : lookup_module_level(*module, name.segments, NameUse::Type).sym();
         type = named != nullptr && named->decl != nullptr ? named->decl->type : nullptr;
         module = named != nullptr ? named->module : module;
     }
@@ -697,81 +700,63 @@ Symbol *lookup_exported(const Module &from, const Module &target, const std::str
     return found[0];
 }
 
-Symbol *lookup_module_level(const Module &module, std::span<const Ident> reference, NameUse use) {
-    const ModuleScope &scope = module.scope;
-    const std::string &first = reference[0].name;
-
-    if (reference.size() == 1) {
-        if (auto ambiguous = scope.ambiguous_imports.find(first); ambiguous != scope.ambiguous_imports.end()) {
-            error(reference[0].loc, "'" + first + "' is ambiguous: modules '" + ambiguous->second[0]->module->name +
-                                        "' and '" + ambiguous->second[1]->module->name + "', which this file reaches "
-                                        "through imports with '*', both declare it (spec 2.5)");
-        }
-
-        return find_unqualified(scope, first);
-    }
-
-    auto binding = scope.module_bindings.find(first);
-
-    if (binding == scope.module_bindings.end()) {
-        return nullptr;
-    }
-
-    return lookup_exported(module, *binding->second, reference[1].name, reference[1].loc, use);
-}
-
-Symbol *lookup_trait(const Program &program, const Module &module, std::span<const Ident> reference, const Loc &loc) {
-    Symbol *sym = lookup_module_level(module, reference, NameUse::Trait);
-    std::string spelling = reference.size() == 1 ? reference[0].name : reference[0].name + "::" + reference[1].name;
-
-    if (sym == nullptr) {
-        // An ambiguous `*` name has been reported by lookup_module_level (spec 2.5).
-        if (reference.size() == 1 && !module.scope.ambiguous_imports.contains(spelling)) {
-            error(loc, "unknown trait '" + spelling + "'");
-            note_declaring_modules(program, module, reference[0], NameUse::Trait);
-            suggest_spelling(module, reference[0], {},
-                             [&](const std::string &meant) { return names_use(module, meant, NameUse::Trait); });
-        }
-
-        return nullptr;
-    }
-
-    if (sym->kind != SymbolKind::Trait) {
-        error(loc, "'" + spelling + "' is not a trait");
-
-        return nullptr;
-    }
-
-    return sym;
-}
-
-Symbol *lookup_trait_path(const Program &program, const Module &module, const NamePath &path) {
-    if (path.segments.size() == 2 && !module.scope.module_bindings.contains(path.segments[0].name)) {
-        error_unknown_module(program, module, path);
-
-        return nullptr;
-    }
-
-    if (reference_length(module, path.segments) != path.segments.size()) {
-        error(path.loc(), "'" + path.spelling() + "' does not name a trait (spec 3)");
-
-        return nullptr;
-    }
-
-    return lookup_trait(program, module, path.segments, path.loc());
-}
-
-const CName *c_type_name(const Module &module, std::span<const Ident> reference) {
-    if (reference.size() > 2) {
-        return nullptr;
-    }
-
-    // Unqualified, a typedef the module's C file declares but does not make visible binds too, with a warning (spec
-    // 2.4). A name `*` imports make ambiguous is Cove's, which lookup_module_level reports (spec 2.5).
-    const CMeaning *c = meaning(module, reference.size() > 1 ? reference[0].name : "", reference.back().name).c;
+const CName *NameMeaning::c_type() const {
     const CName *type = c != nullptr ? c->used(true, false) : nullptr;
 
     return type != nullptr && type->is_type() ? type : nullptr;
+}
+
+NameMeaning lookup_module_level(const Module &module, std::span<const Ident> reference, NameUse use) {
+    bool qualified = reference.size() > 1;
+    const Ident &name = reference[qualified ? 1 : 0];
+    NameMeaning found = meaning(module, qualified ? reference[0].name : "", name.name);
+    const Symbol *sym = found.sym();
+
+    if (qualified && found.import != nullptr && found.c == nullptr && (sym == nullptr || sym->is_static)) {
+        const Module &target = *found.import->module();
+        found.reported = lookup_exported(module, target, name.name, name.loc, use) == nullptr;
+    } else if (found.cove.size() > 1) {
+        error(name.loc, "'" + name.name + "' is ambiguous: modules '" + found.cove[0]->module->name + "' and '" +
+                            found.cove[1]->module->name + "', which this file reaches through imports with '*', both " +
+                            "declare it (spec 2.5)");
+        found.reported = true;
+    }
+
+    return found;
+}
+
+NameMeaning lookup_trait(const Program &program, const Module &module, std::span<const Ident> reference,
+                         const Loc &loc) {
+    NameMeaning found = lookup_module_level(module, reference, NameUse::Trait);
+    const Symbol *sym = found.sym();
+    bool qualified = reference.size() > 1;
+    std::string spelling = qualified ? reference[0].name + "::" + reference[1].name : reference[0].name;
+
+    if (sym != nullptr ? sym->kind != SymbolKind::Trait : qualified && found.c != nullptr) {
+        error(loc, "'" + spelling + "' is not a trait");
+        found.reported = true;
+    } else if (sym == nullptr && !found.reported) {
+        error(loc, "unknown trait '" + spelling + "'");
+        note_declaring_modules(program, module, reference[0], NameUse::Trait);
+        suggest_spelling(module, reference[0], {},
+                         [&](const std::string &meant) { return names_use(module, meant, NameUse::Trait); });
+    }
+
+    return found;
+}
+
+void bind_trait_path(const Program &program, const Module &module, NamePath &path) {
+    size_t length = reference_length(module, path.segments);
+
+    if (path.segments.size() == 2 && length == 1) {
+        error_unknown_module(program, module, path);
+    } else if (length != path.segments.size()) {
+        error(path.loc(), "'" + path.spelling() + "' does not name a trait (spec 3)");
+    } else {
+        const NameMeaning found = lookup_trait(program, module, path.segments, path.loc());
+        path.sym = found.sym();
+        path.import = found.import;
+    }
 }
 
 const SemType *impl_head_type(const Module &module, const Type &type, TypeTable &types, HeadProblem *problem) {

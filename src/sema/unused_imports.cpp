@@ -96,32 +96,18 @@ public:
         }
     }
 
-    /** Mark the import whose binding the module name `name` is (spec 2.5). */
-    void module(const std::string &name) {
+    /** Mark what `bound` binds a name by, if anything: a module's import, a list entry, or the `*` of each import. */
+    void binding(const ImportBinding *bound) {
         for (Use &use : _uses) {
-            use.whole = use.whole || (!name.empty() && use.import->binding == name);
-        }
-    }
-
-    /** Mark the import binding `name` when it binds `sym`: its entry, or the `*` of each of its imports. */
-    void symbol(const std::string &name, const Symbol &sym) {
-        auto bound = _module.scope.imported.find(name);
-
-        if (bound == _module.scope.imported.end() || bound->second.sym != &sym) {
-            return;  // the module's own declaration, or a name no import binds
-        }
-
-        for (Use &use : _uses) {
-            if (std::ranges::count(bound->second.imports, use.import) == 0) {
+            if (bound == nullptr || std::ranges::count(bound->imports, use.import) == 0) {
                 continue;
             }
 
             use.whole = true;
+            use.wildcard = use.wildcard || (bound->sym != nullptr && bound->entry == nullptr);
 
-            if (bound->second.entry != nullptr) {
-                use.entries[static_cast<size_t>(bound->second.entry - use.import->names.data())] = true;
-            } else {
-                use.wildcard = true;
+            if (bound->entry != nullptr) {
+                use.entries[static_cast<size_t>(bound->entry - use.import->names.data())] = true;
             }
         }
     }
@@ -166,35 +152,23 @@ public:
     }
 
     /**
-     * Mark what a name as resolved uses: each segment before the last by its record (NamePath::qualifiers), a module,
-     * the binding of a symbol, a C typedef; then the last by what it was bound to. A module segment covers only the
-     * segment after it, the rest of its reference: in `m::T::Tr::f`, `Tr` is looked up in the file (spec 3.4).
+     * Mark what a name as resolved uses: what binds each segment that is looked up at file scope (NamePath::import_at),
+     * a C typedef before `::`, and what its last segment was bound to.
      */
     void name(const NamePath &path) {
         if (path.segments.empty()) {
             return;
         }
 
-        bool after_module = !path.c_module.name.empty();  // `m::cname`, whose `m` bind_c_name dropped
-        module(path.c_module.name);
-
-        for (size_t i = 0; i + 1 < path.segments.size(); i++) {
-            const std::string &segment = path.segments[i].name;
-            const Qualifier qualifier = i < path.qualifiers.size() ? path.qualifiers[i] : Qualifier{};
-            bool through_module = after_module;
-            after_module = qualifier.sym == nullptr && qualifier.c_typedef == nullptr &&
-                           _module.scope.module_bindings.contains(segment);
-
-            if (after_module) {
-                module(segment);
-            } else if (qualifier.sym != nullptr && !through_module) {
-                symbol(segment, *qualifier.sym);
-            } else if (qualifier.c_typedef != nullptr && !through_module) {
-                c_name_use(segment);
-            }
+        for (size_t i = 0; i < path.segments.size(); i++) {
+            binding(path.import_at(i));
         }
 
-        last(path, after_module || path.is_qualified());
+        if (!path.qualifiers.empty() && path.qualifiers[0].c_typedef != nullptr) {
+            c_name_use(path.segments[0].name);
+        }
+
+        last(path);
     }
 
     /**
@@ -301,13 +275,10 @@ private:
 
     /**
      * Mark what a name's last segment uses: an impl function, or a name bound by its C symbol, by the module that holds
-     * it, a Cove type by each import reaching its module (defines_c_tag); a symbol, unqualified, by its binding; a C
-     * declaration of a name a Cove function or variable links by, by the module that defines it; a C name by
-     * c_name_use.
-     *
-     * @param qualified - a module segment comes before it, which marked its import.
+     * it, a Cove type by each import reaching its module (defines_c_tag); a C declaration of a name a Cove function or
+     * variable links by, by the module that defines it; a C name written without a module by c_name_use.
      */
-    void last(const NamePath &path, bool qualified) {
+    void last(const NamePath &path) {
         const std::string &name = path.segments.back().name;
         const Symbol *sym = path.sym;
 
@@ -317,8 +288,6 @@ private:
             defines_c_tag(*sym->module);
         } else if (sym != nullptr && (sym->impl != nullptr || path.by_c_name)) {
             brings(sym->impl != nullptr ? *sym->impl->module : *sym->module);
-        } else if (sym != nullptr && !qualified) {
-            symbol(name, *sym);
         }
 
         // A C declaration of a Cove function's or variable's C name: the definition links in through each import that
@@ -329,7 +298,7 @@ private:
 
         bool c_name = (sym == nullptr || path.c_decl != nullptr) && path.local == LocalRef{};
 
-        if (c_name && path.c_module.name.empty() && !path.is_qualified()) {
+        if (c_name && !path.is_qualified()) {
             c_name_use(name, path.c_decl);
         }
     }
@@ -486,15 +455,11 @@ void impl_head(ImportUses &uses, const ImplDecl &impl) {
     }
 
     const std::string &name = target.segments.back().name;
-    uses.module(target.c_module.name);
+    uses.binding(target.import);
 
-    if (target.is_qualified()) {
-        uses.module(target.segments[0].name);
-    } else if (impl.head != nullptr && target.by_c_name) {
+    if (impl.head != nullptr && target.by_c_name) {
         uses.defines_c_tag(*impl.head->module);
-    } else if (impl.head != nullptr) {
-        uses.symbol(name, *impl.head);
-    } else if (target.c_decl != nullptr && target.c_module.name.empty()) {
+    } else if (target.c_decl != nullptr && !target.is_qualified()) {
         uses.c_name_use(name);
     }
 

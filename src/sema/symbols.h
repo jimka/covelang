@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "modules/imports.h"
 #include "parse/ast.h"
 
 namespace cove {
@@ -17,8 +18,6 @@ namespace cove {
 struct Module;
 struct ImplInfo;
 struct SemType;
-struct Import;
-struct ImportedName;
 
 enum class SymbolKind : uint8_t {
     Function,
@@ -134,15 +133,18 @@ struct Symbol {
 /** The file-scope `constexpr` object `group` declares, or null (spec 7.4). */
 Symbol *defined_constant(const DeclGroup &group);
 
-/** A name an import binds unqualified (spec 2.5): what it names and what binds it. */
+/** A name an import binds, a module's or unqualified a declaration's (spec 2.5): what it names and what binds it. */
 struct ImportBinding {
-    Symbol *sym = nullptr;
+    Symbol *sym = nullptr;  // null for a module's name
 
-    /** The list entry that binds it; null for a name `*` brings. */
+    /** The list entry that binds it; null for a module's name and one `*` brings. */
     const ImportedName *entry = nullptr;
 
-    /** The entry's import, or each import whose `*` brings `sym`. */
+    /** The module's or the entry's import, or each import whose `*` brings `sym`. */
     std::vector<const Import *> imports;
+
+    /** The module that a module's name is bound to, or null for a declaration's. */
+    Module *module() const { return sym == nullptr ? imports.front()->target : nullptr; }
 };
 
 /** Everything a module's file scope can see: its own symbols and the names its imports bind (spec 2.5). */
@@ -150,7 +152,7 @@ struct ModuleScope {
     std::unordered_map<std::string, std::unique_ptr<Symbol>> symbols;
 
     /** Module names bound by `import a::b;` (as `b`) or `import a::b as x;` (as `x`). */
-    std::unordered_map<std::string, Module *> module_bindings;
+    std::unordered_map<std::string, ImportBinding> module_bindings;
 
     /** Names bound unqualified by selective imports, `*` included (spec 2.5). */
     std::unordered_map<std::string, ImportBinding> imported;

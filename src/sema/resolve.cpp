@@ -225,7 +225,7 @@ private:
         if (impl.target_is_tag && impl.target.sym->is_c_struct()) {
             check_c_tag(impl.target, TagKind::Struct);
         } else if (impl.head == nullptr && !impl.target.segments.empty()) {  // none for `impl int`
-            bind_c_name(impl.target, true);
+            bind_c_name(impl.target, lookup_file_scope(impl.target, NameUse::Struct), true);
         }
 
         // Collection made the symbol of an instance; `Self` names its generic with the head's arguments, or for a
@@ -396,10 +396,11 @@ private:
             }
         }
 
-        Symbol *sym = lookup_file_scope(path, NameUse::Type);
+        const NameMeaning found = lookup_file_scope(path, NameUse::Type);
+        Symbol *sym = found.sym();
 
         if (sym == nullptr) {
-            bind_c_name(path, true);
+            bind_c_name(path, found, true);
 
             return;
         }
@@ -492,9 +493,9 @@ private:
             }
         }
 
-        Symbol *sym = lookup_file_scope(path, NameUse::Type);
+        Symbol *sym = lookup_file_scope(path, NameUse::Type).sym();
         const std::string &name = path.segments[0].name;
-        bool c_tag = sym == nullptr && !path.is_qualified() && !_scope.ambiguous_imports.contains(name);
+        bool c_tag = sym == nullptr && !path.is_qualified() && !path.reported;
         // Where the module's C file does not define the tag, a Cove type its generated C defines under that name does.
         PrintedTag printed = c_tag ? printed_c_tag(_module, _types, tag->kind, name) : PrintedTag{};
 
@@ -582,9 +583,7 @@ private:
             resolve_arguments(path.type_args);
         }
 
-        // An ambiguous `*` name no local hides has been reported by lookup_module_level (spec 2.5).
-        if (path.sym == nullptr && !path.is_qualified() && path.local == LocalRef{} &&
-            _scope.ambiguous_imports.contains(path.segments[0].name)) {
+        if (path.reported) {
             return;
         }
 
@@ -667,32 +666,26 @@ private:
 
     /**
      * Look up a name at file scope: the module's own symbols, then selective imports, or `module::name` through a
-     * module binding (spec 2.5). A bare name never refers to a module. Returns null for unknown unqualified names,
-     * which bind_c_name places, for `m::name` naming a C name m exports, and after errors.
+     * module binding (spec 2.5), recording in `path` its import and whether an error is out. A bare name never refers
+     * to a module. bind_c_name places what is found to be C's.
      */
-    Symbol *lookup_file_scope(const NamePath &path, NameUse use) {
-        if (!path.is_qualified()) {
-            return lookup_module_level(_module, path.segments, use);
-        }
+    NameMeaning lookup_file_scope(NamePath &path, NameUse use) {
+        bool too_long = path.segments.size() > 2;
+        NameMeaning found = too_long ? meaning(_module, path.segments[0].name, "")
+                                     : lookup_module_level(_module, path.segments, use);
 
-        const std::string &first = path.segments[0].name;
-
-        if (_scope.module_bindings.count(first) == 0) {
+        if (path.is_qualified() && found.import == nullptr) {
             error_unknown_module(_program, _module, path);
-
-            return nullptr;
-        }
-
-        if (path.segments.size() > 2) {
+            found.reported = true;
+        } else if (too_long) {
             report_not_module_level(path);
-
-            return nullptr;
+            found.reported = true;
         }
 
-        // A C name the module exports is bound by bind_c_name (spec 2.5).
-        return meaning(_module, first, path.segments[1].name).c != nullptr
-                   ? nullptr
-                   : lookup_module_level(_module, path.segments, use);
+        path.import = found.import;
+        path.reported = found.reported;
+
+        return found;
     }
 
     /** Report a qualified name with too many segments to be `module::name`. */
@@ -724,9 +717,8 @@ private:
     }
 
     /**
-     * Place a name that file-scope lookup did not find, `name` or an `m::name` that module m passes on, by what the
-     * module's C file makes of it (c_meaning, spec 2.4, 2.5); nothing for an ambiguous or unknown one, which lookup
-     * has reported. `m::` is dropped, so the name prints as C spells it. The first that applies decides:
+     * Place a name that file-scope lookup `found` to be C's, `name` or an `m::name` that module m passes on, by what
+     * the module's C file makes of it (c_meaning, spec 2.4, 2.5); nothing for another. The first that applies decides:
      * - a type for a value or a value for a type, a macro's expansion included: a finding;
      * - what C reads there, a macro with the declaration it hides (NamePath::c_hidden): bound to it, with a warning
      *   where the module does not see that record or, in its place, sees another;
@@ -737,31 +729,25 @@ private:
      *
      * @param expanded - `(` follows the name, so a function-like macro expands (spec 2.4).
      */
-    void bind_c_name(NamePath &path, bool as_type, bool expanded = false) {
-        const std::string m = path.is_qualified() ? path.segments[0].name : "";
-        const CMeaning *c = path.segments.size() > 2 ? nullptr : meaning(_module, m, path.segments.back().name).c;
+    void bind_c_name(NamePath &path, const NameMeaning &found, bool as_type, bool expanded = false) {
+        const CMeaning *c = found.c;
 
         if (c == nullptr) {
             return;
         }
 
-        // What a warning needs from the name as written, before `m::` is dropped (warn_c_names).
+        // What a warning needs from the name as written, before it is shown as C's (warn_c_names).
         Loc loc = path.loc();
         std::string spelling = path.spelling();
-        const Module *through = path.is_qualified() ? _scope.module_bindings.at(path.segments[0].name) : nullptr;
-
-        if (path.is_qualified()) {
-            path.c_module = path.segments[0];
-        }
-
-        path.segments.erase(path.segments.begin(), path.segments.end() - 1);
-        _module.written_names.insert(path.segments[0].name);  // a C name prints as C spells it
+        const Module *through = path.is_qualified() ? path.import->module() : nullptr;
+        const std::string &name = path.segments.back().name;
+        path.from_c = true;
+        _module.written_names.insert(name);  // a C name prints as C spells it
 
         if (through != nullptr) {
-            note_deferred_use(path.segments[0].name);  // `m::name` prints bare, as C spells it
+            note_deferred_use(name);  // `m::name` prints bare, as C spells it
         }
 
-        const std::string &name = path.segments[0].name;
         const CName *used = c->used(as_type, expanded);
         bool macro = used != nullptr && used->kind == CKind::Macro;
         bool wrong = macro ? used->names_type != as_type
@@ -816,18 +802,18 @@ private:
      * So is one in an argument of a macro call that declares `name`, wherever its expansion reads the argument.
      */
     void reject_hidden_by_local(const Loc &loc, const std::string &spelling, const NamePath &path) const {
-        const LocalRef *local = local_at(path.segments[0]);
+        const LocalRef *local = local_at(path.segments.back());
         bool hides = local != nullptr && (is_ordinary(*local) || local->c_name != nullptr) && !has_linkage(*local);
         bool printed = path.c_decl != nullptr && path.c_decl->kind != CKind::Macro && !_in_default &&
                        !_type_arguments && _printed != Printed::Nowhere;
 
         if (printed && hides) {
-            const std::string &name = path.segments[0].name;
+            const std::string &name = path.segments.back().name;
             error(loc, "'" + spelling + "' names the C name '" + name + "', but the generated C would read the local '" +
                            name + "' declared on line " + std::to_string(declared_line(*local)) +
                            ": rename the local (spec 2.5)");
-        } else if (printed && declares(_declaring_call, path.segments[0].name)) {
-            const std::string &name = path.segments[0].name;
+        } else if (printed && declares(_declaring_call, path.segments.back().name)) {
+            const std::string &name = path.segments.back().name;
             error(loc, "'" + spelling + "' names the C name '" + name + "', but this call declares a '" + name +
                            "', which the generated C may read instead: rename the declared one (spec 2.5)");
         }
@@ -1020,12 +1006,13 @@ private:
             return;
         }
 
-        Symbol *sym = lookup_file_scope(path, use_of(path));
+        const NameMeaning found = lookup_file_scope(path, use_of(path));
+        Symbol *sym = found.sym();
 
         if (sym == nullptr) {
-            bind_c_name(path, false, expanded);
+            bind_c_name(path, found, false, expanded);
 
-            if (path.is_qualified()) {
+            if (path.reported && path.is_qualified()) {
                 note_hidden_by_module(path);
             }
 
@@ -1066,6 +1053,13 @@ private:
         Symbol *head = is_self ? _self_sym : named.sym;
         path.qualifiers.assign(segments.size() - 1, {});
         path.qualifiers[head_length - 1] = named;
+
+        if (rest.size() > 1) {  // `Tr` or `n::Tr` of `T::Tr::f`, looked up at file scope as the head is
+            const ImportBinding *&import = path.qualifiers[head_length].import;
+            import = meaning(_module, rest[0].name, "").import;
+            import = import != nullptr ? import : meaning(_module, "", rest[0].name).import;
+        }
+
         // A typedef, of a block, of Cove or of C, names the impls of its type (spec 3.4), mock's `T::m` too (spec 7.9).
         bool is_struct = head != nullptr && head->kind == SymbolKind::Tag && head->tag_kind == TagKind::Struct;
         bool is_typedef = named.local.decl != nullptr || named.c_typedef != nullptr ||
@@ -1083,8 +1077,7 @@ private:
         } else if (is_typedef || named.local.tag != nullptr || is_struct) {
             resolve_type_path(path, named, rest);
         } else if (head == nullptr) {
-            // An ambiguous `*` name has been reported by lookup_module_level (spec 2.5).
-            if (head_length == 1 && !_scope.ambiguous_imports.contains(segments[0].name)) {
+            if (!path.reported) {
                 report_unknown_head(path);
             }
         } else if (head->kind == SymbolKind::Trait) {
@@ -1098,9 +1091,9 @@ private:
 
     /**
      * What the first `length` segments of `path`, which stand before `::`, name (spec 3.4): a type of a block, a C
-     * typedef, else a declaration at file scope.
+     * typedef, else a declaration at file scope, recording in `path` its import and whether an error is out.
      */
-    Qualifier read_head(const NamePath &path, size_t length) const {
+    Qualifier read_head(NamePath &path, size_t length) const {
         std::span<const Ident> head = std::span(path.segments).first(length);
 
         if (const LocalRef *local = length == 1 ? find_local(head[0].name, true) : nullptr) {
@@ -1111,13 +1104,12 @@ private:
             return {.local = *local};
         }
 
-        const CName *c_type = c_type_name(_module, head);
+        const NameMeaning found = lookup_module_level(_module, head, NameUse::Head);
+        const CName *type = found.c_type();
+        path.import = found.import;
+        path.reported = found.reported;
 
-        if (c_type != nullptr && c_type->kind == CKind::Typedef) {
-            return {.c_typedef = c_type};
-        }
-
-        return {.sym = lookup_module_level(_module, head, NameUse::Head)};
+        return {.sym = found.sym(), .c_typedef = type != nullptr && type->kind == CKind::Typedef ? type : nullptr};
     }
 
     /**
@@ -1129,7 +1121,9 @@ private:
         size_t head_length = is_self ? 1 : reference_length(_module, path.segments);
         path.self_impl = is_self ? _self_impl : nullptr;
 
-        if (head_length >= path.segments.size()) {
+        if (head_length >= path.segments.size()) {  // `m::`
+            path.import = meaning(_module, path.segments[0].name, "").import;
+
             return;
         }
 
@@ -1141,14 +1135,14 @@ private:
     }
 
     /**
-     * Explain a qualified name whose first segment is neither a module-level struct or trait nor a module: a local or
-     * a C name, by what it names; else an unknown module.
+     * Explain a qualified name whose head, `x` or `m::x`, is neither a module-level struct or trait nor a module: a
+     * local or a C name, by what it names; else an unknown module.
      */
     void report_unknown_head(const NamePath &path) const {
-        const std::string &first = path.segments[0].name;
+        const std::string &first = path.segments[path.import != nullptr ? 1 : 0].name;
         std::string in = "'" + first + "' in '" + path.spelling() + "'";
 
-        if (find_local(first) != nullptr) {
+        if (path.import == nullptr && find_local(first) != nullptr) {
             error(path.loc(), in + " is not a struct, trait or module");
         } else if (c_meaning(_module, first).visible) {
             error(path.loc(), in + " is a C name, not a struct, trait or module");
@@ -1209,7 +1203,7 @@ private:
         // function or, in `T::Tr::f`, one of `Tr`. An impl on one instance that hides it is found with the copy
         // (copied_function).
         const Symbol *trait = problem.has_value() && rest.size() > 1
-                                  ? lookup_module_level(_module, rest.first(rest.size() - 1), NameUse::Trait)
+                                  ? lookup_module_level(_module, rest.first(rest.size() - 1), NameUse::Trait).sym()
                                   : nullptr;
         auto sure = [&](const Symbol *function) {
             return function->name == rest.back().name && function->impl->trait == trait;
@@ -1327,7 +1321,7 @@ private:
             return;
         }
 
-        Symbol *trait = lookup_trait(_program, _module, rest.first(trait_length), path.loc());
+        Symbol *trait = lookup_trait(_program, _module, rest.first(trait_length), path.loc()).sym();
         const std::string &name = rest.back().name;
 
         if (trait == nullptr) {
@@ -1440,7 +1434,7 @@ private:
             declare_local(param.name, LocalRef{.type_param = &param});
 
             for (NamePath &bound : param.bounds) {
-                bound.sym = lookup_trait_path(_program, _module, bound);
+                bind_trait_path(_program, _module, bound);
                 auto same_trait = [&](const NamePath &earlier) { return earlier.sym == bound.sym; };
 
                 if (bound.sym != nullptr && std::any_of(param.bounds.data(), &bound, same_trait)) {
@@ -1589,7 +1583,7 @@ private:
 
     /** Fill NameFinding::near; a variable has no value yet in its own declaration, so it cannot stand there. */
     void add_near(NameFinding &finding) const {
-        const Ident &name = finding.path->segments[0];
+        const Ident &name = finding.path->segments.back();
 
         for (const std::string &local : _locals | std::views::transform(&BlockScope::names) | std::views::join |
                                             std::views::keys) {
@@ -1823,7 +1817,7 @@ private:
     void note_expansion_locals(NamePath &path) {
         const CName *macro = path.c_decl;
         std::vector<const CName *> pending;
-        std::set<std::string> seen{path.segments[0].name};
+        std::set<std::string> seen{path.segments.back().name};
 
         bool called = _callee != nullptr && &_callee->name == &path;
 
@@ -1894,7 +1888,7 @@ private:
             return;
         }
 
-        RoleProbe probe{call->lhs->name.segments[0].name, std::string(call->args.size(), 'a')};
+        RoleProbe probe{call->lhs->name.segments.back().name, std::string(call->args.size(), 'a')};
         const std::vector<MacroRole> &roles = _program.c_reader->macro_roles(_module, probe);
 
         for (size_t i = 0; i < call->args.size() && i < roles.size(); i++) {

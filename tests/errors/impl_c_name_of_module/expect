@@ -1,0 +1,2 @@
+main.cove:8:6: error: 'y::LIMIT' is not a struct; impl blocks attach functions to structs (spec 3)
+main.cove:12:6: error: 'y::LIMIT' is not a trait

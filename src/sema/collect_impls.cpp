@@ -283,18 +283,18 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
 
     bool is_tag = impl.target_is_tag;
     std::string spelling = (is_tag ? "struct " : "") + path.segments.back().name;
-    bool c_type = !is_tag && c_type_name(module, path.segments) != nullptr;
-    Symbol *sym = c_type ? nullptr : lookup_module_level(module, path.segments, NameUse::Struct);
+    const NameMeaning found = lookup_module_level(module, path.segments, NameUse::Struct);
+    bool c_type = !is_tag && found.c_type() != nullptr;
+    Symbol *sym = found.sym();
     bool is_struct = sym != nullptr && sym->kind == SymbolKind::Tag && sym->tag_kind == TagKind::Struct;
-    // A name `*` imports make ambiguous, reported by lookup_module_level, is neither unknown nor a C struct (spec 2.5).
-    bool ambiguous = !path.is_qualified() && module.scope.ambiguous_imports.contains(path.segments[0].name);
+    impl.target.import = found.import;
     impl.head = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? sym : nullptr;
 
     if (is_struct) {
         return sym;
     }
 
-    if (is_tag && sym == nullptr && !path.is_qualified() && !ambiguous) {
+    if (is_tag && sym == nullptr && !path.is_qualified() && !found.reported) {
         const std::string &name = path.segments[0].name;
         TagInfo *in_file = c_tag_in(module, TagKind::Struct, name);
         // Where the module's C file does not define the tag, the Cove type its generated C defines under that name.
@@ -329,9 +329,9 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
         }
     }
 
-    if (sym != nullptr || c_type) {
+    if (sym != nullptr || c_type || (path.is_qualified() && found.c != nullptr)) {
         error(path.loc(), "'" + path.spelling() + "' is not a struct; impl blocks attach functions to structs (spec 3)");
-    } else if (!path.is_qualified() && !ambiguous) {
+    } else if (!found.reported) {
         error(path.loc(), "unknown struct '" + spelling + "' in impl; impl blocks need a struct declared in a Cove "
                           "module or a C header (spec 3)");
         suggest_spelling(module, path.segments[0], {}, [&](const std::string &meant) {
@@ -476,7 +476,12 @@ void add_impl_function(Module &module, ImplInfo &info, TypeFunctions &functions,
 void collect_impl(Program &program, Module &module, ImplDecl &impl) {
     ImplTable &table = program.impls;
     Symbol *type = resolve_impl_struct(program, module, impl);
-    Symbol *trait = impl.is_trait_impl() ? lookup_trait_path(program, module, impl.trait) : nullptr;
+
+    if (impl.is_trait_impl()) {
+        bind_trait_path(program, module, impl.trait);
+    }
+
+    Symbol *trait = impl.trait.sym;
 
     if (type == nullptr || (impl.is_trait_impl() && trait == nullptr)) {
         return;
@@ -497,7 +502,6 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
     }
 
     impl.target.sym = type;
-    impl.trait.sym = trait;
     const OperatorTrait *operators = trait != nullptr ? find_operator_trait(*trait) : nullptr;
 
     if (trait != nullptr && is_float_trait(*trait)) {
