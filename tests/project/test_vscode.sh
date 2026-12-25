@@ -1863,6 +1863,267 @@ const documentation = (text, label) => completer.resolveCompletionItem(tallyItem
 assert.strictEqual(documentation('    tal', 'tally'), 'Counts of bytes by class.');
 assert.strictEqual(documentation('    c.', 'classify'), traitDoc);
 assert.strictEqual(documentation('    tally::', 'Tally'), tallyFields);
+// Hover shows on a function's parameter, after what it showed before, its item in the function's doc comment, for a
+// trait impl's function then that of the trait's parameter of the same number, after a line naming the trait's
+// function; so in the signature, in the body and on a named argument, against a real index. Nothing more on a parameter
+// without an item: one of a function pointer, one of a function without a doc comment, one whose comment is not laid
+// out as docs/conventions.md says.
+const itemsProject = `${process.cwd()}/items`;
+fs.mkdirSync(`${itemsProject}/source`, { recursive: true });
+fs.writeFileSync(`${itemsProject}/cove.project`, '[project]\nname = "items"\n');
+const itemsFile = `${itemsProject}/source/main.cove`;
+const itemsText = `import std::io;
+import std::math { Vec4f };
+
+/**
+ * Applies.
+ *
+ * Parameters:
+ * - \`a\`: the base
+ * - \`f\`: a multiple of \`a\`: 2 or 4,
+ *   **never** 0
+ * - \`v\`, \`w\`: the bounds
+ *
+ * Example:
+ * \`\`\`cove
+ * - \`a\`: not this
+ * \`\`\`
+ */
+int apply(int a, int f, int v = 0, int w = 0) {
+    return a + f + v + w;
+}
+
+/**
+ * Prints.
+ *
+ * Parameters:
+ * - \`format\`: the text
+ * - \`...args\`: the values
+ */
+void show(const char *format, ...args) {
+    io::printf(format, ...args);
+}
+
+/**
+ * Twice.
+ *
+ * Parameters:
+ * - \`item\`: any value
+ */
+T same<T>(T item) {
+    return item;
+}
+
+trait Area {
+    /**
+     * Scaled area.
+     *
+     * Parameters:
+     * - \`factor\`: the factor
+     * - \`extra\`: the extra
+     */
+    int scaled(int factor, int, int extra);
+}
+
+struct P {
+    int side;
+}
+
+struct Q {
+    int side;
+}
+
+impl Area for P {
+    int scaled(int by, int extra, int factor) {
+        return self.side * by + extra + factor;
+    }
+}
+
+impl Area for Q {
+    /**
+     * Its own.
+     *
+     * Parameters:
+     * - \`extra\`: its own extra
+     */
+    int scaled(int factor, int middle, int extra) {
+        return self.side * factor + middle + extra;
+    }
+}
+
+int bare(int plain) {
+    return plain;
+}
+
+/**
+ * Calls.
+ *
+ * Parameters:
+ * - \`a\`: the value to pass
+ */
+int call(int a, int (*g)(int a, int b)) {
+    return g(a, 1);
+}
+
+/**
+ * Loose.
+ *
+ * Parameters:
+ *
+ * - \`loose\`: not read
+ */
+int spaced(int loose) {
+    return loose;
+}
+
+/**
+ * Opens.
+ *
+ * Parameters:
+ * - \`mode\`: one of
+ *   - \`at\`: append
+ *   - \`rd\`: read
+ * - \`at\`: the address
+ */
+void nested(int mode, int at) {}
+
+/**
+ * Runs together.
+ *
+ * Parameters:
+ * - \`joined\`: the count
+ * Returns:
+ * - \`other\`: nothing
+ */
+void crowded(int joined, int other) {}
+
+/**
+ * Two paragraphs.
+ *
+ * Parameters:
+ * - \`first\`: one
+ *
+ *   more
+ * - \`second\`: two
+ */
+void loosely(int first, int second) {}
+
+/**
+ * Apart.
+ *
+ * Parameters:
+ * - \`near\`: one
+ *
+ * - \`far\`: two
+ */
+void apart(int near, int far) {}
+
+/**
+ * Reads a comment such as
+ * \`\`\`text
+ *
+ * Parameters:
+ * - \`sample\`: not this
+ * \`\`\`
+ *
+ * Parameters:
+ * - \`sample\`: the count
+ */
+void sampled(int sample) {}
+
+/**
+    Without stars.
+
+    Parameters:
+    - \`way\`: one of
+      - \`to\`: there
+    - \`to\`: the end
+*/
+void starless(int way, int to) {}
+
+/**
+ * Compares.
+ *
+ * Parameters:
+ * - \`left\`: the first
+ */
+typedef int Compare(int left, int right);
+
+int main() {
+    int x = 1;
+    P p = { 1 };
+    Vec4f lanes = {};
+    lanes = lanes.clamp(.low = lanes, .high = lanes);
+    show("%d", 1);
+    x = apply(x, .f = 2);
+    x = same(.item = x) + bare(.plain = x) + call(x, nullptr) + spaced(.loose = x);
+
+    return p.scaled(1, 2, .extra = 3);
+}
+`;
+fs.writeFileSync(itemsFile, itemsText);
+const itemsStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const itemsIndex = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
+    cwd: itemsProject }).toString();
+itemsStore.update(checkTarget(itemsFile), itemsIndex);
+const itemsDocument = text => ({ uri: { fsPath: itemsFile }, getText: () => text,
+    lineAt: n => ({ text: text.split('\n')[n] }) });
+// The hover on the name at the `@` of `marked`, a piece of the text with an `@` put before the name.
+const itemHover = marked => {
+    const at = itemsText.indexOf(marked.replace('@', ''));
+    assert.ok(at >= 0 && itemsText.indexOf(marked.replace('@', ''), at + 1) < 0, `not one: ${marked}`);
+    const before = itemsText.slice(0, at + marked.indexOf('@')).split('\n');
+    return hoverer.provideHover(itemsDocument(itemsText), { line: before.length - 1,
+        character: before.at(-1).length }).contents.value;
+};
+const multiple = '`f`: a multiple of `a`: 2 or 4,\n**never** 0';
+const fromTrait = item => `From \`Area::scaled\`:\n\n${item}`;
+const ownExtra = `\`extra\`: its own extra\n\n${fromTrait('`extra`: the extra')}`;
+for (const [marked, item] of [
+    ['apply(int @a', '`a`: the base'], ['return @a + f', '`a`: the base'],
+    ['int @f, int v', multiple], ['a + @f + v', multiple], ['.@f = 2', multiple],
+    ['int @v = 0', '`v`, `w`: the bounds'], ['int @w = 0', '`v`, `w`: the bounds'],
+    ['...@args) {', '`...args`: the values'], ['...@args);', '`...args`: the values'],
+    ['T @item', '`item`: any value'], ['return @item', '`item`: any value'], ['.@item = x', '`item`: any value'],
+    ['int @factor, int, ', '`factor`: the factor'], ['int, int @extra', '`extra`: the extra'],
+    ['.@extra = 3', '`extra`: the extra'],
+    ['int @by', fromTrait('`factor`: the factor')], ['* @by', fromTrait('`factor`: the factor')],
+    ['int by, int @extra', ''], ['by + @extra', ''],
+    ['extra, int @factor', fromTrait('`extra`: the extra')], ['+ extra + @factor', fromTrait('`extra`: the extra')],
+    ['middle, int @extra', ownExtra], ['middle + @extra', ownExtra],
+    ['int @factor, int middle', fromTrait('`factor`: the factor')],
+    ['side * @factor', fromTrait('`factor`: the factor')], ['int @middle', ''],
+    ['int @plain', ''], ['return @plain', ''], ['.@plain = x', ''],
+    ['call(int @a', '`a`: the value to pass'], ['g)(int @a', ''], ['a, int @b)', ''],
+    ['int @loose', ''], ['return @loose', ''], ['.@loose = x', ''],
+    ['nested(int @mode', '`mode`: one of\n- `at`: append\n- `rd`: read'], ['int mode, int @at', '`at`: the address'],
+    ['int @joined', ''], ['int joined, int @other', ''], ['int @first', ''], ['int first, int @second', ''],
+    ['int @near', ''], ['int near, int @far', ''],
+    ['int @sample', '`sample`: the count'], ['int @way', ''], ['int way, int @to', ''],
+    ['Compare(int @left', '`left`: the first'], ['int left, int @right', ''], ['apply(@x', ''],
+]) {
+    const shown = itemHover(marked);
+    const doc = shown.slice(shown.lastIndexOf('```') + 3).split('\n\n').map(part => part.trim())
+        .filter(part => part && !part.startsWith('Type: ')).join('\n\n');
+    assert.strictEqual(doc, item, `${marked}: ${shown}`);
+}
+assert.ok(order(itemHover('return @self.side * by'), 'Type: `struct P *`\n\n`self` is the implicit first'));
+assert.ok(itemHover('.@low = lanes').endsWith("\n\n`low`: each lane's lower bound."));
+assert.ok(itemHover('.@high = lanes').endsWith("\n\n`high`: each lane's upper bound, not below `low`."));
+// Completion's item details show the same, from a check of the text with the line being typed.
+const itemDetails = (head, typed) => {
+    const at = itemsText.indexOf('{\n', itemsText.indexOf(head)) + 2;
+    const text = `${itemsText.slice(0, at)}${typed}\n${itemsText.slice(at)}`;
+    const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--unsaved'], { cwd: itemsProject,
+        maxBuffer: indexBytes, input: `${Buffer.byteLength(text)} source/main.cove\n${text}` });
+    itemsStore.update(checkTarget(itemsFile), run.stdout.toString(), new Map([[itemsFile, text]]));
+    const items = completer.provideCompletionItems(itemsDocument(text), {
+        line: itemsText.slice(0, at).split('\n').length - 1, character: typed.length });
+    itemsStore.update(checkTarget(itemsFile), itemsIndex);
+    return name => completer.resolveCompletionItem(items.find(i => i.label === name)).documentation.value;
+};
+assert.deepStrictEqual(['a', 'f'].map(itemDetails('int apply(', '    ar')), ['`a`: the base', multiple]);
+assert.strictEqual(itemDetails('void show(', '    ar')('args'), '`...args`: the values');
 // A typedef of a file's top level shows, after its doc comment, a vector's lanes and operators or a matrix's columns
 // and operators, then the impls in scope through it, each by its head as written, by file and line, with its module
 // and its functions as called, those of a module the file cannot call and a `_` name left out, in hover and in

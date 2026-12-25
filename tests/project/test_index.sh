@@ -1465,6 +1465,39 @@ for run in cold warm; do
     [[ $out != *'doc|source/main.cove|11|5|'* && $out != *'doc|source/main.cove|13|5|'* ]]
 done
 
+# The declarations of every module have `list` and `item` lines, std's too, and a named variadic parameter its name's
+# place, a plain `...` none; the calls only in the source root, so no line of std has an effect.
+mkdir -p stdlists/source
+printf '[project]\nname = "stdlists"\n' >stdlists/cove.project
+cat >stdlists/source/main.cove <<'COVE'
+import std::io;
+
+int last(int n, ...) {
+    return n;
+}
+
+int main() {
+    io::printf("%d\n", last(1, 2));
+    return 0;
+}
+COVE
+out=$(cd stdlists && index)
+io=$(sed -n 's/^module|\(.*\)|std::io$/\1/p' <<<"$out")
+found=$(grep -n '\]\] Error printf(' "$io")
+at=${found%%:*}
+text=${found#*:}
+# column TEXT: the column of TEXT in the line that declares printf.
+column() {
+    local before=${text%%"$1"*}
+    echo $((${#before} + 1))
+}
+printf="$io\|$at\|$(column 'printf(const')"
+grep -qE "^list\|$printf\|" <<<"$out"
+grep -qE "^item\|$printf\|0\|.*\|\|$at\|$(column 'format, ')$" <<<"$out"
+grep -qE "^item\|$printf\|1\|.*\|\|$at\|$(column 'args)')$" <<<"$out"
+[ -z "$(awk -F'|' '$1 == "item" && $2 !~ /^source\// && $10 != ""' <<<"$out")" ]
+grep -qE '^item\|source/main.cove\|3\|5\|1\|3\|16\|3\|20\|\|0\|0$' <<<"$out"
+
 # A module doc comment, keyed at its file's line 1, column 1: the first `/**` comment alone on its lines before the
 # file's first import, export line or declaration, after the license header and before `//` notes; none in a file of
 # `//` comments only, and none when the comment stands directly above the file's first declaration, whose it is.

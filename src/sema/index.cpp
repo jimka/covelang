@@ -1931,8 +1931,8 @@ private:
     /**
      * Keep a `list` line and an `item` line per argument or parameter (docs/build/editor-index.md, The editor index)
      * for each call whose callee (callee_of) names a function or method of a module in the source root, with each
-     * argument's effect (effect_of), and for each declaration of the module in the source root whose own type is a
-     * function type, with each parameter's name place.
+     * argument's effect (effect_of), and for each declaration of every module whose own type is a function type, with
+     * each parameter's name place, a named variadic one's too.
      */
     void lists() {
         for (const Expr &call : _module->ast.all<Expr>()) {
@@ -1952,8 +1952,7 @@ private:
         for (const Decl &decl : _module->ast.all<Decl>()) {
             const Type *type = decl.type;
 
-            if (_module->in_source_root && type != nullptr && type->kind == TypeKind::Function &&
-                type->end_loc.file != nullptr) {
+            if (type != nullptr && type->kind == TypeKind::Function && type->end_loc.file != nullptr) {
                 // `self` is not written in the list, where the parser places it at the `(` (Param::loc).
                 std::vector<std::string> items;
 
@@ -1963,7 +1962,7 @@ private:
                                  '\t' + fields_of(named ? param.name.loc : Loc{}));
                 }
 
-                items.insert(items.end(), type->variadic ? 1 : 0, '\t' + fields_of(Loc{}));
+                items.insert(items.end(), type->variadic ? 1 : 0, '\t' + fields_of(type->va_param.name.loc));
                 list(decl.name, type->loc, type->commas, type->end_loc, false, items);
             }
         }

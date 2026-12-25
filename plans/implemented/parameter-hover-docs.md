@@ -298,3 +298,23 @@ Before calling the branch done, run the full `make test` and `make test-checked`
     index of `tests/std` holds had a text. The 15 without one belong to function pointers: 12 in `mem.cove`, from line
     92, and 3 in `string.cove`, at line 1534. The existing tests `test_index`, `test_vscode`, `test_query`,
     `test_check` and `test_api_docs` passed unchanged.
+
+## Implementation Notes
+
+- **`docItem` reads lines, not `docOf`'s text (audit round 1).** The plan's `docItem(text, label, name)` split the text
+  that `docOf` returns, whose lines have lost their indentation and fences. It showed a nested item as a parameter's,
+  ran an item into a `Returns:` line without a blank line above it, cut an item at a blank line inside it, and read a
+  fence's sample section. The first parameter is now `comment`, the result of the new `commentLines(lines, doc)`:
+  `{ text, code }` per line, `text` with its indentation, `code` for a line inside a fence. `docOf` joins the same lines.
+  Invariant: where a section and its items end is decided by the comment's own layout. The readers of the comment's
+  lines are `docOf` and `docItem`, both through `commentLines`. `parameterDoc` keeps its signature.
+- **A side effect on `docOf`:** in a block comment whose lines have no leading `*`, a fence's lines now keep their
+  indentation too; they lost it before.
+- **A nested list is part of its item** and shows with it; the layout does not forbid one. Pending review.
+- **A typedef of a function type** (`typedef int Compare(int left, int right);`) has `item` lines, so its parameters show
+  their items. The user's answer keeps the hover of function-pointer fields and typedefs, which is unchanged. Pending
+  review.
+- **Size:** `editors/vscode/` adds 50 code lines against 45, and 87 lines against 85 with comments and blank lines, for the
+  fix above. Pending review.
+- **T2:** no row hovers `.factor` at a call of `scaled`, since the trait's unnamed second parameter needs a positional
+  argument, which cannot follow a named one; `.extra` covers the case.
