@@ -2611,7 +2611,7 @@ const navStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscrip
 navStore.update(checkTarget(`${nav}/source/main.cove`), navText.join('\n'));
 require(`${process.env.EXT}/navigation.js`).registerNavigation({ subscriptions: [] });
 const navAt = (name, line, column) => {
-    const fsPath = `${nav}/source/${name}.cove`;
+    const fsPath = path.normalize(`${nav}/source/${name}.cove`);
     const open = vscode.workspace.textDocuments.find(d => d.uri.fsPath === fsPath);
     const text = open ? open.getText() : fs.readFileSync(fsPath, 'utf8');
     return [{ uri: { fsPath }, getText: () => text }, { line: line - 1, character: column - 1 }];
@@ -2638,6 +2638,19 @@ for (const [at, expected] of [
 ]) {
     assert.deepStrictEqual(implementations(...at), expected, at.join(':'));
 }
+// A typedef of a vector or built-in type has the impls its `alias` lines name, whichever typedef their heads name: a
+// file of its own, so that the places above stay.
+const typedefs = `${process.cwd()}/typedefimpls/shapes.cove`;
+fs.mkdirSync(path.dirname(typedefs), { recursive: true });
+fs.writeFileSync(typedefs, ['typedef float<3> Vec3;', 'typedef float<3> Color;', 'typedef long Ticks;', '', 'impl Vec3 {',
+    '    float sum() const {', '        return self.x + self.y + self.z;', '    }', '}', '', 'impl Ticks {',
+    '    long twice() const {', '        return *self * 2;', '    }', '}', '', 'int main() {', '    return 0;', '}',
+    ''].join('\n'));
+navStore.update(checkTarget(typedefs), childProcess.execFileSync(process.env.COVE, ['check', '--index', typedefs],
+    { maxBuffer: indexBytes }).toString());
+const typedefFile = path.relative(`${nav}/source`, typedefs).replace(/\.cove$/, '');
+assert.deepStrictEqual([[1, 18], [2, 18], [3, 14], [5, 6]].map(([line, column]) =>
+    implementations(typedefFile, line, column)), [['shapes 5:6'], ['shapes 5:6'], ['shapes 11:6'], ['shapes 5:6']]);
 const typeOf = (...at) => {
     const location = navigators.typeDefinition.provideTypeDefinition(...navAt(...at));
     return location && navPlace(location.uri, location.range);

@@ -115,9 +115,10 @@ function occurrences(document, position) {
 
 /**
  * The implementations of the target at the position: for a trait, or a struct, union or enum with impls, the head of
- * each impl of the trait or on the type, through pointers and typedefs (an impl line's `type`); else for a trait's
- * function, the impl functions that define it; else for a function declared before its definition, the definition;
- * else the target itself, so that a call on a known type stays at the one function it calls.
+ * each impl of the trait or on the type, through pointers and typedefs (an impl line's `type`), and for a typedef, of
+ * a built-in or vector type too, each impl that applies to its type (its `alias` lines); else for a trait's function,
+ * the impl functions that define it; else for a function declared before its definition, the definition; else the
+ * target itself, so that a call on a known type stays at the one function it calls.
  */
 function implementation(document, position) {
     const found = recordAt(document, position);
@@ -134,9 +135,12 @@ function implementation(document, position) {
     // A typedef's impls are those of the struct, union or enum it names, as an impl line's `type` gives it.
     const named = found.record.kind === 'type' ? found.index.types.get(placeKey(target)) ?? target : target;
     const type = keyOf(found.index, named);
-    const heads = [...indexes.values()].flatMap(index => index.impls
-        .filter(impl => keyOf(index, impl.trait) === key || (type && keyOf(index, impl.type) === type))
-        .map(impl => keyOf(index, impl)).filter(Boolean));
+    const heads = [...indexes.values()].flatMap(index => {
+        const through = new Set((index.aliases.get(placeKey(target)) ?? []).map(placeKey));
+
+        return index.impls.filter(impl => keyOf(index, impl.trait) === key || through.has(placeKey(impl)) ||
+            (type && keyOf(index, impl.type) === type)).map(impl => keyOf(index, impl)).filter(Boolean);
+    });
     const group = [...related(key, now)]; // the trait's function first
     const body = definitionOf(key, now);
     const defined = body && placeKey(now(body.index, { file: body.file, line: body.block.line,
