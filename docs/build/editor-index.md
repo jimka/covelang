@@ -89,7 +89,7 @@ use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)|call|
 
 The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one name line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. Every line starts with its kind, and each kind has the number of fields given here; a reader takes the lines of the kinds below by that first field and skips a line of another kind or another number of fields, which a later version may add.
 
-Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, its `dot` lines, its `argument` lines and its `word` lines. After the names of every file come the `alias`, `binding`, `call`, `callable`, `cdecl`, `cdocentry`, `cname`, `cprivate`, `designates`, `doc`, `export`, `exported`, `exportstmt`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`, `made`, `module`, `qualifier`, `span`, `spelling`, `static`, `tag`, `test`, `type`, `unreached`, `untyped`, `unused` and `value` lines below, sorted, then the `member` lines, each type's followed by its `shadowed` lines, then the `scope` lines, the `cdoc` lines, the `header` lines, the `skip` lines, each module's followed by its `rewrite` lines, the `importable` lines, then the `keyword` lines, and last the `worddoc` lines. An editor reads these lines in place of the text: it parses no source for structure.
+Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, its `dot` lines, its `argument` lines and its `word` lines. After the names of every file come the `alias`, `binding`, `call`, `callable`, `cdecl`, `cdocentry`, `cname`, `cprivate`, `designates`, `doc`, `export`, `exported`, `exportstmt`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`, `made`, `module`, `number`, `qualifier`, `span`, `spelling`, `static`, `tag`, `test`, `type`, `unreached`, `untyped`, `unused` and `value` lines below, sorted, then the `member` lines, each type's followed by its `shadowed` lines, then the `scope` lines, the `cdoc` lines, the `header` lines, the `skip` lines, each module's followed by its `rewrite` lines, the `importable` lines, the `limits` lines, then the `keyword` lines, and last the `worddoc` lines. An editor reads these lines in place of the text: it parses no source for structure.
 
 A `span` line, nine fields, gives the lines of a declaration: `span`, the place of its name (for an impl block, of its head's last name segment, or its `impl` keyword in `impl int`, as its `impl` line's), its first line, the last line of its signature, its last line, the column of its first token and the column just after its signature's last token. A function's first line is that of its declaration's first token, an attribute or `static` included, its signature ends at its declarator's last token, its `)` or `const`, and it ends at its `;` or its body's `}`; a variable's signature ends before its `=`; a struct, union, enum, trait or impl block ends at its `}`, its signature before its `{`; an enumerator's signature ends after its value, or after its name when it has none; a parameter starts at its type. A C declaration that a line names has one from the extent libclang gives it, its signature as long as it is, and `0` for both columns. An editor shows a declaration from its first line to its signature's last, cut where its doc comment, the `doc` line's, starts on that line. For `sum`, with `inline` on the line above its name and its body's `}` two lines below it:
 
@@ -380,7 +380,7 @@ block|source/main.cove|4|5|9|1|function
 block|source/main.cove|4|12|9|1|block
 ```
 
-A function body with a syntax error, which `cove check` goes on past, gives no block line for its function and no line for a name in it. A `partial` line, four fields, says so: `partial`, the file, and the line and column of the function's name, as in `partial|source/geo.cove|12|5`. An editor that checks as the user types can keep its earlier index while one is printed, since the function being typed has lost its records in the new one, and say which body does not parse.
+A function body with a syntax error, which `cove check` goes on past, gives no block line for its function and no line for a name in it. Its keywords keep their `word` lines, and those of a number type their `number` lines. A `partial` line, four fields, says so: `partial`, the file, and the line and column of the function's name, as in `partial|source/geo.cove|12|5`. An editor that checks as the user types can keep its earlier index while one is printed, since the function being typed has lost its records in the new one, and say which body does not parse.
 
 Some errors that typing makes give no `partial` line, since `cove check` reads on as if what is missing were there: a name missing after `.`, `->` or `::`, a `;` missing at the end of a line, and, inside a call's arguments, an operand missing before `)`, `,`, `]` or `;` and a `)` missing before `;`. So `add(1, )`, `add(1 + )` and `add(1;` have their `call` lines while they are typed. For an operand or a `)` missing in a call, the statement up to there gives no error but that one, as a count or a type there may be wrong only for what is missing.
 
@@ -401,7 +401,7 @@ unused|source/main.cove|6|1||0|0
 unused|source/main.cove|7|1|*|7|15
 ```
 
-When the check found an error, no import is judged, and one `unused` line of two fields, `unused` and the number of errors, as in `unused|1`, comes before the `keyword` lines instead, so an editor knows that its unused imports are not known.
+When the check found an error, no import is judged, and one `unused` line of two fields, `unused` and the number of errors, as in `unused|1`, comes after the `importable` lines instead, so an editor knows that its unused imports are not known.
 
 An `importable` line, four fields, gives each module an import could name in this build: `importable`, the module's file, its module path, and `1` for a test file of a project's source root ([spec 7.8](../spec/7-8-tests.md)), which an editor offers only in a test file, else `0`, so a single file's check marks none. They are the modules the program loads, the entry and test files included, and every other module that [Finding modules](projects.md#finding-modules) finds in the source root, the `COVE_PATH` directories and the system directory, by its target file where the build's architecture has one ([spec 2.7](../spec/2-modules.md#27-target-files)), unsaved files included. A module whose import cannot tell its file while the target is unknown is left out. When a file of std is checked on its own, its directory is the source root, and the other files there are listed by their `std::` names only. Where a `module` line names the files the program loads, these name what an import could load. They are sorted by module path, and the check walks the search directories for them, following links as module search does, skipping directories whose names cannot be a module segment and links back to a directory they are in:
 
@@ -411,6 +411,25 @@ importable|source/geo_test.cove|geo_test|1
 importable|source/net/http.cove|net::http|0
 importable|/usr/local/lib/cove/std/io.cove|std::io|0
 ```
+
+A `number` line, six fields, names each place where a number type is written or declared: `number`, the place, a C name or nothing, and the number type. The number types are `bool`, `char`, the integer types up to 128 bits, `float`, `double` and `long double`. There are three kinds of place:
+
+- A keyword of the type. Each of its keywords has a line with the whole type, in whatever order they stand and with `const` or `static` between them. The keyword of a vector or matrix, as in `float<4>`, has its element's type.
+- The name of a Cove typedef of a number type, where it is declared. The line gives the type without qualifiers.
+- A typedef of a C header, or a macro that names such a type, where it is declared. The fifth field is its name, as one macro call in a header can declare several typedefs at one place.
+
+A `limits` line, three fields, gives the size and the limits of each number type: `limits`, the type and the text that hover shows. For `static const unsigned long k = 3;` on line 3 of a file that uses `size_t`:
+
+```text
+number|source/main.cove|3|14||unsigned long
+number|source/main.cove|3|23||unsigned long
+number|/usr/lib/llvm-20/lib/clang/20/include/__stddef_size_t.h|18|23|size_t|unsigned long
+limits|unsigned long|8 bytes, 0 to 18,446,744,073,709,551,615 on x86_64-pc-linux-gnu
+```
+
+The numbers are clang's, asked with the flags of this build, and hold on the target the text names. So `char` is `0 to 255` for AArch64 Linux or with `-funsigned-char`. The limits of a floating type have as many digits as give the same value back when read as that type.
+
+Two modules can read one place of a header as different number types, with a `number` line for each. An editor cannot tell which one a use means, so it shows neither.
 
 Then comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
 
