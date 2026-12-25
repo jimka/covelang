@@ -1,0 +1,91 @@
+// A part of a const object is const by whatever way a value reaches it, as in C (spec 3.1, 3.4, 4.1, 7.14, 8.3): one
+// function per kind of const object, with one statement per way, none of which is reported for an object not const, then
+// the types that messages name.
+import std::slice { Slice };
+
+struct Point { int x; }
+struct Line { Point from; Point ends[2]; float<4> v; float<2,2> m; }
+
+impl Point { void grow() { self.x++; } }
+
+trait Tr { void m(); }
+impl Tr for Point { void m() { self.x++; } }
+
+void view(Slice<Point> s) { s[0].x++; }
+T *pick<T>(T *a, T *b) { return a != nullptr ? a : b; }
+
+constexpr Point MANY[2] = { { 1 }, { 2 } };
+
+void through_pointer(const Line *c) {
+    c.ends[1].grow();
+    (&c.ends[1]).grow();
+    (c.ends + 1).grow();
+    auto o = &c.ends[1];
+    o.grow();
+    auto w = c.ends;
+    w.grow();
+    Tr::m(c.ends);
+    Tr::m(&c?.from);
+    view(c.ends);
+    view(c.ends[0:1]);
+}
+
+void const_auto(Line *q) {
+    const auto k = *q;
+    k.ends[1].grow();
+    (&k.ends[1]).grow();
+    (k.ends + 1).grow();
+    auto o = &k.ends[1];
+    o.grow();
+    auto w = k.ends;
+    w.grow();
+    Tr::m(k.ends);
+    view(k.ends);
+    view(k.ends[0:1]);
+}
+
+void constexpr_array() {
+    MANY[1].grow();
+    (&MANY[1]).grow();
+    (MANY + 1).grow();
+    auto o = &MANY[1];
+    o.grow();
+    auto w = MANY;
+    w.grow();
+    Tr::m(MANY);
+    view(MANY);
+    view(MANY[0:1]);
+}
+
+void not_const(Line *q) {
+    q.ends[1].grow();
+    (&q.ends[1]).grow();
+    (q.ends + 1).grow();
+    auto o = &q.ends[1];
+    o.grow();
+    auto w = q.ends;
+    w.grow();
+    Tr::m(q.ends);
+    Tr::m(&q?.from);
+    view(q.ends);
+    view(q.ends[0:1]);
+}
+
+void types(const Line *c, Line *q, volatile Line *v) {
+    (void)pick(&c.from, &q.from);
+    view(&c.v);
+    view(&c.m[0]);
+    view(&c.v.x);
+    view(&v.from);
+}
+
+struct Box<T> { T items[3]; }
+void set<T>(T *p, T v) { *p = v; }
+
+void copies(Box<const int> *b) {
+    set(b, *b);
+}
+
+int main() {
+    return 0;
+}

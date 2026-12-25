@@ -321,22 +321,12 @@ Edit impl_edit(const ImplDecl &impl, const std::string &functions) {
     return {.at = impl.end_loc, .text = (open ? "" : "\n") + functions};
 }
 
-/** Whether `e` is a pointer or array into a const object or a literal, which its type may leave out. */
-bool points_to_const(const Expr *e) {
+/** Whether `e` points into a string literal, whose characters C does not make const, though no code may write them. */
+bool points_to_literal(const Expr *e) {
     e = strip_parens(e);
 
-    if (is_unknown(e->sem) || (e->sem->kind != SemKind::Pointer && e->sem->kind != SemKind::Array)) {
-        return false;
-    }
-
-    bool address = e->kind == ExprKind::Unary && e->op == "&";
-
-    if (const Expr *object = address ? e->lhs : e; address || e->sem->kind == SemKind::Array) {
-        return object->kind == ExprKind::StringLiteral || (object_quals(object) & QUAL_CONST) != 0;
-    }
-
-    return (e->kind == ExprKind::Binary || e->kind == ExprKind::Conditional) &&
-           (points_to_const(e->lhs) || points_to_const(e->rhs));
+    return e->kind == ExprKind::StringLiteral || ((e->kind == ExprKind::Binary || e->kind == ExprKind::Conditional) &&
+                                                  (points_to_literal(e->lhs) || points_to_literal(e->rhs)));
 }
 
 /** Whether `type` holds a type parameter, or a type declared in a function. */
@@ -478,7 +468,8 @@ struct FunctionWriter : DeclarationWriter {
             std::optional<std::string> text = owner != nullptr ? tabbed(name_of(*owner))
                                                                : text_around(value->name.local, value->sem);
 
-            bool adds_const = points_to_const(value) && (value->sem->base->quals & QUAL_CONST) == 0;
+            bool adds_const = points_to_literal(value) && value->sem->base != nullptr &&
+                              (value->sem->base->quals & QUAL_CONST) == 0;
 
             if (!text || is_void(value->sem) || (adds_const && value->sem->base->kind == SemKind::Pointer)) {
                 return std::nullopt;
@@ -968,9 +959,8 @@ void offer_function(const Program &program, const Module &module, const Ident &c
         *result = (copied ? "" : "static ") + *result + " {\n    " + STUB + "\n}";
         writer.edits.push_back(declaration_edit(module, callee.loc, *result));
     } else {
-        const Expr *object = strip_parens(call->lhs)->lhs;  // a const one's members are const too
-        uint8_t quals = owner->quals | (object->sem->kind == SemKind::Tag ? object_quals(object) : 0);
-        *result = "    " + *result + ((quals & QUAL_CONST) != 0 ? " const" : "") + " {\n        " + STUB + "\n    }\n";
+        std::string quals = (owner->quals & QUAL_CONST) != 0 ? " const" : "";
+        *result = "    " + *result + quals + " {\n        " + STUB + "\n    }\n";
         auto block = std::ranges::find_if(module.ast.items, [&](const DeclGroup *item) {
             return item->impl != nullptr && !item->impl->is_trait_impl() && item->impl->target.sym == tag->sym;
         });

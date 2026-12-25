@@ -545,10 +545,12 @@ const SemType *Checker::decl_type(const Decl *decl) {
     if (decl->type->kind != TypeKind::Inferred) {
         result = lower_type(decl->type);
     } else if (decl->init != nullptr && !decl->init->is_list) {
-        // C23 `auto`: the declared type is the initializer's, after array and function decay and without qualifiers. Its
-        // calls are its own constant's, or no constant's, whatever is being checked when it is first typed.
+        // C23 `auto`: the declared type is the initializer's, after array and function decay, with the declaration's
+        // qualifiers for its own. Its calls are its own constant's, or no constant's, whatever is being checked when it
+        // is first typed.
         Symbol *outer = std::exchange(_constant, defined_constant(*decl->group));
-        result = _types.without_quals(_types.decayed(check_expr(decl->init->expr)));
+        result = _types.with_quals(_types.without_quals(_types.decayed(check_expr(decl->init->expr))),
+                                   decl->type->quals);
         _constant = outer;
     }
 
@@ -565,7 +567,8 @@ const SemType *Checker::decl_type(const Decl *decl) {
         result = type != nullptr ? type : _types.unknown();
     }
 
-    result = completed_array(result, decl->init);
+    bool constant = (decl->group->storage & STORAGE_CONSTEXPR) != 0;  // implicitly const (C23 6.7.2)
+    result = _types.with_quals(completed_array(result, decl->init), constant ? QUAL_CONST : 0);
     _decls_in_progress.erase(decl);
     _decl_types[decl] = result;
 

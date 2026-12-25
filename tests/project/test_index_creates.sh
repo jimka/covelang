@@ -93,14 +93,21 @@ written("import std::list { List };\n\n" + STRUCT + BODY % "typedef P R;\n    Li
 # A method is const where its object is a part of a const one.
 PARTS = STRUCT + "struct Line {\n    P from;\n    P ends[2];\n}\n\nimpl Line {\n    int m(P *p) const {\n        return %s;\n    }\n}\n\n" + \
     BODY % ";"
-for call, quals in [("self.from.dist()", " const"), ("self.ends[1].dist()", " const"), ("p.dist()", "")]:
+for call, quals in [("self.from.dist()", " const"), ("self.ends[1].dist()", " const"), ("p.dist()", ""),
+                    ("(&self.from).dist()", " const"), ("0;\n        auto o = &self.from;\n        return o.dist()", " const")]:
     written(PARTS % call, NO_METHOD % "dist", CREATE_METHOD % "dist", "int dist()" + quals + " {\n")
+for call, parameter in [("auto w = self.ends;\n        helper(w)", "const P *w"), ("helper(self.ends[0:1])", "Slice<const P> value")]:
+    written("import std::slice { Slice };\n\n" + PARTS % ("0;\n        " + call), NO % "helper", CREATE % "helper",
+            "static void helper(" + parameter + ") {\n")
 
-# What `constexpr` and `const auto` make const, which the variable's type leaves out.
+# What `constexpr` and `const auto` make const, also through a variable, and a string literal, which C does not.
 CONSTANTS = STRUCT + "constexpr int PRIMES[] = { 2, 3 };\nconstexpr P ORIGIN = { 1 };\n\nint f(P p) {\n    const auto q = p;\n" \
     "    %s\n\n    return q.x + PRIMES[0] + ORIGIN.x;\n}\n\n" + BODY % ";"
 written(CONSTANTS % "helper(PRIMES, &ORIGIN, &q);", NO % "helper", CREATE % "helper",
         "static void helper(const int *value, const P *value2, const P *value3) {\n")
+written(CONSTANTS % "auto v = PRIMES;\n    helper(v);", NO % "helper", CREATE % "helper", "static void helper(const int *v) {\n")
+written(CONSTANTS % 'helper("abc", "abc" + 1, q.x ? "x" : "y", "abc" == nullptr);', NO % "helper", CREATE % "helper",
+        "static void helper(const char *value, const char *value2, const char *value3, int value4) {\n")
 for call in ("ORIGIN.size();", "q.size();"):
     written(CONSTANTS % call, NO_METHOD % "size", CREATE_METHOD % "size", "    void size() const {\n")
 

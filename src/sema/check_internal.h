@@ -122,6 +122,9 @@ bool converts_to_slice(const Expr *expr, const SemType *element);
 /** True if `expr`, checked, is an lvalue by C's rules (C23 6.3.2.1). */
 bool is_lvalue(const Expr *expr);
 
+/** The type of the object `.m` or `->m` reads its member of, after auto-deref (spec 4.1). */
+const SemType *member_object(const Expr *member);
+
 /** True if `arg`, a macro argument or a part of one, is kept as written: not looked up by C, or not checked by its role. */
 bool kept_as_written(const Expr *arg);
 
@@ -534,6 +537,7 @@ private:
     static void check_forwarding(Expr *call);
     const SemType *index_type(Expr *expr);
     const SemType *member_type(Expr *expr);
+    const SemType *field_type(const Expr *member, const Field &field);
     const SemType *member_target(Expr *expr, const SemType *object);
     MemberLookup find_member(Expr *member, bool called);
     void report_arrow_promotion(const Expr &member, const MemberLookup &found);

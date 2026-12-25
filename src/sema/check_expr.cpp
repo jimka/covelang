@@ -2340,7 +2340,7 @@ const SemType *Checker::index_type(Expr *expr) {
                                       std::to_string(lhs->lanes) + (matrix ? " (spec 7.17)" : " (spec 7.11)"));
         }
 
-        return matrix ? _types.with_quals(lhs->base, lhs->quals) : lhs->base;  // a column qualified as its matrix
+        return _types.with_quals(lhs->base, lhs->quals);  // qualified as the vector or matrix it is part of
     }
 
     // `s[i]` on a slice is `*s.at(i)`, made `s.at(i)[0]` so that the node stays a subscript (spec 7.14).
@@ -2865,12 +2865,22 @@ void Checker::suggest_member(const Ident &member, const SemType *target, NameUse
     });
 }
 
+/**
+ * The type of `field`, which `member` reads: with the qualifiers of the object it is part of (C23 6.5.3.4), `atomic`
+ * aside, as C defines no such read; a swizzle of several lanes is a new vector, no part of its object (spec 7.11).
+ */
+const SemType *Checker::field_type(const Expr *member, const Field &field) {
+    bool part = !member->swizzle || field.type->kind != SemKind::Vector;
+
+    return _types.with_quals(view(field.type), part ? member_object(member)->quals & ~QUAL_ATOMIC : 0);
+}
+
 /** The type of `.m` or `->m` used as a value: a field's type (spec 4.1); a method must be called (spec 3.4). */
 const SemType *Checker::member_type(Expr *expr) {
     MemberLookup found = find_member(expr, false);
 
     if (found.outcome == MemberLookup::Outcome::Field) {
-        return view(found.field->type);
+        return field_type(expr, *found.field);
     }
 
     if (found.outcome == MemberLookup::Outcome::Method) {

@@ -1,0 +1,74 @@
+// What stays valid with a part of a const object typed const (spec 4.1): copies, pointers held in a const object, type
+// inference, `typeof_unqual`, constants in an `inline` function, and a C function's adjusted parameters.
+import std::io;
+import std::slice { Slice };
+import c "unistd.h";
+
+struct Point { int x; }
+struct Line { Point from; Point ends[2]; int *p; float<4> v; float<2,2> m; }
+
+impl Point { void grow() { self.x++; } }
+
+typedef int Three[3];
+
+constexpr Point MANY[2] = { { 1 }, { 2 } };
+
+void put<T>(T *to, const T *from) { *to = *from; }
+T (*same<T>(T (*rows)[3]))[3] { return rows; }
+long count<T>(Slice<T> s) { return (long)s.len; }
+
+int mine(const char *path, char *const argv[]) { return path != nullptr && argv != nullptr ? 5 : 0; }
+
+inline int constants(int i) {
+    static const auto k = 12;
+    static const Three t = { 1, 2, 3 };
+
+    return k + t[i];
+}
+
+void copies(const Line *c, const Line *q) {
+    Point x = c.from;
+    x.grow();
+    auto y = c.from;
+    y.grow();
+    auto lane = c.v.x;
+    lane = 2;
+    auto pair = c.v.zw;
+    pair.x = 9;
+    typeof(c.v.xy) swizzle = pair;
+    swizzle.y = 8;
+    auto column = c.m[1];
+    column.x = 1;
+    (c != q ? c.from : q.from).grow();
+    io::printf("%d %d %g %g %g %g\n", x.x, y.x, lane, pair.x, swizzle.y, column.x);
+}
+
+void writes(const Line *c, Line *q, volatile Line *v) {
+    *c.p = 1;
+    put(&q.from, &c.from);
+    v.v.xy = c.v.yx;
+    io::printf("%d %d %g\n", *c.p, q.from.x, q.v.x);
+}
+
+void parts(const Line *c) {
+    Slice<const Point> s = MANY;
+    const Three t = { 1, 2, 3 };
+    typeof_unqual(t) u = {};
+    u[0] = t[1];
+    io::printf("%ld %d %d\n", count(c.ends), s[1].x, u[0]);
+}
+
+int main(int argc, char **argv) {
+    int n = 7;
+    Line line = { .from = { 3 }, .p = &n, .v = { 1, 2, 3, 4 } };
+    Line other = {};
+    const int rows[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
+    auto row = argc > 100 ? rows : same(rows);
+    auto g = argc > 100 ? execv : mine;
+    copies(&line, &other);
+    writes(&line, &other, &other);
+    parts(&line);
+    io::printf("%d %d %d\n", constants(1), g("x", argv), row[1][2]);
+
+    return 0;
+}
