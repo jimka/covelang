@@ -2,30 +2,44 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Go to definition on the names in the `cove` fences of comments, such as a doc comment's `Example:`: cove checks an
-// example's own text as the entry of a program (`cove check --index --entry`, docs/build/editor-index.md) and says
-// what each of its names is.
+// Go to definition on the names in the `cove` fences of comments, such as a doc comment's `Example:`, and links on them
+// in hover: cove checks an example's own text as the entry of a program (`cove check --index --entry`,
+// docs/build/editor-index.md) and says what each of its names is.
 'use strict';
 
 const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, checkWith, checksAllowed, readLines, realPath } = require('./check');
-const { commentLines, currentLines, parseIndex } = require('./index');
+const { commentLines, currentLines, lineMapping, parseIndex } = require('./index');
 
 /** The file an example is checked as, in its comment's source root: never on disk, as cove gets its text on stdin. */
 const EXAMPLE_FILE = 'cove_doc_example.cove';
 
+/**
+ * How long a hover waits for an example's names: longer than most checks, about half a second, and short enough that
+ * the hover does not seem to fail. After it the example shows without links, which the next hover has.
+ */
+const HOVER_WAIT_MS = 1000;
+
+/** The theme's nearest colours, as VS Code tells no extension its token colours. */
+const [YELLOW, CYAN, BLUE] = ['charts-yellow', 'terminal-ansiCyan', 'symbolIcon-variableForeground'];
+
+/** The colour of a name's kind (the index's), of `word`, a keyword, and of TOKEN's groups; BLUE for any other name. */
+const COLOURS = { function: YELLOW, method: YELLOW, macro: YELLOW, namespace: CYAN, struct: CYAN, enum: CYAN,
+    type: CYAN, interface: CYAN, typeParameter: CYAN, word: 'debugTokenExpression-boolean', comment: 'charts-green',
+    string: 'debugTokenExpression-string', number: 'debugTokenExpression-number' };
+
+/** A token of a line of Cove, or one other character; it decides colours only, as cove says what each name is. */
+const TOKEN = /(?<comment>\/\/.*)|(?<string>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(?<number>\d[\w.']*)|\w+|[^]/g;
+
 /** The names of the examples asked for, by file and text, as promises; none once a document or a setting changes. */
 const answers = new Map();
 
-/**
- * Register go to definition in examples.
- *
- * @param context - the extension's context.
- */
-function registerExamples(context) {
+/** Register go to definition in examples, and their links with `index`, index.js's store, whose hover shows them. */
+function registerExamples(context, index) {
     const selector = { language: 'cove', scheme: 'file' };
     const forget = () => answers.clear();
+    index.useLinks(linkExamples);
 
     context.subscriptions.push(vscode.languages.registerDefinitionProvider(selector, { provideDefinition }),
         vscode.workspace.onDidChangeTextDocument(forget), vscode.workspace.onDidSaveTextDocument(forget),
@@ -110,9 +124,9 @@ async function namesOf(example) {
  * else alone in its directory. Only the text whose form fits parses, so the first that gives an index is the example's,
  * the file before the body; if neither does, both again with `_GNU_SOURCE`, which some C names need.
  *
- * @returns a promise of `names`, the records (parseIndex) in the example's text, and `read`, the text that the check
- * read of each file they point to. A target in the example is a place of the comment's file, and one in a file the
- * editor knows by another path, as std's through build/lib, a place of that. None if neither text gives an index.
+ * @returns a promise of `names`, the records, then the words (parseIndex), in the example's text, and `read`, the text
+ * that the check read of each file they point to; none if no text gives an index. A target in the example is a place of
+ * the comment's file, and one in a file the editor knows by another path, as std's through build/lib, a place of that.
  */
 async function checkExample(example) {
     const { file, first, code } = example;
@@ -135,7 +149,8 @@ async function checkExample(example) {
 
                 return text && start >= at && end <= at + text.length;
             };
-            const names = (parseIndex(cwd, run.stdout, run.texts).get(checked)?.records ?? []).filter(written)
+            const entered = parseIndex(cwd, run.stdout, run.texts).get(checked);
+            const names = [...entered?.records ?? [], ...entered?.words ?? []].filter(written)
                 .map(record => ({ ...record, target: placed(record.target) }));
             const files = names.filter(({ target }) => target).map(({ target }) => target.file);
 
@@ -145,6 +160,73 @@ async function checkExample(example) {
     }
 
     return { names: [], read: new Map() };
+}
+
+/**
+ * What a hover shows for `text`, its MarkdownString, with links on the names of its examples (index.js's useLinks):
+ * a promise, or undefined, at once, when it holds no example of a Cove file as the file is now. `docs` are the ranges
+ * of the doc comments in the text, in order, in the lines `index` read.
+ */
+function linkExamples(text, index, docs) {
+    const examples = docs.filter(({ file }) => index.has(file)).flatMap(({ file, line, endLine }) => {
+        const [from, to] = [line, endLine].map(lineMapping(index.get(file).lines, currentLines(file)).toCurrent);
+
+        return examplesOf(file).filter(({ first }) => from >= 0 && from < first && first <= to);
+    }).map(example => ({ ...example, fence: ['```cove', ...example.code.map(({ text }) => text), '```'].join('\n') }))
+        .filter(({ fence }) => text.value.includes(fence));
+
+    return examples.length ? withLinks(text, examples) : undefined;
+}
+
+/** The Markdown around the examples with a target within HOVER_WAIT_MS, and those as linkedCode; the text for none. */
+async function withLinks(text, examples) {
+    const late = new Promise(resolve => setTimeout(resolve, HOVER_WAIT_MS, []));
+    const found = await Promise.all(examples.map(example => Promise.race([namesOf(example), late])));
+    const parts = [];
+    let rest = text.value;
+
+    examples.forEach((example, n) => {
+        const at = rest.indexOf(example.fence); // -1 when the file's examples are no longer in the text's order
+
+        if (at >= 0 && found[n].some(({ target }) => target)) {
+            parts.push(new vscode.MarkdownString(rest.slice(0, at)), linkedCode(example, found[n]));
+            rest = rest.slice(at + example.fence.length);
+        }
+    });
+
+    return parts.length ? [...parts, new vscode.MarkdownString(rest)].filter(({ value }) => value.trim()) : text;
+}
+
+/**
+ * An example's code as HTML, in the form VS Code's sanitizer lets through: a name with a target is an `a` around the
+ * `span` of its colour. The empty Markdown links make VS Code turn those addresses into the remote machine's, as for a
+ * window on Windows with the files in WSL, which it does for no address in HTML alone.
+ */
+function linkedCode({ first, code }, names) {
+    const escape = text => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+    const uris = new Set();
+    const shown = ({ 0: token, groups }, line, start) => {
+        const name = names.find(each => each.line === line && each.start === start);
+        const kind = name ? name.kind ?? 'word' : Object.keys(groups).find(group => groups[group]);
+        const written = kind ? `<span style="color:var(--vscode-${COLOURS[kind] ?? BLUE});">${escape(token)}</span>`
+            : escape(token);
+
+        if (!name?.target) {
+            return written;
+        }
+
+        const { file, line: row, character } = name.target;
+        const uri = vscode.Uri.file(file).with({ fragment: `${row + 1},${character + 1}` }).toString();
+        uris.add(uri);
+
+        return `<a href="${uri}" title="${escape(vscode.workspace.asRelativePath(file))}:${row + 1}">${written}</a>`;
+    };
+    const lines = code.map(({ text, at }, n) => [...text.matchAll(TOKEN)]
+        .map(token => shown(token, first + n, at + token.index)).join(''));
+    const links = [...uris].map(uri => `[](${uri})`).join('');
+    const html = `<pre>\n${lines.join('\n')}</pre>\n\n${links}`; // HTML drops a line end after <pre>
+
+    return Object.assign(new vscode.MarkdownString(html), { supportHtml: true });
 }
 
 module.exports = { registerExamples };

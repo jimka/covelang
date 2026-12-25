@@ -130,7 +130,8 @@ const vscode = {
         constructor() { this.listeners = []; this.event = listener => this.listeners.push(listener); }
         fire() { this.listeners.forEach(listener => listener()); }
     },
-    Uri: { file: fsPath => ({ fsPath }) },
+    Uri: { file: fsPath => ({ fsPath, with: ({ fragment }) => ({
+        toString: () => `file://${encodeURI(fsPath)}#${encodeURIComponent(fragment)}` }) }) },
     CompletionItem: class { constructor(label, kind) { Object.assign(this, { label, kind }); } },
     SnippetString: class { constructor(value) { this.value = value; } },
     MarkdownString: class {
@@ -218,6 +219,7 @@ const vscode = {
         onDidGrantWorkspaceTrust() {},
         onWillRenameFiles: handler => { willRename = handler; },
         onDidRenameFiles: handler => { didRename = handler; },
+        asRelativePath: file => file.replace(`${process.cwd()}/`, ''),
         findFiles: () => Promise.resolve(projectFiles.map(fsPath => ({ fsPath }))),
         applyEdit: edit => (appliedEdits.push(edit), Promise.resolve(true)),
         textDocuments: [],
@@ -5005,8 +5007,10 @@ int link(const char *s = "http://x  y", int n = 0) { return n; }
     store.useSettle(null);
     vscode.workspace.textDocuments = [];
 }).then(async () => {
-    // Go to definition in the examples of doc comments (examples.js), with the real cove, which reads std through a link,
-    // as this repository's does. In VS Code itself, by hand: Ctrl+click on names in the example of `Quat::rotate_all`.
+    // Go to definition and hover's links in the examples of doc comments (examples.js), with the real cove, which reads
+    // std through a link, as this repository's does. In VS Code itself, by hand: Ctrl+click on names in the example of
+    // `Quat::rotate_all`; hover `rotate_all`, `memcpy` and a function of a project, where the example's names have code
+    // colours, dark and light, and open their declarations; and a hover without an example looks as before.
     const { registerExamples } = require(`${process.env.EXT}/examples.js`);
     const dir = `${process.cwd()}/docex`;
     const [shapes, more, alone] = [`${dir}/source/shapes.cove`, `${dir}/source/more_test.cove`, `${dir}/alone.cove`];
@@ -5068,14 +5072,96 @@ int thrice(int x) {
  * \`\`\`
  */
 int last;
+
+/**
+ * \`\`\`cove
+ * int a = 1;
+ * int b = 2;
+ * bool c = true;
+ *
+ * void f() {
+ *     bool less = a < b && c != "<b>" && &a != nullptr;
+ * }
+ * \`\`\`
+ */
+int marked(void);
+
+int bare;
+
+/**
+ * \`\`\`cove
+ * import nosuch;
+ *
+ * int lost = nosuch::f();
+ * int after_lost = lost;
+ * \`\`\`
+ */
+int stray(void);
+
+trait Sized {
+    /**
+     * \`\`\`cove
+     * int inherited = 2;
+     * int twice_it = inherited;
+     * \`\`\`
+     */
+    int size() const;
+}
+
+struct One {
+    int one;
+}
+
+impl Sized for One {
+    /**
+     * \`\`\`cove
+     * int own = 1;
+     * int own_too = own;
+     * \`\`\`
+     */
+    int size() const { return 1; }
+}
+
+/**
+ * The same.
+ *
+ * Type parameters:
+ * - \`T\`: any type
+ *
+ * Example:
+ * \`\`\`cove
+ * int v = 1;
+ * int w = v;
+ * \`\`\`
+ */
+T same<T>(T v) { return v; }
+
+/**
+ * \`\`\`cove
+ * int a = 1;
+ * int b = a;
+ * \`\`\`
+ *
+ * \`\`\`cove
+ *
+ * int c = 1;
+ * int d = c;
+ * \`\`\`
+ *
+ * The end of the text, a sentence after it.
+ */
+int pair(void);
 `;
     fs.writeFileSync(shapes, shapesText);
     // A test file is checked as the program too, not as the test build.
-    fs.writeFileSync(more, '/**\n * ```cove\n * import shapes;\n *\n * int two = shapes::twice(1);\n * ```\n */\nint one;\n');
+    fs.writeFileSync(more, 'import shapes;\n\n/**\n * ```cove\n * import shapes;\n *\n * int two = shapes::twice(1);\n * ```\n */\nint one;\n');
     fs.writeFileSync(alone, '/**\n * ```cove\n * int two = 2;\n * int four = two + two;\n * ```\n */\nint one;\n');
     vscode.workspace.textDocuments = [];
     const [olderDefiner, olderChanges, olderSaved, olderClosed] = [definer, changes, saved, closed];
-    registerExamples({ subscriptions: [] });
+    const docStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    const { checkNow: checkDocs } = registerCheckOnSave({ subscriptions: [] }, docStore);
+    [definer, changes, saved, closed] = [olderDefiner, olderChanges, olderSaved, olderClosed];
+    registerExamples({ subscriptions: [] }, docStore);
     const [provider, change, save, configure, close] = [definer, changes, saved, configured, closed];
     [definer, changes, saved, closed] = [olderDefiner, olderChanges, olderSaved, olderClosed];
 
@@ -5091,6 +5177,70 @@ int last;
 
         return found && [found.uri.fsPath, found.range.start];
     };
+    // What a hover at `name` on the first line of `document` holding `line` shows, its parts as a list.
+    const hoverOn = (document, line, name) => {
+        const lines = document.getText().split('\n');
+        const n = lines.findIndex(each => each.includes(line));
+        assert.ok(n >= 0, line);
+
+        return hoverer.provideHover(document, { line: n, character: lines[n].indexOf(line) + line.indexOf(name) });
+    };
+    const partsOf = hover => [hover.contents].flat();
+    const readBack = html => html.replace(/<[^>]*>/g, '').replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code));
+    // Each example's declaration, whose hover shows it: by the example's line, the line and the name to hover.
+    const documented = new Map([['int four = shapes::twice(2)', ['int twice(int x) {', 'twice']],
+        ['assert(four', ['int twice(int x) {', 'twice']], ['int four = shapes', ['int twice(int x) {', 'twice']],
+        ['four == LIMIT', ['int twice(int x) {', 'twice']], ['int six = shapes::twice(3)', ['int twice(int x) {', 'twice']],
+        ['return shapes::halved(2)', ['int halved(', 'halved']], ['int broken = twice', ['int thrice(', 'thrice']],
+        ['int after = next', ['int last', 'last']], ['shapes::twice(1)', ['int one', 'one']],
+        ['two + two', ['int one', 'one']], ['half_turn.rotate_all(rim', ['rotate_all(Slice<const Vec3f>', 'rotate_all']],
+        ['* memcpy(&gain', ['int copied = memcpy(', 'memcpy']], ['int failed = netdb::getaddrinfo_a(GAI_WAIT', ['int queued = getaddrinfo_a(', 'getaddrinfo_a']],
+        ['test::mock(time, noon)', ['void mock(...)', 'mock']]]);
+    // The place the link of `name` on that line of its declaration's hover goes to, as `ask` gives it; null for none.
+    const linkOf = async (document, line, name) => {
+        const [at, hovered] = documented.get(line);
+        const uses = at.startsWith('int copied') || at.startsWith('int queued') ? open(user) : document;
+        const hover = await hoverOn(uses, at, hovered);
+        assert.ok(hover, at);
+        const [html] = partsOf(hover).filter(part => part.supportHtml)
+            .filter(part => readBack(part.value).includes(line.replace(/^\* /, '')));
+        const shown = html?.value.split('\n').find(each => readBack(each).includes(line.replace(/^\* /, '')));
+        const found = [...shown?.matchAll(/<a href="([^"]*)" title="([^"]*)">(<span style="[^"]*">[^<]*<\/span>)<\/a>/g) ?? []]
+            .findLast(([, , , text]) => readBack(text) === name);
+
+        if (!found) {
+            return null;
+        }
+
+        const [, uri, title, text] = found;
+        const [, file, row, column] = /^file:\/\/(.*)#(\d+)%2C(\d+)$/.exec(uri);
+        assert.ok(html.value.includes(`[](${uri})`), uri); // which VS Code turns into the remote machine's
+        assert.strictEqual(title, `${vscode.workspace.asRelativePath(decodeURI(file))}:${row}`);
+        assert.match(text, /^<span style="color:var\(--vscode(-[a-zA-Z0-9]+)+\);">/); // the sanitizer's one form
+
+        return [decodeURI(file), { line: row - 1, character: column - 1 }];
+    };
+    const user = `${dir}/user/source/main.cove`;
+    fs.mkdirSync(`${dir}/user/source`, { recursive: true });
+    fs.writeFileSync(`${dir}/user/cove.project`, '[project]\nname = "user"\n\n[build]\ncflags = ["-D_GNU_SOURCE"]\n');
+    fs.writeFileSync(user, `import std::libc::string;
+import std::posix::netdb;
+
+int main() {
+    char to[2] = {};
+    int copied = memcpy(to, "a", 2) != nullptr;
+    int queued = getaddrinfo_a(GAI_NOWAIT, nullptr, 0, nullptr);
+
+    return copied - queued - 1;
+}
+`);
+    const indexed = [shapes, alone, user, `${std}/math.cove`, `${std}/test.cove`];
+
+    for (const target of [...indexed.map(checkTarget), targetsOf(more).find(each => each.args.includes('--tests'))]) {
+        await checkDocs(target);
+        assert.ok(docStore.indexOf(target)?.size, target.args.join(' '));
+    }
+
     const rows = [
         [shapes, 'int four = shapes::twice(2)', 'twice', shapes, /^int ¦twice\(int x\) \{/],
         [shapes, 'assert(four', 'four', shapes, /^ \* int ¦four = /],
@@ -5106,12 +5256,13 @@ int last;
         [`${std}/math.cove`, 'half_turn.rotate_all(rim', 'rotate_all', `${std}/math.cove`,
             /^ {4}inline void ¦rotate_all\(Slice<const Vec3f>/],
         [`${std}/libc/string.cove`, '* memcpy(&gain', 'memcpy', 'string.h', /¦memcpy \(/],
-        [`${std}/posix/netdb.cove`, 'netdb::getaddrinfo_a(GAI_NOWAIT', 'getaddrinfo_a', 'netdb.h', /¦getaddrinfo_a \(/],
+        [`${std}/posix/netdb.cove`, 'int failed = netdb::getaddrinfo_a(GAI_WAIT', 'getaddrinfo_a', 'netdb.h', /¦getaddrinfo_a \(/],
         [`${std}/test.cove`, 'test::mock(time, noon)', 'noon', `${std}/test.cove`, /^ \* static time_t ¦noon\(/],
     ];
 
     for (const [file, line, name, to, declaration] of rows) {
         const got = await ask(open(file), line, name);
+        assert.deepStrictEqual(await linkOf(open(file), line, name), got, `the link of ${name} in: ${line}`);
 
         if (!to) {
             assert.strictEqual(got, null, line);
@@ -5123,6 +5274,81 @@ int last;
         assert.strictEqual(to.includes('/') ? target : path.basename(target), to, line);
         const written = fs.readFileSync(target, 'utf8').split('\n')[at.line];
         assert.match(`${written.slice(0, at.character)}¦${written.slice(at.character)}`, declaration, line);
+    }
+
+    // The parts together hold the text a hover without links has, less the fence's own lines; only the example is HTML.
+    {
+        // The parts of a hover, after it is found to show the text and code of the hover without links.
+        const sameText = async (document, line, name) => {
+            const linked = partsOf(await hoverOn(document, line, name));
+            checkOnSave = false;
+            const { contents: plain } = await hoverOn(document, line, name);
+            checkOnSave = true;
+            assert.ok(!Array.isArray(plain) && !plain.supportHtml);
+            // Empty lines between two examples are no part, and the line end after <pre> is not shown (HTML).
+            const code = html => readBack(html.replace(/\n\n(\[\]\([^)]*\))+$/, '').replace(/^<pre>\n/, ''));
+            const joined = text => text.replace(/```\n+(?=```cove)/g, '```');
+            assert.strictEqual(joined(linked.map(part => (part.supportHtml ? `\`\`\`cove\n${code(part.value)}\n\`\`\``
+                : part.value)).join('')), joined(plain.value));
+
+            return linked;
+        };
+        const linked = await sameText(open(shapes), 'int twice(int x) {', 'twice');
+        assert.deepStrictEqual(linked.map(part => Boolean(part.supportHtml)), [false, true, false]);
+        assert.match(linked[1].value, /<span style="color:var\(--vscode-charts-green\);">\/\/ twice as much<\/span>/);
+        assert.match(linked[1].value, /<span style="color:var\(--vscode-debugTokenExpression-string\);">&#34;é twice&#34;<\/span>/);
+        assert.match(linked[1].value, /<span style="color:var\(--vscode-debugTokenExpression-boolean\);">import<\/span>/);
+        assert.match(linked[1].value, /<span style="color:var\(--vscode-debugTokenExpression-number\);">2<\/span>/);
+
+        // Characters of HTML show as written, and an example of another file is found from a use.
+        const marked = partsOf(await hoverOn(open(shapes), 'int marked(', 'marked'));
+        assert.ok(readBack(marked[1].value).includes('bool less = a < b && c != "<b>" && &a != nullptr;'));
+        assert.ok(!/<(?!\/?(?:pre|span|a)\b)/.test(marked[1].value));
+
+        // An index older than the file, whose comment has its examples elsewhere, once more, in another order or edited:
+        // the text stays the index's, and the examples found in it in order have their links.
+        const [, first, second] = /( \* ```cove\n \* int a = 1;\n \* int b = a;\n \* ```\n) \*\n( \* ```cove\n \*\n \* int c = [^]*?```\n)/
+            .exec(shapesText);
+        const pair = `${first} *\n${second}`;
+
+        for (const [now, links, above = ''] of [[pair, 2, '\n'], [`${first} *\n${pair}`, 2], [`${pair} *\n${second}`, 2],
+            [`${second} *\n${first}`, 1], [pair.replace('int d = c', 'int d = c + 1'), 1], [first, 1]]) {
+            const edited = open(shapes, `${above}${shapesText.replace(pair, now)}`);
+            vscode.workspace.textDocuments = [edited];
+            change({ document: edited, contentChanges: [{}] });
+            const parts = await sameText(edited, 'int pair(', 'pair');
+            assert.strictEqual(parts.filter(part => part.supportHtml).length, links, now);
+        }
+
+        vscode.workspace.textDocuments = [];
+        change({ document: open(shapes), contentChanges: [] });
+
+        // An example without an index, and hovers without one: a single Markdown, for the latter not by a promise.
+        assert.ok(!Array.isArray((await hoverOn(open(shapes), 'int stray(', 'stray')).contents));
+        assert.ok(!(hoverOn(open(shapes), 'int twice(int x) {', 'x)') instanceof Promise));
+        assert.ok(!(hoverOn(open(shapes), 'int bare;', 'bare') instanceof Promise));
+        assert.ok(hoverOn(open(shapes), 'int twice(int x) {', 'twice') instanceof Promise);
+
+        // A check that takes longer than the wait: the plain hover after a second, and the next has the links.
+        const late = `${dir}/late-cove`;
+        fs.writeFileSync(late, `#!/bin/sh\nsleep 1.5\nexec "${process.env.COVE}" "$@"\n`, { mode: 0o755 });
+        covePath = late;
+        change({ document: open(shapes), contentChanges: [] });
+        const asked = Date.now();
+        assert.ok(!Array.isArray((await hoverOn(open(shapes), 'int twice(int x) {', 'twice')).contents));
+        assert.ok(Date.now() - asked < 1400);
+        await ask(open(shapes), 'int four = shapes::twice(2)', 'twice');
+        assert.strictEqual(partsOf(await hoverOn(open(shapes), 'int twice(int x) {', 'twice')).length, 3);
+        covePath = process.env.COVE;
+        change({ document: open(shapes), contentChanges: [] });
+
+        // A trait impl's function shows the trait's comment too, and both examples have their links; a type parameter
+        // shows single items and never an example.
+        const both = partsOf(await hoverOn(open(shapes), 'int size() const { return 1; }', 'size'));
+        assert.deepStrictEqual(both.map(part => Boolean(part.supportHtml)), [false, true, false, true]);
+        assert.match(both[2].value, /From `Sized::size`:/);
+        assert.ok(readBack(both[1].value).includes('int own = 1') && readBack(both[3].value).includes('int inherited = 2'));
+        assert.ok(!(hoverOn(open(shapes), 'T same<T>(T v)', 'T>') instanceof Promise));
     }
 
     // Nothing at a comment, a string, a number or a keyword; outside a cove fence, no check starts either.
@@ -5227,6 +5453,7 @@ int last;
     assert.strictEqual(warnings.length, told);
     covePath = process.env.COVE;
     delete process.env.COVE_HOME;
+    docStore.useLinks(null);
 }).catch(error => {
     console.error(error);
     process.exit(1);

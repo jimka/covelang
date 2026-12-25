@@ -52,6 +52,9 @@ const targets = new Map();
 /** check.js's `settle`, which ready awaits; none until extension.js gives it (useSettle). */
 let settler = null;
 
+/** examples.js's `link`, which hoverAt gives its text to; none until registerExamples gives it (useLinks). */
+let linker = null;
+
 /**
  * Fired when a check ends, so that VS Code asks for the semantic colours again and check.js checks the open files whose
  * target has no index yet, which that check may have kept waiting.
@@ -71,7 +74,8 @@ let changed = null;
  * and the target's index, whose records it keeps through lineMapping, did not stop and left out none of those bodies;
  * while the check left something out, it marks the index it keeps `kept`, the check's `own` with `earlier`, whether
  * that index is an earlier check's; `onDidChange`, the event `update` fires, `indexOf(target)`, the target's index, or
- * undefined, and `useSettle(settle)`, which gives ready check.js's `settle`.
+ * undefined, `useSettle(settle)`, which gives ready check.js's `settle`, and `useLinks(link)`, which gives hover
+ * `link(text, index, docs)`: from its Markdown and docsAt's ranges, a promise of what it shows, or nothing for the text.
  */
 function registerIndex(context) {
     const selector = { language: 'cove', scheme: 'file' };
@@ -128,6 +132,9 @@ function registerIndex(context) {
         },
         useSettle(settle) {
             settler = settle;
+        },
+        useLinks(link) {
+            linker = link;
         },
     };
 }
@@ -427,7 +434,10 @@ function hoverAt(document, position) {
 
     const line = mapping.toCurrent(record.line);
 
-    return new vscode.Hover(text, new vscode.Range(line, record.start, line, record.end));
+    const range = new vscode.Range(line, record.start, line, record.end);
+    const linked = target && linker?.(text, found.index, docsAt(found.index, target, { ...record, name }));
+
+    return linked ? linked.then(contents => new vscode.Hover(contents, range)) : new vscode.Hover(text, range);
 }
 
 /** The document's `top` records, its module-level declarations and impl functions, each with its impl as the detail. */
@@ -857,6 +867,19 @@ function cdocOf(index, place, { name, kind, container }) {
     return keys.map(key => index.cdocs.get(`${placeKey(place)}\t${key}`)).find(Boolean);
 }
 
+/** The place of the trait's function that the impl's function at `place` defines, or undefined. */
+function traitOf(index, place) {
+    return index.implements.find(([impl]) => placeKey(impl) === placeKey(place))?.[1];
+}
+
+/** The ranges, each with its `file`, of the whole doc comments docTextOf shows for `place`, in order, not of items. */
+function docsAt(index, place, named) {
+    const rangeAt = at => at && index.docs.has(placeKey(at)) && { file: at.file, ...index.docs.get(placeKey(at)) };
+    const items = index.parameters.has(placeKey(place)) || index.typeParameters.has(placeKey(place));
+
+    return items ? [] : [cdocOf(index, place, named) ?? rangeAt(place), rangeAt(traitOf(index, place))].filter(Boolean);
+}
+
 /**
  * The text hover and completion show for the declaration at `place`, a target: its doc comment (docOf), or for a C
  * declaration that a doc statement documents (spec 2.8), that statement's comment (cdocOf); for a function of a trait
@@ -876,7 +899,7 @@ function docTextOf(index, place, linesOf, named, file) {
     const own = cdoc ? docOf(linesOf(cdoc.file), cdoc) : docOf(linesOf(place.file), index.docs.get(placeKey(place)));
     const parameter = index.parameters.get(placeKey(place));
     const of = parameter?.list ?? place;
-    const trait = index.implements.find(([impl]) => placeKey(impl) === placeKey(of))?.[1];
+    const trait = traitOf(index, of);
     const textAt = at => (parameter ? parameterDoc(index, at, parameter.number, linesOf)
         : docOf(linesOf(at.file), index.docs.get(placeKey(at))));
     const item = parameter ? textAt(of) : '';

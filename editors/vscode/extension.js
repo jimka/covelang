@@ -33,7 +33,7 @@ function activate(context) {
     const index = registerIndex(context);
     const { checkNow, settle } = registerCheckOnSave(context, index);
     index.useSettle(settle);
-    registerExamples(context);
+    registerExamples(context, index);
     registerRename(context, index, checkNow);
     registerExtract(context);
     registerFixes(context);
