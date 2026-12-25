@@ -3053,40 +3053,6 @@ bool add_listed(Module &module, const Import &import) {
     return module.c_listed.size() != before;
 }
 
-/**
- * Remove from `c` each name starting with `__` (C23 7.1.3) that `module`'s `import c` lines do not list, and add each
- * listed one from `file`, which also holds what the headers of the modules below brought first (spec 2.4); the C types
- * that use an unlisted name keep its meaning.
- *
- * @param file - every declaration of the module's C file: what its headers bring, whichever header brought it, the
- *               `-D` flags' macros, the macros clang predefines and the typedefs clang declares itself.
- * @returns false after reporting a listed name that `file` lacks, naming clang for a name of CLANG_TYPEDEFS.
- */
-bool drop_unlisted(const Module &module, CDeclarations &c, CDeclarations file) {
-    std::unordered_set<std::string> listed;
-    bool ok = true;
-
-    for (const Import &line : module.imports.imports) {
-        for (const ImportedName &name : line.names) {
-            listed.insert(name.name);
-
-            if (!line.header.empty() && !file.has(name.name)) {
-                bool clang = std::ranges::find(CLANG_TYPEDEFS, name.name) != CLANG_TYPEDEFS.end();
-                error(name.loc, "C header '" + line.header + "' has no declaration named '" + name.name + "'" +
-                                    (clang ? ", and clang does not declare it for this build's target and flags" : ""));
-                ok = false;
-            }
-        }
-    }
-
-    // A tag is never listed, so the file's tags are all dropped.
-    erase_names(c, [&](const std::string &name) { return is_reserved_c_name(name) && !listed.contains(name); });
-    erase_names(file, [&](const std::string &name) { return !is_reserved_c_name(name) || !listed.contains(name); });
-    merge(c, file);
-
-    return ok;
-}
-
 /** Copy the typedef, value or macro `name` of `from` into `to`; false if `from` has none. */
 bool copy_c_name(const CDeclarations &from, CDeclarations &to, const std::string &name) {
     bool found = false;
@@ -3100,6 +3066,51 @@ bool copy_c_name(const CDeclarations &from, CDeclarations &to, const std::string
     }
 
     return found;
+}
+
+/**
+ * Remove from `module.c_own` each name starting with `__` (C23 7.1.3) that `module`'s `import c` lines do not list, and
+ * add each listed one from the whole C file, which also holds what the headers of the modules below brought first (spec
+ * 2.4); the C types that use an unlisted name keep its meaning. A typedef, value or macro is the first found: what
+ * `c_own` has from the module's own headers, then the predefined macros, then the entries of `module.c_context`, which
+ * is set, in order, the last ones what the command line's flags bring and the typedefs clang declares itself.
+ *
+ * @param predefined - Program::predefined_macros.
+ * @returns false after reporting a listed name the C file lacks, naming clang for a name of CLANG_TYPEDEFS.
+ */
+bool drop_unlisted(Module &module, const CDeclarations &predefined) {
+    std::unordered_set<std::string> listed;
+    bool ok = true;
+
+    for (const Import &line : module.imports.imports) {
+        if (line.kind != ImportKind::CHeader) {
+            continue;  // a module import's list holds no name starting with `__`
+        }
+
+        for (const ImportedName &name : line.names) {
+            listed.insert(name.name);
+
+            // The first entry stands, one of c_own's before all; every place is read, as each kind of name has its own.
+            bool found = copy_c_name(predefined, module.c_own, name.name);
+
+            for (const CDeclarations &entry : module.c_context->names) {
+                found = copy_c_name(entry, module.c_own, name.name) || found;
+            }
+
+            if (!found) {
+                bool clang = std::ranges::find(CLANG_TYPEDEFS, name.name) != CLANG_TYPEDEFS.end();
+                error(name.loc, "C header '" + line.header + "' has no declaration named '" + name.name + "'" +
+                                    (clang ? ", and clang does not declare it for this build's target and flags" : ""));
+                ok = false;
+            }
+        }
+    }
+
+    // A tag is never listed, so a reserved one is always dropped.
+    erase_names(module.c_own,
+                [&](const std::string &name) { return is_reserved_c_name(name) && !listed.contains(name); });
+
+    return ok;
 }
 
 /**
@@ -3216,13 +3227,7 @@ bool HeaderReader::read_exports(Module &module) {
         }
     }
 
-    CDeclarations file = _program.predefined_macros;
-
-    for (size_t i = 0; i < names.size(); ++i) {
-        merge(file, names[i]);
-    }
-
-    bool ok = drop_unlisted(module, module.c_own, std::move(file));
+    bool ok = drop_unlisted(module, _program.predefined_macros);
     export_own_names(module);
 
     return ok;
