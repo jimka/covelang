@@ -342,3 +342,17 @@ The language does not change, so the spec, tour, rationale and README stay as th
 [^source]: Three other sources were compared. clang's macros alone (`__LONG_MAX__`, `__SIZEOF_LONG__`) give no maximum for unsigned types and need a table of macro names per type. A question per type written in the program, through the header reader, would run once per module and be cached per module for an answer that is one per build. Cove's own table (`integer_width`) assumes 64-bit Linux sizes and does not know whether `char` is signed. The trial program was run with the host's flags, `-funsigned-char`, `-mlong-double-64`, `-m32`, and the targets AArch64 Linux, RISC-V 64 Linux, Windows x86-64 and Apple Arm. Every answer was the platform's: `long` 4 bytes on Windows and with `-m32`, `char` unsigned on the two Linux targets, `long double` with 18, 33 or 15 digits.
 
 [^cost]: Median of 200 parses with libclang 20: 0.96 ms with this text, 0.89 ms with the empty one that `c_target` parses today. An index of one small file takes about 20 ms, and that of std's test project about 3.2 s. That index has 300,173 lines in 29.5 MB. It gains a `number` line for each of its 4,174 type keywords and for each typedef, an estimated 2 % more lines at most.
+
+---
+
+## Implementation Notes
+
+- **Size**, against the branch's start point `8120cf30`, as the branch stands on others not yet on `main`: `src/` adds 128 code lines and 190 with comments and blank lines, `editors/vscode/` 27 and 43.
+- **The suffixes `F` and `L`** are removed from the evaluated strings in `floating_limits`. The plan says they are left out but not how, and clang's macros have them.
+- **`grouped_digits`** calls itself per group of three digits, and the number types' range is two constants, to keep the size within the budget.
+- **`bool` before C23** (audit, round 1): the plan took the build's flags to have `-std=c2x`, but a user's `-std=gnu17` comes later and wins, and clang then read the probe `bool` as `int`. The probes now define `bool` as `_Bool`, which every standard has, and a type whose probe declaration clang marks invalid gets no line. `number_limits` alone reads the probes.
+- **`number_line`** takes a null type and does nothing, so its callers need no check of their own.
+- **A gap the plan does not name:** a type keyword in an attribute's arguments, as `long` in `[[gnu::aligned(alignof(long))]]`, has no `number` line, since Cove does not parse those arguments. Its hover shows the keyword's text as before. The gap is in `.agents/ssot/editor-index.md`.
+- **Measured cost:** CPU time of `cove check --index` on a file of one line, median of 200 runs taken in turn with the start point's build: 34.3 ms before, 36.1 ms after. The index of std's test project grows from 300,208 to 304,552 lines and from 34.9 to 35.2 MB; its time did not change measurably (median of 5 runs 7.59 s before, 7.60 s after, on a busy machine).
+- **Checked by hand:** no VS Code window was opened, as the extension must not be installed for the user. The hover texts were read from the packaged extension with the tests' stub of VS Code. The look in a dark and a light theme is unchecked.
+- **Checks:** the targeted ones only, as the run's rules say. The full `make test` and `make test-checked` run once on the stack's tip.
