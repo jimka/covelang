@@ -92,7 +92,7 @@ WORDING: dict[str, tuple[str, str, str]] = {
 }
 # The modules whose `Type parameters:` sections are not written yet, where a missing one is no fault.
 TYPE_PARAMETERS_PENDING: frozenset[str] = frozenset([
-    "std::sort", "std::ordered",
+    "std::ordered",
     "std::deque", "std::heap", "std::list", "std::map", "std::ops", "std::set", "std::slice",
     "std::math", "std::math::simd::portable", "std::mem::arena", "std::pool", "std::random", "std::test", "std::thread",
 ])
