@@ -440,6 +440,15 @@ void Parser::report_missing(const std::string &what) {
     _missing_at = _pos;
 }
 
+/** Report `what` missing in a call's arguments, once per token; the statement up to there is then unfinished. */
+void Parser::report_unfinished(const std::string &what) {
+    if (_missing_at != _pos) {
+        report_missing(what);
+    }
+
+    mark_unfinished(_tokens[_statement_start].loc, peek().loc);
+}
+
 Ident Parser::expect_identifier(std::string_view what) {
     if (!at_identifier()) {
         fail_here("expected " + std::string(what) + ", found " + describe(peek()));

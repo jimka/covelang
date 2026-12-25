@@ -870,6 +870,7 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
         }
 
         named.param = &*found;
+        named.position = at - (declaration.has_self ? 1 : 0);
         passed[at] = true;
         next = at + 1;
     }

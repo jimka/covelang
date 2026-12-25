@@ -66,14 +66,21 @@ function registerCheckOnSave(context, index) {
         }
     };
 
-    const timers = new Map(); // a document's file -> the timer of its check after a change
+    // A document's file -> its check after a change, `done` a promise that `end` resolves once it starts or is dropped.
+    const timers = new Map();
+
+    const stopTimer = file => {
+        const { timer, end } = timers.get(file) ?? {};
+        clearTimeout(timer);
+        timers.delete(file);
+        end?.();
+    };
 
     // A save, or a pause after a change: check the document's target now, its indexes stale until a check ends; for a
     // header, each target whose index lists it.
     const checkDocument = document => {
         const file = document.uri.fsPath;
-        clearTimeout(timers.get(file));
-        timers.delete(file);
+        stopTimer(file);
 
         if (enabled(document)) {
             index.outdate(file);
@@ -85,8 +92,10 @@ function registerCheckOnSave(context, index) {
 
     const onChange = ({ document, contentChanges }) => {
         if (contentChanges.length > 0 && (enabled(document) || isHeader(document))) {
-            clearTimeout(timers.get(document.uri.fsPath));
-            timers.set(document.uri.fsPath, setTimeout(() => checkDocument(document), CHECK_DELAY_MS));
+            const waiting = { timer: setTimeout(() => checkDocument(document), CHECK_DELAY_MS) };
+            waiting.done = new Promise(resolve => (waiting.end = resolve));
+            stopTimer(document.uri.fsPath);
+            timers.set(document.uri.fsPath, waiting);
         }
     };
 
@@ -107,10 +116,15 @@ function registerCheckOnSave(context, index) {
         return index.has(target) && !report?.failure && readsNow(report?.sent, file);
     };
 
-    const settle = async (document, all = false) => {
+    // With `later`, a check due after a change starts when it is due, not at once.
+    const settle = async (document, all = false, later = false) => {
         const file = document.uri.fsPath;
-        clearTimeout(timers.get(file));
-        timers.delete(file);
+
+        while (later && timers.has(file)) {
+            await timers.get(file).done;
+        }
+
+        stopTimer(file);
         const own = enabled(document) ? targetsOf(file) : [];
         const wanted = all ? [...own, ...index.staleTargets()] : own.slice(0, 1);
 
@@ -141,7 +155,7 @@ function registerCheckOnSave(context, index) {
             check.child?.kill();
         }
 
-        timers.forEach(clearTimeout);
+        timers.forEach(({ timer }) => clearTimeout(timer)); // no `end`, as who waits would start a check
     };
 
     context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument(checkDocument), { dispose: stopAll },

@@ -13,6 +13,7 @@ const { registerExtract } = require('./extract');
 const { registerFixes } = require('./fixes');
 const { registerFormatting } = require('./format');
 const { registerUnusedImports } = require('./imports');
+const { registerParameterHints } = require('./hints');
 const { registerIndex } = require('./index');
 const { registerModuleMoves } = require('./module');
 const { registerNavigation } = require('./navigation');
@@ -42,6 +43,7 @@ function activate(context) {
     registerSkipped(context, index);
     registerCompletion(context);
     registerUnimported(context);
+    registerParameterHints(context);
     registerNavigation(context, index, checkNow);
     registerDebugSetup(context);
 }

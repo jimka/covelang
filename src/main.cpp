@@ -1417,10 +1417,10 @@ struct QueryBuild {
 
     std::ostringstream index;
     opts.index = &index;
-    int before = cove::error_count();
+    int before = cove::shown_error_count();
     run_program(opts, project, start_dir);
     std::string held = cove::take_held_diagnostics();
-    std::string results = std::to_string(cove::error_count() - before) + ' ' + std::to_string(held.size()) + '\n' +
+    std::string results = std::to_string(cove::shown_error_count() - before) + ' ' + std::to_string(held.size()) + '\n' +
                           held + index.str();
 
     if (!cove::write_file(build.results, results)) {

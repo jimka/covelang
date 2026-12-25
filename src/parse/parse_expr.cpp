@@ -326,6 +326,8 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
                 parse_macro_arguments(call, *macro, *pieces);
             }
 
+            _open_calls++;
+
             while (!pieces && !at(")")) {
                 // Positional arguments come first; `.name = value` names its parameter (spec 7.16).
                 if (!call->arg_names.empty() && !at(".")) {
@@ -347,7 +349,16 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
                 call->commas.push_back(advance().loc);
             }
 
-            call->close = expect(")", "to close the argument list").loc;
+            _open_calls--;
+            call->close = peek().loc;
+
+            // A list still being typed ends at the `;`, so that its call and its body keep their nodes.
+            if (at(";")) {
+                report_unfinished("')' to close the argument list");
+            } else {
+                expect(")", "to close the argument list");
+            }
+
             expr = call;
         } else if (at(".") || at("->") || at("?.")) {
             // `?.` is a `.` member marked null_safe (spec 4.4).
@@ -651,6 +662,14 @@ Expr *Parser::parse_primary() {
         }
 
         return name;
+    }
+
+    // An operand of a call's argument not typed yet: empty tokens, of unknown type, and parsing goes on. Only there
+    // does a caller consume the token or stop at it.
+    if (_open_calls > 0 && (at(")") || at(",") || at("]") || at(";"))) {
+        report_unfinished("an expression");
+
+        return _ast.make<Expr>(ExprKind::MacroTokens, tok.loc);
     }
 
     fail_here("expected an expression, found " +

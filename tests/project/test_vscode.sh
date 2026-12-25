@@ -60,6 +60,8 @@ let saved = null; // the save handler check.js registers
 let changes = null; // the change handler check.js registers
 let checked = null; // a promise of the end of the last check started
 let completer = null; // the completion provider completion.js registers
+let hinter = null; // the signature help provider hints.js registers
+let hinterMeta = null; // the characters it is asked at
 let hoverer = null; // the hover provider index.js registers
 let definer = null; // the definition provider index.js registers
 let referencer = null; // the reference provider index.js registers
@@ -151,10 +153,15 @@ const vscode = {
     },
     CallHierarchyIncomingCall: class { constructor(from, fromRanges) { Object.assign(this, { from, fromRanges }); } },
     CallHierarchyOutgoingCall: class { constructor(to, fromRanges) { Object.assign(this, { to, fromRanges }); } },
+    SignatureHelpTriggerKind: { Invoke: 1, TriggerCharacter: 2, ContentChange: 3 },
+    SignatureHelp: class {},
+    SignatureInformation: class { constructor(label) { this.label = label; } },
+    ParameterInformation: class { constructor(label, documentation) { Object.assign(this, { label, documentation }); } },
     CompletionItemKind: new Proxy({}, { get: (_, kind) => kind }),
     SymbolKind: new Proxy({}, { get: (_, kind) => kind }),
     languages: {
         registerCompletionItemProvider: (selector, provider) => { completer = provider; },
+        registerSignatureHelpProvider: (selector, provider, meta) => { [hinter, hinterMeta] = [provider, meta]; },
         createDiagnosticCollection: () => ({ set: (uri, list) => shown.set(uri.fsPath, list),
             delete: uri => shown.delete(uri.fsPath), dispose() {} }),
         registerDefinitionProvider: (selector, provider) => { definer = provider; },
@@ -1167,7 +1174,11 @@ for (const after of ['>', ')', ' x', ', V>']) {
 assert.strictEqual(inserted(itemsAt('        total += 1;', '        in', 'tx').get('int')), 'int ');
 assert.deepStrictEqual(['T', 'Count'].map(label => inserted(itemsAt('    return c;', '    ').get(label))), ['T ', 'Count ']);
 assert.strictEqual(inLoop.get('kit').command.command, 'editor.action.triggerSuggest');
-assert.ok(!inLoop.get('sum').command && !inLoop.get('sum').commitCharacters);
+// A function that takes arguments opens the parameter hints, as VS Code does not see an inserted `(` as typed; one that
+// takes none does not, nor a generic one, whose type parameters' stops come first.
+assert.deepStrictEqual(['sum', 'main', 'pick'].map(label => inLoop.get(label).command?.command),
+    ['editor.action.triggerParameterHints', undefined, undefined]);
+assert.ok(!inLoop.get('sum').commitCharacters);
 // After `.`, from a check of the text with the member being typed, as completion waits for: a method with its
 // brackets, a field bare.
 const madeLines = [...inScope.get(scopeFile).lines];
@@ -4768,6 +4779,228 @@ static void helper(const int N, char (*buf)[4]) {
     require(`${process.env.EXT}/index.js`).indexes.clear();
     open(other, free);
     assert.match(await run(free, { line: 5, character: 21 }), /^In the changed text, source\/main\.cove:1: .*nowhere/);
+    vscode.workspace.textDocuments = [];
+}).then(async () => {
+    // Parameter hints (hints.js): `|` marks the cursor in a statement, then the signature, the part highlighted and that
+    // parameter's documentation, from a real index; null for no popup. Each statement is a function's body, so that one
+    // check reads them all. In VS Code itself, by hand: type `memcpy(buf, src, 4);` key by key, where the highlight
+    // moves with each `,` and the popup closes after `)`; the arrow keys move the highlight back at once; a function
+    // chosen in completion opens the popup; and `f(1, 2, ` highlights nothing.
+    const { registerParameterHints } = require(`${process.env.EXT}/hints.js`);
+    const { registerIndex } = require(`${process.env.EXT}/index.js`);
+    const { registerCompletion } = require(`${process.env.EXT}/completion.js`);
+    const dir = `${process.cwd()}/hints`;
+    const file = `${dir}/source/main.cove`;
+    fs.mkdirSync(`${dir}/source`, { recursive: true });
+    fs.writeFileSync(`${dir}/cove.project`, '[project]\nname = "hints"\n');
+    fs.writeFileSync(`${dir}/source/own.h`, 'int own(int alpha, char *beta);\n#define MAC(a, b) ((a) + (b))\n');
+    const head = `import std::string { String };
+import std::io;
+import std::libc::string as cstr;
+import std::libc::io as cio;
+import c "assert.h";
+import c "own.h";
+
+/**
+ * Scales.
+ *
+ * Parameters:
+ * - \`a\`: how much
+ *   to scale by
+ * - \`b\`: what to add
+ */
+int f(int a, int b = 2) { return a * b; }
+
+trait Tr {
+    /**
+     * Measures.
+     *
+     * Parameters:
+     * - \`a\`: the start
+     * - \`b\`: the end
+     */
+    int m(int a, int b);
+}
+
+struct P { int x; }
+
+impl P {
+    /**
+     * A point.
+     *
+     * Parameters:
+     * - \`x\`: the column
+     * - \`y\`: the row
+     */
+    static P make(int x, int y = 0) { return (P){ .x = x + y }; }
+}
+
+impl Tr for P {
+    int m(int from, int to) { return from + to; }
+}
+
+/**
+ * The same.
+ *
+ * Parameters:
+ * - \`v\`: the value
+ * - \`n\`: how often
+ */
+T id<T>(T v, int n) { return v; }
+
+/**
+ * Many.
+ *
+ * Parameters:
+ * - \`a\`: the first
+ * - \`...args\`: the others
+ */
+int wide(int a, ...args) { return a; }
+
+int between(int lo, // low
+            int hi) { return lo + hi; }
+int link(const char *s = "http://x  y", int n = 0) { return n; }
+`;
+    const f = 'int f(int a, int b = 2)';
+    const a = '`a`: how much\nto scale by';
+    const b = '`b`: what to add';
+    const m = 'int m(int from, int to)';
+    const from = part => `From \`Tr::m\`:\n\n${part}`;
+    const memcpy = 'void * memcpy(void *, const void *, unsigned long)';
+    const rows = [
+        ['f(|)', f, 'int a', a], ['f(1,|)', f, 'int b = 2', b], ['f(1, |)', f, 'int b = 2', b],
+        ['f(.b = |)', f, 'int b = 2', b], ['f(1|, 2)', f, 'int a', a], ['f(1, .|)', f, '', ''],
+        ['f(1, 2, |)', f, '', ''], ['f(.a = 1, |)', f, '', ''],
+        ['if (f(1, |)) {}', f, 'int b = 2', b], ['for (int i = f(|); i < 1; i++) {}', f, 'int a', a],
+        ['return f(1, |)', f, 'int b = 2', b], ['int got = f(|)', f, 'int a', a],
+        ['P::make(|)', 'static P make(int x, int y = 0)', 'int x', '`x`: the column'],
+        ['P::make(1, |)', 'static P make(int x, int y = 0)', 'int y = 0', '`y`: the row'],
+        ['P::make(1, .y = |)', 'static P make(int x, int y = 0)', 'int y = 0', '`y`: the row'],
+        ['p.m(|)', m, 'int from', from('`a`: the start')], ['p.m(1, |)', m, 'int to', from('`b`: the end')],
+        ['p.m(1, .b = |)', m, 'int to', from('`b`: the end')],
+        ['Tr::m(|)', null], ['Tr::m(&p, |)', m, 'int from', from('`a`: the start')], ['Tr::m(|&p, 1)', m, '', ''],
+        ['Tr::m(&p, .b = |)', m, 'int to', from('`b`: the end')],
+        ['t.m(|)', 'int m(int a, int b)', 'int a', '`a`: the start'],
+        ['t.m(1, |)', 'int m(int a, int b)', 'int b', '`b`: the end'],
+        ['id(|)', 'T id<T>(T v, int n)', 'T v', '`v`: the value'],
+        ['id(1, |)', 'T id<T>(T v, int n)', 'int n', '`n`: how often'],
+        ['id<int>(1, |)', 'T id<T>(T v, int n)', 'int n', '`n`: how often'],
+        ['wide(|)', 'int wide(int a, ...args)', 'int a', '`a`: the first'],
+        ['wide(1, 2, 3|)', 'int wide(int a, ...args)', '...args', '`...args`: the others'],
+        ['wide(1, 2, 3, |)', 'int wide(int a, ...args)', '...args', '`...args`: the others'],
+        ['memcpy(|)', memcpy, 'void *', /^`s1`: /], ['memcpy(buf, |)', memcpy, 'const void *', /^`s2`: /],
+        ['memcpy(buf, .n = |)', memcpy, '', ''], ['memcpy(b|uf, buf, 1)', memcpy, 'void *', /^`s1`: /],
+        ['own(|)', 'int own(int, char *)', 'int', ''], ['own(1, |)', 'int own(int, char *)', 'char *', ''],
+        ['cio::printf(|)', 'int printf(const char *, ...)', 'const char *', ''],
+        ['cio::printf("", 1, |)', 'int printf(const char *, ...)', '...', ''],
+        ['fp(|)', 'int fp(int, float)', 'int', ''], ['(*fp)(1, |)', 'int fp(int, float)', 'float', ''],
+        ['MAC(|)', null], ['MAC(1, |)', null], ['nosuch(|)', null], ['nosuch(1, |)', null],
+        ['|f(1, 2)', null], ['f|(1, 2)', null], ['f(1, 2)|', null], ['f(1, 2|)', f, 'int b = 2', b],
+        ['assert(f(1, |))', f, 'int b = 2', b], ['f(f(1), |)', f, 'int b = 2', b], ['f(f(|))', f, 'int a', a],
+        ['f(\n    1,\n    |2)', f, 'int b = 2', b],
+        ['f(1 + |)', f, 'int a', a], ['f(1, buf[|])', f, 'int b = 2', b], ['f(1,|', f, 'int b = 2', b],
+        ['f(|', f, 'int a', a], ['f(a ? 1|)', null],
+        // UTF-16 places.
+        ['const char *s = "é😀"; f(1, |)', f, 'int b = 2', b],
+        ['between(1, |)', 'int between(int lo, int hi)', 'int hi', ''],
+        ['link(|)', 'int link(const char *s = "http://x  y", int n = 0)', 'const char *s = "http://x  y"', ''],
+    ];
+    const cursors = [];
+    let text = head;
+
+    for (const [n, [statement]] of rows.entries()) {
+        const before = `${text}void row_${n}<T: Tr>(P p, T t, char *buf, int (*fp)(int, float)) {\n    ${
+            statement.split('|')[0]}`;
+        cursors.push({ line: before.split('\n').length - 1, character: before.split('\n').at(-1).length });
+        text = `${before}${statement.split('|')[1]}${statement.includes('{}') ? '' : ';'}\n}\n`;
+    }
+
+    text += 'int main() { return 0; }\n';
+    fs.writeFileSync(file, 'int main() { return 0; }\n');
+    const store = registerIndex({ subscriptions: [] });
+    const { checkNow, settle } = registerCheckOnSave({ subscriptions: [] }, store);
+    store.useSettle(settle);
+    registerParameterHints({ subscriptions: [] });
+    registerCompletion({ subscriptions: [] });
+    assert.deepStrictEqual(hinterMeta, { triggerCharacters: ['(', ','], retriggerCharacters: [')'] });
+    const { TriggerCharacter, ContentChange } = vscode.SignatureHelpTriggerKind;
+    // The document with `now` as its text, unsaved, after an edit.
+    const type = now => {
+        const lines = now.split('\n');
+        const document = { languageId: 'cove', isDirty: true, uri: { scheme: 'file', fsPath: file }, getText: () => now,
+            lineAt: line => ({ text: lines[line] }) };
+        vscode.workspace.textDocuments = [document];
+        changes({ document, contentChanges: [{}] });
+        return document;
+    };
+    const ask = (document, at, triggerKind, token = {}) => hinter.provideSignatureHelp(document, at, token, { triggerKind });
+    // What a popup shows: its signature, the highlighted part and the documentation, of the active parameter alone.
+    const popup = help => {
+        if (!help) {
+            return null;
+        }
+
+        const [{ label, parameters }] = help.signatures;
+        const active = parameters[help.activeParameter];
+        assert.ok(parameters.every(p => p === active || !p.documentation), label);
+        return [label, active ? label.slice(...active.label) : '', active?.documentation?.value ?? ''];
+    };
+    const document = type(text);
+
+    for (const [n, [statement, label, highlighted, doc]] of rows.entries()) {
+        const shown = popup(await ask(document, cursors[n], TriggerCharacter));
+
+        if (doc instanceof RegExp) {
+            assert.match(shown?.[2] ?? '', doc, statement);
+        }
+
+        assert.deepStrictEqual(shown?.slice(0, doc instanceof RegExp ? 2 : 3) ?? null,
+            label && [label, highlighted, ...(doc instanceof RegExp ? [] : [doc])], statement);
+    }
+
+    // A std method's parameter has the text its doc comment gives.
+    const std = `${head}int main() {\n    String s = {};\n    s.append("(");\n`;
+    const stdAt = { line: std.split('\n').length - 2, character: '    s.append("('.length };
+    const [stdLabel, , stdDoc] = popup(await ask(type(`${std}    return 0;\n}\n`), stdAt, TriggerCharacter));
+    assert.match(stdLabel, /\bappend\(Str /);
+    assert.match(stdDoc, /^`\w+`: /);
+
+    // How many checks a request costs: one for a typed `(` or `,`, in place of the one due after the change, one for
+    // several quick keys, and none at another argument of a text already checked.
+    const body = statement => `${head}int main() {\n    ${statement}\n    return 0;\n}\n`;
+    const line = head.split('\n').length;
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    let count = spawned.length;
+    const called = type(body('f();'));
+    assert.deepStrictEqual(popup(await ask(called, { line, character: 6 }, TriggerCharacter)), [f, 'int a', a]);
+    await pause(CHECK_DELAY_MS + 100); // past the pause after which the check due would have run
+    assert.strictEqual(spawned.length, count + 1);
+
+    const answers = [];
+
+    for (const typed of ['f(1);', 'f(12);', 'f(123);']) {
+        answers.push(ask(type(body(typed)), { line, character: 7 }, ContentChange, { isCancellationRequested: typed !== 'f(123);' }));
+        await pause(100); // quicker than the pause after which a check runs
+    }
+
+    assert.strictEqual(spawned.length, count + 1); // the check waits for the pause
+    assert.deepStrictEqual((await Promise.all(answers)).map(popup), [null, null, [f, 'int a', a]]);
+    assert.strictEqual(spawned.length, count + 2);
+
+    const two = type(body('f(1, 2);'));
+    await ask(two, { line, character: 10 }, TriggerCharacter);
+    count = spawned.length;
+    assert.deepStrictEqual(popup(await ask(two, { line, character: 7 }, ContentChange)), [f, 'int a', a]);
+    assert.strictEqual(spawned.length, count);
+
+    // While a body does not parse, the index is an earlier text's, and no popup opens.
+    assert.strictEqual(await ask(type(body('f(1, 2); int x = 1 y;')), { line, character: 7 }, TriggerCharacter), null);
+
+    // After `.` at an argument's start, completion's items show the parameters' texts.
+    const items = await completer.provideCompletionItems(type(body('f(1, .);')), { line, character: 10 });
+    assert.deepStrictEqual(items.map(i => [i.label, i.detail, completer.resolveCompletionItem(i).documentation?.value]),
+        [['b', 'int', b]]);
+    store.useSettle(null);
     vscode.workspace.textDocuments = [];
 }).catch(error => {
     console.error(error);

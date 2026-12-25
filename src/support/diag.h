@@ -56,6 +56,13 @@ struct Postponement {
  */
 Postponement postpone_diagnostics(const Postponement &postponement);
 
+/**
+ * Count later errors from `from` to `to` without printing them, nor warnings there: an error printed already says that
+ * this text is not finished, and what a check finds wrong with it may be only what is missing. Nothing while
+ * diagnostics are postponed, as that error is not printed then: the parser tries a reading it may drop.
+ */
+void mark_unfinished(const Loc &from, const Loc &to);
+
 /** Forget which errors were reported, so that a later check in this process counts its own (cove query). */
 void forget_reported_errors();
 
@@ -124,5 +131,8 @@ const std::string &stopping_error();
 
 /** Number of errors reported so far. */
 int error_count();
+
+/** Number of errors reported so far that were printed or held back while quiet: without those in unfinished text. */
+int shown_error_count();
 
 } // namespace cove

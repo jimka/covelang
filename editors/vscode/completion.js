@@ -294,7 +294,7 @@ function exportNames(found, file, entries, qualifier) {
     const listed = entries.split(',').slice(0, -1).map(entry => entry.trim());
     // Each inserted bare, but a module name, which goes on with `::`.
     const bare = names => itemsFrom(index, names, '', file).map((i, n) => ([...names.values()][n].kind === 'namespace'
-        ? i : Object.assign(i, { insertText: i.label })));
+        ? i : Object.assign(i, { insertText: i.label, command: undefined })));
 
     if (qualifier) {
         return bare(moduleNames(found, file, qualifier));
@@ -461,7 +461,8 @@ async function listItems(index, document, position, list) {
     const star = list.star ? [{ name: '*', kind: 'keyword', file: '', rank: 0 }] : [];
     const names = new Map([...offered, ...star].map(e => [e.name, e]));
 
-    return itemsFrom(source, names, '', document.uri.fsPath).map(i => Object.assign(i, { insertText: i.label }));
+    return itemsFrom(source, names, '', document.uri.fsPath)
+        .map(i => Object.assign(i, { insertText: i.label, command: undefined }));
 }
 
 /**
@@ -736,6 +737,9 @@ function item(member, linesOf, span, doc, space, text) {
         const inside = args ? `$${params.length + 1}` : '';
         result.insertText = generic ? new vscode.SnippetString(`${name}<${stops}>(${inside})`) :
             args ? new vscode.SnippetString(`${name}($0)`) : `${member.name}()`;
+        // VS Code opens parameter hints at a typed `(`, not at an inserted one.
+        result.command = args && !generic
+            ? { command: 'editor.action.triggerParameterHints', title: 'Parameter hints' } : undefined;
     } else if (TYPE_KINDS.has(member.kind)) {
         result.insertText = generic ? new vscode.SnippetString(`${name}<${stops}>${space}$0`) : member.name + space;
     } else if (member.spaced) {
@@ -757,4 +761,4 @@ function resolve(item) {
 }
 
 module.exports = { registerCompletion, membersAt, moduleNames, scopeNames, listAt, scopeWord, spaceAt,
-    itemsFrom, resolve };
+    itemsFrom, resolve, before };
