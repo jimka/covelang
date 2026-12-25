@@ -100,7 +100,7 @@ struct CName {
 
     /**
      * A macro of a file: its definition as `#define` takes it, `SIZE 16`, `PLUS(x) ((x)+BASE)`, which the backend's
-     * guards write again (spec 8.5); empty for a predefined one.
+     * guards write again (spec 8.5); empty for a predefined one. A function: its prototype, as prototype_of writes it.
      */
     std::string definition{};
 

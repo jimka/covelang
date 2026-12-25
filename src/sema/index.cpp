@@ -2729,7 +2729,8 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
     }
 
     // Each documented C name, tag or member (spec 2.8), at each place a parse of a C file of the program declares it,
-    // with its key (c_doc_key), which tells apart what one place declares, and its doc comment's place.
+    // with its key (c_doc_key), which tells apart what one place declares, its doc comment's place and, for a function,
+    // its prototype.
     std::set<std::string> c_docs;
 
     for (const auto &[key, documented] : program.documented_c) {
@@ -2737,7 +2738,7 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
         const TextRange &doc = documented.statement->doc;
         std::string text = documented.module->file->path + '\t' + std::to_string(doc.line) + '\t' +
                            std::to_string(doc.col) + '\t' + std::to_string(doc.end_line) + '\t' +
-                           std::to_string(doc.end_col) + '\n';
+                           std::to_string(doc.end_col) + '\t';
 
         for (const Context &context : program.c_contexts | std::views::values) {
             for (size_t i = 0; i < context.entries(); i++) {
@@ -2745,7 +2746,9 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
                 std::optional<CPlace> place = documented_place(entry);
 
                 if (place && !place->file.empty()) {
-                    c_docs.insert("cdoc\t" + target_of(*place) + '\t' + c_doc_key(entry) + '\t' + text);
+                    bool function = entry.c_name != nullptr && entry.c_name->kind == CKind::Function;
+                    c_docs.insert("cdoc\t" + target_of(*place) + '\t' + c_doc_key(entry) + '\t' + text +
+                                  (function ? entry.c_name->definition : "") + '\n');
                 }
             }
         }

@@ -9,7 +9,7 @@
 const vscode = require('vscode');
 const { readLines } = require('./check');
 const { before } = require('./completion');
-const { cdocOf, commentLines, docItems, docTextOf, entryOf, isExact, placeKey, ready, spanOf } = require('./index');
+const { cdocOf, docTextOf, documentedSignature, entryOf, isExact, placeKey, ready, spanOf } = require('./index');
 
 /**
  * Register the parameter hints, which a typed `(` or `,` opens and VS Code asks for again at each key while they show:
@@ -102,16 +102,16 @@ function declaredSignature(index, target, linesOf, file) {
 }
 
 /**
- * The signature the `call` line of `call` gives for a callee no Cove function declares, `record` its use in `entry`. A
- * parameter of a C function that a doc statement documents gets the item at its position there, as a header's names
- * differ from the C standard's; none unless there are as many items as parameters.
+ * The signature for a callee no Cove function declares, `record` its use in `entry`: a documented C function's
+ * declaration with its doc comment's names, each parameter's text its item there (documentedSignature), else the one
+ * the `call` line of `call` gives, by types, with no text.
  */
 function typedSignature(index, { signature, ranges }, entry, record, linesOf) {
     const name = entry.lines[record.line].slice(record.start, record.end);
-    const doc = record.target && cdocOf(index, record.target, { ...record, name });
-    const items = doc ? docItems(commentLines(linesOf(doc.file), doc), 'Parameters:') : [];
+    const documented = record.target && documentedSignature(cdocOf(index, record.target, { ...record, name }), linesOf);
 
-    return { label: signature, ranges, text: n => (items.length === ranges.length ? items[n].item : '') };
+    return documented ? { ...documented, text: n => documented.items[n].item }
+        : { label: signature, ranges, text: () => '' };
 }
 
 module.exports = { registerParameterHints };

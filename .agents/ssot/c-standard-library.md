@@ -25,7 +25,7 @@ Plan choices of `plans/implemented/libc-hover-docs.md`, not the user's and open 
 - The `E…` codes are grouped in families by subject (C23's three, files and paths, processes, locks, messages, sockets, and Linux's own), each code with a line of its own.
 - Target facts: a value that differs by target is never written as a number or tied to the targets std is tested on; the text calls it the target's or names the macro that gives it, and the definition hover shows above the text gives the value. A text that holds only for glibc or Linux says so.
 - Every sentence is written anew from the C23 clause or POSIX page; a scratch check finds no run of six words shared with the header's comment.
-- `Parameters:` items use C23's parameter names, or POSIX's where C23 has none.
+- `Parameters:` items use C23's parameter names, or POSIX's where C23 has none, but for names the standard numbers though their jobs differ, as `memcpy`'s `s1` and `s2`: each is named for its job, `dest` and `src` ([Doc comments for C names](c-name-docs.md)).
 
 Plan choices of `plans/implemented/posix-hover-docs.md`, not the user's and open to change:
 
@@ -33,7 +33,7 @@ Plan choices of `plans/implemented/posix-hover-docs.md`, not the user's and open
 - An entry whose names Cove's default flags declare on all three architectures is plain, so `std::posix` needs those flags, as std does; any other takes `optional` and one sentence, last before `See:`, naming the flags (`-D_XOPEN_SOURCE=700`, `-D_LARGEFILE64_SOURCE` or `-D_GNU_SOURCE`) or the architectures that declare it in glibc 2.39, and that Cove cannot tell what another C library declares.
 - Families share one entry where one sentence covers each name or they are the values of one argument, a paragraph per name; a family never mixes POSIX's names with extras, nor classes; the `*64` functions share one entry per module.
 - `gen_api.py --doc-format --cflag -D_GNU_SOURCE` checks the optional entries' layouts as `make test`'s `api/posix-gnu`; each architecture's own names are checked by its default build in CI. `test_vscode.sh` checks the coverage under both flag sets, through a module of the source root per header, and the `Returns:` labels under `-D_GNU_SOURCE`.
-- A `Cost:` says "One system call." only where strace on glibc 2.39 showed one; `Parameters:` items use POSIX's synopsis names, or the Linux man page's for an extra.
+- A `Cost:` says "One system call." only where strace on glibc 2.39 showed one; `Parameters:` items use POSIX's synopsis names, or the Linux man page's for an extra, but for numbered names of different jobs, as `link`'s `path1` and `path2`, now `old` and `new` ([Doc comments for C names](c-name-docs.md)).
 
 Plan choices of `plans/implemented/posix-raw-hover-docs.md`, not the user's and open to change (each pending user review):
 

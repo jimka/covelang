@@ -25,15 +25,15 @@ import c "string.h";
 export c "string.h";
 
 /**
- * Copies `n` bytes from `s2` to `s1`. The two ranges must not overlap; `memmove` copies between ranges that may.
+ * Copies `n` bytes from `src` to `dest`. The two ranges must not overlap; `memmove` copies between ranges that may.
  *
  * Parameters:
- * - `s1`: where the bytes go, with room for `n` of them.
- * - `s2`: where the bytes come from.
+ * - `dest`: where the bytes go, with room for `n` of them.
+ * - `src`: where the bytes come from.
  * - `n`: how many bytes to copy.
  *
  * Returns:
- * - `void *`: `s1`.
+ * - `void *`: `dest`.
  *
  * Cost:
  * O(n) in the bytes copied.
@@ -54,17 +54,17 @@ export c "string.h";
 [[doc(memcpy)]];
 
 /**
- * Copies bytes from `s2` to `s1` up to and including the first byte equal to `c`, or `n` bytes when none is. The two
+ * Copies bytes from `src` to `dest` up to and including the first byte equal to `c`, or `n` bytes when none is. The two
  * ranges must not overlap.
  *
  * Parameters:
- * - `s1`: where the bytes go, with room for `n` of them.
- * - `s2`: where the bytes come from.
+ * - `dest`: where the bytes go, with room for `n` of them.
+ * - `src`: where the bytes come from.
  * - `c`: the byte to stop after, converted to `unsigned char`.
  * - `n`: the most bytes to copy.
  *
  * Returns:
- * - `void *`: the byte in `s1` after the copy of `c`, or null when `c` was not among the `n` bytes.
+ * - `void *`: the byte in `dest` after the copy of `c`, or null when `c` was not among the `n` bytes.
  *
  * Cost:
  * O(n) in the bytes copied.
@@ -87,15 +87,15 @@ export c "string.h";
 [[doc(memccpy)]];
 
 /**
- * Copies `n` bytes from `s2` to `s1`, as if through a temporary buffer, so the two ranges may overlap.
+ * Copies `n` bytes from `src` to `dest`, as if through a temporary buffer, so the two ranges may overlap.
  *
  * Parameters:
- * - `s1`: where the bytes go, with room for `n` of them.
- * - `s2`: where the bytes come from.
+ * - `dest`: where the bytes go, with room for `n` of them.
+ * - `src`: where the bytes come from.
  * - `n`: how many bytes to copy.
  *
  * Returns:
- * - `void *`: `s1`.
+ * - `void *`: `dest`.
  *
  * Cost:
  * O(n) in the bytes copied.
@@ -210,15 +210,15 @@ export c "string.h";
 [[doc(memset)]];
 
 /**
- * Copies the string at `s2`, its null byte included, to `s1`. The two must not overlap, and `s1` needs room for the
- * whole string; nothing checks that.
+ * Copies the string at `src`, its null byte included, to `dest`. The two must not overlap, and `dest` needs room for
+ * the whole string; nothing checks that.
  *
  * Parameters:
- * - `s1`: where the string goes.
- * - `s2`: the string.
+ * - `dest`: where the string goes.
+ * - `src`: the string.
  *
  * Returns:
- * - `char *`: `s1`.
+ * - `char *`: `dest`.
  *
  * Cost:
  * O(n) in the string's length.
@@ -245,16 +245,16 @@ export c "string.h";
 [[doc(strcpy)]];
 
 /**
- * Copies at most `n` bytes of the string at `s2` to `s1`, then fills the rest of the `n` bytes with null bytes. When
- * the string has `n` bytes or more, `s1` gets no null byte.
+ * Copies at most `n` bytes of the string at `src` to `dest`, then fills the rest of the `n` bytes with null bytes. When
+ * the string has `n` bytes or more, `dest` gets no null byte.
  *
  * Parameters:
- * - `s1`: where the bytes go, with room for `n` of them.
- * - `s2`: the string.
+ * - `dest`: where the bytes go, with room for `n` of them.
+ * - `src`: the string.
  * - `n`: how many bytes to write.
  *
  * Returns:
- * - `char *`: `s1`.
+ * - `char *`: `dest`.
  *
  * Cost:
  * O(n): it always writes `n` bytes.
@@ -339,18 +339,18 @@ export c "string.h";
 [[doc(strndup)]];
 
 /**
- * Appends the string at `s2`, its null byte included, to the string at `s1`. The two must not overlap, and `s1` needs
- * room for both; nothing checks that.
+ * Appends the string at `src`, its null byte included, to the string at `dest`. The two must not overlap, and `dest`
+ * needs room for both; nothing checks that.
  *
  * Parameters:
- * - `s1`: the string to append to.
- * - `s2`: the string to append.
+ * - `dest`: the string to append to.
+ * - `src`: the string to append.
  *
  * Returns:
- * - `char *`: `s1`.
+ * - `char *`: `dest`.
  *
  * Cost:
- * O(n) in the lengths of both strings, since it finds the end of `s1` first.
+ * O(n) in the lengths of both strings, since it finds the end of `dest` first.
  *
  * Example:
  * ```cove
@@ -373,19 +373,19 @@ export c "string.h";
 [[doc(strcat)]];
 
 /**
- * Appends at most `n` bytes of the string at `s2` to the string at `s1`, then a null byte. `s1` needs room for its
+ * Appends at most `n` bytes of the string at `src` to the string at `dest`, then a null byte. `dest` needs room for its
  * string, up to `n` more bytes and the null byte.
  *
  * Parameters:
- * - `s1`: the string to append to.
- * - `s2`: the string to append.
+ * - `dest`: the string to append to.
+ * - `src`: the string to append.
  * - `n`: the most bytes to append, the null byte not counted.
  *
  * Returns:
- * - `char *`: `s1`.
+ * - `char *`: `dest`.
  *
  * Cost:
- * O(n) in the length of `s1` and the bytes appended.
+ * O(n) in the length of `dest` and the bytes appended.
  *
  * Example:
  * ```cove
@@ -529,13 +529,13 @@ export c "string.h";
  * Transforms a string so that `strcmp` on two results orders them as `strcoll` orders the originals.
  *
  * Parameters:
- * - `s1`: where the result goes; may be null when `n` is 0.
- * - `s2`: the string.
- * - `n`: the room at `s1`, the null byte included.
+ * - `dest`: where the result goes; may be null when `n` is 0.
+ * - `src`: the string.
+ * - `n`: the room at `dest`, the null byte included.
  *
  * Returns:
- * - `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `s1` holds no defined
- *   text; call again with that much room and one more byte.
+ * - `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `dest` holds no
+ *   defined text; call again with that much room and one more byte.
  *
  * Cost:
  * C23 sets no bound; the C library and the locale's rules decide.
@@ -567,14 +567,14 @@ export c "string.h";
  * Transforms a string as `strxfrm` does, by the collation of the locale `locale` instead of the current one.
  *
  * Parameters:
- * - `s1`: where the result goes; may be null when `n` is 0.
- * - `s2`: the string.
- * - `n`: the room at `s1`, the null byte included.
+ * - `dest`: where the result goes; may be null when `n` is 0.
+ * - `src`: the string.
+ * - `n`: the room at `dest`, the null byte included.
  * - `locale`: the locale to transform by.
  *
  * Returns:
- * - `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `s1` holds no defined
- *   text; call again with that much room and one more byte.
+ * - `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `dest` holds no
+ *   defined text; call again with that much room and one more byte.
  *
  * Cost:
  * POSIX sets no bound; the C library and the locale's rules decide.
@@ -660,17 +660,17 @@ export c "string.h";
 [[doc(strrchr)]];
 
 /**
- * Measures the longest start of a string made of bytes that the string `s2` does not hold.
+ * Measures the longest start of a string made of bytes that the string `reject` does not hold.
  *
  * Parameters:
- * - `s1`: the string to measure.
- * - `s2`: the bytes that end the span.
+ * - `s`: the string to measure.
+ * - `reject`: the bytes that end the span.
  *
  * Returns:
  * - `size_t`: the span's length.
  *
  * Cost:
- * O(n) in the span's length; the C library decides what each byte costs against `s2`.
+ * O(n) in the span's length; the C library decides what each byte costs against `reject`.
  *
  * Example:
  * ```cove
@@ -690,17 +690,17 @@ export c "string.h";
 [[doc(strcspn)]];
 
 /**
- * Measures the longest start of a string made only of bytes that the string `s2` holds.
+ * Measures the longest start of a string made only of bytes that the string `accept` holds.
  *
  * Parameters:
- * - `s1`: the string to measure.
- * - `s2`: the bytes the span may hold.
+ * - `s`: the string to measure.
+ * - `accept`: the bytes the span may hold.
  *
  * Returns:
  * - `size_t`: the span's length.
  *
  * Cost:
- * O(n) in the span's length; the C library decides what each byte costs against `s2`.
+ * O(n) in the span's length; the C library decides what each byte costs against `accept`.
  *
  * Example:
  * ```cove
@@ -721,17 +721,17 @@ export c "string.h";
 [[doc(strspn)]];
 
 /**
- * Finds the first byte of a string that the string `s2` holds.
+ * Finds the first byte of a string that the string `accept` holds.
  *
  * Parameters:
- * - `s1`: the string to search.
- * - `s2`: the bytes to look for.
+ * - `s`: the string to search.
+ * - `accept`: the bytes to look for.
  *
  * Returns:
  * - `char *`: the byte found, or null.
  *
  * Cost:
- * O(n) in the bytes searched; the C library decides what each byte costs against `s2`.
+ * O(n) in the bytes searched; the C library decides what each byte costs against `accept`.
  *
  * Example:
  * ```cove
@@ -749,14 +749,15 @@ export c "string.h";
 [[doc(strpbrk)]];
 
 /**
- * Finds the first place where the string `s2` occurs in the string `s1`. An empty `s2` is found at the start.
+ * Finds the first place where the string `needle` occurs in the string `haystack`. An empty `needle` is found at the
+ * start.
  *
  * Parameters:
- * - `s1`: the string to search.
- * - `s2`: the string to find.
+ * - `haystack`: the string to search.
+ * - `needle`: the string to find.
  *
  * Returns:
- * - `char *`: the start of the match in `s1`, or null.
+ * - `char *`: the start of the match in `haystack`, or null.
  *
  * Cost:
  * C23 sets no bound; the C library decides.
@@ -777,14 +778,14 @@ export c "string.h";
 [[doc(strstr)]];
 
 /**
- * Splits a string into tokens separated by bytes of `s2`, one token per call. The first call passes the string, and
+ * Splits a string into tokens separated by bytes of `delim`, one token per call. The first call passes the string, and
  * later calls pass null to go on. It writes a null byte over the separator after each token. It keeps its place in
  * static state, so two splits cannot interleave and it is not safe across threads; `strtok_r` keeps it in the caller's
  * pointer.
  *
  * Parameters:
- * - `s1`: the string, for the first call; null to go on. The string is changed.
- * - `s2`: the separator bytes; may differ from call to call.
+ * - `s`: the string, for the first call; null to go on. The string is changed.
+ * - `delim`: the separator bytes; may differ from call to call.
  *
  * Returns:
  * - `char *`: the next token, or null when no token is left.
@@ -818,8 +819,8 @@ export c "string.h";
  * splits can interleave and threads can split at once.
  *
  * Parameters:
- * - `s1`: the string, for the first call; null to go on. The string is changed.
- * - `s2`: the separator bytes; may differ from call to call.
+ * - `s`: the string, for the first call; null to go on. The string is changed.
+ * - `delim`: the separator bytes; may differ from call to call.
  * - `saveptr`: where it keeps its place between calls.
  *
  * Returns:
@@ -1078,11 +1079,11 @@ export c "string.h";
  * Copies a string, its null byte included, as `strcpy` does, and returns the end of the copy: its null byte.
  *
  * Parameters:
- * - `s1`: where the string goes, with room for it.
- * - `s2`: the string; must not overlap `s1`.
+ * - `dest`: where the string goes, with room for it.
+ * - `src`: the string; must not overlap `dest`.
  *
  * Returns:
- * - `char *`: the null byte written in `s1`.
+ * - `char *`: the null byte written in `dest`.
  *
  * Cost:
  * O(n) in the string's length.
@@ -1109,12 +1110,12 @@ export c "string.h";
  * returns the end of the copied text.
  *
  * Parameters:
- * - `s1`: where the bytes go, with room for `n` of them.
- * - `s2`: the string; must not overlap `s1`.
+ * - `dest`: where the bytes go, with room for `n` of them.
+ * - `src`: the string; must not overlap `dest`.
  * - `n`: how many bytes to write.
  *
  * Returns:
- * - `char *`: the first null byte written, or `s1 + n` when none was.
+ * - `char *`: the first null byte written, or `dest + n` when none was.
  *
  * Cost:
  * O(n): it always writes `n` bytes.

@@ -69,7 +69,7 @@ The popup opens when you type `(` or `,`, when you choose a function in completi
 |---|---|---|
 | a function or method that Cove declares, std's too | as declared | the parameter's, as hover shows it |
 | a generic function, or a method of a type parameter's bound | as declared, with its type parameters | the same |
-| a C function that std documents | from its type, as `void * memcpy(void *, const void *, unsigned long)` | the parameter's, found by its position, as C headers use names of their own |
-| any other C function, or a function pointer | from its type | none |
+| a C function that std documents | its declaration, with the names of its doc comment, as `void *memcpy(void *restrict dest, const void *restrict src, size_t n)` | the parameter's, found by its position, as C headers use names of their own |
+| any other C function, or a function pointer | from its type, as `int own(int, char *)` | none |
 
 The popup waits for a check of the text as it is. After `(` and `,` that check starts at once, and after another key once you pause. VS Code's setting `editor.parameterHints.enabled` turns the popup off; "Trigger Parameter Hints" still opens it.

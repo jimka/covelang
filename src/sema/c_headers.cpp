@@ -191,6 +191,56 @@ CPlace type_place_of(CXType type) {
     return clang_isDeclaration(clang_getCursorKind(declaration)) != 0 ? place_of(declaration) : CPlace{};
 }
 
+/** Where a declaration with a type as clang spells it has its name: in `int (*)(void)` before the first `)`. */
+size_t name_place(const std::string &type) {
+    size_t inner = type.find("(*");  // a pointer to a function or an array, whose name goes inside the parentheses
+    size_t size = type.find('[');    // an array's, which may hold a `(*` of its own
+    size_t at = inner < size ? type.find_first_of(")[", inner) : size;
+
+    return std::min(at, type.size());
+}
+
+/** The C declaration of `name` with its name at `at` of `type`: `int (*)(void)` and `f` give `int (*f)(void)`. */
+std::string declare(const std::string &type, size_t at, const std::string &name) {
+    return type.substr(0, at) + (type[at - 1] == '*' ? "" : " ") + name + type.substr(at);
+}
+
+/**
+ * The prototype of the function `cursor` declares as `name`, from its types, for cove check --index's `cdoc` lines:
+ * each parameter in braces, with `@` where its name goes, as `int f({int @}, {...})`; empty where a type may name a
+ * parameter, with `typeof` or a parameter's name in an array's size, as `int a[n]`, or has `_Atomic`'s parentheses,
+ * which name_place would take for a declarator's.
+ */
+std::string prototype_of(CXCursor cursor, const std::string &name) {
+    CXType type = clang_getCursorType(cursor);
+    std::string result = take(clang_getTypeSpelling(clang_getResultType(type)));
+    std::string sizes;  // each parameter's type from its first `[` on
+    std::set<std::string, std::less<>> names;
+    std::string params;
+
+    for (unsigned i = 0; i < static_cast<unsigned>(clang_Cursor_getNumArguments(cursor)); ++i) {
+        CXCursor param = clang_Cursor_getArgument(cursor, i);
+        CXType declared = clang_getCursorType(param);  // keeps an array's size, which the function's own type drops
+        std::string spelling = take(clang_getTypeSpelling(declared));
+        std::string returned = take(clang_getTypeSpelling(clang_getResultType(declared)));
+        // `int f(int)`, of type `int (int)`, has its name where its result's declaration has it; a typedef's has not.
+        bool function = !returned.empty() && spelling.find('(') != std::string::npos;
+        names.insert(take(clang_getCursorSpelling(param)));
+        sizes += spelling.substr(std::min(spelling.find('['), spelling.size()));
+        params += (i == 0 ? "{" : ", {") + declare(spelling, name_place(function ? returned : spelling), "@") + "}";
+    }
+
+    params += clang_isFunctionTypeVariadic(type) == 0 ? "" : params.empty() ? "{...}" : ", {...}";
+
+    if ((result + params).find("typeof") != std::string::npos ||
+        (result + params).find("_Atomic(") != std::string::npos ||
+        std::ranges::any_of(c_identifiers(sizes), [&](std::string_view word) { return names.contains(word); })) {
+        return "";
+    }
+
+    return declare(result, name_place(result), name + '(' + (params.empty() ? "void" : params) + ')');
+}
+
 /** True for a flag that defines or undefines a macro, `-DBUF=64` or `-U NDEBUG`, which command_line_source reads. */
 bool is_macro_flag(const std::string &flag) {
     return flag.starts_with("-D") || flag.starts_with("-U");
@@ -1596,6 +1646,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         CKind value = function ? CKind::Function : kind == CXCursor_VarDecl ? CKind::Variable : CKind::Constant;
         c = &(out.values[name] = CName{convert(type), function && is_must_use(cursor), value});
         c->type_place = type_place_of(function ? clang_getResultType(type) : type);
+        c->definition = function ? prototype_of(cursor, name) : "";
         c->internal = kind != CXCursor_EnumConstantDecl && clang_getCursorLinkage(cursor) == CXLinkage_Internal;
 
         // C23 6.7.3.3: a constant has its enum's type when the enum has a fixed one or a value outside `int`, for

@@ -39,13 +39,13 @@ namespace fs = std::filesystem;
  * The fields of each kind of index line a query reads (docs/build/editor-index.md, The editor index): a record's
  * twelve, ending in its access and container; a `block`'s and an `implements`' seven; a `span`'s nine, ending in two
  * columns; an `impl`'s ten, ending in its type's declaration; an `alias`'s nine, ending in the impl as a typedef spells
- * it and whether it applies to the typedef's type; a `cdoc`'s ten; a `doc`'s and a `designates`' eight, the latter a
+ * it and whether it applies to the typedef's type; a `cdoc`'s eleven; a `doc`'s and a `designates`' eight, the latter a
  * macro's use, the function it designates there and its name; a `made`'s nine, a call no name spells; a `partial`'s,
  * a `callable`'s and a `cdecl`'s four; a `scope`'s, a `module`'s and a `spelling`'s three; a `header`'s two.
  */
 const std::map<std::string, size_t> FIELDS = {
     {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
-    {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 10}, {"cdecl", 4},   {"module", 3},
+    {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 11}, {"cdecl", 4},   {"module", 3},
     {"header", 2},  {"designates", 8}, {"alias", 9}, {"spelling", 3}, {"made", 9}};
 
 /**

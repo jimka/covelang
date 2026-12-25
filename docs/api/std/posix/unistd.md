@@ -538,17 +538,17 @@ See: POSIX `dup`.
 [[doc(dup2)]];
 ```
 
-Makes `fildes2` refer to the open file that `fildes` refers to. If `fildes2` is open, it is closed first, and no
+Makes `newfildes` refer to the open file that `fildes` refers to. If `newfildes` is open, it is closed first, and no
 other thread can take its number in between. The new descriptor does not have `FD_CLOEXEC` set.
 
 Parameters:
 
 - `fildes`: an open descriptor.
-- `fildes2`: the descriptor number to use, below the process's limit.
+- `newfildes`: the descriptor number to use, below the process's limit.
 
 Returns:
 
-- `int`: `fildes2`; -1 on failure, with `errno` set. When the two are equal and `fildes` is open, nothing changes.
+- `int`: `newfildes`; -1 on failure, with `errno` set. When the two are equal and `fildes` is open, nothing changes.
 
 Cost:  
 One system call.
@@ -590,18 +590,18 @@ See: POSIX `dup2`.
 [[doc(dup3), optional]];
 ```
 
-Makes `fildes2` a copy of `fildes`, as `dup2` does, and sets the flags in `flag` on the new descriptor in the same
+Makes `newfildes` a copy of `fildes`, as `dup2` does, and sets the flags in `flag` on the new descriptor in the same
 step. Where `dup2` does nothing for two equal descriptors, `dup3` fails with `EINVAL`.
 
 Parameters:
 
 - `fildes`: the open descriptor to copy.
-- `fildes2`: the number the copy takes. A descriptor open under that number is closed first.
+- `newfildes`: the number the copy takes. A descriptor open under that number is closed first.
 - `flag`: 0, or `O_CLOEXEC` from `fcntl.h`. Linux accepts no other flag.
 
 Returns:
 
-- `int`: `fildes2` on success; -1 on failure, with `errno` set.
+- `int`: `newfildes` on success; -1 on failure, with `errno` set.
 
 Cost:  
 One system call.
@@ -2450,8 +2450,8 @@ two paths must lie on the same file system.
 
 Parameters:
 
-- `path1`: an existing path of the file.
-- `path2`: the new name, which must not exist yet.
+- `old`: an existing path of the file.
+- `new`: the new name, which must not exist yet.
 
 Returns:
 
@@ -2499,11 +2499,11 @@ Makes a hard link, as `link` does, with each path read from a directory descript
 
 Parameters:
 
-- `fd1`: the directory that a relative `path1` starts from, or `AT_FDCWD` for the working directory.
-- `path1`: an existing path of the file.
-- `fd2`: the directory that a relative `path2` starts from, or `AT_FDCWD`.
-- `path2`: the new name, which must not exist yet.
-- `flag`: 0, or `AT_SYMLINK_FOLLOW` to link the file that a symbolic link `path1` points to. Without it, Linux links
+- `oldfd`: the directory that a relative `old` starts from, or `AT_FDCWD` for the working directory.
+- `old`: an existing path of the file.
+- `newfd`: the directory that a relative `new` starts from, or `AT_FDCWD`.
+- `new`: the new name, which must not exist yet.
+- `flag`: 0, or `AT_SYMLINK_FOLLOW` to link the file that a symbolic link `old` points to. Without it, Linux links
 the symbolic link itself.
 
 Returns:
@@ -3689,13 +3689,13 @@ See: POSIX `swab`.
 [[doc(symlink)]];
 ```
 
-Makes a symbolic link: a new name whose content is the text `path1`. The system reads that text when it resolves a
-path through the link. `path1` need not name anything that exists.
+Makes a symbolic link: a new name whose content is the text `target`. The system reads that text when it resolves a
+path through the link. `target` need not name anything that exists.
 
 Parameters:
 
-- `path1`: the text the link holds.
-- `path2`: the link's own path, which must not exist yet.
+- `target`: the text the link holds.
+- `path`: the link's own path, which must not exist yet.
 
 Returns:
 
@@ -3733,13 +3733,13 @@ See: POSIX `symlink`.
 [[doc(symlinkat)]];
 ```
 
-Makes a symbolic link, as `symlink` does, with a relative `path2` read from a directory descriptor.
+Makes a symbolic link, as `symlink` does, with a relative `path` read from a directory descriptor.
 
 Parameters:
 
-- `path1`: the text the link holds.
-- `fd`: the directory that a relative `path2` starts from, or `AT_FDCWD` for the working directory.
-- `path2`: the link's own path, which must not exist yet.
+- `target`: the text the link holds.
+- `fd`: the directory that a relative `path` starts from, or `AT_FDCWD` for the working directory.
+- `path`: the link's own path, which must not exist yet.
 
 Returns:
 
