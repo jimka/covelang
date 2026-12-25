@@ -162,6 +162,9 @@ impl Tally {
     /**
      * Counts one value of a type that implements `Classify`, as one byte of its class.
      *
+     * Type parameters:
+     * - `T`: the value's own type, whose `classify` gives the class to count.
+     *
      * Parameters:
      * - `value`: the value to count.
      *
@@ -390,7 +393,7 @@ return path.append(".txt");
 
 ### A function's doc comment
 
-A function's doc comment has six parts, in a fixed order. Hover and completion show the comment, so fixed sections
+A function's doc comment has seven parts, in a fixed order. Hover and completion show the comment, so fixed sections
 let a reader find a parameter, a result, the cost or an example at a glance, without reading the signature.
 
 ```cove
@@ -424,24 +427,27 @@ let a reader find a parameter, a result, the cost or an example at a glance, wit
 ```
 
 1. **Description.** One or more paragraphs: what the function does for its caller, and what it does to `self`.
-2. **`Parameters:`** A label line, then directly below it one item per parameter, in the signature's order. Each item
+2. **`Type parameters:`** For a generic function, a label line, then directly below it one item per type parameter
+   that the function itself declares, in the order of `<…>`, laid out as those of `Parameters:`
+   ([What a type parameter's item says](#what-a-type-parameters-item-says)). A library's generic functions all have it.
+3. **`Parameters:`** A label line, then directly below it one item per parameter, in the signature's order. Each item
    is `` - `name`: ``, followed by what the parameter means and what values it takes. A parameter with a default
    says so in its item, as in "null, its default, meaning `mem::heap`". Hovering a parameter shows its item alone, so
    each item reads without the others; an item's further lines are indented by two spaces, which hover needs to tell
    where it ends.
-3. **`Returns:`** A label line, then directly below it one item per returned value, in order. Each item is labelled
+4. **`Returns:`** A label line, then directly below it one item per returned value, in order. Each item is labelled
    with the value's type exactly as the signature writes it: `` - `size_t`: ``, `` - `const T *`: ``,
    `` - `error::Error`: ``. A return type list `(size_t, bool)` gets two items, `` `size_t` `` and `` `bool` ``.
-4. **`Cost:`** A label line, then directly below it one paragraph: what a call costs. A cost that grows with the input
+5. **`Cost:`** A label line, then directly below it one paragraph: what a call costs. A cost that grows with the input
    gives its order first, in a size that a parameter or `self` names, as in `O(log n)`, then what dominates it:
    allocations, copies, calls and system calls. A constant cost names its few operations: "A load, a shift and a
    store." Where the cost depends on code that Cove does not see, such as the C library, the kernel, a function
    pointer or a trait impl, the paragraph names that code and says that it decides. A library's functions all have
    the section; a program's function has it where its cost matters to its caller.
-5. **`Example:`** A label line, then directly below it a fenced `cove` block that calls the function and shows the
+6. **`Example:`** A label line, then directly below it a fenced `cove` block that calls the function and shows the
    result ([Examples and Markdown](#examples-and-markdown)). It shows the usual use, and what sets the function apart
    from its neighbours. A library's public functions all have one; a program's function has one where it helps.
-6. **Notes,** optional: paragraphs after the sections. A deprecation comes first and starts with `Deprecated:`,
+7. **Notes,** optional: paragraphs after the sections. A deprecation comes first and starts with `Deprecated:`,
    naming what to use instead. References start with `See:`, followed by links or spec sections ("See: spec 7.5.").
    Any other note is a plain paragraph.
 
@@ -458,7 +464,7 @@ lines that say what the signature already shows.
 | A static function in an impl | every parameter listed |
 | `...args`, or C's `...` | listed as `` - `...args`: `` or `` - `...`: `` |
 | A function-pointer parameter | listed by its name, saying what it returns for which arguments |
-| A type parameter `T` | no section; the description or an item says what `T` is when that matters |
+| A type parameter `T` | an item where the function itself declares it; a method has none for the `T` of its type or impl |
 | A trait's function | the layout; its description states the contract that every impl keeps, and its `Cost:` the cost of each impl of the library that states none; where they differ by the trait's type argument, each is stated, the first argument's first: "In `float`, …; in `double`, …"; its `Example:` calls it on a type of the library that implements the trait |
 | A function of a trait impl | an `Example:` only where its use differs from the trait function's |
 | A function whose example cannot run | `Example (not run):` in place of `Example:` ([below](#examples-and-markdown)) |
@@ -477,6 +483,19 @@ looks for it:
 - ownership, and how long a pointer stays valid, in the item of the parameter or value concerned, or in the
   description when it concerns `self`.
 
+### What a type parameter's item says
+
+An item says what the type stands for in this declaration, and what the caller chooses with it. Hover shows the item
+alone, wherever the type parameter is used, so it reads without the rest of the comment.
+
+| Say | Do not say |
+| --- | --- |
+| The role: "a slot: an `Entry` in a map, the key in a set" | "the type `T`", "a type parameter" |
+| What the type must be when no bound says it: "an element, whose size must not be 0" | The bounds, which the signature shows |
+| A default with what it means: "`uint32_t`, its default, for 4 bytes" | The default alone |
+| What is read from a type that carries a number: "a type whose size in bytes is the number of inline elements, such as `Cap4`" | |
+| Where a type that a bound decides comes from: "the form that a key is looked up by, `K` itself without an `ops::Key` impl" | |
+
 ### Modules, types and traits
 
 - **A module's doc comment** opens the file, after the license header and before any `//` notes. It is the first
@@ -490,7 +509,8 @@ looks for it:
   glance. A target file has a module doc comment of its own: one sentence on what it adds, and the same `See:` links.
 - A program's modules may have a module doc comment; a library's must.
 - **A struct's, union's or enum's doc comment** describes the type: what a value represents, its zero value, who
-  owns what it points to and for how long, and the rules between its fields. `Example:` and `See:` sections follow. A
+  owns what it points to and for how long, and the rules between its fields. A generic struct's `Type parameters:`
+  section comes next, with an item for each, as a function's does. `Example:` and `See:` sections follow. A
   library's public type has an `Example:`: a struct's or union's makes a value, uses it and frees it, and an enum's
   passes or tests a value.
 - **A variable's doc comment** is laid out as a type's. A library's public variable has an `Example:` with one typical
@@ -498,9 +518,14 @@ looks for it:
 - A type's doc comment never lists the members. Each member has its own comment, so a list by hand would say each
   thing twice and drift from the declaration. The editor and the API reference generate the list from the members'
   comments, as below.
-- **A trait's doc comment** says what a type that implements the trait promises, and who calls its functions. Then
+- **A trait's doc comment** says what a type that implements the trait promises, and who calls its functions. A generic
+  trait's has a `Type parameters:` section next, as a struct's. Then
   `Example:` shows a short impl, as `Classify`'s does in the module above. Do not list the types that implement it:
   the API reference lists them.
+- **A generic impl's doc comment** stands directly above it. In a library, an impl has one only when no other
+  declaration describes one of its type parameters: not the struct it is on, nor the trait it implements or bounds the
+  parameter with. `impl<T: ops::Float> T<3>` is such an impl. The comment is a description, then `Type parameters:`
+  with those parameters.
 - **A function of a trait impl** has no doc comment, unless the impl deviates from or adds to the trait function's
   documentation. Its doc comment then says only that, as `Str`'s `classify` does above. It uses the function layout's
   sections only for the parameters, results and cost it has something to say about: a `Cost:` where its cost differs
