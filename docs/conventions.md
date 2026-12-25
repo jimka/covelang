@@ -426,7 +426,9 @@ let a reader find a parameter, a result, the cost or an example at a glance, wit
 1. **Description.** One or more paragraphs: what the function does for its caller, and what it does to `self`.
 2. **`Parameters:`** A label line, then directly below it one item per parameter, in the signature's order. Each item
    is `` - `name`: ``, followed by what the parameter means and what values it takes. A parameter with a default
-   says so in its item, as in "null, its default, meaning `mem::heap`".
+   says so in its item, as in "null, its default, meaning `mem::heap`". Hovering a parameter shows its item alone, so
+   each item reads without the others; an item's further lines are indented by two spaces, which hover needs to tell
+   where it ends.
 3. **`Returns:`** A label line, then directly below it one item per returned value, in order. Each item is labelled
    with the value's type exactly as the signature writes it: `` - `size_t`: ``, `` - `const T *`: ``,
    `` - `error::Error`: ``. A return type list `(size_t, bool)` gets two items, `` `size_t` `` and `` `bool` ``.
