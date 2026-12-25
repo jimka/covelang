@@ -263,6 +263,9 @@ bool pastes_arguments(const CName &macro);
  */
 void close_written_names(Program &program);
 
+/** Add to `names` the names that each macro among them reaches in the C file of `module`, as close_written_names does. */
+void close_names(const Module &module, std::set<std::string> &names);
+
 /** The key of a C tag in CDeclarations::tags and find_in_c_file, as TagInfo::name spells it: `struct tm`. */
 inline std::string c_tag_key(TagKind kind, const std::string &name) {
     return std::string(tag_keyword(kind)) + " " + name;

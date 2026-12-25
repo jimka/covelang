@@ -57,6 +57,66 @@ The extension refuses, with a message saying why:
 
 The extension asks `cove check --extract` ([the extract query](../build/editor-index.md#the-extract-query)) where the statement starts and whether the selection may move, then checks the edited text in each build, as for renaming, and refuses with cove's first new error, as a rename does. Extracting works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
 
+## Inlining a variable
+
+Put the cursor on the name of a local variable, at its declaration or at any use, and choose **Inline variable** from Ctrl+. or Refactor… (Ctrl+Shift+R). The extension replaces every use by the variable's initializer and removes the declaration. It is the reverse of Extract variable. With the cursor on `w`:
+
+```cove
+int w = p.x;  // the width
+return w * 2;
+```
+
+this becomes:
+
+```cove
+// the width
+return p.x * 2;
+```
+
+Only the declaration goes, with its line when nothing else is on it. Comments stay where they are.
+
+The program must do the same as before, so Cove looks at what runs between the declaration and each use:
+
+- An initializer that always gives the same value may move anywhere: constants, addresses, and arithmetic on locals and parameters that do not change meanwhile.
+- An initializer that reads memory, as `p.x`, `a[i]` or a variable at file scope, may not move past a call or a store that could change what it reads.
+- An initializer that does something, as a call, may move only past what always gives the same value. The variable must also have exactly one use, which runs exactly once.
+
+| Code, with `x` inlined | Outcome |
+|---|---|
+| `int x = n * 2; p.x = 9; f(x, x);` | allowed, when nothing changes `n` |
+| `int x = p.x; for (int i = 0; i < 3; i++) { r += x; }` | allowed for a local `r` whose address nothing takes |
+| `int x = next(); return x + 1;` | allowed |
+| `int x = q[0]; q[0] = q[1]; q[1] = x;` | refused: the store changes `q[0]` |
+| `int x = p.x; f(x, next());` | refused: `next()` may run first and change `p.x` |
+| `int x = next(); if (n) { r = x; }` | refused: `next()` would not always run |
+
+Cove does not look into the functions called, nor compare pointers. Every call counts as changing memory, also `xs.len()` and an operator of a trait, and so does an index or a range of a slice, whose check can end the program. Every store through a pointer counts as changing whatever the initializer reads.
+
+Each use keeps the variable's type and value. Where the initializer has another type, a cast to the declared one goes before it, and parentheses go around it where the use needs them:
+
+| Declaration | Use | Becomes |
+|---|---|---|
+| `int sum = a + b;` | `sum * 2` | `(a + b) * 2` |
+| `long l = i;` | `f(l)` | `f((long)i)` |
+| `double d = 1 / 2;` | `d + 1` | `(double)(1 / 2) + 1` |
+| `T x = 1;`, `T` bounded by `ops::Float` | `x / 3` | `(T)1 / 3` |
+
+The extension refuses, with a message saying why:
+
+- a variable that is assigned again, whose address is taken, also by calling a method on it, or that a C macro gets as an argument or names;
+- a variable without an initializer, or with a brace list, and one declared by a call that returns several values;
+- a variable declared in the head of a statement, as in a `for`, or after a label;
+- a `static`, `extern`, `thread_local`, `volatile` or `atomic` variable, one with an attribute or `alignas`, and one whose declaration defines its type;
+- a variable that nothing uses, or that a type, a `static_assert` or its own initializer names, as `x` in `typeof(x)`;
+- an initializer that would do or read something else at a use, as above, also when a label stands between, since a `goto` to it may skip the declaration;
+- an initializer whose names mean something else at a use, because a declaration between has the same name;
+- an initializer of another type that no cast to a number or pointer can give, and one that becomes a `Str` or a slice where it is written;
+- a floating-point product that a use adds or subtracts, and a matrix product, as the C compiler may round it otherwise there;
+- an initializer that takes the address of a compound literal, whose object would live shorter or longer;
+- a preprocessor line, `#pragma` included, in the declaration or up to the end of the block, as Cove does not read it and another build may keep other lines. An initializer that always gives the same value may move past one that does not name the variable. A name of the declaration on a line that an `#if` skips is refused too.
+
+As for extracting, the extension asks `cove check --extract` ([the extract query](../build/editor-index.md#the-extract-query)) and then checks the edited text in each build, and refuses with cove's first new error. It works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the inlining. It edits only files of the project, and runs `cove` only in a workspace you trust.
+
 ## Extracting a function
 
 Select whole statements of one block in a function body and choose **Extract function** from the light bulb, Ctrl+. or Refactor… (Ctrl+Shift+R). The extension moves them into a new function after the enclosing one, puts a call where they were, then opens the rename box on the call. Until you type a name the function is named `helper`, or `helper2`, `helper3` and so on when the file already holds that word.

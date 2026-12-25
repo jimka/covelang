@@ -72,6 +72,7 @@ let renamer = null; // the rename provider rename.js registers
 let willRename = null; // the file-rename handler module.js registers
 let refactorer = null; // the refactoring code action provider signature.js registers
 let extractor = null; // the extracting code action provider extract.js registers
+let inliner = null; // the inlining code action provider extract.js registers
 let formatter = null; // the formatting provider format.js registers
 const executed = []; // each command executed, with its arguments
 const commands = {}; // the commands registered, by name
@@ -111,6 +112,7 @@ const vscode = {
     CodeAction: class { constructor(title, kind) { Object.assign(this, { title, kind }); } },
     CodeActionKind: { QuickFix: 'quickfix', SourceOrganizeImports: 'source.organizeImports',
         RefactorRewrite: 'refactor.rewrite',
+        RefactorInline: 'refactor.inline',
         RefactorExtract: { value: 'refactor.extract', append: part => `refactor.extract.${part}` } },
     Selection: class { constructor(anchor, active) { Object.assign(this, { anchor, active }); } },
     Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
@@ -185,6 +187,8 @@ const vscode = {
                 refactorer = provider;
             } else if (meta.providedCodeActionKinds[0].value === 'refactor.extract') {
                 extractor = provider;
+            } else if (meta.providedCodeActionKinds[0] === 'refactor.inline') {
+                inliner = provider;
             } else {
                 fixer = provider;
             }
@@ -4030,6 +4034,8 @@ early.then(async () => {
     fs.writeFileSync(`${ext}/source/main.cove`, String.raw`import std::libc::io;
 import std::string { Str };
 
+int spare = 0;
+
 struct Point {
     int x;
     int y;
@@ -4309,6 +4315,112 @@ static void helper(const int N, char (*buf)[4]) {
         return [run.status, run.stderr.toString()];
     });
     assert.deepStrictEqual(sizedStatuses, [[8, ''], [8, '']]);
+    // Inline variable (extract.js), from a real index of the project: offered on a local variable's name, at its
+    // declaration and its uses, and nowhere else; then the edits its command makes, without a rename box.
+    extDoc.text = original;
+    require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(extDoc.uri.fsPath),
+        childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes, cwd: ext }).toString());
+    // The action offered at the first `selected`, from 1, `skip` characters in.
+    const offer = (selected, skip = 0) => inliner.provideCodeActions(extDoc,
+        new vscode.Range(...Array(2).fill(extDoc.positionAt(extDoc.text.indexOf(selected) + skip))));
+    assert.deepStrictEqual(['w = self', 'w * h', 'h;', 'spare', 'by)', 'twice', 'area', ' int w', 'self.x']
+        .map(at => offer(at).map(action => [action.title, action.kind, action.command.command]).flat()),
+        [...Array(3).fill(['Inline variable', 'refactor.inline', 'cove.inlineVariable']), ...Array(6).fill([])]);
+    // Inline the variable at `selected` in `text`, checked under the name of main.cove, by the action's command.
+    const inline = async (selected, text = extDoc.text) => {
+        const before = [errors.length, appliedEdits.length, executed.length];
+        fs.writeFileSync(extDoc.uri.fsPath, text);
+        extDoc.text = text;
+        vscode.window.activeTextEditor = { document: extDoc, selection: null };
+        await commands['cove.inlineVariable'](extDoc.uri, extDoc.positionAt(text.indexOf(selected)));
+        return [errors.slice(before[0]), appliedEdits.length - before[1], executed.length - before[2]];
+    };
+    assert.deepStrictEqual(await inline('w * h'), [[], 1, 0]);
+    assert.strictEqual(extDoc.text, original.replace('        int w = self.x;\n', '').replace('w * h', 'self.x * h'));
+    // What shares the declaration's line stays, and its blanks at an end of the line go; text before it that is no
+    // ASCII moves cove's offsets, which count bytes.
+    const lines = body => `int main() {\n    int n = 3; // \u00e9\u{1F600}\n${body}    return n;\n}\n`;
+    for (const [body, left] of [
+        ['    int x = n; // note\n    n = x;\n', '    // note\n    n = n;\n'],
+        ['    int x = n; n = x;\n', '    n = n;\n'],
+        ['    n += 1; int x = n;\n    n = x;\n', '    n += 1;\n    n = n;\n'],
+        ['    int x = n +\n        1;\n    n = x * 2;\n', '    n = (n +\n        1) * 2;\n'],
+    ]) {
+        assert.deepStrictEqual([await inline('x = n', lines(body)), extDoc.text], [[[], 1, 0], lines(left)]);
+    }
+    // The query's refusal, the check's of the edited text, and a workspace not trusted, where no cove runs.
+    assert.deepStrictEqual(await inline('x = n', lines('    int x = n;\n    x += 1;\n')),
+        [["'x' is assigned again on line 4."], 0, 0]);
+    const [decided, ...unchanged] = await inline('l = 7', 'T max<T>(T a, T b) {\n    (void)b;\n    return a;\n}\n\n' +
+        'int main() {\n    long l = 7;\n    return (int)max(l, 2);\n}\n');
+    assert.deepStrictEqual(unchanged, [0, 0]);
+    assert.match(decided[0], /main\.cove:7: .*'T'/);
+    vscode.workspace.isTrusted = false;
+    const quiet = spawned.length;
+    assert.deepStrictEqual([await inline('w * h', original), spawned.length], [[['This refactoring runs cove, which waits '
+        + 'until the workspace is trusted.'], 0, 0], quiet]);
+    vscode.workspace.isTrusted = true;
+    // Programs whose variables are inlined one after another build with the strict flags and print what they printed.
+    const programs = [
+        [['scaled = ', 'low = ', 'big = '], `import std::libc::io;
+
+struct Reading {
+    int value;
+    unsigned level : 3;
+}
+
+int main() {
+    Reading r = { 21, 2 };
+    int scaled = r.value * 2;
+    unsigned low = r.level;
+    bool big = scaled > 40;
+    if (big && low - 3 > 0) {
+        io::printf("%d\\n", scaled);
+    }
+    return 0;
+}
+`],
+        [['last = ', 'text = '], `import std::libc::io;
+import std::list { List };
+
+int main() {
+    List<int> xs = {};
+    (void)xs.push(4);
+    size_t last = xs.len();
+    const char *text = "n = %zu\\n";
+    io::printf("%zu %zu\\n", last, sizeof text);
+    return 0;
+}
+`],
+        [['half = ', 'limit = ', 'turn = '], `import std::libc::io;
+
+int main() {
+    int n = 7;
+    double half = n / 2;
+    int limit = n - 4;
+    for (int i = 0; i < limit; i++) {
+        int turn = i * 2;
+        io::printf("%g %d\\n", half / 2, -turn);
+    }
+    return 0;
+}
+`]];
+    const outputs = [];
+    for (const [i, [names, text]] of programs.entries()) {
+        extDoc.text = text;
+        for (const name of names) {
+            assert.deepStrictEqual(await inline(name), [[], 1, 0]);
+        }
+        outputs.push([text, extDoc.text].map((version, part) => {
+            fs.writeFileSync(`extracted/inlined${i}${part}.cove`, version);
+            const run = childProcess.spawnSync(process.env.COVE, ['run', ...strict, `extracted/inlined${i}${part}.cove`]);
+            return [run.status, run.stdout.toString(), run.stderr.toString()];
+        }));
+    }
+    fs.writeFileSync(extDoc.uri.fsPath, original);
+    outputs.forEach(([before, after]) => assert.deepStrictEqual(after, before));
+    assert.deepStrictEqual(outputs.map(([before]) => before),
+        [[0, '42\n', ''], [0, '1 8\n', ''], [0, '1.5 0\n1.5 -2\n1.5 -4\n', '']]);
     vscode.workspace.applyEdit = applyEdit;
     vscode.workspace.textDocuments = [];
 }).then(async () => {

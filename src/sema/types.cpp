@@ -788,8 +788,8 @@ const std::vector<Field> *TypeTable::instance_fields(TagInfo &instance) {
         Substitution substitution = bind_type_params(instance.def->type_params, instance.type_args);
 
         for (const Field &field : generic.fields) {
-            instance.fields.push_back(Field{field.name, substitute(field.type, substitution), field.is_composed,
-                                            field.loc, field.c_place, field.c_type_place, field.anonymous});
+            instance.fields.push_back(field);
+            instance.fields.back().type = substitute(field.type, substitution);
         }
 
         instance.fields_state = FieldsState::Built;

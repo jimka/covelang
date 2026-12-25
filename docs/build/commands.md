@@ -37,7 +37,7 @@ Options:
 | `--bench` | `cove test` only: run the `[[bench]]` functions instead of the tests, with the release profile, one at a time, with no timeout unless `--timeout` gives one, and print what each prints |
 | `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
 | `--index` | `cove check` only: also print the editor index on stdout ([The editor index](editor-index.md#the-editor-index)), and after each diagnostic on stderr the fixes Cove knows for it ([Fixes](editor-index.md#fixes)) |
-| `--extract K:B:E:FILE` | `cove check` only: print what extracting bytes B to E of FILE as K, `variable` or `function`, needs, instead of the index ([The extract query](editor-index.md#the-extract-query)) |
+| `--extract K:B:E:FILE` | `cove check` only: print what extracting bytes B to E of FILE as K, `variable` or `function`, needs, or with K `inline` what inlining the variable named at byte B needs, instead of the index ([The extract query](editor-index.md#the-extract-query)) |
 | `--entry FILE` | `cove check --index` only: check FILE in place of the program's entry file, and print the index of FILE's own names alone ([One file's index](editor-index.md#one-files-index)) |
 | `--names FILE` | `cove check` only: print what each module that an import could name declares, and how FILE comes to write its names, instead of the index ([Names](editor-index.md#names)) |
 | `--unsaved` | `cove check`, `cove query` and `cove fmt` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)); `cove fmt` takes it only with `--print` |
