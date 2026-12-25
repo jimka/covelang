@@ -16,7 +16,7 @@ Not the user's; open to change (unseen-c-types, 2026-11-30).
 
 - libclang decides a module's conditionals, and a lone `#error`, with the build's flags over a text of the prelude, the module's headers and its own preprocessor lines, each followed by an empty line: the lines after a directive are kept when no range `clang_getSkippedRanges` gives holds its empty line (which needs `CXTranslationUnit_DetailedPreprocessingRecord`); before the headers are read, so the questions and the generated C see the kept lines alone (`plans/implemented/clang-only.md`, which replaced an `-E` run of the configured compiler).
 - An error libclang reports at a line of that text is reported there, as the header errors are; a text libclang cannot parse with the flags stops the build with an error that says Cove cannot tell, at the file's first conditional, and no answer is kept.
-- The answers are kept in `cove-c-kept.cache` by `reader_identity()` (libclang's version and cove's digest) and the flags, each text without its `#line` lines, and the files libclang included; every module with a conditional is asked again when one has no answer; an answer read from a file the editor holds unsaved is not kept, and one kept is not taken while a file it lists is unsaved.
+- The answers are kept in `cove-c-kept.cache` by `reader_identity()` (libclang's version and cove's build ID) and the flags, each text without its `#line` lines, and the files libclang included; every module with a conditional is asked again when one has no answer; an answer read from a file the editor holds unsaved is not kept, and one kept is not taken while a file it lists is unsaved.
 
 Not the user's; open to change (module-c-visibility, 2026-11-30, as no-cove-macros left it, 2026-12-03).
 

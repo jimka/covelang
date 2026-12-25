@@ -16,10 +16,12 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <link.h>
 #include <map>
 #include <optional>
 #include <ranges>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <sys/stat.h>
@@ -68,8 +70,11 @@ constexpr std::string_view QUESTION_FILE = "cove-question";
 /** The in-memory file c_target parses, empty, to read libclang's target. */
 constexpr const char *TARGET_FILE = "cove-target.c";
 
-/** The running cove, whose content is part of the cache key, so another build of cove reads the headers anew. */
+/** The running cove, which reader_identity reads where the linker wrote it no build ID. */
 constexpr const char *SELF_EXE = "/proc/self/exe";
+
+/** The name of a note that the GNU tools define, such as the build ID, with the NUL it is written with. */
+constexpr std::string_view GNU_NOTE("GNU", 4);
 
 /** Lines headers_source writes per header, `#line` and `#include`; visit_inclusion maps a line back to its header. */
 constexpr size_t LINES_PER_HEADER = 2;
@@ -5042,8 +5047,44 @@ bool is_reserved_c_name(const std::string &key) {
     return key.substr(key.find(' ') + 1).starts_with("__");  // `struct __x` holds one space, a plain name none
 }
 
+namespace {
+
+/**
+ * The build ID of the running executable, a hash of all it holds that the linker writes in a note (`--build-id`), as
+ * its bytes; empty without one. It is in memory already; a digest of a sanitized cove's 75 MB takes half a second.
+ */
+std::string build_id() {
+    std::string id;
+    auto read_notes = [](dl_phdr_info *info, size_t, void *result) {
+        for (const ElfW(Phdr) &segment : std::span(info->dlpi_phdr, info->dlpi_phnum)) {
+            const char *at = reinterpret_cast<const char *>(info->dlpi_addr + segment.p_vaddr);
+            const char *end = segment.p_type == PT_NOTE ? at + segment.p_memsz : at;
+
+            while (at < end) {
+                const auto *note = reinterpret_cast<const ElfW(Nhdr) *>(at);
+                const char *name = at + sizeof *note;
+                const char *value = name + ((note->n_namesz + 3) & ~3U);  // padded to 4 bytes, as the value is
+
+                if (note->n_type == NT_GNU_BUILD_ID && std::string_view(name, note->n_namesz) == GNU_NOTE) {
+                    static_cast<std::string *>(result)->assign(value, note->n_descsz);
+                }
+
+                at = value + ((note->n_descsz + 3) & ~3U);
+            }
+        }
+
+        return 1;  // the first object is the executable, the others its libraries
+    };
+    dl_iterate_phdr(read_notes, &id);
+
+    return id;
+}
+
+} // namespace
+
 std::string reader_identity() {
-    std::string exe = files_digest({SELF_EXE});
+    std::string id = build_id();
+    std::string exe = id.empty() ? files_digest({SELF_EXE}) : text_digest(id);
 
     return exe.empty() ? "" : take(clang_getClangVersion()) + "\n" + exe;
 }

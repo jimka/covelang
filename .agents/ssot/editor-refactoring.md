@@ -76,7 +76,7 @@ Not the user's; open to change (`plans/implemented/extract-function-kept-declara
 
 ## Plan choices of small-editor-fixes
 
-Plan choices (2026-12-25), not the user's: in the declaration of a parameter or result of extract function, an array length that names what the enclosing function declares is written as the number Cove computed, `char (*buf)[4]` for `char buf[N];`, also where `N` is passed, as a parameter is no constant; every other length stays as written. The initializer in place of the name would go wrong where its type matters (`sizeof N`), `char (*buf)[]` loses `sizeof`, and moving the constant to file scope would edit code outside the selection. Any other name the function declares there refuses the extraction with that name, unless it is an earlier parameter passed by value.
+The number for a length and the refusal below are user decisions (2026-12-25), the rest plan choices: in the declaration of a parameter or result of extract function, an array length that names what the enclosing function declares is written as the number Cove computed, `char (*buf)[4]` for `char buf[N];`, also where `N` is passed, as a parameter is no constant; every other length stays as written. The initializer in place of the name would go wrong where its type matters (`sizeof N`), `char (*buf)[]` loses `sizeof`, and moving the constant to file scope would edit code outside the selection. Any other name the function declares there refuses the extraction with that name, unless it is an earlier parameter passed by value.
 
 ## A name with or without its module
 

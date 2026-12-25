@@ -117,7 +117,8 @@ endif
 
 COMMONFLAGS := -MMD -MP $(OPTFLAGS) $(CXXERRORFLAGS) $(DEBUGFLAGS) $(SANITIZERFLAGS)
 CXXFLAGS := $(CXXVERSION) $(COMMONFLAGS)
-LDFLAGS := $(SANITIZERFLAGS)
+# The build ID tells one build of cove from another in the keys of its caches (reader_identity).
+LDFLAGS := $(SANITIZERFLAGS) -Wl,--build-id=sha1
 LDLIBS := -L$(LLVM_LIBDIR) -lclang -Wl,-rpath,$(LLVM_LIBDIR)
 
 $(TARGET): $(OBJS) | $(ROOT_BUILDDIR)/lib/cove
