@@ -14,18 +14,17 @@ Pointers to matrices (user decision, 2026-12-19, plan `matrix-pointer-shapes`): 
 
 Transparent union parameters (user, 2026-12-23): the gap std-net found gets a compiler plan after std-net, plan `transparent-union-parameters`.
 
-Lost `const` (user decision, 2026-12-25, plan `lost-const-error`): Cove itself reports a plain pointer conversion that drops `const`, `int *p = &c.x;` or `helper(w)`, which was the C compiler's warning. A cast stays allowed.
-
-## Plan choices
-
-From plan `lost-const-error` (2026-12-25), not the user's, pending the user's review:
+Lost `const` (user decision, 2026-12-25, plan `lost-const-error`): Cove itself reports a plain pointer conversion that drops `const`, `int *p = &c.x;` or `helper(w)`, which was the C compiler's warning. A cast stays allowed. The plan's choices, kept by the user (2026-12-25):
 
 - `volatile` and `restrict` follow `const`, as C has one constraint for all; `atomic` is not judged.
 - The rule has no exception for C functions: `free(p)` of a pointer to const is an error, and `free((void *)p)` the way to write it.
 - Only the first pointer level is judged, as an error below it would refuse `strtol(s, &end, 10)` with a `const char *end`.
 - A generic body is judged as written, once: `const T *` to `T *` is an error even if every copy has a `const` argument.
 - An `[[exact]]` argument follows the rule, through `check_conversion`.
-- The error of a pointer to another instance of a generic, and spec 3.1's for the receiver of `Tr::m(p)`, stand alone where the conversion also drops a qualifier.
+
+## Plan choices
+
+From plan `lost-const-error` (2026-12-25), not the user's and open to change: the error of a pointer to another instance of a generic, and spec 3.1's for the receiver of `Tr::m(p)`, stand alone where the conversion also drops a qualifier.
 
 From plan `str-argument-diagnostic` (2026-12-09), not the user's and open to change: one check, `check_conversion`, judges every conversion as if by assignment (initializer and brace list item, argument, `return`, `=`, a value of `return a, b;`, a destructured element or target) where either side is a structure or union, by `compatible`, after the literal's conversion to `Str`; an error at the value, at the `=` of an assignment; the note naming `to_str()` for `char *` and `const char *` only, not for a `char` array, which `.` does not decay; a value Cove cannot tell gives its reason in a warning, which replaces `convert_literal_to_str`'s own; a generic body compares types as written, so `Box<T>` does not convert to `Box<int>`; a `void` target, `return` with a value in a `void` function, stays the C compiler's; the 0 of `{0}` is not judged, as it fills the first scalar of any object. A cast's error stands at its `(`, a scalar operand's at the operand; `(A)a`, a struct cast to its own type, is an error, as C23 says, though clang accepts it; the GNU union cast takes an operand of the type of one of the union's own members, `const`, `volatile` and `restrict` aside, by `same_c_type`, as clang does, members flattened from an anonymous one aside; a cast to a structure is an error whatever its operand, one Cove cannot tell included, and so is a cast of a structure or union to a spelled C type Cove does not model, an operand an earlier error left untold not reported again; a cast of one to a type Cove cannot tell at all warns with that type's reason, and a cast to a union whose member types Cove cannot compare with a known operand's, as an array length it does not compute (`SemType::untold_length`: a written length it does not evaluate, or one a brace list completes with a designator whose index it does not evaluate or an item that continues inside an element; `completed_array` computes a list's length otherwise, and `string_length` an unprefixed string literal's) or a member's type it cannot tell, warns naming the union, also where clang takes the cast; the note names `std::string` by `out_of_scope_hint` where the file does not import it; `switch`'s condition is checked with the others; a diagnostic spells an array's length where Cove computes it, `int[4] *`.
 
