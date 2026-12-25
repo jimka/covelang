@@ -20,4 +20,4 @@ Ordered maps and sets (plan `std-ordered-map`, 2026-12-08, [Ordered maps and set
 
 ## Known gaps
 
-- A write through a read-only accessor's result is reported by the C compiler at the Cove line, in its words and spelling: `cannot assign to return value because function 'std__pool__Pool__at__main__Node__unsigned_int' returns a const value` names the copy's C name, its column is the generated C's, and storing the result in a `T *` is only a warning (`discards qualifiers`) without `-Werror`.
+- A write through a read-only accessor's result is reported by the C compiler at the Cove line, in its words and spelling: `cannot assign to return value because function 'std__pool__Pool__at__main__Node__unsigned_int' returns a const value` names the copy's C name, its column is the generated C's. Storing the result in a `T *` is Cove's own error ([conversions.md](conversions.md)).
