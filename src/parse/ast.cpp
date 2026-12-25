@@ -36,10 +36,12 @@ const Attribute *find_attribute(const Attributes &attrs, std::string_view name) 
     return nullptr;
 }
 
-std::string CDocEntry::key() const {
-    std::string base = keyword.empty() ? name.name : keyword + " " + name.name;
+std::string CDocEntry::base() const {
+    return keyword.empty() ? name.name : keyword + " " + name.name;
+}
 
-    return member.name.empty() ? base : base + "." + member.name;
+std::string CDocEntry::key() const {
+    return member.name.empty() ? base() : base() + "." + member.name;
 }
 
 bool is_cove_attribute(const Attribute &attr) {

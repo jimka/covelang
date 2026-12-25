@@ -580,7 +580,7 @@ void check_exported_names(Module &module) {
 void check_c_doc_entry(Program &program, const Module &module, const CDoc &statement, CDocEntry &entry) {
     find_c_doc_entry(module.c_own, entry);
     bool member = !entry.member.name.empty();
-    std::string base = entry.keyword.empty() ? entry.name.name : entry.keyword + " " + entry.name.name;
+    std::string base = entry.base();
     bool owner = entry.keyword.empty() ? entry.c_name != nullptr : entry.tag != nullptr;
 
     if (member ? entry.field != nullptr : owner) {
@@ -688,7 +688,7 @@ void find_c_doc_entry(const CDeclarations &c, CDocEntry &entry) {
         bool typedef_name = entry.c_name != nullptr && entry.c_name->kind == CKind::Typedef;
         const SemType *type = typedef_name ? entry.c_name->type : nullptr;
         entry.tag = type != nullptr && type->kind == SemKind::Tag ? type->tag : nullptr;
-    } else if (auto tag = c.tags.find(entry.keyword + " " + entry.name.name); tag != c.tags.end()) {
+    } else if (auto tag = c.tags.find(entry.base()); tag != c.tags.end()) {
         entry.tag = tag->second.tag;
     }
 
@@ -703,7 +703,7 @@ std::string c_doc_key(const CDocEntry &entry) {
         return entry.tag->name() + '.' + entry.member.name;
     }
 
-    return entry.keyword.empty() ? entry.name.name : entry.keyword + ' ' + entry.name.name;
+    return entry.base();
 }
 
 std::vector<Symbol *> printed_symbols(const Program &program) {
