@@ -700,13 +700,12 @@ void Checker::place_constants() {
  * is decided.
  *
  * @param program - the program to check.
- * @param underlying_type - libclang's answer for each Cove enum without a fixed underlying type (spec 7.4).
  * @returns false if any error was reported.
  */
-bool check_types(Program &program, const EnumTypeAnswers &underlying_type) {
+bool check_types(Program &program) {
     int errors_before = error_count();
     Checker checker(program);
-    checker.decide_enum_types(underlying_type);
+    checker.decide_enum_types();
     checker.lower_trait_arguments();
     checker.check_impls();
 

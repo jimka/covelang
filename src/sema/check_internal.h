@@ -398,13 +398,13 @@ public:
 
     /**
      * Record every Cove enum's underlying type (TagInfo::underlying) before any module is checked (spec 7.4), each when
-     * tag_type first makes its type (decide_enum), as a value may need another enum's type; `answers` gives libclang's.
+     * tag_type first makes its type (decide_enum), as a value may need another enum's type.
      */
-    void decide_enum_types(const EnumTypeAnswers &answers);
+    void decide_enum_types();
 
     /**
      * Decide `tag` once if it is an open Cove enum (_open_enums): its fixed type, else libclang's for its definition as C
-     * writes it (written_constant, _answers).
+     * writes it (written_constant), which CReader::ask reads.
      */
     void decide_enum(TagInfo &tag);
 
@@ -555,7 +555,6 @@ private:
     void note_unknown(const SemType *type, const std::string &use, const Loc &loc);
     const SemType *c_name_type(const NamePath &path);
     const Expr *call_of(const NamePath &path) const;
-    std::optional<CAnswer> c_answer(const NamePath &path);
     bool holds_undeclared(const Expr *expr);
     const SemType *expansion_type(Expr *expr);
     const SemType *local_type(const LocalRef &local);
@@ -879,9 +878,6 @@ private:
 
     /** While decide_enum_types runs, each Cove enum with a body not decided yet, with its module (decide_enum). */
     std::unordered_map<TagInfo *, const Module *> _open_enums;
-
-    /** libclang's answers to the enum questions decide_enum asks. */
-    EnumTypeAnswers _answers;
 
     /** Each enum's enumerator values, in order, filled by enum_values; partly built while one is evaluated. */
     std::unordered_map<const TagDecl *, std::vector<ConstantValue>> _enum_values;

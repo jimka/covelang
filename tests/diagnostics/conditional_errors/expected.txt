@@ -1,0 +1,6 @@
+main.cove:5:2: error: one
+main.cove:6:4: error: two
+main.cove:7:2: error: three   more
+main.cove:19:2: error: the line of an elif after skipped lines
+main.cove:23:2: error: the line of an if
+main.cove:27:5: error: function-like macro 'FOO' is not defined

@@ -40,7 +40,7 @@ enum class NameProblem : uint8_t {
     UntoldArgument,     // a warning: libclang cannot tell how a call uses a name argument, left to the C compiler
 };
 
-/** What libclang says of a name the frontend could not find (probe_c_names): Builtin for a clang builtin. */
+/** What libclang says of a name the frontend could not find (c_name_answer): Builtin for a clang builtin. */
 enum class CAnswer : uint8_t { Known, Unknown, CannotTell, Builtin };
 
 /** Where the generated C prints what name resolution is resolving, which decides the C it sees (spec 2.4). */
@@ -331,7 +331,7 @@ struct Program {
 
     /**
      * Every file a parse included that no Context::files lists, system headers among them, which --watch watches: those
-     * of decide_conditionals' parses and of each question HeaderReader::ask keeps for the run only; filled by them.
+     * of each question HeaderReader::ask keeps for the run only, and what the program check_unloaded_files loads read.
      */
     std::set<std::string> preprocessed_files;
 
@@ -414,26 +414,11 @@ struct Program {
     std::map<std::string, DocumentedC> documented_c;
 
     /**
-     * Per module, by Module::index, libclang's answer for each query unknown_names gave, asked before type checking
-     * (generate_c), which gives a name only C knows its reason where a type is needed (spec 2.4); empty if none was.
-     */
-    std::vector<std::unordered_map<std::string, CAnswer>> c_name_answers;
-
-    /** Why libclang could not answer those queries, or empty (probe_c_names). */
-    std::string c_names_problem;
-
-    /**
      * Each member in an expansion call that a function-like macro spells, with what checking it reported at its text,
      * `.m`, which emit_program reports unless printing finds C calls it (spec 2.4); a deque, as a member checked while
      * another's diagnostics are postponed is added.
      */
     std::deque<std::pair<const Expr *, std::vector<PostponedDiagnostic>>> postponed_members;
-
-    /**
-     * The header clang records for each asked name it knows as a C library function that the asking module's C file
-     * does not declare, by name, `string.h` for `memcpy` (probe_c_names), which the name's error names (spec 2.4).
-     */
-    std::unordered_map<std::string, std::string> c_library_headers;
 
     /** Whether `cove check --index` wrote the program's index; set by generate_c. */
     bool indexed = false;

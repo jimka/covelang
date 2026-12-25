@@ -564,20 +564,12 @@ private:
 
     /** The offsets of the names of `_module` that libclang answered are clang builtins (CAnswer::Builtin, spec 2.4). */
     std::set<uint32_t> builtin_names() const {
-        auto index = static_cast<size_t>(_module->index);
-        const auto &answers = _program.c_name_answers;
         std::set<uint32_t> offsets;
 
-        if (index >= answers.size()) {  // no name of the program was asked
-            return offsets;
-        }
-
         for (const NameFinding &finding : _module->name_findings) {
-            const NamePath *path = finding.problem == NameProblem::Unknown ? finding.path : nullptr;
-            auto found = path != nullptr ? answers[index].find(path->segments[0].name) : answers[index].end();
-
-            if (path != nullptr && found != answers[index].end() && found->second == CAnswer::Builtin) {
-                offsets.insert(path->segments[0].loc.offset);
+            if (finding.problem == NameProblem::Unknown &&
+                c_name_answer(_program, *_module, *finding.path) == CAnswer::Builtin) {
+                offsets.insert(finding.path->segments[0].loc.offset);
             }
         }
 

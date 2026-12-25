@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include "lex/lexer.h"
+#include "parse/parser.h"
 #include "program.h"
 #include "support/diag.h"
 #include "support/source.h"
@@ -105,6 +106,9 @@ constexpr std::string_view MARKER_STRUCT = "__cove_of_";
 /** The lines of a role probe's text before its first probe: the marker structs (role_probes). */
 constexpr unsigned ROLE_PROBES_START = 2;
 
+/** Prefix of the marker after directive `i` of a module's own: `__cove_kept_0__` (conditionals_question). */
+constexpr std::string_view KEPT_MARKER = "__cove_kept_";
+
 /** The macros of an expansions question: one stringizes the expansion of the call it is passed (macro_uses). */
 constexpr std::string_view EXPANSION_MACROS = "#define __cove_x(...) __cove_s(__VA_ARGS__)\n"
                                               "#define __cove_s(...) #__VA_ARGS__\n";
@@ -133,7 +137,7 @@ constexpr unsigned ROLE_VIEWS = 3;
 /**
  * What a warnings question's parse passes libclang in place of `-w`: every warning off, the null-pointer warnings its
  * stand-ins would give among them, then the ones it reads: control reaching the end of the returns question's function
- * (CReader::returns), and an enum's values exceeding every integer type (enum_underlying).
+ * (CReader::returns), and an enum's values exceeding every integer type (Checker::decide_enum).
  */
 constexpr std::array<const char *, 3> WARNING_FLAGS = {"-Wno-everything", "-Wreturn-type", "-Wenum-too-large"};
 
@@ -814,8 +818,7 @@ public:
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
                            const RoleProbe *probe, bool warnings = false, bool keep = true);
     void save_answers();
-    bool kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
-                    std::vector<bool> &kept, std::set<std::string> &files);
+    bool note_own_tests(const std::string &text);
 
     /** Record one top-level cursor: a typedef, function, variable, tag (its nested names) or macro. */
     void read_declaration(CXCursor cursor);
@@ -900,8 +903,8 @@ private:
     unsigned _command_lines = 0;         // its number of lines, which come first in every in-memory file
     std::string _key;                    // the cache's key; empty when the cache is off (cache_key)
     std::map<std::string, std::string> _files;  // every file a parse of this run read: the digest of what it read
-    std::map<std::string, std::set<Look>> _looks{{"", {}}};  // by including or testing file, "" for none
-    std::set<std::string> _unknown_lookups;  // files whose lookups tested_names cannot tell
+    std::map<std::string, std::set<Look>> _looks{{"", {}}};  // by file: "" for none, _path for modules' directives
+    std::set<std::string> _unknown_lookups;  // files, as _looks' keys, whose lookups tested_names cannot tell
     std::unordered_map<std::string, bool> _exists;  // found_digest's, by path, once a run
     std::unordered_map<const Context *, ContextRecord> _records;  // each context's, parsed or read from its section
     ContextRecord *_record = nullptr;               // the context being parsed; null in a question
@@ -2902,8 +2905,7 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
     }
 }
 
-} // namespace
-
+/** The headers of a module's C file as C: per line of `lines`, a `#line` naming its `import c`, then the `#include`. */
 std::string headers_source(const std::vector<CHeaderLine> &lines) {
     std::string source;
 
@@ -2915,23 +2917,6 @@ std::string headers_source(const std::vector<CHeaderLine> &lines) {
 
     return source;
 }
-
-std::vector<std::string> directive_chunks(const Module &module) {
-    std::vector<std::string> chunks;
-
-    for (const Token &token : module.tokens) {
-        if (token.kind != TokenKind::Directive) {
-            continue;
-        }
-
-        std::string text = directive_name(token.text) == "pragma" ? "" : std::string(token.text);
-        chunks.push_back("#line " + std::to_string(token.loc.line) + " \"" + module.file->path + "\"\n" + text + "\n");
-    }
-
-    return chunks;
-}
-
-namespace {
 
 /**
  * Report each located error of libclang where `#line` places it, and add each `-Wenum-too-large` warning's location to
@@ -4436,13 +4421,14 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         }
     }
 
-    std::set<unsigned> error_lines;  // of the question
+    std::set<unsigned> error_lines;  // of the question's own C
 
     for (unsigned i = 0; i < clang_getNumDiagnostics(unit); ++i) {
         CXDiagnostic diagnostic = clang_getDiagnostic(unit, i);
         CXString file;
         unsigned line = 0;
-        clang_getPresumedLocation(clang_getDiagnosticLocation(diagnostic), &file, &line, nullptr);
+        unsigned column = 0;
+        clang_getPresumedLocation(clang_getDiagnosticLocation(diagnostic), &file, &line, &column);
 
         std::string text = take(clang_getDiagnosticSpelling(diagnostic));
         bool question = take(file) == QUESTION_FILE;
@@ -4459,6 +4445,7 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
 
             if (question) {
                 error_lines.insert(line);
+                answer.errors.push_back({line, column, text});
             }
 
             std::string tag = std::string(ASSERTION_FAILED) + std::string(EXPANSION_TAG);
@@ -4537,8 +4524,16 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         CXString file;
         unsigned line = 0;
         clang_getPresumedLocation(clang_getCursorLocation(top), &file, &line, nullptr);
-        bool own = take(file) == QUESTION_FILE && !take(clang_getCursorSpelling(top)).starts_with("__cove_") &&
+        std::string name = take(clang_getCursorSpelling(top));
+        bool own = take(file) == QUESTION_FILE && !name.starts_with("__cove_") &&
                    clang_isInvalidDeclaration(top) == 0 && !error_lines.contains(line);
+
+        if (name.starts_with(KEPT_MARKER)) {
+            size_t marker = std::stoul(name.substr(KEPT_MARKER.size()));
+            answer.kept.resize(std::max(answer.kept.size(), marker + 1), '0');
+            answer.kept[marker] = '1';
+        }
+
         answer.declares_at_file_scope = answer.declares_at_file_scope || own;
     }
 
@@ -4600,7 +4595,13 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 
     // libclang keeps a preamble only of a main file it finds on disk; one that cannot be made only costs the preamble.
     std::error_code error;
-    bool made = preamble && !std::filesystem::exists(_path, error) && std::ofstream(_path).is_open();
+    bool made = false;
+
+    if (preamble && !std::filesystem::exists(_path, error)) {
+        std::filesystem::create_directories(directory_of(_path), error);
+        made = std::ofstream(_path).is_open();
+    }
+
     CXTranslationUnit unit = question_unit(key, source, warnings, preamble);
     _question_tags = cove_tags;
     MacroAnswer unread;
@@ -4635,71 +4636,33 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     return answer->second;
 }
 
-bool HeaderReader::kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
-                              std::vector<bool> &kept, std::set<std::string> &files) {
-    std::string source = _command_line + text;
-    std::vector<CXUnsavedFile> unsaved = unsaved_c_files({_path.c_str(), source.data(), source.size()});
-    CXIndex index = clang_createIndex(0, 0);
-    CXTranslationUnit unit = nullptr;
+/**
+ * Note the files that `text`, a module's own directives, tests for among the lookups, under the key `_path`, which no
+ * C file's record reads.
+ *
+ * @returns whether the directives' answer depends on no such file, as far as the text tells (tested_names).
+ */
+bool HeaderReader::note_own_tests(const std::string &text) {
+    std::set<Look> tests;
+    bool told = tested_names(text, directory_of(_path), tests);
+    bool none = tests.empty();
+    _looks[_path].merge(tests);
 
-    // Only the preprocessor's decisions matter, and libclang lists the ranges it skips only with this record.
-    unsigned options = CXTranslationUnit_SkipFunctionBodies | CXTranslationUnit_DetailedPreprocessingRecord;
-    bool parsed = clang_parseTranslationUnit2(index, _path.c_str(), _args.data(), static_cast<int>(_args.size()),
-                                              unsaved.data(), static_cast<unsigned>(unsaved.size()), options,
-                                              &unit) == CXError_Success;
-
-    if (!parsed) {
-        error(first, std::string("Cove needs libclang to tell which lines '#if' keeps, and ") + UNPARSED_FLAGS +
-                         " (spec 2.4)");
+    if (!told) {
+        _unknown_lookups.insert(_path);
     }
 
-    bool ok = parsed && report_header_errors(unit);
-
-    // A range runs from the directive that starts skipping to the one that ends it, by the lines of the text itself,
-    // which its chunks' `#line` directives do not change.
-    if (ok) {
-        CXSourceRangeList *skipped = clang_getSkippedRanges(unit, clang_getFile(unit, _path.c_str()));
-
-        for (size_t i = 0; i < lines.size(); i++) {
-            unsigned line = _command_lines + lines[i];
-            kept[i] = true;
-
-            for (unsigned r = 0; r < skipped->count; r++) {
-                unsigned start = 0;
-                unsigned end = 0;
-                clang_getFileLocation(clang_getRangeStart(skipped->ranges[r]), nullptr, &start, nullptr, nullptr);
-                clang_getFileLocation(clang_getRangeEnd(skipped->ranges[r]), nullptr, &end, nullptr, nullptr);
-                kept[i] = kept[i] && (line < start || line > end);
-            }
-        }
-
-        clang_disposeSourceRangeList(skipped);
-    }
-
-    // Also after an error, so that --watch runs again when an included file that holds it changes.
-    if (parsed) {
-        std::vector<CXFile> included;
-        clang_getInclusions(unit, visit_included_file, &included);
-
-        for (CXFile file : included) {
-            files.insert(take(clang_getFileName(file)));
-        }
-
-        clang_disposeTranslationUnit(unit);
-    }
-
-    clang_disposeIndex(index);
-
-    return ok;
+    return told && none;
 }
 
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by their index in the asking module's C
  * file's section (ContextRecord::tags), `tags`, or as `c<k>` for the `k`th of `cove_tags`, then `result <type> <value>
  * <declares_at_file_scope> <addressable> <null_pointer> <falls_off>`, a `declared <type> <kind> <uses> <name>` line per
- * name (uses_word), a `roles` line (role_word), an `expansion <index> <text>` line per expansion, an `accesses` line,
- * `-` for none, a `constant <0, 1 or -> <value or -> <fixed>` line, a `references` line (uses_word), a `problem` line
- * and a `note` line; "" for one whose types hold another tag, which only this run's parses know.
+ * name (uses_word), a `roles` line (role_word), an `expansion <index> <text>` line per expansion, an `accesses` and a
+ * `kept` line, `-` for none, a `constant <0, 1 or -> <value or -> <fixed>` line, a `references` line (uses_word), a
+ * `problem` line, an `error <line> <column> <text>` line per error and a `note` line; "" for one whose types hold
+ * another tag, which only this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
                                   const std::vector<MetTag> &tags) {
@@ -4741,10 +4704,16 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
     }
 
     out << "accesses " << (answer.accesses.empty() ? "-" : answer.accesses) << '\n';
+    out << "kept " << (answer.kept.empty() ? "-" : answer.kept) << '\n';
     out << "effects " << (answer.effects ? std::to_string(static_cast<int>(*answer.effects)) : "-") << '\n';
     out << "constant " << constant_text(answer.constant) << ' ' << constant_text(answer.integer) << ' ' << answer.fixed << '\n';
     out << "references " << uses_word(answer.references) << '\n';
     out << "problem " << answer.problem << '\n';
+
+    for (const MacroAnswer::Error &each : answer.errors) {
+        out << "error " << each.line << ' ' << each.column << ' ' << each.text << '\n';
+    }
+
     out << "note " << answer.note << '\n';
 
     return kept ? out.str() : "";
@@ -4800,6 +4769,9 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         } else if (word == "accesses") {
             in.read(word);
             answer.accesses = word == "-" ? "" : word;
+        } else if (word == "kept") {
+            in.read(word);
+            answer.kept = word == "-" ? "" : word;
         } else if (word == "effects") {
             in.read(word);
             answer.effects = word == "-" ? std::nullopt : std::optional(word == "1");
@@ -4814,6 +4786,11 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         } else if (word == "problem") {
             in.skip();  // the space before the problem, which holds spaces
             answer.problem = in.line();
+        } else if (word == "error") {
+            MacroAnswer::Error &each = answer.errors.emplace_back();
+            in.read(each.line, each.column);
+            in.skip();  // the space before the text, which holds spaces
+            each.text = in.line();
         } else if (word == "note") {
             in.skip();  // the space before the note, which holds spaces
             answer.note = in.line();
@@ -5380,9 +5357,100 @@ const MacroAnswer &CReader::returns(const Module &module, const std::string &nam
                               nullptr, true);
 }
 
-bool CReader::kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
-                         std::vector<bool> &kept, std::set<std::string> &files) {
-    return _state->reader.kept_lines(text, lines, first, kept, files);
+namespace {
+
+/** Whether `token` is a preprocessor line that libclang decides: a conditional or an `#error` (spec 2.4). */
+bool is_decided(const Token &token) {
+    return token.kind == TokenKind::Directive &&
+           (is_conditional_directive(token.text) || directive_name(token.text) == "error");
+}
+
+/**
+ * The question which lines `module`'s conditionals keep: each of its decided directives, at its column, then a marker,
+ * the declaration of KEPT_MARKER with the directive's index in Module::directive_lines, which exists where the lines
+ * after the directive are kept. A `#pragma`, which only a function body takes, and a `#warning` decide nothing and are
+ * left out.
+ *
+ * @param placed - put each directive on its own line of the file, so that errors have their places and `__LINE__` its
+ * value, by empty lines, as a `#line` among skipped lines does nothing. A directive on the line after another leaves
+ * no line for a marker, nor any between them to keep.
+ */
+std::string conditionals_question(const Module &module, bool placed) {
+    std::string text;
+    std::string marker;  // of the directive before
+    uint32_t line = 1;   // where the text goes on, if placed
+    size_t index = 0;
+
+    for (const Token &token : module.tokens) {
+        if (is_decided(token)) {
+            if (!placed || line < token.loc.line) {
+                text += marker;
+                line += marker.empty() ? 0 : 1;
+            }
+
+            text.append(placed ? token.loc.line - line : 0, '\n');
+            text += std::string(token.loc.col - 1, ' ') + std::string(token.text) + "\n";
+            line = module.directive_lines[index].second + 1;
+            marker = "extern int " + std::string(KEPT_MARKER) + std::to_string(index) + "__;\n";
+        }
+
+        index += token.kind == TokenKind::Directive ? 1 : 0;
+    }
+
+    return text + marker;
+}
+
+} // namespace
+
+bool CReader::decide_lines(Module &module) {
+    auto first = std::ranges::find_if(module.tokens, is_decided);
+
+    if (first == module.tokens.end()) {
+        return true;
+    }
+
+    HeaderReader &reader = _state->reader;
+    std::string plain = conditionals_question(module, false);
+    bool keep = reader.note_own_tests(plain);
+    bool reads_line = std::ranges::any_of(c_identifiers(plain), [&](std::string_view name) {
+        return names_through(module, std::string(name)).contains("__LINE__");
+    });
+    const MacroAnswer *answer = reads_line ? nullptr : &reader.ask(module, plain, {}, nullptr, false, keep);
+
+    if (answer == nullptr || !answer->problem.empty()) {
+        answer = &reader.ask(module, conditionals_question(module, true), {}, nullptr, false, false);
+    }
+
+    if (!answer->problem.empty()) {
+        int errors_before = error_count();
+
+        for (const MacroAnswer::Error &each : answer->errors) {
+            error(module.file->path, each.line, each.column, each.text);
+        }
+
+        if (answer->errors.empty()) {
+            error(first->loc, "Cove needs libclang to tell which lines '#if' keeps, and libclang reports: " +
+                                  answer->problem + " (spec 2.4)");
+        }
+
+        stop_since(errors_before);
+
+        return false;
+    }
+
+    std::vector<bool> kept;
+
+    for (const Token &token : module.tokens) {
+        if (is_decided(token)) {
+            kept.push_back(kept.size() < answer->kept.size() && answer->kept[kept.size()] == '1');
+        } else if (token.kind == TokenKind::Directive) {
+            kept.push_back(kept.empty() || kept.back());  // the lines after a `#pragma` are as those before it
+        }
+    }
+
+    drop_skipped_lines(module, kept);
+
+    return true;
 }
 
 std::string CReader::lookups() const {

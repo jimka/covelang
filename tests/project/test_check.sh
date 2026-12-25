@@ -10,17 +10,16 @@ source "$(dirname "$0")/lib.sh"
 # The header cache of this script's runs alone, as the checks of a run write the run's at once.
 export XDG_CACHE_HOME=$PWD/xdg
 
-# outputs: each file under build/ with its time, but the `#if` caches, which a check may rewrite: its own and
-# the one of the modules it lists the names of.
+# outputs: each file under build/ with its time.
 outputs() {
-    stamps build | grep -v '^debug/c/\(names/\)\?cove-c-kept.cache '
+    stamps build
 }
 
-# No error: no output, status 0, and the caches are the only files written.
+# No error: no output, status 0, and the header cache is all that is written.
 out=$("$COVE" check 2>&1)
 [ -z "$out" ]
 ls "$(header_cache)"/*.section >/dev/null
-[ -z "$(find build -type f ! -name cove-c-kept.cache)" ]
+[ -z "$(find build -type f 2>/dev/null)" ]
 
 # After a build, a check leaves the build's files as they were, whatever it reports, and reuses the header cache.
 "$COVE" build >/dev/null
@@ -185,7 +184,7 @@ out=$("$COVE" check 2>&1)
 fails "source/extra_test.cove:3:32: error: expected an expression, found ';'" "$COVE" check --tests
 [ "$status" -eq 1 ]
 [ ! -e build/debug-test.lock ]
-[ -z "$(find build/debug-test -type f ! -name cove-c-kept.cache)" ]
+[ -z "$(find build/debug-test -type f 2>/dev/null)" ]
 fails "source/extra_test.cove:3:32" timeout 20 flock build/debug-test.lock "$COVE" check --tests
 [ "$status" -eq 1 ]
 

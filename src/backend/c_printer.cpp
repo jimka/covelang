@@ -1019,21 +1019,6 @@ std::string pad(int indent) {
     return std::string(static_cast<size_t>(indent * INDENT_WIDTH), ' ');
 }
 
-std::string attributes_text(const Attributes &attrs) {
-    std::string out;
-
-    for (const Attribute &attr : attrs) {
-        if (is_cove_attribute(attr)) {
-            continue;
-        }
-
-        out += out.empty() ? "" : ", ";
-        out += attr.spelling + (attr.has_args ? "(" + join_path(attr.args, ", ") + ")" : "");
-    }
-
-    return out.empty() ? "" : "[[" + out + "]]";
-}
-
 std::string members_text(const TagDecl *tag, int indent) {
     std::string out;
 

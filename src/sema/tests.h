@@ -45,7 +45,7 @@ std::vector<std::string> marked_unloaded_files(Program &program, bool &ok);
  * Report each mark in the modules of `scan` whose files are among `files`, on the lines the C compiler keeps there, as
  * a mark in a file the test build does not load, which no valid test can hold (spec 7.8).
  *
- * @param scan - the program load_files loaded from `files`, with its `#if` lines decided (decide_conditionals).
+ * @param scan - the program load_files loaded from `files`, with its `#if` lines decided (CReader::decide_lines).
  * @returns false if it reported one.
  */
 bool report_unloaded_marks(const Program &scan, const std::vector<std::string> &files);

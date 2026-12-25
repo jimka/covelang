@@ -4,6 +4,9 @@
 
 source "$(dirname "$0")/lib.sh"
 
+# The header cache of this script's runs alone, as the checks of a run write the run's at once.
+export XDG_CACHE_HOME=$PWD/xdg
+
 # What the frontend reads of C it cannot see on its own (docs/build/commands.md, Checking): libclang decides which lines
 # `#if` keeps, once per change, and the generated C holds the kept lines without the conditionals.
 
@@ -13,12 +16,12 @@ source "$(dirname "$0")/lib.sh"
 prints "hello from greet" build/debug/app
 grep -q 'loud' build/debug/c/net__greet.c
 lacks -q '^#if' build/debug/c/net__greet.c
-[ -f build/debug/c/cove-c-kept.cache ]
+grep -q '^kept [01]*1' "$(header_cache)"/*.answers
 
-# An unchanged program is decided from the cache: no parse rewrites it.
-touch -d '2001-01-01' build/debug/c/cove-c-kept.cache
+# An unchanged program is decided from the cache: no question rewrites it.
+touch -d '2001-01-01' "$(header_cache)"/*.answers
 "$COVE" check
-[ "$(stat -c %Y build/debug/c/cove-c-kept.cache)" = "$(date -d '2001-01-01' +%s)" ]
+[ "$(stat -c %Y "$(header_cache)"/*.answers | sort -u)" = "$(date -d '2001-01-01' +%s)" ]
 
 # The build's flags decide: with QUIET_GREET defined, the line goes, and GREETING's definition by the flag stays.
 "$COVE" build --cflag '-DGREETING="hi"' --cflag -DQUIET_GREET
@@ -96,7 +99,7 @@ int main() {
 }
 COVE
 (
-    export XDG_CACHE_HOME=$PWD/xdg  # its own, as the checks of a run write the run's at once
+    export XDG_CACHE_HOME=$PWD/answers  # its own, so that every answers file is this program's
     out=$("$COVE" check 2>&1 || true)
     [[ $out == *"'struct vec_int' has no member named 'nope'"* ]]
     [[ $out == *"'strat' is not declared"* ]]
@@ -150,3 +153,58 @@ COVE
     fails "rooms.cove:7:" "$COVE" build rooms.cove
     [[ $stderr == *"fields must have a constant size"* ]]
 done
+
+# A file that a module's own directive tests for is looked for in every run, so making or deleting it, without cleaning,
+# decides the lines anew. Each row: the flags, the lines before main, the `#if`, the change, and what is printed before
+# and after it.
+mkdir -p inc inc1 inc2
+printf '#define EXTRA "extra.h"\n' >inc2/names.h
+: >inc2/flags.h
+rows=(
+    "-I inc||#if __has_include(\"extra.h\")|: >inc/extra.h|no|has"
+    "-I inc||#if __has_include(\"extra.h\")|rm inc/extra.h|has|no"
+    "-I inc -I inc2|import c \"names.h\";|#if __has_include(EXTRA)|: >inc/extra.h|no|has"
+    "--embed-dir=$PWD/inc||#if __has_embed(\"extra.bin\")|printf x >inc/extra.bin|no|has"
+    "-I inc1 -I inc2|import c \"flags.h\";|#ifdef FAST|echo '#define FAST' >inc1/flags.h|no|has"
+)
+
+for row in "${rows[@]}"; do
+    IFS='|' read -r flags lines condition change before after <<<"$row"
+    printf '%s\nimport c "stdio.h";\n\nint main() {\n%s\n    printf("has");\n#else\n    printf("no");\n#endif\n    return 0;\n}\n' \
+        "$lines" "$condition" >late.cove
+    cflags=()
+    for flag in $flags; do cflags+=(--cflag "$flag"); done
+    prints "$before" "$COVE" run "${cflags[@]}" late.cove
+    eval "$change"
+    prints "$after" "$COVE" run "${cflags[@]}" late.cove
+done
+
+# An error in one module's directives does not hide another's, nor another's declaration errors.
+printf 'import one;\nimport two;\nimport three;\n\nint main() {\n    return 0;\n}\n' >source/main.cove
+printf '#error first\n' >source/one.cove
+printf '\n#error second\n' >source/two.cove
+printf 'int third(;\n' >source/three.cove
+fails "source/one.cove:1:2: error: first" "$COVE" check
+[[ $stderr == *"source/two.cove:2:2: error: second"* ]]
+[[ $stderr == *"source/three.cove:1:"*": error: "* ]]
+rm source/one.cove source/two.cove source/three.cove
+
+# A tested file is looked for anew also for a module the check lists the names of, and around a mark no test loads.
+printf 'int main() {\n    return 0;\n}\n' >source/main.cove
+printf '#if __has_include("later.h")\nint later_only() {\n    return 1;\n}\n#endif\n' >source/listed.cove
+names() {
+    "$COVE" check --names source/main.cove --cflag -I --cflag inc
+}
+names >names.txt
+grep -q $'^module\tsource/listed.cove' names.txt
+lacks -q 'later_only' names.txt
+: >inc/later.h
+names >names.txt
+grep -q 'later_only' names.txt
+rm inc/later.h source/listed.cove
+
+printf 'import std::test;\n\n[[test]] void passes() {}\n' >source/some_test.cove
+printf '#if __has_include("later.h")\n[[test]] void marked() {}\n#endif\n' >source/unloaded.cove
+"$COVE" test --cflag -I --cflag inc
+: >inc/later.h
+fails "'source/unloaded.cove' is not a test file" "$COVE" test --cflag -I --cflag inc

@@ -18,8 +18,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "backend/c_probe.h"
 #include "parse/parser.h"
+#include "sema/c_headers.h"
 #include "sema/collect.h"
 #include "sema/fixes.h"
 #include "sema/index.h"
@@ -160,7 +160,7 @@ bool fits(NameUse use, std::string_view kind) {
     return false;
 }
 
-bool read_declarations(Program &program, CReader &reader, const CcCommand &cmd, const std::string &c_dir) {
+bool read_declarations(Program &program, CReader &reader) {
     bool ok = true;
 
     // Before the headers, so that a file the supported C rejects stops the build first (spec 7.1).
@@ -168,12 +168,18 @@ bool read_declarations(Program &program, CReader &reader, const CcCommand &cmd, 
         ok = lex_module(*module) && ok;
     }
 
-    // libclang decides the lines `#if` keeps before anything reads them, the headers' reading included (spec 2.4).
-    if (!ok || !decide_conditionals(program, reader, cmd, c_dir) || !reader.read()) {
+    if (!ok || !reader.read()) {
         return false;
     }
 
+    // Each module's `#if` lines are decided just before they are first read, as libclang keeps one C file's parse at a
+    // time, which the parser's questions about the module then use again (spec 2.4).
     for (const auto &module : program.modules) {
+        if (!reader.decide_lines(*module)) {
+            ok = false;
+            continue;
+        }
+
         ok = bind_import_modules(*module) && ok;
         ModuleTypeOracle oracle(program, *module, reader);
         ok = parse_module_declarations(*module, oracle) && ok;
@@ -466,18 +472,19 @@ bool ModuleNames::read_modules(std::span<const std::string> modules, Program &li
         missing = add_packages(listed, cmd, stamps, why);
     }
 
-    std::string c_dir = _c_dir + "/names";  // the check's own answers about its `#if` lines stay in `_c_dir`
+    std::string c_dir = _c_dir + "/names";  // apart from the check's own, whose C file libclang may be reading
     CReader reader(listed, cmd.cflags, c_dir);
     listed.c_reader = &reader;
-    ok = ok && missing.empty() && read_declarations(listed, reader, cmd, c_dir) && error_count() == before;
+    ok = ok && missing.empty() && read_declarations(listed, reader) && error_count() == before;
     reader.save();
 
     stamps.insert(stamp("lookups", reader.lookups()));
 
-    // A directory's stamp tells of a header made in it later; cove itself writes in `_c_dir`.
+    // A directory's stamp tells of a header made in it later; cove itself writes in these two.
     std::set<std::string> files = files_read(listed);
     files.merge(reader.unknown_lookup_dirs());
     files.erase(_c_dir);
+    files.erase(c_dir);
 
     for (const std::string &file : files) {
         stamps.insert(stamp("file", file));

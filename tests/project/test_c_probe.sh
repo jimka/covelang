@@ -5,9 +5,9 @@
 source "$(dirname "$0")/lib.sh"
 
 # The C names question (docs/build/commands.md, Checking): a name no header declares is asked of libclang after the
-# module's C file, and the answers, with the lines `#if` keeps, are kept, so a second check asks nothing again but the
-# header note's recheck, which is not kept, and gives the same diagnostics, the note naming a C library function's
-# header too, until a header changes.
+# module's C file, and the answers, with the lines `#if` keeps, are kept in one cache, so a second check asks nothing
+# again but the header note's recheck, which is not kept, and gives the same diagnostics, the note naming a C library
+# function's header too, until a header changes.
 
 # The header cache of this script's runs alone, as the checks of a run write the run's at once.
 export XDG_CACHE_HOME=$PWD/xdg
@@ -36,7 +36,7 @@ check() {
     "$COVE" check 2>&1 | grep -E ': (error|warning|note):' || true
 }
 caches() {
-    { stamps build/debug/c | grep '^cove-c-kept\.cache'; stamps "$(header_cache)" | grep '\.answers '; } | sort
+    stamps "$(header_cache)" | grep '\.answers '
 }
 expected="source/main.cove:14:80: error: 'local_get' takes 1 argument, but 2 were given
 source/main.cove:7:23: error: 'memcpy' is not declared (spec 2.4)
@@ -46,15 +46,15 @@ source/main.cove:13:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:13:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
 source/main.cove:14:31: error: 'twise' is not declared (spec 2.4)"
 [ "$(check)" == "$expected" ]
-[ "$(caches | wc -l)" -eq 2 ]
+[ -n "$(caches)" ]
 
-# The second check reads the caches and writes neither: the `#if 0` is still decided, the function-like macro still
+# The second check reads the answers and writes none: the `#if 0` is still decided, the function-like macro still
 # exempts its argument, and the type names are still types.
 before=$(caches)
 [ "$(check)" == "$expected" ]
 [ "$(caches)" == "$before" ]
 
-# Moving the lines keeps the caches; a header's edit asks again, both questions.
+# Moving the lines keeps the answers; a header's edit asks again, both questions.
 sed -i '1i\\' source/main.cove
 [ "$(check)" == "source/main.cove:15:80: error: 'local_get' takes 1 argument, but 2 were given
 source/main.cove:8:23: error: 'memcpy' is not declared (spec 2.4)
@@ -66,7 +66,7 @@ source/main.cove:15:31: error: 'twise' is not declared (spec 2.4)" ]
 [ "$(caches)" == "$before" ]
 printf 'int extra(void);\n' >>source/local.h
 check >/dev/null
-[ "$(comm -13 <(echo "$before") <(caches) | wc -l)" -eq 2 ]
+[ -n "$(comm -13 <(echo "$before") <(caches))" ]
 
 # libclang's errors on the lines it preprocesses are reported at their places.
 cat >source/main.cove <<'COVE'

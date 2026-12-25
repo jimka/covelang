@@ -11,6 +11,7 @@
 #include "sema/check_internal.h"
 #include "sema/fixes.h"
 #include "sema/lookup.h"
+#include "sema/names.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -186,9 +187,12 @@ const SemType *Checker::lower_named(NamePath &path) {
     // which report_names reports as not a type (spec 2.4).
     bool typed = path.c_decl != nullptr && (path.c_decl->kind != CKind::Macro || path.c_decl->names_type);
 
-    return typed ? view_in(spelling_module(path), path.c_decl->type)
-                 : path.c_decl != nullptr || c_answer(path) == CAnswer::Builtin ? _types.unknown()
-                                                                               : c_name_type(path);
+    if (typed) {
+        return view_in(spelling_module(path), path.c_decl->type);
+    }
+
+    return path.c_decl != nullptr || c_name_answer(_program, *_module, path) == CAnswer::Builtin ? _types.unknown()
+                                                                                                 : c_name_type(path);
 }
 
 /**

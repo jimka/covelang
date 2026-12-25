@@ -25,7 +25,6 @@
 #include <unistd.h>
 #include <vector>
 
-#include "backend/c_probe.h"
 #include "backend/cc.h"
 #include "backend/emit_c.h"
 #include "format/format.h"
@@ -697,8 +696,8 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 }
 
 /**
- * Lex every module, drop the lines its `#if`s skip, read the C headers with each module's preprocessor lines, parse the
- * declarations, collect, parse the file-scope expressions and the bodies, resolve and type-check every module, asking
+ * Lex every module, read the C headers, drop the lines each module's `#if`s skip and parse its declarations, collect,
+ * parse the file-scope expressions and the bodies, resolve and type-check every module, asking
  * libclang a Cove enum's underlying type when it is first needed, report the names resolution could not place, asking
  * libclang about those no header declares, print the C and write it into `c_dir`, which settles the names in macro
  * calls' arguments, then find the unused imports for the warning or the index that asks. Each stage runs only if the
@@ -734,7 +733,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         return result;
     };
 
-    bool declared = cove::read_declarations(program, reader, cmd, c_dir);
+    bool declared = cove::read_declarations(program, reader);
 
     if (!names.empty()) {
         return done(module_names.write(names, std::cout) && declared);
@@ -775,19 +774,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     // on past a function body with a syntax error, to report the other bodies' errors too.
     bool resolved = (ok || check_only) && cove::resolve_names(program);
 
-    // The names nothing the frontend reads declares go to libclang before type checking, which gives a name only C
-    // knows its reason where a type is needed; those a destructuring discards are asked too, and type checking drops
-    // their findings, which are never reported (spec 2.4, 6.3).
-    std::vector<std::vector<std::string>> unknown = resolved ? cove::unknown_names(program)
-                                                             : std::vector<std::vector<std::string>>{};
-
-    if (!unknown.empty()) {
-        program.c_name_answers = cove::probe_c_names(program, unknown);
-    }
-
-    // libclang gives a Cove enum without a fixed type its underlying type when the type is first needed (spec 7.4).
-    auto enum_type = [&](const cove::EnumQuestion &question) { return cove::enum_underlying(program, question); };
-    ok = resolved && cove::check_types(program, enum_type) && marked;
+    ok = resolved && cove::check_types(program) && marked;
 
     if (resolved) {
         cove::report_names(program);
@@ -1010,8 +997,8 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
 /**
  * Report each [[test]] and [[bench]] mark in the files of the source root that the test build `program` does not
  * load, on the lines the C compiler keeps there (spec 7.8): only the files whose text holds a mark are loaded, with
- * what they import, into a program of their own, and their `#if` lines decided as their own build would, with that
- * program's command, in `<c_dir>/unloaded`.
+ * what they import, into a program of their own, and their `#if` lines decided as their own build would, after the
+ * headers that program reads with its command, in `<c_dir>/unloaded`.
  *
  * @returns false after reporting a mark, a file that does not lex, or that the files' imports do not load, so that
  * Cove cannot tell whether their marks are compiled.
@@ -1061,8 +1048,18 @@ bool check_unloaded_files(const Options &opts, const cove::Project &project, con
     std::string scan_dir = c_dir + "/unloaded";
     bool commanded = lexed && make_cc_command(opts, project, profile, scan_dir, scan, cmd);
     cove::CReader reader(scan, cmd.cflags, scan_dir);
-    bool decided = commanded && cove::decide_conditionals(scan, reader, cmd, scan_dir);
-    program.preprocessed_files.insert(scan.preprocessed_files.begin(), scan.preprocessed_files.end());
+
+    // Which lines a module's `#if`s keep depends on its headers; every module is decided, to report each one's errors.
+    bool conditional = std::ranges::any_of(scan.modules, [](auto &each) { return !each->directive_lines.empty(); });
+    bool readable = commanded && (!conditional || reader.read());
+    bool decided = readable;
+
+    for (const auto &module : scan.modules) {
+        decided = (!readable || reader.decide_lines(*module)) && decided;
+    }
+
+    reader.save();
+    program.preprocessed_files.merge(cove::files_read(scan));
 
     return decided && cove::report_unloaded_marks(scan, files) && ok;
 }

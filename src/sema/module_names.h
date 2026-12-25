@@ -27,15 +27,13 @@ namespace cove {
 bool fits(NameUse use, std::string_view kind);
 
 /**
- * The first stages of every check: lex every module, drop the lines its `#if`s skip, read the C headers with each
- * module's preprocessor lines, parse the declarations and collect them. Each stage runs only if the one before
- * succeeded.
+ * The first stages of every check: lex every module, read the C headers, then, per module, drop the lines its `#if`s
+ * skip (CReader::decide_lines) and parse the declarations, and collect them all. Each stage runs only if the one before
+ * succeeded; a module whose `#if` lines have an error is not parsed, the others are.
  *
- * @param cmd - the C compiler's command, whose flags decide the `#if` lines.
- * @param c_dir - the directory that keeps the answers about those lines.
  * @returns false after reporting the errors of the stage that stopped it.
  */
-bool read_declarations(Program &program, CReader &reader, const CcCommand &cmd, const std::string &c_dir);
+bool read_declarations(Program &program, CReader &reader);
 
 /**
  * What the modules an import could name in a check's program declare, read when first asked.

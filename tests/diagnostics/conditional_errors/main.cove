@@ -1,0 +1,31 @@
+// Conditionals (spec 2.4): libclang's errors in a file's own preprocessor lines, each at its place in the file.
+
+#if 1
+
+#error one
+  #error two
+#error three \
+  more
+#else
+#error skipped with its branch
+#endif
+
+#if 0
+#error skipped
+int skipped_one;
+int skipped_two;
+int skipped_three;
+#elif __LINE__ == 18
+#error the line of an elif after skipped lines
+#endif
+
+#if __LINE__ == 22
+#error the line of an if
+#endif
+
+int main() {
+#if FOO(1)
+    return 1;
+#endif
+    return 0;
+}
