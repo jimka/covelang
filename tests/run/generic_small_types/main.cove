@@ -1,0 +1,58 @@
+// An operator on a `T` gives a `T` in the copy for a type C promotes to `int` too (spec 8.8).
+import std::io;
+import std::ops;
+import std::types { uint8_t, uint16_t };
+
+enum Shade : unsigned char { DARK = 1, LIGHT = 2 }
+
+struct Cell<T> {
+    T value;
+}
+
+void show<T: ops::Add + ops::Div>(T a, T b, T c) {
+    auto sum = a + b;
+    T typed = a + b;
+
+    io::printf("%d %d %d\n", sum / c, typed / c, (a + b) / c);
+    io::printf("%d %zu %zu\n", a + b, sizeof(a + b), sizeof(sum));
+}
+
+size_t picked_size<T>(bool first, T a, T b) {
+    auto picked = first ? a : b;
+
+    return sizeof(first ? a : b) + sizeof(picked);
+}
+
+size_t found_size<T>(Cell<T> *cell, T other) {
+    auto value = cell?.value ?? other;
+
+    return sizeof(value);
+}
+
+T nested<T: ops::Add + ops::Sub + ops::Mul>(T a, T b, bool first) {
+    return a - b * (first ? a + b : b) + a;
+}
+
+int less_than_sum<T: ops::Add + ops::Ord>(T a, T b) {
+    return a < a + b;
+}
+
+int main(void) {
+    show<uint8_t>(200, 100, 2);
+    show<const uint8_t>(200, 100, 2);
+    show<signed char>(100, 100, 2);
+    show<uint16_t>(65535, 3, 2);
+    show<bool>(true, true, true);
+    show<int>(200, 100, 2);
+
+    io::printf("%zu %zu %zu\n", picked_size<uint8_t>(true, 1, 2), picked_size<Shade>(true, DARK, LIGHT),
+               picked_size<long>(true, 1, 2));
+
+    Cell<uint8_t> cell = { 7 };
+    io::printf("%zu\n", found_size<uint8_t>(&cell, 1));
+
+    io::printf("%d %d\n", nested<uint8_t>(200, 100, true), nested<int>(200, 100, true));
+    io::printf("%d %d\n", less_than_sum<uint8_t>(200, 100), less_than_sum<int>(200, 100));
+
+    return 0;
+}

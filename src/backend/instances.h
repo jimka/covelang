@@ -171,6 +171,9 @@ public:
      */
     std::string spelled_type(const SemType *type);
 
+    /** Whether `type`, after substitution, is an integer or enum type that C's integer promotions change (C23 6.3.1.1). */
+    bool promotes(const SemType *type);
+
     /** The instance `path` names, with the arguments of the copy or instance being printed put in; not registered. */
     TagInfo &struct_instance(const NamePath &path);
 
