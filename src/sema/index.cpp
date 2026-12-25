@@ -2046,7 +2046,7 @@ private:
             if (name != nullptr && spells(*name) && call_line(call, *callee, *name)) {
                 bool receiver = receives_first(*callee, called_function(call, *callee));
                 std::vector<std::string> items;
-                std::ranges::transform(call.args, std::back_inserter(items), [](const Expr *arg) {
+                std::ranges::transform(call.args, std::back_inserter(items), [this](const Expr *arg) {
                     return std::string(EFFECTS.at(effect_of(arg))) + '\t' + fields_of(Loc{});
                 });
                 list(*name, call.loc, call.commas, call.close, receiver, items);
@@ -2208,14 +2208,14 @@ private:
     static constexpr std::array<std::string_view, 3> EFFECTS = {"none", "macro", "effect"};
 
     /**
-     * What evaluating an argument `e` may do beyond giving its value, as an index into EFFECTS: an `effect` for a
-     * call, a store, `++`, `--` or a read of a volatile object, not `addressed`; a macro's or a function-like macro
-     * call's own as libclang reads it (macro_effect); else the strongest of what it evaluates. C evaluates no operand
-     * of `alignof`, nor one of `sizeof` but a variable-length array's (C23 6.5.4.4), so a `sizeof` operand counts only
-     * where its type may be such an array, a length Cove does not compute, and a type name after `sizeof` by its
-     * arrays' sizes.
+     * What evaluating an argument `e` may do beyond giving its value, as an index into EFFECTS: an `effect` for a call,
+     * an operator's of a trait too, a store, `++`, `--` or a read of a volatile object, not `addressed`; a macro's or a
+     * function-like macro call's own as libclang reads it (macro_effect); else the strongest of what it evaluates. C
+     * evaluates no operand of `alignof`, nor one of `sizeof` but a variable-length array's (C23 6.5.4.4), so a `sizeof`
+     * operand counts only where its type may be such an array, a length Cove does not compute, and a type name after
+     * `sizeof` by its arrays' sizes.
      */
-    static size_t effect_of(const Expr *e, bool addressed = false) {
+    size_t effect_of(const Expr *e, bool addressed = false) const {
         if (e == nullptr) {
             return 0;
         }
@@ -2240,7 +2240,7 @@ private:
         bool volatile_read = !addressed && e->sem != nullptr && (e->sem->quals & QUAL_VOLATILE) != 0 &&
                              (e->kind == ExprKind::Name || e->kind == ExprKind::Member ||
                               e->kind == ExprKind::Index || (e->kind == ExprKind::Unary && e->op == "*"));
-        if (stores || volatile_read || (e->kind == ExprKind::Call && !is_macro_call(*e))) {
+        if (stores || volatile_read || e->bound_trait != nullptr || (e->kind == ExprKind::Call && !is_macro_call(*e))) {
             return 2;
         }
 
@@ -2259,14 +2259,19 @@ private:
 
     /**
      * The effect of `e` itself when it names a macro or calls a function-like one, as libclang reads its expansion, the
-     * answer where it is used first (MacroAnswer::effects, CName::effects): `effect` or `none`, else `macro` where no
-     * probe or question gives it, as
-     * for a macro that is no expression or a call C reports an error for; `none` for anything else.
+     * answer where it is used first (MacroAnswer::effects, CName::effects), and hides_effect: `effect` or `none`, else
+     * `macro` where no probe or question gives it, as for a macro that is no expression or a call C reports an error
+     * for; `none` for anything else.
      */
-    static size_t macro_effect(const Expr &e) {
+    size_t macro_effect(const Expr &e) const {
         const CName *c = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
         bool typed = c != nullptr && c->type != nullptr && c->type->kind != SemKind::Unknown && !c->names_type;
         const MacroAnswer *answer = e.macro_answer;  // a call's, or an object-like macro's where it is used
+        bool macro = (c != nullptr && c->kind == CKind::Macro) || is_macro_call(e);
+
+        if (macro && hides_effect(*_module, (is_macro_call(e) ? *e.lhs : e).name.segments.back().name)) {
+            return 2;
+        }
 
         if (answer != nullptr && answer->effects) {
             return *answer->effects ? 2 : 0;
@@ -2280,7 +2285,7 @@ private:
     }
 
     /** The strongest effect_of of the array sizes a type name writes, through its derived types. */
-    static size_t array_sizes_effect(const Type *type) {
+    size_t array_sizes_effect(const Type *type) const {
         size_t strongest = 0;
 
         for (; type != nullptr; type = type->base) {
@@ -2291,7 +2296,7 @@ private:
     }
 
     /** The strongest effect_of of the expressions an initializer holds, at any depth. */
-    static size_t initializer_effect(const Initializer *init) {
+    size_t initializer_effect(const Initializer *init) const {
         size_t strongest = init != nullptr ? effect_of(init->expr) : 0;
 
         for (const InitItem &item : init != nullptr ? init->items : std::vector<InitItem>{}) {

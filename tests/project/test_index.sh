@@ -1628,6 +1628,69 @@ grep -qE "^item\|$printf\|1\|.*\|\|$at\|$(column 'args)')$" <<<"$out"
 grep -qE '^item\|source/main.cove\|3\|5\|1\|3\|16\|3\|20\|\|0\|0$' <<<"$out"
 grep -qxF 'item|source/main.cove|8|9|1|8|23|8|34|effect|0|0' <<<"$out"
 
+# The effect of an argument whose call is not written as one: an operator of a trait, in a generic body too, and an
+# atomic operation or `va_arg`, which libclang does not show as such, also in macros and those that they name.
+mkdir hidden
+cat >hidden/hidden.h <<'C'
+#include <stdarg.h>
+#include <stdatomic.h>
+static _Atomic int tickets;
+#define TICKET atomic_fetch_add(&tickets, 1)
+#define DRAWN TICKET
+#define NEXT_INT(ap) va_arg(ap, int)
+#define SEVEN 7
+#define TWICE(n) ((n) * 2)
+C
+cat >hidden/main.cove <<'COVE'
+import std::ops;
+import c "hidden.h";
+import c "stdarg.h";
+
+struct Money {
+    int cents;
+}
+
+impl ops::Add for Money {
+    Self add(const Self *other) const {
+        Self total = { self.cents + other.cents };
+
+        return total;
+    }
+}
+
+void show(Money m) { (void)m; }
+void take(int n) { (void)n; }
+void both<T: ops::Add>(T a, T b) { (void)a; (void)b; }
+void twice<T: ops::Add>(T a, T b) { both(a + b, b); }
+
+void rest(int n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    take(va_arg(ap, int));    // effect
+    take(NEXT_INT(ap));       // effect
+    va_end(ap);
+}
+
+int main() {
+    Money a = { 1 };
+    int n = 1;
+    show(a + a);              // effect
+    take(TICKET);             // effect
+    take(DRAWN);              // effect
+    take(SEVEN);              // none
+    take(TWICE(n));           // none
+    take(n + 1);              // none
+    twice(a, a);
+    rest(1, 2);
+    return 0;
+}
+COVE
+out=$(cd hidden && "$COVE" check --index main.cove | tr '\t' '|')
+prints "$(sed -n 's|.*(\(.*\));  *// \(.*\)|\2|p' hidden/main.cove)" awk -F'|' 'NR == FNR { noted[FNR] = / \/\/ (effect|none)$/; next }
+    $1 == "item" && $2 == "main.cove" && noted[$3] { found[$3] = $10 }
+    END { for (line = 1; line <= length(noted); line++) if (line in found) print found[line] }' hidden/main.cove - <<<"$out"
+grep -qxE 'item\|main.cove\|20\|37\|0\|.*\|effect\|0\|0' <<<"$out"
+
 # The `call` line of each call written in the source root that has a `list` line, at the same place: the parameter each
 # argument gives, counted without `self`, `-` for none, one more after a `,` that no argument follows; and for a callee
 # no Cove function declares its signature, from its type, with each parameter's place in it.
