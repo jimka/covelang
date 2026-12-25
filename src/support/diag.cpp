@@ -18,6 +18,10 @@ namespace cove {
 namespace {
 
 int g_error_count = 0;
+
+/** How many of them were not shown, in unfinished text (mark_unfinished). */
+int g_unshown_count = 0;
+
 bool g_warnings_as_errors = false;
 
 /** Whether fixes are printed (set_fixes). */
@@ -47,7 +51,10 @@ Postponement g_postponed;
 /** Whether the last error or warning was postponed, so that its notes and fixes are too. */
 bool g_postponed_last = false;
 
-/** Whether the last diagnostic other than a note was a repeated error, whose notes and fixes are left out with it. */
+/** Each text that is not finished (mark_unfinished): its file's path and the offsets it starts and ends at. */
+std::vector<std::tuple<std::string, uint32_t, uint32_t>> g_unfinished;
+
+/** Whether the last diagnostic but a note was left out, repeated or in unfinished text; its notes and fixes are too. */
 bool g_repeated = false;
 
 /** The first error that stopped its stage (stopping_error), or empty. */
@@ -133,6 +140,15 @@ void print_fix(const Loc &loc, const std::string &line) {
     }
 }
 
+/** Whether `loc` is in text that is not finished, whose diagnostics are not printed (mark_unfinished). */
+bool in_unfinished(const Loc &loc) {
+    return std::ranges::any_of(g_unfinished, [&](const auto &text) {
+        const auto &[path, from, to] = text;
+
+        return loc.file != nullptr && loc.file->path == path && from <= loc.offset && loc.offset <= to;
+    });
+}
+
 /** Print one diagnostic with an optional location and source excerpt. */
 void report(const char *severity, const Loc &loc, const std::string &message) {
     if (loc.file == nullptr) {
@@ -158,7 +174,13 @@ void error(const Loc &loc, const std::string &message) {
     }
 
     count_error(place_of(loc), message);
-    report("error", loc, message);
+    g_repeated = in_unfinished(loc);
+
+    if (g_repeated) {
+        g_unshown_count++;
+    } else {
+        report("error", loc, message);
+    }
 }
 
 void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
@@ -200,7 +222,14 @@ void set_diagnostics_quiet(bool quiet) {
 
 void forget_reported_errors() {
     g_reported.clear();
+    g_unfinished.clear();
     g_reported_at_paths.clear();
+}
+
+void mark_unfinished(const Loc &from, const Loc &to) {
+    if (g_postponed.into == nullptr) {
+        g_unfinished.emplace_back(from.file->path, from.offset, to.offset);
+    }
 }
 
 std::string take_held_diagnostics() {
@@ -216,7 +245,11 @@ void warning(const Loc &loc, const std::string &message) {
         return;
     }
 
-    g_repeated = false;
+    g_repeated = in_unfinished(loc);
+
+    if (g_repeated) {
+        return;
+    }
 
     if (g_warnings_as_errors) {
         count_error(place_of(loc), message + " [-Werror]");
@@ -309,6 +342,10 @@ const std::string &stopping_error() {
 
 int error_count() {
     return g_error_count;
+}
+
+int shown_error_count() {
+    return g_error_count - g_unshown_count;
 }
 
 } // namespace cove

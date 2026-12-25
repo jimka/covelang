@@ -144,6 +144,7 @@ private:
     uint32_t previous_end() const;
     Loc previous_end_loc() const;
     void report_missing(const std::string &what);
+    void report_unfinished(const std::string &what);
     void end_line_at_missing();
     Ident expect_identifier(std::string_view what);
     Ident expect_declared_name(std::string_view what);
@@ -333,6 +334,9 @@ private:
 
     /** The cursor at the last error the parser reported and went on past (report_missing); none before the first. */
     size_t _missing_at = SIZE_MAX;
+
+    /** How many calls' written arguments hold the cursor, where a missing operand does not stop the parser. */
+    int _open_calls = 0;
 
     /** The first token of the statement or declaration being parsed, innermost (StatementStart). */
     size_t _statement_start = 0;

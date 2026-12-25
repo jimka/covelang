@@ -15,9 +15,9 @@ repo=$(realpath "$(dirname "$0")/../..")
 # build's files with --tests.
 
 # index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written, without the
-# keyword, importable, word and worddoc lines, which their own parts check.
+# keyword, importable, word, worddoc and call lines, which their own parts check.
 index() {
-    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d; /^importable|/d; /^word|/d; /^worddoc|/d'
+    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d; /^importable|/d; /^word|/d; /^worddoc|/d; /^call|/d'
 }
 
 printf 'int twice(int x);\n#define LIMIT 10\n' >source/calc.h
@@ -123,12 +123,14 @@ import|source/main.cove|Point|struct|source/geo.cove|2|8|0
 importentry|source/main.cove|1|1|1|14|1|19|Point
 importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|12|1|20|1|21|geo|geo
 importstmt|source/main.cove|2|1|0|0|0|0|0|0|0|0|0|0|2|18||
+item|source/main.cove|6|27|0|6|33|6|36|none|0|0
 item|source/main.cove|6|51|0|6|56|6|58|none|0|0
 list|source/geo.cove|12|9|12|12|12|13|0|0
 list|source/geo.cove|18|9|18|13|18|14|0|0
 list|source/geo.cove|8|9|8|13|8|14|0|0
 list|source/main.cove|4|5|4|9|4|10|0|0
 list|source/main.cove|6|19|6|22|6|23|0|0
+list|source/main.cove|6|27|6|32|6|36|0|0
 list|source/main.cove|6|51|6|55|6|58|1|0
 module|source/geo.cove|geo
 module|source/main.cove|main
@@ -212,8 +214,8 @@ sed -i '22,$d' source/geo.cove
 # earlier statements are whole: every such body gives its error and its partial line, and no line for what it holds.
 forms=(
     'return (a < );' 'return sizeof(a + );' 'return ( );' 'return ((a + ));' 'return (a, );' 'return (-);'
-    'return (int)(a + );' 'return a ? (1 + ) : 2;' 'return (a ? );' 'return v[(a + )];' 'return twice((a + ));'
-    'return pick<int>((a + ), 1);' 'int w[2] = { 1, (a + ) };' 'return ((struct Pair){ .x = }).x;'
+    'return (int)(a + );' 'return a ? (1 + ) : 2;' 'return (a ? );' 'return v[(a + )];'
+    'int w[2] = { 1, (a + ) };' 'return ((struct Pair){ .x = }).x;'
     'struct Local { int z : (1 + ); };' 'enum Local { A = (1 + ) };' 'for (int i = (0 + ); ; ) { }'
     '{ int whole = a; whole++; } defer (a + );' 'static_assert((1 + ));' 'void (*made)(int) = (;'
 )
@@ -230,9 +232,87 @@ fails "expected an expression, found ')'" "$COVE" check --index forms/forms.cove
 [ "$(grep -c ': error: ' <<<"$stderr")" -eq $((${#forms[@]} + 1)) ]  # and the method's
 out=$("$COVE" check --index forms/forms.cove 2>/dev/null | tr '\t' '|') || true
 [ "$(grep -c '^partial|' <<<"$out")" -eq $((${#forms[@]} + 1)) ]
-[[ $out == *"use|forms/forms.cove|24|21|5|function|forms/forms.cove|3|5|"* ]]
-# The bodies start after column 30 of lines 4 to 23; `word` lines are the text's keywords.
-[ -z "$(awk -F'|' '$1 != "word" && $3 >= 4 && $3 <= 23 && $4 > 30' <<<"$out")" ]
+[[ $out == *"use|forms/forms.cove|22|21|5|function|forms/forms.cove|3|5|"* ]]
+# The bodies start after column 30 of lines 4 to 21; `word` lines are the text's keywords.
+[ -z "$(awk -F'|' '$1 != "word" && $3 >= 4 && $3 <= 21 && $4 > 30' <<<"$out")" ]
+
+# An argument unfinished, as while a call is typed: an operand missing before `)`, `,`, `]` or `;`, or a `)` before `;`.
+# Each body gives its errors, in order, and parses on; one whose list goes on into the next line, one with its operand
+# missing outside a call, one that lacks a bracket inside the list, and one in a macro's own arguments give a partial
+# line, as does a `?:` without its `:`.
+mkdir typing
+# typing BODY PARTIAL ERROR...: the errors of `int typed(int a, int *v) { BODY }`, and whether a partial line names it.
+typing() {
+    local body=$1 partial=$2 errors
+    shift 2
+    printf '#define ID(x) (x)\n#define STR(x) #x\n#define offsetof(t, m) __builtin_offsetof(t, m)\n' >typing/id.h
+    printf 'import c "id.h";\nint two(int a, int b = 2) { return a + b; }\nT pick<T>(T a, T b) { return a; }\n' >typing/t.cove
+    printf 'int typed(int a, int *v) { %s }\nint main() { return two(1); }\nint none() { return 0; }\n' "$body" >>typing/t.cove
+    printf 'struct P { int x; };\ntrait Tr { int m() const; }\nimpl Tr for P { int m() const { return self->x; } }\n' >>typing/t.cove
+    printf 'int exact_byte([[exact]] unsigned char b) { return b; }\n' >>typing/t.cove
+    errors=$(timeout 20 "$COVE" check --index typing/t.cove 2>&1 >typing/out | sed -n 's/^[^:]*:[0-9]*:[0-9]*: error: //p')
+    [ "$errors" = "$(printf '%s\n' "$@")" ] || { printf 'typing %s:\n%s\n' "$body" "$errors" >&2; return 1; }
+    [ "$(grep -c '^partial' typing/out)" -eq "$partial" ]
+    grep -q '^use.*t.cove.[56].21.3.function' typing/out
+}
+none="expected an expression, found"
+typing 'return two(1 + );' 0 "$none ')'"
+typing 'return two(, 2);' 0 "$none ','"
+typing 'return two(1, .b = );' 0 "$none ')'"
+typing 'return two(1, v[]);' 0 "$none ']'"
+typing 'return two((a + ));' 0 "$none ')'"
+typing 'return pick<int>((a + ), 1);' 0 "$none ')'"
+typing 'return two(two(1 + ), );' 0 "$none ')'"
+typing 'return ID(two(1 + ));' 0 "$none ')'"
+typing 'two(; return 1;' 0 "$none ';'"
+typing 'two(1, ; return 1;' 0 "$none ';'"
+typing 'two(1; return 1;' 0 "expected ')' to close the argument list, found ';'"
+typing 'two(two(1; return 1;' 0 "expected ')' to close the argument list, found ';'"
+# What is missing is the only error of a statement: its counts and types may be wrong for that alone, a macro's
+# arguments are the preprocessor's, and the C compiler or a pass after the parser finds nothing else to say.
+close="expected ')' to close the argument list, found ';'"
+typing 'two(1, 2, 3; return 1;' 0 "$close"
+typing 'return two(1, two(1, 2, 3;' 0 "$close"
+typing 'none(; return 1;' 0 "$none ';'"
+typing 'return offsetof(struct P, x;' 0 "$close"
+typing 'return STR(whatever;' 0 "$close"
+typing 'Tr::m(; return 1;' 0 "$none ';'"
+typing 'return Tr::m(1 + );' 0 "$none ')'"
+typing 'return exact_byte(&);' 0 "$none ')'"
+typing 'int g[two(1 + )]; return 1;' 0 "$none ')'"
+typing 'return two(v[;' 1 "$none ';'"
+# Another statement's errors, and those after the missing operand, are reported.
+typing 'two(1 + , nosuch); return other;' 0 "$none ','" "'nosuch' is not declared (spec 2.4)" "'other' is not declared (spec 2.4)"
+typing $'two(\nint x = 1; return x;' 1 "expected ')' to close the argument list, found 'x'"
+typing 'return (1 + );' 1 "$none ')'"
+typing 'return ID(1 + );' 1 "$none ')'"
+typing 'return two(a ? 1);' 1 "expected ':' in conditional expression, found ')'"
+
+# cove query counts the errors it shows.
+typing 'return two(two(nosuch, 1, 2;' 0 "$close"
+[[ $("$COVE" query def typed typing/t.cove 2>&1) == *"found 1 error, shown"* ]]
+
+# A reading of a macro's argument that the parser tries and drops, `-` as an operand, leaves its statement finished.
+cat >typing/t.h <<'C'
+struct pt { int x; int y; };
+#define OPERATE(op, a, b) { .x = (a) op (b), .y = 0 }
+C
+cat >typing/t.cove <<'COVE'
+import c "t.h";
+
+static int sum(int k, struct pt p) { return k + p.x; }
+
+int main() {
+    int local = 9;
+    sum(1, (struct pt)OPERATE(-, local, 3));
+
+    return sum(nosuch, (struct pt)OPERATE(-, local, 3));
+}
+COVE
+fails "'nosuch' is not declared" "$COVE" check typing/t.cove
+sed -i 's/nosuch/1/' typing/t.cove
+fails "t.cove:7:" "$COVE" check -Werror typing/t.cove
+rm -r typing
 
 # The syntax errors of a statement being typed are reported, and the body parses on, with no partial line: a member
 # name missing after `.`, a `;` missing at a line's end, and a name missing after `::`.
@@ -1466,7 +1546,7 @@ for run in cold warm; do
 done
 
 # The declarations of every module have `list` and `item` lines, std's too, and a named variadic parameter its name's
-# place, a plain `...` none; the calls only in the source root, so no line of std has an effect.
+# place, a plain `...` none; the calls only in the source root, std's functions' too, so no line of std has an effect.
 mkdir -p stdlists/source
 printf '[project]\nname = "stdlists"\n' >stdlists/cove.project
 cat >stdlists/source/main.cove <<'COVE'
@@ -1497,6 +1577,82 @@ grep -qE "^item\|$printf\|0\|.*\|\|$at\|$(column 'format, ')$" <<<"$out"
 grep -qE "^item\|$printf\|1\|.*\|\|$at\|$(column 'args)')$" <<<"$out"
 [ -z "$(awk -F'|' '$1 == "item" && $2 !~ /^source\// && $10 != ""' <<<"$out")" ]
 grep -qE '^item\|source/main.cove\|3\|5\|1\|3\|16\|3\|20\|\|0\|0$' <<<"$out"
+grep -qxF 'item|source/main.cove|8|9|1|8|23|8|34|effect|0|0' <<<"$out"
+
+# The `call` line of each call written in the source root that has a `list` line, at the same place: the parameter each
+# argument gives, counted without `self`, `-` for none, one more after a `,` that no argument follows; and for a callee
+# no Cove function declares its signature, from its type, with each parameter's place in it.
+mkdir calls
+cat >calls/calls.h <<'COVE'
+int plain(int alpha, char *beta);
+#define MAC(a, b) ((a) + (b))
+#define ALIAS plain
+int nothing(void);
+struct ops {
+    int (*run)(int, float);
+};
+COVE
+cat >calls/calls.cove <<'COVE'
+import std::string { String };
+import std::io;
+import std::libc::string as cstr;
+import c "calls.h";
+trait Tr {
+    int m(int a, int b);
+    int none();
+}
+struct P {
+    int x;
+}
+impl P {
+    static P make(int a, int b = 2) { return (P){ .x = a + b }; }
+}
+impl Tr for P {
+    int m(int a, int b) { return a + b; }
+    int none() { return 0; }
+}
+int f(int a, int b = 2) { return a + b; }
+int g(int a) { return a; }
+int wide(int a, ...args) { return a; }
+int forward(int a, ...args) { return wide(a, ...args); }
+T id<T>(T v, int n) { return v; }
+int bound<T: Tr>(T t) { return t.m(1, 2); }
+void calls(P p, char *buf, int (*fp)(int, int), int (*fps[2])(char), struct ops o) {
+COVE
+# Each statement, then after `=>` the fields of its calls' lines from the numbers on, `&` between two calls.
+calls=(
+    'f();=>0' 'f(1,);=>0,1' 'f(1, 2);=>0,1' 'f(.b = );=>1' 'f(1, .b = );=>0,1' 'f(1, .);=>0,-' 'f(.a = 1,);=>0,-'
+    'f(1, 2, );=>0,1,-' 'f(g(1), );=>0,1&0' 'f(g());=>0&0' 'f(1 + );=>0' 'f(1;=>0' 'f(, 2);=>0,1' 'p.m(1, );=>0,1'
+    'Tr::m(&p, );=>-,0' 'Tr::m(&p, .b = 1);=>-,1' 'Tr::none(&p);=>-' 'wide(1, 2, 3);=>0,1,1' 'wide(1,);=>0,1' 'P::make(1, .b = 3);=>0,1'
+    'id(1, 2);=>0,1' 'id<int>(1, 2);=>0,1' '(f)(1);=>0' 'nothing(1);=>-|int nothing()|' 'buf[0];=>' 'MAC(1, 2);=>'
+    'MAC(g(1), 2);=>0' '__builtin_abs(1);=>' 'p.nosuch(1);=>' 'nosuch(1);=>' 'Tr::m();=>'
+    'memcpy(buf, buf, 4);=>0,1,2|void * memcpy(void *, const void *, unsigned long)|14-20,22-34,36-49'
+    'fp(1, 2);=>0,1|int fp(int, int)|7-10,12-15' '(*fp)(1, 2);=>0,1|int fp(int, int)|7-10,12-15'
+    'fps[1](2);=>0|int fps(char)|8-12' 'o.run(1, 2);=>0,1|int run(int, float)|8-11,13-18'
+    'ALIAS(1, buf);=>0,1|int ALIAS(int, char *)|10-13,15-21' 'String s = {}; s.append("(");=>0'
+)
+line=$(wc -l <calls/calls.cove)
+printf '    %s
+' "${calls[@]%%=>*}" >>calls/calls.cove
+printf '}
+' >>calls/calls.cove
+"$COVE" check --index calls/calls.cove 2>/dev/null | tr '	' '|' >calls/out || true
+
+for call in "${calls[@]}"; do
+    line=$((line + 1))
+    got=$(awk -F'|' -v line="$line" '$1 == "call" && $3 == line' calls/out | cut -d'|' -f5- | sed 's/||$//' | paste -sd '&')
+    [ "$got" = "${call#*=>}" ] || { echo "$call: got $got" >&2; false; }
+done
+
+# In a body no `list` line is a declaration's, so each is a call's.
+in_body() {
+    awk -F'|' -v kind="$1" '$1 == kind && $2 == "calls/calls.cove" && $3 > 25 { print $3, $4 }' calls/out
+}
+[ "$(in_body call)" = "$(in_body list)" ]
+grep -q '^call|calls/calls.cove|22|38|0,1||$' calls/out  # `...e` gives all of `...`
+grep -q '^call|calls/calls.cove|24|34|0,1||$' calls/out  # a bound's trait function
+[ -z "$(awk -F'|' '$1 == "call" && $2 != "calls/calls.cove"' calls/out)" ]
+rm -r calls
 
 # Each type parameter has a `typeparam` line to its own declaration, and one to the declaration that describes it too: an
 # impl's to the struct's at its position, a later one's or one of a family's impl to the parameter of the trait it is
@@ -2584,7 +2740,7 @@ grep -qxF 'use|source/main.cove|36|22|5|parameter|source/main.cove|26|28|const s
 # A name being typed is offered the parameter with its type at the call too.
 printf '\nint unfinished(Box *a) {\n    return a.joined(.);\n}\n' >>named/source/main.cove
 out=$(cd named && index 2>/dev/null)
-grep -qxF 'argument|source/main.cove|40|21|other|const struct Box *' <<<"$out"
+grep -qxF 'argument|source/main.cove|40|21|other|const struct Box *|source/main.cove|26|28' <<<"$out"
 
 # A trait impl's function with `self` where its trait's has none, or the reverse, or with another number of parameters,
 # which trait conformance reports, is named by its own parameters: `m` offers `a`, not `self`, `s` takes `.a`, and `k`
@@ -2638,14 +2794,14 @@ fails "expected a parameter's name" "$COVE" check
 cd ..
 [[ $stderr != *"has no parameter"* && $stderr != *"leaves out"* ]]
 out=$(cd shapes && index 2>/dev/null | grep '^argument|')
-[ "$out" == 'argument|source/main.cove|25|9|a|int' ]
+[ "$out" == 'argument|source/main.cove|25|9|a|int|source/main.cove|12|22' ]
 # A static function called with `.`, an error, is offered its own first parameter: it has no `self` to skip.
 printf '\nimpl Box {\n    static Box made(int w, int h = 1) {\n        return (Box){ .w = w + h };\n    }\n}\n' \
     >>named/source/main.cove
 printf '\nBox statically(Box *a) {\n    return a.made(.);\n}\n' >>named/source/main.cove
 out=$(cd named && index 2>/dev/null)
 [ "$(grep -c '^argument|source/main.cove|50|19|' <<<"$out")" = 1 ]
-grep -qxF 'argument|source/main.cove|50|19|w|int' <<<"$out"
+grep -qxF 'argument|source/main.cove|50|19|w|int|source/main.cove|44|25' <<<"$out"
 
 # Doc statements (spec 2.8): at a statement's first entry, a span line from its `[` to after its `;` and a doc line of
 # its comment; per entry a cdocentry line with its length, its parameters and results, `?` for what the build does not

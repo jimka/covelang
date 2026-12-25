@@ -529,14 +529,18 @@ private:
         }
     }
 
-    /** The parameters a named argument not finished may name, at its `.`, in order, for completion (spec 7.16). */
+    /**
+     * The parameters a named argument not finished may name, at its `.`, in order, each with its name's place, for
+     * completion (spec 7.16).
+     */
     void arguments() {
         for (const Expr &expr : _module->ast.all<Expr>()) {
             for (const ArgName &named : expr.arg_names) {
                 for (size_t k = 0; k < named.offered.size(); k++) {
                     if (!named.offered[k].name.name.empty() && named.dot.file == _module->file.get()) {
                         _out << "argument\t" << _module->file->path << '\t' << named.dot.line << '\t' << named.dot.col
-                             << '\t' << named.offered[k].name.name << '\t' << described(named.offered_types[k]) << '\n';
+                             << '\t' << named.offered[k].name.name << '\t' << described(named.offered_types[k]) << '\t'
+                             << target_of(named.offered[k].name.loc) << '\n';
                     }
                 }
             }
@@ -2019,17 +2023,18 @@ private:
 
     /**
      * Keep a `list` line and an `item` line per argument or parameter (docs/build/editor-index.md, The editor index)
-     * for each call whose callee (callee_of) names a function or method of a module in the source root, with each
-     * argument's effect (effect_of), and for each declaration of every module whose own type is a function type, with
-     * each parameter's name place, a named variadic one's too.
+     * for each call in a module of the source root whose callee (callee_of) has a name and parameters Cove can tell,
+     * after its `call` line (call_line), with each argument's effect (effect_of), and for each declaration of every
+     * module whose own type is a function type, with each parameter's name place, a named variadic one's too.
      */
     void lists() {
         for (const Expr &call : _module->ast.all<Expr>()) {
-            const Expr *callee = call.kind == ExprKind::Call ? callee_of(call.lhs) : nullptr;
-            const Ident *name = callee != nullptr ? called_name(call, *callee) : nullptr;
+            bool written = _module->in_source_root && call.kind == ExprKind::Call && call.close.file != nullptr;
+            const Expr *callee = written ? callee_of(call.lhs) : nullptr;
+            const Ident *name = callee != nullptr ? called_name(*callee) : nullptr;
 
-            if (name != nullptr && call.close.file != nullptr) {
-                bool receiver = callee->kind == ExprKind::Name && call.method != nullptr && call.method->decl->has_self;
+            if (name != nullptr && spells(*name) && call_line(call, *callee, *name)) {
+                bool receiver = receives_first(*callee, called_function(call, *callee));
                 std::vector<std::string> items;
                 std::ranges::transform(call.args, std::back_inserter(items), [](const Expr *arg) {
                     return std::string(EFFECTS.at(effect_of(arg))) + '\t' + fields_of(Loc{});
@@ -2057,26 +2062,104 @@ private:
         }
     }
 
-    /**
-     * The name a call spells for the function or method of a module in the source root it calls: a method's, a bound's
-     * trait function's or a function's, after `::`; null for another callee.
-     */
-    static const Ident *called_name(const Expr &call, const Expr &callee) {
-        const TraitDecl *bound = call.bound_trait != nullptr ? call.bound_trait->trait_def : nullptr;
-        const Symbol *called = call.method != nullptr                                ? call.method
-                               : bound != nullptr                                    ? call.bound_trait
-                               : callee.kind == ExprKind::Name && callee.name.sym != nullptr ? callee.name.sym
-                                                                                     : nullptr;
-        bool local = called != nullptr && called->module != nullptr && called->module->in_source_root &&
-                     (called != callee.name.sym || called->kind == SymbolKind::Function);
-
-        if (!local) {
-            return nullptr;
-        }
-
+    /** The name a call spells for what it calls, after `::` or `.`; null where its callee is no name. */
+    static const Ident *called_name(const Expr &callee) {
         return callee.kind == ExprKind::Member ? &callee.member
                : callee.kind == ExprKind::Name ? &callee.name.segments.back()
                                                : nullptr;
+    }
+
+    /** The Cove function, method or bound's trait function `call` calls by name; null for another callee. */
+    static const Decl *called_function(const Expr &call, const Expr &callee) {
+        const Symbol *sym = callee.kind == ExprKind::Name ? callee.name.sym : nullptr;
+        bool function = sym != nullptr && sym->kind == SymbolKind::Function && sym->decl->is_function();
+
+        return call.method != nullptr        ? call.method->decl
+               : call.bound_trait != nullptr ? find_trait_function(*call.bound_trait->trait_def,
+                                                                   called_name(callee)->name)
+               : function                    ? sym->decl
+                                             : nullptr;
+    }
+
+    /** Whether the first argument of a call of `function` through `callee` is its `self`, as in `Tr::m(p)`. */
+    static bool receives_first(const Expr &callee, const Decl *function) {
+        return callee.kind == ExprKind::Name && function != nullptr && function->has_self;
+    }
+
+    /**
+     * Keep the `call` line of `call` at `name`, its callee's name: the parameter each argument gives (passed_parameter),
+     * one more after a `,` that no argument follows, and the signature of a callee no Cove function declares.
+     *
+     * @returns false when Cove cannot tell the callee's parameters, and the call gets no lines.
+     */
+    bool call_line(const Expr &call, const Expr &callee, const Ident &name) {
+        const Decl *function = called_function(call, callee);
+        const SemType *type = callee.sem;
+
+        while (type != nullptr && (type->kind == SemKind::Pointer || type->kind == SemKind::Array)) {
+            type = type->base;
+        }
+
+        if (function == nullptr && (type == nullptr || type->kind != SemKind::Function)) {
+            return false;
+        }
+
+        size_t params = function != nullptr ? function->type->params.size() - (function->has_self ? 1 : 0)
+                                            : type->params.size();
+        bool variadic = function != nullptr ? function->type->variadic : type->variadic;
+        size_t skipped = receives_first(callee, function) ? 1 : 0;
+        std::string passed;
+
+        for (size_t i = 0; i < std::max(call.args.size(), call.commas.size() + 1); i++) {
+            size_t at = passed_parameter(call, i, skipped, params);
+            at = variadic && at != SIZE_MAX ? std::min(at, params) : at;
+            passed += (i == 0 ? "" : ",") + (at < params + (variadic ? 1 : 0) ? std::to_string(at) : "-");
+        }
+
+        _sorted.push_back("call\t" + target_of(name.loc) + '\t' + passed + '\t' +
+                          (function != nullptr ? "\t" : signature_fields(name.name, *type)) + '\n');
+
+        return true;
+    }
+
+    /**
+     * The number, from 0 without `self`, of the parameter argument `i` of `call` gives, `params` or more for `...`;
+     * SIZE_MAX for none: one of the first `skipped`, a name not finished or in error, or nothing typed after a name.
+     */
+    static size_t passed_parameter(const Expr &call, size_t i, size_t skipped, size_t params) {
+        size_t first_named = call.args.size() - call.arg_names.size();
+
+        if (!call.arg_names.empty() && i >= first_named) {
+            const ArgName *named = i < call.args.size() ? &call.arg_names[i - first_named] : nullptr;
+
+            return named != nullptr && named->param != nullptr ? named->position : SIZE_MAX;
+        }
+
+        if (i < skipped) {
+            return SIZE_MAX;
+        }
+
+        // `...e` gives all of `...` (spec 7.6).
+        return call.forwards_va && i + 1 == call.args.size() ? params : i - skipped;
+    }
+
+    /** The signature of `name`, of type `function`, and the byte ranges of its parameters in it, as two fields. */
+    static std::string signature_fields(const std::string &name, const SemType &function) {
+        std::string signature = describe_type(function.base) + ' ' + name + '(';
+        std::string ranges;
+        auto add = [&](const std::string &param) {
+            signature += ranges.empty() ? "" : ", ";
+            ranges += (ranges.empty() ? "" : ",") + std::to_string(signature.size()) + '-';
+            signature += param;
+            ranges += std::to_string(signature.size());
+        };
+        std::ranges::for_each(function.params, [&](const SemType *param) { add(describe_type(param)); });
+
+        if (function.variadic) {
+            add("...");
+        }
+
+        return signature + ")\t" + ranges;
     }
 
     /**

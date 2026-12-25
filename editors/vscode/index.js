@@ -28,7 +28,7 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, s
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, cname: 7, cprivate: 7, static: 10, unused: 7, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
-    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9,
+    argument: 9, call: 7, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9,
     reach: 5, rewrite: 5, typeparam: 10 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
@@ -183,10 +183,11 @@ function isExact(index, file) {
  * Run `answer` once the indexes it reads have read the document as it is now: after check.js's settle, of its own
  * target or with `all` of all its targets and every stale index; at once when no settle was given.
  *
+ * @param later - wait for the check due after the last change instead of starting it now.
  * @returns `answer`'s result, or a promise of it.
  */
-function ready(document, all, answer) {
-    const settled = settler?.(document, all);
+function ready(document, all, answer, later = false) {
+    const settled = settler?.(document, all, later);
 
     return settled ? settled.then(answer) : answer();
 }
@@ -514,7 +515,10 @@ function semanticTokens(document, legend) {
  * `importable`, each module an import could name, `{ file, name, test }`, sorted by name, `test` for a test file of the
  * source root; `values`, from an enum's placeKey to its enumerators in order, each a place with its `value` in decimal,
  * or `-` and the `reason` Cove cannot tell it; `named`, from the placeKey of a named argument's `.` not finished to the
- * parameters it may name, in order, `{ name, type }`; `wordDocs`, from a word's key to its text; `aliases`, from the
+ * parameters it may name, in order, `{ name, type, file, line, character }`, the place its name's; `calls`, from a file
+ * to its calls whose parameters Cove can tell, each the place of the called name, which `lists` has, with `passes`, the
+ * number of the parameter each argument gives or null, and for a callee no Cove function declares `signature` and
+ * `ranges`, each parameter's `[start, end]` in it; `wordDocs`, from a word's key to its text; `aliases`, from the
  * placeKey of a typedef to the places of the heads and functions of the impls that name its type through it and
  * apply to it (the last field of their `alias` lines);
  * `unreached`, the Set of the keys `<module file>\n<function's placeKey>\n<typedef's placeKey>` of the impl functions
@@ -527,8 +531,8 @@ function parseIndex(cwd, text, texts = new Map()) {
     const paths = new Map();
     const fileOf = name => paths.get(name) ?? paths.set(name, path.resolve(cwd, name)).get(name);
     const linesOf = file => read.get(file) ?? read.set(file, texts.get(file)?.split('\n') ?? readLines(file)).get(file);
-    const columnOf = (file, line, bytes) => Buffer.from(linesOf(file)[line] ?? '').subarray(0, bytes).toString()
-        .length;
+    const unitsOf = (written, bytes) => Buffer.from(written).subarray(0, bytes).toString().length;
+    const columnOf = (file, line, bytes) => unitsOf(linesOf(file)[line] ?? '', bytes);
     const placeOf = (name, line, column) => ({ file: fileOf(name), line: line - 1,
         character: columnOf(fileOf(name), line - 1, column - 1) });
     const placeAt = (f, i) => (f[i] ? placeOf(f[i], f[i + 1], f[i + 2]) : null);
@@ -551,6 +555,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     const [values, named, cdocs, wordDocs, designates, macroCalls, aliases] = [new Map(), new Map(), new Map(),
         new Map(), new Map(), new Map(), new Map()];
     const [reaches, rewrites, parameters, typeParameters] = [new Map(), new Map(), new Map(), new Map()];
+    const calls = new Map();
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
@@ -595,7 +600,10 @@ function parseIndex(cwd, text, texts = new Map()) {
             const { file, ...at } = placeAt(f, 1);
             add(dots, file, { ...at, type: f[4] });
         },
-        argument: f => add(named, placeKey(placeAt(f, 1)), { name: f[4], type: f[5] }),
+        argument: f => add(named, placeKey(placeAt(f, 1)), { name: f[4], type: f[5], ...placeAt(f, 6) }),
+        call: f => add(calls, fileOf(f[1]), { ...placeAt(f, 1), signature: f[5],
+            passes: f[4].split(',').map(number => (number === '-' ? null : Number(number))),
+            ranges: f[6].split(',').filter(Boolean).map(range => range.split('-').map(at => unitsOf(f[5], at))) }),
         span: f => spans.set(placeKey(placeAt(f, 1)), { first: f[4] - 1, signature: f[5] - 1, last: f[6] - 1,
             start: columnOf(fileOf(f[1]), f[4] - 1, Math.max(f[7] - 1, 0)) }),
         value: f => f[4] && add(values, placeKey(placeAt(f, 4)), { ...placeAt(f, 1), value: f[7], reason: f[8] }),
@@ -694,7 +702,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
         importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached, shadowed, reaches,
-        rewrites, parameters, typeParameters });
+        rewrites, parameters, typeParameters, calls });
 
     return files;
 }
@@ -913,21 +921,26 @@ function parameterDoc(index, place, number, linesOf) {
     return at ? docItem(comment, 'Parameters:', declaredName(index, at, linesOf)) : '';
 }
 
-/**
- * The item of `name` under `label`, a line such as `Parameters:`, in `comment`, a doc comment's lines (commentLines),
- * as written but for its `- ` and the indentation that goes with it: the list item whose label, one name or several in
- * backticks before a `:`, holds `name` or `...name`. '' for none, and for a section not laid out as docs/conventions.md
- * (Doc comments) says: a paragraph of the label line and, directly below it, items whose further lines are indented.
- */
+/** The item of `name` or `...name` under `label` in `comment`, a doc comment's lines (docItems); '' for none. */
 function docItem(comment, label, name) {
+    return docItems(comment, label).find(each => [`\`${name}\``, `\`...${name}\``].includes(each.name))?.item ?? '';
+}
+
+/**
+ * The items under `label`, a line such as `Parameters:`, in `comment`, a doc comment's lines (commentLines), one per
+ * name in order, `{ name, item }`: `name` in its backticks, one of the names before the item's `:`, and `item` the item
+ * as written but for its `- ` and the indentation that goes with it. None for a section not laid out as
+ * docs/conventions.md (Doc comments) says: a paragraph of the label line and, directly below it, items whose further
+ * lines are indented.
+ */
+function docItems(comment, label) {
     const from = comment.findIndex(({ text, code }, n) => !code && text === label && !comment[n - 1]?.text) + 1;
     // Up to a blank line, but for one inside the list, which the layout does not have.
     const section = comment.slice(from).map(({ text }) => text).join('\n').trimEnd().split(/\n\n(?!\n*(?: |- ))/)[0];
     const labels = item => /^`[^`]+`(?:, `[^`]+`)*(?=:)/.exec(item)?.[0].split(', ') ?? [];
     const items = from && /^- .*(?:\n(?:- |  ).*)*$/.test(section) ? section.slice(2).split('\n- ') : [];
 
-    return items.find(item => labels(item).some(each => each === `\`${name}\`` || each === `\`...${name}\``))
-        ?.replace(/\n {2}/g, '\n') ?? '';
+    return items.flatMap(item => labels(item).map(name => ({ name, item: item.replace(/\n {2}/g, '\n') })));
 }
 
 /**
@@ -1033,4 +1046,4 @@ function typedefLists(index, place, linesOf, file) {
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, docTextOf, spanOf, entryOf, related,
     currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact,
-    exportsOf, reachedFrom, ownNames, declaredAt };
+    exportsOf, reachedFrom, ownNames, declaredAt, commentLines, cdocOf, docItems };

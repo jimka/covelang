@@ -770,7 +770,10 @@ enum class ExprKind : uint8_t {
     AlignofType,
     /** A type name as a call argument, for a macro such as `va_arg` (spec 2.4); the type is in `type`. */
     TypeArg,
-    /** An argument of a macro call kept as written, in macro_arg_text: empty, or not looked up by C (spec 2.4). */
+    /**
+     * An argument of a macro call kept as written, in macro_arg_text: empty, or not looked up by C (spec 2.4); or an
+     * operand missing in a call being typed, which the parser reported.
+     */
     MacroTokens,
     /** `a ?? b` (spec 4.4): `lhs` and `rhs`. */
     Coalesce,
@@ -824,6 +827,8 @@ struct ArgName {
 
     /** Type checking: the types of the `offered` parameters at the call, `Self` substituted, for completion. */
     std::vector<const SemType *> offered_types;
+
+    size_t position = 0;  // Type checking: with `param`, its place among the parameters after `self`, from 0
 };
 
 /**
