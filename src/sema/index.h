@@ -19,6 +19,8 @@ namespace cove {
  * tags each file sees (spec 2.5), and of each import statement, argument and parameter list, doc comment, C declaration
  * and module name; then the members of each receiver; then a line per pair of modules where the first can call the
  * second's impls (spec 3.5); then a line per module an import could name (importable_modules); last a line per keyword.
+ * With Program::index_entry_only, only the lines a file has of its own are written, those of the entry's names, blocks,
+ * receivers, arguments and words.
  * The program is not const because an instance's fields are built and types are made on first use.
  *
  * @param unused - the unused imports, an `unused` line each among the sorted lines; null when the check had errors, so

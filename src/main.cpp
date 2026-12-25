@@ -92,6 +92,7 @@ options:
   --index           check: also print the program's editor index on stdout and fixes on stderr (docs/build.md)
   --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K, variable or function, needs (docs/build.md)
   --names FILE      check: print what each module an import could name declares, and how FILE reaches it (docs/build.md)
+  --entry FILE      check --index: check FILE as the program's entry, and print the index of its names alone (docs/build.md)
   --check           fmt: write nothing; list the files that would change, and fail if any would
   --print FILE      fmt: write nothing; print FILE's formatted text
   --libraries       fmt: also format the modules read from COVE_PATH and the system directory
@@ -200,6 +201,9 @@ struct Options {
     /** `cove check`'s --index: where the editor index goes after the checks, stdout or `cove query`'s string. */
     std::ostream *index = nullptr;
 
+    /** `cove check --index`'s --entry: the file to check as the program's entry and to print the index of alone. */
+    std::string index_entry;
+
     /** `cove query`'s kind, one of cove::QUERY_KINDS, and its subject, a name or a place. */
     std::string query_kind;
     std::string query_subject;
@@ -287,6 +291,8 @@ bool take_option_value(const std::vector<std::string> &args, size_t &i, Options 
         opts.extract = value;
     } else if (option == "--names") {
         opts.names = value;
+    } else if (option == "--entry") {
+        opts.index_entry = value;
     } else if (option == "--print") {
         opts.format.print = value;
     } else if (option == "--c-visibility") {
@@ -322,7 +328,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
 
         bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag" ||
                            arg == "-j" || arg == "--c-visibility" || arg == "--filter" || arg == "--timeout" ||
-                           arg == "--extract" || arg == "--names" || arg == "--print";
+                           arg == "--extract" || arg == "--names" || arg == "--entry" || arg == "--print";
 
         if (arg == "--") {
             opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
@@ -423,7 +429,7 @@ constexpr std::array<OptionUse, 16> OPTION_USES = {{
     {"-j", "build run test", OptionMode::Any, ""},
     {"--filter --timeout --bench", "test", OptionMode::Any, ""},
     {"--tests", "check", OptionMode::Project, "a single file has no test files"},
-    {"--index --extract --names", "check", OptionMode::Any, ""},
+    {"--index --extract --names --entry", "check", OptionMode::Any, ""},
     {"--unsaved", "check query fmt", OptionMode::Any, ""},
     {"--check --print --libraries", "fmt", OptionMode::Any, ""},
     {"--watch", "build run test check", OptionMode::Project, "a single file is not watched"},
@@ -508,6 +514,10 @@ bool check_mode_options(const Options &opts, bool project_mode) {
         message = "'--extract' replaces '--index'";
     } else if (message.empty() && !opts.names.empty() && (opts.index != nullptr || !opts.extract.empty())) {
         message = "'--names' replaces '--index' and '--extract'";
+    } else if (message.empty() && !opts.index_entry.empty() && opts.index == nullptr) {
+        message = "'--entry' needs '--index'";
+    } else if (message.empty() && !opts.index_entry.empty() && opts.tests) {
+        message = "'--entry' replaces the program that '--tests' checks";
     } else if (message.empty() && opts.watch && opts.unsaved) {
         message = "'--watch' checks the saved files on each change; it takes no '--unsaved'";
     } else if (message.empty() && opts.format.check && !opts.format.print.empty()) {
@@ -1120,7 +1130,8 @@ std::string triple_arch(const std::string &triple) {
 }
 
 /**
- * Load what a command works on: the test files for `test` and `check --tests`, else the program from its entry file.
+ * Load what a command works on: the test files for `test` and `check --tests`, else the program from its entry file,
+ * or from `--entry`'s in its place.
  *
  * @param project - the project in the current directory, or null for the single file `opts.entry`.
  */
@@ -1159,8 +1170,10 @@ bool load(const Options &opts, const cove::Project *project, cove::Program &prog
         return loaded;
     }
 
-    return project != nullptr ? cove::load_program("source/main.cove", "source", opts.library_dirs, program)
-                              : cove::load_program(opts.entry, opts.root, opts.library_dirs, program);
+    const std::string main = project != nullptr ? "source/main.cove" : opts.entry;
+
+    return cove::load_program(opts.index_entry.empty() ? main : opts.index_entry,
+                              project != nullptr ? "source" : opts.root, opts.library_dirs, program);
 }
 
 /**
@@ -1186,6 +1199,7 @@ int run_loaded(const Options &opts, const cove::Project *project, const fs::path
 
     // Only a project has test files (spec 7.8).
     program.project_build = project != nullptr;
+    program.index_entry_only = !opts.index_entry.empty();
 
     // The target picks target files in the pre-pass, so it is asked with the user's flags, before the packages' are
     // known (make_cc_command).

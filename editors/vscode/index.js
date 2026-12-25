@@ -9,7 +9,7 @@
 
 const path = require('path');
 const vscode = require('vscode');
-const { checkTarget, keyOf, readLines, targetsOf, unescaped, parseFix } = require('./check');
+const { checkTarget, keyOf, linesRead, readLines, targetsOf, unescaped, parseFix } = require('./check');
 
 /** The index's kinds, which are VS Code's semantic token types, in the order of the legend. */
 const KINDS = ['namespace', 'struct', 'enum', 'type', 'typeParameter', 'interface', 'function', 'method', 'variable',
@@ -52,6 +52,9 @@ const targets = new Map();
 /** check.js's `settle`, which ready awaits; none until extension.js gives it (useSettle). */
 let settler = null;
 
+/** examples.js's `link`, which hoverAt gives its text to; none until registerExamples gives it (useLinks). */
+let linker = null;
+
 /**
  * Fired when a check ends, so that VS Code asks for the semantic colours again and check.js checks the open files whose
  * target has no index yet, which that check may have kept waiting.
@@ -71,7 +74,8 @@ let changed = null;
  * and the target's index, whose records it keeps through lineMapping, did not stop and left out none of those bodies;
  * while the check left something out, it marks the index it keeps `kept`, the check's `own` with `earlier`, whether
  * that index is an earlier check's; `onDidChange`, the event `update` fires, `indexOf(target)`, the target's index, or
- * undefined, and `useSettle(settle)`, which gives ready check.js's `settle`.
+ * undefined, `useSettle(settle)`, which gives ready check.js's `settle`, and `useLinks(link)`, which gives hover
+ * `link(text, index, docs)`: from its Markdown and docsAt's ranges, a promise of what it shows, or nothing for the text.
  */
 function registerIndex(context) {
     const selector = { language: 'cove', scheme: 'file' };
@@ -128,6 +132,9 @@ function registerIndex(context) {
         },
         useSettle(settle) {
             settler = settle;
+        },
+        useLinks(link) {
+            linker = link;
         },
     };
 }
@@ -427,7 +434,10 @@ function hoverAt(document, position) {
 
     const line = mapping.toCurrent(record.line);
 
-    return new vscode.Hover(text, new vscode.Range(line, record.start, line, record.end));
+    const range = new vscode.Range(line, record.start, line, record.end);
+    const linked = target && linker?.(text, found.index, docsAt(found.index, target, { ...record, name }));
+
+    return linked ? linked.then(contents => new vscode.Hover(contents, range)) : new vscode.Hover(text, range);
 }
 
 /** The document's `top` records, its module-level declarations and impl functions, each with its impl as the detail. */
@@ -527,10 +537,9 @@ function semanticTokens(document, legend) {
  * the module can call but that its call `x.name()` does not reach.
  */
 function parseIndex(cwd, text, texts = new Map()) {
-    const read = new Map(); // file -> its lines as the check read them
     const paths = new Map();
     const fileOf = name => paths.get(name) ?? paths.set(name, path.resolve(cwd, name)).get(name);
-    const linesOf = file => read.get(file) ?? read.set(file, texts.get(file)?.split('\n') ?? readLines(file)).get(file);
+    const linesOf = linesRead(texts);
     const unitsOf = (written, bytes) => Buffer.from(written).subarray(0, bytes).toString().length;
     const columnOf = (file, line, bytes) => unitsOf(linesOf(file)[line] ?? '', bytes);
     const placeOf = (name, line, column) => ({ file: fileOf(name), line: line - 1,
@@ -758,8 +767,10 @@ function declarationOf(lines, first, last = first, doc = undefined) {
 
 /**
  * The lines of a doc comment of `lines` at `doc`, its range (parseIndex's `docs`), none for no range: each its `text`,
- * without its marker and the space after it but with its indentation, and whether it is `code`, a line inside a fence,
- * from a line starting with three backticks to the next line of three alone.
+ * without its marker and the space after it but with its indentation, and the `language` of the fence it is inside, ''
+ * for a fence that names none, undefined outside one and on its own two lines: from a line starting with three
+ * backticks to the next line of three alone, or to the end of its comment, a line starting with the closing marker, or
+ * the next comment's start, so that in a range of several comments one left open does not reach the next.
  */
 function commentLines(lines, doc) {
     if (!doc) {
@@ -769,15 +780,18 @@ function commentLines(lines, doc) {
     const text = lines.slice(doc.line, doc.endLine + 1);
     text[text.length - 1] = text.at(-1).slice(0, doc.end);
     text[0] = text[0].slice(doc.character);
-    let fence = false;
+    let fence; // the language of the fence the line is in
 
     return text.map(line => {
+        fence = /^\s*(?:\/\*|\*+\/)/.test(line) ? undefined : fence;
+
         const bare = line.trimEnd().replace(MARKERS, '').trimEnd();
         const trimmed = bare.trim();
-        const code = fence && trimmed !== '```';
-        fence = fence ? trimmed !== '```' : trimmed.startsWith('```');
+        const language = trimmed === '```' ? undefined : fence;
+        const opened = fence === undefined ? /^```\s*(\S*)/.exec(trimmed)?.[1] : undefined;
+        fence = language ?? opened;
 
-        return { text: bare, code };
+        return { text: bare, language };
     });
 }
 
@@ -787,8 +801,8 @@ function commentLines(lines, doc) {
  * hard line break, so hover shows the label on its own line.
  */
 function docOf(lines, doc) {
-    return commentLines(lines, doc).map(({ text, code }) => (code ? text : text.trim().replace(/^Cost:$/, 'Cost:  ')))
-        .join('\n').trim();
+    return commentLines(lines, doc).map(({ text, language }) => (language === undefined
+        ? text.trim().replace(/^Cost:$/, 'Cost:  ') : text)).join('\n').trim();
 }
 
 /** The record declaring what is at `place`, a target, or undefined. */
@@ -853,6 +867,19 @@ function cdocOf(index, place, { name, kind, container }) {
     return keys.map(key => index.cdocs.get(`${placeKey(place)}\t${key}`)).find(Boolean);
 }
 
+/** The place of the trait's function that the impl's function at `place` defines, or undefined. */
+function traitOf(index, place) {
+    return index.implements.find(([impl]) => placeKey(impl) === placeKey(place))?.[1];
+}
+
+/** The ranges, each with its `file`, of the whole doc comments docTextOf shows for `place`, in order, not of items. */
+function docsAt(index, place, named) {
+    const rangeAt = at => at && index.docs.has(placeKey(at)) && { file: at.file, ...index.docs.get(placeKey(at)) };
+    const items = index.parameters.has(placeKey(place)) || index.typeParameters.has(placeKey(place));
+
+    return items ? [] : [cdocOf(index, place, named) ?? rangeAt(place), rangeAt(traitOf(index, place))].filter(Boolean);
+}
+
 /**
  * The text hover and completion show for the declaration at `place`, a target: its doc comment (docOf), or for a C
  * declaration that a doc statement documents (spec 2.8), that statement's comment (cdocOf); for a function of a trait
@@ -872,7 +899,7 @@ function docTextOf(index, place, linesOf, named, file) {
     const own = cdoc ? docOf(linesOf(cdoc.file), cdoc) : docOf(linesOf(place.file), index.docs.get(placeKey(place)));
     const parameter = index.parameters.get(placeKey(place));
     const of = parameter?.list ?? place;
-    const trait = index.implements.find(([impl]) => placeKey(impl) === placeKey(of))?.[1];
+    const trait = traitOf(index, of);
     const textAt = at => (parameter ? parameterDoc(index, at, parameter.number, linesOf)
         : docOf(linesOf(at.file), index.docs.get(placeKey(at))));
     const item = parameter ? textAt(of) : '';
@@ -934,7 +961,8 @@ function docItem(comment, label, name) {
  * lines are indented.
  */
 function docItems(comment, label) {
-    const from = comment.findIndex(({ text, code }, n) => !code && text === label && !comment[n - 1]?.text) + 1;
+    const starts = ({ text, language }, n) => language === undefined && text === label && !comment[n - 1]?.text;
+    const from = comment.findIndex(starts) + 1;
     // Up to a blank line, but for one inside the list, which the layout does not have.
     const section = comment.slice(from).map(({ text }) => text).join('\n').trimEnd().split(/\n\n(?!\n*(?: |- ))/)[0];
     const labels = item => /^`[^`]+`(?:, `[^`]+`)*(?=:)/.exec(item)?.[0].split(', ') ?? [];

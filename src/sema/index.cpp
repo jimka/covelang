@@ -2691,6 +2691,12 @@ void write_names(Program &program, const std::vector<const Module *> &modules, s
 void write_index(Program &program, std::ostream &out, const std::vector<UnusedImport> *unused) {
     Indexer indexer(program, out);
 
+    if (program.index_entry_only) {
+        indexer.module(*program.entry);
+
+        return;
+    }
+
     for (const auto &module : program.modules) {
         indexer.module(*module);
     }
