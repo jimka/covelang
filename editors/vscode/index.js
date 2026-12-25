@@ -32,7 +32,7 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, s
     reach: 5, rewrite: 5 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
-const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
+const MARKERS = /^\s*(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
 
 /**
  * The lines a hover shows of a declaration's signature: enough for a parameter list wrapped over several lines, while
@@ -503,9 +503,11 @@ function semanticTokens(document, legend) {
  * `modules`, from a module's file to its name; `lists`, from the placeKey of a callee's or a declared function's name
  * to its list, `{ open, close, receiver, comment, items }`, its brackets' places, whether its first item is a receiver
  * and whether a `//` comment is inside, and its items in order, `{ start, end, effect, name }`, `name` a parameter's
- * name's place or null; `qualifiers`, the placeKeys of the segments before `::`; `callables`, the placeKeys of the
- * values that can be called by their type; `designates`, from the placeKey of an object-like macro's use to the
- * function its value designates there, `{ use, target, name }`, the use's place and the function's place and name;
+ * name's place or null; `parameters`, from the placeKey of a parameter's name to the place of its function's name and
+ * its number in that list from 0, `{ list, number }`; `qualifiers`, the placeKeys of the segments before `::`;
+ * `callables`, the placeKeys of the values that can be called by their type; `designates`, from the placeKey of an
+ * object-like macro's use to the function its value designates there, `{ use, target, name }`, the use's place and the
+ * function's place and name;
  * `macroCalls`, from the placeKey of a macro's name at a call to the call's type, '' for one Cove cannot tell;
  * `importable`, each module an import could name, `{ file, name, test }`, sorted by name, `test` for a test file of the
  * source root; `values`, from an enum's placeKey to its enumerators in order, each a place with its `value` in decimal,
@@ -546,7 +548,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     const [unreached, shadowed] = [new Set(), new Set()];
     const [values, named, cdocs, wordDocs, designates, macroCalls, aliases] = [new Map(), new Map(), new Map(),
         new Map(), new Map(), new Map(), new Map()];
-    const [reaches, rewrites] = [new Map(), new Map()];
+    const [reaches, rewrites, parameters] = [new Map(), new Map(), new Map()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
@@ -627,8 +629,16 @@ function parseIndex(cwd, text, texts = new Map()) {
         reach: f => reaches.set(fileOf(f[1]), { qualifier: f[2], offset: Number(f[3]), text: unescaped(f[4]) }),
         list: f => lists.set(placeKey(placeAt(f, 1)), { open: spot(f[1], f[4], f[5]), close: spot(f[1], f[6], f[7]),
             receiver: f[8] === '1', comment: f[9] === '1' }),
-        item: f => add(items, placeKey(placeAt(f, 1)), { number: Number(f[4]), start: spot(f[1], f[5], f[6]),
-            end: spot(f[1], f[7], f[8]), effect: f[9], name: f[10] === '0' ? null : spot(f[1], f[10], f[11]) }),
+        item: f => {
+            const [list, number] = [placeAt(f, 1), Number(f[4])];
+            const name = f[10] === '0' ? null : placeOf(f[1], f[10], f[11]);
+            add(items, placeKey(list), { number, start: spot(f[1], f[5], f[6]), end: spot(f[1], f[7], f[8]),
+                effect: f[9], name });
+
+            if (name) {
+                parameters.set(placeKey(name), { list, number });
+            }
+        },
         qualifier: f => qualifiers.add(placeKey(placeAt(f, 1))),
         callable: f => callables.add(placeKey(placeAt(f, 1))),
         designates: f => designates.set(placeKey(placeAt(f, 1)), { use: placeAt(f, 1), target: placeAt(f, 4),
@@ -679,7 +689,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
         importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached, shadowed, reaches,
-        rewrites });
+        rewrites, parameters });
 
     return files;
 }
@@ -734,14 +744,13 @@ function declarationOf(lines, first, last = first, doc = undefined) {
 }
 
 /**
- * The text of a doc comment of `lines` at `doc`, its range (parseIndex's `docs`), each line without its markers and
- * indentation, but a line inside a fence, from a line starting with three backticks to the next line of three alone,
- * without only its marker and the space after it, so that code keeps its indentation; '' for none. A `Cost:` label line
- * outside a fence ends with two spaces, Markdown's hard line break, so hover shows the label on its own line.
+ * The lines of a doc comment of `lines` at `doc`, its range (parseIndex's `docs`), none for no range: each its `text`,
+ * without its marker and the space after it but with its indentation, and whether it is `code`, a line inside a fence,
+ * from a line starting with three backticks to the next line of three alone.
  */
-function docOf(lines, doc) {
+function commentLines(lines, doc) {
     if (!doc) {
-        return '';
+        return [];
     }
 
     const text = lines.slice(doc.line, doc.endLine + 1);
@@ -750,14 +759,23 @@ function docOf(lines, doc) {
     let fence = false;
 
     return text.map(line => {
-        const bare = line.trim().replace(MARKERS, '');
+        const bare = line.trimEnd().replace(MARKERS, '').trimEnd();
         const trimmed = bare.trim();
-        const kept = fence && trimmed !== '```' ? bare.trimEnd() : trimmed;
-        const label = !fence && kept === 'Cost:';    // a hard line break follows, so the label stands on its own line
+        const code = fence && trimmed !== '```';
         fence = fence ? trimmed !== '```' : trimmed.startsWith('```');
 
-        return label ? 'Cost:  ' : kept;
-    }).join('\n').trim();
+        return { text: bare, code };
+    });
+}
+
+/**
+ * The text of a doc comment of `lines` at `doc` (commentLines), each line without its indentation but one inside a
+ * fence, so that code keeps its own; '' for none. A `Cost:` label line outside a fence ends with two spaces, Markdown's
+ * hard line break, so hover shows the label on its own line.
+ */
+function docOf(lines, doc) {
+    return commentLines(lines, doc).map(({ text, code }) => (code ? text : text.trim().replace(/^Cost:$/, 'Cost:  ')))
+        .join('\n').trim();
 }
 
 /** The record declaring what is at `place`, a target, or undefined. */
@@ -826,8 +844,9 @@ function cdocOf(index, place, { name, kind, container }) {
  * The text hover and completion show for the declaration at `place`, a target: its doc comment (docOf), or for a C
  * declaration that a doc statement documents (spec 2.8), that statement's comment (cdocOf); for a function of a trait
  * impl, then a line "From `<trait>::<name>`:" and the trait function's doc comment, when it has one (its `implements`
- * pair); for a struct, union or enum of a Cove file, then the list of its members (memberList); for a typedef of a
- * Cove file's top level, then its lists (typedefLists).
+ * pair); for a function's parameter, its item in each of the two instead of the whole comments (parameterDoc); for a
+ * struct, union or enum of a Cove file, then the list of its members (memberList); for a typedef of a Cove file's top
+ * level, then its lists (typedefLists).
  *
  * @param linesOf - gives a file's lines.
  * @param named - the use or the item, `{ name, kind, container }`, its name as spelled, which with its kind and
@@ -837,14 +856,53 @@ function cdocOf(index, place, { name, kind, container }) {
 function docTextOf(index, place, linesOf, named, file) {
     const cdoc = cdocOf(index, place, named);
     const own = cdoc ? docOf(linesOf(cdoc.file), cdoc) : docOf(linesOf(place.file), index.docs.get(placeKey(place)));
-    const trait = index.implements.find(([impl]) => placeKey(impl) === placeKey(place))?.[1];
-    const inherited = trait ? docOf(linesOf(trait.file), index.docs.get(placeKey(trait))) : '';
-    const record = inherited && declaredAt(index, trait);
-    const traitName = record && linesOf(trait.file)[record.line].slice(record.start, record.end);
-    const from = inherited && `From \`${record?.container}::${traitName}\`:\n\n${inherited}`;
+    const parameter = index.parameters.get(placeKey(place));
+    const of = parameter?.list ?? place;
+    const trait = index.implements.find(([impl]) => placeKey(impl) === placeKey(of))?.[1];
+    const textAt = at => (parameter ? parameterDoc(index, at, parameter.number, linesOf)
+        : docOf(linesOf(at.file), index.docs.get(placeKey(at))));
+    const item = parameter ? textAt(of) : '';
+    const inherited = trait ? textAt(trait) : '';
+    const from = inherited && `From \`${declaredAt(index, trait)?.container}::` +
+        `${declaredName(index, trait, linesOf)}\`:\n\n${inherited}`;
 
-    return [own, from, memberList(index, place, linesOf), typedefLists(index, place, linesOf, file)].filter(Boolean)
-        .join('\n\n');
+    return [own, item, from, memberList(index, place, linesOf), typedefLists(index, place, linesOf, file)]
+        .filter(Boolean).join('\n\n');
+}
+
+/** The name declared at `place`, a target, as its file writes it; '' for none. */
+function declaredName(index, place, linesOf) {
+    const record = declaredAt(index, place);
+
+    return record ? linesOf(place.file)[record.line].slice(record.start, record.end) : '';
+}
+
+/**
+ * The item of parameter `number`, from 0, of the function whose name is at `place`, in that function's doc comment;
+ * '' for a parameter without a name or an item.
+ */
+function parameterDoc(index, place, number, linesOf) {
+    const at = index.lists.get(placeKey(place))?.items[number]?.name;
+    const comment = commentLines(linesOf(place.file), index.docs.get(placeKey(place)));
+
+    return at ? docItem(comment, 'Parameters:', declaredName(index, at, linesOf)) : '';
+}
+
+/**
+ * The item of `name` under `label`, a line such as `Parameters:`, in `comment`, a doc comment's lines (commentLines),
+ * as written but for its `- ` and the indentation that goes with it: the list item whose label, one name or several in
+ * backticks before a `:`, holds `name` or `...name`. '' for none, and for a section not laid out as docs/conventions.md
+ * (Doc comments) says: a paragraph of the label line and, directly below it, items whose further lines are indented.
+ */
+function docItem(comment, label, name) {
+    const from = comment.findIndex(({ text, code }, n) => !code && text === label && !comment[n - 1]?.text) + 1;
+    // Up to a blank line, but for one inside the list, which the layout does not have.
+    const section = comment.slice(from).map(({ text }) => text).join('\n').trimEnd().split(/\n\n(?!\n*(?: |- ))/)[0];
+    const labels = item => /^`[^`]+`(?:, `[^`]+`)*(?=:)/.exec(item)?.[0].split(', ') ?? [];
+    const items = from && /^- .*(?:\n(?:- |  ).*)*$/.test(section) ? section.slice(2).split('\n- ') : [];
+
+    return items.find(item => labels(item).some(each => each === `\`${name}\`` || each === `\`...${name}\``))
+        ?.replace(/\n {2}/g, '\n') ?? '';
 }
 
 /**
