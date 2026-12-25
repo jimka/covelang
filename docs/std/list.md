@@ -136,7 +136,9 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
 - Elements of any alignment work: the containers pass `alignof(T)` to the allocator, and an element type aligned above
   `alignof(max_align_t)`, such as a 32-byte vector type or an `alignas(64)` struct, makes every growth on `mem::heap`
   allocate, copy and free, since `realloc` keeps only `malloc`'s alignment. An element type of size 0, a GNU extension,
-  is not supported: growth divides by the size.
+  is an error where the list would grow, as growth divides by the size, and in a `SegmentedList` also at `capacity`,
+  `free`, `iter` and `iter_mut`. This holds for a [`Deque`](deque.md) and a
+  [`Heap`](heap.md) too.
 - `len()`, `capacity()`, `data()`, `as_slice()`, `at(i)` and `last()` are const in both containers, so they work on a
   `const` container, and give read-only pointers; `data_mut()`, `as_slice_mut()`, `at_mut(i)` and `last_mut()` give
   writable ones and need a container that is not `const` ([the rules](README.md#rules-for-every-module)).

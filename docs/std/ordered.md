@@ -98,6 +98,8 @@ whether `k` was there and an `Error`, `remove(k)` returning the stored key, and 
   until the arena is reset, since an arena takes back only its last block.
 - A map or a set has one owner: copying the struct copies the root pointer, so only one copy may change it or be freed.
   `free()` leaves it empty and reusable, and a second `free()` does nothing. The allocator must outlive it.
+- A set's key and a map's whole entry must not have size 0, a GNU extension: a use of such a set or map is an error. A
+  map's value alone may, and so may its key alone.
 - `len()`, `get`, `first`, `last`, `iter` and `iter_from` may be called on a `const` value and give read-only entries;
   their `_mut` twins, on a map that is not `const`, give writable ones ([the rules](README.md#rules-for-every-module)).
 - `std::ordered` has no `import c` line, and no C file of its own: every function is generic, so the modules that use

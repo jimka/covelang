@@ -138,9 +138,12 @@ A type argument keeps its qualifiers. So a `Slice<const int>` is the read-only v
 - a modifiable `T`, where the body assigns to one;
 - the qualifiers that a pointer type keeps, where the body converts a `T *` to it;
 - a conversion that spec 7.11 and 7.17 allow for a vector or a matrix, where a type parameter behind a pointer decides it, such as `float *f = p;` with a `T *p`;
-- an unqualified `T`, where the body calls a method of a bound that is not const.
+- an unqualified `T`, where the body calls a method of a bound that is not const;
+- a `T` with which a `static_assert` in the body holds, such as `static_assert(sizeof(T) > 0);`.
 
 So when a body writes, Cove reports a `const` argument given to it at the use, with the path of copies to the line that writes ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)). The C compiler would otherwise report it inside the generic's file. Cove reports a vector or matrix argument that a conversion cannot take the same way. Clang would only warn inside the copy, for a matrix naming the prelude's struct.
+
+A failed `static_assert` is reported at the use too, because clang would name a line of std and a mangled type, and the editor would show nothing. Cove computes no sizes, so it judges only a condition that needs no more than whether a size is 0. The C compiler checks every other one.
 
 A trailing type parameter may have a default, `struct Pool<T, I = uint32_t>`, which a use that leaves it out takes. So `Pool<int>` is `Pool<int, uint32_t>`, one type with one C name, and only a use that needs another width writes it. Rules: [spec 8.2](../spec/8-generics.md#82-generic-structs).
 

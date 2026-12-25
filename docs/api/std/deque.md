@@ -445,7 +445,7 @@ assert(!e.failed());
 assert(*turns.at(0) == 'B' && *turns.at(1) == 'A');
 ```
 
-[lib/std/deque.cove:522](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L522)
+[lib/std/deque.cove:524](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L524)
 
 ### <a id="Deque.push_front"></a>`Deque::push_front`
 
@@ -485,7 +485,7 @@ assert(!e.failed());
 assert(*letters.at(0) == 1 && *letters.at(1) == 2);
 ```
 
-[lib/std/deque.cove:567](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L567)
+[lib/std/deque.cove:569](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L569)
 
 ### <a id="Deque.pop_back"></a>`Deque::pop_back`
 
@@ -520,7 +520,7 @@ assert(any && page == 2);
 assert(history.len() == 1 && *history.at(0) == 1);
 ```
 
-[lib/std/deque.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L609)
+[lib/std/deque.cove:611](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L611)
 
 ### <a id="Deque.pop_front"></a>`Deque::pop_front`
 
@@ -561,7 +561,7 @@ assert(served == 18);          // the one that came last
 assert(order == 0 && !any);    // nothing is left
 ```
 
-[lib/std/deque.cove:653](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L653)
+[lib/std/deque.cove:655](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L655)
 
 ### <a id="Deque.runs"></a>`Deque::runs`
 
@@ -601,7 +601,7 @@ front, back = samples.runs();
 assert(front == all.len && back == 0);    // one run
 ```
 
-[lib/std/deque.cove:698](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L698)
+[lib/std/deque.cove:700](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L700)
 
 ### <a id="Deque.as_slices"></a>`Deque::as_slices`
 
@@ -642,7 +642,7 @@ assert(!e.failed() && !e2.failed());
 assert(*saved.at(0) == 1 && *saved.at(1) == 2);
 ```
 
-[lib/std/deque.cove:736](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L736)
+[lib/std/deque.cove:738](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L738)
 
 ### <a id="Deque.as_slices_mut"></a>`Deque::as_slices_mut`
 
@@ -680,7 +680,7 @@ memset(second.data, 0, second.len);
 assert(*keys.at(0) == 0 && *keys.at(1) == 0);
 ```
 
-[lib/std/deque.cove:772](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L772)
+[lib/std/deque.cove:774](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L774)
 
 ### <a id="Deque.iter"></a>`Deque::iter`
 
@@ -719,7 +719,7 @@ for (const int *s = walk.next(); s != nullptr; s = walk.next()) {
 assert(sum / (int)window.len() == 6);    // the moving average
 ```
 
-[lib/std/deque.cove:809](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L809)
+[lib/std/deque.cove:811](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L811)
 
 ### <a id="Deque.iter_mut"></a>`Deque::iter_mut`
 
@@ -757,7 +757,7 @@ for (int *w = walk.next(); w != nullptr; w = walk.next()) {
 assert(*waits.at(0) == 20 && *waits.at(1) == 35);
 ```
 
-[lib/std/deque.cove:844](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L844)
+[lib/std/deque.cove:846](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L846)
 
 ### <a id="Deque.make_contiguous"></a>`Deque::make_contiguous`
 
@@ -795,7 +795,7 @@ all.sort();
 assert(*scores.at(0) == 50 && *scores.at(2) == 90);
 ```
 
-[lib/std/deque.cove:879](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L879)
+[lib/std/deque.cove:881](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L881)
 
 ### <a id="Deque.clear"></a>`Deque::clear`
 
@@ -826,7 +826,7 @@ assert(typed.len() == 0);
 assert(typed.capacity() == room);    // kept for the next keys
 ```
 
-[lib/std/deque.cove:930](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L930)
+[lib/std/deque.cove:932](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L932)
 
 ### <a id="Deque.free"></a>`Deque::free`
 
@@ -857,4 +857,4 @@ assert(!e.failed());
 backlog.free();
 ```
 
-[lib/std/deque.cove:958](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L958)
+[lib/std/deque.cove:960](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L960)

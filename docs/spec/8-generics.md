@@ -174,6 +174,7 @@ A type parameter converts only to and from itself: initializing, assigning, pass
 | `free(p)`, `memcpy(p, q, n)`, `void *v = p;`, `return p;` in a function returning `void *`: a `T *` converted to a pointer to another type | no qualifier that type's pointee lacks, `atomic` apart, which C converts to `void *` and reports as incompatible pointer types for any other pointee: `void *` takes none, `const void *` takes `const` |
 | `float *f = p;`, `T *q = f;` with `float *f`, `void **v = &p;`, `float<3> *w = p;`: a conversion as if by assignment whose types hold a type parameter behind a pointer | an argument with which the conversion keeps spec 7.11's and 7.17's rules: a vector converts only to a vector of its lane count, a matrix only to and from its own type, and to and from `void *` one level deep |
 | `a.show()` with `show` not const on a receiver that is an lvalue, `a.swap_with(&b)` with a `Self *other` parameter (8.7) | no qualifier: the impl's `Self` is the type without qualifiers |
+| `static_assert(sizeof(T) > 0, "…");`: a `static_assert` whose condition Cove can value in the copy (below) | an argument with which the condition is not 0 |
 
 Reading, initializing (`T c = a;`), taking the address, passing and returning need nothing, and an explicit cast converts with C's meaning and needs nothing. Each use of a generic whose type arguments hold no type parameter, wherever it is written, is checked against the copies it makes, as 8.5 prints them: through the function that hides a generic impl's function (8.6) and the impls that bound calls and operators call (8.7, 8.8). A need its argument breaks is an error at the use, with a note for each use on the way and one at the line with the need. With `ro`, a `Slice<const int>` of a `Slice<T>` whose `sort` calls `sort::sort<T>`, `ro.sort()` reports, `<std>` standing for the library's directory and `…` for a line and column in it:
 
@@ -195,6 +196,33 @@ With `T first<T>(const T *p) { return *p; }`, `void peek<T>(T *p) { const void *
 | `zero<float>(&x)` | allowed: a `float *` to a `float *` |
 | `zero<float<4,4>>(&m)` | an error: `'main::zero<float<4,4>>' cannot be copied: it converts a 'float<4,4> *' to a 'float *', and a matrix converts only to and from its own type (spec 7.17)` |
 | `narrow<float<4>>(&v)` | an error: `… it converts a 'float<4> *' to a 'float<3> *', and a vector converts only to a vector of its lane count (spec 7.11)` |
+
+**A `static_assert` in a body.** The C compiler checks a body's `static_assert` in each copy. Cove judges it too, for each use, and reports one whose condition is 0 as it reports any other need. Cove computes no sizes, so in such a condition it knows of a `sizeof` only whether it is 0. These types have size 0:
+
+| Type | Size 0 when |
+| --- | --- |
+| an array | its length is 0 or not given, as in a last member `int f[]`, or its element has size 0 |
+| a struct or union that Cove defines, an instance included | every member has size 0, and every unnamed bit-field has width 0 |
+| a struct or union that a C header defines | clang gives its definition the size 0 |
+| any `atomic` type | never: clang gives it at least a byte |
+| any other type | never |
+
+An alignment does not matter, and a typedef has the size of its type. The rest of a condition has the values of [7.13](7-13-exact-parameters.md), so one that needs any other size, divides by 0, or holds a `?:` has no value Cove knows. `sizeof(A) > 0 && sizeof(B) > 0` is 0 when `A` has size 0, and has no value Cove knows when only `B` has. Nor has one that depends on the size of an array whose length Cove does not compute, unless the array's element has size 0. The C compiler alone checks such a condition, when the copy is compiled, and its error names the generic's line. With `struct Empty {}`, `size_t bytes<T>() { static_assert(sizeof(T) > 0); return sizeof(T); }` and `size_t small<T>() { static_assert(sizeof(T) <= 4); return sizeof(T); }`:
+
+| Use | Result |
+| --- | --- |
+| `bytes<int>()` | allowed |
+| `bytes<Empty>()` | an error: `'main::bytes<struct Empty>' cannot be copied: it fails a 'static_assert' (spec 8.4)` |
+| `small<long>()` | the C compiler's error, in the copy |
+
+A message is part of the error, as written. `List` of `std::list` asserts where it grows, so with `List<Empty> l = {};`, `(void)l.push((Empty){});` reports:
+
+```text
+main.cove:7:13: error: 'List<struct Empty>::push' cannot be copied: it fails a 'static_assert', "an element's size must not be 0" (spec 8.4)
+<std>/std/list.cove:…: note: through 'List<struct Empty>::grow_for', used here
+<std>/std/list.cove:…: note: through 'List<struct Empty>::reserve', used here
+<std>/std/list.cove:…: note: 'List<struct Empty>::reserve' asserts here
+```
 
 A bound adds what its trait declares: its methods (8.7) and, for an operator trait, its operators (8.8).
 
