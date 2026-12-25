@@ -293,3 +293,11 @@ All cases are automated.
 
 [^other-names]: Other short or old names were considered and kept, since their text explains them and a reader can look them up in the standard: `fildes` (40 functions; `fd` in newer ones), `nmemb`, `j` in `abs`, `p` in `frexp` and `ldexp`, `wc`, `dst` in `strlcpy`, and `cmask` in `umask`.
     A rule such as "rename what is unclear" would need a judgement for each of them. The number rule needs none, beyond whether the jobs differ.
+
+## Implementation Notes
+
+- **When a type may name a parameter.** The plan gives no prototype when any identifier of the types is also a parameter's name. That would also have caught `void f(struct foo *foo);`, whose `foo` is a tag, a common way to write C. The compiler looks for the names only from a parameter type's first `[` on, where alone, besides `typeof`, a type can name a parameter.
+- **A parameter declared as a function.** The plan's `declare` put the name of `int g(int)` behind the whole type, `int (int) g`. clang gives such a parameter its written type, so the name goes where the function's result has it: `int g (int)`. `declare` takes the place, which `name_place` finds.
+- **`...` only for `...`.** Equal counts are not enough where one statement documents `logs(format, ...)` and `vlogs(format, va_list)`: `vlogs` would show `va_list ...`. `documentedSignature` also asks that the item `...` and the parameter `...` stand at the same position. No function of std changes by it: 933 of 997 still pass.
+- **`_Atomic` types** (first audit). The name's place is found in the type's text, where the parentheses of `_Atomic(int (*)(void))` read as a declarator's, so a function with a type written with `_Atomic` gets no prototype and keeps the header's lines. An array's size may hold a `(*` too, as `int a[(*(&count))]`; a declarator's stands before any `[`, which `name_place` now asks.
+  Invariant: in the types of every prototype written, the text holds a `(*` before its first `[` only for a declarator.
