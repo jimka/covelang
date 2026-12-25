@@ -18,13 +18,14 @@ Const in derived types (user decision, 2026-12-25): the checker keeps `const` wh
 
 Plan choices of `plans/implemented/const-in-derived-types.md`, the first three then decided by the user (2026-12-25), the others not the user's and open to change:
 
-- A plain pointer conversion that drops `const`, `helper(w)` or `int *p = &c.from.x;`, was left to the C compiler's warning there, and becomes a Cove error in a change of its own (user decision, 2026-12-25).
+- A plain pointer conversion that drops `const`, `helper(w)` or `int *p = &c.from.x;`, was left to the C compiler's warning there, and became a Cove error with plan `lost-const-error` (user decision, 2026-12-25; [conversions.md](conversions.md)).
 - Hovers and the index show C's exact type, `const int` for `x` in `self.x` in a const method, and a C function's parameters as C adjusts them, `int (int *)` for `pipe` (user decision, 2026-12-25).
 - `typeof(c.n)` names `const int`, as in C, also as a type argument: `List<typeof(c.n)>` is a `List<const int>`, whose `push` is an error (spec 8.4), as `List<typeof(k)>` with `const int k` always was; `typeof_unqual` names the type without (user decision, 2026-12-25).
 - `volatile` follows `const`; `atomic` does not pass to a member, since C leaves access to a member of an atomic structure undefined (C23 6.5.3.4).
+- The result of an operator, a cast, `?:`, `??`, a comma or a `?.` chain is a value: its type has no qualifiers, and an array there is a pointer (C23 6.3.2.1), so `typeof(pc + 1) p;` with an `int *const pc` declares a `p` that can change (plan `lost-const-error`).
 - A swizzle of several lanes is a new vector, so its type has no qualifiers; one lane has its vector's.
 
 ## Known gaps
 
-- Qualified receivers: a method called on a `volatile` or `_Atomic` receiver, of any impl, passes a qualified pointer as `self`, which the C compiler reports (spec 9, Decided: const self); a field of an anonymous struct or union member declared `const`, `const struct { Vec v; };`, has a type without that `const`, so only the C compiler reports `h.v.grow()`; `const` after the parameter list of a function outside an impl or trait gets the generic parse error.
+- Qualified receivers: a method called on a `volatile` or `_Atomic` receiver, of any impl, passes a qualified pointer as `self`, which the C compiler reports (spec 9, Decided: const self), but for the `volatile` receiver of `Tr::m(p)`, an argument that loses its qualifier, which Cove reports ([conversions.md](conversions.md)); a field of an anonymous struct or union member declared `const`, `const struct { Vec v; };`, has a type without that `const`, so only the C compiler reports `h.v.grow()`; `const` after the parameter list of a function outside an impl or trait gets the generic parse error.
 - `?:` between a pointer to a const array and one to an array that is not const, `b ? G : H` with `const int G[2][3]` and `int H[2][3]`, has C23's type, `const int (*)[3]`, while clang 20 keeps the older rule: it warns of a pointer type mismatch and rejects a subscript of the result's element.

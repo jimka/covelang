@@ -156,6 +156,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `#pragma pack(1)` before a struct | `[[gnu::packed]]` on the struct; a `#pragma` stays only inside a function body | [spec 7.1](spec/7-1-supported-c.md) |
 | `typedef float v4 __attribute__((vector_size(16)));` | `typedef float v4 [[gnu::vector_size(16)]];`, or `float<4>` (`typedef float<4> Vec4;` for a name) | [spec 7.11](spec/7-11-vector-types.md) |
 | A vector `a == b` used as a lane mask | `(a <= b) & (a >= b)`; `==` gives one `bool` | [spec 7.11](spec/7-11-vector-types.md) |
+| `free(p)` with a `const char *p`, or another pointer conversion that drops `const` or `volatile` | `free((void *)p)`: only a cast drops a qualifier; or add the qualifier to the pointer that takes the value | [spec 7.1](spec/7-1-supported-c.md) |
 | A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec/6-return-values.md#61-must-use-results) |
 | A file with CRLF line endings | Convert it to LF | [spec 7.1](spec/7-1-supported-c.md) |
 | `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec/7-1-supported-c.md) |

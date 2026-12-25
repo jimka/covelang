@@ -5,9 +5,9 @@
 source "$(dirname "$0")/lib.sh"
 
 # A container's plain accessors give read-only pointers (docs/std/README.md, Rules for every module), so a write
-# through one is the C compiler's error at its Cove line, and storing one in a pointer to non-const its warning,
-# an error under -Werror. cove test cannot see either: a test that only reads compiles with either return type. The
-# same holds for the read-only walks iter() gives, and iter_mut() on a const receiver is Cove's own error.
+# through one is the C compiler's error at its Cove line, and storing one in a pointer to non-const is Cove's own.
+# cove test cannot see either: a test that only reads compiles with either return type. The same holds for the
+# read-only walks iter() gives, and iter_mut() on a const receiver is Cove's own error.
 cat >writes.cove <<'COVE'
 import std::list { List, SmallList, Cap8, SegmentedList };
 import std::pool { Pool, Handle };
@@ -52,7 +52,7 @@ void deque(const Deque<int> *c) {
     back.data[0] = 1;
 }
 
-int *kept(const List<int> *c) { return c.at(0); }
+
 
 void walks(const Map<int, int> *m, const Set<int> *s, const List<int> *v, const SmallList<int, Cap8> *w,
            const Heap<int> *h, const Deque<int> *d) {
@@ -87,15 +87,22 @@ int main() { return 0; }
 COVE
 
 # The file has more errors than clang's default limit of 20, after which it stops reporting.
-fails "error: read-only variable is not assignable" "$COVE" build --cflag -Werror --cflag -ferror-limit=0 writes.cove
+fails "error: read-only variable is not assignable" "$COVE" build --cflag -ferror-limit=0 writes.cove
 
 for line in 13 14 15 19 20 21 24 26 28 30 33 34 38 40 41 48 49 50 51 52 53 57 58 $(seq 62 70) 73; do
     [[ $stderr == *"writes.cove:$line:"*": error: read-only variable is not assignable"* ]] ||
         { echo "no read-only error at writes.cove:$line" >&2; exit 1; }
 done
 
-[[ $stderr == *"writes.cove:44:"*"returning 'const int *' from a function with result type 'int *' discards qualifiers"* ]] ||
-    { echo "no discards-qualifiers error at writes.cove:44" >&2; exit 1; }
+cat >kept.cove <<'COVE'
+import std::list { List };
+
+int *kept(const List<int> *c) { return c.at(0); }
+
+int main() { return 0; }
+COVE
+
+fails "kept.cove:3:44: error: cannot convert 'const int *' to 'int *'" "$COVE" emit kept.cove
 
 cat >walk_mut.cove <<'COVE'
 import std::map { Map };
