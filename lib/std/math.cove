@@ -587,6 +587,9 @@ inline (Vec4d, Vec4d) _sincos_fast_d_body(Vec2d low, Vec2d high) {
  * fuses them in the sine and cosine where the processor has AVX2 and FMA, so their last bits depend on the processor;
  * `COVE_STD_NO_RUNTIME_SIMD` keeps them the same on every processor. The `_fast` ones trade accuracy for speed.
  *
+ * Type parameters:
+ * - `T`: a lane, and what a length or a dot product is: `float`, as in `Vec3f`, or `double`, as in `Vec3d`.
+ *
  * Example:
  * ```cove
  * import std::math;
@@ -1555,6 +1558,12 @@ impl Vector<double> for Vec4d {
     }
 }
 
+/**
+ * The cross product of `Vec3f` and `Vec3d`, and their functions that move or scale every point of an array.
+ *
+ * Type parameters:
+ * - `T`: a lane: `float` for `Vec3f`, `double` for `Vec3d`.
+ */
 impl<T: ops::Float> T<3> {
     /**
      * The cross product, right-handed: `x` across `y` is `z`.
@@ -1854,6 +1863,9 @@ impl Vec3d {
  * `Matrix<float>`, and `Mat2d`, `Mat3d` and `Mat4d`, which implement `Matrix<double>`: the transpose, the determinant
  * and the inverse. A program calls its functions as methods, `m.inverse()`, or through a generic bounded by it.
  *
+ * Type parameters:
+ * - `T`: an element, and what the determinant is: `float`, as in `Mat4f`, or `double`, as in `Mat4d`.
+ *
  * Example:
  * ```cove
  * import std::math;
@@ -2071,6 +2083,12 @@ impl Matrix<double> for Mat4d {
     }
 }
 
+/**
+ * The identity matrix of `Mat2f` and `Mat2d`.
+ *
+ * Type parameters:
+ * - `T`: an element: `float` for `Mat2f`, `double` for `Mat2d`.
+ */
 impl<T: ops::Float> T<2,2> {
     /**
      * The identity matrix.
@@ -2104,6 +2122,9 @@ impl<T: ops::Float> T<2,2> {
 /**
  * The rotation a matrix's upper-left 3×3 holds, as a quaternion, by Shepperd's method: of 4x² - 1, 4y² - 1, 4z² - 1
  * and 4w² - 1, the largest gives its component by a square root and the others by a division, accurate near 180°.
+ *
+ * Type parameters:
+ * - `T`: an element of the columns and of the quaternion, `float` or `double`.
  *
  * Parameters:
  * - `c0`: the first column of a rotation matrix.
@@ -2145,6 +2166,13 @@ inline Quat<T> _quat_of_rotation<T: ops::Float>(T<3> c0, T<3> c1, T<3> c2) {
     }
 }
 
+/**
+ * The identity matrix of `Mat3f` and `Mat3d`, their conversions from and to packed arrays, and their conversion to a
+ * quaternion.
+ *
+ * Type parameters:
+ * - `T`: an element: `float` for `Mat3f`, `double` for `Mat3d`.
+ */
 impl<T: ops::Float> T<3,3> {
     /**
      * The identity matrix.
@@ -2327,6 +2355,13 @@ impl Mat3d {
     }
 }
 
+/**
+ * What `Mat4f` and `Mat4d` have for 3D graphics: matrices that move, turn, scale and look, projections, the inverses of
+ * affine and rigid matrices, a rotation as a quaternion, and points taken to the window and back.
+ *
+ * Type parameters:
+ * - `T`: an element: `float` for `Mat4f`, `double` for `Mat4d`.
+ */
 impl<T: ops::Float> T<4,4> {
     /**
      * The cotangent of half a field of view, for `perspective`, as a quotient with no branch: cot(h) is (π/2 - h) / h
@@ -3418,6 +3453,9 @@ impl Mat4d {
  * A rotation as a unit quaternion of `float` or `double` elements: (x, y, z, w) in one `T<4>`, the vector part in x, y
  * and z and the real part in w, as glam, cglm and DirectXMath store it, and glam's `DQuat` in `double`. The zero value
  * is not a rotation; `Quatf::identity()` is the rotation by nothing. `a * b` rotates by `b`, then by `a`.
+ *
+ * Type parameters:
+ * - `T`: an element: `float` for a `Quatf`, `double` for a `Quatd`.
  *
  * Example:
  * ```cove

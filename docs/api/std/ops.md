@@ -182,6 +182,11 @@ A key that a map or set is looked up by another type, its form `L`: `String`'s f
 the form: a `Map<String, V>` is looked up by a `String`, a `Str` or a literal, and copies no key. A key and its form
 hash alike, compare equal alike and order alike; a debug build's insert into a `Map` or `Set` checks the hash.
 
+Type parameters:
+
+- `L`: the form that the key is looked up by, such as `Str` for a `String` key. A type with no impl of `Key` is its
+own form.
+
 Example:
 
 ```cove
@@ -205,7 +210,7 @@ impl ops::Key<Str> for Name {
 
 Impls: [`impl ops::Key<Str> for String`](string.md#impl-ops.Key-Str-for-String), [`impl ops::Key<Str> for Utf8`](text/utf8.md#impl-ops.Key-Str-for-Utf8).
 
-[lib/std/ops.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L169)
+[lib/std/ops.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L173)
 
 ### <a id="Key.key"></a>`Key::key`
 
@@ -238,7 +243,7 @@ assert(form == "ada");
 assert(form.data == owner.data());    // no bytes are copied
 ```
 
-[lib/std/ops.cove:194](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L194)
+[lib/std/ops.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L198)
 
 ### <a id="Key.compare_key"></a>`Key::compare_key`
 
@@ -274,7 +279,7 @@ Str wanted = "mango";
 assert(middle.compare_key(&wanted) < 0);    // the search goes on after "kiwi", and no String is made of `wanted`
 ```
 
-[lib/std/ops.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L222)
+[lib/std/ops.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L226)
 
 ## <a id="Add"></a>`Add`
 
@@ -301,7 +306,7 @@ impl ops::Add for Fixed {
 }
 ```
 
-[lib/std/ops.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L244)
+[lib/std/ops.cove:248](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L248)
 
 ### <a id="Add.add"></a>`Add::add`
 
@@ -362,7 +367,7 @@ int main() {
 }
 ```
 
-[lib/std/ops.cove:296](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L296)
+[lib/std/ops.cove:300](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L300)
 
 ## <a id="Sub"></a>`Sub`
 
@@ -389,7 +394,7 @@ impl ops::Sub for Fixed {
 }
 ```
 
-[lib/std/ops.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L318)
+[lib/std/ops.cove:322](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L322)
 
 ### <a id="Sub.sub"></a>`Sub::sub`
 
@@ -438,7 +443,7 @@ int main() {
 }
 ```
 
-[lib/std/ops.cove:358](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L358)
+[lib/std/ops.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L362)
 
 ## <a id="Mul"></a>`Mul`
 
@@ -467,7 +472,7 @@ impl ops::Mul for Fixed {
 
 Impls: [`impl<T: ops::Float> ops::Mul for Quat<T>`](math.md#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](math.md#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](math.md#impl-ops.Mul-for-Quatd).
 
-[lib/std/ops.cove:380](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L380)
+[lib/std/ops.cove:384](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L384)
 
 ### <a id="Mul.mul"></a>`Mul::mul`
 
@@ -526,7 +531,7 @@ int main() {
 }
 ```
 
-[lib/std/ops.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L430)
+[lib/std/ops.cove:434](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L434)
 
 ## <a id="Div"></a>`Div`
 
@@ -553,7 +558,7 @@ impl ops::Div for Fixed {
 }
 ```
 
-[lib/std/ops.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L452)
+[lib/std/ops.cove:456](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L456)
 
 ### <a id="Div.div"></a>`Div::div`
 
@@ -602,7 +607,7 @@ int main() {
 }
 ```
 
-[lib/std/ops.cove:492](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L492)
+[lib/std/ops.cove:496](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L496)
 
 ## <a id="Float"></a>`Float`
 
@@ -627,4 +632,4 @@ T lerp<T: ops::Float>(T a, T b, T t) {
 }
 ```
 
-[lib/std/ops.cove:512](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L512)
+[lib/std/ops.cove:516](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L516)

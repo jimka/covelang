@@ -29,7 +29,7 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, s
     type: 7, untyped: 5, tag: 7, cname: 7, cprivate: 7, static: 10, unused: 7, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
     argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9,
-    reach: 5, rewrite: 5 };
+    reach: 5, rewrite: 5, typeparam: 10 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^\s*(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -504,7 +504,9 @@ function semanticTokens(document, legend) {
  * to its list, `{ open, close, receiver, comment, items }`, its brackets' places, whether its first item is a receiver
  * and whether a `//` comment is inside, and its items in order, `{ start, end, effect, name }`, `name` a parameter's
  * name's place or null; `parameters`, from the placeKey of a parameter's name to the place of its function's name and
- * its number in that list from 0, `{ list, number }`; `qualifiers`, the placeKeys of the segments before `::`;
+ * its number in that list from 0, `{ list, number }`; `typeParameters`, from the placeKey of a type parameter to the
+ * declarations whose doc comments describe it, its own first, `{ owner, name }`, the places of the declaration's name
+ * and of its own type parameter there; `qualifiers`, the placeKeys of the segments before `::`;
  * `callables`, the placeKeys of the values that can be called by their type; `designates`, from the placeKey of an
  * object-like macro's use to the function its value designates there, `{ use, target, name }`, the use's place and the
  * function's place and name;
@@ -548,7 +550,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     const [unreached, shadowed] = [new Set(), new Set()];
     const [values, named, cdocs, wordDocs, designates, macroCalls, aliases] = [new Map(), new Map(), new Map(),
         new Map(), new Map(), new Map(), new Map()];
-    const [reaches, rewrites, parameters] = [new Map(), new Map(), new Map()];
+    const [reaches, rewrites, parameters, typeParameters] = [new Map(), new Map(), new Map(), new Map()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
@@ -639,6 +641,7 @@ function parseIndex(cwd, text, texts = new Map()) {
                 parameters.set(placeKey(name), { list, number });
             }
         },
+        typeparam: f => add(typeParameters, placeKey(placeAt(f, 1)), { owner: placeAt(f, 4), name: placeAt(f, 7) }),
         qualifier: f => qualifiers.add(placeKey(placeAt(f, 1))),
         callable: f => callables.add(placeKey(placeAt(f, 1))),
         designates: f => designates.set(placeKey(placeAt(f, 1)), { use: placeAt(f, 1), target: placeAt(f, 4),
@@ -674,6 +677,8 @@ function parseIndex(cwd, text, texts = new Map()) {
     }
 
     blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
+    typeParameters.forEach((list, key) => list.sort((a, b) =>
+        (placeKey(b.name) === key) - (placeKey(a.name) === key)));
     values.forEach(list => list.sort((a, b) => a.line - b.line || a.character - b.character));
     lists.forEach((list, key) => (list.items = (items.get(key) ?? []).sort((a, b) => a.number - b.number)));
     statements.forEach(list => list.sort((a, b) => a.start.line - b.start.line || a.start.character - b.start.character)
@@ -689,7 +694,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
         importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached, shadowed, reaches,
-        rewrites, parameters });
+        rewrites, parameters, typeParameters });
 
     return files;
 }
@@ -845,8 +850,9 @@ function cdocOf(index, place, { name, kind, container }) {
  * declaration that a doc statement documents (spec 2.8), that statement's comment (cdocOf); for a function of a trait
  * impl, then a line "From `<trait>::<name>`:" and the trait function's doc comment, when it has one (its `implements`
  * pair); for a function's parameter, its item in each of the two instead of the whole comments (parameterDoc); for a
- * struct, union or enum of a Cove file, then the list of its members (memberList); for a typedef of a Cove file's top
- * level, then its lists (typedefLists).
+ * type parameter, its item in each doc comment that describes it (typeParameterDoc); for a struct, union or enum of a
+ * Cove file, then the list of its members (memberList); for a typedef of a Cove file's top level, then its lists
+ * (typedefLists).
  *
  * @param linesOf - gives a file's lines.
  * @param named - the use or the item, `{ name, kind, container }`, its name as spelled, which with its kind and
@@ -863,11 +869,30 @@ function docTextOf(index, place, linesOf, named, file) {
         : docOf(linesOf(at.file), index.docs.get(placeKey(at))));
     const item = parameter ? textAt(of) : '';
     const inherited = trait ? textAt(trait) : '';
-    const from = inherited && `From \`${declaredAt(index, trait)?.container}::` +
-        `${declaredName(index, trait, linesOf)}\`:\n\n${inherited}`;
+    const from = inherited && fromLine(index, trait, linesOf) + inherited;
 
-    return [own, item, from, memberList(index, place, linesOf), typedefLists(index, place, linesOf, file)]
-        .filter(Boolean).join('\n\n');
+    return [own, item, from, typeParameterDoc(index, place, linesOf), memberList(index, place, linesOf),
+        typedefLists(index, place, linesOf, file)].filter(Boolean).join('\n\n');
+}
+
+/** The line that names the declaration at `place` before a text of its doc comment, and the blank line after it. */
+function fromLine(index, place, linesOf) {
+    const path = [declaredAt(index, place)?.container, declaredName(index, place, linesOf)].filter(Boolean);
+
+    return `From \`${path.join('::')}\`:\n\n`;
+}
+
+/**
+ * The items of the type parameter at `place`, a target, in the doc comments that describe it (parseIndex's
+ * `typeParameters`), another declaration's after a line that names it; '' for none and for anything else.
+ */
+function typeParameterDoc(index, place, linesOf) {
+    return (index.typeParameters.get(placeKey(place)) ?? []).map(({ owner, name }) => {
+        const comment = commentLines(linesOf(owner.file), index.docs.get(placeKey(owner)));
+        const item = docItem(comment, 'Type parameters:', declaredName(index, name, linesOf));
+
+        return item && placeKey(name) !== placeKey(place) ? fromLine(index, owner, linesOf) + item : item;
+    }).filter(Boolean).join('\n\n');
 }
 
 /** The name declared at `place`, a target, as its file writes it; '' for none. */

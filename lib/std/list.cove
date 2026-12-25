@@ -180,6 +180,10 @@ struct Cap32 {
  * `List` has one owner, since a copy shares its block. It holds the elements, a length, a capacity and an allocator,
  * 32 bytes on 64-bit targets; its fields are private.
  *
+ * Type parameters:
+ * - `T`: an element, whose size must not be 0. It is stored by value. A call that reserves room, or adds, removes or
+ *   reorders elements, may move it to a new address.
+ *
  * Example:
  * ```cove
  * import std::types { size_t };
@@ -1126,6 +1130,11 @@ impl<T> List<T> {
  * A growable array of `T` that keeps up to `sizeof(C)` elements inside the struct and moves them to a block from its
  * allocator when more come. A zero-initialized `SmallList` is empty, inline, and allocates from `mem::heap`. Its fields
  * are private.
+ *
+ * Type parameters:
+ * - `T`: an element, whose size must not be 0. It is stored by value. A call that reserves room, or adds, removes or
+ *   reorders elements, may move it to a new address, and so does moving the list while its elements are inline.
+ * - `C`: a type whose size in bytes is the number of inline elements, such as `Cap4`. Nothing else of it is used.
  *
  * Example:
  * ```cove
@@ -2207,6 +2216,9 @@ inline (void *, void *) _locate(void *const *shelves, size_t i, size_t size) {
  * cursor. It holds a cursor, its shelf's end, a length and the table of shelves, 56 bytes on 64-bit targets; its
  * fields are private.
  *
+ * Type parameters:
+ * - `T`: an element, whose size must not be 0. It is stored by value and keeps its address while it is in the list.
+ *
  * Example:
  * ```cove
  * import std::libc::assert;
@@ -2240,8 +2252,11 @@ struct SegmentedList<T> {
 }
 
 /**
- * A walk over a `SegmentedList`'s elements, first to last, shelf by shelf, from its `iter()` or `iter_mut()`; `E` is
- * `const T` in a read-only walk. Valid until the list's next `push`, `pop`, `clear` or `free`. Its fields are private.
+ * A walk over a `SegmentedList`'s elements, first to last, shelf by shelf, from its `iter()` or `iter_mut()`. Valid
+ * until the list's next `push`, `pop`, `clear` or `free`. Its fields are private.
+ *
+ * Type parameters:
+ * - `E`: an element of a `SegmentedList<T>` as the walk gives it: `const T` from `iter()`, `T` from `iter_mut()`.
  *
  * Example:
  * ```cove

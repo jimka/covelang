@@ -10,6 +10,8 @@ Cost section (user decision, 2026-12-15): a function's cost is its `Cost:` secti
 
 Examples (user decisions, 2026-12-24): every public function, type and variable of `lib/std` has an `Example:` beneath `Cost:`, which `make test` compiles and, unless labelled `Example (not run):`, runs, and which it requires in every module, `NO_EXAMPLE`'s two names apart (plans `doc-example-section` and `doc-examples-*`; [Code conventions](code-conventions.md)).
 
+Type parameters (user decision, 2026-12-24): a `Type parameters:` section is required in std, and `gen_api.py`'s layout check, which `make test` runs, fails on a missing one, wrong names or a wrong order. That this covers internal declarations is a plan choice (`type-parameter-docs`; [Code conventions](code-conventions.md)).
+
 The C names a std module's headers bring are documented by doc statements, whose comments follow the same layouts ([Doc comments for C names](c-name-docs.md)).
 
 ## Plan choices

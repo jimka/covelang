@@ -238,12 +238,28 @@ A `made` line, nine fields, gives a call that Cove makes where no name is writte
 made|source/main.cove|63|15|2|source/main.cove|12|10|equals
 ```
 
-A `doc` line, eight fields, gives the doc comment of a declaration: `doc`, the place of its name, then the line and column where the comment starts and the line and the column after its last byte where it ends. One rule, Cove's, finds it in both languages ([editors](../editors/checking-and-navigation.md#navigation-hover-and-colours)): the comment that starts and ends on the last line of the declaration's signature, with code before it and nothing after it; else the comment that ends on the line above the declaration's first line and stands alone on its lines, widened for a `//` comment through the `//` comments alone on the lines directly above it. A comment documents only the declaration that starts first of those it is found for, so a one-line enum's, struct's or typedef's comment is not its members'. A Cove declaration's comes from its file, and a C declaration's, member's or tag's from its header, read when the headers are read and kept in the header cache. A module's doc comment has a `doc` line at its file's line 1, column 1, the place a use of the module's name targets: the first `/** … */` comment alone on its lines before the file's first import, export line or declaration, unless it ends directly above that declaration, whose doc comment it then is ([conventions](../conventions.md#modules-types-and-traits)). For `int n = 1'000; // thousand` on line 3, a `/** A point. */` above `struct Point` on line 5, and a module doc comment on lines 1 to 3 of `geo.cove`:
+A `doc` line, eight fields, gives the doc comment of a declaration: `doc`, the place of its name, then the line and column where the comment starts and the line and the column after its last byte where it ends. One rule, Cove's, finds it in both languages ([editors](../editors/checking-and-navigation.md#navigation-hover-and-colours)): the comment that starts and ends on the last line of the declaration's signature, with code before it and nothing after it; else the comment that ends on the line above the declaration's first line and stands alone on its lines, widened for a `//` comment through the `//` comments alone on the lines directly above it. A comment documents only the declaration that starts first of those it is found for, so a one-line enum's, struct's or typedef's comment is not its members'. A Cove declaration's comes from its file, and a C declaration's, member's or tag's from its header, read when the headers are read and kept in the header cache. A module's doc comment has a `doc` line at its file's line 1, column 1, the place a use of the module's name targets: the first `/** … */` comment alone on its lines before the file's first import, export line or declaration, unless it ends directly above that declaration, whose doc comment it then is ([conventions](../conventions.md#modules-types-and-traits)). A generic impl's has one at the place of its `impl` line, since a type parameter's own description may stand there; an impl without type parameters has none. For `int n = 1'000; // thousand` on line 3, a `/** A point. */` above `struct Point` on line 5, and a module doc comment on lines 1 to 3 of `geo.cove`:
 
 ```text
 doc|source/geo.cove|1|1|1|1|3|4
 doc|source/main.cove|3|5|3|16|3|27
 doc|source/main.cove|5|8|4|1|4|16
+```
+
+A `typeparam` line, ten fields, links a type parameter to a declaration whose doc comment can describe it: `typeparam`, the place of the type parameter's declaration, the place of that other declaration's name, as its `doc` line gives it, and the place of the type parameter that the comment describes, by whose name its item is found. Every type parameter has a line to its own declaration, a function, a struct, a trait or an impl, whose second and fourth parts are equal. These have one more:
+
+| Type parameter | The other declaration, and its parameter |
+| --- | --- |
+| one of an impl of a generic struct, at a position the struct has | the struct, its parameter at the same position |
+| any other of an impl, when it is itself a type argument of the impl's trait or, failing that, of a bound | that trait, its parameter at the argument's position |
+| one of a function of a trait impl | the trait's function, its parameter at the same position |
+
+For `struct Pair<A>` on line 3 and `impl<X> Pair<X>` on line 9:
+
+```text
+typeparam|source/main.cove|3|13|source/main.cove|3|8|source/main.cove|3|13
+typeparam|source/main.cove|9|6|source/main.cove|3|8|source/main.cove|3|13
+typeparam|source/main.cove|9|6|source/main.cove|9|9|source/main.cove|9|6
 ```
 
 A doc statement, `[[doc(…)]];` under a doc comment ([spec 2.8](../spec/2-modules.md#28-documenting-c-names)), has a `span` line from its first `[` to after its `;` and a `doc` line of its comment, both at its first entry's place, which no record targets. Each of its entries has a `cdocentry` line, seven fields: `cdocentry`, the place of the entry's first token, its length to the end of its last name, then its parameters and its results. For a C function the parameters are the count of its named ones, followed by `...` for a variadic one, as `1...` for `printf`, and the results `0` for a `void` result, else `1`; for a function-like macro the parameters are counted so and the results are `-`, as a call's type depends on its arguments; anything else has `-` and `-`; an entry of an `optional` statement that the build does not declare has `?` and `?`. An entry the build declares has a `use` record at its name, at the member's for a member, to the C declaration.

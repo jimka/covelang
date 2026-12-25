@@ -326,6 +326,10 @@ void shuffle<T>(Slice<T> items)
 
 Puts the elements in a random order, each order equally likely (Fisher–Yates).
 
+Type parameters:
+
+- `T`: an element. A swap copies it by plain assignment.
+
 Parameters:
 
 - `items`: the elements, changed in place; an array or a container's `as_slice_mut()` converts.
@@ -360,7 +364,7 @@ assert(cards == ((uint64_t)1 << 52) - 1);    // all 52 are still there
 assert(moved > 0);
 ```
 
-[lib/std/random.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L387)
+[lib/std/random.cove:390](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L390)
 
 ## <a id="fill_entropy"></a>`fill_entropy`
 
@@ -399,4 +403,4 @@ bool ready = !e.failed();    // when false, the program refuses the login: the b
 assert(ready);
 ```
 
-[lib/std/random.cove:431](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L431)
+[lib/std/random.cove:434](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L434)

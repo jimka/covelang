@@ -50,6 +50,10 @@ static constexpr size_t TAG_SHIFT = 57;    // a tag is the hash's top 7 bits, 64
  * What a map stores: a key and its value. The key must not be changed while the entry is in the map; `iter_mut` gives
  * it writable, to free a key that owns memory.
  *
+ * Type parameters:
+ * - `K`: a key of the map.
+ * - `V`: the value kept for the key.
+ *
  * Example:
  * ```cove
  * import std::libc::assert;
@@ -78,9 +82,11 @@ struct Entry<K, V> {
 }
 
 /**
- * A walk over the full slots of a `Map` or a `Set` in slot order, from their `iter()` or `iter_mut()`; `E` is the
- * slot's type, `const` in a read-only walk. It holds a copy of the table's pointers, so it is valid as long as the
- * addresses `get` returns are. Its fields are private.
+ * A walk over the full slots of a `Map` or a `Set` in slot order, from their `iter()` or `iter_mut()`. It holds a copy
+ * of the table's pointers, so it is valid as long as the addresses `get` returns are. Its fields are private.
+ *
+ * Type parameters:
+ * - `E`: what the walk gives the address of: an `Entry` of a map or a key of a set, `const` in a read-only walk.
  *
  * Example:
  * ```cove
@@ -173,6 +179,9 @@ impl<E> Iter<E> {
  * Whether a slot's key equals `*key`, by `K`'s `ops::Eq`: the comparison `_Table::find` makes for a key of the map's
  * own type. Internal to maps and sets.
  *
+ * Type parameters:
+ * - `K`: the key at the start of a slot.
+ *
  * Parameters:
  * - `key`: the key looked up.
  * - `slot`: a slot, whose key is at its start.
@@ -190,6 +199,10 @@ inline bool _same<K: ops::Eq>(const K *key, const void *slot) {
 /**
  * Whether a slot's key has the form `*key`: the comparison `_Table::find` makes for a lookup by a key's form. Internal
  * to maps and sets.
+ *
+ * Type parameters:
+ * - `K`: the key at the start of a slot.
+ * - `L`: the form that a key is looked up by, `K` itself without an `ops::Key` impl.
  *
  * Parameters:
  * - `key`: the form looked up.
@@ -221,6 +234,9 @@ struct _Table {
 impl _Table {
     /**
      * A walk over the full slots, each an `E`, for `iter()` and `iter_mut()`. Internal to maps and sets.
+     *
+     * Type parameters:
+     * - `E`: a slot: an `Entry` in a map, the key in a set, `const` in a read-only walk.
      *
      * Returns:
      * - `Iter<E>`: a walk from the first slot, whose `next()` gives each full slot's address, then null.
@@ -295,6 +311,9 @@ impl _Table {
      * Finds the slot of a key. Only full slots whose tag matches are compared. Its callers force it inline. Internal
      * to maps and sets.
      *
+     * Type parameters:
+     * - `Q`: what a key is looked up by: the key itself in an insert, its form in any other lookup.
+     *
      * Parameters:
      * - `key`: the key to find.
      * - `hash`: the hash of `*key`.
@@ -343,6 +362,10 @@ impl _Table {
     /**
      * Finds a key's slot, or copies the key into a free slot, rebuilding the table first when it is full; a debug
      * build asserts that the key hashes as its form `L` does (`ops::Key`). Internal to maps and sets.
+     *
+     * Type parameters:
+     * - `K`: the key at the start of a slot.
+     * - `L`: the form that a key is looked up by, `K` itself without an `ops::Key` impl.
      *
      * Parameters:
      * - `key`: the key to find or add.
@@ -393,6 +416,9 @@ impl _Table {
     /**
      * Rebuilds the table in a new block, each key hashed again and its slot copied, then frees the old block. Internal
      * to maps and sets.
+     *
+     * Type parameters:
+     * - `K`: the key at the start of a slot.
      *
      * Parameters:
      * - `n`: the entries the new block has room for; it never has fewer slots than the old.
@@ -448,6 +474,9 @@ impl _Table {
 
     /**
      * Makes room for entries, rebuilding when it must. Internal to maps and sets.
+     *
+     * Type parameters:
+     * - `K`: the key at the start of a slot.
      *
      * Parameters:
      * - `n`: the entries in all to make room for.
@@ -523,6 +552,10 @@ impl _Table {
  * A hash map from `K` to `V`, open addressing in the Swiss-table style. A zero-initialized `Map` is empty and allocates
  * from `mem::heap`; a `Map` has one owner, since a copy shares its block. It is 48 bytes on 64-bit targets, and its
  * field is private.
+ *
+ * Type parameters:
+ * - `K`: a key; keys that compare equal must hash alike.
+ * - `V`: the value kept for a key; `insert` gives a new key a zero-initialized one.
  *
  * Example:
  * ```cove

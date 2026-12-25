@@ -282,6 +282,9 @@ impl Arena {
      * Allocates room for one `T`, aligned for it: `alloc_aligned(sizeof(T), alignof(T))`, with a copy per type in each
      * module.
      *
+     * Type parameters:
+     * - `T`: the value to make room for. Its size and alignment decide those of the allocation.
+     *
      * Returns:
      * - `T *`: the room for one `T`.
      *
@@ -321,6 +324,9 @@ impl Arena {
     /**
      * Allocates room for uninitialized values of `T`, aligned for `T`. When they do not fit, `n * sizeof(T)` past
      * `PTRDIFF_MAX` included, it prints the request and the room left, then aborts.
+     *
+     * Type parameters:
+     * - `T`: one value, whose size must not be 0. Its size and alignment decide those of the allocation.
      *
      * Parameters:
      * - `n`: the number of values.
@@ -364,6 +370,10 @@ impl Arena {
 
     /**
      * The address a link leads to, read-only.
+     *
+     * Type parameters:
+     * - `T`: what the link leads to.
+     * - `I`: the integer that the link holds, which sets its size, such as `uint32_t` for 4 bytes or `uint64_t` for 8.
      *
      * Parameters:
      * - `r`: a link this arena's `ref` made, or that of an arena whose bytes from its start this arena holds a copy
@@ -412,6 +422,10 @@ impl Arena {
     /**
      * The address a link leads to, writable.
      *
+     * Type parameters:
+     * - `T`: what the link leads to.
+     * - `I`: the integer that the link holds, which sets its size, such as `uint32_t` for 4 bytes or `uint64_t` for 8.
+     *
      * Parameters:
      * - `r`: a link, as for `at`, which debug builds check as `at` does.
      *
@@ -447,8 +461,12 @@ impl Arena {
     }
 
     /**
-     * A link to a `T` in this arena, where `T` is the pointer's target type. `I` is `uint32_t` unless written:
-     * `arena.ref<Item, uint64_t>(p)` makes the 64-bit link.
+     * A link to a `T` in this arena.
+     *
+     * Type parameters:
+     * - `T`: what the link leads to, the target type of the pointer given. The link counts in units of its alignment.
+     * - `I`: the integer that the link holds, which sets its size and reach: `uint32_t`, its default, for 4 bytes, or
+     *   another, such as `uint64_t`, as in `arena.ref<Item, uint64_t>(p)`, for 8.
      *
      * Parameters:
      * - `p`: the address, in this arena's reservation and aligned for `T`, with its offset from the start, in units
@@ -807,6 +825,9 @@ static const mem::AllocatorFunctions arena_functions = { arena_allocate, arena_r
  * commits the elements to the arena. Nothing else may allocate from the arena between `start` and `finish`. Its fields
  * are private. Its methods are generic, so each module that uses them holds a copy of each for each `T`.
  *
+ * Type parameters:
+ * - `T`: an element, whose size must not be 0. `push` copies it by plain assignment.
+ *
  * Example:
  * ```cove
  * import std::libc::assert;
@@ -1133,6 +1154,11 @@ impl<T> Builder<T> {
  * follow it with the arena that made it, or with an arena holding a copy of that arena's bytes from its start. It
  * copies freely. With the default `uint32_t` it reaches (2^32 - 1) × `alignof(T)` bytes from the start: just under
  * 4 GiB for `Ref<char>`, 16 GiB for 4-aligned targets, 32 GiB for 8-aligned ones. Its field is private.
+ *
+ * Type parameters:
+ * - `T`: what the link leads to. The link counts in units of its alignment.
+ * - `I`: the integer that the link holds, which sets its size and reach: `uint32_t`, its default, for 4 bytes and
+ *   2^32 - 1 units, or another, such as `uint64_t` for 8 bytes and an arena of any size.
  *
  * Example:
  * ```cove

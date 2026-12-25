@@ -151,7 +151,8 @@ public declaration of each module, with its signature, its doc comment and its c
   declaration has one, module-level declarations, impl functions, trait functions, fields and enumerators, statics and
   `_` fields included, except a function of a trait impl that adds nothing to its trait function's, whose doc comment is
   shown for it. They are written by [the doc-comment rules](../conventions.md#doc-comments), the function layout
-  included; `tests/project/test_vscode.sh` checks that each declaration has one. A doc comment is Markdown, which the
+  included; `tests/project/test_vscode.sh` checks that each declaration has one. Every function, struct and trait that
+  declares type parameters itself, internal ones too, has a `Type parameters:` section. A doc comment is Markdown, which the
   API reference and hover render: a code span that names a declaration links to it there. A function's cost is its
   `Cost:` section; any other declaration's cost ends its comment, as its own sentence. A public function, type or
   variable has an [`Example:`](../conventions.md#examples-and-markdown), and so has each C function of

@@ -53,6 +53,9 @@ static constexpr size_t MAX_HEIGHT = 64;
  * `*key` against a slot's key by `K`'s `compare`: the order `_Head::search` uses for a key of the map's own type.
  * Internal to ordered maps and sets.
  *
+ * Type parameters:
+ * - `K`: the key at the start of a slot.
+ *
  * Parameters:
  * - `key`: the key looked up.
  * - `slot`: a slot, whose key is at its start.
@@ -70,6 +73,10 @@ inline int _order<K: ops::Ord>(const K *key, const void *slot) {
 /**
  * `*key`, a form, against a slot's key by `K`'s `compare_key`: the order `_Head::search` uses for a lookup by a key's
  * form. Internal to ordered maps and sets.
+ *
+ * Type parameters:
+ * - `K`: the key at the start of a slot.
+ * - `L`: the form that a key is looked up by, `K` itself without an `ops::Key` impl.
  *
  * Parameters:
  * - `key`: the form looked up.
@@ -95,7 +102,12 @@ struct _Head {
     bool leaf;        // whether the node is a leaf, which has no edges
 }
 
-/** A leaf: its head and `_Head::cap<S>()` slots. Internal to ordered maps and sets. */
+/**
+ * A leaf: its head and `_Head::cap<S>()` slots. Internal to ordered maps and sets.
+ *
+ * Type parameters:
+ * - `S`: the node's slot: an `Entry` in a map, the key in a set.
+ */
 struct _Node<S> {
     _Head head;    // first, so a `_Head *` is a `_Node<S> *`
     /** The slots; the first `head.len` are in use, in key order. */
@@ -103,7 +115,12 @@ struct _Node<S> {
             : (NODE_BYTES - sizeof(_Head)) / sizeof(S)];
 }
 
-/** An inner node: a leaf's fields and one more edge than slots. Internal to ordered maps and sets. */
+/**
+ * An inner node: a leaf's fields and one more edge than slots. Internal to ordered maps and sets.
+ *
+ * Type parameters:
+ * - `S`: the node's slot: an `Entry` in a map, the key in a set.
+ */
 struct _Inner<S> {
     _Node<S> node;    // first, so a `_Head *` is an `_Inner<S> *`
     /** The edges, one more than the slots in use: `edges[i]` holds the keys before `slots[i]`. */
@@ -114,6 +131,9 @@ struct _Inner<S> {
 impl _Head {
     /**
      * The slots of a node of `S`. Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
      *
      * Returns:
      * - `size_t`: the length of `_Node<S>::slots`.
@@ -130,6 +150,9 @@ impl _Head {
     /**
      * The fewest slots of a node below the root. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
+     *
      * Returns:
      * - `size_t`: `(cap<S>() - 1) / 2`.
      *
@@ -142,6 +165,9 @@ impl _Head {
 
     /**
      * The node's slots. Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
      *
      * Returns:
      * - `S *`: the node's first slot.
@@ -156,6 +182,9 @@ impl _Head {
     /**
      * An inner node's edges. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
+     *
      * Returns:
      * - `_Head **`: the node's first edge.
      *
@@ -168,6 +197,9 @@ impl _Head {
 
     /**
      * Points edges of this inner node back at it, each with its index. Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
      *
      * Parameters:
      * - `from`: the first edge to point back; every edge after it, up to the last in use, too.
@@ -187,6 +219,10 @@ impl _Head {
     /**
      * Searches the node for a key: a linear search by `compare` that stops at the first key not less, so a node's keys
      * are compared once each until then. Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
+     * - `Q`: what a key is looked up by: the key itself in an insert, its form in any other lookup.
      *
      * Parameters:
      * - `key`: the key to search for.
@@ -216,6 +252,9 @@ impl _Head {
     /**
      * Puts a slot into this node, which has room, moving the later slots up. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
+     *
      * Parameters:
      * - `i`: where the slot goes.
      * - `item`: the slot to copy in.
@@ -242,6 +281,9 @@ impl _Head {
     /**
      * Splits this full node in two: the slots after slot `mid` move to `right`, with their edges in an inner node,
      * and this node keeps the slots before it. Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
      *
      * Parameters:
      * - `right`: an empty node of this node's kind, which takes the slots after `mid`.
@@ -276,6 +318,9 @@ impl _Head {
      * node's first slot, and the sibling's last slot goes up in its place, with its last edge in an inner node.
      * Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
+     *
      * Parameters:
      * - `p`: this node's parent, whose edge before this node's has more than `min_len` slots.
      *
@@ -307,6 +352,9 @@ impl _Head {
      * Refills this node, short of `min_len`, from its right sibling: the separator in the parent comes down as this
      * node's last slot, and the sibling's first slot goes up in its place, with its first edge in an inner node.
      * Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the node's slot: an `Entry` in a map, the key in a set.
      *
      * Parameters:
      * - `p`: this node's parent, whose edge after this node's has more than `min_len` slots.
@@ -340,8 +388,11 @@ impl _Head {
 
 /**
  * A walk over an ordered map's entries or an ordered set's keys in key order, from `iter()`, `iter_from()` or their
- * `_mut` twins; `E` is the slot's type, `const` in a read-only walk. It is valid until the next insert that adds a
- * key, `remove` or `free`. It holds a node and an index, 16 bytes.
+ * `_mut` twins. It is valid until the next insert that adds a key, `remove` or `free`. It holds a node and an index, 16
+ * bytes.
+ *
+ * Type parameters:
+ * - `E`: what the walk gives the address of: an `Entry` of a map or a key of a set, `const` in a read-only walk.
  *
  * Example:
  * ```cove
@@ -455,6 +506,9 @@ impl _Tree {
     /**
      * Allocates a new empty node. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     *
      * Parameters:
      * - `leaf`: true for a leaf, false for an inner node.
      *
@@ -483,6 +537,9 @@ impl _Tree {
     /**
      * Gives a node back. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     *
      * Parameters:
      * - `h`: the node.
      *
@@ -495,6 +552,10 @@ impl _Tree {
 
     /**
      * Finds the slot of a key. Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     * - `Q`: the form that a key is looked up by, the key's own type without an `ops::Key` impl.
      *
      * Parameters:
      * - `key`: the key to find.
@@ -526,6 +587,11 @@ impl _Tree {
     /**
      * Starts a walk at a key. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     * - `E`: what the walk gives the address of: `S`, or `const S` in a read-only walk.
+     * - `Q`: the form that a key is looked up by, the key's own type without an `ops::Key` impl.
+     *
      * Parameters:
      * - `key`: the key to start at.
      * - `compare`: `*key` against a slot's key, negative, 0 or positive; `_order<K>` orders by `K`'s `compare`,
@@ -556,6 +622,10 @@ impl _Tree {
     /**
      * Starts a walk at the first slot. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     * - `E`: what the walk gives the address of: `S`, or `const S` in a read-only walk.
+     *
      * Returns:
      * - `Iter<E>`: a walk from the first slot.
      *
@@ -575,6 +645,9 @@ impl _Tree {
     /**
      * Finds the last slot. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     *
      * Returns:
      * - `S *`: the last slot, or null when the tree is empty.
      *
@@ -593,6 +666,10 @@ impl _Tree {
 
     /**
      * Finds a key's slot, or adds a slot for it. Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     * - `K`: the key at the start of a slot.
      *
      * Parameters:
      * - `key`: the key to find or add.
@@ -643,6 +720,9 @@ impl _Tree {
     /**
      * Frees the nodes an insert allocated when one it needed could not be had. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     *
      * Parameters:
      * - `fresh`: the nodes allocated so far.
      * - `e`: the failure.
@@ -664,6 +744,9 @@ impl _Tree {
     /**
      * Allocates every node `grow` needs before it changes the tree, so that a failure leaves the tree unchanged: one of
      * its kind for each full node from `h` up, and a new root above a full root. Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
      *
      * Parameters:
      * - `h`: the full leaf the key goes into, or null for an empty tree.
@@ -719,6 +802,10 @@ impl _Tree {
      * `insert`'s path when the tree is empty or the leaf is full: every node it needs is allocated first, so that a
      * failure leaves the tree unchanged, then each full node from the leaf up is split, its middle slot going up.
      * Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     * - `K`: the key at the start of a slot.
      *
      * Parameters:
      * - `h`: the full leaf the key goes into, or null for an empty tree.
@@ -794,6 +881,10 @@ impl _Tree {
     /**
      * Removes a key. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     * - `Q`: the form that a key is looked up by, the key's own type without an `ops::Key` impl.
+     *
      * Parameters:
      * - `key`: the key to remove.
      * - `compare`: `*key` against a slot's key, negative, 0 or positive; `_order<K>` orders by `K`'s `compare`,
@@ -861,6 +952,9 @@ impl _Tree {
      * Merges two neighbouring children of `p`: the left takes the separator between them and the right one's slots and
      * edges, and the right one is given back. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     *
      * Parameters:
      * - `p`: the two nodes' parent, which loses slot `k` and edge `k + 1`.
      * - `k`: the left node's edge in `p`.
@@ -896,6 +990,9 @@ impl _Tree {
     /**
      * Refills a node with a slot of a sibling through their parent, or merges it with a sibling and refills the parent
      * in turn; a root left without slots gives way to its one edge. Internal to ordered maps and sets.
+     *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
      *
      * Parameters:
      * - `h`: the node, below the root and short of `_Head::min_len`.
@@ -940,6 +1037,9 @@ impl _Tree {
     /**
      * Gives back a node and every node under it. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     *
      * Parameters:
      * - `h`: the node.
      *
@@ -959,6 +1059,9 @@ impl _Tree {
     /**
      * Gives every node back and leaves the tree empty. Internal to ordered maps and sets.
      *
+     * Type parameters:
+     * - `S`: the tree's slot: an `Entry` in a map, the key in a set.
+     *
      * Cost:
      * O(n) in the nodes: what `drop_all` costs, then a few stores.
      */
@@ -974,6 +1077,10 @@ impl _Tree {
 /**
  * What an ordered map stores: a key and its value. The key must not be changed while the entry is in the map;
  * `iter_mut` gives it writable, to free a key that owns memory.
+ *
+ * Type parameters:
+ * - `K`: a key of the map.
+ * - `V`: the value kept for the key.
  *
  * Example:
  * ```cove
@@ -1001,6 +1108,10 @@ struct Entry<K, V> {
  * `mem::heap`; an `OrderedMap` has one owner, since a copy shares its nodes. Keys must be in a total order: a key that
  * compares neither less, equal nor greater, as a NaN, may not be found again. It is 24 bytes on 64-bit targets, and
  * its field is private.
+ *
+ * Type parameters:
+ * - `K`: a key. The map is kept in its order, which must be total.
+ * - `V`: the value kept for a key; `insert` gives a new key a zero-initialized one.
  *
  * Example:
  * ```cove
@@ -1530,6 +1641,9 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
  * A set of `K` kept in key order, the B-tree of an `OrderedMap` with keys and no values. A zero-initialized
  * `OrderedSet` is empty and allocates from `mem::heap`; an `OrderedSet` has one owner, since a copy shares its nodes.
  * It is 24 bytes on 64-bit targets, and its field is private.
+ *
+ * Type parameters:
+ * - `K`: a key, whose size must not be 0. The set is kept in its order, which must be total.
  *
  * Example:
  * ```cove

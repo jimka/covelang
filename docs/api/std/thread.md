@@ -170,6 +170,10 @@ Impls: [`impl Thread`](#impl-Thread).
 
 Starts a thread that calls `task.run()`. Whatever this thread wrote before the call, the new thread sees.
 
+Type parameters:
+
+- `T`: the task, usually a struct that holds the thread's input and its results. The thread calls its `run`.
+
 Parameters:
 
 - `task`: the work; it must stay valid, and unwritten by other threads, until `join` returns, or for a detached
@@ -213,11 +217,11 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L220)
+[lib/std/thread.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L226)
 
 ## <a id="impl-Thread"></a>`impl Thread`
 
-[lib/std/thread.cove:231](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L231)
+[lib/std/thread.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L237)
 
 ### <a id="Thread.join"></a>`Thread::join`
 
@@ -264,7 +268,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L271)
+[lib/std/thread.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L277)
 
 ### <a id="Thread.detach"></a>`Thread::detach`
 
@@ -316,7 +320,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:321](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L321)
+[lib/std/thread.cove:327](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L327)
 
 ## <a id="Mutex"></a>`Mutex`
 
@@ -371,11 +375,11 @@ int main() {
 
 Impls: [`impl Mutex`](#impl-Mutex).
 
-[lib/std/thread.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L425)
+[lib/std/thread.cove:431](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L431)
 
 ## <a id="impl-Mutex"></a>`impl Mutex`
 
-[lib/std/thread.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L433)
+[lib/std/thread.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L439)
 
 ### <a id="Mutex.init"></a>`Mutex::init`
 
@@ -421,7 +425,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:471](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L471)
+[lib/std/thread.cove:477](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L477)
 
 ### <a id="Mutex.destroy"></a>`Mutex::destroy`
 
@@ -463,7 +467,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:511](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L511)
+[lib/std/thread.cove:517](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L517)
 
 ### <a id="Mutex.lock"></a>`Mutex::lock`
 
@@ -509,7 +513,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:559](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L559)
+[lib/std/thread.cove:565](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L565)
 
 ### <a id="Mutex.try_lock"></a>`Mutex::try_lock`
 
@@ -544,7 +548,7 @@ assert(taken);
 saving.unlock();    // as after lock
 ```
 
-[lib/std/thread.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L622)
+[lib/std/thread.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L628)
 
 ### <a id="Mutex.unlock"></a>`Mutex::unlock`
 
@@ -581,7 +585,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:665](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L665)
+[lib/std/thread.cove:671](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L671)
 
 ## <a id="Condition"></a>`Condition`
 
@@ -640,11 +644,11 @@ int main() {
 
 Impls: [`impl Condition`](#impl-Condition).
 
-[lib/std/thread.cove:732](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L732)
+[lib/std/thread.cove:738](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L738)
 
 ## <a id="impl-Condition"></a>`impl Condition`
 
-[lib/std/thread.cove:737](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L737)
+[lib/std/thread.cove:743](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L743)
 
 ### <a id="Condition.init"></a>`Condition::init`
 
@@ -693,7 +697,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:778](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L778)
+[lib/std/thread.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L784)
 
 ### <a id="Condition.destroy"></a>`Condition::destroy`
 
@@ -753,7 +757,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:836](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L836)
+[lib/std/thread.cove:842](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L842)
 
 ### <a id="Condition.wait"></a>`Condition::wait`
 
@@ -813,7 +817,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:920](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L920)
+[lib/std/thread.cove:926](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L926)
 
 ### <a id="Condition.wait_for"></a>`Condition::wait_for`
 
@@ -861,7 +865,7 @@ assert(!answer);    // it gave up
 assert(start.elapsed() >= limit);
 ```
 
-[lib/std/thread.cove:962](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L962)
+[lib/std/thread.cove:968](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L968)
 
 ### <a id="Condition.signal"></a>`Condition::signal`
 
@@ -924,7 +928,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1025](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1025)
+[lib/std/thread.cove:1031](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1031)
 
 ### <a id="Condition.broadcast"></a>`Condition::broadcast`
 
@@ -986,7 +990,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1087](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1087)
+[lib/std/thread.cove:1093](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1093)
 
 ## <a id="Order"></a>`Order`
 
@@ -1039,7 +1043,7 @@ Values:
 - [`ACQ_REL`](#ACQ_REL) = 4: both acquire and release
 - [`SEQ_CST`](#SEQ_CST) = 5: acquire and release, in one order every thread agrees on
 
-[lib/std/thread.cove:1133](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1133)
+[lib/std/thread.cove:1139](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1139)
 
 ## <a id="RELAXED"></a>`RELAXED`
 
@@ -1049,7 +1053,7 @@ RELAXED = memory_order_relaxed
 
 only the operation itself is atomic; nothing around it is ordered
 
-[lib/std/thread.cove:1134](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1134)
+[lib/std/thread.cove:1140](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1140)
 
 ## <a id="ACQUIRE"></a>`ACQUIRE`
 
@@ -1059,7 +1063,7 @@ ACQUIRE = memory_order_acquire
 
 later reads and writes stay after it; pairs with a release
 
-[lib/std/thread.cove:1135](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1135)
+[lib/std/thread.cove:1141](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1141)
 
 ## <a id="RELEASE"></a>`RELEASE`
 
@@ -1069,7 +1073,7 @@ RELEASE = memory_order_release
 
 earlier reads and writes stay before it; pairs with an acquire
 
-[lib/std/thread.cove:1136](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1136)
+[lib/std/thread.cove:1142](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1142)
 
 ## <a id="ACQ_REL"></a>`ACQ_REL`
 
@@ -1079,7 +1083,7 @@ ACQ_REL = memory_order_acq_rel
 
 both acquire and release
 
-[lib/std/thread.cove:1137](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1137)
+[lib/std/thread.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1143)
 
 ## <a id="SEQ_CST"></a>`SEQ_CST`
 
@@ -1089,7 +1093,7 @@ SEQ_CST = memory_order_seq_cst
 
 acquire and release, in one order every thread agrees on
 
-[lib/std/thread.cove:1138](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1138)
+[lib/std/thread.cove:1144](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1144)
 
 ## <a id="load"></a>`load`
 
@@ -1098,6 +1102,10 @@ inline T load<T>(const atomic T *object, Order order)
 ```
 
 Reads an atomic object.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
 
 Parameters:
 
@@ -1143,7 +1151,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1217](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1217)
+[lib/std/thread.cove:1226](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1226)
 
 ## <a id="store"></a>`store`
 
@@ -1152,6 +1160,10 @@ inline void store<T>(atomic T *object, T value, Order order)
 ```
 
 Writes an atomic object.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
 
 Parameters:
 
@@ -1193,7 +1205,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1262](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1262)
+[lib/std/thread.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1274)
 
 ## <a id="exchange"></a>`exchange`
 
@@ -1202,6 +1214,10 @@ inline T exchange<T>(atomic T *object, T value, Order order)
 ```
 
 Writes an atomic object and returns the value it held, in one step.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
 
 Parameters:
 
@@ -1230,7 +1246,7 @@ assert(shown == 3);
 assert(thread::load(&unread, thread::RELAXED) == 0);
 ```
 
-[lib/std/thread.cove:1293](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1293)
+[lib/std/thread.cove:1308](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1308)
 
 ## <a id="compare_exchange"></a>`compare_exchange`
 
@@ -1239,6 +1255,11 @@ inline (T, bool) compare_exchange<T>(atomic T *object, T expected, T desired, Or
 ```
 
 Writes `desired` to an atomic object if it holds `expected`, in one step.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
+Its bytes are compared, not its value by `==`.
 
 Parameters:
 
@@ -1272,7 +1293,7 @@ holder, mine = thread::compare_exchange(&seat, 0, 23, thread::SEQ_CST);
 assert(!mine && holder == 17);    // taken, and by whom
 ```
 
-[lib/std/thread.cove:1329](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1329)
+[lib/std/thread.cove:1348](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1348)
 
 ## <a id="compare_exchange_weak"></a>`compare_exchange_weak`
 
@@ -1282,6 +1303,11 @@ inline (T, bool) compare_exchange_weak<T>(atomic T *object, T expected, T desire
 
 Writes `desired` to an atomic object if it holds `expected`, as [`compare_exchange`](#compare_exchange) does, but it may fail while the
 object holds `expected`, so it belongs in a loop. On some processors, such as AArch64 without LSE, it is cheaper.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object, of a lock-free type, such as an integer of at most 64 bits or a pointer.
+Its bytes are compared, not its value by `==`.
 
 Parameters:
 
@@ -1319,7 +1345,7 @@ while (!written && seen < score) {    // again after another thread's change or 
 assert(thread::load(&highest, thread::RELAXED) == 55);
 ```
 
-[lib/std/thread.cove:1372](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1372)
+[lib/std/thread.cove:1395](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1395)
 
 ## <a id="fetch_add"></a>`fetch_add`
 
@@ -1328,6 +1354,10 @@ inline T fetch_add<T: ops::Add>(atomic T *object, T operand, Order order)
 ```
 
 Adds to an atomic object and returns the value it held, in one step.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object: a lock-free integer or floating type, such as `int` or `float`.
 
 Parameters:
 
@@ -1356,7 +1386,7 @@ int second = thread::fetch_add(&next_ticket, 1, thread::RELAXED);    // so no tw
 assert(first == 1 && second == 2);
 ```
 
-[lib/std/thread.cove:1405](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1405)
+[lib/std/thread.cove:1431](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1431)
 
 ## <a id="fetch_sub"></a>`fetch_sub`
 
@@ -1365,6 +1395,10 @@ inline T fetch_sub<T: ops::Sub>(atomic T *object, T operand, Order order)
 ```
 
 Subtracts from an atomic object and returns the value it held, in one step.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object: a lock-free integer or floating type, such as `int` or `float`.
 
 Parameters:
 
@@ -1400,7 +1434,7 @@ for (int i = 0; i < 2; i++) {    // each owner, when done with it
 assert(freed);
 ```
 
-[lib/std/thread.cove:1443](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1443)
+[lib/std/thread.cove:1472](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1472)
 
 ## <a id="fetch_and"></a>`fetch_and`
 
@@ -1409,6 +1443,10 @@ inline T fetch_and<T>(atomic T *object, T operand, Order order)
 ```
 
 ANDs an integer into an atomic object and returns the value it held, in one step.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object: a lock-free integer type, such as `unsigned`.
 
 Parameters:
 
@@ -1445,7 +1483,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1482](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1482)
+[lib/std/thread.cove:1514](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1514)
 
 ## <a id="fetch_or"></a>`fetch_or`
 
@@ -1454,6 +1492,10 @@ inline T fetch_or<T>(atomic T *object, T operand, Order order)
 ```
 
 ORs an integer into an atomic object and returns the value it held, in one step.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object: a lock-free integer type, such as `unsigned`.
 
 Parameters:
 
@@ -1485,7 +1527,7 @@ before = thread::fetch_or(&visited, page, thread::RELAXED);
 assert((before & page) != 0);    // the next one leaves it alone
 ```
 
-[lib/std/thread.cove:1516](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1516)
+[lib/std/thread.cove:1551](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1551)
 
 ## <a id="fetch_xor"></a>`fetch_xor`
 
@@ -1494,6 +1536,10 @@ inline T fetch_xor<T>(atomic T *object, T operand, Order order)
 ```
 
 XORs an integer into an atomic object and returns the value it held, in one step.
+
+Type parameters:
+
+- `T`: the value in the `atomic` object: a lock-free integer type, such as `unsigned`.
 
 Parameters:
 
@@ -1523,7 +1569,7 @@ assert(drawn == 0);    // the old front, free to draw in now
 assert(thread::load(&front, thread::ACQUIRE) == 1);
 ```
 
-[lib/std/thread.cove:1548](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1548)
+[lib/std/thread.cove:1586](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1586)
 
 ## <a id="fence"></a>`fence`
 
@@ -1579,4 +1625,4 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1599](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1599)
+[lib/std/thread.cove:1637](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1637)

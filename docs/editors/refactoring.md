@@ -341,7 +341,7 @@ it adds:
  */
 ```
 
-The first empty line is for the description. The layout is the one the [code conventions](../conventions.md#doc-comments) describe: a parameter by its name, a result by its type, and no section without items. `self` is never listed. There is no `Cost:`, which only a library's functions must have. A type, a trait, a variable or a constant gets the comment with one empty line.
+The first empty line is for the description. The layout is the one the [code conventions](../conventions.md#doc-comments) describe: a type parameter and a parameter by its name, a result by its type, and no section without items. A generic function, struct or trait has `Type parameters:` first. `self` is never listed. There is no `Cost:`, which only a library's functions must have. A type or trait without type parameters, a variable or a constant gets the comment with one empty line.
 
 Any comment that hover shows for the declaration counts as its doc comment. The action is not offered on:
 

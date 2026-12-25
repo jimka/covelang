@@ -41,6 +41,10 @@ A view of [`len`](#Slice.len) elements of `T` at [`data`](#Slice.data), which it
 returned in registers. [`data`](#Slice.data) may be null when [`len`](#Slice.len) is 0, as in a zero-initialized `Slice`; a `Slice<const T>`
 gives read-only access. It is 16 bytes on 64-bit targets, and `{}` is empty.
 
+Type parameters:
+
+- `T`: an element; `const`, as in `Slice<const int>`, for read-only access.
+
 Example:
 
 ```cove
@@ -72,7 +76,7 @@ Fields:
 
 Impls: [`impl<T> Slice<T>`](#impl-T-Slice-T), [`impl<T: ops::Ord> Slice<T>`](sort.md#impl-T-ops.Ord-Slice-T), [`impl<T> Slice<T>`](sort.md#impl-T-Slice-T).
 
-[lib/std/slice.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L61)
+[lib/std/slice.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L64)
 
 ### <a id="Slice.data"></a>`Slice.data`
 
@@ -82,7 +86,7 @@ T *data
 
 the first element; may be null when [`len`](#Slice.len) is 0
 
-[lib/std/slice.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L62)
+[lib/std/slice.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L65)
 
 ### <a id="Slice.len"></a>`Slice.len`
 
@@ -92,11 +96,11 @@ size_t len
 
 the number of elements at [`data`](#Slice.data)
 
-[lib/std/slice.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L63)
+[lib/std/slice.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L66)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/slice.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L101)
+[lib/std/slice.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L104)
 
 ### <a id="Slice.at"></a>`Slice::at`
 
@@ -133,7 +137,7 @@ int *third = shelves.at(2);    // the address; shelves[2] is the element itself
 assert(shelves[2] == 6 && stock[2] == 6);
 ```
 
-[lib/std/slice.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L129)
+[lib/std/slice.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L132)
 
 ### <a id="Slice.slice"></a>`Slice::slice`
 
@@ -175,7 +179,7 @@ assert(shown.len == 3);
 assert(shown[0] == 6 && shown[2] == 4);
 ```
 
-[lib/std/slice.cove:187](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L187)
+[lib/std/slice.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L190)
 
 ### <a id="Slice.slice_from"></a>`Slice::slice_from`
 
@@ -212,7 +216,7 @@ assert(text[0] == 'h');
 assert(all.slice_from(all.len).len == 0);    // from the end on, there is nothing
 ```
 
-[lib/std/slice.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L218)
+[lib/std/slice.cove:221](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L221)
 
 ### <a id="Slice.as_const"></a>`Slice::as_const`
 
@@ -243,7 +247,7 @@ mixer[0] = 4;
 assert(meter.len == 2 && meter[0] == 4);    // the same elements, not a copy of them
 ```
 
-[lib/std/slice.cove:287](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L287)
+[lib/std/slice.cove:290](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L290)
 
 ### <a id="Slice.iter"></a>`Slice::iter`
 
@@ -279,7 +283,7 @@ assert(total == 183);
 assert(all.len == 3 && walk.len == 0);    // the walk is used up, and the slice is whole
 ```
 
-[lib/std/slice.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L318)
+[lib/std/slice.cove:321](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L321)
 
 ### <a id="Slice.next"></a>`Slice::next`
 
@@ -311,4 +315,4 @@ assert(*command == arguments[0]);
 assert(rest.len == 2 && rest[0] == arguments[1]);    // what the command gets
 ```
 
-[lib/std/slice.cove:345](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L345)
+[lib/std/slice.cove:348](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L348)

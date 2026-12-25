@@ -1148,6 +1148,11 @@ assert(strcmp(text, "3") == 0);
 Counts a failure and prints both values if `got == expected` is false; the test goes on. Its arguments take no
 conversion (spec 7.13).
 
+Type parameters:
+
+- `T`: what both values are, such as `size_t` for a length. Its `==` compares them, and its `show_value` writes them
+when they differ.
+
 Parameters:
 
 - `got`: the value the test got.
@@ -1175,7 +1180,7 @@ test::equal<test::size_t>(scores.len(), 1);    // a failure would print both val
 test::equal<int>(*scores.at(0), 90);
 ```
 
-[lib/std/test.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L694)
+[lib/std/test.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L701)
 
 ## <a id="equal_text"></a>`equal_text`
 
@@ -1214,7 +1219,7 @@ test::succeeded(e);
 test::equal_text(path, "notes.txt");    // a String, a Str or a literal
 ```
 
-[lib/std/test.cove:748](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L748)
+[lib/std/test.cove:755](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L755)
 
 ## <a id="equal_c_text"></a>`equal_c_text`
 
@@ -1248,7 +1253,7 @@ test::equal_c_text(strrchr(file, '.'), ".gz");    // the bytes, not the addresse
 test::equal_c_text(strrchr(file, '/'), nullptr);
 ```
 
-[lib/std/test.cove:786](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L786)
+[lib/std/test.cove:793](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L793)
 
 ## <a id="opaque"></a>`opaque`
 
@@ -1257,6 +1262,10 @@ T opaque<T>(T x)
 ```
 
 A value, read back through volatile memory, so the optimizer cannot compute the result of a call on it.
+
+Type parameters:
+
+- `T`: what the value is, such as the parameter type of the function under test.
 
 Parameters:
 
@@ -1285,7 +1294,7 @@ int main() {
 }
 ```
 
-[lib/std/test.cove:827](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L827)
+[lib/std/test.cove:837](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L837)
 
 ## <a id="debug_checks"></a>`debug_checks`
 
@@ -1322,7 +1331,7 @@ int main() {
 }
 ```
 
-[lib/std/test.cove:861](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L861)
+[lib/std/test.cove:871](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L871)
 
 ## <a id="expect_abort"></a>`expect_abort`
 
@@ -1370,7 +1379,7 @@ void tens_refuses_a_negative_score() {
 }
 ```
 
-[lib/std/test.cove:929](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L929)
+[lib/std/test.cove:939](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L939)
 
 ## <a id="skip"></a>`skip`
 
@@ -1410,7 +1419,7 @@ void the_status_starts_with_the_name() {
 }
 ```
 
-[lib/std/test.cove:1010](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1010)
+[lib/std/test.cove:1020](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1020)
 
 ## <a id="run"></a>`run`
 
@@ -1459,4 +1468,4 @@ int main() {
 }
 ```
 
-[lib/std/test.cove:1073](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1073)
+[lib/std/test.cove:1083](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L1083)

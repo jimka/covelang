@@ -352,6 +352,9 @@ impl Rng {
     /**
      * Puts the elements in a random order, each order equally likely (Fisher–Yates).
      *
+     * Type parameters:
+     * - `T`: an element. A swap copies it by plain assignment.
+     *
      * Parameters:
      * - `items`: the elements, changed in place; an array or a container's `as_slice_mut()` converts.
      *

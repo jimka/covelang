@@ -36,6 +36,11 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
     - The checks of an example's layout and name cover optional examples too.
     - The pilot's budget overruns are accepted.
     - The remaining examples are written: "continue with the remaining examples".
+- Type parameters (user decisions, 2026-12-24 and 2026-12-25, on `plans/implemented/type-parameter-docs.md`):
+    - Hovering a type parameter, wherever it is used, shows documentation about it. Doc comments have a `Type parameters:` section for it, laid out like `Parameters:`.
+    - The section is required in std.
+    - The four inherent impls of `std::math` on a family of vectors or matrices, `impl<T: ops::Float> T<3>` and its like, get doc comments of their own.
+    - Where a struct and a trait could both describe an impl's type parameter, only the struct's item shows.
 
 ## Plan choices
 
@@ -52,6 +57,7 @@ Not the user's; open to change (`plans/implemented/cove-code-conventions.md`):
 - A trait's doc comment with `Example:`, and its impls listed by the API page, not by hand.
 - Notes after the sections, with `Deprecated:` first and `See:` for references, and the function's cost ending the comment as a sentence of its own, as `docs/std/README.md` says for every std declaration; since 2026-12-15 the cost is the `Cost:` section (Decisions).
 - An item as one paragraph, with no nested list.
+- Type parameters (`plans/implemented/type-parameter-docs.md`): the section stands first after the description; required of internal declarations of std too, and only of the declaration that declares the parameter, not of a method that uses its type's; optional in other projects; an impl's own doc comment only where no other declaration describes one of its type parameters, listing those; what an item says, by the table of `docs/conventions.md`.
 - Empty bodies `{}` allowed; brace lists not blocks; a compound literal's `{` directly after its `)`.
 - Continuation lines free, `case` labels at the `switch`'s indentation and on their own line, preprocessor lines in column 1.
 - Functions that call each other keep any order.

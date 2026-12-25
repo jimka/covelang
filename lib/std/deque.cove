@@ -159,6 +159,9 @@ void _rotate_bytes(unsigned char *p, size_t left, size_t total) {
  * A walk over a deque's elements, front to back: its front run, then its back run. From `iter()` or `iter_mut()`;
  * valid, as the runs of `as_slices` are, until the deque is changed or freed. Its fields are private.
  *
+ * Type parameters:
+ * - `E`: an element of a `Deque<T>` as the walk gives it: `const T` from `iter()`, `T` from `iter_mut()`.
+ *
  * Example:
  * ```cove
  * import std::libc::assert;
@@ -229,6 +232,10 @@ impl<E> Iter<E> {
  * zero-initialized `Deque` is empty and allocates from `mem::heap`. A `Deque` has one owner, since a copy shares its
  * block. It holds the block, the front's index, the length, the capacity and an allocator, 40 bytes on 64-bit targets;
  * its fields are private.
+ *
+ * Type parameters:
+ * - `T`: an element, whose size must not be 0. It is stored by value, and growing and `make_contiguous` may move
+ *   it to a new address.
  *
  * Example:
  * ```cove
