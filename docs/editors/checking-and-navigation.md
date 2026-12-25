@@ -66,7 +66,7 @@ main.cove:2:5: error: 'spawn' is not declared (spec 2.4)
 main.cove:2:5: note: 'spawn' is declared in modules 'std::os', 'std::thread', which this file does not import (spec 2.5)
 ```
 
-A module that only passes a name on beside declarations of its own is left out, as `std::list` is for `size_t`. A test file is named only in a test file, and for a file outside a project, only the modules directly in its directory are searched, not those in directories below it.
+A module that only passes a name on beside declarations of its own is left out, as `std::list` is for `size_t`. So is `std::libc`, whose names come from its topics: for `fprintf`, the note names `std::libc::io`. A test file is named only in a test file, and for a file outside a project, only the modules directly in its directory are searched, not those in directories below it.
 
 If no module declares the name, but the text of one that Cove cannot read may do so, a note says which one and why it cannot be read:
 

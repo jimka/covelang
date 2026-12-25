@@ -29,7 +29,7 @@ Anywhere else, as you type a name or press Ctrl+Space, the extension offers the 
 
 ### Names that are not imported
 
-Where the names in scope are offered, the extension also offers those that the file does not import, from every module it could import. Each shows its module beside the name, and a name that several modules declare is offered once for each. Choosing one adds its import in the same edit:
+Where the names in scope are offered, the extension also offers those that the file does not import, from every module it could import. Each shows its module beside the name, and a name that several modules declare is offered once for each. The C library's names come from the topics of `std::libc`, as `fprintf` from `std::libc::io`, not from `std::libc` itself. Choosing one adds its import in the same edit:
 
 | The file has | Choosing `printf` of `std::io` writes | and changes the import to |
 |---|---|---|
