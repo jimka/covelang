@@ -46,7 +46,7 @@ import std::libc::stdlib;
 int main() {
     const char *inputs[] = { "8080", "http", "99999999999999999999" };
 
-    for (int i = 0; i < 3; i++) {
+    for (size_t i = 0; i < 3; i++) {
         int port, Error e = parse_port(inputs[i]);
 
         if (e.failed()) {

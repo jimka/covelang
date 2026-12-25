@@ -79,7 +79,7 @@ int main() {
         return 1;
     }
 
-    for (int t = 0; t < 5; t++) {
+    for (size_t t = 0; t < 5; t++) {
         io::printf("%s %d\n", towns[t], best[t]);
     }
 

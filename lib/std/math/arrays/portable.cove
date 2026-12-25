@@ -100,7 +100,7 @@ inline void normalize_f(const Vec3f *in, Vec3f *out, size_t n, bool fast) {
         [[inline]] _lengths_f(in + i, v);
         Vec8f32 scale = fast ? 1 / v[3] : v[3];
 
-        for (int k = 0; k < 3; k++) {    // every x, every y and every z
+        for (size_t k = 0; k < 3; k++) {    // every x, every y and every z
             v[k] = fast ? v[k] * scale : v[k] / scale;
         }
 
@@ -145,7 +145,7 @@ inline void normalize_f(const Vec3f *in, Vec3f *out, size_t n, bool fast) {
  *
  * length_f(sides, lengths, 3);
  *
- * for (int i = 0; i < 3; i++) {
+ * for (size_t i = 0; i < 3; i++) {
  *     around += lengths[i];
  * }
  *
@@ -235,7 +235,7 @@ inline void normalize_d(const Vec3d *in, Vec3d *out, size_t n, bool fast) {
         [[inline]] _lengths_d(in + i, v);
         Vec4d scale = fast ? 1 / v[3] : v[3];
 
-        for (int k = 0; k < 3; k++) {    // every x, every y and every z
+        for (size_t k = 0; k < 3; k++) {    // every x, every y and every z
             v[k] = fast ? v[k] * scale : v[k] / scale;
         }
 

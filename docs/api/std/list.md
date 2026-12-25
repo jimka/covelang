@@ -1144,7 +1144,7 @@ import std::list { List };
 List<int> line = {};    // one buffer for every line
 defer line.free();
 
-for (int width = 1; width <= 3; width++) {
+for (size_t width = 1; width <= 3; width++) {
     line.clear();
     list::Error e = line.resize(width, 7);
     assert(!e.failed());

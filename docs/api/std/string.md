@@ -1170,7 +1170,7 @@ Str parts[] = { "usr", "share", "doc" };
 String path = {};
 defer path.free();
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     string::Error e = path.append("/");
     string::Error e2 = path.append(parts[i]);
     assert(!e.failed() && !e2.failed());
@@ -1244,7 +1244,7 @@ defer greeting.free();
 string::Error e = greeting.reserve(64);
 assert(!e.failed());
 
-for (int i = 0; i < 2; i++) {
+for (size_t i = 0; i < 2; i++) {
     greeting.clear();    // one string for every turn of the loop
     string::Error e1 = greeting.append("Dear ");
     string::Error e2 = greeting.append(names[i]);
@@ -2007,7 +2007,7 @@ Str names[] = { "id", "name", "price" };
 Builder header = {};
 defer header.free();
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     if (header.len() > 0) {    // a comma before every name but the first
         header.append(", ");
     }

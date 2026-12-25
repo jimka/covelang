@@ -1001,7 +1001,7 @@ import std::libc::string;
 
 char sentence[] = "the  quick fox";    // an array, as strtok writes into it
 const char *words[4];
-int count = 0;
+size_t count = 0;
 
 for (char *word = strtok(sentence, " "); word != nullptr && count < 4; word = strtok(nullptr, " ")) {
     words[count++] = word;

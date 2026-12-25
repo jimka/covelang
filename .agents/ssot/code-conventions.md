@@ -41,6 +41,7 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
     - The section is required in std.
     - The four inherent impls of `std::math` on a family of vectors or matrices, `impl<T: ops::Float> T<3>` and its like, get doc comments of their own.
     - Where a struct and a trait could both describe an impl's type parameter, only the struct's item shows.
+- Loop variables (user decisions, 2026-12-25, on `plans/implemented/loop-variable-types.md`): a variable that is an index is a `size_t`; a loop that counts attempts, days or ids, or whose limit is an `int` from C, keeps `int`; counting down is `for (size_t i = n; i-- > 0;)`; and the rule stands in `docs/conventions.md`. The hover examples of `for` and `__builtin_unpredictable` (`src/lex/words.h`) index with `size_t` too.
 
 ## Plan choices
 
@@ -108,6 +109,11 @@ Not the user's; open to change (`plans/implemented/doc-examples-groundwork.md`, 
 - `api/examples` stays one check, with the memory class `examples`, whose examples `gen_api.py` splits into projects of at most 400 (`PROJECT_EXAMPLES`), checked one after another (plan `doc-examples-required`, 2026-12-24): with all of std in one project, `cove fmt` of a sanitized cove took 4.6 GB, and 2.1 GB with 400.
 - A comment in an example says what an `assert` tests, what its sources promise, or what a value or the example's own code stands for; the plan's author and its audit each read every one.
 - An example never harms a file, directory or process that it did not make, in a release build either, where its asserts are gone; the page's Examples and Markdown says how. No check sees a breach, so the author and the reviewer read for it. Every example of `lib/` that runs was tried by hand on 2026-12-24, in release, in directories that held its names, and with `fork` and `posix_spawn` failing; those that are compiled only were read.
+
+Not the user's; open to change (`plans/implemented/loop-variable-types.md`):
+
+- Three questions in this order decide a loop variable's type: whether it is used in a subscript or passed as a `size_t`, else `int`; whether the code needs it as an `int`, then `int` without a cast; otherwise `size_t`. An example imports `size_t` only where no import of its own brings it.
+- No check in `make test` keeps the rule: the second question is a judgement about what the code means, and the index does not record which uses are subscripts.
 
 ## Known gaps
 

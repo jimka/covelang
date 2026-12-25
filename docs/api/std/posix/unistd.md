@@ -808,7 +808,7 @@ import std::posix::unistd;
 import std::posix::wait;
 
 char *args[8] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "exit $#" }, (char[]){ "sh" } };
-int count = 4;
+size_t count = 4;
 args[count++] = (char[]){ "a.txt" };    // an array can grow while the program runs
 args[count++] = (char[]){ "b.txt" };
 args[count] = nullptr;

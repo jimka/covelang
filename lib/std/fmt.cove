@@ -962,7 +962,7 @@ inline Error append_uint(String *s, uint64_t value) {
  * String row = {};    // a line of a CSV file
  * defer row.free();
  *
- * for (int i = 0; i < 3; i++) {
+ * for (size_t i = 0; i < 3; i++) {
  *     fmt::Error e = i > 0 ? row.append(",") : (fmt::Error){};
  *     fmt::Error e2 = fmt::append_double(&row, prices[i]);
  *     assert(!e.failed() && !e2.failed());
@@ -1237,7 +1237,7 @@ impl Builder {
      * Builder list = {};
      * defer list.free();
      *
-     * for (int i = 0; i < 3; i++) {
+     * for (size_t i = 0; i < 3; i++) {
      *     list.append(i > 0 ? " " : "");
      *     list.append_int(moves[i]);    // no result to test at each step
      * }
@@ -1372,7 +1372,7 @@ impl Builder {
      * defer line.free();
      * line.append("v");
      *
-     * for (int i = 0; i < 3; i++) {
+     * for (size_t i = 0; i < 3; i++) {
      *     line.append(" ");
      *     line.append_float(corner[i]);
      * }

@@ -270,7 +270,7 @@ export c "ctype.h";
  *
  * const unsigned char packet[] = { 'G', 'E', 'T', ' ', 0x01, 0xff };
  *
- * for (int i = 0; i < 6; i++) {
+ * for (size_t i = 0; i < 6; i++) {
  *     putchar(isprint(packet[i]) ? packet[i] : '.');    // the text column of a hex dump: GET ..
  * }
  *
@@ -401,11 +401,12 @@ export c "ctype.h";
  *
  * Example:
  * ```cove
+ * import std::types { size_t };
  * import std::libc::assert;
  * import std::libc::ctype;
  *
  * const char *color = "#ff8C00";
- * int digits = 0;
+ * size_t digits = 0;
  *
  * while (isxdigit((unsigned char)color[1 + digits])) {
  *     digits++;

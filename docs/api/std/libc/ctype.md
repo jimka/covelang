@@ -336,7 +336,7 @@ import std::libc::io;
 
 const unsigned char packet[] = { 'G', 'E', 'T', ' ', 0x01, 0xff };
 
-for (int i = 0; i < 6; i++) {
+for (size_t i = 0; i < 6; i++) {
     putchar(isprint(packet[i]) ? packet[i] : '.');    // the text column of a hex dump: GET ..
 }
 
@@ -499,11 +499,12 @@ Constant: glibc looks the character up in a table of the locale.
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::libc::ctype;
 
 const char *color = "#ff8C00";
-int digits = 0;
+size_t digits = 0;
 
 while (isxdigit((unsigned char)color[1 + digits])) {
     digits++;
@@ -515,7 +516,7 @@ assert(!isxdigit('x'));    // the x of 0x is no digit
 
 See: C23 7.4.2.12.
 
-[lib/std/libc/ctype.cove:420](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L420)
+[lib/std/libc/ctype.cove:421](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L421)
 
 ## <a id="isalnum_l-isalpha_l-isblank_l-iscntrl_l-isdigit_l-isgraph_l-islower_l-isprint_l-ispunct_l-isspace_l-isupper_l-isxdigit_l"></a>`isalnum_l, isalpha_l, isblank_l, iscntrl_l, isdigit_l, isgraph_l, islower_l, isprint_l, ispunct_l, isspace_l, isupper_l, isxdigit_l`
 
@@ -558,7 +559,7 @@ freelocale(c_locale);
 
 See: POSIX.1-2024, isalnum_l.
 
-[lib/std/libc/ctype.cove:454](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L454)
+[lib/std/libc/ctype.cove:455](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L455)
 
 ## <a id="tolower"></a>`tolower`
 
@@ -600,7 +601,7 @@ assert(tolower('7') == '7');
 
 See: C23 7.4.3.1.
 
-[lib/std/libc/ctype.cove:489](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L489)
+[lib/std/libc/ctype.cove:490](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L490)
 
 ## <a id="toupper"></a>`toupper`
 
@@ -637,7 +638,7 @@ assert(toupper('!') == '!');    // no other case, so unchanged
 
 See: C23 7.4.3.2.
 
-[lib/std/libc/ctype.cove:518](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L518)
+[lib/std/libc/ctype.cove:519](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L519)
 
 ## <a id="tolower_l-toupper_l"></a>`tolower_l, toupper_l`
 
@@ -679,7 +680,7 @@ freelocale(c_locale);
 
 See: POSIX.1-2024, tolower_l.
 
-[lib/std/libc/ctype.cove:552](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L552)
+[lib/std/libc/ctype.cove:553](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L553)
 
 ## <a id="isascii-isascii_l"></a>`isascii, isascii_l`
 
@@ -720,7 +721,7 @@ assert(!ascii);
 
 See: glibc's ctype.h.
 
-[lib/std/libc/ctype.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L585)
+[lib/std/libc/ctype.cove:586](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L586)
 
 ## <a id="toascii-toascii_l"></a>`toascii, toascii_l`
 
@@ -756,7 +757,7 @@ assert(toascii(received) == 'A');
 
 See: glibc's ctype.h.
 
-[lib/std/libc/ctype.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L613)
+[lib/std/libc/ctype.cove:614](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L614)
 
 ## <a id="_tolower-_toupper"></a>`_tolower, _toupper`
 
@@ -792,7 +793,7 @@ assert(_toupper(typed) == 'A' && _tolower('A') == 'a');
 
 See: glibc's ctype.h.
 
-[lib/std/libc/ctype.cove:641](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L641)
+[lib/std/libc/ctype.cove:642](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L642)
 
 ## <a id="locale_t"></a>`locale_t`
 
@@ -806,4 +807,4 @@ in place of the current locale.
 
 See: POSIX.1-2024, locale.h.
 
-[lib/std/libc/ctype.cove:650](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L650)
+[lib/std/libc/ctype.cove:651](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L651)

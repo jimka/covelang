@@ -295,7 +295,7 @@ for (size_t n = b.next(); n > 0; n = b.next()) {
         bench::keep(values);    // the values may have changed, so the sum is computed again
         int sum = 0;
 
-        for (int j = 0; j < 64; j++) {
+        for (size_t j = 0; j < 64; j++) {
             sum += values[j];
         }
 

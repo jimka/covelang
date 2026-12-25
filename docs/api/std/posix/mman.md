@@ -685,8 +685,8 @@ unsigned char resident[4] = {};    // a byte for each page
 int found = mman::mincore(cache, 4 * page, resident);
 assert(found == 0);
 
-for (int i = 0; i < 4; i++) {
-    io::printf("page %d is %s memory\n", i, (resident[i] & 1) != 0 ? "in" : "not in");
+for (size_t i = 0; i < 4; i++) {
+    io::printf("page %zu is %s memory\n", i, (resident[i] & 1) != 0 ? "in" : "not in");
 }
 
 mman::munmap(cache, 4 * page);

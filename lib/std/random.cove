@@ -96,7 +96,7 @@ impl Rng {
     static inline Rng make(uint64_t seed) {
         Rng r = {};
 
-        for (int i = 0; i < 4; i++) {
+        for (size_t i = 0; i < 4; i++) {
             seed += 0x9E3779B97F4A7C15;    // SplitMix64's step, as Rust's seed_from_u64 and Zig's Xoshiro256.init
             uint64_t z = seed;
             z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
@@ -287,7 +287,7 @@ impl Rng {
      * Rng rng = Rng::make(9);
      * float color[3];    // red, green and blue, as a graphics API takes them
      *
-     * for (int i = 0; i < 3; i++) {
+     * for (size_t i = 0; i < 3; i++) {
      *     color[i] = rng.fraction_float();
      *     assert(color[i] >= 0 && color[i] < 1);    // (float)fraction() can round up to 1
      * }

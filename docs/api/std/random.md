@@ -273,7 +273,7 @@ import std::random { Rng };
 Rng rng = Rng::make(9);
 float color[3];    // red, green and blue, as a graphics API takes them
 
-for (int i = 0; i < 3; i++) {
+for (size_t i = 0; i < 3; i++) {
     color[i] = rng.fraction_float();
     assert(color[i] >= 0 && color[i] < 1);    // (float)fraction() can round up to 1
 }

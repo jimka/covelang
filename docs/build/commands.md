@@ -146,11 +146,11 @@ A text may be a C header's too, which libclang then reads in place of the saved 
 `cove fmt` lays out Cove code by the Formatting rules of the [code conventions](../conventions.md#formatting). It keeps your line breaks and changes only the whitespace between tokens: the spaces inside a line, the indentation, runs of blank lines and the gap before an end-of-line comment. It also adds the braces that a one-statement body of `if`, `else`, `for`, `while` or `do` lacks, the one change that adds tokens:
 
 ```cove
-int sum(Point *ps,int n) {
+int sum(Point *ps,size_t n) {
   int total=0;   // running total
 
 
-  for(int i=0;i<n;i++)
+  for(size_t i=0;i<n;i++)
       total+=ps[i].x*ps[i].y; // area
   if (total<0) return 0;
   return total;
@@ -160,10 +160,10 @@ int sum(Point *ps,int n) {
 becomes
 
 ```cove
-int sum(Point *ps, int n) {
+int sum(Point *ps, size_t n) {
     int total = 0;    // running total
 
-    for (int i = 0; i < n; i++) {
+    for (size_t i = 0; i < n; i++) {
         total += ps[i].x * ps[i].y;    // area
     }
     if (total < 0) { return 0; }

@@ -77,6 +77,7 @@ The impl's.
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::thread;
 
@@ -87,7 +88,7 @@ struct Average {
 
 impl thread::Task for Average {
     void run() {
-        for (int i = 0; i < 4; i++) {
+        for (size_t i = 0; i < 4; i++) {
             self.mean += self.readings[i] / 4;
         }
     }
@@ -107,7 +108,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L107)
+[lib/std/thread.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L108)
 
 ## <a id="Thread"></a>`Thread`
 
@@ -122,18 +123,19 @@ builds assert it where the C library reports it. A copy names the same thread.
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::thread;
 
 struct Sum {
     const int *from;
-    int count;
+    size_t count;
     long total;
 }
 
 impl thread::Task for Sum {
     void run() {
-        for (int i = 0; i < self.count; i++) {
+        for (size_t i = 0; i < self.count; i++) {
             self.total += self.from[i];
         }
     }
@@ -144,13 +146,13 @@ int main() {
     Sum halves[] = { { prices, 3, 0 }, { prices + 3, 3, 0 } };
     thread::Thread threads[2] = {};
 
-    for (int i = 0; i < 2; i++) {
+    for (size_t i = 0; i < 2; i++) {
         thread::Error e = {};
         threads[i], e = thread::spawn(&halves[i]);
         assert(!e.failed());
     }
 
-    for (int i = 0; i < 2; i++) {
+    for (size_t i = 0; i < 2; i++) {
         threads[i].join();
     }
 
@@ -160,7 +162,7 @@ int main() {
 
 Impls: [`impl Thread`](#impl-Thread).
 
-[lib/std/thread.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L153)
+[lib/std/thread.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L155)
 
 ## <a id="spawn"></a>`spawn`
 
@@ -217,11 +219,11 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L226)
+[lib/std/thread.cove:228](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L228)
 
 ## <a id="impl-Thread"></a>`impl Thread`
 
-[lib/std/thread.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L237)
+[lib/std/thread.cove:239](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L239)
 
 ### <a id="Thread.join"></a>`Thread::join`
 
@@ -268,7 +270,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L277)
+[lib/std/thread.cove:279](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L279)
 
 ### <a id="Thread.detach"></a>`Thread::detach`
 
@@ -320,7 +322,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:327](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L327)
+[lib/std/thread.cove:329](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L329)
 
 ## <a id="Mutex"></a>`Mutex`
 
@@ -375,11 +377,11 @@ int main() {
 
 Impls: [`impl Mutex`](#impl-Mutex).
 
-[lib/std/thread.cove:431](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L431)
+[lib/std/thread.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L433)
 
 ## <a id="impl-Mutex"></a>`impl Mutex`
 
-[lib/std/thread.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L439)
+[lib/std/thread.cove:441](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L441)
 
 ### <a id="Mutex.init"></a>`Mutex::init`
 
@@ -425,7 +427,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:477](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L477)
+[lib/std/thread.cove:479](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L479)
 
 ### <a id="Mutex.destroy"></a>`Mutex::destroy`
 
@@ -467,7 +469,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:517](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L517)
+[lib/std/thread.cove:519](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L519)
 
 ### <a id="Mutex.lock"></a>`Mutex::lock`
 
@@ -513,7 +515,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:565](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L565)
+[lib/std/thread.cove:567](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L567)
 
 ### <a id="Mutex.try_lock"></a>`Mutex::try_lock`
 
@@ -548,7 +550,7 @@ assert(taken);
 saving.unlock();    // as after lock
 ```
 
-[lib/std/thread.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L628)
+[lib/std/thread.cove:630](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L630)
 
 ### <a id="Mutex.unlock"></a>`Mutex::unlock`
 
@@ -564,13 +566,14 @@ One atomic exchange, inlined, and a `futex` wake system call when a thread may s
 Example:
 
 ```cove
+import std::types { size_t };
 import std::libc::assert;
 import std::thread;
 
 struct Jobs {
     thread::Mutex lock;
     int waiting[8];
-    int count;
+    size_t count;
 }
 
 int main() {
@@ -585,7 +588,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:671](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L671)
+[lib/std/thread.cove:674](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L674)
 
 ## <a id="Condition"></a>`Condition`
 
@@ -644,11 +647,11 @@ int main() {
 
 Impls: [`impl Condition`](#impl-Condition).
 
-[lib/std/thread.cove:738](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L738)
+[lib/std/thread.cove:741](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L741)
 
 ## <a id="impl-Condition"></a>`impl Condition`
 
-[lib/std/thread.cove:743](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L743)
+[lib/std/thread.cove:746](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L746)
 
 ### <a id="Condition.init"></a>`Condition::init`
 
@@ -697,7 +700,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L784)
+[lib/std/thread.cove:787](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L787)
 
 ### <a id="Condition.destroy"></a>`Condition::destroy`
 
@@ -757,7 +760,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:842](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L842)
+[lib/std/thread.cove:845](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L845)
 
 ### <a id="Condition.wait"></a>`Condition::wait`
 
@@ -817,7 +820,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:926](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L926)
+[lib/std/thread.cove:929](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L929)
 
 ### <a id="Condition.wait_for"></a>`Condition::wait_for`
 
@@ -865,7 +868,7 @@ assert(!answer);    // it gave up
 assert(start.elapsed() >= limit);
 ```
 
-[lib/std/thread.cove:968](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L968)
+[lib/std/thread.cove:971](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L971)
 
 ### <a id="Condition.signal"></a>`Condition::signal`
 
@@ -928,7 +931,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1031](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1031)
+[lib/std/thread.cove:1034](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1034)
 
 ### <a id="Condition.broadcast"></a>`Condition::broadcast`
 
@@ -990,7 +993,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1093](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1093)
+[lib/std/thread.cove:1096](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1096)
 
 ## <a id="Order"></a>`Order`
 
@@ -1043,7 +1046,7 @@ Values:
 - [`ACQ_REL`](#ACQ_REL) = 4: both acquire and release
 - [`SEQ_CST`](#SEQ_CST) = 5: acquire and release, in one order every thread agrees on
 
-[lib/std/thread.cove:1139](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1139)
+[lib/std/thread.cove:1142](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1142)
 
 ## <a id="RELAXED"></a>`RELAXED`
 
@@ -1053,7 +1056,7 @@ RELAXED = memory_order_relaxed
 
 only the operation itself is atomic; nothing around it is ordered
 
-[lib/std/thread.cove:1140](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1140)
+[lib/std/thread.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1143)
 
 ## <a id="ACQUIRE"></a>`ACQUIRE`
 
@@ -1063,7 +1066,7 @@ ACQUIRE = memory_order_acquire
 
 later reads and writes stay after it; pairs with a release
 
-[lib/std/thread.cove:1141](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1141)
+[lib/std/thread.cove:1144](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1144)
 
 ## <a id="RELEASE"></a>`RELEASE`
 
@@ -1073,7 +1076,7 @@ RELEASE = memory_order_release
 
 earlier reads and writes stay before it; pairs with an acquire
 
-[lib/std/thread.cove:1142](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1142)
+[lib/std/thread.cove:1145](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1145)
 
 ## <a id="ACQ_REL"></a>`ACQ_REL`
 
@@ -1083,7 +1086,7 @@ ACQ_REL = memory_order_acq_rel
 
 both acquire and release
 
-[lib/std/thread.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1143)
+[lib/std/thread.cove:1146](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1146)
 
 ## <a id="SEQ_CST"></a>`SEQ_CST`
 
@@ -1093,7 +1096,7 @@ SEQ_CST = memory_order_seq_cst
 
 acquire and release, in one order every thread agrees on
 
-[lib/std/thread.cove:1144](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1144)
+[lib/std/thread.cove:1147](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1147)
 
 ## <a id="load"></a>`load`
 
@@ -1151,7 +1154,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1226](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1226)
+[lib/std/thread.cove:1229](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1229)
 
 ## <a id="store"></a>`store`
 
@@ -1205,7 +1208,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1274)
+[lib/std/thread.cove:1277](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1277)
 
 ## <a id="exchange"></a>`exchange`
 
@@ -1246,7 +1249,7 @@ assert(shown == 3);
 assert(thread::load(&unread, thread::RELAXED) == 0);
 ```
 
-[lib/std/thread.cove:1308](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1308)
+[lib/std/thread.cove:1311](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1311)
 
 ## <a id="compare_exchange"></a>`compare_exchange`
 
@@ -1293,7 +1296,7 @@ holder, mine = thread::compare_exchange(&seat, 0, 23, thread::SEQ_CST);
 assert(!mine && holder == 17);    // taken, and by whom
 ```
 
-[lib/std/thread.cove:1348](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1348)
+[lib/std/thread.cove:1351](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1351)
 
 ## <a id="compare_exchange_weak"></a>`compare_exchange_weak`
 
@@ -1345,7 +1348,7 @@ while (!written && seen < score) {    // again after another thread's change or 
 assert(thread::load(&highest, thread::RELAXED) == 55);
 ```
 
-[lib/std/thread.cove:1395](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1395)
+[lib/std/thread.cove:1398](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1398)
 
 ## <a id="fetch_add"></a>`fetch_add`
 
@@ -1388,7 +1391,7 @@ int second = thread::fetch_add(&next_ticket, 1, thread::RELAXED);    // so no tw
 assert(first == 1 && second == 2);
 ```
 
-[lib/std/thread.cove:1433](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1433)
+[lib/std/thread.cove:1436](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1436)
 
 ## <a id="fetch_sub"></a>`fetch_sub`
 
@@ -1438,7 +1441,7 @@ for (int i = 0; i < 2; i++) {    // each owner, when done with it
 assert(freed);
 ```
 
-[lib/std/thread.cove:1476](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1476)
+[lib/std/thread.cove:1479](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1479)
 
 ## <a id="fetch_and"></a>`fetch_and`
 
@@ -1487,7 +1490,7 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1518](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1518)
+[lib/std/thread.cove:1521](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1521)
 
 ## <a id="fetch_or"></a>`fetch_or`
 
@@ -1531,7 +1534,7 @@ before = thread::fetch_or(&visited, page, thread::RELAXED);
 assert((before & page) != 0);    // the next one leaves it alone
 ```
 
-[lib/std/thread.cove:1555](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1555)
+[lib/std/thread.cove:1558](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1558)
 
 ## <a id="fetch_xor"></a>`fetch_xor`
 
@@ -1573,7 +1576,7 @@ assert(drawn == 0);    // the old front, free to draw in now
 assert(thread::load(&front, thread::ACQUIRE) == 1);
 ```
 
-[lib/std/thread.cove:1590](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1590)
+[lib/std/thread.cove:1593](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1593)
 
 ## <a id="fence"></a>`fence`
 
@@ -1629,4 +1632,4 @@ int main() {
 }
 ```
 
-[lib/std/thread.cove:1641](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1641)
+[lib/std/thread.cove:1644](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L1644)

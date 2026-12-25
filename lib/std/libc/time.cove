@@ -358,7 +358,7 @@ export c "time.h";
  * time_t starts[] = { 0, 86400 };
  * char texts[2][26];    // both texts are kept, where asctime would overwrite the first
  *
- * for (int i = 0; i < 2; i++) {
+ * for (size_t i = 0; i < 2; i++) {
  *     struct tm utc;
  *     char *text = asctime_r(gmtime_r(&starts[i], &utc), texts[i]);
  *     assert(text == texts[i]);

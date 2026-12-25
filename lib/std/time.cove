@@ -412,8 +412,8 @@ static inline uint32_t days_from_civil(int32_t year, int32_t month, int32_t day)
  * Cost:
  * Per digit, a division by 10, done as a multiply, and a store.
  */
-static inline void write_digits(char *p, uint32_t v, int count) {
-    for (int i = count - 1; i >= 0; i--) {
+static inline void write_digits(char *p, uint32_t v, size_t count) {
+    for (size_t i = count; i-- > 0;) {
         p[i] = (char)('0' + v % 10);
         v /= 10;
     }
@@ -432,11 +432,11 @@ static inline void write_digits(char *p, uint32_t v, int count) {
  * Cost:
  * Per digit, a subtraction, a compare, a multiply and an add; no branch until the end.
  */
-static inline int32_t read_digits(const char *p, int count) {
+static inline int32_t read_digits(const char *p, size_t count) {
     uint32_t value = 0;
     bool all_digits = true;
 
-    for (int i = 0; i < count; i++) {
+    for (size_t i = 0; i < count; i++) {
         uint32_t digit = (uint32_t)(p[i] - '0');    // a byte below '0' wraps far above 9
 
         all_digits &= digit <= 9;

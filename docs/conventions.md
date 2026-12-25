@@ -673,6 +673,15 @@ A module that imports a C header documents the names it brings with a doc statem
 - Use C's integer types: `int32_t`, `uint64_t`, and `size_t` for sizes and indexes. Import them, with their limits,
   from [std::types](std/types.md). `std::libc` is for std's own modules and for porting C code that already uses its
   headers.
+- Give a loop's variable the type of what it holds. The same goes for an index declared outside a loop:
+    - `size_t` for a variable used in a subscript, or passed as a `size_t`, be it an index or a size:
+      `for (size_t i = 0; i < 3; i++) { total += prices[i]; }`. Print it with `%zu`.
+    - `int` for any other small count, such as one of days, ids, attempts or repetitions.
+    - `int` also for an index that the code needs as an `int`, and write no cast to make it a `size_t`. The variable is
+      stored or passed as an `int`, as in `squares[i] = i * i`; or it can be negative; or its limit is an `int` that
+      other code gives, such as `argc` or the result of `scandir`.
+- Count a `size_t` down with `for (size_t i = n; i-- > 0;)`, whose body sees `n - 1` first and 0 last. `i >= 0` is
+  always true of a `size_t`, so a loop with that condition never ends.
 - A method that only reads its receiver is `const`
   ([spec 3.1](spec/3-impl-blocks-and-traits.md#31-methods-and-static-functions)). A pointer parameter that a function
   only reads is `const T *`.
