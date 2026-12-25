@@ -2,6 +2,10 @@
 
 What the two-pass parser and name resolution cannot tell apart; known gaps only.
 
+## Decisions
+
+User decision of 2026-12-25: a call's argument list takes no trailing comma, so `f(1,)` is an error, as in C, with a message of Cove's own, `expected an argument after ',', found ')'`. Cove accepted it before. Plan choice: it is reported as what is missing in an unfinished call (`report_unfinished`), so the call keeps its index lines while its next argument is typed.
+
 ## Plan choices
 
 Not the user's; open to change (`plans/implemented/editor-accuracy.md`, 2026-12-01): four syntax errors that typing makes are reported and parsing goes on as if the missing token were there: a member name missing after `.`, `->` or `?.` (an empty name at the operator), a name missing after `::` in a body (an empty last segment), a `;` missing before a token on a later line than the last one consumed, and a named argument's name or `=` missing before `)` or `,` (an empty name at the `.`, an empty `MacroTokens` value; plan named-arguments); after a missing name, a next token on a later line that could continue the expression gets a `;` before it, unless a bracket the statement opened is still open, so that the next line is a statement of its own (a continuation line, as `area = p.` above `* p.h;`, is then read as a new statement); one error is reported per place; a `;` missing between two tokens of one line still stops the body, as recovering there would split a typo such as `x = 1 y = 2;` into two statements silently; statement-level recovery to the next `;` was rejected, as it drops the statement being typed.

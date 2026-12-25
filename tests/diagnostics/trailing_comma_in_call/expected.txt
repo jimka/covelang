@@ -1,0 +1,8 @@
+main.cove:25:21: error: expected an argument after ',', found ')'
+main.cove:26:33: error: expected an argument after ',', found ')'
+main.cove:27:28: error: expected an argument after ',', found ')'
+main.cove:28:25: error: expected an argument after ',', found ')'
+main.cove:28:36: error: expected an argument after ',', found ')'
+main.cove:29:24: error: expected an argument after ',', found ')'
+main.cove:27:34: error: 'frame' takes 1 to 2 arguments, but 3 were given
+main.cove:32:48: error: 'frame' takes 1 to 2 arguments, but 3 were given

@@ -347,6 +347,10 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
                 }
 
                 call->commas.push_back(advance().loc);
+
+                if (at(")")) {
+                    report_unfinished("an argument after ','");
+                }
             }
 
             _open_calls--;

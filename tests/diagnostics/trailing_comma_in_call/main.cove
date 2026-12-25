@@ -1,0 +1,33 @@
+// A `,` before the `)` of a call lacks an argument, as in C (spec 7.1): the only error of its statement. A brace list may
+// end in one, and a function-like macro's empty argument is C's.
+import c "tokens.h";
+
+int frame(int left, int width = 8) {
+    return left + width;
+}
+
+T same<T>(T value) {
+    return value;
+}
+
+struct Box {
+    int n;
+}
+
+impl Box {
+    int plus(int more) const {
+        return self.n + more;
+    }
+}
+
+int main() {
+    Box box = { 1, };
+    int a = frame(1,);
+    int b = frame(1, .width = 2,);
+    int c = frame(frame(1, ), 2, 3);
+    int d = same<int>(1,) + same(2,);
+    int e = box.plus(1,);
+    int f = FIRST(1,);
+
+    return a + b + c + d + e + f + frame(1, 2, 3);
+}

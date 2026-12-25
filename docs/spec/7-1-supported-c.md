@@ -50,6 +50,7 @@ A length that Cove cannot ask libclang about exactly as the program has it is pr
 **Expressions and initializers:**
 
 - C23's operators, the comma operator included;
+- calls, whose argument list takes no trailing comma, as in C: `f(1,)` is an error;
 - casts and compound literals;
 - `sizeof` of a value or a type, and `alignof` of a type;
 - `nullptr`, `true` and `false`;
