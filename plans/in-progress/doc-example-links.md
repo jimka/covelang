@@ -406,3 +406,33 @@ Before calling the branch done, run the full `make test` as `CLAUDE.md` says.
 [^canonical]: The same fault affects an open, never saved `.cove` file outside a project, whose text the extension sends today. In a project the path starts with `source/`, which exists, so it already resolves.
 
 [^sweep]: Run on 2026-12-24 with the release build of `main`: 199 as a file, 1,308 as a body and 84 as a body with `_GNU_SOURCE`. The prototype's go to definition was also tried on a project with its own `cove.project`, on std opened in this repository, and on a copy of std installed beside a copy of `cove`. All gave the right places.
+
+---
+
+## Implementation Notes
+
+**The gate (step 8):** the user tried the gate extension on 2026-12-25 and answered "Seems to work", which was taken as passed for the links and the look in general. They gave no separate answer on the light theme, the tooltip or `Quat<T>`. The colour table is the plan's.
+
+**Start point.** `feature/reject-trailing-comma`, 9a59140a, not `feature/parameter-hover-docs`; use it in the Verification commands. Size against it: `src/` 20 code lines and 35 in all (of 25 and 40), `editors/vscode/` 190 and 309 (of 190 and 290, which the user raised to 210 and 310).
+
+**Deviations in steps 1 to 7:**
+
+- `commentLines` existed, as `commentLines(lines, doc)` with a flag `code` per line. It has `language` in place of the flag, and its two readers of the flag, `docOf` and `docItems`, use that. `examples.js` calls it with the whole file as the range.
+- A line that starts with `*/` closes an open fence too, not only one that starts with `/*`. Otherwise a fence left open in a `/** … */` comment took in the code below it.
+- `checkExample` returns the records and the text read of each file they point to.
+- **A kept answer holds only while the files it points to read as the check read them (audit round 1).** The plan's events missed a file closed without saving, and a file changed on disk, and gave an old line without saying so. Invariant: a jump goes to a line of the text the check read, and that text is the file's now. `namesOf`, the one reader of the kept answers, compares them, but not for a request that waits while its own check runs, a window of under half a second; closing a document drops the answers too.
+- **A target's file has the path the editor knows it by (audit round 1),** not only for the comment's own file: any file whose unsaved text cove was sent counts. One function, `linesRead` in `check.js`, gives a file's lines as the check read them, by the real paths of both sides, as cove does; `parseIndex` and `parseDiagnostics` are its readers (audit rounds 1 and 2). Before, an unsaved std file reached through `build/lib` gave wrong columns, in ordinary navigation and diagnostics as well.
+
+**The rule "no index means try the other form"** still holds with the parser that reads on after an unfinished argument. At file scope a call is an error at its `(` whatever follows, and `int x = f(1, ;` stops with `expected ')'`. `test_index.sh` checks five such texts.
+
+**The sweep over std**, repeated with this code: 1,609 examples, names for all but the 18 of `std::text::simdutf`, in 38 s with five at a time. Names without a target: the lanes of built-in vectors, and the segments of an import path that name no module the example loads, such as `std`.
+
+**Deviations in steps 9 and 10:**
+
+- `useLinks` takes `link(text, index, docs)`, which gets the hover's Markdown and returns what it shows, or undefined, not a hover. `hoverAt` makes the hover in one place, with its range.
+- `docsAt` gives no range for a type parameter either, whose hover shows single items.
+- **An example is linked only where the hover's text holds it, after the ones before it (audit round 1 of this part).** The text comes from the index and the examples from the file as it is now. When the file held them in another order or number, the text was cut in the wrong place. An example edited or moved since the index read it can stay a plain block.
+- An example with an error inside a function's body can have an index. Its names that cove knows are links; the plan expected none.
+- `linkedCode` puts a name's title together from its target, and gives each token one `span`. Characters outside ASCII are single characters without a colour.
+
+**The popup's HTML over std:** for each of the 1,591 examples with names, the block was read by the Markdown parser and the style rule of the installed VS Code 1.148. The code reads back unchanged, every name with a target is a link (46,848), and each address has its empty link. The longest block is 35 KB, below the 100,000 characters at which VS Code cuts a text. The popup itself, with the finished extension, is still to be tried by hand.
