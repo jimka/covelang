@@ -1,0 +1,2 @@
+main.cove:6:5: error: expected ';' after expression, found 'io'
+main.cove:6:9: error: module 'std::io' has no declaration named 'nope'

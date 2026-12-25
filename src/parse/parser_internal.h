@@ -181,6 +181,7 @@ private:
     bool at_macro_type(size_t ahead) const;
     bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
+    bool starts_statement(size_t first, size_t ahead) const;
     bool at_pointer_declarator(size_t ahead) const;
     bool at_self_type(size_t ahead) const;
     bool at_generic_name(size_t ahead) const;
