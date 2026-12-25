@@ -78,6 +78,16 @@ rebuilt() {
     comm -13 <(echo "$before") <(stamps build/debug/obj) | sed -n 's/\.o .*/.o/p'
 }
 
+# fixes: run the Python program on stdin, a table of test_index_*.sh, in the new directory fixes, where it imports
+# fixes.py, which writes the modules its files import there, and tools/docs/gen_api.py.
+fixes() {
+    local here
+    here=$(realpath "$(dirname "$0")")
+    mkdir -p fixes/lib
+    cat >fixes/table.py
+    (cd fixes && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$here:$here/../../tools/docs" python3 table.py)
+}
+
 # header_cache: the directory of the C header cache, which every cove of this XDG_CACHE_HOME shares.
 header_cache() {
     echo "$XDG_CACHE_HOME/cove/c-headers"

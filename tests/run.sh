@@ -1257,17 +1257,18 @@ for expected in tests/deps/*.expected; do
         check_deps "$expected"
 done
 
-# test_vscode.sh reads all of std, its doc comments' check, so it takes what a heavy check does.
-HEAVY_SCRIPTS=(test_vscode)
-# The inputs of every project script but its own file: the fixture and the helpers, the tests of tests/run and
-# tests/diagnostics that several scripts copy, lib/, the tools that test_api_docs.sh and test_query.sh run, and what
-# test_vscode.sh reads of the extension, the lexer's keywords, the license and the spec pages hover texts link.
-PROJECT_INPUTS="tests/project/lib.sh tests/project/fixture tests/run tests/diagnostics lib tools editors"
-PROJECT_INPUTS+=" src/lex/lexer.cpp LICENSE docs/spec"
+# The inputs of every project script but its own file: the fixture and the helpers, of the scripts and of the tables in
+# test_index_*.sh, the tests of tests/run and tests/diagnostics that several scripts copy, lib/, the tools that
+# test_api_docs.sh, test_index_missing.sh and test_query.sh run, and what test_vscode.sh reads of the extension, the
+# lexer's keywords, the license and the spec pages hover texts link.
+PROJECT_INPUTS="tests/project/lib.sh tests/project/fixes.py tests/project/fixture tests/run tests/diagnostics lib"
+PROJECT_INPUTS+=" tools editors src/lex/lexer.cpp LICENSE docs/spec"
 
 for script in tests/project/test_*.sh; do
     class=light
-    [[ " ${HEAVY_SCRIPTS[*]} " == *" $(basename "$script" .sh) "* ]] && class=heavy
+    # These read all of std, test_vscode.sh to check its doc comments and the index's scripts to list the names that
+    # modules declare, so they take what a heavy check does.
+    [[ $script == */test_vscode.sh || $script == */test_index*.sh ]] && class=heavy
     start_check "$class" "project/$(basename "$script" .sh)" "$script $PROJECT_INPUTS" check_project "$script"
 done
 
