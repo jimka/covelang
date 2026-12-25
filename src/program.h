@@ -400,7 +400,10 @@ struct Program : BuildSettings {
      */
     std::string c_assert_file;
 
-    /** libclang's view of the C files for the check being run, which the checker asks; set by generate_c. */
+    /**
+     * libclang's view of the C files for the check being run, which the checker asks. Set by generate_c, and by
+     * ModuleNames for a program it reads, before the declarations are read, so no stage needs to test it.
+     */
     CReader *c_reader = nullptr;
 
     /** What the modules an import could name declare, for the notes on unknown names; set by generate_c, else null. */

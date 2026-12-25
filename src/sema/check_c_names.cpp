@@ -121,7 +121,7 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
                     : printed                   ? found.in_file
                                                 : external(sym) && declares_object;
 
-    if (!declared || _program.c_reader == nullptr) {
+    if (!declared) {
         return;
     }
 

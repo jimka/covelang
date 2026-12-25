@@ -285,7 +285,7 @@ std::string c_mock_refusal(const Program &program, const Module &module, const N
         return "it is not a function";
     }
 
-    if (c->kind != CKind::Function || program.c_reader == nullptr) {
+    if (c->kind != CKind::Function) {
         return "";
     }
 

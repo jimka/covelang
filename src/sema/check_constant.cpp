@@ -593,7 +593,7 @@ const MacroAnswer *Checker::constant_answer(const Expr *use, const NamePath &pat
     std::string text = "(" + written_constant(use, question) + ")";
     const MacroAnswer *answer = nullptr;
 
-    if (question.blocking == nullptr && _program.c_reader != nullptr) {
+    if (question.blocking == nullptr) {
         answer = &_program.c_reader->ask(
             *_at.module, question.in_function("__cove_value__", "void",
                                            "    { __typeof__(" + text + ") *__cove_result__; }\n    { __typeof__(char[" +
