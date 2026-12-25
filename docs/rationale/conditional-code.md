@@ -25,7 +25,7 @@ int pick__pick(void) {
 
 An argument that a macro drops in this build, as `assert` drops its argument under `NDEBUG`, is not compiled either. So a release build does not check `assert(p == self._last)` for a field it no longer declares. Cove reads, once per macro, how the macro's expansion uses each argument, with the other macro probes (Checked macro calls, below).
 
-**Cost.** One parse by libclang, without function bodies, for every module whose own preprocessor lines hold a conditional or an `#error`. Its result is kept in `cove-c-kept.cache` until the file's preprocessor lines, a file they include, the compiler or the flags change. A program with no conditional or `#error` of its own never runs it. When libclang cannot parse the file, the build stops at libclang's errors.
+**Cost.** One question to libclang, after the module's C file, for every module whose own preprocessor lines hold a conditional or an `#error`. The answer is kept in the answers cache until the module's preprocessor lines, its C file, the compiler or the flags change. A module that tests for a file with `__has_include` or `__has_embed`, or reads `__LINE__` there, is asked in every run, since the file may come or go. A program with no conditional or `#error` of its own never asks. When libclang finds an error in those lines, the build stops at it.
 
 **Not chosen.**
 
