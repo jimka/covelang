@@ -84,6 +84,7 @@ struct Field {
     CPlace c_type_place{};     // a C member's type's declaration, as CName::type_place
     TagInfo *anonymous = nullptr;  // the C11 anonymous member it was flattened from, the outermost one; else null
     bool is_macro = false;  // a C member an object-like macro replaces, at the macro's place (Checker::macro_member)
+    bool bit_field = false;
 };
 
 enum class FieldsState : uint8_t { NotBuilt, Building, Built };

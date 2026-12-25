@@ -2,15 +2,16 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Extract variable and Extract function (docs/editors/refactoring.md, Extracting a variable, Extracting a function):
-// code actions on any selection in a Cove file, whose commands ask cove what the selection needs
+// Extract variable, Extract function and Inline variable (docs/editors/refactoring.md): code actions on any selection
+// in a Cove file and on a local variable's name, whose commands ask cove what the edit needs
 // (docs/build/editor-index.md, The extract query), check the edited text in both builds, apply it and open the rename
-// box on the new name. A refusal is an Error whose message VS Code shows.
+// box on the name an extraction gives. A refusal is an Error whose message VS Code shows.
 'use strict';
 
 const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, checkWith, targetsOf } = require('./check');
+const { recordAt } = require('./index');
 const { isLocal, checkProposed, newErrors } = require('./refactor');
 const { wordOf } = require('./rename');
 
@@ -38,8 +39,8 @@ const trimmed = (document, range) => {
 };
 
 /**
- * Offer Extract variable and Extract function for every non-empty selection, without running anything, and register
- * their commands, which show a refusal as an error.
+ * Offer Extract variable and Extract function for every non-empty selection, and Inline variable on a local variable's
+ * name, without running anything, and register their commands, which show a refusal as an error.
  *
  * @param context - the extension's context.
  */
@@ -51,12 +52,25 @@ function registerExtract(context) {
 
         return action;
     }));
+    const inlineActions = (document, { start }) => {
+        const { entry, record } = recordAt(document, start) ?? {};
+        const target = record?.target;
+        const action = new vscode.CodeAction('Inline variable', vscode.CodeActionKind.RefactorInline);
+        action.command = { command: 'cove.inlineVariable', title: action.title, arguments: [document.uri, start] };
+
+        // A local variable's declaration has a `decl` record; a file's own variable has a `top` one.
+        return target?.file === document.uri.fsPath && entry.records.some(r => r.role === 'decl' &&
+            r.kind === 'variable' && r.line === target.line && r.start === target.character) ? [action] : [];
+    };
     const command = extract => (uri, range) => extract(vscode.workspace.textDocuments
         .find(document => document.uri.fsPath === uri.fsPath), range)
         .catch(failure => vscode.window.showErrorMessage(failure.message));
 
     context.subscriptions.push(vscode.commands.registerCommand('cove.extractVariable', command(extractVariable)),
         vscode.commands.registerCommand('cove.extractFunction', command(extractFunction)),
+        vscode.commands.registerCommand('cove.inlineVariable', command(inlineVariable)),
+        vscode.languages.registerCodeActionsProvider({ language: 'cove', scheme: 'file' },
+            { provideCodeActions: inlineActions }, { providedCodeActionKinds: [vscode.CodeActionKind.RefactorInline] }),
         vscode.languages.registerCodeActionsProvider({ language: 'cove', scheme: 'file' }, { provideCodeActions },
             { providedCodeActionKinds: [vscode.CodeActionKind.RefactorExtract] }));
 }
@@ -130,6 +144,29 @@ async function extractFunction(document, range) {
 }
 
 /**
+ * Replace every use of the local variable at `position` by its initializer and remove its declaration, with its line
+ * when nothing else is on it.
+ *
+ * @throws Error - with the reason, when cove refuses the variable or finds an error in the edited text.
+ */
+async function inlineVariable(document, position) {
+    const at = document.offsetAt(position);
+    const { text, lines } = await query(document, 'inline', at, at);
+    const [start, end, from, to] = lines[0].slice(1).map(byte => charOf(text, Number(byte)));
+    const uses = lines.slice(1).map(([, byte, length, before, after]) => {
+        const use = charOf(text, Number(byte));
+
+        return { start: use, end: use + Number(length), text: before + text.slice(from, to) + after };
+    });
+    const line = text.lastIndexOf('\n', start - 1) + 1;
+    const [blanks, newline] = /^[ \t]*(\r?\n)?/.exec(text.slice(end));
+    const before = text.slice(line, newline ? start : line).trimEnd().length;
+    const removed = { start: newline ? line + before : start, end: end + (before ? 0 : blanks.length), text: '' };
+
+    await apply(document, [removed, ...uses]);
+}
+
+/**
  * The lines of `body` re-indented: the first gets `indent`, every other one that is not blank loses the indentation
  * common to them and to `prefix` when that is blank, and gets `indent`; blank lines become empty.
  *
@@ -147,7 +184,7 @@ function reindent(body, prefix, indent) {
  * Ask cove's extract query about bytes `start` to `end` of the document's text, in a file of the project and a trusted
  * workspace.
  *
- * @param kind - the query's kind, `variable` or `function`.
+ * @param kind - the query's kind, `variable`, `function` or `inline`.
  * @param start - the selection's start, in UTF-16 units from 0.
  * @param end - its end.
  * @returns the text cove read and the answer's lines, each split into its fields, the first of kind `kind`.
@@ -160,8 +197,8 @@ async function query(document, kind, start, end) {
     const text = document.getText();
 
     if (!isLocal(file, target) || !vscode.workspace.isTrusted) {
-        throw new Error(isLocal(file, target) ? 'Extract runs cove, which waits until the workspace is trusted.'
-            : 'Extract edits only files of this project.');
+        throw new Error(isLocal(file, target) ? 'This refactoring runs cove, which waits until the workspace is trusted.'
+            : 'This refactoring edits only files of this project.');
     }
 
     const args = [...target.args.filter(arg => arg !== '--index'), '--extract',
@@ -188,7 +225,7 @@ async function query(document, kind, start, end) {
  * rename box at `at`.
  *
  * @param edits - `{ start, end, text }` each, in UTF-16 units of the document's text, ascending, not overlapping.
- * @param at - where the name to rename is in the edited text.
+ * @param at - where the name to rename is in the edited text; undefined when there is none.
  * @throws Error - with the first error a build reports that cove does not report now, or when the document changed
  * meanwhile.
  */
@@ -203,7 +240,7 @@ async function apply(document, edits, at) {
 
         if (first || !index) {
             throw new Error(first ? `${path.relative(target.cwd, first.file)}:${first.line + 1}: ${first.message}`
-                : 'cove found errors in the extracted text.');
+                : 'cove found errors in the edited text.');
         }
     }
 
@@ -218,7 +255,7 @@ async function apply(document, edits, at) {
 
     const editor = vscode.window.activeTextEditor;
 
-    if (editor?.document === document) {
+    if (at !== undefined && editor?.document === document) {
         editor.selection = new vscode.Selection(document.positionAt(at), document.positionAt(at));
         await vscode.commands.executeCommand('editor.action.rename');
     }
@@ -239,4 +276,4 @@ function freshName(texts, base) {
     return name;
 }
 
-module.exports = { registerExtract, extractVariable, extractFunction, freshName, reindent };
+module.exports = { registerExtract, extractVariable, extractFunction, inlineVariable, freshName, reindent };

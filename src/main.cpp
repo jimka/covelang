@@ -90,7 +90,7 @@ options:
   --bench           test: run the [[bench]] functions instead, release profile, one at a time, no timeout
   --tests           check: the project's test build (its *_test.cove files) instead of its program
   --index           check: also print the program's editor index on stdout and fixes on stderr (docs/build.md)
-  --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K, variable or function, needs (docs/build.md)
+  --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K needs: variable, function or inline (docs/build.md)
   --names FILE      check: print what each module an import could name declares, and how FILE reaches it (docs/build.md)
   --entry FILE      check --index: check FILE as the program's entry, and print the index of its names alone (docs/build.md)
   --check           fmt: write nothing; list the files that would change, and fail if any would

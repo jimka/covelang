@@ -156,7 +156,7 @@ prints "variable|$(at 'total += p.x')" \
     bash -c "cd source && '$COVE' check --extract variable:$begin:$((begin + 7)):source/main.cove | tr '\t' '|'"
 
 prints $'refuse\tcove does not load /tmp/none.cove in this build.' "$COVE" check --extract variable:1:2:/tmp/none.cove
-fails "'--extract' needs '<variable or function>:<begin>:<end>:<file>'" "$COVE" check --extract other:1:2:x
+fails "'--extract' needs '<variable, function or inline>:<begin>:<end>:<file>'" "$COVE" check --extract other:1:2:x
 fails "'--extract' belongs to 'cove check'" "$COVE" emit --extract variable:1:2:x
 fails "'--extract' replaces '--index'" "$COVE" check --index --extract variable:1:2:x
 
@@ -218,6 +218,7 @@ int main() {
         b += n;
     }
     b = TWICE(n - 1);
+    b += __builtin_clz(8u + 1u);
     [[inline]] b = twice(a + 7);
     return a + b + s + *q + fp(1) + (int)v[1];
 }
@@ -253,6 +254,8 @@ prints "$changed" more 'o.inner.x = 5' 0 7
 prints "$changed" more 'v[0]' 0 1
 prints "$macro" more 'twice(n) > 1' 0 8
 prints "$macro" more 'n - 1'
+# A builtin function of clang's is no macro.
+prints "variable|$(offset 'b += __builtin_clz')" more '8u + 1u'
 prints "$inlined" more 'a + 7'
 prints "refuse|The expression names 'n', which its own declaration declares: before the declaration, the name would mean \
 another." more 'int n = twice(n)' 8 8
@@ -914,3 +917,493 @@ own '(void)flat[0];' "$(names flat n)"
 own '(void)(n + flat[0]);' 'param|n|value|int n
 param|flat|value|int flat[sizeof n]'
 own '(void)m[0][0];' 'param|m|value|int m[2][LIMIT]'
+
+# Inline variable. apply FILE TEXT: edits FILE as the answer for the variable whose name is at the first TEXT says, its
+# declaration's line kept, empty; prints the refusal instead, if there is one. A text of ASCII, so a byte is a character.
+apply() {
+    local at text line kind start end from to init use length before after
+    at=$(grep -bo -F -- "$2" "$1" | head -1 | cut -d: -f1)
+    text=$(<"$1")
+    "$COVE" check --extract "inline:$at:$at:$1" "$1" 2>"$1.err" >"$1.answer" || { cat "$1.err"; return 1; }
+    IFS='|' read -r kind start end from to < <(head -1 "$1.answer" | tr '\t' '|')
+
+    if [ "$kind" == refuse ]; then
+        echo "$start"
+        return
+    fi
+
+    init=${text:from:to-from}
+    while IFS='|' read -r kind use length before after; do
+        text=${text:0:use}$before$init$after${text:use+length}
+    done < <(tail -n +2 "$1.answer" | tac | tr '\t' '|')
+    echo "${text:0:start}${text:end}" >"$1"
+}
+
+# inlined FILE NAME: the refusal of the variable NAME of FILE, or else the lines that inlining it changes, joined by
+# ` / `.
+inlined() {
+    cp "$1" "$2.cove"
+    apply "$2.cove" "$2 = " >"$2.refusal"
+    [ -s "$2.refusal" ] && cat "$2.refusal" ||
+        diff "$1" "$2.cove" | sed -n 's/^> *//p' | sed '/^$/d' | paste -sd'|' | sed 's/|/ \/ /g'
+}
+
+# outcomes FILE TABLE: each line of TABLE, `NAME: OUTCOME`, holds for FILE (inlined); eight at once.
+outcomes() {
+    export -f apply inlined
+    diff <(cat "$2") <(cut -d: -f1 "$2" | xargs -P 8 -I{} bash -c "echo \"{}: \$(inlined '$1' '{}')\" >{}.outcome" &&
+        cut -d: -f1 "$2" | xargs -I{} cat {}.outcome)
+}
+
+mkdir ../inline
+cd ../inline
+cat >bits.h <<'C'
+struct Bits { unsigned low : 3; };
+#define LINE __LINE__
+#define SCALE scale
+#define RATIO ratio
+static int ratio = 2;
+#define PEEK (*peeked)
+typedef _Float16 Half;
+C
+cat >more.cove <<'COVE'
+import std::libc::assert;
+import std::libc::io;
+import std::slice { Slice };
+import std::string { Str };
+import c "bits.h";
+import c "stdarg.h";
+
+struct P {
+    int x;
+    int y;
+    unsigned f : 3;
+    int a[3];
+    volatile int port;
+    float w;
+}
+
+int g = 1;
+
+
+int next() {
+    g += 1;
+    return g;
+}
+
+int twice(int v) {
+    return v * 2;
+}
+
+int use(int a, int b) {
+    return a * 10 + b;
+}
+
+(int, int) pair(int v) {
+    return v, v + 1;
+}
+
+impl P {
+    int area() const {
+        int width = self.x;
+        return width * self.y;
+    }
+}
+
+T same<T>(T v) {
+    T copied = v;
+    return copied;
+}
+
+int rule(P *p, int n, int *q) {
+    int r = 0;
+    int doubled = p.x;
+    r += doubled * 2;
+    int never_changed = n * 2;
+    p.x = 9;
+    r += use(never_changed, never_changed);
+    int stored = next();
+    q[n] = stored;
+    int swapped = q[0];
+    q[0] = q[1];
+    q[1] = swapped;
+    int beside_call = p.x;
+    r += use(beside_call, next());
+    bool left_of_and = p.x > 3;
+    r += left_of_and && next() > 1;
+    int beside_read = next();
+    r = g + beside_read;
+    int perhaps = next();
+    if (n) { r += perhaps; }
+    int looped = p.x;
+    while (p.x < 12) { r += looped; p.x++; }
+    int own_counter = p.x;
+    for (int i = 0; i < 3; i++) { r += own_counter; }
+    int past_local = next(); r += 1; g = past_local;
+    static int kept = 0;
+    int past_static = next(); kept += 1; g = past_static;
+    int held = 1; int *hold = &held;
+    int past_held = next(); held += 1; g = past_held;
+    int before_only = held;
+    int settled = n; settled += 1;
+    int of_settled = settled * 2; (void)next(); r += of_settled;
+    int resettled = n; int of_resettled = resettled * 2; resettled = 7; r += of_resettled;
+    int counted = n; int moved_on = counted++; r += moved_on; r += moved_on;
+    P v = *p;
+    int element = v.a[1]; v.a[1] = 5; r += element;
+    int element2 = v.a[2]; r += element2;
+    int first = p.x; for (int i = first; i < 3; i++) { p.x += 1; }
+    int limit = p.x; for (int i = 0; i < limit; i++) { p.x -= 1; }
+    int deferred = p.x; defer p.x = 0; r += deferred;
+    int port = p.port; r += port;
+    int ports = p.port; r += ports + ports;
+    int own_store = p.x; p.x = own_store + 1;
+    int crossed = p.x; int block = 1; { int n = crossed; r += n + block; }
+    int gone = next(); if (r < 0) { return r; } r += gone;
+    extern int optind;
+    int shared = optind; (void)next(); r += shared;
+    [[inline]] r += twice(element2 + *hold + before_only);
+    int in_marked = p.x; [[inline]] r += twice(in_marked);
+    int acts_marked = next(); [[inline]] r += twice(acts_marked);
+    return r + kept;
+}
+
+int types(P *p, int n, float fa, float fb) {
+    int r = 0;
+    long as_long = n; r += (int)sizeof as_long;
+    double halved = 1 / 2; r += halved + 1 > 1;
+    const char *text = "abc"; r += (int)sizeof text;
+    bool big = n > 4; if (big) { r += 1; }
+    bool added = n > 1; r += added + 1; r += !added;
+    unsigned low = p.f; r += low - 5 > 0;
+    struct Bits b = { 2 };
+    unsigned low_c = b.low; r += low_c - 5 > 0;
+    int negative = -n; r = r - 3 -negative;
+    unsigned char narrow = n + 300; r += narrow;
+    int summed = n + 1; r += summed * 2; r += use(summed, 1);
+    int row[3] = { 1, 2, 3 };
+    int *start = row; r += start[1];
+    P whole = *p; r += whole.y;
+    Str view = "ab"; r += (int)view.len;
+    Slice<int> slice = row; r += slice[0];
+    float product = fa * fb; r += product + 1.0f > 2;
+    float product2 = fa * fb; r += product2 > 2;
+    int product3 = n * n; r += product3 + 1;
+    int product4 = fa * fb; r += product4 + 1;
+    float<2,2> m = { { fa, fb }, { fb, fa } };
+    float<2,2> squared = m * m; r += squared[0][0] > 1;
+    return r;
+}
+
+int refused(P *p, int n, int c, ...args) {
+    int r = 0;
+    int left, int right = pair(n); r += left + right;
+    for (int head = 0; head < 2; head++) { r += head; }
+    int unset; unset = n; r += unset;
+    P braces = { 1 }; r += braces.x;
+    static int lasting = 3; r += lasting;
+    [[maybe_unused]] int attributed = n; r += attributed;
+    alignas(16) int aligned = n; r += aligned;
+    enum { OFF, ON } made = ON; r += made;
+    volatile int vol = n; r += vol;
+    int again = n; again += 1; r += again;
+    int addressed = n; int *to = &addressed; r += *to;
+    P object = *p; r += object.area();
+    int unused = n;
+    int typed = n; typeof(typed) other = 2; r += typed + other;
+    int skipped = n;
+#ifdef NEVER
+    r += n;
+#endif
+    r += skipped;
+    r += RATIO; int ratio = n; r += ratio;
+    int scale = n; r += scale + SCALE;
+    int peek = 3; int *peeked = &peek; int through = PEEK; peek = 4; r += through;
+    int line = LINE; r += line;
+    int hidden = n; { int n = 9; r += hidden + n; }
+    int tagged = n; { enum { ONE = 1 }; r += tagged + ONE; }
+    int asserted = n; assert(asserted > 0);
+    const P *literal = &(P){ 1 }; r += literal.x;
+    int labeled = n; int turns = 0;
+again: r += labeled; if (turns++ < 2) { goto again; }
+    int popped = c ? va_arg(args, int) : 0; r += use(va_arg(args, int), popped);
+    return r;
+}
+
+int builds(P *p, int n) {
+    int fixed = n;
+    int loaded = p.x;
+    int acted = next();
+#ifndef NEVER
+    (void)n;
+#endif
+    return acted + fixed + loaded;
+}
+
+float hints(P *p, float a) {
+    int from = p.x; constexpr int factor = 2; int bound = 3;
+#pragma clang loop unroll_count(factor)
+    for (int i = from; i < bound; i++) { p.y += factor; }
+    float dropped = ((void)p, a * a);
+    return dropped + 1;
+}
+
+int kinds_of(P *p, int n) {
+    int r = 0;
+    volatile int *polled = &g; r += *polled;
+    const int *shown = &p.x; auto same_kind = shown; r += *same_kind;
+    const int fixed_n = n; r += fixed_n;
+    typedef char Eight[8]; Eight padded = "abc"; r += (int)sizeof padded;
+    Half third = (Half)0.1f; Half sum = third + third; r += (int)(float)(sum + third);
+    return r;
+}
+
+(int, int) listed() {
+    int second = next();
+    return 1, second;
+}
+
+int main() {
+    P p = { 1, 2, 7, { 3, 4, 5 }, 6 };
+    int q[4] = { 1, 2, 3, 4 };
+    io::printf("%d %d %d\n", p.area(), same(4), rule(&p, 2, q));
+    p = (P){ 1, 2, 7, { 3, 4, 5 }, 6 };
+    io::printf("%d %d %d\n", types(&p, 5, 1.1f, 2.2f), refused(&p, 5, 1, 7, 8, 9), builds(&p, 5));
+    int one, int two = listed();
+    io::printf("%.1f %d %d\n", hints(&p, 2), kinds_of(&p, 3), one + two);
+    io::printf("%d %d %d %d\n", g, p.x, q[0], q[1]);
+    return 0;
+}
+COVE
+cat >more.expected <<'END'
+width: return self.x * self.y;
+copied: return v;
+doubled: r += p.x * 2;
+never_changed: r += use(n * 2, n * 2);
+stored: q[n] = next();
+swapped: What the initializer reads may change before the use on line 60.
+beside_call: What the initializer reads may change before the use on line 62.
+left_of_and: r += (p.x > 3) && next() > 1;
+beside_read: ACTING what is evaluated before the use on line 66 may depend on it.
+perhaps: ACTING the use on line 68 may run more than once or not at all.
+looped: What the initializer reads may change before the use on line 70.
+own_counter: for (int i = 0; i < 3; i++) { r += p.x; }
+past_local: r += 1; g = next();
+past_static: ACTING what is evaluated before the use on line 75 may depend on it.
+past_held: ACTING what is evaluated before the use on line 77 may depend on it.
+before_only: What the initializer reads may change before the use on line 96.
+of_settled: (void)next(); r += settled * 2;
+of_resettled: What the initializer reads may change before the use on line 81.
+moved_on: ACTING 'moved_on' is used 2 times.
+element: What the initializer reads may change before the use on line 84.
+element2: r += v.a[2]; / [[inline]] r += twice(v.a[2] + *hold + before_only);
+first: for (int i = p.x; i < 3; i++) { p.x += 1; }
+limit: What the initializer reads may change before the use on line 87.
+deferred: defer p.x = 0; r += p.x;
+port: r += p.port;
+ports: ACTING 'ports' is used 2 times.
+own_store: p.x = p.x + 1;
+crossed: int block = 1; { int n = p.x; r += n + block; }
+gone: ACTING what is evaluated before the use on line 93 may depend on it.
+shared: What the initializer reads may change before the use on line 95.
+in_marked: [[inline]] r += twice(p.x);
+acts_marked: The use on line 98 is in a statement marked '[[inline]]'.
+as_long: r += (int)sizeof ((long)n);
+halved: r += (double)(1 / 2) + 1 > 1;
+text: r += (int)sizeof ((const char *)"abc");
+big: if (n > 4) { r += 1; }
+added: r += (bool)(n > 1) + 1; r += !(n > 1);
+low: r += (unsigned)p.f - 5 > 0;
+low_c: r += (unsigned)b.low - 5 > 0;
+negative: r = r - 3 -(-n);
+narrow: r += (unsigned char)(n + 300);
+summed: r += (n + 1) * 2; r += use(n + 1, 1);
+start: r += ((int *)row)[1];
+whole: r += (*p).y;
+view: The initializer becomes a Str or a slice only where it is written.
+slice: The initializer becomes a Str or a slice only where it is written.
+product: The C compiler may round the product otherwise where it is used on line 120.
+product2: r += (fa * fb) > 2;
+product3: r += (n * n) + 1;
+product4: r += (int)(fa * fb) + 1;
+squared: The C compiler may round the product otherwise where it is used on line 125.
+right: 'right' is declared by a call that returns several values.
+head: 'head' is declared in the head of a statement or after a label.
+unset: 'unset' has no initializer.
+braces: 'braces' is initialized with a brace list.
+lasting: 'lasting' is static, extern or thread_local.
+attributed: 'attributed' has an attribute or alignment.
+aligned: 'aligned' has an attribute or alignment.
+made: The declaration of 'made' defines its type.
+vol: 'vol' is volatile or atomic.
+again: 'again' is assigned again on line 140.
+addressed: 'addressed' has its address taken, as by a method call, on line 141.
+object: 'object' has its address taken, as by a method call, on line 142.
+unused: Nothing uses 'unused'.
+typed: 'typed' is used in a type, a static_assert or its own initializer.
+skipped: Line 147, which this build skips, names 'n'.
+ratio: The macro 'RATIO' names 'ratio'.
+scale: 'scale' is named by a macro on line 151.
+through: What the initializer reads may change before the use on line 152.
+line: The initializer names '__LINE__' or '__COUNTER__', which differ by place.
+hidden: 'n' is declared again between the declaration and a use.
+tagged: A type is defined between the declaration and a use.
+asserted: The use on line 156 is in an argument of a C macro, which may use its text or evaluate it any number of times.
+literal: The initializer creates an object, whose lifetime would change.
+labeled: A goto to the label before the use on line 159 may skip the declaration.
+popped: ACTING what is evaluated before the use on line 160 may depend on it.
+fixed: return acted + n + loaded;
+loaded: Cove does not read the preprocessor line on line 168, which may name 'loaded' or change what runs, here or in another build.
+acted: Cove does not read the preprocessor line on line 168, which may name 'acted' or change what runs, here or in another build.
+from: Cove does not read the preprocessor line on line 176, which may name 'from' or change what runs, here or in another build.
+factor: Cove does not read the preprocessor line on line 176, which may name 'factor' or change what runs, here or in another build.
+bound: int from = p.x; constexpr int factor = 2;  / for (int i = from; i < 3; i++) { p.y += factor; }
+polled: r += *((volatile int *)(&g));
+shown: auto same_kind = (const int *)(&p.x); r += *same_kind;
+fixed_n: r += n;
+padded: Cove cannot tell that the initializer has the type of 'padded', and only a number or a pointer can be cast.
+sum: Cove cannot tell that the initializer has the type of 'sum', and only a number or a pointer can be cast.
+second: return 1, next();
+dropped: The C compiler may round the product otherwise where it is used on line 179.
+END
+sed -i 's/ACTING/The initializer calls a function or has another effect, and/' more.expected
+outcomes "$PWD/more.cove" "$PWD/more.expected"
+
+# A literal that takes a generic float's type keeps it, and what a macro reaches through others counts as its own.
+cat >far.h <<'C'
+#include <stdatomic.h>
+static _Atomic int tickets;
+#define HERE __LINE__
+#define WHERE HERE
+#define TICKET atomic_fetch_add(&tickets, 1)
+#define DRAWN TICKET
+#define OUTER INNER
+#define INNER bonus
+static int bonus = 5;
+C
+cat >far.cove <<'COVE'
+import std::libc::io;
+import std::ops;
+import c "far.h";
+
+int third<T: ops::Float>(T a, bool other) {
+    T one = 1;
+    T tenth = 0.1;
+    T minus = -1;
+    T chosen = other ? 1 : 2;
+    T own = (T)1;
+    T sum = a + a;
+
+    return (int)(one / 3 * 100) + ((double)tenth == 0.1) + (int)(minus / 2 * 100) + (int)(chosen / 3 * 100) +
+           (int)(own / 3 * 100) + (int)(sum / 3 * 100);
+}
+
+int main() {
+    int where = WHERE;
+    int first = DRAWN;
+    int second = DRAWN;
+    int twice = DRAWN;
+    int known = 3;
+    int outer = OUTER;
+    { int bonus = 1; outer += 0; (void)bonus; }
+    int reach = OUTER;
+    { int bonus = reach; (void)bonus; }
+    io::printf("%d %d\n", third<float>(1, true), third<double>(1, false));
+    io::printf("%d %d %d %d\n", second * 10 + first, twice + twice, where > 0, outer);
+    return __builtin_constant_p(known) != 0 && g_never();
+}
+
+bool g_never() {
+    return false;
+}
+COVE
+cat >far.expected <<'END'
+one: return (int)((T)1 / 3 * 100) + ((double)tenth == 0.1) + (int)(minus / 2 * 100) + (int)(chosen / 3 * 100) +
+tenth: return (int)(one / 3 * 100) + ((double)((T)0.1) == 0.1) + (int)(minus / 2 * 100) + (int)(chosen / 3 * 100) +
+minus: return (int)(one / 3 * 100) + ((double)tenth == 0.1) + (int)((T)(-1) / 2 * 100) + (int)(chosen / 3 * 100) +
+chosen: return (int)(one / 3 * 100) + ((double)tenth == 0.1) + (int)(minus / 2 * 100) + (int)((T)(other ? 1 : 2) / 3 * 100) +
+own: (int)(((T)1) / 3 * 100) + (int)(sum / 3 * 100);
+sum: (int)(own / 3 * 100) + (int)((a + a) / 3 * 100);
+where: The initializer names '__LINE__' or '__COUNTER__', which differ by place.
+first: The initializer calls a function or has another effect, and what is evaluated before the use on line 28 may depend on it.
+twice: The initializer calls a function or has another effect, and 'twice' is used 2 times.
+known: '__builtin_constant_p' may answer otherwise for the initializer on line 29.
+reach: 'bonus' is declared again between the declaration and a use.
+END
+outcomes "$PWD/far.cove" "$PWD/far.expected" &
+far=$!
+
+# Each way a variable is used, for each kind of initializer: one that is fixed, one that reads and one that acts.
+declare -A kinds=([fixed]='n * 2' [reads]='p.x' [acts]='next()')
+rows=0
+{
+    sed '/^int rule(/,$d' more.cove
+    while IFS='|' read -r row fixed reads acts code; do
+        rows=$((rows + 1))
+        for kind in fixed reads acts; do
+            x=${row}_$kind
+            echo "int in_$x(P *p, int n) { int r = 0; int $x = ${kinds[$kind]}; ${code//@/$x} return r; }"
+            [ "${!kind}" == ok ] && echo "$x" >>allowed || echo "$x" >>refused
+            echo "    io::printf(\"%d %d %d\\n\", in_$x(&p, 3), p.x, g);" >>calls
+        done
+    done <<'END'
+alone|ok|ok|ok|r += @;
+twice|ok|ok|no|r += @; r += @;
+stored|ok|no|no|p.x = 9; r += @;
+argument|ok|no|no|r += use(@, next());
+item|ok|no|no|int both[2] = { next(), @ }; r += both[0] * 10 + both[1];
+nested|ok|no|no|P m = { .y = @, .a = { 0, next() } }; r += m.y * 10 + m.a[1];
+beside|ok|ok|no|int both[2] = { p.y, @ }; r += both[0] * 10 + both[1];
+right|ok|ok|no|r += n > 1 && @ > 1;
+branch|ok|ok|no|if (n > 1) { r += @; }
+storing|ok|no|no|for (int i = 0; i < 3; i++) { r += @; p.x += 1; }
+reading|ok|ok|no|for (int i = 0; i < 3; i++) { r += @ + p.y; }
+deferred|ok|no|no|{ defer g += @; p.x = 9; }
+label|no|no|no|again: r += @; if (r < 50) { goto again; }
+size|ok|ok|no|r += (int)sizeof @;
+dropping|ok|ok|ok|r += ((void)0, @);
+macro|no|no|no|assert(@ > 0);
+END
+    printf 'int main() {\n    P p = { 4, 1 };\n'
+    cat calls
+    printf '    return 0;\n}\n'
+} >kinds.cove
+[ "$rows" -eq 16 ]
+
+# replace FILE NAME...: inlines each variable of FILE that may be, one after another, and counts them.
+replace() {
+    local file=$1 name count=0
+    shift
+    for name in "$@"; do
+        [ -n "$(apply "$file" "$name = ")" ] || count=$((count + 1))
+    done
+    echo "$count"
+}
+
+# What may be inlined may all be inlined together, and the programs print what they printed before; what may not gives
+# a reason, and stays.
+same_output() {
+    local file=$1 count=$2 before
+    shift 2
+    before=$("$COVE" run "$file")
+    prints "$count" replace "$file" "$@"
+    prints "$before" "$COVE" run "$file"
+}
+same_output more.cove 37 $(cut -d: -f1 more.expected) &
+more=$!
+wait "$far"
+same_output far.cove 6 one tenth minus chosen own sum
+same_output kinds.cove "$(wc -l <allowed)" $(<allowed)
+prints 0 replace kinds.cove $(<refused)
+wait "$more"
+
+# Every offset in the name or just after it, at the declaration and at a use, gives the same answer.
+printf 'int main() {\n    int value = 1;\n    return value - 1;\n}\n' >at.cove
+answer=$'inline\t17\t31\t29\t30\nuse\t43\t5\t\t'
+for at in 21 23 26 43 45 48; do
+    prints "$answer" "$COVE" check --extract "inline:$at:$at:at.cove" at.cove
+done
+for at in 20 27 36; do
+    prints $'refuse\tPut the cursor on the name of a local variable.' "$COVE" check --extract "inline:$at:$at:at.cove" \
+        at.cove
+done

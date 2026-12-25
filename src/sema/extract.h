@@ -14,10 +14,11 @@
 namespace cove {
 
 /**
- * Answer `cove check --extract` (docs/build/editor-index.md, The extract query): what extracting a selection needs, or
- * why it cannot be done, in tab-separated lines.
+ * Answer `cove check --extract` (docs/build/editor-index.md, The extract query): what extracting a selection or
+ * inlining a variable needs, or why it cannot be done, in tab-separated lines.
  *
- * @param request - `<kind>:<begin>:<end>:<file>`, the kind `variable` or `function`, the offsets in bytes from 0.
+ * @param request - `<kind>:<begin>:<end>:<file>`, the kind `variable`, `function` or `inline`, the offsets in
+ * bytes from 0; `inline` reads only the first, in or just after the name of a local variable.
  * @returns false after reporting a malformed request.
  */
 bool write_extract(const Program &program, const std::string &request, std::ostream &out);

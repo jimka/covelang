@@ -10,6 +10,8 @@
 #include <filesystem>
 #include <initializer_list>
 #include <map>
+#include <regex>
+#include <set>
 #include <span>
 #include <string_view>
 #include <unordered_set>
@@ -69,6 +71,15 @@ template <typename F> void for_initializer(const Initializer *init, F &&f) {
     }
 }
 
+/** True if `e` calls a macro: a name neither Cove nor a header declares as anything else, but for clang's builtins. */
+bool is_macro_call(const Expr &e) {
+    const NamePath *name = e.kind == ExprKind::Call && e.lhs->kind == ExprKind::Name ? &e.lhs->name : nullptr;
+
+    return name != nullptr && name->sym == nullptr && name->local == LocalRef{} &&
+           (name->c_decl == nullptr ? !name->segments.back().name.starts_with("__builtin_")
+                                    : name->c_decl->kind == CKind::Macro);
+}
+
 /**
  * The operands of `e`, initializer items included, each with how it is evaluated: the right of `&&`, `||`, `??` and
  * `,`, the branches of `?:` and a chain's postfix expression run later or not at all, a C macro's arguments as the
@@ -80,11 +91,6 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
     bool right_later = (e->kind == ExprKind::Binary && (e->op == "&&" || e->op == "||")) ||
                        e->kind == ExprKind::Coalesce || e->kind == ExprKind::Comma || e->kind == ExprKind::Conditional;
     bool left_later = e->kind == ExprKind::Conditional || e->kind == ExprKind::Chain;
-    // A name Cove does not declare and no header gives as a function or variable, a macro of a `.cove` file included.
-    const Expr *callee = e->kind == ExprKind::Call ? e->lhs : nullptr;
-    bool macro = callee != nullptr && callee->kind == ExprKind::Name && callee->name.sym == nullptr &&
-                 callee->name.local == LocalRef{} &&
-                 (callee->name.c_decl == nullptr || callee->name.c_decl->kind == CKind::Macro);
     auto edge = [unevaluated](bool later) {
         return unevaluated ? Edge::Unevaluated : later ? Edge::Later : Edge::Plain;
     };
@@ -92,7 +98,7 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
         {e->cond, edge(false)}, {e->lhs, edge(left_later)}, {e->rhs, edge(right_later)}};
 
     for (const Expr *arg : e->args) {
-        operands.emplace_back(arg, macro ? Edge::Macro : edge(false));
+        operands.emplace_back(arg, is_macro_call(*e) ? Edge::Macro : edge(false));
     }
 
     for_initializer(e->init, [&](const Expr *item) { operands.emplace_back(item, edge(false)); });
@@ -1059,6 +1065,595 @@ void write_function(const Module &module, const std::string &root, uint32_t begi
     }
 }
 
+/**
+ * What evaluating an expression depends on and does: `FIXED`, the same value and no effect wherever it stands; `READS`,
+ * memory that something else may change; `ACTS`, an effect. Two evaluations may change places when these add up to at
+ * most ACTS: a read passes a read, an effect passes only what is fixed.
+ */
+constexpr int FIXED = 0;
+constexpr int READS = 1;
+constexpr int ACTS = 2;
+constexpr int LABELED = 3;  // a label, from which a goto may run what follows without what comes before
+
+/**
+ * The variables and parameters a function changes after their declaration, by declaration, each with how, as a refusal
+ * says it: "is assigned again on line 12". Left out, so that they count as fixed, are the locals that only stores to
+ * their own names change, unless the inlined variable or its initializer names one that is stored to while it lives.
+ * Also each macro without parameters that reaches an atomic operation or `va_arg`, which CName::effects misses.
+ */
+using Changed = std::map<const void *, std::string>;
+
+/** The declaration of the variable or parameter `ref` names; null for anything else. */
+const void *declaration_of(const LocalRef &ref) {
+    return ref.decl != nullptr ? static_cast<const void *>(ref.decl) : ref.param;
+}
+
+/** How the expression around one uses it: its value, only its place, as `&` does, or a part of the object it names. */
+enum class Access : uint8_t { Value, Place, Part };
+
+/** What evaluating the name `e`, whose type is `type`, depends on and does; `place` for its address alone. */
+int name_evaluation(const Expr &e, const SemType *type, const Changed &changed, bool place) {
+    const CName *c = e.name.c_decl;
+    const Symbol *sym = e.name.sym;
+    const LocalRef &ref = e.name.local;
+    bool macro = c != nullptr && c->kind == CKind::Macro;
+    bool shared = ref.decl != nullptr && (ref.decl->group->storage & STORAGE_EXTERN) != 0;  // other functions change it
+    bool unchanged = declaration_of(ref) != nullptr && !shared && !changed.contains(declaration_of(ref));
+    bool constant = ref.enumerator != nullptr || (sym != nullptr && sym->kind != SymbolKind::Variable) ||
+                    (c != nullptr && (macro ? c->constant.has_value() : c->kind != CKind::Variable)) ||
+                    (type != nullptr && (type->quals & QUAL_CONST) != 0);
+    bool acts = macro && (changed.contains(c) || (e.macro_answer != nullptr ? e.macro_answer->effects.value_or(true)
+                                                                            : is_unknown(c->type) || c->effects));
+
+    return constant || unchanged || (place && !macro) ? FIXED : acts ? ACTS : READS;
+}
+
+/** What evaluating `e` depends on and does: FIXED, READS or ACTS. */
+int evaluation(const Expr *e, const Changed &changed, Access access = Access::Value) {
+    const SemType *type = e->converted_from != nullptr ? e->converted_from : e->sem;
+    // An array's or function's value is its address.
+    bool place = access == Access::Place || (access == Access::Value && type != nullptr &&
+                                             (type->kind == SemKind::Array || type->kind == SemKind::Function));
+    bool pointer = e->kind == ExprKind::Member  ? e->op != "." || e->auto_derefs > 0
+                   : e->kind == ExprKind::Index ? is_unknown(e->lhs->sem) || e->lhs->sem->kind == SemKind::Pointer
+                                                : e->kind == ExprKind::Unary && e->op == "*";
+    bool part = (e->kind == ExprKind::Member || e->kind == ExprKind::Index) && !pointer;
+    const Expr *written = written_operand(*e);
+    const void *stored = written != nullptr ? declaration_of(whole_object(written)->name.local) : nullptr;
+
+    if ((e->kind >= ExprKind::SizeofExpr && e->kind <= ExprKind::AlignofType) || e->kind == ExprKind::StringLiteral) {
+        return FIXED;
+    }
+
+    // An operator of a trait is a call, and so may a macro's be: libclang's answer misses `va_arg` and the atomics.
+    if (e->kind == ExprKind::Call || e->bound_trait != nullptr ||
+        (written != nullptr && (stored == nullptr || changed.contains(stored))) ||
+        (!place && type != nullptr && (type->quals & (QUAL_VOLATILE | QUAL_ATOMIC)) != 0)) {
+        return ACTS;
+    }
+
+    if (e->kind == ExprKind::Name) {
+        return name_evaluation(*e, type, changed, place);
+    }
+
+    Access object = part                                         ? (place ? Access::Place : Access::Part)
+                    : e->kind == ExprKind::Paren                 ? access
+                    : e->kind == ExprKind::Unary && e->op == "&" ? Access::Place
+                                                                 : Access::Value;
+    int most = pointer && !place ? READS : FIXED;
+
+    for (auto [operand, edge] : operands(e)) {
+        most = std::max(most, evaluation(operand, changed, operand == e->lhs ? object : Access::Value));
+    }
+
+    return most;
+}
+
+/** The most that evaluating the expressions of `stmt` does; a jump past what follows is READS, a label LABELED. */
+int evaluation(const Stmt *stmt, const Changed &changed) {
+    int most = FIXED;
+    std::vector<const Stmt *> path;
+
+    walk(stmt, path, [&](const Stmt *s, const std::vector<const Stmt *> &) {
+        bool jump = s->kind >= StmtKind::Break && s->kind <= StmtKind::Return;
+        most = std::max(most, s->kind == StmtKind::Label ? LABELED : jump ? READS : FIXED);
+        for_roots(s, [&](const Expr *root) { most = std::max(most, evaluation(root, changed)); });
+    });
+
+    return most;
+}
+
+/** Call f with `e` and each expression in it. */
+template <typename F> void for_parts(const Expr *e, F &&f) {
+    f(e);
+
+    for (auto [operand, edge] : operands(e)) {
+        for_parts(operand, f);
+    }
+}
+
+/** A use of the variable to inline, and what is evaluated between its declaration and the use. */
+struct Use {
+    const Expr *name;
+    const Stmt *holder;                  // the statement one of whose own expressions it is in
+    std::vector<const Expr *> around{};  // the expressions around it, innermost first
+    int between = FIXED;                 // the most of what may be evaluated after the declaration and before it
+    bool once = true;                    // evaluated exactly once whenever the declaration is
+    bool macro = false;                  // in an argument of a C macro
+    bool inlined = false;                // in a statement marked `[[inline]]`
+};
+
+/** The variable to inline, with what inline_refusal finds out about it, one after another. */
+struct Inlined {
+    const Decl *function;
+    const Decl *decl;
+    const Stmt *statement = nullptr;  // that declares it
+    const Stmt *block = nullptr;      // around `statement`
+    Changed changed{};
+    std::vector<Use> uses{};          // in the order of the text
+    int needs = FIXED;                // the evaluation of the initializer
+    std::string cast{};               // `(T)` when the initializer has another type
+};
+
+/** The names that the macro `name` reaches in `module`'s C file, its own included. */
+std::set<std::string> names_through(const Module &module, const std::string &name) {
+    std::set<std::string> names = {name};
+    close_names(module, names);
+
+    return names;
+}
+
+/** What the function changes (Changed), for the variable whose `decl`, `statement` and `block` are in `inlined`. */
+Changed changed_in(const Module &module, const Inlined &inlined) {
+    Changed changed;
+    std::unordered_set<const void *> named = {inlined.decl};
+    std::vector<const Stmt *> path;
+    auto change = [&](const void *local, const Expr *e, const std::string &how, bool reaches) {
+        if (reaches) {
+            changed.try_emplace(local, how + " on line " + std::to_string(e->loc.line));
+        }
+    };
+    auto add = [&](const Expr *part, const std::string &how, bool assigned = false) {
+        const Expr *object = whole_object(part);
+        const LocalRef &ref = object->name.local;
+        bool automatic = ref.decl == nullptr || (ref.decl->group->storage & LASTING_STORAGE) == 0;
+        bool meets = named.contains(declaration_of(ref)) && inlined.statement->loc.offset <= object->loc.offset &&
+                     object->loc.offset < inlined.block->end_loc.offset;
+        // `q[0]` counts as a part of `q` where Cove does not know the type of `q`, which may be a pointer's.
+        change(declaration_of(ref), object, how, !assigned || !automatic || is_unknown(object->sem) || meets);
+    };
+    auto collect = [&named](const Expr *e) { named.insert(declaration_of(e->name.local)); };
+    for_initializer(inlined.decl->init, [&collect](const Expr *init) { for_parts(init, collect); });
+
+    walk(inlined.function->body, path, [&](const Stmt *stmt, const std::vector<const Stmt *> &) {
+        for_roots(stmt, [&](const Expr *root) {
+            for_parts(root, [&](const Expr *e) {
+                if (written_operand(*e) != nullptr) {
+                    add(written_operand(*e), "is assigned again", true);
+                }
+
+                if (const CName *c = e->name.c_decl; c != nullptr && c->kind == CKind::Macro) {
+                    std::set<std::string> names = names_through(module, e->name.segments.back().name);
+                    change(c, e, "acts", std::ranges::any_of(names, [](const std::string &name) {
+                               return name == "__builtin_va_arg" || name.starts_with("__c11_atomic_") ||
+                                      name.starts_with("__atomic_");
+                           }));
+                }
+
+                for (const auto &[name, ref] : e->name.expansion_locals) {
+                    change(declaration_of(ref), e, "is named by a macro", true);
+                }
+
+                for (const Expr *arg : is_macro_call(*e) ? e->args : std::vector<Expr *>{}) {
+                    add(arg, "is an argument of a C macro");
+                }
+            });
+            for_addresses(root, false, false,
+                          [&](const Expr *e, bool) { add(e, "has its address taken, as by a method call,"); });
+        });
+
+        for (const Expr *target : stmt->destructures ? comma_operands(stmt->expr) : std::vector<Expr *>{}) {
+            add(target, "is assigned again", true);
+        }
+    });
+
+    return changed;
+}
+
+/** Find `use` under `e`: what is around it, and what `e` may evaluate before it, an unordered operand included. */
+bool find_use(const Expr *e, Use &use, const Changed &changed) {
+    std::vector<std::pair<const Expr *, Edge>> all = operands(e);
+    auto found = std::ranges::find_if(all, [&](const auto &operand) { return find_use(operand.first, use, changed); });
+
+    if (e == use.name || found == all.end()) {
+        return e == use.name;
+    }
+
+    use.around.push_back(e);
+    use.once = use.once && (found->second == Edge::Plain || e->kind == ExprKind::Comma);
+    use.macro = use.macro || found->second == Edge::Macro;
+
+    for (const auto &[other, edge] : all) {
+        // What runs later runs after it or not with it, but for a returned list's values, which a comma joins.
+        if (other != found->first && (edge != Edge::Later || e->kind == ExprKind::Comma)) {
+            bool stored = e->kind == ExprKind::Assign && e->op == "=" && other == e->lhs;
+            use.between = std::max(use.between, evaluation(other, changed, stored ? Access::Place : Access::Value));
+        }
+    }
+
+    return true;
+}
+
+/** Add to `use`, in the expression `root` of its statement, what the statements since the declaration evaluate. */
+void follow_use(Use &use, const Expr *root, std::vector<const Stmt *> path, const Inlined &inlined) {
+    path.push_back(use.holder);
+    auto pass = [&use](int evaluated) { use.between = std::max(use.between, evaluated); };
+
+    for (auto at = std::ranges::find(path, inlined.block); at != path.end(); ++at) {
+        const Stmt *stmt = *at;
+        const Stmt *next = at + 1 != path.end() ? *(at + 1) : nullptr;
+        bool head = next != nullptr && next == stmt->init;
+        bool repeats = !head && stmt->kind >= StmtKind::While && stmt->kind <= StmtKind::For;
+        bool outermost = stmt == inlined.block;
+        use.inlined = use.inlined || (!outermost && find_attribute(stmt->attrs, "inline") != nullptr);
+        use.once = use.once && !repeats && (next == nullptr || stmt->kind == StmtKind::Compound);
+
+        if (stmt->kind == StmtKind::Label || stmt->kind == StmtKind::Defer) {
+            pass(stmt->kind == StmtKind::Label ? LABELED : ACTS);
+        } else if (repeats) {
+            pass(evaluation(stmt, inlined.changed));
+        } else if (stmt->kind == StmtKind::Compound) {
+            auto item = outermost ? std::ranges::find(stmt->items, inlined.statement) + 1 : stmt->items.begin();
+
+            for (; *item != next; ++item) {  // a deferred statement runs only once the block is left
+                pass((*item)->kind == StmtKind::Defer ? FIXED : evaluation(*item, inlined.changed));
+            }
+        } else if (!head) {  // a declaration has an expression per item of its brace list
+            for_roots(stmt, [&](const Expr *own) { pass(own != root ? evaluation(own, inlined.changed) : FIXED); });
+        }
+    }
+}
+
+/** Collect the uses of the variable in the statements of its function, but for its own declaration. */
+void collect_uses(Inlined &inlined) {
+    std::vector<const Stmt *> path;
+
+    walk(inlined.function->body, path, [&](const Stmt *stmt, const std::vector<const Stmt *> &around) {
+        for_roots(stmt, [&](const Expr *root) {
+            for_parts(root, [&](const Expr *e) {
+                if (e->name.local.decl == inlined.decl && stmt != inlined.statement) {
+                    Use &use = inlined.uses.emplace_back(Use{.name = e, .holder = stmt});
+                    find_use(root, use, inlined.changed);
+                    follow_use(use, root, around, inlined);
+                }
+            });
+        });
+    });
+
+    std::ranges::sort(inlined.uses, {}, [](const Use &use) { return use.name->loc.offset; });
+}
+
+/** `e` without the parentheses, casts and signs around it, and what a comma drops. */
+const Expr *bare(const Expr *e) {
+    while (e->kind == ExprKind::Paren || e->kind == ExprKind::Cast || e->kind == ExprKind::Comma ||
+           (e->kind == ExprKind::Unary && (e->op == "-" || e->op == "+"))) {
+        e = e->kind == ExprKind::Comma ? e->rhs : e->lhs;
+    }
+
+    return e;
+}
+
+/** Whether a product may round otherwise at `use`: C may fuse it with a sum, and a matrix's depends on its place. */
+bool may_round(const Decl &decl, const Use &use) {
+    const Expr *product = bare(decl.init->expr);
+    auto outer = std::ranges::find_if(use.around, [](const Expr *e) { return bare(e) == e; });
+    std::string_view op = outer != use.around.end() ? std::string_view((*outer)->op) : "";
+    bool adds = op == "+" || op == "-" || op == "+=" || op == "-=";
+    auto matrix = [](const Expr *e) { return !is_unknown(e->sem) && e->sem->kind == SemKind::Matrix; };
+    auto rounds = [](const SemType *type) {
+        return is_unknown(type) || !is_integer(type->kind == SemKind::Vector ? type->base : type);
+    };
+
+    return product->kind == ExprKind::Binary && product->op == "*" && rounds(product->sem) && rounds(decl.sem) &&
+           (adds || matrix(product->lhs) || matrix(product->rhs));
+}
+
+/** Whether `e`, or a literal or array that gives its value, is converted to a Str or a slice where it stands. */
+bool converted_here(const Expr *e) {
+    bool chooses = e->kind == ExprKind::Paren || e->kind == ExprKind::Conditional || e->kind == ExprKind::Coalesce;
+
+    return e->str_literal != nullptr || e->converted_from != nullptr ||
+           (chooses && (converted_here(e->lhs) || (e->rhs != nullptr && converted_here(e->rhs))));
+}
+
+/** The message of the first pair whose condition holds; empty when none does. */
+std::string first_refusal(std::initializer_list<std::pair<bool, std::string>> refusals) {
+    auto holds = std::ranges::find_if(refusals, [](const auto &refusal) { return refusal.first; });
+
+    return holds != refusals.end() ? holds->second : "";
+}
+
+/** Why the variable's declaration cannot go, whatever its uses are; empty when it can. */
+std::string declaration_refusal(const Inlined &inlined) {
+    const Decl *decl = inlined.decl;
+    const DeclGroup *group = decl->group;
+    std::string name = "'" + decl->name.name + "' ";
+    auto change = inlined.changed.find(decl);
+    std::string how = change != inlined.changed.end() ? change->second : "";
+
+    return first_refusal({
+        {inlined.statement->decl != group, name + "is declared by a call that returns several values."},
+        {inlined.block->kind != StmtKind::Compound, name + "is declared in the head of a statement or after a label."},
+        {!decl->has_init, name + "has no initializer."},
+        {decl->init != nullptr && decl->init->expr == nullptr, name + "is initialized with a brace list."},
+        {(group->storage & LASTING_STORAGE) != 0, name + "is static, extern or thread_local."},
+        {!inlined.statement->attrs.empty() || !group->attrs.empty() || !decl->attrs.empty() ||
+             group->align_type != nullptr || group->align_expr != nullptr,
+         name + "has an attribute or alignment."},
+        {group->defined_tag() != nullptr, "The declaration of " + name + "defines its type."},
+        {decl->sem != nullptr && (decl->sem->quals & (QUAL_VOLATILE | QUAL_ATOMIC)) != 0,
+         name + "is volatile or atomic."},
+        {!how.empty(), name + how + "."},
+    });
+}
+
+/** Why the names the declaration holds, or the variable's own, would change their meaning or cannot all be seen. */
+std::string name_refusal(const Module &module, const Inlined &inlined) {
+    uint32_t start = inlined.statement->loc.offset;
+    uint32_t from = inlined.decl->end_loc.offset;
+    uint32_t last = inlined.uses.back().name->loc.offset;
+    uint32_t end = inlined.block->end_loc.offset;
+    std::string_view own = inlined.decl->name.name;
+    std::regex own_word("\\b" + inlined.decl->name.name + "\\b");
+    std::set<std::string> words;  // the names of the declaration, and those its macros reach
+    std::string_view before;
+    auto use = inlined.uses.begin();
+    auto inside = [](uint32_t low, const Loc &loc, uint32_t high) { return low <= loc.offset && loc.offset < high; };
+
+    for (const Expr &e : module.ast.all<Expr>()) {
+        const CName *c = e.name.c_decl;
+
+        if (c != nullptr && c->kind == CKind::Macro && inside(inlined.function->body->loc.offset, e.loc, end) &&
+            names_through(module, e.name.segments.back().name).contains(inlined.decl->name.name)) {
+            return "The macro '" + e.name.segments.back().name + "' names '" + std::string(own) + "'.";
+        }
+    }
+
+    for (const auto *tokens : {&module.tokens, &module.skipped_tokens}) {
+        for (const Token &token : *tokens) {
+            if (token.kind == TokenKind::Directive && inside(start, token.loc, end) &&
+                (inlined.needs > FIXED || token.loc.offset < from ||
+                 std::regex_search(std::string(token.text), own_word))) {
+                return "Cove does not read the preprocessor line on line " + std::to_string(token.loc.line) +
+                       ", which may name '" + std::string(own) + "' or change what runs, here or in another build.";
+            }
+        }
+    }
+
+    for (const Token &token : module.tokens) {
+        bool name = token.kind == TokenKind::Identifier && before != "." && before != "->" && before != "?." &&
+                    before != "::";
+        before = token.text;
+
+        if (name && inside(start, token.loc, from)) {
+            words.emplace(token.text);
+        }
+
+        if (name && token.text == own && inside(from, token.loc, end) &&
+            (use == inlined.uses.end() || (use++)->name->loc.offset != token.loc.offset)) {
+            return "'" + std::string(own) + "' on line " + std::to_string(token.loc.line) +
+                   " is no use that can be replaced.";
+        }
+    }
+
+    close_names(module, words);
+
+    for (const Token &token : module.skipped_tokens) {
+        if (inside(start, token.loc, end) && words.contains(std::string(token.text))) {
+            return "Line " + std::to_string(token.loc.line) + ", which this build skips, names '" +
+                   std::string(token.text) + "'.";
+        }
+    }
+
+    if (words.contains("__LINE__") || words.contains("__COUNTER__")) {
+        return "The initializer names '__LINE__' or '__COUNTER__', which differ by place.";
+    }
+
+    for (const TagDecl &tag : module.ast.all<TagDecl>()) {  // whose name and constants may hide one
+        if (tag.has_body && inside(from, tag.loc, last)) {
+            return "A type is defined between the declaration and a use.";
+        }
+    }
+
+    for (const Decl &decl : module.ast.all<Decl>()) {
+        if (inside(from, decl.name.loc, last) && words.contains(decl.name.name)) {
+            return "'" + decl.name.name + "' is declared again between the declaration and a use.";
+        }
+    }
+
+    return {};
+}
+
+/** Why the initializer cannot have the variable's type at a use; empty when it can, with the cast it needs. */
+std::string type_refusal(const Module &module, Inlined &inlined) {
+    const Decl *decl = inlined.decl;
+    const Expr *init = decl->init->expr;
+    bool bits = false;  // C computes with a bit-field in the type its width promotes to, which Cove does not record
+    for_parts(init, [&bits](const Expr *e) { bits |= e->field != nullptr && e->field->bit_field; });
+    SemType value = *init->sem;
+    value.quals = decl->sem->quals;  // the variable's own, which its value has not
+    bool generic = is_float_param(decl->sem);
+    bool number = !is_unknown(decl->sem) && (is_arithmetic(decl->sem) || decl->sem->kind == SemKind::Pointer || generic);
+    // A literal is a `T` only where one is wanted (Checker::adopt_literal), an `int` or a `double` elsewhere.
+    const Expr *plain = init->kind != ExprKind::Cast ? bare(init) : init;
+    bool adopted = generic && (plain->kind == ExprKind::IntLiteral || plain->kind == ExprKind::FloatLiteral ||
+                               plain->kind == ExprKind::Conditional || plain->kind == ExprKind::Coalesce);
+
+    if (converted_here(init)) {
+        return "The initializer becomes a Str or a slice only where it is written.";
+    }
+
+    // C may compute a type Cove does not know, as `_Float16`, with more precision until it is stored.
+    if (!is_unknown(decl->sem) && same_c_type(decl->sem, &value) == Compatibility::Yes && !(bits && number) &&
+        !adopted) {
+        return {};
+    }
+
+    if (!number || innermost(decl->type)->kind == TypeKind::Inferred) {
+        return "Cove cannot tell that the initializer has the type of '" + decl->name.name +
+               "', and only a number or a pointer can be cast.";
+    }
+
+    Local local{{.decl = const_cast<Decl *>(decl)}, decl->name.name, decl->group->loc.offset, decl->name.loc.offset,
+                {}, {}, {}, {}};
+    std::string type = parameter_text(*module.file, local, true);
+    type.erase(type.find('\t'), 1);
+    inlined.cast = "(" + type.substr(0, type.find_last_not_of(' ') + 1) + ")";
+
+    return {};
+}
+
+/** Why the initializer cannot be evaluated at `use` instead of at the declaration; empty when it can. */
+std::string use_refusal(const Inlined &inlined, const Use &use) {
+    const Expr *init = inlined.decl->init->expr;
+    std::string line = " on line " + std::to_string(use.name->loc.line);
+    std::string acting = "The initializer calls a function or has another effect, and ";
+    bool acts = inlined.needs == ACTS;
+    bool literal = false;
+    bool constant = std::ranges::any_of(use.around, [](const Expr *e) {
+        return e->kind == ExprKind::Call && e->lhs->kind == ExprKind::Name &&
+               e->lhs->name.segments.back().name == "__builtin_constant_p";
+    });
+    for_addresses(init, false, false,
+                  [&literal](const Expr *object, bool) { literal |= object->kind == ExprKind::CompoundLiteral; });
+
+    return first_refusal({
+        {use.macro, "The use" + line + " is in an argument of a C macro, which may use its text or evaluate it "
+                                       "any number of times."},
+        {constant, "'__builtin_constant_p' may answer otherwise for the initializer" + line + "."},
+        {literal, "The initializer creates an object, whose lifetime would change."},
+        {acts && inlined.uses.size() > 1, acting + "'" + inlined.decl->name.name + "' is used " +
+                                              std::to_string(inlined.uses.size()) + " times."},
+        {acts && !use.once, acting + "the use" + line + " may run more than once or not at all."},
+        {acts && use.inlined, "The use" + line + " is in a statement marked '[[inline]]'."},
+        {use.between == LABELED, "A goto to the label before the use" + line + " may skip the declaration."},
+        {acts && use.between > FIXED, acting + "what is evaluated before the use" + line + " may depend on it."},
+        {inlined.needs + use.between > ACTS, "What the initializer reads may change before the use" + line + "."},
+        {may_round(*inlined.decl, use), "The C compiler may round the product otherwise where it is used" + line + "."},
+    });
+}
+
+/** Why the variable cannot be inlined; empty when it can, with its uses and the cast in `inlined`. */
+std::string inline_refusal(const Module &module, Inlined &inlined) {
+    const Decl *decl = inlined.decl;
+    std::vector<const Stmt *> path;
+
+    walk(inlined.function != nullptr ? inlined.function->body : nullptr, path, [&](const Stmt *stmt, auto &around) {
+        if (decl != nullptr && declaring({stmt}, decl->group) != nullptr) {
+            inlined.statement = stmt;
+            inlined.block = around.back();
+        }
+    });
+
+    if (inlined.statement == nullptr || (decl->group->storage & STORAGE_TYPEDEF) != 0 || decl->is_function()) {
+        return "Put the cursor on the name of a local variable.";
+    }
+
+    inlined.changed = changed_in(module, inlined);
+
+    if (std::string refusal = declaration_refusal(inlined); !refusal.empty()) {
+        return refusal;
+    }
+
+    inlined.needs = evaluation(decl->init->expr, inlined.changed);
+    collect_uses(inlined);
+    auto named = std::ranges::count(module.ast.all<Expr>(), decl, [](const Expr &e) { return e.name.local.decl; });
+
+    if (named == 0 || std::ssize(inlined.uses) != named) {  // typeof(x), an array's length, or its own initializer
+        return named == 0 ? "Nothing uses '" + decl->name.name + "'."
+                          : "'" + decl->name.name + "' is used in a type, a static_assert or its own initializer.";
+    }
+
+    std::string refusal = name_refusal(module, inlined);
+    refusal = refusal.empty() ? type_refusal(module, inlined) : refusal;
+
+    for (const Use &use : inlined.uses) {
+        refusal = refusal.empty() ? use_refusal(inlined, use) : refusal;
+    }
+
+    return refusal;
+}
+
+/** Whether `use` only tests its value against zero. */
+bool only_tested(const Use &use) {
+    auto outer = std::ranges::find_if(use.around, [](const Expr *e) { return e->kind != ExprKind::Paren; });
+    const Expr *tested = outer == use.around.begin() ? use.name : *(outer - 1);
+
+    return outer == use.around.end()
+               ? tested == use.holder->expr && use.holder->kind >= StmtKind::If && use.holder->kind <= StmtKind::For
+               : (*outer)->op == "!" || (*outer)->op == "&&" || (*outer)->op == "||" || (*outer)->cond == tested;
+}
+
+/** The text to put before and after the initializer `init` where it replaces `use`, given a cast to `cast` or "". */
+std::pair<std::string, std::string> wrapping(const Use &use, const Expr *init, const std::string &cast) {
+    const Expr *parent = use.around.empty() ? nullptr : use.around.front();
+    const CName *c = init->name.c_decl;
+    bool primary = init->kind == ExprKind::Paren || init->kind == ExprKind::Member || init->kind == ExprKind::Index ||
+                   (init->kind == ExprKind::Name && (c == nullptr || c->kind != CKind::Macro)) ||
+                   (init->kind == ExprKind::Call && !is_macro_call(*init)) ||
+                   (init->kind >= ExprKind::IntLiteral && init->kind <= ExprKind::NullptrLiteral);
+    // Whether the use has a place of its own, which any initializer fits.
+    bool closed = parent == nullptr || parent->kind == ExprKind::Paren || parent->kind == ExprKind::CompoundLiteral ||
+                  parent->kind == ExprKind::Comma || (parent->kind == ExprKind::Assign && parent->rhs == use.name) ||
+                  (parent->kind == ExprKind::Call && parent->lhs != use.name) ||
+                  (parent->kind == ExprKind::Index && parent->op != ":" && parent->lhs != use.name);
+    bool outer = !closed && (cast.empty() ? !primary : parent->kind != ExprKind::Binary);
+    bool inner = !cast.empty() && !primary;
+
+    return {(outer ? "(" : "") + cast + (inner ? "(" : ""), std::string(inner ? ")" : "") + (outer ? ")" : "")};
+}
+
+/** The local variable whose name, at its declaration or a use, holds or ends at `at`; null when there is none. */
+const Decl *variable_at(const Module &module, uint32_t at) {
+    auto holds = [at](const Ident &name) { return name.loc.offset <= at && at <= name.loc.offset + name.name.size(); };
+
+    for (const Expr &e : module.ast.all<Expr>()) {
+        if (e.name.local.decl != nullptr && holds(e.name.segments.back())) {
+            return e.name.local.decl;
+        }
+    }
+
+    for (const Decl &decl : module.ast.all<Decl>()) {
+        if (!decl.name.name.empty() && holds(decl.name)) {
+            return &decl;
+        }
+    }
+
+    return nullptr;
+}
+
+/** Answer an `inline` request: the declaration, the initializer and each use with the text around it there. */
+void write_inline(const Module &module, uint32_t at, std::ostream &out) {
+    Inlined inlined{.function = enclosing_function(module, at, at).first, .decl = variable_at(module, at)};
+    const Decl *decl = inlined.decl;
+
+    if (std::string refusal = inline_refusal(module, inlined); !refusal.empty()) {
+        refuse(out, refusal);
+
+        return;
+    }
+
+    bool boolean = decl->sem->kind == SemKind::Builtin && decl->sem->builtin == BuiltinKind::Bool;
+    out << "inline\t" << inlined.statement->loc.offset << '\t' << decl->end_loc.offset + 1 << '\t'
+        << decl->init->loc.offset << '\t' << decl->init->end << '\n';
+
+    for (const Use &use : inlined.uses) {
+        auto [before, after] = wrapping(use, decl->init->expr, boolean && only_tested(use) ? "" : inlined.cast);
+        out << "use\t" << use.name->loc.offset << '\t' << decl->name.name.size() << '\t' << before << '\t' << after
+            << '\n';
+    }
+}
+
 /** Read `request[from, to)` as an offset; false when it is not a decimal number that fits. */
 bool read_offset(const std::string &request, size_t from, size_t to, uint32_t &offset) {
     auto [stop, error] = std::from_chars(request.data() + from, request.data() + to, offset);
@@ -1114,9 +1709,9 @@ bool write_extract(const Program &program, const std::string &request, std::ostr
     uint32_t end = 0;
     std::string kind = request.substr(0, kind_end);
 
-    if (end_end == std::string::npos || (kind != "variable" && kind != "function") ||
+    if (end_end == std::string::npos || (kind != "variable" && kind != "function" && kind != "inline") ||
         !read_offset(request, kind_end + 1, begin_end, begin) || !read_offset(request, begin_end + 1, end_end, end)) {
-        error_general("'--extract' needs '<variable or function>:<begin>:<end>:<file>'");
+        error_general("'--extract' needs '<variable, function or inline>:<begin>:<end>:<file>'");
 
         return false;
     }
@@ -1133,6 +1728,8 @@ bool write_extract(const Program &program, const std::string &request, std::ostr
         refuse(out, "Select code inside a function body that parses.");
     } else if (kind == "variable") {
         write_variable(**loaded, begin, end, out);
+    } else if (kind == "inline") {
+        write_inline(**loaded, begin, out);
     } else {
         write_function(**loaded, program.module_dirs.front(), begin, end, out);
     }

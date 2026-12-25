@@ -2832,6 +2832,7 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
             place.doc = documented(field, last);
             out.push_back(Field{std::move(name), convert(type), false, Loc{}, std::move(place),
                                 type_place_of(clang_getCursorType(field))});
+            out.back().bit_field = clang_Cursor_isBitField(field) != 0;
         }
     }
 }
@@ -3770,7 +3771,7 @@ void HeaderReader::read_tag_fields(Words &in, std::vector<Field> &out,
         std::string anonymous;
         std::string doc;
         in.read(type, field.c_place.line, field.c_place.col, field.c_type_place.line, field.c_type_place.col, anonymous,
-                field.name, doc);
+                field.bit_field, field.name, doc);
         field.c_place.doc = read_range_word(doc);
         field.anonymous = tag_at(anonymous);  // 0, none, is null
         in.skip();  // the space before the file, which may contain spaces
@@ -4013,6 +4014,7 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
             const CPlace &to = field.c_type_place;
             body << write_type(field.type, head, type_ids, tag_index) << ' ' << field.c_place.line << ' '
                  << field.c_place.col << ' ' << to.line << ' ' << to.col << ' ' << tag_ids.at(field.anonymous) << ' '
+                 << field.bit_field << ' '
                  << field.name << ' ' << range_word(field.c_place.doc) << ' ' << place_word(field.c_place.file)
                  << '\n'
                  << place_word(to.file) << '\n';
@@ -5016,33 +5018,37 @@ bool pastes_arguments(const CName &macro) {
     return std::ranges::any_of(macro.pastes, [&](const auto &paste) { return parameter(paste.first) || parameter(paste.second); });
 }
 
-void close_written_names(Program &program) {
-    for (const auto &module : program.modules) {
-        const Context *context = module->c_context;
-        std::vector<std::string> pending(module->written_names.begin(), module->written_names.end());
+void close_names(const Module &module, std::set<std::string> &names) {
+    const Context *context = module.c_context;
+    std::vector<std::string> pending(names.begin(), names.end());
 
-        while (!pending.empty()) {
-            std::string name = std::move(pending.back());
-            pending.pop_back();
+    while (!pending.empty()) {
+        std::string name = std::move(pending.back());
+        pending.pop_back();
 
-            // Every definition of the name the module's C file has, the hidden ones' included.
-            for (size_t index = 0; index < context->entries(); ++index) {
-                auto macro = context->entry(index).macros.find(name);
+        // Every definition of the name the module's C file has, the hidden ones' included.
+        for (size_t index = 0; index < context->entries(); ++index) {
+            auto macro = context->entry(index).macros.find(name);
 
-                const CName *found = macro != context->entry(index).macros.end() ? &macro->second : nullptr;
-                std::vector<std::string> reached = found != nullptr ? found->uses : std::vector<std::string>{};
+            const CName *found = macro != context->entry(index).macros.end() ? &macro->second : nullptr;
+            std::vector<std::string> reached = found != nullptr ? found->uses : std::vector<std::string>{};
 
-                if (found != nullptr && !pastes_arguments(*found)) {
-                    std::ranges::copy(pasted_names(*found, {}), std::back_inserter(reached));
-                }
+            if (found != nullptr && !pastes_arguments(*found)) {
+                std::ranges::copy(pasted_names(*found, {}), std::back_inserter(reached));
+            }
 
-                for (const std::string &use : reached) {
-                    if (module->written_names.insert(use).second) {
-                        pending.push_back(use);
-                    }
+            for (const std::string &use : reached) {
+                if (names.insert(use).second) {
+                    pending.push_back(use);
                 }
             }
         }
+    }
+}
+
+void close_written_names(Program &program) {
+    for (const auto &module : program.modules) {
+        close_names(*module, module->written_names);
     }
 }
 
