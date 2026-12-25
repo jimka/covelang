@@ -11,6 +11,10 @@ T first<T>(const T *p) { return *p; }
 void peek<T>(T *p) { const void *q = p; (void)q; }
 void never_used<T>(T x) { Box<const long> c = { 1 }; fill<const long>(&c, 2); (void)x; }
 struct C { const int k; }
+(T, int) twin<T>(T v) { return v, 1; }
+void split<T>(T v) { T x = v; int n = 0; x, n = twin<T>(v); (void)x; (void)n; }
+void split_member<T>(T v) { Box<T> b = { v }; int n = 0; b.v, n = twin<T>(v); (void)n; }
+void split_discard<T>(T v) { int n = 0; _, n = twin<T>(v); (void)n; }
 
 int main(void) {
     const geo::Point p = { 1, 2 };
@@ -29,6 +33,9 @@ int main(void) {
     (void)(f + g);
     show_twice<geo::Pair<const int>>(f);
     drop<const int>(&n);
+    split<const int>(n);
+    split_member<const int>(n);
+    split_discard<const int>(n);
     return 0;
 }
 
