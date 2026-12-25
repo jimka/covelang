@@ -1402,7 +1402,9 @@ inline (T, bool) compare_exchange_weak<T>(atomic T *object, T expected, T desire
  * Adds to an atomic object and returns the value it held, in one step.
  *
  * Type parameters:
- * - `T`: the value in the `atomic` object: a lock-free integer or floating type, such as `int` or `float`.
+ * - `T`: the value in the `atomic` object: `float`, `double` or a lock-free integer type other than `bool`, which C
+ *   leaves out. Another type that satisfies `ops::Add`, such as `long double` or a struct with its own `add`, is an
+ *   error of the C compiler.
  *
  * Parameters:
  * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
@@ -1436,7 +1438,9 @@ inline T fetch_add<T: ops::Add>(atomic T *object, T operand, Order order) {
  * Subtracts from an atomic object and returns the value it held, in one step.
  *
  * Type parameters:
- * - `T`: the value in the `atomic` object: a lock-free integer or floating type, such as `int` or `float`.
+ * - `T`: the value in the `atomic` object: `float`, `double` or a lock-free integer type other than `bool`, which C
+ *   leaves out. Another type that satisfies `ops::Sub`, such as `long double` or a struct with its own `sub`, is an
+ *   error of the C compiler.
  *
  * Parameters:
  * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
