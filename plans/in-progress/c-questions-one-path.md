@@ -507,3 +507,13 @@ No language rule changes. No page under `docs/std/` or `docs/api/` changes.
 [^unloaded]: For a passing run, every marked file has its marks on skipped lines, so it has a conditional, and today's question already parses the headers of that file and of all it imports, and reports their errors. New is only `drop_unlisted`'s error for a listed name that no header brings, which that file's own build reports too. A run with a mark on a kept line fails today as well; it may now show a header's error first.
 
 [^times]: On 2026-12-25, release build, one check at a time, machine nearly idle. Warm: 1.39, 1.52 and 1.45 s. Cold: 15.2, 15.6, 17.4 and 14.9 s. With `cove-c-kept.cache` deleted, which is what a changed `#if` line costs today: 2.15 and 2.22 s, as all 19 modules with conditionals are asked again.
+
+---
+
+## Implementation Notes
+
+- **The placed form uses empty lines, not `#line`** (pending review). The plan puts `#line <n>` before each directive. clang ignores a `#line` inside a group it skips, so an `#elif` or `#else` after skipped lines had a wrong line: with `#if 0` on line 2 and `#elif FOO(1)` on line 7, the compiler of step 0 reports the error at line 5, and it decides `#elif __LINE__ == 6` on line 6 as false. The plan's form would have kept both faults. The placed form now puts each directive on its own line of the file by empty lines. So it needs a line for the marker: a decided directive on the line directly after another has none for the first one's marker. No line stands between the two, so only the index's `skip` run can tell, and only in a file that reads `__LINE__` in its directives (a known gap in `.agents/ssot/preprocessor.md`). This adds an intended change of output: such an error now has its place, and such an `__LINE__` its value.
+- **Markers are numbered from 0 by the directive they follow**, and there is no marker before the first directive, which nothing would read. `#pragma` and `#warning` lines are left out of the question, as they decide nothing; the lines after one are kept as those before it.
+- **`conditional_errors`** also holds the two cases above.
+- **Every error in a file's directives is reported**, also past the 19 at which the old parse stopped.
+- **Times** of `cove check --tests` on a copy of `tests/std`, the two compilers run alternately on a machine with other builds, user and system CPU time, fastest and median. Warm (12 runs): 1.33 and 1.38 s before, 1.33 and 1.37 s after. Cold (5 runs): 15.31 and 16.03 s before, 15.38 and 15.86 s after. After a changed `#if` line (6 runs): 1.93 and 2.07 s before, 1.39 and 1.49 s after.
