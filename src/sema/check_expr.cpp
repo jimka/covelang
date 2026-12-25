@@ -433,7 +433,7 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
                          from->base->kind == SemKind::Param && to->base->kind != SemKind::Param;
 
     if (param_pointer && (from->base->quals & ~to->base->quals) == 0) {
-        note_copy_need(*from->base->param, to, false, loc);
+        note_copy_need(*from->base->param, to, loc);
     }
 
     if (rule == ShapeRule::Vector) {

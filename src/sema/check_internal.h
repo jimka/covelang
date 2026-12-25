@@ -355,17 +355,19 @@ struct InlineCall {
 };
 
 /**
- * What a generic body needs of the argument of `param` (spec 8.4): with no `target` and not `to_self`, a modifiable
- * type, since the body assigns to a value holding it; else no qualifier the pointee of `target`, the pointer type a
- * `T *` converts to, lacks, or with `to_self` no qualifier, as for a bound's `Self *`. With `value`, and no `param`,
- * that converting `value` to `target` as if by assignment keeps spec 7.11's and 7.17's rules, with `members` for an
- * argument at a header's transparent union `target` by one of its members' types (Checker::judge_conversion). With
- * `assertion`, and no `param`, that this `static_assert` holds in the copy, as far as Cove can value its condition.
+ * What a generic body needs of the argument of `param` (spec 8.4): with no `target`, a modifiable type, since the body
+ * assigns to a value holding it; else no qualifier the pointee of `target`, the pointer type a `T *` converts to,
+ * lacks; with `trait`, whose `method` takes it as `target`, a `Self *` or `const Self *`, only where the copy calls an
+ * impl's function (bound_callee). With `value`, and no `param`, that converting `value` to `target` as if by
+ * assignment keeps spec 7.11's and 7.17's rules, with `members` for an argument at a header's transparent union
+ * `target` by one of its members' types (Checker::judge_conversion). With `assertion`, and no `param`, that this
+ * `static_assert` holds in the copy, as far as Cove can value its condition.
  */
 struct CopyNeed {
     const TypeParam *param = nullptr;
     const SemType *target = nullptr;
-    bool to_self = false;
+    const Symbol *trait = nullptr;
+    const Decl *method = nullptr;
     Loc loc;
     const SemType *value = nullptr;
     bool members = false;
@@ -873,7 +875,7 @@ private:
 
     // check_copies.cpp: what generic bodies need of their type arguments (spec 8.4)
     void note_assigned(const SemType *target, const Loc &loc);
-    void note_copy_need(const TypeParam &param, const SemType *target, bool to_self, const Loc &loc);
+    void note_copy_need(const TypeParam &param, const SemType *target, const Loc &loc);
     void note_copy_use(CopyUse use);
     void note_self_pointers(const Expr *call, const Decl &declared, const SemType *bound_type, const Symbol &trait);
     void check_copies_of(const CopyUse &root);
