@@ -252,7 +252,7 @@ A module may have a version for one architecture in a target file beside its fil
 
 ## 2.8 Documenting C names
 
-A module documents the C names that its own `import c` headers bring with a doc statement: a doc comment, then `[[doc(…)]];` at file scope, naming them. Hover, completion, `cove query show` and the API reference then show that comment for the names, in place of the header's comment.
+A module documents the C names that its own `import c` headers bring with a doc statement: a doc comment, then `[[doc(…)]];` at file scope, naming them. Hover, completion, `cove query show` and the API reference then show that comment for the names, in place of the header's comment. An editor shows a documented function's declaration with the comment's parameter names, matched by position, when the comment has an item for each parameter.
 
 ```cove
 import c "math.h";

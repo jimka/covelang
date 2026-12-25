@@ -264,14 +264,24 @@ typeparam|source/main.cove|9|6|source/main.cove|9|9|source/main.cove|9|6
 
 A doc statement, `[[doc(…)]];` under a doc comment ([spec 2.8](../spec/2-modules.md#28-documenting-c-names)), has a `span` line from its first `[` to after its `;` and a `doc` line of its comment, both at its first entry's place, which no record targets. Each of its entries has a `cdocentry` line, seven fields: `cdocentry`, the place of the entry's first token, its length to the end of its last name, then its parameters and its results. For a C function the parameters are the count of its named ones, followed by `...` for a variadic one, as `1...` for `printf`, and the results `0` for a `void` result, else `1`; for a function-like macro the parameters are counted so and the results are `-`, as a call's type depends on its arguments; anything else has `-` and `-`; an entry of an `optional` statement that the build does not declare has `?` and `?`. An entry the build declares has a `use` record at its name, at the member's for a member, to the C declaration.
 
-A `cdoc` line, ten fields, gives the comment of a doc statement at a C declaration it documents: `cdoc`, the declaration's place, the key it documents there, then the comment's file, its first line and column, and its last line and the column after its last byte. The key is the name in its name space of C (C23 6.2.3): a member's after its struct's or union's name and a `.`, as `struct tm.tm_year` or `div_t.quot`, a tag's after its keyword, as `struct tm`, and any other name as it is. Each parse of a C file of the program that declares the name gets one, so a typedef that two headers declare has two. A reader looks the comment up by the place and the key of what a use names, its spelling with, for a member, its record's container, and for a tag, `struct`, `union` or `enum`, since one place can declare several names, as glibc's `math.h` declares `sin` and `sinf32`, and one macro call can declare a member, a tag and a function of one name. For `[[doc(twice)]];` on line 4 of `main.cove`, under a `/** Doubles. */` on line 3:
+A `cdoc` line, eleven fields, gives the comment of a doc statement at a C declaration it documents: `cdoc`, the declaration's place, the key it documents there, then the comment's file, its first line and column, its last line and the column after its last byte, and last a function's prototype. The key is the name in its name space of C (C23 6.2.3): a member's after its struct's or union's name and a `.`, as `struct tm.tm_year` or `div_t.quot`, a tag's after its keyword, as `struct tm`, and any other name as it is. Each parse of a C file of the program that declares the name gets one, so a typedef that two headers declare has two. A reader looks the comment up by the place and the key of what a use names, its spelling with, for a member, its record's container, and for a tag, `struct`, `union` or `enum`, since one place can declare several names, as glibc's `math.h` declares `sin` and `sinf32`, and one macro call can declare a member, a tag and a function of one name. For `[[doc(twice)]];` on line 4 of `main.cove`, under a `/** Doubles. */` on line 3:
 
 ```text
 span|source/main.cove|4|7|4|4|4|1|16
 doc|source/main.cove|4|7|3|1|3|16
 cdocentry|source/main.cove|4|7|5|1|1
-cdoc|source/calc.h|1|5|twice|source/main.cove|3|1|3|16
+cdoc|source/calc.h|1|5|twice|source/main.cove|3|1|3|16|int twice({int @})
 ```
+
+The prototype is the declaration that the types clang reads give, so it keeps typedef names, `const` and `restrict`, and no attribute macro of the header. Each parameter stands in braces, with an `@` where its name goes; a reader puts the names of the comment's items there, by position:
+
+| Function | Prototype |
+|---|---|
+| `memcpy` | `void *memcpy({void *restrict @}, {const void *restrict @}, {size_t @})` |
+| `printf` | `int printf({const char *restrict @}, {...})` |
+| `getchar` | `int getchar(void)` |
+
+It is empty for a macro, a typedef, a tag, a member or a variable. It is empty too for a function where a type may name a parameter, which another name would make wrong: where an array's size holds a parameter's name, as in `void f(int n, int a[n]);`, or a type is written with `typeof`; and for a function with a type written with `_Atomic`.
 
 A `cdecl` line, four fields, marks the place of a C declaration that a line targets, a header's: `cdecl` and its place. A reader tells a C declaration from a Cove one by these lines, not by its file's name. A `module` line, three fields, gives each module's name: `module`, its file and its name, as in `module|source/geo.cove|geo` and `module|/usr/local/lib/cove/std/io.cove|std::io`.
 
