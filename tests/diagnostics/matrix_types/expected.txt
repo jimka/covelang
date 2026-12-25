@@ -44,6 +44,7 @@ main.cove:97:17: error: cannot convert 'float<4,4> * * *' to 'void * *': a matri
 main.cove:98:18: error: cannot convert 'float<4,4> * * *' to 'float * *': a matrix converts only to and from its own type (spec 7.17)
 main.cove:99:25: error: cannot convert 'float *' to 'float<4,4> * *': a matrix converts only to and from its own type (spec 7.17)
 main.cove:103:23: error: the branches of this '?:' point to the incompatible types 'float<3,4>' and 'float<4,3>' (C23 6.5.16)
+main.cove:104:24: error: cannot convert 'const float<3,4> *' to 'float<3,4> *': the conversion discards a qualifier of the type pointed to, which only a cast may do (spec 7.1)
 main.cove:118:15: error: cannot convert 'float<4,4>[2] *' to 'int *': a matrix converts only to and from its own type (spec 7.17)
 main.cove:119:17: error: cannot convert 'float<4,4>[2] *' to 'int * *': a matrix converts only to and from its own type (spec 7.17)
 main.cove:120:30: error: cannot convert 'float<4,4>[2] *' to 'float<3,3>[2] *': a matrix converts only to and from its own type (spec 7.17)

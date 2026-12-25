@@ -164,7 +164,13 @@ const SemType *Checker::check_expr(Expr *expr) {
         outer = postpone_diagnostics({.into = &diagnostics, .from = expr->loc, .to = expr->member.loc});
     }
 
-    expr->sem = compute_type(expr);
+    const SemType *type = compute_type(expr);
+    using enum ExprKind;
+    // An operator's result is a value: it has no qualifiers, and an array is a pointer (C23 6.3.2.1).
+    bool result = (expr->kind == Unary && expr->op != "*") || expr->kind == PostIncDec || expr->kind == Binary ||
+                  expr->kind == Assign || expr->kind == Conditional || expr->kind == Comma || expr->kind == Cast ||
+                  expr->kind == Coalesce || expr->kind == Chain;
+    expr->sem = result ? _types.without_quals(_types.decayed(type)) : type;
 
     if (postponed) {
         postpone_diagnostics(outer);
@@ -423,7 +429,7 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
     const SemType *from = _types.decayed(value);
 
     // A `T *` converted to a pointer to another type needs the qualifiers of T's argument there (spec 8.4); one the
-    // body itself drops, as from a `const T *` to a `void *`, the C compiler reports in every copy.
+    // body itself drops, as from a `const T *` to a `void *`, is check_conversion's error.
     bool param_pointer = to->kind == SemKind::Pointer && from->kind == SemKind::Pointer &&
                          from->base->kind == SemKind::Param && to->base->kind != SemKind::Param;
 
@@ -461,7 +467,8 @@ bool other_instance_pointers(const SemType *to, const SemType *from) {
 /**
  * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec 8.4's and
  * 7.11's rules, spec 7.17's matrix rule (shape_rule), leaving a conversion a type parameter decides to each copy (spec
- * 8.4), a pointer to an instance of a generic struct only to one to that instance (spec 7.1), then C23 6.5.17.2's,
+ * 8.4), a pointer to an instance of a generic struct only to one to that instance (spec 7.1), and any pointer only to
+ * one whose pointee has the qualifiers of its own, `atomic` aside (spec 7.1), then C23 6.5.17.2's,
  * where a structure or union converts only to and from a compatible one, with a note naming `to_str()` for a C string
  * and `as_str()` for a string type meeting `Str`, and for an argument (`argument`) at a header's transparent union,
  * also a value that converts to one of its members' types (spec 7.1); a type Cove cannot tell gives the value's
@@ -500,6 +507,17 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     if (other_instance_pointers(to, from)) {
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': a pointer to " +
                        "an instance of a generic struct converts only to a pointer to that instance (spec 7.1)");
+    } else if (is_pointer(to) && is_pointer(from) && to->base->kind != SemKind::Function &&
+               _types.with_quals(to->base, from->base->quals & ~QUAL_ATOMIC) != to->base) {
+        // `const int *` to `int *`, which the C compiler only warns about. A function takes no qualifier, and
+        // with_quals leaves a type Cove cannot tell as it is, so neither loses one. A cast is no advice where the types
+        // differ otherwise too, as it would hide that.
+        bool only_quals = is_void(to->base) || is_void(from->base) ||
+                          compatible(_types.without_quals(to->base), _types.without_quals(from->base)) ==
+                              Compatibility::Yes;
+        error(loc, "cannot convert '" + describe_type(from) + "' to '" + describe_type(target) +
+                       "': the conversion discards a qualifier of the type pointed to" +
+                       (only_quals ? ", which only a cast may do" : "") + " (spec 7.1)");
     }
 
     if (compatibility == Compatibility::Unknown) {
@@ -905,7 +923,7 @@ const SemType *Checker::assign_type(Expr *expr) {
         swizzle_write(expr);
     }
 
-    return failed ? _types.unknown() : _types.without_quals(target);
+    return failed ? _types.unknown() : target;
 }
 
 /**
@@ -1243,7 +1261,7 @@ const SemType *Checker::unary_type(Expr *expr) {
     }
 
     if (op == "&") {
-        return _types.pointer_to(operand);
+        return _types.pointer_to(expr->lhs->kind == ExprKind::Chain ? expr->lhs->lhs->sem : operand);  // spec 4.4
     }
 
     if (reject_matrix_unary(operand, op, expr->loc)) {
@@ -1889,7 +1907,7 @@ const SemType *Checker::coalesce_type(Expr *expr) {
                          "has type '" + describe_type(left) + "' (spec 4.4)");
     }
 
-    expr->tests_value = !chain || is_pointer(left);
+    expr->tests_value = !chain || is_pointer(expr->lhs->lhs->sem);  // an array is never null
 
     if (expr->tests_value) {
         note_temporary(expr);

@@ -1,0 +1,119 @@
+// Pointer conversions that keep every qualifier of the pointee compile without a warning. Those this suite's warning
+// flags refuse, a cast that drops one and a literal in a `char *`, are in tests/diagnostics/lost_qualifiers.
+import c "stddef.h";
+import c "stdio.h";
+import c "stdarg.h";
+import c "stdlib.h";
+import c "string.h";
+import c "unistd.h";
+
+struct P {
+    int x;
+    int a[3];
+    int *q;
+}
+
+typedef const int Fixed;
+typedef const int Row[3];
+typedef int *Pointer;
+
+int look(const P *w) { return w.x; }
+
+int lookv(const void *w) { return *(const int *)w; }
+
+int rows(const int (*g)[3]) { return g[1][2]; }
+
+int typed(Fixed *f, const Row r) { return *f + r[0]; }
+
+T *own<T>(T *a) {
+    T *v = a;
+
+    return v;
+}
+
+int compare(const void *a, const void *b) {
+    const int *x = a;
+    const int *y = b;
+
+    return *x - *y;
+}
+
+/** The int that the first of `count` arguments, a pointer to const, points to. */
+int first(int count, ...) {
+    va_list args;
+    va_start(args, count);
+    const int *p = va_arg(args, const int *);
+    va_end(args);
+
+    return count > 0 ? *p : 0;
+}
+
+/** An operator's result is a value without qualifiers, so `typeof` one declares an object that can change. */
+int results(const P c, const P *cp, int *const pc, volatile int v, int n) {
+    typeof(pc + 1) sum = pc;
+    typeof(v++) after = 1;
+    typeof(--v) before = 2;
+    typeof((const int)n) cast = 3;
+    typeof(n ? pc : nullptr) branch = pc;
+    typeof(((void)0, n)) comma = 4;
+    typeof(((void)0, *pc)) last = 5;
+    typeof(cp?.q) chain = pc;
+    typeof(pc ?? nullptr) either = pc;
+    typeof(((void)0, c.a)) array = c.a;
+    const int **arrays = &array;
+    int **pointers[] = { &sum, &branch, &chain, &either };
+    int *ints[] = { &after, &before, &cast, &comma, &last, ((void)0, c).q };
+
+    return **pointers[2] + *ints[2] + *ints[4] + **arrays;
+}
+
+int main() {
+    int one = 1;
+    P m = { .x = 2, .a = { 3, 4, 5 }, .q = &one };
+    const P c = { .x = 6, .a = { 7, 8, 9 }, .q = &one };
+    int n = m.x;
+
+    // Qualifiers are only added, or stay.
+    int x[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
+    void *v = &m;
+    int *b = v;
+    const void *cv = &c;
+    const int *d = cv;
+    printf("%d %d %d %d %d %d %d\n", look(&m), lookv(&m), lookv(&c), rows(x), typed(&c.x, c.a), *b, *d);
+
+    // Null pointers have nothing to lose.
+    int *none = nullptr;
+    int *zero = 0;
+    int *null = NULL;
+    int *some = n > 0 ? &m.x : nullptr;
+    printf("%d %d\n", none == zero && null == none, *some);
+
+    // A const pointer's own const does not go with its value.
+    int *const pc = &one;
+    const Pointer named = &one;
+    int *p = pc;
+    int *field = c.q;
+    int *alias = named;
+    printf("%d %d %d\n", *p, *field, *alias);
+
+    // A comparison and a `...` argument convert to no parameter's type, and a const target takes either branch.
+    const int *t = n > 0 ? &c.x : &m.x;
+    printf("%d %d %d %d\n", b == &c.x, v == &c, *t, first(1, &c.x));
+
+    // C functions that take a pointer to const and give one without.
+    int list[3] = { 1, 2, 3 };
+    const int key = 2;
+    int *hit = bsearch(&key, list, 3, sizeof(int), compare);
+    printf("%s %d\n", strchr("abc", 'b'), *hit);
+
+    // `atomic` is not judged, a function has no qualifiers, and a copy for `const int` has one type throughout.
+    atomic int a = 1;
+    atomic int *ap = &a;
+    void *av = ap;
+    int (*f)(const char *, char *const *) = execv;
+    printf("%d %d %d\n", av == ap, f == execv, *own<const int>(&c.x));
+
+    printf("%d\n", results(c, &c, &one, 1, 1));
+
+    return 0;
+}

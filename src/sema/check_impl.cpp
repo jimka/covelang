@@ -768,6 +768,14 @@ const SemType *Checker::trait_call_type(Expr *call) {
     call->method = &function;
     note_impl_call(Ident{callee->name.spelling(), callee->loc}, &function);
     check_const_receiver(receiver->base->quals, *function.decl, function.impl, &trait, first->loc);
+
+    // Judged as the receiver, the first argument is not reported again as one that loses its `const` (spec 7.1).
+    if (function.decl->has_self) {
+        std::vector<const SemType *> params = type->params;
+        params[0] = _types.pointer_to(_types.with_quals(params[0]->base, receiver->base->quals & QUAL_CONST));
+        type = _types.function(type->base, std::move(params), type->variadic);
+    }
+
     check_call_arguments(call, type, 0, declaration_of(&function));
 
     return function_result(type);

@@ -1,0 +1,132 @@
+// A plain pointer conversion that loses a qualifier of its pointee is an error at the value, however it is reached.
+import c "stdlib.h";
+import c "string.h";
+
+struct P {
+    int x;
+    int a[3];
+}
+
+struct H {
+    P *p;
+    void *v;
+}
+
+struct Link {
+    const int *link;
+}
+
+struct Box<T> {
+    T v;
+}
+
+trait Tr {
+    void m(P *o);
+}
+
+impl Tr for P {
+    void m(P *o) { o.x = self.x; }
+}
+
+void helper(P *w) { w.x = 1; }
+
+void rows(int (*g)[3]) { g[0][0] = 1; }
+
+void gen<T>(T *a, int *b) {
+    (void)a;
+    *b = 1;
+}
+
+void ex([[exact]] void *p) { (void)p; }
+
+void exi([[exact]] int *p) { (void)p; }
+
+/** Judged once, as written, and not again in a copy. */
+void body<T>(const T *a) {
+    T *b = a;
+    void *v = a;
+    (void)b;
+    (void)v;
+}
+
+(const int *, int) two(const P *c) { return &c.x, 1; }
+
+(int *, int) lost(const P *c) { return &c.x, 1; }
+
+int *returned(const P *c) { return &c.x; }
+
+void initializers(const P c, P m, const void *cv, volatile int vi, const volatile int *cvp) {
+    int *a = &c.x;
+    int *b = (&c.x);
+    static const int si = 1;
+    static int *s = &si;
+    int *d = c.a;
+    H h = { &c, &c };
+    H k = { .p = &c };
+    P *ps[2] = { &c, &m };
+    void *v = &c;
+    char *t = cv;
+    int *u = &vi;
+    const int *w = cvp;
+    int *braced = { &c.x };
+    int *literal = (const int[]){ 1, 2 };
+}
+
+void assignments(const P c, H h, int *p) {
+    p = &c.x;
+    h.p = &c;
+    int *q, _ = two(&c);
+    int k;
+    q, k = two(&c);
+}
+
+void arguments(const P c, P m, const int g[2][3], int n) {
+    void (*fp)(P *) = helper;
+    helper(&c);
+    fp(&c);
+    m.m(&c);
+    Tr::m(&m, &c);
+    gen<int>(&m.x, &c.x);
+    rows(g);
+    free(&c);
+    memset(&c, 0, 1);
+    ex(&c.x);
+    exi(&c.x);
+    exi(n > 0 ? &c.x : nullptr);
+    body<int>(&c.x);
+}
+
+void operators(const P c, P m, int *mp, const int *cp, Link *q, int n) {
+    int *a = n > 0 ? &c.x : &m.x;
+    int *b = mp ?? cp;
+    int *d = q?.link;
+}
+
+/**
+ * A const receiver has spec 3.1's error alone, beside those of the other arguments; a volatile one, which 3.1 leaves
+ * out, has this rule's.
+ */
+void receivers(const P c, P m, volatile P *vp) {
+    Tr::m(&c, &m);
+    Tr::m(vp, &m);
+    Tr::m(&c, &c);
+    Tr::m(&c);
+}
+
+/** One error where the instances differ too, the one that says more. */
+void instances(const Box<char> *c) { Box<int> *b = c; }
+
+/** No advice to cast where the types pointed to differ otherwise too: the missing `&` is the mistake. */
+void differing(const char *s, const unsigned int *u) {
+    const char **p = s;
+    int *i = u;
+}
+
+/** No error: a cast drops a qualifier on purpose, and C gives a literal's characters no const. */
+void valid(const P c, const int *cp) {
+    int *a = (int *)&c.x;
+    free((void *)cp);
+    char *s = "abc";
+}
+
+int main() { return 0; }
