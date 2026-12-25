@@ -1,0 +1,112 @@
+// A name without its `;` before a line that starts with a name (spec 2.4). The second line is a statement, so the
+// missing `;` and the name are reported, unless the first name can be its type.
+import std::io;
+
+struct Point {
+    int x;
+}
+
+struct Node {
+    int x;
+}
+
+int used(int a) {
+    return a;
+}
+
+(int, int) pair() {
+    return 1, 2;
+}
+
+int assigned() {
+    int total = 0;
+    tota
+    total = 3;
+    tota
+    total;
+    tota
+    total++;
+    tota
+    total += 3;
+
+    return total;
+}
+
+int statements() {
+    int buf[4] = {};
+    int total = 0;
+    tota
+    used(3);
+    tota
+    buf[0] = 3;
+    tota
+    Point p = { 1 };
+    tota
+    io::printf("a");
+    tota
+
+    // The statement after an empty line and a comment.
+    total = 3;
+
+    return total + buf[0] + p.x;
+}
+
+int unknown_second() {
+    int total = 0;
+    tota
+    totl += 3;
+    tota
+    Ndoe *f = nullptr;
+
+    // Resolution goes on past them.
+    return total + unknown;
+}
+
+int known_first() {
+    int total = 0;
+    int count = 1;
+    count
+    total = 3;
+    count
+    result = 3;
+
+    return total + count;
+}
+
+// Nothing declares either name, and the second goes on as a declarator does, so the first is read as its type.
+void declared() {
+    {
+        Ndoe
+        node = 3;
+    }
+    {
+        Ndoe
+        node;
+    }
+    {
+        Ndoe
+        node[4];
+    }
+    {
+        Ndoe
+        node, int other = pair();
+    }
+}
+
+// C assigns no brace list, so the second name is declared, also where another of its name is around it.
+int brace_list() {
+    int total = 0;
+    {
+        Pont
+        total = { 1 };
+    }
+    {
+        Point
+        other = { 1 };
+        Point
+        total = { 1 };
+        (void)(other.x + total.x);
+    }
+
+    return total;
+}

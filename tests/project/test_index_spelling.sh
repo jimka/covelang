@@ -128,6 +128,9 @@ for text, message, name, options in [
             "static Ndoe *node = nullptr;\n\n    return node->x;",
             "for (Ndoe *node = nodes; node != nullptr; node = nullptr) {\n    }",
             "Ndoe *(*node)(int) = nullptr;\n\n    return node(1)->x;")),
+        # A name without its `;` before a line that starts with a declared name.
+        (BODY % "int total = 0;\n    tota\n    total = 3;\n\n    return total;", NO % "tota", "total",
+         {"leaves": ["expected ';' after expression, found 'total'"]}),
         (PLACES + BODY % "int pont = 1;\n    places::Pont *point = nullptr;\n\n    return point->x + pont;",
          NO_PLACE % "Pont", "Point", {}),
         (BODY % "int count = 1;\n    int size = 2;\n    cuont * size;", NO % "cuont", "count", {}),

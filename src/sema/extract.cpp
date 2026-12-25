@@ -9,6 +9,8 @@
 #include <charconv>
 #include <filesystem>
 #include <initializer_list>
+#include <map>
+#include <span>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -370,6 +372,7 @@ struct Local {
     bool adjusted = false;  // a parameter declared as an array, so a pointer to its element type (C23 6.7.7.4)
     bool pointer = false;
     std::vector<uint32_t> uses;  // the offsets of its names in the selection
+    std::map<uint32_t, uint64_t> lengths{};  // the array lengths written as numbers (OwnNames), by their `[`
 };
 
 /** What extract function moves: the enclosing function, the statements selected and the locals they name or declare. */
@@ -482,7 +485,7 @@ std::string_view project_macro(const Module &module, const std::string &root, ui
  * one space wherever the source has blanks or a comment between two, with `*name` for a pointer, `(*name)` for an
  * array, `(**name)` for an adjusted array parameter in place of its name and the first `[…]` after it, which is what
  * the adjustment makes a pointer, `const` for `constexpr`, and no other storage-class keyword, `alignas(…)` or
- * `[[inline]]`, which no parameter takes.
+ * `[[inline]]`, which no parameter takes; an array length of `local.lengths` as its number.
  *
  * @param returned - give the type of `local`, or what it returns, instead: a tab in place of its name, no attribute,
  * and none of its own qualifiers, those directly before the name and, but in a pointer's declarator, those before any
@@ -512,7 +515,10 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
             break;
         }
 
-        bool opens = (name_depth >= 0 && token.is("[") && depth <= name_depth) || (alignment && token.is("(")) ||
+        bool adjusted = name_depth >= 0 && token.is("[") && depth <= name_depth;
+        auto length = adjusted || dropping >= 0 ? local.lengths.end() : local.lengths.find(token.loc.offset);
+        bool numbered = length != local.lengths.end();
+        bool opens = adjusted || numbered || (alignment && token.is("(")) ||
                      (depth == 0 && std::string_view(file.text).substr(token.loc.offset).starts_with(attribute));
         alignment = token.is("alignas");
         bool qualifier = returned && !qualified && contains(QUALIFIER_WORDS, token.text);
@@ -540,6 +546,8 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
             if (type->kind == TypeKind::Function) {
                 break;  // its parameters and body, which the type it returns has no part in
             }
+        } else if (numbered) {
+            text += "[" + std::to_string(length->second) + "]";
         } else if (!dropped) {
             text += (text.empty() || token.loc.offset == last ? "" : " ") + word;
         }
@@ -911,6 +919,92 @@ void mark_pointers(const Module &module, uint32_t begin, uint32_t end, Moved &mo
     }
 }
 
+/** Looks for names in a declaration that mean nothing, or something else, in the new function's parameter list. */
+struct OwnNames {
+    std::span<const Local> passed;  // the parameters before it
+    std::map<uint32_t, uint64_t> &lengths;
+
+    /** `path`'s name if the function declares it and no parameter in `passed` has its value, else its arguments'. */
+    std::string_view in(const NamePath &path) const {
+        auto same = [&path](const Local &local) { return local.ref == path.local && !local.pointer; };
+        bool usable = path.local == LocalRef{} || std::ranges::any_of(passed, same);
+        std::string_view name = usable ? std::string_view() : path.segments.back().name;
+
+        for (const Type *arg : path.type_args) {
+            name = name.empty() ? in(arg, nullptr) : name;
+        }
+
+        return name;
+    }
+
+    /** The first such name in `e`. */
+    std::string_view in(const Expr *e) const {
+        std::string_view name = in(e->name).empty() ? in(e->type, nullptr) : in(e->name);
+
+        for (auto [operand, edge] : operands(e)) {
+            name = name.empty() ? in(operand) : name;
+        }
+
+        return name;
+    }
+
+    /**
+     * The first such name in `type`, as written, whose meaning is `sem`, or null. An array length with a name of the
+     * function goes in `lengths` where Cove computes it, also for a passed `N`, which is no constant as a parameter.
+     */
+    std::string_view in(const Type *type, const SemType *sem) const {
+        if (type == nullptr) {
+            return {};
+        }
+
+        const NamePath &path = type->kind == TypeKind::Tag ? type->tag->name : type->name;
+        const Expr *held = type->kind == TypeKind::Array ? type->array_size : type->typeof_expr;
+        bool computed = type->kind == TypeKind::Array && held != nullptr && sem != nullptr && sem->length;
+        const SemType *base = sem == nullptr || type->kind == TypeKind::AtomicSpecifier ? sem : sem->base;
+        std::string_view name = in(path);
+
+        if (computed && !OwnNames{{}, lengths}.in(held).empty()) {
+            lengths[type->loc.offset] = *sem->length;
+        } else if (held != nullptr) {
+            name = in(held);
+        }
+
+        for (const Param &param : type->params) {
+            name = name.empty() ? in(param.type, param.sem) : name;
+        }
+
+        name = name.empty() ? in(type->typeof_type, sem) : name;
+
+        return name.empty() ? in(type->base, base) : name;
+    }
+};
+
+/**
+ * Why the type of a parameter or result cannot be written in the new function's declaration: it names what the
+ * enclosing function declares; empty when each can. A result's type stands before the parameters.
+ */
+std::string own_name_refusal(Moved &moved) {
+    auto refusal = [](Local &local, std::span<const Local> passed) {
+        const auto [decl, param] = std::pair(local.ref.decl, local.ref.param);
+        std::string_view name = OwnNames{passed, local.lengths}.in(decl != nullptr ? decl->type : param->type,
+                                                                   decl != nullptr ? decl->sem : param->sem);
+
+        return name.empty() ? "" : "The type of '" + std::string(local.name) + "' names '" + std::string(name) +
+                                       "', a name of this function that the new one's declaration cannot use.";
+    };
+    std::string message;
+
+    for (size_t i = 0; i < moved.locals.size() && message.empty(); i++) {
+        message = refusal(moved.locals[i], std::span(moved.locals).first(i));
+    }
+
+    for (size_t i = 0; i < moved.results.size() && message.empty(); i++) {
+        message = refusal(moved.results[i], {});
+    }
+
+    return message;
+}
+
 /**
  * Answer a `function` request: where the enclosing function and the statements are, each parameter with how it is
  * passed and its declaration, each result with its declaration and its type around the name, the objects whose address
@@ -922,6 +1016,11 @@ void write_function(const Module &module, const std::string &root, uint32_t begi
     Moved moved;
     std::string refusal = function_refusal(module, root, begin, end, moved);
 
+    if (refusal.empty()) {
+        mark_pointers(module, moved.statements.front()->loc.offset, end, moved);
+        refusal = own_name_refusal(moved);
+    }
+
     if (!refusal.empty()) {
         refuse(out, refusal);
 
@@ -929,7 +1028,6 @@ void write_function(const Module &module, const std::string &root, uint32_t begi
     }
 
     uint32_t first = moved.statements.front()->loc.offset;
-    mark_pointers(module, first, end, moved);
 
     out << "function\t" << moved.function->group->loc.offset << '\t' << moved.function->body->end_loc.offset << '\t'
         << moved.selected << '\t' << moved.next << '\n'

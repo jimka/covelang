@@ -1,0 +1,9 @@
+// A qualified name declares nothing, so on a later line it starts a statement, also where nothing declares it (spec 2.4).
+import std::io;
+
+int main() {
+    tota
+    io::nope = 3;
+
+    return 0;
+}

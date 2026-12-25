@@ -464,8 +464,8 @@ The answer is lines of tab-separated fields: a `refuse` line alone, a `variable`
 | `variable` | the byte offset of the statement the declaration goes before |
 | `function` | the byte offsets of the enclosing function's first token; of its `}`; of the first statement selected; of the item after the last one, or of the block's `}` |
 | `kept` | the byte offset of the first statement that moves, when the selected ones before it stay; the lines after this one describe only the statements that move |
-| `param` | the name of a variable or parameter the statements name and do not declare; `value` or `pointer`; its declaration as a parameter |
-| `result` | the name of a variable the statements declare and later code uses; its declaration without its initializer; its type before the name; its type after the name |
+| `param` | the name of a variable or parameter the statements name and do not declare; `value` or `pointer`; its declaration as a parameter, an array length that names what the function declares as its number |
+| `result` | the name of a variable the statements declare and later code uses; its declaration without its initializer; its type before the name; its type after the name; array lengths as for `param` |
 | `passed` | an object of the statements whose address a call in them gets, as a message names it: `'xs'` or `a compound literal`; each once |
 | `use` | the byte offset of a name of a `pointer` parameter in the selection; the name |
 | `refuse` | why the selection cannot be extracted, as a message for a person |

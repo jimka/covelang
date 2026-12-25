@@ -826,7 +826,7 @@ bool Parser::at_parenthesized_type() const {
  * name must be a type even though it is unknown (typically a typedef from a C header), and for `Name<Arg> name`, whose
  * first argument is a name alone or before a `*`, when nothing declares any of the three, as a comparison's must be;
  * for a name nothing declares before a pointer declarator (at_pointer_declarator); and for an unknown name after a
- * qualifier or storage class, where a name, `*` or `<` follows it.
+ * qualifier or storage class, where a name, `*` or `<` follows it. Not where the second name starts a statement.
  */
 bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
     size_t start = skip_attribute_tokens(ahead);
@@ -861,10 +861,25 @@ bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
     size_t arg = after + 1 + path_length(after + 1);
     bool named = at(",", arg) || at("<", arg) || at(">", arg) || at(">>", arg) || at("*", arg);
     size_t end = named && is_undeclared(after + 1) ? unknown_generic_end(i) : 0;
-    force_type_name = at_identifier(after) || (end != 0 && at_identifier(end) && is_undeclared(end)) ||
+    force_type_name = (at_identifier(after) && !starts_statement(i, after)) ||
+                      (end != 0 && at_identifier(end) && is_undeclared(end)) ||
                       (at_pointer_declarator(end != 0 ? end : after) && is_undeclared(i));
 
     return force_type_name;
+}
+
+/**
+ * True if the name `ahead` tokens on, after the name `first` that is no type, starts a statement after a missing `;`:
+ * it is on a later line, and is not declared there. It is where a brace list follows its `=`, which C assigns to
+ * nothing, and where nothing declares either name and it goes on as a declarator does.
+ */
+bool Parser::starts_statement(size_t first, size_t ahead) const {
+    constexpr auto DECLARATOR_NEXT = std::to_array<std::string_view>({"=", ";", ",", "["});
+
+    bool both = is_undeclared(first) && is_undeclared(ahead);
+    bool declared = both ? contains(DECLARATOR_NEXT, peek(ahead + 1).text) : at("=", ahead + 1) && at("{", ahead + 2);
+
+    return _types_known && peek(ahead).loc.line > peek(ahead - 1).loc.line && !declared;
 }
 
 /**
