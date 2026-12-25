@@ -3792,6 +3792,34 @@ static List<int> helper(char (*buf)[4]) {
         return [run.status, run.stderr.toString()];
     });
     assert.deepStrictEqual(stayStatuses, [[3, ''], [3, '']]);
+    // An array length that names a constant of the function is its number in the new function's parameter.
+    const sized = ['int main() {', '    constexpr int N = 4;', '    char buf[N] = {};',
+        '    for (int i = 0; i < N; i++) {', '        buf[i] = (char)(i + 1);', '    }',
+        '    return buf[3] + (int)sizeof buf;', '}', ''].join('\n');
+    fs.writeFileSync(extDoc.uri.fsPath, sized);
+    extDoc.text = sized;
+    const counted = await outline('for (int i', '(char)(i + 1);\n    }');
+    assert.deepStrictEqual([counted.errors, counted.executed], [[], [['editor.action.rename']]]);
+    assert.strictEqual(extDoc.text, `int main() {
+    constexpr int N = 4;
+    char buf[N] = {};
+    helper(N, &buf);
+    return buf[3] + (int)sizeof buf;
+}
+
+static void helper(const int N, char (*buf)[4]) {
+    for (int i = 0; i < N; i++) {
+        (*buf)[i] = (char)(i + 1);
+    }
+}
+`);
+    fs.writeFileSync(extDoc.uri.fsPath, original);
+    const sizedStatuses = [sized, extDoc.text].map((text, i) => {
+        fs.writeFileSync(`extracted/sized${i}.cove`, text);
+        const run = childProcess.spawnSync(process.env.COVE, ['run', ...strict, `extracted/sized${i}.cove`]);
+        return [run.status, run.stderr.toString()];
+    });
+    assert.deepStrictEqual(sizedStatuses, [[8, ''], [8, '']]);
     vscode.workspace.applyEdit = applyEdit;
     vscode.workspace.textDocuments = [];
 }).then(async () => {

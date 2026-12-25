@@ -782,3 +782,135 @@ param|buf|pointer|char (*buf)[4]
 result|xs|List<int> xs|List<int> |
 passed|'xs'
 use|$(spot 'buf; *c')|buf" whole
+
+# The type of a parameter or result that names what the enclosing function declares: an array length that Cove computes
+# is written as its number, any other name is refused, unless a parameter before it has the value it names.
+mkdir ../own
+cat >../own/own.cove <<'COVE'
+constexpr int LIMIT = 3;
+typedef int Shadow;
+
+struct Box<T> {
+    T item;
+}
+
+T pick<T>(int x) {
+    return (T)x;
+}
+
+int lengths(int arg) {
+    constexpr int N = 4;
+    enum { M = 2 };
+    char buf[N] = {};
+    char expr[ N * 2 + 1 ] = {};
+    char two[M][LIMIT][N] = {};
+    char same[LIMIT] = {};
+    char *names[N] = {};
+    const char cbuf[N] = {};
+    int row[M] = {};
+    int (*ptr)[M] = &row;
+    int (*cb)(int (*)[N]) = nullptr;
+    typeof(LIMIT) z = 1;
+    int grid[M][N] = {};
+    atomic(int (*)[M][N]) at = &grid;
+    (void)buf;
+    (void)expr;
+    (void)two;
+    (void)same;
+    (void)names;
+    (void)cbuf;
+    (void)ptr;
+    (void)cb;
+    (void)z;
+    (void)at;
+    for (int i = 0; i < N; i++) { buf[i] = 'a'; }
+    char (*res)[N] = &buf;
+    return (*res)[0] + arg;
+}
+
+int types() {
+    constexpr int N = 4;
+    typedef long Shadow;
+    struct In { int a; };
+    int x = 1;
+    char buf[N] = {};
+    typeof(x) y = 2;
+    typeof(int[N]) held = {};
+    Shadow s = 1;
+    struct In in = {};
+    Box<Shadow> box = {};
+    typeof(pick<Shadow>(1)) picked = 1;
+    int (*call)(struct In) = nullptr;
+    char like[sizeof buf] = {};
+    char big[sizeof(struct In)] = {};
+    (void)y;
+    (void)(x + y);
+    x++; (void)y;
+    (void)held;
+    (void)s;
+    (void)in;
+    (void)box;
+    (void)picked;
+    (void)call;
+    (void)like;
+    (void)big;
+    typeof(x) w = 5;
+    return w;
+}
+
+int params(int n, int flat[sizeof n], int m[2][LIMIT]) {
+    (void)flat[0];
+    (void)(n + flat[0]);
+    (void)m[0][0];
+    return 0;
+}
+COVE
+
+# own TEXT ANSWER: extracting the line that starts with TEXT gives ANSWER, but for its `function` and `use` lines.
+own() {
+    local text from line
+    text=$(<../own/own.cove)
+    from=${text%%"    $1"*}
+    line=${text#"$from"}
+    line=${line%%$'\n'*}
+    prints "$2" eval '"$COVE" check --extract "function:'"${#from}:$((${#from} + ${#line}))"':../own/own.cove" \
+        ../own/own.cove | tr "\t" "|" | sed "/^function|/d; /^use|/d"'
+}
+
+# names VARIABLE NAME: the refusal of the type of VARIABLE, which names NAME.
+names() {
+    echo "refuse|The type of '$1' names '$2', a name of this function that the new one's declaration cannot use."
+}
+own '(void)buf;' 'param|buf|pointer|char (*buf)[4]'
+own '(void)expr;' 'param|expr|pointer|char (*expr)[9]'
+own '(void)two;' 'param|two|pointer|char (*two)[2][LIMIT][4]'
+own '(void)same;' 'param|same|pointer|char (*same)[LIMIT]'
+own '(void)names;' 'param|names|pointer|char *(*names)[4]'
+own '(void)cbuf;' 'param|cbuf|pointer|const char (*cbuf)[4]'
+own '(void)ptr;' 'param|ptr|value|int (*ptr)[2]'
+own '(void)cb;' 'param|cb|value|int (*cb)(int (*)[4])'
+own '(void)z;' 'param|z|value|typeof(LIMIT) z'
+own '(void)at;' 'param|at|value|atomic(int (*)[2][4]) at'
+# As a parameter `N` is no constant, so the length is its number also where `N` is passed.
+own 'for (int i' 'param|N|value|const int N
+param|buf|pointer|char (*buf)[4]'
+own 'char (*res)' 'param|N|value|const int N
+param|buf|pointer|char (*buf)[4]
+result|res|char (*res)[4]|char (*|)[4]'
+own '(void)y;' "$(names y x)"
+own '(void)(x + y);' 'param|x|value|int x
+param|y|value|typeof(x) y'
+own 'x++; (void)y;' "$(names y x)"
+own '(void)held;' 'param|held|pointer|typeof(int[4]) *held'
+own '(void)s;' "$(names s Shadow)"
+own '(void)in;' "$(names in In)"
+own '(void)box;' "$(names box Shadow)"
+own '(void)picked;' "$(names picked Shadow)"
+own '(void)call;' "$(names call In)"
+own '(void)like;' "$(names like buf)"
+own '(void)big;' "$(names big In)"
+own 'typeof(x) w' "$(names w x)"
+own '(void)flat[0];' "$(names flat n)"
+own '(void)(n + flat[0]);' 'param|n|value|int n
+param|flat|value|int flat[sizeof n]'
+own '(void)m[0][0];' 'param|m|value|int m[2][LIMIT]'
