@@ -1,0 +1,65 @@
+main.cove:24:11: error: 'checks::bytes<struct Empty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct Empty>' asserts here
+main.cove:25:11: error: 'checks::bytes<struct Empty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct Empty>' asserts here
+main.cove:26:11: error: 'checks::bytes<const struct Empty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<const struct Empty>' asserts here
+main.cove:27:11: error: 'checks::bytes<union None>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<union None>' asserts here
+main.cove:28:11: error: 'checks::bytes<struct Zero>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct Zero>' asserts here
+main.cove:29:11: error: 'checks::bytes<struct ZeroN>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct ZeroN>' asserts here
+main.cove:30:11: error: 'checks::bytes<struct Outer>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct Outer>' asserts here
+main.cove:31:11: error: 'checks::bytes<struct Flex>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct Flex>' asserts here
+main.cove:32:11: error: 'checks::bytes<struct NoBits>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct NoBits>' asserts here
+main.cove:33:11: error: 'checks::bytes<struct Aligned>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct Aligned>' asserts here
+main.cove:34:11: error: 'checks::bytes<struct Composed>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct Composed>' asserts here
+main.cove:35:11: error: 'checks::bytes<struct Boxed<struct Empty>>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct Boxed<struct Empty>>' asserts here
+main.cove:36:11: error: 'checks::bytes<struct CEmpty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct CEmpty>' asserts here
+main.cove:37:11: error: 'checks::bytes<struct CEmpty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct CEmpty>' asserts here
+main.cove:38:11: error: 'checks::bytes<const struct CEmpty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<const struct CEmpty>' asserts here
+main.cove:39:11: error: 'checks::bytes<union CNone>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<union CNone>' asserts here
+main.cove:40:11: error: 'checks::bytes<struct CZero>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct CZero>' asserts here
+main.cove:41:11: error: 'checks::bytes<struct CZeroN>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct CZeroN>' asserts here
+main.cove:42:11: error: 'checks::bytes<struct COuter>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct COuter>' asserts here
+main.cove:43:11: error: 'checks::bytes<struct CFlex>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct CFlex>' asserts here
+main.cove:44:11: error: 'checks::bytes<struct CNoBits>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct CNoBits>' asserts here
+main.cove:45:11: error: 'checks::bytes<struct CAligned>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct CAligned>' asserts here
+main.cove:46:11: error: 'checks::bytes<struct Boxed<struct CEmpty>>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:5:21: note: 'checks::bytes<struct Boxed<struct CEmpty>>' asserts here
+main.cove:66:11: error: 'checks::silent<struct Empty>' cannot be copied: it fails a 'static_assert' (spec 8.4)
+checks.cove:6:22: note: 'checks::silent<struct Empty>' asserts here
+main.cove:67:11: error: 'checks::pieces<struct Empty>' cannot be copied: it fails a 'static_assert', "no " "size" (spec 8.4)
+checks.cove:7:22: note: 'checks::pieces<struct Empty>' asserts here
+main.cove:68:11: error: 'checks::pointed<struct Empty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:8:33: note: 'checks::pointed<struct Empty>' asserts here
+main.cove:70:11: error: 'checks::both<struct Empty, struct Empty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:9:23: note: 'checks::both<struct Empty, struct Empty>' asserts here
+main.cove:72:11: error: 'checks::each<struct Empty, int>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:10:23: note: 'checks::each<struct Empty, int>' asserts here
+main.cove:74:11: error: 'checks::outer<struct Empty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:11:28: note: through 'checks::bytes<struct Empty>', used here
+checks.cove:5:21: note: 'checks::bytes<struct Empty>' asserts here
+main.cove:77:11: error: 'checks::never<int>' cannot be copied: it fails a 'static_assert', "never" (spec 8.4)
+checks.cove:14:21: note: 'checks::never<int>' asserts here
+main.cove:78:11: error: 'checks::named<struct Empty>' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:16:53: note: 'checks::named<struct Empty>' asserts here
+main.cove:82:19: error: 'Pair<struct Empty, struct Empty>::size' cannot be copied: it fails a 'static_assert', "no size" (spec 8.4)
+checks.cove:17:47: note: 'Pair<struct Empty, struct Empty>::size' asserts here

@@ -16,6 +16,8 @@ From plan `std-segmented-list` (2026-12-06), not the user's and open to change: 
 
 Element access (plan `std-const-element-access`, 2026-12-07, [Element access](element-access.md)): `data()`, `as_slice()`, `at(i)` and `last()` are const in both containers, `SmallList`'s `data()` too, replacing the 2026-11-22 exception, and return read-only pointers; `data_mut()`, `as_slice_mut()`, `at_mut(i)` and `last_mut()` return writable ones.
 
+Elements of size 0 (user decision, 2026-12-25, a compile-time error, [Generics](generics.md); plan `size-zero-elements`): `static_assert(sizeof(T) > 0, "…")` stands once on each path that needs the size, a plan choice: in `List::reserve`, `SmallList::reserve`, `Deque::reserve`, `SegmentedList`'s `capacity`, `free`, `iter` and `iter_mut`, `Arena::make_n`, `Builder::start`, and `_Head::slots` and `_Head::edges` of `std::ordered`, whose slot is a set's key or a map's whole entry; what needs no size, such as `len` or `pop` of an empty `List`, works.
+
 ## Known gaps
 
 - `SegmentedList::at` with clang 20 at `-march=x86-64-v3` misses parity with `std::deque`'s `operator[]` on random reads of a million `uint32_t` (`std::deque` 0.94 to 1.0 of its time, [How std compares](../../docs/performance/results.md)); at default flags it is 1.2 to 1.3 times as fast, and clang 22's build 1.2 times at `x86-64-v3`. The plan added no code for it; the cause is not measured.

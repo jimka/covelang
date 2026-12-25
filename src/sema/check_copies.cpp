@@ -157,7 +157,9 @@ void Checker::check_copies_of(const CopyUse &root) {
                 note(steps[at].loc, "through '" + copy_spelling(_types, steps[at].copy) + "', used here");
             }
 
-            std::string does = need.target == nullptr && !need.to_self ? "assigns" : "converts";
+            std::string does = need.assertion != nullptr                 ? "asserts"
+                               : need.target == nullptr && !need.to_self ? "assigns"
+                                                                         : "converts";
             note(need.loc, "'" + copy_spelling(_types, steps[i].copy) + "' " + does + " here");
 
             return;
@@ -275,6 +277,18 @@ std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Subst
  * when nothing is.
  */
 std::string Checker::broken_need(const CopyNeed &need, const Substitution &substitution) {
+    if (need.assertion != nullptr) {
+        const Expr *message = need.assertion->assert_message;
+        _copy_args = &substitution;
+        ConstantValue value = constant_value(need.assertion->assert_cond);
+        _copy_args = nullptr;
+
+        return value.state != ConstantValue::State::Known || value.value != 0
+                   ? ""
+                   : "fails a 'static_assert'" + (message != nullptr ? ", " + literal_text(*message) : "") +
+                         " (spec 8.4)";
+    }
+
     if (need.value != nullptr) {
         const SemType *target = _types.substitute(need.target, substitution);
         const SemType *value = _types.substitute(need.value, substitution);
@@ -310,6 +324,43 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
     return discards ? "converts a '" + describe_type(_types.pointer_to(arg)) + "' to a '" + describe_type(target) +
                           "', which discards its qualifiers (spec 8.4)"
                     : "";
+}
+
+/**
+ * True if `type` has size 0, which GNU C gives an array without elements, a struct or union without members, and an
+ * array, struct or union of only such parts; false for an array whose length Cove does not compute, and past the
+ * `depth` spec 8.5 allows, so for a type that holds itself by value or grows without end, which the backend reports.
+ */
+bool Checker::has_size_zero(const SemType *type, size_t depth) {
+    if (type->kind == SemKind::Array) {
+        return type->length == 0 || (!type->length && !type->untold_length) || has_size_zero(type->base, depth);
+    }
+
+    // clang gives an atomic object at least a byte.
+    if (!is_record(type) || (type->quals & QUAL_ATOMIC) != 0 || depth > MAX_TYPE_ARGUMENT_DEPTH) {
+        return false;
+    }
+
+    // An instance's definition is its generic's; a C tag has none.
+    TagInfo &tag = *type->tag;
+    const TagDecl *def = tag.type_args.empty() ? tag.def : _types.tag_for_symbol(*tag.sym).def;
+    const std::vector<Field> *fields = fields_of(tag);
+    auto empty = [&](const Field &field) { return has_size_zero(field.type, depth + 1); };
+
+    return def == nullptr ? tag.size_zero
+                          : fields != nullptr && !has_unnamed_bits(*def) && std::ranges::all_of(*fields, empty);
+}
+
+/** True if `def` or an anonymous member of it has an unnamed bit-field with bits, which its fields leave out. */
+bool Checker::has_unnamed_bits(const TagDecl &def) {
+    return std::ranges::any_of(def.members, [this](const DeclGroup *group) {
+        auto bits = [this](const Decl *decl) {
+            return decl->name.name.empty() && constant_count(decl->bit_width, nullptr) != 0;
+        };
+
+        return std::ranges::any_of(group->decls, bits) ||
+               (is_anonymous_member(*group) && has_unnamed_bits(*group->base->tag));
+    });
 }
 
 /** True for a type an assignment can write (C23 6.3.2.1): not `const`, nor a struct or union with such a member. */

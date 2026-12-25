@@ -471,6 +471,8 @@ impl<T> Deque<T> {
      * ```
      */
     inline Error reserve(size_t n) {
+        static_assert(sizeof(T) > 0, "an element's size must not be 0");
+
         if (n <= self._cap) {
             return (Error){};
         }

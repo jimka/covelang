@@ -1,0 +1,88 @@
+import c "sizes.h";
+import std::types { size_t };
+import checks { bytes, Pair };
+
+struct Empty {}
+typedef Empty Alias;
+union None {}
+struct Zero { int a[0]; }
+struct ZeroN { Empty e[4]; }
+struct Outer { struct { Empty a; }; union { Empty z; }; }
+struct Flex { Empty e; int f[]; }
+struct NoBits { int : 0; }
+struct Bits { int : 5; }
+struct InnerBits { struct { int : 5; }; Empty e; }
+struct Aligned { alignas(16) Empty e; }
+struct Atomic { atomic Empty e; }
+struct Mixed { Empty e; char c; }
+struct Composed { compose Empty e; }
+struct Boxed<T> { T v; }
+struct Node { Boxed<Node *> next; }
+
+/** Types of size 0, Cove's and then the header's. */
+void of_size_0() {
+    (void)bytes<Empty>();
+    (void)bytes<Alias>();
+    (void)bytes<const Empty>();
+    (void)bytes<None>();
+    (void)bytes<Zero>();
+    (void)bytes<ZeroN>();
+    (void)bytes<Outer>();
+    (void)bytes<Flex>();
+    (void)bytes<NoBits>();
+    (void)bytes<Aligned>();
+    (void)bytes<Composed>();
+    (void)bytes<Boxed<Empty>>();
+    (void)bytes<struct CEmpty>();
+    (void)bytes<CAlias>();
+    (void)bytes<const struct CEmpty>();
+    (void)bytes<union CNone>();
+    (void)bytes<struct CZero>();
+    (void)bytes<struct CZeroN>();
+    (void)bytes<struct COuter>();
+    (void)bytes<struct CFlex>();
+    (void)bytes<struct CNoBits>();
+    (void)bytes<struct CAligned>();
+    (void)bytes<Boxed<struct CEmpty>>();
+}
+
+/** Types with a size, which nothing reports. */
+void with_a_size() {
+    (void)bytes<Bits>();
+    (void)bytes<InnerBits>();
+    (void)bytes<Atomic>();
+    (void)bytes<Mixed>();
+    (void)bytes<Boxed<int>>();
+    (void)bytes<Node>();
+    (void)bytes<Empty *>();
+    (void)bytes<int>();
+    (void)bytes<struct CBits>();
+    (void)bytes<struct CInnerBits>();
+    (void)bytes<struct CMixed>();
+}
+
+/** Which conditions Cove values. */
+void conditions(const Empty *empty, const int *number) {
+    (void)checks::silent<Empty>();
+    (void)checks::pieces<Empty>();
+    (void)checks::pointed<Empty>(empty);
+    (void)checks::pointed<int>(number);
+    (void)checks::both<Empty, Empty>();
+    (void)checks::both<Empty, int>();
+    (void)checks::each<Empty, int>();
+    (void)checks::each<int, Empty>();
+    (void)checks::outer<Empty>();
+    (void)checks::small<long>();
+    (void)checks::divided<Empty>();
+    (void)checks::never<int>();
+    (void)checks::named<Empty>();
+    (void)checks::named<int>();
+    Pair<Empty, Empty> nothing = {};
+    Pair<Empty, int> something = {};
+    (void)nothing.size();
+    (void)something.size();
+}
+
+int main() {
+    return 0;
+}

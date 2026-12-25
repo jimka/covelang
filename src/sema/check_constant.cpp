@@ -520,6 +520,14 @@ ConstantValue Checker::constant_value(const Expr *expr) {
         return unary_constant(expr);
     }
 
+    // In a copy's `static_assert`, the one size Cove knows: 0 (has_size_zero).
+    if (_copy_args != nullptr && (expr->kind == ExprKind::SizeofType || expr->kind == ExprKind::SizeofExpr)) {
+        const SemType *type = expr->kind == ExprKind::SizeofType ? lower_type(expr->type) : expr->lhs->sem;
+
+        return has_size_zero(_types.substitute(type, *_copy_args)) ? known(0, _types.builtin(BuiltinKind::UnsignedLong))
+                                                                   : without_value(State::Unevaluated);
+    }
+
     return expr->kind == ExprKind::Binary ? binary_constant(expr) : called_constant(expr);
 }
 

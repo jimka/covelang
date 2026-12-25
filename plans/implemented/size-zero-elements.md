@@ -359,3 +359,17 @@ No feature is added to the README, the tour or `docs/from-c.md`.
 [^c-tags]: `fields_of` leaves unnamed bit-fields out of a header's struct, and its definition is not kept, so `struct { int : 5; }` would look empty. Libclang gives the exact size at the moment the header is read, for about seven lines.
 
 [^member]: Tried on 2026-12-25: with the assertion as a member of `struct L<T>`, `struct Node { L<Node> next; }` gives clang's `invalid application of 'sizeof' to an incomplete type`.
+
+---
+
+## Implementation Notes
+
+- **Size:** `src/` adds 57 code lines and 82 with comments and blank lines, `lib/` 11 and 24.
+- **`has_size_zero`** ends in one `return` for a C tag and a Cove one, where the plan returned early for a C tag. The answers are the same, and it keeps the size within the budget with the line of `src/lex/words.h`.
+- **More cases tested than the plan lists:** a composed member of size 0, a `constexpr` local that holds the size, and `sizeof(Self)` in a generic impl, all judged by Cove.
+- **A walk that ends:** `has_size_zero` takes a `depth`, which the plan lacked, and answers false past spec 8.5's limit. Without it cove crashed on a struct that holds itself by value and on an instance that grows through its fields (audit, round 1). Its one reader is a copy's `sizeof`. False there means no value, so the backend still reports the error about the type, as before. Tests: `tests/errors/contains_self_static_assert` and `endless_instance_static_assert`.
+- **A `sizeof` Cove does not know is `Unevaluated`,** not `None` as in the plan. It is a constant without a value Cove can give, so `sizeof(A) > 0 && sizeof(B) > 0` is 0 once `A` has size 0, as spec 7.13 has it.
+- **Left as it was, for the user:** `Checker::modifiable` has the same endless walk, so `List<Tree>`'s `push` with `struct Tree { Tree left; }` crashes cove on `main` and here. `held_params` has it too, for a generic struct that holds itself. They need an answer of their own at a cycle, and lines beyond this plan. The gap is in `.agents/ssot/generics.md`.
+- **More forms left to the C compiler than the plan names:** a `?:`, an enumerator of the body and a macro's call that hold a `sizeof` of a type parameter have no value Cove knows (`constant_value`). The gap in `.agents/ssot/generics.md` names them.
+- **`.agents/ssot/README.md`** names the rule in the line of `generics.md`, which the plan's table of files does not list.
+- **Checks:** the targeted ones only, as the run's rules say. The full `make test` and `make test-checked` run once on the stack's tip.

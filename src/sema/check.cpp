@@ -131,6 +131,11 @@ void Checker::check_group(DeclGroup *group) {
         check_expr(group->assert_cond);
         check_expr(group->assert_message);
 
+        // A copy whose arguments break it is reported at the use (spec 8.4).
+        if (_function != nullptr) {
+            _copy_facts[_function].needs.push_back(CopyNeed{.loc = group->loc, .assertion = group});
+        }
+
         return;
     }
 

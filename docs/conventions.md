@@ -496,6 +496,10 @@ alone, wherever the type parameter is used, so it reads without the rest of the 
 | What is read from a type that carries a number: "a type whose size in bytes is the number of inline elements, such as `Cap4`" | |
 | Where a type that a bound decides comes from: "the form that a key is looked up by, `K` itself without an `ops::Key` impl" | |
 
+Where no bound can state what the type must be, the body states it too: the function that relies on it starts with a
+`static_assert`, such as `static_assert(sizeof(T) > 0, "an element's size must not be 0");`. Cove reports one that fails
+at the use, where it can tell ([spec 8.4](spec/8-generics.md#84-checking-generic-bodies)).
+
 ### Modules, types and traits
 
 - **A module's doc comment** opens the file, after the license header and before any `//` notes. It is the first
