@@ -267,12 +267,22 @@ public:
                                  : found[0]->module == &module && !found[0]->is_static;
         };
 
+        // Whether `name` is a C name whose header a submodule `module` passes on imports, as std::libc::io does for
+        // std::libc: that one offers it.
+        auto submodule_brings = [&](const std::string &name) {
+            return exported_declarations(module, name).empty() &&
+                   std::ranges::any_of(module.reexports, [&](const Module *source) {
+                       return source->name.starts_with(module.name + "::") && source->c_own.has(name) &&
+                              source->c_exported.has(name);
+                   });
+        };
+
         bool passes_only = std::ranges::none_of(reached, declares);
         _sorted.push_back("module\t" + module.file->path + '\t' + module.name + '\n');
 
         for (const std::string &name : reached) {
             const Symbol *own = module.scope.find_own(name);
-            bool listed = (passes_only || declares(name)) &&
+            bool listed = (declares(name) || (passes_only && !submodule_brings(name))) &&
                           !(name.starts_with("_") && !exported_declarations(module, name).empty());
             std::string found = listed ? resolved(module, name) : "";
 

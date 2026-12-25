@@ -20,8 +20,9 @@ row(BODY % "spawn();", NO % "spawn", FROM % ("spawn", "std::os"), FROM % ("spawn
     leaves=["argument", "unused", "'spawn'"])
 PRINTS = BODY % '(void)fprintf(nullptr, "x");'
 LIBC_IO = FROM % ("fprintf", "std::libc::io")
-row(PRINTS, NO % "fprintf", FROM % ("fprintf", "std::libc"), LIBC_IO)
-row("import std::types as io;\n\n" + PRINTS, NO % "fprintf", FROM % ("fprintf", "std::libc"), LIBC_IO,
+# From the topic whose header declares it, not from std::libc, which only passes it on.
+row(PRINTS, NO % "fprintf", LIBC_IO)
+row("import std::types as io;\n\n" + PRINTS, NO % "fprintf", LIBC_IO,
     expect={LIBC_IO: "import std::libc::io as libc_io { fprintf };\n"}, leaves=[UNUSED_IMPORT])
 row("import std::io;\n\n" + PRINTS, "'fprintf' is not visible here", "Import 'std::libc::io'",
     expect={"Import 'std::libc::io'": "import std::libc::io as libc_io;\n"}, leaves=[UNUSED_IMPORT])
@@ -34,13 +35,13 @@ MADE = BODY % 'String s = {};\n    (void)String::from("a");\n    (void)s;'
 row("import std::string { };\n\n" + BODY % '(void)String::from("a");', NO_STRING,
     "Add 'String' to the import of 'std::string'", "Write 'string::String'", leaves=["must"])
 row(BODY % '(void)String::from("a");', NO_STRING, FROM % ("String", "std::string"), leaves=["must"])
-row(BODY % "int n = EOF;\n    (void)n;", NO % "EOF", FROM % ("EOF", "std::libc"), FROM % ("EOF", "std::libc::io"))
+row(BODY % "int n = EOF;\n    (void)n;", NO % "EOF", FROM % ("EOF", "std::libc::io"))
 LIST = FROM % ("List", "std::list")
 for use in ("List<int> xs = {};\n    (void)xs;", "(void)sizeof(List<int>);", "const List<int> *p = nullptr;\n    (void)p;",
             "const List<int> xs = {};\n    (void)xs;"):
     row(BODY % use, NO_TYPE % "List", LIST, expect={LIST: "import std::list { List };\n"})
 row(BODY % "int files = 1;\n    FILE *file = nullptr;\n    (void)file;\n    (void)files;", NO_TYPE % "FILE",
-    FROM % ("FILE", "std::libc"), FROM % ("FILE", "std::libc::io"))
+    FROM % ("FILE", "std::libc::io"))
 row("import std::string { Str };\n\n" + BODY % "List<Str> xs = {};\n    (void)xs;", NO_TYPE % "List", LIST)
 row(BODY % "List<Str> xs = {};\n    (void)xs;", NO_TYPE % "List", LIST, leaves=[NO_STR])
 row(BODY % "(void)twice<int>(2);", NO % "twice", FROM % ("twice", "unlisted"))

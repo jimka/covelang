@@ -40,7 +40,7 @@ caches() {
 }
 expected="source/main.cove:14:80: error: 'local_get' takes 1 argument, but 2 were given
 source/main.cove:7:23: error: 'memcpy' is not declared (spec 2.4)
-source/main.cove:7:23: note: 'memcpy' is declared in modules 'std::libc', 'std::libc::string', which this file does not import (spec 2.5)
+source/main.cove:7:23: note: 'memcpy' is declared in module 'std::libc::string', which this file does not import (spec 2.5)
 source/main.cove:7:23: note: the C compiler knows 'memcpy' as a function of the C library that \"string.h\" declares: write 'import c \"string.h\";' (spec 2.4)
 source/main.cove:13:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:13:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
@@ -58,7 +58,7 @@ before=$(caches)
 sed -i '1i\\' source/main.cove
 [ "$(check)" == "source/main.cove:15:80: error: 'local_get' takes 1 argument, but 2 were given
 source/main.cove:8:23: error: 'memcpy' is not declared (spec 2.4)
-source/main.cove:8:23: note: 'memcpy' is declared in modules 'std::libc', 'std::libc::string', which this file does not import (spec 2.5)
+source/main.cove:8:23: note: 'memcpy' is declared in module 'std::libc::string', which this file does not import (spec 2.5)
 source/main.cove:8:23: note: the C compiler knows 'memcpy' as a function of the C library that \"string.h\" declares: write 'import c \"string.h\";' (spec 2.4)
 source/main.cove:14:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:14:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
@@ -94,7 +94,7 @@ abs_error="source/main.cove:2:12: error: 'abs' is not declared (spec 2.4)"
 [ "$(check)" == "$abs_error" ]
 rm source/stdlib.h
 [ "$(check)" == "$abs_error
-source/main.cove:2:12: note: 'abs' is declared in modules 'std::libc', 'std::libc::stdlib', which this file does not import (spec 2.5)
+source/main.cove:2:12: note: 'abs' is declared in module 'std::libc::stdlib', which this file does not import (spec 2.5)
 source/main.cove:2:12: note: the C compiler knows 'abs' as a function of the C library that \"stdlib.h\" declares: write 'import c \"stdlib.h\";' (spec 2.4)" ]
 
 # A question's answer does not depend on whether libclang kept a precompiled preamble of the C file's headers, which

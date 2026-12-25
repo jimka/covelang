@@ -101,6 +101,11 @@ reaches = {declares[line[1]]: line[2:] for line in printed if line[0] == "reach"
 assert reaches["std::io"] == ["", "21", ", *"] and reaches["std::fs"] == ["fs::", "0", ""], reaches
 assert reaches["std::os"] == ["", "41", "import std::os { * };\\n"], reaches["std::os"]
 assert "std::list" in declares.values() and "std::list" not in reaches and "main" not in reaches
+# A C name comes from the topic whose header declares it, not from std::libc, which passes on its submodules' names.
+prints = {declares[line[1]] for line in printed if line[0] == "export" and line[2] == "printf"}
+assert prints == {"std::io", "std::libc::io"}, prints
+assert not [line for line in printed if line[0] == "export" and declares[line[1]] == "std::libc"]
+assert "std::types" in {declares[line[1]] for line in printed if line[0] == "export" and line[2] == "size_t"}
 run = subprocess.run([COVE, "check", "--names", "absent.cove", "main.cove"], capture_output=True, text=True)
 assert run.returncode == 1 and not run.stdout and "'absent.cove'" in run.stderr, run
 
