@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "sema/collect_internal.h"
+#include "sema/index.h"
 #include "sema/lookup.h"
 #include "support/diag.h"
 
@@ -429,7 +430,7 @@ void bind_selected_names(Module &module, std::unordered_map<std::string, Loc> &b
                          Module &target) {
     for (const ImportedName &name : import.names) {
         // A C name the module exposes is visible here already (spec 2.5).
-        if (exported_declarations(target, name.name).empty() && target.c_exported.has(name.name)) {
+        if (meaning_in(module, target, name.name).c != nullptr) {
             if (name.binding != name.name) {
                 error(name.binding_loc, "'" + name.name + "' is a C name, which cannot be renamed with 'as' (spec 2.5)");
             }
@@ -475,7 +476,7 @@ void add_wildcard_names(const Import &import, std::unordered_map<std::string, st
         for (const auto &[name, declared] : module->scope.symbols) {
             std::vector<WildcardName> &candidates = names[name];
 
-            for (Symbol *found : exported_declarations(target, name)) {
+            for (Symbol *found : meaning_in(target, target, name).cove) {
                 bool seen = std::ranges::count_if(candidates, [&](const WildcardName &c) {
                     return c.sym == found && c.import == &import;
                 }) > 0;
@@ -538,9 +539,9 @@ void report_unexported_entry(const Module &module, const ExportedName &entry) {
     }
 
     for (const Import &import : module.imports.imports) {
-        const Module *target = import.target;
+        NameMeaning found = import.target != nullptr ? meaning_in(module, *import.target, name) : NameMeaning{};
 
-        if (target != nullptr && (!exported_declarations(*target, name).empty() || target->c_exported.has(name))) {
+        if (found.c != nullptr || !found.cove.empty()) {
             error(entry.loc, "'" + name + "' is bound by no import list of this file; write 'export { " +
                                  import.binding + "::" + name + " };' (spec 2.2)");
 
@@ -561,10 +562,10 @@ void check_exported_names(Module &module) {
         for (const ExportedName &entry : line.names) {
             const Module *target = entry.import != nullptr ? entry.import->target : nullptr;
 
-            if (entry.import == nullptr && !module.c_own.has(entry.name)) {
+            if (entry.import == nullptr && !owns(module, entry.name)) {
                 report_unexported_entry(module, entry);
             } else if (target != nullptr && !entry.qualifier.empty() &&
-                       (!exported_declarations(*target, entry.name).empty() || !target->c_exported.has(entry.name))) {
+                       meaning_in(module, *target, entry.name).c == nullptr) {
                 lookup_exported(module, *target, entry.name, entry.loc, NameUse::Any);
             }
         }
@@ -578,9 +579,11 @@ void check_exported_names(Module &module) {
  * documents nothing.
  */
 void check_c_doc_entry(Program &program, const Module &module, const CDoc &statement, CDocEntry &entry) {
-    find_c_doc_entry(module.c_own, entry);
     bool member = !entry.member.name.empty();
     std::string base = entry.base();
+    const CMeaning &c = c_meaning(module, base);
+    auto declared = c_declared(owns(module, base) ? c : CMeaning{});
+    find_c_doc_entry(declared ? declared->second : nullptr, owns(module, base) ? c.tag_info : nullptr, entry);
     bool owner = entry.keyword.empty() ? entry.c_name != nullptr : entry.tag != nullptr;
 
     if (member ? entry.field != nullptr : owner) {
@@ -596,7 +599,7 @@ void check_c_doc_entry(Program &program, const Module &module, const CDoc &state
                                  "' (spec 2.8)");
             note(first->second.entry->loc, "documented here");
         }
-    } else if (statement.optional && (owner || find_in_c_file(module, base).entry == nullptr)) {
+    } else if (statement.optional && (owner || !c.in_file)) {
         return;
     } else if (member && owner) {
         error(entry.loc, "'" + base + "' has no member '" + entry.member.name + "' (spec 2.8)");
@@ -674,23 +677,11 @@ void claim_symbol_names(Program &program) {
 
 } // namespace
 
-void find_c_doc_entry(const CDeclarations &c, CDocEntry &entry) {
-    entry.c_name = nullptr;
-    entry.tag = nullptr;
+void find_c_doc_entry(const CName *c_name, TagInfo *tag, CDocEntry &entry) {
+    const SemType *type = c_name != nullptr && c_name->kind == CKind::Typedef ? c_name->type : nullptr;
+    entry.c_name = c_name;
+    entry.tag = type != nullptr && type->kind == SemKind::Tag ? type->tag : tag;
     entry.field = nullptr;
-
-    if (entry.keyword.empty()) {
-        for (const auto *names : {&c.typedefs, &c.values, &c.macros}) {
-            auto found = names->find(entry.name.name);
-            entry.c_name = found != names->end() ? &found->second : entry.c_name;
-        }
-
-        bool typedef_name = entry.c_name != nullptr && entry.c_name->kind == CKind::Typedef;
-        const SemType *type = typedef_name ? entry.c_name->type : nullptr;
-        entry.tag = type != nullptr && type->kind == SemKind::Tag ? type->tag : nullptr;
-    } else if (auto tag = c.tags.find(entry.base()); tag != c.tags.end()) {
-        entry.tag = tag->second.tag;
-    }
 
     if (entry.tag != nullptr && !entry.member.name.empty()) {
         auto field = std::ranges::find(entry.tag->fields, entry.member.name, &Field::name);
@@ -861,80 +852,41 @@ bool collect_declarations(Program &program) {
     return error_count() == errors_before;
 }
 
-bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name) const {
-    const ModuleScope &names = _module.scope;
-    std::string name_text(name);
+bool ModuleTypeOracle::names_type(std::string_view module, std::string_view name, bool called) const {
+    NameMeaning found = meaning(_module, module, std::string(name));
 
-    if (module.empty()) {
-        if (const Symbol *sym = find_unqualified(names, name_text)) {
-            return sym->is_type();
-        }
+    if (found.c != nullptr) {
+        const CName *c = found.c->used(true, called);
 
-        // A name `*` imports make ambiguous that may be a type parses as one, so name resolution reports it (spec 2.5).
-        if (auto ambiguous = names.ambiguous_imports.find(name_text); ambiguous != names.ambiguous_imports.end()) {
-            return std::ranges::any_of(ambiguous->second, [](const Symbol *sym) { return sym->is_type(); });
-        }
-
-        // The macro hides a declaration; else a visible C name is a type as it names one, another one
-        // when the module's C file declares it so.
-        const CDeclarations *c = find_in_c_file(_module, name_text).entry;
-
-        if (const CName *macro = macro_at(_program, _module, name_text)) {
-            return macro->names_type;
-        }
-
-        return _module.c_visible.typedefs.contains(name_text) || _module.c_visible_hidden.typedefs.contains(name_text) ||
-               (c != nullptr && c->typedefs.contains(name_text));
+        return c != nullptr && c->is_type();
     }
 
-    auto binding = names.module_bindings.find(std::string(module));
-
-    if (binding == names.module_bindings.end()) {
-        return false;
-    }
-
-    std::vector<Symbol *> found = exported_declarations(*binding->second, name_text);
-    auto is_type = [](const Symbol *sym) { return !sym->is_static && sym->is_type(); };
-
-    // Without a Cove declaration, a C type name the module exports (spec 2.5). An ambiguous name that may be a type
-    // parses as one, so name resolution reports the ambiguity.
-    return found.empty() ? binding->second->c_exported.names_type(name_text)
-                         : std::ranges::any_of(found, is_type);
+    // An ambiguous name that may be a type parses as one, so name resolution reports the ambiguity (spec 2.5).
+    return std::ranges::any_of(found.cove, [&](const Symbol *sym) {
+        return sym->is_type() && (module.empty() || !sym->is_static);
+    });
 }
 
 bool ModuleTypeOracle::declares(std::string_view module, std::string_view name) const {
-    const ModuleScope &names = _module.scope;
-    std::string text(name);
-
-    if (module.empty()) {
-        return text.starts_with("__") ||  // the C compiler's own, as `__LINE__`, are in no list
-               find_unqualified(names, text) != nullptr || names.ambiguous_imports.contains(text) ||
-               macro_at(_program, _module, text) != nullptr || _module.c_visible.has(text) ||
-               _module.c_visible_hidden.has(text) || find_in_c_file(_module, text).entry != nullptr ||
-               exported_c_symbol(_module, text) != nullptr;
-    }
-
-    auto binding = names.module_bindings.find(std::string(module));
-
-    if (binding == names.module_bindings.end()) {
+    if (!module.empty() && !_module.scope.module_bindings.contains(std::string(module))) {
         return declares("", module);  // `S::make` of a struct `S`
     }
 
-    return !exported_declarations(*binding->second, text).empty() || binding->second->c_exported.has(text);
+    std::string text(name);
+    NameMeaning found = meaning(_module, module, text);
+
+    if (found.c == nullptr || !module.empty()) {
+        return found.c != nullptr || !found.cove.empty();
+    }
+
+    return text.starts_with("__") ||  // the C compiler's own, as `__LINE__`, are in no list
+           found.c->visible || found.c->in_file || found.c->macro.name != nullptr ||
+           exported_c_symbol(_module, text) != nullptr;
 }
 
 const CName *ModuleTypeOracle::function_macro(std::string_view module, std::string_view name) const {
-    std::string text(name);
-    const ModuleScope &names = _module.scope;
-    auto binding = names.module_bindings.find(std::string(module));
-    const CName *macro = nullptr;
-
-    if (module.empty()) {
-        macro = find_unqualified(names, text) == nullptr ? macro_at(_program, _module, text) : nullptr;
-    } else if (binding != names.module_bindings.end() && exported_declarations(*binding->second, text).empty()) {
-        macro = binding->second->c_exported.macros.contains(text) ? macro_at(_program, _module, text)
-                                                                   : nullptr;
-    }
+    const CMeaning *c = meaning(_module, module, std::string(name)).c;
+    const CName *macro = c != nullptr ? c->macro.name : nullptr;
 
     return macro != nullptr && macro->function_like ? macro : nullptr;
 }
@@ -969,36 +921,14 @@ bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view module, std
 }
 
 bool ModuleTypeOracle::names_generic(std::string_view module, std::string_view name) const {
-    // A trait's arguments, which resolution counts, may come before the `::` of its function (spec 3.4).
-    auto is_generic = [](const Symbol *sym) {
-        return (sym->kind == SymbolKind::Function && sym->is_generic()) || sym->kind == SymbolKind::Trait;
-    };
-    std::string name_text(name);
+    // A trait's arguments, which resolution counts, may come before the `::` of its function (spec 3.4). A name `*`
+    // imports make ambiguous that may be a generic function takes type arguments, so resolution reports it (spec 2.5).
+    return std::ranges::any_of(meaning(_module, module, std::string(name)).cove, [&](const Symbol *sym) {
+        bool usable = module.empty() || !sym->is_static || _module.is_test_file;
+        bool generic = (sym->kind == SymbolKind::Function && sym->is_generic()) || sym->kind == SymbolKind::Trait;
 
-    if (module.empty()) {
-        const Symbol *sym = find_unqualified(_module.scope, name_text);
-        auto ambiguous = _module.scope.ambiguous_imports.find(name_text);
-
-        // A name `*` imports make ambiguous that may be a generic function takes type arguments, so name resolution
-        // reports it (spec 2.5).
-        if (sym == nullptr && ambiguous != _module.scope.ambiguous_imports.end()) {
-            return std::ranges::any_of(ambiguous->second, is_generic);
-        }
-
-        return sym != nullptr && is_generic(sym);
-    }
-
-    auto binding = _module.scope.module_bindings.find(std::string(module));
-
-    if (binding == _module.scope.module_bindings.end()) {
-        return false;
-    }
-
-    std::vector<Symbol *> found = exported_declarations(*binding->second, name_text);
-
-    auto visible = [&](const Symbol *sym) { return !sym->is_static || _module.is_test_file; };
-
-    return std::ranges::any_of(found, [&](const Symbol *sym) { return visible(sym) && is_generic(sym); });
+        return usable && generic;
+    });
 }
 
 } // namespace cove

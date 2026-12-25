@@ -193,6 +193,16 @@ grep -qxF 'use|source/infer.cove|3|32|3|function|source/gen.cove|1|3|int (int, i
 grep -qxF 'use|source/infer.cove|3|49|3|function|source/gen.cove|1|3|int (int, int)|call|' <<<"$out"
 rm source/gen.cove source/infer.cove
 
+# A type a header declares one way or another by a macro of a header that another module imports privately: the use
+# goes to the declaration that the using file's own C reads, not to the one of the module that passes it on (spec 2.4).
+printf '#define WIDE\n' >source/wide.h
+printf '#ifdef WIDE\ntypedef long W;\n#else\ntypedef int W;\n#endif\n' >source/w.h
+printf 'import c "wide.h";\n' >source/wide.cove
+printf 'import c "w.h";\nexport c "w.h";\n' >source/w.cove
+printf 'import wide;\nimport w;\n\nW width;\n' >source/widths.cove
+index source/widths.cove | grep -qE '^use\|source/widths\.cove\|4\|1\|1\|type\|[^|]*w\.h\|2\|14\|'
+rm source/wide.h source/w.h source/wide.cove source/w.cove source/widths.cove
+
 # A type error: status 1, and the index is still printed.
 sed -i 's/    return total - 36;/    return total - 36 + p.nosuch;/' source/main.cove
 fails "has no member named 'nosuch'" "$COVE" check --index

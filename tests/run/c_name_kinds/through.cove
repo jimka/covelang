@@ -1,0 +1,33 @@
+import std::io;
+import m;
+
+struct Holder<V> {
+    V v;
+    V (*f)(V);
+};
+
+impl m::Thing {
+    static m::Thing made(int v) {
+        return (m::Thing){ .v = v };
+    }
+
+    int got() const {
+        return self.v;
+    }
+}
+
+int same(int x) {
+    return x;
+}
+
+void print_through(void) {
+    m::T a = 3;
+    m::T *p = &a;
+    io::printf("%d %d\n", a, *p);
+    io::printf("%d %d\n", (int)sizeof(m::T), (int)alignof(m::T));
+    io::printf("%d\n", (m::T)2.5);
+    Holder<m::T> b = { .v = 2, .f = same };
+    io::printf("%d %d\n", b.v, (b.f)(7));
+    io::printf("%d\n", m::T(1));
+    io::printf("%d\n", m::Thing::made(3).got());
+}

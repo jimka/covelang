@@ -89,10 +89,10 @@ public:
                 }
             }
 
-            bool exported = !exported_declarations(*import.target, name).empty();
+            NameMeaning found = meaning_in(_module, *import.target, name);
+            bool exported = !found.cove.empty();
             use.wildcard = use.wildcard || (import.is_wildcard && exported);
-            use.whole = use.whole || listed || exported || import.binding == name ||
-                        import.target->c_exported.has(name);
+            use.whole = use.whole || listed || exported || import.binding == name || found.c != nullptr;
         }
     }
 
@@ -198,28 +198,38 @@ public:
     }
 
     /**
-     * Mark what the C name or tag `key`, `struct tm`, uses: a visible one each import whose module exposes it
-     * (exposed); one the module's C file declares but does not make visible, `__` names included, each import whose
-     * module reaches the module whose header line brought it, as removing all of them would drop it from the module's
-     * C; one the C file does not declare, as `__func__` or a member in `offsetof`, none (spec 2.4).
+     * Mark what brings the record that a use of the C name or tag `key`, `struct tm`, reads: `read`, or, for null, each
+     * kind the module's C file has of it (c_meaning). For one the module sees, each import that gives the name through a
+     * header that holds it, else each that gives the name (exposed). For another, also each import whose module reaches
+     * the one whose header line brought it, as removing all of them would drop it from the module's C (spec 2.4).
      */
-    void c_name_use(const std::string &key) {
-        if (_module.c_visible.has(key)) {
-            exposed(key);
+    void c_name_use(const std::string &key, const CName *read = nullptr) {
+        const CMeaning &c = c_meaning(_module, key);
+        bool given = false;  // whether a header that gives the module the name holds a record read
 
-            return;
+        for (const CFound *found : {&c.macro, &c.type, &c.value, &c.tag}) {
+            if (found->line == nullptr || (read != nullptr && read != found->name)) {
+                continue;
+            }
+
+            if (!found->seen && found->line->module != &_module) {
+                reaching(*found->line->module);
+            }
+
+            for (const CHeaderLine *line : found->given_by) {
+                exposed(key, line);
+                given = true;
+            }
         }
 
-        const CHeaderLine *line = find_in_c_file(_module, key).line;
-
-        if (line != nullptr && line->module != &_module) {
-            reaching(*line->module);
+        if (c.visible && !given) {
+            exposed(key);
         }
     }
 
     /**
      * Mark what the expansion of `macro` references: what `answer`, its question, read, or for none the macro's own
-     * references (CName::references), then each macro it reaches through CName::uses in the `.c` (macro_at), whose
+     * references (CName::references), then each macro it reaches through CName::uses in the `.c` (c_meaning), whose
      * expansion libclang does not report.
      */
     void expansion(const MacroAnswer *answer, const CName *macro) {
@@ -228,7 +238,9 @@ public:
         }
 
         for (const std::string &key : answer != nullptr ? answer->references : macro->references) {
-            c_name_use(key);
+            bool expanded = key.starts_with(MACRO_KEY);
+            const std::string name = expanded ? key.substr(MACRO_KEY.size()) : key;
+            c_name_use(name, expanded ? c_meaning(_module, name).macro.name : nullptr);
         }
 
         std::vector<const CName *> pending{macro};
@@ -239,10 +251,10 @@ public:
             pending.pop_back();
 
             for (const std::string &name : reached->uses) {
-                const CName *found = seen.insert(name).second ? macro_at(_program, _module, name) : nullptr;
+                const CName *found = seen.insert(name).second ? c_meaning(_module, name).macro.name : nullptr;
 
                 if (found != nullptr) {
-                    c_name_use(name);
+                    c_name_use(name, found);
                     pending.push_back(found);
                 }
             }
@@ -318,12 +330,12 @@ private:
         bool c_name = (sym == nullptr || path.c_decl != nullptr) && path.local == LocalRef{};
 
         if (c_name && path.c_module.name.empty() && !path.is_qualified()) {
-            c_name_use(name);
+            c_name_use(name, path.c_decl);
         }
     }
 
-    /** Mark the imports whose module exposes the visible C name or tag `key`, and the entries listing it (spec 2.2). */
-    void exposed(const std::string &key) {
+    /** Mark the imports and list entries that give the visible `key`, through `line`'s header where given (spec 2.2). */
+    void exposed(const std::string &key, const CHeaderLine *line = nullptr) {
         for (Use &use : _uses) {
             const Import &import = *use.import;
 
@@ -331,7 +343,7 @@ private:
                 use.entries[j] = use.entries[j] || import.names[j].name == key;
             }
 
-            use.whole = use.whole || import.target->c_exported.has(key);
+            use.whole = use.whole || gives(import, key, line);
         }
     }
 

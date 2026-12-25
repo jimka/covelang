@@ -24,11 +24,10 @@ bool collect_declarations(Program &program);
 std::vector<Symbol *> printed_symbols(const Program &program);
 
 /**
- * Find a doc statement's entry among `c`, a module's own C names or a C file's (spec 2.8), setting its c_name, tag and
- * field: a name as a typedef, a value or a macro; a tag by its key; a member among the fields of its tag or of the
- * struct or union its typedef names.
+ * Set what a doc statement's entry names (spec 2.8): `c_name`, or for a tag `tag`, each null where nothing has it, and
+ * the field of a member, of its tag or of the struct or union its typedef names.
  */
-void find_c_doc_entry(const CDeclarations &c, CDocEntry &entry);
+void find_c_doc_entry(const CName *c_name, TagInfo *tag, CDocEntry &entry);
 
 /**
  * The key a `cdoc` line gives a found entry, in its name space of C (C23 6.2.3): a member after the name of its struct
@@ -55,10 +54,9 @@ bool bind_import_modules(Module &module);
  */
 class ModuleTypeOracle : public TypeOracle {
 public:
-    ModuleTypeOracle(const Program &program, const Module &module, CReader &reader)
-        : _program(program), _module(module), _reader(reader) {}
+    ModuleTypeOracle(const Module &module, CReader &reader) : _module(module), _reader(reader) {}
 
-    bool names_type(std::string_view module, std::string_view name) const override;
+    bool names_type(std::string_view module, std::string_view name, bool called) const override;
     bool names_generic(std::string_view module, std::string_view name) const override;
     bool declares(std::string_view module, std::string_view name) const override;
     const CName *function_macro(std::string_view module, std::string_view name) const override;
@@ -69,8 +67,6 @@ public:
                                       const std::string &text) const override;
 
 private:
-
-    const Program &_program;
     const Module &_module;
     CReader &_reader;
 };

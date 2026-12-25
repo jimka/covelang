@@ -1,0 +1,7 @@
+import macro_s;
+import type_s;
+
+int s_value(void) {
+    int w = S;
+    return w;
+}

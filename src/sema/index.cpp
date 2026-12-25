@@ -64,24 +64,18 @@ const std::string NO_TARGET = target_of("", 0, 0);
 const std::set<std::string_view> VALUE_KINDS = {"variable", "parameter", "property", "enumMember", "function", "method",
                                                 "macro"};
 
-/** The index kind of a C name: `type` where a type is named, else `macro`, `function` or `variable`. */
+} // namespace
+
 const char *c_kind(const CName &c, bool as_type) {
     bool function = c.type != nullptr && c.type->kind == SemKind::Function;
 
     return as_type ? "type" : c.kind == CKind::Macro ? "macro" : function ? "function" : "variable";
 }
 
-} // namespace
+std::optional<std::pair<const char *, const CName *>> c_declared(const CMeaning &c) {
+    const CName *name = c.macro.name != nullptr ? c.macro.name : c.type.name != nullptr ? c.type.name : c.value.name;
 
-std::optional<std::pair<const char *, const CName *>> c_declared(const CDeclarations &c, const std::string &name) {
-    const auto *names = c.typedefs.contains(name) ? &c.typedefs : c.values.contains(name) ? &c.values : &c.macros;
-    auto decl = names->find(name);
-
-    if (decl == names->end()) {
-        return std::nullopt;
-    }
-
-    return std::pair{c_kind(decl->second, names == &c.typedefs || decl->second.names_type), &decl->second};
+    return name != nullptr ? std::optional(std::pair{c_kind(*name, name->is_type()), name}) : std::nullopt;
 }
 
 namespace {
@@ -266,19 +260,19 @@ public:
 
         // Whether the module declares `name` for its importers, itself or through an `import c` header of its own.
         auto declares = [&](const std::string &name) {
-            std::vector<Symbol *> found = exported_declarations(module, name);
+            NameMeaning found = meaning_in(module, module, name);
 
-            return found.empty() ? module.c_own.has(name) && module.c_exported.has(name)
-                                 : found[0]->module == &module && !found[0]->is_static;
+            return found.cove.empty() ? found.c != nullptr && owns(module, name)
+                                      : found.cove[0]->module == &module && !found.cove[0]->is_static;
         };
 
         // Whether `name` is a C name whose header a submodule `module` passes on imports, as std::libc::io does for
         // std::libc: that one offers it.
         auto submodule_brings = [&](const std::string &name) {
-            return exported_declarations(module, name).empty() &&
+            return meaning_in(module, module, name).cove.empty() &&
                    std::ranges::any_of(module.reexports, [&](const Module *source) {
-                       return source->name.starts_with(module.name + "::") && source->c_own.has(name) &&
-                              source->c_exported.has(name);
+                       return source->name.starts_with(module.name + "::") && source->c_exposed.contains(name) &&
+                              owns(*source, name);
                    });
         };
 
@@ -288,7 +282,7 @@ public:
         for (const std::string &name : reached) {
             const Symbol *own = module.scope.find_own(name);
             bool listed = (declares(name) || (passes_only && !submodule_brings(name))) &&
-                          !(name.starts_with("_") && !exported_declarations(module, name).empty());
+                          !(name.starts_with("_") && !meaning_in(module, module, name).cove.empty());
             std::string found = listed ? resolved(module, name) : "";
 
             if (found.empty() || (own != nullptr && own->is_static)) {
@@ -391,9 +385,9 @@ private:
         }
 
         add_names(module.scope.symbols);
-        add_names(module.c_exported.typedefs);
-        add_names(module.c_exported.values);
-        add_names(module.c_exported.macros);
+
+        std::ranges::for_each(module.c_exposed | std::views::keys | std::views::filter(std::not_fn(is_tag_key)),
+                              [&](std::string_view key) { names.emplace(key); });
 
         return names;
     }
@@ -403,14 +397,13 @@ private:
      * its own file sees but its importers do not (spec 2.2).
      */
     void private_c_names(const Module &module) {
-        for (const auto *names : {&module.c_own.typedefs, &module.c_own.values, &module.c_own.macros}) {
-            for (const std::string &name : *names | std::views::keys) {
-                auto c = module.c_exported.has(name) ? std::nullopt : c_declared(module.c_own, name);
+        for (std::string_view key : c_keys(module, true)) {
+            bool hidden = !is_tag_key(key) && !module.c_exposed.contains(key);
+            std::string name(key);
 
-                if (c) {
-                    _sorted.push_back("cprivate\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
-                                      c_target(*c->second, name) + '\n');
-                }
+            if (auto c = hidden ? c_declared(c_meaning(module, name)) : std::nullopt) {
+                _sorted.push_back("cprivate\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
+                                  c_target(*c->second, name) + '\n');
             }
         }
     }
@@ -420,7 +413,8 @@ private:
      * `m::name` reaches (spec 2.5), so that its importers' scope completion still has the C name they see (spec 2.2).
      */
     void shadowed_c_name(const Module &module, const std::string &name) {
-        auto c = exported_declarations(module, name).empty() ? std::nullopt : c_declared(module.c_exported, name);
+        bool shadowed = module.c_exposed.contains(name) && !meaning_in(module, module, name).cove.empty();
+        auto c = shadowed ? c_declared(c_meaning(module, name)) : std::nullopt;
 
         if (c) {
             _sorted.push_back("cname\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
@@ -430,17 +424,17 @@ private:
 
     /**
      * What `m::name` names when `m` names `module`, as an export line's last five fields: kind, place, and 1 if static
-     * (spec 2.5): the one declaration `exported_declarations` finds, else the C name or macro `module` exposes; empty
-     * if it names nothing or is ambiguous.
+     * (spec 2.5): the one Cove declaration, else the C name or macro `module` exposes; empty if it names nothing or is
+     * ambiguous.
      */
     std::string resolved(const Module &module, const std::string &name) {
-        std::vector<Symbol *> found = exported_declarations(module, name);
+        NameMeaning found = meaning_in(module, module, name);
 
-        if (found.size() == 1) {
-            return declared(*found[0]);
+        if (const Symbol *sym = found.sym()) {
+            return declared(*sym);
         }
 
-        auto c = found.empty() ? c_declared(module.c_exported, name) : std::nullopt;
+        auto c = found.c != nullptr ? c_declared(*found.c) : std::nullopt;
 
         return c ? std::string(c->first) + '\t' + c_target(*c->second, name) + "\t0" : "";
     }
@@ -844,9 +838,10 @@ private:
             add_symbol(name, *bound.sym);
         }
 
-        for (const CTag &c_tag : _module->c_visible.tags | std::views::values) {
-            const TagInfo &tag = *c_tag.tag;
-            add(tag.kind, without_keyword(tag.name()), c_place_target(tag.c_place));
+        for (std::string_view key : c_keys(*_module, false)) {
+            if (const TagInfo *tag = is_tag_key(key) ? c_meaning(*_module, std::string(key)).tag_info : nullptr) {
+                add(tag->kind, without_keyword(tag->name()), c_place_target(tag->c_place));
+            }
         }
     }
 
@@ -856,13 +851,14 @@ private:
      */
     void imports() {
         for (const Import &import : _module->imports.imports) {
-            const CDeclarations &c = import.target != nullptr ? import.target->c_exported : _module->c_visible;
             import_path(import);
             statement(import);
 
             for (const ImportedName &listed : import.names) {
                 auto bound = _module->scope.imported.find(listed.binding);
-                auto c_name = c_declared(c, listed.name);
+                const CMeaning *c = import.target != nullptr ? meaning_in(*_module, *import.target, listed.name).c
+                                                             : &c_meaning(*_module, listed.name);
+                auto c_name = c != nullptr ? c_declared(*c) : std::nullopt;
 
                 if (bound != _module->scope.imported.end() && bound->second.entry == &listed) {
                     const Symbol &sym = *bound->second.sym;
@@ -986,15 +982,14 @@ private:
         qualifier_line(qualifier);
         module_use(qualifier);
         const Module *target = entry.import != nullptr ? entry.import->target : nullptr;
-        const CDeclarations *c = target != nullptr         ? &target->c_exported
-                                 : entry.import == nullptr ? &_module->c_own
-                                                           : nullptr;
-        std::vector<Symbol *> found = target != nullptr ? exported_declarations(*target, entry.name)
-                                                        : std::vector<Symbol *>{};
-        auto c_name = found.empty() && c != nullptr ? c_declared(*c, entry.name) : std::nullopt;
+        bool own = entry.import == nullptr && owns(*_module, entry.name);
+        NameMeaning found = target != nullptr ? meaning_in(*_module, *target, entry.name)
+                            : own             ? NameMeaning{{}, &c_meaning(*_module, entry.name)}
+                                              : NameMeaning{};
+        auto c_name = found.c != nullptr ? c_declared(*found.c) : std::nullopt;
 
-        if (found.size() == 1) {
-            record("use", Ident{entry.name, entry.loc}, symbol_kind(*found[0]), target_of(declared_at(*found[0])));
+        if (const Symbol *sym = found.sym()) {
+            record("use", Ident{entry.name, entry.loc}, symbol_kind(*sym), target_of(declared_at(*sym)));
         } else if (c_name) {
             record("use", Ident{entry.name, entry.loc}, c_name->first, c_target(*c_name->second, entry.name));
         }
@@ -1375,9 +1370,13 @@ private:
                 }
             }
 
-            for (const auto &[name, c] : module->c_visible.typedefs) {
-                if (c.type != nullptr) {
-                    names.emplace(c.type, target_of(c.file, c.line, c.col), name);
+            // Each visible typedef is some module's own, or the command line's, which the entry gives.
+            for (std::string_view key : c_keys(*module, module.get() != _program.entry)) {
+                std::string name(key);
+                const CName *c = is_tag_key(key) ? nullptr : c_meaning(*module, name).used(true, false);
+
+                if (c != nullptr && c->kind == CKind::Typedef && c->type != nullptr) {
+                    names.emplace(c->type, target_of(c->file, c->line, c->col), name);
                 }
             }
         }
@@ -1850,7 +1849,7 @@ private:
 
         for (const CName *macro = c; macro->uses.size() == 1;) {
             const std::string &next = macro->uses[0];
-            macro = expanding.contains(next) ? nullptr : macro_at(_program, *_module, next);
+            macro = expanding.contains(next) ? nullptr : c_meaning(*_module, next).macro.name;
 
             if (macro != nullptr && macro->function_like) {
                 return;
@@ -1867,15 +1866,8 @@ private:
 
     /** The `designates` line from the use `name` to the function `key` of the module's C file, if it is one. */
     void function_line(const Ident &name, const std::string &key) {
-        const CDeclarations *entry = find_in_c_file(*_module, key).entry;
-
-        if (entry == nullptr) {
-            return;
-        }
-
-        auto found = entry->values.find(key);
-        bool function = found != entry->values.end() && found->second.kind == CKind::Function;
-        std::string to = function ? c_target(found->second, key) : NO_TARGET;
+        const CName *value = c_meaning(*_module, key).value.name;
+        std::string to = value != nullptr && value->kind == CKind::Function ? c_target(*value, key) : NO_TARGET;
 
         if (to != NO_TARGET) {
             _sorted.push_back("designates\t" + target_of(name.loc) + '\t' + to + '\t' + key + '\n');
@@ -2490,7 +2482,7 @@ private:
             _sorted.push_back("type\t" + to + '\t' + target_of(c.type_place) + '\n');
         }
 
-        if (c.kind == CKind::Typedef || c.names_type) {
+        if (c.is_type()) {
             number_line(to, name, c.type);
         }
 
@@ -2722,9 +2714,17 @@ void write_c_docs(const Program &program, std::ostream &out) {
             auto add = [&](const auto &names) {
                 for (const std::string &name : names | std::views::keys) {
                     auto [first, last] = documented.equal_range(name);
+                    const CName *c_name = nullptr;
+                    auto tag_entry = c.tags.find(name);
+                    TagInfo *tag = tag_entry != c.tags.end() ? tag_entry->second.tag : nullptr;
+
+                    for (const auto *kind : {&c.typedefs, &c.values, &c.macros}) {  // a macro hides a declaration
+                        auto found = first != last ? kind->find(name) : kind->end();
+                        c_name = found != kind->end() ? &found->second : c_name;
+                    }
 
                     for (auto &[entry, text] : std::ranges::subrange(first, last) | std::views::values) {
-                        find_c_doc_entry(c, entry);
+                        find_c_doc_entry(c_name, tag, entry);
                         std::optional<CPlace> place = documented_place(entry);
 
                         if (place && !place->file.empty()) {

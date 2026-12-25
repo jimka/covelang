@@ -1,0 +1,5 @@
+num_value.cove:6:10: error: 'Num': 'evil.h' defines it as a macro, which replaces it in the generated C (spec 2.4)
+s_value.cove:5:13: error: 'S' is a type, not a value (spec 2.4)
+misspelled.cove:4:5: error: 'Thinng' is not a declared type (spec 2.4)
+misspelled.cove:4:5: note: did you mean 'Thing'?
+undefined.cove:5:12: error: 'N' is not declared (spec 2.4)

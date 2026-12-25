@@ -1,0 +1,8 @@
+// The private macro, read first, makes good.h skip its enumerator.
+import show;
+import guarded::a;
+import guarded::good;
+
+void show_guarded(void) {
+    limit.show();
+}

@@ -1,0 +1,6 @@
+import c "thing.h";
+
+int misspelled(void) {
+    Thinng t;
+    return 0;
+}

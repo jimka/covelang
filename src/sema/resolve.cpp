@@ -222,15 +222,10 @@ private:
 
         // A C struct or type the head names, also as `m::ctype`, is placed as any C name or tag is (spec 2.4, 2.5, 3.7,
         // 3.8), which records it for the index and unused imports.
-        size_t segments = impl.target.segments.size();
-        bool c_head = impl.head == nullptr &&
-                      (segments == 1 || (segments == 2 && c_exports_naming(impl.target) != nullptr));
-
         if (impl.target_is_tag && impl.target.sym->is_c_struct()) {
             check_c_tag(impl.target, TagKind::Struct);
-        } else if (c_head) {
+        } else if (impl.head == nullptr && !impl.target.segments.empty()) {  // none for `impl int`
             bind_c_name(impl.target, true);
-            check_bound(impl.target, true);
         }
 
         // Collection made the symbol of an instance; `Self` names its generic with the head's arguments, or for a
@@ -405,7 +400,6 @@ private:
 
         if (sym == nullptr) {
             bind_c_name(path, true);
-            check_bound(path, true);
 
             return;
         }
@@ -674,7 +668,7 @@ private:
     /**
      * Look up a name at file scope: the module's own symbols, then selective imports, or `module::name` through a
      * module binding (spec 2.5). A bare name never refers to a module. Returns null for unknown unqualified names,
-     * which bind_c_name and check_bound place, for `m::name` naming a C name m exports, and after errors.
+     * which bind_c_name places, for `m::name` naming a C name m exports, and after errors.
      */
     Symbol *lookup_file_scope(const NamePath &path, NameUse use) {
         if (!path.is_qualified()) {
@@ -696,7 +690,9 @@ private:
         }
 
         // A C name the module exports is bound by bind_c_name (spec 2.5).
-        return c_exports_naming(path) != nullptr ? nullptr : lookup_module_level(_module, path.segments, use);
+        return meaning(_module, first, path.segments[1].name).c != nullptr
+                   ? nullptr
+                   : lookup_module_level(_module, path.segments, use);
     }
 
     /** Report a qualified name with too many segments to be `module::name`. */
@@ -727,36 +723,26 @@ private:
         }
     }
 
-    /** For `m::name` naming no declaration of module m but a C name m exports (spec 2.5), those C names; else null. */
-    const CDeclarations *c_exports_naming(const NamePath &path) const {
-        auto binding = _scope.module_bindings.find(path.segments[0].name);
-
-        if (path.segments.size() != 2 || binding == _scope.module_bindings.end()) {
-            return nullptr;
-        }
-
-        const std::string &name = path.segments[1].name;
-        const CDeclarations &c = binding->second->c_exported;
-
-        return exported_declarations(*binding->second, name).empty() && c.has(name) ? &c : nullptr;
-    }
-
     /**
-     * Bind a name that file-scope lookup did not find to the C declaration or macro it names, if any (spec 2.4, 2.5);
-     * `m::` is dropped, so the name prints as C spells it. A name the module sees as a macro, or that module m exports
-     * as one, is the definition in effect where it replaces the name (replacing_macro); where none does, and for any
-     * other name, the declaration of it that the module sees or m exports, one a macro hides included. A function-like
-     * macro's binding also records the declaration it hides (NamePath::c_hidden).
+     * Place a name that file-scope lookup did not find, `name` or an `m::name` that module m passes on, by what the
+     * module's C file makes of it (c_meaning, spec 2.4, 2.5); nothing for an ambiguous or unknown one, which lookup
+     * has reported. `m::` is dropped, so the name prints as C spells it. The first that applies decides:
+     * - a type for a value or a value for a type, a macro's expansion included: a finding;
+     * - what C reads there, a macro with the declaration it hides (NamePath::c_hidden): bound to it, with a warning
+     *   where the module does not see that record;
+     * - only a function-like macro, which does not expand there: a finding;
+     * - the C symbol of a function or variable the generated C declares, an `[[export]]` name: bound to it;
+     * - no C name at all: a finding, which the C compiler settles where the name is (report_names).
+     * One starting with `__` that the module does not list is left to C, a macro clang predefines too.
      *
-     * @param as_type - look in the macros, then the typedefs; else in the macros, then the values.
      * @param expanded - `(` follows the name, so a function-like macro expands (spec 2.4).
-     * @returns false for a qualified name that names no C declaration either; lookup has already reported it.
      */
-    bool bind_c_name(NamePath &path, bool as_type, bool expanded = false) {
-        const CDeclarations *c = path.is_qualified() ? c_exports_naming(path) : &_module.c_visible;
+    void bind_c_name(NamePath &path, bool as_type, bool expanded = false) {
+        const std::string m = path.is_qualified() ? path.segments[0].name : "";
+        const CMeaning *c = path.segments.size() > 2 ? nullptr : meaning(_module, m, path.segments.back().name).c;
 
         if (c == nullptr) {
-            return false;
+            return;
         }
 
         // What a warning needs from the name as written, before `m::` is dropped (warn_c_names).
@@ -776,12 +762,13 @@ private:
         }
 
         const std::string &name = path.segments[0].name;
-        const CDeclarations &hidden = through != nullptr ? through->c_exported_hidden : _module.c_visible_hidden;
-        const CName *macro = c->macros.contains(name) ? replacing_macro(_program, _module, path.segments[0], expanded)
-                                                      : nullptr;
-        const CName *declared = declaration_in({c, &hidden}, name, as_type);
-        path.c_decl = macro != nullptr ? macro : declared;
-        path.c_hidden = macro != nullptr ? declared : nullptr;
+        const CName *used = c->used(as_type, expanded);
+        bool macro = used != nullptr && used->kind == CKind::Macro;
+        bool wrong = macro ? used->names_type != as_type
+                           : used == nullptr && (as_type ? c->value : c->type).name != nullptr;
+        bool reserved = is_reserved_c_name(name);
+        path.c_decl = c->visible ? used : nullptr;
+        path.c_hidden = macro ? (as_type ? c->type : c->value).name : nullptr;
 
         if (path.c_decl != nullptr && path.c_decl->kind == CKind::Macro) {
             note_unseen_paste(path, *path.c_decl);
@@ -796,7 +783,23 @@ private:
             warning(loc, "'" + spelling + "' is a C name, not a Cove declaration (warn_c_names)");
         }
 
-        return true;
+        if (wrong && (c->visible || !reserved)) {
+            add_finding(path, as_type, NameProblem::WrongKind, {}, expanded);
+        } else if (used != nullptr && c->visible && c->reads(as_type, expanded).seen) {
+            return;
+        } else if (used != nullptr && c->in_file && !reserved) {
+            path.c_decl = used;
+            add_finding(path, as_type, NameProblem::NotVisible, {}, expanded);
+        } else if (c->macro.name != nullptr && (c->visible || (c->in_file && !reserved))) {
+            add_finding(path, as_type, NameProblem::Unexpanded, {}, expanded);
+        } else if (Symbol *exported = c->in_file ? nullptr : exported_c_symbol(_module, name)) {
+            bind_export_name(path, *exported, as_type);
+        } else if (!c->in_file && (!reserved || c->macro.name == nullptr)) {
+            add_finding(path, as_type, NameProblem::Unknown, {}, expanded);
+            add_near(_module.name_findings.back());
+        } else {
+            path.left_to_c = true;
+        }
     }
 
     /** True if `call`, libclang's answer about a macro call or null, declares `name` at the statement's level. */
@@ -841,7 +844,7 @@ private:
         while (!pending.empty()) {
             std::string name = std::move(pending.back());
             pending.pop_back();
-            const CName *reached = seen.insert(name).second ? macro_here(name) : nullptr;
+            const CName *reached = seen.insert(name).second ? c_meaning(_module, name).macro.name : nullptr;
 
             if (reached != nullptr && pastes_arguments(*reached)) {
                 record_unseen_paste(path, name);
@@ -903,82 +906,6 @@ private:
         }
     }
 
-    /** The macro `name` of the module's C file (macro_at, spec 2.4). */
-    const CName *macro_here(const std::string &name) const {
-        return macro_at(_program, _module, name);
-    }
-
-    /** The declaration `name` names in the first of `sets` that has one, as a type if `as_type`. */
-    static const CName *declaration_in(std::initializer_list<const CDeclarations *> sets, const std::string &name,
-                                       bool as_type) {
-        for (const CDeclarations *c : sets) {
-            const std::unordered_map<std::string, CName> &names = as_type ? c->typedefs : c->values;
-
-            if (auto found = names.find(name); found != names.end()) {
-                return &found->second;
-            }
-        }
-
-        return nullptr;
-    }
-
-    /**
-     * Place an unqualified name that no local or Cove declaration gives, or an `m::name` bind_c_name bound to C, which
-     * module m's C names make visible, after bind_c_name (spec 2.4, 2.5), by the first that applies of: a visible C name
-     * of the other kind, a finding; a visible C name, bound; a visible function-like macro that does not expand there
-     * (`expanded`, replacing_macro) and hides nothing, a finding;
-     * one the module's C file declares but does not make visible, bound to that declaration or the macro that replaces
-     * it with a warning, a finding where only such a macro has it, or left to C when it starts with `__`; the C symbol
-     * of a function or variable the generated C declares, an `[[export]]` name, bound to it (bind_export_name); else a
-     * finding, which the C compiler settles where the name is (report_names).
-     */
-    void check_bound(NamePath &path, bool as_type, bool expanded = false) {
-        const std::string &name = path.segments[0].name;
-        const CName *c = path.c_decl;
-        const CName *macro = replacing_macro(_program, _module, path.segments[0], expanded);
-        bool unexpanded = c == nullptr && macro == nullptr && macro_here(name) != nullptr;  // function-like, no `(`
-
-        // A qualified name keeps lookup's error; `m::name` bound to C is checked as `name`, which `m::` disambiguates.
-        if (path.is_qualified() || (path.c_module.name.empty() && _scope.ambiguous_imports.contains(name))) {
-            return;
-        }
-
-        _module.written_names.insert(name);  // bound to C or left to it, it prints as written
-
-        bool visible = _module.c_visible.has(name);
-        bool wrong_kind = c != nullptr ? c->kind == CKind::Macro && c->names_type != as_type
-                                       : declaration_in({&_module.c_visible, &_module.c_visible_hidden}, name, !as_type) !=
-                                             nullptr;
-        CFileDeclaration in_file = visible ? CFileDeclaration{} : find_in_c_file(_module, name);
-        // A `__` macro clang predefines is left to C unless a list names it, as a header's `__` name is (spec 2.4).
-        bool predefined = is_reserved_c_name(name) && _program.predefined_macros.macros.contains(name);
-
-        if (visible && wrong_kind) {
-            add_finding(path, as_type, NameProblem::WrongKind);
-        } else if (c != nullptr) {
-            return;
-        } else if (visible && unexpanded) {
-            add_finding(path, as_type, NameProblem::Unexpanded);
-        } else if (in_file.entry != nullptr && !is_reserved_c_name(name)) {
-            const std::unordered_map<std::string, CName> &names = as_type ? in_file.entry->typedefs : in_file.entry->values;
-            const CName *named = names.contains(name) ? &names.at(name) : nullptr;
-            const CName *declared = macro != nullptr ? macro : named;
-            path.c_hidden = macro != nullptr ? named : nullptr;
-            bool right_kind = declared != nullptr && (declared->kind != CKind::Macro || declared->names_type == as_type);
-            path.c_decl = right_kind ? declared : nullptr;
-            add_finding(path, as_type, right_kind               ? NameProblem::NotVisible
-                                       : unexpanded && !declared ? NameProblem::Unexpanded
-                                                                 : NameProblem::WrongKind);
-        } else if (Symbol *exported = in_file.entry == nullptr ? exported_c_symbol(_module, name) : nullptr) {
-            bind_export_name(path, *exported, as_type);
-        } else if (in_file.entry == nullptr && !predefined) {
-            add_finding(path, as_type, NameProblem::Unknown);
-            add_near(_module.name_findings.back());
-        } else {
-            path.left_to_c = true;
-        }
-    }
-
     /** Bind the C symbol of `exported` to it, checked as its Cove name is (spec 2.4 rule 4), or report it as a type. */
     static void bind_export_name(NamePath &path, Symbol &exported, bool as_type) {
         if (as_type) {
@@ -992,12 +919,14 @@ private:
     }
 
     /** Record a finding of `problem` for `path`, which report_names reports; `tag` for `struct X` and its kin. */
-    void add_finding(const NamePath &path, bool as_type, NameProblem problem, std::optional<TagKind> tag = {}) {
+    void add_finding(const NamePath &path, bool as_type, NameProblem problem, std::optional<TagKind> tag = {},
+                     bool called = false) {
         _module.name_findings.push_back({.path = &path,
                                          .as_type = as_type,
                                          .problem = problem,
                                          .is_tag = tag.has_value(),
                                          .tag_kind = tag.value_or(TagKind::Struct),
+                                         .called = called,
                                          .use = as_type ? NameUse::Type : use_of(path)});
     }
 
@@ -1011,15 +940,15 @@ private:
      */
     void check_c_tag(NamePath &path, TagKind kind) {
         std::string key = c_tag_key(kind, path.segments[0].name);
-        path.c_tag = c_tag_in(_module, kind, path.segments[0].name);
-        auto visible = _module.c_visible.tags.find(key);
+        const CMeaning &found = c_meaning(_module, key);
+        path.c_tag = found.tag_info;
         std::optional<NameProblem> problem;
 
-        if (visible != _module.c_visible.tags.end()) {
+        if (found.visible) {
             return;
         }
 
-        if (find_in_c_file(_module, key).entry != nullptr) {
+        if (found.in_file) {
             problem = is_reserved_c_name(key) ? std::nullopt : std::optional(NameProblem::NotVisible);
         } else if (declared_in_some_c_file(key)) {
             problem = NameProblem::NotInCFile;
@@ -1032,15 +961,8 @@ private:
 
     /** True if some module's C file declares the tag `key`, `struct tm`. */
     bool declared_in_some_c_file(const std::string &key) const {
-        for (const Context &context : _program.c_contexts | std::views::values) {
-            for (size_t index = 0; index < context.names.size() + context.hidden.size(); ++index) {
-                if (context.entry(index).tags.contains(key)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return std::ranges::any_of(_program.c_contexts | std::views::values,
+                                   [&](const Context &context) { return context.has(key); });
     }
 
     /**
@@ -1099,11 +1021,12 @@ private:
         Symbol *sym = lookup_file_scope(path, use_of(path));
 
         if (sym == nullptr) {
-            if (!bind_c_name(path, false, expanded)) {
+            bind_c_name(path, false, expanded);
+
+            if (path.is_qualified()) {
                 note_hidden_by_module(path);
             }
 
-            check_bound(path, false, expanded);
             note_expansion_locals(path);
 
             return;
@@ -1225,7 +1148,7 @@ private:
 
         if (find_local(first) != nullptr) {
             error(path.loc(), in + " is not a struct, trait or module");
-        } else if (_module.c_visible.has(first)) {
+        } else if (c_meaning(_module, first).visible) {
             error(path.loc(), in + " is a C name, not a struct, trait or module");
         } else {
             error_unknown_module(_program, _module, path);
@@ -1617,7 +1540,7 @@ private:
      */
     void check_written_name(const Ident &name, bool called, bool field) {
         _module.written_names.insert(name.name);
-        const CName *in_effect = macro_at(_program, _module, name.name);
+        const CName *in_effect = c_meaning(_module, name.name).macro.name;
 
         if (in_effect != nullptr && in_effect->shape_unknown && _printed != Printed::Nowhere) {
             warning(name.loc, unknown_shape_message(name.name, "it cannot tell whether '" + name.name +
@@ -1626,8 +1549,7 @@ private:
             return;
         }
 
-        if (const CName *macro = _printed != Printed::Nowhere ? replacing_macro(_program, _module, name, called)
-                                                              : nullptr) {
+        if (const CName *macro = _printed != Printed::Nowhere ? c_meaning(_module, name.name).expands(called) : nullptr) {
             _module.name_findings.push_back({.problem = NameProblem::MacroReplacesName,
                                              .local = name,
                                              .macro = macro,
@@ -1931,7 +1853,7 @@ private:
                     path.expansion_locals.emplace_back(name, LocalRef{.tag = tag});
                 }
 
-                const CName *reached = local == nullptr && tag == nullptr ? macro_here(name) : nullptr;
+                const CName *reached = local == nullptr && tag == nullptr ? c_meaning(_module, name).macro.name : nullptr;
 
                 if (reached != nullptr) {
                     pending.push_back(reached);

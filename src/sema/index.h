@@ -34,11 +34,11 @@ void write_index(Program &program, const std::vector<std::string> &cflags, std::
 /** The index kind of a module-level symbol or impl function, one of VS Code's semantic token types. */
 const char *symbol_kind(const Symbol &sym);
 
-/**
- * The C name or macro `c` declares as `name`, a typedef first, then a value, then a macro: its kind and its
- * declaration; nothing if it declares none.
- */
-std::optional<std::pair<const char *, const CName *>> c_declared(const CDeclarations &c, const std::string &name);
+/** The index kind of a C name: `type` where a type is named, else `macro`, `function` or `variable`. */
+const char *c_kind(const CName &c, bool as_type);
+
+/** The macro `c` holds, else its typedef, else its value, with its index kind; nothing if it holds none. */
+std::optional<std::pair<const char *, const CName *>> c_declared(const CMeaning &c);
 
 /**
  * Write what each of `modules` declares for its importers, for ModuleNames: sorted `module`, `export`, `cdecl`, `doc`

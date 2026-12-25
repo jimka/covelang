@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "lex/lexer.h"
@@ -91,7 +92,7 @@ struct Import {
     bool passes_any() const;
 
     /** True if this line passes `name` on: whole, or `name` is one of passed_names (spec 2.2). */
-    bool passes_on(const std::string &name) const;
+    bool passes_on(std::string_view name) const;
 };
 
 /** An entry of an export list, `n` or `m::n` (spec 2.2). */

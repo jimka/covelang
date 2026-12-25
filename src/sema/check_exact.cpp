@@ -244,8 +244,8 @@ const SemType *Checker::untold_constant_type(const Expr *name) {
     std::vector<const SemType *> types{name->sem};
 
     for (const std::string &key : c != nullptr ? c->references : std::vector<std::string>{}) {
-        const CDeclarations *entry = module != nullptr ? find_in_c_file(*module, key).entry : nullptr;
-        types.push_back(entry != nullptr && entry->values.contains(key) ? entry->values.at(key).enum_type : nullptr);
+        const CName *constant = module != nullptr ? c_meaning(*module, key).value.name : nullptr;
+        types.push_back(constant != nullptr ? constant->enum_type : nullptr);
     }
 
     auto untold = [](const SemType *type) { return type != nullptr && !integer_type_of(type)->reason.empty(); };

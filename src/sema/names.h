@@ -38,7 +38,7 @@ void settle_expansion(const Program &program, const Module &module, Expr &leaf, 
 /**
  * The module that exposes the C name or tag `key` to its importers (spec 2.2): the first of the modules of `module`'s
  * C file's header lines whose exports hold it, else the first in build order whose do, so a module that imports
- * `module` comes last; null if none.
+ * `module` comes last; not one that `module` imports, which exposes another record of the name; null if none.
  */
 const Module *exposing_module(const Program &program, const Module &module, const std::string &key);
 
@@ -50,7 +50,7 @@ std::string unknown_shape_message(const std::string &name, const std::string &co
 
 /**
  * The error for a name that `macro`, a macro of a module's C file, replaces where the module prints it
- * (replacing_macro): `subject`, which names it, then what defines the macro and what it does there, at a call when
+ * (CMeaning::expands): `subject`, which names it, then what defines the macro and what it does there, at a call when
  * `called`, then `fix` (spec 2.4).
  */
 std::string macro_collision_message(const std::string &subject, const CName &macro, bool called,

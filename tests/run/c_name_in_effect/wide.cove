@@ -1,0 +1,5 @@
+import c "wide.h";
+
+int wide_value(void) {
+    return 1;
+}

@@ -1,0 +1,5 @@
+import c "type.h";
+
+int b_value(void) {
+    return 1;
+}

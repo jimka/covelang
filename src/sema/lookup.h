@@ -24,13 +24,25 @@ size_t reference_length(const Module &module, std::span<const Ident> segments);
 /** The module's own symbol called `name`, else the one a selective import brought in, else null (spec 2.5). */
 Symbol *find_unqualified(const ModuleScope &scope, const std::string &name);
 
+/** What a name means in a module (spec 2.4, 2.5). */
+struct NameMeaning {
+    std::vector<Symbol *> cove;   // the Cove declaration; two or more make the name ambiguous
+    const CMeaning *c = nullptr;  // set when `cove` is empty: for `name` always, for `m::name` when m passes it on
+
+    /** The one Cove declaration the name means, or null. */
+    Symbol *sym() const { return cove.size() == 1 ? cove[0] : nullptr; }
+};
+
+/** What `name` means in `module`, or `m::name` when `m` is not empty; nothing when the file binds no module `m`. */
+NameMeaning meaning(const Module &module, std::string_view m, const std::string &name);
+
 /**
- * What `m::name` can name for the module `target` bound as `m` (spec 2.5): target's own declaration, static or not,
+ * What `m::name` means in `module`, where `m` names `target` (spec 2.5): target's own declaration, static or not,
  * alone; else the non-static declarations at the shallowest depth of target's re-exports that has any, each once; a
- * re-export with a list is searched only for the names it lists (spec 2.2). Empty if there is none; two or more make
- * `m::name` ambiguous.
+ * re-export with a list is searched only for the names it lists (spec 2.2); else the C name target passes on, as
+ * `module`'s C file has it. The index asks it with `target` as `module` too.
  */
-std::vector<Symbol *> exported_declarations(const Module &target, const std::string &name);
+NameMeaning meaning_in(const Module &module, const Module &target, const std::string &name);
 
 /**
  * The function or variable whose C symbol is `name` and which the generated C declares for `module` through the header

@@ -1,0 +1,36 @@
+import std::io;
+import c "h.h";
+import through;
+
+struct Box<V> {
+    V v;
+    V (*f)(V);
+};
+
+impl Thing {
+    static Thing make(int v) {
+        return (Thing){ .v = v };
+    }
+
+    int get() const {
+        return self.v;
+    }
+}
+
+int same(int x) {
+    return x;
+}
+
+int main(void) {
+    T a = 3;
+    T *p = &a;
+    io::printf("%d %d\n", a, *p);
+    io::printf("%d %d\n", (int)sizeof(T), (int)alignof(T));
+    io::printf("%d\n", (T)2.5);
+    Box<T> b = { .v = 2, .f = same };
+    io::printf("%d %d\n", b.v, (b.f)(7));
+    io::printf("%d\n", T(1));
+    io::printf("%d\n", Thing::make(3).get());
+    through::print_through();
+    return 0;
+}

@@ -531,7 +531,7 @@ std::string leaf_text(const Expr *leaf, const std::string &spelling) {
     bool name = leaf->kind == ExprKind::Name;
     bool asked = expansion != nullptr && expansion->module != nullptr &&
                  (!name || leaf->name.printing_settles || leaf->name.local != LocalRef{});
-    const CName *macro = asked ? macro_at(*instances.program, *expansion->module, spelling) : nullptr;
+    const CName *macro = asked ? c_meaning(*expansion->module, spelling).macro.name : nullptr;
 
     if (macro == nullptr || !macro->function_like) {
         return spelling;

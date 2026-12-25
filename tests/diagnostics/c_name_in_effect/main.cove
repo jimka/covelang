@@ -1,0 +1,9 @@
+// What a C name reads in each module's C file, and the macros it does not see that replace one (spec 2.4).
+import num_value;
+import s_value;
+import misspelled;
+import undefined;
+
+int main(void) {
+    return 0;
+}

@@ -1,0 +1,6 @@
+import a;
+import b;
+
+int called(void) {
+    return T(1);
+}

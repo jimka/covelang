@@ -1,0 +1,6 @@
+import n;
+import c "no_n.h";
+
+int undefined(void) {
+    return N;
+}

@@ -1,0 +1,2 @@
+import c "guarded/good.h";
+export c "guarded/good.h";

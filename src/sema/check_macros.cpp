@@ -685,8 +685,8 @@ bool Checker::check_written_member(const Ident &member, const TagInfo *owner, bo
         return false;
     }
 
-    const CName *macro = replacing_macro(_program, *_at.module, member, called);
-    bool reported = defining != nullptr && replacing_macro(_program, *defining, member, false) != nullptr;
+    const CName *macro = c_meaning(*_at.module, member.name).expands(called);
+    bool reported = defining != nullptr && c_meaning(*defining, member.name).expands(false) != nullptr;
     bool call = called && macro != nullptr && macro->function_like;
 
     if (macro == nullptr || (reported && !called) || (owner != nullptr && defining == nullptr && !call)) {

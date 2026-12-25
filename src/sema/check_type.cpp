@@ -655,10 +655,8 @@ const SemType *Checker::param_type(Param &param) {
  * adjusted as a parameter (spec 7.6); unknown where libclang could not read the C file.
  */
 void Checker::va_param_type(Param &param) {
-    const CDeclarations &clang_own = _at.module->c_context->names[_at.module->c_file_lines.size() + CLANG_OWN];
-    auto found = clang_own.typedefs.find("__builtin_va_list");
-    const SemType *type = found != clang_own.typedefs.end() ? found->second.type : _types.unknown();
-    param.sem = _param_types[&param] = _types.decayed(type);
+    const CName *type = c_meaning(*_at.module, "__builtin_va_list").type.name;
+    param.sem = _param_types[&param] = _types.decayed(type != nullptr ? type->type : _types.unknown());
 }
 
 /**
@@ -871,8 +869,7 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
 
     hidden = hidden != nullptr ? hidden : statics.out_of_scope;
 
-    const CName *macro = tag.def == nullptr ? replacing_macro(_program, *_at.module, member, called)
-                                            : nullptr;
+    const CName *macro = tag.def == nullptr ? c_meaning(*_at.module, member.name).expands(called) : nullptr;
     const Field *field = macro != nullptr && !macro->function_like ? macro_member(tag, member, *macro) : nullptr;
 
     if (field != nullptr) {

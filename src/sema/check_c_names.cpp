@@ -51,15 +51,6 @@ bool prints(const Program &program, const Module &module, const Symbol &sym) {
     return external(sym) && std::ranges::find(included, sym.module) != included.end();
 }
 
-/** True if `entry` declares `name` as a function or a variable with external linkage, which the linker joins. */
-bool declares_function_or_variable(const CDeclarations &entry, const std::string &name) {
-    auto found = entry.values.find(name);
-    bool object = found != entry.values.end() &&
-                  (found->second.kind == CKind::Function || found->second.kind == CKind::Variable);
-
-    return object && !found->second.internal;
-}
-
 /** True if a question can spell `type` as the generated C does: not a return type list or an unknown without one. */
 bool spellable(const SemType *type) {
     if (type == nullptr || type->kind == SemKind::Results || (is_unknown(type) && type->spelling.empty())) {
@@ -103,7 +94,8 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     bool called = sym.kind == SymbolKind::Function || (type != nullptr && type->kind == SemKind::Pointer &&
                                                        type->base->kind == SemKind::Function);
 
-    const CName *macro = printed ? macro_at(_program, module, c_name) : nullptr;
+    const CMeaning &found = c_meaning(module, c_name);
+    const CName *macro = printed ? found.macro.name : nullptr;
 
     if (macro != nullptr && (!macro->function_like || called)) {
         error(sym.loc, macro_collision_message(subject, *macro, false));
@@ -111,9 +103,8 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
         return;
     }
 
-    CFileDeclaration found = find_in_c_file(module, c_name);
-    const CDeclarations *entry = found.entry;
-    bool internal = entry != nullptr && entry->values.contains(c_name) && entry->values.at(c_name).internal;
+    const CName *value = found.value.name;
+    bool internal = value != nullptr && value->internal;
 
     // A static C declaration gives the generated C's declaration after it internal linkage too (C23 6.2.2).
     if (printed && external(sym) && internal) {
@@ -123,10 +114,11 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
         return;
     }
 
-    bool declares_object = entry != nullptr && declares_function_or_variable(*entry, c_name);
-    auto declares_tag = [&](TagKind kind) { return find_in_c_file(module, c_tag_key(kind, c_name)).entry != nullptr; };
+    bool declares_object =
+        value != nullptr && !internal && (value->kind == CKind::Function || value->kind == CKind::Variable);
+    auto declares_tag = [&](TagKind kind) { return c_tag_in(module, kind, c_name) != nullptr; };
     bool declared = sym.kind == SymbolKind::Tag ? printed && std::ranges::any_of(TAG_KINDS, declares_tag)
-                    : printed                   ? entry != nullptr
+                    : printed                   ? found.in_file
                                                 : external(sym) && declares_object;
 
     if (!declared || _program.c_reader == nullptr) {
@@ -146,7 +138,7 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     if (!answer.problem.empty()) {
         error(sym.loc, "the C name '" + c_name + "' of " + describe_symbol(sym) + " clashes with the C of module '" +
                            module.name + "': libclang reports \"" + answer.problem + "\" (spec 3.6)");
-    } else if (&module == sym.module && declares_object && external(sym) && found.line != nullptr) {
+    } else if (&module == sym.module && declares_object && external(sym) && found.value.line != nullptr) {
         // Its header would declare it again, which `-Wredundant-decls` reports; an `import c` header's declaration
         // reaches its importers too, an own line's only the module (spec 2.4). A prototype with attributes, which C's
         // may lack, stays; a variable's declaration has none.

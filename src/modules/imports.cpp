@@ -544,7 +544,7 @@ bool Import::passes_any() const {
     return passes_whole || !passed_names.empty();
 }
 
-bool Import::passes_on(const std::string &name) const {
+bool Import::passes_on(std::string_view name) const {
     return passes_whole || std::ranges::count(passed_names, name) > 0;
 }
 
