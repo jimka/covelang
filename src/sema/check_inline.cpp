@@ -16,10 +16,6 @@ namespace {
 
 /** True if a `static` local of this type is a constant: an object, or the elements of an array, qualified `const`. */
 bool is_const_object(const SemType *type) {
-    while (type->kind == SemKind::Array) {
-        type = type->base;
-    }
-
     return (type->quals & QUAL_CONST) != 0;
 }
 

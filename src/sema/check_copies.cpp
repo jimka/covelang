@@ -314,12 +314,12 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
 
 /** True for a type an assignment can write (C23 6.3.2.1): not `const`, nor a struct or union with such a member. */
 bool Checker::modifiable(const SemType *type) {
-    while (type->kind == SemKind::Array) {
-        type = type->base;
-    }
-
     if ((type->quals & QUAL_CONST) != 0) {
         return false;
+    }
+
+    while (type->kind == SemKind::Array) {
+        type = type->base;
     }
 
     const std::vector<Field> *fields = is_record(type) ? fields_of(*type->tag) : nullptr;

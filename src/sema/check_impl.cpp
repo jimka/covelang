@@ -89,37 +89,14 @@ const SemType *operator_struct(const SemType *left, const SemType *right) {
     return is_struct(left) ? left : is_struct(right) ? right : nullptr;
 }
 
-uint8_t object_quals(const Expr *expr) {
-    expr = strip_parens(expr);
-    bool through_array = expr->kind == ExprKind::Index || (expr->kind == ExprKind::Unary && expr->op == "*");
-    SemKind whole = through_array ? expr->lhs->sem->kind : SemKind::Unknown;  // a matrix's column is part of it (7.17)
-    const Expr *array = whole == SemKind::Array || whole == SemKind::Matrix ? expr->lhs
-                        : expr->kind == ExprKind::Index && expr->rhs->sem->kind == SemKind::Array ? expr->rhs
-                                                                                                  : nullptr;
+const SemType *member_object(const Expr *member) {
+    const SemType *object = member->lhs->sem;
 
-    if (array != nullptr) {
-        return expr->sem->quals | object_quals(array);
-    }
-
-    if (expr->kind != ExprKind::Member) {
-        // A variable's type leaves out the `const` of `constexpr` and of `const auto`.
-        const Decl *decl = expr->name.sym != nullptr ? expr->name.sym->decl : expr->name.local.decl;
-        bool constant = decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
-
-        return expr->sem->quals | (constant ? QUAL_CONST : decl != nullptr ? decl->type->quals : 0);
-    }
-
-    if (expr->op == "." && expr->auto_derefs == 0) {
-        return expr->sem->quals | object_quals(expr->lhs);
-    }
-
-    const SemType *object = expr->lhs->sem;
-
-    for (int i = 0; i < std::max(expr->auto_derefs, 1) && object->base != nullptr; i++) {
+    for (int i = 0; i < std::max(member->auto_derefs, member->op == "." ? 0 : 1); i++) {
         object = object->base;
     }
 
-    return expr->sem->quals | object->quals;
+    return object;
 }
 
 namespace {
@@ -135,10 +112,10 @@ ReceiverKind receiver_kind(const Expr *member) {
 
 /**
  * The qualifiers of the object `x.m()` passes to `self` (spec 3.4 step 6): none for a copy of a receiver that is not an
- * lvalue, else those object_quals finds for the member, whose own function type has none, so the receiver's count.
+ * lvalue, else those of the object the member is looked up in.
  */
 uint8_t receiver_quals(const Expr *member) {
-    return receiver_kind(member) == ReceiverKind::Temporary ? 0 : object_quals(member);
+    return receiver_kind(member) == ReceiverKind::Temporary ? 0 : member_object(member)->quals;
 }
 
 } // namespace
@@ -514,7 +491,7 @@ const SemType *Checker::member_call_type(Expr *call) {
         return result;
     }
 
-    member->sem = found.outcome == MemberLookup::Outcome::Field ? view(found.field->type)
+    member->sem = found.outcome == MemberLookup::Outcome::Field ? field_type(member, *found.field)
                   : found.untold != nullptr                        ? found.untold
                                                                    : _types.unknown();
     check_call_arguments(call, member->sem, 0, {});
@@ -728,8 +705,6 @@ const SemType *Checker::trait_call_type(Expr *call) {
     // auto-deref and no implicit `&` (a scaffold choice).
     const Expr *first = call->args.front();
     const SemType *receiver = _types.decayed(first->sem);
-    const Expr *address = strip_parens(first);
-    bool addressed = address->kind == ExprKind::Unary && address->op == "&";    // `&h.v` is a `Vec *` in a const `h` too
 
     if (receiver->kind != SemKind::Pointer || is_unknown(receiver->base)) {
         error(first->loc, "the first argument of '" + callee->name.spelling() + "' must be a pointer to a type that "
@@ -792,8 +767,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
     callee->sem = type;
     call->method = &function;
     note_impl_call(Ident{callee->name.spelling(), callee->loc}, &function);
-    check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, function.impl,
-                         &trait, first->loc);
+    check_const_receiver(receiver->base->quals, *function.decl, function.impl, &trait, first->loc);
     check_call_arguments(call, type, 0, declaration_of(&function));
 
     return function_result(type);
@@ -912,7 +886,7 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
  */
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
                                         const SemType *type, const Symbol *function) {
-    auto addressable = [](const Expr *e) { return is_lvalue(e) && (object_quals(e) & ~QUAL_CONST) == 0; };
+    auto addressable = [](const Expr *e) { return is_lvalue(e) && (e->sem->quals & ~QUAL_CONST) == 0; };
     expr->bound_trait = &trait;
     expr->receiver_type = type;
     std::string method(entry.method);

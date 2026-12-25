@@ -448,6 +448,8 @@ std::optional<uint64_t> integer_literal_value(const std::string &written) {
 
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
+    type.quals = type.kind == SemKind::Array ? type.base->quals : type.quals;  // C23 6.7.4.1: as its element's
+
     auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
                                type.results, type.param, type.lanes, type.bits, type.spelling, type.scalar,
                                type.reason, type.reported, type.length, type.untold_length);
@@ -550,10 +552,14 @@ const SemType *TypeTable::nullptr_type() {
     return _nullptr;
 }
 
-/** `type` with `quals` added; unknown stays unqualified. */
+/** `type` with `quals` added, an array's to its element (C23 6.7.4.1); unknown stays unqualified. */
 const SemType *TypeTable::with_quals(const SemType *type, uint8_t quals) {
     if (quals == 0 || type->kind == SemKind::Unknown) {
         return type;
+    }
+
+    if (type->kind == SemKind::Array) {
+        return array_of(with_quals(type->base, quals), type->length, type->untold_length);
     }
 
     SemType copy = *type;
@@ -562,10 +568,14 @@ const SemType *TypeTable::with_quals(const SemType *type, uint8_t quals) {
     return make(std::move(copy));
 }
 
-/** `type` without top-level qualifiers. */
+/** `type` without top-level qualifiers, an array's being its element's (C23 6.7.4.1). */
 const SemType *TypeTable::without_quals(const SemType *type) {
     if (type->quals == 0) {
         return type;
+    }
+
+    if (type->kind == SemKind::Array) {
+        return array_of(without_quals(type->base), type->length, type->untold_length);
     }
 
     SemType copy = *type;
@@ -596,12 +606,12 @@ const SemType *TypeTable::array_of(const SemType *element, std::optional<uint64_
 }
 
 /**
- * A function type. The qualifiers of its result and of each parameter are not part of it (C23 6.7.7.4), so equal types
- * intern as one.
+ * A function type. Each parameter is adjusted as C does, an array to a pointer, and neither its qualifiers nor the
+ * result's are part of the type (C23 6.7.7.4), so equal types intern as one.
  */
 const SemType *TypeTable::function(const SemType *result, std::vector<const SemType *> params, bool variadic) {
     for (const SemType *&param : params) {
-        param = without_quals(param);
+        param = without_quals(decayed(param));
     }
 
     SemType type;

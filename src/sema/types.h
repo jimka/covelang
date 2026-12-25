@@ -37,7 +37,7 @@ struct TagInfo;
 /** A semantic type, with typedefs resolved. Owned by TypeTable. */
 struct SemType {
     SemKind kind = SemKind::Unknown;
-    uint8_t quals = 0;                       // QUAL_* bits from ast.h
+    uint8_t quals = 0;                       // QUAL_* bits from ast.h; an array's are its element's (C23 6.7.4.1)
     BuiltinKind builtin = BuiltinKind::Int;  // Builtin
     const SemType *base = nullptr;           // Pointer: pointee; Array: element; Function: return type
     std::vector<const SemType *> params;     // Function, after parameter adjustment
