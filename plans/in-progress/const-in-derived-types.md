@@ -266,3 +266,18 @@ The prototype is this design. It was built and compared with the compiler of `be
     adjusted and a header's were not, so `cond ? execv : mine` was reported as two incompatible types. The cost is that
     a hover on a use of `pipe` shows `int (int *)` where it showed `int (int[2])`. Keeping the array and skipping
     `without_quals` for it would keep that text, and the false error with it.
+
+---
+
+## Implementation Notes
+
+- **A swizzle of several lanes has no qualifiers.** The plan had `field_type` qualify every field. `c.v.xy` is a new vector, a compound literal in the generated C, whose `typeof` has no `const`, so `field_type` leaves the qualifiers out there. One lane, `c.v.x`, has its vector's.
+- **`(&c.v).y` is a lane, not an error,** since `.` reaches through the pointer. The diagnostics test names `const float<4> *` in a conversion error instead, `view(&c.v)`.
+- **`.agents/ssot/matrix-types.md` changed too.** Its gap about a swizzle write into a `const` struct's vector or matrix named `object_quals`. The write is now an error of the C compiler, where it was a warning, because the held address keeps its `const`.
+- **Generated C differs from before in two kinds of program,** each of which had a warning of the C compiler: a swizzle write into a vector member of a `volatile` object held its address without `volatile`, and type arguments inferred from a part of a const object left out the `const`. Every existing program's is unchanged.
+- **`List<typeof(c.n)>` is a `List<const int>`,** as `typeof` is C's, so its `push` is now spec 8.4's error, as for a `const` variable. It compiled without a warning before. `typeof_unqual` names the plain type. Pending the user's review.
+- **A field of an anonymous member declared `const`** still leaves that `const` out, as before, recorded as a gap in `const-methods.md`.
+- **Pending the user's review,** as the plan's open questions: a plain pointer conversion that drops `const` stays the C compiler's warning; hovers show C's exact type; a C function's type shows adjusted parameters.
+- **`TypeTable::make` sets an array's `quals`,** not `array_of` as the plan says. The rule "an array's `quals` are its element's" must hold for every array type, and `substitute` makes one without `array_of`: `T[3]` with `T = const int` had no `const` of its own, which gave a false error for two equal types in a `?:` and lost an error of spec 8.4 (audit round 1). `make` is the one place every type passes, so no array can break the rule. Its readers are `modifiable`, `is_const_object`, `held_params`, `compatible` and `pointer_branches_type`.
+- **A generic body that writes a `T`** gets spec 8.4's error where `T` is inferred from a part of a const object through `Slice<T>` or `T *`: `sum<T>(Slice<T> s)` with `T t = 0; t += s[i];`, called with `c.ends` or a `constexpr` array. The C compiler warned at that call before; `Slice<const T>` is the parameter that takes both. With the bound `ops::Float` it is spec 8.7's error too, as `const float` does not satisfy it.
+- **`b ? G : H` with a const and a plain array of arrays** has C23's type now, where Cove reported incompatible types; clang 20 warns. A gap in `const-methods.md`.
