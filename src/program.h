@@ -163,6 +163,9 @@ struct Module {
     /** One per token of `tokens`, filled by the parser (Parser::mark); sized by the module's first Parser. */
     std::vector<TokenMark> token_marks;
 
+    /** The type-specifier keywords, each its index in `tokens` and the type it is part of, for cove check --index. */
+    std::vector<std::pair<size_t, BuiltinKind>> type_words;
+
     /** Its index in Program::build_order: the import cycle it belongs to, or itself; set by finish_graph. */
     size_t component = 0;
 

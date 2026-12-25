@@ -15,9 +15,9 @@ repo=$(realpath "$(dirname "$0")/../..")
 # build's files with --tests.
 
 # index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written, without the
-# keyword, importable, word, worddoc and call lines, which their own parts check.
+# keyword, importable, word, worddoc, call, number and limits lines, which their own parts check.
 index() {
-    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d; /^importable|/d; /^word|/d; /^worddoc|/d; /^call|/d'
+    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d; /^importable|/d; /^word|/d; /^worddoc|/d; /^call|/d; /^number|/d; /^limits|/d'
 }
 
 printf 'int twice(int x);\n#define LIMIT 10\n' >source/calc.h
@@ -233,8 +233,9 @@ fails "expected an expression, found ')'" "$COVE" check --index forms/forms.cove
 out=$("$COVE" check --index forms/forms.cove 2>/dev/null | tr '\t' '|') || true
 [ "$(grep -c '^partial|' <<<"$out")" -eq $((${#forms[@]} + 1)) ]
 [[ $out == *"use|forms/forms.cove|22|21|5|function|forms/forms.cove|3|5|"* ]]
-# The bodies start after column 30 of lines 4 to 21; `word` lines are the text's keywords.
-[ -z "$(awk -F'|' '$1 != "word" && $3 >= 4 && $3 <= 21 && $4 > 30' <<<"$out")" ]
+# The bodies start after column 30 of lines 4 to 21; `word` and `number` lines are the text's keywords.
+[ -z "$(awk -F'|' '$1 != "word" && $1 != "number" && $3 >= 4 && $3 <= 21 && $4 > 30' <<<"$out")" ]
+grep -qxF 'number|forms/forms.cove|14|32||int' <<<"$out"
 
 # An argument unfinished, as while a call is typed: an operand missing before `)`, `,`, `]` or `;`, or a `)` before `;`.
 # Each body gives its errors, in order, and parses on; one whose list goes on into the next line, one with its operand
@@ -3287,3 +3288,113 @@ made|made.cove|38|15|2|std/ops|equals
 INDEX
 )" ]
 lacks -q '^use|made.cove|56|13|' <<<"$out"
+
+# Number types, for hover (docs/build/editor-index.md, Number types): a `number` line at each keyword of a number
+# type, with the whole type however its keywords are ordered, and at each typedef of one, at file scope or in a
+# function; none for a qualifier, a complex or bit-precise type, a pointer, a vector or an enum.
+mkdir -p number/source
+cat >number/one.cove <<'COVE'
+typedef const unsigned int Id;
+typedef Id Id2;
+typedef Id *IdPointer;
+typedef float<4> V;
+enum E : unsigned char { A }
+typedef enum E Kind;
+static const unsigned long k = 3;
+atomic long shared;
+static double complex z;
+static unsigned bitint(24) b;
+
+int sum(long const unsigned int n, unsigned u, signed s, void *p) {
+    typedef short Local;
+    alignas(long) int a = (unsigned char)n;
+    Local l = 1;
+
+    return a + l + s + (int)u + (int)sizeof(long double) + (p != nullptr);
+}
+COVE
+# Each number line as its line, the word at its place and its type.
+[ "$("$COVE" check --index number/one.cove | awk -F'\t' '
+    FNR == NR { text[FNR] = $0; next }
+    $1 == "number" && $2 == "number/one.cove" {
+        match(substr(text[$3], $4), /^[A-Za-z0-9_]+/)
+        print $3 "|" substr(text[$3], $4, RLENGTH) "|" $5 "|" $6
+    }' number/one.cove - | sort -t'|' -k1,1n -k2,2)" == "$(sort -t'|' -k1,1n -k2,2 <<'NUMBERS'
+1|unsigned||unsigned int
+1|int||unsigned int
+1|Id||unsigned int
+2|Id2||unsigned int
+4|float||float
+5|unsigned||unsigned char
+5|char||unsigned char
+7|unsigned||unsigned long
+7|long||unsigned long
+8|long||long
+12|int||int
+12|long||unsigned long
+12|unsigned||unsigned long
+12|int||unsigned long
+12|unsigned||unsigned int
+12|signed||int
+13|short||short
+13|Local||short
+14|long||long
+14|int||int
+14|unsigned||unsigned char
+14|char||unsigned char
+17|int||int
+17|int||int
+17|long||long double
+17|double||long double
+NUMBERS
+)" ]
+
+# The `limits` lines: clang's sizes and limits with the build's flags and target.
+limits() {
+    "$COVE" check --index "$@" | sed -n 's/^limits\t\([^\t]*\)\t/\1: /p'
+}
+[ "$(limits number/one.cove --cflag --target=x86_64-linux-gnu)" == "$(sed 's/$/ on x86_64-unknown-linux-gnu/' <<'LIMITS'
+bool: 1 byte, 0 to 1
+char: 1 byte, -128 to 127
+signed char: 1 byte, -128 to 127
+unsigned char: 1 byte, 0 to 255
+short: 2 bytes, -32,768 to 32,767
+unsigned short: 2 bytes, 0 to 65,535
+int: 4 bytes, -2,147,483,648 to 2,147,483,647
+unsigned int: 4 bytes, 0 to 4,294,967,295
+long: 8 bytes, -9,223,372,036,854,775,808 to 9,223,372,036,854,775,807
+unsigned long: 8 bytes, 0 to 18,446,744,073,709,551,615
+long long: 8 bytes, -9,223,372,036,854,775,808 to 9,223,372,036,854,775,807
+unsigned long long: 8 bytes, 0 to 18,446,744,073,709,551,615
+int128_t: 16 bytes, -170,141,183,460,469,231,731,687,303,715,884,105,728 to 170,141,183,460,469,231,731,687,303,715,884,105,727
+uint128_t: 16 bytes, 0 to 340,282,366,920,938,463,463,374,607,431,768,211,455
+float: 4 bytes, largest value 3.40282347e+38, smallest normal value 1.17549435e-38, 6 reliable decimal digits
+double: 8 bytes, largest value 1.7976931348623157e+308, smallest normal value 2.2250738585072014e-308, 15 reliable decimal digits
+long double: 16 bytes, largest value 1.18973149535723176502e+4932, smallest normal value 3.36210314311209350626e-4932, 18 reliable decimal digits
+LIMITS
+)" ]
+out=$(limits number/one.cove --cflag --target=aarch64-linux-gnu)
+grep -qx 'char: 1 byte, 0 to 255 on aarch64-unknown-linux-gnu' <<<"$out"
+grep -q '^long double: 16 bytes, .*, 33 reliable decimal digits on aarch64-unknown-linux-gnu$' <<<"$out"
+out=$(limits number/one.cove --cflag --target=x86_64-linux-gnu --cflag -funsigned-char)
+grep -q '^char: 1 byte, 0 to 255 on' <<<"$out"
+grep -q '^signed char: 1 byte, -128 to 127 on' <<<"$out"
+limits number/one.cove --cflag --target=x86_64-linux-gnu --cflag -mlong-double-64 |
+    grep -q '^long double: 8 bytes, .*, 15 reliable decimal digits on'
+# `bool` is C's `_Bool` also before C23, where it is no keyword.
+limits number/one.cove --cflag -std=gnu17 | grep -q '^bool: 1 byte, 0 to 1 on'
+
+# The index is one build's: the debug profile's flags, or with --release the release profile's.
+cat >number/cove.project <<'TOML'
+[project]
+name = "number"
+
+[build]
+cflags = ["--target=x86_64-linux-gnu"]
+
+[profile.debug]
+cflags = ["-O0", "-funsigned-char"]
+TOML
+printf 'int main() {\n    return 0;\n}\n' >number/source/main.cove
+[ "$(cd number && limits | grep '^char:')" == 'char: 1 byte, 0 to 255 on x86_64-unknown-linux-gnu' ]
+[ "$(cd number && limits --release | grep '^char:')" == 'char: 1 byte, -128 to 127 on x86_64-unknown-linux-gnu' ]

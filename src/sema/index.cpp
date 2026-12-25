@@ -175,7 +175,7 @@ public:
      * it; the `static` lines at each segment before `::` that names a type (qualifiers); an `unused` line for each
      * unused import; with them the `alias`, `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `designates`, `doc`,
      * `export`, `exported`, `exportstmt`, `impl`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`,
-     * `module`, `qualifier`, `span`, `spelling`, `type`, `typeparam`, `tag`, `test` and `value` lines
+     * `module`, `number`, `qualifier`, `span`, `spelling`, `type`, `typeparam`, `tag`, `test` and `value` lines
      * (docs/build/editor-index.md, The editor index). Then the `member` lines of each type a `dot` line numbered, each
      * type's followed by its `shadowed` lines, in the order completion offers them.
      */
@@ -243,6 +243,11 @@ public:
         dots();
         arguments();
         words();
+
+        for (const auto &[at, type] : _module->type_words) {
+            number_line(target_of(_module->tokens[at].loc), "", _program.types.builtin(type));
+        }
+
         bindings();
         tags();
         exports(module);
@@ -300,13 +305,13 @@ public:
         docs();
     }
 
-    /** Write the sorted lines of names, each once, but the `type` lines of C names, which no reader of them needs. */
+    /** Write the sorted lines of names, each once, but C names' `type` and `number` lines, which no reader needs. */
     void names_end() {
         std::ranges::sort(_sorted);
         _sorted.erase(std::ranges::unique(_sorted).begin(), _sorted.end());
 
         for (const std::string &line : _sorted) {
-            _out << (line.starts_with("type\t") ? "" : line);
+            _out << (line.starts_with("type\t") || line.starts_with("number\t") ? "" : line);
         }
     }
 
@@ -404,7 +409,7 @@ private:
 
                 if (c) {
                     _sorted.push_back("cprivate\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
-                                      c_target(*c->second) + '\n');
+                                      c_target(*c->second, name) + '\n');
                 }
             }
         }
@@ -419,7 +424,7 @@ private:
 
         if (c) {
             _sorted.push_back("cname\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
-                              c_target(*c->second) + '\n');
+                              c_target(*c->second, name) + '\n');
         }
     }
 
@@ -437,7 +442,7 @@ private:
 
         auto c = found.empty() ? c_declared(module.c_exported, name) : std::nullopt;
 
-        return c ? std::string(c->first) + '\t' + c_target(*c->second) + "\t0" : "";
+        return c ? std::string(c->first) + '\t' + c_target(*c->second, name) + "\t0" : "";
     }
 
     /**
@@ -873,7 +878,7 @@ private:
                     record("use", Ident{listed.name, listed.loc}, symbol_kind(sym), to);
                     record("use", Ident{listed.binding, listed.binding_loc}, symbol_kind(sym), to);
                 } else if (c_name) {
-                    record("use", Ident{listed.name, listed.loc}, c_name->first, c_target(*c_name->second));
+                    record("use", Ident{listed.name, listed.loc}, c_name->first, c_target(*c_name->second, listed.name));
                 }
             }
         }
@@ -948,7 +953,7 @@ private:
                     record("use", entry.name, kind, c_place_target(entry.tag->c_place));
                 } else if (entry.keyword.empty() && entry.member.name.empty() && entry.c_name != nullptr) {
                     const CName &c = *entry.c_name;
-                    record("use", entry.name, c_kind(c, c.kind == CKind::Typedef), c_target(c));
+                    record("use", entry.name, c_kind(c, c.kind == CKind::Typedef), c_target(c, entry.name.name));
                 }
             }
         }
@@ -999,7 +1004,7 @@ private:
         if (found.size() == 1) {
             record("use", Ident{entry.name, entry.loc}, symbol_kind(*found[0]), target_of(declared_at(*found[0])));
         } else if (c_name) {
-            record("use", Ident{entry.name, entry.loc}, c_name->first, c_target(*c_name->second));
+            record("use", Ident{entry.name, entry.loc}, c_name->first, c_target(*c_name->second, entry.name));
         }
     }
 
@@ -1125,6 +1130,11 @@ private:
                 is_typedef ? "type" : decl.has_self ? "method" : decl.is_function() ? "function" : "variable";
             declare(decl.name, kind, decl.sym, decl.sem);
             type_line(decl.name, type_target(decl.type, decl.sem));
+
+            if (is_typedef && spells(decl.name)) {
+                number_line(target_of(decl.name.loc), "", decl.sem);
+            }
+
             bool exported = find_attribute(decl.attrs, "export") != nullptr ||
                             (decl.group != nullptr && find_attribute(decl.group->attrs, "export") != nullptr);
 
@@ -1565,7 +1575,7 @@ private:
         } else if (impl.head != nullptr && impl.head->module != nullptr) {
             found = {symbol_kind(*impl.head), target_of(declared_at(*impl.head))};
         } else if (head.c_decl != nullptr) {
-            found = {"type", c_target(*head.c_decl)};
+            found = {"type", c_target(*head.c_decl, head.segments.back().name)};
         } else if (impl.target_is_tag && head.sym != nullptr) {
             found = {"struct", impl_type_place(*head.sym)};
         }
@@ -1873,7 +1883,7 @@ private:
 
         auto found = entry->values.find(key);
         bool function = found != entry->values.end() && found->second.kind == CKind::Function;
-        std::string to = function ? c_target(found->second) : NO_TARGET;
+        std::string to = function ? c_target(found->second, key) : NO_TARGET;
 
         if (to != NO_TARGET) {
             _sorted.push_back("designates\t" + target_of(name.loc) + '\t' + to + '\t' + key + '\n');
@@ -2397,7 +2407,7 @@ private:
     /** A function-like macro's name at its call, with the call's type as its detail and on a `macrocall` line. */
     void macro_call(const Expr &call, const NamePath &macro) {
         const Ident &last = macro.segments.back();
-        record("use", last, "macro", c_target(*macro.c_decl), described(call.sem));
+        record("use", last, "macro", c_target(*macro.c_decl, last.name), described(call.sem));
         type_line(last, type_target(nullptr, call.sem));
         macrocall_line(last, call.sem);
     }
@@ -2461,7 +2471,7 @@ private:
         }
 
         if (name.c_decl != nullptr) {
-            return {c_kind(*name.c_decl, as_type), c_target(*name.c_decl)};
+            return {c_kind(*name.c_decl, as_type), c_target(*name.c_decl, name.segments.back().name)};
         }
 
         return {as_type ? "type" : nullptr, NO_TARGET};
@@ -2469,9 +2479,9 @@ private:
 
     /**
      * Where a C name is declared, as a target: its header's place, with a `span` line of its extent and a `type` line
-     * to its type's declaration when the header reader gave them; else NO_TARGET.
+     * to its type's declaration when the header reader gave them, and a type's `number` line; else NO_TARGET.
      */
-    std::string c_target(const CName &c) {
+    std::string c_target(const CName &c, const std::string &name) {
         if (c.file.empty()) {
             return NO_TARGET;
         }
@@ -2488,7 +2498,23 @@ private:
             _sorted.push_back("type\t" + to + '\t' + target_of(c.type_place) + '\n');
         }
 
+        if (c.kind == CKind::Typedef || c.names_type) {
+            number_line(to, name, c.type);
+        }
+
         return to;
+    }
+
+    /**
+     * Keep the `number` line of `place`, a keyword or a typedef's name, where `type`, which may be null, is a number
+     * type, without its qualifiers; `c_name` is the C name declared there, empty for a Cove file's place.
+     */
+    void number_line(const std::string &place, const std::string &c_name, const SemType *type) {
+        if (type != nullptr && type->kind == SemKind::Builtin && type->builtin >= BuiltinKind::Bool &&
+            type->builtin <= BuiltinKind::LongDouble) {
+            _sorted.push_back("number\t" + place + '\t' + c_name + '\t' +
+                              std::string(builtin_spelling(type->builtin, Spelling::Cove)) + '\n');
+        }
     }
 
     /**
@@ -2532,7 +2558,7 @@ private:
                 record("use", ident, symbol_kind(*qualifier.sym), target_of(declared_at(*qualifier.sym)));
                 statics_at(at, qualifier.type);
             } else if (qualifier.c_typedef != nullptr) {
-                record("use", ident, "type", c_target(*qualifier.c_typedef));
+                record("use", ident, "type", c_target(*qualifier.c_typedef, ident.name));
                 statics_at(at, qualifier.type);
             }
         }
@@ -2703,7 +2729,8 @@ void write_names(Program &program, const std::vector<const Module *> &modules, s
     indexer.names_end();
 }
 
-void write_index(Program &program, std::ostream &out, const std::vector<UnusedImport> *unused) {
+void write_index(Program &program, const std::vector<std::string> &cflags, std::ostream &out,
+                 const std::vector<UnusedImport> *unused) {
     Indexer indexer(program, out);
 
     if (program.index_entry_only) {
@@ -2785,6 +2812,12 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
 
     if (unused == nullptr) {
         out << "unused\t" << error_count() << '\n';
+    }
+
+    // Each number type's size and limits in this build, as hover shows them.
+    for (const auto &[kind, text] : number_limits(cflags)) {
+        out << "limits\t" << builtin_spelling(kind, Spelling::Cove) << '\t' << text << " on " << program.target_triple
+            << '\n';
     }
 
     for (std::string_view word : keywords()) {

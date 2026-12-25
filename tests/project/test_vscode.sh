@@ -1821,6 +1821,59 @@ assert.match(wordDocs.get('[[optional]]'), /\n\nSee: \[spec 2\.8\]/);
 // A text's example keeps its lines, their indentation and the empty ones.
 assert.match(wordDocs.get('trait'),
     /\.\n\nExample:\n```cove\n(?:.*\n)+trait Shape \{\n {4}double .*;\n\}\n\n(?:.*\n)+```\n\nSee: /);
+// Hover and completion show a number type's size and limits before the text that was there: for a keyword those of the
+// whole type it is part of, in completion of the type it names alone; for a typedef and a macro that names a type those
+// of its type, by its own name where one macro call declares two; none for a variable.
+const num = `${process.cwd()}/num`;
+fs.mkdirSync(num, { recursive: true });
+fs.writeFileSync(`${num}/num.h`, '#define u8 unsigned char\n#define BOTH typedef int a_t; typedef long b_t;\nBOTH\n');
+fs.writeFileSync(`${num}/ids.cove`, '/** A key. */\ntypedef unsigned int Id;\n');
+const numFile = `${num}/main.cove`;
+const numLines = ['import ids { Id, Id as Key };', 'import std::types { size_t };', 'import c "num.h";', '',
+    'typedef short Own;', '', 'int main() {', '    unsigned long wide = 1;', '    Id id = 2;', '    Key key = 3;',
+    '    size_t n = 4;', '    u8 byte = 5;', '    a_t a = 6;', '    b_t b = 7;', '    Own own = 8;', '    double d = 9;',
+    '', '    return (int)(wide + id + key + n + byte + a + b + own + d) - 45;', '}', ''];
+fs.writeFileSync(numFile, numLines.join('\n'));
+const numStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const numCheck = text => childProcess.spawnSync(process.env.COVE, ['check', '--index', '--unsaved', 'main.cove',
+    '--cflag', '--target=x86_64-linux-gnu'], { cwd: num, maxBuffer: indexBytes,
+    input: `${Buffer.byteLength(text)} main.cove\n${text}` }).stdout.toString();
+const numText = numCheck(numLines.join('\n'));
+numStore.update(checkTarget(numFile), numText);
+const numDocument = lines => ({ uri: { fsPath: numFile }, getText: () => lines.join('\n'),
+    lineAt: n => ({ text: lines[n] }) });
+const numHover = (text, name) => {
+    const line = numLines.findIndex(l => l.includes(text));
+    return hoverer.provideHover(numDocument(numLines), { line,
+        character: numLines[line].indexOf(text) + text.indexOf(name) + 1 }).contents.value;
+};
+// The type whose size and limits a text shows, by its one line of them.
+const limited = text => (text ?? '').match(/^`[^`]+`(?=: \d+ bytes?, .* on x86_64-unknown-linux-gnu$)/gm)?.join() ?? '';
+const numHovers = [['unsigned long wide', 'unsigned', 'unsigned long'], ['unsigned long wide', 'long', 'unsigned long'],
+    ['double d', 'double', 'double'], ['Id id', 'Id', 'unsigned int'], ['Key key', 'Key', 'unsigned int'],
+    ['size_t n', 'size_t', 'unsigned long'], ['u8 byte', 'u8', 'unsigned char'], ['a_t a', 'a_t', 'int'],
+    ['b_t b', 'b_t', 'long'], ['typedef short Own', 'Own', 'short'], ['{ Id,', 'Id', 'unsigned int'],
+    ['Id as Key', 'Id', 'unsigned int'], ['Id as Key', 'Key', 'unsigned int'], ['{ size_t }', 'size_t', 'unsigned long'],
+    ['long wide', 'wide', ''], ['wide + id', 'wide', ''], ['wide + id', 'id', '']];
+assert.deepStrictEqual(numHovers.map(([text, name]) => [text, name, limited(numHover(text, name)).replaceAll('`', '')]),
+    numHovers);
+const numWords = parseIndex(num, numText).wordDocs;
+assert.ok(numHover('unsigned long wide', 'long').endsWith('0 to 18,446,744,073,709,551,615 on ' +
+    `x86_64-unknown-linux-gnu\n\n${numWords.get('long')}`));
+assert.ok(order(numHover('Id id', 'Id'), 'typedef unsigned int Id;\n```', '`unsigned int`: 4 bytes, ', 'A key.'));
+const numItems = new Map(['u', 'l', 'I', 'O', 's', 'w'].flatMap(typed => {
+    const lines = [...numLines.slice(0, 16), `    ${typed}`, ...numLines.slice(16)];
+    numStore.update(checkTarget(numFile), numCheck(lines.join('\n')), new Map([[numFile, lines.join('\n')]]));
+    const items = completer.provideCompletionItems(numDocument(lines), { line: 16, character: 5 });
+    return items.map(i => [i.label, completer.resolveCompletionItem(i).documentation?.value]);
+}));
+assert.deepStrictEqual(['long', 'unsigned', 'signed', 'Id', 'Own', 'size_t', 'u8', 'wide'].map(name =>
+    limited(numItems.get(name))), ['`long`', '', '', '`unsigned int`', '`short`', '`unsigned long`', '`unsigned char`', '']);
+assert.ok(numItems.get('long').endsWith(`\n\n${numWords.get('long')}`));
+// One place read as two number types has no line, however many modules read it.
+const numbers = 'number\tx.h\t1\t1\tt\t';
+assert.deepStrictEqual([['int', 'int'], ['int', 'long'], ['int', 'long', 'int']].map(types =>
+    [...parseIndex(num, types.map(type => numbers + type).join('\n')).numbers.values()]), [['int'], [null], [null]]);
 // Hover and completion show, against a real index: on a module name `module <name>` and its module doc comment; on a
 // function of a trait impl its own doc comment, if any, then its trait function's after a line naming it; on a struct
 // or an enum its doc comment, then its members, each with its comment, an enumerator with its value, an internal one

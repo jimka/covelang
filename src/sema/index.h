@@ -18,15 +18,18 @@ namespace cove {
  * type's declaration, of each impl, of what `m::name` reaches through each module and of the module names, names and
  * tags each file sees (spec 2.5), and of each import statement, argument and parameter list, doc comment, C declaration
  * and module name; then the members of each receiver; then a line per pair of modules where the first can call the
- * second's impls (spec 3.5); then a line per module an import could name (importable_modules); last a line per keyword.
+ * second's impls (spec 3.5); then a line per module an import could name (importable_modules), then the
+ * size and limits of each number type (number_limits); last a line per keyword.
  * With Program::index_entry_only, only the lines a file has of its own are written, those of the entry's names, blocks,
  * receivers, arguments and words.
  * The program is not const because an instance's fields are built and types are made on first use.
  *
+ * @param cflags - the C compiler's flags, for the number types' limits.
  * @param unused - the unused imports, an `unused` line each among the sorted lines; null when the check had errors, so
  * that no import was judged, which one `unused` line with the error count says before the keyword lines.
  */
-void write_index(Program &program, std::ostream &out, const std::vector<UnusedImport> *unused);
+void write_index(Program &program, const std::vector<std::string> &cflags, std::ostream &out,
+                 const std::vector<UnusedImport> *unused);
 
 /** The index kind of a module-level symbol or impl function, one of VS Code's semantic token types. */
 const char *symbol_kind(const Symbol &sym);

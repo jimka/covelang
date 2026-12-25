@@ -271,9 +271,6 @@ constexpr int FLOAT_SIGNIFICAND_BITS = 24;
  */
 constexpr int DOUBLE_SIGNIFICAND_BITS = 53;
 
-/** The magnitude of a WideInt, which holds that of the most negative value too. */
-__extension__ typedef unsigned __int128 WideMagnitude;
-
 /** The bits `value` needs, as std::bit_width counts them, which takes no 128-bit type. */
 int wide_bit_width(WideMagnitude value) {
     int bits = 0;

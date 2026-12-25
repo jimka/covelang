@@ -327,6 +327,9 @@ private:
     /** The module's token_marks, which the parser fills for cove fmt. */
     std::vector<TokenMark> &_marks;
 
+    /** The module's type_words, which parse_decl_specifiers fills for cove check --index. */
+    std::vector<std::pair<size_t, BuiltinKind>> &_type_words;
+
     /** A test file of a test build, where a qualified name with type arguments may be a value (spec 7.9). */
     const bool _in_test_file;
 
