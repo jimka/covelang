@@ -459,3 +459,44 @@ The language does not change, so the spec, the tour and the rationale stay as th
     of five lines, a popup came 55 ms after a request with a trigger character and 365 ms after the last of three
     quick edits, with one check for the three, and in 1 ms after a cursor move. All `errors/*`, `diagnostics/*`,
     `run/*` and `api/*` checks passed. Only `test_index` and `test_vscode` needed the changes the steps name.
+
+---
+
+## Implementation Notes
+
+- **`docItems` takes a comment's lines,** the result of `commentLines`, not text, as the branches before left `docItem`.
+  It returns every name of an item, in its backticks. `docItem` keeps its interface.
+- **`ArgName::position` counts by the declaration's `has_self`.** The checker's `skipped` is 0 for `Tr::m(&p, .b = )`,
+  which then gave no parameter.
+- **`...args` has no `span` line,** so its text starts after the `,` before it. Giving it one changed what extracting
+  code refuses.
+- **Names in import and export lists drop the command** that opens the popup, as they are inserted bare.
+- **`stopAll` drops the waiting requests' timers without answering them,** as an answer would start a check.
+- **An unfinished call's statement gives one error (audit round 1),** where the plan accepts follow-on errors. They
+  were wrong: with a `)` missing, an outer call's arguments counted for the inner one, `none(;` "was given" an argument,
+  and a macro's arguments were looked up as names. Invariant: from the statement's first token to the missing one, only
+  the syntax error is printed; other errors there are counted, so that each stage still knows that it failed.
+  `mark_unfinished` keeps the rule in `diag.cpp`, the one place every error passes, instead of a test at each check that
+  reads an argument. Before the branch such a body gave no other error either. Pending review.
+- **Only a printed syntax error marks its statement (audit round 2).** The parser tries readings of a macro's argument
+  with diagnostics postponed, and a dropped one had silenced a finished statement. `mark_unfinished` now does nothing
+  while they are postponed, as `stop_at` does, so no caller has to know. `cove query` says how many errors it shows
+  (`shown_error_count`); every stage keeps the full count.
+- **The index grows more than the plan's limit in bytes.** Over `tests/std` it gains 33,771 lines, within 40,000, but
+  1.74 MB against 0.7 MB, with the paths of the two checkouts made equal: 485 KB are `call` lines, the rest the `item`
+  and `list` lines the plan asks for. The plan's two figures cannot
+  come from checkouts with paths of one length, as 38,000 more lines take more than 0.64 MB. The check's time is the same,
+  2.6 s of user time with and without, over six runs each. Pending review.
+- **VS Code's workbench was read,** version of 2026-12: it asks 120 ms after a key, asks again as `ContentChange` at each
+  edit and at each cursor move by a key, closes the popup on a null answer and on a move by the mouse, and shows only the
+  highlighted parameter's text, as the plan assumes. The popup was not tried by hand in VS Code.
+- **User decision, 2026-12-25:** the C functions that share a doc comment show their signature without text for now. The
+  trailing `,` of `f(1,)` is not decided and stays accepted.
+- **Size:** 200 lines in `src/`, 124 of them code, past the plan's 140 and 90: 62 and 38 are for the rule above, and
+  it is within the budget without it. 178 in `editors/vscode/`, 110 of them code, within it. One line of
+  `index.js`, the table `FIELDS`, is over 120 columns like its neighbours.
+- **`project/test_impl_grid` fails on the start branch too:** `gen_api.py` asks for `Type parameters:`, which that test's
+  generated library lacks. Not changed here.
+- **Mutated programs:** 1,590 of `tests/run` with calls broken while being typed gave no hang, crash or changed success
+  against the start branch's compiler, 490 of them on the sanitized build.
+- **Not run here:** the full `make test` and `make test-checked`, which run once on the chain's tip.
