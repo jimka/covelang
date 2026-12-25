@@ -335,7 +335,7 @@ s.len();                // main__char_ptr__len(&s): 3
 
 A method call tries the impls of the pointer type itself before auto-deref looks through it, so `s.len()` finds `impl char *`; a method only `impl char` defines would be called with `s`. The receiver must have the impl's type exactly: `impl char *` does not apply to a `const char *`.
 
-A static function of such an impl is called through a typedef of the type, `Index::zero()` with `typedef int Index;`, or as `Self::zero()` inside the impl; `int::zero()` is no name. Typedefs are transparent: on LP64 `size_t` and `uint64_t` are one type, so `uint64_t::make()` calls `impl size_t`'s `make`.
+A static function of such an impl is called through a typedef of the type, one declared in a block too, `Index::zero()` with `typedef int Index;`, or as `Self::zero()` inside the impl; `int::zero()` is no name. Typedefs are transparent: on LP64 `size_t` and `uint64_t` are one type, so `uint64_t::make()` calls `impl size_t`'s `make`.
 
 These types take trait impls too, so they meet the bounds of generic functions (section 8):
 
