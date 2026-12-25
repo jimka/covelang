@@ -92,6 +92,8 @@ struct order__Point order__later(struct order__Point p, struct order__Point q) {
 
 C's `qsort` reaches the comparison through a function pointer. Here it is a direct call that the C compiler can inline, and the copy for `int` is `a < b` itself. An impl anywhere in the program satisfies a bound. An impl may cover every instance of a generic struct whose arguments satisfy its bounds: `impl<T: ops::Eq> ops::Eq for Stack<T>`. An instance's own impl wins over it. Impls may also attach to built-in and pointer types, `impl Hash for int` or `impl Hash for const char *`, so those types meet user bounds too ([spec 3.8](../spec/3-impl-blocks-and-traits.md#38-impls-on-built-in-and-pointer-types)). Their operators stay C's.
 
+C computes `a + b` of two `uint8_t`s as an `int`, but a body checked once has only one type for it, `T`. So a copy for a small integer type or an enum converts the result back, `(unsigned char)(a + b)`. Without that, `(a + b) / c` would give another value than `T sum = a + b; sum / c`, and `auto sum = a + b;` would be an `int` in that copy alone. Rules: [spec 8.8](../spec/8-generics.md#88-operator-traits).
+
 A function passed through a pointer, as `less` is to the `max<T>` of [spec 8](../spec/8-generics.md), is inlined only while it is the only function that the module's copy receives. The reason: clang puts the function in place of the parameter only when every call of the `static` copy passes the same one. A second order for the same type in the same module made every comparison in the copy of `std::sort` an indirect call. On a Ryzen 9 7900 (2026-12-06), that made the sort this much slower:
 
 | Elements | Time with two orders, against one |
@@ -208,10 +210,11 @@ So generic code reads like the C it replaces, `max(a, b)`, and `arena.at(r)` nee
 
 **Cost.** None at run time beyond the copies themselves. An inferred call makes the same copy as the call with its type arguments written. Each list of type arguments is one more function or struct in the C, as if written by hand. Defaults are filled in while compiling, so `Pool<int>` costs what `Pool<int, uint32_t>` costs. A function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
 
-A function passed to an `inline` parameter adds, in each module that passes it, a copy of the generic and a copy of each generic that the copy passes it on to. A variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time. After every body is checked, Cove walks each use whose arguments are concrete once through the copies it makes. A bound's `compare` in the copy for a built-in type reads its two values into temporaries, which the C compiler removes.
+A function passed to an `inline` parameter adds, in each module that passes it, a copy of the generic and a copy of each generic that the copy passes it on to. A variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time. After every body is checked, Cove walks each use whose arguments are concrete once through the copies it makes. The conversion of an operator's result to `T` is in the copies for small integer types and enums only, and costs at most one instruction that narrows the value. A bound's `compare` in the copy for a built-in type reads its two values into temporaries, which the C compiler removes.
 
 **Not chosen.**
 
+- C's promoted type for an operator on two `T`s: the type of `a + b` would then differ between copies, and a body is checked once.
 - Type erasure, one `void *` version for all types: it costs an indirection per element and a call per operation, which a caller pays whether it needs them or not.
 - One copy for the whole program: it needs link-time optimization to inline, and every new use would compile the module that defines the generic.
 - Checking each copy, as C++ does: errors would appear at uses, and a body would mean whatever its arguments allow. Bounds keep the body checked once, as in Rust.

@@ -56,7 +56,7 @@ int main() {
 | `ops::Div` | `Self div(const Self *other) const` | `/` | arithmetic built-in types |
 | `ops::Key<L>` | `L key() const`, `int compare_key(const L *form) const` | none: a lookup's argument converts to `L` | every type, as its own key `L` |
 
-- A copy for a built-in type keeps C's operator, so `max<int>` compares with `<` itself.
+- A copy for a built-in type keeps C's operator, so `max<int>` compares with `<` itself. The result of `+`, `-`, `*` and `/` is a `T` also for a small type such as `uint8_t`, where C alone would give an `int`.
 - A struct's impl lives in the struct's own module, as the orphan rule requires (spec 3.5); a C struct's may live in any
   module, once per trait program-wide (spec 3.7). A built-in or pointer type takes no impl of these traits, since C
   defines its operators (spec 3.8).
