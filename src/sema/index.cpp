@@ -2705,41 +2705,25 @@ void write_c_docs(const Program &program, std::ostream &out) {
 
     std::set<std::string> lines;
 
-    for (const Context &context : program.c_contexts | std::views::values) {
-        for (size_t i = 0; i < context.entries(); i++) {
-            const CDeclarations &c = context.entry(i);
+    for (const CDeclarations &c : program.c_parts | std::views::values) {
+        // A name that is both a typedef and a macro, which hides it, comes twice, and `lines` keeps its line once.
+        c.each_key([&](const std::string &name) {
+            auto [first, last] = documented.equal_range(name);
+            CHolder has;
+            has.take(c, name);
+            const CName *c_name = has.macro != nullptr ? has.macro : has.value != nullptr ? has.value : has.type;
 
-            // A name that is both a typedef and a macro comes twice, and `lines` keeps its line once.
-            auto add = [&](const auto &names) {
-                for (const std::string &name : names | std::views::keys) {
-                    auto [first, last] = documented.equal_range(name);
-                    const CName *c_name = nullptr;
-                    auto tag_entry = c.tags.find(name);
-                    TagInfo *tag = tag_entry != c.tags.end() ? tag_entry->second.tag : nullptr;
+            for (auto &[entry, text] : std::ranges::subrange(first, last) | std::views::values) {
+                find_c_doc_entry(c_name, has.tag != nullptr ? has.tag->tag : nullptr, entry);
+                std::optional<CPlace> place = documented_place(entry);
 
-                    for (const auto *kind : {&c.typedefs, &c.values, &c.macros}) {  // a macro hides a declaration
-                        auto found = first != last ? kind->find(name) : kind->end();
-                        c_name = found != kind->end() ? &found->second : c_name;
-                    }
-
-                    for (auto &[entry, text] : std::ranges::subrange(first, last) | std::views::values) {
-                        find_c_doc_entry(c_name, tag, entry);
-                        std::optional<CPlace> place = documented_place(entry);
-
-                        if (place && !place->file.empty()) {
-                            bool function = entry.c_name != nullptr && entry.c_name->kind == CKind::Function;
-                            lines.insert("cdoc\t" + target_of(*place) + '\t' + c_doc_key(entry) + '\t' + text +
-                                         (function ? entry.c_name->definition : "") + '\n');
-                        }
-                    }
+                if (place && !place->file.empty()) {
+                    bool function = entry.c_name != nullptr && entry.c_name->kind == CKind::Function;
+                    lines.insert("cdoc\t" + target_of(*place) + '\t' + c_doc_key(entry) + '\t' + text +
+                                 (function ? entry.c_name->definition : "") + '\n');
                 }
-            };
-
-            add(c.typedefs);
-            add(c.values);
-            add(c.macros);
-            add(c.tags);
-        }
+            }
+        });
     }
 
     for (const std::string &line : lines) {

@@ -17,6 +17,11 @@ sections() {
     ls "$(header_cache)"/*.section
 }
 
+# parts [NAME]: the cache's part files, or those that declare NAME.
+parts() {
+    grep -lE "^(typedef|value|macro) .* ${1-.*} " "$(header_cache)"/*.part || true
+}
+
 # A program whose modules import no header writes the cache too: Cove's -D_DEFAULT_SOURCE is a C name of every module,
 # so they share a C file (spec 2.4).
 printf 'int main() { return 0; }\n' >source/main.cove
@@ -51,7 +56,7 @@ mkdir wide
 printf '#define WIDE L"a, b"\n#define PAIR(x) L"x y" x\n' >wide/wide.h
 printf 'import c "wide.h";\nint main(void) { return 0; }\n' >wide/main.cove
 "$COVE" emit wide/main.cove -d wide/c
-test "$(grep -h '^macro ' $(sections) | grep -c 'L"')" = 0
+test "$(grep -h '^macro ' $(parts) | grep -c 'L"')" = 0
 
 # An edit of a header the imported one includes is seen.
 printf 'int cfg_get(void);\n' >source/_cfg.h
@@ -99,20 +104,20 @@ before=$(stamp)
 test "$(stamp)" = "$before"
 diff -r fresh build/debug/c
 
-# A section file that was edited or cut short is not read: the run reads the headers again and writes the same file.
+# A section or part file that was edited or cut short is not read: the run reads the headers again and writes the same file.
 rm -rf "$(header_cache)"
 "$COVE" emit --cflag -Dmemb=a
 cp -r "$(header_cache)" saved
 
-for section in $(sections); do
-    printf 'x' >>"$section"
+for file in $(sections) $(parts); do
+    printf 'x' >>"$file"
 done
 
 "$COVE" emit --cflag -Dmemb=a
 diff -r saved "$(header_cache)"
 
-for section in $(sections); do
-    truncate -s 100 "$section"
+for file in $(sections) $(parts); do
+    truncate -s 100 "$file"
 done
 
 "$COVE" emit --cflag -Dmemb=a
@@ -461,6 +466,81 @@ printf '[[nodiscard]] int dup_get(void);\nint dup_new(void);\n' >split/inc1/_dup
 out=$(emit_split)
 [[ $out == *"result of 'dup_get()' is unused"* ]]
 [[ $out != *"'dup_new' is not declared"* ]]
+
+# What a header declares is kept once, as a part, for every C file that reads the header alike: a and b import other
+# headers before shared.h and write one part of it, which a run of either reads.
+mkdir shared
+printf 'typedef int shared_t;\nint shared_get(void);\n#define SHARED_LIMIT 4\n' >shared/shared.h
+printf 'int one_get(void);\n' >shared/one.h
+printf 'int two_get(void);\n' >shared/two.h
+printf 'import c "one.h";\nimport c "shared.h";\nint a_use(void) { return shared_get() + one_get(); }\n' >shared/a.cove
+printf 'import c "two.h";\nimport c "shared.h";\nint b_use(void) { return shared_get() + two_get(); }\n' >shared/b.cove
+printf 'import a;\nimport b;\nint main() { return a::a_use() + b::b_use(); }\n' >shared/main.cove
+rm -rf "$(header_cache)"
+"$COVE" emit shared/main.cove -d shared/c
+cp -r shared/c shared_fresh
+test "$(parts shared_get | wc -l)" = 1
+part=$(parts shared_get)
+before=$(stamp)
+"$COVE" emit shared/main.cove -d shared/c
+test "$(stamp)" = "$before"
+
+# An edit of another header adds no part of shared.h.
+printf 'int two_more(void);\n' >>shared/two.h
+"$COVE" emit shared/main.cove -d shared/c
+test "$(parts shared_get)" = "$part"
+test "$(parts two_get | wc -l)" = 2
+
+# A part or a section that is gone or damaged is written again as it was, and the run gives the same C.
+cp "$part" part_before
+
+for damage in 'rm "$part"' 'printf x >>"$part"' 'truncate -s 0 "$part"' 'rm $(sections)' \
+    'rm $(sections | head -n 1) "$part"'; do
+    eval "$damage"
+    "$COVE" emit shared/main.cove -d shared/c
+    diff -r -x '*.cache' shared_fresh shared/c
+    cmp part_before "$part"
+done
+
+# Where a header means something else, as by a macro before it or by the tag another header defines, it has a part for
+# each meaning, and each module gets its own, from the headers and from the cache.
+mkdir forms
+printf '#define WIDE 1\nstruct S { int v; };\n' >forms/first.h
+printf '#ifdef WIDE\ntypedef long *W;\n#else\ntypedef int *W;\n#endif\nstruct S;\nextern struct S *forms_s;\n' >forms/forms.h
+printf 'import c "first.h";\nimport c "forms.h";\nint wide(W w) { return forms_s.v + w.x; }\n' >forms/wide.cove
+printf 'import c "forms.h";\nint narrow(W w) { return w.y + forms_s.v; }\n' >forms/narrow.cove
+printf 'import wide;\nimport narrow;\nint main() { return 0; }\n' >forms/main.cove
+rm -rf "$(header_cache)"
+
+for run in read cached; do
+    fails "operand has type 'long *'" "$COVE" emit forms/main.cove -d forms/c
+    [[ $stderr == *"operand has type 'int *'"* ]]
+    test "$(grep "'struct S' is incomplete" <<<"$stderr" | cut -d : -f 1)" = forms/narrow.cove
+    test "$(parts forms_s | wc -l)" = 2
+done
+
+# Two headers that define a macro alike each have it, and a use has the place its module's header lines give it, the
+# place of the one C reads last where one line reaches both.
+mkdir -p alike/bits
+printf '#define SEEK_X 1\nint first_get(void);\n' >alike/first.h
+printf '#include "first.h"\n#define SEEK_X 1\nint later_get(void);\n' >alike/later.h
+printf '#define SEEK_Y 1\n#include "bits/arch.h"\n' >alike/generic.h
+printf '#define SEEK_Y 1\n' >alike/bits/arch.h
+printf 'import c "first.h";\nint low(void) { return SEEK_X; }\n' >alike/low.cove
+printf 'import low;\nimport c "later.h";\nimport c "generic.h";\nint main() { return SEEK_X + SEEK_Y + low::low(); }\n' >alike/main.cove
+rm -rf "$(header_cache)"
+cold=$("$COVE" check alike/main.cove --index)
+warm=$("$COVE" check alike/main.cove --index)
+test "$cold" = "$warm"
+grep -qE $'alike/low.cove\t2\t24\t.*alike/first.h\t1\t9' <<<"$warm"
+grep -qE $'alike/main.cove\t4\t21\t.*alike/later.h\t2\t9' <<<"$warm"
+grep -qE $'alike/main.cove\t4\t30\t.*alike/bits/arch.h\t1\t9' <<<"$warm"
+
+# With the cache off, as by a flag that spells __has_include, C files share their parts in memory and write none.
+rm -rf "$(header_cache)"
+"$COVE" emit shared/main.cove -d shared/c --cflag '-DPROBE=__has_include("x.h")'
+diff -r -x '*.cache' shared_fresh shared/c
+test -z "$(find "$(header_cache)" -type f)"
 
 # A run that reads some C files from their sections and parses the others registers the tags as a run that parses
 # them all: a and b each read a struct node of their own, c only declares it, and main reads a's (spec 2.4).

@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -89,6 +91,9 @@ struct CName {
     /** An enumeration constant: the type of its enum, whose [[exact]] parameters take it as it is (spec 7.13). */
     const SemType *enum_type = nullptr;
 
+    /** How many declarations of its name the C file has before it: the last that a line reaches counts (CHolder). */
+    uint32_t order = 0;
+
     /** The lines its declaration spans, for cove check --index's span lines; 0 when not known. */
     unsigned first_line = 0;
     unsigned last_line = 0;
@@ -128,40 +133,47 @@ struct CTag {
 };
 
 /**
- * What the frontend knows of the names some `import c` headers bring (spec 2.4), read through libclang. A name has
- * unknown type when it is missing here, as one starting with `__` (C23 7.1.3) that no `import c` line lists, or when
- * its entry has it: a function-like macro, an object-like one that is not an expression, a C type it does not model.
+ * What the frontend knows of the names one file of a C file declares (CPart), or a header read alone (spec 2.4), read
+ * through libclang. A name has unknown type when its record has it: a function-like macro, an object-like one that is
+ * not an expression, a C type it does not model.
  */
 struct CDeclarations {
-    /** Typedef names, which the parser reads as type names. A name these headers also define as a macro is left out. */
+    /** Typedef names, which the parser reads as type names. */
     std::unordered_map<std::string, CName> typedefs;
 
-    /** Functions, variables and enumeration constants. A name these headers also define as a macro is left out. */
+    /** Functions, variables and enumeration constants. */
     std::unordered_map<std::string, CName> values;
 
     /**
-     * Names these headers define as macros, which `m::name` reaches (spec 2.5). An object-like macro whose expansion is
+     * Names it defines as macros, which `m::name` reaches (spec 2.5). An object-like macro whose expansion is
      * an expression has the type of that expansion (spec 2.4); any other the unknown type.
      */
     std::unordered_map<std::string, CName> macros;
 
-    /** The tags with a name of their own these headers declare, by TagInfo::name, `struct tm` (spec 2.4). */
+    /** The tags with a name of their own it declares, by TagInfo::name, `struct tm` (spec 2.4). */
     std::unordered_map<std::string, CTag> tags;
 
     /**
-     * What these headers define, or read alone declare, under a name for which the C file reads something else: the
+     * What it defines, or a header read alone declares, under a name for which the C file reads something else: the
      * last such macro, untyped, or the kind and file of a declaration a conditional skips there (spec 2.4).
      */
     std::unordered_map<std::string, CName> replaced;
 
-    /** True if these headers bring `name`, or the tag `struct tm`, also where C reads something else under it. */
+    /** True if it has `name`, or the tag `struct tm`, also where C reads something else under it. */
     bool has(const std::string &name) const {
         return typedefs.contains(name) || values.contains(name) || macros.contains(name) || tags.contains(name) ||
                replaced.contains(name);
     }
+
+    /** Each name and tag it holds, by its key, to `add`; one of several kinds more than once. */
+    template <typename Add> void each_key(const Add &add) const {
+        auto add_from = [&](const auto &names) { std::ranges::for_each(names | std::views::keys, add); };
+        std::apply([&](const auto &...names) { (add_from(names), ...); },
+                   std::tie(typedefs, values, macros, replaced, tags));
+    }
 };
 
-/** The entries a context has after its header lines, as offsets from their number. */
+/** The lines of a context after its header lines, as offsets from their number: who reaches what no header has. */
 enum ExtraEntry : uint8_t {
     COMMAND_LINE,  // the `-D` flags' macros and the `-include` flags' names, before the headers, in the module only
     CLANG_OWN,     // the typedefs clang declares itself that the build's target has (CLANG_TYPEDEFS), each starting
@@ -169,15 +181,51 @@ enum ExtraEntry : uint8_t {
     EXTRA_ENTRIES,
 };
 
+/** True for a name C reserves (C23 7.1.3): one starting with `__`, or a tag whose name does, `struct __locale_struct`. */
+bool is_reserved_c_name(std::string_view key);
+
+/** A header line that reaches a file of a C file, or an ExtraEntry after the lines. */
+struct CReach {
+    uint32_t line = 0;
+    bool hidden = false;  // the line does not make the file visible (strict visibility only)
+
+    auto operator<=>(const CReach &) const = default;
+};
+
+/** One file of a C file, whose names every C file that reads it alike shares (HeaderReader::seal). */
+struct CPart {
+    std::vector<CReach> reach;             // who reaches it, by line
+    CReach first;                          // the line that first brought it, which alone has its `__` names
+    const CDeclarations *names = nullptr;  // in Program::c_parts
+    std::string digest{};                  // their key there, which names their cache file
+
+    /** Who has `key` of this part: a `__` name, or the tag of one, belongs to `first` only (spec 2.4). */
+    std::span<const CReach> reach_of(std::string_view key) const {
+        return is_reserved_c_name(key) ? std::span(&first, 1) : std::span(reach);
+    }
+};
+
+/** What one line of a C file has under a key: at most one record of each kind, null for none. */
+struct CHolder {
+    CReach at;
+    const CName *type = nullptr;
+    const CName *value = nullptr;
+    const CName *macro = nullptr;
+    const CName *replaced = nullptr;  // null where `macro` is not
+    const CTag *tag = nullptr;
+
+    /** Take each kind that `names` has under `key`, but where C reads another file's later (CName::order). */
+    void take(const CDeclarations &names, const std::string &key);
+};
+
 /**
- * What one parse of a module's C file gave (HeaderReader::parse). A header line's entries hold what its files declare,
- * and each macro they define: in `macros` where C reads that definition or one with the same tokens after the headers,
- * else in `replaced`; its `names` also hold what its header has read alone (HeaderReader::give_alone_names).
+ * What one parse of a module's C file gave (HeaderReader::parse). Each file it read is a part, and so is what a header
+ * line has only when its header is read alone (HeaderReader::give_alone_names). A macro is in its part's `macros` where
+ * C reads that definition or one with the same tokens after the headers, else in `replaced`.
  */
 struct Context {
-    std::vector<CDeclarations> names;           // one per header line, then the ExtraEntry ones
-    std::vector<CDeclarations> hidden;          // one per header line: what the files it reaches declare that it does
-                                                // not make visible (strict visibility only)
+    std::vector<CPart> parts;
+    std::vector<std::pair<uint32_t, uint32_t>> by_key;  // sorted: a key's hash, and the index of a part with it
     std::vector<std::vector<uint32_t>> relies;  // per header line: the earlier lines of other modules whose files it
                                                 // relies on (read_reliance)
     std::set<std::string> files;                // every file its parse read, as libclang names it
@@ -186,22 +234,11 @@ struct Context {
                                                 // (read_alone); else empty
     const CDeclarations *predefined = nullptr;  // Program::predefined_macros
 
-    /** The entry the cache's index names: `names`, then `hidden`. */
-    CDeclarations &entry(size_t index) { return index < names.size() ? names[index] : hidden.at(index - names.size()); }
+    /** Add the keys of the parts from `begin` on to `by_key`, which `holders` reads. */
+    void index(size_t begin = 0);
 
-    const CDeclarations &entry(size_t index) const {
-        return index < names.size() ? names[index] : hidden.at(index - names.size());
-    }
-
-    /** The number of entries: `names` and `hidden`. */
-    size_t entries() const { return names.size() + hidden.size(); }
-
-    /** True if an entry has `key`, so that the C file declares it. */
-    bool has(const std::string &key) const {
-        auto held = [&](const CDeclarations &each) { return each.has(key); };
-
-        return std::ranges::any_of(names, held) || std::ranges::any_of(hidden, held);
-    }
+    /** What each line has under `key`, of all files it reaches, by line, the visible before the hidden. */
+    std::vector<CHolder> holders(const std::string &key) const;
 };
 
 struct Module;
@@ -336,9 +373,6 @@ inline constexpr std::string_view MACRO_KEY = "macro ";
 inline bool is_tag_key(std::string_view key) {
     return key.find(' ') != key.npos;
 }
-
-/** True for a name C reserves (C23 7.1.3): one starting with `__`, or a tag whose name does, `struct __locale_struct`. */
-bool is_reserved_c_name(std::string_view key);
 
 /** Why libclang made no unit: the error of a header parse, and the problem `CReader::ask` gives every question. */
 inline constexpr const char *UNPARSED_FLAGS = "libclang cannot parse C with the build's C flags";
