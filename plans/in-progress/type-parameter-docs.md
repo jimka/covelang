@@ -431,3 +431,25 @@ The language does not change, so the spec, the tour and the rationale stay as th
     four inherent family impls. The extension could derive the owner from `block` and `span` lines instead, but it could
     not tell which trait's argument `L` is in `ops::Key<L>` without parsing the head, and `gen_api.py` would need the
     same rule again.
+
+## Implementation Notes
+
+- **`docItem` takes a comment's lines.** Its first parameter is the result of `commentLines`, as `parameter-hover-docs`
+  left it, so `typeParameterDoc` passes that instead of `docOf`'s text. `docTextOf` and `docItem` keep their interfaces.
+  A new function `fromLine` writes the `From` line for a trait's function and for a type parameter's other declaration.
+- **`impl_param_docs` skips a trait without the type parameter among its type arguments by the arguments' count,** not
+  the trait's, so that a bound whose arguments an error left out describes nothing.
+- **`item_labels` and `label_faults` read a table, `WORDING`,** for the words of each section's faults.
+- **`test_api_docs.sh` uses `impl<T: Leads<E *>, E> Crate<T>`** for the impl that nothing else describes, as its small
+  `lib/` has no `std::ops`, which `impl<T: ops::Float> T<3>` needs. The four impls of `std::math` cover that form.
+- **The items state a rule that the texts of std did not have:** an element of the lists, the deque, the heap, the
+  stable sorts, `OrderedSet`, `Arena::make_n` and the arena's `Builder` must not have size 0, since each divides by the
+  size. Pending review.
+- **User decisions, 2026-12-25:** the four impls of `std::math` get doc comments, and only the struct's item shows where
+  a struct and a trait could both describe an impl's type parameter. That the section is also required on internal
+  declarations, and optional in other projects, was told to the user and stays a plan choice.
+- **Where an element lives (audit round 1).** The items of `List`, `SmallList` and `Heap` named some calls that move an
+  element and left out others, as `swap_remove`. Invariant: an item that says when an element moves names the kinds of
+  call, all of them. `Handle`'s item says that the handle, not the pool, holds no `T`.
+- **The sweep of all std** read 1,595 `typeParameter` records under `lib/std`; every one has a text.
+- **Not run here:** the full `make test` and `make test-checked`, which run once on the chain's tip.
