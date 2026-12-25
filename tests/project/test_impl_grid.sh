@@ -66,6 +66,9 @@ trait Named {
 /**
  * A type with a measure of type `T`.
  *
+ * Type parameters:
+ * - `T`: the type of a size
+ *
  * Example:
  * ```cove
  * long n = Point::Measure::unit();
@@ -101,7 +104,12 @@ impl ops::Add for Point {
     Self add([[maybe_unused]] const Self *other) const { return (Self){ .tag = 25 }; }
 }
 
-/** A box. */
+/**
+ * A box.
+ *
+ * Type parameters:
+ * - `T`: the type of the value inside
+ */
 struct Box<T> {
     T v;
     int tag;
@@ -176,13 +184,13 @@ impl Measure<int> for IntBox {
     static int unit() { return 57; }
 }
 
-/** DOC x */
+/** DOC <T> x */
 int named_of<T: Named>(const T *x) { return x.name(); }
 
-/** DOC x -> T */
+/** DOC <X, T> x -> T */
 T measure_of<X: Measure<T>, T>(const X *x) { return x.size(); }
 
-/** DOC x -> long */
+/** DOC <X> x -> long */
 long long_measure<X: Measure<long>>(const X *x) { return x.size(); }
 
 /** Three floats. */
@@ -194,6 +202,12 @@ typedef double<3> Vec3d;
 /** Two by two doubles. */
 typedef double<2,2> Mat2d;
 
+/**
+ * Three lanes.
+ *
+ * Type parameters:
+ * - `T`: `float` or `double`
+ */
 impl<T: ops::Float> T<3> {
     /** DOC */
     int f() const { return 71; }
@@ -215,6 +229,12 @@ impl<T: ops::Float> T<3> {
     int calls_s() const { return Self::s(nullptr); }
 }
 
+/**
+ * The name of three lanes.
+ *
+ * Type parameters:
+ * - `T`: `float` or `double`
+ */
 impl<T: ops::Float> Named for T<3> {
     int name() const { return 73; }
     static int kind() { return 74; }
@@ -241,6 +261,12 @@ impl Measure<double> for double<3> {
     double size() const { return 86; }
 }
 
+/**
+ * Two by two.
+ *
+ * Type parameters:
+ * - `T`: `float` or `double`
+ */
 impl<T: ops::Float> T<2,2> {
     /** DOC */
     int f() const { return 91; }
@@ -252,6 +278,12 @@ impl<T: ops::Float> T<2,2> {
     int calls() const { return self.f(); }
 }
 
+/**
+ * The name of two by two.
+ *
+ * Type parameters:
+ * - `T`: `float` or `double`
+ */
 impl<T: ops::Float> Named for T<2,2> {
     int name() const { return 93; }
     static int kind() { return 94; }
@@ -261,17 +293,20 @@ impl Named for Box<short> {
     int name() const { return 103; }
 }
 
-/** DOC x */
+/** DOC <T> x */
 int vec_f<T: ops::Float>(const T<3> *x) { return x.f(); }
 
-/** DOC x */
+/** DOC <T> x */
 int vec_name<T: ops::Float>(const T<3> *x) { return x.name(); }
 
-/** DOC x */
+/** DOC <T> x */
 int mat_f<T: ops::Float>(const T<2,2> *x) { return x.f(); }
 
 /**
  * A type with elements of type `E`.
+ *
+ * Type parameters:
+ * - `E`: the type of an element
  *
  * Example:
  * ```cove
@@ -292,7 +327,12 @@ impl Elem<int> for Bag {
     int first(int x) const { return self.n + x; }
 }
 
-/** A keyed value. */
+/**
+ * A keyed value.
+ *
+ * Type parameters:
+ * - `K`: the key's type
+ */
 struct Keyed<K> {
     K key;
 }
@@ -319,19 +359,21 @@ impl<K: Elem<E>, E> Measure<E> for Keyed<K> {
     static int unit() { return 177; }
 }
 
-/** DOC x -> E */
+/** DOC <K, E> x -> E */
 E keyed_f<K: Elem<E>, E>(const Keyed<K> *x) { return x.f(); }
 
-/** DOC x -> E */
+/** DOC <K, E> x -> E */
 E keyed_size<K: Elem<E>, E>(const Keyed<K> *x) { return x.size(); }
 COVE
 
 # Each function's doc comment in the layout the API reference checks: `DOC x` for one that takes `x`, `-> T` for one
-# that returns a `T`, else an `int`.
+# that returns a `T`, else an `int`, and `DOC <T>` for one with a type parameter `T`.
 returns='\1 * Returns:\n\1 * - `\2`: it\n\1 *\n\1 * Cost:\n\1 * O(1).\n\1 */'
-sed -i -e 's|/\*\* DOC\( x\)\? \*/$|/** DOC\1 -> int */|' \
+sed -i -e 's|/\*\* DOC\( <.*>\)\?\( x\)\? \*/$|/** DOC\1\2 -> int */|' \
     -e "s|^\( *\)/\*\* DOC -> \([a-zA-Z]*\) \*/$|\1/**\n\1 * A value.\n\1 *\n$returns|" \
-    -e "s|^\( *\)/\*\* DOC x -> \([a-zA-Z]*\) \*/$|\1/**\n\1 * A value.\n\1 *\n\1 * Parameters:\n\1 * - \`x\`: anything\n\1 *\n$returns|" "$grid"
+    -e "s|^\( *\)/\*\* DOC\( <.*>\)\? x -> \([a-zA-Z]*\) \*/$|\1/**\n\1 * A value.\2\n\1 *\n\1 * Parameters:\n\1 * - \`x\`: anything\n\1 *\n${returns/'\2'/'\3'}|" "$grid"
+types=' * A value.\n *\n * Type parameters:\n * - `\1`: any type'
+sed -i -e "s|^ \* A value\. <\([^,]*\)>$|$types|" -e "s|^ \* A value\. <\(.*\), \(.*\)>$|$types\n * - \`\2\`: any type|" "$grid"
 
 # The project: module opaque writes impls on a declaration of `struct node`, main on its definition.
 rm -rf source/net
@@ -688,20 +730,20 @@ R8 C3 test main_test::r8_c3
 R8 C4 test main_test::r8_c4
 R8 C5 test main_test::r8_c5
 R8 C6 test main_test::r8_c6
-R9 C1 index member|17:61|f|method|GRID|94|9|int (const struct Point *)|0|1||1|
-R9 C1 index static|source/main.cove|22|46|s|GRID|108|16|int (int)|1
-R9 C2 index member|17:61|name|method|GRID|112|9|int (const struct Point *)|0|1||1|
-R9 C2 index static|source/main.cove|22|65|kind|GRID|113|16|int (void)|1
-R9 C3 index static|source/main.cove|23|46|s|GRID|155|16|int (const long *)|1
-R9 C3 index member|17:69|f|method|GRID|141|9|int (const struct Box<long> *)|0|1||1|
-R9 C4 index static|source/main.cove|23|73|s|GRID|232|16|int (const char *)|1
-R9 C4 noindex static|source/main.cove|23|73|s|GRID|155|
-R9 C4 index member|17:77|f|method|GRID|218|9|int (const struct Box<char> *)|0|1||1|
-R9 C4 index member|17:77|name|method|GRID|236|9|int (const struct Box<char> *)|0|1||1|
-R9 C4 index member|17:77|calls|method|GRID|166|9|int (const struct Box<char> *)|0|1||1|
-R9 C5 index static|source/main.cove|24|46|s|GRID|155|16|int (const int *)|1
-R9 C5 index member|17:85|g|method|GRID|262|9|int (const struct Box<int> *)|0|1||1|
-R9 C5 index member|17:85|f|method|GRID|141|9|int (const struct Box<int> *)|0|1||1|
+R9 C1 index member|17:61|f|method|GRID|97|9|int (const struct Point *)|0|1||1|
+R9 C1 index static|source/main.cove|22|46|s|GRID|111|16|int (int)|1
+R9 C2 index member|17:61|name|method|GRID|115|9|int (const struct Point *)|0|1||1|
+R9 C2 index static|source/main.cove|22|65|kind|GRID|116|16|int (void)|1
+R9 C3 index static|source/main.cove|23|46|s|GRID|163|16|int (const long *)|1
+R9 C3 index member|17:69|f|method|GRID|149|9|int (const struct Box<long> *)|0|1||1|
+R9 C4 index static|source/main.cove|23|73|s|GRID|240|16|int (const char *)|1
+R9 C4 noindex static|source/main.cove|23|73|s|GRID|163|
+R9 C4 index member|17:77|f|method|GRID|226|9|int (const struct Box<char> *)|0|1||1|
+R9 C4 index member|17:77|name|method|GRID|244|9|int (const struct Box<char> *)|0|1||1|
+R9 C4 index member|17:77|calls|method|GRID|174|9|int (const struct Box<char> *)|0|1||1|
+R9 C5 index static|source/main.cove|24|46|s|GRID|163|16|int (const int *)|1
+R9 C5 index member|17:85|g|method|GRID|270|9|int (const struct Box<int> *)|0|1||1|
+R9 C5 index member|17:85|f|method|GRID|149|9|int (const struct Box<int> *)|0|1||1|
 R9 C6 index member|18:59|own|method|source/main.cove|7|9|int (const struct node *)|0|1||1|
 R9 C6 index member|18:59|f|method|source/opaque.cove|5|9|int (const struct node *)|0|1||1|
 R9 C6 index member|18:59|name|method|source/opaque.cove|10|9|int (const struct node *)|0|1||1|
@@ -765,20 +807,20 @@ R8 C8 test main_test::r8_c8
 R8 C9 test main_test::r8_c9
 R8 C10 test main_test::r8_c10
 R8 C11 test main_test::r8_c11
-R9 C7 index member|17:61|size|method|GRID|117|10|long (const struct Point *)|0|1||1|
-R9 C7 index static|source/main.cove|22|46|unit|GRID|118|16|int (void)|1
-R9 C8 index member|17:69|size|method|GRID|197|7|long (const struct Box<long> *)|0|1||1|
-R9 C8 index static|source/main.cove|23|46|unit|GRID|198|16|int (void)|1
-R9 C9 index member|17:77|size|method|GRID|241|10|char (const struct Box<char> *)|0|1||1|
-R9 C9 index static|source/main.cove|23|73|unit|GRID|242|16|int (void)|1
-R9 C10 index member|17:85|size|method|GRID|266|9|int (const struct Box<int> *)|0|1||1|
-R9 C10 index static|source/main.cove|24|46|unit|GRID|267|16|int (void)|1
+R9 C7 index member|17:61|size|method|GRID|120|10|long (const struct Point *)|0|1||1|
+R9 C7 index static|source/main.cove|22|46|unit|GRID|121|16|int (void)|1
+R9 C8 index member|17:69|size|method|GRID|205|7|long (const struct Box<long> *)|0|1||1|
+R9 C8 index static|source/main.cove|23|46|unit|GRID|206|16|int (void)|1
+R9 C9 index member|17:77|size|method|GRID|249|10|char (const struct Box<char> *)|0|1||1|
+R9 C9 index static|source/main.cove|23|73|unit|GRID|250|16|int (void)|1
+R9 C10 index member|17:85|size|method|GRID|274|9|int (const struct Box<int> *)|0|1||1|
+R9 C10 index static|source/main.cove|24|46|unit|GRID|275|16|int (void)|1
 R9 C11 index member|18:59|size|method|source/opaque.cove|15|9|int (const struct node *)|0|1||1|
 R9 C11 index static|source/main.cove|24|64|unit|source/opaque.cove|16|16|int (void)|1
-R9b C7 index decl|GRID|60|15|1|typeParameter|GRID|60|15|||
-R9b C7 index span|GRID|60|7|60|60|82|1|17
-R9b C7 index block|GRID|60|1|82|1|generic
-R9b C7 index member|93:13|size|method|GRID|70|7|T (const X *)|1|0||1|
+R9b C7 index decl|GRID|63|15|1|typeParameter|GRID|63|15|||
+R9b C7 index span|GRID|63|7|63|63|85|1|17
+R9b C7 index block|GRID|63|1|85|1|generic
+R9b C7 index member|93:13|size|method|GRID|73|7|T (const X *)|1|0||1|
 R10 C7 api Impls: [`impl Point`](#impl-Point), [`impl Named for Point`](#impl-Named-for-Point), [`impl Measure<long> for Point`](#impl-Measure-long-for-Point), [`impl ops::Add for Point`](#impl-ops.Add-for-Point).
 R10 C7 api trait Measure<T>
 R10 C8 api Impls: [`impl<T> Box<T>`](#impl-T-Box-T), [`impl<T> Named for Box<T>`](#impl-T-Named-for-Box-T), [`impl<T> Measure<T> for Box<T>`](#impl-T-Measure-T-for-Box-T), [`impl<T> ops::Add for Box<T>`](#impl-T-ops.Add-for-Box-T), [`impl Box<char>`](#impl-Box-char), [`impl Named for Box<char>`](#impl-Named-for-Box-char), [`impl Measure<char> for Box<char>`](#impl-Measure-char-for-Box-char), [`impl ops::Add for Box<char>`](#impl-ops.Add-for-Box-char), [`impl IntBox`](#impl-IntBox), [`impl Measure<int> for IntBox`](#impl-Measure-int-for-IntBox), [`impl Named for Box<short>`](#impl-Named-for-Box-short).
@@ -851,18 +893,18 @@ R11 C13 run R11 C13 81
 R11 C14 run R11 C14 83
 R11 C15 run R11 C15 91
 R11 C16 none no family
-R9 C12 index member|58:55|f|method|GRID|331|9|int (const float<3> *)|0|1||1|
-R9 C12 index static|source/main.cove|65|48|s|GRID|345|16|int (const float *)|1
-R9 C12 index alias|GRID|331|9|GRID|313|18|Vec3f|1
-R9 C13 index member|59:66|f|method|GRID|405|9|int (const double<3> *)|0|1||1|
-R9 C13 index static|source/main.cove|66|59|s|GRID|345|16|int (const double *)|1
-R9 C13 noindex alias|GRID|331|9|GRID|316|
-R9 C14 index member|59:82|name|method|GRID|420|9|int (const double<3> *)|0|1||1|
-R9 C14 index static|source/main.cove|66|84|kind|GRID|387|16|int (void)|1
-R9 C14 index alias|GRID|387|16||0|0|double<3>::Named|1
-R9 C14 query grid::double<3>::Named::kind GRID:387:16: function T<3>::Named::kind: static int kind() { return 74; }
-R9 C15 index member|60:66|f|method|GRID|437|9|int (const double<2,2> *)|0|1||1|
-R9 C16 index static|source/main.cove|68|37|kind|GRID|193|16|int (void)|1
+R9 C12 index member|58:55|f|method|GRID|355|9|int (const float<3> *)|0|1||1|
+R9 C12 index static|source/main.cove|65|48|s|GRID|369|16|int (const float *)|1
+R9 C12 index alias|GRID|355|9|GRID|331|18|Vec3f|1
+R9 C13 index member|59:66|f|method|GRID|435|9|int (const double<3> *)|0|1||1|
+R9 C13 index static|source/main.cove|66|59|s|GRID|369|16|int (const double *)|1
+R9 C13 noindex alias|GRID|355|9|GRID|334|
+R9 C14 index member|59:82|name|method|GRID|450|9|int (const double<3> *)|0|1||1|
+R9 C14 index static|source/main.cove|66|84|kind|GRID|417|16|int (void)|1
+R9 C14 index alias|GRID|417|16||0|0|double<3>::Named|1
+R9 C14 query grid::double<3>::Named::kind GRID:417:16: function T<3>::Named::kind: static int kind() { return 74; }
+R9 C15 index member|60:66|f|method|GRID|473|9|int (const double<2,2> *)|0|1||1|
+R9 C16 index static|source/main.cove|68|37|kind|GRID|201|16|int (void)|1
 R10 C12 api Impls: [`impl<T: ops::Float> T<3>`](#impl-T-ops.Float-T-3), [`impl<T: ops::Float> Named for T<3>`](#impl-T-ops.Float-Named-for-T-3), [`impl<T: ops::Float> Measure<T> for T<3>`](#impl-T-ops.Float-Measure-T-for-T-3).
 R10 C13 api Impls: [`impl<T: ops::Float> T<3>`](#impl-T-ops.Float-T-3), [`impl<T: ops::Float> Named for T<3>`](#impl-T-ops.Float-Named-for-T-3), [`impl<T: ops::Float> Measure<T> for T<3>`](#impl-T-ops.Float-Measure-T-for-T-3), [`impl double<3>`](#impl-double-3), [`impl Named for double<3>`](#impl-Named-for-double-3), [`impl Measure<double> for double<3>`](#impl-Measure-double-for-double-3).
 R10 C14 none the same line as C13's
@@ -893,10 +935,10 @@ R7 C17 run R7 C17 171
 R7 C18 run R7 C18 176
 R8 C17 test main_test::r8_c17
 R8 C18 test main_test::r8_c18
-R9 C17 index member|81:44|f|method|GRID|567|7|int (const struct Keyed<struct Bag> *)|0|1||1|
-R9 C17 index static|source/main.cove|83|48|s|GRID|581|14|int (const struct Bag *)|1
-R9 C17 index static|source/main.cove|83|84|s|GRID|581|14|int (const struct Bag *)|1
-R9 C18 index member|81:52|size|method|GRID|607|7|int (const struct Keyed<struct Bag> *)|0|1||1|
+R9 C17 index member|81:44|f|method|GRID|626|7|int (const struct Keyed<struct Bag> *)|0|1||1|
+R9 C17 index static|source/main.cove|83|48|s|GRID|640|14|int (const struct Bag *)|1
+R9 C17 index static|source/main.cove|83|84|s|GRID|640|14|int (const struct Bag *)|1
+R9 C18 index member|81:52|size|method|GRID|666|7|int (const struct Keyed<struct Bag> *)|0|1||1|
 R10 C17 api Impls: [`impl<K: Elem<E>, E> Keyed<K>`](#impl-K-Elem-E-E-Keyed-K), [`impl<K: Elem<E>, E> Measure<E> for Keyed<K>`](#impl-K-Elem-E-E-Measure-E-for-Keyed-K).
 R10 C18 none the same line as C17's
 R11 C17 run R11 C17 171

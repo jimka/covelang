@@ -224,7 +224,12 @@ struct Shape {
 
 enum Turn { LEFT, RIGHT }    // which way to turn
 
-/** A crate of one value. */
+/**
+ * A crate of one value.
+ *
+ * Type parameters:
+ * - `T`: the content, such as a `Point`.
+ */
 struct Crate<T> {
     T value;    // the content
 }
@@ -257,6 +262,68 @@ impl<T: Area> Crate<T> {
 
 /** A crate of a way, which has no area. */
 typedef Crate<Way> WayCrate;
+
+/**
+ * Something that leads somewhere.
+ *
+ * Type parameters:
+ * - `L`: what it gives.
+ *
+ * Example:
+ * ```cove
+ * impl Leads<Point *> for Shape {}
+ * ```
+ */
+trait Leads<L> {
+    /**
+     * Where it leads.
+     *
+     * Returns:
+     * - `L`: the address.
+     *
+     * Cost:
+     * O(1).
+     */
+    L to() const;
+}
+
+/**
+ * What a crate of something that leads to a point has.
+ *
+ * Type parameters:
+ * - `E`: what the content leads to.
+ */
+impl<T: Leads<E *>, E> Crate<T> {
+    /**
+     * Where its value leads.
+     *
+     * Returns:
+     * - `E *`: the address.
+     *
+     * Cost:
+     * O(1).
+     */
+    E *to() const { return self.value.to(); }
+}
+
+/**
+ * The first of two values.
+ *
+ * Type parameters:
+ * - `Point`: a value, not the struct.
+ * - `B`: another.
+ *
+ * Parameters:
+ * - `a`: the first.
+ * - `b`: the second.
+ *
+ * Returns:
+ * - `Point`: `a`.
+ *
+ * Cost:
+ * O(1).
+ */
+Point first<Point, B>(Point a, B b) { return a; }
 COVE
 cat >"$root/lib/std/shape.cove" <<'COVE'
 // A note for maintainers, which no page shows.
@@ -472,6 +539,13 @@ grep -qxF '    p[i] = step(p[i], i);    // see `Point::sum`' "$page"
 [ "$(grep -A1 -xF 'Cost:  ' "$root/docs/api/top.md")" = $'Cost:  \nA return of 1.' ]
 [ "$(grep -A5 -xF 'which way to turn' "$page")" = $'which way to turn\n\nValues:\n\n- [`LEFT`](#LEFT) = 0\n- [`RIGHT`](#RIGHT) = 1' ]
 [ "$(grep -A2 -xF 'Point *p = points;' "$page")" = $'Point *p = points;\n\nfor (int i = 0; i < 2; i++) {' ]
+# A type parameter's section is a list, and its name links no declaration of that name. A generic impl's doc comment
+# stands in its entry.
+[ "$(grep -A4 -xF 'A crate of one value.' "$page")" = \
+    $'A crate of one value.\n\nType parameters:\n\n- `T`: the content, such as a [`Point`](#Point).' ]
+grep -qxF -- '- `Point`: a value, not the struct.' "$page"
+[ "$(grep -A6 '^## .*`impl<T: Leads<E \*>, E> Crate<T>`$' "$page" | tail -n 6)" = \
+    $'\nWhat a crate of something that leads to a point has.\n\nType parameters:\n\n- `E`: what the content leads to.' ]
 # A signature keeps its attributes, a code span may hold `<` across lines, and a page links each name it passes on.
 grep -qxF 'struct [[gnu::aligned(16)]] Box' "$page"
 grep -qxF 'A box as wide as `w <' "$page"
@@ -575,8 +649,8 @@ line=$(grep -n '^ \* Then <b>' "$root/lib/std/geo.cove" | cut -d: -f1)
 fails "lib/std/geo.cove:$line: the doc comment of twice holds '<'" "${gen[@]}" "$COVE"
 cp geo.cove "$root/lib/std/geo.cove"
 
-# A fence with no language, a fence that does not close, a list item after a label other than Parameters: or
-# Returns:, and a heading each stop it at their line.
+# A fence with no language, a fence that does not close, a list item after a label other than a section's, and a heading
+# each stop it at their line.
 # stops TEXT FROM TO AT: with the line ` * FROM` of `step`'s doc comment replaced by ` * TO`, the generator stops with
 # TEXT at the line ` * AT`.
 stops() {
@@ -590,7 +664,7 @@ stops() {
 }
 stops 'opens a fence with no language' '```cove' '```' '```cove'
 stops 'opens a fence that does not close' '```' 'done' '```cove'
-stops "holds '-', a list item outside a Parameters: or Returns: section" 'Returns:' 'See:' '- `Point`: the point reached.'
+stops "holds '-', a list item outside a Type parameters:, Parameters: or Returns: section" 'Returns:' 'See:' '- `Point`: the point reached.'
 stops "holds '#'" 'Example:' '# Example' 'Example:'
 
 # Before it writes or checks a page, it checks the layout of every doc comment of lib/, as --doc-format does, and stops
@@ -604,6 +678,21 @@ cp top.cove "$root/lib/top.cove"
 sed -i '/^ \* Cost:$/,/^ \* A return of 1\.$/d' "$root/lib/top.cove"
 fails "lib/top.cove:$line: one: no Cost: section" "${gen[@]}" "$COVE"
 cp top.cove "$root/lib/top.cove"
+# without SED TEXT: with geo.cove edited by the script SED, the generator stops with TEXT. Here a generic declaration's
+# section is missing, names the type parameters in another order, or stands where there are none, and an impl whose type
+# parameter no other declaration describes has no doc comment.
+without() {
+    sed -i "$1" "$root/lib/std/geo.cove"
+    fails "$2" "${gen[@]}" "$COVE"
+    cp geo.cove "$root/lib/std/geo.cove"
+}
+without '/^ \* A crate of one value/,/such as a/{/Type parameters:/d; /such as a/d}' \
+    'Crate: no Type parameters: section, for T'
+without '/^ \* - `B`: another/d; s/^ \* - `Point`: a value/ * - `B`: another.\n&/' \
+    'first: Type parameters: names B, Point; the declaration has Point, B'
+without 's|^/\*\* A shape\. \*/$|/**\n * A shape.\n *\n * Type parameters:\n * - `T`: none.\n */|' \
+    'Shape: Type parameters: section, but the declaration has none to document'
+without '/^\/\*\*$/{N;/What a crate of something/{:a;N;/\*\/$/!ba;d}}' 'impl<T: Leads<E *>, E> Crate<T>: no doc comment'
 sed -i '1,/^ \*\/$/d' "$root/lib/std/geo.cove"
 fails 'lib/std/geo.cove:1: std::geo: no module doc comment' "${gen[@]}" --check "$COVE"
 cp geo.cove "$root/lib/std/geo.cove"
@@ -651,7 +740,7 @@ sed 's/^PROJECT_EXAMPLES: int = .*/PROJECT_EXAMPLES: int = 1/' "$root/tools/docs
 # enumerator, or a doc statement of anything else.
 cp "$repo/tools/docs/gen_api.py" "$root/tools/docs/"
 out=$("${gen[@]}" --doc-format "$COVE" std::bind std::geo) && false
-needed='twice log_to thrice, log_more SQ Point sum scaled diff twice Box area scale Way Shape Turn Crate size surface'
+needed='twice log_to thrice, log_more SQ Point sum scaled diff twice Box area scale Way Shape Turn Crate size surface to to first'
 [ "$(sed -E 's/^[^ ]* (.*): no Example: section$/\1/' <<<"$out" | tr '\n' ' ')" = "$needed " ] ||
     { printf 'got:\n%s\n' "$out" >&2; false; }
 
