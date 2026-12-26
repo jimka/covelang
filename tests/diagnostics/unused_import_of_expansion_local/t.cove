@@ -1,0 +1,3 @@
+import c "t.h";
+
+export c "t.h";

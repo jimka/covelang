@@ -1,0 +1,156 @@
+The known gaps of .agents/ssot/c-name-docs.md (tests/CLAUDE.md, Known gaps).
+
+== reordered-parameter-items
+-- copy.h
+void copy_to(int *to, const int *from);
+-- main.cove
+import c "copy.h";
+
+/**
+ * Copies a number.
+ *
+ * Parameters:
+ * - `source`: the number.
+ * - `target`: where it goes.
+ */
+[[doc(copy_to)]];
+
+int main() {
+    int a = 1;
+    int b = 0;
+    copy_to(&b, &a);
+    return b;
+}
+$ cove check --index main.cove 2>&1 | python3 $ROOT/tools/docs/cove_index.py | grep -P '^cdoc\t'
+cdoc	./copy.h	1	6	copy_to	main.cove	3	1	9	4	void copy_to({int *@}, {const int *@})
+
+== names-the-declaration-leaves-out
+-- decl.h
+#define K 3
+void sized(int d[K], int n) __attribute__((nonnull));
+void limited(char *const argv[restrict], int n);
+void grid(int n, int a[n]);
+-- main.cove
+import c "decl.h";
+
+/**
+ * Sized.
+ *
+ * Parameters:
+ * - `days`: the days.
+ * - `count`: how many.
+ */
+[[doc(sized)]];
+
+/**
+ * Limited.
+ *
+ * Parameters:
+ * - `words`: the words.
+ * - `count`: how many.
+ */
+[[doc(limited)]];
+
+/**
+ * Grid.
+ *
+ * Parameters:
+ * - `count`: how many.
+ * - `cells`: the cells.
+ */
+[[doc(grid)]];
+
+int main() {
+    sized(nullptr, 1);
+    limited(nullptr, 1);
+    grid(1, nullptr);
+    return 0;
+}
+$ cove check --index main.cove 2>&1 | python3 $ROOT/tools/docs/cove_index.py | grep -P '^cdoc\t'
+cdoc	./decl.h	2	6	sized	main.cove	3	1	9	4	void sized({int @[3]}, {int @})
+cdoc	./decl.h	3	6	limited	main.cove	12	1	18	4	void limited({char *const @[]}, {int @})
+cdoc	./decl.h	4	6	grid	main.cove	21	1	27	4
+
+== shared-name-shares-text
+-- a.h
+#define SIZE 1
+-- b.h
+#define SIZE 2
+-- other.cove
+import c "b.h";
+
+int other() {
+    return SIZE;
+}
+-- main.cove
+import c "a.h";
+import other { other };
+
+/** The size of a. */
+[[doc(SIZE)]];
+
+int main() {
+    return SIZE - other() + 1;
+}
+$ cove check --index main.cove 2>&1 | python3 $ROOT/tools/docs/cove_index.py | grep -E '^(cdoc)'
+cdocentry	main.cove	5	7	4	-	-
+cdoc	./a.h	1	9	SIZE	main.cove	4	1	4	22
+cdoc	./b.h	1	9	SIZE	main.cove	4	1	4	22
+
+== optional-typo
+-- main.cove
+import std::libc::io;
+
+/** Nothing. */
+[[doc(FILE_NMAE_MAX), optional]];
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+
+== text-needs-its-module
+-- main.cove
+import std::libc::io { size_t };
+
+int main() {
+    size_t n = 0;
+    return (int)n;
+}
+$ cove query show size_t main.cove | grep -c 'Documented for'
+0
+[1]
+$ sed -i '1i import std::libc::stddef;' main.cove; cove query show size_t main.cove | grep -c 'Documented for'
+1
+
+== member-behind-a-macro
+-- main.cove
+import std::posix::stat;
+
+int main() {
+    struct stat s = {};
+    return s.st_mtime == 0 ? 0 : 1;
+}
+$ cove query def main.cove:5:14 main.cove
+...: macro st_mtime: #...define st_mtime st_mtim.tv_sec
+
+== tagless-parameter
+-- decl.h
+void tagless(struct { int a; } *p);
+-- main.cove
+import c "decl.h";
+
+/**
+ * Tagless.
+ *
+ * Parameters:
+ * - `where`: the place.
+ */
+[[doc(tagless)]];
+
+int main() {
+    tagless(nullptr);
+    return 0;
+}
+$ cove check --index main.cove 2>&1 | python3 $ROOT/tools/docs/cove_index.py | grep -P '^cdoc\t'
+cdoc	./decl.h	1	6	tagless	main.cove	3	1	8	4	void tagless({struct (unnamed struct at ./decl.h:1:14) *@})

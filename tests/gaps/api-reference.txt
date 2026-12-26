@@ -1,0 +1,28 @@
+The known gaps of .agents/ssot/api-reference.md (tests/CLAUDE.md, Known gaps).
+
+== attribute-before-struct
+-- main.cove
+[[deprecated]] struct Old {
+    int x;
+}
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+In file included from cove-out/main.c:2:
+In file included from cove-out/main.cove.h:5:
+main.cove:1:...: error: misplaced attributes; expected attributes here
+[1]
+
+== whole-lines-shown
+-- main.cove
+int one = 1; int two = 2;
+
+int main() {
+    return one - two + 1;
+}
+$ cove query show two main.cove
+main.cove:1:18: variable two: int one = 1; int two = 2;
+    1 | int one = 1; int two = 2;

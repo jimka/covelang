@@ -42,9 +42,9 @@ Plan choices of made-call-index-lines (`plans/implemented/made-call-index-lines.
 
 ## Known gaps
 
-- A type is no subject alone: `impls 'float<3>'` names no declaration; a typedef of the type is the subject.
-- A qualifier matches the end of the scope path, so `Area::area` names a trait's function and the impl functions that define it.
-- `callers` and `callees` do not follow a call through a function pointer, a trait's function or a function-like macro, nor what a macro's expansion does with a function named in its arguments, which their lines say.
+- A type is no subject alone: `impls 'float<3>'` names no declaration; a typedef of the type is the subject (`gap:type-as-subject`).
+- A qualifier matches the end of the scope path, so `Area::area` names a trait's function and the impl functions that define it (`gap:qualifier-of-a-trait`).
+- `callers` and `callees` do not follow a call through a function pointer or a trait's function, nor the calls that a function-like macro's expansion makes, but for a call of a function named in its arguments, which their lines say (`gap:calls-not-followed`).
 - A query takes the time of its longer check, `cove check --index` of the same program, plus that of the answer, and ten or more times that under the debug build's sanitizers; it holds both checks' programs at once.
 - Each of a query's checks reads the source files and headers itself, so a file saved between their reads, a window of milliseconds, gives the two indexes different texts; the next query reads them again.
-- `cove query` gives no keyword's or attribute's text, which hover shows from the index's `word` and `worddoc` lines: agents know C's keywords, and a query by place would need a lookup of its own (plan keyword-hover-docs, 2026-12-15).
+- `cove query` gives no keyword's or attribute's text, which hover shows from the index's `word` and `worddoc` lines (`gap:keyword-as-subject`): agents know C's keywords, and a query by place would need a lookup of its own (plan keyword-hover-docs, 2026-12-15).

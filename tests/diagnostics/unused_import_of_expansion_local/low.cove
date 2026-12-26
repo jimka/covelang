@@ -1,0 +1,5 @@
+import c "t.h";
+
+rec_t give() {
+    return make_rec();
+}

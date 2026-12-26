@@ -41,5 +41,5 @@ From plan c-name-doc-statement: a doc statement is an entry of its module's page
 - Signatures are quoted as written, without links.
 - Source links point at `main`, not at a release.
 - A repeated id gets `-2`, `-3` in source order, so a link to one moves when an earlier repeat is added or removed; no guide links one.
-- An attribute before `struct`, `union` or `enum` in a definition is not C23 and the C compiler rejects it, so a signature shows a tag's attributes only after its keyword, where C23 puts them.
-- Hover and `cove query show` still show whole lines, not the new columns.
+- An attribute before `struct`, `union` or `enum` in a definition is not C23 and the C compiler rejects it, (`gap:attribute-before-struct`) so a signature shows a tag's attributes only after its keyword, where C23 puts them.
+- Hover and `cove query show` still show whole lines, not the new columns (`gap:whole-lines-shown`).

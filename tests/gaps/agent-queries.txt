@@ -1,0 +1,122 @@
+The known gaps of .agents/ssot/agent-queries.md (tests/CLAUDE.md, Known gaps).
+
+== type-as-subject
+-- main.cove
+typedef float<3> Vec3;
+
+impl float<3> {
+    float first() const {
+        return self.x;
+    }
+}
+
+int main() {
+    Vec3 v = { 0, 1, 2 };
+    return (int)v.first();
+}
+$ cove query impls 'float<3>' main.cove
+cove: error: no declaration named 'float<3>' (a local is found by its place, FILE:LINE:COL)
+[1]
+$ cove query impls Vec3 main.cove
+main.cove:3:1: impl float<3>
+
+== qualifier-of-a-trait
+-- main.cove
+struct P {
+    int x;
+}
+
+trait Area {
+    int area() const;
+}
+
+impl Area for P {
+    int area() const {
+        return self.x;
+    }
+}
+
+int main() {
+    P p = { 0 };
+    return p.area();
+}
+$ cove query def Area::area main.cove
+main.cove:6:9: method Area::area: int area() const;
+main.cove:10:9: method P::Area::area: int area() const
+
+== calls-not-followed
+-- call.h
+static inline int helper(int x) { return x; }
+#define KEEP(f) ((void)(f), 1)
+#define HELPED(x) helper(x)
+#define CALL(f) f()
+-- main.cove
+import c "call.h";
+
+trait Area {
+    int area() const;
+}
+
+struct P {
+    int x;
+}
+
+impl Area for P {
+    int area() const {
+        return self.x;
+    }
+}
+
+int one() {
+    return 1;
+}
+
+int through(int (*f)()) {
+    return f();
+}
+
+int area_of<T: Area>(const T *t) {
+    return t.area();
+}
+
+int main() {
+    P p = { 1 };
+    (void)area_of(&p);
+    (void)KEEP(one);
+    (void)HELPED(1);
+    return through(one) - CALL(one);
+}
+$ cove query callers one main.cove
+main.cove:29:5: function main: takes its address on lines 32, 34 (calls through that pointer are not followed)
+main.cove:29:5: function main: calls on line 34
+$ cove query callers helper main.cove
+cove: error: no declaration named 'helper' (a local is found by its place, FILE:LINE:COL)
+[1]
+$ cove query callees through main.cove
+main.cove:21:5: function through: int through(int (*f)())
+  main.cove:21:19: parameter f: calls through it on line 22: the functions it points to are not followed
+$ cove query callees area_of main.cove
+main.cove:25:5: function area_of: int area_of<T: Area>(const T *t)
+  main.cove:4:9: method Area::area: int area() const;
+$ cove query callees main main.cove
+main.cove:29:5: function main: int main()
+  main.cove:25:5: function area_of: int area_of<T: Area>(const T *t)
+  ./call.h:2:9: macro KEEP: calls on line 32: the calls in its expansion are not followed
+  main.cove:17:5: function one: takes its address on lines 32, 34 (calls through that pointer are not followed)
+  ./call.h:3:9: macro HELPED: calls on line 33: the calls in its expansion are not followed
+  main.cove:21:5: function through: int through(int (*f)())
+  ./call.h:4:9: macro CALL: calls on line 34: the calls in its expansion are not followed
+  main.cove:17:5: function one: int one()
+
+== keyword-as-subject
+-- main.cove
+int main() {
+    defer (void)0;
+    return 0;
+}
+$ cove query show defer main.cove
+cove: error: no declaration named 'defer' (a local is found by its place, FILE:LINE:COL)
+[1]
+$ cove query show main.cove:2:5 main.cove
+cove: error: no name with a known declaration at main.cove:2:5
+[1]
