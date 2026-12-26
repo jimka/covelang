@@ -622,13 +622,15 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
             types.push_back(read_type(in, tag_at, types));
         } else if (word == "fields") {
             in.read(index);
-            MetTag &met = record.tags.at(index - 1);
-            io.list(met.fields, [&](Field &field) { member_fields(io, field); });
+            TagInfo &tag = *record.tags.at(index - 1).tag;
+            std::vector<Field> fields;
+            io.list(fields, [&](Field &field) { member_fields(io, field); });
 
-            // The program's tag keeps the members of the first C file that defines it, as when parsing.
-            if (met.tag->fields_state != FieldsState::Built) {
-                met.tag->fields_state = FieldsState::Built;
-                met.tag->fields = met.fields;
+            // The program's tag keeps the members of the first C file that defines it, as when parsing; `record` keeps
+            // none, as no section is written for a C file read from one.
+            if (tag.fields_state != FieldsState::Built) {
+                tag.fields_state = FieldsState::Built;
+                tag.fields = std::move(fields);
             }
         } else if (word == "cunreadable") {
             io(index);

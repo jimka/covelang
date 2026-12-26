@@ -201,7 +201,8 @@ struct MetTag {
     std::string usr;                      // with members_digest for a tag without a name
     std::string name;                     // its own name, else its typedef's, else empty
     CPlace place;                         // the definition's, else the declaration's, with its doc comment
-    std::vector<Field> fields;            // as this parse reads them; none for an enum or a tag it does not define
+    std::vector<Field> fields;            // as this parse reads them; none for an enum or a tag it does not define,
+                                          // nor for a C file read from its cache section
     const SemType *underlying = nullptr;  // an enum's integer type, as libclang gives it; null for none
     bool too_large = false;               // an enum whose values fit no integer type (-Wenum-too-large)
     bool transparent = false;             // a union definition clang keeps `transparent_union` on

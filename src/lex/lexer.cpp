@@ -832,6 +832,8 @@ std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset, LexRe
         tokens.push_back(lexer.next());
 
         if (tokens.back().kind == TokenKind::Eof) {
+            tokens.shrink_to_fit();  // they are kept to the end, with a third of the vector unused on average
+
             return tokens;
         }
     }

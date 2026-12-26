@@ -140,7 +140,7 @@ bool read_file(const std::string &path, std::string &text) {
 
     std::ostringstream buffer;
     buffer << in.rdbuf();
-    text = std::move(buffer).str();
+    text = buffer.view();  // a copy, as the buffer has up to as much room again as it holds
 
     return true;
 }
