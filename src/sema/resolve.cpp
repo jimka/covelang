@@ -1873,7 +1873,7 @@ private:
     void assign_untold_roles(Expr *call) {
         auto named = [](const Expr *arg) { return designator_head(arg)->kind == ExprKind::Name; };
 
-        if (_program.c_reader == nullptr || std::ranges::none_of(call->args, named)) {
+        if (std::ranges::none_of(call->args, named)) {
             return;
         }
 
