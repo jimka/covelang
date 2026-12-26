@@ -36,6 +36,9 @@
 #                 their lines say, a SKIP line instead when std debug did not pass or was not selected
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
 #                   that pkg-config cannot give simdutf as std::text::simdutf::raw requires it
+#   tests/gaps/<area>.txt  with python3, the known gaps of .agents/ssot/<area>.md: each case's commands must print what
+#                          the case says (tests/gaps.py), so an entry that no longer holds fails; and gaps/names: the
+#                          entries must name exactly the cases there are
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
 #   tests/profile/  with python3, tools/perf2cpuprofile.py must turn perf-script.txt into expected.cpuprofile and
 #                   flat-script.txt (perf record without --call-graph) into flat.cpuprofile, with hello.cove-names
@@ -108,9 +111,10 @@ if ASAN_OPTIONS=help=1 "$COVE" help 2>&1 >/dev/null | grep -q '^Available flags 
     # pages of files, which processes share: measured over a full run on 2026-12-26, with the private memory of each
     # check's processes summed every 0.05 s. `largest` is test_vscode.sh (release 990, sanitized 1970) and
     # test_extract.sh (280, 2260); `heavy` std's test runs (720, 1770) and the checks of the API reference, `cove fmt`
-    # on std and simdutf (300, 1690); `wide` the other project scripts and the documents of std (290, 1280, a median of
-    # 650); `light` the rest (300, 800, and 90 of 100 below 470). A few go beyond their class's for a moment, on a
-    # sanitized cove: docs/std/bitset.md takes 1560, diagnostics/std_sse_headers 1310.
+    # on std and simdutf (300, 1690); `wide` the other project scripts, the documents of std (290, 1280, a median of
+    # 650) and the known gaps, measured apart the same way (200, 1190); `light` the rest (300, 800, and 90 of
+    # 100 below 470). A few go beyond their class's for a moment, on a sanitized cove: docs/std/bitset.md takes 1560,
+    # diagnostics/std_sse_headers 1310.
     declare -A PEAK_MB=([largest]=2300 [heavy]=1800 [wide]=1300 [light]=700)
     # The virtual memory a check's cove may take, in KB, so a check whose memory runs away fails in seconds: 1 GiB,
     # where a release cove takes under 400 MB on every tests/errors row (measured 2026-12-24); none for a sanitized
@@ -677,6 +681,16 @@ check_project() {
     cp -r tests/project/fixture "$work/project"
 
     if (cd "$work/project" && COVE="$COVE" bash -e "$path") >"$work/stderr" 2>&1; then
+        report_pass "$check"
+    else
+        report_failure "$check"
+    fi
+}
+
+# The known gaps of one area, or, with --names, the names their entries and cases give, must be as tests/gaps.py checks;
+# the arguments are the script's.
+check_gaps() {
+    if python3 tests/gaps.py "$@" >"$work/stderr" 2>&1; then
         report_pass "$check"
     else
         report_failure "$check"
@@ -1266,6 +1280,15 @@ for expected in tests/deps/*.expected; do
     start_check light "deps/$(basename "$expected" .expected)" "$expected tests/run/$(basename "$expected" .expected) lib" \
         check_deps "$expected"
 done
+
+# The cases of the known gaps, a check per area of .agents/ssot, and the names both sides give.
+if command -v python3 >/dev/null; then
+    start_check light gaps/names "tests/gaps.py tests/gaps .agents/ssot" check_gaps --names
+    for cases in tests/gaps/*.txt; do
+        area=$(basename "$cases" .txt)
+        start_check wide "gaps/$area" "tests/gaps.py $cases .agents/ssot/$area.md lib tools/docs" check_gaps "$COVE" "$cases"
+    done
+fi
 
 # The inputs of every project script but its own file: the fixture and the helpers, of the scripts and of the tables in
 # test_index_*.sh, the tests of tests/run, tests/diagnostics and tests/errors that several scripts read, lib/, the tools

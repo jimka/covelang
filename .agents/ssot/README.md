@@ -4,6 +4,8 @@ The single source of truth for what has been decided about Cove and its standard
 
 Read an area's file before working in that area or proposing anything that touches it. A new decision or gap goes into its area's file, and a new area gets a file and a line here, in the same change.
 
+A known gap that a program can show names its case in `tests/gaps/<area>.txt` as `gap:<case>` in backticks; `make test` runs the case, which fails once the entry no longer holds ([tests/CLAUDE.md](../../tests/CLAUDE.md), Known gaps).
+
 - [Mangling](mangling.md): `__` separators; no `__` in a Cove or `[[export]]` name, a C name may have one; `main` unmangled except in a test build (`<prefix>__main`); one table of every printed C name, tags apart.
 - [Diagnostics](diagnostics.md): an error with the same file, offset and message is reported once, its notes and fixes with it; exact fixes for seven kinds of diagnostics (user decision, 2026-12-24) and a C name's import, `fix` lines on stderr of `cove check --index` that the editor offers as quick fixes, every matching module listed and none preferred; an undeclared name's error names every module that declares it, or one that cannot be read and may; a name that does not exist gets a spelling suggestion, one letter away and found by the same lookup (user decisions, 2026-12-24); actions add a `switch`'s missing cases, implement a trait and create a called function or method, each right or not offered (user decision, 2026-12-24).
 - [Methods](methods.md): implicit `self` of type `T *`, `const T *` in a const method; `static` in an impl means no `self`, not private.

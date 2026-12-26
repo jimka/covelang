@@ -80,6 +80,7 @@ COPY --chown=tester editors ./editors
 COPY --chown=tester tools ./tools
 COPY --chown=tester lib ./lib
 COPY --chown=tester tests ./tests
+COPY --chown=tester .agents/ssot ./.agents/ssot
 USER tester
 # What the image installs works: the Python scripts start, python3 running each and loading its imports, and a
 # program built with the sanitizers docs/build.md and docs/profiling.md name links and runs.
