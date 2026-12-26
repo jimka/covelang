@@ -256,6 +256,7 @@ void branches(int *p, struct pair c, int i, float *f) {
     (void)VALUE(i ? p : 1);
     (void)VALUE((p ? 5 : c));
     (void)(i ? p : AT(f));
+    (void)(2 * ROW == 1 ? shared : f);
 }
 
 // What clang does not compile though C23 has it, a real number of a type Cove does not model, and a size, which is 0

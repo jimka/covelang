@@ -22,5 +22,6 @@ static inline int whole(int i) { return i; }
 struct bits { unsigned a : 3; const int wide; };
 #define STORE(x) do { x; } while (0)
 #define NAMED(name, value) int name = value
+#define ROW 1 + shared
 extern int *_Atomic shared;
 extern _Float16 half;

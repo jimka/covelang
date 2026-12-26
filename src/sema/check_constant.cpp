@@ -1208,7 +1208,8 @@ std::string Checker::written_form(const Expr *expr, MacroQuestion &question) {
     }
 
     std::string own = question.standing ? "" : own_form(expr);
-    bool typed = question.unevaluated || runtime_operand(expr);  // no value of it is needed, only its type
+    // No value of it is needed, only its type; a `standing` question holds operands that are not checked yet.
+    bool typed = question.unevaluated || question.standing || runtime_operand(expr);
     bool member = !question.standing && expr->kind == ExprKind::Member &&
                   (is_unknown(expr->sem) || type_param_in(expr->lhs->sem) != nullptr);
 
