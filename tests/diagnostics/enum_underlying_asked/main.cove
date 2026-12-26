@@ -126,7 +126,7 @@ int main() {
     (void)(kind + 0).x;     // unsigned int
     (void)(t + 0).x;        // unsigned int
     take_int(T0);           // passes: an int, as 6 fits int
-    take_int(B0);           // cannot tell: an enum Big, whose value Cove does not know
+    take_int(B0);           // error: the constant 3000000000
     (void)(af + 0).x;       // unsigned int: 7, through T0's value
     (void)(d + 0).x;        // unsigned int: 8, through DOUBLE_INT, declared in the question
     (void)(ps + 0).x;       // unsigned int: struct Pair defined in the question

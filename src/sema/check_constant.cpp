@@ -467,7 +467,8 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
 
     bool constant_use = answer != nullptr && answer->constant == true;
     bool fixed = answer != nullptr && answer->fixed && c != nullptr && c->kind == CKind::Macro;
-    bool reads = question.told_exactly() || question.stand_in_count > 0;
+    bool told = answer != nullptr && question.told_exactly(*answer);
+    bool reads = told || question.stand_in_count > 0;
 
     // Of a use that reads no object, a size the question has wrong may be why, as in a division by zero.
     if (answer != nullptr && answer->constant == false && !fixed && reads) {
@@ -475,7 +476,7 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
     }
 
     // A copy of a deferred statement may stand where a local hides a name of the expansion.
-    computed = computed || !constant_use || !question.told_exactly() || _at.length_of->in_defer;
+    computed = computed || !constant_use || !told || _at.length_of->in_defer;
 
     return nullptr;
 }
@@ -611,9 +612,8 @@ const MacroAnswer *Checker::constant_answer(const Expr *use, const NamePath &pat
 /**
  * The value of `use` when it is a call of a function-like macro, or of a name no header declares, that libclang gives
  * one (constant_answer); None for any other expression, and wherever the question holds what it does not write as the
- * program has it: a Cove tag, whose alignment and packing it leaves out, or what clears MacroQuestion::exact. So too in
- * an array's length for an object-like macro's name, whose value may depend on its place, and, in a deferred statement,
- * for any macro, as each copy has its own.
+ * program has it (MacroQuestion::told_exactly). So too in an array's length for an object-like macro's name, whose
+ * value may depend on its place, and, in a deferred statement, for any macro, as each copy has its own.
  */
 ConstantValue Checker::called_constant(const Expr *use) {
     bool named = use->kind == ExprKind::Name;
@@ -627,7 +627,7 @@ ConstantValue Checker::called_constant(const Expr *use) {
     MacroQuestion question;
     const MacroAnswer *answer = constant_answer(use, named ? use->name : use->lhs->name, question);
     const SemType *type = answer != nullptr && answer->value != nullptr ? _types.without_quals(answer->value) : nullptr;
-    bool exact = question.told_exactly() && type != nullptr && is_integer(type);
+    bool exact = type != nullptr && is_integer(type) && question.told_exactly(*answer);
 
     return exact && answer->integer.has_value() ? known(*answer->integer, type) : ConstantValue{};
 }
@@ -965,7 +965,7 @@ EnumeratorValue Checker::written_value(const Enumerator &enumerator) {
                 : question.blocking == nullptr      ? untold_underlying(_types, name, answer.problem)
                 : question.blocking->reason.empty() ? question.blocking
                                                     : _types.untold(question.blocking->reason + cannot_ask);
-    made.exact = question.told_exactly() && answer.fixed && made.value.state == State::Unevaluated;
+    made.exact = question.told_exactly(answer) && answer.fixed && made.value.state == State::Unevaluated;
 
     // Where Cove gives no answer of its own, libclang's is the value, if it is the program's wherever it stands.
     if (made.exact && made.in_c.has_value()) {
@@ -1130,7 +1130,9 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
 
     bool typed = question.unevaluated || runtime_operand(expr);  // no value of it is needed, only its type
 
-    if (!own.empty() || (typed && expr->kind == ExprKind::Member)) {
+    bool member = expr->kind == ExprKind::Member && (is_unknown(expr->sem) || type_param_in(expr->lhs->sem) != nullptr);
+
+    if (!own.empty() || (typed && member)) {
         question.unwritten = typed ? question.unwritten : " holds " + own;
 
         return written_stand_in(expr->sem, question);
@@ -1192,7 +1194,8 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
 /**
  * The C of the name `path` in a constant `question` asks about (written_constant): an enumerator as its value, cast to
  * its type, without which the question is blocked; a `constexpr` object by written_object; a C name as written, after
- * the locals its expansion names; any other Cove name as a stand-in of its type, which C evaluates in no constant.
+ * the locals its expansion names; any other Cove name as an `extern` object of its type, declared once, whose
+ * address and size are the program's, or, where only its type is needed, a stand-in.
  */
 std::string Checker::written_name(const NamePath &path, MacroQuestion &question) {
     if (const Enumerator *enumerator = path.sym != nullptr ? path.sym->enumerator : path.local.enumerator) {
@@ -1207,13 +1210,39 @@ std::string Checker::written_name(const NamePath &path, MacroQuestion &question)
 
     if (path.sym == nullptr && path.local == LocalRef{}) {
         declare_expansion_locals(path, question);
+        question.exact &= spelling_module(path.loc()) == _at.module;  // else its macro may be another one
 
         return path.segments.back().name;
     }
 
-    const Decl *object = constexpr_object(path);
+    if (const Decl *object = constexpr_object(path)) {
+        return written_object(*object, question);
+    }
 
-    return object != nullptr ? written_object(*object, question) : written_stand_in(declared_type(path), question);
+    const SemType *type = declared_type(path);
+    const Decl *decl = path.sym != nullptr ? path.sym->decl : path.local.decl;
+    const Param *param = path.local.param;
+    const Type *written = decl != nullptr ? decl->type : param != nullptr ? param->type : nullptr;
+
+    if (question.unevaluated || written == nullptr) {
+        bool sized = type->kind != SemKind::Array || type->length;  // else its length is as the source writes it
+
+        return written_stand_in(type, question, sized ? nullptr : written);
+    }
+
+    const void *object = decl != nullptr ? static_cast<const void *>(decl) : param;
+    std::string name = "__cove_value_" + std::to_string(question.stand_in_count);
+    auto [known, is_new] = question.objects.try_emplace(object, name);
+
+    if (!is_new) {
+        return known->second;
+    }
+
+    question.stand_in_count++;
+    question.exact &= is_plain(decl, param) && (type->kind != SemKind::Array || type->length || written->array_size);
+    question.locals += "    extern " + written_type(type, name, question, written) + ";\n";
+
+    return name;
 }
 
 /** The C of `init`, an initializer of a `constexpr` object that a constant `question` needs (written_constant). */
@@ -1244,37 +1273,32 @@ std::string Checker::written_object(const Decl &object, MacroQuestion &question)
     }
 
     ConstantValue value = object_value(object);
-    std::string type = written_object_type(object, question);
-    auto [_, is_new] = question.constants.try_emplace(&object, "((" + type + ")" + c_integer_text(value.value) + ")");
+    question.exact &= is_plain(&object, nullptr);
+    std::string type = written_type(_types.without_quals(decl_type(&object)), "", question, object.type);
+    auto [_, is_new] = question.objects.try_emplace(&object, "((" + type + ")" + c_integer_text(value.value) + ")");
 
     if (is_new && value.state != State::Known) {
         Scoped evaluated(question.unevaluated, false);
-        std::string name = "__cove_constant_" + std::to_string(question.constants.size()) + "__";
-        question.constants[&object] = name;
-        Type *element = object.type;  // past the lengths, `[]` among them, which the initializer completes
-
-        for (; element->kind == TypeKind::Array; element = element->base) {
-            name += "[" + (element->array_size != nullptr ? written_constant(element->array_size, question) : "") + "]";
-        }
-
-        type = element != object.type ? written_type(element, question) : type;
+        std::string name = "__cove_constant_" + std::to_string(question.objects.size()) + "__";
+        question.objects[&object] = name;
+        std::string declaration = written_type(decl_type(&object), name, question, object.type);
         _constants_in_progress.insert(&object);
         std::string text = written_initializer(*object.init, question);  // which adds the objects it names first
         _constants_in_progress.erase(&object);
-        question.locals += "    constexpr __typeof__(" + type + ") " + name + " = " + text + ";\n";
+        question.locals += "    constexpr " + declaration + " = " + text + ";\n";
     }
 
-    return question.constants[&object];
+    return question.objects[&object];
 }
 
 /**
  * A stand-in lvalue of `type` in a constant `question` asks about, `(*(__cove_value_<n> *)0)`, which C takes only where
- * nothing is evaluated, as in `sizeof` (question_argument); its typedef goes to `question`.
+ * nothing is evaluated, as in `sizeof` (question_argument), exact only there; its typedef goes to `question`.
  */
-std::string Checker::written_stand_in(const SemType *type, MacroQuestion &question) {
+std::string Checker::written_stand_in(const SemType *type, MacroQuestion &question, const Type *written) {
     std::string stand_in = "__cove_value_" + std::to_string(question.stand_in_count);
-    question.add_stand_in(type, "typedef " + written_type(type, stand_in, question) + ";\n");
-    question.exact = false;
+    question.add_stand_in(type, "typedef " + written_type(type, stand_in, question, written) + ";\n");
+    question.exact &= question.unevaluated;
 
     return "(*(" + stand_in + " *)0)";
 }
@@ -1310,9 +1334,11 @@ std::string Checker::written_call(const Expr *call, MacroQuestion &question) {
 /**
  * The C declaration of `name` of `type`, or `type` as C spells it with an empty `name`, in a constant `question` asks
  * about, with its Cove tags added (add_value_tags); a placeholder, with the question blocked, for a type Cove cannot
- * tell or one a type parameter decides, as a blocked question is not asked.
+ * tell or one a type parameter decides, as a blocked question is not asked. `written` is the type in the source, where
+ * that is known (written_declarator).
  */
-std::string Checker::written_type(const SemType *type, const std::string &name, MacroQuestion &question) {
+std::string Checker::written_type(const SemType *type, const std::string &name, MacroQuestion &question,
+                                  const Type *written) {
     const SemType *param = type_param_in(type);
     const SemType *untold = is_unknown(type)   ? type
                             : param != nullptr ? _types.untold(question.subject + " depends on '" +
@@ -1327,48 +1353,72 @@ std::string Checker::written_type(const SemType *type, const std::string &name, 
 
     add_value_tags(type, question);
 
-    return c_declaration(type, name);
+    return written != nullptr ? written_declarator(written, type, name, question) : c_declaration(type, name, true);
 }
 
-/**
- * The C of the type `type`, as a constant `question` asks about (written_type): a C typedef of the module asked, and
- * pointers to one, by its name, as its type alone lacks the alignment its attributes give; a built-in type, a tag and
- * pointers to them as C spells them. Any other form, as a qualified one, is written by its type, which leaves the question
- * inexact.
- */
+/** The C of the type `type`, as a constant `question` asks about (written_type). */
 std::string Checker::written_type(Type *type, MacroQuestion &question) {
-    const Type *base = type;
-    std::string stars;
-    auto plain = [](const Type &t) { return t.attrs.empty() && t.quals == 0 && t.rare->lanes.name.empty(); };
-
-    for (; base->kind == TypeKind::Pointer && plain(*base); base = base->base) {
-        stars += "*";
-    }
-
-    const NamePath &path = base->name;
-
-    if (plain(*base) && base->kind == TypeKind::Named && path.c_decl != nullptr && path.sym == nullptr &&
-        path.local == LocalRef{} && spelling_module(path.loc()) == _at.module) {
-        return path.segments.back().name + " " + stars;
-    }
-
-    question.exact &= plain(*base) && (base->kind == TypeKind::Builtin || base->kind == TypeKind::Tag);
-
-    return written_type(lower_type(type), "", question);
+    return written_type(lower_type(type), "", question, type);
 }
 
 /**
- * The C of the type of the `constexpr` object `object`, whose value a constant `question` writes in its place
- * (written_type); the question is inexact for one that `auto` types or that has attributes, as an alignment.
+ * The C declaration of `name` of the checked type `sem` as `type` writes it: a C typedef by its name, which alone has the
+ * alignment its attributes give, and an array's length as a number or as written. Inexact for a form that may hide such
+ * a typedef, as `typeof(x)`.
  */
-std::string Checker::written_object_type(const Decl &object, MacroQuestion &question) {
-    const DeclGroup &group = *object.group;
-    bool plain = object.attrs.empty() && group.attrs.empty() && group.align_type == nullptr &&
-                 group.align_expr == nullptr && object.type->kind != TypeKind::Inferred;
-    question.exact &= plain;
+std::string Checker::written_declarator(const Type *type, const SemType *sem, const std::string &name,
+                                        MacroQuestion &question) {
+    const NamePath &path = type->name;
+    const Decl *alias = path.sym != nullptr ? path.sym->decl : path.local.decl;
+    std::string quals = qualifiers_text(sem->quals, Spelling::C);  // those of the Cove typedefs it is named by too
+    question.exact &= type->attrs.empty();
 
-    return plain ? written_type(object.type, question)
-                 : written_type(_types.without_quals(decl_type(&object)), "", question);
+    if (type->kind == TypeKind::Array && sem->kind == SemKind::Array) {
+        std::string length = sem->length ? std::to_string(*sem->length) : written_count(type->array_size, question);
+
+        return written_declarator(type->base, sem->base, name + "[" + length + "]", question);
+    }
+
+    if (type->kind == TypeKind::Pointer && sem->kind == SemKind::Pointer) {
+        bool grouped = type->base->kind == TypeKind::Array || type->base->kind == TypeKind::Function;
+        std::string inner = "*" + quals + name;
+
+        return written_declarator(type->base, sem->base, grouped ? "(" + inner + ")" : inner, question);
+    }
+
+    if (type->kind == TypeKind::Named && alias != nullptr && is_plain(alias, nullptr)) {
+        return written_declarator(alias->type, sem, name, question);
+    }
+
+    bool named = type->kind == TypeKind::Named && alias == nullptr && path.local.c_name == nullptr;
+
+    if (named && path.c_decl != nullptr && path.sym == nullptr && type->rare->lanes.name.empty()) {
+        return quals + path.segments.back().name + " " + name;
+    }
+
+    const Type *plain = type->kind == TypeKind::AtomicSpecifier ? type->base : type;
+    question.exact &= !is_unknown(sem) && (named || plain->kind == TypeKind::Builtin ||
+                                           plain->kind == TypeKind::Tag || plain->kind == TypeKind::Function);
+
+    return c_declaration(sem, name, true);
+}
+
+/** The C of `count`, an array's length, a bit width or an alignment; `1`, inexact, where Cove cannot write it. */
+std::string Checker::written_count(Expr *count, MacroQuestion &question) {
+    if (std::optional<uint64_t> known = constant_count(count); known || count == nullptr) {
+        return known ? std::to_string(*known) : "";
+    }
+
+    const Module *asked = std::exchange(_at.module, spelling_module(count->loc));
+    check_expr(count);
+    _at.module = asked;
+    Scoped evaluated(question.unevaluated, false);
+    const SemType *earlier = std::exchange(question.blocking, nullptr);
+    std::string text = written_constant(count, question);
+    bool told = std::exchange(question.blocking, earlier) == nullptr;
+    question.exact &= told;
+
+    return told ? text : "1";
 }
 
 } // namespace cove

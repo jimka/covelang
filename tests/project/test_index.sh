@@ -1927,6 +1927,14 @@ int main() {
 
 struct Two { int a; int b; }
 enum Held { HELD = sizeof(struct Two) }
+struct Hidden { typeof(BOUND) hidden; }
+enum Lost { LOST = sizeof(struct Hidden) }
+void in_block(int n) { enum { NOWHERE = &n == nullptr }; }
+void slot<T>(T v) { struct Slot { char c; T item; }; enum { SLOT = sizeof(struct Slot) }; (void)v; }
+static const int LIMIT = 5;
+enum { KNOWN = __builtin_constant_p(LIMIT), PLAIN = __builtin_constant_p(5) };
+static int row[4] = {};
+enum { SPAN = &row[3] - &row[1], SAME = &row[1] == &row[1] };
 COVE
 out=$(cd values && index)
 grep -qxF 'value|source/main.cove|4|5|source/main.cove|3|6|0|' <<<"$out"
@@ -1934,7 +1942,14 @@ grep -qxF 'value|source/main.cove|5|5|source/main.cove|3|6|2|' <<<"$out"
 grep -qxF 'value|source/main.cove|6|5|source/main.cove|3|6|5|' <<<"$out"
 grep -qxF 'value|source/main.cove|10|5|source/main.cove|9|6|4|' <<<"$out"
 grep -qxF 'value|source/main.cove|11|5|source/main.cove|9|6|5|' <<<"$out"
-grep -qxF "value|source/main.cove|23|13|source/main.cove|23|6|-|Cove does not evaluate the value of 'HELD'" <<<"$out"
+grep -qxF 'value|source/main.cove|23|13|source/main.cove|23|6|8|' <<<"$out"
+grep -qxF "value|source/main.cove|25|13|source/main.cove|25|6|-|Cove does not evaluate the value of 'LOST'" <<<"$out"
+grep -qxF 'value|source/main.cove|26|31||0|0|0|' <<<"$out"
+grep -qxF "value|source/main.cove|27|61||0|0|-|Cove does not evaluate the value of 'SLOT'" <<<"$out"
+grep -qxF "value|source/main.cove|29|8||0|0|-|Cove does not evaluate the value of 'KNOWN'" <<<"$out"
+grep -qxF 'value|source/main.cove|29|45||0|0|1|' <<<"$out"
+grep -qxF 'value|source/main.cove|31|8||0|0|2|' <<<"$out"
+grep -qxF 'value|source/main.cove|31|34||0|0|1|' <<<"$out"
 grep -qxF 'value|source/main.cove|15|5||0|0|256|' <<<"$out"
 
 # A field's container is the name it is reached by: its struct's; for an anonymous struct or union without a

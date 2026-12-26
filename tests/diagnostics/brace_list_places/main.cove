@@ -37,7 +37,7 @@ void places(void) {
     int numbers[2] = WORDS_INIT;
     In cast = (In)WORDS_INIT;
     whole = PAIR_INIT;
-    Anonymous flat = PAIR_INIT;
+    Anonymous flat = PAIR_INIT;  // no warning: the anonymous union is one item
 }
 
 void zeroed<T>(T t) {

@@ -142,7 +142,7 @@ int main(void) {
     (void)same<const void *>(p, nullptr);
     (void)same<int>(i, f ? 1 : 2);
     (void)same<uint8_t>(b, f ? b : 0);
-    (void)same<int>(i, offsetof(Point, x));
+    (void)same<int>(i, offsetof(Point, x));  // the constant 0
 
     // Constants by value.
     (void)same<uint8_t>(b, R);

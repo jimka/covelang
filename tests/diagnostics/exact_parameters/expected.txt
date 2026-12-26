@@ -21,7 +21,6 @@ main.cove:137:26: error: argument 2 of 'same' is the constant 16777217, which it
 main.cove:138:27: error: argument 2 of 'same' has type 'float', and its [[exact]] parameter of type 'double' takes no conversion (spec 7.13)
 main.cove:139:24: error: argument 2 of 'same' has type 'double', and its [[exact]] parameter of type 'int' takes no conversion (spec 7.13)
 main.cove:140:24: error: argument 2 of 'same' has type 'enum Color', and its [[exact]] parameter of type 'int' takes no conversion (spec 7.13)
-main.cove:145:32: error: argument 2 of 'same' has type 'unsigned long', and its [[exact]] parameter of type 'int' takes no conversion (spec 7.13)
 main.cove:149:28: error: argument 2 of 'same' is the constant 260, which its [[exact]] parameter of type 'unsigned char' does not hold exactly on every 64-bit target (spec 7.13)
 main.cove:152:24: error: argument 2 of 'same' has a value C leaves to the implementation: a conversion to a signed type that does not hold the value and a right shift of a negative value are implementation-defined (spec 7.13)
 main.cove:153:24: error: argument 2 of 'same' has no value: C leaves an overflow, a division by zero and a shift by a negative count or by the width or more undefined (spec 7.13)

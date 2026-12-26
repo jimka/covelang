@@ -749,8 +749,14 @@ bool path_contains(const std::vector<const Field *> &path, const TagInfo *tag) {
  */
 void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
     for (const DeclGroup *group : def.members) {
-        if (const Decl *decl = group->decl; decl != nullptr && !decl->name.name.empty()) {
-            out.push_back(Field{decl->name.name, lower_type(decl->type), group->is_compose, decl->name.loc});
+        Decl *decl = group->decl;
+
+        if (decl != nullptr) {
+            decl->sem = lower_type(decl->type);
+        }
+
+        if (decl != nullptr && !decl->name.name.empty()) {
+            out.push_back(Field{decl->name.name, decl->sem, group->is_compose, decl->name.loc});
             out.back().bit_field = decl->bit_width != nullptr;
         }
 

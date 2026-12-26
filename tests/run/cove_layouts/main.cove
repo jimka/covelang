@@ -1,0 +1,220 @@
+// Values libclang tells of Cove's own types (spec 7.13): each is what the program computes, whatever the layout.
+import std::io;
+import std::slice;
+import c "layouts.h";
+import other;
+import far;
+
+struct Pair { int a; int b; }
+struct Plain { char c; long l; char d; }
+struct [[gnu::packed]] Packed { char c; long l; char d; }
+struct [[gnu::packed, gnu::aligned(4)]] PackedFour { char c; long l; char d; }
+struct [[gnu::aligned(32)]] Aligned { char c; }
+struct AlignasMember { char c; alignas(16) int n; }
+struct AlignasType { char c; alignas(double) char n; }
+struct AttributeMember { char c; [[gnu::aligned(8)]] char n; char m [[gnu::packed]]; }
+struct PackedMember { char c; long l [[gnu::packed]]; }
+struct Bits { unsigned flag : 3; unsigned g : 7; unsigned : 0; unsigned h : 1; char c; }
+struct Unnamed { char a; int : 9; char b; }
+struct Width { unsigned a : WIDTH; unsigned b : other::LENGTH; unsigned c : sizeof(struct Pair) * 3; }
+union Either { char c[9]; long l; }
+struct Anonymous { char c; union { long l; char d[3]; }; struct { char e; short f : 2; }; }
+struct AlignedAnonymous { char c; alignas(32) struct { char d; }; }
+struct Named { char c; struct { char d; long l; } in; }
+struct Composed { char c; compose struct Pair pair; compose struct Packed tight; }
+struct Vectors { char c; float<4> v; float<3,4> m; }
+struct Typedefs { char c; over_int n; }
+struct UnderTypedef { char c; under_long n; }
+typedef int Whole;
+typedef over_int over_alias;
+struct Alias { char c; over_alias n; }
+struct QualifiedAlias { char c; const over_alias n; const Whole *p; }
+struct Lengths { char a[sizeof(struct Packed)]; char b[LAST]; char c[other::LENGTH]; short d[SIZE(struct Header)][2]; }
+struct Flexible { long n; char c; int data[]; }
+struct Qualified { const char c; volatile long l; atomic(int) a; }
+struct Pointers { char c; struct Pair *p; int (*f)(struct Later); char (*row)[7]; }
+struct Later { struct Pointers p; char c; }
+struct Box<T> { char c; T item; T items[2]; }
+struct [[gnu::packed]] TightBox<T> { char c; T item; }
+typedef struct { char c; long l; } NoTag;
+typedef struct [[gnu::packed]] { char c; long l; } NoTagPacked;
+enum Fixed : unsigned char { FIXED }
+enum Free { FREE = 5000000000, LAST_FREE }
+enum [[gnu::packed]] Small { SMALL }
+enum Bound { FIRST, LAST = 11 }
+struct Enums { enum Fixed a; enum Free b; enum Small c; char d; }
+
+enum Size {
+    PLAIN = sizeof(struct Plain),
+    PACKED = sizeof(struct Packed),
+    PACKED_FOUR = sizeof(struct PackedFour),
+    ALIGNED = sizeof(struct Aligned),
+    ALIGNAS_MEMBER = sizeof(struct AlignasMember),
+    ALIGNAS_TYPE = sizeof(struct AlignasType),
+    ATTRIBUTE_MEMBER = sizeof(struct AttributeMember),
+    PACKED_MEMBER = sizeof(struct PackedMember),
+    BITS = sizeof(struct Bits),
+    UNNAMED = sizeof(struct Unnamed),
+    WIDTHS = sizeof(struct Width),
+    EITHER = sizeof(union Either),
+    ANONYMOUS = sizeof(struct Anonymous),
+    ALIGNED_ANONYMOUS = sizeof(struct AlignedAnonymous),
+    NAMED = sizeof(struct Named),
+    COMPOSED = sizeof(struct Composed),
+    VECTORS = sizeof(struct Vectors),
+    TYPEDEFS = sizeof(struct Typedefs),
+    UNDER_TYPEDEF = sizeof(struct UnderTypedef),
+    ALIAS = sizeof(struct Alias),
+    QUALIFIED_ALIAS = sizeof(struct QualifiedAlias),
+    LENGTHS = sizeof(struct Lengths),
+    FLEXIBLE = sizeof(struct Flexible),
+    QUALIFIED = sizeof(struct Qualified),
+    LATER = sizeof(struct Later),
+    BOX = sizeof(Box<over_int>),
+    BOX_PACKED = sizeof(Box<struct Packed>),
+    TIGHT_BOX = sizeof(TightBox<long>),
+    NO_TAG = sizeof(NoTag),
+    NO_TAG_PACKED = sizeof(NoTagPacked),
+    ENUMS = sizeof(struct Enums),
+    REMOTE = sizeof(struct other::Remote),
+    TIGHT = sizeof(struct other::Tight),
+    CHARS = sizeof(char[300]),
+    PAIRS = sizeof(struct Pair[7]),
+    ROWS = sizeof(float<4>[2][3]),
+    CONSTS = sizeof(const struct Plain),
+    BY_MACRO = SIZE(struct Bits),
+    ALIGN_BY_MACRO = ALIGN(struct Typedefs),
+    OFFSET_BY_MACRO = OFFSET(struct Anonymous, d),
+    ALIGN_PACKED = alignof(struct PackedFour)
+}
+
+// The [[exact]] parameter takes an enumerator only where Cove knows its value.
+static void check(const char *name, [[exact]] long told, long actual) {
+    io::printf("%s %ld%s\n", name, told, told == actual ? "" : " WRONG");
+}
+
+static int with_default(int a = PACKED) {
+    return a;
+}
+
+static void sizes() {
+    check("PLAIN", PLAIN, sizeof(struct Plain));
+    check("PACKED", PACKED, sizeof(struct Packed));
+    check("PACKED_FOUR", PACKED_FOUR, sizeof(struct PackedFour));
+    check("ALIGNED", ALIGNED, sizeof(struct Aligned));
+    check("ALIGNAS_MEMBER", ALIGNAS_MEMBER, sizeof(struct AlignasMember));
+    check("ALIGNAS_TYPE", ALIGNAS_TYPE, sizeof(struct AlignasType));
+    check("ATTRIBUTE_MEMBER", ATTRIBUTE_MEMBER, sizeof(struct AttributeMember));
+    check("PACKED_MEMBER", PACKED_MEMBER, sizeof(struct PackedMember));
+    check("BITS", BITS, sizeof(struct Bits));
+    check("UNNAMED", UNNAMED, sizeof(struct Unnamed));
+    check("WIDTHS", WIDTHS, sizeof(struct Width));
+    check("EITHER", EITHER, sizeof(union Either));
+    check("ANONYMOUS", ANONYMOUS, sizeof(struct Anonymous));
+    check("ALIGNED_ANONYMOUS", ALIGNED_ANONYMOUS, sizeof(struct AlignedAnonymous));
+    check("NAMED", NAMED, sizeof(struct Named));
+    check("COMPOSED", COMPOSED, sizeof(struct Composed));
+    check("VECTORS", VECTORS, sizeof(struct Vectors));
+    check("TYPEDEFS", TYPEDEFS, sizeof(struct Typedefs));
+    check("UNDER_TYPEDEF", UNDER_TYPEDEF, sizeof(struct UnderTypedef));
+    check("ALIAS", ALIAS, sizeof(struct Alias));
+    check("QUALIFIED_ALIAS", QUALIFIED_ALIAS, sizeof(struct QualifiedAlias));
+    check("LENGTHS", LENGTHS, sizeof(struct Lengths));
+    check("FLEXIBLE", FLEXIBLE, sizeof(struct Flexible));
+    check("QUALIFIED", QUALIFIED, sizeof(struct Qualified));
+    check("LATER", LATER, sizeof(struct Later));
+    check("BOX", BOX, sizeof(Box<over_int>));
+    check("BOX_PACKED", BOX_PACKED, sizeof(Box<struct Packed>));
+    check("TIGHT_BOX", TIGHT_BOX, sizeof(TightBox<long>));
+    check("NO_TAG", NO_TAG, sizeof(NoTag));
+    check("NO_TAG_PACKED", NO_TAG_PACKED, sizeof(NoTagPacked));
+    check("ENUMS", ENUMS, sizeof(struct Enums));
+    check("REMOTE", REMOTE, sizeof(struct other::Remote));
+    check("TIGHT", TIGHT, sizeof(struct other::Tight));
+    check("CHARS", CHARS, sizeof(char[300]));
+    check("PAIRS", PAIRS, sizeof(struct Pair[7]));
+    check("ROWS", ROWS, sizeof(float<4>[2][3]));
+    check("CONSTS", CONSTS, sizeof(const struct Plain));
+    check("BY_MACRO", BY_MACRO, SIZE(struct Bits));
+    check("ALIGN_BY_MACRO", ALIGN_BY_MACRO, ALIGN(struct Typedefs));
+    check("OFFSET_BY_MACRO", OFFSET_BY_MACRO, OFFSET(struct Anonymous, d));
+    check("ALIGN_PACKED", ALIGN_PACKED, alignof(struct PackedFour));
+}
+
+static int table[10] = {};
+static alignas(64) char wide[5] = {};
+static char sized[sizeof(struct Bits)] = {};
+static const char *const words[] = { "a", "b", "c" };
+
+// A block's own types, and variables, which only a block's enum may name.
+static void of_block(int *row) {
+    struct [[gnu::packed]] Pair { char a; long b; };
+    struct Inner { struct Pair p; char name[sizeof(struct Pair)]; unsigned flag : 2; };
+    struct Same { char bytes[sizeof(struct Inner)]; struct Inner item; };
+    over_int over = 1;
+    struct Inner inner = {};
+    constexpr int NUMBERS[] = { 1, 2, 3 };
+
+    enum Local {
+        BLOCK_PAIR = sizeof(struct Pair),
+        BLOCK_INNER = sizeof(struct Inner),
+        TABLE = sizeof(table) / sizeof(table[0]),
+        BY_COUNT = COUNT(table),
+        WORDS = COUNT(words),
+        WIDE = sizeof(wide),
+        OBJECT_SIZE = OBJECT(table),
+        SIZED = sizeof(sized),
+        ROW = sizeof(row),
+        OVER = ALIGN(over),
+        NAME = sizeof(inner.name),
+        SAME_TYPE = SAME(inner.p.b, long),
+        ITEMS = COUNT(NUMBERS)
+    };
+
+    check("BLOCK_PAIR", BLOCK_PAIR, sizeof(struct Pair));
+    check("BLOCK_INNER", BLOCK_INNER, sizeof(struct Inner));
+    check("TABLE", TABLE, sizeof(table) / sizeof(table[0]));
+    check("BY_COUNT", BY_COUNT, COUNT(table));
+    check("WORDS", WORDS, COUNT(words));
+    check("WIDE", WIDE, sizeof(wide));
+    check("OBJECT_SIZE", OBJECT_SIZE, OBJECT(table));
+    check("SIZED", SIZED, sizeof(sized));
+    check("ROW", ROW, sizeof(row));
+    check("OVER", OVER, ALIGN(over));
+    check("NAME", NAME, sizeof(inner.name));
+    check("SAME_TYPE", SAME_TYPE, SAME(inner.p.b, long));
+    check("ITEMS", ITEMS, COUNT(NUMBERS));
+
+    HOLDER(struct Inner) held;
+    ARRAY_LIKE(struct Inner) like;
+    unsigned flag = FLAG(inner);
+    io::printf("macro types %zu %zu %u\n", sizeof(held) - sizeof(struct Same),
+               sizeof(like) - sizeof(inner), flag);
+    // The macro reads the variable's own alignment, so only the C compiler knows the length, not Cove.
+    alignas(32) struct Inner aligned = {};
+    PADDED(aligned) padded = {};
+    slice::Slice<char> bytes = padded;
+    io::printf("padded %zu %zu %zu\n", sizeof(padded), bytes.len, padded[2:].len);
+    (void)aligned;
+    (void)wide[0];
+    (void)sized[0];
+    (void)words[0];
+}
+
+// What reads an enumerator's value.
+static void uses() {
+    enum Narrow : unsigned char { NARROW = sizeof(struct Packed) };
+    enum Lane { LANE = sizeof(struct Pair) / 4 };
+    float<4> v = { 1, 2, 3, 4 };
+    int items[PACKED] = {};
+    io::printf("uses %d %d %g %zu\n", with_default(), (int)NARROW, (double)v[LANE], sizeof(items));
+}
+
+int main() {
+    sizes();
+    int row[4] = {};
+    of_block(row);
+    uses();
+    far::print_far();
+    return 0;
+}

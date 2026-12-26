@@ -938,7 +938,7 @@ private:
     bool _question_warnings = false;               // it was parsed with WARNING_FLAGS
     std::vector<TagInfo *> _question_tags;         // the Cove tags of the question being read, which tag_of returns
     std::string _question_asked;                   // the last question's key in `_answers`
-    bool _untold_lengths = false;                  // a question's struct over Cove tags, unsized there, is read
+    bool _untold_lengths = false;                  // a question that has UNTOLD_LAYOUT is read
     std::unordered_map<std::string, std::vector<Comment>> _comments;  // each file's by name, once a run (comments_of)
 };
 
@@ -2834,7 +2834,7 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
 
     if (_record == nullptr) {
         if (build) {
-            bool outer = std::exchange(_untold_lengths, !met.question.empty() && !_question_tags.empty());
+            bool outer = std::exchange(_untold_lengths, _untold_lengths && !met.question.empty());
             collect_fields(clang_getCursorType(definition), tag.fields);
             _untold_lengths = outer;
         }
@@ -3934,7 +3934,7 @@ const SemType *HeaderReader::read_type(Words &in, const std::function<TagInfo *(
                               ? _types.bit_int(builtin_kind == BuiltinKind::UnsignedBitInt, bits)
                           : sem == SemKind::Builtin  ? _types.builtin(builtin_kind)
                           : sem == SemKind::Pointer  ? _types.pointer_to(types.at(base))
-                          : sem == SemKind::Array    ? _types.array_of(types.at(base), integer_literal_value(length))
+                          : sem == SemKind::Array    ? _types.array_of(types.at(base), integer_literal_value(length), length == "?")
                           : sem == SemKind::Function ? _types.function(types.at(base), std::move(params), variadic != 0)
                           : sem == SemKind::Tag      ? _types.tag_type(*tag_at(tag))
                           : sem == SemKind::Nullptr  ? _types.nullptr_type()
@@ -3949,8 +3949,9 @@ const SemType *HeaderReader::read_type(Words &in, const std::function<TagInfo *(
 /**
  * The index of `type` in `ids`, numbered as they are written. On its first use, append to `out` the `type` lines of
  * its parts, then its own: kind, qualifiers, builtin, variadic flag, the field `tag` writes for its tag, base, the
- * number and indexes of its parameters, its lanes, its `_BitInt` width, an array's length or `-` for none, whether an
- * unknown type is a scalar, or 2 for one Cove cannot tell, and its spelling or that reason, if any.
+ * number and indexes of its parameters, its lanes, its `_BitInt` width, an array's length, `-` for none or `?` for
+ * one Cove cannot tell, whether an unknown type is a scalar, or 2 for one Cove cannot tell, and its spelling or that
+ * reason, if any.
  */
 size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
                                 std::unordered_map<const SemType *, size_t> &ids,
@@ -3978,7 +3979,7 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
     bool untold = type->kind == SemKind::Unknown && type->spelling.empty() && !type->reason.empty();
     const std::string &text = untold ? type->reason : type->spelling;
     out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << ' '
-        << (type->length ? std::to_string(*type->length) : "-") << ' ' << (untold ? 2 : static_cast<int>(type->scalar))
+        << (type->length ? std::to_string(*type->length) : type->untold_length ? "?" : "-") << ' ' << (untold ? 2 : static_cast<int>(type->scalar))
         << (text.empty() ? "" : " ") << text << '\n';
     size_t index = ids.size();
     ids.emplace(type, index);
@@ -4782,6 +4783,7 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 
     CXTranslationUnit unit = question_unit(key, source, warnings, preamble);
     _question_tags = cove_tags;
+    _untold_lengths = snippet.find(UNTOLD_LAYOUT) != std::string::npos;
     _question_asked = asked;
     MacroAnswer unread;
     unread.problem = UNPARSED_FLAGS;
@@ -4807,6 +4809,7 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     }
 
     _question_tags.clear();
+    _untold_lengths = false;
 
     if (made) {
         std::filesystem::remove(_path, error);
