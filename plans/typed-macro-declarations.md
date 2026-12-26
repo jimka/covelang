@@ -6,21 +6,19 @@ A statement such as `DEF(n, 3);` declares what its C macro expands to. After thi
 
 The work is split where the information is. The parser asks libclang which names a call declares, a question that needs no types. The checker asks for the types, with the typed stand-ins it already uses for every other macro call. The work is in [src/sema/c_headers.cpp](src/sema/c_headers.cpp), [src/parse/](src/parse/parser.cpp), [src/sema/resolve.cpp](src/sema/resolve.cpp) and [src/sema/check_macros.cpp](src/sema/check_macros.cpp).
 
-This plan replaces `plans/macro-declared-names.md` and its implementation on branch `feature/macro-declared-names`. Start from `feature/simplification-docs`. Line numbers are those of 0e084d79.
+This plan replaces `plans/macro-declared-names.md` and its implementation on branch `feature/macro-declared-names`. Start from `feature/macro-types`, whose plan `macro-types` took steps 1 and 2 of this one: a tag of a question belongs to that question, and a macro type is asked again over Cove's names. Line numbers are those of 0e084d79. A first try at the whole plan, unfinished, is commit 3695793e.
 
-**Size budget (hard), `src/`:** at most **480** added lines, and at most **290** more added than removed. All lines count: code, comments, blank lines and lines with only a brace. If a limit is passed, stop and report.[^size]
+**Size budget (hard), `src/`:** to be set when this plan starts, so that it and `macro-types` together stay at or below 388 more lines added than removed, the first attempt's size. All lines count: code, comments, blank lines and lines with only a brace. If a limit is passed, stop and report.[^size]
 
 | Step | Added, about | Net, about |
 |---|---|---|
-| 1 Tags without a name | 30 | 25 |
-| 2 Macro types over Cove's names | 80 | 70 |
 | 3 The names question, reader | 95 | 35 |
 | 4 The names question, parser | 85 | 60 |
 | 5 Binding the names | 75 | 5 |
 | 6 Types from the checker | 90 | 75 |
 | 7 Tags a call declares | 25 | 20 |
 
-Steps 1 and 2 fix two silent faults and can be merged alone.
+The table is the first estimate, which 3695793e passed; steps keep their numbers.
 
 ---
 
@@ -30,10 +28,6 @@ Each row was run with the release build of the base. `nm` is a trait method impl
 
 | Program | Today | Right |
 |---|---|---|
-| `struct S1 { BUFFER(8) b; }` and `struct S2 { BUFFER(16) b; }`, slices of `b.bytes` | lengths 8 and 8, silent | 8 and 16 |
-| `PAIR(int, long) a; BUFFER(8) b;` as fields, `b.bytes` | false error `'__cove_type__' has no member named 'bytes'` | the member |
-| `EMB(struct Node) w; w.d[:].len`, where `EMB(T)` holds an array of `sizeof(struct { T x; int y; })` | 1, silent | 24 |
-| `BUFFER(L)` with a `constexpr` local `L`; `PAIR(num, int)` with a local typedef `num` | false error `'struct <anonymous>' has no member named …` | the members |
 | `TAGV(foo, v, int)` in one function, `TAGV(foo, v, long)` in another | the second `v.x` is an `int`, silent | `long` |
 | `long t; BLOCKUSE(t, t.nm());`, where the macro declares `int t` in a block | calls `long`'s `nm`, silent | `int`'s |
 | `DEF(n, sizeof n + helper())` with an outer `n` and a Cove function `helper` | the outer `n`'s type, silent | the declared `n`'s |
@@ -135,13 +129,9 @@ An enumerator of an untrusted question never stands alone. Any other name has a 
 | `ARRN(u, n)`, `int arr_n[(u)], n = …` | `n` is an `int`; `arr_n` cannot be told |
 | `UNTAGGED(v, U)`, `struct { U x; } v` | cannot tell |
 
-### A type call is asked again when it names something of Cove's
+### A named tag of a question's function belongs to that question
 
-The parser asks about `VEC(int)` without knowing Cove's names. Its answer stands when the call names nothing of Cove's and libclang reports no error. Otherwise the checker asks `typedef <call> __cove_type__` again, with stand-ins for the names, through `MacroQuestion`. The parser's answer then says only that the call is a type.
-
-### A tag of a question belongs to that question
-
-libclang gives the unnamed structs of two questions the same identity, since both questions have the same file name and line. The digest of the question, which `ask` already computes, becomes part of the key of such a tag. From step 7 this also holds for a named tag that is defined inside a question's function.
+Plan `macro-types` gave each question its own unnamed tags, and its own named tags inside a function. From step 7 such a named tag is also written, and spelled, as a block's.
 
 ### Changed rules and their readers
 
@@ -149,7 +139,6 @@ libclang gives the unnamed structs of two questions the same identity, since bot
 |---|---|---|
 | "A declared name's uses are counted by occurrence" | `declared_uses` in `c_headers.cpp` and `resolve.cpp`, the cache's `declared` line | removed; the letters |
 | "The parser's answer types the declared names" | `resolve_stmt`, `macro_call_text` in `resolve.cpp` | `Stmt::declared`, typed by the checker |
-| "`Type::macro_answer->type` is the type of a macro type" | [check_type.cpp:106](src/sema/check_type.cpp#L106), [lookup.cpp:179](src/sema/lookup.cpp#L179) | `lower_type` answers; `head_type` reports a problem where the parser's answer had an error |
 
 `unused_imports.cpp:492` reads the answer's references, not its type. It reads the checker's answer where there is one.
 
@@ -198,18 +187,6 @@ std::vector<CName *> declared;   // Resolution: one per MacroAnswer::names, in M
 
 Copy test programs from branch `feature/macro-declared-names`, checked out in `.worktrees/macro-declared-names`. Do not copy its source code.
 
-1. **Tags without a name.** In `c_headers.cpp`, store the digest that `ask` computes (:4649) in a member `_question_digest` while the answer is read. In `tag_key` (:2866) add it to the key of a tag whose place is in `QUESTION_FILE` and that has no name of its own. The files of the header cache hold no such tag, so their format stays.
-   Check: the first two rows of _Wrong Results Today_.
-
-2. **Macro types over Cove's names.**
-    - `resolve.cpp`, `TypeKind::Macro` (:340): call `note_expansion_locals` for the type's path. Seed its worklist with the identifiers of `macro_text` as well as the macro's own. Record the exported Cove names it meets (`exported_c_symbol`, and `printed_c_tag` for `struct X`).
-    - `check_type.cpp:106`: when something was recorded, or the parser's answer has a problem, ask again. A field's question is at file scope, a body's in the function (`MacroQuestion::in_function`). Set `question.subject`, so that a `constexpr` name is written with its value.
-    - `check_macros.cpp`, `local_type` (:333): return a local tag's type instead of null, so that `declare_expansion_local` declares it.
-    - `lookup.cpp:179`: `head_type` sets `read.problem`, as its `typeof` case does, where the parser's answer has a problem.
-    - A type that libclang still rejects is one Cove cannot tell, with libclang's error.
-
-    Check: rows 3 and 4 of _Wrong Results Today_.
-
 3. **The names question, reader.** In `c_headers.cpp`:
     - `CReader::macro_call` (:5703) writes the type probe as today, now followed by `__cove_names__` in place of `__cove_stmt__`.
     - `read_answer` (:4503) walks `__cove_names__` once. It collects every `VarDecl`, `FunctionDecl`, `TypedefDecl`, `EnumConstantDecl` and named tag at any depth below the call's block. A declaration directly in that block is `Block`, another `Inner`.
@@ -249,7 +226,7 @@ Copy test programs from branch `feature/macro-declared-names`, checked out in `.
 7. **Tags a call declares.**
     - `resolve.cpp`: a name such as `struct foo` becomes a `TagDecl` in a new `Module::c_local_tags`, whose `name.c_decl` is its `CName`. Add it to the scope's tags.
     - `check_type.cpp:469`, `lower_tag`: return that `CName`'s type.
-    - `check_type.cpp:106`: a macro type in a body that declares names is always asked again, as `{ typedef <call> __cove_type__; }` in the function. `read_answer` finds the type and the tag in that one block, so `TAGDEF(foo) v;` and a later `struct foo b;` have the same tag.
+    - `Checker::macro_type`: a macro type in a body that declares names is always asked again, as `{ typedef <call> __cove_type__; }` in the function. `read_answer` finds the type and the tag in that one block, so `TAGDEF(foo) v;` and a later `struct foo b;` have the same tag.
     - `c_headers.cpp`, `tag_key` and `register_tag` (:2877): a named tag of a question whose semantic parent is a function also gets the digest in its key, is registered by `anonymous_c_tag`, and is not noted as a definition of the shared tag.
     - `check_macros.cpp:46`, `add_cove_tags`: write such a tag as a block's tag, from its fields.
 
@@ -268,7 +245,7 @@ Copy test programs from branch `feature/macro-declared-names`, checked out in `.
 | Modify | `src/sema/collect.h`, `src/sema/collect.cpp`, `src/sema/resolve.cpp`, `src/sema/lookup.cpp`, `src/program.h` |
 | Modify | `src/sema/check_internal.h`, `src/sema/check_macros.cpp`, `src/sema/check_expr.cpp`, `src/sema/check_type.cpp`, `src/sema/check_results.cpp`, `src/sema/unused_imports.cpp` |
 | Modify | `src/backend/c_statements.cpp` |
-| Create | `tests/run/macro_declared_names/`, `tests/run/macro_type_shapes/`, `tests/diagnostics/macro_declared_names/`, `tests/errors/macro_names_only_a_type/` |
+| Create | `tests/run/macro_declared_names/`, `tests/diagnostics/macro_declared_names/`, `tests/errors/macro_names_only_a_type/` |
 | Modify | `tests/diagnostics/c_name_hidden_by_local/`, `tests/diagnostics/unknown_reasons/expected.txt` |
 | Modify | `docs/spec/2-modules.md`, `docs/from-c.md`, `docs/rationale/macro-calls.md`, `ARCHITECTURE.md` |
 | Modify | `.agents/ssot/macro-calls.md`, `.agents/ssot/re-exports.md`, `.agents/ssot/c-headers.md` |
@@ -297,30 +274,29 @@ All cases are automatic tests. The grid is one program, `tests/run/macro_declare
 | `DECLT(n, x)` in a generic body, `x` of type `T` | warning: the type depends on `T` |
 | `DEF(n, x)` in a generic body | `n` is an `int` |
 | `VEC(int);` | error `declaration declares nothing` |
-| `VEC(struct Node)`, `BUFFER(L)`, `PAIR(num, int)`, `EMB(struct Node)`, `BUFFER(8)` beside `BUFFER(16)` | right members and lengths (`tests/run/macro_type_shapes`) |
-| `SIZED(T)` in a generic body | cannot tell, with the reason; no false `has no member` |
+
 
 ---
 
 ## Verification
 
-- Before step 1, save the generated C, diagnostics and `cove check --index` output of every program in `tests/run`, `tests/diagnostics` and `tests/errors`, made with the base's release build. Compare after steps 2 and 7. Expected differences: only calls whose declared names or macro types were wrong or unknown before. List each one in the commit message.
+- Before step 1, save the generated C, diagnostics and `cove check --index` output of every program in `tests/run`, `tests/diagnostics` and `tests/errors`, made with the base's release build. Compare after step 7. Expected differences: only calls whose declared names were wrong or unknown before. List each one in the commit message.
 - `make test ONLY='run/macro* diagnostics/macro* diagnostics/c_name_hidden_by_local diagnostics/unknown_reasons errors/macro* project/test_query project/test_extract'`
-- `git diff --stat feature/simplification-docs -- src/` against the budget.
+- `git diff --stat feature/macro-types -- src/` against the budget.
 - Time `cove check` on `tests/std` before and after. The number of questions the parser asks does not change. A call whose argument sees a declared name asks one more.
 
 ---
 
 ## Documentation Impact
 
-- `docs/spec/2-modules.md`: the rule for a statement that declares (:125) covers every kind of name, its scope, and a name seen in an argument. The rule for a macro type (:124) says its arguments may name Cove's types and constants. The limits at :131 and :149 lose the cases that now work.
+- `docs/spec/2-modules.md`: the rule for a statement that declares (:125) covers every kind of name, its scope, and a name seen in an argument. The limits at :131 and :149 lose the cases that now work.
 - `docs/from-c.md` (:191–194): the macro rows.
 - `docs/rationale/macro-calls.md`: what a declaring call tells Cove.
 - `ARCHITECTURE.md`, stages 2, 3, 4 and 6: the two questions.
 - `.agents/ssot/re-exports.md`: remove the gap "A name that a macro declares in a block of its own hides `m::name`". The `extern` gap stays.
-- `.agents/ssot/macro-calls.md`: remove the last gap, "An unqualified name in an argument …", and the plan choice that typedefs and tags are not read. Narrow the gap of a macro that names a Cove function or variable by its C name: a constant in a macro type now works.
+- `.agents/ssot/macro-calls.md`: remove the last gap, "An unqualified name in an argument …", and the plan choice that typedefs and tags are not read.
 - `.agents/ssot/c-headers.md`: replace the choice that counts occurrences.
-- New gap: a type call over `typeof` of a local, `TYPEOF(x) y;`, is still read as an expression by the parser when `x` is Cove's, so it is a syntax error, not a wrong answer.
+- `.agents/ssot/macro-calls.md`: remove the gap of a macro type that defines a named tag with a type of Cove's.
 
 ---
 
@@ -354,7 +330,7 @@ All cases are automatic tests. The grid is one program, `tests/run/macro_declare
 
 ## Notes
 
-[^size]: The first attempt took 595 added and 388 net lines, with a budget of 280 and 210. This plan is about 20% smaller in added lines and 25% smaller net, not a fraction of it. The estimate counts about 190 deleted lines: the two `declared_uses`, their helpers, `resolve_stmt`'s typing and the parser's statement probe. The names part alone, steps 3 to 7, is about 370 added and 195 net. The rest of the size is there because steps 1 and 2 also type macro types over exported and local constants and tags, which the first attempt left as gaps.
+[^size]: The first attempt took 595 added and 388 net lines. The try in 3695793e, steps 1 and 2 included, had 700 added and 422 net, unfinished: composing the names question took most of what the estimate missed.
 
 [^split]: The first attempt asked for the types while parsing, when the types of Cove's own names are unknown. Its stand-ins were guesses, so libclang's answers were partly made up, and each kind of made-up answer needed a rule. The user decided on 2026-12-26 to find names and scopes while parsing and to ask for types in the checker.
 
