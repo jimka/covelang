@@ -23,6 +23,8 @@ cat >operands/ops.h <<'C'
 enum E { EA, EB };
 struct Open;
 struct S { int a; int bits : 3; };
+struct None {};
+extern struct None empty;
 struct K { const int a; int b; };
 typedef float V4f __attribute__((vector_size(16)));
 typedef int V4i __attribute__((vector_size(16)));
@@ -82,7 +84,7 @@ cat >operands/table.py <<'PY'
 import re, subprocess, sys
 
 OPERANDS = """b i u e w d z h vol ai ad p cp vp op sp pp fp ap aq kp arr carr fn none() st cs sk vf vi cvf xf xi ci (*p) (*cp)
-    (*vp) up pa ep lp sizeof(i) st.a st.bits csp->a sk.a sk.b carr[1] vf[1] cvf[1] fn() 0 1 2.5 nullptr NULL NIL "text" EA MZERO MI (i)""".split()
+    (*vp) up pa ep lp sizeof(i) sizeof(empty) st.a st.bits csp->a sk.a sk.b carr[1] vf[1] cvf[1] fn() 0 1 2.5 nullptr NULL NIL "text" EA MZERO MI (i)""".split()
 SINGLE = ["ID(i)", "ID(p)", "ID(ci)", "ID(st)"]  # a macro's call, which Cove asks libclang about, takes no second operand
 MACROS = """ALONE AT FIELD STAR NOT NEGATIVE CAST VOID TIMES LESS GROUP EQUAL ADD MOD ASSIGN EITHER ELSE THEN PICK CALL SIZE
     TWICE SCALE SHADOW ID DROPS BETWEEN INDEXES ITEMS HIDES DECLARES ALONE(AT) ALONE(STAR)""".split()
@@ -142,9 +144,6 @@ def known(operator, operands, text, by_cove):
         # clang orders a complex number and a vector's lanes.
         return "complex lanes" if vectors and "z" in operands and operator[0] in "<>" else ""
 
-    if "h" in operands:
-        return "Cove cannot tell a _Float16's type"
-
     if vectors and (len(operands) == 2 or operator in ("!", "?:", "cast", "bare")):
         return "whether a number converts to a lane, and what clang's ext_vector_type takes, are the C compiler's"
 
@@ -154,10 +153,7 @@ def known(operator, operands, text, by_cove):
     if "nullptr" in operands and ("ci" in operands or "carr[1]" in operands):
         return "whether a header declares a 'const' object 'constexpr' is the C compiler's"
 
-    if "sizeof(i)" in operands and "nullptr" in operands:
-        return "whether a constant expression without a value Cove computes is 0 is the C compiler's"
-
-    return "clang calculates on no atomic pointer" if operands[0] == "aq" and operator in ("+=", "-=") else ""
+    return ""
 
 
 def errors(command, name):

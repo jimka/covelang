@@ -72,6 +72,11 @@ inline bool is_unknown(const SemType *type) {
     return type == nullptr || type->kind == SemKind::Unknown;
 }
 
+/** True for C's `_Float16`, a real number whose type Cove does not model otherwise. */
+inline bool is_half(const SemType *type) {
+    return type->kind == SemKind::Unknown && type->spelling == "_Float16";
+}
+
 /** Where a C header declares something, as libclang's expansion location gives it; no file for none. */
 struct CPlace {
     std::string file;

@@ -1661,6 +1661,15 @@ std::optional<bool> Checker::null_pointer_constant(const Expr *expr) {
         return answer != nullptr ? std::optional(answer->null_pointer) : std::nullopt;
     }
 
+    // A size is an integer constant expression, 0 where has_size_zero says so.
+    const SemType *sized = expr->kind == ExprKind::SizeofExpr   ? expr->lhs->sem
+                           : expr->kind == ExprKind::SizeofType ? lower_type(expr->type)
+                                                                : nullptr;
+
+    if (sized != nullptr && !is_unknown(sized) && !holds_param(sized) && !sized->untold_length) {
+        return has_size_zero(sized);
+    }
+
     const SemType *to = expr->kind == ExprKind::Cast ? lower_type(expr->type) : nullptr;
     bool to_void = to != nullptr && to->kind == SemKind::Pointer && to->quals == 0 && is_void(to->base) &&
                    to->base->quals == 0;
@@ -2375,7 +2384,7 @@ MemberLookup Checker::find_member(Expr *member, bool called, bool expands) {
     const SemType *target = member_target(member, object);
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
-    if (target == nullptr && !is_unknown(object)) {
+    if (target == nullptr && (!is_unknown(object) || is_half(object))) {
         reject_arrow(member, object);
 
         return incomplete;

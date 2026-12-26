@@ -881,9 +881,10 @@ const SemType *TypeTable::promoted(const SemType *type) {
 
 /** The usual arithmetic conversions; unknown if either side is not arithmetic. */
 const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) {
-    for (const SemType *side : {a, b}) {
+    for (auto [side, other] : {std::pair{a, b}, std::pair{b, a}}) {
+        // Every floating type Cove models ranks higher than `_Float16`.
         if (side->kind == SemKind::Unknown) {
-            return side;
+            return is_half(side) && (is_floating(other) || is_complex(other)) ? other : side;
         }
     }
 

@@ -140,7 +140,10 @@ uint16_t operand_class(const SemType *type) {
     }
 
     // Unknown, a type parameter spec 8.4 judges, or several results, which spec 6.4 judges.
-    return type->kind == SemKind::Nullptr ? NULLPTR : type->kind == SemKind::Matrix ? MATRIX : ANY_CLASS;
+    return type->kind == SemKind::Nullptr  ? NULLPTR
+           : type->kind == SemKind::Matrix ? MATRIX
+           : is_half(type)                 ? REAL
+                                           : ANY_CLASS;
 }
 
 /** The name of the macro that `expr` is a use of, or null. */
@@ -242,7 +245,7 @@ void report_operands(const OperatorRules &rules, const std::string &op, const Se
     std::string spec;
 
     for (const SemType *type : {left, right}) {
-        if (is_unknown(type)) {
+        if (type == nullptr || (is_unknown(type) && operand_class(type) == ANY_CLASS)) {
             continue;
         }
 
@@ -403,6 +406,19 @@ const SemType *Checker::operands_type(OperatorForm form, const std::string &op, 
         }
 
         report_operands(rules, op, a, b, loc);
+
+        return nullptr;
+    }
+
+    // C23 6.5.17.3 allows it, but clang does not compile it.
+    if (compound && is_pointer(a) && (left->sem->quals & QUAL_ATOMIC) != 0) {
+        if (const SemType *read = as_c_reads(left, op)) {
+            return read;
+        }
+
+        error(loc, "clang does not compile '" + op + "' on the 'atomic' pointer '" + describe_type(left->sem) +
+                       "': write '=' and '" + std::string(name) + "', which read and write it in two steps, or call " +
+                       (name == "+" ? "'atomic_fetch_add'" : "'atomic_fetch_sub'") + " of \"stdatomic.h\" (spec 7.1)");
 
         return nullptr;
     }

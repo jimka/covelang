@@ -247,3 +247,18 @@ void expanded(struct bits b) {
 float constants(float<4> v) {
     return v[PLUS(-TOTAL)] + v[PLUS(-TOTAL) + 3] + v[PLUS(sizeof TOTAL)];
 }
+
+// What clang does not compile though C23 has it, a real number of a type Cove does not model, and a size, which is 0
+// only without elements or members.
+void rarer(int *p, Slice<int> all) {
+    shared += 1;
+    shared = shared + 1;
+    USED(shared -= 1);
+    half % 2;
+    p[half];
+    *(half + 1.0);
+    (void)(half * 2 < 1 && !half);
+    nullptr == sizeof(all);
+    nullptr == sizeof(int[0]);
+    p ? p : sizeof(int);
+}
