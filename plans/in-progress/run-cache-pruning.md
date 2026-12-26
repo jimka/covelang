@@ -103,3 +103,24 @@ One table: each row a directory with its size (a sparse file), script, age, whet
 [^walk]: Reading the size of every file of the user's cache takes about 2 s in Python with a warm cache, too much for
     each compiling run. With `size`, the walk happens after 256 MiB of growth, over a cache of about 1 GiB.
     One number per directory instead would still open 20,000 files at each compiling run.
+
+## Implementation Notes
+
+Pending review by the user:
+
+- **Size.** The branch adds 110 lines to `src/` against the budget of 90, and removes 22. Of the 110, 72 are code, 9 are the two constants, which moved.
+- **Lock files stay.** The plan removed a lock file with its directory and gave `lock_file` a check that the path still names the locked file. That took some 25 lines more. An empty file per script ever run stays instead, and `lock_build` is unchanged. `run_build_dir` still locks before it creates the directory, since a run may wait while the directory is removed.
+- **`cove check` neither records nor counts.** `docs/build/commands.md` (Checking) promises that it writes nothing but the header cache. The empty directories it makes are counted when every directory is measured, and pruned by their time.
+- **`script` is written at every run,** not touched, which is one statement instead of two.
+- **`size` stays locked while a run prunes,** so others that compiled wait, then find the total below the limit. Two prunings never overlap.
+
+Measured on 2026-12-26 with a release build, other work running beside it, `h.cove` importing `std::io`. The synthetic cache had 19,500 directories, 410,000 entries, 8.3 GB. A cold cache could not be measured, since dropping the system's caches needs root.
+
+| Run | Time |
+|---|---|
+| Unchanged, empty cache / after pruning | 80 ms / 79 ms |
+| Edited, empty cache / after pruning, below the limit | 177 ms / 181 ms |
+| Edited, all 1,840 directories measured, nothing to remove | 354 ms |
+| First run, 19,500 directories measured and 17,660 removed | 10.8 s |
+
+The last row happens once, for a cache from before this change. Afterwards the directories are measured once per 256 MiB or more of growth, over about 1 GiB.
