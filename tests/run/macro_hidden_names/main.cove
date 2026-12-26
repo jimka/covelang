@@ -1,0 +1,41 @@
+// A macro that forms a name with `##`, or puts an argument after `struct`, reads the block's name where that hides a
+// header's, so a constant Cove evaluates from its call is that of the program (spec 2.4).
+import c "names.h";
+import std::io;
+import std::slice;
+
+static size_t length(slice::Slice<char> bytes) {
+    return bytes.len;
+}
+
+static void of_header() {
+    enum { SIZE = SIZE_OF(wire), KIND = KIND_OF(wire) * (int)sizeof(char), TAG = TAG_SIZE(packet) * sizeof(char) };
+    char bytes[SIZE] = {};
+    io::printf("header: %zu %zu %d %d %d\n", sizeof(bytes), length(bytes), (int)SIZE, (int)KIND, (int)TAG);
+}
+
+static void of_block() {
+    typedef char wire_size;
+    constexpr int wire_KIND = 9;
+    struct packet { char only; };
+
+    enum {
+        SIZE = SIZE_OF(wire),
+        SCALED = SIZE_OF(wire) * 3 * sizeof(char),
+        KIND = KIND_OF(wire) * (int)sizeof(char),
+        TAG = TAG_SIZE(packet) * sizeof(char),
+        NESTED = PASSED(wire) + sizeof(char),
+    };
+
+    char bytes[SIZE] = {};
+    char scaled[SCALED] = {};
+    io::printf("block: %zu %zu, %zu %zu", sizeof(bytes), length(bytes), sizeof(scaled), length(scaled));
+    io::printf(", %d %d %d %d\n", (int)SIZE, (int)KIND, (int)TAG, (int)NESTED);
+}
+
+int main() {
+    of_header();
+    of_block();
+
+    return 0;
+}

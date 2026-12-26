@@ -465,7 +465,8 @@ struct MacroAnswer {
 
     /**
      * `<computed_length_type of !~(<call>)> *__cove_fixed__;` in `__cove_value__` is valid: clang knows the call's
-     * value, an integer, and the call has no side effects, so an array of that length has a fixed one so written.
+     * value, an integer, and the call has no side effects, so an array of that length has a fixed one so written. For
+     * an enumerator's value, `constexpr __auto_type __cove_fixed__ = <value>;`, which C also refuses on overflow.
      */
     bool fixed = false;
 

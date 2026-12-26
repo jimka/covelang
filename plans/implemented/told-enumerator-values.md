@@ -267,3 +267,10 @@ enum Held { HELD = sizeof(struct Two) }
 [^constexpr]: Run with clang 20 and `-std=c23`. `constexpr __auto_type x = …;` is accepted for `sizeof` arithmetic, `offsetof`, `?:`, `_Generic`, `(int)2.5 + 3`, `1 || INT_MAX + 1` and `0 ? INT_MAX + 1 : 4`. It is rejected for `(int)sizeof(int) + INT_MAX`, `1 << 40`, `-1 << 3`, and for `(size_t)&((struct S *)0)->l`, which clang folds as an extension and which now cannot be told. Today's probe accepts the first, which is why the index shows -2147483645 for `ID(OV)`. Repeating Cove's own overflow rules over expressions it does not evaluate was rejected, as it would be a second evaluator.
 
 [^cost]: `cove check --tests --index` on `tests/std` prints one `value` line with `-`, for `INLINE_CAPACITY = 3 * sizeof(size_t) - 2`. The text of each question changes, so a filled header cache asks each once more after the update.
+
+---
+
+## Implementation Notes
+
+- The audit (one round) found a wrong value told as exact: a macro that forms a name with `##`, or puts an argument after `struct`, was asked about with the header's name where the program reads a block's. The fault was older for a plain call, `Q = TSZ(foo)`, and gave a slice a wrong length without a message. `Resolver::note_hiding_locals` now records the block's names that hide a header's with the other names an expansion reads, so every question declares them (`tests/run/macro_hidden_names`). This adds about 45 lines in `src/sema/resolve.cpp`, beyond the plan's budget of 25; the plan's own part is 21.
+- A shift into the sign bit and a step that C leaves to the implementation keep the compiler's value where only libclang evaluates the constant: a known gap in `.agents/ssot/exact-parameters.md`.

@@ -46,12 +46,12 @@ struct ConstantValue {
     const SemType *type = nullptr;  // Known: its C type, an integer builtin or an enum
 };
 
-/** An enumerator's value as Cove knows it (spec 7.13) and as the C compiler has it, which its enum's type needs. */
+/** An enumerator's value for its readers (spec 7.13), and as the C compiler has it, which its enum's type needs. */
 struct EnumeratorValue {
-    ConstantValue value{};          // without its type, which the enum decides (Checker::enumerator_type)
+    ConstantValue value{};          // Cove's, or in_c where that is `exact`; its type is Checker::enumerator_type
     std::optional<WideInt> in_c{};  // none for a value C or Cove cannot tell
     const SemType *type = nullptr;  // its type (C23 6.7.3.3), inside its enum until that is decided; or why no in_c
-    bool exact = true;              // in_c is the same wherever the enumerator stands, and rests on no Cove tag
+    bool exact = true;              // in_c is a constant to clang, the same wherever the enumerator stands
 };
 
 /**
