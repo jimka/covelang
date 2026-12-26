@@ -534,7 +534,7 @@ void walk(ImportUses &uses, const Module &module) {
                                                                                                : nullptr;
 
         if (macro != nullptr && macro->function_like) {
-            uses.expansion(expr.macro_answer, macro);
+            uses.expansion(expr.rare->macro_answer, macro);
         }
 
         if (expr.called->method != nullptr && expr.called->method->impl != nullptr) {
@@ -542,7 +542,7 @@ void walk(ImportUses &uses, const Module &module) {
         }
 
         // A sub-slice of an array with constant bounds calls nothing but needs std::slice's impls (spec 7.14).
-        if (expr.op == ":" && expr.converted_from != nullptr) {
+        if (expr.op == ":" && expr.rare->converted_from != nullptr) {
             uses.brings(*expr.sem->tag->sym->module);
         }
     }

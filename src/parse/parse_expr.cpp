@@ -554,7 +554,7 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
 
         arg->macro_role = shared ? roles[j] : MacroRole{};
         arg->macro_span = static_cast<uint8_t>(k - j + 1);
-        arg->macro_arg_text = tokens_text(pieces[j].begin, _pos);
+        arg->rare.edit().macro_arg_text = tokens_text(pieces[j].begin, _pos);
         call->args.push_back(arg);
         j = k + 1;
         _pos += j < pieces.size() ? 1 : 0;  // the `,` before the next piece

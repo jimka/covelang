@@ -154,7 +154,7 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
                    }));
 
     if (kept_as_written(arg) || literal || c_name) {
-        return arg->macro_arg_text;
+        return arg->rare->macro_arg_text;
     }
 
     const SemType *type = arg->kind == ExprKind::TypeArg ? lower_type(arg->type) : arg->sem;
@@ -267,7 +267,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
         statement ? ask_statement(text)
                   : _program.c_reader->ask(*_at.module, value_snippet(text, question, parameters), question.tags);
     const SemType *blocking = by_argument != nullptr || answer.value == nullptr ? question.blocking : nullptr;
-    call->macro_answer = &answer;
+    call->rare.edit().macro_answer = &answer;
     call->addressable = blocking == nullptr && answer.addressable;
     call->null_pointer = blocking == nullptr ? question.null_answer(answer.null_pointer) : NullAnswer::CannotTell;
 
@@ -315,7 +315,7 @@ const SemType *Checker::expansion_type(Expr *expr) {
 
     std::string snippet = value_snippet(name, question, question_parameters());
     const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, question.tags);
-    expr->macro_answer = &answer;
+    expr->rare.edit().macro_answer = &answer;
 
     if (answer.value == nullptr && question.blocking != nullptr) {
         return question.blocking;
@@ -473,7 +473,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
             c23 = c23 && piece->text.starts_with('"');
         } else if (c != nullptr && c->names_type) {
             return _types.unknown();
-        } else if (name.sym != nullptr || name.local != LocalRef{} || piece->in_function != nullptr ||
+        } else if (name.sym != nullptr || name.local != LocalRef{} || piece->rare->in_function != nullptr ||
                    (c != nullptr && (c->kind != CKind::Macro || c->function_like))) {
             error(piece->loc, "'" + name.spelling() + "' cannot join the string literal next to it: only a macro " +
                                   "that expands to a string literal can (spec 2.4)");

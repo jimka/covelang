@@ -1771,7 +1771,7 @@ private:
         std::vector<std::string> pieces;
 
         for (const Expr *arg : call->preprocessor_split ? call->args : std::vector<Expr *>{}) {
-            std::ranges::copy(split_arguments(arg->macro_arg_text), std::back_inserter(pieces));
+            std::ranges::copy(split_arguments(arg->rare->macro_arg_text), std::back_inserter(pieces));
         }
 
         if (callee != nullptr && call->preprocessor_split) {
@@ -1801,8 +1801,8 @@ private:
     /**
      * Record on `path`, a use of an object-like macro or a call's function-like one, each local and parameter its
      * expansion names here: each identifier of its replacement list, and of those of the macros in effect here that it
-     * reaches, that names one (NameDetails::expansion_locals), and whether one of them holds a `#` (NamePath::stringizes).
-     * A local spelled like a macro is an error, so a name is one or the other.
+     * reaches, that names one (NameDetails::expansion_locals), and whether one of them holds a `#`
+     * (NamePath::stringizes). A local spelled like a macro is an error, so a name is one or the other.
      */
     void note_expansion_locals(NamePath &path) {
         const CName *macro = path.c_decl;
@@ -1853,7 +1853,7 @@ private:
         std::string text = call.lhs->name.spelling() + "(";
 
         for (size_t i = 0; i < call.args.size(); i++) {
-            text += (i == 0 ? "" : ", ") + call.args[i]->macro_arg_text;
+            text += (i == 0 ? "" : ", ") + call.args[i]->rare->macro_arg_text;
         }
 
         return text + ")";
@@ -1885,7 +1885,7 @@ private:
             uint32_t from = (i == 0 ? call->loc : call->called->commas[i - 1]).offset + 1;
             uint32_t to = (i < call->called->commas.size() ? call->called->commas[i] : call->called->close).offset;
             call->args[i]->macro_role = named(call->args[i]) ? roles[i] : MacroRole{};
-            call->args[i]->macro_arg_text = call->loc.file->text.substr(from, to - from);
+            call->args[i]->rare.edit().macro_arg_text = call->loc.file->text.substr(from, to - from);
         }
     }
 
@@ -1913,9 +1913,9 @@ private:
             }
             break;
         case MacroRole::Other:
-            note_written_text(arg->macro_arg_text);
+            note_written_text(arg->rare->macro_arg_text);
 
-            for (std::string_view word : c_identifiers(arg->macro_arg_text)) {
+            for (std::string_view word : c_identifiers(arg->rare->macro_arg_text)) {
                 std::string name(word);
 
                 if (find_local(name) != nullptr || find_unqualified(_scope, name) != nullptr) {
@@ -1925,7 +1925,7 @@ private:
 
             break;
         case MacroRole::Unknown:
-            note_written_text(arg->macro_arg_text);
+            note_written_text(arg->rare->macro_arg_text);
 
             if (const Expr *head = designator_head(arg); head->kind == ExprKind::Name) {
                 _module.name_findings.push_back({.path = &head->name,

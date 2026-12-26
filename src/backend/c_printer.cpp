@@ -64,7 +64,7 @@ std::string str_literal_text(const Expr *literal, bool whole_initializer) {
     std::string text = literal_text(*literal);
     std::string value = "{ " + text + ", sizeof(" + text + ") - 1 }";
 
-    return literal_or_braces("struct " + literal->str_literal->c_name, value, whole_initializer);
+    return literal_or_braces("struct " + literal->rare->str_literal->c_name, value, whole_initializer);
 }
 
 /**
@@ -76,16 +76,16 @@ std::string str_literal_text(const Expr *literal, bool whole_initializer) {
 std::string converted_slice_text(const Expr *expr, const std::string &object, bool whole_initializer) {
     std::string slice = active_instances().spelled_type(expr->sem);
 
-    if (expr->converted_from->kind != SemKind::Array) {
+    if (expr->rare->converted_from->kind != SemKind::Array) {
         std::string value = expr->kind == ExprKind::Comma ? "(" + object + ")" : object;
 
-        return slice_union_text(expr->converted_from, expr->sem, value);
+        return slice_union_text(expr->rare->converted_from, expr->sem, value);
     }
 
     // A length Cove does not know is the C array's own, and 0 for elements of size 0, whose count `sizeof` cannot tell.
     std::string size = "sizeof (" + object + ")[0]";
-    std::string length = expr->converted_from->length.has_value()
-                             ? std::to_string(*expr->converted_from->length)
+    std::string length = expr->rare->converted_from->length.has_value()
+                             ? std::to_string(*expr->rare->converted_from->length)
                              : "sizeof (" + object + ") / (" + size + " + !" + size + ")";
     std::string value = "{ " + object + ", " + length + " }";
 
@@ -228,7 +228,7 @@ std::string temporary_name(const Expr *expr, int level) {
  * says nothing of the levels below it, which its operation may or may not hold.
  */
 bool holds(const Expr *expr, VectorTemporary level) {
-    return level < expr->temporary_types.size() && expr->temporary_types[level] != nullptr;
+    return level < expr->rare->temporary_types.size() && expr->rare->temporary_types[level] != nullptr;
 }
 
 /** What level `level` of a `?.` stores: its operand for level 1, else the previous level dereferenced (spec 7.4). */
@@ -455,7 +455,7 @@ struct Lanes {
  * SPREAD_TEMPORARY when it has one; else a variable's lanes `v[0]` to `v[n - 1]` (spec 7.11).
  */
 Lanes vector_lanes(const Expr *expr) {
-    if (expr->swizzle && expr->temporary_types.empty()) {
+    if (expr->swizzle && expr->rare->temporary_types.empty()) {
         return {"", named_lanes(expr, expr_text(expr->lhs), expr->auto_derefs)};
     }
 
@@ -651,9 +651,9 @@ std::string assert_condition_text(const Expr &call) {
     const Loc &loc = call.lhs->loc;
     active_instances().printed_assert = true;
 
-    return "(" + expr_text(&condition) + ") || (cove_assert__(" + c_string(condition.macro_arg_text) + ", " +
-           c_string(loc.file->path) + ", " + std::to_string(loc.line) + ", " + c_string(call.in_function->name.name) +
-           "), false)";
+    return "(" + expr_text(&condition) + ") || (cove_assert__(" + c_string(condition.rare->macro_arg_text) + ", " +
+           c_string(loc.file->path) + ", " + std::to_string(loc.line) + ", " +
+           c_string(call.rare->in_function->name.name) + "), false)";
 }
 
 /**
@@ -722,7 +722,7 @@ std::string call_body_text(const Expr *expr) {
     for (size_t i = 0; i < count; i++) {
         const Param *filled = expr->called->filled.empty() ? nullptr : expr->called->filled[i];
         const Expr *arg = filled != nullptr ? filled->default_arg : expr->args[written++];
-        std::string text = expr->in_function != nullptr ? assert_condition_text(*expr) : expr_text(arg);
+        std::string text = expr->rare->in_function != nullptr ? assert_condition_text(*expr) : expr_text(arg);
         // A default prints away from its place, so it carries no line mark (spec 7.15).
         out += (first ? "" : ", ") + (filled != nullptr ? without_marks(text) : text);
         first = false;
@@ -808,7 +808,7 @@ std::string operand_text(const Expr *operand, ReceiverKind kind, const SemType *
  * for `==` and `|` for `!=`, so a 3-lane vector's fourth lane never decides.
  */
 std::string vector_equality_text(const Expr *expr) {
-    const SemType *mask = expr->temporary_types[VALUE_TEMPORARY];
+    const SemType *mask = expr->rare->temporary_types[VALUE_TEMPORARY];
     std::string temporary = temporary_name(expr, VALUE_TEMPORARY);
     std::string lanes;
 
@@ -1345,8 +1345,8 @@ std::optional<size_t> cpu_direct_set(const Decl &callee) {
 }
 
 std::string expr_text(const Expr *expr) {
-    return expr->converted_from != nullptr ? converted_slice_text(expr, unconverted_text(expr), false)
-                                           : unconverted_text(expr);
+    return expr->rare->converted_from != nullptr ? converted_slice_text(expr, unconverted_text(expr), false)
+                                                 : unconverted_text(expr);
 }
 
 namespace {
@@ -1386,8 +1386,8 @@ std::string unconverted_text(const Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
         // `__func__` and gcc's names give the Cove function's name (spec 7.4).
-        return mark + (expr->in_function != nullptr ? c_string(expr->in_function->name.name)
-                                                    : leaf_text(expr, use_text(expr->name)));
+        return mark + (expr->rare->in_function != nullptr ? c_string(expr->rare->in_function->name.name)
+                                                          : leaf_text(expr, use_text(expr->name)));
     case ExprKind::FloatLiteral:
         return mark + expr->text + (float_copy_literal(expr) ? "f" : "");
     case ExprKind::IntLiteral:
@@ -1396,7 +1396,7 @@ std::string unconverted_text(const Expr *expr) {
     case ExprKind::NullptrLiteral:
         return mark + expr->text;
     case ExprKind::StringLiteral:
-        return mark + (expr->str_literal != nullptr ? str_literal_text(expr, false) : literal_text(*expr));
+        return mark + (expr->rare->str_literal != nullptr ? str_literal_text(expr, false) : literal_text(*expr));
     case ExprKind::Paren:
         return mark + "(" + expr_text(expr->lhs) + ")";
     case ExprKind::Unary:
@@ -1433,7 +1433,7 @@ std::string unconverted_text(const Expr *expr) {
     case ExprKind::TypeArg:
         return mark + type_text(expr->type, "");
     case ExprKind::MacroTokens:
-        return expr->macro_arg_text;
+        return expr->rare->macro_arg_text;
     case ExprKind::Coalesce:
         return operator_result_text(expr, coalesce_text(expr));
     case ExprKind::Chain:
@@ -1449,8 +1449,8 @@ std::string temporary_declarations(const std::vector<const Expr *> &exprs) {
 
     for (const Expr *expr : exprs) {
         // A vector operation's, each declared with its type spelled (spec 7.11).
-        for (size_t level = 0; level < expr->temporary_types.size(); level++) {
-            const SemType *type = expr->temporary_types[level];
+        for (size_t level = 0; level < expr->rare->temporary_types.size(); level++) {
+            const SemType *type = expr->rare->temporary_types[level];
 
             if (type != nullptr) {
                 std::string name = temporary_name(expr, static_cast<int>(level));
@@ -1458,7 +1458,7 @@ std::string temporary_declarations(const std::vector<const Expr *> &exprs) {
             }
         }
 
-        if (!expr->temporary_types.empty()) {
+        if (!expr->rare->temporary_types.empty()) {
             continue;
         }
 
@@ -1482,9 +1482,9 @@ std::string initializer_text(const Initializer *init) {
     if (!init->is_list) {
         const Expr *value = init->expr;
 
-        return value->str_literal != nullptr      ? str_literal_text(value, true)
-               : value->converted_from != nullptr ? converted_slice_text(value, unconverted_text(value), true)
-                                                  : expr_text(value);
+        return value->rare->str_literal != nullptr      ? str_literal_text(value, true)
+               : value->rare->converted_from != nullptr ? converted_slice_text(value, unconverted_text(value), true)
+                                                        : expr_text(value);
     }
 
     std::string out = init->columns ? "{{" : "{";    // a matrix's columns are in its struct's array (spec 7.17)

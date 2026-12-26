@@ -1767,7 +1767,7 @@ private:
      */
     template <typename Mark> void macro_arguments(const Expr &call, const Mark &mark) {
         const std::string none;
-        const std::string &accesses = call.macro_answer != nullptr ? call.macro_answer->accesses : none;
+        const std::string &accesses = call.rare->macro_answer != nullptr ? call.rare->macro_answer->accesses : none;
 
         for (size_t i = 0; i < call.args.size(); i++) {
             const Expr *arg = call.args[i];
@@ -2083,7 +2083,7 @@ private:
 
         return call.called->method != nullptr        ? call.called->method->decl
                : call.called->bound_trait != nullptr ? find_trait_function(*call.called->bound_trait->trait_def,
-                                                                   called_name(callee)->name)
+                                                                           called_name(callee)->name)
                : function                            ? sym->decl
                                                      : nullptr;
     }
@@ -2263,7 +2263,7 @@ private:
     size_t macro_effect(const Expr &e) const {
         const CName *c = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
         bool typed = c != nullptr && c->type != nullptr && c->type->kind != SemKind::Unknown && !c->names_type;
-        const MacroAnswer *answer = e.macro_answer;  // a call's, or an object-like macro's where it is used
+        const MacroAnswer *answer = e.rare->macro_answer;  // a call's, or an object-like macro's where it is used
         bool macro = (c != nullptr && c->kind == CKind::Macro) || is_macro_call(e);
 
         if (macro && hides_effect(*_module, (is_macro_call(e) ? *e.lhs : e).name.segments.back().name)) {

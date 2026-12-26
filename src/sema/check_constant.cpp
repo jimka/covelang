@@ -328,7 +328,7 @@ std::string own_form(const Expr *expr) {
     bool call = kind == ExprKind::Call && !calls_c(expr);
     SemKind left = expr->lhs != nullptr && expr->lhs->sem != nullptr ? expr->lhs->sem->kind : SemKind::Unknown;
     SemKind right = expr->rhs != nullptr && expr->rhs->sem != nullptr ? expr->rhs->sem->kind : SemKind::Unknown;
-    bool own = calls_impl(*expr) || expr->converted_from != nullptr || expr->str_literal != nullptr ||
+    bool own = calls_impl(*expr) || expr->rare->converted_from != nullptr || expr->rare->str_literal != nullptr ||
                ((left == SemKind::Vector || right == SemKind::Vector) && (expr->op == "==" || expr->op == "!=")) ||
                ((left == SemKind::Matrix || right == SemKind::Matrix) && kind != ExprKind::SizeofExpr) || expr->swizzle;
 
@@ -1115,7 +1115,7 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
     auto type = [&](Type *written) { return written_type(written, question); };
 
     if (kept_as_written(expr)) {
-        return expr->macro_arg_text;  // as question_argument keeps it
+        return expr->rare->macro_arg_text;  // as question_argument keeps it
     }
 
     std::string own = own_form(expr);
@@ -1332,9 +1332,7 @@ std::string Checker::written_type(const SemType *type, const std::string &name, 
 std::string Checker::written_type(Type *type, MacroQuestion &question) {
     const Type *base = type;
     std::string stars;
-    auto plain = [](const Type &part) {
-        return part.attrs.empty() && part.quals == 0 && part.rare->lanes.name.empty();
-    };
+    auto plain = [](const Type &t) { return t.attrs.empty() && t.quals == 0 && t.rare->lanes.name.empty(); };
 
     for (; base->kind == TypeKind::Pointer && plain(*base); base = base->base) {
         stars += "*";

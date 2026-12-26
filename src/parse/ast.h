@@ -139,13 +139,7 @@ public:
     const T *operator->() const { return _value ? _value.get() : &NONE; }
 
     /** The part to write to, made if there is none. What `->` gave before may be the empty one: read it again. */
-    T &edit() {
-        if (!_value) {
-            _value = std::make_unique<T>();
-        }
-
-        return *_value;
-    }
+    T &edit() { return _value ? *_value : *(_value = std::make_unique<T>()); }
 
     /** Set `member` to `value`, without making a part only to hold the default. */
     template <typename M> void set(M T::*member, std::type_identity_t<M> value) {
@@ -874,7 +868,9 @@ inline bool swizzle_shaped(std::string_view name) {
     return !name.empty() && name.size() <= MAX_SWIZZLE_LETTERS && letters;
 }
 
-/** The levels of Expr::temporary_types, a vector operation's and those of Ord's compare on a T (spec 7.11, 8.8). */
+/**
+ * The levels of ExprDetails::temporary_types, a vector operation's and those of Ord's compare on a T (spec 7.11, 8.8).
+ */
 enum VectorTemporary : uint8_t {
     // a `==` or `!=`'s lane mask, a swizzle's object or write's value, compare's receiver, a matrix operation's left or
     // only operand
@@ -957,6 +953,37 @@ struct MemberDetails {
     const Field *field = nullptr;
 };
 
+/** What few expressions of any kind have (Expr::rare). */
+struct ExprDetails {
+    /** Parser: an argument of a function-like macro call, its tokens as C's `#` would spell them (tokens_text). */
+    std::string macro_arg_text;
+
+    /**
+     * Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type); for an
+     * object-like macro asked about where it is used, the answer there (expansion_type, used_name_type).
+     */
+    const MacroAnswer *macro_answer = nullptr;
+
+    /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
+    const Symbol *str_literal = nullptr;
+
+    /** Type checking: an array or `Slice<T>` converted to std::slice's `Slice` (7.14), its type before, else null. */
+    const SemType *converted_from = nullptr;
+
+    /**
+     * Type checking: for a call of `<assert.h>`'s `assert` whose condition C evaluates, or a use of `__func__`,
+     * `__FUNCTION__` or `__PRETTY_FUNCTION__`, the function the code is in, whose Cove name the printer writes (spec
+     * 7.4); else null.
+     */
+    const Decl *in_function = nullptr;
+
+    /**
+     * Type checking: the type of each temporary a vector operation or a bound's `compare` stores a value in, by
+     * VectorTemporary level; null for a level it does not use (spec 7.11, 8.8).
+     */
+    std::vector<const SemType *> temporary_types;
+};
+
 /**
  * An expression.
  *
@@ -966,53 +993,16 @@ struct MemberDetails {
  * postfix expression of Chain.
  */
 struct Expr {
-    ExprKind kind = ExprKind::Name;
     Loc loc;
 
-    /**
-     * Operator spelling for Unary, PostIncDec, Binary, Assign and Member (`.` or `->`), and `:` for an Index that is a
-     * sub-slice `x[a:b]`, whose start is `rhs` and end `cond`, either null when left out (spec 7.14).
-     */
-    std::string op;
-
-    /**
-     * Literal spelling: the token of a literal; empty for a string literal of several pieces, adjacent literals and
-     * names next to them (`"%" PRId64`), which `args` holds (literal_text).
-     */
-    std::string text;
-
-    /** For a Member, only `type_args` and `type_arg_types` are used: a method's own type arguments (spec 8.6). */
-    NamePath name;
-    Expr *lhs = nullptr;
-    Expr *rhs = nullptr;
-    Expr *cond = nullptr;
-
-    /** A call's arguments, or a string literal's pieces: one-token literals and one-segment names (spec 2.4). */
-    std::vector<Expr *> args;
-
-    Rare<CallDetails> called;
-    Rare<MemberDetails> access;
-
-    /**
-     * The C call's position, after the receiver, of written argument `written`: the written-th null of `filled`, else
-     * `written` (spec 7.16).
-     */
-    size_t argument_position(size_t written) const;
-
-    Type *type = nullptr;
-    Initializer *init = nullptr;
+    // The kind and the flags, together so that no space is lost between them.
+    ExprKind kind = ExprKind::Name;
 
     /**
      * Backend: for a name or member printed in an expansion call, the MacroUse set of every printing of it
      * (settle_expansion, spec 2.4); 0 where none was asked.
      */
     uint8_t uses = 0;
-
-    /** Type checking: the expression's semantic type; null until checked. Unknown for types from C or macros. */
-    const SemType *sem = nullptr;
-
-    /** Type checking: for `.`, how many pointer levels auto-deref removes from `lhs` (spec 4.1); 0 otherwise. */
-    int auto_derefs = 0;
 
     /** Type checking: for `x.m()`, how `x` is passed as `self`. */
     ReceiverKind receiver = ReceiverKind::None;
@@ -1025,9 +1015,6 @@ struct Expr {
 
     /** Parser: a call whose last argument is written `...e`, forwarding e to the va_list variant (spec 7.6). */
     bool forwards_va = false;
-
-    /** Parser: an argument of a function-like macro call, its tokens as C's `#` would spell them (tokens_text). */
-    std::string macro_arg_text;
 
     /** Parser: an argument of a macro call, how the expansion uses it; Value for any other argument. */
     MacroRole macro_role;
@@ -1045,29 +1032,10 @@ struct Expr {
     bool made = false;
 
     /**
-     * Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type); for an
-     * object-like macro asked about where it is used, the answer there (expansion_type, used_name_type).
-     */
-    const MacroAnswer *macro_answer = nullptr;
-
-    /**
      * Type checking: for a macro call, or a macro typed with the locals it names, whether libclang reads it as a null
      * pointer constant (C23 6.3.2.3, MacroAnswer); CannotTell where a stand-in, never a constant, took an operand's place.
      */
     NullAnswer null_pointer = NullAnswer::NotAsked;
-
-    /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
-    const Symbol *str_literal = nullptr;
-
-    /** Type checking: an array or `Slice<T>` converted to std::slice's `Slice` (7.14), its type before, else null. */
-    const SemType *converted_from = nullptr;
-
-    /**
-     * Type checking: for a call of `<assert.h>`'s `assert` whose condition C evaluates, or a use of `__func__`,
-     * `__FUNCTION__` or `__PRETTY_FUNCTION__`, the function the code is in, whose Cove name the printer writes (spec
-     * 7.4); else null.
-     */
-    const Decl *in_function = nullptr;
 
     /**
      * Resolution: whether the expression is in an argument of an expansion call (is_expansion_call), at any depth, as
@@ -1096,12 +1064,49 @@ struct Expr {
      */
     bool pairable = false;
 
+    /** Type checking: for `.`, how many pointer levels auto-deref removes from `lhs` (spec 4.1); 0 otherwise. */
+    int auto_derefs = 0;
+
     /**
-     * Type checking: the type of each temporary a vector operation or a bound's `compare` stores a value in, by
-     * VectorTemporary level; null for a level it does not use (spec 7.11, 8.8).
+     * Operator spelling for Unary, PostIncDec, Binary, Assign and Member (`.` or `->`), and `:` for an Index that is a
+     * sub-slice `x[a:b]`, whose start is `rhs` and end `cond`, either null when left out (spec 7.14).
      */
-    std::vector<const SemType *> temporary_types;
+    std::string op;
+
+    /**
+     * Literal spelling: the token of a literal; empty for a string literal of several pieces, adjacent literals and
+     * names next to them (`"%" PRId64`), which `args` holds (literal_text).
+     */
+    std::string text;
+
+    /** For a Member, only `type_args` and `type_arg_types` are used: a method's own type arguments (spec 8.6). */
+    NamePath name;
+    Expr *lhs = nullptr;
+    Expr *rhs = nullptr;
+    Expr *cond = nullptr;
+
+    /** A call's arguments, or a string literal's pieces: one-token literals and one-segment names (spec 2.4). */
+    std::vector<Expr *> args;
+
+    Rare<CallDetails> called;
+    Rare<MemberDetails> access;
+    Rare<ExprDetails> rare;
+
+    /**
+     * The C call's position, after the receiver, of written argument `written`: the written-th null of `filled`, else
+     * `written` (spec 7.16).
+     */
+    size_t argument_position(size_t written) const;
+
+    Type *type = nullptr;
+    Initializer *init = nullptr;
+
+    /** Type checking: the expression's semantic type; null until checked. Unknown for types from C or macros. */
+    const SemType *sem = nullptr;
 };
+
+// A run on std's tests makes 110,000 expressions, so each byte more costs it 110 KB.
+static_assert(sizeof(Expr) <= 384 && sizeof(Type) <= 360);
 
 /** The expression a `.` and `[]` chain starts with, as a member designator's does: `b` in `b`, `base.x`, `a[1].y`. */
 inline const Expr *designator_head(const Expr *expr) {
