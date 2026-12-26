@@ -82,3 +82,29 @@ Each step: the test, seen to fail, then the fix, then the entries of `.agents/ss
 ## Critical Files
 
 `src/sema/check_operands.cpp` (`as_c_reads`), `plans/implemented/operand-rules.md`, `plans/implemented/type-identity.md` (precedent for types that C counts as one).
+
+## Implementation Notes
+
+### Added while implementing
+
+Three decisions of the user of 2026-12-26 came in as commits of their own, past the plan's budget: a comparison of a pointer with an integer that is no null pointer constant, a comparison of pointers to incompatible types, and two vectors of different lane types are errors (spec 7.1, 7.11).
+
+### Deviations
+
+- "Arguments" under Architecture Decisions came last. The call's question still has a stand-in for each argument, and its answer says which of them an operator may take apart (`MacroAnswer::holds`); only a call whose argument is looser than that, an operator's expression or another macro's use, is asked about as written. One scale (`POSTFIX_HOLD`) has how tightly an operator holds and how loose an expansion is, for macros, calls and arguments alike.
+- Pointers whose pointees hold a type parameter are compared and subtracted by the types of each copy, through the needs of a copy (`CopyNeed::op`).
+- The errors of `?:` first asked with `#pragma` lines, which the comparisons replaced with one set of warnings read as errors (`STRICTER`).
+
+### What the code relies on
+
+- `taken_apart` skips the nodes that C does not have as written (`own_form`).
+- In a standing question an operand of a known type is a stand-in when its type has type parameters, unless a macro in it can be taken apart.
+- An operand after an error asks nothing.
+
+### Choices of this plan, open to review
+
+- `long` with `long long` and `char` with the one of `signed char` and `unsigned char` whose values the target's `char` has are one lane type; `int` and `unsigned` are two.
+- A shift takes counts of either signedness, as C's.
+- The orderings refuse a `void *` beside another object pointer, as C23 6.5.9 does; `==` and `!=` take it.
+- The cast that an error names is written as the file can write it, and left out where that needs an import. The third audit found that advice, the signedness of `char` and the type of `__builtin_convertvector` wrong. A fourth audit read the fixes.
+- An `ext_vector_type` branch gives `?:` its type.
