@@ -15,4 +15,4 @@ Plan choices, not the user's and open to change: the lexer skips a first `#!` li
 ## Known gaps
 
 - `size` misses the empty directories that `cove check` makes for a file and what a killed `cove run` compiled, until a run measures all directories.
-- `cove run` names its build directory by the source file's absolute path, but the key and the commands hold the source root as spelled (`-I p` or `-I .`), so running one file by two spellings compiles it again whenever the spelling changes.
+- `cove run` names its build directory by the source file's absolute path, but the key and the commands hold the source root as spelled (`-I p` or `-I .`), so running one file by two spellings compiles it again whenever the spelling changes (`gap:root-spelled-another-way`).

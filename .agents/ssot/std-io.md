@@ -21,5 +21,5 @@ Plan choices of `plans/implemented/std-net-poll.md` (2026-12-23), not the user's
 ## Known gaps
 
 - `poll`'s waits after the first, for a timeout over 24.8 days, are untested.
-- A null byte inside a line ends `read_line`'s `Str`, since `fgets` does not report how many bytes it read; the reference points to `read_bytes` for such data.
+- A null byte inside a line ends `read_line`'s `Str`, since `fgets` does not report how many bytes it read (`gap:null-byte-in-line`); the reference points to `read_bytes` for such data.
 - A `FileWriter::write` of a `Str` that views the writer's own buffer is undefined behaviour when the text does not fit, since `_flush_and_write` copies it to the start of that buffer after draining it; its doc comment states this precondition, as `Builder::append`'s does for its own buffer, and nothing checks it.

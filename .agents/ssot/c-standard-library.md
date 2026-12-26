@@ -56,9 +56,9 @@ Plan choices of `plans/implemented/posix-net-headers.md`, accepted by the user (
 
 - The POSIX types documented in `std::posix` show glibc's text in a program that imports `std::libc` but not their `std::posix` module.
 - `std::posix`'s headers bring names of other public headers, such as `sys/select.h`'s `select` and `sys/ucontext.h`'s registers under some flags; they keep the header's comment until a module for their own header documents them. The kernel's register layouts in `bits/sigcontext.h` are not documented.
-- A name several headers declare shows its text only where its home topic is loaded: a program that imports `std::libc::io` alone sees the header's comment for `size_t`, whose text is in `std::libc::stddef`. `import std::libc;` loads every home.
-- A program that imports `std::libc` without `std::posix::wait` sees glibc's comment for the status macros and flags of `sys/wait.h`, such as `WNOHANG`, whose text is in `wait`.
-- `SOL_SOCKET` and the `SO_` options, and `asm/sockios.h`'s `SIOC…` and `FIO…` names, come into `std::posix::socket` from the kernel's `asm/socket.h` through `asm-generic/socket.h`, under Cove's default flags, and keep the header's comment (plan posix-net-headers; accepted by the user, 2026-12-23).
-- `netinet/tcp.h`, with `TCP_NODELAY` and its kin, has no `std::posix` module.
-- A program that loads `std::posix::netdb` or `inet` without `in` sees the header's comment for `in`'s names, such as `IPPORT_RESERVED` and `struct in_addr`.
-- `sys/resource.h`'s members of `struct rusage`, whose tag `std::posix::wait` documents, and `sched.h`'s names that `spawn.h` brings, such as `struct sched_param`, keep the header's comment until a module for their own header documents them.
+- A name several headers declare shows its text only where its home topic is loaded: a program that imports `std::libc::io` alone sees the header's comment for `size_t`, whose text is in `std::libc::stddef` (`gap:type-without-its-topic`). `import std::libc;` loads every home.
+- A program that imports `std::libc` without `std::posix::wait` sees glibc's comment for the status macros and flags of `sys/wait.h`, such as `WNOHANG`, whose text is in `wait` (`gap:posix-text-without-its-module`).
+- `SOL_SOCKET` and the `SO_` options, and `asm/sockios.h`'s `SIOC…` and `FIO…` names, come into `std::posix::socket` from the kernel's `asm/socket.h` through `asm-generic/socket.h`, under Cove's default flags, and keep the header's comment (`gap:socket-option-text`) (plan posix-net-headers; accepted by the user, 2026-12-23).
+- `netinet/tcp.h`, with `TCP_NODELAY` and its kin, has no `std::posix` module (`gap:tcp-options-without-a-module`).
+- A program that loads `std::posix::netdb` or `inet` without `in` sees the header's comment for `in`'s names, such as `IPPORT_RESERVED` and `struct in_addr` (`gap:in-text-without-its-module`).
+- `sys/resource.h`'s members of `struct rusage`, whose tag `std::posix::wait` documents, and `sched.h`'s names that `spawn.h` brings, such as `struct sched_param`, (`gap:name-of-another-header`) keep the header's comment until a module for their own header documents them.

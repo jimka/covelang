@@ -1,0 +1,16 @@
+The known gaps of .agents/ssot/std-internal-names.md (tests/CLAUDE.md, Known gaps).
+
+== private-name-compiles
+-- main.cove
+import std::sort;
+
+int ascending(const int *a, const int *b) {
+    return *a - *b;
+}
+
+int main() {
+    int items[2] = { 2, 1 };
+    sort::_insertion_sort<int>(items, 2, 1, ascending);
+    return items[0] - 1;
+}
+$ cove run main.cove

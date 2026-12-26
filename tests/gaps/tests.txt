@@ -1,0 +1,154 @@
+The known gaps of .agents/ssot/tests.md (tests/CLAUDE.md, Known gaps).
+
+== check-through-a-pointer-from-c
+-- cove.project
+[project]
+name = "calls"
+-- source/call.h
+static inline void call(int (*f)(_Bool)) { f(0); }
+-- source/main_test.cove
+import std::test;
+import c "call.h";
+
+[[test]] void from_c() {
+    call(test::check);
+}
+$ cove test
+FAIL main_test::from_c (...): a check failed
+0 passed, 1 failed, 0 skipped
+[1]
+
+== unloaded-file-with-a-mark
+-- cove.project
+[project]
+name = "marks"
+-- source/main_test.cove
+import std::test;
+
+[[test]] void passes() {
+    test::check(true);
+}
+-- source/loose.cove
+import missing;
+
+[[test]] void hidden() {
+}
+$ cove test
+source/loose.cove:1:...: error: cannot find module 'missing' (looked for 'source/missing.cove', '.../lib/cove/missing.cove')
+cove: error: cove test cannot tell whether the [[test]] and [[bench]] marks of 'source/loose.cove' are compiled: the test build does not load these files, and their '#if' lines need their imports (spec 7.8)
+[1]
+
+== one-trait-in-two-test-files
+-- cove.project
+[project]
+name = "twice"
+-- source/a_test.cove
+import std::test;
+
+impl test::Show for char * {
+    void show_value(char *out, size_t size) const {
+        out[0] = '\0';
+        (void)size;
+    }
+}
+
+[[test]] void a() {
+}
+-- source/b_test.cove
+import std::test;
+
+impl test::Show for char * {
+    void show_value(char *out, size_t size) const {
+        out[0] = '\0';
+        (void)size;
+    }
+}
+
+[[test]] void b() {
+}
+$ cove test
+source/b_test.cove:3:...: error: 'char *' already implements trait 'Show' (spec 3.3)
+source/a_test.cove:3:...: note: previous impl is here
+[1]
+
+== mocked-name-as-member
+-- cove.project
+[project]
+name = "member"
+-- source/stamp.h
+#include <stddef.h>
+struct stamp { int id; long time; };
+-- source/clock.cove
+import std::libc::time;
+
+long now() {
+    return time(nullptr);
+}
+-- source/clock_test.cove
+import clock;
+import std::libc::stddef;
+import std::libc::time;
+import std::test;
+import c "stamp.h";
+
+static time_t seven(time_t *out) {
+    (void)out;
+    return 7;
+}
+
+[[test]] void mocked() {
+    test::mock(time, seven);
+    test::equal(clock::now(), 7);
+    test::check(offsetof(struct stamp, time) != 0);
+}
+$ cove test
+source/clock_test.cove:15:...: error: expected identifier
+[1]
+
+== inline-call-of-another-static
+-- cove.project
+[project]
+name = "inlined"
+-- source/shape.cove
+static int area(int n) {
+    return n * n;
+}
+
+int twice(int n) {
+    return 2 * area(n);
+}
+-- source/shape_test.cove
+import shape;
+import std::test;
+
+[[test]] void area() {
+    [[inline]] int got = shape::area(2);
+    test::equal(got, 4);
+}
+$ cove test
+source/shape_test.cove:5:...: error: use of undeclared identifier 'shape__area__always_inline__'
+[1]
+
+== parameter-named-as-export
+-- cove.project
+[project]
+name = "hidden"
+-- source/total.cove
+[[export("c_total")]] int total(int c_total) {
+    return c_total + 1;
+}
+-- source/total_test.cove
+import std::test;
+import total;
+
+static int nine(int n) {
+    return n * 9;
+}
+
+[[test]] void mocked() {
+    test::mock(total::total, nine);
+    test::equal(total::total(1), 9);
+}
+$ cove test
+source/total.cove:1:...: error: called object type 'typeof (c_total) *' (aka 'int *') is not a function or function pointer
+[1]

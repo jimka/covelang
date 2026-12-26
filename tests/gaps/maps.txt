@@ -1,0 +1,51 @@
+The known gaps of .agents/ssot/maps.md (tests/CLAUDE.md, Known gaps).
+
+== form-without-hash
+-- main.cove
+import std::hash;
+import std::map { Map };
+import std::ops;
+
+struct Form {
+    int id;
+}
+
+struct Name {
+    int id;
+}
+
+impl hash::Hash for Name {
+    uint64_t hash(uint64_t seed) const {
+        return self.id.hash(seed);
+    }
+}
+
+impl ops::Eq for Name {
+    bool equals(const Self *other) const {
+        return self.id == other.id;
+    }
+}
+
+impl ops::Key<Form> for Name {
+    Form key() const {
+        return (Form){ self.id };
+    }
+
+    int compare_key(const Form *key) const {
+        return self.id - key.id;
+    }
+}
+
+int main() {
+    Map<Name, int> counts = Map<Name, int>::make();
+    defer counts.free();
+    return counts.put((Name){ 1 }, 2).failed();
+}
+$ cove check main.cove
+main.cove:36:29: error: 'struct Form' does not satisfy the bound 'Hash' of type parameter 'L' of 'Map::make' (spec 8.7)
+main.cove:36:29: error: 'struct Form' does not satisfy the bound 'Eq' of type parameter 'L' of 'Map::make' (spec 8.7)
+main.cove:37:18: error: 'struct Form' does not satisfy the bound 'Hash' of type parameter 'L' of 'Map::free' (spec 8.7)
+main.cove:37:18: error: 'struct Form' does not satisfy the bound 'Eq' of type parameter 'L' of 'Map::free' (spec 8.7)
+main.cove:38:19: error: 'struct Form' does not satisfy the bound 'Hash' of type parameter 'L' of 'Map::put' (spec 8.7)
+main.cove:38:19: error: 'struct Form' does not satisfy the bound 'Eq' of type parameter 'L' of 'Map::put' (spec 8.7)
+[1]

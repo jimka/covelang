@@ -1,0 +1,42 @@
+The known gaps of .agents/ssot/simd-in-std.md (tests/CLAUDE.md, Known gaps).
+
+== function-name-in-attribute
+-- main.cove
+int twice(int n) {
+    return 2 * n;
+}
+
+[[gnu::alias("twice")]] int again(int n);
+
+int main() {
+    return again(0);
+}
+$ cove check main.cove
+$ cove build main.cove
+In file included from cove-out/main.c:...:
+cove-out/main.cove.h:...:...: error: alias must point to a defined variable or function
+cove-out/main.cove.h:...:...: note: the function or variable specified in an alias must refer to its mangled name
+[1]
+
+== asm-statement
+-- main.cove
+int main() {
+    __asm__ volatile ("" : : : "memory");
+    return 0;
+}
+$ cove check main.cove
+main.cove:2:5: error: '__asm__' is not Cove, and has no Cove form: put the assembly in an 'inline' function of a C header, brought in with 'import c' (spec 7.1)
+[1]
+
+== target-clones-of-a-copy
+-- main.cove
+[[gnu::target_clones("default")]] inline int twice(int n) {
+    return 2 * n;
+}
+
+int main() {
+    return twice(0);
+}
+$ cove check main.cove
+$ cove emit main.cove >/dev/null; cat cove-out/main.c cove-out/main.cove.h | grep -m1 'maybe_unused.*target_clones\|target_clones.*maybe_unused'
+[[maybe_unused]] [[gnu::target_clones("default")]] static inline int main__twice__inline__(int n);

@@ -1,0 +1,58 @@
+The known gaps of .agents/ssot/hashing.md (tests/CLAUDE.md, Known gaps).
+
+== pointer-key-without-impl
+-- main.cove
+import std::map { Map };
+
+int main() {
+    Map<char *, int> counts = Map<char *, int>::make();
+    defer counts.free();
+    return (int)counts.len();
+}
+$ cove check main.cove
+main.cove:4:5: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'K' of 'Map' (spec 8.7)
+main.cove:4:31: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'K' of 'Map::make' (spec 8.7)
+main.cove:4:31: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'L' of 'Map::make' (spec 8.7)
+main.cove:5:18: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'K' of 'Map::free' (spec 8.7)
+main.cove:5:18: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'L' of 'Map::free' (spec 8.7)
+main.cove:6:24: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'K' of 'Map::len' (spec 8.7)
+main.cove:6:24: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'L' of 'Map::len' (spec 8.7)
+[1]
+
+== pointer-hash-of-pointee
+-- main.cove
+import std::hash;
+import std::io;
+
+int main() {
+    char one[4] = "ab";
+    char two[4] = "ac";
+    char *p = one;
+    char *q = two;
+    io::printf("%d\n", p.hash(1) == q.hash(1));
+    return 0;
+}
+$ cove run main.cove
+1
+
+== enum-key
+-- main.cove
+import std::hash;
+import std::map { Map };
+
+enum Color { RED, GREEN }
+
+impl hash::Hash for Color {
+    uint64_t hash(uint64_t seed) const {
+        return seed;
+    }
+}
+
+int main() {
+    Map<Color, int> counts = Map::make();
+    defer counts.free();
+    return (int)counts.len();
+}
+$ cove check main.cove
+main.cove:6:21: error: 'Color' is not a struct; impl blocks attach functions to structs (spec 3)
+[1]

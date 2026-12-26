@@ -1,0 +1,13 @@
+The known gaps of .agents/ssot/string-literals-as-str.md (tests/CLAUDE.md, Known gaps).
+
+== second-piece-that-cannot-join
+-- main.cove
+int main() {
+    int n = 1;
+    int k = 2;
+    auto s = "a" n "b" k;
+    return s[0] == 'a';
+}
+$ cove check main.cove
+main.cove:4:18: error: 'n' cannot join the string literal next to it: only a macro that expands to a string literal can (spec 2.4)
+[1]

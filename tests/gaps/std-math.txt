@@ -1,0 +1,34 @@
+The known gaps of .agents/ssot/std-math.md (tests/CLAUDE.md, Known gaps).
+
+== array-functions-in-generic-code
+-- main.cove
+import std::math;
+import std::ops;
+import std::slice { Slice };
+
+void normalize<T: ops::Float>(Slice<T<3>> items) {
+    typedef T<3> Vec;
+    Vec::normalize_all(items, items);
+}
+
+int main() {
+    float<3> items[1] = { { 0, 3, 4 } };
+    normalize<float>(items);
+    return items[0].x != 0;
+}
+$ cove check main.cove
+main.cove:7:5: error: 'Vec' has no static function named 'normalize_all'
+[1]
+
+== abort-names-the-library
+-- main.cove
+import std::math { Vec3f };
+
+int main() {
+    Vec3f from[2] = {};
+    Vec3f to[1];
+    Vec3f::normalize_all(from, to);
+    return 0;
+}
+$ ulimit -c 0; cove build main.cove && (./main; exit $?) 2>&1 | grep -v Aborted
+.../std/math.cove:...: range 0:2 is not within a slice of length 1

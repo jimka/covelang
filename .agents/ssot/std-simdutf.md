@@ -12,7 +12,7 @@ Plan choices, not the user's and open to change (plan `std-simdutf`, 2026-12-04)
 
 ## Known gaps
 
-- A program whose own module names `link "stdc++"` before importing `std::text::simdutf` puts `-lstdc++` before `-lsimdutf`, since each library is linked once with importers first ([module search](module-search.md)), so a static `libsimdutf.a` fails to link with undefined C++ runtime symbols, which the linker names.
+- A program whose own module names `link "stdc++"` before importing `std::text::simdutf` puts `-lstdc++` before `-lsimdutf`, since each library is linked once with importers first ([module search](module-search.md)), so a static `libsimdutf.a` fails to link, with undefined C++ runtime symbols that the linker names, in a `-static` build or under `--as-needed`; with a shared `libstdc++` and clang's own flags it links (2026-12-26).
 - No choice of UTF-16 byte order (UTF-16BE, a byte-order mark): `to_utf16` and `from_utf16` use the target's.
 - No strict base64 (`SIMDUTF_LAST_CHUNK_STRICT`), no base64 with line breaks, and no streaming decoding; `raw` has them.
 - No error offsets from conversions and base64; `raw`'s functions return them.

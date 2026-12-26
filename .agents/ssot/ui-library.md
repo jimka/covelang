@@ -18,5 +18,5 @@ The report's questions (user decisions, 2026-12-18, answering section 11 of [res
 
 ## Known gaps
 
-- The umbrella-header rule decided on 2026-11-21 is not in spec 2.4: every name of `SDL3/SDL.h` warns "not visible" in a module of the source root (probed 2026-12-18, research/ui-library.md section 4.4).
-- Clay's `CLAY(...) { … }` cannot be written in Cove, since a macro that expands to a `for` header is no type, statement or expression (spec 2.4); a binding would call Clay's open and close functions (section 4.3).
+- The umbrella-header rule decided on 2026-11-21 is not in spec 2.4: every name of `SDL3/SDL.h` warns "not visible" in a module of the source root (`gap:umbrella-header`) (probed 2026-12-18, research/ui-library.md section 4.4).
+- Clay's `CLAY({ .id = 1 }) { … }` cannot be written as in C, since a brace list is no argument of a macro's call as a statement (`gap:scope-macro-with-a-brace-list`; [macro-calls.md](macro-calls.md)); with a compound literal, `CLAY((Clay_ElementDeclaration){ .id = 1 }) { … }`, a macro of that shape works, as a loop macro takes a body since plan `loop-macro-bodies` (tried 2026-12-26 with a header of the same shape, not with Clay's own).

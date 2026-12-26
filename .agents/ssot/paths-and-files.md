@@ -52,4 +52,4 @@ On macOS `PATH_BUFFER_SIZE` would be 1,024 (`MAXPATHLEN`), chosen by operating s
 ## Known gaps
 
 - `fs::Dir::next`'s `fstatat` for an entry whose `d_type` is `DT_UNKNOWN` runs only on a file system that leaves the kind unknown; tmpfs and ext4, where the tests run, always fill it, so that branch's `dirfd` argument is untested (`metadata` and `remove_all` test the `fstatat` itself).
-- `io::temp_file`'s descriptor is not close-on-exec: glibc's `tmpfile` opens it without `O_CLOEXEC` and gives no way to ask, and setting it would add an `fcntl` call; its descriptor reaches a child of `os::exec` or `os::fork`; `os::spawn` closes it in the child (plan std-os).
+- `io::temp_file`'s descriptor is not close-on-exec: glibc's `tmpfile` opens it without `O_CLOEXEC` and gives no way to ask, and setting it would add an `fcntl` call (`gap:temp-file-reaches-a-child`); its descriptor reaches a child of `os::exec` or `os::fork`; `os::spawn` closes it in the child (plan std-os).

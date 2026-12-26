@@ -20,4 +20,4 @@ Not the user's; open to change (`plans/implemented/std-internal-names.md`):
 
 ## Known gaps
 
-- A `_` name is a convention: a program that names one, `sort::_quicksort<int>(…)`, compiles, and spec 9's question of private impl members stays open.
+- A `_` name is a convention: a program that names one, `sort::_insertion_sort<int>(…)`, compiles (`gap:private-name-compiles`), and spec 9's question of private impl members stays open.

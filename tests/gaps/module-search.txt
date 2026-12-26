@@ -1,0 +1,30 @@
+The known gaps of .agents/ssot/module-search.md (tests/CLAUDE.md, Known gaps).
+
+== static-library-order
+-- low.c
+int low(void) { return 0; }
+-- high.c
+int low(void);
+int high(void) { return low(); }
+-- low.h
+int low(void);
+-- api.h
+int high(void);
+-- right.cove
+import c "api.h" link "high";
+import c "low.h" link "low";
+
+int main() {
+    return high();
+}
+-- wrong.cove
+import c "low.h" link "low";
+import c "api.h" link "high";
+
+int main() {
+    return high();
+}
+$ cc -c low.c high.c && ar rc liblow.a low.o && ar rc libhigh.a high.o
+$ LIBRARY_PATH=$PWD cove build right.cove
+$ LIBRARY_PATH=$PWD cove build wrong.cove 2>&1 | grep -o 'undefined reference to.*'
+undefined reference to `low'

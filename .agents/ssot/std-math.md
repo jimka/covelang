@@ -219,7 +219,7 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   cosine may differ in the last bits from `Vec2d`'s `sincos` of the same angle, within the stated error; no test
   compares them.
 - AArch64 timing is not measured on hardware (decision 16); its correctness runs under QEMU in `make test-checked`, CI and `make test ONLY='std*'`.
-- The whole-array functions and `rotate_all` are not available in generic code, only on the concrete types;
+- The whole-array functions and `rotate_all` are not available in generic code, only on the concrete types; (`gap:array-functions-in-generic-code`)
   `translate_all` and `scale_all`, written once for `T<3>`, are static and take their lane type from a typedef of
   `float<3>` or `double<3>`, `Vec3f::scale_all`, or from `Self` in an impl.
 - Seven reference bodies are checked but never compiled to C, so only Cove's check tests them.
@@ -238,7 +238,7 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   parity: since commit 381b8139 the Rust loops take the inputs by reference, so LLVM computes two of their calls at once
   (four with `x86-64-v3`); with one call per item std leads glam there by 1.05 to 1.50 (`docs/performance/limits.md`).
   The harness keeps the new loop, which matches the C++ loops (user decision, 2026-12-24).
-- A whole-array function's abort on a short array names a line of `lib/std/math.cove`, not the caller's. Only
+- A whole-array function's abort on a short array names a line of `lib/std/math.cove`, not the caller's (`gap:abort-names-the-library`). Only
   `std::slice`'s methods report the caller's line, through a mechanism of the compiler that serves that module alone.
 - Some whole-array rows of `make bench-compare` are behind where both sides have the same instructions. In SSE2
   (`COVE_STD_NO_RUNTIME_SIMD`): `Vec3d normalize_all` at 0.56 to 0.60 (decision 31), `Mat4d affine_all`,

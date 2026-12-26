@@ -117,7 +117,7 @@ Not the user's; open to change (`plans/implemented/loop-variable-types.md`):
 
 ## Known gaps
 
-- `std::posix::stat::getumask` and `std::posix::in::bindresvport6` have no example: glibc declares them and defines neither, so a program that calls one does not link (glibc 2.39, 2026-12-24).
+- `std::posix::stat::getumask` and `std::posix::in::bindresvport6` have no example: glibc declares them, `getumask` under `-D_GNU_SOURCE` only, and defines neither, so a program that calls one does not link (`gap:declared-but-not-defined`) (glibc 2.39, 2026-12-24).
 - Hover on a name declared in a target file shows that file's comment, without an example: only the base file's public names, which the API page lists, need one (2026-12-24).
 
 ## Open questions
