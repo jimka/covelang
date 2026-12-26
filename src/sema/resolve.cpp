@@ -1878,6 +1878,11 @@ private:
 
             _names_target = arg == call->args.front() && mock_function(*call) != nullptr;
             resolve_macro_argument(arg, callee);
+
+            if (arg->macro_role.kind == MacroRole::Other && callee != nullptr && drops(callee->to.c_name(), piece)) {
+                note_dropped_names(*arg);
+            }
+
             _names_target = false;
             piece += arg->macro_span;
 
@@ -2080,6 +2085,45 @@ private:
             uint32_t to = (i < call->called->commas.size() ? call->called->commas[i] : call->called->close).offset;
             call->args[i]->macro_role = named(call->args[i]) ? roles[i] : MacroRole{};
             call->args[i]->rare.edit().macro_arg_text = call->loc.file->text.substr(from, to - from);
+        }
+    }
+
+    /** Whether the replacement list of `macro`, if a function-like one, nowhere names its parameter `i`. */
+    static bool drops(const CName *macro, size_t i) {
+        std::string_view text = macro != nullptr ? std::string_view(macro->definition) : "";
+        size_t close = std::min(text.find(')'), text.size());
+        std::vector<std::string_view> parameters = c_identifiers(text.substr(0, close));  // after the macro's name
+
+        // The list of GNU's `args...`, or one with a comment, has another count of names.
+        return macro != nullptr && macro->function_like && parameters.size() == size_t{macro->params} + 1 &&
+               (i < macro->params || macro->variadic) &&
+               std::ranges::count(c_identifiers(text.substr(close)), i < macro->params ? parameters[i + 1] : "__VA_ARGS__") == 0;
+    }
+
+    /**
+     * Note each name of `arg`, tokens a macro call drops, that would name a local or a declaration here, so that
+     * references and rename see it; not a member, a part of `m::name`, a name declared there or one in braces, which it does not parse.
+     */
+    void note_dropped_names(const Expr &arg) {
+        const std::vector<Token> &tokens = _module.tokens;
+        auto token = std::ranges::lower_bound(tokens, arg.begin, {}, [](const Token &t) { return t.loc.offset; });
+        std::string_view before;
+        bool declares = false;  // after a type's or a tag's word, as in `int n` and `struct n`
+
+        for (; token->loc.offset < arg.end && !token->is("{"); ++token) {
+            std::string name(token->text);
+            const Binding *local = find_local(name);
+            Symbol *symbol = local == nullptr ? find_unqualified(_scope, name) : nullptr;
+            bool part = before == "." || before == "->" || before == "?." || before == "::" || (token + 1)->is("::");
+            part |= std::exchange(declares, token->kind == TokenKind::Identifier ||
+                                                (token->kind == TokenKind::Keyword && !token->is("sizeof")));
+            before = token->text;
+
+            if ((local != nullptr || symbol != nullptr) && !part) {
+                NamePath &path = _module.dropped_names.emplace_back();
+                path.segments.push_back({name, token->loc});
+                path.to = local != nullptr ? *local : Binding(symbol);
+            }
         }
     }
 

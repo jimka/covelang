@@ -232,6 +232,9 @@ struct Module {
     /** The names name resolution could not place; report_names reports them. */
     std::vector<NameFinding> name_findings;
 
+    /** The names in arguments that a macro's expansion leaves out, bound, for the index (note_dropped_names). */
+    std::vector<NamePath> dropped_names;
+
     /** The variables and functions macro call statements declare (spec 2.4), which Binding::c_name points into. */
     std::deque<CName> c_locals;
 

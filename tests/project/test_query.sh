@@ -474,6 +474,28 @@ prints 'alias.cove:3:5: function use: calls on line 4' q callers cb alias.cove
 prints '(none)' q refs real alias.cove
 prints 'alias.cove:4:12: in use: return cb(1) + DEREF(2);
 alias.cove:8:21: in keep: int (*p)(int) = cb;' q refs cb alias.cove
+# An argument that a macro's expansion leaves out is a use of the name written there, one it makes a string is not.
+printf '#define FIRST(a, b) (a)\n#define TEXT(a) #a\n#define LOG(f, ...) ((void)0)\n#define ARGS(f, args...) f\n' >drop.h
+cat >drop.cove <<'COVE'
+import c "drop.h";
+
+struct Point {
+    int dropped;
+}
+
+int main() {
+    int dropped = 1;
+    Point p = { 1 };
+    LOG("%s", dropped * 2, p.dropped); // dropped
+    (void)TEXT(dropped);
+    LOG("", int dropped, sizeof(struct dropped), sizeof dropped, ({ int dropped = 2; dropped; }));
+    return FIRST(0, dropped /* dropped */) + ARGS(0, dropped);
+}
+COVE
+prints 'drop.cove:10:15: in main: LOG("%s", dropped * 2, p.dropped); // dropped
+drop.cove:12:57: in main: LOG("", int dropped, sizeof(struct dropped), sizeof dropped, ({ int dropped = 2; dropped; }));
+drop.cove:13:21: in main: return FIRST(0, dropped /* dropped */) + ARGS(0, dropped);' q refs drop.cove:8:9 drop.cove
+prints '(none)' q refs drop.cove:4:9 drop.cove
 # A variable whose address is taken, as no function is, has no callers.
 printf 'int counter;\n\nint main() {\n    int *p = &counter;\n\n    return *p;\n}\n' >vars.cove
 prints '(none)' q callers counter vars.cove

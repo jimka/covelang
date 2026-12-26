@@ -259,20 +259,23 @@ span	main.cove	1	5	1	1	1	11	5
 == argument-the-expansion-drops
 -- drop.h
 #define FIRST(a, b) (a)
+#define OUTER(a, b) FIRST(a, b)
 -- main.cove
 import c "drop.h";
 
-int main() {
-    int kept = 0;
-    int dropped = 1;
-    return FIRST(kept, dropped);
+struct Point {
+    int x;
 }
-$ cove query refs main.cove:4:9 main.cove
-main.cove:6:18: in main: return FIRST(kept, dropped);
-$ cove query refs main.cove:5:9 main.cove
-(none)
-$ sed -i 's/kept, dropped/kept, gone/' main.cove; cove check main.cove
 
+int main() {
+    int inner = 1;
+    Point p = { 1 };
+    return FIRST(0, p.x) + OUTER(0, inner);
+}
+$ cove query refs Point::x main.cove
+(none)
+$ cove query refs main.cove:8:9 main.cove
+(none)
 == instances-without-spelling
 -- main.cove
 struct Box<T> {
