@@ -111,3 +111,16 @@ Uses, each with `sizeof(struct Pair)`: an index value, `[[exact]]`, a lane, a sl
 ## Notes
 
 [^printer]: Printing with the backend's `members_text` was considered. It names Cove's constants and enumerators by their C names, which the question does not declare, and it needs the backend's state for generic copies. The question already has its own writer of expressions, `written_constant`, which this plan uses for lengths and widths.
+
+---
+
+## Implementation Notes
+
+- **Size.** The change adds 254 lines in `src/` and deletes 107, so it is over the budget of 120 added lines. A first version added 257, and was rewritten. About 40 of the added lines replace the writers of types that they delete. What is left has no part that can go without a wrong or missing value: the members of a struct, the source form of a type, a length or width that is an expression, and variables in macros. For review by the user.
+- **No `CName::aligned`.** The plan had a flag on a header's typedef. A typedef is written by its name instead, also in another module's question, as a C file that holds a struct holds the headers its types need. An unknown name there is an error before the probes, which makes the answer inexact.
+- **Bit-fields.** A struct with its bit-fields makes `FLAG(s)`, whose value is one, an error in `__typeof__`. `value_snippet` therefore first asks for the type of `(0, (FLAG(s)))`.
+- **Member accesses.** `COUNT(s.name)` and `sizeof(s.name)` are written as C writes them. A stand-in is left where a type parameter decides the type of `s`.
+- **`offsetof` in a call.** `same<int>(i, offsetof(Point, x))` now passes, as the constant 0 fits, as it did for a header's struct.
+- **First audit round.** Two wrong values were found and fixed. A block struct with a member of its generic function's `T` was told with one size; it makes the question inexact now. A variable named twice was two `extern` objects, so `&table[0] == &table[0]` was 0; each is declared once now. An `extern` one also has no initializer, so `__builtin_constant_p(LIMIT)` was 0; the resolver notes that an expansion asks it, beside the `#` it notes already, and such a question with a stand-in has no value.
+- **Second audit round.** The lengths of a macro type over an `alignas` local were told without its alignment, as only a struct written after the question became inexact was marked. The question is marked as a whole now, by the test `told_exactly` uses.
+- **Third audit round.** An untold length read back from the header cache was a plain `[]`, so an array of a macro type with `= {}` had length 0 from the second build on. The rule this change removed from `macro_type` had hidden that, as it ran after the cache. The cache keeps `untold_length` now, and `project/test_c_header_cache` reads one back.
