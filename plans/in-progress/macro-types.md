@@ -64,3 +64,20 @@ The question stands in a function, whose locals may hide a header's names. A cal
 - Names that a macro call declares, and the scope of a tag that a macro type declares: plan `typed-macro-declarations`.
 - Two uses of one macro type with the same text, `VEC(int) a; VEC(int) b;`, stay one type to Cove. This is a listed gap.
 - A macro that names a Cove function or variable in its own body, where no stand-in can be written, stays a type Cove cannot tell.
+
+---
+
+## Implementation Notes
+
+Each choice below was made during implementation and is pending the user's review.
+
+- **The question asks for a value's type.** `Checker::macro_type` asks `__typeof__(<call>) *__cove_result__;` in a `__cove_value__` function rather than a typedef, so the reader of answers needed no change.
+- **An answer belongs to the Cove tags it was asked with.** Two blocks may each define `struct Own { int a; }`, whose questions have one text. The second got the first block's type, also for `SAME(own)` before this plan: a false error `cannot convert 'struct Own' to 'struct Own'`. The key in `_answers` now holds the tags.
+- **An unnamed struct of a question has a C spelling**, `__cove_<digest>`, by which a later question defines it from its fields. Without it, `ITEM(held.numbers, 1)`, where `numbers` is a `VECTOR(int)`, warned `unknown type name '__cove_type__'`: libclang spells such a struct by the typedef of the parser's question.
+- **Array lengths are the C compiler's where the question holds a Cove tag.** A question leaves out `alignas` and bit-field widths, so `char d[sizeof(T)]` had a silently wrong length. `[:]` then takes the length from C.
+- **A named tag that such a call defines has a type Cove cannot tell**, not its members, since `struct own` elsewhere would be another type and `w = v` a false error. The plan `typed-macro-declarations` replaces this.
+- **One function says when the parser's answer stands**, `parsed_macro_type`: the call names nothing of Cove's, and the line of the type itself has no error. The first version read an error of the statement in the same question, `int *;`, as one of the type `PTR(int)`, and crashed on the next use (audit round 1). A macro type before `::` that is not known then is an error; it took the header's type where a block's name hides it.
+- **An unnamed struct of a macro is no type argument**, `Box<PAIR(int, long)>`, for the reason Cove's own is not. It printed C that clang rejects.
+- **Two warnings of `diagnostics/macro_calls` became errors**, as a block's tag is now declared in questions about values too. clang reports both, `member reference base type 'char' is not a structure or union`.
+- **A block-scope enumerator** in a macro type, `BUFFER(COUNT)`, stays a type Cove cannot tell, as in a macro's value.
+- **Left open:** `PTR(num) p;`, `#define PTR(T) T *`, over a Cove typedef is still no type to the parser, whose question lacks Cove's names. It is an error, as before this plan, and the spec says so. The names question of `typed-macro-declarations` declares such names.
