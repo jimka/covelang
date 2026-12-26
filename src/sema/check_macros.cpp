@@ -257,11 +257,6 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     const SemType *by_argument = question.blocking;
     declare_expansion_locals(call->lhs->name, question);
 
-    if (_program.c_reader == nullptr) {
-        return question.blocking != nullptr ? blocked_call_type(question.blocking, "this call of '" + name + "'")
-                                            : _types.unknown();
-    }
-
     std::string parameters = question_parameters();
     auto ask_statement = [&](const std::string &body) -> const MacroAnswer & {
         return _program.c_reader->ask(
@@ -316,10 +311,6 @@ const SemType *Checker::expansion_type(Expr *expr) {
     const std::string &name = path.segments[0].name;
     MacroQuestion question;
     declare_expansion_locals(path, question);
-
-    if (_program.c_reader == nullptr) {
-        return question.blocking != nullptr ? question.blocking : _types.unknown();
-    }
 
     std::string snippet = value_snippet(name, question, question_parameters());
     const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, question.tags);
@@ -433,8 +424,7 @@ const MacroAnswer *Checker::initializer_answer(const Expr *value, const SemType 
     bool untyped = is_void(value->sem) || (is_unknown(value->sem) && !value->sem->reason.empty());
     bool sized = target->kind != SemKind::Array || target->length.has_value();
 
-    if (!macro || !untyped || !is_aggregate(target) || !sized || type_param_in(target) != nullptr ||
-        _program.c_reader == nullptr) {
+    if (!macro || !untyped || !is_aggregate(target) || !sized || type_param_in(target) != nullptr) {
         return nullptr;
     }
 
@@ -496,10 +486,6 @@ const SemType *Checker::string_literal_type(Expr *literal) {
 
     if (c23) {
         return _types.array_of(_types.builtin(BuiltinKind::Char), string_length(*literal), true);
-    }
-
-    if (_program.c_reader == nullptr) {
-        return unbound != nullptr ? unbound : _types.unknown();
     }
 
     std::string snippet = value_snippet(literal_text(*literal));
@@ -725,13 +711,12 @@ void Checker::note_unknown(const SemType *type, const std::string &use, const Lo
 
 /**
  * libclang's answer for the value of the object-like macro `path` where it is used (value_snippet): its type, whether it
- * is a null pointer constant, and C's error; null without libclang.
+ * is a null pointer constant, and C's error.
  */
 const MacroAnswer *Checker::macro_value(const NamePath &path) {
     const std::string &name = path.segments.back().name;
 
-    return _program.c_reader != nullptr ? &_program.c_reader->ask(*_at.module, value_snippet(name), {})
-                                        : nullptr;
+    return &_program.c_reader->ask(*_at.module, value_snippet(name), {});
 }
 
 } // namespace cove

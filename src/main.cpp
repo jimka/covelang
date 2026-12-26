@@ -704,19 +704,18 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
  * previous one succeeded, except that `check_only` goes on past function bodies with a syntax error, and that a name's
  * finding stops only the printing.
  *
+ * @param opts - the command line, of which these change what runs:
+ * `check` goes on past syntax errors in function bodies, and writes no C;
+ * `--index` writes the editor index to `opts.index` once name resolution succeeded;
+ * `--extract` answers its request on stdout then, in place of the index;
+ * `--names` prints the names of the modules for its file once the declarations are read, which is all the run does;
+ * `fmt` formats once the bodies are parsed, which is all the run does.
  * @param cmd - the C compiler's command: libclang answers every question about C with its flags.
- * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
- * @param index - for `cove check --index`: where to write the editor index once name resolution succeeded; null for
- * none.
- * @param extract - for `cove check --extract`: the request to answer on stdout, in place of the index, once name
- * resolution succeeded; empty for none.
- * @param names - for `cove check --names`: the file to print the names of the modules for, which is all the run does
- * once the declarations are read; empty for none.
- * @param format - for `cove fmt`: what to format once the bodies are parsed, which is all the run does; null for none.
  */
-bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::string &c_dir,
-                std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract,
-                const std::string &names, const cove::FormatRequest *format) {
+bool generate_c(cove::Program &program, const Options &opts, const cove::CcCommand &cmd, const std::string &c_dir,
+                std::vector<std::string> &c_files) {
+    bool check_only = opts.command == "check";  // go on past a body's syntax error, and write no C
+    bool format = opts.command == "fmt";        // stop once the bodies are parsed
     bool ok = true;
     cove::CReader reader(program, cmd.cflags, c_dir);
     cove::ModuleNames module_names(program, cmd, c_dir);
@@ -735,8 +734,8 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
 
     bool declared = cove::read_declarations(program, reader);
 
-    if (!names.empty()) {
-        return done(module_names.write(names, std::cout) && declared);
+    if (!opts.names.empty()) {
+        return done(module_names.write(opts.names, std::cout) && declared);
     }
 
     if (!declared) {
@@ -744,7 +743,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     }
 
     // Like the `__` errors, a mark's error stops no stage: the later stages' errors are reported too.
-    bool marked = format != nullptr || cove::collect_tests(program);
+    bool marked = format || cove::collect_tests(program);
 
     // The file-scope expressions, once every module's type names are known (spec 2.3).
     for (const auto &module : program.modules) {
@@ -762,10 +761,10 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     }
 
     // `cove fmt`: the marks are complete once the bodies are parsed (Module::token_marks).
-    if (format != nullptr) {
+    if (format) {
         program.formatted = ok && cove::error_count() == 0;
 
-        return done(program.formatted && cove::format_program(program, *format));
+        return done(program.formatted && cove::format_program(program, opts.format));
     }
 
     cove::forget_stopping_error();  // `cove check`, whose note reads it, goes on past a body's syntax error
@@ -790,7 +789,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     bool clean = ok;
     std::vector<cove::UnusedImport> unused;
 
-    if (clean && (index != nullptr || program.warn_unused_imports)) {
+    if (clean && (opts.index != nullptr || program.warn_unused_imports)) {
         unused = cove::find_unused_imports(program);
     }
 
@@ -802,10 +801,10 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     ok = ok && cove::error_count() == 0;
 
     // `cove check --index` or `--extract`: what resolution and type checking found, also when they reported errors.
-    if (resolved && !extract.empty()) {
-        ok = cove::write_extract(program, extract, std::cout) && ok;
-    } else if (index != nullptr && resolved) {
-        cove::write_index(program, cmd.cflags, *index, clean ? &unused : nullptr);
+    if (resolved && !opts.extract.empty()) {
+        ok = cove::write_extract(program, opts.extract, std::cout) && ok;
+    } else if (opts.index != nullptr && resolved) {
+        cove::write_index(program, cmd.cflags, *opts.index, clean ? &unused : nullptr);
         program.indexed = true;
     }
 
@@ -840,8 +839,7 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program, cmd) ||
-        !generate_c(program, cmd, out_dir, c_files, opts.command == "check", opts.index, opts.extract,
-                    opts.names, opts.command == "fmt" ? &opts.format : nullptr)) {
+        !generate_c(program, opts, cmd, out_dir, c_files)) {
         return false;
     }
 
@@ -935,7 +933,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     cove::CcCommand cmd;
     bool ok = make_cc_command(opts, cove::Project{}, cove::Profile{}, dir + "/c", program, cmd);
 
-    if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}, {}, nullptr) &&
+    if (ok && generate_c(program, opts, cmd, dir + "/c", c_files) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs) &&
         write_debug_names(program, exe)) {
         std::vector<std::string> argv = {opts.entry};
@@ -968,8 +966,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     program.keep_cpu_copies = opts.release && program.target_arch == X86_64;
 
     if (!make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
-        !generate_c(program, cmd, out + "/c", c_files, opts.command == "check", opts.index, opts.extract,
-                    opts.names, opts.command == "fmt" ? &opts.format : nullptr)) {
+        !generate_c(program, opts, cmd, out + "/c", c_files)) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -1014,11 +1011,7 @@ bool check_unloaded_files(const Options &opts, const cove::Project &project, con
         return ok;
     }
 
-    scan.target_triple = program.target_triple;
-    scan.target_arch = program.target_arch;
-    scan.target_problem = program.target_problem;
-    scan.strict_c_visibility = program.strict_c_visibility;
-    scan.project_build = program.project_build;
+    static_cast<cove::BuildSettings &>(scan) = program;
 
     bool loaded = cove::load_files(files, "source", opts.library_dirs, scan);
 
@@ -1085,7 +1078,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     }
 
     // The marks of the files the build does not load are reported whatever the build found.
-    bool generated = generate_c(program, cmd, out + "/c", c_files, check, opts.index, opts.extract, opts.names, nullptr);
+    bool generated = generate_c(program, opts, cmd, out + "/c", c_files);
     bool unloaded = check_unloaded_files(opts, project, profile, program, out + "/c");
 
     if (!generated || !unloaded) {

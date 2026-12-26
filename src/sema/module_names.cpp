@@ -448,11 +448,7 @@ bool ModuleNames::read_modules(std::span<const std::string> modules, Program &li
     forget_reported_errors();  // a repeated error is not counted, and would pass for success
     forget_stopping_error();
     int before = error_count();
-    listed.target_triple = _program.target_triple;
-    listed.target_arch = _program.target_arch;
-    listed.target_problem = _program.target_problem;
-    listed.strict_c_visibility = _program.strict_c_visibility;
-    listed.project_build = _program.project_build;
+    static_cast<BuildSettings &>(listed) = _program;
     std::set<std::vector<std::string>> paths;
 
     for (const std::string &module : modules) {
