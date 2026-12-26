@@ -607,4 +607,19 @@ For `inline`, `<begin>` is a byte of the variable's name, at its declaration or 
 fix|Inline variable|197|217||379|380|(long)(n + 1)
 ```
 
+`cove check --extract parameters:<list>` reads `<list>`, a function's parameters as an editor's Change Signature has them typed, by the parser and nothing else: no project, no file and no header, and the exit status is 0. A type may be any name, and what a default names is not looked up. The answer is a line per parameter, whose fields are the list's text, blanks and comments included:
+
+| Line | Fields |
+|---|---|
+| `parameter` | the text before the parameter's name; the name, empty for none; the text after it; for a parameter with a default, the text after its `=` |
+| `variadic` | the variable arguments, `...` with their name |
+| `refuse` | why the text is no parameter list |
+
+For `int (*rows)[4], int n = 2`, with `|` for each tab:
+
+```text
+parameter|int (*|rows|)[4]
+parameter| int |n| | 2
+```
+
 The refusals are messages meant to be shown, not a list to match: [Extracting a variable](../editors/refactoring.md#extracting-a-variable), [Inlining a variable](../editors/refactoring.md#inlining-a-variable) and [Extracting a function](../editors/refactoring.md#extracting-a-function) say what each covers. A file the build does not load gets `refuse` with `cove does not load <file> in this build.`

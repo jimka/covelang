@@ -95,6 +95,10 @@ It writes the shared header cache, whose directory `cache_home` (`src/support/so
 
 `own_name_refusal`, after `mark_pointers`, walks each declaration's `Type` beside its `SemType` (`OwnNames`): a length that names what the function declares goes in `Local::lengths` as `SemType::length`, which `parameter_text` writes in its place, and any other such name refuses, unless an earlier by-value parameter is that name.
 
+## `cove check --extract`: a parameter list
+
+`main` answers `--extract parameters:<list>` before it looks for a project: `write_parameters` (`src/sema/parameters.cpp`) parses `void f(<list>);` with the parser's pass 1 as a module of its own, diagnostics held back, so that a list is read as in a program; `UndeclaredNames`, its `TypeOracle`, knows no name, and says only that `NAME(…)` before a name is a macro's type. The refusal is the parser's error (`stopping_error`), or that the brackets do not match when a `)` of the list closes it (`closing_offset`).
+
 ## `cove check --extract`: an inline variable
 
 `write_inline` answers the kind `inline` for the local named at its first offset (`variable_at`), the second not read:

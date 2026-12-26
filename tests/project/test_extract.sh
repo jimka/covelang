@@ -267,6 +267,31 @@ prints 'refuse|Select whole statements of one block.' fresh function 'for (int i
 prints 'refuse|Select whole statements of one block.' fresh function 'elper é' '} // done'
 fails "'--indent' needs a number" "$COVE" check --extract variable:1:2:fresh.cove --indent x fresh.cove
 
+# A parameter list typed in an editor, read without a file: each parameter's text around its name, blanks included, and
+# after its `=`; no name; `Self`; a macro's type and a function pointer of a type nothing declares; the comma between type
+# arguments, which splits nothing, and `<` after `=` and in an array's length, which compares; literals and comments;
+# variable arguments; and what is no list.
+while IFS='~' read -r list answer; do
+    prints "$answer" bash -c '"$COVE" check --extract "parameters:$1" | tr "\t\n" "|;"' - "$list"
+done <<'END'
+~
+void~
+int a, const char *s /* , */ = "a,)"~parameter|int |a|;parameter| const char *|s| /* , */ | "a,)";
+int (*cb)(int x), int (*rows)[4], int a[static 4]~parameter|int (*|cb|)(int x);parameter| int (*|rows|)[4];parameter| int |a|[static 4];
+map::Map<int, List<int>> *m = nullptr, int n~parameter|map::Map<int, List<int>> *|m| | nullptr;parameter| int |n|;
+int a[of(n < 4)], bool b = 1 < 2, int c = 3 > 2~parameter|int |a|[of(n < 4)];parameter| bool |b| | 1 < 2;parameter| int |c| | 3 > 2;
+VEC(int, 4) v, foo (*cb)(int)~parameter|VEC(int, 4) |v|;parameter| foo (*|cb|)(int);
+char c = ',', int n = 1'000~parameter|char |c| | ',';parameter| int |n| | 1'000;
+int, int d =~parameter|int||;parameter| int |d| |;
+const Self *other, int k = Self::size~parameter|const Self *|other|;parameter| int |k| | Self::size;
+int a, ...args~parameter|int |a|;variadic| ...args;
+int a), (int b~refuse|The brackets do not match.;
+int a); int g(int b~refuse|The brackets do not match.;
+int a // one~refuse|The brackets do not match.;
+int a[, int b~refuse|expected ']' to close the array size, found ')';
+int a, ...args, int b~refuse|expected ')' to close the parameter list, found ',';
+END
+
 # A relative path is relative to the project directory, wherever cove runs in the project.
 begin=$(at 'p.x * i')
 prints '-        total += p.x * i;

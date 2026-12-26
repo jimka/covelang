@@ -47,6 +47,7 @@
 #include "sema/index.h"
 #include "sema/module_names.h"
 #include "sema/names.h"
+#include "sema/parameters.h"
 #include "sema/query.h"
 #include "sema/resolve.h"
 #include "sema/tests.h"
@@ -1821,6 +1822,13 @@ int main(int argc, char **argv) {
 
     if (opts.command == "init") {
         return cove::init_project(opts.entry) ? 0 : EXIT_COMPILE_ERROR;
+    }
+
+    // A list typed in an editor, which no project or file holds.
+    if (constexpr std::string_view PARAMETERS = "parameters:"; opts.extract.starts_with(PARAMETERS)) {
+        cove::write_parameters(opts.extract.substr(PARAMETERS.size()), std::cout);
+
+        return 0;
     }
 
     opts.library_dirs = cove::library_dirs();

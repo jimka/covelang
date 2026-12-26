@@ -11,7 +11,7 @@
 
 const path = require('path');
 const vscode = require('vscode');
-const { targetsOf, checkTarget } = require('./check');
+const { targetsOf, checkTarget, checkWith, unescaped } = require('./check');
 const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf } = require('./index');
 const { CALLABLE } = require('./navigation');
 const { NOT_CURRENT, isLocal, nameError, currentIndexes, reportUnsearched, checkedEdit, textOf, placeAt,
@@ -21,22 +21,11 @@ const { preprocessorWords } = require('./rename');
 /** An identifier as cove's lexer reads one, unanchored. */
 const WORD = '[A-Za-z_\\u{80}-\\u{10FFFF}][\\w\\u{80}-\\u{10FFFF}]*';
 
-/** A parameter's name: the identifier after `(*`, else the last one, followed only by array brackets. */
-const NAMES = [new RegExp(`\\(\\s*\\*\\s*(${WORD})`, 'u'), new RegExp(`(?<![\\w\\u{80}-\\u{10FFFF}])(${WORD})` +
-    '\\s*(?:\\[[^\\]]*\\]\\s*)*$', 'u')];
-
 /** The blanks and comments a text starts with. */
 const GAP = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*/;
 
 /** A named argument's `.name =` at an argument's start, after its blanks and comments (spec 7.16). */
 const NAMED = new RegExp(`${GAP.source}\\.\\s*${WORD}\\s*=`, 'u');
-
-/**
- * What can hide a `,` or `)`, starting where `lastIndex` is: a string or character literal, or a comment; and a number,
- * whose C23 digit separators, as in `1'000`, would start a character literal.
- */
-const SKIPPED = new RegExp(String.raw`(?<![\w\u{80}-\u{10FFFF}])\d(?:[\w.]|'(?=\w))*|"(?:[^"\\\n]|\\[\s\S])*"|` +
-    String.raw`'(?:[^'\\\n]|\\[\s\S])*'|//.*|/\*[\s\S]*?\*/`, 'yu');
 
 /** What the input box says under its value. */
 const PROMPT = "Reorder or remove parameters, change a type, or add one as 'type name = value', the value every call " +
@@ -50,6 +39,9 @@ const NOTES = { preprocessor: 'a preprocessor line, which cove does not read',
 /** What the dialog says of a removed argument, by its effect (the index's `item` lines). */
 const EFFECT_NOTES = { effect: 'which may have side effects',
     macro: 'which holds a macro whose effects cove cannot tell, so it may have side effects' };
+
+/** The end of the refusal of a list that joining on one line would make a comment of. */
+const COMMENTED = 'holds a // comment; change it by hand.';
 
 /** The dialog's button. */
 const CONFIRM = 'Change Signature';
@@ -98,10 +90,23 @@ async function changeSignature(store, checkNow, position) {
         const targets = targetsOf(editor.document.uri.fsPath);
         const indexes = await currentIndexes(store, checkNow, targets);
         const plan = planChange(editor.document, position ?? editor.selection.active, targets, indexes);
-        const parse = value => parseParameters(value, plan.old, plan.name, plan.keywords);
+        const shown = plan.shown.join(', ');
+        const old = await readParameters(targets[0], shown);
+
+        if (old.error || old.items.some(item => item.value !== undefined)) {
+            throw new Error(old.error || `'${plan.name}' has default arguments; change its signature by hand.`);
+        }
+
+        // The box asks about each text as it is typed, and its answer is the last one's.
+        const read = new Map();
+        const parse = async text => {
+            const list = read.get(text) ?? read.set(text, readParameters(targets[0], text)).get(text);
+
+            return matchParameters(await list, old, plan.name, plan.keywords);
+        };
         const value = await vscode.window.showInputBox({ title: `Change Signature of '${plan.name}'`, prompt: PROMPT,
-            value: plan.old.join(', '), validateInput: text => parse(text).error });
-        const { change, error } = value === undefined ? { change: null } : parse(value);
+            value: shown, validateInput: async text => (await parse(text)).error });
+        const { change, error } = value === undefined ? { change: null } : await parse(value);
 
         if (error) {
             throw new Error(error);
@@ -127,147 +132,72 @@ async function changeSignature(store, checkNow, position) {
 }
 
 /**
- * The list after a name: from `offset`, past blanks, comments and a `<…>` of type arguments or parameters, a `(` and
- * its matching `)`, split at commas outside brackets, literals and comments. The `<…>` of a parameter's type are
- * brackets; after its `=` and in an array's length a `<` compares, and `<<` shifts.
+ * Read a parameter list as cove's parser does (docs/build/editor-index.md, The extract query).
  *
- * @returns `{ open, close, items, unsafe }`: the offsets of `(` and `)`, each item's trimmed `text` and `offset`, and
- * whether the list holds a `//` comment; null when no list follows or it does not close.
+ * @param target - a target of the project, whose directory cove runs in.
+ * @returns a promise of `{ items, variadic, error }`: per fixed parameter `{ before, name, after, value }`, its text
+ * around its name, '' for none, and after its `=`, undefined for none; the text of the variable arguments, undefined
+ * for none; and why `text` is no parameter list, '' when it is one.
  */
-function listAt(text, offset) {
-    const gap = at => at + GAP.exec(text.slice(at))[0].length;
-    let i = gap(offset);
+async function readParameters(target, text) {
+    const run = await checkWith({ ...target, args: ['check', '--extract', `parameters:${text}`] }, new Map());
+    const lines = run.stdout.split('\n').filter(Boolean).map(line => line.split('\t').map(unescaped));
+    const field = kind => lines.find(line => line[0] === kind)?.[1].trim();
+    const items = lines.filter(line => line[0] === 'parameter')
+        .map(([, before, name, after, value]) => ({ before: before.trimStart(), name, after: after.trimEnd(),
+            value: value?.trim() }));
 
-    if (text[i] === '<') {
-        for (let depth = 0; i < text.length && (depth += (text[i] === '<') - (text[i] === '>')) > 0; i++) {}
-        i = gap(i + 1);
+    // Status 2 is a command line cove rejects, which only a cove older than this extension does.
+    const failure = run.status === 2 ? 'cove is older than this extension' : run.stderr.split('\n')[0];
+
+    return { items, variadic: field('variadic'), error: field('refuse') ?? failure };
+}
+
+/** A parameter's text without its default. */
+function textOfParameter({ before, name, after }) {
+    return `${before}${name}${after}`.trim();
+}
+
+/**
+ * Compare the parameters of the input box with the old ones: each is kept when its name is an old one's, with a new
+ * type when its text differs but for blanks, else new with its value; variable arguments stay last.
+ *
+ * @param read - the box's (readParameters).
+ * @param old - the first declaration's.
+ * @param name - the function's name, for messages.
+ * @returns `{ change, error }`: per new fixed parameter readParameters' item with `old`, its old position, undefined for
+ * a new one, and `changed`; `error` the first problem, '' when there is none.
+ */
+function matchParameters(read, old, name, keywords) {
+    const blankless = item => textOfParameter(item).replace(/\s+/g, '');
+    const seen = new Set();
+
+    if (read.error || read.variadic !== old.variadic) {
+        return { change: [], error: read.error || 'Variable arguments cannot be added, removed or moved.' };
     }
 
-    if (text[i] !== '(') {
-        return null;
-    }
+    const change = read.items.map(item => {
+        const k = old.items.findIndex(each => each.name === item.name);
 
-    const [open, items] = [i, []];
-    const nest = [];
-    let [start, unsafe, value] = [i + 1, false, false];
-    const item = () => {
-        const slice = text.slice(start, i);
-        items.push({ text: slice.trim(), offset: start + slice.length - slice.trimStart().length });
-        [start, value] = [i + 1, false];
+        return { ...item, old: k < 0 ? undefined : k, changed: k >= 0 && blankless(item) !== blankless(old.items[k]) };
+    });
+
+    const problem = item => {
+        const typed = textOfParameter(item);
+        const [added, twice] = [item.old === undefined, seen.has(item.name)];
+        seen.add(item.name);
+
+        return !item.name ? `'${typed}' has no name.` : [
+            [!added && item.value !== undefined, `'${item.name}' is a parameter already: only a new one takes '= value'.`],
+            [added && item.value === undefined, `'${typed}' is not a parameter of '${name}': a new one needs the value ` +
+                `calls pass, as '${typed} = 0'; to rename one, use Rename Symbol (F2).`],
+            [item.value === '', `'${typed}' needs a value after '='.`],
+            [twice, `'${item.name}' appears twice.`],
+            [added, nameError(item.name, keywords)],
+        ].find(([found, message]) => found && message)?.[1];
     };
 
-    for (; i < text.length; i++) {
-        SKIPPED.lastIndex = i;
-        const skipped = SKIPPED.exec(text)?.[0] ?? '';
-        unsafe ||= skipped.startsWith('//');
-        i += Math.max(skipped.length - 1, 0);
-
-        if (skipped) {
-            continue;
-        }
-
-        const compares = value || nest.includes('[') || text[i - 1] === '<' || text[i + 1] === '<';
-
-        if ('([{'.includes(text[i]) || (text[i] === '<' && !compares)) {
-            nest.push(text[i]);
-        } else if (')]}'.includes(text[i]) || (text[i] === '>' && nest.at(-1) === '<')) {
-            nest.pop();
-        }
-
-        value ||= text[i] === '=';
-
-        if (nest.length === 0 || (nest.length === 1 && text[i] === ',')) {
-            item();
-        }
-
-        if (nest.length === 0) {
-            const none = items.length === 1 && !items[0].text;
-
-            return { open, close: i, items: none ? [] : items, unsafe };
-        }
-    }
-
-    return null;
-}
-
-/**
- * A parameter's name, by NAMES, its comments and literals left out.
- *
- * @param keywords - the index's keywords, which no name is.
- * @returns `{ name, offset }`, the offset in `text`; null when it has none.
- */
-function paramName(text, keywords) {
-    const blank = blanked(text);
-    const m = NAMES[0].exec(blank) ?? NAMES[1].exec(blank);
-
-    return m && !keywords.includes(m[1]) ? { name: m[1], offset: m.index + m[0].indexOf(m[1]) } : null;
-}
-
-/** `text` with its string and character literals and its comments blanked, each character a space. */
-function blanked(text) {
-    return text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*[\s\S]*?\*\/|\/\/.*/g, s => ' '.repeat(s.length));
-}
-
-/** A default's `=` in a parameter's text, its comments and literals blanked (spec 7.15). */
-const DEFAULT = /(?<![=!<>])=(?!=)/;
-
-/** True when a parameter's text, its comments and literals left out, holds a default's `=` (spec 7.15). */
-function hasDefault(text) {
-    return DEFAULT.test(blanked(text));
-}
-
-/**
- * Read the input box's value against the old parameters: each item is kept when its name is an old one's, with a new
- * type when its text differs but for blanks, else new with the value after its first `=`; variable arguments stay last.
- *
- * @param old - the old parameters' texts, the variable arguments' last.
- * @param name - the function's name, for messages.
- * @returns `{ change, error }`: per new fixed parameter `{ old, text, changed }`, `old` its old position, or `{ text,
- * value }`; `error` the first problem, '' when there is none.
- */
-function parseParameters(value, old, name, keywords) {
-    const list = listAt(`(${value})`, 0);
-    const variadic = old.at(-1)?.startsWith('...') ? old.at(-1) : null;
-    const fixed = old.slice(0, variadic ? -1 : old.length);
-    const names = fixed.map(text => paramName(text, keywords)?.name);
-    const blankless = text => text.replace(/\s+/g, '');
-    const [change, seen] = [[], new Set()];
-
-    if (!list || list.close !== value.length + 1) {
-        return { change, error: 'The brackets do not match.' };
-    }
-
-    const items = list.items.map(item => item.text);
-    const dots = items.filter(text => text.startsWith('...'));
-
-    if (dots.length !== (variadic ? 1 : 0) || (variadic && items.at(-1) !== variadic)) {
-        return { change, error: 'Variable arguments cannot be added, removed or moved.' };
-    }
-
-    for (const item of items.slice(0, items.length - dots.length)) {
-        const at = blanked(item).search(DEFAULT);
-        const [typed, given] = at < 0 ? [item.trim(), null] : [item.slice(0, at).trim(), item.slice(at + 1).trim()];
-        const p = paramName(typed, keywords);
-        const k = names.indexOf(p?.name);
-        const error = !p ? `'${typed}' has no name.` : [
-            [k >= 0 && given !== null, `'${p.name}' is a parameter already: only a new one takes '= value'.`],
-            [k < 0 && given === null, `'${typed}' is not a parameter of '${name}': a new one needs the value calls ` +
-                `pass, as '${typed} = 0'; to rename one, use Rename Symbol (F2).`],
-            [given === '', `'${typed}' needs a value after '='.`],
-            [seen.has(p.name), `'${p.name}' appears twice.`],
-            [k < 0, nameError(p.name, keywords)],
-        ].find(([found, message]) => found && message)?.[1];
-
-        if (error) {
-            return { change, error };
-        }
-
-        seen.add(p.name);
-        change.push(k >= 0 ? { old: k, text: typed, changed: blankless(typed) !== blankless(fixed[k]) }
-            : { text: typed, value: given });
-    }
-
-    return { change, error: '' };
+    return { change, error: change.map(problem).find(Boolean) ?? '' };
 }
 
 /**
@@ -275,7 +205,7 @@ function parseParameters(value, old, name, keywords) {
  *
  * @param targets - the document's targets, from targetsOf.
  * @param indexes - their indexes, current (currentIndexes).
- * @returns `{ targets, indexes, name, old, fixed, keywords, declarations, uses, fileOf, at }`: the declaration's
+ * @returns `{ targets, indexes, name, shown, fixed, keywords, declarations, uses, fileOf, at }`: the declaration's
  * name, the parameters of the group's first declaration, how many are not variable arguments, the index's keywords,
  * the records of the group in project files the indexes hold, each with its `file`, `line` now and `list` (listOf), a
  * file's `{ text, starts }`, its text now and the offset of each line, and a place as messages write it: the file
@@ -293,7 +223,7 @@ function planChange(document, position, targets, indexes) {
     const declarations = records.filter(m => m.record.role !== 'use');
     const first = declarations.find(m => placeKey({ ...m, character: m.record.start }) === group[0]);
     const name = currentLines(first.file)[first.line].slice(first.record.start, first.record.end);
-    const old = first.list?.items.map(item => item.text) ?? [];
+    const shown = first.list?.items.map(item => item.text) ?? [];
     const keywords = indexes[0].keywords;
     const missing = declarations.find(m => !m.list);
     const unnamed = (first.list?.items ?? []).findIndex(item => !item.text.startsWith('...') && !item.param);
@@ -303,14 +233,14 @@ function planChange(document, position, targets, indexes) {
         [missing, `No parameter list follows '${name}' at ${missing && at(missing.file, missing.line,
             missing.record.start)}.`],
         [unnamed >= 0, `Parameter ${unnamed + 1} of '${name}' has no name; name it first.`],
-        [old.some(hasDefault), `'${name}' has default arguments; change its signature by hand.`],
+        [first.list?.unsafe, `The list at ${at(first.file, first.line, first.record.start)} ${COMMENTED}`],
     ].find(([refused]) => refused);
 
     if (refusal) {
         throw new Error(refusal[1]);
     }
 
-    return { targets, indexes, name, old, fixed: old.filter(text => !text.startsWith('...')).length, keywords,
+    return { targets, indexes, name, shown, fixed: shown.filter(text => !text.startsWith('...')).length, keywords,
         declarations, uses: records.filter(m => m.record.role === 'use'), fileOf, at };
 }
 
@@ -381,7 +311,7 @@ function listOf(m, file) {
  * inside out (rewriteFile), with the places to look at.
  *
  * @param plan - planChange's result.
- * @param change - parseParameters' `change`.
+ * @param change - matchParameters' `change`.
  * @returns `{ edits, notes }`: edits for checkedEdit, and the dialog's lines.
  * @throws Error - the refusal: a removed parameter still used, a call with another number of arguments, or a list to
  * rewrite that holds a `//` comment.
@@ -460,14 +390,10 @@ function refuseUsed(plan, d, removed) {
 function declarationItems(plan, change, d) {
     return now => {
         const fixed = now.filter(text => !text.startsWith('...'));
-        const retyped = (text, k) => {
-            const box = paramName(text, plan.keywords);
+        const own = k => d.list.items[k].param?.name ?? '';
 
-            return (text.slice(0, box.offset) + (d.list.items[k].param?.name ?? '') +
-                text.slice(box.offset + box.name.length)).trim();
-        };
-
-        return [...change.map(e => (!('old' in e) ? e.text : e.changed ? retyped(e.text, e.old) : fixed[e.old])),
+        return [...change.map(e => (e.old === undefined ? textOfParameter(e)
+            : e.changed ? textOfParameter({ ...e, name: own(e.old) }) : fixed[e.old])),
             ...now.slice(fixed.length)];
     };
 }
@@ -485,7 +411,7 @@ function callItems(plan, change, u, removed, notes) {
     const file = plan.fileOf(u.file);
     const self = u.list.receiver ? 1 : 0;
     const passed = u.list.items.length - self;
-    const variadic = plan.fixed < plan.old.length;
+    const variadic = plan.fixed < plan.shown.length;
 
     if (passed < plan.fixed || (!variadic && passed > plan.fixed)) {
         throw new Error(`The call at ${plan.at(u.file, u.line, u.record.start)} passes ${passed} ` +
@@ -502,10 +428,10 @@ function callItems(plan, change, u, removed, notes) {
     return now => {
         let named = false;
         const items = change.map(e => {
-            const text = 'old' in e ? now[self + e.old] : e.value;
+            const text = e.old === undefined ? e.value : now[self + e.old];
             named ||= NAMED.test(text);
 
-            return named && !NAMED.test(text) ? `.${paramName(e.text, plan.keywords).name} = ${text}` : text;
+            return named && !NAMED.test(text) ? `.${e.name} = ${text}` : text;
         });
 
         return [...now.slice(0, self), ...items, ...now.slice(self + plan.fixed)];
@@ -539,7 +465,7 @@ function rewriteFile(file, now, lists) {
         }
 
         if (list.unsafe) {
-            throw new Error(`The list at ${list.at} holds a // comment; change it by hand.`);
+            throw new Error(`The list at ${list.at} ${COMMENTED}`);
         }
 
         edits = [...edits.filter(e => e.from <= list.open || list.close < e.to), { from: list.open + 1, to: list.close,
@@ -549,4 +475,4 @@ function rewriteFile(file, now, lists) {
     return edits.map(e => ({ file, from: placeAt(now, e.from), to: placeAt(now, e.to), text: e.text }));
 }
 
-module.exports = { registerChangeSignature, listAt, paramName, parseParameters, planChange, signatureEdits, GAP };
+module.exports = { registerChangeSignature, readParameters, matchParameters, planChange, signatureEdits, GAP };

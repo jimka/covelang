@@ -37,7 +37,7 @@ Options:
 | `--bench` | `cove test` only: run the `[[bench]]` functions instead of the tests, with the release profile, one at a time, with no timeout unless `--timeout` gives one, and print what each prints |
 | `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
 | `--index` | `cove check` only: also print the editor index on stdout ([The editor index](editor-index.md#the-editor-index)), and after each diagnostic on stderr the fixes Cove knows for it ([Fixes](editor-index.md#fixes)) |
-| `--extract K:B:E:FILE` | `cove check` only: print the edits that extract bytes B to E of FILE as K, `variable` or `function`, or with K `inline` those that inline the variable named at byte B, instead of the index ([The extract query](editor-index.md#the-extract-query)) |
+| `--extract K:B:E:FILE` | `cove check` only: print the edits that extract bytes B to E of FILE as K, `variable` or `function`, or with K `inline` those that inline the variable named at byte B, or, as `parameters:<list>`, the parts of each parameter of a list, instead of the index ([The extract query](editor-index.md#the-extract-query)) |
 | `--indent N` | `cove check --extract` only: indent the body of a new function by N spaces, or by a `tab` (default: 4) |
 | `--entry FILE` | `cove check --index` only: check FILE in place of the program's entry file, and print the index of FILE's own names alone ([One file's index](editor-index.md#one-files-index)) |
 | `--names FILE` | `cove check` only: print what each module that an import could name declares, and how FILE comes to write its names, instead of the index ([Names](editor-index.md#names)) |

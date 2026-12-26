@@ -3925,69 +3925,51 @@ early.then(async () => {
     assert.deepStrictEqual(warnings.slice(warned), Array(2).fill('Imports were not updated: files.participants.timeout ' +
         'is 0, so VS Code did not ask the Cove extension'));
 }).then(async () => {
-    // Change signature (signature.js): the scanner, the parameter rule and the box's parser on their own; then,
-    // against real indexes of both builds of the project `sig`, the lines each change leaves, as `file line text` from
-    // 1, and the dialog's lines, then the refusals by their messages, and the code action.
-    const { listAt, paramName, parseParameters, registerChangeSignature } = require(`${process.env.EXT}/signature.js`);
-    const itemsAt = (text, offset) => listAt(text, offset)?.items.map(item => item.text) ?? null;
-    assert.deepStrictEqual(itemsAt('f(a, g(b, c), "x,)")', 1), ['a', 'g(b, c)', '"x,)"']);
-    assert.deepStrictEqual(itemsAt('pick<int>(1, 2)', 4), ['1', '2']);
-    assert.deepStrictEqual(itemsAt('scaled<T: Area>(const T *shape, int by)', 6), ['const T *shape', 'int by']);
-    const wrapped = 'f /* note */ (\n    a,\n    b)';
-    assert.deepStrictEqual(itemsAt(wrapped, 1), ['a', 'b']);
-    assert.strictEqual(listAt(wrapped, 1).close, wrapped.length - 1);
-    assert.deepStrictEqual(listAt(wrapped, 1).items.map(item => item.offset), [19, 26]);
-    assert.deepStrictEqual(itemsAt('f()', 1), []);
-    assert.strictEqual(listAt('fp;', 2), null);
-    assert.strictEqual(listAt('f, fake)', 1), null);
-    // A C23 digit separator starts no character literal; a `//` comment is flagged, one in a string not.
-    assert.deepStrictEqual(itemsAt("sum(1'000, 'a', 7) + g(')')", 3), ["1'000", "'a'", '7']);
-    assert.deepStrictEqual([listAt('f(a, // c\n b)', 1).unsafe, listAt('f("//", b)', 1).unsafe], [true, false]);
+    // Change signature (signature.js): the box's list, read by the real cove, against the old one; then, against real
+    // indexes of both builds of the project `sig`, the lines each change leaves, as `file line text` from 1, and the
+    // dialog's lines, then the refusals by their messages, and the code action.
+    const { readParameters, matchParameters, registerChangeSignature } = require(`${process.env.EXT}/signature.js`);
+    const read = text => readParameters({ cwd: process.cwd(), args: ['check', '--index'] }, text);
     const sigKeywords = ['int', 'unsigned', 'const', 'char', 'struct', 'static', 'void', 'long'];
-    for (const [text, name, offset] of [['int v', 'v', 4], ['const char *s', 's', 12], ['struct Point *p', 'p', 14],
-        ['int (*cb)(int x)', 'cb', 6], ['int (*rows)[4]', 'rows', 6], ['int a[n]', 'a', 4], ['int a[static 4]', 'a', 4]]) {
-        assert.deepStrictEqual(paramName(text, sigKeywords), { name, offset }, text);
-    }
-    assert.strictEqual(paramName('unsigned', sigKeywords), null);
-    assert.strictEqual(paramName('int', sigKeywords), null);
-    const abc = ['int a', 'int b', 'int c'];
-    const kept = (old, text, changed = false) => ({ old, text, changed });
-    for (const [value, change] of [
-        ['int c, int a, int b', [kept(2, 'int c'), kept(0, 'int a'), kept(1, 'int b')]],
-        ['int a, int c', [kept(0, 'int a'), kept(2, 'int c')]],
-        ['int a, int b, int c, int d = 0', [kept(0, 'int a'), kept(1, 'int b'), kept(2, 'int c'),
-            { text: 'int d', value: '0' }]],
-        ['long a, int b, int c', [kept(0, 'long a', true), kept(1, 'int b'), kept(2, 'int c')]],
-        ['int  a,int b, int c', [kept(0, 'int  a'), kept(1, 'int b'), kept(2, 'int c')]],
-    ]) {
-        assert.deepStrictEqual(parseParameters(value, abc, 'mix', sigKeywords), { change, error: '' }, value);
-    }
-    for (const [value, error] of [
-        ['int x, int b, int c', "'int x' is not a parameter of 'mix': a new one needs the value calls pass, as " +
+    // The change of the box's `value` against `old`: per parameter its old position and whether its type is new, or its
+    // text and value; else the error.
+    const matched = async (value, old, name = 'mix') => {
+        const { change, error } = matchParameters(await read(value), await read(old), name, sigKeywords);
+        return error || change.map(e => (e.old === undefined ? `${e.before}${e.name}${e.after} = ${e.value}`
+            : `${e.old}${e.changed ? ` ${e.before}|${e.name}|${e.after}` : ''}`));
+    };
+    const mapped = 'const map::Map<int, Grid<int, long>> *m, int (*each)(map::Map<int, int> *m), int a[of(n < 4)]';
+    for (const [value, old, change] of [
+        ['int c, int a, int b', 'int a, int b, int c', ['2', '0', '1']],
+        ['int a, int c', 'int a, int b, int c', ['0', '2']],
+        ['int a, int b, int c, int d = 0', 'int a, int b, int c', ['0', '1', '2', 'int d = 0']],
+        ['int a, int d = x == y', 'int a', ['0', 'int d = x == y']],
+        ['long a, int b', 'int a, int b', ['0 long |a|', '1']],
+        ['int  a,int b', 'int a, int b', ['0', '1']],
+        ['int (*cb)(long), int (*rows)[4], int b[2]', 'int (*cb)(int x), int rows, int b[n]',
+            ['0 int (*|cb|)(long)', '1 int (*|rows|)[4]', '2 int |b|[2]']],
+        // A comment's or literal's comma, a digit separator, and the list of `void`.
+        ["int a /* , b */, char c = ',', int d = 1'000", 'int a', ['0 int |a| /* , b */', "char c = ','",
+            "int d = 1'000"]],
+        ['void', 'int a', []],
+        // The comma between a type's arguments splits nothing; after a default's `=` and in `[…]`, `<` compares.
+        [`${mapped}, bool less = 1 < 2, int d = 3 > 2`, mapped, ['0', '1', '2', 'bool less = 1 < 2', 'int d = 3 > 2']],
+        ['int count, int base = 10, ...args', 'int count, ...args', ['0', 'int base = 10']],
+        ['int x, int b', 'int a, int b', "'int x' is not a parameter of 'mix': a new one needs the value calls pass, as " +
             "'int x = 0'; to rename one, use Rename Symbol (F2)."],
-        ['int a, int a, int b', "'a' appears twice."],
-        ['int a = 1, int b, int c', "'a' is a parameter already: only a new one takes '= value'."],
-        ['int a, int b, int c, int d =', "'int d' needs a value after '='."],
-        ['int, int b', "'int' has no name."],
-        ['int a[, int b', 'The brackets do not match.'],
-        ['int a), (int b', 'The brackets do not match.'],
-        ['int a, int b, int c, int a__b = 0', "A Cove name may not contain '__' (spec 3.6)."],
+        ['int a, int a', 'int a, int b', "'a' appears twice."],
+        ['int a = 1, int b', 'int a, int b', "'a' is a parameter already: only a new one takes '= value'."],
+        ['int a, int d =', 'int a', "'int d' needs a value after '='."],
+        ['int, int b', 'int a, int b', "'int' has no name."],
+        ['int a[, int b', 'int a, int b', "expected ']' to close the array size, found ')'"],
+        ['int a), (int b', 'int a, int b', 'The brackets do not match.'],
+        ['int a // b', 'int a, int b', 'The brackets do not match.'],
+        ['int a, int a__b = 0', 'int a', "A Cove name may not contain '__' (spec 3.6)."],
+        ...['...args, int count', 'int count', 'int count, ...more'].map(changed => [changed, 'int count, ...args',
+            changed.startsWith('...') ? "expected ')' to close the parameter list, found ','"
+                : 'Variable arguments cannot be added, removed or moved.']),
     ]) {
-        assert.strictEqual(parseParameters(value, abc, 'mix', sigKeywords).error, error, value);
-    }
-    assert.deepStrictEqual(parseParameters('int a, int b, int c, int d = x == y', abc, 'mix', sigKeywords).change[3],
-        { text: 'int d', value: 'x == y' });
-    // The comma between a type's arguments splits nothing; after a default's `=` and in `[…]`, `<` compares.
-    const mapped = ['const map::Map<int, Grid<int, 1 << 2>> *m', 'int (*each)(map::Map<int, int> *m)'];
-    assert.deepStrictEqual(parseParameters(`${mapped.join(', ')}, int a[of(n < 4)], bool less = 1 < 2, int d = 3 > 2`,
-        [...mapped, 'int a[of(n < 4)]'], 'mix', sigKeywords), { change: [kept(0, mapped[0]), kept(1, mapped[1]),
-        kept(2, 'int a[of(n < 4)]'), { text: 'bool less', value: '1 < 2' }, { text: 'int d', value: '3 > 2' }], error: '' });
-    const counted = ['int count', '...args'];
-    assert.deepStrictEqual(parseParameters('int count, int base = 10, ...args', counted, 'sum', sigKeywords),
-        { change: [kept(0, 'int count'), { text: 'int base', value: '10' }], error: '' });
-    for (const value of ['...args, int count', 'int count', 'int count, ...args, ...more']) {
-        assert.strictEqual(parseParameters(value, counted, 'sum', sigKeywords).error,
-            'Variable arguments cannot be added, removed or moved.', value);
+        assert.deepStrictEqual(await matched(value, old), change, value);
     }
 
     const sig = `${process.cwd()}/sig`;
@@ -4005,7 +3987,9 @@ early.then(async () => {
         '    return v;', '}', '', 'int retyped(int v) {', '    return v;', '}', '', 'int noted() {',
         '    return retyped(1 // one', '    );', '}', '', 'int defaulted(int a, int b = 2) {', '    return a + b;', '}', '',
         'int commented(int /* default=8 */ w) {', '    return w;', '}', '', 'int trailed(int w /* default=8 */) {',
-        '    return w;', '}', ''];
+        '    return w;', '}', '', 'int lined(int a, // one', '          int b) {', '    return a + b;', '}', '',
+        'impl Point {', '    bool same(const Self *other, int k) const {', '        return self.x == other->x + k;', '    }',
+        '}', '', 'bool uses_same(Point a, Point b) {', '    return a.same(&b, 2);', '}', ''];
     // `mix` has the C name it is spelled with, so the expansion of mix.h's MIX1 reaches it (spec 2.4); the word in the
     // `#ifdef mix` line, which cove does not read, is noted.
     fs.writeFileSync(`${sig}/source/mix.h`, '#define MIX1(x) mix(x, 0, 0)\n');
@@ -4099,6 +4083,10 @@ early.then(async () => {
         [['geo', 45, 5], 'int v', 'int v, int w = 0', ['geo 45 int exported(int v, int w) {',
             'geo 58     return none() + exported(1, 0) + third(1);'],
             ['source/geo.cove:45:5: exported to C with [[export]], so C callers keep the old parameters']],
+        // `Self` in an impl's list, at a kept parameter and at a new one.
+        [['geo', 98, 14], 'const Self *other, int k', 'int k, const Self *other, const Self *third = nullptr',
+            ['geo 92     bool same(int k, const Self *other, const Self *third) const {',
+                'geo 98     return a.same(2, &b, nullptr);'], []],
         // A `=` in a parameter's comment is no default (spec 7.15).
         [['geo', 78, 5], 'int /* default=8 */ w', 'long w', ['geo 78 int commented(long w) {'], []],
         // A comment after the name is no part of it.
@@ -4117,10 +4105,10 @@ early.then(async () => {
             [shown, [...lines].sort(), notes.length ? [notes.join('\n')] : [], []], `${at.join(' ')}: ${box}`);
     }
     assert.strictEqual(boxes.at(-1).title, "Change Signature of 'scaled'");
-    assert.strictEqual(boxes.at(-1).validateInput('const T *shape, int by, int off'),
+    assert.strictEqual(await boxes.at(-1).validateInput('const T *shape, int by, int off'),
         "'int off' is not a parameter of 'scaled': a new one needs the value calls pass, as 'int off = 0'; to rename " +
         'one, use Rename Symbol (F2).');
-    assert.ok(!boxes.at(-1).validateInput('int by, const T *shape'));
+    assert.ok(!await boxes.at(-1).validateInput('int by, const T *shape'));
     const reordered = await changed('geo', 22, 23, 'int c, int a, int b');
     assert.strictEqual(reordered.edit.replaced.length, 4);
     assert.strictEqual(dialogs.at(-1).message, "Change the parameters of 'mix'? Check these places:");
@@ -4146,6 +4134,7 @@ early.then(async () => {
         [['main', 4, 2], 'int a', 'Nothing cove indexed is here'],
         [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
         [['geo', 74, 5], 'int a', "'defaulted' has default arguments; change its signature by hand."],
+        [['geo', 86, 5], 'int b, int a', 'The list at source/geo.cove:86:5 holds a // comment; change it by hand.'],
         [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:[67]):/],
     ]) {
         const result = await changed(...at, box);
@@ -4169,9 +4158,10 @@ early.then(async () => {
     vscode.workspace.textDocuments = [];
     await sigCheck(checkTarget(`${sig}/source/main.cove`));
     // Text typed in geo.cove while the box is open: the edits, from the text before, are refused before cove checks
-    // them, which a cove that leaves a mark would show, and before the dialog.
+    // them, which a cove that leaves a mark when it checks would show, and before the dialog.
     const marking = `${process.cwd()}/marking-cove`;
-    fs.writeFileSync(marking, `#!/bin/sh\ntouch "${process.cwd()}/cove-ran"\nexec "$COVE" "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(marking, `#!/bin/sh\n[ "$2" = --extract ] || touch "${process.cwd()}/cove-ran"\n` +
+        'exec "$COVE" "$@"\n', { mode: 0o755 });
     const typed = await changed('geo', 22, 23, () => {
         vscode.workspace.textDocuments = [{ languageId: 'cove', isDirty: true,
             uri: { scheme: 'file', fsPath: `${sig}/source/geo.cove` }, getText: () => `// typed\n${sigGeo.join('\n')}` }];
@@ -4182,8 +4172,16 @@ early.then(async () => {
     vscode.workspace.textDocuments = [];
     assert.deepStrictEqual([typed.edit, typed.errors, typed.dialogs, fs.existsSync('cove-ran')], [undefined,
         ['The text changed while cove read it: try again.'], [], false]);
-    // A cove that cannot check the changed text: the same edits, each to confirm.
+    // A cove older than the extension, which cannot read the list: refused, with no box.
     covePath = `${process.cwd()}/old-cove`;
+    const older = await changed('main', 14, 13, 'int v, int k = 1');
+    covePath = process.env.COVE;
+    assert.deepStrictEqual([older.edit, older.shown, older.errors], [undefined, undefined,
+        ['cove is older than this extension']]);
+    // A cove that reads the lists and cannot check the changed text: the same edits, each to confirm.
+    const reading = `${process.cwd()}/reading-cove`;
+    fs.writeFileSync(reading, '#!/bin/sh\n[ "$2" = --extract ] || exit 2\nexec "$COVE" "$@"\n', { mode: 0o755 });
+    covePath = reading;
     const unchecked = await changed('main', 14, 13, 'int v, int k = 1');
     covePath = process.env.COVE;
     assert.deepStrictEqual(unchecked.lines, ['geo 18 int twice(int v, int k) {',

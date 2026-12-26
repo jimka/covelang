@@ -26,7 +26,7 @@ From plan default-arguments, not the user's and open to change:
 - A string literal is a default only for `Str` or a pointer to const.
 - No `{}` default.
 - `parse_int` and `parse_uint` default their base to 10.
-- VS Code's Change Signature refuses a function with defaults (`hasDefault` in `signature.js`).
+- VS Code's Change Signature refuses a function with defaults (`changeSignature` in `signature.js`).
 
 ## Known gaps
 
