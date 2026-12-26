@@ -113,3 +113,55 @@ The comparison with the start point's compiler over `tests/run`, `tests/diagnost
 
 [^loc]: Eight bytes, an index into a table of files with the offset, would save about 5 MB more. It needs a table of
     all files of the process, which every place would read, and a program has files that come and go.
+
+## Implementation Notes
+
+Pending review:
+
+- `NamePath::type_args` and `type_arg_types` did not go to `NameDetails`. An empty list became one pointer instead
+  (`RareList`), and the same type serves the lists of types, statements, declarations, groups and initializers. A read is
+  written as before, and a change says `edit()`.
+- `Expr::op` stays a `std::string`. Every operator fits its inline buffer, and as a view it would save bytes that no
+  block of the arena gains: an expression takes 256 bytes either way, two to a block of 512.
+- `StmtDetails` holds `label`, `macro_answer`, `declared`, `results_function` and `function`; `DeclDetails` holds
+  `cpu_sets`, `static_local`, `static_name`, `unseen_paste` and `unseen_paste_via`.
+- `Resolver::resolve_function_body` loops over `params.edit()`, not `params`: the static analyzer takes the empty list
+  for one with items and reports a null reference there.
+
+Measured on std's tests with warm caches, release builds, medians of seven runs:
+
+| | `bfb89076` | this branch |
+|---|---|---|
+| peak memory of `cove check --tests` | 156.6 MB | 119.1 MB |
+| the same with `--index` | 189.3 MB | 154.1 MB |
+| heap in use when `cove check --tests` ends | 138.5 MB | 105.0 MB |
+| instructions of `cove check --tests` | 2,148.6 M | 2,065.1 M |
+| the same with `--index` | 3,757.8 M | 3,752.5 M |
+
+| Step | peak memory after it | instructions after it |
+|---|---|---|
+| places and tokens | 148.2 MB | 2,085.5 M |
+| unused room and members | 138.0 MB | 2,081.2 M |
+| nodes | 119.1 MB | 2,065.1 M |
+
+Again after the rebase onto `feature/found-fixes` `2b05f647`, whose own check takes more:
+
+| | `2b05f647` | this branch |
+|---|---|---|
+| peak memory of `cove check --tests` | 157.7 MB | 121.8 MB |
+| the same with `--index` | 189.9 MB | 153.9 MB |
+| instructions of `cove check --tests` | 2,182.6 M | 2,100.3 M |
+| the same with `--index` | 3,791.9 M | 3,787.8 M |
+
+Bytes of a node before and after: `Expr` 328 and 256, `Type` 304 and 192, `Stmt` 344 and 128, `Decl` 488 and 168,
+`DeclGroup` 192 and 160, `Param` 168 and 128, `Initializer` 80 and 56, `NamePath` 112 and 80, `Token` 48 and 32. The
+arena's blocks hold 512 bytes, so a size counts where one more node fits: at 256, 170 and 128 bytes.
+
+Left out, as each saves little for its lines (estimates):
+
+- `Expr::name` behind a pointer, with `cond`, `type` and `init`: 4.6 MB for 250 to 300 changed lines.
+- One field for `Expr::op` and `Expr::text`: 1.7 MB for 126 lines.
+- A place in eight bytes: 5 MB, with a table of files for the whole process.
+- Tokens of 24 bytes: 2.3 MB, with a special case for the `;` that a line's end makes.
+- `Module::token_marks` only for `cove fmt`: 1.2 MB.
+- The file names in `CName` and `CPlace` kept once: 2 to 3 MB, in files other branches change now.
