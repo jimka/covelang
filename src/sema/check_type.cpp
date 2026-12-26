@@ -104,7 +104,7 @@ const SemType *Checker::lower_base(Type *base) {
     }
 
     if (base->kind == TypeKind::Macro) {
-        return _types.with_quals(base->rare->macro_answer->type, base->quals);
+        return _types.with_quals(macro_type(base), base->quals);
     }
 
     if (base->kind == TypeKind::Results) {

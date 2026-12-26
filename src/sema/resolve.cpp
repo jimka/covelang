@@ -343,6 +343,7 @@ private:
             std::string arguments = type->rare->macro_text.substr(type->rare->macro_text.find('('));
             note_written_text(arguments);
             note_pasted_names(type->name, split_arguments(arguments.substr(1, arguments.size() - 2)));
+            note_expansion_locals(type->name, arguments);
             break;
         }
         case TypeKind::AtomicSpecifier:
@@ -1841,17 +1842,20 @@ private:
      * expansion names here: each identifier of its replacement list, and of those of the macros in effect here that it
      * reaches, that names one (NameDetails::expansion_locals), and whether one of them holds a `#`
      * (NamePath::stringizes). A local spelled like a macro is an error, so a name is one or the other.
-     * One that pastes an argument may name any of note_hiding_locals.
+     * One that pastes an argument may name any of note_hiding_locals. For a call that names a type, the names of its
+     * `arguments` count too, and Cove's exported objects and types.
      */
-    void note_expansion_locals(NamePath &path) {
+    void note_expansion_locals(NamePath &path, std::string_view arguments = {}) {
         const CName *macro = path.c_decl;
-        std::vector<const CName *> pending;
+        std::vector<std::string_view> names = c_identifiers(arguments);
+        CName written{.uses = {names.begin(), names.end()}};
+        std::vector<const CName *> pending{&written};
         std::set<std::string> seen{path.segments.back().name};
 
         bool called = _callee != nullptr && &_callee->name == &path;
         bool pastes = false;
 
-        if (macro != nullptr && macro->kind == CKind::Macro && (!macro->function_like || called)) {
+        if (macro != nullptr && macro->kind == CKind::Macro && (!macro->function_like || called || !arguments.empty())) {
             pending.push_back(macro);
         }
 
@@ -1883,6 +1887,10 @@ private:
 
                 const CName *reached = local == nullptr && tag == nullptr ? c_meaning(_module, name).macro.name : nullptr;
 
+                if (!arguments.empty() && local == nullptr && tag == nullptr) {
+                    note_exported_name(path, name);
+                }
+
                 if (reached != nullptr) {
                     pending.push_back(reached);
                 }
@@ -1891,6 +1899,25 @@ private:
 
         if (pastes) {
             note_hiding_locals(path, true);
+        }
+    }
+
+    /** Record on `path`, a macro call that names a type, the Cove objects and types whose C name is `name`. */
+    void note_exported_name(NamePath &path, const std::string &name) {
+        for (const Module *reached : reached_modules(_module)) {
+            for (const auto &[spelling, sym] : reached->scope.symbols) {
+                if (sym->c_name == name && !c_meaning(_module, name).in_file &&
+                    (sym->kind == SymbolKind::Variable || sym->kind == SymbolKind::Typedef)) {
+                    path.rare.edit().expansion_locals.emplace_back(name, LocalRef{.decl = sym->decl});
+                }
+            }
+        }
+
+        for (TagKind kind : {TagKind::Struct, TagKind::Union, TagKind::Enum}) {
+            if (const Symbol *owner = printed_c_tag(_module, _types, kind, name).owner) {
+                TagDecl *tag = owner->tag_def != nullptr ? owner->tag_def : owner->decl->group->defined_tag();
+                path.rare.edit().expansion_locals.emplace_back(name, LocalRef{.tag = tag});
+            }
         }
     }
 

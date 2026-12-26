@@ -177,7 +177,10 @@ const SemType *late_type(const Module &module, const Type &type, TypeTable &type
     case TypeKind::AtomicSpecifier:
         return base != nullptr ? types.with_quals(base, QUAL_ATOMIC) : nullptr;
     case TypeKind::Macro:
-        return type.rare->macro_answer->type;
+        read.problem = {type.loc, "names the macro type '" + type.rare->macro_text +
+                                      "', which Cove knows only after it has resolved names"};
+
+        return parsed_macro_type(type);
     case TypeKind::Typeof:
         base = type.rare->typeof_type != nullptr ? head_type(module, *type.rare->typeof_type, types, read) : nullptr;
 
@@ -515,6 +518,12 @@ NameMeaning meaning_in(const Module &module, const Module &target, const std::st
     }
 
     return found;
+}
+
+const SemType *parsed_macro_type(const Type &type) {
+    const SemType *told = type.rare->macro_answer->type;
+
+    return type.name.rare->expansion_locals.empty() && !is_unknown(told) ? told : nullptr;
 }
 
 Symbol *exported_c_symbol(const Module &module, const Module &target, const std::string &name) {

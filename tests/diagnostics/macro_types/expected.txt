@@ -1,0 +1,7 @@
+main.cove:10:14: warning: Cove cannot tell the type of this operand, so '.d' is printed as written: the expansion of 'SIZED' names 'T', whose type depends on 'T' (spec 2.4)
+main.cove:20:19: warning: Cove cannot tell the type of this operand, so '.bytes' is printed as written: the expansion of 'BUFFER' names 'COUNT', a block-scope enumerator Cove does not declare to libclang (spec 2.4)
+main.cove:21:23: error: '.x' needs a struct or union, but the operand has type 'char[4]' (spec 4.1)
+main.cove:22:19: warning: Cove cannot tell the type of this operand, so '.first' is printed as written: libclang reports "field has incomplete type 'struct Undefined'" for the type 'PAIR(struct Undefined, int)' (spec 2.4)
+main.cove:23:22: error: 'struct Node' has no member named 'w'
+main.cove:28:17: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: the macro call defines 'struct own' itself, of Cove's names (spec 2.4)
+main.cove:31:9: error: 'struct <anonymous>' cannot be a type argument: it is a struct declared without a tag or at block scope (spec 8.3)

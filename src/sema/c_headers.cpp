@@ -4556,6 +4556,9 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         clang_disposeDiagnostic(diagnostic);
     }
 
+    bool rejected = answer.type != nullptr && error_lines.contains(1);  // the typedef's line in CReader::macro_call
+    answer.type = rejected ? _types.untold("libclang rejects a part of the macro type") : answer.type;
+
     for (CXCursor top : children_of(clang_getTranslationUnitCursor(unit), CXCursor_FunctionDecl)) {
         std::string probe = take(clang_getCursorSpelling(top));
 

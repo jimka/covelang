@@ -1,0 +1,185 @@
+// A macro call that names a type (spec 2.4) gives the same type in a function as in a struct's field: a pointer to an
+// exported struct, a struct a header declares and Cove defines, an array, and two structs without a tag side by side.
+import c "stdio.h";
+import c "shapes.h";
+import std::slice;
+
+trait Named { int nm(); }
+impl Named for int { int nm() { return 1; } }
+impl Named for long { int nm() { return 2; } }
+impl Named for char { int nm() { return 3; } }
+
+struct [[export("Node")]] Node { int v; }
+impl Node { int get() { return self.v + 10; } }
+
+struct [[export("Forward")]] Forward { long v; }
+
+struct Fields {
+    VECTOR(struct Node) nodes;
+    POINTER(struct Node) node;
+    VECTOR(struct Forward) forwards;
+    PAIR(struct Node, long) pair;
+    PAIR(int, long) numbers;
+    BUFFER(8) buffer;
+    NAMED(inner, long) named;
+    struct inner *link;
+}
+
+void in_function(Node *n, Forward *f) {
+    VECTOR(struct Node) nodes = { 1, n };
+    POINTER(struct Node) node = n;
+    VECTOR(struct Forward) forwards = { 1, f };
+    PAIR(int, long) numbers = { 1, 2 };
+    BUFFER(8) buffer = {};
+    auto copy = nodes.items[0];
+
+    printf("%d %d %d %d", nodes.items[0].get(), node.get(), copy.get(), forwards.items[0].v.nm());
+    printf(" %d%d %d\n", numbers.first.nm(), numbers.second.nm(), buffer.bytes[0].nm());
+}
+
+void in_fields(Node *n, Forward *f) {
+    Fields s = {};
+    s.nodes.items = n;
+    s.node = n;
+    s.forwards.items = f;
+    s.link = &s.named;
+
+    printf("%d %d %d", s.nodes.items[0].get(), s.node.get(), s.forwards.items[0].v.nm());
+    printf(" %d%d %d", s.numbers.first.nm(), s.numbers.second.nm(), s.buffer.bytes[0].nm());
+    printf(" %d %d\n", s.pair.second.nm(), s.link.x.nm());
+}
+
+struct Held {
+    long v;
+    VECTOR(int) numbers;
+    BUFFER(8) buffer;
+}
+
+struct Outer { Held held; }
+
+typedef VECTOR(int) Numbers;
+
+struct Named2 { long v; Numbers numbers; }
+
+// A macro that takes a struct with members of such types is typed by what it reads.
+void as_arguments(void) {
+    int items[2] = { 7, 8 };
+    Held held = { .v = 4 };
+    held.numbers.items = items;
+    Outer outer = { held };
+    Named2 named = { .v = 5 };
+    auto copy = SAME(held);
+    struct Local { long v; PAIR(int, long) pair; NAMED(local_inner, long) inner; }
+    Local local = { .v = 6 };
+
+    printf("%d %d %d %ld", VALUE(&held).nm(), VALUE(&outer.held).nm(), VALUE(&named).nm(), copy.v);
+    printf(" %d %d", ITEM(held.numbers, 1).nm(), VALUE(&local).nm());
+    printf(" %d %d\n", SAME(local).pair.first.nm(), SAME(local).inner.x.nm());
+}
+
+[[export("COUNT")]] constexpr int COUNT = 4;
+
+struct Arrays {
+    ARRAY(struct Node, 4) known;
+    ARRAY(struct Node, COUNT) unknown;
+}
+
+int first(Node *nodes) {
+    return nodes[0].get();
+}
+
+// An array of an exported struct, with a length C reads and one that only Cove knows; a typedef named like a C tag.
+void arrays(void) {
+    Arrays arrays = {};
+    ARRAY(struct Node, 4) known = {};
+    ARRAY(struct Node, COUNT) unknown = {};
+    typedef struct plain plain;
+    plain p = { 2 };
+    POINTER(struct plain) q = &p;
+
+    printf("%d %d", arrays.known.items[1].get(), first(arrays.unknown.items));
+    printf(" %d %d %d\n", known.items[1].get(), first(unknown.items), q.x.nm());
+}
+
+struct S1 { BUFFER(8) b; }
+struct S2 { BUFFER(16) b; }
+struct [[export("Wide")]] Wide { long a; long b; }
+struct S3 { EMB(struct Wide) w; }
+typedef BUFFER(COUNT) Counted;
+
+// Two calls of one macro are two types, and a length or a type that only Cove knows is the one Cove has.
+void lengths(void) {
+    constexpr int LOCAL = 12;
+    typedef long num;
+    struct Own { long a; long b; long c; }
+    S1 first = {};
+    S2 second = {};
+    S3 third = {};
+    Counted counted = {};
+    BUFFER(LOCAL) local = {};
+    PAIR(num, int) pair = { 1, 2 };
+    EMB(struct Own) own = {};
+
+    printf("%zu %zu %zu", first.b.bytes[:].len, second.b.bytes[:].len, third.w.d[:].len);
+    printf(" %zu %zu %zu", counted.bytes[:].len, local.bytes[:].len, own.d[:].len);
+    printf(" %d %d\n", pair.first.nm(), pair.second.nm());
+}
+
+// A block's names hide a header's, also one that only the macro forms.
+void hiding(void) {
+    typedef char foo_x;
+    struct plain { long x; long y; }
+    FORMED(foo) formed = {};
+    PAIR(struct plain, foo_x) pair = {};
+
+    printf("%d %d %d %zu\n", formed.v.nm(), pair.first.x.nm(), pair.second.nm(), formed.sized[:].len);
+}
+
+// A length made from the size of a type that Cove alone defines is C's, with its alignment and bit-fields.
+void sizes(void) {
+    struct Aligned { alignas(16) int a; }
+    struct Bits { int a : 3; int b : 3; }
+    SIZED(struct Aligned) aligned = {};
+    SIZED(struct Bits) bits = {};
+
+    RAW(struct Aligned) raw = {};
+
+    printf("%zu %zu %zu", aligned.d[0][:].len, bits.d[0][:].len, sizeof(bits.d));
+    printf(" %zu\n", raw[:].len);
+}
+
+[[export("wide")]] typedef long wide_int;
+
+struct Pointers<T> {
+    POINTER(int) number;
+    T value;
+    PAIR(wide, POINTER(wide)) wide;
+}
+
+trait Made { static int make(); }
+impl<T> Made for Pointers<T> { static int make() { return (int)sizeof(T); } }
+
+// A pointer type, which is no statement of C's, over names of C and an exported typedef, and one before `::`.
+void pointers(void) {
+    int one = 1;
+    Pointers<int> p = {};
+    p.number = &one;
+
+    printf("%d %d", p.number.nm(), *p.number);
+    printf(" %d %d %d\n", p.wide.first.nm(), p.wide.second.nm(), Pointers<POINTER(int)>::make());
+}
+
+int main(void) {
+    Node n = { 5 };
+    Forward f = { 3 };
+    in_function(&n, &f);
+    in_fields(&n, &f);
+    as_arguments();
+    arrays();
+    lengths();
+    hiding();
+    sizes();
+    pointers();
+
+    return 0;
+}

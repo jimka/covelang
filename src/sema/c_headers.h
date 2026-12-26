@@ -429,7 +429,7 @@ std::string c_target(const std::vector<std::string> &cflags, std::string &proble
  * empty when the C has no such probe or libclang finds it invalid.
  */
 struct MacroAnswer {
-    /** `typedef <call> __cove_type__;`: the type a macro call names. */
+    /** `typedef <call> __cove_type__;`: the type a macro call names; one Cove cannot tell where C rejects part of it. */
     const SemType *type = nullptr;
 
     /** A variable or function a call declares, typed. */

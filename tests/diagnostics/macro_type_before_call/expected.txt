@@ -1,0 +1,2 @@
+main.cove:13:12: error: 'Box::make' cannot be resolved: the type before '::' names the macro type 'SAME(width)', which Cove knows only after it has resolved names (spec 3.4)
+main.cove:13:65: error: 'Box::make' cannot be resolved: the type before '::' names the macro type 'SIZED(struct Node)', which Cove knows only after it has resolved names (spec 3.4)

@@ -1,0 +1,14 @@
+// A macro type over Cove's names, or a block's name that hides a header's, is known only once names are resolved, which
+// `::` needs it for.
+import c "shapes.h";
+
+struct [[export("Node")]] Node { long v; }
+struct Box<T> { T v; }
+trait Made { static int make(); }
+impl<T> Made for Box<T> { static int make() { return 1; } }
+
+int main(void) {
+    typedef char width;
+
+    return Box<SAME(width)>::make() + Box<SIZED(int)>::make() + Box<SIZED(struct Node)>::make();
+}
