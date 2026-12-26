@@ -1,0 +1,6 @@
+import c "two.h";
+export c "two.h";
+
+int in_y() {
+    return TWO * 3 + SUFFIX(count);
+}

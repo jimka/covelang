@@ -170,14 +170,55 @@ const CName *read_under(const Module &module, const std::string &key, bool as_ty
     return names_itself(c.used(as_type, called)) ? (as_type ? c.type : c.value).name : c.used(as_type, called);
 }
 
-/** Whether two records surely read the same: none, one constant or type, by whatever tokens, or one declaration. */
-bool same_reading(const CName *a, const CName *b) {
-    bool told = a != nullptr && b != nullptr && ((a->constant && b->constant) || (a->is_type() && b->is_type()) ||
-                                                 (a->kind == b->kind && a->kind != CKind::Macro));
+/**
+ * Whether the C `tokens` are one operand wherever they stand: a token, a cast or signs before one, or parentheses;
+ * `1 + 1` is not, as in `TWO * 3`.
+ */
+bool one_operand(std::span<const std::string_view> tokens) {
+    auto starts = [&](size_t at, std::string_view signs) { return signs.find(tokens[at]) != signs.npos; };
+    auto nesting = [](std::string_view token) { return token == "(" ? 1 : token == ")" ? -1 : 0; };
 
-    return told ? a->constant == b->constant && (describe_type(a->type) == describe_type(b->type) ||
-                                                 compatible(a->type, b->type) != Compatibility::No)
-                : a == b;
+    while (tokens.size() > 1 && (starts(0, "+-~!") || tokens[0] == "sizeof")) {
+        tokens = tokens.subspan(1);
+    }
+
+    size_t close = 0;
+
+    for (int depth = 0; close < tokens.size() && (depth += nesting(tokens[close])) != 0; close++) {
+    }
+
+    // After a `)` a sign may be an operator.
+    return close + 1 >= tokens.size() || (close > 0 && !starts(close + 1, "+-*&") && one_operand(tokens.subspan(close + 1)));
+}
+
+/** Whether the replacement in `definition`, `TWO 1 + 1` of an object-like macro, is one operand. */
+bool replaced_by_operand(std::string_view definition) {
+    return one_operand(c_tokens(definition.substr(std::min(definition.find(' '), definition.size()))));
+}
+
+/** Whether two records have one constant, or none, and one type. */
+bool same_value(const CName &a, const CName &b) {
+    return a.constant == b.constant &&
+           (describe_type(a.type) == describe_type(b.type) || compatible(a.type, b.type) != Compatibility::No);
+}
+
+/**
+ * Whether two records surely read the same: none, one constant that no operator beside it takes apart, by whatever
+ * tokens, one type, or one declaration.
+ */
+bool same_reading(const CName *a, const CName *b) {
+    if (a == b || a == nullptr || b == nullptr) {
+        return a == b;
+    }
+
+    // One whose text names something may expand to another in the other C file, which `difference` asks.
+    auto plain = [](const CName &c) {
+        return c.kind != CKind::Macro || (c.uses.empty() && replaced_by_operand(c.definition));
+    };
+    bool told = a->constant ? plain(*a) && plain(*b)
+                            : (a->is_type() && b->is_type()) || (a->kind == b->kind && a->kind != CKind::Macro);
+
+    return told && same_value(*a, *b);
 }
 
 /** The macro `name` with its expansion in `module`'s C file, as clang makes it, as its definition: `F(_0) (_0 + 8)`. */
@@ -223,7 +264,7 @@ const std::optional<PassedOther> &difference(const Module &module, const CName *
         return macros && c.macro.name != nullptr ? c.macro.name : (c.value.name != nullptr ? c.value : c.type).name;
     };
     const std::set<std::string> names = names_through(module, key);
-    bool constants = read->constant && there->constant && !names.contains("__LINE__");  // two that differ
+    bool constants = read->constant && there->constant && !names.contains("__LINE__");
     // Whether the name's declarations differ, or with `macros`, what C expands, a macro that one C file lacks too.
     auto differs = [&](const std::string &name, bool macros) {
         const CName *a = record(module, name, macros);
@@ -239,7 +280,8 @@ const std::optional<PassedOther> &difference(const Module &module, const CName *
                (macro != nullptr && name != key && pastes_arguments(*macro));  // of an argument names_through lacks
     });
 
-    if (!constants && !may_differ) {
+    // One constant by the same tokens, whose names are the same in both C files, needs no expansion.
+    if (!may_differ && (!constants || same_value(*read, *there))) {
         return answer = std::nullopt;
     }
 
@@ -260,7 +302,12 @@ const std::optional<PassedOther> &difference(const Module &module, const CName *
         }
     }
 
-    return same && !constants ? answer = std::nullopt : answer;
+    // One constant by other tokens, `2` and `(1 + 1)`, reads the same.
+    bool equal = constants ? same_value(*read, *there) && (same || (replaced_by_operand(answer->read.definition) &&
+                                                                    replaced_by_operand(answer->name->definition)))
+                           : same;
+
+    return equal ? answer = std::nullopt : answer;
 }
 
 /** Whether `module` sees the record of `kind` its C reads: it has it, or an import passes that very record on. */

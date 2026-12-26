@@ -53,7 +53,7 @@ The holders are ranked: lines that give the module the name, its own first (`own
 
 ## Whether two modules read a name alike
 
-`difference` compares two modules' records for `sees` and `passed_other`, its answer kept in `Module::c_differing` by the other module and the two records. `same_reading` settles constants, types and declarations.
+`difference` compares two modules' records for `sees` and `passed_other`, its answer kept in `Module::c_differing` by the other module and the two records. `same_reading` settles constants, types and declarations; constants of one value whose text may not be one operand, or names something, compare by their expansions (`replaced_by_operand`). A name that `##` forms from a call's arguments has no record there: `Resolver::note_pasted_names` asks `passed_other` of each at the call.
 
 Two macros read the same when no name reached (`names_through`) has another definition or declaration in the other C file, or is a macro in one of them only, which asks nothing; else `expanded` asks libclang, through the reader that `Context::program` leads to, for the expansion in each C file, a function-like macro's of a call with the arguments `_0`, `_1`, and different tokens (`c_tokens`) differ. `__LINE__`, whose value is only the place of the probe, stays as written. An expansion in the other C file that still names a macro only this one has does not compile there, so nothing differs.
 

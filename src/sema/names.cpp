@@ -200,7 +200,8 @@ size_t unreadable_own_line(const Module &module) {
     return module.c_file_lines.size();
 }
 
-/** Warn that `path` reads another record in this module's C than `other`'s module passes on (spec 2.4). */
+} // namespace
+
 void report_passed_other(const NamePath &path, const PassedOther &other) {
     const std::string &name = path.segments.back().name;
     bool alike = other.name && other.read.definition == other.name->definition;  // where only the values tell
@@ -219,6 +220,8 @@ void report_passed_other(const NamePath &path, const PassedOther &other) {
     warning(path.segments[0].loc, written + " reads " + shown(other.read) + ", " + instead + ": this module's C " +
                                       "holds only one " + (other.name ? "of them" : "'" + name + "'") + " (spec 2.4)");
 }
+
+namespace {
 
 /**
  * Warn that `finding`, a Replaced one, reads what a header `module` does not see gives the name (spec 2.4), in place of

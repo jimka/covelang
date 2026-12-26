@@ -1909,12 +1909,21 @@ private:
         }
     }
 
-    /** Note the names the `##` of the macro `callee` names form in a call with `pieces` (pasted_names, spec 8.5). */
+    /** Note the names the `##` of `callee` form in a call with `pieces` (spec 8.5); warn of one its module reads otherwise. */
     void note_pasted_names(const NamePath &callee, const std::vector<std::string> &pieces) {
         for (const std::string &name : callee.to.c_name() != nullptr && callee.to.c_name()->kind == CKind::Macro
                                            ? pasted_names(*callee.to.c_name(), pieces)
                                            : std::vector<std::string>{}) {
             _module.written_names.insert(name);
+            NamePath formed = callee;
+            formed.segments.back().name = name;
+
+            auto as_type = passed_other(_module, formed, true, false);
+
+            // A name that the macro's module does not have is this module's own, as in `y::INIT(count)`.
+            if (auto other = as_type ? as_type : passed_other(_module, formed, false, false); other && other->name) {
+                report_passed_other(callee, *other);
+            }
         }
     }
 

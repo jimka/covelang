@@ -36,6 +36,9 @@ void report_names(const Program &program);
  */
 void settle_expansion(const Program &program, const Module &module, Expr &leaf, uint8_t uses);
 
+/** Warn that `path`, or a name its macro reads, is another record in this module's C than `other`'s passes on (2.4). */
+void report_passed_other(const NamePath &path, const PassedOther &other);
+
 /**
  * The module that exposes the C name or tag `key` to its importers (spec 2.2): the first of the modules of `module`'s
  * C file's header lines whose exports hold it, else the first in build order whose do, so a module that imports
