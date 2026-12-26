@@ -1,0 +1,7 @@
+// The module whose name `m` a block's typedef does not hide, and whose header gives the C names of main.cove.
+import c "names.h";
+export c "names.h";
+
+int sum(int a, int b) {
+    return a + b;
+}

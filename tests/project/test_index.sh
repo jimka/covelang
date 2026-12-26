@@ -2160,6 +2160,18 @@ impl ops::Ord for Q {
 int q_size(Box<Q> q) {
     return q.least();
 }
+
+impl Box<P> {
+    static int only(void) {
+        return 5;
+    }
+}
+
+int block_type(void) {
+    typedef Box<P> B;
+
+    return B::only() + Box<P>::only();
+}
 COVE
 out=$(cd bounded && index)
 for line in 'alias|source/main.cove|17|19|source/main.cove|41|18|IntBox|1' \
@@ -2179,6 +2191,14 @@ for line in 'alias|source/main.cove|17|19|source/main.cove|41|18|IntBox|1' \
     grep -qxF "$line" <<<"$out"
 done
 grep -qxF 'static|source/main.cove|56|53|ordered|source/main.cove|22|16|int (void)|0' <<<"$out"
+
+# Before `::`, a block's typedef is a use of it, with the static functions of its type, and a type argument is a use of
+# what it names, also where only an impl on that instance has the function.
+for line in 'use|source/main.cove|82|12|1|type|source/main.cove|80|20|||' \
+    'static|source/main.cove|82|12|only|source/main.cove|74|16|int (void)|1' \
+    'use|source/main.cove|82|28|1|struct|source/main.cove|37|8|||'; do
+    grep -qxF "$line" <<<"$out"
+done
 # An instance over a type parameter is no one type, so its spelling, `struct Box<T>`, has no alias lines.
 [[ $out != *'|source/main.cove|3|8|struct Box<T>|'* ]]
 for place in '56 24' '49 13'; do

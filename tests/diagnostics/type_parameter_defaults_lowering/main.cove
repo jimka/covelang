@@ -1,5 +1,5 @@
 import alias;
-
+import c "names.h";
 struct Pair<A, B = int> { A first; B second; }
 struct Loop<T, U = Loop<int> *> { T v; U next; }
 struct Odd<T, U = typeof(1)> { T v; U w; }
@@ -34,7 +34,7 @@ struct NoTag<T, U = struct fn *> { T v; }
 struct FnTag<T, U = struct g *> { T v; }
 typedef float Lanes5 [[gnu::vector_size(20)]];
 struct Wide<T, U = Lanes5> { T v; }
-
+struct FromMacro<T, U = MYINT> { T v; U w; }
 impl<A, B> Pair<A, B> {
     int h<U, V = A *>() const { return 0; }
     int s<U, V = Self *>() const { return 0; }

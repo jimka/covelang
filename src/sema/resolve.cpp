@@ -69,8 +69,13 @@ public:
         : _module(module), _program(program), _scope(module.scope), _impls(program.impls), _types(program.types),
           _warn_c_names(warn_c_names) {}
 
-    void run() {
+    /** Resolve the file-scope typedefs, or all else, whose names before `::` read them bound (qualifier_type). */
+    void run(bool typedefs) {
         for (DeclGroup *group : _module.ast.items) {
+            if (((group->storage & STORAGE_TYPEDEF) != 0) != typedefs) {
+                continue;
+            }
+
             if (group->kind == GroupKind::Impl) {
                 resolve_impl(*group->impl);
 
@@ -230,7 +235,7 @@ private:
         // typedef of the instance, which writes none, the instance's symbol, as for `impl int` (spec 8.6).
         bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag &&
                         !impl.target.type_args.empty();
-        _self_sym = instance ? struct_behind(*impl.head) : impl.target.sym;
+        _self_sym = instance ? impl.head : impl.target.sym;
         _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
         _self_impl = &impl;
 
@@ -384,6 +389,8 @@ private:
             if (const LocalRef *local = find_local(path.segments[0].name)) {
                 if (!is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is not a type");
+                } else if (_type_arguments && local->decl != nullptr) {
+                    local->decl->used_by_type = true;
                 }
 
                 path.local = *local;
@@ -552,6 +559,17 @@ private:
         }
     }
 
+    /** Resolve `args`, the type arguments written in one list. */
+    void resolve_arguments(const std::vector<Type *> &args) {
+        bool outer = std::exchange(_type_arguments, true);
+
+        for (Type *arg : args) {
+            resolve_type(arg);
+        }
+
+        _type_arguments = outer;
+    }
+
     /**
      * Check the type arguments written after a name against the type parameters of what it names (spec 8.3), and for
      * an impl function those written after its struct against its impl's (spec 8.6).
@@ -562,17 +580,10 @@ private:
         // `Self`'s arguments are the impl head's own nodes, which resolve_impl resolved in the impl's scope; those
         // written after `Self::f` are the function's own (spec 8.6).
         bool is_self = path.segments[0].name == "Self";
-        bool outer = std::exchange(_type_arguments, true);
 
-        for (size_t i = 0; i < path.type_args.size() && !(is_self && !path.is_qualified()); i++) {
-            resolve_type(path.type_args[i]);
+        if (!is_self || path.is_qualified()) {
+            resolve_arguments(path.type_args);
         }
-
-        for (size_t i = 0; i < path.head_type_args.size() && !is_self; i++) {
-            resolve_type(path.head_type_args[i]);
-        }
-
-        _type_arguments = outer;
 
         // An ambiguous `*` name no local hides has been reported by lookup_module_level (spec 2.5).
         if (path.sym == nullptr && !path.is_qualified() && path.local == LocalRef{} &&
@@ -698,10 +709,9 @@ private:
     void note_hidden_by_module(const NamePath &path) const {
         const std::string &name = path.segments[1].name;
         Symbol *head = find_unqualified(_scope, path.segments[0].name);
-        Symbol *type = head != nullptr ? struct_behind(*head) : nullptr;
-        const TypeFunctions &functions = functions_of(_impls, type != nullptr ? owner_type(_types, *type) : nullptr);
-        bool type_has = type != nullptr &&
-                        lookup_impl_function(functions, name, _module, ImplFunctionKind::Static).any() != nullptr;
+        std::optional<HeadProblem> problem;
+        const TypeFunctions &functions = functions_of(_impls, qualifier_type(path, {.sym = head}, problem));
+        bool type_has = lookup_impl_function(functions, name, _module, ImplFunctionKind::Static).any() != nullptr;
         const Decl *method =
             head != nullptr && head->kind == SymbolKind::Trait ? find_trait_function(*head->trait_def, name) : nullptr;
 
@@ -1050,6 +1060,11 @@ private:
 
     /** @param expanded - `(` follows the name, so a function-like macro expands (spec 2.4). */
     void resolve_value_name(NamePath &path, bool expanded) {
+        // Before the function is looked up, which reads them; `Self`'s are the impl head's own (resolve_type_args).
+        if (path.segments[0].name != "Self") {
+            resolve_arguments(path.head_type_args);
+        }
+
         // A name not yet typed after `::`, which the parser reported (parse_name_path): left unbound, with no finding,
         // but with what its head names, for the editor.
         if (path.segments.back().name.empty()) {
@@ -1119,25 +1134,14 @@ private:
         }
 
         std::span<const Ident> rest = segments.subspan(head_length);
-        const CName *c_typedef = is_self ? nullptr : c_typedef_name(_module, segments.first(head_length));
+        const Qualifier named = is_self ? Qualifier{} : read_head(path, head_length);
+        Symbol *head = is_self ? _self_sym : named.sym;
         path.qualifiers.assign(segments.size() - 1, {});
-
-        // A C typedef names the impls of its type, a struct's or any other (spec 3.4, 3.7, 3.8), and takes no type
-        // arguments, as a Cove typedef takes none (spec 8.3).
-        if (c_typedef != nullptr) {
-            path.qualifiers[head_length - 1].c_typedef = c_typedef;
-
-            if (!path.head_type_args.empty()) {
-                check_type_arg_count(path, segments[head_length - 1].name, nullptr, path.head_type_args.size());
-            } else {
-                resolve_type_path(path, c_typedef->type, rest);
-            }
-
-            return true;
-        }
-
-        Symbol *head = is_self ? _self_sym : lookup_module_level(_module, segments.first(head_length), NameUse::Head);
-        path.qualifiers[head_length - 1].sym = is_self ? nullptr : head;
+        path.qualifiers[head_length - 1] = named;
+        // A typedef, of a block, of Cove or of C, names the impls of its type (spec 3.4), mock's `T::m` too (spec 7.9).
+        bool is_struct = head != nullptr && head->kind == SymbolKind::Tag && head->tag_kind == TagKind::Struct;
+        bool is_typedef = named.local.decl != nullptr || named.c_typedef != nullptr ||
+                          (head != nullptr && head->kind == SymbolKind::Typedef);
 
         if (is_self) {
             path.self_impl = _self_impl;
@@ -1145,23 +1149,47 @@ private:
             path.head_type_args = _self_type_args != nullptr ? *_self_type_args : std::vector<Type *>{};
         }
 
-        if (head == nullptr) {
+        if (is_typedef && !path.head_type_args.empty()) {
+            // Once, resolving no further (spec 8.3).
+            check_type_arg_count(path, segments[head_length - 1].name, nullptr, path.head_type_args.size());
+        } else if (is_typedef || named.local.tag != nullptr || is_struct) {
+            resolve_type_path(path, named, rest);
+        } else if (head == nullptr) {
             // An ambiguous `*` name has been reported by lookup_module_level (spec 2.5).
             if (head_length == 1 && !_scope.ambiguous_imports.contains(segments[0].name)) {
                 report_unknown_head(path);
             }
         } else if (head->kind == SymbolKind::Trait) {
             resolve_trait_method_path(path, *head, rest);
-        } else if (head->kind == SymbolKind::Typedef && !path.head_type_args.empty()) {
-            check_type_arg_count(path, head->name, nullptr, path.head_type_args.size());  // once, resolving no further
-        } else if (head->kind == SymbolKind::Typedef || struct_behind(*head) != nullptr) {
-            // A typedef names the impls of its type (spec 3.4), mock's `T::m` too (spec 7.9).
-            resolve_type_path(path, qualifier_type(path, head), rest);
         } else {
             error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait (spec 3.4)");
         }
 
         return true;
+    }
+
+    /**
+     * What the first `length` segments of `path`, which stand before `::`, name (spec 3.4): a type of a block, a C
+     * typedef, else a declaration at file scope.
+     */
+    Qualifier read_head(const NamePath &path, size_t length) const {
+        std::span<const Ident> head = std::span(path.segments).first(length);
+
+        if (const LocalRef *local = length == 1 ? find_local(head[0].name, true) : nullptr) {
+            if (local->decl != nullptr) {
+                local->decl->used_by_type = true;
+            }
+
+            return {.local = *local};
+        }
+
+        const CName *c_type = c_type_name(_module, head);
+
+        if (c_type != nullptr && c_type->kind == CKind::Typedef) {
+            return {.c_typedef = c_type};
+        }
+
+        return {.sym = lookup_module_level(_module, head, NameUse::Head)};
     }
 
     /**
@@ -1177,12 +1205,11 @@ private:
             return;
         }
 
-        std::span<const Ident> head = std::span(path.segments).first(head_length);
+        std::optional<HeadProblem> problem;
         path.qualifiers.assign(path.segments.size() - 1, {});
         Qualifier &qualifier = path.qualifiers[head_length - 1];
-        Symbol *sym = is_self ? nullptr : lookup_module_level(_module, head, NameUse::Head);
-        qualifier = {sym, is_self ? nullptr : c_typedef_name(_module, head)};
-        qualifier.type = qualifier.c_typedef != nullptr ? qualifier.c_typedef->type : qualifier_type(path, sym);
+        qualifier = is_self ? Qualifier{} : read_head(path, head_length);
+        qualifier.type = qualifier_type(path, qualifier, problem);
     }
 
     /**
@@ -1203,32 +1230,72 @@ private:
     }
 
     /**
-     * The type `T` names in `T::f`, `head` being its module-level symbol (Qualifier::type): a Cove typedef's type;
-     * for `Self`, the type its impl is on; for a generic struct, the instance its arguments give, else its own type,
-     * which reaches the generic's functions; else the type of the struct `head` names. Null if it names none.
+     * The type `T` names in `T::f`, `named` being what resolution found it to name (Qualifier::type): for `Self`, the
+     * type its impl is on; for a typedef, its type; for a generic struct, the instance its arguments give, else, as
+     * while `Box::` is typed, its own type, which reaches the generic's functions; else the struct's type. Null if it
+     * names none. Where the type or an argument cannot be read, the cause is in `problem`.
      */
-    const SemType *qualifier_type(const NamePath &path, Symbol *head) {
+    const SemType *qualifier_type(const NamePath &path, const Qualifier &named,
+                                  std::optional<HeadProblem> &problem) const {
         if (path.segments[0].name == "Self" && _self_impl != nullptr) {
             return _self_impl->target.sym != nullptr ? impl_type(_types, *_self_impl) : nullptr;
         }
 
-        if (head != nullptr && head->kind == SymbolKind::Typedef) {
-            return typedef_head_type(*head, _types);
+        if (named.c_typedef != nullptr) {
+            return named.c_typedef->type;
         }
 
-        Symbol *type = head != nullptr ? struct_behind(*head) : nullptr;
+        if ((named.sym == nullptr || !named.sym->is_type()) && named.local == LocalRef{}) {
+            return nullptr;
+        }
 
-        return type == nullptr ? nullptr : type->is_generic() ? instance_type(path, *type) : owner_type(_types, *type);
+        bool generic = named.sym != nullptr && named.sym->kind == SymbolKind::Tag && named.sym->is_generic();
+        NamePath head;
+        head.segments = {path.segments[reference_length(_module, path.segments) - 1]};
+        head.sym = named.sym;
+        head.local = named.local;
+        head.type_args = path.head_type_args;
+        const SemType *type = bound_type(_module, head, _types, problem.emplace());
+
+        if (type != nullptr || (generic && head.type_args.empty())) {
+            problem.reset();
+        }
+
+        return type == nullptr && generic ? owner_type(_types, *named.sym) : type;
     }
 
     /**
-     * `T::f` or `T::Tr::f` on `type`, the type `T` names (spec 3.4): its functions (functions_of), an instance's
-     * generic's and a C struct's declaration's included (spec 2.4, 8.6). A function of an instance's own impls takes
-     * no type arguments of the struct; a generic impl's takes those `type` gives it, as through a typedef or `Self`.
+     * `T::f` or `T::Tr::f`, `named` being what `T` names (spec 3.4): a function of that type (qualifier_type,
+     * functions_of), an instance's generic's and a C struct's declaration's included (spec 2.4, 8.6). A function of an
+     * instance's own impls takes no type arguments of the struct; a generic impl's takes those the type gives it, as
+     * through a typedef or `Self`. Where the type or an argument cannot be read, that is an error unless the function
+     * is sure.
      */
-    void resolve_type_path(NamePath &path, const SemType *type, std::span<const Ident> rest) {
+    void resolve_type_path(NamePath &path, const Qualifier &named, std::span<const Ident> rest) {
+        std::optional<HeadProblem> problem;
+        const SemType *type = qualifier_type(path, named, problem);
         path.qualifiers[path.segments.size() - rest.size() - 1].type = type;
         const TypeFunctions &functions = functions_of(_impls, type);
+
+        // Without the arguments, only what the generic's impls give every instance is sure (spec 8.6): an inherent
+        // function or, in `T::Tr::f`, one of `Tr`. An impl on one instance that hides it is found with the copy
+        // (copied_function).
+        const Symbol *trait = problem.has_value() && rest.size() > 1
+                                  ? lookup_module_level(_module, rest.first(rest.size() - 1), NameUse::Trait)
+                                  : nullptr;
+        auto sure = [&](const Symbol *function) {
+            return function->name == rest.back().name && function->impl->trait == trait;
+        };
+
+        if (problem.has_value() && std::ranges::none_of(functions.every_function(), sure)) {
+            // An empty `why` is a cause reported already.
+            if (!problem->why.empty()) {
+                error(path.loc(), "'" + path.spelling() + "' cannot be resolved: the type before '::' " + problem->why +
+                                      " (spec 3.4)");
+            }
+
+            return;
+        }
 
         if (rest.size() == 1) {
             resolve_type_function(path, functions, rest[0].name);
@@ -1246,22 +1313,6 @@ private:
         } else if (path.sym != nullptr && path.sym->impl != nullptr && path.head_type_args.empty()) {
             path.head_type_arg_types = owner_arguments(*path.sym->impl, type);
         }
-    }
-
-    /**
-     * The instance of `generic` that `path`'s arguments before `::` give with their defaults (spec 8.2, 8.6); else
-     * the generic's own type, as while `Box::` is typed.
-     */
-    const SemType *instance_type(const NamePath &path, const Symbol &generic) {
-        std::vector<const SemType *> args;
-
-        for (const Type *arg : path.head_type_args) {
-            args.push_back(impl_head_type(_module, *arg, _types));
-        }
-
-        bool named = !args.empty() && fill_type_defaults(generic, args, _types);
-
-        return named ? _types.tag_type(_types.instance_tag(generic, args)) : owner_type(_types, generic);
     }
 
     /** T in `T::f` or `T::Tr::f` as written, which for a C struct may differ from its symbol's name (spec 3.7). */
@@ -1348,7 +1399,7 @@ private:
             return;
         }
 
-        const Symbol *trait = lookup_trait(_program, _module, rest.first(trait_length), path.loc());
+        Symbol *trait = lookup_trait(_program, _module, rest.first(trait_length), path.loc());
         const std::string &name = rest.back().name;
 
         if (trait == nullptr) {
@@ -1589,9 +1640,12 @@ private:
         return declared != _declared_uses.end() ? &declared->second : find_local(name.name);
     }
 
-    const LocalRef *find_local(const std::string &name) const {
+    /** What `name` names in the innermost block that declares it, or, if `types_only`, declares it as a type. */
+    const LocalRef *find_local(const std::string &name, bool types_only = false) const {
         for (auto scope = _locals.rbegin(); scope != _locals.rend(); ++scope) {
-            if (auto it = scope->names.find(name); it != scope->names.end()) {
+            auto it = scope->names.find(name);
+
+            if (it != scope->names.end() && (!types_only || is_local_type(it->second))) {
                 return &it->second;
             }
         }
@@ -2175,10 +2229,14 @@ private:
 
 bool resolve_names(Program &program) {
     int errors_before = error_count();
-    for (const auto &module : program.modules) {
-        // Only the user's own modules are checked, test files excepted (warn_c_names).
-        bool warn = program.warn_c_names && module->in_source_root && !module->is_test_file;
-        Resolver(*module, program, warn).run();
+
+    // Every module's typedefs first: a name before `::` reads the types they give (Resolver::qualifier_type).
+    for (bool typedefs : {true, false}) {
+        for (const auto &module : program.modules) {
+            // Only the user's own modules are checked, test files excepted (warn_c_names).
+            bool warn = program.warn_c_names && module->in_source_root && !module->is_test_file;
+            Resolver(*module, program, warn).run(typedefs);
+        }
     }
 
     stop_since(errors_before);  // any error stops name resolution

@@ -1,0 +1,17 @@
+main.cove:65:12: error: 'Box' has no static function named 'tag'
+main.cove:65:28: error: 'T' in 'T::size' is not a struct, trait or module
+main.cove:73:12: error: 'Box' has no static function named 'wide'
+main.cove:73:29: error: 'B' has no static function named 'nope'
+main.cove:73:41: error: 'P::make' cannot be resolved: the type before '::' names a struct, union or enum declared without a tag or at block scope, which no impl can be on and no type argument can be (spec 3.4)
+main.cove:73:53: error: 'B' is not generic, so it takes no type arguments (spec 8.3)
+main.cove:79:20: error: 'OfPt::any' cannot be resolved: the type before '::' takes typedef 'OfPt', which takes typedef 'Pt', which names a struct, union or enum declared without a tag or at block scope, which no impl can be on and no type argument can be (spec 3.4)
+main.cove:79:34: error: 'Y::size' cannot be resolved: the type before '::' takes typedef 'Y', which names 'typeof' of an expression, whose type Cove knows only after it has resolved names (spec 3.4)
+main.cove:79:46: error: 'Box::only' cannot be resolved: the type before '::' names 'typeof' of an expression, whose type Cove knows only after it has resolved names (spec 3.4)
+main.cove:79:71: error: 'Box::tr' cannot be resolved: the type before '::' names 'typeof' of an expression, whose type Cove knows only after it has resolved names (spec 3.4)
+main.cove:79:94: error: 'Box::only' cannot be resolved: the type before '::' names 'Undeclared', which is not a declared type (spec 3.4)
+main.cove:80:19: error: module 'm' has no declaration named 'Nope'
+main.cove:80:39: error: 'x' is not a type
+main.cove:80:56: error: 'm::number' is not a type
+main.cove:80:77: error: 'Box::only' cannot be resolved: the type before '::' gives 'Box' 2 type arguments, but it takes 1 type argument (spec 3.4)
+main.cove:81:12: error: 'Box::Tag::tag' cannot be resolved: the type before '::' names 'typeof' of an expression, whose type Cove knows only after it has resolved names (spec 3.4)
+main.cove:81:41: error: unknown trait 'Nope'

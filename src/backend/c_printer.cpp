@@ -1011,7 +1011,8 @@ std::string decl_name(const Decl &decl) {
 std::string named_declarator_text(const Decl &decl) {
     std::string attrs = attributes_text(decl.attrs);
 
-    return declarator_text(decl.type, decl_name(decl) + (attrs.empty() ? "" : " " + attrs));
+    return declarator_text(decl.type, decl_name(decl) + (attrs.empty() ? "" : " " + attrs) +
+                                          (decl.used_by_type ? " [[maybe_unused]]" : ""));
 }
 
 std::string pad(int indent) {

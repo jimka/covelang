@@ -496,3 +496,20 @@ make test ONLY='errors/impl* errors/*static* errors/typedef* errors/unknown_qual
 [^generic]: The user decided that `typeof(expression)` before `::` stays an error. The study's examples of that error are calls that fail today. `Box<typeof(x)>::any()`, with `any` in `impl<T> Box<T>`, compiles today and gives the right function, also where `impl Box<int>` hides `any`: both were run. Turning it into an error would reject correct programs and gain nothing. The trait row is different: with `tr` in a generic impl of a trait and an inherent `tr` in `impl Box<int>`, `Box<typeof(x)>::tr()` calls the trait's today, and spec 3.4 says the inherent one wins.
 
 [^study-row]: The study says this program should return 1. Its `h<T>` is checked once with `T` opaque (spec 8.4), and no impl gives `tag` to every `Box`, so the call is an error, as it is today when the parameter has a name that no struct has.
+
+---
+
+## Implementation Notes
+
+- **Size, over the budget (pending review).** The two commits add 278 code lines of `src/` and remove 208, net +70, where the plan allows 240 added and net +25; with comments and blank lines the net is +74, where it allows 60. A first version added 315. Three things the plan did not count: 9 lines for the generated C's `[[maybe_unused]]` (next note), the loop that `clang-tidy`'s `-Wswitch-enum` makes list every kind in `late_type`, and the null checks its analyzer wants in `type_owner`. Fewer lines are removed because `c_typedef_name` and the argument loop of `named_head_type` stay.
+- **`Decl::used_by_type` (deviation, pending review).** With the plan alone, `typedef char L; L::size();` in a block compiled, but the generated C spells no `L`, so `-Wall` said `unused typedef 'L'` at the user's line; `Box<L>::f()` and `Box<L> b;` did so before. Resolution now marks a block's typedef used before `::` or in type arguments, and the C prints it `[[maybe_unused]]`. A typedef nothing uses is still reported.
+- **One lookup of a C type name.** `c_typedef_name` and the planned `c_type_macro` are one function, `c_type_name`, which gives the typedef or else the type macro, and `CName::kind` tells them apart; `c_typedef_type` had no caller left. Same answers, one lookup.
+- **`local_target` is not split off** in `index.cpp`: `qualifiers` asks `name_target` about a path that holds the block's declaration.
+- **`resolve_type_path` takes the `Qualifier`** and asks `qualifier_type` itself, as nothing else calls it.
+- **`T::Tr::f` is sure by its trait.** The plan's test took a function of any trait's generic impl as sure; for `Box<typeof(x)>::Tag::tag()`, with another trait's generic impl giving a `tag`, that would have reported that `Box` does not implement `Tag`, which an instance may. The test now compares the trait.
+- **`is_callable_variable` uses `lookup_module_level`** for a type name not bound yet, as the code before it did: an error it reports is the one resolution reports at the same name, given once.
+- **`type_owner` finds a Cove struct by its symbol's module,** not by `tag->def`, which is null for `struct X;`, a struct only declared, that an impl through a typedef may be on.
+- **`impl<T> IntBox<T>`, `IntBox` a typedef of `Box<int>`,** was accepted as `impl<T> Box<T>`. It is now the error that `IntBox` takes no type arguments. `named_head_type` reads arguments only for a generic, so the count is the error given.
+- **A name resolution has reported is not reported again** before `::` where it is no type (`Box<x>::f()`, `Box<m::number>::f()`).
+- **Comparison with the base** over `tests/run`, `tests/errors` and `tests/diagnostics`: the generated C is identical, and the output differs only in the allowed ways: `builtin_impls`, `type_parameter_defaults_lowering`, one `use` line in `run/generic_impls` that gets its target, and `static` lines there and in `std::pool` that show the function's type with the argument written instead of the impl's own parameter. `cove check --tests --index` of `tests/std` differs in one such `static` line of 304552 lines.
+- **Time** of that check, seven runs each: median user time 1.98 s, base 2.07 s; memory unchanged.

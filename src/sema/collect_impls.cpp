@@ -202,10 +202,46 @@ bool allowed_type(const SemType *type) {
 }
 
 /**
- * Resolve an impl's struct (spec 3): a struct declared in a Cove module, or a C struct named by a C typedef, a Cove
- * typedef of one or `struct X` (spec 3.7); or a built-in or pointer type, written as a type name or named by a
- * typedef, whose symbol is in ImplTable::type_symbols (spec 3.8); or a family, `T<3>` (spec 8.6). Reports and returns
- * null otherwise. Sets `impl.head` to the module-level symbol the head's name names.
+ * The symbol an impl on `type` attaches to: a Cove struct's own, a C struct's (c_struct_symbol), or that of an instance
+ * or an allowed_type (type_symbol); null for any other type, a qualified one included, and for null.
+ */
+Symbol *type_owner(Program &program, const SemType *type, const Loc &loc) {
+    if (type == nullptr || type->quals != 0) {
+        return nullptr;
+    }
+
+    bool is_tag = type->kind == SemKind::Tag;
+
+    if (is_tag && type->tag->type_args.empty()) {
+        TagInfo &tag = *type->tag;
+        bool cove = tag.sym != nullptr && tag.sym->module != nullptr;
+
+        return tag.kind != TagKind::Struct ? nullptr
+               : cove                      ? tag.sym->module->scope.find_own(tag.sym->name)
+                                           : &c_struct_symbol(program, tag, loc);
+    }
+
+    return is_tag || allowed_type(type) ? &type_symbol(program, type, loc) : nullptr;
+}
+
+/**
+ * Report, by its cause, that an impl's head could not be read.
+ *
+ * @returns false if the head is only of a kind that no impl can be on, which the caller reports by what it takes.
+ */
+bool report_unread_head(const HeadProblem &problem, const char *rule) {
+    // An empty `why` is a cause reported already.
+    if (!problem.form && !problem.why.empty()) {
+        error(problem.loc, "this impl's head " + problem.why + " (spec " + rule + ")");
+    }
+
+    return !problem.form;
+}
+
+/**
+ * Resolve an impl's struct (spec 3): a struct by its own name or `struct X` (spec 3.7), a family, `T<3>` (spec 8.6),
+ * or, for a type name written out and for a typedef, the symbol of its type (type_owner; spec 3.7, 3.8, 8.6). Reports
+ * and returns null otherwise. Sets `impl.head` to the module-level symbol the head's name names.
  */
 Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &impl) {
     const NamePath &path = impl.target;
@@ -224,25 +260,19 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
         return &family_symbol(program, *family);
     }
 
+    HeadProblem problem;
+
     if (impl.type != nullptr) {
-        const SemType *type = impl_head_type(module, *impl.type, program.types);
+        const SemType *type = impl_head_type(module, *impl.type, program.types, &problem);
+        Symbol *owner = type_owner(program, type, innermost(impl.type)->loc);
 
-        if (allowed_type(type)) {
-            const Type *head = impl.type;
-
-            // The symbol is placed at the head's type name, as an instance head's is.
-            while (head->kind == TypeKind::Pointer) {
-                head = head->base;
-            }
-
-            return &type_symbol(program, type, head->loc);
+        if (owner == nullptr && (type != nullptr || !report_unread_head(problem, "3"))) {
+            error(impl.loc, "impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but "
+                            "'bitint' and 'complex' ones, to vector types, and to unqualified pointer types such as "
+                            "'const char *' (spec 3.8, 7.11)");
         }
 
-        error(impl.loc, "impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but "
-                        "'bitint' and 'complex' ones, to vector types, and to unqualified pointer types such as "
-                        "'const char *' (spec 3.8, 7.11)");
-
-        return nullptr;
+        return owner;
     }
 
     if (reference_length(module, path.segments) != path.segments.size()) {
@@ -253,33 +283,23 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
 
     bool is_tag = impl.target_is_tag;
     std::string spelling = (is_tag ? "struct " : "") + path.segments.back().name;
-    TagInfo *c_struct = is_tag ? nullptr : c_typedef_struct(module, path.segments);
-    const SemType *c_type = is_tag || c_struct != nullptr ? nullptr : c_typedef_type(module, path.segments);
-    Symbol *sym = c_struct != nullptr || c_type != nullptr
-                      ? nullptr
-                      : lookup_module_level(module, path.segments, NameUse::Struct);
-    bool typedef_head = !is_tag && sym != nullptr && sym->kind == SymbolKind::Typedef && path.type_args.empty();
-    const SemType *instance = typedef_head ? typedef_head_type(*sym, program.types) : nullptr;
-
-    // A typedef of an instance names that instance, as `impl Box<int>` does (spec 8.6).
-    if (instance != nullptr && instance->kind == SemKind::Tag && !instance->tag->type_args.empty() &&
-        instance->quals == 0) {
-        impl.head = sym;
-
-        return &type_symbol(program, instance, path.loc());
-    }
-
-    impl.head = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? sym : nullptr;
-    Symbol *target = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? struct_behind(*sym) : nullptr;
+    bool c_type = !is_tag && c_type_name(module, path.segments) != nullptr;
+    Symbol *sym = c_type ? nullptr : lookup_module_level(module, path.segments, NameUse::Struct);
+    bool is_struct = sym != nullptr && sym->kind == SymbolKind::Tag && sym->tag_kind == TagKind::Struct;
     // A name `*` imports make ambiguous, reported by lookup_module_level, is neither unknown nor a C struct (spec 2.5).
     bool ambiguous = !path.is_qualified() && module.scope.ambiguous_imports.contains(path.segments[0].name);
+    impl.head = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? sym : nullptr;
+
+    if (is_struct) {
+        return sym;
+    }
 
     if (is_tag && sym == nullptr && !path.is_qualified() && !ambiguous) {
         const std::string &name = path.segments[0].name;
         TagInfo *in_file = c_tag_in(module, TagKind::Struct, name);
         // Where the module's C file does not define the tag, the Cove type its generated C defines under that name.
         Symbol *owner = printed_c_tag(module, program.types, TagKind::Struct, name).owner;
-        Symbol *behind = owner != nullptr ? struct_behind(*owner) : nullptr;
+        Symbol *behind = owner != nullptr && owner->kind == SymbolKind::Tag ? owner : nullptr;
 
         if (owner != nullptr && behind == nullptr) {
             error(path.loc(), "'" + spelling + "' is the struct typedef '" + owner->name + "' declares without a tag, " +
@@ -293,28 +313,25 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
             return behind;
         }
 
-        c_struct = in_file != nullptr ? in_file : program.types.find_c_tag(TagKind::Struct, name);
-    } else if (!is_tag && sym != nullptr && target == nullptr) {
-        c_struct = c_struct_behind(*sym, program.types);
+        if (TagInfo *c_struct = in_file != nullptr ? in_file : program.types.find_c_tag(TagKind::Struct, name)) {
+            return &c_struct_symbol(program, *c_struct, path.loc());
+        }
     }
 
-    if (c_struct != nullptr) {
-        return &c_struct_symbol(program, *c_struct, path.loc());
+    // A typedef, C's or Cove's, names its type's impls; the name of a type macro is an error (spec 3, 3.7, 3.8, 8.6).
+    if (c_type || (!is_tag && sym != nullptr && sym->kind == SymbolKind::Typedef)) {
+        const SemType *type = impl_head_type(module, path, program.types, &problem);
+        Symbol *owner = type_owner(program, type, path.loc());
+        const char *rule = path.type_args.empty() ? "3" : "8.6";
+
+        if (owner != nullptr || (type == nullptr && report_unread_head(problem, rule))) {
+            return owner;
+        }
     }
 
-    // A C or Cove typedef of a built-in or pointer type, such as `size_t` (spec 3.8); a name is looked up once, above.
-    bool cove_typedef = target == nullptr && !is_tag && sym != nullptr && path.type_args.empty();
-    const SemType *type = c_type != nullptr ? c_type
-                          : cove_typedef    ? impl_head_type(module, path, program.types)
-                                            : nullptr;
-
-    if (allowed_type(type)) {
-        return &type_symbol(program, type, path.loc());
-    }
-
-    if (target == nullptr && (sym != nullptr || c_type != nullptr)) {
+    if (sym != nullptr || c_type) {
         error(path.loc(), "'" + path.spelling() + "' is not a struct; impl blocks attach functions to structs (spec 3)");
-    } else if (target == nullptr && !path.is_qualified() && !ambiguous) {
+    } else if (!path.is_qualified() && !ambiguous) {
         error(path.loc(), "unknown struct '" + spelling + "' in impl; impl blocks need a struct declared in a Cove "
                           "module or a C header (spec 3)");
         suggest_spelling(module, path.segments[0], {}, [&](const std::string &meant) {
@@ -322,7 +339,7 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
         });
     }
 
-    return target;
+    return nullptr;
 }
 
 /**

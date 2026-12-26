@@ -1,0 +1,48 @@
+// Why an impl's head cannot be read (spec 3, 3.7, 3.8, 8.6), and heads that only name a type no impl can be on.
+import types_only as m;
+import c "names.h";
+
+struct P {
+    int x;
+}
+
+struct Box<V> {
+    V v;
+}
+
+union U {
+    int i;
+}
+
+// A macro, directly.
+impl MYINT { static int f() { return 1; } }
+impl MYINT * { static int f() { return 1; } }
+impl Box<MYINT> { static int f() { return 1; } }
+
+// `typeof`, directly and through a typedef.
+typedef typeof(P) Q;
+impl Q { static int f() { return 1; } }
+impl typeof(P) { static int f() { return 1; } }
+impl Box<typeof(P)> { static int f() { return 1; } }
+
+// Names nothing declares; the second is reported at the name alone.
+typedef Nope N;
+impl N { static int f() { return 1; } }
+typedef m::Gone G;
+impl G { static int f() { return 1; } }
+
+// A typedef takes no type arguments.
+typedef Box<int> IntBox;
+impl<T> IntBox<T> { static int f() { return 1; } }
+
+// Types that no impl can be on.
+typedef const P C;
+impl C { static int f() { return 1; } }
+typedef int (*Cb)(int);
+impl Cb { static int f() { return 1; } }
+impl U { static int f() { return 1; } }
+impl Nothing { static int f() { return 1; } }
+
+int main(void) {
+    return 0;
+}
