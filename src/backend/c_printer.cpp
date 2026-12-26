@@ -949,7 +949,7 @@ std::string name_text(const NamePath &path, bool as_type) {
         return active_instances().type_parameter_text(*path.local.type_param);
     }
 
-    if (!path.type_arg_types.empty() || !path.head_type_arg_types.empty()) {
+    if (!path.type_arg_types.empty() || !path.rare->head_type_arg_types.empty()) {
         return active_instances().name_text(path, as_type);
     }
 
@@ -958,8 +958,8 @@ std::string name_text(const NamePath &path, bool as_type) {
 
     // `Self` of an impl on a type with no tag symbol, a family's member in a copy (spec 3.8, 8.6), registering an
     // instance it points to, which the types header must define.
-    if (path.self_impl != nullptr && sym != nullptr && sym->type != nullptr) {
-        return active_instances().spelled_type(active_instances().copy_impl_type(*path.self_impl));
+    if (path.rare->self_impl != nullptr && sym != nullptr && sym->type != nullptr) {
+        return active_instances().spelled_type(active_instances().copy_impl_type(*path.rare->self_impl));
     }
 
     std::string name = has_c_name ? sym->c_name : path.spelling();

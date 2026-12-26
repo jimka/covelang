@@ -164,7 +164,8 @@ const SemType *Checker::lower_named(NamePath &path) {
             }
 
             // `Self` is the type its impl is on: a built-in or pointer type (spec 3.8), a family's member (spec 8.6).
-            return path.self_impl != nullptr ? impl_type(_types, *path.self_impl) : owner_type(_types, *path.sym);
+            return path.rare->self_impl != nullptr ? impl_type(_types, *path.rare->self_impl)
+                                                   : owner_type(_types, *path.sym);
         case SymbolKind::Trait:
             // `Self` in a trait's declarations, a type parameter of the trait (spec 3.3, 8.7).
             return _types.type_param(path.sym->trait_def->self_param);

@@ -715,7 +715,7 @@ ConstantValue Checker::named_constant(const NamePath &path) {
     }
 
     // A macro whose expansion names a local is typed with it where it is used (expansion_type), as its value is.
-    const CName *c = path.expansion_locals.empty() ? path.c_decl : nullptr;
+    const CName *c = path.rare->expansion_locals.empty() ? path.c_decl : nullptr;
 
     return c != nullptr && c->constant.has_value() ? known(*c->constant, _types.without_quals(c_value_type(path)))
                                                    : ConstantValue{};

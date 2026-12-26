@@ -1910,7 +1910,7 @@ private:
         for (const Expr &expr : _module->ast.all<Expr>()) {
             // A name printing has not settled names the macro or the declaration it hides, which the index cannot tell
             // apart, unless the macro hides none (settle_expansion).
-            bool told = !expr.name.printing_settles || expr.name.c_hidden == nullptr ||
+            bool told = !expr.name.printing_settles || expr.name.rare->c_hidden == nullptr ||
                         (expr.uses & (Called | Bare)) != 0;
 
             if (expr.kind == ExprKind::Name && told) {
@@ -2425,8 +2425,8 @@ private:
     std::pair<const char *, std::string> name_target(const NamePath &name, bool as_type) {
         const LocalRef &local = name.local;
 
-        if (name.self_impl != nullptr && !name.is_qualified()) {
-            return head_target(*name.self_impl);
+        if (name.rare->self_impl != nullptr && !name.is_qualified()) {
+            return head_target(*name.rare->self_impl);
         }
 
         if (name.sym != nullptr) {
@@ -2524,7 +2524,7 @@ private:
     void qualifiers(const NamePath &name) {
         for (size_t i = 0; i + 1 < name.segments.size(); i++) {
             const Ident &ident = name.segments[i];
-            const Qualifier qualifier = i < name.qualifiers.size() ? name.qualifiers[i] : Qualifier{};
+            const Qualifier qualifier = i < name.rare->qualifiers.size() ? name.rare->qualifiers[i] : Qualifier{};
             const ImportBinding *import = name.import_at(i);
             qualifier_line(ident);
 
@@ -2535,8 +2535,8 @@ private:
 
             std::string at = target_of(ident.loc);
 
-            if (i == 0 && name.self_impl != nullptr) {
-                auto [kind, to] = head_target(*name.self_impl);
+            if (i == 0 && name.rare->self_impl != nullptr) {
+                auto [kind, to] = head_target(*name.rare->self_impl);
                 record("use", ident, kind, to);
                 statics_at(at, qualifier.type);
             } else if (qualifier.sym != nullptr && qualifier.sym->module != nullptr) {

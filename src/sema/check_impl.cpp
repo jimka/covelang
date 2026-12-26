@@ -56,7 +56,8 @@ bool is_lvalue(const Expr *expr) {
     if (expr->kind == ExprKind::Name) {
         const CName *c = expr->name.sym == nullptr ? expr->name.c_decl : nullptr;
 
-        bool addressable = expr->name.expansion_locals.empty() ? c != nullptr && c->addressable : expr->addressable;
+        bool addressable =
+            expr->name.rare->expansion_locals.empty() ? c != nullptr && c->addressable : expr->addressable;
 
         return names_variable(expr) || (c != nullptr && c->kind == CKind::Macro && addressable);
     }
@@ -740,10 +741,10 @@ const SemType *Checker::trait_call_type(Expr *call) {
     const SemType *self = _types.without_quals(receiver->base);
 
     // `Tr<A>::m(p)`: the type `p` points to must implement `Tr` with the arguments written (spec 3.4).
-    if (!callee->name.head_type_args.empty()) {
+    if (!callee->name.rare->head_type_args.empty()) {
         std::vector<const SemType *> written;
-        check_type_args(callee->name.head_type_args);
-        lower_type_args(callee->name.head_type_args, written);
+        check_type_args(callee->name.rare->head_type_args);
+        lower_type_args(callee->name.rare->head_type_args, written);
         // A type that does not decide the impl's parameters reaches generic_call_type's error.
         std::optional<std::vector<const SemType *>> implemented_args = implemented->arguments(_impls, _types, self);
 

@@ -147,7 +147,8 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
                    arg->kind == ExprKind::CharLiteral || arg->kind == ExprKind::StringLiteral ||
                    arg->kind == ExprKind::BoolLiteral || arg->kind == ExprKind::NullptrLiteral;
     const NamePath *name = arg->kind == ExprKind::Name ? &arg->name : nullptr;
-    bool c_name = name != nullptr && name->sym == nullptr && name->local == LocalRef{} && name->expansion_locals.empty() &&
+    bool c_name = name != nullptr && name->sym == nullptr && name->local == LocalRef{} &&
+                  name->rare->expansion_locals.empty() &&
                   (name->c_decl == nullptr || std::ranges::none_of(_at.module->c_locals, [&](const CName &local) {
                        return &local == name->c_decl;
                    }));
@@ -227,7 +228,7 @@ std::string Checker::macro_use_text(const Expr *use, MacroQuestion &question) {
  */
 bool Checker::misread(const Expr *use, const MacroAnswer &answer) {
     for (const Expr *arg : use->args) {
-        for (const auto &[name, local] : arg->name.expansion_locals) {
+        for (const auto &[name, local] : arg->name.rare->expansion_locals) {
             // A tag's key has its keyword first, `struct pt`.
             auto names = [&](const std::string &key) { return key.substr(key.find(' ') + 1) == name; };
 
@@ -302,7 +303,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
 
 /**
  * The type of `expr`, a use of an object-like macro whose expansion names locals or parameters there
- * (NamePath::expansion_locals), as C reads it there (spec 2.4): libclang's type for the expansion in a function that
+ * (NameDetails::expansion_locals), as C reads it there (spec 2.4): libclang's type for the expansion in a function that
  * first declares a stand-in of each, of its Cove type, with whether C takes its address and whether it is a null
  * pointer constant; else C's reason, or why a local that C reads has no stand-in.
  */
@@ -343,7 +344,7 @@ const SemType *Checker::local_type(const LocalRef &local) {
  */
 void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &question) {
     for (bool of_block : {true, false}) {
-        for (const auto &[name, local] : path.expansion_locals) {
+        for (const auto &[name, local] : path.rare->expansion_locals) {
             const SemType *type = local_type(local);
 
             if ((type != nullptr && needs_block_tag(type)) == of_block) {

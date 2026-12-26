@@ -219,7 +219,7 @@ const SemType *Checker::check_typeof(Expr *expr) {
 const SemType *Checker::compute_type(Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return expr->name.expansion_locals.empty() || expr->name.c_decl->function_like ? used_name_type(expr)
+        return expr->name.rare->expansion_locals.empty() || expr->name.c_decl->function_like ? used_name_type(expr)
                                                                                        : expansion_type(expr);
     case ExprKind::IntLiteral:
         return integer_literal_type(expr->text);
@@ -1099,18 +1099,20 @@ const Expr *Checker::call_of(const NamePath &path) const {
  */
 const SemType *Checker::generic_function_type(NamePath &path) {
     const Expr *call = call_of(path);
-    check_type_args(path.head_type_args);
+    check_type_args(path.rare->head_type_args);
     check_type_args(path.type_args);
     // A generic struct's defaults fill the arguments before `::`; a family impl's one comes from its type (spec 8.6).
     const Symbol *owner = path.sym->impl != nullptr ? path.sym->impl->type : nullptr;
     const Symbol *head = owner != nullptr && owner->is_generic() ? owner : nullptr;
-    bool heads_usable = lower_type_args(path.head_type_args, path.head_type_arg_types) &&
-                        (head == nullptr || fill_type_defaults(*head, path.head_type_arg_types, _types));
+    std::vector<const SemType *> heads = path.rare->head_type_arg_types;
+    bool heads_usable = lower_type_args(path.rare->head_type_args, heads) &&
+                        (head == nullptr || fill_type_defaults(*head, heads, _types));
+    path.rare.set(&NameDetails::head_type_arg_types, heads);
     bool own_usable = false;
 
     // The impl's parameters its bounds decide follow the struct's, as the instance gives them (spec 8.6).
-    if (heads_usable && head != nullptr && path.head_type_arg_types.size() == head->type_params()->size()) {
-        const SemType *instance = owner_instance(_types, *head, path.head_type_arg_types);
+    if (heads_usable && head != nullptr && heads.size() == head->type_params()->size()) {
+        const SemType *instance = owner_instance(_types, *head, heads);
         std::optional<std::vector<const SemType *>> decided =
             impl_arguments(_impls, _types, *path.sym->impl, instance);
 
@@ -1120,7 +1122,8 @@ const SemType *Checker::generic_function_type(NamePath &path) {
             return _types.unknown();
         }
 
-        path.head_type_arg_types = std::move(*decided);
+        heads = std::move(*decided);
+        path.rare.set(&NameDetails::head_type_arg_types, heads);
     }
 
     if (!path.type_args.empty() || path.sym->type_params() == nullptr) {
@@ -1129,7 +1132,7 @@ const SemType *Checker::generic_function_type(NamePath &path) {
     } else if (heads_usable && call != nullptr) {
         // Inferred for a callee; any other use without the list stays unknown, as resolution reported it.
         const SemType *function = _types.substitute(decl_type(path.sym->decl),
-                                                    bind_function_type_args(*path.sym, path.head_type_arg_types));
+                                                    bind_function_type_args(*path.sym, heads));
         own_usable = infer_type_args(*call, function, *path.sym->type_params(), *declaration_of(path.sym),
                                      path.type_arg_types);
     }
@@ -1138,11 +1141,10 @@ const SemType *Checker::generic_function_type(NamePath &path) {
         return _types.unknown();
     }
 
-    std::vector<const SemType *> args = path.head_type_arg_types;
-    args.insert(args.end(), path.type_arg_types.begin(), path.type_arg_types.end());
-    check_function_bounds(*path.sym, args, path.loc());
+    heads.insert(heads.end(), path.type_arg_types.begin(), path.type_arg_types.end());
+    check_function_bounds(*path.sym, heads, path.loc());
 
-    return _types.substitute(decl_type(path.sym->decl), bind_function_type_args(*path.sym, args));
+    return _types.substitute(decl_type(path.sym->decl), bind_function_type_args(*path.sym, heads));
 }
 
 /**

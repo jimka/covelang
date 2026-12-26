@@ -662,7 +662,7 @@ Expr *Parser::parse_primary() {
         name->name = parse_name_path();
 
         if (generic_head) {
-            name->name.head_type_args = parse_type_args();
+            name->name.rare.edit().head_type_args = parse_type_args();
             continue_name_path(name->name);  // at_generic_head saw `::` after the arguments
         }
 

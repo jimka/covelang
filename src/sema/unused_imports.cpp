@@ -164,7 +164,7 @@ public:
             binding(path.import_at(i));
         }
 
-        if (!path.qualifiers.empty() && path.qualifiers[0].c_typedef != nullptr) {
+        if (!path.rare->qualifiers.empty() && path.rare->qualifiers[0].c_typedef != nullptr) {
             c_name_use(path.segments[0].name);
         }
 

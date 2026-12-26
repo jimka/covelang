@@ -1228,7 +1228,7 @@ Changed changed_in(const Module &module, const Inlined &inlined) {
                     change(c, e, "acts", hides_effect(module, e->name.segments.back().name));
                 }
 
-                for (const auto &[name, ref] : e->name.expansion_locals) {
+                for (const auto &[name, ref] : e->name.rare->expansion_locals) {
                     change(declaration_of(ref), e, "is named by a macro", true);
                 }
 

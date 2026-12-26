@@ -202,7 +202,7 @@ struct DeclarationWriter {
             }
         }
 
-        if (path.sym != nullptr && path.qualifiers.empty() && name != "Self") {
+        if (path.sym != nullptr && path.rare->qualifiers.empty() && name != "Self") {
             return name_of(*path.sym);
         }
 

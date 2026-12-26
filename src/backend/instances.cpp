@@ -262,7 +262,7 @@ std::string Instances::name_text(const NamePath &path, bool as_type) {
         return as_type ? "struct " + name : name;
     }
 
-    std::vector<const SemType *> args = substituted(path.head_type_arg_types);
+    std::vector<const SemType *> args = substituted(path.rare->head_type_arg_types);
     std::vector<const SemType *> own = substituted(path.type_arg_types);
     args.insert(args.end(), own.begin(), own.end());
 
@@ -300,7 +300,7 @@ CalledName Instances::called_name(const Expr &call, const Symbol *function, size
 
     // Checking reported every use whose receiver does not decide the impl's parameters (spec 8.6).
     std::vector<const SemType *> args =
-        substituted(by_name ? name.head_type_arg_types
+        substituted(by_name ? name.rare->head_type_arg_types
                             : impl_arguments(_impls, _types, *function->impl, call.receiver_type).value());
     std::vector<const SemType *> own = substituted(name.type_arg_types);
     args.insert(args.end(), own.begin(), own.end());
@@ -352,7 +352,7 @@ std::string Instances::function_named(const Expr *arg) {
     }
 
     if (name.sym != nullptr && name.sym->kind == SymbolKind::Function) {
-        bool copy = !name.type_arg_types.empty() || !name.head_type_arg_types.empty();
+        bool copy = !name.type_arg_types.empty() || !name.rare->head_type_arg_types.empty();
 
         return copy ? name_text(name, false) : name.sym->c_name;
     }

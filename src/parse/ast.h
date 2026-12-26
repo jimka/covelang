@@ -9,11 +9,14 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "support/source.h"
@@ -121,6 +124,80 @@ enum MacroUse : uint8_t {
     Untold = 4,  // libclang's expansion of the macro call whose argument holds it does not tell whether C expands it
 };
 
+/**
+ * A part of a node that few nodes have, made by the first write. `->` reads it, or an empty one where the node has
+ * none, so a reader never asks which.
+ */
+template <typename T> class Rare {
+public:
+    Rare() = default;
+    Rare(Rare &&) = default;
+    Rare &operator=(Rare &&) = default;
+    Rare(const Rare &other) : _value(other._value ? std::make_unique<T>(*other._value) : nullptr) {}
+    Rare &operator=(const Rare &other) { return *this = Rare(other); }
+
+    const T *operator->() const { return _value ? _value.get() : &NONE; }
+
+    /** The part to write to, made if there is none. What `->` gave before may be the empty one: read it again. */
+    T &edit() {
+        if (!_value) {
+            _value = std::make_unique<T>();
+        }
+
+        return *_value;
+    }
+
+    /** Set `member` to `value`, without making a part only to hold the default. */
+    template <typename M> void set(M T::*member, std::type_identity_t<M> value) {
+        if (_value || value != M{}) {
+            edit().*member = std::move(value);
+        }
+    }
+
+private:
+    static inline const T NONE{};
+    std::unique_ptr<T> _value;
+};
+
+/** What few names have (NamePath::rare). */
+struct NameDetails {
+    /**
+     * Resolution: for a use of an object-like macro, or the callee of a function-like one's call, each local,
+     * parameter and block-scope tag its expansion names there, through the macros it reaches, by name, which the
+     * checker declares to libclang in its questions about the use (spec 2.4); a name twice where it names both a
+     * variable and a tag, which C keeps apart (C23 6.2.3). For a macro's argument kept as its tokens, each name of them
+     * that Cove binds, without its local (Checker::misread).
+     */
+    std::vector<std::pair<std::string, LocalRef>> expansion_locals;
+
+    /**
+     * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
+     * cove check --index; null otherwise.
+     */
+    const ImplDecl *self_impl = nullptr;
+
+    /**
+     * Resolution: for the impl forms `T::f`, `T::Tr::f` and `Tr::m`, one per segment before the last, empty for a
+     * module's and for `Self`, whose impl self_impl gives; empty for any other name.
+     */
+    std::vector<Qualifier> qualifiers;
+
+    /**
+     * Resolution: for a name bound to a function-like macro, the C declaration the macro hides, which the name binds
+     * where C leaves it a name (settle_expansion); null for none.
+     */
+    const CName *c_hidden = nullptr;
+
+    /** Parser: the type arguments of a generic struct before `::`, `<int>` in `Stack<int>::new` (spec 8.6). */
+    std::vector<Type *> head_type_args;
+
+    /**
+     * Type checking: head_type_args lowered, as type_arg_types are; or, for a typedef of an instance before `::`, its
+     * type arguments, which resolution sets (spec 8.6).
+     */
+    std::vector<const SemType *> head_type_arg_types;
+};
+
 /** A possibly qualified name as written, `x` or `geo::Vec2`. */
 struct NamePath {
     std::vector<Ident> segments;
@@ -164,51 +241,17 @@ struct NamePath {
      */
     bool printing_settles = false;
 
-    /**
-     * Resolution: for a use of an object-like macro, or the callee of a function-like one's call, each local,
-     * parameter and block-scope tag its expansion names there, through the macros it reaches, by name, which the
-     * checker declares to libclang in its questions about the use (spec 2.4); a name twice where it names both a
-     * variable and a tag, which C keeps apart (C23 6.2.3). For a macro's argument kept as its tokens, each name of them
-     * that Cove binds, without its local (Checker::misread).
-     */
-    std::vector<std::pair<std::string, LocalRef>> expansion_locals;
-
-    /**
-     * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
-     * cove check --index; null otherwise.
-     */
-    const ImplDecl *self_impl = nullptr;
-
-    /**
-     * Resolution: for the impl forms `T::f`, `T::Tr::f` and `Tr::m`, one per segment before the last, empty for a
-     * module's and for `Self`, whose impl self_impl gives; empty for any other name.
-     */
-    std::vector<Qualifier> qualifiers;
-
-    /**
-     * Resolution: for a name bound to a function-like macro, the C declaration the macro hides, which the name binds
-     * where C leaves it a name (settle_expansion); null for none.
-     */
-    const CName *c_hidden = nullptr;
-
     /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
     std::vector<Type *> type_args;
 
     /** Type checking: the type arguments lowered, with `Param` types inside a generic declaration. */
     std::vector<const SemType *> type_arg_types;
 
-    /** Parser: the type arguments of a generic struct before `::`, `<int>` in `Stack<int>::new` (spec 8.6). */
-    std::vector<Type *> head_type_args;
-
-    /**
-     * Type checking: head_type_args lowered, as type_arg_types are; or, for a typedef of an instance before `::`, its
-     * type arguments, which resolution sets (spec 8.6).
-     */
-    std::vector<const SemType *> head_type_arg_types;
+    Rare<NameDetails> rare;
 
     /** What an import binds segment `i` to, where a reference looked up at file scope starts there, or null. */
     const ImportBinding *import_at(size_t i) const {
-        return i == 0 ? import : i < qualifiers.size() ? qualifiers[i].import : nullptr;
+        return i == 0 ? import : i < rare->qualifiers.size() ? rare->qualifiers[i].import : nullptr;
     }
 
     /** Where messages place the name: at its first segment, or at a C name itself (from_c). */
