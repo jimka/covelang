@@ -55,7 +55,7 @@ int n = c.get();               // Counter__get(&c)
 
 `trait Tr { <function declarations> }` declares a set of required methods and static functions.
 
-- `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`) and constness, and nothing else. Each impl function also marks the same parameters `[[exact]]` as the trait's declaration (7.13). An impl on one instance or one member of a family may leave out a function that the generic impl of the trait gives the type, when that impl applies to it (8.6).
+- `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`; an array's length may be left out on one side, but two lengths must agree) and constness, and nothing else. Each impl function also marks the same parameters `[[exact]]` as the trait's declaration (7.13). An impl on one instance or one member of a family may leave out a function that the generic impl of the trait gives the type, when that impl applies to it (8.6).
 - Each type may implement a given trait at most once in the whole program, whatever the trait's type arguments.
 - A trait function may have type parameters of its own, `U apply<U>(U (*f)(int));`; the impl's function must have as many, with the same bounds at each position (8.7). They may not be named like one of the trait's type parameters.
 - Traits are checked at compile time only, and also serve as bounds on type parameters (8.7). v0 has no default method bodies or trait objects.

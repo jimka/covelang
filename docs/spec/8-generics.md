@@ -279,7 +279,7 @@ The rule that a type parameter converts only to and from itself holds for a real
     | `Pool<int>`, with `struct Pool<T, I = uint32_t>` | `struct box__Pool__int__unsigned_int` |
     | `width<char>`, with `size_t width<T, I = uint32_t>()` | `box__width__char__unsigned_int` |
 
-    Two names that clash, which only a type or module named like part of a mangled form can cause (a C tag `int_ptr`, a struct `and_x` or `P_end`), are reported by the C compiler for instances and copies, and by Cove for two impl heads whose types share a form (3.8), such as `impl Box<P> *` beside `impl Box<P_end *>`, whose functions would share C names.
+    Two names that clash, which only a type or module named like part of a mangled form can cause (a C tag `int_ptr`, a struct `and_x` or `P_end`), are reported by the C compiler for instances and copies, and by Cove for the functions of two impls in one module whose types share a form (3.8), as an `f` of `impl Box<P> *` and one of `impl Box<P_end *>` do, `the C symbol name … of function 'struct Box<struct P_end *>::f' collides with function 'struct Box<struct P> *::f'` (3.6).
 
 - **Spelling:** in a copy or an instance, `T` prints as its argument, made from the argument's type, so a typedef prints as what it names: bare for an unqualified builtin, struct, union or enum, else as `typeof(<type name>)`, which keeps declarators right for pointers and function pointers:
 
