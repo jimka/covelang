@@ -2535,9 +2535,10 @@ private:
             return;
         }
 
-        bool comment = std::ranges::any_of(_module->comments, [&](const Comment &c) {
-            return c.line_comment && open.offset < offset_of(c.range) && offset_of(c.range) < close.offset;
-        });
+        auto start = [&](const Comment &c) { return offset_of(c.range); };
+        auto inside = std::ranges::subrange(std::ranges::upper_bound(_module->comments, open.offset, {}, start),
+                                            std::ranges::lower_bound(_module->comments, close.offset, {}, start));
+        bool comment = std::ranges::any_of(inside, &Comment::line_comment);
         keep("list", name.loc, spot_of(open), spot_of(close), receiver, comment);
 
         for (size_t i = 0; i < items.size() && i <= commas.size(); i++) {
