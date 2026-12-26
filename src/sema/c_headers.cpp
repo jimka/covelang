@@ -41,7 +41,7 @@ namespace {
 
 /**
  * Name of the in-memory C file that includes every header, in the generated C's directory; only libclang sees it. A
- * cache section writes it by this bare name (place_word), so that it holds nothing of that directory.
+ * cache section writes it by this bare name (FieldWriter::file), so that it holds nothing of that directory.
  */
 constexpr const char *HEADERS_FILE = "cove-c-headers.c";
 
@@ -854,16 +854,11 @@ private:
     void write_cache_file(const std::string &path, const std::string &text);
     void prune_cache() const;
     std::map<std::string, std::string> &answers_of(const std::string &digest);
-    std::string place_word(const std::string &file) const;
-    std::string place_file(Words &in) const;
     std::set<Look> looks_of(const std::vector<CHeaderLine> &lines, const ContextRecord &record) const;
     std::string found_digest(const std::set<Look> &looks, const std::vector<std::string> &dirs);
     bool load_context(const std::string &key, Context &out);
     std::string context_digest(const std::string &key, const ContextRecord &record) const;
     void read_entries(Words &in, Context &context, ContextRecord &record, CDeclarations &names);
-    void read_tag_fields(Words &in, std::vector<Field> &out,
-                         const std::function<TagInfo *(const std::string &)> &tag_at,
-                         const std::vector<const SemType *> &types);
     std::string context_section(const Context &context, const ContextRecord &record) const;
     const SemType *read_type(Words &in, const std::function<TagInfo *(const std::string &)> &tag,
                              const std::vector<const SemType *> &types);
@@ -1204,25 +1199,44 @@ std::optional<WideInt> enum_constant_value(CXCursor constant) {
                                      : WideInt{clang_getEnumConstantDeclValue(constant)};
 }
 
-/** A CName::constant as the header cache writes it: its value in decimal, or `-` for none (read_constant). */
-std::string constant_text(std::optional<WideInt> constant) {
-    return constant.has_value() ? decimal_text(*constant) : "-";
+/** A field of a cache record as a word (FieldWriter): a number or bool in digits, an enum's value, `-` for no text. */
+template <std::integral I>
+std::string to_word(I number) {
+    return std::to_string(number);
 }
 
-/** Read a CName::constant that constant_text wrote. */
-std::optional<WideInt> read_constant(Words &in) {
-    std::string word;
-    in.read(word);
+template <typename E>
+    requires std::is_enum_v<E>
+std::string to_word(E value) {
+    return std::to_string(static_cast<int>(value));
+}
 
-    if (word == "-") {
-        return std::nullopt;
-    }
+std::string to_word(const std::string &text) {
+    return text.empty() ? "-" : text;
+}
 
-    // constant_text wrote a `long long` or an `unsigned long long`.
-    bool negative = word.starts_with('-');
-    unsigned long long magnitude = std::stoull(negative ? word.substr(1) : word);
+std::string to_word(std::optional<bool> told) {
+    return told ? to_word(*told) : "-";
+}
 
-    return negative ? -WideInt{magnitude} : WideInt{magnitude};
+std::string to_word(std::optional<WideInt> constant) {
+    return constant ? decimal_text(*constant) : "-";
+}
+
+/** Read into `out` the field that to_word wrote as `word`. */
+void from_word(const std::string &word, std::string &out) {
+    out = word == "-" ? "" : word;
+}
+
+void from_word(const std::string &word, std::optional<bool> &out) {
+    out = word == "-" ? std::nullopt : std::optional(word == "1");
+}
+
+void from_word(const std::string &word, std::optional<WideInt> &out) {
+    // decimal_text wrote a `long long` or an `unsigned long long`.
+    bool negative = word.size() > 1 && word.starts_with('-');
+    WideInt magnitude = word == "-" ? 0 : std::stoull(negative ? word.substr(1) : word);
+    out = word == "-" ? std::nullopt : std::optional(negative ? -magnitude : magnitude);
 }
 
 /** Marker `i` of a role probe, `__cove_arg_0__`. */
@@ -1248,7 +1262,7 @@ std::string marker_structs(size_t pieces) {
  * `roles` as the caches write them: a word per role, `v`, `t`, `o`, `?` or `m<base>`, in upper case for one that is
  * MacroRole::perhaps, joined by `,`; `-` for none.
  */
-std::string role_word(const std::vector<MacroRole> &roles) {
+std::string to_word(const std::vector<MacroRole> &roles) {
     std::string word;
 
     for (const MacroRole &role : roles) {
@@ -1259,25 +1273,20 @@ std::string role_word(const std::vector<MacroRole> &roles) {
     return word.empty() ? "-" : word;
 }
 
-/** The roles role_word wrote as `word`. */
-std::vector<MacroRole> read_role_word(const std::string &word) {
-    std::vector<MacroRole> roles;
-
+void from_word(const std::string &word, std::vector<MacroRole> &roles) {
     for (const std::string &part : word_parts(word, ',')) {
         size_t at = std::string_view("vtmo?VTMO").find(part[0]);
         auto kind = static_cast<MacroRole::Kind>(at % 5);
         auto base = static_cast<uint8_t>(kind == MacroRole::Member ? std::stoul(part.substr(1)) : 0);
         roles.push_back({kind, base, at > 4});
     }
-
-    return roles;
 }
 
 /**
  * `uses`, CName::uses or a list of keys such as CName::references, as the caches write it: comma-separated, a tag key's
  * space as `:`, `-` for none.
  */
-std::string uses_word(const std::vector<std::string> &uses) {
+std::string to_word(const std::vector<std::string> &uses) {
     std::string word;
 
     for (const std::string &name : uses) {
@@ -1289,30 +1298,23 @@ std::string uses_word(const std::vector<std::string> &uses) {
     return word.empty() ? "-" : word;
 }
 
-/** The uses uses_word wrote as `word`. */
-std::vector<std::string> read_uses_word(const std::string &word) {
-    std::vector<std::string> uses = word_parts(word, ',');
-
-    for (std::string &name : uses) {
-        std::ranges::replace(name, ':', ' ');
-    }
-
-    return uses;
+void from_word(const std::string &word, std::vector<std::string> &uses) {
+    uses = word_parts(word, ',');
+    std::ranges::for_each(uses, [](std::string &name) { std::ranges::replace(name, ':', ' '); });
 }
 
 /** A doc comment's range as the header cache writes it: `line:col:end_line:end_col`, `-` for none. */
-std::string range_word(const TextRange &range) {
+std::string to_word(const TextRange &range) {
     return range.line == 0 ? "-"
                            : std::to_string(range.line) + ':' + std::to_string(range.col) + ':' +
                                  std::to_string(range.end_line) + ':' + std::to_string(range.end_col);
 }
 
-/** The range range_word wrote as `word`. */
-TextRange read_range_word(const std::string &word) {
+void from_word(const std::string &word, TextRange &range) {
     std::vector<std::string> parts = word_parts(word, ':');
     auto part = [&](size_t i) { return static_cast<unsigned>(std::stoul(parts[i])); };
 
-    return parts.size() != 4 ? TextRange{} : TextRange{part(0), part(1), part(2), part(3)};
+    range = parts.size() != 4 ? TextRange{} : TextRange{part(0), part(1), part(2), part(3)};
 }
 
 /** A referenced declaration's key: `struct tm` for a named tag, else its spelling; empty for an anonymous tag. */
@@ -1351,7 +1353,7 @@ void visit_references(CXCursor root, std::function<void(CXCursor)> found) {
 }
 
 /** `pastes`, CName::pastes, as the header cache writes it: each operand as its length, `:` and its text; `-` for none. */
-std::string pastes_word(const std::vector<std::pair<std::string, std::string>> &pastes) {
+std::string to_word(const std::vector<std::pair<std::string, std::string>> &pastes) {
     std::string word;
 
     for (const auto &[left, right] : pastes) {
@@ -1361,9 +1363,7 @@ std::string pastes_word(const std::vector<std::pair<std::string, std::string>> &
     return word.empty() ? "-" : word;
 }
 
-/** The pastes pastes_word wrote as `word`. */
-std::vector<std::pair<std::string, std::string>> read_pastes_word(const std::string &word) {
-    std::vector<std::pair<std::string, std::string>> pastes;
+void from_word(const std::string &word, std::vector<std::pair<std::string, std::string>> &pastes) {
     std::vector<std::string> operands;
 
     for (size_t at = 0; word != "-" && at < word.size();) {
@@ -1376,8 +1376,131 @@ std::vector<std::pair<std::string, std::string>> read_pastes_word(const std::str
     for (size_t i = 0; i + 1 < operands.size(); i += 2) {
         pastes.emplace_back(operands[i], operands[i + 1]);
     }
+}
 
-    return pastes;
+/**
+ * Writes a cache record as its function below lists its fields, for FieldReader to read back by the same list: words
+ * with a space after each (to_word), a type or tag by its number, and lines of their own for texts that may hold
+ * spaces.
+ */
+struct FieldWriter {
+    std::ostream &out;
+    std::function<size_t(const SemType *)> type;        // a type's number (HeaderReader::write_type)
+    std::function<std::string(const TagInfo *)> tag;    // a tag's
+    const std::string &path;                            // the in-memory file, written by its bare name
+
+    std::string word(const SemType *of) const { return to_word(type(of)); }
+    std::string word(TagInfo *of) const { return tag(of); }
+    template <typename T> std::string word(const T &field) const { return to_word(field); }
+
+    template <typename... T> void operator()(const T &...fields) const { ((out << word(fields) << ' '), ...); }
+    void line(const std::string &text) const { out << text << '\n'; }
+    void file(const std::string &name) const { line(name == path ? HEADERS_FILE : name); }
+
+    template <typename T, typename F> void list(const std::vector<T> &items, const F &fields) const {
+        (*this)(items.size());
+        std::ranges::for_each(items, fields);
+    }
+};
+
+/** Reads what a FieldWriter wrote. */
+struct FieldReader {
+    Words &in;
+    const std::vector<const SemType *> &types;                 // by their numbers
+    std::function<TagInfo *(const std::string &)> tag;         // the tag of a word
+    const std::string &path;
+
+    void read(const SemType *&out) const {
+        size_t number = 0;
+        in.read(number);
+        out = types.at(number);
+    }
+
+    void read(TagInfo *&out) const {
+        std::string word;
+        in.read(word);
+        out = tag(word);
+    }
+
+    template <typename T> void read(T &out) const {
+        if constexpr (std::integral<T>) {
+            in.read(out);
+        } else if constexpr (std::is_enum_v<T>) {
+            int value = 0;
+            in.read(value);
+            out = static_cast<T>(value);
+        } else {
+            std::string word;
+            in.read(word);
+            from_word(word, out);
+        }
+    }
+
+    template <typename... T> void operator()(T &...fields) const {
+        (read(fields), ...);
+        in.skip();  // the space after the last
+    }
+
+    void line(std::string &text) const { text = in.line(); }
+
+    void file(std::string &name) const {
+        name = in.line();
+        name = name == HEADERS_FILE ? path : name;
+    }
+
+    template <typename T, typename F> void list(std::vector<T> &items, const F &fields) const {
+        size_t count = 0;
+        (*this)(count);
+        items.resize(count);
+        std::ranges::for_each(items, fields);
+    }
+};
+
+/** The fields of a cache record, in order, to `io`, a FieldWriter or FieldReader: of the C name `c`, `name`. */
+void name_fields(const auto &io, auto &c, auto &name) {
+    io(c.type, c.must_use, c.function_like, c.names_type, c.parenthesized, c.params, c.variadic, c.system, c.kind,
+       c.addressable, c.command_line, c.shape_unknown, c.uses, c.references, c.pastes, c.internal, c.effects, c.order,
+       c.tokens, c.constant, c.enum_type, name, c.first_line, c.last_line, c.type_place.line, c.type_place.col, c.line,
+       c.col, c.doc);
+    io.file(c.file);
+    io.file(c.type_place.file);
+    io.line(c.definition);
+}
+
+/** Of the tag `met`, but its members. */
+void tag_fields(const auto &io, auto &met) {
+    io(met.kind, met.defined, met.own_name, met.underlying, met.too_large, met.transparent, met.size_zero,
+       met.place.line, met.place.col, met.place.doc);
+    io.line(met.usr);
+    io.line(met.name);
+    io.file(met.place.file);
+}
+
+/** Of a tag's member `field`. */
+void member_fields(const auto &io, auto &field) {
+    io(field.type, field.c_place.line, field.c_place.col, field.c_type_place.line, field.c_type_place.col,
+       field.anonymous, field.bit_field, field.name, field.c_place.doc);
+    io.file(field.c_place.file);
+    io.file(field.c_type_place.file);
+}
+
+/** Of the answer `answer`; the lines `#if` keeps are on a line of their own, first. */
+void answer_fields(const auto &io, auto &answer) {
+    io.line(answer.kept);
+    io(answer.type, answer.value, answer.declares_at_file_scope, answer.addressable, answer.null_pointer,
+       answer.falls_off, answer.heads, answer.roles, answer.accesses, answer.effects, answer.constant, answer.integer,
+       answer.fixed, answer.references);
+    io.line(answer.problem);
+    io.line(answer.note);
+    io.list(answer.expansions, [&](auto &expansion) { io.line(expansion); });
+    io.list(answer.errors, [&](auto &error) {
+        io(error.line, error.column);
+        io.line(error.text);
+    });
+    io.list(answer.declares, [&](auto &declared) {
+        io(declared.type, declared.kind, declared.scope, declared.constant, declared.args);
+        io.line(declared.name);
+    });
 }
 
 /**
@@ -2931,9 +3054,10 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
 
 /** The key `_tags` and a part's text have of a tag: its USR, and a definition's place and question, each a TagInfo. */
 std::string HeaderReader::tag_key(const MetTag &met) const {
-    std::string at = std::to_string(met.place.line) + ":" + std::to_string(met.place.col);
+    std::string file = met.place.file == _path ? HEADERS_FILE : met.place.file;  // as FieldWriter::file writes it
+    std::string at = file + ":" + std::to_string(met.place.line) + ":" + std::to_string(met.place.col);
 
-    return met.defined ? met.usr + " " + place_word(met.place.file) + ":" + at + met.question : met.usr;
+    return met.defined ? met.usr + " " + at + met.question : met.usr;
 }
 
 /**
@@ -3832,26 +3956,16 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
     std::vector<const SemType *> types{nullptr};
     std::vector<TagInfo *> tags{nullptr};  // by the number a type or a member names each by
     auto tag_at = [&](const std::string &field) { return tags.at(std::stoul(field)); };
+    const FieldReader io{in, types, tag_at, _path};
     std::string word;
 
     while (in.read(word)) {
         size_t index = 0;
-        size_t type = 0;
         std::string name;
-        std::string doc;  // a doc comment's range (range_word)
 
         if (word == "tag") {
             MetTag &met = record.tags.emplace_back();
-            int kind = 0;
-            in.read(kind, met.defined, met.own_name, type, met.too_large, met.transparent, met.size_zero,
-                    met.place.line, met.place.col, doc);
-            in.skip();  // the space before the USR, which may contain spaces
-            met.kind = static_cast<TagKind>(kind);
-            met.underlying = types.at(type);
-            met.place.doc = read_range_word(doc);
-            met.usr = in.line();
-            met.name = in.line();  // lines of their own, as they may contain spaces too
-            met.place.file = place_file(in);
+            tag_fields(io, met);
             met.tag = &register_tag(met);
             tags.push_back(met.tag);
         } else if (word == "key") {
@@ -3862,7 +3976,7 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
         } else if (word == "fields") {
             in.read(index);
             MetTag &met = record.tags.at(index - 1);
-            read_tag_fields(in, met.fields, tag_at, types);
+            io.list(met.fields, [&](Field &field) { member_fields(io, field); });
 
             // The program's tag keeps the members of the first C file that defines it, as when parsing.
             if (met.tag->fields_state != FieldsState::Built) {
@@ -3870,23 +3984,19 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
                 met.tag->fields = met.fields;
             }
         } else if (word == "cunreadable") {
-            in.read(index);
-            in.skip();
-            context.unreadable.at(index) = in.line();
+            io(index);
+            io.line(context.unreadable.at(index));
         } else if (word == "crelies") {
             uint32_t relied = 0;
             in.read(index, relied);
             context.relies.at(index).push_back(relied);
         } else if (word == "cfile") {
             in.skip();  // the space before the path, which may contain spaces
-            name = in.line();
-            context.files.insert(name);
+            context.files.insert(in.line());
         } else if (word == "ctag") {
-            size_t tag = 0;
-            in.read(tag);
-            in.skip();  // the space before the tag, which holds one
-            name = in.line();
-            names.tags.emplace(name, CTag{tags.at(tag)});
+            TagInfo *tag = nullptr;
+            io(tag);
+            names.tags.emplace(in.line(), CTag{tag});
         } else if (word == "cmacro") {
             in.read(name);
             _program.c_macros.insert(name);
@@ -3897,60 +4007,13 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
             record.asserts = true;
         } else {
             CName read;
-            int kind = 0;
-            std::string uses;
-            std::string references;
-            std::string pastes;
-            in.read(type, read.must_use, read.function_like, read.names_type, read.parenthesized, read.params,
-                    read.variadic, read.system, kind, read.addressable, read.command_line, read.shape_unknown, uses,
-                    references, pastes, read.internal, read.effects, read.order, read.tokens);
-            read.type = types.at(type);
-            read.kind = static_cast<CKind>(kind);
-            read.uses = read_uses_word(uses);
-            read.references = read_uses_word(references);
-            read.pastes = read_pastes_word(pastes);
-            read.constant = read_constant(in);
-            in.read(type, name);
-            read.enum_type = types.at(type);
-            in.read(read.first_line, read.last_line, read.type_place.line, read.type_place.col, read.line, read.col,
-                    doc);
-            read.doc = read_range_word(doc);
-            in.skip();  // the space before the file, which may contain spaces
-            read.file = place_file(in);
-            read.type_place.file = place_file(in);  // a line of its own, as it may contain spaces too
-            read.definition = in.line();       // and one for a macro's definition
+            name_fields(io, read, name);
             auto &records = word == "typedef"    ? names.typedefs
                             : word == "value"    ? names.values
                             : word == "replaced" ? names.replaced
                                                  : names.macros;
             records.emplace(std::move(name), std::move(read));
         }
-    }
-}
-
-/**
- * Read the rest of a `fields` line, its member count, and a line per member after it (context_section) into `out`, with
- * each anonymous member's tag by `tag_at`.
- */
-void HeaderReader::read_tag_fields(Words &in, std::vector<Field> &out,
-                                   const std::function<TagInfo *(const std::string &)> &tag_at,
-                                   const std::vector<const SemType *> &types) {
-    size_t count = 0;
-    in.read(count);
-    out.resize(count);
-
-    for (Field &field : out) {
-        size_t type = 0;
-        std::string anonymous;
-        std::string doc;
-        in.read(type, field.c_place.line, field.c_place.col, field.c_type_place.line, field.c_type_place.col, anonymous,
-                field.bit_field, field.name, doc);
-        field.c_place.doc = read_range_word(doc);
-        field.anonymous = tag_at(anonymous);  // 0, none, is null
-        in.skip();  // the space before the file, which may contain spaces
-        field.c_place.file = place_file(in);
-        field.c_type_place.file = place_file(in);  // a line of its own, as it may contain spaces too
-        field.type = types.at(type);
     }
 }
 
@@ -4138,18 +4201,6 @@ void HeaderReader::prune_cache() const {
     }
 }
 
-/** `file` as a section writes a place's file: the in-memory file by its bare name, which place_file reads back. */
-std::string HeaderReader::place_word(const std::string &file) const {
-    return file == _path ? HEADERS_FILE : file;
-}
-
-/** Read a line that place_word wrote: the in-memory file's bare name gives this run's. */
-std::string HeaderReader::place_file(Words &in) const {
-    std::string file = in.line();
-
-    return file == HEADERS_FILE ? _path : file;
-}
-
 /**
  * The text of a part, whose digest tells it from any other (seal): the cache's key, a `key` line per tag that its names
  * name, by its key in `tag_keys`, their types, and the names in order. Every line comes before those that use it.
@@ -4166,25 +4217,16 @@ std::string HeaderReader::part_text(const CDeclarations &names,
 
         return std::to_string(id->second);
     };
+    const FieldWriter io{body, [&](const SemType *type) { return write_type(type, head, type_ids, tag_number); },
+                         tag_number, _path};
 
     for (const auto &[word, records] : {std::pair{"typedef", &names.typedefs}, {"value", &names.values},
                                       {"macro", &names.macros}, {"replaced", &names.replaced}}) {
-        std::map<std::string_view, std::reference_wrapper<const CName>> sorted(records->begin(), records->end());
+        std::map<std::string, std::reference_wrapper<const CName>> sorted(records->begin(), records->end());
 
         for (const auto &[name, record] : sorted) {
-            const CName &c = record;
-            body << word << ' ' << write_type(c.type, head, type_ids, tag_number) << ' ' << c.must_use << ' '
-                 << c.function_like << ' ' << c.names_type << ' ' << c.parenthesized << ' '
-                 << static_cast<int>(c.params) << ' ' << c.variadic << ' ' << c.system << ' '
-                 << static_cast<int>(c.kind) << ' ' << c.addressable << ' ' << c.command_line << ' '
-                 << c.shape_unknown << ' ' << uses_word(c.uses) << ' ' << uses_word(c.references) << ' '
-                 << pastes_word(c.pastes) << ' ' << c.internal << ' ' << c.effects << ' ' << c.order << ' '
-                 << c.tokens << ' ' << constant_text(c.constant) << ' '
-                 << write_type(c.enum_type, head, type_ids, tag_number) << ' '
-                 << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
-                 << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << range_word(c.doc) << ' '
-                 << place_word(c.file) << '\n'
-                 << place_word(c.type_place.file) << '\n' << c.definition << '\n';
+            body << word << ' ';
+            name_fields(io, record.get(), name);
         }
     }
 
@@ -4202,11 +4244,15 @@ std::string HeaderReader::part_text(const CDeclarations &names,
  * holds, and whether it has a system header's assert. Every type line comes before the lines that use it.
  */
 std::string HeaderReader::context_section(const Context &context, const ContextRecord &record) const {
-    std::ostringstream head;  // the files and the tags, then the types write_type adds
+    std::ostringstream head;  // the files, the tags after their enums' types, then the types the body adds
+    std::ostringstream tags;
     std::ostringstream body;
     std::unordered_map<const SemType *, size_t> type_ids{{nullptr, 0}};
     std::unordered_map<const TagInfo *, size_t> tag_ids{{nullptr, 0}};  // each tag's first index
     auto tag_index = [&](const TagInfo *tag) { return std::to_string(tag_ids.at(tag)); };
+    auto type_index = [&](const SemType *type) { return write_type(type, head, type_ids, tag_index); };
+    const FieldWriter tag_lines{tags, type_index, tag_index, _path};
+    const FieldWriter io{body, type_index, tag_index, _path};
     head << "files " << record.files.size() << '\n';
 
     for (const auto &[file, digest] : record.files) {
@@ -4227,15 +4273,12 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
 
     // An enum's integer type names no tag, so its type lines come before its tag line, which a reader registers.
     for (size_t i = 0; i < record.tags.size(); ++i) {
-        const MetTag &met = record.tags[i];
-        size_t underlying = write_type(met.underlying, head, type_ids, tag_index);
-        tag_ids.emplace(met.tag, i + 1);
-        head << "tag " << static_cast<int>(met.kind) << ' ' << static_cast<int>(met.defined) << ' '
-             << static_cast<int>(met.own_name) << ' ' << underlying << ' ' << static_cast<int>(met.too_large) << ' '
-             << static_cast<int>(met.transparent) << ' ' << static_cast<int>(met.size_zero) << ' '
-             << met.place.line << ' ' << met.place.col << ' ' << range_word(met.place.doc) << ' ' << met.usr << '\n'
-             << met.name << '\n' << place_word(met.place.file) << '\n';
+        tag_ids.emplace(record.tags[i].tag, i + 1);
+        tags << "tag ";
+        tag_fields(tag_lines, record.tags[i]);
     }
+
+    head << tags.str();
 
     // A member's line ends in its file, which may contain spaces, so each member has a line of its own.
     for (size_t i = 0; i < record.tags.size(); ++i) {
@@ -4245,17 +4288,8 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
             continue;
         }
 
-        body << "fields " << i + 1 << ' ' << met.fields.size() << '\n';
-
-        for (const Field &field : met.fields) {
-            const CPlace &to = field.c_type_place;
-            body << write_type(field.type, head, type_ids, tag_index) << ' ' << field.c_place.line << ' '
-                 << field.c_place.col << ' ' << to.line << ' ' << to.col << ' ' << tag_ids.at(field.anonymous) << ' '
-                 << field.bit_field << ' '
-                 << field.name << ' ' << range_word(field.c_place.doc) << ' ' << place_word(field.c_place.file)
-                 << '\n'
-                 << place_word(to.file) << '\n';
-        }
+        body << "fields " << i + 1 << ' ';
+        io.list(met.fields, [&](const Field &field) { member_fields(io, field); });
     }
 
     for (const std::string &file : context.files) {
@@ -4917,15 +4951,12 @@ bool HeaderReader::note_own_tests(const std::string &text) {
 
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by their index in the asking module's C
- * file's section (ContextRecord::tags), `tags`, or as `c<k>` for the `k`th of `cove_tags`, then `result <type> <value>
- * <declares_at_file_scope> <addressable> <null_pointer> <falls_off>`, a `declared <type> <kind> <inner> <constant or ->
- * <args or -> <name>` lines, a `roles` line (role_word), `expansion <index> <text>` lines, an `accesses` and a
- * `kept` line, `-` for none, a `constant <0, 1 or -> <value or -> <fixed>` line, a `references` line (uses_word), a
- * `problem` line, an `error <line> <column> <text>` line per error and a `note` line; "" for one whose types hold
- * another tag, which only this run's parses know.
+ * file's section (ContextRecord::tags), `tags`, or as `c<k>` for the `k`th of `cove_tags`, then `answer` and its fields
+ * (answer_fields); "" for one whose types hold another tag, which only this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
                                   const std::vector<MetTag> &tags) {
+    std::ostringstream types;
     std::ostringstream out;
     std::unordered_map<const SemType *, size_t> ids{{nullptr, 0}};
     bool kept = true;
@@ -4938,45 +4969,10 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
                : header != tags.end()  ? std::to_string(header - tags.begin() + 1)
                                        : "0";
     };
-    size_t type = write_type(answer.type, out, ids, tag_field);
-    size_t value = write_type(answer.value, out, ids, tag_field);
-    std::vector<size_t> declared;
+    auto type_index = [&](const SemType *type) { return write_type(type, types, ids, tag_field); };
+    answer_fields(FieldWriter{out, type_index, tag_field, _path}, answer);
 
-    for (const MacroAnswer::Declared &name : answer.declares) {
-        declared.push_back(write_type(name.type, out, ids, tag_field));
-    }
-
-    out << "result " << type << ' ' << value << ' ' << static_cast<int>(answer.declares_at_file_scope) << ' '
-        << static_cast<int>(answer.addressable) << ' ' << static_cast<int>(answer.null_pointer) << ' '
-        << static_cast<int>(answer.falls_off) << ' ' << static_cast<int>(answer.heads) << '\n';
-
-    for (size_t i = 0; i < declared.size(); i++) {
-        const MacroAnswer::Declared &name = answer.declares[i];
-        out << "declared " << declared[i] << ' ' << static_cast<int>(name.kind) << ' '
-            << static_cast<int>(name.scope) << ' ' << constant_text(name.constant) << ' '
-            << (name.args.empty() ? "-" : name.args) << ' ' << name.name << '\n';
-    }
-
-    out << "roles " << role_word(answer.roles) << '\n';
-
-    for (size_t i = 0; i < answer.expansions.size(); i++) {
-        out << "expansion " << i << ' ' << answer.expansions[i] << '\n';
-    }
-
-    out << "accesses " << (answer.accesses.empty() ? "-" : answer.accesses) << '\n';
-    out << "kept " << (answer.kept.empty() ? "-" : answer.kept) << '\n';
-    out << "effects " << (answer.effects ? std::to_string(static_cast<int>(*answer.effects)) : "-") << '\n';
-    out << "constant " << constant_text(answer.constant) << ' ' << constant_text(answer.integer) << ' ' << answer.fixed << '\n';
-    out << "references " << uses_word(answer.references) << '\n';
-    out << "problem " << answer.problem << '\n';
-
-    for (const MacroAnswer::Error &each : answer.errors) {
-        out << "error " << each.line << ' ' << each.column << ' ' << each.text << '\n';
-    }
-
-    out << "note " << answer.note << '\n';
-
-    return kept ? out.str() : "";
+    return kept ? types.str() + "answer\n" + out.str() + "\n" : "";
 }
 
 /**
@@ -4994,79 +4990,21 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         return field.starts_with("c") ? cove_tags.at(index) : index == 0 ? nullptr : tags.at(index - 1).tag;
     };
 
-    for (std::string word; in.read(word);) {
-        size_t type = 0;
-        size_t value = 0;
-        int heads = 0;
-
-        if (word == "type") {
-            types.push_back(read_type(in, tag_at, types));
-        } else if (word == "result") {
-            in.read(type, value, answer.declares_at_file_scope, answer.addressable, answer.null_pointer,
-                    answer.falls_off, heads);
-            answer.heads = static_cast<MacroAnswer::Heads>(heads);
-            answer.type = types.at(type);
-            answer.value = types.at(value);
-        } else if (word == "declared") {
-            MacroAnswer::Declared &name = answer.declares.emplace_back();
-            int kind = 0;
-            int scope = 0;
-            in.read(type, kind, scope);
-            name.scope = static_cast<MacroAnswer::Scope>(scope);
-            name.type = types.at(type);
-            name.kind = static_cast<CKind>(kind);
-            name.constant = read_constant(in);
-            in.read(name.args);
-            in.skip();  // the space before the name
-            name.name = in.line();
-        } else if (word == "roles") {
-            in.read(word);
-            answer.roles = read_role_word(word);
-        } else if (word == "expansion") {
-            size_t index = 0;
-            in.read(index);
-            in.skip();  // the space before the expansion, which holds spaces
-            answer.expansions.resize(std::max(answer.expansions.size(), index + 1));
-            answer.expansions[index] = in.line();
-        } else if (word == "accesses") {
-            in.read(word);
-            answer.accesses = word == "-" ? "" : word;
-        } else if (word == "kept") {
-            in.read(word);
-            answer.kept = word == "-" ? "" : word;
-        } else if (word == "effects") {
-            in.read(word);
-            answer.effects = word == "-" ? std::nullopt : std::optional(word == "1");
-        } else if (word == "constant") {
-            in.read(word);
-            answer.constant = word == "-" ? std::nullopt : std::optional(word == "1");
-            answer.integer = read_constant(in);
-            in.read(answer.fixed);
-        } else if (word == "references") {
-            in.read(word);
-            answer.references = read_uses_word(word);
-        } else if (word == "problem") {
-            in.skip();  // the space before the problem, which holds spaces
-            answer.problem = in.line();
-        } else if (word == "error") {
-            MacroAnswer::Error &each = answer.errors.emplace_back();
-            in.read(each.line, each.column);
-            in.skip();  // the space before the text, which holds spaces
-            each.text = in.line();
-        } else if (word == "note") {
-            in.skip();  // the space before the note, which holds spaces
-            answer.note = in.line();
-        }
+    for (std::string word; in.read(word) && word == "type";) {
+        types.push_back(read_type(in, tag_at, types));
     }
+
+    in.line();  // the rest of the `answer` line
+    answer_fields(FieldReader{in, types, tag_at, _path}, answer);
 
     return answer;
 }
 
 /**
  * The answers about the C file whose ContextRecord::digest is `digest`, read on first use from its answers file when
- * its first line is the digest of the rest and its second `digest`: per answer, a line `answer <question digest>`,
- * then encoded's lines, with header tags by their index in that C file's section (ContextRecord::tags). An empty
- * digest, of a C file the cache does not keep, reads none.
+ * its first line is the digest of the rest and its second `digest`: per answer, a line `answer <question digest>
+ * <size>`, then encoded's text of that size, with header tags by their index in that C file's section
+ * (ContextRecord::tags). An empty digest, of a C file the cache does not keep, reads none.
  */
 std::map<std::string, std::string> &HeaderReader::answers_of(const std::string &digest) {
     auto [file, fresh] = _answer_files.try_emplace(digest);
@@ -5076,19 +5014,17 @@ std::map<std::string, std::string> &HeaderReader::answers_of(const std::string &
         return file->second;
     }
 
-    std::istringstream in(text);
-    std::string line;
+    Words in(text);
 
-    if (!std::getline(in, line) || line != digest) {
+    if (in.line() != digest) {
         return file->second;
     }
 
-    for (std::string question; std::getline(in, line);) {
-        if (line.starts_with("answer ")) {
-            question = line.substr(std::string_view("answer ").size());
-        } else {
-            file->second[question] += line + "\n";
-        }
+    std::string question;
+
+    for (size_t size = 0; in.read(question, question, size);) {
+        in.line();
+        file->second[question] = in.take(size);
     }
 
     return file->second;
@@ -5108,7 +5044,7 @@ void HeaderReader::save_answers() {
         std::string text = "\n" + digest + "\n";
 
         for (const auto &[question, lines] : _answer_files.at(digest)) {
-            text += "answer " + question + "\n" + lines;
+            text += "answer " + question + " " + std::to_string(lines.size()) + "\n" + lines;
         }
 
         write_cache_file(_cache_dir + "/" + digest + std::string(ANSWERS_SUFFIX), text);
