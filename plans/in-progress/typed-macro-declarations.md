@@ -329,3 +329,16 @@ All cases are automatic tests. The grid is one program, `tests/run/macro_declare
 [^letters]: One argument's tokens are placed as a whole, so all its uses of a name mean the same declaration at one place of the expansion. Only an expansion that reads the argument twice can mix them. Counting single occurrences, as today, needs a tokenizer pass in the reader and a matching count in the resolver.
 
 [^madeup]: Probed with clang 20: a struct field of an unknown type is reported as `int`, an enumerator with an unknown value stays `int` with a made-up value, and an array of unknown length has no length. None of the three gives an error of its own. A named type or a pointer to one is always read from the macro's own text.
+
+---
+
+## Implementation Notes
+
+- **Size:** `src/` has 480 lines added and 247 net against `feature/macro-types`, within the budget of 480 and 300.
+- **The first idea and the rewriting are both used.** The question has the call twice, rewritten by role and as written, and joins the names and letters of both. Each way alone loses declarations that people write.
+- **One answer type.** `MacroAnswer::Declared` serves both questions, and the names of the two match by their order. There is no `Scope` type, only `Declared::inner`.
+- **A local argument of a declaring call is written by its name**, declared with a stand-in's type, since the expansion may paste the name too.
+- **`PTR(num) p;` and `TYPEOF(x) y;` are types**, with no rule of their own beyond the question's last block, which asks for a typedef over the stand-ins.
+- **"Before `::`" keeps its error.** The names question tells that a call is a type, not which, so nothing is known earlier than before.
+- **One reason for `?` and `-`** (pending user review): `libclang does not tell one declaration that this 'n' means in the expansion of 'TWICE'`.
+- **An enumerator or a struct that the same call defines has no type in an argument of that call** (pending user review; a listed gap). An exact answer needs the arguments each declaration rests on, which libclang does not say.
