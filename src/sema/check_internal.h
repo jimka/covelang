@@ -685,7 +685,7 @@ private:
     const SemType *member_type(Expr *expr);
     const SemType *field_type(const Expr *member, const Field &field);
     const SemType *member_target(Expr *expr, const SemType *object);
-    MemberLookup find_member(Expr *member, bool called);
+    MemberLookup find_member(Expr *member, bool called, bool expands);
     void report_arrow_promotion(const Expr &member, const MemberLookup &found);
     void report_member_lookup(const Ident &member, const SemType *target, const MemberLookup &found,
                               const Expr *access, NameUse use);
@@ -848,7 +848,7 @@ private:
     void check_trait_function(const ImplInfo &impl, const Decl &declared, const Decl &defined);
     void check_const_receiver(uint8_t quals, const Decl &method, const ImplInfo *impl, const Symbol *trait,
                               const Loc &loc);
-    const SemType *member_call_type(Expr *call);
+    const SemType *member_call_type(Expr *call, Expr *member);
     const SemType *method_call_type(Expr *call, const Symbol &function, const SemType *owner);
     const SemType *generic_call_type(Expr *call, NamePath &written, const Loc &loc, const Symbol &function,
                                      const SemType *receiver);

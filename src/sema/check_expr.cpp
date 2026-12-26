@@ -1907,17 +1907,17 @@ const SemType *Checker::comma_type(Expr *expr) {
 }
 
 /**
- * The return type of a call: a method call, `Tr::m(p)`, its name in parentheses or not, or a call through a function
- * or pointer to function.
+ * The return type of a call: a method call, `Tr::m(p)`, or a call through a function or pointer to function, whose name
+ * may stand in parentheses.
  */
 const SemType *Checker::call_type(Expr *expr) {
     const Expr *callee = expr->lhs;
 
-    if (callee->kind == ExprKind::Member) {
-        return member_call_type(expr);
-    }
-
     Expr *named = strip_parens(expr->lhs);
+
+    if (named->kind == ExprKind::Member) {
+        return member_call_type(expr, named);
+    }
 
     // `(Tr::m)(p)` is `Tr::m(p)`, which prints the impl function's C name: its parentheses go (spec 3.4).
     if (named->kind == ExprKind::Name && named->name.sym != nullptr && named->name.sym->kind == SymbolKind::Trait) {
@@ -2411,11 +2411,12 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
 /**
  * Check the operand of `.m` or `->m` and look `m` up in the record it reaches, recording auto-deref for `.` (spec 4.1)
  * and reporting a missing or ambiguous member. Incomplete when there is nothing to look into. A method `called`
- * through `.` is first looked for in the impls of each pointer level, outermost first, and a built-in type's (spec 3.8).
+ * through `.` is first looked for in the impls of each pointer level, outermost first, and a built-in type's (spec 3.8);
+ * a function-like macro replaces the name only where it `expands`, no `)` between it and the call's `(` (spec 2.4).
  * What it reports of the member stays at the member's text, from its operator to its name: check_expr postpones that
  * text's diagnostics in an expansion call until printing tells whether C calls the member (spec 2.4).
  */
-MemberLookup Checker::find_member(Expr *member, bool called) {
+MemberLookup Checker::find_member(Expr *member, bool called, bool expands) {
     const SemType *object = check_unread(member->lhs);
     const auto &[name, loc] = member->access->member;
     NameUse use = called ? NameUse::Callee : NameUse::Read;
@@ -2459,7 +2460,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     // and `?.` takes it for one pointer level.
     if (is_unknown(target)) {
         const SemType *blind = is_unknown(object) ? object : target;
-        bool reported = check_written_member(member->access->member, nullptr, called, blind);
+        bool reported = check_written_member(member->access->member, nullptr, expands, blind);
 
         if (!reported && member->op == ".") {
             note_unknown(blind, member->null_safe ? "'?." + name + "' takes it for a pointer"
@@ -2540,7 +2541,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     }
 
     if (found.prints_as_written()) {
-        check_written_member(member->access->member, &tag, called);
+        check_written_member(member->access->member, &tag, expands);
     }
 
     member->access.edit().composed_path = dotted_path(found.path);
@@ -2883,7 +2884,7 @@ const SemType *Checker::field_type(const Expr *member, const Field &field) {
 
 /** The type of `.m` or `->m` used as a value: a field's type (spec 4.1); a method must be called (spec 3.4). */
 const SemType *Checker::member_type(Expr *expr) {
-    MemberLookup found = find_member(expr, false);
+    MemberLookup found = find_member(expr, false, false);
     const auto &[name, loc] = expr->access->member;
 
     if (found.outcome == MemberLookup::Outcome::Field) {

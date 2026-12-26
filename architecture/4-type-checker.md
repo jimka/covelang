@@ -21,7 +21,7 @@ Where the expression being checked stands, its module, function and statement an
 - `trait_call_type` checks the arguments of `Tr::m(p)` against the method's type with `p`'s `const` put on `self`, so `p` gets no second error for losing it;
 - trait conformance and method/field clashes are checked before function bodies, a swizzle counting as a field for a vector's inherent impls, a family's included (`check_field_clashes`).
 
-`call_type` also drops the parentheses around a trait function's name, so `(Tr::m)(p)` is `Tr::m(p)` from there on. Neither method resolution nor promotion happens in the parser.
+`call_type` and `member_call_type` also drop the parentheses around a trait function's or a method's name, so `(Tr::m)(p)` is `Tr::m(p)` and `(x.m)()` is `x.m()` from there on; those around a field stay, since they keep a function-like macro of its name from expanding. Neither method resolution nor promotion happens in the parser.
 
 ## Fields and composed structs
 
