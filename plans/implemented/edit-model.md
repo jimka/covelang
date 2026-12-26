@@ -116,3 +116,38 @@ step 1, `make lint`.
 
 [^no-program]: A check of the program would take up to a second for each pause in typing. A parameter's type needs no
     known name: C has no implicit `int`, so the first name is the type, as the parser's first pass relies on already.
+
+## Implementation Notes
+
+Choices of the implementation, pending the user's review:
+
+- **Rename refuses when text is typed while cove checks it.** It wrote its edits at the old places before.
+- **A refusal about the edited text starts with "In the changed text,"**, for every refactoring.
+- **Change Signature needs a cove of its own age.** With an older one it refuses before the box opens, since the list
+  has no other reader. A malformed list gets the parser's message in the box; the check of the edited text gave it
+  before.
+- **An unused import's fix stays while the lines it touches are unchanged.** It went when any line of the statement was
+  edited, so an edit in a long list took away the fixes of its other entries.
+- **The parser reads the list as a trait's static function's**, where `Self` is a type. In a function outside an impl
+  the check of the edited text refuses `Self`.
+
+Deviations:
+
+- **Budget.** `src/` gains 552 lines and loses 75; the budget was 350 added. Placing an extracted function, its free
+  name and its indentation took 241 lines, the parameter list 130, the imports' edits 146 and what a declaration takes
+  28. The extension loses 374 lines (381 added, 755 removed), where the review expected about 200.
+- **`takes` instead of `generic`.** The fact holds the number of a function's parameters beside the names of the type
+  parameters, so completion reads neither from the declaration's text and the rest of bug 13's fix is gone. Checking
+  that bug's neighbour showed that a method of `Map<int, int>` without arguments, a function with several results and
+  `inner(/* none */)` kept the cursor in the brackets, which the fact answers too.
+
+The audit's first round found that Change Signature refused every list with `Self`, and that completion, which then still
+read the text, took a function imported with `as` for one without arguments; the second that a bracket in a default
+(`1 << 3`) did the same. All three were regressions of the branch, with cases in `tests/project/test_vscode.sh` and
+`test_extract.sh` that fail without the fixes. The third round found nothing that blocks. The `takes` fact came after it.
+
+Compared with the branch below: 20,889 actions of the old and the new extension over the fixtures, generated positions
+and several states of the text, some over programs with errors, of which 85 differ, each for a reason above; and the
+generated C, diagnostics and index of 609 programs of `tests/run`, `tests/diagnostics` and `tests/errors`, which are the
+same but for the kinds of lines this plan changed. The comparison found that completion took an exported function for a
+generic one, which a case in `test_vscode.sh` now covers.
