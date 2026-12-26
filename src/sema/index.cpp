@@ -315,7 +315,7 @@ const char *c_kind(const CName &c, bool as_type) {
 }
 
 const CName *called_macro(const Expr &e) {
-    const CName *c = e.kind == ExprKind::Call && e.lhs->kind == ExprKind::Name ? e.lhs->name.c_decl : nullptr;
+    const CName *c = e.called->callee.c_name;
 
     return c != nullptr && c->kind == CKind::Macro ? c : nullptr;
 }
@@ -327,7 +327,7 @@ Effect own_effect(const Expr &e, bool addressed) {
     bool reads = e.kind == ExprKind::Name || e.kind == ExprKind::Member || e.kind == ExprKind::Index ||
                  (e.kind == ExprKind::Unary && e.op == "*");
 
-    if ((e.kind == ExprKind::Call && (called == nullptr || !called->function_like)) || calls_impl(e) ||
+    if ((e.kind == ExprKind::Call && (called == nullptr || !called->function_like)) || e.called->callee.has_receiver() ||
         (reads && !addressed && e.sem != nullptr && (e.sem->quals & QUAL_VOLATILE) != 0)) {
         return Effect::Acts;
     }
@@ -2084,9 +2084,14 @@ private:
 
     /**
      * Whether a function-like macro takes `call`, which `c`, an object-like macro, is written as the callee of, or Cove
-     * cannot tell: the expansion of `c` ends as one's name, or has no type and no end (expansion_of).
+     * cannot tell: the expansion of `c` ends as one's name, or has no type and no end (expansion_of). None takes
+     * `(c)(1)`, where a `)` follows the expansion.
      */
     bool taken_by_macro(const Expr &call, const CName &c) {
+        if (call.lhs->kind == ExprKind::Paren) {
+            return false;
+        }
+
         auto [last, taken] = expansion_of(call.lhs->name.segments.back().name, c);
 
         return taken || (last.empty() && is_unknown(call.lhs->sem));
@@ -2262,7 +2267,7 @@ private:
                 path(expr.name, expr.sem, false);
             } else if (expr.kind == ExprKind::Member) {
                 field(expr.access->member, expr.access->field);
-            } else if (expr.kind == ExprKind::Binary && calls_impl(expr)) {
+            } else if (expr.kind == ExprKind::Binary && expr.called->callee.has_receiver()) {
                 operator_call(expr);
             }
 
@@ -2390,7 +2395,7 @@ private:
             const Ident *name = callee != nullptr ? called_name(*callee) : nullptr;
 
             if (name != nullptr && spells(*name) && call_line(call, *callee, *name)) {
-                bool receiver = receives_first(*callee, called_function(call, *callee));
+                bool receiver = receives_first(call, named_function(call, *callee));
                 std::vector<Item> items;
                 std::ranges::transform(call.args, std::back_inserter(items), [this](const Expr *arg) {
                     return Item{EFFECTS.at(effect_of(arg)), {}};
@@ -2431,21 +2436,17 @@ private:
                                                : nullptr;
     }
 
-    /** The Cove function, method or bound's trait function `call` calls by name; null for another callee. */
-    static const Decl *called_function(const Expr &call, const Expr &callee) {
+    /** The Cove function, method or bound's trait function `call` names, through a `*` too; null for another callee. */
+    static const Decl *named_function(const Expr &call, const Expr &callee) {
         const Symbol *sym = callee.kind == ExprKind::Name ? callee.name.sym : nullptr;
-        bool function = sym != nullptr && sym->kind == SymbolKind::Function && sym->decl->is_function();
+        const Decl *called = call.called->callee.declaration;
 
-        return call.called->method != nullptr        ? call.called->method->decl
-               : call.called->bound_trait != nullptr ? find_trait_function(*call.called->bound_trait->trait_def,
-                                                                           called_name(callee)->name)
-               : function                            ? sym->decl
-                                                     : nullptr;
+        return called == nullptr && sym != nullptr && sym->kind == SymbolKind::Function ? sym->decl : called;
     }
 
-    /** Whether the first argument of a call of `function` through `callee` is its `self`, as in `Tr::m(p)`. */
-    static bool receives_first(const Expr &callee, const Decl *function) {
-        return callee.kind == ExprKind::Name && function != nullptr && function->has_self;
+    /** Whether the first argument of `call` is the `self` of `function`, which it names, as in `Tr::m(p)`. */
+    static bool receives_first(const Expr &call, const Decl *function) {
+        return function != nullptr && function->has_self && call.receiver == ReceiverKind::None;
     }
 
     /**
@@ -2455,7 +2456,7 @@ private:
      * @returns false when Cove cannot tell the callee's parameters, and the call gets no lines.
      */
     bool call_line(const Expr &call, const Expr &callee, const Ident &name) {
-        const Decl *function = called_function(call, callee);
+        const Decl *function = named_function(call, callee);
         const SemType *type = callee.sem;
 
         while (type != nullptr && (type->kind == SemKind::Pointer || type->kind == SemKind::Array)) {
@@ -2469,7 +2470,7 @@ private:
         size_t params = function != nullptr ? function->type->params.size() - (function->has_self ? 1 : 0)
                                             : type->params.size();
         bool variadic = function != nullptr ? function->type->variadic : type->variadic;
-        size_t skipped = receives_first(callee, function) ? 1 : 0;
+        size_t skipped = receives_first(call, function) ? 1 : 0;
         std::string passed;
 
         for (size_t i = 0; i < std::max(call.args.size(), call.called->commas.size() + 1); i++) {
@@ -2614,27 +2615,25 @@ private:
      * where the checker made the callee, a view, `s[i]` or `x[a:b]` (spec 7.7, 7.14, 8.8).
      */
     void callee(const Expr &call, const Expr &function) {
-        const TraitDecl *bound = call.called->bound_trait != nullptr ? call.called->bound_trait->trait_def : nullptr;
+        const Callee &called = call.called->callee;
+        const CName *macro = called_macro(call);
         const Expr &bare = *strip_parens(&function);  // `(cb)(1)` calls through `cb`'s value as `cb(1)` does
-        bool object_like = bare.kind == ExprKind::Name && bare.name.c_decl != nullptr &&
-                           bare.name.c_decl->kind == CKind::Macro && !bare.name.c_decl->function_like;
 
-        if (function.kind == ExprKind::Member && (call.called->method != nullptr || bound != nullptr)) {
-            Target to = called_target(call.called->method, call.called->bound_trait, function.access->member.name);
+        if (function.kind == ExprKind::Member && called.has_receiver()) {
+            Target to = called_target(called);
 
             if (function.made) {
                 made_line(function.access->member.loc, to, function.access->member.name);
             } else {
                 record("use", function.access->member, "method", to, described(function.sem));
             }
-        } else if (function.kind == ExprKind::Name && call.called->method != nullptr) {
+        } else if (called.has_receiver()) {
             qualifiers(function.name);
             const Ident &last = function.name.segments.back();
-            record("use", last, "method", target_of(call.called->method->loc), described(function.sem));
-        } else if (function.kind == ExprKind::Name && function.name.c_decl != nullptr &&
-                   function.name.c_decl->function_like) {
+            record("use", last, "method", called_target(called), described(function.sem));
+        } else if (macro != nullptr && macro->function_like) {
             macro_call(call, function.name);
-        } else if (object_like) {
+        } else if (macro != nullptr) {
             macrocall_line(bare.name.segments.back(), call.sem);  // through an object-like macro's value
         } else if (bare.kind == ExprKind::Member && bare.access->field != nullptr && bare.access->field->is_macro) {
             macrocall_line(bare.access->member, call.sem);  // through a member macro's value, as glibc's `sa_handler`
@@ -2658,16 +2657,11 @@ private:
     }
 
     /**
-     * The target of a call of `function`, else of `trait`'s function `name`, as a bound's call or an operator on a `T`
-     * calls it (spec 8.7, 8.8); NO_TARGET for neither.
+     * The target of the impl's function `callee` calls, or of the trait's that a bound's call or an operator on a `T`
+     * calls (spec 8.7, 8.8).
      */
-    Target called_target(const Symbol *function, const Symbol *trait, const std::string &name) const {
-        const Decl *declared =
-            function == nullptr && trait != nullptr ? find_trait_function(*trait->trait_def, name) : nullptr;
-
-        return function != nullptr   ? target_of(function->loc)
-               : declared != nullptr ? target_of(declared->name.loc)
-                                     : NO_TARGET;
+    Target called_target(const Callee &callee) const {
+        return target_of(callee.kind == Callee::Kind::Method ? callee.sym->loc : callee.declaration->name.loc);
     }
 
     /**
@@ -2691,8 +2685,7 @@ private:
 
     /** The `made` line of an operator of std::ops, which calls its impl's function, on a `T` its trait's (spec 8.8). */
     void operator_call(const Expr &op) {
-        std::string method = impl_method_name(op);
-        made_line(op.loc, called_target(op.called->method, op.called->bound_trait, method), method);
+        made_line(op.loc, called_target(op.called->callee), op.called->callee.declaration->name.name);
     }
 
     /** A function-like macro's name at its call, with the call's type as its detail and on a `macrocall` line. */

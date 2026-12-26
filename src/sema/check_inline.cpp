@@ -147,7 +147,7 @@ void Checker::reject_inline_attribute(const DeclGroup &group) {
 
 /** Record `expr` where, in an `[[inline]]` statement, it is a call or an operator that calls a Cove function. */
 void Checker::note_call(Expr *expr) {
-    const Symbol *callee = _at.in_inline_statement ? called_function(*expr) : nullptr;
+    const Symbol *callee = _at.in_inline_statement ? expr->called->callee.function() : nullptr;
 
     if (callee != nullptr) {
         _inline_calls.push_back({expr, callee, _at.function});

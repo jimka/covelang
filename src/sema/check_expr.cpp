@@ -61,13 +61,12 @@ constexpr std::array<std::string_view, 1> FUNCTION_NAMES = {"__func__"};
  */
 bool names_cove_function(const Program &program, const Expr &expr) {
     if (expr.kind == ExprKind::Call) {
-        const NamePath &callee = expr.lhs->name;
-        const CName *macro = expr.lhs->kind == ExprKind::Name && callee.sym == nullptr ? callee.c_decl : nullptr;
+        const CName *macro = expr.called->callee.c_name;
         bool standard = macro != nullptr && macro->kind == CKind::Macro && macro->system &&
                         macro->file == program.c_assert_file;
         bool evaluated = expr.args.size() == 1 && expr.args[0]->kind != ExprKind::MacroTokens;
 
-        return standard && callee.segments.back().name == "assert" && evaluated;
+        return standard && callee_ident(&expr).name == "assert" && evaluated;
     }
 
     const NamePath &name = expr.name;
@@ -1740,10 +1739,7 @@ const SemType *Checker::pointer_branches_type(const SemType *a, const SemType *b
  */
 std::optional<bool> Checker::null_pointer_constant(const Expr *expr) {
     expr = strip_parens(expr);
-    const Expr *callee = expr->kind == ExprKind::Call ? expr->lhs : expr;
-    const CName *c = callee->kind == ExprKind::Name && callee->name.sym == nullptr && callee->name.local == LocalRef{}
-                         ? callee->name.c_decl
-                         : nullptr;
+    const CName *c = expr->kind == ExprKind::Call ? expr->called->callee.c_name : expr->name.c_decl;
 
     if (expr->sem->kind == SemKind::Nullptr || expr->null_pointer == NullAnswer::Yes) {
         return true;
@@ -1907,12 +1903,29 @@ const SemType *Checker::comma_type(Expr *expr) {
 }
 
 /**
+ * What a call of `lhs`, no method's or trait's name, calls, by what its name is bound to: for a function-like macro in
+ * parentheses, which C does not expand before `)`, the declaration it hides (spec 2.4).
+ */
+static Callee named_callee(const Expr &lhs) {
+    const Expr &named = *strip_parens(&lhs);
+    const NamePath &name = named.name;
+    bool hides = name.c_decl != nullptr && name.c_decl->function_like && &named != &lhs;
+
+    if (named.kind != ExprKind::Name || name.local != LocalRef{} ||
+        (name.sym != nullptr && name.sym->kind != SymbolKind::Function)) {
+        return {};
+    }
+
+    return name.sym == nullptr
+               ? Callee{.kind = Callee::Kind::C, .c_name = hides ? name.rare->c_hidden : name.c_decl}
+               : Callee{.kind = Callee::Kind::Function, .sym = name.sym, .declaration = declaration_of(name.sym)};
+}
+
+/**
  * The return type of a call: a method call, `Tr::m(p)`, or a call through a function or pointer to function, whose name
  * may stand in parentheses.
  */
 const SemType *Checker::call_type(Expr *expr) {
-    const Expr *callee = expr->lhs;
-
     Expr *named = strip_parens(expr->lhs);
 
     if (named->kind == ExprKind::Member) {
@@ -1934,12 +1947,13 @@ const SemType *Checker::call_type(Expr *expr) {
         callee_type = check_expr(expr->lhs);
     }
 
-    const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
+    const Callee &callee = expr->called.edit().callee = named_callee(*expr->lhs);
+    const CName *macro = callee.c_name;
 
     // A local or parameter prints as written, so a function-like macro of the module's C file replaces its call, which
     // the parser read as the macro's: its arguments are checked by their roles, and it calls no local (spec 2.4).
-    const Ident *local = callee->kind == ExprKind::Name && callee->name.local != LocalRef{} ? &callee->name.segments[0]
-                                                                                           : nullptr;
+    const Ident *local = expr->lhs->kind == ExprKind::Name && named->name.local != LocalRef{} ? &named->name.segments[0]
+                                                                                             : nullptr;
     const CName *replacing = local != nullptr ? c_meaning(*_at.module, local->name).expands(true) : nullptr;
     bool replaced = replacing != nullptr && replacing->function_like;
 
@@ -1989,7 +2003,7 @@ const SemType *Checker::call_type(Expr *expr) {
         return macro_call_type(expr, is_statement(expr));
     }
 
-    check_call_arguments(expr, callee_type, 0, declaration_of(called_function(*expr)));
+    check_call_arguments(expr, callee_type, 0, callee.declaration);
 
     return function_result(callee_type);
 }
@@ -2014,7 +2028,7 @@ void Checker::check_forwarding(Expr *call) {
         return;
     }
 
-    const Symbol *callee = called_function(*call);
+    const Symbol *callee = call->called->callee.function();
 
     if (callee != nullptr && callee->definition != nullptr && callee->definition->has_va_param()) {
         return;
@@ -2149,8 +2163,12 @@ bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::st
     member->access.edit().member = Ident{method, place};
     value = made_expr(ExprKind::Call, member->lhs->loc);
     value->lhs = member;
+
     // Which no inherent or other trait's hides.
-    value->called.edit().method = found != nullptr ? found->find(method) : nullptr;
+    if (const Symbol *function = found != nullptr ? found->find(method) : nullptr) {
+        value->called.edit().callee = {.kind = Callee::Kind::Method, .sym = function};
+    }
+
     check_expr(value);
 
     return true;

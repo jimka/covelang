@@ -527,15 +527,14 @@ void walk(ImportUses &uses, const Module &module) {
             uses.expansion(nullptr, object_like(expr.name));
         }
 
-        const CName *macro = expr.kind == ExprKind::Call && expr.lhs->kind == ExprKind::Name ? expr.lhs->name.c_decl
-                                                                                               : nullptr;
+        const Callee &called = expr.called->callee;
 
-        if (macro != nullptr && macro->function_like) {
-            uses.expansion(expr.rare->macro_answer, macro);
+        if (called.c_name != nullptr && called.c_name->function_like) {
+            uses.expansion(expr.rare->macro_answer, called.c_name);
         }
 
-        if (expr.called->method != nullptr && expr.called->method->impl != nullptr) {
-            uses.brings(*expr.called->method->impl->module);
+        if (called.kind == Callee::Kind::Method) {
+            uses.brings(*called.sym->impl->module);
         }
 
         // A sub-slice of an array with constant bounds calls nothing but needs std::slice's impls (spec 7.14).

@@ -913,6 +913,42 @@ struct ArgName {
     size_t position = 0;  // Type checking: with `param`, its place among the parameters after `self`, from 0
 };
 
+/**
+ * What a call, or an operator with a struct or `T` operand, calls (CallDetails::callee). The type checker writes it once,
+ * where it finds the callee; everything after it reads it here, never from the call's `lhs`.
+ */
+struct Callee {
+    enum class Kind : uint8_t {
+        None,      // a value of Cove's, as a pointer; C's own operator; or nothing, in error or never checked
+        Function,  // the function a name is bound to, in parentheses too: `f(x)`, `m::f(x)`, `T::f(x)`
+        Method,    // an impl's function on its receiver: `x.m()`, `Tr::m(p)`, an operator on a struct (spec 3.4, 8.8)
+        Bound,     // a bound's on a `T`, for which each copy finds a function (bound_callee, spec 8.7, 8.8)
+        C,         // what a name C gives stands for, a variable's value too, or a name nothing declares (spec 2.4)
+    };
+
+    Kind kind = Kind::None;
+    const Symbol *sym = nullptr;     // Function, Method: the function; Bound: the trait
+    const CName *c_name = nullptr;   // C: its declaration or macro; null for a name no header declares
+
+    /** Function, Method, Bound: the one whose parameter names, defaults and `[[exact]]` apply (declaration_of). */
+    const Decl *declaration = nullptr;
+
+    /**
+     * Method, Bound: the receiver's type, whose impl has the function: a struct, an instance, with the type parameters
+     * of the enclosing generic still in it (spec 8.6), or the `T`.
+     */
+    const SemType *receiver_type = nullptr;
+
+    /** The Cove function it calls; null where a copy or C finds it, or a pointer holds it. */
+    const Symbol *function() const { return kind == Kind::Function || kind == Kind::Method ? sym : nullptr; }
+
+    /** True if it calls a function of an impl on its receiver: a type's, or in each copy a bound's. */
+    bool has_receiver() const { return kind == Kind::Method || kind == Kind::Bound; }
+
+    /** Method, Bound: the trait that declares the function; null for an inherent impl's. */
+    const Symbol *trait() const;
+};
+
 /** What a call has, or an operator that calls an impl's function (Expr::called). */
 struct CallDetails {
     /** Parser: a call's `)`, and the `,` between each two arguments, unless a macro's are split as C splits them. */
@@ -926,23 +962,7 @@ struct CallDetails {
      */
     std::vector<const Param *> filled;
 
-    /**
-     * Type checking: the impl's function that a call `x.m()` or `Tr::m(p)`, or an operator with a struct operand (spec
-     * 8.8), calls; null for a bound's (bound_trait) and for `f()` and `T::f()`, whose name is bound to the function.
-     */
-    const Symbol *method = nullptr;
-
-    /**
-     * Type checking: for a call of a generic impl's method, the receiver's instance, with the type parameters of the
-     * enclosing generic still in it (spec 8.6); for a struct's operator, the struct; with `bound_trait`, the `T`.
-     */
-    const SemType *receiver_type = nullptr;
-
-    /**
-     * Type checking: for a bound's method called on a `T`, or an operator trait's operator on two `T`, the trait, whose
-     * function each copy finds (bound_callee, spec 8.7, 8.8); never set with `method`.
-     */
-    const Symbol *bound_trait = nullptr;
+    Callee callee;  // Type checking
 };
 
 /** What a Member has (Expr::access). */

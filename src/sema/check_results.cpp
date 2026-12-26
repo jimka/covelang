@@ -276,10 +276,9 @@ const SemType *Checker::multi_value_result(const Expr *call, const SemType *resu
 
 Ident callee_ident(const Expr *call) {
     if (call->kind == ExprKind::Binary) {
-        const Symbol *trait =
-            call->called->method != nullptr ? call->called->method->impl->trait : call->called->bound_trait;
+        const Callee &called = call->called->callee;
 
-        return Ident{trait->name + "::" + impl_method_name(*call), call->loc};
+        return Ident{called.trait()->name + "::" + called.declaration->name.name, call->loc};
     }
 
     const Expr *callee = strip_parens(call->lhs);
@@ -298,7 +297,7 @@ Ident callee_ident(const Expr *call) {
 /** Report a returned slice of, or `pointer` into, an automatic array, through `()`, `?:` and std::slice's methods. */
 void Checker::reject_dangling_slice(const Expr *value, bool pointer) {
     value = strip_parens(value);
-    const Symbol *method = value->called->method;
+    const Symbol *method = value->called->callee.function();
     const SemType *before = value->rare->converted_from;
 
     if (value->kind == ExprKind::Conditional) {

@@ -686,7 +686,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
  * @returns false after reporting a wrong number of arguments, which the C preprocessor stops at.
  */
 bool Checker::check_macro_call(Expr *call) {
-    const CName *macro = call->lhs->kind == ExprKind::Name ? call->lhs->name.c_decl : nullptr;
+    const CName *macro = call->called->callee.c_name;
     size_t given = 0;
 
     for (const Expr *arg : call->args) {

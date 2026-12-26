@@ -511,12 +511,10 @@ private:
             deps.push_back(expr->name.sym);
         }
 
-        if (expr->called->method != nullptr) {
+        if (expr->called->callee.kind == Callee::Kind::Method) {
             Ident callee = callee_ident(expr);
-            report_use(*expr->called->method, callee.loc, callee.name);
-        }
-
-        if (expr->called->bound_trait != nullptr) {
+            report_use(*expr->called->callee.sym, callee.loc, callee.name);
+        } else if (expr->called->callee.kind == Callee::Kind::Bound) {
             report_bound_call(*expr);
         }
 

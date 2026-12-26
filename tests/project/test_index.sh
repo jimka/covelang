@@ -1762,6 +1762,9 @@ int plain(int alpha, char *beta);
 #define MAC(a, b) ((a) + (b))
 #define ALIAS plain
 int nothing(void);
+static inline int hidden(int x) { return x; }
+#define hidden(x) ((x) + 1)
+#define ID(x) x
 struct ops {
     int (*run)(int, float);
 };
@@ -1780,6 +1783,7 @@ struct P {
 }
 impl P {
     static P make(int a, int b = 2) { return (P){ .x = a + b }; }
+    [[export("p_scale")]] int scale(int by, int plus) const { return self.x * by + plus; }
 }
 impl Tr for P {
     int m(int a, int b) { return a + b; }
@@ -1803,6 +1807,7 @@ calls=(
     'memcpy(buf, buf, 4);=>0,1,2|void * memcpy(void *, const void *, unsigned long)|14-20,22-34,36-49'
     'fp(1, 2);=>0,1|int fp(int, int)|7-10,12-15' '(*fp)(1, 2);=>0,1|int fp(int, int)|7-10,12-15'
     'fps[1](2);=>0|int fps(char)|8-12' 'o.run(1, 2);=>0,1|int run(int, float)|8-11,13-18'
+    'p_scale(&p, 3, 4);=>-,0,1' '(*p_scale)(&p, 3, 4);=>-,0,1' 'ID((hidden)(3));=>'
     'ALIAS(1, buf);=>0,1|int ALIAS(int, char *)|10-13,15-21' 'String s = {}; s.append("(");=>0'
 )
 line=$(wc -l <calls/calls.cove)
@@ -1820,11 +1825,11 @@ done
 
 # In a body no `list` line is a declaration's, so each is a call's.
 in_body() {
-    awk -F'|' -v kind="$1" '$1 == kind && $2 == "calls/calls.cove" && $3 > 25 { print $3, $4 }' calls/out
+    awk -F'|' -v kind="$1" '$1 == kind && $2 == "calls/calls.cove" && $3 > 26 { print $3, $4 }' calls/out
 }
 [ "$(in_body call)" = "$(in_body list)" ]
-grep -q '^call|calls/calls.cove|22|38|0,1||$' calls/out  # `...e` gives all of `...`
-grep -q '^call|calls/calls.cove|24|34|0,1||$' calls/out  # a bound's trait function
+grep -q '^call|calls/calls.cove|23|38|0,1||$' calls/out  # `...e` gives all of `...`
+grep -q '^call|calls/calls.cove|25|34|0,1||$' calls/out  # a bound's trait function
 [ -z "$(awk -F'|' '$1 == "call" && $2 != "calls/calls.cove"' calls/out)" ]
 rm -r calls
 

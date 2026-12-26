@@ -1,0 +1,1 @@
+'ID' names 'ONLY', which is only a function-like macro here, and C leaves it a name, which nothing declares (spec 2.4)

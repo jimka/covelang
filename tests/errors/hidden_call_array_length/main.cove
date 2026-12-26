@@ -1,0 +1,10 @@
+// C expands no function-like macro whose name `)` follows, so `(real)(3)` calls the function that the macro hides, in a
+// macro's argument too, and the length is not constant (spec 2.4, 7.1). `real(3)`, the macro, is.
+import c "real.h";
+
+int main(void) {
+    char constant[ID(real(3))];
+    char variable[ID((real)(3))];
+
+    return (int)(sizeof(constant) + sizeof(variable));
+}

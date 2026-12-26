@@ -679,14 +679,8 @@ BoundCallee bound_callee(const ImplTable &table, TypeTable &types, const SemType
     return {BoundCallee::How::Function, copied_function(table, types, *function, std::move(*all))};
 }
 
-bool calls_impl(const Expr &expr) {
-    return expr.called->method != nullptr || expr.called->bound_trait != nullptr;
-}
-
-std::string impl_method_name(const Expr &expr) {
-    return expr.kind == ExprKind::Binary ? std::string(find_operator(expr.op)->method)
-           : expr.called->method != nullptr      ? expr.called->method->name
-                                                 : expr.lhs->access->member.name;
+const Symbol *Callee::trait() const {
+    return kind == Kind::Method ? sym->impl->trait : kind == Kind::Bound ? sym : nullptr;
 }
 
 /** True if the bounds of `impl`'s parameters hold for `type`, asked afresh; `used` as for satisfies (impl_applies). */
