@@ -138,7 +138,7 @@ std::string destructuring_declaration_text(const Stmt *stmt) {
             continue;
         }
 
-        const Decl *decl = stmt->elements[i]->decls.front();
+        const Decl *decl = stmt->elements[i]->decl;
         bool discards = is_typed_discard(*stmt->elements[i]);
         std::string name = discards ? discard_variable(stmt, i) : decl_name(*decl);
         std::string value = destructured_text(stmt->expr, i, decl->sem, temporary);

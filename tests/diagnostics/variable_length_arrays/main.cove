@@ -5,6 +5,7 @@ import c "vla.h";
 import c "stdlib.h";
 import c "string.h";
 import std::slice { Slice };
+import std::string { Str, String };
 
 enum { E = 2 };
 constexpr int THREE = 3;
@@ -55,6 +56,17 @@ void macros(int n, Buf *p, char room[SPACE(n)]) {
     char m[SPACE(own)];
     char o[(int)HALF(n)];
     (void)room; (void)past; (void)beyond;
+}
+
+// An operand is quoted as written, whatever it is; a view of a string type, as the operand that becomes one.
+void operands(Buf s, int k, float<4> v, String name) {
+    int a[s.len + 1];
+    int b[(int)v[0] * 2];
+    int c[(k, 2)];
+    int d[k++];
+    int e[*s.items ? 1 : 2];
+    int f[name == "n" ? 1 : 2];
+    (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
 }
 
 // A deferred statement that is the first to use an array declared outside it leaves the array's length known.

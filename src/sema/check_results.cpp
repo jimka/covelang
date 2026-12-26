@@ -160,7 +160,7 @@ void Checker::check_destructuring_declaration(Stmt *stmt) {
     // Before the call, so that the fix that creates its function knows them.
     for (DeclGroup *element : stmt->elements) {
         if (element != nullptr) {
-            element->decls.front()->sem = decl_type(element->decls.front());
+            element->decl->sem = decl_type(element->decl);
         }
     }
 
@@ -182,7 +182,7 @@ void Checker::check_destructuring_declaration(Stmt *stmt) {
 
     for (size_t i = 0; i < stmt->elements.size() && i < type->results.size(); i++) {
         if (stmt->elements[i] != nullptr) {
-            const Decl *element = stmt->elements[i]->decls.front();
+            const Decl *element = stmt->elements[i]->decl;
             convert_destructured(element->sem, type->results[i], element->name.loc);
         }
     }

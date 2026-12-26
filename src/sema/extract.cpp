@@ -20,10 +20,7 @@
 
 #include "support/diag.h"
 
-// The extract query (docs/build/editor-index.md, The extract query). Expressions record one place, their operator's for
-// binary forms, and no end, so a selection is matched by its first token and its last token that is not a closing
-// bracket, lexed from the function body's `{`, against the smallest and largest place in each expression's subtree,
-// searched from each statement's own expressions down.
+// The extract query (docs/build/editor-index.md, The extract query).
 
 namespace cove {
 
@@ -38,14 +35,6 @@ constexpr uint32_t NONE = UINT32_MAX;
  */
 enum class Edge : uint8_t { Plain, Later, Macro, Unevaluated };
 
-/** The offsets of the first token of an expression and of its last name, literal, operator or member token. */
-struct Span {
-    uint32_t first;
-    uint32_t last;
-
-    bool operator==(const Span &) const = default;
-};
-
 /**
  * Where find_selected found the selection: the node, the most restrictive edge on the way, and whether it is used in
  * place (used_in_place).
@@ -55,21 +44,6 @@ struct Found {
     Edge edge = Edge::Plain;
     bool in_place = false;
 };
-
-/** Call f with each expression of an initializer, through its brace lists; designators are left out. */
-template <typename F> void for_initializer(const Initializer *init, F &&f) {
-    if (init == nullptr) {
-        return;
-    }
-
-    if (init->expr != nullptr) {
-        f(init->expr);
-    }
-
-    for (const InitItem &item : init->items) {
-        for_initializer(item.value, f);
-    }
-}
 
 /** True if `e` calls a macro: a name neither Cove nor a header declares as anything else, but for clang's builtins. */
 bool is_macro_call(const Expr &e) {
@@ -91,39 +65,18 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
     bool right_later = (e->kind == ExprKind::Binary && (e->op == "&&" || e->op == "||")) ||
                        e->kind == ExprKind::Coalesce || e->kind == ExprKind::Comma || e->kind == ExprKind::Conditional;
     bool left_later = e->kind == ExprKind::Conditional || e->kind == ExprKind::Chain;
-    auto edge = [unevaluated](bool later) {
-        return unevaluated ? Edge::Unevaluated : later ? Edge::Later : Edge::Plain;
-    };
-    std::vector<std::pair<const Expr *, Edge>> operands = {
-        {e->cond, edge(false)}, {e->lhs, edge(left_later)}, {e->rhs, edge(right_later)}};
+    bool macro = is_macro_call(*e);
+    std::vector<std::pair<const Expr *, Edge>> operands;
 
-    for (const Expr *arg : e->args) {
-        operands.emplace_back(arg, is_macro_call(*e) ? Edge::Macro : edge(false));
-    }
-
-    for_initializer(e->init, [&](const Expr *item) { operands.emplace_back(item, edge(false)); });
-    std::erase_if(operands, [](const auto &operand) { return operand.first == nullptr; });
+    for_children(*e, [&](const Expr *child) {
+        bool later = (left_later && child == e->lhs) || (right_later && child == e->rhs);
+        operands.emplace_back(child, unevaluated                   ? Edge::Unevaluated
+                                     : macro && child != e->lhs ? Edge::Macro
+                                     : later                       ? Edge::Later
+                                                                   : Edge::Plain);
+    });
 
     return operands;
-}
-
-/**
- * The span of `e`: its own place, a member's name or a qualified name's last segment, but for a node the checker made,
- * and its operands' spans.
- */
-Span span(const Expr *e) {
-    bool named = e->kind == ExprKind::Name && !e->name.segments.empty();
-    uint32_t own = e->kind == ExprKind::Member ? e->access->member.loc.offset
-                   : named                     ? e->name.segments.back().loc.offset
-                                               : e->loc.offset;
-    Span s = e->made ? Span{NONE, 0} : Span{std::min(e->loc.offset, own), own};
-
-    for (auto [operand, to] : operands(e)) {
-        Span inner = span(operand);
-        s = {std::min(s.first, inner.first), std::max(s.last, inner.last)};
-    }
-
-    return s;
 }
 
 /**
@@ -141,50 +94,22 @@ bool used_in_place(const Expr *e, const Expr *operand, bool in_place) {
     return (changed && operand == e->lhs) || (in_place && through && (operand == e->lhs || e->kind == ExprKind::Comma));
 }
 
-/** Find the written expression under `e`, outermost first, whose span is `want`, keeping the first found. */
-void find_selected(const Expr *e, Span want, Edge edge, bool in_place, Found &found) {
-    Span s = span(e);
-
-    if (found.expr != nullptr || want.first < s.first || s.last < want.last) {
+/** Find the written expression under `e`, outermost first, from `begin` to `end`, keeping the first found. */
+void find_selected(const Expr *e, uint32_t begin, uint32_t end, Edge edge, bool in_place, Found &found) {
+    if (found.expr != nullptr || (!e->made && (begin < e->begin || e->end < end))) {
         return;
     }
 
-    if (s == want && !e->made) {
+    // A type, as an argument of a macro or builtin, is no expression.
+    if (begin == e->begin && end == e->end && !e->made && e->kind != ExprKind::TypeArg) {
         found = {e, edge, in_place};
 
         return;
     }
 
     for (auto [operand, to] : operands(e)) {
-        find_selected(operand, want, std::max(edge, to), used_in_place(e, operand, in_place), found);
+        find_selected(operand, begin, end, std::max(edge, to), used_in_place(e, operand, in_place), found);
     }
-}
-
-/**
- * The offset of the selection's last token that is not a closing bracket, when its tokens start at `begin`, end at
- * `end` and balance their brackets; else NONE. Lexing starts at the function body's `{`, a token's start, which
- * `begin` may not be.
- */
-uint32_t last_operand(const SourceFile &file, uint32_t body_open, uint32_t begin, uint32_t end) {
-    Lexer lexer(file, body_open);
-    Token token = lexer.next();
-
-    while (token.kind != TokenKind::Eof && token.loc.offset < begin) {
-        token = lexer.next();
-    }
-
-    int depth = 0;
-    uint32_t last = NONE;
-    size_t reached = token.loc.offset == begin ? begin : NONE;
-
-    for (; reached != NONE && token.kind != TokenKind::Eof && token.loc.offset < end; token = lexer.next()) {
-        bool closing = token.is(")") || token.is("]") || token.is("}");
-        depth += token.is("(") || token.is("[") || token.is("{") ? 1 : closing ? -1 : 0;
-        reached = depth < 0 ? NONE : token.loc.offset + token.text.size();
-        last = closing ? last : token.loc.offset;
-    }
-
-    return depth == 0 && reached == end ? last : NONE;
 }
 
 /**
@@ -218,8 +143,8 @@ template <typename F> void for_roots(const Stmt *stmt, F &&f) {
         }
     }
 
-    if (stmt->decl != nullptr && !stmt->decl->decls.empty()) {
-        for_initializer(stmt->decl->decls.front()->init, f);
+    if (stmt->decl != nullptr && stmt->decl->decl != nullptr) {
+        for_initializer(stmt->decl->decl->init, f);
     }
 }
 
@@ -231,10 +156,10 @@ std::pair<Decl *, const ImplDecl *> enclosing_function(const Module &module, uin
         std::vector<DeclGroup *> items = impl != nullptr ? impl->items : std::vector<DeclGroup *>{group};
 
         for (const DeclGroup *item : items) {
-            for (Decl *decl : item->decls) {
-                if (decl->body != nullptr && decl->body->loc.offset < begin && end <= decl->body->end_loc.offset) {
-                    return {decl, impl};
-                }
+            const Stmt *body = item->decl != nullptr ? item->decl->body : nullptr;
+
+            if (body != nullptr && body->loc.offset < begin && end <= body->end_loc.offset) {
+                return {item->decl, impl};
             }
         }
     }
@@ -248,7 +173,7 @@ namespace {
 std::string_view own_declared_name(const Expr *e, const DeclGroup &group) {
     const Decl *named = e->kind == ExprKind::Name ? e->name.local.decl : nullptr;
 
-    if (named != nullptr && std::ranges::find(group.decls, named) != group.decls.end()) {
+    if (named != nullptr && named == group.decl) {
         return e->name.segments.back().name;
     }
 
@@ -330,7 +255,6 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
         return;
     }
 
-    uint32_t last = last_operand(*module.file, function->body->loc.offset, begin, end);
     Found found;
     const Stmt *holder = nullptr;
     std::vector<const Stmt *> path;
@@ -338,8 +262,8 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
 
     walk(function->body, path, [&](const Stmt *stmt, const std::vector<const Stmt *> &around) {
         for_roots(stmt, [&](const Expr *root) {
-            if (found.expr == nullptr && last != NONE) {
-                find_selected(root, {begin, last}, Edge::Plain, stmt->destructures, found);
+            if (found.expr == nullptr && begin < end) {  // an empty argument has an empty extent
+                find_selected(root, begin, end, Edge::Plain, stmt->destructures, found);
                 holder = found.expr != nullptr ? stmt : nullptr;
                 held = around;
             }
@@ -814,8 +738,8 @@ std::string address_refusal(Moved &moved) {
 bool keep_declarations(Moved &moved) {
     auto variables = [](const DeclGroup *group) {
         return group == nullptr ||  // a destructuring's `_`
-               (!group->decls.empty() && (group->storage & STORAGE_TYPEDEF) == 0 && group->defined_tag() == nullptr &&
-                !group->decls.front()->is_function());
+               (group->decl != nullptr && (group->storage & STORAGE_TYPEDEF) == 0 && group->defined_tag() == nullptr &&
+                !group->decl->is_function());
     };
     auto declares = [&variables](const Stmt *s) {
         return (s->kind == StmtKind::Decl && variables(s->decl)) ||

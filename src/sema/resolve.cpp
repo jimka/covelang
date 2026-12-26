@@ -119,7 +119,7 @@ private:
 
         // A block-scope `struct X;` declares a tag of its block, unless the block has one, that a later definition in
         // it completes (C23 6.7.2.3).
-        TagDecl *alone = group->base->kind == TypeKind::Tag && group->decls.empty() ? group->base->tag : nullptr;
+        TagDecl *alone = group->base->kind == TypeKind::Tag && group->decl == nullptr ? group->base->tag : nullptr;
 
         if (_in_function && alone != nullptr && !alone->has_body && alone->has_name()) {
             _locals.back().tags.try_emplace(alone->name.segments[0].name, alone);
@@ -129,7 +129,7 @@ private:
         resolve_type(group->align_type);
         resolve_expr(group->align_expr);
 
-        for (Decl *decl : group->decls) {
+        if (Decl *decl = group->decl; decl != nullptr) {
             resolve_derived(decl->type);
             resolve_expr(decl->bit_width);
 
@@ -157,7 +157,7 @@ private:
         }
 
         bool type_definition = (group.storage & STORAGE_TYPEDEF) != 0 ||
-                               (group.decls.empty() && group.defined_tag() != nullptr);
+                               (group.decl == nullptr && group.defined_tag() != nullptr);
 
         if (type_definition) {
             return Printed::TypesHeader;
@@ -170,16 +170,17 @@ private:
         return (group.storage & STORAGE_STATIC) != 0 ? Printed::InPlace : Printed::ModuleHeader;
     }
 
-    /** Resolve a file-scope or impl group, then the body of each function it defines. */
+    /** Resolve a file-scope or impl group, then the body of the function it defines. */
     void resolve_definitions(DeclGroup *group) {
         // A generic function's type parameters are in scope in its signature and body (spec 8.1).
         push_scope();
+        Decl *decl = group->decl;
 
-        for (Decl *decl : group->decls) {
+        if (decl != nullptr) {
             declare_type_params(decl->type_params);
         }
 
-        Symbol *declared = group->decls.empty() ? nullptr : group->decls.front()->sym;
+        Symbol *declared = decl != nullptr ? decl->sym : nullptr;
         bool object = declared != nullptr &&
                       (declared->kind == SymbolKind::Function || declared->kind == SymbolKind::Variable);
         _declaring = object ? declared : nullptr;
@@ -187,10 +188,8 @@ private:
         resolve_group(group, false);
         _declaring = nullptr;
 
-        for (Decl *decl : group->decls) {
-            if (decl->body != nullptr) {
-                resolve_function_body(decl);
-            }
+        if (decl != nullptr && decl->body != nullptr) {
+            resolve_function_body(decl);
         }
 
         pop_scope();
@@ -462,8 +461,8 @@ private:
             resolve_group(member, false);
 
             // A file-scope type is printed in the types header, after the module's headers.
-            for (const Decl *field : member->kind == GroupKind::Directive ? std::vector<Decl *>{} : member->decls) {
-                check_written_name(field->name, false, true);
+            if (member->decl != nullptr) {
+                check_written_name(member->decl->name, false, true);
             }
         }
 
@@ -548,7 +547,7 @@ private:
     static void reject_nested_definitions(const TagDecl &body) {
         for (const DeclGroup *member : body.members) {
             const TagDecl *defined = member->kind == GroupKind::Declarations ? member->defined_tag() : nullptr;
-            bool anonymous_member = defined != nullptr && member->decls.empty() && !defined->has_name() &&
+            bool anonymous_member = defined != nullptr && member->decl == nullptr && !defined->has_name() &&
                                     defined->kind != TagKind::Enum;
 
             if (anonymous_member) {
@@ -1874,7 +1873,7 @@ private:
     void assign_untold_roles(Expr *call) {
         auto named = [](const Expr *arg) { return designator_head(arg)->kind == ExprKind::Name; };
 
-        if (_program.c_reader == nullptr || std::ranges::none_of(call->args, named)) {
+        if (std::ranges::none_of(call->args, named)) {
             return;
         }
 

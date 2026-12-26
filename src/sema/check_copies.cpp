@@ -339,11 +339,9 @@ bool Checker::has_size_zero(const SemType *type, size_t depth) {
 /** True if `def` or an anonymous member of it has an unnamed bit-field with bits, which its fields leave out. */
 bool Checker::has_unnamed_bits(const TagDecl &def) {
     return std::ranges::any_of(def.members, [this](const DeclGroup *group) {
-        auto bits = [this](const Decl *decl) {
-            return decl->name.name.empty() && constant_count(decl->bit_width, nullptr) != 0;
-        };
+        const Decl *decl = group->decl;
 
-        return std::ranges::any_of(group->decls, bits) ||
+        return (decl != nullptr && decl->name.name.empty() && constant_count(decl->bit_width, nullptr) != 0) ||
                (is_anonymous_member(*group) && has_unnamed_bits(*group->base->tag));
     });
 }

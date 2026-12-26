@@ -1124,7 +1124,7 @@ std::string typedef_ahead_text(const DeclGroup &group) {
                                             std::string(tag_keyword(tag->kind)) + " " + tag_name_text(tag)
                                       : base_type_text(group.base, 0);
 
-    return storage_text(group, false) + type + " " + named_declarator_text(*group.decls.front()) + ";";
+    return storage_text(group, false) + type + " " + named_declarator_text(*group.decl) + ";";
 }
 
 std::string results_struct_type(const Decl &function) {
@@ -1224,7 +1224,7 @@ std::string storage_specifiers(const DeclGroup &group, bool with_inline) {
     std::string out;
 
     // A static that a test file reaches has external linkage, and as in an exported function no `inline` (spec 7.9).
-    const Symbol *sym = group.decls.empty() ? nullptr : group.decls.front()->sym;
+    const Symbol *sym = group.decl != nullptr ? group.decl->sym : nullptr;
     bool reached = sym != nullptr && sym->is_reached;
     out += (group.storage & STORAGE_TYPEDEF) != 0 ? "typedef " : "";
     out += (group.storage & STORAGE_EXTERN) != 0 ? "extern " : "";
@@ -1533,11 +1533,8 @@ std::string group_text(const DeclGroup &group, int indent) {
     }
 
     std::string out = storage_text(group) + base_type_text(group.base, indent);
-
-    for (size_t i = 0; i < group.decls.size(); i++) {
-        std::string entry = declarator_entry_text(group.decls[i]);
-        out += (i > 0 ? ", " : (out.empty() || entry.empty() ? "" : " ")) + entry;
-    }
+    std::string entry = group.decl != nullptr ? declarator_entry_text(group.decl) : "";
+    out += (out.empty() || entry.empty() ? "" : " ") + entry;
 
     return out + ";";
 }

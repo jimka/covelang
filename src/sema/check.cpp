@@ -33,7 +33,7 @@ void Checker::check_constants(Module &module) {
 
 /** The place of `group`, declared at file scope, in an impl or in a trait, whoever asks for it first. */
 Checker::Place Checker::place_of(const DeclGroup &group) {
-    const Decl *decl = group.decls.empty() ? nullptr : group.decls.front();
+    const Decl *decl = group.decl;
 
     return {.module = spelling_module(group.loc),
             .constant = defined_constant(group),
@@ -74,7 +74,7 @@ void Checker::check_module(Module &module) {
     }
 }
 
-/** Check one top-level group, then the body of each function it defines. */
+/** Check one top-level group, then the body of the function it defines. */
 void Checker::check_definitions(DeclGroup *group) {
     // A constant's group was checked before every other (check_constants).
     if (defined_constant(*group) == nullptr) {
@@ -83,11 +83,9 @@ void Checker::check_definitions(DeclGroup *group) {
         check_group(group);
     }
 
-    for (const Decl *decl : group->decls) {
+    if (Decl *decl = group->decl; decl != nullptr) {
         report_repeated_tag(*decl);
-    }
 
-    for (Decl *decl : group->decls) {
         if (decl->body != nullptr) {
             Enter body(*this, {.module = spelling_module(group->loc), .function = decl});
 
@@ -146,7 +144,7 @@ void Checker::check_group(DeclGroup *group) {
     check_type_exprs(group->align_type);
     check_expr(group->align_expr);
 
-    for (Decl *decl : group->decls) {
+    if (Decl *decl = group->decl; decl != nullptr) {
         if (decl->is_function() && (group->align_type != nullptr || group->align_expr != nullptr)) {
             error(decl->name.loc, "'alignas' cannot apply to a function (C23 6.7.6), and has no Cove form: align an "
                                   "object (spec 7.1)");

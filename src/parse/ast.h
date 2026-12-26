@@ -671,7 +671,8 @@ struct DeclGroup {
     Type *align_type = nullptr;
     Expr *align_expr = nullptr;
     Type *base = nullptr;
-    std::vector<Decl *> decls;
+    /** What it declares; null for a tag alone, `struct S { … };`, and for no declaration. */
+    Decl *decl = nullptr;
 
     // StaticAssert
     Expr *assert_cond = nullptr;
@@ -684,7 +685,7 @@ struct DeclGroup {
     ImplDecl *impl = nullptr;
     TraitDecl *trait = nullptr;
 
-    /** A `compose T name;` struct member (spec 5.1): `base` is the type name T and `decls` holds the one field. */
+    /** A `compose T name;` struct member (spec 5.1): `base` is the type name T and `decl` the field. */
     bool is_compose = false;
     bool in_body = false;  // Resolution: declared inside a function body, so it is checked in its turn there
 
@@ -994,6 +995,10 @@ struct ExprDetails {
  */
 struct Expr {
     Loc loc;
+
+    /** Parser: the offsets of its first token and after its last one (Parser::finish); 0 for a `made` node. */
+    uint32_t begin = 0;
+    uint32_t end = 0;
 
     // The kind and the flags, together so that no space is lost between them.
     ExprKind kind = ExprKind::Name;
@@ -1363,6 +1368,36 @@ private:
 
     Nodes _nodes;
 };
+
+/** Call f with each expression of an initializer, through its brace lists; designators are left out. */
+template <typename F> void for_initializer(const Initializer *init, F &&f) {
+    if (init == nullptr) {
+        return;
+    }
+
+    if (init->expr != nullptr) {
+        f(init->expr);
+    }
+
+    for (const InitItem &item : init->items) {
+        for_initializer(item.value, f);
+    }
+}
+
+/** Call f with each expression directly in `expr`: its condition, operands, arguments and initializer's. */
+template <typename F> void for_children(const Expr &expr, F &&f) {
+    for (Expr *operand : {expr.cond, expr.lhs, expr.rhs}) {
+        if (operand != nullptr) {
+            f(operand);
+        }
+    }
+
+    for (Expr *arg : expr.args) {
+        f(arg);
+    }
+
+    for_initializer(expr.init, f);
+}
 
 /** `expr` without the parentheses around it; `E` is `Expr` or `const Expr`. */
 template <typename E>

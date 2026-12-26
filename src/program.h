@@ -167,6 +167,9 @@ struct Module {
     /** The type-specifier keywords, each its index in `tokens` and the type it is part of, for cove check --index. */
     std::vector<std::pair<size_t, BuiltinKind>> type_words;
 
+    /** The arguments of each attribute, as ranges of indexes in `tokens`: C text that nothing resolves. */
+    std::vector<std::pair<size_t, size_t>> attribute_arguments;
+
     /** Its index in Program::build_order: the import cycle it belongs to, or itself; set by finish_graph. */
     size_t component = 0;
 

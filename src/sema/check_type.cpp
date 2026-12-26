@@ -694,7 +694,7 @@ const std::vector<Field> *Checker::fields_of(TagInfo &tag) {
 bool is_anonymous_member(const DeclGroup &group) {
     const Type *base = group.base;
 
-    return group.decls.empty() && base != nullptr && base->kind == TypeKind::Tag && base->tag->has_body &&
+    return group.decl == nullptr && base != nullptr && base->kind == TypeKind::Tag && base->tag->has_body &&
            !base->tag->has_name();
 }
 
@@ -748,15 +748,9 @@ bool path_contains(const std::vector<const Field *> &path, const TagInfo *tag) {
  */
 void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
     for (const DeclGroup *group : def.members) {
-        if (group->kind != GroupKind::Declarations) {
-            continue;
-        }
-
-        for (const Decl *decl : group->decls) {
-            if (!decl->name.name.empty()) {
-                out.push_back(Field{decl->name.name, lower_type(decl->type), group->is_compose, decl->name.loc});
-                out.back().bit_field = decl->bit_width != nullptr;
-            }
+        if (const Decl *decl = group->decl; decl != nullptr && !decl->name.name.empty()) {
+            out.push_back(Field{decl->name.name, lower_type(decl->type), group->is_compose, decl->name.loc});
+            out.back().bit_field = decl->bit_width != nullptr;
         }
 
         if (is_anonymous_member(*group)) {

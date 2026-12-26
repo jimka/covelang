@@ -435,7 +435,7 @@ void Parser::finish_named_tag_definition(const DeclGroup *group, const TagDecl *
  */
 void Parser::parse_one_declarator(DeclGroup *group, DeclContext ctx) {
     Decl *decl = parse_init_declarator(group, ctx);
-    group->decls.push_back(decl);
+    group->decl = decl;
 
     if (decl->has_body) {
         return;
@@ -564,7 +564,7 @@ void Parser::read_cpu_sets(DeclGroup &group, DeclContext ctx) {
         return;
     }
 
-    Decl *decl = group.decls.size() == 1 ? group.decls.front() : nullptr;
+    Decl *decl = group.decl;
     bool function = decl != nullptr && decl->is_function() && decl->has_body;
     bool twice = std::ranges::count(group.attrs, "cpu", &Attribute::spelling) > 1;
     bool in_generic_impl = ctx == DeclContext::Impl && !_impl->type_params.empty();
@@ -848,15 +848,12 @@ DeclGroup *Parser::parse_impl_or_trait_function(DeclContext ctx) {
         read_cpu_sets(*group, ctx);
     }
 
-    bool one_function = group->kind == GroupKind::Declarations && group->decls.size() == 1 &&
-                        group->decls[0]->is_function() && !group->decls[0]->has_init;
+    Decl *decl = group->decl;
 
-    if (!one_function) {
+    if (decl == nullptr || !decl->is_function() || decl->has_init) {
         fatal(group->loc, in_impl ? "an impl block can only contain function definitions (spec 3.2)"
                                   : "a trait can only contain function declarations (spec 3.3)");
     }
-
-    Decl *decl = group->decls[0];
 
     if (in_impl && !decl->has_body) {
         fatal(decl->name.loc, "'" + decl->name.name + "' in an impl block needs a body (spec 3.2)");
@@ -935,17 +932,16 @@ DeclGroup *Parser::parse_trait() {
 void Parser::apply_static(DeclGroup *group) {
     bool is_static = (group->storage & STORAGE_STATIC) != 0;
     group->storage = static_cast<uint8_t>(group->storage & ~STORAGE_STATIC);
+    Decl *decl = group->decl;
 
-    for (Decl *decl : group->decls) {
-        if (is_static && decl->const_self) {
-            fatal(decl->name.loc, "static function '" + decl->name.name + "' has no 'self' to make const (spec 3.1)");
-        }
+    if (is_static && decl->const_self) {
+        fatal(decl->name.loc, "static function '" + decl->name.name + "' has no 'self' to make const (spec 3.1)");
+    }
 
-        decl->has_self = !is_static;
+    decl->has_self = !is_static;
 
-        if (decl->has_self) {
-            add_self_parameter(decl);
-        }
+    if (decl->has_self) {
+        add_self_parameter(decl);
     }
 }
 
@@ -1133,7 +1129,7 @@ Type *Parser::parse_return_list() {
 
 /** Reject a return type list anywhere but directly on a function: in a typedef or a pointer declarator (spec 6.2). */
 void Parser::check_return_list_declaration(const DeclGroup &group) const {
-    const Decl *decl = group.decls.front();
+    const Decl *decl = group.decl;
 
     if ((group.storage & STORAGE_TYPEDEF) != 0) {
         fatal(decl->name.loc, "a function with a return type list cannot be declared with typedef (spec 6.2)");
@@ -1435,7 +1431,7 @@ DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
     decl->signature_end = previous_end_loc();
     decl->type = type;
     decl->group = group;
-    group->decls.push_back(decl);
+    group->decl = decl;
 
     if (!accept(";")) {
         fail_here("a compose member declares one field by value, as in 'compose T name;' (spec 5.1)");

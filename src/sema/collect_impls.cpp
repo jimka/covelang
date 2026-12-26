@@ -532,7 +532,7 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
 
     for (DeclGroup *item : impl.items) {
         if (item->kind == GroupKind::Declarations) {
-            add_impl_function(module, info, functions, *item->decls.front());
+            add_impl_function(module, info, functions, *item->decl);
         }
     }
 

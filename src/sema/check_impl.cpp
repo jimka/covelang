@@ -155,8 +155,7 @@ void Checker::check_impls() {
         // impls must have the hidden one's signature, with the type's arguments in it (spec 8.6): a generic body that
         // calls it was checked against it.
         for (const DeclGroup *item : impl.decl->items) {
-            bool is_function = item->kind == GroupKind::Declarations;
-            const Symbol *function = is_function ? item->decls.front()->sym : nullptr;
+            const Symbol *function = item->decl != nullptr ? item->decl->sym : nullptr;
             const Symbol *hidden = function != nullptr ? hidden_function(_impls, *function) : nullptr;
             // A generic impl that does not decide its parameters for the instance does not apply to it (spec 8.6).
             std::optional<std::vector<const SemType *>> args =
@@ -273,7 +272,7 @@ void Checker::check_field_clashes(const ImplInfo &impl) {
     }
 
     for (const DeclGroup *item : impl.decl->items) {
-        for (const Decl *decl : item->decls) {
+        if (const Decl *decl = item->decl; decl != nullptr) {
             const std::string &name = decl->name.name;
 
             if (decl->has_self && reads_field(target, name) && !(lanes && impl.trait != nullptr)) {
@@ -297,7 +296,7 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
     std::vector<const Decl *> missing;
 
     for (const DeclGroup *item : trait.items) {
-        for (const Decl *declared : item->decls) {
+        if (const Decl *declared = item->decl; declared != nullptr) {
             const std::string &name = declared->name.name;
             bool given = replaced != nullptr && replaced->find(name) != nullptr;
 
@@ -323,7 +322,7 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
     offer_missing_functions(_program, impl, missing);
 
     for (const DeclGroup *item : impl.decl->items) {
-        for (const Decl *defined : item->decls) {
+        if (const Decl *defined = item->decl; defined != nullptr) {
             if (const Decl *declared = find_trait_function(trait, defined->name.name)) {
                 check_trait_function(impl, *declared, *defined);
             } else {

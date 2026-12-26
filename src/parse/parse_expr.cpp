@@ -76,6 +76,15 @@ std::string strip_digit_separators(std::string_view text) {
 
 } // namespace
 
+/** Set the extent of `expr`, whose last token was just read: from its own place or its first operand's (Expr::begin). */
+Expr *Parser::finish(Expr *expr) const {
+    const Expr *first = expr->kind == ExprKind::Conditional ? expr->cond : expr->lhs;
+    expr->begin = first != nullptr ? std::min(expr->loc.offset, first->begin) : expr->loc.offset;
+    expr->end = std::max(expr->begin, previous_end());
+
+    return expr;
+}
+
 /** expression := assignment (, assignment)* */
 Expr *Parser::parse_expression() {
     Expr *expr = parse_assignment();
@@ -85,7 +94,7 @@ Expr *Parser::parse_expression() {
         comma->lhs = expr;
         throw_away(expr);
         comma->rhs = parse_assignment();
-        expr = comma;
+        expr = finish(comma);
     }
 
     return expr;
@@ -105,7 +114,7 @@ Expr *Parser::parse_assignment() {
     assign->lhs = lhs;
     assign->rhs = parse_assignment();
 
-    return assign;
+    return finish(assign);
 }
 
 /** conditional := coalesce (? expression : conditional)? */
@@ -129,7 +138,7 @@ Expr *Parser::parse_conditional() {
     expect(":", "in conditional expression");
     expr->rhs = parse_conditional();
 
-    return expr;
+    return finish(expr);
 }
 
 /** coalesce := binary (?? coalesce)?, right-associative, between `||` and `?:` (spec 4.4). */
@@ -149,7 +158,7 @@ Expr *Parser::parse_coalesce() {
     lhs->any_chain_value = true;
     coalesce->rhs = parse_coalesce();
 
-    return coalesce;
+    return finish(coalesce);
 }
 
 /** Precedence climbing over the binary operators; all are left-associative. */
@@ -168,7 +177,7 @@ Expr *Parser::parse_binary(int min_precedence) {
         binary->op = std::string(op.text);
         binary->lhs = lhs;
         binary->rhs = parse_binary(precedence + 1);
-        lhs = binary;
+        lhs = finish(binary);
     }
 }
 
@@ -201,7 +210,7 @@ Expr *Parser::parse_cast() {
         throw_away(cast->lhs);
     }
 
-    return cast;
+    return finish(cast);
 }
 
 Expr *Parser::parse_compound_literal(Type *type, const Loc &loc) {
@@ -210,7 +219,7 @@ Expr *Parser::parse_compound_literal(Type *type, const Loc &loc) {
     literal->type = type;
     literal->init = parse_initializer_list();
 
-    return parse_postfix_tail(literal);
+    return parse_postfix_tail(finish(literal));
 }
 
 Expr *Parser::parse_unary() {
@@ -227,7 +236,7 @@ Expr *Parser::parse_unary() {
         expr->lhs = increment ? parse_unary() : parse_cast();
         expr->lhs->any_chain_value = expr->op == "&";
 
-        return expr;
+        return finish(expr);
     }
 
     if (at("sizeof")) {
@@ -247,13 +256,12 @@ Expr *Parser::parse_unary() {
 
 /** sizeof unary | sizeof ( type-name ) | sizeof ( type-name ) { ... } */
 Expr *Parser::parse_sizeof() {
-    Loc loc = advance().loc;
+    Expr *expr = _ast.make<Expr>(ExprKind::SizeofExpr, advance().loc);
 
     if (!at_parenthesized_type()) {
-        Expr *expr = _ast.make<Expr>(ExprKind::SizeofExpr, loc);
         expr->lhs = parse_unary();
 
-        return expr;
+        return finish(expr);
     }
 
     Loc paren_loc = advance().loc;
@@ -261,16 +269,13 @@ Expr *Parser::parse_sizeof() {
     expect(")", "after the type name");
 
     if (at("{")) {
-        Expr *expr = _ast.make<Expr>(ExprKind::SizeofExpr, loc);
         expr->lhs = parse_compound_literal(type, paren_loc);
-
-        return expr;
+    } else {
+        expr->kind = ExprKind::SizeofType;
+        expr->type = type;
     }
 
-    Expr *expr = _ast.make<Expr>(ExprKind::SizeofType, loc);
-    expr->type = type;
-
-    return expr;
+    return finish(expr);
 }
 
 Expr *Parser::parse_alignof() {
@@ -288,7 +293,7 @@ Expr *Parser::parse_alignof() {
     expr->type = parse_type_name(true);
     expect(")", "after the type name");
 
-    return expr;
+    return finish(expr);
 }
 
 /** Apply postfix operators: indexing, calls, member access and post-increment/decrement. */
@@ -310,7 +315,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             }
 
             expect("]", "to close the subscript");
-            expr = index;
+            expr = finish(index);
         } else if (accept("(")) {
             Expr *call = _ast.make<Expr>(ExprKind::Call, loc);
             call->lhs = expr;
@@ -363,7 +368,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
                 expect(")", "to close the argument list");
             }
 
-            expr = call;
+            expr = finish(call);
         } else if (at(".") || at("->") || at("?.")) {
             // `?.` is a `.` member marked null_safe (spec 4.4).
             Expr *member = _ast.make<Expr>(ExprKind::Member, loc);
@@ -391,14 +396,14 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
                 member->name.type_args = parse_type_args();
             }
 
-            expr = member;
+            expr = finish(member);
             first_test = first_test == nullptr && member->null_safe ? member : first_test;
         } else if (at("++") || at("--")) {
             expr = end_chain(expr, first_test);  // `++` and `--` apply to the chain's value
             Expr *post = _ast.make<Expr>(ExprKind::PostIncDec, loc);
             post->op = std::string(advance().text);
             post->lhs = expr;
-            expr = post;
+            expr = finish(post);
         } else {
             return end_chain(expr, first_test);
         }
@@ -418,7 +423,7 @@ Expr *Parser::end_chain(Expr *expr, Expr *&first_test) {
     chain->lhs = expr;
     first_test = nullptr;
 
-    return chain;
+    return finish(chain);
 }
 
 /**
@@ -442,7 +447,7 @@ Expr *Parser::parse_call_argument() {
     Expr *arg = _ast.make<Expr>(ExprKind::TypeArg, peek().loc);
     arg->type = parse_type_name(false);
 
-    return arg;
+    return finish(arg);
 }
 
 /**
@@ -463,7 +468,7 @@ bool Parser::parse_argument_name(Expr *call) {
     }
 
     report_missing(name.name.empty() ? "a parameter's name" : "'=' after the parameter's name");
-    call->args.push_back(_ast.make<Expr>(ExprKind::MacroTokens, peek().loc));
+    call->args.push_back(finish(_ast.make<Expr>(ExprKind::MacroTokens, peek().loc)));
 
     return false;
 }
@@ -600,14 +605,14 @@ Expr *Parser::parse_macro_argument(const MacroPiece &piece, MacroRole role) {
         mark_verbatim(piece.begin, piece.end);
         _pos = piece.end;
 
-        return arg;
+        return finish(arg);
     }
 
     if (role.kind == MacroRole::Type && at_identifier()) {
         Expr *arg = _ast.make<Expr>(ExprKind::TypeArg, peek().loc);
         arg->type = parse_type_name(true);
 
-        return arg;
+        return finish(arg);
     }
 
     return parse_call_argument();
@@ -627,7 +632,7 @@ Expr *Parser::parse_primary() {
         paren->lhs = parse_expression();
         expect(")", "to close the parenthesized expression");
 
-        return paren;
+        return finish(paren);
     }
 
     if (tok.kind == TokenKind::Number) {
@@ -646,7 +651,7 @@ Expr *Parser::parse_primary() {
         Expr *literal = _ast.make<Expr>(kind, tok.loc);
         literal->text = std::string(advance().text);
 
-        return literal;
+        return finish(literal);
     }
 
     if (tok.is("self")) {
@@ -670,7 +675,7 @@ Expr *Parser::parse_primary() {
             name->name.type_args = parse_type_args();
         }
 
-        return name;
+        return finish(name);
     }
 
     // An operand of a call's argument not typed yet: empty tokens, of unknown type, and parsing goes on. Only there
@@ -678,7 +683,7 @@ Expr *Parser::parse_primary() {
     if (_open_calls > 0 && (at(")") || at(",") || at("]") || at(";"))) {
         report_unfinished("an expression");
 
-        return _ast.make<Expr>(ExprKind::MacroTokens, tok.loc);
+        return finish(_ast.make<Expr>(ExprKind::MacroTokens, tok.loc));
     }
 
     fail_here("expected an expression, found " +
@@ -692,7 +697,7 @@ Expr *Parser::parse_number() {
     Expr *literal = _ast.make<Expr>(kind, tok.loc);
     literal->text = std::move(text);
 
-    return literal;
+    return finish(literal);
 }
 
 /**
@@ -718,7 +723,7 @@ Expr *Parser::parse_string() {
             piece->name.segments.push_back(Ident{std::string(tok.text), tok.loc});
         }
 
-        pieces.push_back(piece);
+        pieces.push_back(finish(piece));
     }
 
     if (pieces.size() == 1 && pieces[0]->kind == ExprKind::StringLiteral) {
@@ -729,7 +734,7 @@ Expr *Parser::parse_string() {
     Expr *literal = _ast.make<Expr>(ExprKind::StringLiteral, pieces.empty() ? peek().loc : pieces[0]->loc);
     literal->args = std::move(pieces);
 
-    return literal;
+    return finish(literal);
 }
 
 /** Parse `self` (spec 3.1): a name for the method's generated first parameter. */
@@ -747,7 +752,7 @@ Expr *Parser::parse_self() {
     Expr *name = _ast.make<Expr>(ExprKind::Name, tok.loc);
     name->name.segments.push_back(Ident{"self", advance().loc});
 
-    return name;
+    return finish(name);
 }
 
 } // namespace cove

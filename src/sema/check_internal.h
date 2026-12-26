@@ -495,10 +495,8 @@ private:
         const Substitution *copy_args = nullptr;
         /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
         int misplaced_calls = 0;
-        /** The `?:`s with a string literal beside a `Str` that wait for a target (settle_conditionals). */
-        std::vector<const Expr *> literal_beside_str{};
-        /** The `?:`s with a slice branch that wait for a target (settle_conditionals). */
-        std::vector<Expr *> slice_conditionals{};
+        /** The `?:`s that wait for a target: with a string literal beside a `Str`, or a slice (settle_conditionals). */
+        std::vector<Expr *> waiting_conditionals{};
     };
 
     /**
@@ -582,12 +580,7 @@ private:
     const SemType *additive_type(const std::string &op, const SemType *lhs, const SemType *rhs);
     const SemType *conditional_type(Expr *expr);
     bool literal_beside_str(const Expr *a, const Expr *b);
-    void report_literals_beside_str();
-    void settle_slice_conditionals();
-    void settle_conditionals() {
-        report_literals_beside_str();
-        settle_slice_conditionals();
-    }
+    void settle_conditionals();
     bool end_slice_wait(Expr *expr, const SemType *target);
     void check_slice_position(const Expr *position, const std::string &what);
     const SemType *branches_type(Expr *a, Expr *b, const Loc &loc, const std::string &op);

@@ -1,6 +1,7 @@
 // Two branches of '?:' that are no pointers are arithmetic, compatible structures or unions, both 'void' or both
 // 'nullptr_t' (C23 6.5.16), and a string literal beside a 'Str' converts only where the '?:' has a 'Str' target, and
 // never in '??' (spec 4.1, 4.4, 7.7).
+import std::slice { Slice };
 import std::string { Str };
 
 struct A { int x; }
@@ -22,6 +23,9 @@ int main(void) {
     int n = (flag ? a : b).x;
     size_t len = (flag ? s : "lit").len;
     int z = flag ? nullptr : 0;
+    int items[2] = { 1, 2 };
+    Slice<int> all = items;
+    (void)((flag ? all : 5), (flag ? s : "lit"), (flag ? 5 : all));  // in the order of the source
     Named named = { "n" };
     Named *maybe = &named;
     Str fallback = maybe?.name ?? "none";

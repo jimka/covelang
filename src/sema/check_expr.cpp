@@ -90,6 +90,11 @@ bool declared_only_object(const NamePath &path) {
     return c_variable || (decl != nullptr && (decl->group->storage & STORAGE_EXTERN) != 0 && decl->init == nullptr);
 }
 
+/** True if a checked branch of the `?:` `expr` is a slice, so that it waits for a slice target (spec 7.14). */
+bool has_slice_branch(const Expr *expr) {
+    return slice_element(expr->lhs->sem) != nullptr || slice_element(expr->rhs->sem) != nullptr;
+}
+
 } // namespace
 
 bool is_std_str(const SemType *type) {
@@ -972,13 +977,10 @@ void Checker::warn_unseen_paste(const NamePath &path) {
 
 /** True if `expr` holds a name nothing declares, which report_names reports as not declared (spec 2.4). */
 bool Checker::holds_undeclared(const Expr *expr) {
-    if (expr == nullptr) {
-        return false;
-    }
+    bool found = expr->kind == ExprKind::Name && c_name_answer(_program, *_at.module, expr->name) == CAnswer::Unknown;
+    for_children(*expr, [&](const Expr *child) { found = found || holds_undeclared(child); });
 
-    return (expr->kind == ExprKind::Name && c_name_answer(_program, *_at.module, expr->name) == CAnswer::Unknown) ||
-           holds_undeclared(expr->lhs) || holds_undeclared(expr->rhs) || holds_undeclared(expr->cond) ||
-           std::ranges::any_of(expr->args, [&](const Expr *arg) { return holds_undeclared(arg); });
+    return found;
 }
 
 /** The type of a name from its resolved binding: Cove, local or C header (spec 2.4); unknown for anything else. */
@@ -1533,14 +1535,15 @@ const SemType *Checker::conditional_type(Expr *expr) {
     check_expr(expr->lhs);
     check_expr(expr->rhs);
 
-    // A literal beside a `Str` waits for a `Str` target, which types the `?:` again (convert_to_item).
-    if (literal_beside_str(expr->lhs, expr->rhs)) {
-        _at.literal_beside_str.push_back(expr);
+    bool slice = has_slice_branch(expr);
+
+    // A literal beside a `Str` waits for a `Str` target, which types the `?:` again (convert_to_item), a slice branch
+    // for a slice target (spec 7.14); settle_conditionals settles a `?:` that gets none.
+    if (slice || literal_beside_str(expr->lhs, expr->rhs)) {
+        _at.waiting_conditionals.push_back(expr);
     }
 
-    // A slice branch waits for a slice target, and settle_slice_conditionals settles a `?:` that gets none (spec 7.14).
-    if (slice_element(expr->lhs->sem) != nullptr || slice_element(expr->rhs->sem) != nullptr) {
-        _at.slice_conditionals.push_back(expr);
+    if (slice) {
         const SemType *common = common_slice(expr->lhs->sem, expr->rhs->sem);
 
         return common != nullptr ? common : _types.reported(_types.untold("a branch of this '?:' is a slice"));
@@ -1556,40 +1559,31 @@ bool Checker::literal_beside_str(const Expr *a, const Expr *b) {
 }
 
 /**
- * Report each `?:` of the group checked last whose string literal beside a `Str` no `Str` target converted, which C23
+ * Settle each `?:` of the group checked last that no target met, front to back: convert one with a slice branch to the
+ * slice common_slice gives, with the `?:`s in its branches, which are not settled again, or report C23 6.5.16's error
+ * where it gives none (spec 7.14); report a string literal beside a `Str` that no `Str` target converted, which C23
  * 6.5.16 does not allow beside a structure (spec 7.7).
  */
-void Checker::report_literals_beside_str() {
-    for (const Expr *expr : std::exchange(_at.literal_beside_str, {})) {
-        if (is_unknown(expr->sem)) {
-            error(expr->loc, "a string literal beside a 'Str' in '?:' converts to 'Str' only where the '?:' is "
-                             "converted to 'Str', as an initializer, argument, return value or right operand of '='; "
-                             "convert it there, or declare a 'Str' with the literal and use that (spec 7.7)");
-        }
-    }
-}
-
-/**
- * Convert each `?:` of the group checked last with a slice branch that no target met, front to back, to the slice
- * common_slice gives, with the `?:`s in its branches, which are not settled again, or report C23 6.5.16's error where
- * it gives none (spec 7.14).
- */
-void Checker::settle_slice_conditionals() {
+void Checker::settle_conditionals() {
     std::vector<const Expr *> inside;
 
-    for (const Expr *expr : _at.slice_conditionals) {
+    for (const Expr *expr : _at.waiting_conditionals) {
         if (common_slice(expr->lhs->sem, expr->rhs->sem) != nullptr) {
             inside.insert(inside.end(), {strip_parens(expr->lhs), strip_parens(expr->rhs)});
         }
     }
 
-    for (Expr *expr : std::exchange(_at.slice_conditionals, {})) {
+    for (Expr *expr : std::exchange(_at.waiting_conditionals, {})) {
         const SemType *common = common_slice(expr->lhs->sem, expr->rhs->sem);
 
         if (common != nullptr && std::ranges::count(inside, expr) == 0) {
             convert_to_item(expr, common);
-        } else if (common == nullptr) {
+        } else if (common == nullptr && has_slice_branch(expr)) {
             branches_type(expr->lhs, expr->rhs, expr->loc, "'?:'");
+        } else if (literal_beside_str(expr->lhs, expr->rhs)) {
+            error(expr->loc, "a string literal beside a 'Str' in '?:' converts to 'Str' only where the '?:' is "
+                             "converted to 'Str', as an initializer, argument, return value or right operand of '='; "
+                             "convert it there, or declare a 'Str' with the literal and use that (spec 7.7)");
         }
     }
 }
@@ -1639,7 +1633,7 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
     }
 
     // A string literal beside a `Str` converts where a `Str` is its target, which types the `?:` again then; where
-    // none is, report_literals_beside_str reports it (spec 7.7).
+    // none is, settle_conditionals reports it (spec 7.7).
     if (literal_beside_str(a_expr, b_expr) && op != "'?:'") {
         error(loc, "a string literal beside a 'Str' in " + op + " does not convert to 'Str'; declare a 'Str' with the "
                        "literal and use that (spec 7.7)");
@@ -2047,8 +2041,7 @@ void Checker::convert_to_item(Expr *expr, const SemType *target) {
         convert_to_item(expr->lhs, target);
         expr->sem = expr->lhs->sem;
     } else if (expr->kind == ExprKind::Conditional && element != nullptr) {
-        std::erase(_at.slice_conditionals, expr);
-        std::erase(_at.literal_beside_str, expr);
+        std::erase(_at.waiting_conditionals, expr);
         convert_value(expr->lhs, target, expr->lhs->loc);
         convert_value(expr->rhs, target, expr->rhs->loc);
         bool converted = same_type(expr->lhs->sem, target) && same_type(expr->rhs->sem, target);
@@ -2193,7 +2186,8 @@ bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
         return end_slice_wait(expr->lhs, target);
     }
 
-    if (expr->kind != ExprKind::Conditional || std::erase(_at.slice_conditionals, expr) == 0) {
+    if (expr->kind != ExprKind::Conditional || !has_slice_branch(expr) ||
+        std::erase(_at.waiting_conditionals, expr) == 0) {
         return false;
     }
 

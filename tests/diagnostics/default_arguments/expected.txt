@@ -21,15 +21,16 @@ main.cove:48:26: error: the default of 'n' is no constant whose value Cove knows
 main.cove:49:21: error: a call needs a function or a pointer to one, but the callee has type 'int' (spec 3.4)
 main.cove:49:21: error: the default of 'n' is no constant whose value Cove knows: a default is a literal, a string literal without macro names, 'nullptr', or an integer constant expression Cove evaluates (spec 7.13, 7.15)
 main.cove:50:22: error: the default of 'n' is no constant whose value Cove knows: a default is a literal, a string literal without macro names, 'nullptr', or an integer constant expression Cove evaluates (spec 7.13, 7.15)
-main.cove:60:23: error: a default is given only to a parameter of a function declared at file scope or in an inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, a typedef, a type name or a block-scope declaration takes none (spec 7.15)
-main.cove:63:26: error: a default is given only to a parameter of a function declared at file scope or in an inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, a typedef, a type name or a block-scope declaration takes none (spec 7.15)
-main.cove:64:19: error: a default is given only to a parameter of a function declared at file scope or in an inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, a typedef, a type name or a block-scope declaration takes none (spec 7.15)
-main.cove:67:11: error: 'indent' takes 1 to 3 arguments, but 0 were given
-main.cove:68:30: error: 'indent' takes 1 to 3 arguments, but 4 were given
-main.cove:69:11: error: 'fp' takes 3 arguments, but 1 was given
-main.cove:70:11: error: this call of 'gap' leaves out 'b', which has no default (spec 7.15)
-main.cove:71:11: error: 'gap' takes 1 to 2 arguments, but 0 were given
-main.cove:72:11: error: this call of 'holes' leaves out parameter 2, which has no default (spec 7.15)
-main.cove:73:32: error: a default is given only to a parameter of a function declared at file scope or in an inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, a typedef, a type name or a block-scope declaration takes none (spec 7.15)
+main.cove:61:23: error: a default is given only to a parameter of a function declared at file scope or in an inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, a typedef, a type name or a block-scope declaration takes none (spec 7.15)
+main.cove:64:26: error: a default is given only to a parameter of a function declared at file scope or in an inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, a typedef, a type name or a block-scope declaration takes none (spec 7.15)
+main.cove:65:19: error: a default is given only to a parameter of a function declared at file scope or in an inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, a typedef, a type name or a block-scope declaration takes none (spec 7.15)
+main.cove:68:11: error: 'indent' takes 1 to 3 arguments, but 0 were given
+main.cove:69:30: error: 'indent' takes 1 to 3 arguments, but 4 were given
+main.cove:70:11: error: 'fp' takes 3 arguments, but 1 was given
+main.cove:71:11: error: this call of 'gap' leaves out 'b', which has no default (spec 7.15)
+main.cove:72:11: error: 'gap' takes 1 to 2 arguments, but 0 were given
+main.cove:73:11: error: this call of 'holes' leaves out parameter 2, which has no default (spec 7.15)
+main.cove:74:32: error: a default is given only to a parameter of a function declared at file scope or in an inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, a typedef, a type name or a block-scope declaration takes none (spec 7.15)
 main.cove:46:24: error: 'nosuch' is not declared (spec 2.4)
 main.cove:47:34: error: 'nosuch' is not declared (spec 2.4)
+main.cove:51:38: error: 'nosuch' is not declared (spec 2.4)

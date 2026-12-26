@@ -193,7 +193,7 @@ bool is_discard(const Expr *expr) {
 }
 
 bool is_typed_discard(const DeclGroup &element) {
-    return element.decls.front()->name.name == "_";
+    return element.decl->name.name == "_";
 }
 
 std::string literal_text(const Expr &literal) {

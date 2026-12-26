@@ -1,0 +1,3 @@
+[[export("doubled_value")]] int doubled(int n) {
+    return 2 * n;
+}

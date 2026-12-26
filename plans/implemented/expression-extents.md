@@ -336,3 +336,18 @@ The spec does not change.
     list in two places, [parse_decl.cpp:438](../src/parse/parse_decl.cpp#L438) and 1438, once per group.
 
 [^sub]: `2 * n + 1` is `(2 * n) + 1`, so `n + 1` is the text of no expression.
+
+---
+
+## Implementation Notes
+
+- **Base.** `macro-declared-names` was set aside, so `parse_macro_loop` and its mark fall away. Size and output are compared with `feature/smaller-tree-records`.
+- **The limit of added lines is passed, pending review.** `src/` gains 291 lines and loses 365, 74 net, against at most 190 added and at least 70 net. The plan counted 80 places of `decls`, but not that each changed line is also an added one: step 4 alone adds 124. With `smaller-tree-records`, which adds 104 net, `src/` is 30 lines larger, so the sum over both plans is not below zero.
+- **Reached.** `Expr` 384 bytes; the warm `cove check --tests` on std's tests 239,456 KB from 238,356, which is the 8 bytes per node, and 0.46 s of CPU time against 0.47 (medians of 11).
+- **A made operand of an array length.** In `int a[name == "n"]` the checker has replaced `name` by the call `name.as_str()`, which has no extent, so quoting it would print nothing. `check_array_length` looks through a made node to the operand it is made of, as the search for a selection does, and quotes `name`.
+- **An empty selection.** An empty argument of a macro has an empty extent, so `write_variable` asks for `begin < end`; else a cursor in `F()` would select it.
+- **`(P){}` before `.x`** is refused as used in place, as every object of a `.`; the test extracts it as an argument.
+- **One kind of refusal changed that the plan did not name.** The old search ignored type arguments and types, so `twice` in `twice<f4>(v)` counted as a whole expression. It is refused now as no whole expression. The other changes found by asking for 3,600 selections in four test programs all go from that refusal to an exact one, or to an extraction, such as `line[1:]`. A type given to a clang builtin or a macro, as `const long` in `__builtin_types_compatible_p(int, const long)`, is a `TypeArg` node with an extent, so `find_selected` leaves it out: the base took a one-word type for an expression (audit, advisory).
+- **The literal's error in `settle_conditionals`** is asked by `literal_beside_str`, not by the unknown type of the `?:`: an outer `?:` whose inner slice conversion failed has an unknown type too, but no literal.
+- **`[[gnu::cleanup(f)]]` is an error in Cove,** so `tests/diagnostics/attribute_word_imports` uses `[[gnu::malloc(f, 1)]]`.
+- **Simplified on the way:** `parse_sizeof` makes one node instead of three, and four tests of a group's kind beside a test for a declaration went, as only a declaration's group has one.
