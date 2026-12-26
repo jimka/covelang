@@ -1,6 +1,20 @@
 # 6. C headers
 
-**C headers** (`src/sema/c_headers.cpp`): after the import pre-pass and the lexing, `CReader::read` reads the headers named by `import c` through libclang, with the C compiler's flags but those starting with `-g` (`HeaderReader`'s constructor), which change only debug information and so stay out of the cache key too.
+**C headers** (`src/sema/c_*.cpp`): after the import pre-pass and the lexing, `CReader::read` reads the headers named by `import c` through libclang, with the C compiler's flags but those starting with `-g` (`HeaderReader`'s constructor), which change only debug information and so stay out of the cache key too.
+
+Each file has one job, and `c_reader.h` holds what they share, the classes `HeaderReader` and `UnitReader` among it; the other stages see only `c_headers.h`:
+
+| File | Job |
+|---|---|
+| `c_headers.cpp` | `CReader`, the interface; the text and the parse of each module's C file |
+| `c_unit.cpp` | what the parse of one C file gives each header line: parts, visibility, reliance on other lines |
+| `c_declarations.cpp` | declarations, types, tags and doc comments, from libclang's cursors to Cove's records |
+| `c_macros.cpp` | macro definitions, their probes and which definition is in effect |
+| `c_questions.cpp` | questions: their C, one reader per kind, the parse they share |
+| `c_meaning.cpp` | what a C name means in a module, and which names it passes on |
+| `c_lookups.cpp` | the files a parse looked up, by which a cached reading is still right or not |
+| `c_cache.cpp` | the files of the cache, written and read |
+| `c_target.cpp` | the target's triple and the limits of its number types |
 
 ## A module's C file
 
