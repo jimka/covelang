@@ -102,6 +102,9 @@ struct Copies {
     /** The forced calls of ordinary code and of the listed copies. */
     std::vector<ForcedCall> forced;
 
+    /** The outermost expansion calls (is_expansion_call) by the generic whose definition holds them, null for none. */
+    std::unordered_map<const Symbol *, std::vector<const Expr *>> expansions;
+
     /** What the site `at` calls in `in`, a copy, an instance or null for ordinary code; null when it is not listed. */
     const CopyCallee *callee(const void *in, const void *at) const;
 };

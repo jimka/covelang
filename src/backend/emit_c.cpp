@@ -916,7 +916,52 @@ std::string emit_test_main(const Program &program) {
            "    return std__test__run(argc, argv, cases, sizeof(cases) / sizeof(cases[0]));\n}\n";
 }
 
+/**
+ * Report what checking postponed about each member that a macro call holds (Program::postponed_members), once printing
+ * has settled how C uses it: its check stands where C leaves it a member and where printing asks C nothing of it,
+ * outside an expansion call or not printed at all, as in a type argument; where C calls it, that call is the error
+ * (spec 2.4).
+ */
+void report_postponed_members(const Program &program) {
+    for (const auto &[member, diagnostics] : program.postponed_members) {
+        bool left = member->uses == 0 || (member->uses & Bare) != 0;
+
+        for (const PostponedDiagnostic &postponed : left ? diagnostics : std::vector<PostponedDiagnostic>{}) {
+            postponed.report(postponed.loc, postponed.message);
+        }
+    }
+}
+
 } // namespace
+
+bool settle_macro_calls(Program &program) {
+    int errors_before = error_count();
+    Instances instances(program);
+    set_active_instances(&instances);
+
+    auto settle = [&](const Symbol *generic) {
+        if (auto calls = program.copies.expansions.find(generic); calls != program.copies.expansions.end()) {
+            std::ranges::for_each(calls->second, [](const Expr *call) { (void)expr_text(call); });
+        }
+    };
+
+    settle(nullptr);
+
+    for (const FunctionCopy *copy : program.copies.listed) {
+        Instances::Scope scope(instances, copy);
+        settle(copy->generic);
+    }
+
+    for (const TagInfo *instance : program.copies.instances) {
+        Instances::Scope scope(instances, *instance);
+        settle(instance->sym);
+    }
+
+    set_active_instances(nullptr);
+    report_postponed_members(program);
+
+    return error_count() == errors_before;
+}
 
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
     int errors_before = error_count();
@@ -947,24 +992,10 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
     set_active_instances(nullptr);
     program.debug_names = std::move(instances.debug_names);
 
-    // A postponed member's check stands where C leaves it a member and where printing asks C nothing of it, outside
-    // an expansion call or not printed at all, as in a type argument; where C calls it, that call is the error (spec
-    // 2.4).
-    for (const auto &[member, diagnostics] : program.postponed_members) {
-        bool left = member->uses == 0 || (member->uses & Bare) != 0;
-
-        for (const PostponedDiagnostic &postponed : left ? diagnostics : std::vector<PostponedDiagnostic>{}) {
-            postponed.report(postponed.loc, postponed.message);
-        }
-    }
+    report_postponed_members(program);
 
     if (error_count() != errors_before) {
         return false;
-    }
-
-    // `cove check` prints the program for the errors printing finds, and writes none of it.
-    if (out_dir.empty()) {
-        return true;
     }
 
     std::error_code ec;

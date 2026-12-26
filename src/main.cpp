@@ -798,7 +798,7 @@ bool generate_c(cove::Program &program, const Options &opts, const cove::CcComma
 
     // Printing settles how C uses the function-like macros' names in macro calls' arguments, which the imports'
     // judgement and the index read (spec 2.4).
-    ok = ok && cove::emit_program(program, check_only ? "" : c_dir, c_files);
+    ok = ok && (check_only ? cove::settle_macro_calls(program) : cove::emit_program(program, c_dir, c_files));
 
     // Imports are judged only after a check without errors, when the warning or the editor asks (warn_unused_imports).
     bool clean = ok;

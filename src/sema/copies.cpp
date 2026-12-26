@@ -68,8 +68,8 @@ const NamePath &called_name(const Expr &call) {
  */
 class UseWalk {
 public:
-    UseWalk(Program &program, std::vector<CopyUse> &uses)
-        : _mocks(program.mocks), _types(program.types), _uses(uses) {}
+    UseWalk(Program &program, const Symbol *generic, std::vector<CopyUse> &uses)
+        : _mocks(program.mocks), _types(program.types), _expansions(program.copies.expansions[generic]), _uses(uses) {}
 
     void group(const DeclGroup *group) {
         if (group == nullptr || group->kind == GroupKind::Directive) {
@@ -208,6 +208,13 @@ private:
     }
 
     void call(const Expr &expr) {
+        bool outermost = !_in_expansion && is_expansion_call(expr);
+        _in_expansion = _in_expansion || outermost;
+
+        if (outermost) {
+            _expansions.push_back(&expr);
+        }
+
         const Expr *callee = strip_parens(expr.lhs);
 
         if (expr.receiver == ReceiverKind::Temporary) {
@@ -229,6 +236,8 @@ private:
         for (const Param *filled : expr.called->filled) {
             this->expr(filled != nullptr ? filled->default_arg : nullptr);
         }
+
+        _in_expansion = _in_expansion && !outermost;
     }
 
     void expr(const Expr *expr) {
@@ -313,7 +322,9 @@ private:
 
     const Mocks &_mocks;
     TypeTable &_types;
+    std::vector<const Expr *> &_expansions;
     std::vector<CopyUse> &_uses;
+    bool _in_expansion = false;    // whether in an expansion call
     bool _in_fixed_value = false;  // whether in the initializer of a file-scope, static or constexpr object
 };
 
@@ -420,7 +431,7 @@ private:
         }
 
         Body body{.generic = generic ? sym : nullptr, .function = sym, .uses = {}};
-        UseWalk(_program, body.uses).group(&group);
+        UseWalk(_program, body.generic, body.uses).group(&group);
 
         if (!body.uses.empty()) {
             _bodies.push_back(std::move(body));

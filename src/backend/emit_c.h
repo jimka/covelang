@@ -32,14 +32,20 @@ namespace cove {
  * Module file names use the mangling prefix, so `net::http` becomes `net__http.c`.
  *
 
- * Printing finds the copies of generic functions and the instances of generic structs (spec 8.5) and interns their
- * types, so the program is not const.
+ * Printing settles what C makes of the macro calls it prints (settle_macro_calls), so the program is not const.
  *
- * @param out_dir - the directory to write into, or "" to write nothing (cove check), which still prints the program for
- * the errors printing finds.
+ * @param out_dir - the directory to write into.
  * @param c_files - receives the paths of the generated .c files.
  * @returns false if an error was reported.
  */
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files);
+
+/**
+ * What emit_program does beside writing C, for `cove check`: print each macro call of the program, in every copy, to
+ * settle how C uses the function-like macros' names in its arguments (Expr::uses, spec 2.4), and report what that finds.
+ *
+ * @returns false if an error was reported.
+ */
+bool settle_macro_calls(Program &program);
 
 } // namespace cove
