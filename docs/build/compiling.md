@@ -179,7 +179,7 @@ Reading the headers named by `import c` is the slowest part of `cove` itself. li
 
 - a part file, `<digest>.part`, with the names one header declares, one file for all module C files that read the header alike;
 - a section file, `<digest>.section`, per distinct module C file, with what else libclang read from it and the list of its parts;
-- an answers file, `<digest>.answers`, per distinct module C file, with libclang's answers to the questions Cove asked about it.
+- an answers file, `<digest>.answers`, per distinct module C file, with libclang's answers to the questions Cove asked about it. One more per set of C flags, shared by every program, holds the answers that no header can change, such as what `__builtin_clzll` is.
 
 A header has a part for each meaning it has in some C file. A header that declares `W` as `long` after `#define WIDE` and as `int` without it has two. The parts, sections and answers of all of std's tests hold about 12 MB.
 
