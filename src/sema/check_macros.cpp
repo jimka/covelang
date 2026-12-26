@@ -209,6 +209,11 @@ bool kept_as_written(const Expr *arg) {
            (role != MacroRole::Value && (role != MacroRole::Type || arg->kind == ExprKind::Name));
 }
 
+/** True if `name` is one that a macro call of a body declares, which no question's C file has. */
+bool Checker::names_c_local(const NamePath &name) const {
+    return std::ranges::any_of(_at.module->c_locals, [&](const CName &local) { return &local == name.to.c_name(); });
+}
+
 /**
  * An argument of a macro call as a question writes it (spec 2.4): one kept as written or not checked by its role, a
  * literal and a name nothing binds or that names a C declaration, as written; a type that holds no tag as C spells it,
@@ -225,10 +230,7 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
                    arg->kind == ExprKind::BoolLiteral || arg->kind == ExprKind::NullptrLiteral;
     const NamePath *name = arg->kind == ExprKind::Name ? &arg->name : nullptr;
     bool c_name = name != nullptr && name->to.sym() == nullptr && !name->to.is_local() &&
-                  name->rare->expansion_locals.empty() &&
-                  (name->to.c_name() == nullptr || std::ranges::none_of(_at.module->c_locals, [&](const CName &local) {
-                       return &local == name->to.c_name();
-                   }));
+                  name->rare->expansion_locals.empty() && !names_c_local(*name);
 
     bool own = question.declaring && name != nullptr && name->to.c_name() != nullptr &&  // what this call declares
                name->to.c_name()->line == _at.statement->loc.line && name->to.c_name()->col == _at.statement->loc.col;

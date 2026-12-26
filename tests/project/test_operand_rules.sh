@@ -1,0 +1,213 @@
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+source "$(dirname "$0")/lib.sh"
+
+# C's rules for operands (spec 7.1): every operator over every pair of a header's operands, one of each kind of type,
+# as a line of Cove and the same line of C. `cove check` must report the lines the C compiler rejects and no others,
+# but for the differences `known` lists.
+
+if ! command -v python3 >/dev/null; then
+    echo "python3 is not installed: the operand rules are not compared with clang's" >&2
+    exit 0
+fi
+
+# The C compiler cove was built with, as cove names it where it fails.
+echo 'int main() { return 0; }' >one.cove
+clang=$("$COVE" run --cflag -fno-such-flag one.cove 2>&1 | grep -om1 "/[^' ]*clang")
+
+mkdir operands
+cat >operands/ops.h <<'C'
+#include <stddef.h>
+enum E { EA, EB };
+struct Open;
+struct S { int a; int bits : 3; };
+struct K { const int a; int b; };
+typedef float V4f __attribute__((vector_size(16)));
+typedef int V4i __attribute__((vector_size(16)));
+typedef float X4f __attribute__((ext_vector_type(4)));
+typedef int X4i __attribute__((ext_vector_type(4)));
+extern _Bool b; extern int i; extern unsigned long u; extern enum E e; extern _BitInt(37) w; extern double d;
+extern double _Complex z; extern _Float16 h; extern volatile int vol; extern _Atomic int ai; extern _Atomic double ad;
+extern int *p; extern const int *cp; extern void *vp; extern struct Open *op; extern struct S *sp; extern int **pp;
+extern int (*fp)(void); extern int (*ap)[4]; extern int *_Atomic aq; extern int *const kp; extern const struct S *csp;
+extern int (*up)[]; extern _Atomic int *pa; extern enum E *ep; extern long long *lp;
+extern int arr[4]; extern const int carr[4]; int fn(void); int fn2(int, int); void none(void);
+extern struct S st; extern const struct S cs; extern struct K sk; extern const int ci;
+static constexpr int NIL = 0;
+extern V4f vf; extern V4i vi; extern const V4f cvf; extern X4f xf; extern X4i xi;
+#define MZERO 0
+#define MI (i)
+#define ID(x) (x)
+#define ALONE(x) x
+#define AT(x) x[0]
+#define FIELD(x) x->a
+#define STAR(x) *x
+#define NOT(x) !x
+#define NEGATIVE(x) -x
+#define CAST(x) (char *)x
+#define VOID(x) (void)x
+#define TIMES(x) i * x
+#define LESS(x) i - x
+#define GROUP(x) (i) - x
+#define EQUAL(x) x == 0
+#define ADD(x) x + 1
+#define MOD(x) x % 2
+#define ASSIGN(x) i = x
+#define EITHER(x) x || i
+#define ELSE(x) (i ? 1 : x)
+#define THEN(x) (i ? x : 1)
+#define PICK(x) x ? 1 : 2
+#define CALL(x) fn2(i, x)
+#define SIZE(x) sizeof x
+#define TWICE(x) (x) + x
+#define SCALE(x) (int){3} x
+#define SHADOW(x) ({ int p = 4; x; })
+#define HIDES(x) ({ int own = 4; (void)own; x; })
+#define DECLARES(x) ({ int fresh = 4; (void)fresh; x; })
+#define DROPS(x) 0
+#define BETWEEN(x) i + x * 2
+#define INDEXES(x) arr[x]
+#define ITEMS(x) (struct S){ x }.a
+#define ROWS i + pp
+#define END i + p
+#define CHOICE i ? p : p
+#define BYTES (char *)p
+#define LITERAL (struct S){ 1, 2 }
+#define SAME p == p
+#define STEP p++
+C
+cat >operands/table.py <<'PY'
+import re, subprocess, sys
+
+OPERANDS = """b i u e w d z h vol ai ad p cp vp op sp pp fp ap aq kp arr carr fn none() st cs sk vf vi cvf xf xi ci (*p) (*cp)
+    (*vp) up pa ep lp sizeof(i) st.a st.bits csp->a sk.a sk.b carr[1] vf[1] cvf[1] fn() 0 1 2.5 nullptr NULL NIL "text" EA MZERO MI (i)""".split()
+SINGLE = ["ID(i)", "ID(p)", "ID(ci)", "ID(st)"]  # a macro's call, which Cove asks libclang about, takes no second operand
+MACROS = """ALONE AT FIELD STAR NOT NEGATIVE CAST VOID TIMES LESS GROUP EQUAL ADD MOD ASSIGN EITHER ELSE THEN PICK CALL SIZE
+    TWICE SCALE SHADOW ID DROPS BETWEEN INDEXES ITEMS HIDES DECLARES ALONE(AT) ALONE(STAR)""".split()
+OBJECTS = "ROWS END CHOICE BYTES LITERAL SAME STEP".split()  # macros whose expansions an operator may split
+AROUND = ["* %s", "- %s", "! %s", "~ %s", "& %s", "%s[0]", "%s++", "2 * %s", "%s + 1", "%s % 2", "%s == 0", "%s ? 1 : 2", "%s = 0",
+          "(char)%s", "(char *)%s", "sizeof %s", "(%s)", "%s->a"]
+# The shapes of macro whose argument is every operator over every kind of operand; `own`, `two` and `at` are the program's.
+SHAPES = "ID CALL DECLARES ADD AT NEGATIVE STAR SIZE BETWEEN TWICE EQUAL ITEMS SCALE HIDES DROPS".split()
+WHOLE = ["ID", "CALL", "DECLARES"]  # those that leave the argument's operators their operands
+KINDS = "d p st own two at".split()
+PLACES = ["(%s)", "2 * %s", "*%s", "%s[0]", "%s = 1"]  # of a macro's call, whose ends an operator beside it may take
+ARGUMENTS = ["2 * p", "p * 2", "-p", "~p", "!p", "d % 2", "p + 1", "p + p", "up + 1", "op + 1", "1 + *i", "(double)p", "&fn()",
+             "&st.bits", "p = i % d", "ci = 1", "kp = p", "i ? st : 1", "st ? 1 : 2", "*i", "i++ + p * 2", "st.a++", "p++", "fn()++",
+             "-st", "*sp", "*st", "i < p * 2", "ci += i", "pp + 1", "*pp", "-*sp", "none() + 1"]
+OPERATORS = "* % + - < && [] +=".split()
+SINGLES = ["*%s", "&%s", "-%s", "~%s", "!%s", "++%s", "%s--", "%s ? 1 : 2", "%s->a", "(char *)%s", "(double)%s", "sizeof %s"]
+BINARY = "* / % + - << >> < <= > >= == != & ^ | && ||".split()
+COMPOUND = "*= /= %= += -= <<= >>= &= ^= |=".split()
+CASTS = ["int", "double", "int *", "_Bool", "void", "enum E", "int (*)(void)", "double _Complex", "_BitInt(37)",
+         "nullptr_t"]
+COVE = {"_Bool": "bool", "double _Complex": "complex double", "_BitInt(37)": "bitint(37)"}
+VECTORS = {"vf", "vi", "cvf", "xf", "xi"}
+
+# Each case: the operator, its operands, and the expression in C.
+cases = []
+for x in OPERANDS + SINGLE:
+    cases += [(op, [x], op + " " + x) for op in ["*", "&", "+", "-", "~", "!", "++", "--", "sizeof"]]
+    cases += [("post" + op, [x], x + op) for op in ["++", "--"]]
+    cases += [("?:", [x], x + " ? 1 : 2"), ("->", [x], x + "->a"), ("=", [x], x + " = " + x)]
+    cases += [("cast", [x], f"({type}){x}") for type in CASTS]
+
+for x in OPERANDS:
+    cases += [(op, [x, y], f"{x} {op} {y}") for y in OPERANDS for op in BINARY + COMPOUND]
+    cases += [("[]", [x, y], f"{x}[{y}]") for y in OPERANDS]
+
+cases += [("macro", [macro, x], place % f"{macro}({x})") for macro in MACROS for x in ARGUMENTS for place in PLACES]
+FORMS = [single % x for single in SINGLES for x in KINDS + ["vf", "up", "fn", "none()", "nullptr"]]
+FORMS += [f"{x}[{y}]" if op == "[]" else f"{x} {op} {y}" for op in OPERATORS for x in KINDS for y in KINDS]
+cases += [("bare", [x], x) for x in dict.fromkeys(ARGUMENTS + FORMS)]
+cases += [("macro", [macro, x], f"({macro}({x}))") for macro in SHAPES for x in FORMS]
+cases += [("macro", [macro], outer.replace("%s", inner.replace("%s", macro))) for macro in OBJECTS for inner in AROUND
+          for outer in AROUND + ["(%s)[0]", "*(%s)", "(%s) % 2"]
+          if not (outer.startswith("sizeof") and inner.startswith("("))]  # `sizeof (char)SAME` does not parse
+
+
+def known(operator, operands, text, by_cove):
+    """Why Cove's verdict on this case may differ from clang's: `by_cove` for an error only Cove reports; else ''."""
+    vectors = VECTORS.intersection(re.findall(r"\w+", text))
+
+    if operator == "whole":
+        return ""
+
+    if operator == "macro":
+        return "" if by_cove else "clang's error is in another operator than Cove's, which a macro takes apart"
+
+    if by_cove:
+        # clang orders a complex number and a vector's lanes.
+        return "complex lanes" if vectors and "z" in operands and operator[0] in "<>" else ""
+
+    if "h" in operands:
+        return "Cove cannot tell a _Float16's type"
+
+    if vectors and (len(operands) == 2 or operator in ("!", "?:", "cast", "bare")):
+        return "whether a number converts to a lane, and what clang's ext_vector_type takes, are the C compiler's"
+
+    if operator == "[]" and operands[0] in ("MZERO", "MI"):
+        return "clang's error is in the brackets, not at the operator, which only matters beside a macro"
+
+    if "nullptr" in operands and ("ci" in operands or "carr[1]" in operands):
+        return "whether a header declares a 'const' object 'constexpr' is the C compiler's"
+
+    if "sizeof(i)" in operands and "nullptr" in operands:
+        return "whether a constant expression without a value Cove computes is 0 is the C compiler's"
+
+    return "clang calculates on no atomic pointer" if operands[0] == "aq" and operator in ("+=", "-=") else ""
+
+
+def errors(command, name):
+    """The lines of `name` that `command` reports an error at, with its first message."""
+    run = subprocess.run(command, capture_output=True, text=True)
+    found = {}
+
+    for line, message in re.findall(rf"^{re.escape(name)}:(\d+):\d+: (?:fatal )?error: (.*)", run.stderr, re.M):
+        found.setdefault(int(line), message)
+
+    assert run.returncode == 1 and found, run.stderr[:2000]
+    return found
+
+
+with open("table.c", "w") as c, open("table.cove", "w") as cove:
+    c.write('#include "ops.h"\nvoid table(void) {\nint own = 1; int *two = 0; const int at = 2;\n')
+    cove.write('import c "ops.h";\nvoid table(void) {\nint own = 1; int *two = nullptr; const int at = 2;\n')
+
+    for _, _, text in cases:
+        c.write(f"(void)({text});\n")
+
+        for theirs, ours in COVE.items():
+            text = text.replace(f"({theirs})", f"({ours})")
+
+        cove.write(f"(void)({text});\n")
+
+    c.write("}\n")
+    cove.write("}\n")
+
+clang, cove = sys.argv[1:]
+theirs = errors([clang, "-std=c23", "-fsyntax-only", "-w", "-ferror-limit=0", "-fno-caret-diagnostics", "table.c"], "table.c")
+ours = errors([cove, "check", "table.cove"], "table.cove")
+refused = {text for number, (_, _, text) in enumerate(cases) if number + 4 in ours}
+wrong = 0
+
+for number, (operator, operands, text) in enumerate(cases):
+    line = number + 4
+    differ = (line in ours) != (line in theirs)
+
+    # A macro that keeps its argument whole changes no verdict on it, whatever C says of what it does with the value.
+    if operator == "macro" and operands[0] in WHOLE and text == f"({operands[0]}({operands[-1]}))":
+        differ = (text in refused) != (operands[-1] in refused)
+        operator = "whole"
+
+    if differ and not known(operator, operands, text, line in ours):
+        wrong += 1
+        print(f"{text}: cove: {ours.get(line, 'accepted')}; clang: {theirs.get(line, 'accepted')}")
+
+print(f"{len(cases)} expressions, {len(theirs)} rejected by clang, {wrong} judged differently")
+sys.exit(wrong != 0)
+PY
+(cd operands && python3 -B table.py "$clang" "$COVE") | tail -40 >report || { cat report >&2; exit 1; }
+grep -q ', 0 judged differently$' report || { cat report >&2; exit 1; }

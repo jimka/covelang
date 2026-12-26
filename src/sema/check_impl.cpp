@@ -875,6 +875,10 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
 
     if (implemented == nullptr ||
         !satisfies(_impls, _types, type, *implemented->impl->trait, {}, module_bound_impls())) {
+        if (const SemType *read = as_c_reads()) {
+            return read;
+        }
+
         error(expr->loc, "'" + std::string(entry.op) + "' on '" + describe_type(type) + "' needs an impl of '" +
                              std::string(entry.trait) + "' from std::ops that applies to it (spec 8.8)");
 

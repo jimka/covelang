@@ -145,6 +145,12 @@ bool kept_as_written(const Expr *arg);
  */
 bool needs_block_tag(const SemType *type);
 
+/** An expression being checked (Checker::check_expr), and the one whose check needs it. */
+struct Checking {
+    const Expr *expr = nullptr;
+    const Checking *outer = nullptr;
+};
+
 /** The C a question writes before its probe for the Cove names, types and locals it reaches (spec 2.4). */
 struct MacroQuestion {
     std::vector<TagInfo *> tags;     // the Cove tags its arguments reach (CQuestion::tags)
@@ -165,6 +171,8 @@ struct MacroQuestion {
     bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
     bool exact = true;               // all it writes for Cove's part is as the program has it
     bool asks_constant = false;      // it asks `__builtin_constant_p`, whose answer an initializer decides
+    bool standing = false;           // what it asks about is written where it stands, as the program prints it
+    const Checking *checking = nullptr;  // the operator asked about, marked, and what holds it; for `standing`
     bool declaring = false;          // about a call that declares names, whose unknown arguments are `__cove_any__`
     const SemType *blocking = nullptr;  // the unknown or generic type of what the question cannot write
 
@@ -340,6 +348,21 @@ std::string dotted_path(const std::vector<const Field *> &path);
 std::string undecided_by_bounds(const ImplTable &table, TypeTable &types, const std::vector<TypeParam> &params,
                                 const std::vector<const SemType *> &args, size_t open);
 
+/**
+ * How an operator stands to its operands, as Checker::operands_type looks up its rules: `Condition` is the first operand
+ * of `?:` and what a statement tests, `Compound` an assignment with an operator, such as `+=`.
+ */
+enum class OperatorForm : uint8_t { Prefix, Postfix, Binary, Compound, Condition };
+
+/** True for an expression that is no object C could write to or take the address of (check_operands.cpp). */
+bool is_value(const Expr *expr);
+
+/** True if C expands a macro at `expr`, a name or a call of one, or at an operand of it (check_operands.cpp). */
+bool uses_macro(const Expr *expr);
+
+/** What stands before and after the operator that Checker::as_c_reads asks about, which no C text holds. */
+constexpr char OPERATOR_MARK = '\x02';
+
 /** True if `expr` names a variable, a C one included, or a parameter, so reading it again has no effect. */
 bool names_variable(const Expr *expr);
 
@@ -481,6 +504,8 @@ private:
         const Expr *unread = nullptr;
         /** The whole argument of a function-like macro's call being checked, which the macro places (spec 2.4). */
         const Expr *macro_argument = nullptr;
+        /** The innermost expression being checked; null for what checks a statement or a declaration itself. */
+        const Checking *checking = nullptr;
         /** The call whose callee is checked: there a generic infers its arguments, a builtin may stand (call_of). */
         const Expr *called_by = nullptr;
         /** The array whose length is judged or computed, by macros that must mean the same to it (called_constant). */
@@ -559,19 +584,26 @@ private:
     void warn_unused_operator(const Expr *expr);
     static bool is_discardable(const Symbol &function);
 
+    // check_operands.cpp: C's rules for operands (C23 6.5, spec 7.1)
+    const SemType *operands_type(OperatorForm form, const std::string &op, const Expr *left, const Expr *right,
+                                 const Loc &loc);
+    bool check_written(const Expr *target, const std::string &op, const std::string &clause, const Loc &loc);
+    void check_scalar_cast(const Expr *cast, const SemType *operand, const SemType *type);
+    bool reject_unaddressable(const Expr *operand, const std::string &op, const Loc &loc);
+    const SemType *as_c_reads(const Expr *operand = nullptr, const std::string &op = "");
+
     // check_expr.cpp
     const SemType *check_expr(Expr *expr);    // memoized in expr->sem; null in, null out
     const SemType *check_unread(Expr *expr);
     const SemType *check_typeof(Expr *expr);
     bool report_incomplete(const SemType *type, const Loc &loc, bool whole = true);
-    bool report_pointer_step(const SemType *operand, const Loc &loc);
+    bool report_pointer_step(const SemType *type, const Loc &loc);
     std::string other_kind_tag(const TagInfo &tag);
     const SemType *compute_type(Expr *expr);  // one switch over ExprKind, one helper call per case
     const SemType *name_type(NamePath &path);
     const SemType *generic_function_type(NamePath &path);
     const SemType *unary_type(Expr *expr);
     const SemType *binary_type(Expr *expr);
-    const SemType *additive_type(const std::string &op, const SemType *lhs, const SemType *rhs);
     const SemType *conditional_type(Expr *expr);
     bool literal_beside_str(const Expr *a, const Expr *b);
     void settle_conditionals();
@@ -589,7 +621,6 @@ private:
     const SemType *vector_operator_type(Expr *expr, const SemType *left, const SemType *right);
     const SemType *matrix_operator_type(Expr *expr, const SemType *left, const SemType *right);
     void hold_matrix_operand(Expr *expr, const Expr *operand, VectorTemporary level, const SemType *element);
-    bool reject_matrix_unary(const SemType *operand, const std::string &op, Loc loc);
     MemberLookup swizzle_member(Expr *member, const SemType *vector);
     void swizzle_write(Expr *assign);
     void hold_temporary(Expr *expr, VectorTemporary level, const SemType *type);
@@ -662,6 +693,7 @@ private:
     const SemType *member_type(Expr *expr);
     const SemType *field_type(const Expr *member, const Field &field);
     const SemType *member_target(Expr *expr, const SemType *object);
+    void reject_arrow(const Expr *member, const SemType *object);
     MemberLookup find_member(Expr *member, bool called, bool expands);
     void report_arrow_promotion(const Expr &member, const MemberLookup &found);
     void report_member_lookup(const Ident &member, const SemType *target, const MemberLookup &found,
@@ -677,7 +709,6 @@ private:
     const SemType *operand_type(Expr *expr);
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
-    bool reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule);
     ShapeRule shape_rule(const SemType *target, const SemType *value);
     void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
     bool check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument = false);
@@ -748,6 +779,9 @@ private:
     const MacroAnswer *constant_answer(const Expr *use, const NamePath &path, MacroQuestion &question);
     ConstantValue called_constant(const Expr *use);
     std::string written_constant(const Expr *expr, MacroQuestion &question);
+    std::string written_form(const Expr *expr, MacroQuestion &question);
+    std::optional<std::string> standing_operand(const Expr *expr, MacroQuestion &question);
+    bool names_c_local(const NamePath &name) const;
     std::string written_name(const NamePath &path, MacroQuestion &question);
     std::string written_initializer(const Initializer &init, MacroQuestion &question);
     std::string written_object(const Decl &object, MacroQuestion &question);
@@ -846,7 +880,7 @@ private:
     // check_results.cpp: multiple return values (spec 6.2–6.4)
     void check_for_init(Stmt *init);
     void check_statement_expr(Stmt *stmt);
-    void check_condition(const Stmt *stmt, const SemType *type);
+    void check_condition(Expr *condition, const std::string &op);
     const SemType *check_expr_allowing(Expr *expr, const Expr *call);
     Expr *discarded_call(Expr *expr);
     const SemType *function_return();

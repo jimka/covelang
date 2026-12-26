@@ -86,12 +86,11 @@ void arena(const Arena *a, Ref<int> r) { *a.at(r) = 1; }
 int main() { return 0; }
 COVE
 
-# The file has more errors than clang's default limit of 20, after which it stops reporting.
-fails "error: read-only variable is not assignable" "$COVE" build --cflag -ferror-limit=0 writes.cove
+fails "error: '=' cannot write to an object of type 'const int' (C23 6.5.17.1)" "$COVE" check writes.cove
 
 for line in 13 14 15 19 20 21 24 26 28 30 33 34 38 40 41 48 49 50 51 52 53 57 58 $(seq 62 70) 73; do
-    [[ $stderr == *"writes.cove:$line:"*": error: read-only variable is not assignable"* ]] ||
-        { echo "no read-only error at writes.cove:$line" >&2; exit 1; }
+    [[ $stderr == *"writes.cove:$line:"*": error: '=' cannot write to an object of type 'const "* ]] ||
+        { echo "no error for a write at writes.cove:$line" >&2; exit 1; }
 done
 
 cat >kept.cove <<'COVE'

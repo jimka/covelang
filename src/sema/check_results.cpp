@@ -51,26 +51,28 @@ void Checker::check_statement_expr(Stmt *stmt) {
         return;
     }
 
-    const SemType *type =
-        check_expr_allowing(stmt->expr, stmt->kind == StmtKind::Expr ? discarded_call(stmt->expr) : nullptr);
+    check_expr_allowing(stmt->expr, stmt->kind == StmtKind::Expr ? discarded_call(stmt->expr) : nullptr);
 
     if (stmt->kind == StmtKind::Return && stmt->expr != nullptr && function_return() != nullptr) {
         convert_value(stmt->expr, function_return(), stmt->expr->loc);
         reject_dangling_slice(stmt->expr);
     }
 
-    check_condition(stmt, type);
-}
-
-/** Report a condition that is a type parameter (spec 8.4) or a structure or union (C23 6.8.5, 6.8.6). */
-void Checker::check_condition(const Stmt *stmt, const SemType *type) {
     bool is_condition = stmt->kind == StmtKind::If || stmt->kind == StmtKind::While ||
                         stmt->kind == StmtKind::DoWhile || stmt->kind == StmtKind::For ||
                         stmt->kind == StmtKind::Switch;
 
     if (is_condition && stmt->expr != nullptr) {
-        reject_type_parameter(type, nullptr, stmt->expr->loc, "a condition");
-        reject_record_operand(stmt->expr, "a condition", "C23 6.8.5, 6.8.6");
+        check_condition(stmt->expr, stmt->kind == StmtKind::Switch ? "switch" : "a condition");
+    }
+}
+
+/** Check `condition`, of a statement or `?:` as `op` names it, which no type parameter may be (spec 7.1, 8.4). */
+void Checker::check_condition(Expr *condition, const std::string &op) {
+    const SemType *type = check_expr(condition);
+
+    if (!reject_type_parameter(type, nullptr, condition->loc, "a condition")) {
+        operands_type(OperatorForm::Condition, op, condition, nullptr, condition->loc);
     }
 }
 
@@ -221,8 +223,11 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
 
         if (discarded == nullptr) {
             const SemType *target = check_expr(targets[i]);
-            reject_lane_group_operation(targets[i], "=");    // lanes read into a new vector are no target (7.11)
-            note_assigned(target, targets[i]->loc);
+
+            // Lanes read into a new vector are no target (spec 7.11).
+            if (!reject_lane_group_operation(targets[i], "=")) {
+                check_written(targets[i], "=", "C23 6.5.17.1", targets[i]->loc);
+            }
 
             if (i < results.size()) {
                 convert_destructured(target, results[i], targets[i]->loc);

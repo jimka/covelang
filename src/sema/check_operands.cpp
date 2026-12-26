@@ -1,0 +1,532 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+#include <algorithm>
+#include <array>
+#include <string>
+#include <string_view>
+
+#include "sema/check_internal.h"
+#include "support/diag.h"
+
+// The operands C's operators take and the types they give (C23 6.5, spec 7.1), and what an operator may write to. The
+// verdict is clang's: what it accepts with a warning or as an extension, as `p == 3` or `void *` arithmetic, is no
+// error.
+
+namespace cove {
+
+namespace {
+
+/** What the rules tell apart of an operand's type, after array and function decay; a rule takes a set of them. */
+enum OperandClass : uint16_t {
+    INTEGER = 1 << 0,
+    REAL = 1 << 1,
+    COMPLEX = 1 << 2,
+    OBJECT_POINTER = 1 << 3,  // `void *` included, on which clang calculates as on `char *`
+    FUNCTION_POINTER = 1 << 4,
+    NULLPTR = 1 << 5,
+    INTEGER_LANES = 1 << 6,
+    FLOAT_LANES = 1 << 7,
+    MATRIX = 1 << 8,
+};
+
+constexpr uint16_t NO_CLASS = 0;  // a structure, union or `void`, which no operator here takes
+constexpr uint16_t ANY_CLASS = 0xffff;  // a type Cove cannot tell, which fits every rule
+constexpr uint16_t NUMBER = INTEGER | REAL | COMPLEX;
+constexpr uint16_t POINTER = OBJECT_POINTER | FUNCTION_POINTER;
+constexpr uint16_t ADDRESS = POINTER | NULLPTR;
+constexpr uint16_t LANES = INTEGER_LANES | FLOAT_LANES;
+
+/** The type an operator gives, from its operands' after decay; an operand's own is without qualifiers. */
+enum class ResultType : uint8_t { Common, Promoted, Left, Right, Pointee, Int, Distance };
+
+/** Operands an operator takes together, and what it gives for them; `right` is ANY_CLASS for one operand. */
+struct OperandRule {
+    uint16_t left = NO_CLASS;
+    uint16_t right = NO_CLASS;
+    ResultType result = ResultType::Int;
+};
+
+struct OperatorRules {
+    OperatorForm form;
+    std::string_view op;
+    std::string_view clause;
+    std::string_view takes;  // the operands without vectors, as an error says it
+    std::array<OperandRule, 4> rules;  // the first that fits decides
+};
+
+using enum ResultType;
+using Form = OperatorForm;
+
+// Two vectors, or a vector and a number, compute lane by lane (spec 7.11).
+constexpr std::array<OperandRule, 4> ADDITION = {
+    {{NUMBER | LANES, NUMBER | LANES, Common}, {POINTER, INTEGER, Left}, {INTEGER, POINTER, Right}}};
+constexpr std::array<OperandRule, 4> SUBTRACTION = {
+    {{NUMBER | LANES, NUMBER | LANES, Common}, {POINTER, INTEGER, Left}, {POINTER, POINTER, Distance}}};
+constexpr std::array<OperandRule, 4> PRODUCT = {{{NUMBER | LANES, NUMBER | LANES, Common}}};
+constexpr std::array<OperandRule, 4> BITS = {{{INTEGER | INTEGER_LANES, INTEGER | INTEGER_LANES, Common}}};
+constexpr std::array<OperandRule, 4> SHIFT = {{{INTEGER | INTEGER_LANES, INTEGER | INTEGER_LANES, Promoted}}};
+constexpr std::array<OperandRule, 4> ORDER = {{{INTEGER | REAL | LANES, INTEGER | REAL | LANES},
+                                               {POINTER, POINTER | INTEGER}, {INTEGER, POINTER}}};
+constexpr std::array<OperandRule, 4> EQUALITY = {
+    {{NUMBER | LANES, NUMBER | LANES}, {ADDRESS, ADDRESS | INTEGER}, {INTEGER, ADDRESS}}};
+constexpr std::array<OperandRule, 4> SIGN = {{{NUMBER | LANES | MATRIX, ANY_CLASS, Promoted}}};
+
+// A vector is left to the C compiler, as a type does not say whether a header declares it with `ext_vector_type`, whose
+// vectors clang takes here (spec 7.11).
+constexpr std::array<OperandRule, 4> TRUTH = {{{NUMBER | ADDRESS | LANES, NUMBER | ADDRESS | LANES}}};
+constexpr std::array<OperandRule, 4> STEP = {{{NUMBER | POINTER, ANY_CLASS, Left}}};
+
+/** Every operator whose operands C judges by their types, compound assignments aside, which add to their operator's. */
+constexpr auto OPERATORS = std::to_array<OperatorRules>({
+    {Form::Binary, "*", "C23 6.5.6", "two numbers", PRODUCT},
+    {Form::Binary, "/", "C23 6.5.6", "two numbers", PRODUCT},
+    {Form::Binary, "%", "C23 6.5.6", "two integers", BITS},
+    {Form::Binary, "+", "C23 6.5.7", "two numbers, or a pointer and an integer", ADDITION},
+    {Form::Binary, "-", "C23 6.5.7", "two numbers, a pointer before an integer, or two pointers to compatible types",
+     SUBTRACTION},
+    {Form::Binary, "<<", "C23 6.5.8", "two integers", SHIFT},
+    {Form::Binary, ">>", "C23 6.5.8", "two integers", SHIFT},
+    {Form::Binary, "<", "C23 6.5.9", "two real numbers or two pointers", ORDER},
+    {Form::Binary, "<=", "C23 6.5.9", "two real numbers or two pointers", ORDER},
+    {Form::Binary, ">", "C23 6.5.9", "two real numbers or two pointers", ORDER},
+    {Form::Binary, ">=", "C23 6.5.9", "two real numbers or two pointers", ORDER},
+    {Form::Binary, "==", "C23 6.5.10", "two numbers, two pointers, or a pointer and a null pointer", EQUALITY},
+    {Form::Binary, "!=", "C23 6.5.10", "two numbers, two pointers, or a pointer and a null pointer", EQUALITY},
+    {Form::Binary, "&", "C23 6.5.11", "two integers", BITS},
+    {Form::Binary, "^", "C23 6.5.12", "two integers", BITS},
+    {Form::Binary, "|", "C23 6.5.13", "two integers", BITS},
+    {Form::Binary, "&&", "C23 6.5.14", "two numbers or pointers", TRUTH},
+    {Form::Binary, "||", "C23 6.5.15", "two numbers or pointers", TRUTH},
+    {Form::Binary, "[]", "C23 6.5.3.2", "a pointer or an array and an integer, or an integer after a vector or matrix",
+     {{{OBJECT_POINTER, INTEGER, Pointee}, {INTEGER, OBJECT_POINTER, Pointee}, {LANES | MATRIX, INTEGER, Left}}}},
+    {Form::Prefix, "*", "C23 6.5.4.2", "a pointer", {{{POINTER, ANY_CLASS, Pointee}}}},
+    {Form::Prefix, "+", "C23 6.5.4.3", "a number", SIGN},
+    {Form::Prefix, "-", "C23 6.5.4.3", "a number", SIGN},
+    {Form::Prefix, "~", "C23 6.5.4.3", "an integer",
+     {{{INTEGER | COMPLEX | INTEGER_LANES, ANY_CLASS, Promoted}}}},
+    {Form::Prefix, "!", "C23 6.5.4.3", "a number or a pointer", TRUTH},
+    {Form::Prefix, "++", "C23 6.5.4.1", "a number or a pointer", STEP},
+    {Form::Prefix, "--", "C23 6.5.4.1", "a number or a pointer", STEP},
+    {Form::Postfix, "++", "C23 6.5.3.5", "a number or a pointer", STEP},
+    {Form::Postfix, "--", "C23 6.5.3.5", "a number or a pointer", STEP},
+    {Form::Condition, "?:", "C23 6.5.16", "a number or a pointer as its condition",
+     {{{NUMBER | ADDRESS | INTEGER_LANES, ANY_CLASS}}}},
+    {Form::Condition, "a condition", "C23 6.8.5, 6.8.6", "a number or a pointer",
+     {{{NUMBER | ADDRESS, ANY_CLASS}}}},
+    {Form::Condition, "switch", "C23 6.8.5.3", "an integer", {{{INTEGER, ANY_CLASS}}}},
+});
+
+/** True for the unknown type an error that was reported leaves (TypeTable::unknown). */
+bool after_error(const SemType *type) {
+    return is_unknown(type) && type->spelling.empty() && type->reason.empty();
+}
+
+/** The class of `type`, decayed; a type parameter bounded by ops::Float is a real number (spec 8.4). */
+uint16_t operand_class(const SemType *type) {
+    if (is_pointer(type)) {
+        return type->base->kind == SemKind::Function ? FUNCTION_POINTER
+               : is_unknown(type->base)              ? POINTER
+                                                     : OBJECT_POINTER;
+    }
+
+    if (type->kind == SemKind::Vector) {
+        return is_integer(type->base) ? INTEGER_LANES : FLOAT_LANES;
+    }
+
+    if (type->kind == SemKind::Builtin || type->kind == SemKind::Tag || is_float_param(type)) {
+        return is_integer(type) ? INTEGER : is_complex(type) ? COMPLEX : is_arithmetic(type) ? REAL : NO_CLASS;
+    }
+
+    // Unknown, a type parameter spec 8.4 judges, or several results, which spec 6.4 judges.
+    return type->kind == SemKind::Nullptr ? NULLPTR : type->kind == SemKind::Matrix ? MATRIX : ANY_CLASS;
+}
+
+/** The name of the macro that `expr` is a use of, or null. */
+const Ident *macro_name(const Expr *expr) {
+    const Expr *name = expr->kind == ExprKind::Call ? expr->lhs : expr;
+    const CName *c = name->kind == ExprKind::Name ? name->name.to.c_name() : nullptr;
+
+    return c != nullptr && c->kind == CKind::Macro ? &name->name.segments.back() : nullptr;
+}
+
+/** How many of the parentheses, brackets and braces in `text`, C's, it leaves open; a literal's own are none. */
+int open_brackets(std::string_view text) {
+    int open = 0;
+    bool in_string = false;
+
+    for (size_t i = 0; i < text.size(); i++) {
+        char c = text[i];
+
+        if (c == '\\') {
+            i++;  // what it escapes, in a literal
+        } else if (!text.substr(0, i).ends_with('\'') || !text.substr(i + 1).starts_with('\'')) {
+            in_string = in_string != (c == '"');
+            open += in_string ? 0 : c == '(' || c == '[' || c == '{' ? 1 : c == ')' || c == ']' || c == '}' ? -1 : 0;
+        }
+    }
+
+    return open;
+}
+
+/** `value`, which is_value says is no object, as an error names it. */
+std::string value_text(const Expr *value) {
+    const Ident *macro = macro_name(value);
+
+    return macro != nullptr ? "what '" + macro->name + "' expands to" : "a value";
+}
+
+} // namespace
+
+bool uses_macro(const Expr *expr) {
+    if (expr == nullptr) {
+        return false;
+    }
+
+    // A function-like macro's name alone is none.
+    bool used = expr->kind == ExprKind::Call ? is_expansion_call(*expr)
+                                             : macro_name(expr) != nullptr && !expr->name.to.c_name()->function_like;
+
+    return used || uses_macro(expr->lhs) || uses_macro(expr->rhs) || uses_macro(expr->cond) ||
+           std::ranges::any_of(expr->args, uses_macro);
+}
+
+/**
+ * True if `expr`, checked, is a value and no object C could write to or take the address of (C23 6.3.2.1); false for a
+ * function. So is a macro's expansion C takes no address of, which may still be a bit-field: as_c_reads tells.
+ */
+bool is_value(const Expr *expr) {
+    using enum ExprKind;
+    expr = strip_parens(expr);
+
+    if (macro_name(expr) != nullptr) {
+        return !is_unknown(expr->sem) && !is_lvalue(expr);
+    }
+
+    if (expr->kind == Name) {
+        const NamePath &name = expr->name;
+        const Symbol *sym = name.to.sym();
+        const CName *c = name.to.c_name();
+
+        return name.to.enumerator() != nullptr || (sym != nullptr && sym->kind == SymbolKind::EnumConstant) ||
+               (c != nullptr && c->kind == CKind::Constant);
+    }
+
+    if (expr->kind == Call) {
+        return !is_unknown(expr->sem) && !is_expansion_call(*expr);
+    }
+
+    // An array's element is an object even where the array is part of a value; a vector's lane is part of the vector.
+    bool lane = expr->kind == Index &&
+                (expr->lhs->sem->kind == SemKind::Vector || expr->lhs->sem->kind == SemKind::Matrix);
+
+    if (lane || (expr->kind == Member && expr->op != "->" && expr->auto_derefs == 0)) {
+        return is_value(expr->lhs);
+    }
+
+    return expr->kind != Index && expr->kind != Member && expr->kind != CompoundLiteral &&
+           expr->kind != StringLiteral && expr->kind != MacroTokens && (expr->kind != Unary || expr->op != "*");
+}
+
+namespace {
+
+/**
+ * Report the operands of `op`, of the types `left` and `right`, null for none, that `rules` does not take, leaving out
+ * one Cove cannot tell the type of.
+ */
+void report_operands(const OperatorRules &rules, const std::string &op, const SemType *left, const SemType *right,
+                     const Loc &loc) {
+    bool compound = rules.form == Form::Binary && op != rules.op;
+    std::string types;
+    std::string spec;
+
+    for (const SemType *type : {left, right}) {
+        if (is_unknown(type)) {
+            continue;
+        }
+
+        types += (types.empty() ? "'" : " and '") + describe_type(type) + "'";
+        spec = type->kind == SemKind::Matrix ? ", spec 7.17" : type->kind == SemKind::Vector ? ", spec 7.11" : spec;
+    }
+
+    std::string takes(compound && (rules.op == "+" || rules.op == "-") ? "two numbers, or a pointer before an integer"
+                                                                       : rules.takes);
+
+    error(loc, (rules.op == "a condition" ? op : "'" + op + "'") + " takes " + takes + ", not " + types + " (" +
+                   (compound ? "C23 6.5.17.3" : std::string(rules.clause)) + spec + ")");
+}
+
+} // namespace
+
+/**
+ * What C makes of the operator being checked, whose rule its operands break as Cove reads them, where a macro may have C
+ * group them otherwise or drop them: `2 * p` for `x[0]` is `2 * p[0]`, `*SUM` with `p + 1` for `SUM` is `*p + 1`. Null
+ * where the error stands: no macro is about, or C has an error in the operator's own text. Else its type, or why Cove
+ * cannot tell it. libclang is asked about the smallest expression that no macro and no operator around it takes apart:
+ * out from the operator, up to what encloses it, as parentheses do, and on through each macro call that has it in an
+ * argument. The test of a statement or a destructuring's target, in no expression, is `operand`, which `op` names.
+ */
+const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
+    const Expr *whole = _at.checking != nullptr ? _at.checking->expr : operand;
+    MacroQuestion question;
+    question.subject = "an operand beside a macro";
+    question.locals = "    " + std::string(UNTOLD_VALUE) + "\n";
+    question.standing = true;
+    question.checking = _at.checking;
+    bool bare = true;      // an operator around it may take an operand of what is reached so far
+    bool written = true;   // as an operand at each step
+
+    for (const Checking *in = _at.checking; in != nullptr && in->outer != nullptr; in = in->outer) {
+        const Expr *outer = in->outer->expr;
+        bool argument = std::ranges::find(outer->args, in->expr) != outer->args.end();
+        written = written && (argument || outer->lhs == in->expr || outer->rhs == in->expr || outer->cond == in->expr);
+        bare = bare && written && !argument && outer->kind != ExprKind::Paren &&
+               (outer->kind != ExprKind::Index || outer->lhs == in->expr);
+
+        if (argument && is_expansion_call(*outer)) {
+            question.block(written ? nullptr : _types.untold("a macro decides what C reads here"));
+            bare = true;
+        }
+
+        whole = bare ? outer : whole;
+    }
+
+    if (!uses_macro(whole)) {
+        return nullptr;
+    }
+
+    std::string text = written_constant(whole, question);
+
+    if (question.blocking != nullptr) {
+        return blocked_call_type(question.blocking, "a macro here");
+    }
+
+    // A statement's test, a destructuring's target and a call that may be no expression are asked about as statements.
+    std::string mark(1, OPERATOR_MARK);
+    std::string probe = _at.checking != nullptr ? text + ";"
+                        : op == "="             ? mark + text + " = " + text + mark + ";"
+                                                : mark + (op == "switch" ? op : "if") + " (" + text + ") {}" + mark;
+    bool statement = _at.checking == nullptr || is_statement(whole);
+    CQuestion asked = statement ? question.in_function(CQuestion::Kind::Statement, "    { " + probe + " }\n",
+                                                       question_parameters())
+                                : value_question(text, question, question_parameters());
+    size_t start = asked.text.find(OPERATOR_MARK);  // which every step out to `whole` writes
+    size_t end = asked.text.find(OPERATOR_MARK, start + 1) - 1;  // less the first mark
+    std::erase(asked.text, OPERATOR_MARK);
+    size_t line_start = asked.text.rfind('\n', start) + 1;
+    auto line = std::count(asked.text.begin(), asked.text.begin() + static_cast<ptrdiff_t>(start), '\n') + 1;
+
+    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, asked);
+    const SemType *untold = _types.untold("a macro decides which operands C gives this operator");
+    bool sound = true;
+
+    for (const MacroAnswer::Error &error : answer.errors) {
+        size_t at = line_start + error.column - 1;
+
+        // One before the operator's line is of what the question declares, so C cannot judge the operator there. One in
+        // what an operand encloses, as a call's argument, is of another operator, which C judges first.
+        if (error.line < line) {
+            return untold;
+        }
+
+        if (error.line == line && at >= start && at < end &&
+            open_brackets(std::string_view(asked.text).substr(start, at - start)) == 0) {
+            return nullptr;
+        }
+
+        sound = sound && error.line > line;
+    }
+
+    // The later lines of a value's question ask only whether it has an address and is a null pointer.
+    bool alone = !statement && whole == _at.checking->expr && sound && answer.value != nullptr;
+
+    return alone ? answer.value : untold;
+}
+
+/**
+ * The type `op` gives for the checked operands `left` and `right`, null for an operator of one operand, by the table of
+ * C's rules (C23 6.5); null after an error at `loc`. An operand Cove cannot tell the type of fits any rule, and is the
+ * result where its type decides that. For a compound assignment, `left` is the target, which takes the result. A
+ * vector's type is the left one's here; vector_operator_type gives a comparison's (spec 7.11).
+ */
+const SemType *Checker::operands_type(OperatorForm form, const std::string &op, const Expr *left, const Expr *right,
+                                      const Loc &loc) {
+    bool compound = form == Form::Compound;
+    std::string_view name = std::string_view(op).substr(0, op.size() - (compound ? 1 : 0));
+    const OperatorRules &rules = *std::ranges::find_if(OPERATORS, [&](const OperatorRules &entry) {
+        return entry.op == name && entry.form == (compound ? Form::Binary : form);
+    });
+    const SemType *a = _types.without_quals(_types.decayed(left->sem));
+    const SemType *b = right != nullptr ? _types.without_quals(_types.decayed(right->sem)) : nullptr;
+
+    // One cause, one error: nothing more where an operand has the silent unknown type an error leaves.
+    for (const SemType *type : {a, b}) {
+        if (type != nullptr && after_error(type)) {
+            return type;
+        }
+    }
+
+    uint16_t a_class = operand_class(a);
+    uint16_t b_class = b != nullptr ? operand_class(b) : ANY_CLASS;
+    const OperandRule *taken = nullptr;
+    bool ambiguous = false;
+
+    // The target takes the result: `v += w` no vector in a number, `n += p` no pointer but in a `bool`, `p -= q` no
+    // number in a pointer.
+    auto stored = [&](const OperandRule &rule) {
+        bool to_bool = a->kind == SemKind::Builtin && a->builtin == BuiltinKind::Bool;
+        bool lanes = b != nullptr && b->kind == SemKind::Vector && (a_class & LANES) == 0;
+
+        return !lanes && rule.result != Distance && (rule.result != Right || to_bool || a_class == ANY_CLASS);
+    };
+
+    for (const OperandRule &rule : rules.rules) {
+        if ((rule.left & a_class) != 0 && (rule.right & b_class) != 0 && (!compound || stored(rule))) {
+            ambiguous = ambiguous || (taken != nullptr && taken->result != rule.result);
+            taken = taken != nullptr ? taken : &rule;
+        }
+    }
+
+    const SemType *pointer = is_pointer(a) ? a : b != nullptr && is_pointer(b) ? b : nullptr;
+    // `nullptr == n` needs a null pointer constant, and `p - q` pointers to one type, which a copy decides for a `T *`.
+    bool no_null = (a_class == NULLPTR && b_class == INTEGER && null_pointer_constant(right) == false) ||
+                   (b_class == NULLPTR && a_class == INTEGER && null_pointer_constant(left) == false);
+    bool apart = taken != nullptr && taken->result == Distance && is_pointer(a) && is_pointer(b) && !holds_param(a) &&
+                 !holds_param(b) &&
+                 (((a->base->quals ^ b->base->quals) & QUAL_ATOMIC) != 0 ||
+                  compatible(_types.without_quals(a->base), _types.without_quals(b->base)) == Compatibility::No);
+
+    if (taken == nullptr || apart || (no_null && taken->result == Int && (name == "==" || name == "!="))) {
+        if (const SemType *read = as_c_reads(left, op)) {
+            return read;
+        }
+
+        report_operands(rules, op, a, b, loc);
+
+        return nullptr;
+    }
+
+    // A step over a pointee, by `+`, `-`, `[]`, `++` or `--`, needs it complete (spec 2.4).
+    bool steps = taken->result != Int && !(form == Form::Prefix && op == "*");
+
+    if (steps && pointer != nullptr &&
+        (report_pointer_step(pointer, loc) ||
+         (taken->result == Distance && report_pointer_step(b, loc)))) {
+        return nullptr;
+    }
+
+    if (ambiguous) {
+        return is_unknown(a) ? a : b;
+    }
+
+    if (a->kind == SemKind::Vector || a->kind == SemKind::Matrix) {
+        return a;
+    }
+
+    switch (taken->result) {
+    case Common:
+        return _types.common_arithmetic(a, b);
+    case Promoted:
+        return _types.promoted(a);
+    case Left:
+        return a;
+    case Right:
+        return b;
+    case Pointee:
+        return pointer != nullptr ? pointer->base : is_unknown(a) ? a : b;
+    case Distance:
+        return _types.builtin(BuiltinKind::Long);  // LP64's `ptrdiff_t`, which every target Cove has (spec 2.7)
+    case Int:
+        break;
+    }
+
+    return _types.builtin(BuiltinKind::Int);
+}
+
+/**
+ * Report `cast`, at its `(`, when C casts no value of `operand`'s type to `type`, a number or a pointer (C23 6.5.5). A
+ * cast to `void` takes any operand, and one between a vector and another type keeps its bytes (spec 7.11), which the C
+ * compiler judges; a structure's or union's is check_record_cast's.
+ */
+void Checker::check_scalar_cast(const Expr *cast, const SemType *operand, const SemType *type) {
+    const SemType *from = _types.without_quals(_types.decayed(operand));
+    uint16_t source = operand_class(from);
+    uint16_t target = operand_class(type);
+    bool to_bool = type->kind == SemKind::Builtin && type->builtin == BuiltinKind::Bool;
+    bool taken = ((source | target) & LANES) != 0 ? source != NO_CLASS
+                 : (target & POINTER) != 0        ? (source & (INTEGER | ADDRESS)) != 0
+                 : (target & INTEGER) != 0        ? (source & (NUMBER | POINTER)) != 0 || (source == NULLPTR && to_bool)
+                 : target == NULLPTR              ? (source & NULLPTR) != 0
+                                                  : (source & NUMBER) != 0;
+
+    if (!taken && as_c_reads() == nullptr) {
+        error(cast->loc, "cannot cast '" + describe_type(from) + "' to '" + describe_type(type) +
+                             "': a cast converts a number to a number, an integer, a pointer or 'nullptr' to a "
+                             "pointer, a pointer to an integer, and 'nullptr' to 'bool' (C23 6.5.5)");
+    }
+}
+
+/**
+ * Check what `op`, an assignment, `++` or `--` at `loc`, writes to, the checked `target` (C23 6.3.2.1, `clause`): an
+ * lvalue, no array or function, and nothing `const`, a member it holds included. True after an error.
+ */
+bool Checker::check_written(const Expr *target, const std::string &op, const std::string &clause, const Loc &loc) {
+    const Expr *written = strip_parens(target);
+    // `v.xy = w` stores into the lanes of `v` (spec 7.11); any other write through a swizzle of several is an error.
+    bool several = lane_group_of(written) == written && op.ends_with('=');
+    const SemType *type = several ? member_object(written) : target->sem;
+
+    if (reject_lane_group_operation(several ? written->lhs : written, op)) {
+        return true;
+    }
+
+    note_assigned(target->sem, loc);
+
+    auto shown = [&] { return "'" + describe_type(type) + "'"; };
+    std::string refused = after_error(type)                       ? ""
+                          : is_value(written)                     ? value_text(written)
+                          : type->kind == SemKind::Array          ? "the array type " + shown()
+                          : type->kind == SemKind::Function       ? "the function type " + shown()
+                          : is_void(type)                         ? "the type " + shown()
+                          : is_unknown(type) || modifiable(type)  ? ""
+                          : (type->quals & QUAL_CONST) != 0       ? "an object of type " + shown()
+                                                                  : shown() + ", which has a 'const' member";
+
+    if (refused.empty() || as_c_reads(target, op) != nullptr) {
+        return false;
+    }
+
+    error(loc, "'" + op + "' cannot write to " + refused + " (" + clause + ")");
+
+    return true;
+}
+
+/**
+ * Report `&`, or `sizeof` with its operand's size asked, of what has none to give: a value, a bit-field, and for `&` a
+ * vector's lane, which clang gives no address (C23 6.5.4.2, 6.5.4.4, spec 7.11). True after an error.
+ */
+bool Checker::reject_unaddressable(const Expr *operand, const std::string &op, const Loc &loc) {
+    const Expr *object = strip_parens(operand);
+    object = object->kind == ExprKind::Chain ? strip_parens(object->lhs) : object;  // `&p?.x` is `&p->x` (spec 4.4)
+    bool address = op == "&";
+    bool lane = object->swizzle || (object->kind == ExprKind::Index && object->lhs->sem->kind == SemKind::Vector);
+    bool bit_field =
+        object->kind == ExprKind::Member && object->access->field != nullptr && object->access->field->bit_field;
+    std::string what = bit_field                     ? "a bit-field"
+                       : address && lane             ? "a vector's lane"
+                       : address && is_value(object) ? value_text(object)
+                                                     : "";
+
+    if (what.empty() || as_c_reads() != nullptr) {
+        return false;
+    }
+
+    error(loc, "'" + op + "' does not take " + what +
+                   (address ? ", which has no address (C23 6.5.4.2" : " (C23 6.5.4.4") +
+                   (address && lane ? ", spec 7.11)" : ")"));
+
+    return true;
+}
+
+} // namespace cove
