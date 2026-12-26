@@ -83,3 +83,36 @@ splitting `c_headers.cpp`.
 
 [^two]: Two facts hold at once today: a `struct X` bound to a Cove type by its C name has both `sym` and `c_tag`. The
     tag follows from the symbol, so the symbol is the binding.
+
+## Implementation Notes
+
+Choices of the implementation, pending the user's review:
+
+- **A binding counts as local by its kind.** A name that a macro call declares (`DECLARE(x);`) is bound as a C name, as
+  resolution treated it before, and `Binding::is_local` is false for it.
+- **`ImplDecl::type_sym`.** An impl's head was bound twice in one name: to what it names as written (a typedef, a
+  generic, a C name) and to the symbol of the type the functions attach to. The head's name now holds the first and
+  `type_sym` the second; `ImplDecl::head`, which kept the first beside it, is gone.
+- **`T::f` where a macro call declares `T`** says that Cove cannot tell the type, with the reason. It said that `T` is no
+  struct, trait or module, which was wrong; resolution runs before the checker asks libclang about the call, so the
+  type's functions cannot be found there. Test: `tests/errors/static_of_macro_declared_type`.
+- **An array length that calls C's function through parentheses**, `char a[(__builtin_popcount)(7)]`, was refused as a
+  variable length. Test: `parenthesized` in `tests/run/macro_initializers`.
+- **A hidden function called in parentheses inside a macro's argument**, `ID((real)(3))` with a macro `real` too: the
+  record names the function, as C does not expand the macro there. As an array's length it is now refused by Cove; the
+  start point printed C that the C compiler rejects. Test: `tests/errors/hidden_call_array_length`.
+
+The audit's first round found two regressions of the branch, both fixed in the commit that made them, with cases in
+`tests/project/test_index.sh` that failed before: the index crashed on `ID((hidden)(3))`, and numbered the arguments of
+`(*p_scale)(&p, 3, 4)`, a method called through its exported C name, as if the receiver were a parameter.
+
+An array's length that leaves a macro's name a name, `char a[ID((ONLY)(3))]`, says so, where the change made the error
+name another cause (the second round's finding). Test: `tests/errors/macro_name_in_array_length`.
+
+Deviation from the budget: `src/` gains 874 lines and loses 813, 61 net. About half of the added lines are reads that
+name a binding's accessor in place of a field; `Binding`, the documentation of `Callee` and the messages above are the
+net gain. The review's estimate of 200 lines fewer did not hold.
+
+Measured on std's tests with warm caches, start point beside this branch: 2.906 and 2.907 billion instructions for
+`cove check --tests`, 4.378 and 4.377 billion with `--index`; peak memory 248 and 240 MB, 278 and 269 MB with `--index`.
+`NamePath` takes 112 bytes, not 168, `Expr` 328, not 384, `Type` 304, not 360, and `CallDetails` 136, not 120.
