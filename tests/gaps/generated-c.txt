@@ -1,0 +1,201 @@
+The known gaps of .agents/ssot/generated-c.md (tests/CLAUDE.md, Known gaps).
+
+== clean-takes-no-lock
+-- cove.project
+[project]
+name = "app"
+-- source/main.cove
+int main() {
+    return 0;
+}
+$ cove build && ls -d build/debug.lock
+build/debug.lock
+$ flock build/debug.lock timeout 5 cove clean && ls -d build
+ls: cannot access 'build': No such file or directory
+[2]
+
+== copy-name-taken-by-a-header
+-- names.h
+int main__id__int(int);
+-- main.cove
+import c "names.h";
+
+T id<T>(T v) {
+    return v;
+}
+
+int main() {
+    return id(0);
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:3:...: error: static declaration of 'main__id__int' follows non-static declaration
+./names.h:1:...: note: previous declaration is here
+main.cove:3:...: error: static declaration of 'main__id__int' follows non-static declaration
+./names.h:1:...: note: previous declaration is here
+[1]
+
+== array-length-against-a-header
+-- table.h
+extern int table[5];
+-- main.cove
+import c "table.h";
+
+struct S {
+    int a;
+}
+
+[[export("table")]] int table[sizeof(S)] = { 0 };
+
+int main() {
+    return table[0];
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:7:...: error: redefinition of 'table' with a different type: 'int[4]' vs 'int[5]'
+./table.h:1:...: note: previous declaration is here
+[1]
+
+== list-return-against-a-header
+-- pair.h
+int both(void);
+-- main.cove
+import c "pair.h";
+
+[[export("both")]] (int, int) both() {
+    return 1, 2;
+}
+
+int main() {
+    int a, int b = both();
+    return a + b - 3;
+}
+$ cove check main.cove
+$ cove build main.cove
+In file included from cove-out/main.c:2:
+cove-out/main.cove.h:8:...: error: conflicting types for 'both'
+./pair.h:1:...: note: previous declaration is here
+main.cove:3:...: error: conflicting types for 'both'
+./pair.h:1:...: note: previous declaration is here
+main.cove:8:...: error: member reference base type 'int' is not a structure or union
+main.cove:8:...: error: member reference base type 'int' is not a structure or union
+[1]
+
+== arrays-that-name-each-other
+-- main.cove
+void *a[] = { &b, nullptr };
+void *b[] = { &a };
+
+int main() {
+    return a[0] == nullptr;
+}
+$ cove check main.cove
+main.cove:1:1: error: 'a' cannot be declared: Cove cannot order it before the declarations its type or initializer names (spec 7.4)
+[1]
+
+== typeof-inside-its-own-array
+-- main.cove
+int xs[] = { 1, SIZE };
+constexpr int SIZE = sizeof(typeof(xs[0]));
+
+int main() {
+    return xs[0] - 1;
+}
+$ cove check main.cove
+main.cove:1:1: error: 'xs' cannot be declared: Cove cannot order it before the declarations its type or initializer names (spec 7.4)
+[1]
+
+== sizeof-of-an-untold-array-in-a-constant
+-- cove.project
+[project]
+name = "app"
+-- source/main.cove
+int main() {
+    return 0;
+}
+-- source/lib.cove
+int primes[] = { 2, 3, 5 };
+constexpr int COUNT = sizeof(primes) / sizeof(primes[0]);
+
+int count() {
+    return COUNT;
+}
+-- source/lib_test.cove
+import lib;
+import std::libc::assert { * };
+
+[[test]]
+void counts() {
+    assert(lib::COUNT == 3);
+}
+$ cove check --tests
+$ cove test -j 1 2>&1 | grep -v tests
+In file included from build/debug-test/c/lib_test.c:3:
+source/lib.cove:2:...: error: invalid application of 'sizeof' to an incomplete type 'int[]'
+
+== tag-of-a-tagless-struct
+-- point.h
+struct main__Point { long a; };
+-- main.cove
+import c "point.h";
+
+typedef struct {
+    int x;
+} Point;
+
+int main() {
+    Point p = { 0 };
+    return p.x;
+}
+$ cove check main.cove
+$ cove build main.cove
+In file included from cove-out/main.c:2:
+In file included from cove-out/main.cove.h:5:
+main.cove:3:...: error: redefinition of 'main__Point'
+./point.h:1:...: note: previous definition is here
+In file included from cove-out/main.c:2:
+In file included from cove-out/main.cove.h:5:
+main.cove:5:...: error: typedef redefinition with different types ('struct (unnamed struct at main.cove:3:16)' vs 'struct main__Point')
+cove-out/main.types.cove.h:8:...: note: previous definition is here
+main.cove:9:...: error: no member named 'x' in 'struct main__Point'
+[1]
+
+== cycle-of-deferred-declarations
+-- a.cove
+import b;
+
+int one() {
+    return 1;
+}
+
+typeof(b::two) *of_b = &b::two;
+
+inline int first() {
+    return b::of_a();
+}
+-- b.cove
+import a;
+
+int two() {
+    return 2;
+}
+
+typeof(a::one) *of_a = &a::one;
+
+inline int second() {
+    return a::of_b();
+}
+-- main.cove
+import a;
+import b;
+
+int main() {
+    return a::first() + b::second() - 3;
+}
+$ cove check main.cove
+$ cove build -j 1 main.cove
+In file included from cove-out/main.c:3:
+In file included from cove-out/a.cove.h:11:
+b.cove:10:...: error: use of undeclared identifier 'a__of_b'; did you mean 'b__of_a'?
+cove-out/b.cove.h:12:...: note: 'b__of_a' declared here
+[1]

@@ -1,0 +1,30 @@
+The known gaps of .agents/ssot/multiple-return-values.md (tests/CLAUDE.md, Known gaps).
+
+== needs-c23-auto
+-- main.cove
+(int, bool) both() {
+    return 1, true;
+}
+
+int main() {
+    int n, bool ok = both();
+    return ok ? n - 1 : n;
+}
+$ cove emit main.cove && grep -c '\bauto\b' cove-out/main.c
+1
+
+== typedef-hidden-by-a-name-before-the-call
+-- main.cove
+typedef int T;
+
+(int, int) twice(int n) {
+    return n, n;
+}
+
+int main() {
+    int T, int U = twice((T)1);
+    return T - U;
+}
+$ cove check main.cove
+main.cove:8:29: error: expected ')' to close the argument list, found '1'
+[1]

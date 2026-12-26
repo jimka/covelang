@@ -1,0 +1,25 @@
+The known gaps of .agents/ssot/impls-on-built-in-and-pointer-types.md (tests/CLAUDE.md, Known gaps).
+
+== static-function-of-a-pointer-type-as-a-method
+-- main.cove
+impl char * {
+    static int make() {
+        return 0;
+    }
+}
+
+impl int {
+    static int make() {
+        return 0;
+    }
+}
+
+int main() {
+    char *s = nullptr;
+    int n = 0;
+    return s.make() + n.make();
+}
+$ cove check main.cove
+main.cove:16:14: error: 'char *' has no method named 'make' (spec 3.8)
+main.cove:16:25: error: 'make' is a static function of 'int'; call it as 'Self::make()' in its impls or through a typedef (spec 3.1)
+[1]

@@ -50,12 +50,12 @@ From the small-review-fixes plan (`plans/implemented/small-review-fixes.md`, 202
 
 ## Known gaps
 
-- `cove check` says nothing of a macro's length that only the C compiler judges and that is not constant, as `SPACE(s.x)` with a member of a struct; the build rejects it in clang's words, `fields must have a constant size` or `'length' declared as an array with a negative size`, at the array's line (plan c-macro-initializers).
-- A parenthesized parameter name, `void f(int (x))` with `x` no type, is not reported, as a parameter's parentheses may hold a function type's parameter (stopping rule: rare).
-- `#warning` is shown by the C compiler at the build only, not by `cove check`.
-- A `#pragma` inside a function body is passed to C unchecked.
-- Where a `#pragma` stands is judged on the lines the build keeps, as the parser decides it, so a file-scope `#pragma` under an `#if` the build skips is not reported until a build keeps it (stopping rule: an exact verdict across configurations needs a brace walk over every line, and cannot tell where conditionals unbalance the braces).
-- An array length that C23 6.6 allows but Cove's operand rules do not follow is a false error: a cast of a floating constant, `int a[(int)(2.5)];`, and a member of a `constexpr` struct, `int a[s.n];` (review of supported-c; rare, left by the 2026-12-03 stopping rule).
-- A C header's name spelled `atomic`, `complex` or `bitint`, like one spelled as any Cove keyword, cannot be named in Cove: a use is a parse error such as `expected an expression, found 'atomic'`. No system header declares one; `complex.h`'s `complex` is a macro for the same type (stopping rule: rare).
+- `cove check` says nothing of a macro's length that is negative, as `SPACE(-3)` or a size check in the style of `BUILD_BUG_ON_ZERO`; the build rejects it in clang's words, `'data' declared as an array with a negative size`, or `'length'` for a local, at the array's line (`gap:negative-macro-length`; plan c-macro-initializers).
+- A parenthesized parameter name, `void f(int (x))` with `x` no type, is not reported, as a parameter's parentheses may hold a function type's parameter (`gap:parenthesized-parameter-name`) (stopping rule: rare).
+- `#warning` is shown by the C compiler at the build only, not by `cove check` (`gap:warning-line-shown-by-a-build-only`).
+- A `#pragma` inside a function body is passed to C unchecked (`gap:pragma-in-a-body`).
+- Where a `#pragma` stands is judged on the lines the build keeps, as the parser decides it, so a file-scope `#pragma` under an `#if` the build skips is not reported until a build keeps it (`gap:pragma-on-a-skipped-line`) (stopping rule: an exact verdict across configurations needs a brace walk over every line, and cannot tell where conditionals unbalance the braces).
+- An array length that C23 6.6 allows but Cove's operand rules do not follow is a false error: a cast of a floating constant, `int a[(int)(2.5)];`, and a member of a `constexpr` struct, `int a[s.n];` (`gap:length-that-c-allows`) (review of supported-c; rare, left by the 2026-12-03 stopping rule).
+- A C header's name spelled `atomic`, `complex` or `bitint`, like one spelled as any Cove keyword, cannot be named in Cove: a use is a parse error such as `expected an expression, found 'atomic'` (`gap:c-name-spelled-as-a-keyword`). No system header declares one; `complex.h`'s `complex` is a macro for the same type (stopping rule: rare).
 - Where the hard limit of the stack is below 128 MB (`ulimit -Hs`), a program nested thousands of levels deep, but within spec 7.1's limit, can still end cove by a signal.
 - Time grows with the cube of a chain of prefix operators, `- - - a`: 1,000 take 0.6 s to check and 3,000 take 16 s; structs nested thousands deep in one another, and calls tens of thousands deep before their error, are slow too.

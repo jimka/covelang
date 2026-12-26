@@ -12,5 +12,5 @@ Plan choices, not the user's and open to change (plan `typed-discard-destructuri
 
 ## Known gaps
 
-- The lowering of multiple return values needs a C compiler with C23 `auto` (clang 20).
-- The parser declares each destructured name as it reads it, before the call, although spec 6.3 has the call run first, so with a typedef `T`, `int T, int U = f((T)1);` fails to parse because `(T)` is no longer a cast.
+- The lowering of multiple return values needs a C compiler with C23 `auto` (clang 20) (`gap:needs-c23-auto`).
+- The parser declares each destructured name as it reads it, before the call, although spec 6.3 has the call run first, so with a typedef `T`, `int T, int U = f((T)1);` fails to parse because `(T)` is no longer a cast (`gap:typedef-hidden-by-a-name-before-the-call`).

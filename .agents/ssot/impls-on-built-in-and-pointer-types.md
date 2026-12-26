@@ -16,4 +16,4 @@ Impls on built-in and pointer types (spec 3.8, user decisions 2026-11-21): allow
 
 ## Known gaps
 
-- Impls on built-in and pointer types: a static function of an impl on a pointer type is not found through `.`, so `s.make()` reports that the pointer type has no method `make` rather than the `Self::make()` hint.
+- Impls on built-in and pointer types: a static function of an impl on a pointer type is not found through `.`, so `s.make()` reports that the pointer type has no method `make` rather than the `Self::make()` hint (`gap:static-function-of-a-pointer-type-as-a-method`).

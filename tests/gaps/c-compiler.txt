@@ -1,0 +1,17 @@
+The known gaps of .agents/ssot/c-compiler.md (tests/CLAUDE.md, Known gaps).
+
+== ctermid-compared-with-its-buffer
+-- main.cove
+import std::io;
+import std::libc::io as cio;
+
+int main() {
+    char p[L_ctermid] = {};
+    char *name = ctermid(p);
+    io::printf("%d\n", name == p);
+    return 0;
+}
+$ cove run --cflag -O0 main.cove
+1
+$ cove run --cflag -O2 main.cove
+0

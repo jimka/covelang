@@ -1,0 +1,60 @@
+The known gaps of .agents/ssot/inlining.md (tests/CLAUDE.md, Known gaps).
+
+== inline-and-noinline
+-- main.cove
+[[gnu::noinline]] int add(int a, int b) {
+    return a + b;
+}
+
+int main() {
+    [[inline]] return add(0, 0);
+}
+$ cove check main.cove
+$ cove emit main.cove && grep -hB2 'add__always_inline__(int' cove-out/*.[ch]
+[[gnu::noinline]] int main__add(int a, int b);
+[[gnu::always_inline, maybe_unused]] [[gnu::noinline]] static inline int main__add__always_inline__(int a, int b);
+--
+#line 1 "main.cove"
+[[gnu::always_inline, maybe_unused]] [[gnu::noinline]] static inline int main__add__always_inline__(int a, int b) {
+
+== misplaced-inline
+-- main.cove
+struct S {
+    [[inline]] int a;
+}
+
+int take(int [[inline]] n) {
+    return n;
+}
+
+int main() {
+    for ([[inline]] int i = take(0); i < 1; i++) {
+        (void)take(i);
+    }
+    return 0;
+}
+$ cove check main.cove
+$ cove emit main.cove && grep -c 'always_inline' cove-out/main.c
+0
+[1]
+
+== static-local-of-an-untold-type
+-- half.h
+static const _Float16 HALF = 0;
+-- main.cove
+import c "half.h";
+
+inline int zero() {
+    static const typeof(HALF) h = 0;
+    return (int)h;
+}
+
+int main() {
+    return zero();
+}
+$ cove check main.cove
+main.cove:4:31: error: 'inline' function 'zero' is copied into the modules that call it, but it defines the static local 'h' (spec 7.5)
+[1]
+$ cove build main.cove
+main.cove:4:...: error: 'inline' function 'zero' is copied into the modules that call it, but it defines the static local 'h' (spec 7.5)
+[1]

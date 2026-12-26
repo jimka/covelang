@@ -1,0 +1,166 @@
+The known gaps of .agents/ssot/vector-types.md (tests/CLAUDE.md, Known gaps).
+
+== lane-typedef-of-an-unseen-header
+-- main.cove
+import c "stdint.h";
+
+int main() {
+    size_t<4> v = { 1, 2, 3, 4 };
+    return (int)v[0] - 1;
+}
+$ cove check main.cove
+main.cove:4:19: error: expected an expression, found '{'
+[1]
+
+== lane-typedef-with-a-qualifier
+-- main.cove
+typedef const float CF;
+
+int main() {
+    CF<4> a = { 1, 2, 3, 4 };
+    const float<4> *p = &a;
+    return p == nullptr;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: warning: incompatible pointer types initializing 'const typeof(__attribute__((__vector_size__(4 * sizeof(float)))) float) *' with an expression of type 'typeof(__attribute__((__vector_size__(4 * sizeof(main__CF)))) main__CF) *' [-Wincompatible-pointer-types]
+
+== header-vector-of-an-untold-lane-type
+-- half.h
+typedef _Float16 half4 __attribute__((vector_size(8)));
+typedef float wide32 __attribute__((vector_size(128)));
+static half4 halves;
+static wide32 wides;
+-- main.cove
+import c "half.h";
+
+int main() {
+    halves.nosuch();
+    wides.nosuch();
+    return 0;
+}
+$ cove check main.cove
+main.cove:4:12: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: the C type '__attribute__((__vector_size__(4 * sizeof(_Float16)))) _Float16' is one Cove does not model (spec 2.4)
+main.cove:5:11: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: the C type '__attribute__((__vector_size__(32 * sizeof(float)))) float' is one Cove does not model (spec 2.4)
+
+== vectors-of-two-lane-types
+-- main.cove
+import std::io;
+
+int main() {
+    int<4> n = { 1, 2, 3, 4 };
+    float<4> x = { 1, 1, 1, 1 };
+    auto sum = x + n;
+    auto turned = n + x;
+    float<4> kept = n;
+    io::printf("%g %d %d\n", sum[1], (int)turned[0], kept[0] == 1);
+    return 0;
+}
+-- sizes.cove
+int main() {
+    int<4> n = {};
+    long<4> l = {};
+    long k = (long)n;
+    int<4> m = l;
+    return k == 0 && m[0] == 0;
+}
+$ cove check main.cove
+$ cove run main.cove
+1 1065353217 0
+$ cove check sizes.cove
+$ cove build sizes.cove
+sizes.cove:4:...: error: invalid conversion between vector type 'typeof(__attribute__((__vector_size__(4 * sizeof(int)))) int)' (vector of 4 'int' values) and integer type 'long' of different size
+sizes.cove:5:...: error: initializing 'typeof(__attribute__((__vector_size__(4 * sizeof(int)))) int)' (vector of 4 'int' values) with an expression of incompatible type 'typeof(__attribute__((__vector_size__(4 * sizeof(long)))) long)' (vector of 4 'long' values)
+[1]
+
+== write-into-a-volatile-vector
+-- main.cove
+int main() {
+    volatile float<4> v = {};
+    float<2> pair = {};
+    v.xy = pair;
+    v.x += 3;
+    return 0;
+}
+$ cove emit main.cove && sed -n '/int main(/,$p' cove-out/main.c
+int main(void) {
+    volatile typeof(float __attribute__((vector_size(4 * sizeof(float))))) v = {};
+    typeof(float __attribute__((vector_size(2 * sizeof(float))))) pair = {};
+    [[maybe_unused]] typeof(float __attribute__((vector_size(2 * sizeof(float))))) cove_n4_10_0__; (cove_n4_10_0__ = pair, v[0] = cove_n4_10_0__[0], v[1] = cove_n4_10_0__[1]);
+    v[0] += 3;
+    return 0;
+}
+
+== complex-compared-with-a-vector
+-- main.cove
+int main() {
+    double complex z = 1;
+    double<2> v = {};
+    auto m = z < v;
+    return m[0] == 0;
+}
+$ cove check main.cove
+main.cove:4:16: error: '<' takes two real numbers or two pointers, not 'double complex' and 'double<2>' (C23 6.5.9, spec 7.11)
+[1]
+
+== hidden-lane-of-a-three-lane-vector
+-- main.cove
+int main(int argc, char **argv) {
+    float<3> v = {};
+    int i = argc + 2;
+    return v[i] == 1;
+}
+-- constant.cove
+int main() {
+    float<3> v = {};
+    return v[3] == 1;
+}
+$ cove check main.cove
+$ cove check constant.cove
+constant.cove:3:14: error: lane 3 is past the last lane of 'float<3>', which has 3 (spec 7.11)
+[1]
+
+== operation-with-a-temporary-at-file-scope
+-- main.cove
+float<4> make();
+float<2> pair = make().xy;
+
+int main() {
+    return (int)pair[0];
+}
+$ cove check main.cove
+main.cove:2:23: error: this vector or matrix operation stores a value in a temporary, so it is allowed only in a function body (spec 7.11, 7.17)
+[1]
+
+== spread-into-a-compound-literal
+-- main.cove
+float<2> make() {
+    float<2> v = {};
+    return v;
+}
+
+int main() {
+    const float<4> *p = &(float<4>){ make(), 1, 2 };
+    return p == nullptr;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:7:...: error: cannot take the address of an rvalue of type 'typeof(__attribute__((__vector_size__(4 * sizeof(float)))) float)' (vector of 4 'float' values)
+[1]
+
+== mask-of-a-comparison
+-- main.cove
+int main() {
+    double<2> v = {};
+    auto wide = v < v;
+    signed char<16> b = {};
+    auto narrow = b < b;
+    int *p = &wide;
+    int *q = &narrow;
+    return p == q;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: warning: self-comparison always evaluates to false [-Wtautological-compare]
+main.cove:6:...: warning: incompatible pointer types initializing 'int *' with an expression of type '__attribute__((__vector_size__(2 * sizeof(long long)))) long long *' [-Wincompatible-pointer-types]
+main.cove:7:...: warning: incompatible pointer types initializing 'int *' with an expression of type '__attribute__((__vector_size__(16 * sizeof(char)))) char *' [-Wincompatible-pointer-types]

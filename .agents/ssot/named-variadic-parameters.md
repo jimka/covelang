@@ -14,4 +14,4 @@ Named variadic parameters (spec 7.6, user decisions, 2026-11-19): `int log(const
 
 ## Known gaps
 
-- In a function with a named variadic parameter, the body is the variant's, so a `__func__` in a macro's expansion there names the variant, while one written in the body gives the function's Cove name (spec 7.4); whether `...e` is a `va_list` is left to the C compiler, while a forwarding call's argument count is checked (spec 7.6); a return type that is a typedef of `void` the frontend cannot see gives the wrapper a `void` temporary, which the C compiler reports.
+- In a function with a named variadic parameter, the body is the variant's, so a `__func__` in a macro's expansion there names the variant, while one written in the body gives the function's Cove name (spec 7.4) (`gap:func-of-a-macro-names-the-variant`); whether `...e` is a `va_list` is left to the C compiler (`gap:forwarding-what-is-no-va-list`), while a forwarding call's argument count is checked (spec 7.6); a return type that is a typedef of `void` the frontend cannot see gives the wrapper a `void` temporary, which the C compiler reports (`gap:untold-typedef-of-void`).

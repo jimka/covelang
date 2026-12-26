@@ -1,0 +1,58 @@
+The known gaps of .agents/ssot/named-variadic-parameters.md (tests/CLAUDE.md, Known gaps).
+
+== func-of-a-macro-names-the-variant
+-- here.h
+#define HERE __func__
+-- main.cove
+import c "here.h";
+import std::io;
+
+void show(int n, ...rest) {
+    io::printf("%s %s %d\n", HERE, __func__, n);
+}
+
+int main() {
+    show(1, 2);
+    return 0;
+}
+$ cove run main.cove
+main__show__va__ show 1
+
+== forwarding-what-is-no-va-list
+-- main.cove
+void show(int n, ...rest) {
+}
+
+int main() {
+    int n = 3;
+    show(1, ...n);
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:6:...: error: ...passing 'int' to parameter of ...
+main.cove:1:...: note: passing argument to parameter 'rest' here
+[1]
+
+== untold-typedef-of-void
+-- nothing.h
+#define UNSEEN typeof(__builtin_choose_expr(1, (void)0, 0))
+typedef UNSEEN nothing;
+-- main.cove
+import c "nothing.h";
+
+typedef typeof(__builtin_choose_expr(1, (void)0, 0)) Unseen;
+
+Unseen show(int n, ...rest) {
+}
+
+int main() {
+    show(1, 2);
+    return 0;
+}
+$ cove check main.cove
+main.cove:9:5: warning: result of 'show()' is unused; cast it to (void) to discard it (spec 6)
+$ cove build main.cove
+main.cove:9:...: warning: result of 'show()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:5:...: error: variable has incomplete type 'main__Unseen' (aka 'void')
+[1]

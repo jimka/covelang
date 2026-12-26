@@ -1,0 +1,73 @@
+The known gaps of .agents/ssot/re-exports.md (tests/CLAUDE.md, Known gaps).
+
+== exported-method-hidden-by-a-local
+-- main.cove
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    [[export("vec_get")]] int get() {
+        return self.n;
+    }
+}
+
+int main() {
+    Vec v = { 0 };
+    int vec_get = 1;
+    return v.get() + vec_get - 1;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:14:...: error: called object type 'int' is not a function or function pointer
+[1]
+
+== exported-method-hidden-by-a-callable-local
+-- main.cove
+import std::io;
+
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    [[export("vec_get")]] int get() {
+        return self.n;
+    }
+}
+
+int other(Vec *v) {
+    return 7;
+}
+
+int main() {
+    Vec v = { 1 };
+    int (*vec_get)(Vec *) = other;
+    io::printf("%d\n", v.get());
+    return vec_get == nullptr;
+}
+$ cove check main.cove
+$ cove run main.cove
+7
+
+== exported-trait-function-hidden-by-a-local
+-- main.cove
+trait Counts {
+    int count();
+}
+
+impl Counts for int {
+    [[export("int_count")]] int count() {
+        return *self;
+    }
+}
+
+int main() {
+    int n = 0;
+    int int_count = 0;
+    return Counts::count(&n) + int_count;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:14:...: error: called object type 'int' is not a function or function pointer
+[1]

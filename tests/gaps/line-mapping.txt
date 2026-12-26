@@ -1,0 +1,139 @@
+The known gaps of .agents/ssot/line-mapping.md (tests/CLAUDE.md, Known gaps).
+
+== stringized-argument-over-several-lines
+-- text.h
+#define TEXT(x) #x
+-- main.cove
+import c "text.h";
+import std::io;
+
+int main() {
+    io::printf("%s\n", TEXT(1 +
+        2));
+    return 0;
+}
+$ cove run main.cove
+1 + 2
+
+== method-chain-in-a-macro-argument
+-- id.h
+#define ID(x) (x)
+-- main.cove
+import c "id.h";
+
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    Vec *first(int n) {
+        return self;
+    }
+
+    Vec *then(double *n) {
+        return self;
+    }
+
+    int last() {
+        return self.n;
+    }
+}
+
+int main() {
+    Vec v = { 0 };
+    long n = 0;
+    return ID(v
+        .first(3)
+        .then(&n)
+        .first(2)
+        .first(1)
+        .last());
+}
+-- builtin.cove
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    Vec *first(int n) {
+        return self;
+    }
+
+    Vec *then(double *n) {
+        return self;
+    }
+
+    int last() {
+        return self.n;
+    }
+}
+
+int main() {
+    Vec v = { 0 };
+    long n = 0;
+    return __builtin_abs(v
+        .first(3)
+        .then(&n)
+        .first(2)
+        .first(1)
+        .last());
+}
+-- mapped.cove
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    Vec *first(int n) {
+        return self;
+    }
+
+    Vec *then(double *n) {
+        return self;
+    }
+
+    int last() {
+        return self.n;
+    }
+}
+
+int main() {
+    Vec v = { 0 };
+    long n = 0;
+    return (v
+        .first(3)
+        .then(&n)
+        .first(2)
+        .first(1)
+        .last());
+}
+$ cove build main.cove
+main.cove:29:...: warning: incompatible pointer types passing 'long *' to parameter of type 'double *' [-Wincompatible-pointer-types]
+./id.h:1:...: note: expanded from macro 'ID'
+main.cove:12:...: note: passing argument to parameter 'n' here
+$ cove build builtin.cove
+builtin.cove:27:...: warning: incompatible pointer types passing 'long *' to parameter of type 'double *' [-Wincompatible-pointer-types]
+builtin.cove:10:...: note: passing argument to parameter 'n' here
+$ cove build mapped.cove
+mapped.cove:24:...: warning: incompatible pointer types passing 'long *' to parameter of type 'double *' [-Wincompatible-pointer-types]
+mapped.cove:10:...: note: passing argument to parameter 'n' here
+
+== line-of-a-constant-argument
+-- main.cove
+int add(int a, int b, int c) {
+    return a + b + c;
+}
+
+int main() {
+    int n = 0;
+    return add(n,
+        0,
+        n);
+}
+$ cove emit main.cove && sed -n '/int main(/,$p' cove-out/main.c
+int main(void) {
+    int n = 0;
+    return main__add(n,
+0,
+n);
+}
