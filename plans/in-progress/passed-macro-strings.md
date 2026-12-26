@@ -23,7 +23,7 @@ The roles question (`CReader::macro_roles`) writes a marker for every argument, 
 ## Implementation Steps
 
 1. Tests, seen to fail: `tests/run/passed_macros`.
-2. `RoleProbe::pieces`, `macro_argument`, `ModuleTypeOracle::macro_roles`, `note_expansion_locals`.
+2. `RoleProbe::pieces`, `passed_macro`, `ModuleTypeOracle::macro_roles`, `note_expansion_locals`.
 3. The architecture pages 3 and 6, spec 2.4, `.agents/ssot/macro-calls.md`.
 
 ## Non-Goals
@@ -33,3 +33,10 @@ The roles question (`CReader::macro_roles`) writes a marker for every argument, 
 ## Verification
 
 The targeted checks, `make lint`, and random calls through macros of the shape `m(x)`, compared with C.
+
+## Implementation Notes
+
+- The change is 97 added and 38 removed lines in `src/`, against a budget of 40: `passed_macro`, the check which argument passes a macro on, takes 20 with its comment, as `m::STR` and an object-like alias (`#define ALIAS STR`) pass one too, while a macro with a value, as a version string, must not, or lengths told today would no longer be.
+- Of 2,948 random expressions with macros of the shape `m(x)`, over file-scope variables and locals, all have C's type and value; before, 413 had another one and 252 a type Cove could not tell.
+- A syntax error in the second question may hide an argument, as `b` in `((t)a + (b))`, whose `t` is no type to it. `read_roles` says so (`MacroRole::perhaps` of an `Other` one), and the first question's role stays. Such an argument that is also stringized has the text of a value.
+- Two gaps nearby, both older, got entries: an argument that is a value and stringized, and the arguments of `ID(STR)(total)`.
