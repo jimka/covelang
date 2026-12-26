@@ -927,8 +927,7 @@ EnumeratorValue Checker::written_value(const Enumerator &enumerator) {
     const SemType *int_type = _types.builtin(BuiltinKind::Int);
 
     // No target converts its `?:`s, so they get their types here, though an enum in a body has no place of its own.
-    Scoped literals(_at.literal_beside_str, {});
-    Scoped slices(_at.slice_conditionals, {});
+    Scoped waiting(_at.waiting_conditionals, {});
     Scoped early(_named_early, {});
     ConstantValue value = constant_value(enumerator.value);
 
