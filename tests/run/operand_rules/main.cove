@@ -99,10 +99,11 @@ void objects() {
     int first = 0;
     first, outer.lanes.x = two();
     p.items[1]++;
+    int next = ++(int){ 3 } + --(int[]){ 4, 5 }[1];
     int *item = &p?.items[1];
     io::printf("%d %d %d %g %g %g\n", outer.inner.size, first, *item, outer.lanes.x, outer.lanes.w,
                outer.matrix[1].y + outer.matrix[1][2]);
-    io::printf("%d %d\n", make().items[1], (first ? outer : make()).items[2]);
+    io::printf("%d %d %d\n", next, make().items[1], (first ? outer : make()).items[2]);
     Bits bits = { .f = 1.0f };
     bits.u ^= 0x80000000u;
     Money sum = (Money){ 3 } + (Money){ 4 };

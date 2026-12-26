@@ -108,6 +108,7 @@ void writes(const Shape *shape) {
     make().count = 1;
     make().items[0] = 1;
     i + 1 = 2;
+    ++(int)i;
     (i ? i : k) = 3;
     defer { k = 3; }
 }

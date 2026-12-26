@@ -231,18 +231,15 @@ Expr *Parser::parse_compound_literal(Type *type, const Loc &loc) {
 }
 
 Expr *Parser::parse_unary() {
-    bool increment = at("++") || at("--");
-
-    if (increment || (peek().kind == TokenKind::Punct && contains(PREFIX_OPERATORS, peek().text))) {
+    if (at("++") || at("--") || (peek().kind == TokenKind::Punct && contains(PREFIX_OPERATORS, peek().text))) {
         const Nested level(_depth, _depth + 1);
         mark(_pos, TokenRole::Prefix);
         const Token &op = advance();
         Expr *expr = _ast.make<Expr>(ExprKind::Unary, op.loc);
         expr->op = std::string(op.text);
 
-        // The operand of `++` and `--` is a unary expression, that of the other operators a cast expression
-        // (C23 6.5.4).
-        expr->lhs = increment ? parse_unary() : parse_cast();
+        // A cast is a value, so that `++(int)x`, which C's grammar has not, is the checker's error (C23 6.5.4).
+        expr->lhs = parse_cast();
         expr->lhs->any_chain_value = expr->op == "&";
 
         return finish(expr);
