@@ -126,7 +126,7 @@ as they are: an argument that C would convert first is a Cove error at that argu
 
 A constant without a value is an error that says why: C leaves it undefined (`INT_MAX + 1`), C leaves it to the
 implementation (`(char)200`), or Cove cannot tell, as for a macro call it cannot type or an enumerator that is the
-`sizeof` of a Cove struct, which a cast to the type the argument should have answers.
+`sizeof` of a struct with a `typeof(x)` member, which a cast to the type the argument should have answers.
 
 The rule holds in every module and copy, generic and `inline` ones included, wherever a check is called. Test code
 otherwise converts as C does: `int narrow = n;` in a test compiles as it would anywhere else.
