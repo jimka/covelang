@@ -209,7 +209,7 @@ std::string literal_text(const Expr &literal) {
 const Expr *lane_group_of(const Expr *expr) {
     expr = strip_parens(expr);
 
-    if (expr->swizzle && expr->member.name.size() > 1) {
+    if (expr->swizzle && expr->access->member.name.size() > 1) {
         return expr;
     }
 

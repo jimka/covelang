@@ -375,16 +375,16 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
 
             const Token &op = advance();
             member->op = member->null_safe ? "." : std::string(op.text);
-            member->op_loc = op.loc;
+            member->access.edit().op_loc = op.loc;
             member->lhs = expr;
 
             // A member name not yet typed: an empty name at the operator, which no stage looks up.
             if (at_identifier()) {
-                member->member = expect_identifier("a member name");
+                member->access.edit().member = expect_identifier("a member name");
             } else {
                 report_missing("a member name");
                 end_line_at_missing();
-                member->member = Ident{"", op.loc};
+                member->access.edit().member = Ident{"", op.loc};
             }
 
             if (member->op == "." && at_call_type_args()) {

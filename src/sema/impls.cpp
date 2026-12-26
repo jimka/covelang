@@ -690,7 +690,7 @@ bool calls_impl(const Expr &expr) {
 std::string impl_method_name(const Expr &expr) {
     return expr.kind == ExprKind::Binary ? std::string(find_operator(expr.op)->method)
            : expr.called->method != nullptr      ? expr.called->method->name
-                                                 : expr.lhs->member.name;
+                                                 : expr.lhs->access->member.name;
 }
 
 /** True if the bounds of `impl`'s parameters hold for `type`, asked afresh; `used` as for satisfies (impl_applies). */

@@ -943,6 +943,20 @@ struct CallDetails {
     const Symbol *bound_trait = nullptr;
 };
 
+/** What a Member has (Expr::access). */
+struct MemberDetails {
+    Ident member;
+
+    /** Parser: for Member, the place of its `.`, `->` or `?.`, which is also the member's when its name is missing. */
+    Loc op_loc;
+
+    /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
+    std::string composed_path;
+
+    /** Type checking: for `.m` or `->m` naming a field, the field, for cove check --index; else null. */
+    const Field *field = nullptr;
+};
+
 /**
  * An expression.
  *
@@ -977,6 +991,7 @@ struct Expr {
     std::vector<Expr *> args;
 
     Rare<CallDetails> called;
+    Rare<MemberDetails> access;
 
     /**
      * The C call's position, after the receiver, of written argument `written`: the written-th null of `filled`, else
@@ -986,7 +1001,6 @@ struct Expr {
 
     Type *type = nullptr;
     Initializer *init = nullptr;
-    Ident member;
 
     /**
      * Backend: for a name or member printed in an expansion call, the MacroUse set of every printing of it
@@ -1055,12 +1069,6 @@ struct Expr {
      */
     const Decl *in_function = nullptr;
 
-    /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
-    std::string composed_path;
-
-    /** Type checking: for `.m` or `->m` naming a field, the field, for cove check --index; else null. */
-    const Field *field = nullptr;
-
     /**
      * Resolution: whether the expression is in an argument of an expansion call (is_expansion_call), at any depth, as
      * written, where C may call a member a function-like macro spells; never in type arguments, which C does not see.
@@ -1069,9 +1077,6 @@ struct Expr {
 
     /** Parser: for Member, written `?.`, a `.` that first tests each pointer level for null (spec 4.4). */
     bool null_safe = false;
-
-    /** Parser: for Member, the place of its `.`, `->` or `?.`, which is also the member's when its name is missing. */
-    Loc op_loc;
 
     /**
      * Parser: the expression is the left operand of `??`, the operand of `&`, or a value thrown away (`Parser::throw_away`),

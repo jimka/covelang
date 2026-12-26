@@ -264,7 +264,7 @@ std::string lane_text(const std::string &object, int derefs, size_t lane) {
 std::vector<std::string> named_lanes(const Expr *member, const std::string &object, int derefs) {
     std::vector<std::string> lanes;
 
-    for (char letter : member->member.name) {
+    for (char letter : member->access->member.name) {
         lanes.push_back(lane_text(object, derefs, SWIZZLE_LETTERS.find(letter)));
     }
 
@@ -479,8 +479,10 @@ Lanes vector_lanes(const Expr *expr) {
 
 /** A swizzle (spec 7.11): one lane, `v[2]`, or a compound literal of lane reads, `(V2){ v[1], v[0] }`. */
 std::string swizzle_text(const Expr *member) {
-    if (member->member.name.size() == 1) {
-        return lane_text(expr_text(member->lhs), member->auto_derefs, SWIZZLE_LETTERS.find(member->member.name[0]));
+    const std::string &letters = member->access->member.name;
+
+    if (letters.size() == 1) {
+        return lane_text(expr_text(member->lhs), member->auto_derefs, SWIZZLE_LETTERS.find(letters[0]));
     }
 
     Lanes lanes = vector_lanes(member);
@@ -552,8 +554,8 @@ std::string member_text(const Expr *expr) {
     }
 
     auto [object, derefs] = member_object(expr);
-    const std::string &path = expr->composed_path;
-    std::string member = (path.empty() ? "" : path + ".") + leaf_text(expr, expr->member.name);
+    const std::string &path = expr->access->composed_path;
+    std::string member = (path.empty() ? "" : path + ".") + leaf_text(expr, expr->access->member.name);
 
     if (derefs == 0) {
         return object + line_mark(expr->loc) + expr->op + member;
@@ -571,7 +573,7 @@ std::string receiver_text(const Expr *call) {
 
     const Expr *member = call->lhs;
     auto [object, derefs] = member_object(member);
-    const std::string &path = member->composed_path;
+    const std::string &path = member->access->composed_path;
     std::string suffix = path.empty() ? "" : "." + path;
 
     switch (call->receiver) {

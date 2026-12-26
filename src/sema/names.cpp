@@ -365,7 +365,7 @@ void settle_expansion(const Program &program, const Module &module, Expr &leaf, 
     leaf.uses |= uses;
     bool member = leaf.kind == ExprKind::Member;
     NamePath &path = leaf.name;
-    const Ident &name = member ? leaf.member : path.segments.back();
+    const Ident &name = member ? leaf.access->member : path.segments.back();
 
     // A C name C leaves a name is the declaration the macro hides, or an error with none; beside that, Untold tells
     // nothing of it, as C calls the name either way.

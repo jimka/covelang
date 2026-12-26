@@ -452,8 +452,9 @@ struct FunctionWriter : DeclarationWriter {
             const Expr *named = value->kind == ExprKind::Call ? strip_parens(value->lhs) : value;
             const LocalRef &local = named->name.local;
             bool variable = (local.decl != nullptr || local.param != nullptr) && named->name.segments[0].name != "self";
-            bool member = named->kind == ExprKind::Member && c_meaning(module, named->member.name).expands(false) == nullptr;
-            std::string base = member ? named->member.name : variable ? named->name.segments[0].name : "value";
+            const std::string &field = named->access->member.name;
+            bool member = named->kind == ExprKind::Member && c_meaning(module, field).expands(false) == nullptr;
+            std::string base = member ? field : variable ? named->name.segments[0].name : "value";
             std::string name = base;
 
             // Not a name of the file's either, as `node` in `node *node, node *next` would hide the type.
@@ -941,7 +942,7 @@ void offer_function(const Program &program, const Module &module, const Ident &c
 
     auto calls = [&](const Expr &e) {
         const Expr *called = e.kind == ExprKind::Call ? strip_parens(e.lhs) : &e;
-        const Loc &name = owner != nullptr ? called->member.loc : called->loc;
+        const Loc &name = owner != nullptr ? called->access->member.loc : called->loc;
 
         return called != &e && name.offset == callee.loc.offset && e.called->arg_names.empty() && !e.forwards_va &&
                called->op != "->" && !called->null_safe && called->name.type_args.empty();

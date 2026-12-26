@@ -617,7 +617,7 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
             continue;
         }
 
-        const Ident &member = step->kind == ExprKind::Name ? step->name.segments[0] : step->member;
+        const Ident &member = step->kind == ExprKind::Name ? step->name.segments[0] : step->access->member;
 
         if (!is_record(type)) {
             error(member.loc, "'" + member.name + "' names a member, which needs a struct or union, but '" +

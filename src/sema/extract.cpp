@@ -113,7 +113,7 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
  */
 Span span(const Expr *e) {
     bool named = e->kind == ExprKind::Name && !e->name.segments.empty();
-    uint32_t own = e->kind == ExprKind::Member ? e->member.loc.offset
+    uint32_t own = e->kind == ExprKind::Member ? e->access->member.loc.offset
                    : named                     ? e->name.segments.back().loc.offset
                                                : e->loc.offset;
     Span s = e->made ? Span{NONE, 0} : Span{std::min(e->loc.offset, own), own};
@@ -1467,7 +1467,7 @@ std::string type_refusal(const Module &module, Inlined &inlined) {
     const Decl *decl = inlined.decl;
     const Expr *init = decl->init->expr;
     bool bits = false;  // C computes with a bit-field in the type its width promotes to, which Cove does not record
-    for_parts(init, [&bits](const Expr *e) { bits |= e->field != nullptr && e->field->bit_field; });
+    for_parts(init, [&bits](const Expr *e) { bits |= e->access->field != nullptr && e->access->field->bit_field; });
     SemType value = *init->sem;
     value.quals = decl->sem->quals;  // the variable's own, which its value has not
     bool generic = is_float_param(decl->sem);

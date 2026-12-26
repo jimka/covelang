@@ -1169,7 +1169,8 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
         return type(expr->type);
     case ExprKind::Member:
         return "(" + std::string(static_cast<size_t>(expr->auto_derefs), '*') + text(expr->lhs) + ")" + expr->op +
-               (expr->composed_path.empty() ? "" : expr->composed_path + ".") + expr->member.name;
+               (expr->access->composed_path.empty() ? "" : expr->access->composed_path + ".") +
+               expr->access->member.name;
     case ExprKind::CompoundLiteral:
         return "(" + type(expr->type) + ")" + written_initializer(*expr->init, question);
     case ExprKind::MacroTokens:

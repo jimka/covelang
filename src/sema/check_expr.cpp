@@ -154,14 +154,14 @@ const SemType *Checker::check_expr(Expr *expr) {
     // for where C leaves it a member, which printing tells (leaf_text, settle_expansion, spec 2.4); its object is
     // checked first, and what another declaration checked meanwhile reports is not postponed.
     bool member = expr->in_expansion && expr->kind == ExprKind::Member;
-    const CName *macro = member ? c_meaning(*_at.module, expr->member.name).macro.name : nullptr;
+    const CName *macro = member ? c_meaning(*_at.module, expr->access->member.name).macro.name : nullptr;
     bool postponed = macro != nullptr && macro->function_like;
     Postponement outer;
 
     if (postponed) {
         check_unread(expr->lhs);
         auto &[_, diagnostics] = _program.postponed_members.emplace_back(expr, std::vector<PostponedDiagnostic>{});
-        outer = postpone_diagnostics({.into = &diagnostics, .from = expr->loc, .to = expr->member.loc});
+        outer = postpone_diagnostics({.into = &diagnostics, .from = expr->loc, .to = expr->access->member.loc});
     }
 
     const SemType *type = compute_type(expr);
@@ -1309,8 +1309,8 @@ bool Checker::reject_lane_group_operation(const Expr *operand, const std::string
     }
 
     if (group != nullptr) {
-        error(group->member.loc, "'" + op + "' needs an lvalue, but '." + group->member.name +
-                                     "' reads its lanes into a new vector (spec 7.11)");
+        error(group->access->member.loc, "'" + op + "' needs an lvalue, but '." + group->access->member.name +
+                                             "' reads its lanes into a new vector (spec 7.11)");
     }
 
     return group != nullptr;
@@ -2147,7 +2147,7 @@ bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::st
     Expr *member = made_expr(ExprKind::Member, place);
     member->op = ".";
     member->lhs = value;
-    member->member = Ident{method, place};
+    member->access.edit().member = Ident{method, place};
     value = made_expr(ExprKind::Call, member->lhs->loc);
     value->lhs = member;
     // Which no inherent or other trait's hides.
@@ -2286,7 +2286,7 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
     Expr *member = made_expr(ExprKind::Member, expr->loc);
     member->op = ".";
     member->lhs = expr->lhs;
-    member->member = Ident{expr->cond != nullptr ? "slice" : "slice_from", expr->loc};
+    member->access.edit().member = Ident{expr->cond != nullptr ? "slice" : "slice_from", expr->loc};
     expr->args = expr->cond != nullptr ? std::vector<Expr *>{expr->rhs, expr->cond} : std::vector<Expr *>{expr->rhs};
     expr->kind = ExprKind::Call;
     expr->lhs = member;
@@ -2363,7 +2363,7 @@ const SemType *Checker::index_type(Expr *expr) {
         Expr *member = made_expr(ExprKind::Member, expr->loc);
         member->op = ".";
         member->lhs = expr->lhs;
-        member->member = Ident{"at", expr->loc};
+        member->access.edit().member = Ident{"at", expr->loc};
         expr->lhs = made_expr(ExprKind::Call, expr->loc);
         expr->lhs->lhs = member;
         expr->lhs->args = {expr->rhs};
@@ -2417,7 +2417,7 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
  */
 MemberLookup Checker::find_member(Expr *member, bool called) {
     const SemType *object = check_unread(member->lhs);
-    const std::string &name = member->member.name;
+    const auto &[name, loc] = member->access->member;
     NameUse use = called ? NameUse::Callee : NameUse::Read;
     int depth = 0;
 
@@ -2432,7 +2432,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
 
         if (found.outcome != MemberLookup::Outcome::NotFound) {
             member->auto_derefs = depth;
-            report_member_lookup(member->member, level, found, member, use);
+            report_member_lookup(member->access->member, level, found, member, use);
 
             return found;
         }
@@ -2451,7 +2451,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     }
 
     if (!is_unknown(target) && target->kind == SemKind::Param && !target->param->bounds.empty()) {
-        return bound_member(member->member, target);
+        return bound_member(member->access->member, target);
     }
 
     // With nothing to look into, the member prints as written, which a macro of the file reaches, a warning
@@ -2459,11 +2459,11 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     // and `?.` takes it for one pointer level.
     if (is_unknown(target)) {
         const SemType *blind = is_unknown(object) ? object : target;
-        bool reported = check_written_member(member->member, nullptr, called, blind);
+        bool reported = check_written_member(member->access->member, nullptr, called, blind);
 
         if (!reported && member->op == ".") {
             note_unknown(blind, member->null_safe ? "'?." + name + "' takes it for a pointer"
-                                                  : "'." + name + "' is printed as written", member->member.loc);
+                                                  : "'." + name + "' is printed as written", loc);
         }
 
         // The member's type is one Cove cannot tell for the same reason, not the type itself, which a later use does not
@@ -2474,7 +2474,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         return incomplete;
     }
 
-    if (reject_type_parameter(target, nullptr, member->member.loc, "'" + member->op + member->member.name + "'")) {
+    if (reject_type_parameter(target, nullptr, loc, "'" + member->op + name + "'")) {
         return incomplete;
     }
 
@@ -2496,11 +2496,11 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         if (!missing || found.function != nullptr) {
             // A call finds only a method an impl out of scope defines (spec 3.5).
             if (called && missing) {
-                error_out_of_scope(*_at.module, member->member.loc,
+                error_out_of_scope(*_at.module, loc,
                                    "'" + describe_type(target) + "' has no method named '" + name + "'", name,
                                    found.function->impl->module);
             } else {
-                report_member_lookup(member->member, target, found, member, use);
+                report_member_lookup(member->access->member, target, found, member, use);
             }
 
             return found;
@@ -2510,13 +2510,13 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     if (!is_record(target)) {
         // `->` to a non-record: the C compiler reports it. A call found no impl's method above.
         if (member->op == "." && called) {
-            error(member->member.loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
-            suggest_member(member->member, target, use);
+            error(loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
+            suggest_member(member->access->member, target, use);
         } else if (member->op == "." && target->kind == SemKind::Vector) {
-            error(member->member.loc, "'." + name + "' is neither a swizzle, written with 'x', 'y', 'z' and 'w', nor a "
-                                      "method of '" + describe_type(target) + "' (spec 7.11)");
+            error(loc, "'." + name + "' is neither a swizzle, written with 'x', 'y', 'z' and 'w', nor a "
+                       "method of '" + describe_type(target) + "' (spec 7.11)");
         } else if (member->op == ".") {
-            error(member->member.loc, "'." + name + "' needs a struct or union, but the operand has type '" +
+            error(loc, "'." + name + "' needs a struct or union, but the operand has type '" +
                                           describe_type(object) + "' (spec 4.1)");
         }
 
@@ -2524,27 +2524,27 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     }
 
     TagInfo &tag = *target->tag;
-    MemberLookup found = lookup_member(tag, member->member, called);
+    MemberLookup found = lookup_member(tag, member->access->member, called);
 
-    if (found.outcome == MemberLookup::Outcome::Incomplete && report_incomplete(target, member->member.loc)) {
+    if (found.outcome == MemberLookup::Outcome::Incomplete && report_incomplete(target, loc)) {
         return found;
     }
 
-    report_member_lookup(member->member, target, found, member, use);
+    report_member_lookup(member->access->member, target, found, member, use);
 
     // A field prints as written, as does its composed path.
     bool field = found.outcome == MemberLookup::Outcome::Field;
 
     for (const Field *composed : field ? found.path : std::vector<const Field *>{}) {
-        check_written_member(Ident{composed->name, member->member.loc}, &tag, false);
+        check_written_member(Ident{composed->name, loc}, &tag, false);
     }
 
     if (found.prints_as_written()) {
-        check_written_member(member->member, &tag, called);
+        check_written_member(member->access->member, &tag, called);
     }
 
-    member->composed_path = dotted_path(found.path);
-    member->field = found.field;
+    member->access.edit().composed_path = dotted_path(found.path);
+    member->access.edit().field = found.field;
     report_arrow_promotion(*member, found);
 
     return found;
@@ -2556,8 +2556,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
  * once. Incomplete after an error.
  */
 MemberLookup Checker::swizzle_member(Expr *member, const SemType *vector) {
-    const std::string &letters = member->member.name;
-    const Loc &loc = member->member.loc;
+    const auto &[letters, loc] = member->access->member;
     std::string type = describe_type(vector);
     std::string lanes = std::to_string(vector->lanes);
     size_t past = letters.find_first_not_of(SWIZZLE_LETTERS.substr(0, vector->lanes));
@@ -2593,11 +2592,11 @@ MemberLookup Checker::swizzle_member(Expr *member, const SemType *vector) {
  */
 void Checker::swizzle_write(Expr *assign) {
     Expr *member = strip_parens(assign->lhs);
-    const std::string &letters = member->member.name;
+    const auto &[letters, loc] = member->access->member;
 
     for (size_t i = 0; i < letters.size(); i++) {
         if (letters.find(letters[i], i + 1) != std::string::npos) {
-            error(member->member.loc, "a swizzle that is written names each lane once, but '." + letters + "' names '" +
+            error(loc, "a swizzle that is written names each lane once, but '." + letters + "' names '" +
                                           letters[i] + "' twice (spec 7.11)");
 
             return;
@@ -2628,11 +2627,11 @@ void Checker::report_arrow_promotion(const Expr &member, const MemberLookup &fou
         return;
     }
 
-    const std::string &name = member.member.name;
+    const auto &[name, loc] = member.access->member;
     std::string path = dotted_path(found.path);
 
-    error(member.member.loc, "'" + name + "' is promoted through '" + path + "'; use '.' or write the full path '" +
-                                 path + "." + name + "', since '->' keeps its C meaning (spec 4.2, 5.2)");
+    error(loc, "'" + name + "' is promoted through '" + path + "'; use '.' or write the full path '" +
+                   path + "." + name + "', since '->' keeps its C meaning (spec 4.2, 5.2)");
 }
 
 namespace {
@@ -2885,6 +2884,7 @@ const SemType *Checker::field_type(const Expr *member, const Field &field) {
 /** The type of `.m` or `->m` used as a value: a field's type (spec 4.1); a method must be called (spec 3.4). */
 const SemType *Checker::member_type(Expr *expr) {
     MemberLookup found = find_member(expr, false);
+    const auto &[name, loc] = expr->access->member;
 
     if (found.outcome == MemberLookup::Outcome::Field) {
         return field_type(expr, *found.field);
@@ -2892,13 +2892,13 @@ const SemType *Checker::member_type(Expr *expr) {
 
     if (found.outcome == MemberLookup::Outcome::Method) {
         const Symbol &function = *found.function;
-        error(expr->member.loc, "'" + function.name + "' is a method of '" + impl_type_spelling(*function.impl->type) +
-                                    "'; call it, as in 'x." + function.name + "()' (spec 3.4)");
+        error(loc, "'" + function.name + "' is a method of '" + impl_type_spelling(*function.impl->type) +
+                       "'; call it, as in 'x." + function.name + "()' (spec 3.4)");
     }
 
     if (found.outcome == MemberLookup::Outcome::Bound) {
-        error(expr->member.loc, "'" + expr->member.name + "' is a method of trait '" + found.bound->sym->name +
-                                    "'; call it, as in 'x." + expr->member.name + "()' (spec 3.4)");
+        error(loc, "'" + name + "' is a method of trait '" + found.bound->sym->name +
+                       "'; call it, as in 'x." + name + "()' (spec 3.4)");
     }
 
     return found.untold != nullptr ? found.untold : _types.unknown();

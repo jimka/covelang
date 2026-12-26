@@ -527,12 +527,13 @@ private:
      */
     void dots() {
         for (const Expr &expr : _module->ast.all<Expr>()) {
+            const Loc &at = expr.access->op_loc;
             const SemType *type = expr.kind == ExprKind::Member && expr.lhs != nullptr ? expr.lhs->sem : nullptr;
             bool through = type != nullptr && (type->kind == SemKind::Pointer || type->kind == SemKind::Array);
             type = expr.op == "->" ? (through ? type->base : nullptr) : type;
 
-            if (type != nullptr && type->kind != SemKind::Unknown && expr.op_loc.file == _module->file.get()) {
-                _out << "dot\t" << _module->file->path << '\t' << expr.op_loc.line << '\t' << expr.op_loc.col << '\t'
+            if (type != nullptr && type->kind != SemKind::Unknown && at.file == _module->file.get()) {
+                _out << "dot\t" << _module->file->path << '\t' << at.line << '\t' << at.col << '\t'
                      << type_number(type) << '\n';
             }
         }
@@ -1708,7 +1709,7 @@ private:
             expr = expr != nullptr ? strip_parens(expr) : nullptr;
             bool named = expr != nullptr && expr->kind == ExprKind::Name && !expr->name.segments.empty();
             const Ident *name = named                                               ? &expr->name.segments.back()
-                                : expr != nullptr && expr->kind == ExprKind::Member ? &expr->member
+                                : expr != nullptr && expr->kind == ExprKind::Member ? &expr->access->member
                                                                                     : nullptr;
 
             if (name != nullptr) {
@@ -1916,7 +1917,7 @@ private:
             if (expr.kind == ExprKind::Name && told) {
                 path(expr.name, expr.sem, false);
             } else if (expr.kind == ExprKind::Member) {
-                field(expr.member, expr.field);
+                field(expr.access->member, expr.access->field);
             } else if (expr.kind == ExprKind::Binary && calls_impl(expr)) {
                 operator_call(expr);
             }
@@ -2070,7 +2071,7 @@ private:
 
     /** The name a call spells for what it calls, after `::` or `.`; null where its callee is no name. */
     static const Ident *called_name(const Expr &callee) {
-        return callee.kind == ExprKind::Member ? &callee.member
+        return callee.kind == ExprKind::Member ? &callee.access->member
                : callee.kind == ExprKind::Name ? &callee.name.segments.back()
                                                : nullptr;
     }
@@ -2314,12 +2315,12 @@ private:
                            bare.name.c_decl->kind == CKind::Macro && !bare.name.c_decl->function_like;
 
         if (function.kind == ExprKind::Member && (call.called->method != nullptr || bound != nullptr)) {
-            std::string to = called_target(call.called->method, call.called->bound_trait, function.member.name);
+            std::string to = called_target(call.called->method, call.called->bound_trait, function.access->member.name);
 
             if (function.made) {
-                made_line(function.member.loc, to, function.member.name);
+                made_line(function.access->member.loc, to, function.access->member.name);
             } else {
-                record("use", function.member, "method", to, described(function.sem));
+                record("use", function.access->member, "method", to, described(function.sem));
             }
         } else if (function.kind == ExprKind::Name && call.called->method != nullptr) {
             qualifiers(function.name);
@@ -2330,8 +2331,8 @@ private:
             macro_call(call, function.name);
         } else if (object_like) {
             macrocall_line(bare.name.segments.back(), call.sem);  // through an object-like macro's value
-        } else if (bare.kind == ExprKind::Member && bare.field != nullptr && bare.field->is_macro) {
-            macrocall_line(bare.member, call.sem);  // through a member macro's value, as glibc's `sa_handler`
+        } else if (bare.kind == ExprKind::Member && bare.access->field != nullptr && bare.access->field->is_macro) {
+            macrocall_line(bare.access->member, call.sem);  // through a member macro's value, as glibc's `sa_handler`
         }
     }
 

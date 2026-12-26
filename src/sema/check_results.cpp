@@ -285,7 +285,7 @@ Ident callee_ident(const Expr *call) {
     const Expr *callee = strip_parens(call->lhs);
 
     if (callee->kind == ExprKind::Member) {
-        return callee->member;
+        return callee->access->member;
     }
 
     if (callee->kind == ExprKind::Name) {
