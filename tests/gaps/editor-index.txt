@@ -72,31 +72,35 @@ struct s { double a; double b; };
 struct Box<T> {
     T v;
 }
--- other.cove
+-- one.cove
+import box { Box };
+import c "a.h";
+
+int one() {
+    Box<struct s> b = { { 7 } };
+    return b.v.a;
+}
+-- two.cove
 import box { Box };
 import c "b.h";
 
-double other() {
+double two() {
     Box<struct s> b = { { 1.5, 2.5 } };
     return b.v.b;
 }
 -- main.cove
-import c "a.h";
-import box { Box };
-import other { other };
+import one { one };
+import two { two };
 import std::io;
 
 int main() {
-    Box<struct s> b = { { 1 } };
-    io::printf("%zu %g\n", sizeof(b), other());
+    io::printf("%d %g\n", one(), two());
     return 0;
 }
-$ cove check main.cove
+$ cove run main.cove
+7 2.5
 $ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^spelling\t.*box::'
 spelling	struct Box<struct s>	struct box::Box<struct s>
-$ cove run main.cove
-16 2.5
-
 == function-through-a-typedef
 -- main.cove
 typedef int Unary(int v);

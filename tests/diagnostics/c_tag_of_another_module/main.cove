@@ -1,0 +1,19 @@
+// A function, a method or a field of another module whose type holds a C struct that this module's C defines otherwise,
+// by a.h, which it reads first: C would read b.h's struct as a.h's.
+import one { one, alike };
+import two { Holder, two, boxed, sum, handle };
+
+int main() {
+    auto a = two();
+    auto b = boxed();
+    Holder h;
+    auto c = h.get();
+    auto d = h.held;
+
+    // The struct this module's C holds too, one it only declares, and a function whose type holds none.
+    auto e = one();
+    auto f = alike();
+    auto g = handle();
+
+    return a.a + b.v.a + c.a + d.a + e.a + f.n + (g != nullptr) + (int)sum();
+}

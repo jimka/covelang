@@ -1,0 +1,11 @@
+import c "a.h";
+
+struct s one() {
+    struct s b = { 3 };
+    return b;
+}
+
+struct same alike() {
+    struct same b = { 3 };
+    return b;
+}

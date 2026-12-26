@@ -150,6 +150,49 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     }
 }
 
+namespace {
+
+/** The first C tag `type` holds whose name `module`'s C gives another definition, `other`; null for none. */
+const TagInfo *other_c_tag(const Module &module, const SemType *type, const TagInfo *&other) {
+    if (type->kind == SemKind::Tag && type->tag->def == nullptr) {
+        const TagInfo &tag = *type->tag;
+        other = c_tag_in(module, tag.kind, without_keyword(tag.name()));
+        bool defined = other != nullptr && !other->c_declared_only && !tag.c_declared_only;
+
+        return defined && other != &tag ? &tag : nullptr;
+    }
+
+    for (const SemType *part : type->c_tag ? type_parts(type) : std::vector<const SemType *>{}) {
+        if (const TagInfo *tag = other_c_tag(module, part, other)) {
+            return tag;
+        }
+    }
+
+    return nullptr;
+}
+
+} // namespace
+
+void Checker::warn_other_tag(const Expr &expr) const {
+    bool method = expr.kind == ExprKind::Call && expr.called->callee.has_receiver();
+    bool symbol = expr.kind == ExprKind::Name && expr.name.to.sym() != nullptr;
+    const TagInfo *read = nullptr;
+    bool asked = (method || symbol || expr.kind == ExprKind::Member) && expr.sem->c_tag && _at.module != nullptr;
+    const TagInfo *tag = asked ? other_c_tag(*_at.module, expr.sem, read) : nullptr;
+
+    if (tag != nullptr) {
+        auto place = [](const CPlace &at) {
+            return "'" + at.file.substr(at.file.rfind('/') + 1) + ":" + std::to_string(at.line) + "'";
+        };
+        const Ident name = method                          ? callee_ident(&expr)
+                           : expr.kind == ExprKind::Member ? expr.access->member
+                                                           : Ident{expr.name.spelling(), expr.loc};
+        warning(name.loc, "the type of '" + name.name + "' has the '" + tag->name() + "' of " + place(tag->c_place) +
+                              ", but this module's C reads the one of " + place(read->c_place) +
+                              " in its place: it holds only one of them (spec 2.4)");
+    }
+}
+
 void Checker::check_method_names() {
     std::set<uint32_t> captured;  // the offsets of the declarations a deferred call's error names
 

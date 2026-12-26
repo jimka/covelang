@@ -1,0 +1,3 @@
+struct Box<T> {
+    T v;
+}

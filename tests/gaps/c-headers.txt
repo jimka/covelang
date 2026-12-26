@@ -63,6 +63,42 @@ $ cove run main.cove
 1 4
 2 32
 
+== struct-of-two-layouts
+-- cfg.h
+#define BIG 1
+-- arr.h
+struct arr {
+#ifdef BIG
+    int pre;
+#endif
+    int a;
+};
+-- low.cove
+import c "cfg.h";
+-- y.cove
+import c "arr.h";
+
+struct arr make() {
+    struct arr r = { 1 };
+    return r;
+}
+
+int size() {
+    return (int)sizeof(struct arr);
+}
+-- main.cove
+import low;
+import c "arr.h";
+import y { make, size };
+import std::io;
+
+int main() {
+    auto r = make();
+    io::printf("%d %d\n", size(), (int)sizeof(r));
+    return 0;
+}
+$ cove run main.cove
+4 8
 == macro-of-two-spellings
 -- two.h
 #ifdef HUGE
