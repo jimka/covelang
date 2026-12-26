@@ -1,6 +1,6 @@
 # Notes
 
-Working notes on where the Cove compiler stands and what is left. The authoritative documents are [docs/spec.md](docs/spec.md) (the language), [CLAUDE.md](CLAUDE.md) (conventions), [ARCHITECTURE.md](ARCHITECTURE.md) (the compiler's stages) and [.agents/ssot/](.agents/ssot/README.md) (decisions and known gaps, one file per area); the full reasoning for each feature is in its plan under [plans/implemented/](plans/implemented/). This file collects the status, what is left, and the lessons and bugs found along the way.
+Working notes on where the Cove compiler stands and what is left. The authoritative documents are [docs/spec.md](docs/spec.md) (the language), [CLAUDE.md](CLAUDE.md) (conventions), [ARCHITECTURE.md](ARCHITECTURE.md) (the compiler's stages, a page each in `architecture/`) and [.agents/ssot/](.agents/ssot/README.md) (decisions and known gaps, one file per area); the full reasoning for each feature is in its plan under [plans/implemented/](plans/implemented/). This file collects the status, what is left, and the lessons and bugs found along the way.
 
 ## Status
 

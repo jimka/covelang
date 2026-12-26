@@ -66,7 +66,7 @@ BENCH_DEPS   ?= $(abspath $(ROOT_BUILDDIR)/bench-deps)
 CGLM_STAMP   := $(BENCH_DEPS)/cglm-installed-$(CGLM_COMMIT)
 GLM_STAMP    := $(BENCH_DEPS)/glm-fetched-$(GLM_COMMIT)
 
-# libclang reads the headers that `import c` names (ARCHITECTURE.md, step 6). Set LLVM_CONFIG for another version.
+# libclang reads the headers that `import c` names (architecture/6-c-headers.md). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
 
 ifeq ($(shell command -v $(LLVM_CONFIG)),)

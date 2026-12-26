@@ -18,7 +18,11 @@ Doc comments in scope (user decision, 2026-12-12, on plan std-api-reference): WR
 
 C23 citations (user decisions, 2026-12-15): every C23 clause the repository cites is numbered as N3220 numbers it, the public draft of ISO/IEC 9899:2024 on open-std.org, checked against its text; the plan keyword-hover-docs corrected the existing citations that differed. A citation names the narrowest subclause that holds what it cites: two declarations of one name in one block break C23 6.7.1 (General, paragraph 4), while 6.7 stays for the Declarations clause as a whole, such as an attribute declaration (user decision, 2026-12-15).
 
+Splitting the architecture (user decision, 2026-12-26): `ARCHITECTURE.md`, whose ten stages were one paragraph each, is split into a page per stage in `architecture/`, and stays at the root as their index. The split moved the text and kept its sentences; the pages stay internal files, outside WRITING.md's scope and the website.
+
 ## Plan choices
+
+Choices of the architecture split, not the user's and open to change: the type checker in three pages by subject; headings that name a subject, a function or a file; a long sentence whose clauses each have a subject of their own shown as a list, its words unchanged; references between stages as links.
 
 Plan choices of `plans/implemented/docs-writing-guide-pilot.md`, not the user's and open to change: prose_check's measure of paragraphs, sentences and words, and its `--before` check of headings, code blocks, link targets, code spans and numbers; its test in `make test` on fixtures in `tests/docs/`; the rationale's standard library section split into sixteen subsections, each with its Why, figures table, Cost and Not chosen; the rationale rewrite committed in five groups of sections.
 
