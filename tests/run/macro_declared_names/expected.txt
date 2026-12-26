@@ -1,0 +1,72 @@
+outer 2
+own size 7
+DEF 1
+ARRN 1
+length 3
+outer again 4
+note 2
+note 5
+note 4
+note 10
+note 11
+after a loop 2
+after a block 1
+note 6
+note 1
+header 9
+A 4
+hdr 8
+designated 4
+B 4
+num 2
+cast 2
+other 28
+foo 1
+bar 1
+pt 2
+seven 7
+int member 11
+long member 22
+Node 2
+Node * 2
+int n 1
+DECLT 2
+DECLT member 2
+for 10
+for 11
+for 12
+for with a temporary 0
+for with a temporary 1
+after for 2
+note 21
+note 21
+note 1
+note 12
+note 2
+note 1
+note 1
+note 4
+p 35
+after a case 16
+after a label 17
+function 43
+in a generic function 18
+PTR 22
+DECL PTR 2
+guard 6
+length 3
+copy 2
+let 36
+each 7
+each 8
+make 12
+new 22
+function pointer 1
+array 2
+first 6
+second 1
+element 9
+element 10
+step 1
+step 2
+step 3

@@ -1655,7 +1655,8 @@ bool is_unnamed(const TagInfo &tag) {
 }
 
 bool is_block_tag(const TagInfo &tag) {
-    return tag.def != nullptr && tag.sym == nullptr && tag.def->has_name();
+    return tag.def != nullptr ? tag.sym == nullptr && tag.def->has_name()
+                              : tag.c_spelling.starts_with(tag_keyword(tag.kind));
 }
 
 /**

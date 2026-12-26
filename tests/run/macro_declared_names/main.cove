@@ -1,0 +1,260 @@
+// The names a macro call declares, each of its own scope and type (spec 2.4). `nm` says which type Cove gives a name;
+// beside each stands an outer local, or a name of the header, of the same spelling and another type.
+import c "stdio.h";
+import c "names.h";
+
+trait Named { int nm(); }
+impl Named for int { int nm() { return 1; } }
+impl Named for long { int nm() { return 2; } }
+impl Named for char { int nm() { return 3; } }
+impl Named for char * { int nm() { return 4; } }
+
+struct Node { long value; Node *next; }
+
+[[export("note")]] void note_value(int v) {
+    printf("note %d\n", v);
+}
+
+int helper(void) {
+    return 3;
+}
+
+void show(const char *what, int v) {
+    printf("%s %d\n", what, v);
+}
+
+void variables(void) {
+    long n = 7;
+    long k = 7;
+    show("outer", n.nm());
+
+    {
+        DEF(n, sizeof n + helper());
+        show("own size", n);
+        show("DEF", n.nm());
+    }
+
+    {
+        ARRN(helper(), k);
+        show("ARRN", k.nm());
+        show("length", k / (int)sizeof(int));
+    }
+
+    show("outer again", n.nm() + k.nm());
+}
+
+void inner(void) {
+    int q = 7;
+    long i = 5;
+    PTRUSE(q, q.nm());
+    BLOCKUSE(t, t + 1);
+    BLOCKUSE(t, t.nm() + helper());
+    LOOPUSE(i, 2, i.nm() * 10 + i);
+    FORI(i, 3);
+    FORI(i, helper());
+    show("after a loop", i.nm());
+    show("after a block", q.nm());
+    INNER_ENUM(hdr, hdr);
+    INNER_TYPE(num, sizeof(num));
+    show("header", hdr);
+}
+
+void enumerators(void) {
+    EV(foo, A, v);
+    v = A;
+    show("A", (int)v);
+    EV(bar, hdr, w);
+    w = hdr;
+    int a[hdr];
+    int b[] = { [hdr - 1] = 1 };
+    show("hdr", (int)(sizeof a / sizeof a[0]) + (int)w);
+    show("designated", (int)(sizeof b / sizeof b[0]));
+    ENUMV(B, B, u);
+    show("B", (int)u);
+}
+
+void typedefs(void) {
+    TYDEF(num, long);
+    num x = 1;
+    show("num", x.nm());
+    show("cast", ((num)1).nm());
+    TYSIZE(other, long, size, sizeof(other));
+    other y = 1;
+    show("other", y.nm() * 10 + size);
+}
+
+void tags(void) {
+    TAGDEF(foo);
+    struct foo f = { 1 };
+    show("foo", f.x.nm());
+    TAGDEFS(bar);
+    struct bar b = { 1 };
+    show("bar", b.x.nm());
+    TAGV(pt, v, long);
+    v.x = 1;
+    struct pt p = v;
+    show("pt", p.x.nm());
+    TAGSIZE(seven, s, sizeof(struct seven));
+    s.c[0] = 1;
+    show("seven", s_size);
+}
+
+void int_member(void) {
+    TAGV(foo, v, int);
+    UNTAGGED(u, int);
+    v.x = 1;
+    u.x = 1;
+    show("int member", v.x.nm() * 10 + u.x.nm());
+}
+
+void long_member(void) {
+    TAGV(foo, v, long);
+    UNTAGGED(u, long);
+    v.x = 1;
+    u.x = 1;
+    show("long member", v.x.nm() * 10 + u.x.nm());
+}
+
+// A type that depends on an argument that only Cove knows.
+void arguments(void) {
+    DECL(Node, x);
+    x.value = 1;
+    show("Node", x.value.nm());
+    DECL(Node *, p);
+    p = &x;
+    show("Node *", p.value.nm());
+    long y = 1;
+    int n = 1;
+    show("int n", n.nm());
+
+    {
+        DECLT(n, y);
+        show("DECLT", n.nm());
+        DECLT(m, x.value);
+        show("DECLT member", m.nm());
+    }
+}
+
+void loops(void) {
+    long q = 1;
+
+    for (DEF(q, 0); q < 3; q++) {
+        show("for", q.nm() * 10 + q);
+    }
+
+    Node *none = nullptr;
+
+    for (DEF(r, 0); (none?.value ?? r) < 2; r++) {
+        show("for with a temporary", r);
+    }
+
+    show("after for", q.nm());
+}
+
+[[export("answer")]] int answer(void) {
+    return 42;
+}
+
+T first<T>(T v) {
+    return v;
+}
+
+int sum(int x, int y = 0) {
+    return x * 10 + y;
+}
+
+// An argument in syntax that C does not have still shows which names it reads.
+void cove_syntax(void) {
+    Node nodes[2] = { { 1, nullptr }, { 2, nullptr } };
+    Node *none = nullptr;
+    LOOPUSE(i, 2, nodes[i].value.nm() * 10 + i.nm());
+    LOOPUSE(i, first<int>(1), first<int>(i).nm());
+    LOOPUSE(i, 1, sum(i.nm(), .y = 2));
+    LOOPUSE(i, 1, (none?.value ?? i).nm());
+    LOOPUSE(i, 1, ((int)(Node){ i.nm(), nullptr }.value));
+    LOOPUSE(i, 2, SQUARE(i.nm() + i));
+    DEF(p, sum(.x = 3, .y = sizeof p));
+    show("p", p + p.nm());
+}
+
+// The call after a label.
+void placed(long n) {
+    switch (n) {
+    case 1: DEF(k, 6);
+        show("after a case", k.nm() * 10 + k);
+    }
+
+    goto end;
+end: DEF(m, 7);
+    show("after a label", m.nm() * 10 + m);
+    DECLARE_FN(answer);
+    show("function", answer() + answer().nm());
+}
+
+void in_generic<T>(T v) {
+    DEF(n, v);
+    show("in a generic function", n.nm() * 10 + n);
+}
+
+// An argument that the macro also pastes, a name whose value is an argument, and types of more than one token.
+void shapes(void) {
+    int lock = 5;
+    GUARD(lock);
+    show("guard", *lock_guard + (*lock_guard).nm());
+    long values[3] = {};
+    LENGTH_OF(values);
+    show("length", (int)values_len);
+    long whole = 4;
+    COPY(whole);
+    show("copy", whole_copy.nm());
+    LET(c, 3, d, c.nm() + sum(c, .y = 1));
+    show("let", c + d.nm() + d);
+    struct link tail = { 7, nullptr };
+    struct link head = { 6, &tail };
+    EACH(p, &head, show("each", p.value + p.value.nm()));
+    MAKE(struct link, made);
+    MAKE(Node, node);
+    show("make", made_ptr.value.nm() * 10 + node_ptr.value.nm());
+    NEW(Node, fresh);
+    NEW(long, zero);
+    show("new", fresh.value.nm() * 10 + (*zero).nm());
+    FN_POINTER(int, callback, long);
+    show("function pointer", callback == nullptr);
+    BUFFER_AND(numbers, method, numbers[0].nm());
+    show("array", method);
+    EACH_BOTH(struct link, p, &head, &tail, show("first", p.value), show("second", p.value.nm()));
+    struct link links[2] = { { 8, nullptr }, { 9, nullptr } };
+    FOR_ARRAY(p, links, show("element", p.value + p.value.nm()));
+    STEPS(i, method, show("step", i.nm() + i));
+}
+
+// A type over names of Cove's.
+void named_types(void) {
+    typedef long wide;
+    wide w = 3;
+    PTR(wide) p = &w;
+    TYPEOF(w) copy = *p;
+    show("PTR", (*p).nm() * 10 + copy.nm());
+    DECL(PTR(wide), q);
+    q = p;
+    show("DECL PTR", (*q).nm());
+}
+
+int main(void) {
+    variables();
+    inner();
+    enumerators();
+    typedefs();
+    tags();
+    int_member();
+    long_member();
+    arguments();
+    loops();
+    cove_syntax();
+    placed(1);
+    in_generic<long>(8);
+    named_types();
+    shapes();
+
+    return 0;
+}

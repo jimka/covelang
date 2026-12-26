@@ -27,6 +27,7 @@ namespace {
 /** True if a block-scope name denotes a type: a tag or a typedef. */
 bool is_local_type(const LocalRef &ref) {
     return ref.tag != nullptr || ref.type_param != nullptr ||
+           (ref.c_name != nullptr && ref.c_name->kind == CKind::Typedef) ||
            (ref.decl != nullptr && (ref.decl->group->storage & STORAGE_TYPEDEF) != 0);
 }
 
@@ -341,9 +342,15 @@ private:
         case TypeKind::Macro: {
             resolve_value_name(type->name, true);  // a C name; its arguments are C tokens (spec 2.4)
             std::string arguments = type->rare->macro_text.substr(type->rare->macro_text.find('('));
+            note_expansion_locals(type->name, arguments);
             note_written_text(arguments);
             note_pasted_names(type->name, split_arguments(arguments.substr(1, arguments.size() - 2)));
-            note_expansion_locals(type->name, arguments);
+
+            if (_in_function) {
+                type->rare.edit().declared = make_call_names(type->rare->macro_answer, type->loc);
+                bind_block_names(type->rare->macro_answer, type->rare->declared, type->loc);
+            }
+
             break;
         }
         case TypeKind::AtomicSpecifier:
@@ -394,7 +401,8 @@ private:
                     local->decl->used_by_type = true;
                 }
 
-                path.local = *local;
+                path.local = local->c_name != nullptr ? LocalRef{} : *local;
+                path.c_decl = local->c_name;
 
                 return;
             }
@@ -795,9 +803,10 @@ private:
         }
     }
 
-    /** True if `call`, libclang's answer about a macro call or null, declares `name` at the statement's level. */
-    static bool declares(const MacroAnswer *call, const std::string &name) {
-        return call != nullptr && std::ranges::any_of(call->declares, [&](const auto &d) { return d.name == name; });
+    /** True if `call`, a declaring macro call statement or null, declares `name`. */
+    static bool declares(const Stmt *call, const std::string &name) {
+        return call != nullptr && std::ranges::find(call->macro_answer->declares, name, &MacroAnswer::Declared::name) !=
+                                      call->macro_answer->declares.end();
     }
 
     /**
@@ -807,12 +816,12 @@ private:
      * So is one in an argument of a macro call that declares `name`, wherever its expansion reads the argument.
      */
     void reject_hidden_by_local(const Loc &loc, const std::string &spelling, const NamePath &path) const {
-        const LocalRef *local = local_at(path.segments.back());
+        const LocalRef *local = find_local(path.segments.back().name);
         bool hides = local != nullptr && (is_ordinary(*local) || local->c_name != nullptr) && !has_linkage(*local);
         bool printed = path.c_decl != nullptr && path.c_decl->kind != CKind::Macro && !_in_default &&
                        !_type_arguments && _printed != Printed::Nowhere;
 
-        if (printed && hides) {
+        if (printed && hides && !declares(_declaring_call, path.segments.back().name)) {
             const std::string &name = path.segments.back().name;
             error(loc, "'" + spelling + "' names the C name '" + name + "', but the generated C would read the local '" +
                            name + "' declared on line " + std::to_string(declared_line(*local)) +
@@ -978,7 +987,7 @@ private:
         if (!path.is_qualified()) {
             note_deferred_use(path.segments[0].name);
 
-            if (const LocalRef *local = local_at(path.segments[0])) {
+            if (const LocalRef *local = find_local(path.segments[0].name)) {
                 if (is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is a type, not a value");
                 }
@@ -1545,13 +1554,6 @@ private:
         }
     }
 
-    /** The local `name` means where it is written, or null: in a declaring macro call's arguments, also what it declares. */
-    const LocalRef *local_at(const Ident &name) const {
-        auto declared = _declared_uses.find(name.loc.offset);
-
-        return declared != _declared_uses.end() ? &declared->second : find_local(name.name);
-    }
-
     /** What `name` names in the innermost block that declares it, or, if `types_only`, declares it as a type. */
     const LocalRef *find_local(const std::string &name, bool types_only = false) const {
         for (auto scope = _locals.rbegin(); scope != _locals.rend(); ++scope) {
@@ -1709,40 +1711,72 @@ private:
         }
     }
 
-    /**
-     * The names of the declaring macro call `call`, by offset, that C binds to what it declares, by `answer`, each
-     * name of which `declared` gives a local: each occurrence of a declared name among the call's identifiers of that
-     * spelling, counted from the callee on, as libclang counts them in the call's text (MacroAnswer::Declared::uses).
-     */
-    std::unordered_map<uint32_t, LocalRef> declared_uses(const Expr &call, const MacroAnswer &answer,
-                                                         const std::vector<std::pair<std::string, LocalRef>> &declared) {
-        const std::vector<Token> &tokens = _module.tokens;
-        auto offset = [](const Token &token) { return token.loc.offset; };
-        auto at = std::ranges::lower_bound(tokens, call.lhs->loc.offset, {}, offset);
-        std::unordered_map<std::string, uint16_t> seen;  // each spelling's occurrences so far
-        std::unordered_map<uint32_t, LocalRef> uses;
-        int depth = 0;
+    /** A C local for each name `call`, null for none, declares at `loc`, untyped until the checker asks about it. */
+    std::vector<CName *> make_call_names(const MacroAnswer *call, const Loc &loc) {
+        std::vector<CName *> declared;
 
-        for (; at != tokens.end() && at->kind != TokenKind::Eof; ++at) {
-            bool identifier = at->kind == TokenKind::Identifier;
-            uint16_t occurrence = identifier ? seen[std::string(at->text)]++ : 0;
-
-            for (size_t i = 0; identifier && i < answer.declares.size(); i++) {
-                const MacroAnswer::Declared &name = answer.declares[i];
-
-                if (name.name == at->text && std::ranges::find(name.uses, occurrence) != name.uses.end()) {
-                    uses[at->loc.offset] = declared[i].second;
-                }
-            }
-
-            depth += static_cast<int>(at->is("(")) - static_cast<int>(at->is(")"));
-
-            if (depth == 0 && at->is(")")) {
-                break;
-            }
+        for (const MacroAnswer::Declared &name : call != nullptr ? call->declares : decltype(call->declares){}) {
+            const SemType *type = _types.untold("Cove has not read the call that declares '" + name.name + "'");
+            CName local{.type = type, .kind = name.kind, .file = _module.file->path, .line = loc.line, .col = loc.col};
+            declared.push_back(&_module.c_locals.emplace_back(std::move(local)));
         }
 
-        return uses;
+        return declared;
+    }
+
+    /** Bind `name`, or a tag as `struct foo`, that a macro call at `loc` declares as `local`, in the innermost block. */
+    void bind_call_name(const std::string &name, CName &local, const Loc &loc) {
+        if (!is_tag_key(name)) {
+            innermost_block().names[name] = LocalRef{.c_name = &local};
+
+            return;
+        }
+
+        TagDecl &tag = _module.c_local_tags.emplace_back();
+        std::string own = name.substr(name.find(' ') + 1);
+        tag.kind = name[0] == 's' ? TagKind::Struct : name[0] == 'u' ? TagKind::Union : TagKind::Enum;
+        tag.loc = loc;
+        tag.name.segments = {Ident{own, loc}};
+        tag.name.c_decl = &local;
+        innermost_block().tags[own] = &tag;
+    }
+
+    /** Bind what `call`, written at `loc`, declares in the innermost block, as its C locals `declared`. */
+    void bind_block_names(const MacroAnswer *call, const std::vector<CName *> &declared, const Loc &loc) {
+        for (size_t i = 0; i < declared.size(); i++) {
+            if (const std::string &name = call->declares[i].name; !call->declares[i].inner) {
+                reject_capture(Ident{name.substr(name.find(' ') + 1), loc});
+                bind_call_name(name, *declared[i], loc);
+            }
+        }
+    }
+
+    /**
+     * Push a scope with the names of the declaring macro call `call` that its argument `arg` sees, whose pieces start at
+     * `piece` (MacroAnswer::Declared::args): one of which that does not tell which declaration it is has no type.
+     */
+    void push_call_scope(const Stmt &call, size_t piece, Expr *arg) {
+        push_scope();
+
+        for (size_t i = 0; i < call.declared.size(); i++) {
+            const auto &[name, type, kind, inner, constant, args] = call.macro_answer->declares[i];
+            std::string uses = piece < args.size() ? args.substr(piece, arg->macro_span) : "";
+            CName *local = call.declared[i];
+            std::erase(uses, '-');
+            arg->reads_declared |= arg->kind != ExprKind::MacroTokens && uses.find_first_of("d?") != std::string::npos;
+
+            if (!uses.empty() && uses.find_first_not_of('o') == std::string::npos) {
+                continue;
+            }
+
+            if (uses.empty() || uses.find_first_not_of('d') != std::string::npos) {
+                local = &_module.c_locals.emplace_back(*local);
+                local->type = _types.untold("libclang does not tell one declaration that this '" + name +
+                                            "' means in the expansion of '" + callee_ident(call.expr).name + "'");
+            }
+
+            bind_call_name(name, *local, call.loc);
+        }
     }
 
     /**
@@ -1760,10 +1794,22 @@ private:
         bool outer = std::exchange(_macro_argument, is_expansion_call(*call));
         bool expansion = std::exchange(_in_expansion, _in_expansion || is_expansion_call(*call));
 
+        const Stmt *declaring = _declaring_call != nullptr && _declaring_call->expr == call ? _declaring_call : nullptr;
+        size_t piece = 0;
+
         for (Expr *arg : call->args) {
+            if (declaring != nullptr) {
+                push_call_scope(*declaring, piece, arg);
+            }
+
             _names_target = arg == call->args.front() && mock_function(*call) != nullptr;
             resolve_macro_argument(arg, callee);
             _names_target = false;
+            piece += arg->macro_span;
+
+            if (declaring != nullptr) {
+                pop_scope();
+            }
         }
 
         _macro_argument = outer;
@@ -1921,17 +1967,6 @@ private:
         }
     }
 
-    /** The text of the macro call `call`, `DECLARE_LIKE(n, cursor)`, from its arguments as written. */
-    static std::string macro_call_text(const Expr &call) {
-        std::string text = call.lhs->name.spelling() + "(";
-
-        for (size_t i = 0; i < call.args.size(); i++) {
-            text += (i == 0 ? "" : ", ") + call.args[i]->rare->macro_arg_text;
-        }
-
-        return text + ")";
-    }
-
     /** True for a bare name that nothing the frontend reads declares, which the C compiler is asked about. */
     bool is_unknown_name(const NamePath &path) const {
         return std::ranges::any_of(_module.name_findings, [&](const NameFinding &finding) {
@@ -2063,39 +2098,14 @@ private:
             check_written_name(stmt->label, false, false);
         }
 
-        // The names a macro call statement declares belong to its block, typed as libclang reads them, and its call's
-        // arguments see them where C binds them there (spec 2.4).
-        std::vector<std::pair<std::string, LocalRef>> declared;
-
-        for (const MacroAnswer::Declared &name : stmt->macro_answer != nullptr ? stmt->macro_answer->declares
-                                                                                : decltype(MacroAnswer::declares){}) {
-            // libclang finds the declaration invalid where it gives no type, which a use that needs one says.
-            bool invalid = name.type->kind == SemKind::Unknown && name.type->reason.empty() && stmt->expr != nullptr &&
-                           stmt->macro_answer != nullptr;
-            const SemType *type = invalid ? _types.untold("libclang finds the declaration of '" + name.name + "' in '" +
-                                                          macro_call_text(*stmt->expr) + "' invalid: \"" +
-                                                          stmt->macro_answer->problem + "\"")
-                                          : name.type;
-            CName &local = _module.c_locals.emplace_back(CName{.type = type, .kind = name.kind});
-            local.file = _module.file->path;
-            local.line = stmt->loc.line;
-            local.col = stmt->loc.col;
-            declared.emplace_back(name.name, LocalRef{.c_name = &local});
-        }
-
-        _declared_uses = stmt->macro_answer != nullptr ? declared_uses(*stmt->expr, *stmt->macro_answer, declared)
-                                                       : decltype(_declared_uses){};
-        const MacroAnswer *outer = std::exchange(_declaring_call, stmt->macro_answer);
+        stmt->declared = make_call_names(stmt->macro_answer, stmt->loc);
         resolve_stmt(stmt->init);
+        const Stmt *outer = std::exchange(_declaring_call, stmt->macro_answer != nullptr ? stmt : nullptr);
         resolve_expr(stmt->expr);
-        resolve_expr(stmt->inc);
         _declaring_call = outer;
-        _declared_uses.clear();
+        resolve_expr(stmt->inc);
 
-        for (const auto &[name, local] : declared) {
-            reject_capture(Ident{name, stmt->loc});
-            _locals.back().names[name] = local;
-        }
+        bind_block_names(stmt->macro_answer, stmt->declared, stmt->loc);
 
         // A destructuring declaration's call runs before its names exist (spec 6.3), so it is resolved first. A typed
         // discard, `T _`, declares no name (spec 6.3).
@@ -2202,11 +2212,8 @@ private:
     /** Resolving the first argument of std::test's mock or unmock, whose `T::m` may name a method (spec 7.9). */
     bool _names_target = false;
 
-    /** Resolving a declaring macro call: by offset, the names of its arguments C binds to what it declares. */
-    std::unordered_map<uint32_t, LocalRef> _declared_uses;
-
-    /** Resolving a declaring macro call: libclang's answer about it, whose names an `m::name` in it may not have. */
-    const MacroAnswer *_declaring_call = nullptr;
+    /** Resolving a declaring macro call: its statement; null elsewhere. */
+    const Stmt *_declaring_call = nullptr;
 };
 
 } // namespace

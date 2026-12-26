@@ -268,7 +268,8 @@ struct DeclarationWriter {
 
         // C's, whose `_` marks a name internal to its library, as `struct _IO_FILE`.
         if (sym == nullptr || sym->module == nullptr) {
-            bool nameable = tag.def == nullptr && tag.name().find(" _") == std::string::npos && c_name(tag.name());
+            bool nameable = tag.def == nullptr && !is_block_tag(tag) && tag.name().find(" _") == std::string::npos &&
+                            c_name(tag.name());
 
             return nameable ? std::optional(tag.name()) : std::nullopt;
         }

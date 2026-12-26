@@ -1,0 +1,15 @@
+main.cove:29:20: warning: Cove cannot tell the type of this operand, so '.nm' is printed as written: libclang does not tell one declaration that this 'n' means in the expansion of 'TWICE' (spec 2.4)
+main.cove:37:26: warning: Cove cannot tell the type of this operand, so '.nm' is printed as written: libclang does not tell one declaration that this 'n' means in the expansion of 'DECLREAD' (spec 2.4)
+main.cove:45:14: warning: Cove cannot tell the type of this operand, so '.nm' is printed as written: an argument of this call of 'DECLT' has a type that depends on 'T' (spec 2.4)
+main.cove:51:16: error: 'struct Node' has no member named 'nm'
+main.cove:56:7: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: an argument of this call of 'TAGV' has a type that depends on 'T' (spec 2.4)
+main.cove:58:14: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: an argument of this call of 'TAGV' has a type that depends on 'T' (spec 2.4)
+main.cove:65:33: error: 'struct Node' has no member named 'nm'
+main.cove:82:18: error: cannot infer type parameter 'T' of 'first': argument 1 gives 'struct foo', which cannot be a type argument: it is a struct declared without a tag or at block scope; write the type arguments after its name, as in 'first<int>(…)' (spec 8.3)
+main.cove:87:19: warning: Cove cannot tell the type of this operand, so '.nm' is printed as written: this argument of the call reads what the call declares (spec 2.4)
+main.cove:98:23: warning: Cove cannot tell the type of this operand, so '.nm' is printed as written: libclang reports "expression is not an integer constant expression" for this call of 'STACK' with stand-ins for its arguments (spec 2.4)
+main.cove:103:20: warning: Cove cannot tell the type of this operand, so '.nm' is printed as written: an argument of this call of 'SIZED' has a type that depends on 'T' (spec 2.4)
+main.cove:111:21: warning: Cove cannot tell the type of this operand, so '.nm' is printed as written: libclang reports "expression is not an integer constant expression" for this call of 'ENUML' with stand-ins for its arguments (spec 2.4)
+main.cove:117:14: warning: Cove cannot tell the type of this operand, so '.nm' is printed as written: libclang reports "illegal initializer (only variables can be initialized)" for this call of 'DECLT' with stand-ins for its arguments (spec 2.4)
+main.cove:18:12: error: 'i' is not declared (spec 2.4)
+main.cove:24:12: error: 't' is not declared (spec 2.4)

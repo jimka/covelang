@@ -160,6 +160,7 @@ struct MacroQuestion {
     std::string unwritten;           // what it holds whose value C may need but a stand-in lacks; empty for none
     bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
     bool exact = true;               // all it writes for Cove's part is as the program has it, but for its tags
+    bool declaring = false;          // about a call that declares names, whose unknown arguments are `__cove_any__`
     const SemType *blocking = nullptr;  // the unknown or generic type of what the question cannot write
 
     /** Block the question for `why`, unless an earlier reason does; null blocks nothing. */
@@ -650,6 +651,8 @@ private:
     bool holds_undeclared(const Expr *expr);
     const SemType *expansion_type(Expr *expr);
     const SemType *macro_type(Type *type);
+    void type_call_names(const std::vector<CName *> &names, const MacroAnswer &call, const MacroAnswer &answer,
+                         const MacroQuestion &question, const std::string &what);
     const SemType *local_type(const LocalRef &local);
     void declare_expansion_locals(const NamePath &path, MacroQuestion &question);
     void declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,

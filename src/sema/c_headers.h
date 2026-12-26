@@ -403,6 +403,9 @@ inline constexpr const char *UNPARSED_FLAGS = "libclang cannot parse C with the 
 /** clang 20's text of `-Wenum-too-large`, which a warnings question's answer holds as its problem (CReader::ask). */
 inline constexpr std::string_view ENUM_TOO_LARGE = "enumeration values exceed range of largest integer";
 
+/** The C that declares `__cove_any__`, whose value clang takes as one of unknown type, keeping its statement. */
+inline constexpr std::string_view UNTOLD_VALUE = "struct __cove_untold__ __cove_any__;";
+
 /** clang 20's error for a builtin used without a call, the problem of the C-name question for a builtin (spec 2.4). */
 inline constexpr const char *BUILTIN_NOT_CALLED = "builtin functions must be directly called";
 
@@ -432,17 +435,25 @@ struct MacroAnswer {
     /** `typedef <call> __cove_type__;`: the type a macro call names; one Cove cannot tell where C rejects part of it. */
     const SemType *type = nullptr;
 
-    /** A variable or function a call declares, typed. */
+    /** A name a call declares: a variable, function, typedef, enumeration constant or tag with a definition. */
     struct Declared {
-        std::string name;
-        const SemType *type = nullptr;
-        CKind kind = CKind::Variable;  // a variable or a function
+        std::string name;               // a tag's as its key, `struct foo`
+        const SemType *type = nullptr;  // told in a `__cove_stmt__`, as is `constant`
+        CKind kind = CKind::Typedef;    // a tag's too
+        bool inner = false;             // declared in an inner block or a loop's head, so not visible after the call
+        std::optional<WideInt> constant{};
 
-        /** The occurrences of `name` among the call text's identifiers of that spelling that C binds to it, from 0. */
-        std::vector<uint16_t> uses{};
+        /**
+         * In a `__cove_names__`, per argument of the call: `d` when each `name` there is of this declaration, `o` when
+         * each is of another, `?` for both, and `-`, as past the end, when libclang tells of none.
+         */
+        std::string args{};
     };
 
-    /** `void __cove_stmt__(void) { <call>; }`: each variable or function the call declares in that block. */
+    /**
+     * What a call declares, at any depth, in C's order: `void __cove_names__(void) { { <call>; } { <call>; } … }`, where
+     * libclang types nothing, tells the names, and `void __cove_stmt__(void) { { <call>; } }` also their types.
+     */
     std::vector<Declared> declares;
 
     /** A question that is `<call>;` alone: whether the call declares a variable or function at file scope. */
@@ -583,9 +594,6 @@ public:
      */
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
                            const RoleProbe *probe = nullptr, bool warnings = false);
-
-    /** The type and the declarations of the macro call written as `text`, `VEC(int)` (spec 2.4). */
-    const MacroAnswer &macro_call(const Module &module, const std::string &text);
 
     /**
      * libclang's answer whether `module`'s C file knows `name` (spec 2.4): an identifier that no macro names is used in

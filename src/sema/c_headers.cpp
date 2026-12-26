@@ -822,6 +822,7 @@ private:
     std::vector<CHeaderLine> context(const Module &module, std::string &key) const;
     std::string context_source(const std::vector<CHeaderLine> &lines) const;
     CXTranslationUnit question_unit(const std::string &key, const std::string &source, bool warnings, bool preamble);
+    void read_declares(CXCursor block, bool untyped, MacroAnswer &answer);
     MacroAnswer read_answer(CXTranslationUnit unit, const RoleProbe *probe);
     std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
                         const std::vector<MetTag> &tags);
@@ -2881,7 +2882,8 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
         // named and written through the typedef clang declares for it (CLANG_RECORDS), and one the table lacks is a
         // type Cove cannot tell. The cached `tag` line holds `own_name`, the name and the file, so a context read from
         // the header cache gets the same.
-        bool own_record = met.own_name && met.place.file.empty();
+        bool of_call = met.own_name && !met.question.empty();  // one that a macro call declares in a block
+        bool own_record = met.own_name && (met.place.file.empty() || of_call);
         bool named = met.own_name && !own_record;  // a tag Cove source and other parses share by name
         const auto *row = std::ranges::find(CLANG_RECORDS, met.name, &ClangRecord::name);
         bool listed = own_record && row != CLANG_RECORDS.end();
@@ -2897,14 +2899,13 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
         entry->second->c_place = met.place;
         entry->second->c_spelling =
             listed && row->element ? "typeof(**(" + std::string(row->typedef_name) + " *)0)"
+            : of_call ? record_name
             : !named && !met.question.empty() ? "__cove_" + text_digest(digest + met.usr)
                                               : "";
 
-        if (own_record && !listed) {
+        if (own_record && !listed && !of_call) {
             entry->second->type = _types.untold("'" + record_name + "' is a record clang declares itself, which Cove "
                                                 "cannot write in C");
-        } else if (met.own_name && !met.question.empty()) {
-            entry->second->type = _types.untold("the macro call defines '" + record_name + "' itself, of Cove's names");
         }
 
         entry->second->c_definitions = met.own_name && !met.defined ? definitions : std::vector<CPlace>{};
@@ -4315,55 +4316,58 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
     return _question;
 }
 
-/** `clang_visitChildren`'s callback: append each reference to a declaration, at any depth, to the vector in `found`. */
-CXChildVisitResult visit_reference(CXCursor cursor, CXCursor /*parent*/, CXClientData found) {
-    if (clang_getCursorKind(cursor) == CXCursor_DeclRefExpr) {
-        static_cast<std::vector<CXCursor> *>(found)->push_back(cursor);
-    }
+/** What a block of a question holds: its declarations, each with whether an inner scope has it, and its references. */
+struct BlockNames {
+    std::vector<std::pair<CXCursor, bool>> declared;
+    std::vector<CXCursor> references;
+};
 
-    return CXChildVisit_Recurse;
+/** Add to `names` what is under `parent`, `inner` when that is in an inner block or a loop's head (C23 6.2.1). */
+void read_block(CXCursor parent, bool inner, BlockNames &names) {
+    std::vector<CXCursor> children;
+    clang_visitChildren(parent, visit_child, &children);
+
+    for (CXCursor child : children) {
+        CXCursorKind kind = clang_getCursorKind(child);
+        bool tag = clang_isCursorDefinition(child) != 0 && is_tag_key(reference_key(child));
+        bool scope = kind == CXCursor_CompoundStmt || kind == CXCursor_IfStmt || kind == CXCursor_SwitchStmt ||
+                     kind == CXCursor_ForStmt || kind == CXCursor_WhileStmt || kind == CXCursor_DoStmt;
+        bool declares = tag || kind == CXCursor_VarDecl || kind == CXCursor_FunctionDecl ||
+                        kind == CXCursor_TypedefDecl || kind == CXCursor_EnumConstantDecl;
+        auto met = [&](const auto &name) { return clang_equalCursors(name.first, child) != 0; };  // a tag comes twice
+
+        if (declares && std::ranges::none_of(names.declared, met)) {
+            names.declared.emplace_back(child, inner);
+        } else if (kind == CXCursor_DeclRefExpr || kind == CXCursor_TypeRef) {
+            names.references.push_back(child);
+        }
+
+        read_block(child, inner || scope, names);
+    }
 }
 
 /**
- * The occurrences of `name` among the identifiers of `body`, the block of a question's `__cove_stmt__` that holds a
- * macro call, from 0, that C binds to `decl`, a declaration the call makes there (MacroAnswer::Declared::uses): those
- * whose spelling a reference to `decl` has, as `n` in `sizeof n` of `DECLARE_INIT(n, sizeof n)`.
+ * MacroAnswer::Declared::args of `declared`, by `references` in a block of a `__cove_names__`,
+ * which starts on line `first`: each argument of the call stands on a line of its own, two lines after the last.
  */
-std::vector<uint16_t> declared_uses(CXTranslationUnit unit, CXCursor body, CXCursor decl, const std::string &name) {
-    std::vector<CXCursor> references;
-    clang_visitChildren(body, visit_reference, &references);
-    std::set<unsigned> spelled;  // the offsets where the references to `decl` are spelled
+std::string argument_uses(CXCursor declared, std::vector<CXCursor> references, unsigned first) {
+    std::string args;
+    references.push_back(declared);  // libclang has it reference itself, as `n` in `DEF(n, 1)` does
 
     for (CXCursor reference : references) {
-        unsigned offset = 0;
-        clang_getSpellingLocation(clang_getCursorLocation(reference), nullptr, nullptr, nullptr, &offset);
+        CXCursor referenced = clang_getCursorReferenced(reference);
+        unsigned line = 0;  // the call's own, `first`, for a token of the macro's
+        clang_getSpellingLocation(clang_getCursorLocation(reference), nullptr, &line, nullptr, nullptr);
 
-        if (clang_equalCursors(clang_getCursorReferenced(reference), decl) != 0) {
-            spelled.insert(offset);
+        if (line > first && reference_key(referenced) == reference_key(declared)) {
+            size_t arg = (line - first - 1) / 2;
+            args.resize(std::max(args.size(), arg + 1), '-');
+            char use = clang_equalCursors(referenced, declared) != 0 ? 'd' : 'o';
+            args[arg] = args[arg] == '-' || args[arg] == use ? use : '?';
         }
     }
 
-    CXToken *tokens = nullptr;
-    unsigned count = 0;
-    clang_tokenize(unit, clang_getCursorExtent(body), &tokens, &count);
-    std::vector<uint16_t> uses;
-    uint16_t occurrence = 0;
-
-    for (unsigned i = 0; i < count; i++) {
-        unsigned offset = 0;
-        clang_getSpellingLocation(clang_getTokenLocation(unit, tokens[i]), nullptr, nullptr, nullptr, &offset);
-        bool named = clang_getTokenKind(tokens[i]) == CXToken_Identifier && take(clang_getTokenSpelling(unit, tokens[i])) == name;
-
-        if (named && spelled.contains(offset)) {
-            uses.push_back(occurrence);
-        }
-
-        occurrence += named ? 1 : 0;
-    }
-
-    clang_disposeTokens(unit, tokens, count);
-
-    return uses;
+    return args;
 }
 
 /**
@@ -4497,6 +4501,49 @@ void read_accesses(CXCursor probe, std::string &accesses) {
 }
 
 /**
+ * Read into `answer` what the call in `block` declares (MacroAnswer::declares), typed, and the `__cove_result__` there;
+ * in a `__cove_names__`, `untyped`, with how the arguments use each name, beside what its earlier blocks told.
+ */
+void HeaderReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answer) {
+    BlockNames names;
+    read_block(block, false, names);
+    unsigned first = 0;
+    clang_getSpellingLocation(clang_getCursorLocation(block), nullptr, &first, nullptr, nullptr);
+    auto next = answer.declares.begin();  // each way to write the call declares its names in one order
+
+    for (const auto &[cursor, inner] : names.declared) {
+        CXCursorKind kind = clang_getCursorKind(cursor);
+        MacroAnswer::Declared name{.name = reference_key(cursor), .type = _types.unknown(), .inner = inner};
+        bool typed = !untyped && clang_isInvalidDeclaration(cursor) == 0;
+
+        if (is_tag_key(name.name)) {
+            name.type = typed ? convert(clang_getCursorType(cursor)) : name.type;
+        } else {
+            CDeclarations read;
+            _fixed_enum = kind == CXCursor_EnumConstantDecl && enum_is_fixed(clang_getCursorSemanticParent(cursor));
+            record(cursor, kind, name.name, read);
+            const CName &c = kind == CXCursor_TypedefDecl ? read.typedefs.at(name.name) : read.values.at(name.name);
+            name.type = typed ? c.type : name.type;
+            name.kind = c.kind;
+            name.constant = c.constant;
+        }
+
+        if (name.name == "__cove_result__") {
+            answer.value = name.type->base;
+            continue;
+        }
+
+        name.args = untyped ? argument_uses(cursor, names.references, first) : "";
+        auto known = std::find_if(next, answer.declares.end(), [&](const auto &told) { return told.name == name.name; });
+        known = known == answer.declares.end() ? answer.declares.insert(next, name) : known;
+        known->args.resize(std::max(known->args.size(), name.args.size()), '-');
+        std::ranges::transform(name.args, known->args, known->args.begin(),
+                               [](char use, char earlier) { return earlier == '-' ? use : earlier; });
+        next = known + 1;
+    }
+}
+
+/**
  * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question, or a
  * fatal error in any file, after which clang reads no more, as in a header the question includes
  * (CReader::name_question), and the first note libclang attaches to that error (MacroAnswer::note), and the roles of
@@ -4524,7 +4571,7 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         clang_getPresumedLocation(clang_getDiagnosticLocation(diagnostic), &file, &line, &column);
 
         std::string text = take(clang_getDiagnosticSpelling(diagnostic));
-        bool question = take(file) == QUESTION_FILE;
+        bool question = take(file) == QUESTION_FILE && text.find("__cove_untold__") == std::string::npos;
         answer.falls_off = answer.falls_off || (question && text == FALLS_OFF);
         CXDiagnosticSeverity severity = clang_getDiagnosticSeverity(diagnostic);
         bool fatal = severity == CXDiagnostic_Fatal;  // clang reads no more, also in a header the question includes
@@ -4563,8 +4610,27 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         std::string probe = take(clang_getCursorSpelling(top));
 
         bool value = probe == "__cove_value__";
-        std::vector<CXCursor> bodies = value || probe == "__cove_stmt__" ? children_of(top, CXCursor_CompoundStmt)
-                                                                         : std::vector<CXCursor>{};
+        bool names = probe == "__cove_names__";
+        bool call = names || probe == "__cove_stmt__";
+        std::vector<CXCursor> bodies = value || call ? children_of(top, CXCursor_CompoundStmt)
+                                                     : std::vector<CXCursor>{};
+
+        // The call stands in a block of its own, in a `__cove_names__` in one per way to write it, then as a typedef.
+        if (auto blocks = call && !bodies.empty() ? children_of(bodies.front(), CXCursor_CompoundStmt) : bodies;
+            call && !blocks.empty()) {
+            for (size_t i = 0; i == 0 || i + 1 < blocks.size(); i++) {
+                read_declares(blocks[i], names, answer);
+            }
+
+            BlockNames last;
+            read_block(blocks.back(), false, last);
+            bool named = std::ranges::any_of(last.declared, [](const auto &name) {
+                return reference_key(name.first) == "__cove_type__" && clang_isInvalidDeclaration(name.first) == 0;
+            });
+            answer.type = named && answer.type == nullptr ? _types.untold("C alone cannot tell it") : answer.type;
+            bodies.clear();
+        }
+
         // Each probe of a constant question has a block of its own.
         std::ranges::copy(value && !bodies.empty() ? children_of(bodies.front(), CXCursor_CompoundStmt)
                                                    : std::vector<CXCursor>{}, std::back_inserter(bodies));
@@ -4572,24 +4638,18 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         for (CXCursor body : bodies) {
             for (CXCursor statement : children_of(body, CXCursor_DeclStmt)) {
                 std::vector<CXCursor> declared = children_of(statement, CXCursor_VarDecl);
-                std::ranges::copy(children_of(statement, CXCursor_FunctionDecl), std::back_inserter(declared));
 
                 for (CXCursor decl : declared) {
                     // A value probe's type is that of the expression on its line, so libclang's recovery from an
                     // error there, as `typeof ("x")` from `("x" name)`, is no answer; a declaration's type is written.
                     unsigned line = 0;
                     clang_getPresumedLocation(clang_getCursorLocation(decl), nullptr, &line, nullptr);
-                    bool valid = clang_isInvalidDeclaration(decl) == 0 &&
-                                 (probe != "__cove_value__" || !error_lines.contains(line));
+                    bool valid = clang_isInvalidDeclaration(decl) == 0 && !error_lines.contains(line);
                     const SemType *type = valid ? convert(clang_getCursorType(decl)) : _types.unknown();
 
                     std::string name = take(clang_getCursorSpelling(decl));
 
-                    if (probe == "__cove_stmt__") {
-                        CKind kind = clang_getCursorKind(decl) == CXCursor_FunctionDecl ? CKind::Function
-                                                                                        : CKind::Variable;
-                        answer.declares.push_back({name, type, kind, declared_uses(unit, body, decl, name)});
-                    } else if (valid && name == "__cove_result__") {
+                    if (valid && name == "__cove_result__") {
                         answer.value = convert(clang_getPointeeType(clang_getCursorType(decl)));
                     } else if (valid && name == "__cove_address__") {
                         answer.addressable = true;
@@ -4757,8 +4817,8 @@ bool HeaderReader::note_own_tests(const std::string &text) {
 /**
  * An answer as save_answers writes it: its types (write_type), their tags by their index in the asking module's C
  * file's section (ContextRecord::tags), `tags`, or as `c<k>` for the `k`th of `cove_tags`, then `result <type> <value>
- * <declares_at_file_scope> <addressable> <null_pointer> <falls_off>`, a `declared <type> <kind> <uses> <name>` line per
- * name (uses_word), a `roles` line (role_word), an `expansion <index> <text>` line per expansion, an `accesses` and a
+ * <declares_at_file_scope> <addressable> <null_pointer> <falls_off>`, a `declared <type> <kind> <inner> <constant or ->
+ * <args or -> <name>` lines, a `roles` line (role_word), `expansion <index> <text>` lines, an `accesses` and a
  * `kept` line, `-` for none, a `constant <0, 1 or -> <value or -> <fixed>` line, a `references` line (uses_word), a
  * `problem` line, an `error <line> <column> <text>` line per error and a `note` line; "" for one whose types hold
  * another tag, which only this run's parses know.
@@ -4790,10 +4850,9 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
         << static_cast<int>(answer.falls_off) << '\n';
 
     for (size_t i = 0; i < declared.size(); i++) {
-        std::vector<std::string> uses;
-        std::ranges::transform(answer.declares[i].uses, std::back_inserter(uses), [](uint16_t k) { return std::to_string(k); });
-        out << "declared " << declared[i] << ' ' << static_cast<int>(answer.declares[i].kind) << ' ' << uses_word(uses)
-            << ' ' << answer.declares[i].name << '\n';
+        const MacroAnswer::Declared &name = answer.declares[i];
+        out << "declared " << declared[i] << ' ' << static_cast<int>(name.kind) << ' ' << name.inner << ' '
+            << constant_text(name.constant) << ' ' << (name.args.empty() ? "-" : name.args) << ' ' << name.name << '\n';
     }
 
     out << "roles " << role_word(answer.roles) << '\n';
@@ -4845,17 +4904,15 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
             answer.type = types.at(type);
             answer.value = types.at(value);
         } else if (word == "declared") {
+            MacroAnswer::Declared &name = answer.declares.emplace_back();
             int kind = 0;
-            std::string uses;
-            in.read(type, kind, uses);
+            in.read(type, kind, name.inner);
+            name.type = types.at(type);
+            name.kind = static_cast<CKind>(kind);
+            name.constant = read_constant(in);
+            in.read(name.args);
             in.skip();  // the space before the name
-            std::string name;
-            name = in.line();
-            answer.declares.push_back({name, types.at(type), static_cast<CKind>(kind), {}});
-
-            for (const std::string &use : read_uses_word(uses)) {
-                answer.declares.back().uses.push_back(static_cast<uint16_t>(std::stoul(use)));
-            }
+            name.name = in.line();
         } else if (word == "roles") {
             in.read(word);
             answer.roles = read_role_word(word);
@@ -5707,10 +5764,6 @@ std::vector<uint8_t> CReader::macro_uses(const Module &module, uint32_t line, co
     }
 
     return uses;
-}
-
-const MacroAnswer &CReader::macro_call(const Module &module, const std::string &text) {
-    return ask(module, "typedef " + text + " __cove_type__;\nvoid __cove_stmt__(void) {\n    " + text + ";\n}\n", {});
 }
 
 const MacroAnswer &CReader::name_question(const Module &module, const std::string &name, const std::string &header) {

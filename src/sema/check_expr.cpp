@@ -1946,8 +1946,16 @@ const SemType *Checker::call_type(Expr *expr) {
         macro = replacing;
     }
 
+    // Last the arguments that read a name the call declares, whose type a question without them tells (spec 2.4).
+    std::vector<Expr *> args = expr->args;
+    auto own = std::ranges::stable_partition(args, [](const Expr *arg) { return !arg->reads_declared; }).begin();
+
     // A macro's argument C looks nothing up in, a member name and an unknown type name have no type (spec 2.4).
-    for (Expr *arg : expr->args) {
+    for (Expr *arg : args) {
+        if (own != args.end() && arg == *own) {
+            macro_call_type(expr, true);
+        }
+
         MacroRole::Kind role = arg->macro_role.kind;
 
         // Nothing that nothing declares is a macro.

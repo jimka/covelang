@@ -1258,6 +1258,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
         Type *type = _ast.make<Type>(TypeKind::Macro, peek().loc);
         type->rare.edit().macro_text = macro_call_text(name_at);
         type->rare.edit().macro_answer = macro;
+        declare_call_names(_scopes.empty() ? nullptr : macro, false);
         type->name = parse_name_path();
         size_t open = _pos;
         skip_balanced();
@@ -1270,7 +1271,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
     if (macro != nullptr && force_type_name) {
         std::string text = macro_call_text(name_at);
         std::string_view module = name_at == 0 ? "" : peek().text;
-        bool declares = !macro->declares.empty() ||
+        bool declares = !std::ranges::all_of(macro->declares, &MacroAnswer::Declared::inner) ||
                         _oracle.macro_declares_at_file_scope(module, peek(name_at).text, text);
         std::string why = declares ? "it expands to declarations, which Cove reads only in a function body; put the "
                                      "call in a header and import it with 'import c'"

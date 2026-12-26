@@ -61,6 +61,17 @@ int declaring(void) {
     return limit + counter + first + fn;
 }
 
+// So in one that declares it in a loop's head, as an enumerator, or after an array whose length is the argument.
+int declaring_inside(void) {
+    m::LOOP(limit, m::limit);
+    m::DECLARE_ENUM(counter, m::counter);
+    m::DECLARE_ARRAY(m::limit, limit);
+
+    for (m::DECLARE_INIT(fn, m::fn(1)); fn < 1; fn++) {}
+
+    return limit + e_counter;
+}
+
 int inner(int limit) {
     if (limit > 0) {
         return m::limit;
@@ -142,7 +153,7 @@ int main(void) {
     int total = value() + callee(1) + type(1) + typedef_name() + initializer() + argument(1) + type_argument(1);
     total += generic<int>(1) + generic<long>(1) + declared() + inner(1) + macros(1, 2);
     total += argument_type(1) + same_object() + parameter<long>(1) + tag() + outside() + with_default(1);
-    total += declaring() + declares_other();
+    total += declaring() + declaring_inside() + declares_other();
 
     return total;
 }

@@ -179,14 +179,15 @@ std::string destructuring_assignment_text(const Stmt *stmt) {
 
 void emit_statement_body(CWriter &out, const Stmt *stmt, int indent);
 void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item = false);
+std::string for_init_text(const Stmt *init);
 
 /**
- * True for a `for` whose first clause is a declaration while its condition or increment needs temporaries: the
- * declaration moves before them, so their `typeof` sees its name (spec 7.4).
+ * True for a `for` whose first clause declares, as a macro call may, while its condition or increment needs temporaries:
+ * the declaration moves before them, so their `typeof` sees its name (spec 7.4).
  */
 bool moves_for_declaration(const Stmt *stmt) {
-    return stmt->kind == StmtKind::For && stmt->init != nullptr && stmt->init->kind == StmtKind::Decl &&
-           !stmt->temporaries.empty();
+    return stmt->kind == StmtKind::For && stmt->init != nullptr && !stmt->temporaries.empty() &&
+           (stmt->init->kind == StmtKind::Decl || !stmt->init->declared.empty());
 }
 
 /**
@@ -195,7 +196,7 @@ bool moves_for_declaration(const Stmt *stmt) {
  */
 std::string statement_temporaries(const Stmt *stmt) {
     std::string out = stmt->init != nullptr ? temporary_declarations(stmt->init->temporaries) : "";
-    out += moves_for_declaration(stmt) ? group_text(*stmt->init->decl, 0) + " " : "";
+    out += moves_for_declaration(stmt) ? for_init_text(stmt->init) + " " : "";
 
     return out + temporary_declarations(stmt->temporaries);
 }

@@ -719,10 +719,8 @@ bool Parser::path_names_type(size_t ahead) const {
     std::string_view module = length == QUALIFIED_LENGTH ? peek(ahead).text : "";
     std::string_view name = peek(ahead + length - 1).text;
 
-    for (auto scope = _scopes.rbegin(); module.empty() && scope != _scopes.rend(); ++scope) {
-        if (auto it = scope->find(std::string(name)); it != scope->end()) {
-            return it->second;
-        }
+    if (std::optional<bool> local = module.empty() ? local_is_type(std::string(name)) : std::nullopt) {
+        return *local;
     }
 
     bool called = at("(", ahead + length);
@@ -788,10 +786,44 @@ const MacroAnswer *Parser::macro_answer(size_t ahead) const {
 
     std::string_view module = length == QUALIFIED_LENGTH ? peek(ahead).text : "";
     std::string_view name = peek(ahead + length - 1).text;
-    const MacroAnswer *answer = _oracle.macro_call(module, name, text);
+    TypeOracle::MacroPieces pieces;
+
+    if (_oracle.function_macro(module, name) != nullptr) {
+        std::vector<MacroPiece> split = *comma_pieces(ahead + length + 1);  // `text` tells that the `(` closes
+        for (const MacroPiece &piece : split) {
+            pieces.emplace_back(tokens_text(piece.begin, piece.end), at_type_name_start(piece.begin - _pos));
+        }
+    }
+
+    const MacroAnswer *answer = _oracle.macro_call(
+        module, name, text, pieces, [this](const std::string &local) { return local_is_type(local); });
     note_answer(peek(ahead).loc, module, name, true, true, answer != nullptr);
 
     return answer;
+}
+
+/** Whether `name`, or a tag as `struct foo`, is a type of a block or a parameter list here; nullopt for no local. */
+std::optional<bool> Parser::local_is_type(const std::string &name) const {
+    for (auto scope = _scopes.rbegin(); scope != _scopes.rend(); ++scope) {
+        if (auto it = scope->find(name.substr(name.find(' ') + 1)); it != scope->end()) {
+            return it->second;
+        }
+    }
+
+    return std::nullopt;
+}
+
+/**
+ * Declare what the macro call that `call`, null for none, is about declares, but for tags (spec 2.4): in the block it
+ * stands in, or `in_arguments`, whose uses then name it.
+ */
+void Parser::declare_call_names(const MacroAnswer *call, bool in_arguments) {
+    for (const MacroAnswer::Declared &name : call != nullptr ? call->declares : decltype(call->declares){}) {
+        if ((in_arguments ? name.args.find_first_of("d?") != std::string::npos : !name.inner) &&
+            name.name.find(' ') == std::string::npos) {
+            declare(name.name, name.kind == CKind::Typedef);
+        }
+    }
 }
 
 /** True at a call of a function-like macro that names a type, `VEC(int)` (spec 2.4). */
@@ -862,7 +894,9 @@ bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
     }
 
     if (at_macro_type(i)) {
-        return true;
+        size_t close = comma_pieces(after + 1)->back().end;
+
+        return !_tokens[close + 1].is(";") || macro_answer(i)->declares.empty();  // `TAGDEF(foo);` declares a tag
     }
 
     size_t arg = after + 1 + path_length(after + 1);
