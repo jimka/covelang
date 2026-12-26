@@ -220,3 +220,16 @@ One program, `tests/run/loop_macro_bodies`, prints one line per cell. All cases 
 [^for]: No analysis in the compiler takes a `for` without a condition as endless, so an empty `expr` has no effect on other checks. A statement kind of its own would need a case in each of the more than a dozen places that read `StmtKind::For`.
 
 [^if]: Accepting it would not come for free. Cove's own `else` after the body would have to be matched with an `if` that only the expansion holds, and a macro that already ends in `else` takes none. The body itself would be easy, but a condition macro without `else` is half a feature. The loop form was the user's decision, the error is this plan's choice.
+
+---
+
+## Implementation Notes
+
+Deviations from the steps, and choices pending review:
+
+- **Errors for a call that takes no body.** A call that heads nothing says `libclang reads no loop without its body in this call of 'ADD', so no '{' may follow it`, not that the macro is no loop: an incomplete call of a loop macro, `FORI(i, ) {`, heads nothing either. A `{` after a call with the wrong number of arguments is the count's error, from the parser (`parse_macro_arguments`), as a body would else be reported first.
+- **Extraction.** Statements that name a variable a macro declares are refused, `The selection names 'i', declared by a macro.`, instead of getting `i` as a parameter: the parameter's type would have to be written from a type Cove only has as libclang's. Before, the name was left out in silence, also for a declaring statement macro.
+- **Inlining.** `follow_use` needs no change: a variable that a C macro's call takes as an argument is never inlined.
+- **Two ways to write the call.** The names question's two blocks do not always tell the same: with `?.` in an argument only the rewritten one is C. `heads` is the most either tells.
+- **After the worker's report,** two gaps it had recorded were closed: the body of a branch or loop is a scope of its own, as in C23 6.8.5, so a name the macro declares before its loop ends with an `if`'s body and not after its `else`; and a type argument in Cove's own syntax, `List<int>`, is written to libclang as a type of no known form in both halves of the names question. With these `src/` has about 17 more lines than the budget.
+- **Rename.** Renaming the loop's variable is refused by the check of the proposed text, `'k' is not declared`, as its name stands in the macro's call, which the index gives as its declaration.
