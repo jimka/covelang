@@ -27,10 +27,17 @@ struct Program;
 enum class CKind : uint8_t { Typedef, Function, Variable, Constant, Macro };
 
 /**
- * How a macro's expansion holds together beside an operator: as one operand, a literal, name, postfix expression or
- * parenthesized group; as one but for a postfix operator or `sizeof`, as `-1` or `(char)n`; or not, as `1 + 2`.
+ * How tightly an operator holds its operands, the loosest first. An expression is as loose as the operator at its top,
+ * and one that holds together, a literal, name, postfix expression or parenthesized group, as POSTFIX_HOLD; an operator
+ * around it takes it apart that holds it tighter, or as tightly below PREFIX_HOLD (Grouped).
  */
-enum class Grouping : uint8_t { Whole, Prefix, Loose };
+constexpr char NO_HOLD = '0';    // what encloses it, as parentheses do
+constexpr char BARE_HOLD = '1';  // nothing: a macro's argument that is all of its expansion
+constexpr char COMMA_HOLD = '2';
+constexpr char ASSIGNMENT_HOLD = '3';
+constexpr char BINARY_HOLD = '4';  // that of `?:` itself; a binary operator's precedence (operator_precedence) after it
+constexpr char PREFIX_HOLD = 'p';  // or a cast; `sizeof` holds as a postfix operator, but is as loose as this
+constexpr char POSTFIX_HOLD = 'q';
 
 /** A name a C header declares or defines as a macro, as name resolution binds it (Binding::c_name). */
 struct CName {
@@ -46,8 +53,8 @@ struct CName {
     /** A macro whose expansion C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;
 
-    /** An object-like macro whose value probe has a type: what of its expansion an operator beside it may take. */
-    Grouping grouping = Grouping::Whole;
+    /** An object-like macro whose value probe has a type: how loose its expansion is (POSTFIX_HOLD). */
+    char hold = POSTFIX_HOLD;
 
     /** A macro a `-D` flag defines, which every module's C file reads before its headers (spec 2.4). */
     bool command_line = false;
@@ -488,8 +495,8 @@ struct MacroAnswer {
     /** `__typeof__(&(<call>)) *__cove_address__;` in `__cove_value__` is valid: C takes the call's address. */
     bool addressable = false;
 
-    /** What of the expansion that gives `value` an operator beside the call may take. */
-    Grouping grouping = Grouping::Whole;
+    /** How loose the expansion that gives `value` is, each argument taken as one that holds together (POSTFIX_HOLD). */
+    char hold = POSTFIX_HOLD;
 
     /**
      * `__typeof__(char[(<call>) ? 1 : 1]) *__cove_constant__;` in `__cove_value__`: whether the array's length is
@@ -559,6 +566,12 @@ struct MacroAnswer {
      * without a stand-in; none where C reports an error for the call (read_accesses).
      */
     std::string accesses;
+
+    /**
+     * Numbered as `accesses`: how tightly the expansion holds an argument, the tightest of its uses, as PREFIX_HOLD in
+     * `(char)x` and NO_HOLD in `(x)` (stand_in_hold).
+     */
+    std::string holds;
 
     /** The returns question (CReader::returns): clang warns that control reaches the end of `__cove_returns__`. */
     bool falls_off = false;

@@ -409,7 +409,7 @@ void UnitReader::record(CXCursor cursor, CXCursorKind kind, const std::string &n
         c->constant = found.constant;
         c->references = found.references;
         c->effects = found.effects;
-        c->grouping = found.grouping;
+        c->hold = found.hold;
         c->definition = std::move(shape.definition);
         c->tokens = std::hash<std::string>{}(shape.tokens);
         c->pastes = std::move(shape.pastes);

@@ -123,21 +123,21 @@ const SemType *type_param_in(const SemType *type) {
     return nullptr;
 }
 
-/**
- * True if an operator around `at`'s expression, or a macro that has it as argument,
- * may take a part of it (as_c_reads).
- */
+/** True if an operator around `at`'s expression, or a macro that has it as argument, may take a part of it. */
 static bool is_operand(const Checking &at) {
     const Expr *outer = at.outer != nullptr ? at.outer->expr : nullptr;
-    bool operand = outer != nullptr && outer->kind != ExprKind::Paren &&
-                   (outer->lhs == at.expr || outer->cond == at.expr ||
-                    (outer->rhs == at.expr && outer->kind != ExprKind::Index));
 
-    for (const Checking *in = at.outer; !operand && in != nullptr; in = in->outer) {
-        operand = in->expr != nullptr && in->expr->kind == ExprKind::Call && is_expansion_call(*in->expr);
+    // `a ?? b` is printed as `a ? a : b`, with `a` in a temporary, and `a?.b` reads one too.
+    if (outer == nullptr || outer->kind == ExprKind::Paren || outer->kind == ExprKind::Coalesce ||
+        outer->kind == ExprKind::Chain) {
+        return false;
     }
 
-    return operand;
+    bool argument = std::ranges::find(outer->args, at.expr) != outer->args.end();
+
+    return argument ? outer->kind == ExprKind::Call && is_expansion_call(*outer)
+                    : outer->lhs == at.expr || outer->cond == at.expr ||
+                          (outer->rhs == at.expr && outer->kind != ExprKind::Index);
 }
 
 /** Give `expr` its semantic type, memoized in `expr->sem`; null in, null out. */
@@ -173,9 +173,19 @@ const SemType *Checker::check_expr(Expr *expr) {
 
     // Where an operator takes a macro's expansion apart, C has the type of the whole that nothing around it takes apart,
     // which an operator around this one asks about.
-    if (!after_error(type) && !is_operand(checking) && !is_statement(expr) && taken_apart(expr) != nullptr) {
-        const SemType *read = as_c_reads();
+    // A call that is a statement, reported as one, stays `void`.
+    bool valued = !after_error(type) && !(expr->kind == Call && is_void(type)) && !is_statement(expr);
+
+    if (valued && !is_operand(checking) && taken_apart(expr) != nullptr) {
+        const MacroAnswer *told = nullptr;
+        const SemType *read = as_c_reads(nullptr, "", &told);
         type = read != nullptr ? read : _types.untold("a macro decides which operands C gives this operator");
+
+        // The call's own question had the argument whole, as `x[0]` has it for `*p`.
+        if (expr->kind == Call) {
+            expr->addressable = told != nullptr && told->addressable;
+            expr->null_pointer = told == nullptr || told->null_pointer ? NullAnswer::CannotTell : NullAnswer::No;
+        }
     }
 
     // An operator's result is a value: it has no qualifiers, and an array is a pointer (C23 6.3.2.1).

@@ -93,7 +93,7 @@ struct MacroProbes {
     const SemType *type_name = nullptr;  // the type its expansion names, when it is a type (spec 2.4)
     std::vector<std::string> references; // what its value or type probe references (CName::references)
     bool effects = false;                // its value probe's expansion may do more than give its value (has_effects)
-    Grouping grouping = Grouping::Whole;  // its value probe's (grouping_of)
+    char hold = POSTFIX_HOLD;            // its value probe's (hold_of)
 };
 
 /** A macro definition of a C file, in the order its preprocessing record lists them (read_macros). */
@@ -398,8 +398,11 @@ bool probe_only(CXCursor cursor);
  */
 bool has_effects(CXCursor cursor);
 
-/** How the expression that `probe`, a variable's declaration, writes in its first `parens` parentheses holds together. */
-Grouping grouping_of(CXCursor probe, int parens);
+/** How tightly the operator `cursor` holds its operands, an expression that is none as a postfix operator. */
+char operator_hold(CXCursor cursor);
+
+/** How loose the expression is that `probe`, a variable's declaration, writes in its first `parens` parentheses. */
+char hold_of(CXCursor probe, int parens);
 
 /**
  * The files of the macro `definition` and of the definitions its replacement list reaches through CName::uses, at any

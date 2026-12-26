@@ -188,16 +188,103 @@ std::string value_text(const Expr *value) {
     return macro != nullptr ? "what '" + macro->name + "' expands to" : "a value";
 }
 
-/** How the expansion of the macro `expr` is a use of holds together; Whole for any other expression. */
-Grouping use_grouping(const Expr *expr) {
+/** How loose the expansion of the macro `expr` is a use of is; POSTFIX_HOLD for any other expression. */
+char use_hold(const Expr *expr) {
     // A call, and a name whose expansion reads a local, by its own question's answer.
     const MacroAnswer *answer = macro_name(expr) != nullptr ? expr->rare->macro_answer : nullptr;
     const CName *macro = expr->kind == ExprKind::Name && uses_macro(expr) ? expr->name.to.c_name() : nullptr;
 
-    return answer != nullptr ? answer->grouping : macro != nullptr ? macro->grouping : Grouping::Whole;
+    return answer != nullptr ? answer->hold : macro != nullptr ? macro->hold : POSTFIX_HOLD;
+}
+
+/** What an expression is to an operator around it, once each macro in it is expanded, its arguments in. */
+struct Grouped {
+    char written = POSTFIX_HOLD;  // operator_hold, as Cove parsed it
+    char hold = POSTFIX_HOLD;     // how loose it is
+    const Expr *apart = nullptr;  // taken_apart
+    bool comma = hold == COMMA_HOLD;  // one in it, as `a, b` in `c ? a, b : d`, may split it into several arguments
+
+    /** Put in `part`, an operand or argument held by `by`; true if that takes it apart. */
+    bool add(const Grouped &part, char by) {
+        bool split = part.hold < by || (part.hold == by && by < PREFIX_HOLD);
+        hold = split || by == BARE_HOLD ? std::min(hold, part.hold) : hold;
+        comma = comma || part.comma;
+
+        return split;
+    }
+};
+
+Grouped grouped(const Expr *expr) {
+    using enum ExprKind;
+
+    char written = operator_hold(expr);
+    char hold = std::min(written, use_hold(expr));
+    bool postfix = expr->kind == PostIncDec || expr->kind == Member || expr->kind == Index ||
+                   expr->kind == SizeofExpr || expr->kind == Call;
+
+    // What C does not have as written is printed as a call or a list, which no operator around it takes a part of.
+    if ((!postfix && hold == POSTFIX_HOLD) || !own_form(expr).empty()) {
+        return {};
+    }
+
+    Grouped whole{written, hold};
+
+    // A call of a macro by its expansion, or by one around it, which has what an argument expands to.
+    if (expr->kind == Call && is_expansion_call(*expr)) {
+        const MacroAnswer *answer = expr->rare->macro_answer;
+        // Of a call C rejects with its arguments whole, as `(p + 1) % 2`, or that is not asked about alone, as
+        // `ALONE(AT)(p)`, or of an argument without a stand-in, only the text tells.
+        bool rejected = answer == nullptr || (answer->value == nullptr && !answer->problem.empty());
+        whole = rejected ? Grouped{written, COMMA_HOLD} : whole;
+
+        for (size_t i = 0; i < expr->args.size(); i++) {
+            const Expr *arg = expr->args[i];
+            bool untold = rejected || is_unknown(arg->sem) || type_param_in(arg->sem) != nullptr;
+            bool answered = answer != nullptr && i < answer->holds.size();
+            Grouped part = grouped(arg);
+            bool split = whole.add(part, untold ? POSTFIX_HOLD : answered ? answer->holds[i] : NO_HOLD) || part.comma;
+            whole.apart = whole.apart != nullptr ? whole.apart : split ? expr : part.apart;
+        }
+
+        return whole;
+    }
+
+    for (const Expr *operand : {expr->cond, expr->lhs, expr->kind != Index ? expr->rhs : nullptr}) {
+        if (operand == nullptr) {
+            continue;
+        }
+
+        bool conditional = expr->kind == Conditional;
+        char by = postfix                               ? POSTFIX_HOLD
+                  : conditional && operand == expr->lhs ? NO_HOLD  // between `?` and `:`
+                  : conditional && operand == expr->rhs ? ASSIGNMENT_HOLD
+                                                        : written;
+        Grouped part = grouped(operand);
+        bool split = whole.add(part, by);
+        // One as loose as it is written is an operand as Cove parsed it, as `a + b` in `a + b + c`.
+        split = split && part.hold < part.written;
+        const Expr *apart = part.apart == nullptr && split ? operand : part.apart;
+        whole.apart = whole.apart != nullptr ? whole.apart : apart;
+    }
+
+    return whole;
 }
 
 } // namespace
+
+char operator_hold(const Expr *expr) {
+    using enum ExprKind;
+
+    if (expr->kind == Unary || expr->kind == Cast || expr->kind == SizeofExpr) {
+        return PREFIX_HOLD;
+    }
+
+    return expr->kind == Binary        ? static_cast<char>(BINARY_HOLD + operator_precedence(expr->op))
+           : expr->kind == Conditional ? BINARY_HOLD
+           : expr->kind == Assign      ? ASSIGNMENT_HOLD
+           : expr->kind == Comma       ? COMMA_HOLD
+                                       : POSTFIX_HOLD;
+}
 
 bool after_error(const SemType *type) {
     return is_unknown(type) && type->spelling.empty() && type->reason.empty();
@@ -217,36 +304,13 @@ bool uses_macro(const Expr *expr) {
 }
 
 bool holds_together(const Expr *expr) {
-    return use_grouping(expr) == Grouping::Whole && taken_apart(expr) == nullptr;
+    Grouped whole = grouped(expr);
+
+    return whole.hold == whole.written && whole.apart == nullptr;
 }
 
 const Expr *taken_apart(const Expr *expr) {
-    using enum ExprKind;
-    bool postfix = expr->kind == PostIncDec || expr->kind == Member || expr->kind == Index || expr->kind == SizeofExpr ||
-                   (expr->kind == Call && !is_expansion_call(*expr));
-    bool splits = postfix || expr->kind == Unary || expr->kind == Cast || expr->kind == Binary;
-
-    // What C does not have as written is printed as a call or a list, which no operator around it takes a part of.
-    if ((!splits && expr->kind != Conditional && expr->kind != Assign && expr->kind != Comma) ||
-        !own_form(expr).empty()) {
-        return nullptr;
-    }
-
-    for (const Expr *operand : {expr->cond, expr->lhs, expr->kind != Index ? expr->rhs : nullptr}) {
-        if (operand == nullptr) {
-            continue;
-        }
-
-        if ((splits || operand == expr->cond) && use_grouping(operand) > (postfix ? Grouping::Whole : Grouping::Prefix)) {
-            return operand;
-        }
-
-        if (const Expr *inner = taken_apart(operand)) {
-            return inner;
-        }
-    }
-
-    return nullptr;
+    return grouped(expr).apart;
 }
 
 /**
@@ -343,9 +407,10 @@ void report_operands(const OperatorRules &rules, const std::string &op, const Se
  * out from the operator, up to what encloses it, as parentheses do, and on through each macro call that has it in an
  * argument. The test of a statement or a destructuring's target, in no expression, is `operand`, which `op` names.
  * `op` is "branches" for the types of the branches of a `?:` and "lanes" for two vectors' lane types, on which Cove is
- * stricter than clang, as on a comparison.
+ * stricter than clang, as on a comparison. With `told`, which gets the answer where the type is C's, no operand is in
+ * question, but the type of the expression, which what encloses it does not change.
  */
-const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
+const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, const MacroAnswer **told) {
     const Expr *whole = _at.checking != nullptr ? _at.checking->expr : operand;
     MacroQuestion question;
     question.subject = "an operand beside a macro";
@@ -360,11 +425,14 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
         bool argument = std::ranges::find(outer->args, in->expr) != outer->args.end();
         written = written && (argument || outer->lhs == in->expr || outer->rhs == in->expr || outer->cond == in->expr);
         bare = bare && written && !argument && outer->kind != ExprKind::Paren &&
+               outer->kind != ExprKind::Coalesce && outer->kind != ExprKind::Chain &&
                (outer->kind != ExprKind::Index || outer->lhs == in->expr);
 
         if (argument && is_expansion_call(*outer)) {
             question.block(written ? nullptr : _types.untold("a macro decides what C reads here"));
             bare = true;
+        } else if (told != nullptr && !bare) {
+            break;
         }
 
         whole = bare ? outer : whole;
@@ -426,6 +494,10 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
 
     // The later lines of a value's question ask only whether it has an address and is a null pointer.
     bool alone = !statement && whole == _at.checking->expr && sound && answer.value != nullptr;
+
+    if (alone && told != nullptr) {
+        *told = &answer;
+    }
 
     return alone ? answer.value : untold;
 }

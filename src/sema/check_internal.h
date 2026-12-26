@@ -172,6 +172,7 @@ struct MacroQuestion {
     bool exact = true;               // all it writes for Cove's part is as the program has it
     bool asks_constant = false;      // it asks `__builtin_constant_p`, whose answer an initializer decides
     bool standing = false;           // what it asks about is written where it stands, as the program prints it
+    bool split = false;              // in it, what it writes is in the argument of a macro that takes that apart
     const Checking *checking = nullptr;  // the operator asked about, marked, and what holds it; for `standing`
     bool declaring = false;          // about a call that declares names, whose unknown arguments are `__cove_any__`
     const SemType *blocking = nullptr;  // the unknown or generic type of what the question cannot write
@@ -363,9 +364,13 @@ bool uses_macro(const Expr *expr);
 /** What `expr` is, for a message, where C does not have it as written, by its form or what checking it found; or "". */
 std::string own_form(const Expr *expr);
 
+/** How tightly the operator `expr` holds its operands, one that is none, a macro's use too, as POSTFIX_HOLD does. */
+char operator_hold(const Expr *expr);
+
 /**
  * The use of a macro whose expansion `expr`, an operator checked with its operands, or an operator that an operand holds
- * without parentheses takes apart, as `-SUM` does `1 + 2`; null for none (check_operands.cpp).
+ * without parentheses takes apart, as `-SUM` does `1 + 2`; or the call of a macro whose own expansion does so to its
+ * argument, as `(char)x` to `a + 1`; null for none (check_operands.cpp).
  */
 const Expr *taken_apart(const Expr *expr);
 
@@ -611,7 +616,8 @@ private:
     bool check_written(const Expr *target, const std::string &op, const std::string &clause, const Loc &loc);
     void check_scalar_cast(const Expr *cast, const SemType *operand, const SemType *type);
     bool reject_unaddressable(const Expr *operand, const std::string &op, const Loc &loc);
-    const SemType *as_c_reads(const Expr *operand = nullptr, const std::string &op = "");
+    const SemType *as_c_reads(const Expr *operand = nullptr, const std::string &op = "",
+                              const MacroAnswer **told = nullptr);
 
     // check_expr.cpp
     const SemType *check_expr(Expr *expr);    // memoized in expr->sem; null in, null out

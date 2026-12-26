@@ -38,6 +38,16 @@ constexpr std::array<std::pair<std::string_view, int>, 18> BINARY_PRECEDENCE = {
     {"%", 10},
 }};
 
+} // namespace
+
+int operator_precedence(std::string_view op) {
+    const auto *found = std::ranges::find(BINARY_PRECEDENCE, op, &std::pair<std::string_view, int>::first);
+
+    return found != BINARY_PRECEDENCE.end() ? found->second : 0;
+}
+
+namespace {
+
 /** The lowest binary precedence; parse_binary starts here. */
 constexpr int LOWEST_BINARY_PRECEDENCE = 1;
 
@@ -48,17 +58,9 @@ constexpr auto ASSIGNMENT_OPERATORS = std::to_array<std::string_view>({
 constexpr auto PREFIX_OPERATORS = std::to_array<std::string_view>({"&", "*", "+", "-", "~", "!"});
 
 int binary_precedence(const Token &tok) {
-    if (tok.kind != TokenKind::Punct) {
-        return -1;
-    }
+    int precedence = tok.kind == TokenKind::Punct ? operator_precedence(tok.text) : 0;
 
-    for (const auto &[op, precedence] : BINARY_PRECEDENCE) {
-        if (tok.text == op) {
-            return precedence;
-        }
-    }
-
-    return -1;
+    return precedence == 0 ? -1 : precedence;
 }
 
 /** Remove C23 digit separators: `1'000'000` -> `1000000`. Older C compilers reject them, and they carry no meaning. */

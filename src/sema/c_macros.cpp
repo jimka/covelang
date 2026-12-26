@@ -288,7 +288,33 @@ std::optional<WideInt> probe_value(CXCursor probe) {
     return value;
 }
 
-Grouping grouping_of(CXCursor probe, int parens) {
+char operator_hold(CXCursor cursor) {
+    CXCursorKind kind = clang_getCursorKind(cursor);
+    CXUnaryOperatorKind unary = clang_getCursorUnaryOperatorKind(cursor);
+
+    if (kind == CXCursor_BinaryOperator) {
+        std::string op = take(clang_getBinaryOperatorKindSpelling(clang_getCursorBinaryOperatorKind(cursor)));
+
+        return op == ","   ? COMMA_HOLD
+               : op == "=" ? ASSIGNMENT_HOLD
+                           : static_cast<char>(BINARY_HOLD + operator_precedence(op));
+    }
+
+    bool postfix = unary == CXUnaryOperator_PostInc || unary == CXUnaryOperator_PostDec;
+    bool prefix = kind == CXCursor_CStyleCastExpr || kind == CXCursor_UnaryExpr || kind == CXCursor_UnaryOperator;
+
+    // libclang has no kind for GNU's `x ?: y`, but only it has one operand twice, the condition and the value.
+    std::vector<CXCursor> parts = kind == CXCursor_UnexposedExpr ? children_of(cursor) : std::vector<CXCursor>{};
+    bool conditional = kind == CXCursor_ConditionalOperator ||
+                       (parts.size() > 1 && clang_equalCursors(parts[0], parts[1]) != 0);
+
+    return kind == CXCursor_CompoundAssignOperator ? ASSIGNMENT_HOLD
+           : conditional                           ? BINARY_HOLD
+           : prefix && !postfix                    ? PREFIX_HOLD
+                                                   : POSTFIX_HOLD;
+}
+
+char hold_of(CXCursor probe, int parens) {
     for (int i = 0; i < parens; i++) {
         clang_visitChildren(probe, visit_paren, &probe);
     }
@@ -296,16 +322,12 @@ Grouping grouping_of(CXCursor probe, int parens) {
     std::vector<CXCursor> inner = children_of(probe);
 
     // Through C's implicit conversions.
-    while (inner.size() == 1 && clang_getCursorKind(inner[0]) == CXCursor_UnexposedExpr) {
+    while (inner.size() == 1 && clang_getCursorKind(inner[0]) == CXCursor_UnexposedExpr &&
+           operator_hold(inner[0]) == POSTFIX_HOLD) {
         inner = children_of(inner[0]);
     }
 
-    CXCursorKind kind = inner.size() == 1 ? clang_getCursorKind(inner[0]) : CXCursor_ParenExpr;
-    bool loose = kind == CXCursor_BinaryOperator || kind == CXCursor_CompoundAssignOperator ||
-                 kind == CXCursor_ConditionalOperator;
-    bool prefix = kind == CXCursor_CStyleCastExpr || kind == CXCursor_UnaryExpr || kind == CXCursor_UnaryOperator;
-
-    return loose ? Grouping::Loose : prefix ? Grouping::Prefix : Grouping::Whole;
+    return inner.size() == 1 ? operator_hold(inner[0]) : POSTFIX_HOLD;
 }
 
 bool probe_only(CXCursor cursor) {
@@ -473,7 +495,7 @@ void UnitReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
             found.constant = is_integer(type) ? probe_value(probe) : std::nullopt;
             found.references = references_of(probe);
             found.effects = has_effects(probe);
-            found.grouping = grouping_of(probe, 1);
+            found.hold = hold_of(probe, 1);
         }
     }
 

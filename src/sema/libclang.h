@@ -43,7 +43,7 @@ template <typename R, typename... A> struct LibclangFunction<R(A...)> {
     X(clang_defaultReparseOptions) X(clang_disposeDiagnostic) X(clang_disposeIndex) X(clang_disposeString) \
     X(clang_disposeTokens) X(clang_disposeTranslationUnit) X(clang_equalCursors) X(clang_equalLocations) \
     X(clang_getArgType) X(clang_getArrayElementType) X(clang_getArraySize) X(clang_getCString) \
-    X(clang_getCanonicalType) X(clang_getChildDiagnostics) \
+    X(clang_getBinaryOperatorKindSpelling) X(clang_getCanonicalType) X(clang_getChildDiagnostics) \
     X(clang_getCursorBinaryOperatorKind) X(clang_getCursorDefinition) X(clang_getCursorExtent) X(clang_getCursorKind) \
     X(clang_getCursorLinkage) X(clang_getCursorLocation) X(clang_getCursorPrettyPrinted) \
     X(clang_getCursorPrintingPolicy) X(clang_getCursorReferenced) X(clang_getCursorSemanticParent) \

@@ -587,9 +587,12 @@ ConstantValue Checker::constant_value(const Expr *expr) {
                               : expr->kind == ExprKind::Unary ? unary_constant(expr)
                                                               : binary_constant(expr);
         const Expr *macro = taken_apart(expr);  // after its operands' values, for which each macro call is checked
-        const Expr *name = macro == nullptr || macro->lhs == nullptr ? macro : strip_parens(macro->lhs);
 
-        return name == nullptr ? value : asked_constant(expr, name->name);
+        while (macro != nullptr && macro->lhs != nullptr) {
+            macro = strip_parens(macro->lhs);  // to the name of what is called, also of `ALONE(AT)(p)`
+        }
+
+        return macro == nullptr ? value : asked_constant(expr, macro->name);
     }
 
     // In a copy's `static_assert`, the one size Cove knows: 0 (has_size_zero).
@@ -1174,10 +1177,11 @@ bool Checker::names_param(const Expr *expr) {
 }
 
 /**
- * What stands for `expr` in a `standing` question where its own C is not written, else none: a value of unknown type for
- * what is not checked yet or has a type Cove cannot tell, unless a macro in it may be why; a stand-in for what C does
- * not have as written (own_form) and for one of a known type with a type parameter in its parts, a value where that is
- * one; and, where that holds the operator asked about, the operand it is in, alone.
+ * What stands for `expr` in a `standing` question where its own C is not written, else none: a value of unknown type
+ * for what is not checked yet or has a type Cove cannot tell, unless a macro in it may be why; a stand-in for what C
+ * does not have as written (own_form) and for one of a known type with a type parameter in its parts, but an operator
+ * that a macro takes apart, a value where that is one; and, where that holds the operator asked about, the operand it
+ * is in, alone.
  */
 std::optional<std::string> Checker::standing_operand(const Expr *expr, MacroQuestion &question) {
     const Checking *inner = nullptr;
@@ -1197,12 +1201,15 @@ std::optional<std::string> Checker::standing_operand(const Expr *expr, MacroQues
     bool leaf = expr->kind <= ExprKind::NullptrLiteral || expr->kind == ExprKind::TypeArg;
     bool local = expr->kind == ExprKind::Name && names_c_local(expr->name) && !is_unknown(expr->sem);
 
-    if (!leaf && (expr->sem == nullptr || (is_unknown(expr->sem) && (own || !uses_macro(expr))))) {
+    bool split = !own && question.split && operator_hold(expr) < POSTFIX_HOLD;
+
+    if (!leaf && !split && (expr->sem == nullptr || (is_unknown(expr->sem) && (own || !uses_macro(expr))))) {
         return "__cove_any__";
     }
 
     // In a generic body, `self.len` of a `Box<T>` is an `int` in every copy, though C has no `self` to ask about.
-    bool typed = !own && !local && !leaf && !holds_param(expr->sem) && holds_together(expr) && names_param(expr);
+    bool typed = !own && !local && !leaf && !split && !holds_param(expr->sem) && holds_together(expr) &&
+                 names_param(expr);
 
     if (!own && !local && !typed) {
         return std::nullopt;
@@ -1444,6 +1451,8 @@ std::string Checker::written_call(const Expr *call, MacroQuestion &question) {
         question.exact &= !callee->name.stringizes;  // a `#` reads the program's own text of an argument
         declare_expansion_locals(callee->name, question, call);
     }
+
+    Scoped split(question.split, question.split || taken_apart(call) == call);
 
     // By index, so that an empty first argument keeps its comma.
     for (size_t i = 0; i < call->args.size(); i++) {

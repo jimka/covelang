@@ -324,7 +324,7 @@ struct FieldReader {
 void name_fields(const auto &io, auto &c, auto &name) {
     io(c.type, c.must_use, c.function_like, c.names_type, c.parenthesized, c.params, c.variadic, c.system, c.kind,
        c.addressable, c.command_line, c.shape_unknown, c.uses, c.references, c.pastes, c.internal, c.effects,
-       c.grouping, c.order, c.tokens, c.constant, c.enum_type, name, c.first_line, c.last_line,
+       c.hold, c.order, c.tokens, c.constant, c.enum_type, name, c.first_line, c.last_line,
        c.type_place.line, c.type_place.col, c.line, c.col, c.doc);
     io.line(c.file);
     io.line(c.type_place.file);
@@ -352,8 +352,8 @@ void member_fields(const auto &io, auto &field) {
 /** Of the answer `answer`; the lines `#if` keeps are on a line of their own, first. */
 void answer_fields(const auto &io, auto &answer) {
     io.line(answer.kept);
-    io(answer.type, answer.value, answer.declares_at_file_scope, answer.addressable, answer.grouping,
-       answer.null_pointer, answer.falls_off, answer.heads, answer.roles, answer.accesses, answer.effects,
+    io(answer.type, answer.value, answer.declares_at_file_scope, answer.addressable, answer.hold,
+       answer.null_pointer, answer.falls_off, answer.heads, answer.roles, answer.accesses, answer.holds, answer.effects,
        answer.constant, answer.integer, answer.fixed, answer.references, answer.stand_ins);
     io.line(answer.problem);
     io.line(answer.note);

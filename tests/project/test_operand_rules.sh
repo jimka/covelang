@@ -187,6 +187,16 @@ def types_unlike():
     assert AROUND[-1] == "%s->a"  # whose own error is the one this looks for
     texts = [outer.replace("%s", inner.replace("%s", macro)) for macro in OBJECTS + ["SUM", "NEGATED", "WHOLE", "BOTH"]
              for inner in places for outer in ["%s", "(%s)", "(char)%s", "2 * %s", "%s + 1", "fn2(1, %s)"]]
+    LEFT_OUT = ["FIELD"]  # whose own error is the one this looks for
+    # The call of a macro that may take its argument apart, alone, beside an operator and as another macro's argument.
+    texts += [outer.replace("%s", f"{macro}({x})") for macro in MACROS if macro not in LEFT_OUT for x in ARGUMENTS + ["i + 1", "(i + 1)", "i ? i : 2.5"]
+              if not (macro.startswith("ALONE(") and x == "p++")  # whose type Cove says it cannot tell
+              for outer in ["%s", "ID(%s)", "(char)%s", "%s + 1", "%s[0]", "fn2(1, %s)"]]
+    # A macro's use as the argument of another, which is as loose as what it expands to.
+    NESTED = "ALONE AT STAR NEGATIVE CAST NOT TIMES LESS EQUAL ADD PICK TWICE SIZE ID".split()
+    texts += [outer.replace("%s", f"{one}({two})") for one in NESTED
+              for two in [f"{macro}({x})" for macro in NESTED for x in ["i", "p", "d + 1", "SUM"]] + OBJECTS + ["NEGATED", "BOTH"]
+              for outer in ["%s", "%s * 2.5", "ALONE(%s)", "ID(%s)"]]
 
     with open("types.c", "w") as c, open("types.cove", "w") as own:
         c.write('#include "ops.h"\nvoid types(void) {\n' + "".join(f"{{ __typeof__(({x})) a; a.none; }}\n" for x in texts) + "}\n")

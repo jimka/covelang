@@ -395,11 +395,42 @@ char stand_in_access(const std::vector<CXCursor> &path) {
 }
 
 /**
+ * How tightly what is above the stand-in at the end of `path` holds it in the expansion (MacroAnswer::holds): NO_HOLD
+ * where it encloses it, as parentheses, a call's argument or a declaration, and BARE_HOLD where that is only the
+ * probe's parentheses.
+ */
+char stand_in_hold(const std::vector<CXCursor> &path) {
+    auto place = [](CXCursor cursor) {
+        unsigned offset = 0;
+        clang_getExpansionLocation(clang_getCursorLocation(cursor), nullptr, nullptr, nullptr, &offset);
+
+        return offset;
+    };
+    auto kind = [&](size_t i) { return clang_getCursorKind(path[i]); };
+    size_t at = path.size() - 2;  // the stand-in's own parentheses
+
+    while (at > 1 && kind(at - 1) == CXCursor_UnexposedExpr && operator_hold(path[at - 1]) == POSTFIX_HOLD) {
+        at--;
+    }
+
+    CXCursorKind parent = kind(at - 1);
+    std::vector<CXCursor> children = children_of(path[at - 1]);
+    bool first = !children.empty() && clang_equalCursors(children.front(), path[at]) != 0;
+    // The question's text has the probe's parentheses before the call, whose tokens all have its place.
+    bool outermost = parent == CXCursor_ParenExpr && place(path[at - 1]) != place(path.back());
+    char hold = operator_hold(path[at - 1]);
+    bool holds = hold != POSTFIX_HOLD || parent == CXCursor_MemberRefExpr || parent == CXCursor_UnaryOperator ||
+                 (first && (parent == CXCursor_ArraySubscriptExpr || parent == CXCursor_CallExpr));
+
+    return outermost ? BARE_HOLD : parent == CXCursor_UnaryExpr ? POSTFIX_HOLD : holds ? hold : NO_HOLD;
+}
+
+/**
  * Fill `accesses` with how the expansion in `probe`, a question's `__cove_value__` or `__cove_stmt__`, uses each
  * stand-in (stand_in_access), the first of `w`, `c`, `a` and `r` for one it uses several times, the address and null
- * pointer probes left out (probe_only).
+ * pointer probes left out (probe_only), and `holds` with what takes it (stand_in_hold).
  */
-void read_accesses(CXCursor probe, std::string &accesses) {
+void read_accesses(CXCursor probe, std::string &accesses, std::string &holds) {
     std::vector<CXCursor> path{probe};
     constexpr std::string_view ORDER = "wcar?";  // the strongest first; `?` for one not met
     std::function<void()> visit = [&]() {
@@ -413,6 +444,8 @@ void read_accesses(CXCursor probe, std::string &accesses) {
             accesses.resize(std::max(accesses.size(), *n + 1), '?');
             char access = stand_in_access(path);
             accesses[*n] = ORDER.find(access) < ORDER.find(accesses[*n]) ? access : accesses[*n];
+            holds.resize(accesses.size(), NO_HOLD);
+            holds[*n] = std::max(holds[*n], stand_in_hold(path));
         }
 
         for (CXCursor child : n ? std::vector<CXCursor>{} : children) {
@@ -457,7 +490,7 @@ void read_expansions(MacroAnswer &answer) {
 void read_use(CXCursor function, CQuestion::Kind kind, MacroAnswer &answer) {
     if (kind == CQuestion::Kind::Value ? answer.value != nullptr
                                        : kind == CQuestion::Kind::Statement && answer.problem.empty()) {
-        read_accesses(function, answer.accesses);
+        read_accesses(function, answer.accesses, answer.holds);
         answer.effects = has_effects(function);
     }
 
@@ -656,7 +689,7 @@ void UnitReader::read_value(CXCursor function, MacroAnswer &answer) {
 
                 if (name == "__cove_result__") {
                     answer.value = convert(clang_getPointeeType(type));
-                    answer.grouping = grouping_of(decl, 2);  // the last one's, the first asking about a comma
+                    answer.hold = hold_of(decl, 2);  // the last one's, the first asking about a comma
                 } else if (name == "__cove_address__") {
                     answer.addressable = true;
                 } else if (name == "__cove_null__") {

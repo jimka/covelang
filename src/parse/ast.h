@@ -1277,6 +1277,9 @@ bool is_typed_discard(const DeclGroup &element);
 /** The C text of a string literal: its token, or its pieces joined by single spaces, a name as written (spec 2.4). */
 std::string literal_text(const Expr &literal);
 
+/** The precedence of the binary operator `op` by C23 6.5, from 1 for `||`, higher for one that binds tighter; else 0. */
+int operator_precedence(std::string_view op);
+
 /**
  * The swizzle of several lanes that `expr` is, or names lanes of through swizzles and subscripts, parentheses aside: a
  * new vector, so neither is an lvalue (spec 7.11); null if there is none.
