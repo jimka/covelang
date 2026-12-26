@@ -2244,12 +2244,12 @@ private:
         bool pass_address = (e->kind == ExprKind::Unary && e->op == "&") || e->kind == ExprKind::Paren ||
                             (e->kind == ExprKind::Member && e->op == ".");
         size_t strongest = macro_effect(*e);
-        auto take = [&strongest](size_t effect) { strongest = std::max(strongest, effect); };
-        take(is_macro_call(*e) ? 0 : effect_of(e->lhs, pass_address && (addressed || e->op == "&")));
-        take(effect_of(e->rhs));
-        take(effect_of(e->cond));
-        std::ranges::for_each(e->args, [&](const Expr *arg) { take(effect_of(arg)); });
-        take(initializer_effect(e->init));
+
+        for_children(*e, [&](const Expr *child) {
+            bool callee = child == e->lhs && is_macro_call(*e);
+            bool address = child == e->lhs && pass_address && (addressed || e->op == "&");
+            strongest = std::max(strongest, callee ? 0 : effect_of(child, address));
+        });
 
         return strongest;
     }
@@ -2287,17 +2287,6 @@ private:
 
         for (; type != nullptr; type = type->base) {
             strongest = std::max(strongest, effect_of(type->array_size));
-        }
-
-        return strongest;
-    }
-
-    /** The strongest effect_of of the expressions an initializer holds, at any depth. */
-    size_t initializer_effect(const Initializer *init) const {
-        size_t strongest = init != nullptr ? effect_of(init->expr) : 0;
-
-        for (const InitItem &item : init != nullptr ? init->items : std::vector<InitItem>{}) {
-            strongest = std::max(strongest, initializer_effect(item.value));
         }
 
         return strongest;

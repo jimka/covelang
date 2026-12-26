@@ -972,13 +972,10 @@ void Checker::warn_unseen_paste(const NamePath &path) {
 
 /** True if `expr` holds a name nothing declares, which report_names reports as not declared (spec 2.4). */
 bool Checker::holds_undeclared(const Expr *expr) {
-    if (expr == nullptr) {
-        return false;
-    }
+    bool found = expr->kind == ExprKind::Name && c_name_answer(_program, *_at.module, expr->name) == CAnswer::Unknown;
+    for_children(*expr, [&](const Expr *child) { found = found || holds_undeclared(child); });
 
-    return (expr->kind == ExprKind::Name && c_name_answer(_program, *_at.module, expr->name) == CAnswer::Unknown) ||
-           holds_undeclared(expr->lhs) || holds_undeclared(expr->rhs) || holds_undeclared(expr->cond) ||
-           std::ranges::any_of(expr->args, [&](const Expr *arg) { return holds_undeclared(arg); });
+    return found;
 }
 
 /** The type of a name from its resolved binding: Cove, local or C header (spec 2.4); unknown for anything else. */

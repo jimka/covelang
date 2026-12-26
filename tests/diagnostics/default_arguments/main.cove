@@ -48,6 +48,7 @@ int cast_undeclared(int n = (int)nosuch);
 int dereferenced(int n = *5);
 int called(int n = 5());
 int indexed(int n = 5[0]);
+int undeclared_item(int n = ((int[]){nosuch})[0]);
 
 int indent(int depth, int width = 8, bool tabs = false) {
     return tabs ? depth : depth * width;

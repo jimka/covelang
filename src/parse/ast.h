@@ -1368,6 +1368,36 @@ private:
     Nodes _nodes;
 };
 
+/** Call f with each expression of an initializer, through its brace lists; designators are left out. */
+template <typename F> void for_initializer(const Initializer *init, F &&f) {
+    if (init == nullptr) {
+        return;
+    }
+
+    if (init->expr != nullptr) {
+        f(init->expr);
+    }
+
+    for (const InitItem &item : init->items) {
+        for_initializer(item.value, f);
+    }
+}
+
+/** Call f with each expression directly in `expr`: its condition, operands, arguments and initializer's. */
+template <typename F> void for_children(const Expr &expr, F &&f) {
+    for (Expr *operand : {expr.cond, expr.lhs, expr.rhs}) {
+        if (operand != nullptr) {
+            f(operand);
+        }
+    }
+
+    for (Expr *arg : expr.args) {
+        f(arg);
+    }
+
+    for_initializer(expr.init, f);
+}
+
 /** `expr` without the parentheses around it; `E` is `Expr` or `const Expr`. */
 template <typename E>
 E *strip_parens(E *expr) {

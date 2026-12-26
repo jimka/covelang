@@ -45,21 +45,6 @@ struct Found {
     bool in_place = false;
 };
 
-/** Call f with each expression of an initializer, through its brace lists; designators are left out. */
-template <typename F> void for_initializer(const Initializer *init, F &&f) {
-    if (init == nullptr) {
-        return;
-    }
-
-    if (init->expr != nullptr) {
-        f(init->expr);
-    }
-
-    for (const InitItem &item : init->items) {
-        for_initializer(item.value, f);
-    }
-}
-
 /** True if `e` calls a macro: a name neither Cove nor a header declares as anything else, but for clang's builtins. */
 bool is_macro_call(const Expr &e) {
     const NamePath *name = e.kind == ExprKind::Call && e.lhs->kind == ExprKind::Name ? &e.lhs->name : nullptr;
@@ -80,18 +65,16 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
     bool right_later = (e->kind == ExprKind::Binary && (e->op == "&&" || e->op == "||")) ||
                        e->kind == ExprKind::Coalesce || e->kind == ExprKind::Comma || e->kind == ExprKind::Conditional;
     bool left_later = e->kind == ExprKind::Conditional || e->kind == ExprKind::Chain;
-    auto edge = [unevaluated](bool later) {
-        return unevaluated ? Edge::Unevaluated : later ? Edge::Later : Edge::Plain;
-    };
-    std::vector<std::pair<const Expr *, Edge>> operands = {
-        {e->cond, edge(false)}, {e->lhs, edge(left_later)}, {e->rhs, edge(right_later)}};
+    bool macro = is_macro_call(*e);
+    std::vector<std::pair<const Expr *, Edge>> operands;
 
-    for (const Expr *arg : e->args) {
-        operands.emplace_back(arg, is_macro_call(*e) ? Edge::Macro : edge(false));
-    }
-
-    for_initializer(e->init, [&](const Expr *item) { operands.emplace_back(item, edge(false)); });
-    std::erase_if(operands, [](const auto &operand) { return operand.first == nullptr; });
+    for_children(*e, [&](const Expr *child) {
+        bool later = (left_later && child == e->lhs) || (right_later && child == e->rhs);
+        operands.emplace_back(child, unevaluated                   ? Edge::Unevaluated
+                                     : macro && child != e->lhs ? Edge::Macro
+                                     : later                       ? Edge::Later
+                                                                   : Edge::Plain);
+    });
 
     return operands;
 }
