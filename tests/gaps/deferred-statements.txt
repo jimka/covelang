@@ -1,29 +1,5 @@
 The known gaps of .agents/ssot/deferred-statements.md (tests/CLAUDE.md, Known gaps).
 
-== later-name-of-a-macro-over-a-type-parameter
--- assign.h
-static int kept = 1;
-#define SET(p) (*(p) = kept)
--- main.cove
-import c "assign.h";
-import std::io;
-
-void set<T>(T *to) {
-    defer SET(to);
-    int kept = 2;
-    kept++;
-}
-
-int main() {
-    int n = 0;
-    set(&n);
-    io::printf("%d\n", n);
-    return 0;
-}
-$ cove check main.cove
-$ cove run main.cove
-3
-
 == later-name-in-an-attribute-argument
 -- wide.h
 #define WIDE WIDTH
