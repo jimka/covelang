@@ -62,7 +62,7 @@ Member lookup searches by depth: depth 0 is the struct's own members, depth 1 th
 - **Shallowest wins.** A member at a lower depth shadows any member of the same name further down, including a field shadowing a method.
 - **Same-depth clashes are errors on use.** If two composed structs at the same depth both provide `m`, then `expr.m` is an error. The struct definition itself is legal, and the explicit path (`expr.a.m`) resolves it.
 - Diamonds, where one struct is reached through two composed structs, are same-depth clashes and follow the same rule.
-- The fields of a C11 anonymous struct or union member are the struct's own fields (depth 0), as in C. A `compose` field inside an anonymous struct member promotes into the enclosing struct like one declared directly.
+- The fields of a C11 anonymous struct or union member are the struct's own fields (depth 0), as in C, and `const` where the member is declared `const`. A `compose` field inside an anonymous struct member promotes into the enclosing struct like one declared directly.
 - Promoted methods are found only where their impl is in scope (3.5). An impl function out of scope is not a candidate, so the search continues.
 
 ## 5.3 Promoted methods

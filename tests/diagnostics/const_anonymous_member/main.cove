@@ -1,0 +1,47 @@
+// The members a `const` anonymous struct or union gives are `const` (spec 5.2), though clang 20 lets C write into them;
+// those of any other are not.
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    void grow() {
+        self.n++;
+    }
+
+    int get() const {
+        return self.n;
+    }
+}
+
+struct Holder {
+    const struct {
+        Vec v;
+        union {
+            int deep;
+        };
+    };
+    struct {
+        int open;
+    };
+    int other;
+}
+
+struct Box<T> {
+    const struct {
+        T item;
+    };
+}
+
+int main() {
+    Holder h = { .v = { 1 }, .other = 2 };
+    Box<int> b = { { 1 } };
+    h.v.grow();
+    h.v.n = 2;
+    h.deep = 3;
+    int *inside = &h.v.n;
+    b.item = 2;
+    h.open = h.v.get() + h.deep + *inside;
+    const int *read = &h.v.n;
+    return h.open + b.item + *read + h.other;
+}

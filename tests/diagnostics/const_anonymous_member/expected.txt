@@ -1,0 +1,5 @@
+main.cove:39:9: error: method 'grow' is not const, so it cannot be called on a const receiver; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)
+main.cove:40:11: error: '=' cannot write to an object of type 'const int' (C23 6.5.17.1)
+main.cove:41:12: error: '=' cannot write to an object of type 'const int' (C23 6.5.17.1)
+main.cove:42:19: error: cannot convert 'const int *' to 'int *': the conversion discards a qualifier of the type pointed to, which only a cast may do (spec 7.1)
+main.cove:43:12: error: '=' cannot write to an object of type 'const int' (C23 6.5.17.1)

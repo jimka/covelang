@@ -741,7 +741,7 @@ bool path_contains(const std::vector<const Field *> &path, const TagInfo *tag) {
 
 /**
  * Append the named members of `def` to `out`, flattening C11 anonymous struct and union members, each field of one
- * marked with its tag (Field::anonymous).
+ * marked with its tag (Field::anonymous), and `const` where the member it came through is, which clang does not say.
  */
 void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
     for (const DeclGroup *group : def.members) {
@@ -761,6 +761,9 @@ void Checker::collect_fields(const TagDecl &def, std::vector<Field> &out) {
 
             for (Field field : *fields_of(inner)) {
                 field.anonymous = &inner;
+                // A composed struct promotes only unqualified (composable_struct).
+                uint8_t quals = field.is_composed ? 0 : group->base->quals & QUAL_CONST;
+                field.type = _types.with_quals(field.type, quals);
                 out.push_back(std::move(field));
             }
         }
