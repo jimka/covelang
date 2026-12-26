@@ -141,11 +141,13 @@ fails "rooms.cove:6:" "$COVE" check rooms.cove
 # and after it.
 mkdir -p inc inc1 inc2
 printf '#define EXTRA "extra.h"\n' >inc2/names.h
+printf '#define CAT(a, b) a ## b\n' >inc2/cat.h
 : >inc2/flags.h
 rows=(
     "-I inc||#if __has_include(\"extra.h\")|: >inc/extra.h|no|has"
     "-I inc||#if __has_include(\"extra.h\")|rm inc/extra.h|has|no"
     "-I inc -I inc2|import c \"names.h\";|#if __has_include(EXTRA)|: >inc/extra.h|no|has"
+    "-I inc -I inc2|import c \"cat.h\";|#if CAT(__has_, include)(\"extra.h\")|rm inc/extra.h|has|no"
     "--embed-dir=$PWD/inc||#if __has_embed(\"extra.bin\")|printf x >inc/extra.bin|no|has"
     "-I inc1 -I inc2|import c \"flags.h\";|#ifdef FAST|echo '#define FAST' >inc1/flags.h|no|has"
 )

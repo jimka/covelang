@@ -308,8 +308,8 @@ $ cove check main.cove
 
 == header-test-that-a-paste-forms
 -- lib.h
-#define CAT(a, b) a ## b
-#if CAT(__has_, include)("extra.h")
+#define CAT(a, b, c) a ## b ## c
+#if CAT(__, has, _include)("extra.h")
 #define EXTRA 1
 #else
 #define EXTRA 0

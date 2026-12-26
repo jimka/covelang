@@ -66,6 +66,11 @@ bool tested_names(std::string_view text, const std::string &dir, std::set<Look> 
         size_t from = std::min(s.find_first_not_of(BLANKS), s.size());
         return s.substr(from, s.find_last_not_of(BLANKS) + 1 - from);
     };
+    // One side of a `##` that forms a test word, `__has_` or `_has_include`: the longer, as glibc spells `__` too.
+    auto pasted = [](std::string_view word) {
+        return word.size() >= 4 && word != "__has_include" && word != "__has_include_next" &&
+               std::min(std::string_view("__has_include_next").find(word), std::string_view("__has_embed").find(word)) < 4;
+    };
     // A byte that can be part of a macro's name, or a blank, that this scan does not read as one.
     auto unread = [](unsigned char c) {
         return c == '$' || c == '\\' || c >= 0x80 || (c < ' ' && c != '\t' && c != '\f' && c != '\v');
@@ -110,7 +115,7 @@ bool tested_names(std::string_view text, const std::string &dir, std::set<Look> 
             std::string_view before = line.substr(0, at);
             bool odd = before.find("*/") != NONE || std::ranges::any_of(before, unread);
 
-            if (std::ranges::find(UNTOLD, word) != UNTOLD.end() || (test && odd)) {
+            if (std::ranges::find(UNTOLD, word) != UNTOLD.end() || pasted(word) || (test && odd)) {
                 return false;
             } else if (last == 0 && gap == "#") {
                 kind = word;
