@@ -119,43 +119,6 @@ struct BrokenNeed {
 /** The first need of `function`'s body that `args`, the arguments of a copy, break; none when they break none. */
 using JudgeNeeds = std::function<std::optional<BrokenNeed>(const Symbol &function, const Substitution &args)>;
 
-/** The instances of generic structs a program needs, each registered once (Copies::instances). */
-class InstanceList {
-public:
-    explicit InstanceList(Program &program);
-
-    /**
-     * Register `instance`, claiming its C name (spec 3.6), unless its arguments nest too deeply, its own or those of an
-     * instance its fields lead to, which is reported once (spec 8.5).
-     *
-     * @returns true if it is registered, so that C defines it.
-     */
-    bool add(TagInfo &instance);
-
-    /** Register every instance `type` contains, behind a pointer or not. */
-    void add_all(const SemType *type);
-
-private:
-    std::vector<const SemType *> followed_types(const SemType *type);
-    const Symbol *endless_generic(const SemType *type, size_t index);
-    const Symbol *endless_named();
-
-    Program &_program;
-    TypeTable &_types;
-
-    /** Each instance met, and whether it was registered. */
-    std::unordered_map<const TagInfo *, bool> _met;
-
-    /** The types endless_generic found to end, as their instances nest little enough; others are walked again. */
-    std::unordered_set<const SemType *> _ends;
-
-    /** The types the walk from the instance endless_generic was asked about has met; met again, each ends there. */
-    std::unordered_set<const SemType *> _walked;
-
-    /** The types endless_generic is in, from the instance it was asked about, each with its followed_types index. */
-    std::vector<std::pair<const SemType *, size_t>> _path;
-};
-
 /**
  * The copy as messages name it: `std::sort::swap<const int>` for a function, `List<const int>::push` for a generic
  * impl's function, with its own arguments after, and impl_function_spelling's form for any other impl function.

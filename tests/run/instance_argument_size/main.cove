@@ -1,4 +1,5 @@
 // An instance that measures its type argument in an expression follows the argument's definition (spec 7.4, 8.5).
+// One that measures itself and another instance of itself ends.
 import std::io;
 
 struct Room<T> {
@@ -19,11 +20,20 @@ struct Pair<A, B> {
     B second;
 }
 
+struct Own<T> {
+    char own[sizeof(Own<T> *)];
+    char other[2 * sizeof(Own<int> *)];
+    T v;
+}
+
 int main() {
     Room<Pair<int, long>> room = {};
     Lined<Pair<char, double>> lined = {};
     Link<Pair<int, int>> link = {};
     io::printf("%zu %zu %zu %d\n", sizeof(room.bytes), alignof(typeof(lined)), sizeof(link.bytes), room.used);
+
+    Own<char> own = {};
+    io::printf("%zu %zu\n", sizeof(own.own), sizeof(own.other));
 
     return 0;
 }

@@ -357,11 +357,184 @@ std::string function_suffix(const FunctionCopy &copy) {
     return suffix;
 }
 
+/** The uses of the definition of each generic function and struct. */
+using GenericUses = std::unordered_map<const Symbol *, const std::vector<CopyUse> *>;
+
+const std::vector<CopyUse> &uses_of(const GenericUses &uses, const Symbol &generic) {
+    static const std::vector<CopyUse> NONE;
+    auto found = uses.find(&generic);
+
+    return found != uses.end() ? *found->second : NONE;
+}
+
+/** The instances of generic structs a program needs, each registered once (Copies::instances). */
+class InstanceList {
+public:
+    InstanceList(Program &program, const GenericUses &uses) : _program(program), _types(program.types), _uses(uses) {}
+
+    /**
+     * Register `instance` unless its arguments nest too deeply, its own or those of an instance its definition leads
+     * to, which is reported once (spec 8.5).
+     */
+    void add(TagInfo &instance);
+
+    /** Register every instance `type` contains, behind a pointer or not. */
+    void add_all(const SemType *type);
+
+    /** Claim the C name of each instance (spec 3.6), once all are registered. */
+    void claim_names();
+
+private:
+    std::vector<const SemType *> followed_types(const SemType *type);
+    const Symbol *endless_generic(const SemType *type, size_t index);
+    const Symbol *endless_named();
+
+    Program &_program;
+    TypeTable &_types;
+    const GenericUses &_uses;
+
+    std::unordered_set<const TagInfo *> _met;
+    std::unordered_set<const SemType *> _added;  // the types add_all has taken
+
+    /** The types endless_generic found to end, as their instances nest little enough; others are walked again. */
+    std::unordered_set<const SemType *> _ends;
+
+    /** The types the walk from the instance endless_generic was asked about has met; met again, each ends there. */
+    std::unordered_set<const SemType *> _walked;
+
+    /** The types endless_generic is in, from the instance it was asked about, each with its followed_types index. */
+    std::vector<std::pair<const SemType *, size_t>> _path;
+};
+
+/** The types endless_generic follows from `type`: its parts (type_parts), then those an instance's definition names. */
+std::vector<const SemType *> InstanceList::followed_types(const SemType *type) {
+    std::vector<const SemType *> types = type_parts(type);
+
+    if (type->kind == SemKind::Tag && !type->tag->type_args.empty() && type->tag->def != nullptr) {
+        Substitution args = bind_type_params(type->tag->def->type_params, type->tag->type_args);
+
+        for (const CopyUse &use : uses_of(_uses, *type->tag->sym)) {
+            if (!use.is_site()) {
+                types.push_back(_types.substitute(use.type, args));
+            }
+        }
+    }
+
+    return types;
+}
+
+/**
+ * The generic spec 8.5's error names for the first instance whose arguments nest more than MAX_TYPE_ARGUMENT_DEPTH
+ * levels among `type`, the `index`th of followed_types of the type before it on _path, and what it follows, followed
+ * depth-first, so that an instance growing through its definition is found in as many steps as it is deep (endless_named);
+ * null when there is none.
+ */
+const Symbol *InstanceList::endless_generic(const SemType *type, size_t index) {
+    // A type that leads to an instance too deep is walked again, for the path from this instance; one this walk met
+    // before ends here, as the walk follows what it leads to once.
+    if (_ends.contains(type) || !_walked.insert(type).second) {
+        return nullptr;
+    }
+
+    _path.emplace_back(type, index);
+    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
+    const Symbol *found =
+        instance && std::ranges::any_of(type->tag->type_args, nests_too_deep) ? endless_named() : nullptr;
+    std::vector<const SemType *> followed = found == nullptr ? followed_types(type) : std::vector<const SemType *>{};
+
+    for (size_t i = 0; found == nullptr && i < followed.size(); i++) {
+        found = endless_generic(followed[i], i);
+    }
+
+    _path.pop_back();
+
+    // A walk from the instance asked about that found none followed all its types lead to, so each ends.
+    if (_path.empty()) {
+        if (found == nullptr) {
+            _ends.insert(_walked.begin(), _walked.end());
+        }
+
+        _walked.clear();
+    }
+
+    return found;
+}
+
+/** The generic spec 8.5's error names for the instances on _path, the last too deep (endless_generic_of). */
+const Symbol *InstanceList::endless_named() {
+    std::vector<GenericCopy> chain;
+    std::vector<size_t> at;
+
+    for (size_t i = 0; i < _path.size(); i++) {
+        const SemType *type = _path[i].first;
+
+        if (type->kind == SemKind::Tag && !type->tag->type_args.empty()) {
+            chain.push_back({type->tag->sym, type->tag->type_args});
+            at.push_back(i);
+        }
+    }
+
+    // From instance i with `args`, the types the path followed to instance i + 1, by their indexes.
+    auto step = [&](size_t i, const std::vector<const SemType *> &args) {
+        const SemType *type = _types.tag_type(_types.instance_tag(*chain[i].generic, args));
+
+        for (size_t p = at[i] + 1; type != nullptr && p <= at[i + 1]; p++) {
+            std::vector<const SemType *> followed = followed_types(type);
+            type = _path[p].second < followed.size() ? followed[_path[p].second] : nullptr;
+        }
+
+        bool reached = type != nullptr && type->kind == SemKind::Tag && type->tag->sym == chain[i + 1].generic &&
+                       !type->tag->type_args.empty();
+
+        return reached ? std::optional(type->tag->type_args) : std::nullopt;
+    };
+
+    return endless_generic_of(_types, chain, step);
+}
+
+void InstanceList::add(TagInfo &instance) {
+    if (!_met.insert(&instance).second) {
+        return;
+    }
+
+    if (const Symbol *endless = endless_generic(_types.tag_type(instance), 0)) {
+        error(endless->loc, endless_instantiation(*endless));
+
+        return;
+    }
+
+    _program.copies.instances.push_back(&instance);
+    _program.copies.defined.insert(&instance);
+}
+
+void InstanceList::add_all(const SemType *type) {
+    if (!_added.insert(type).second) {
+        return;
+    }
+
+    if (type->kind == SemKind::Tag && !type->tag->type_args.empty()) {
+        add(*type->tag);
+    }
+
+    std::ranges::for_each(type_parts(type), [this](const SemType *part) { add_all(part); });
+}
+
+void InstanceList::claim_names() {
+    for (TagInfo *instance : _program.copies.instances) {
+        const Symbol &generic = *instance->sym;
+        _program.printed_names.claim(copy_c_name(generic, instance->type_args), true,
+                                     {&generic, spelled_arguments(instance->type_args),
+                                      "the instance '" + describe_type(_types.tag_type(*instance)) + "'",
+                                      generic.module, generic.loc});
+    }
+}
+
 /** Lists the copies of one program (find_copies). */
 class CopyFinder {
 public:
     CopyFinder(Program &program, const JudgeNeeds &judge)
-        : _program(program), _types(program.types), _copies(program.copies), _judge(judge), _instances(program) {}
+        : _program(program), _types(program.types), _copies(program.copies), _judge(judge),
+          _instances(program, _generic_uses) {}
 
     void run() {
         for (const auto &module : _program.modules) {
@@ -391,13 +564,17 @@ public:
             while (copies < _copies.listed.size() || instances < _copies.instances.size()) {
                 if (copies < _copies.listed.size()) {
                     const FunctionCopy &copy = *_copies.listed[copies++];
-                    list_uses(uses_of(*copy.generic), &copy, bind_function_type_args(*copy.generic, copy.args));
-                    list_forced(uses_of(*copy.generic), &copy, copy.generic);
+                    const std::vector<CopyUse> &uses = uses_of(_generic_uses, *copy.generic);
+                    list_uses(uses, &copy, bind_function_type_args(*copy.generic, copy.args));
+                    list_forced(uses, &copy, copy.generic);
                 } else {
                     list_instance(*_copies.instances[instances++]);
                 }
             }
         }
+
+        _instances.claim_names();
+        std::ranges::for_each(_copies.listed, [this](const FunctionCopy *copy) { claim_name(*copy); });
     }
 
 private:
@@ -438,15 +615,8 @@ private:
         }
 
         if (generic && !_bodies.empty() && _bodies.back().generic == sym) {
-            _generic_bodies[sym] = _bodies.size() - 1;
+            _generic_uses[sym] = &_bodies.back().uses;
         }
-    }
-
-    const std::vector<CopyUse> &uses_of(const Symbol &generic) const {
-        static const std::vector<CopyUse> NONE;
-        auto body = _generic_bodies.find(&generic);
-
-        return body != _generic_bodies.end() ? _bodies[body->second].uses : NONE;
     }
 
     /**
@@ -631,7 +801,7 @@ private:
         _breaks = _breaks || _judge(*copy->generic, args).has_value();
         const Symbol *endless = enter(site, copy->ordinary, chain);
 
-        for (const CopyUse &next : uses_of(*copy->generic)) {
+        for (const CopyUse &next : uses_of(_generic_uses, *copy->generic)) {
             if (endless == nullptr && next.is_site() && !next.concrete) {
                 endless = walk(next, copy, args, chain);
             }
@@ -695,7 +865,7 @@ private:
             std::optional<BrokenNeed> broken = _judge(*copy.generic, bind_function_type_args(*copy.generic, copy.args));
 
             if (!broken.has_value()) {
-                for (const CopyUse &use : uses_of(*copy.generic)) {
+                for (const CopyUse &use : uses_of(_generic_uses, *copy.generic)) {
                     const CopyCallee *callee = use.concrete ? nullptr : _copies.callee(&copy, use.at());
 
                     if (callee != nullptr && callee->copy != nullptr && seen.insert(callee->copy).second) {
@@ -725,7 +895,7 @@ private:
 
     /** List what the definition of `instance` names. A function it calls is an error, as no type can name one (7.4). */
     void list_instance(const TagInfo &instance) {
-        const std::vector<CopyUse> &uses = uses_of(*instance.sym);
+        const std::vector<CopyUse> &uses = uses_of(_generic_uses, *instance.sym);
         Substitution args = bind_type_params(instance.def->type_params, instance.type_args);
 
         for (const CopyUse &use : uses) {
@@ -765,41 +935,42 @@ private:
         }
     }
 
-    /**
-     * List `copy` with its C name, unless it is null, listed, or in an error of check_root: claim that name, and that of
-     * its results struct if it has one (spec 3.6).
-     */
+    /** List `copy`, naming it, unless it is null, listed, or in an error of check_root. */
     void list(FunctionCopy *copy) {
         if (copy == nullptr || !copy->c_name.empty() || !_clean.contains(copy)) {
             return;
         }
 
         _copies.listed.push_back(copy);
-        const Symbol &generic = *copy->generic;
-        copy->c_name = copy_c_name(generic, copy->args) + function_suffix(*copy) +
+        copy->c_name = copy_c_name(*copy->generic, copy->args) + function_suffix(*copy) +
                        (copy->always_inline ? ALWAYS_INLINE_SUFFIX : "");
-        std::string what = "the copy '" + generic.name + spelled_args(copy->args) + "'";
-        PrintedName printed{&generic, spelled_arguments(copy->args), what, generic.module, generic.loc};
-        _program.printed_names.claim(copy->c_name, false, printed);
+        std::ranges::for_each(copy->args, [this](const SemType *arg) { _instances.add_all(arg); });
+        list(copy->ordinary);
+    }
+
+    /** Claim the C name of `copy`, and that of its results struct if it has one (spec 3.6). */
+    void claim_name(const FunctionCopy &copy) {
+        const Symbol &generic = *copy.generic;
+        std::string what = "the copy '" + generic.name + spelled_args(copy.args) + "'";
+        PrintedName printed{&generic, spelled_arguments(copy.args), what, generic.module, generic.loc};
+        _program.printed_names.claim(copy.c_name, false, printed);
 
         if (generic.decl->group->base->kind == TypeKind::Results) {
             printed.what = "the results struct of " + printed.what;
-            _program.printed_names.claim(copy->c_name + "__ret", true, printed);
+            _program.printed_names.claim(copy.c_name + "__ret", true, printed);
         }
-
-        std::ranges::for_each(copy->args, [this](const SemType *arg) { _instances.add_all(arg); });
-        list(copy->ordinary);
     }
 
     Program &_program;
     TypeTable &_types;
     Copies &_copies;
     const JudgeNeeds &_judge;
-    InstanceList _instances;
 
-    /** In source order, module by module; and where each generic's is. */
-    std::vector<Body> _bodies;
-    std::unordered_map<const Symbol *, size_t> _generic_bodies;
+    /** In source order, module by module, in a deque, which never moves its elements; and the uses of each generic's. */
+    std::deque<Body> _bodies;
+    GenericUses _generic_uses;
+
+    InstanceList _instances;
 
     /** Each copy by its generic, arguments, functions and whether it is always-inline. */
     std::map<std::tuple<const Symbol *, std::vector<const SemType *>, std::vector<PassedFunction>, bool>,
@@ -871,124 +1042,6 @@ std::string copy_spelling(TypeTable &types, const FunctionCopy &copy) {
                                                    : function.module->name + "::" + function.name;
 
     return owner + spelled_args({own, copy.args.end()});
-}
-
-InstanceList::InstanceList(Program &program) : _program(program), _types(program.types) {}
-
-/** The types endless_generic follows from `type`: its parts (type_parts), then for an instance its fields' types. */
-std::vector<const SemType *> InstanceList::followed_types(const SemType *type) {
-    std::vector<const SemType *> types = type_parts(type);
-    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
-    const std::vector<Field> *fields = instance ? _types.instance_fields(*type->tag) : nullptr;
-
-    for (size_t i = 0; fields != nullptr && i < fields->size(); i++) {
-        types.push_back((*fields)[i].type);
-    }
-
-    return types;
-}
-
-/**
- * The generic spec 8.5's error names for the first instance whose arguments nest more than MAX_TYPE_ARGUMENT_DEPTH
- * levels among `type`, the `index`th of followed_types of the type before it on _path, and what it follows, followed
- * depth-first, so that an instance growing through its fields is found in as many steps as it is deep (endless_named);
- * null when there is none.
- */
-const Symbol *InstanceList::endless_generic(const SemType *type, size_t index) {
-    // A type that leads to an instance too deep is walked again, for the path from this instance; one this walk met
-    // before ends here, as the walk follows what it leads to once.
-    if (_ends.contains(type) || !_walked.insert(type).second) {
-        return nullptr;
-    }
-
-    _path.emplace_back(type, index);
-    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
-    const Symbol *found =
-        instance && std::ranges::any_of(type->tag->type_args, nests_too_deep) ? endless_named() : nullptr;
-    std::vector<const SemType *> followed = found == nullptr ? followed_types(type) : std::vector<const SemType *>{};
-
-    for (size_t i = 0; found == nullptr && i < followed.size(); i++) {
-        found = endless_generic(followed[i], i);
-    }
-
-    _path.pop_back();
-
-    // A walk from the instance asked about that found none followed all its types lead to, so each ends.
-    if (_path.empty()) {
-        if (found == nullptr) {
-            _ends.insert(_walked.begin(), _walked.end());
-        }
-
-        _walked.clear();
-    }
-
-    return found;
-}
-
-/** The generic spec 8.5's error names for the instances on _path, the last too deep (endless_generic_of). */
-const Symbol *InstanceList::endless_named() {
-    std::vector<GenericCopy> chain;
-    std::vector<size_t> at;
-
-    for (size_t i = 0; i < _path.size(); i++) {
-        const SemType *type = _path[i].first;
-
-        if (type->kind == SemKind::Tag && !type->tag->type_args.empty()) {
-            chain.push_back({type->tag->sym, type->tag->type_args});
-            at.push_back(i);
-        }
-    }
-
-    // From instance i with `args`, the types the path followed to instance i + 1, by their indexes.
-    auto step = [&](size_t i, const std::vector<const SemType *> &args) {
-        const SemType *type = _types.tag_type(_types.instance_tag(*chain[i].generic, args));
-
-        for (size_t p = at[i] + 1; type != nullptr && p <= at[i + 1]; p++) {
-            std::vector<const SemType *> followed = followed_types(type);
-            type = _path[p].second < followed.size() ? followed[_path[p].second] : nullptr;
-        }
-
-        bool reached = type != nullptr && type->kind == SemKind::Tag && type->tag->sym == chain[i + 1].generic &&
-                       !type->tag->type_args.empty();
-
-        return reached ? std::optional(type->tag->type_args) : std::nullopt;
-    };
-
-    return endless_generic_of(_types, chain, step);
-}
-
-bool InstanceList::add(TagInfo &instance) {
-    auto [met, is_new] = _met.try_emplace(&instance, false);
-
-    if (!is_new) {
-        return met->second;
-    }
-
-    const Symbol &generic = *instance.sym;
-    const SemType *type = _types.tag_type(instance);
-
-    if (const Symbol *endless = endless_generic(type, 0)) {
-        error(endless->loc, endless_instantiation(*endless));
-
-        return false;
-    }
-
-    met->second = true;
-    _program.copies.instances.push_back(&instance);
-    _program.copies.defined.insert(&instance);
-    _program.printed_names.claim(copy_c_name(generic, instance.type_args), true,
-                                 {&generic, spelled_arguments(instance.type_args),
-                                  "the instance '" + describe_type(type) + "'", generic.module, generic.loc});
-
-    return true;
-}
-
-void InstanceList::add_all(const SemType *type) {
-    if (type->kind == SemKind::Tag && !type->tag->type_args.empty()) {
-        add(*type->tag);
-    }
-
-    std::ranges::for_each(type_parts(type), [this](const SemType *part) { add_all(part); });
 }
 
 void find_copies(Program &program, const JudgeNeeds &judge) {

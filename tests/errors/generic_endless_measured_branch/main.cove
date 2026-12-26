@@ -1,0 +1,21 @@
+// A generic struct that grows through two types its members only measure: the walk stops at the first too deep, where
+// following every instance of each level would take 2^32 of them (spec 8.5).
+struct Left<T> {
+    T left;
+}
+
+struct Right<T> {
+    T right;
+    int more;
+}
+
+struct Grow<T> {
+    char x[sizeof(Grow<Left<T>> *)];
+    char y[sizeof(Grow<Right<T>> *)];
+}
+
+int main() {
+    Grow<int> g = {};
+
+    return g.x[0] + g.y[0];
+}
