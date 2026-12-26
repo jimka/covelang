@@ -950,10 +950,14 @@ void Checker::warn_unseen_paste(const NamePath &path) {
                             "spelled so may reach the copy of '" + copy + "' (spec 8.5)");
 }
 
-/** True if `expr` holds a name nothing declares, which report_names reports as not declared (spec 2.4). */
-bool Checker::holds_undeclared(const Expr *expr) {
-    bool found = expr->kind == ExprKind::Name && c_name_answer(_program, *_at.module, expr->name) == CAnswer::Unknown;
-    for_children(*expr, [&](const Expr *child) { found = found || holds_undeclared(child); });
+/**
+ * True if `expr` holds a name nothing declares, `name` where that is not empty, which report_names reports as not
+ * declared (spec 2.4).
+ */
+bool Checker::holds_undeclared(const Expr *expr, const std::string &name) {
+    bool found = expr->kind == ExprKind::Name && (name.empty() || expr->name.segments.back().name == name) &&
+                 c_name_answer(_program, *_at.module, expr->name) == CAnswer::Unknown;
+    for_children(*expr, [&](const Expr *child) { found = found || holds_undeclared(child, name); });
 
     return found;
 }

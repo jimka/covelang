@@ -682,7 +682,7 @@ private:
     void note_unknown(const SemType *type, const std::string &use, const Loc &loc);
     const SemType *c_name_type(const NamePath &path);
     const Expr *call_of(const NamePath &path) const;
-    bool holds_undeclared(const Expr *expr);
+    bool holds_undeclared(const Expr *expr, const std::string &name = "");
     const SemType *expansion_type(Expr *expr);
     const SemType *macro_type(Type *type);
     void type_call_names(const std::vector<CName *> &names, const MacroAnswer &call, const MacroAnswer &answer,

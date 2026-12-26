@@ -474,7 +474,7 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
     // A question declares no Cove function, variable or typedef, whose C name alone an expansion can mean.
     std::string name = macro && told ? undeclared_name(answer->problem) : "";
 
-    if (!name.empty() && name.find("__") == std::string::npos &&
+    if (!name.empty() && name.find("__") == std::string::npos && !holds_undeclared(e, name) &&
         exported_c_symbol(*_at.module, name, true) == nullptr) {
         bool unexpanded = c_meaning(*_at.module, name).macro.name != nullptr;
         error(use->loc, "'" + path->segments.back().name + "' names '" + name + "', which " +
