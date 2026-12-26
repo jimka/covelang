@@ -418,3 +418,37 @@ The existing expected outputs do not change. `c_name_replaced`, `c_name_two_impo
 [^redefined]: In rows 5 and 6 clang's `-Wmacro-redefined` warns when the program is built, at the headers and not at the use. `cove check` and the editor show nothing. In rows 1 to 4 and 7 clang is silent too.
 
 [^options]: Two better answers were looked for. Printing the text of `y`'s macro in place of `y::MAX` gives the wrong value as soon as the text names another macro that differs (`#define MAX (BASE + 1)`), and cannot give back a type or a function. Reading the value in `y`'s own C file and printing a constant works only for constants, so `y::MAX` and `y::W` would follow different rules. Making it an error would reject programs that never notice, such as one where `z`'s `config.h` changes a macro in a way the user wants; the user decided on a warning for a replaced name (2026-12-25), and this is the same case.
+
+---
+
+## Implementation Notes
+
+**Size.** `src/` adds 566 lines and removes 418, 148 net, past both limits (290 added, 60 net). Part 1 removes more than it adds, as step 5 asks. The excess over the plan is what decides whether two records read the same (`same_reading`, `expanded`, `difference`), which the plan took to be a comparison of the text. `c_tokens` was split out of `c_identifiers` for it. Trims taken: `lookup_exported` keeps its signature, no `Reference` struct, no list of the lines that give a name in `CFound`.
+
+**Differences from the plan.**
+
+- No `Reference` struct. `NameMeaning`, which `meaning` already returned, has the import and `reported` as well, so one type is the answer of every lookup. `bind_trait_path` replaces `lookup_trait_path`, and `NameMeaning::c_type` replaces `c_type_name`.
+- `NamePath::from_c` says that C gives the name. `loc()` and `spelling()` read it and give the C name without its `m::`, so the messages, the generated C and the other readers of the spelling stay as they were. The plan's table edited each reader.
+- Only `resolve_impl_path` sets `Qualifier::import`, for the trait of `T::Tr::f`. A name in a macro argument that only its text uses gets no binding; the comparison and a probe with `#x` find no difference in unused imports.
+- `CName::tokens` holds a digest of a macro's tokens, written to the header cache, and `same_definition` compares that, as `NAN`, `INFINITY` and the like differ only in spaces between some C files.
+- Two macros are compared by what clang makes of them (`difference`), not by their text, which the plan compared: `BUFFER` as `(4 * MAX)` has another value where `MAX` does. Two known constants decide by value and type. Else, if no name that the macro reaches (`names_through`) differs between the two C files, the two read the same, and nothing is asked; if one does, libclang expands the macro in each C file, a function-like one with marker arguments. Different expansions differ. In equal ones, a named declaration that differs counts where the macro's type probe refers to it (`CName::references`); without a probe, as for a function-like macro or a statement expression, the warning says that Cove cannot tell. `sees` and `passed_other` share the answer, kept per other module and pair of records in `Module::c_differing`. The warning shows both expansions, and names the declaration where the expansions are equal.
+- `Context::program` leads to the C reader that answers. `ModuleNames::read_modules` clears its listed program's `c_reader`, which pointed to a reader already destroyed.
+- `note_unseen_paste` and unused imports follow a macro's names by `names_through` and `close_names`, where each had a loop of its own.
+- Declarations compare by `compatible`, not only by the spelled type, so `extern const int table[];` and `table[4]` are one record (audit round 1). The spelling still counts, as each C file has its own tags.
+- `passed_other` takes the path, since the import is on it, and returns what C reads as well, for the message. An enumeration constant is shown as `STEP = 20`, as its type alone would not show the difference.
+- The macro a name is replaced by is told where an import gives the record or the module sees it (`given || seen`), so the text of `c_name_replaced/config` stays.
+
+**Output that changed.** Part 1 changes nothing: C, warnings, unused imports and index of all 572 programs of `tests/run`, `tests/errors` and `tests/diagnostics` are the same, as is the index of `tests/std`. Part 2 adds warnings, and removes one; four of the tests are not new, although the plan expected no change:
+
+- `c_name_replaced/replaced.cove`: `ONE`, `1` in one header and `0x1` in the other, gets no warning any more, as the value is the same.
+- `c_name_replaced/seen_macro.cove`: `limit` comes from two imports that read different records. The expected output has the new line.
+- `run/c_name_in_effect`: `good::lim`, `W` and `w::W` are the case the warning is for.
+- `project/test_c_visibility`: `X`, which a library module passes on and another module's private header configures; the script now expects the warning.
+
+An impl head, a trait or an `m::x::f` head that names a C name of `m` now says that it is a C name, no struct or trait, where it said that the module has no such declaration.
+
+**Time and memory** (`tests/std`, warm, median of 9, CPU): `check --tests` 0.542 s and 296.6 MB before, 0.535 s and 289.6 MB after; with `--index` 0.890 s and 351.4 MB before, 0.881 s and 340.5 MB after.
+
+**Questions.** `tests/std` asks libclang nothing for this comparison.
+
+**Audit.** Three rounds found that comparing a macro by its text misses what C reads through it, so the comparison was replaced by the expansions above. One more round on that model found three errors, fixed with rows in the test and not reviewed again: a constant that reaches `__LINE__` is the probe's own line and no value to compare; a macro that only one of the two C files has also decides what is read (`"build " STR(BUILD_TYPE)`), except where the other expansion still names it, as glibc's `TEMP_FAILURE_RETRY` does `errno` without `errno.h`, and so does not compile there; and expansions are compared by tokens, not by spaces.
