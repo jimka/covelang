@@ -963,8 +963,8 @@ private:
 
     /** True if some module's C file declares the tag `key`, `struct tm`. */
     bool declared_in_some_c_file(const std::string &key) const {
-        return std::ranges::any_of(_program.c_contexts | std::views::values,
-                                   [&](const Context &context) { return context.has(key); });
+        return std::ranges::any_of(_program.c_parts | std::views::values,
+                                   [&](const CDeclarations &names) { return names.has(key); });
     }
 
     /**

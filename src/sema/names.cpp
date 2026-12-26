@@ -69,8 +69,8 @@ namespace {
 /** The TagInfo the first C file of the program that declares the tag `key` means by it, or null. */
 const TagInfo *first_c_tag(const Program &program, const std::string &key) {
     for (const Context &context : program.c_contexts | std::views::values) {
-        for (size_t index = 0; index < context.names.size() + context.hidden.size(); ++index) {
-            if (auto tag = context.entry(index).tags.find(key); tag != context.entry(index).tags.end()) {
+        for (const CPart &part : context.parts) {
+            if (auto tag = part.names->tags.find(key); tag != part.names->tags.end()) {
                 return tag->second.tag;
             }
         }

@@ -338,6 +338,48 @@ Build the base in its own worktree, or use `.worktrees/c-name-lookup/build/relea
 
 ## Notes
 
+---
+
+## Implementation Notes
+
+Two decisions differ from the plan. Both are choices of the implementation, pending the user's review.
+
+- **A part holds names, not tags with their members.** The plan put `MetTag` in the parts, with tags registered in two phases. That version worked, but it was 694 lines added and 321 more added than removed, far over the budget. The tags with their members stay in the C file's section, in the order its parse met them, as before. A part names a tag by its key, on a `key` line, which `_tags` answers once the section's tags are registered. The members are few, 15,884 lines in all sections, so this costs about 3 MB of cache and no measurable time. `_part_tags`, `seal`'s tag phase and the pointers in `ContextRecord::tags` do not exist.
+- **The last declaration wins by a count per name, not by the order of the parts.** The plan let the part whose reading ends last win. glibc's `signum-generic.h` defines `SIGIO`, and then includes `signum-arch.h`, which defines it again alike. C reads the second one, but the first file ends last, so 18 uses in std's index got another place. The order is a fact of a name, not of a file. `CName::order` is the number of declarations of its name that the C file has before it. `HeaderReader::record` counts it where the declaration is read, and it is part of the part's text. `CHolder::take` keeps the highest. The order of `Context::parts` no longer matters, and the walk of the include graph that the plan needed is gone.
+
+A third point the plan did not see: `Context::holders` cannot ask every part. std's C files have about 100 parts, but one that includes `gtk/gtk.h` has about 800, and a check of 20 such modules with 800 small functions took 2.2 s of CPU time where the base took 1.3 s. The audit found it. `Context::by_key` is now a sorted list of each key's hash with the index of a part that has it, 8 bytes per key and part. The rule it keeps: every key of a part is in the list before `holders` is asked. Only three places give a context parts or keys, and each calls `Context::index`: the parse after its macros, `give_alone_names` for its own part, and `load_context`. `seal` changes where a part's names lie, not its keys or its index. `Context::has` is gone, so nothing else asks by scanning.
+
+What remains is a cost per C file that the cache does not keep, such as one with GTK, whose headers test for others in a way that Cove cannot record. Each such C file takes about 0.09 s more to parse, probably for the text and the digest of its parts, which sharing needs. 12 modules with 12 different GTK C files take 12.1 s where the base took 11.0 s, and 309 MB where it took 458 MB.
+
+Smaller things:
+
+- `tag_key` writes the in-memory C file as `place_word` does, since its path holds the output directory, which a part's text must not.
+- A file that declares nothing has a part too. All of them are one empty part, so no code drops them.
+- `ContextRecord::macros` holds only the macros that no part has. `seal` removes the others, so a section's writer need not look for them.
+- Two texts with one digest are not looked for, as the plan says: 64 bits over some hundred parts.
+
+### Checks
+
+The generated C, the diagnostics and the index were compared with the base compiler's, each with an empty cache and with a full one.
+
+| Compared | Result |
+|---|---|
+| Every program of `tests/run`, `tests/errors`, `tests/diagnostics` and `tests/project/fixture` | identical, but for 151 `cdoc` lines added over 131 programs |
+| `cove check --tests --index` on std's tests, 304,564 lines | identical, but for 6 `cdoc` lines added: `LLONG_MAX`, `isinf`, `isnan` and three of `signal.h` |
+| Generated C and headers of std's tests, 321 files | identical |
+| 8 sets of `-include`, `-imacros`, `-D`, `-U` and `--c-visibility` flags | identical |
+
+Also checked: two processes started at once on an empty cache, which write one whole cache and answer alike; a part removed, damaged or cut short, and a section removed (`test_c_header_cache.sh`); a header changed between two runs; and a cache over its limit whose parts look older than their sections, as a clock that steps back may leave it. There the pruning removes the parts first, and the next run reads the headers again, answers alike and writes the parts anew.
+
+| `cove check --tests`, std's tests, release build | Base | Now |
+|---|---|---|
+| Resident memory, warm cache | 510 MB | 307 MB |
+| Resident memory, empty cache | 595 MB | 385 MB |
+| Cache directory | 79 MB | 12 MB |
+| CPU time, warm cache | 0.85 s | 0.52 s |
+| CPU time, empty cache | 13.7 s | 13.7 s |
+| CPU time, 20 modules that import GTK 3, which the cache does not keep | 1.27 s | 1.33 s |
+
 [^size]: Estimate: types and `holders` 75 lines, `make_parts` 45, `seal` and `part_text` 120, reading parts 90, writing and pruning 20, readers 60, comments in changed functions 40; about 450 added. Removed: `entry`, `entries`, `entries_of` and its loops, the name and tag halves of `context_section` and `read_entries`, and the per-entry loops of the readers, about 340. Much of the added text is moved code.
 
 [^memory]: C names take 223 MB of live heap for 365,549 records, about 610 bytes each. 19,777 records at that size are 12 MB, and the 9,608 parts' line lists about 1 MB. So the live heap falls by about 210 MB, from 422 to 212 MB. The base's resident memory is 88 MB above its live heap (code, libclang, allocator), which gives 300 MB. The target of 350 MB leaves room for that part being wrong. The heap was sampled with a preloaded allocator hook, the resident memory taken from `/usr/bin/time`.

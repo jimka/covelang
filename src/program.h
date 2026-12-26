@@ -391,6 +391,9 @@ struct Program {
     /** Whether every module's declarations and imports are bound to their names; set by collect_declarations. */
     bool names_bound = false;
 
+    /** What each header file declares, once per meaning, by the digest of its text (HeaderReader::seal). */
+    std::unordered_map<std::string, CDeclarations> c_parts;
+
     /** Every parse of a module's C file, by its key (HeaderReader::context); filled by CReader::read. */
     std::map<std::string, Context> c_contexts;
 
