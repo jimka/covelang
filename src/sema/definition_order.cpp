@@ -277,6 +277,10 @@ private:
         case TypeKind::Named:
             add_named_dep(type->name.to.sym(), through_pointer, deps);
             note_instance(type->name, through_pointer);
+            add_checked_deps(!through_pointer && type->name.to.type_param() != nullptr
+                                 ? _types.type_param(*type->name.to.type_param())
+                                 : nullptr,
+                             deps);
             break;
         case TypeKind::Tag:
             collect_tag_deps(type->tag, through_pointer, deps);

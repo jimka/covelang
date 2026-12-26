@@ -1,0 +1,29 @@
+// An instance that measures its type argument in an expression follows the argument's definition (spec 7.4, 8.5).
+import std::io;
+
+struct Room<T> {
+    char bytes[sizeof(T)];
+    int used;
+}
+
+struct Lined<T> {
+    alignas(T) char bytes[16];
+}
+
+struct Link<T> {
+    char bytes[sizeof(T *)];
+}
+
+struct Pair<A, B> {
+    A first;
+    B second;
+}
+
+int main() {
+    Room<Pair<int, long>> room = {};
+    Lined<Pair<char, double>> lined = {};
+    Link<Pair<int, int>> link = {};
+    io::printf("%zu %zu %zu %d\n", sizeof(room.bytes), alignof(typeof(lined)), sizeof(link.bytes), room.used);
+
+    return 0;
+}
