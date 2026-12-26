@@ -2184,7 +2184,7 @@ assert.ok(order(itemHover('return @self.side * by'), 'Type: `struct P *`\n\n`sel
 assert.ok(itemHover('.@low = lanes').endsWith("\n\n`low`: each lane's lower bound."));
 assert.ok(itemHover('.@high = lanes').endsWith("\n\n`high`: each lane's upper bound, not below `low`."));
 // Completion's item details show the same, from a check of the text with the line being typed.
-const itemDetails = (head, typed) => {
+const itemsIn = (head, typed) => {
     const at = itemsText.indexOf('{\n', itemsText.indexOf(head)) + 2;
     const text = `${itemsText.slice(0, at)}${typed}\n${itemsText.slice(at)}`;
     const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--unsaved'], { cwd: itemsProject,
@@ -2193,6 +2193,10 @@ const itemDetails = (head, typed) => {
     const items = completer.provideCompletionItems(itemsDocument(text), {
         line: itemsText.slice(0, at).split('\n').length - 1, character: typed.length });
     itemsStore.update(checkTarget(itemsFile), itemsIndex);
+    return items;
+};
+const itemDetails = (head, typed) => {
+    const items = itemsIn(head, typed);
     return name => completer.resolveCompletionItem(items.find(i => i.label === name)).documentation.value;
 };
 assert.deepStrictEqual(['a', 'f'].map(itemDetails('int apply(', '    ar')), ['`a`: the base', multiple]);
@@ -2271,7 +2275,7 @@ struct Hold<H> {
  * Parameters:
  * - \`one\`: the value
  */
-T pick<T: Elem<int>, O: Elem<T>>(T one, O other) {
+T pick<T: Elem<int>, O: Elem<Hold<Hold<T>>>>(T one, O other) {
     T copy = one;
     (void)other;
     return copy;
@@ -2379,7 +2383,7 @@ const [ofHeld, ofInner] = ['`G`: held, and an element\n\nFrom `Hold`:\n\n`H`: wh
     '`N`: the inner one\n\nFrom `Elem`:\n\n`E`: what it leads to'];
 for (const [marked, item] of [
     ['pick<@T', '`T`: any value'], ['(@T one', '`T`: any value'], ['@T copy = one', '`T`: any value'],
-    ['O: Elem<@T>', '`T`: any value'], ['Elem<T>>(T @one', '`one`: the value'], ['@O: Elem<T>', ''],
+    ['O: Elem<Hold<Hold<@T>>>', '`T`: any value'], ['Hold<T>>>>(T @one', '`one`: the value'], ['@O: Elem<Hold<Hold<T>>>', ''],
     ['Pair<@A, B> {', '`A`: the first half'], ['@B b;', '`B`: the second half,\n**last**'],
     ['trait Elem<@E>', '`E`: what it leads to'], ['@E elem()', '`E`: what it leads to'],
     ['trait Scale<@S>', '`S`: the scale'], ['@S scaled<U>(S', '`S`: the scale'],
@@ -2409,6 +2413,8 @@ const listImpl = itemHover('\nimpl<@T> List<T> {', listText, listFile);
 assert.strictEqual(itemOf(listImpl), `From \`List\`:\n\n${listItem}`);
 assert.deepStrictEqual([['T pick<', '    '], ['Y second(', '    '], ['N inner(', '    ']].map(([head, typed], n) =>
     itemDetails(head, typed)('TYN'[n])), ['`T`: any value', ofLast, ofInner]);
+// A type parameter after a bound with type arguments of its own has its stop too.
+assert.strictEqual(inserted(itemsIn('T pick<', '    ').find(i => i.label === 'pick')), 'pick<${1:T}, ${2:O}>($3)');
 // A typedef of a file's top level shows, after its doc comment, a vector's lanes and operators or a matrix's columns
 // and operators, then the impls in scope through it, each by its head as written, by file and line, with its module
 // and its functions as called, those of a module the file cannot call and a `_` name left out, in hover and in
@@ -3850,6 +3856,11 @@ early.then(async () => {
     }
     assert.deepStrictEqual(parseParameters('int a, int b, int c, int d = x == y', abc, 'mix', sigKeywords).change[3],
         { text: 'int d', value: 'x == y' });
+    // The comma between a type's arguments splits nothing; after a default's `=` and in `[…]`, `<` compares.
+    const mapped = ['const map::Map<int, Grid<int, 1 << 2>> *m', 'int (*each)(map::Map<int, int> *m)'];
+    assert.deepStrictEqual(parseParameters(`${mapped.join(', ')}, int a[of(n < 4)], bool less = 1 < 2, int d = 3 > 2`,
+        [...mapped, 'int a[of(n < 4)]'], 'mix', sigKeywords), { change: [kept(0, mapped[0]), kept(1, mapped[1]),
+        kept(2, 'int a[of(n < 4)]'), { text: 'bool less', value: '1 < 2' }, { text: 'int d', value: '3 > 2' }], error: '' });
     const counted = ['int count', '...args'];
     assert.deepStrictEqual(parseParameters('int count, int base = 10, ...args', counted, 'sum', sigKeywords),
         { change: [kept(0, 'int count'), { text: 'int base', value: '10' }], error: '' });

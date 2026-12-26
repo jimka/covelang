@@ -726,10 +726,17 @@ function item(member, linesOf, span, doc, space, text) {
     }
 
     // A generic's type parameters, from its declaration's line, each a stop named after it, bounds left out; none
-    // without a declaration's line, as for `*` in an import list, which is no name a pattern can hold.
+    // without a declaration's line, as for `*` in an import list, which is no name a pattern can hold. A bound's and a
+    // default's own type arguments, as in `<T: ops::Key<int, U>, V>`, hold no parameter.
     const escape = text => text.replace(/[$}\\]/g, '\\$&');
-    const params = line ? line.match(new RegExp(`\\b${member.name}\\s*<([^>]*)>`))?.[1].split(',') ?? [] : [];
-    const stops = params.map((p, i) => `\${${i + 1}:${escape(p.split(':')[0].trim())}}`).join(', ');
+    let list = (line && line.match(new RegExp(`\\b${member.name}\\s*<(.*)`))?.[1]) ?? '';
+
+    for (let outer = ''; outer !== list;) {
+        [outer, list] = [list, list.replace(/<[^<>]*>/g, '')];
+    }
+
+    const params = list.includes('>') ? list.split('>')[0].split(',') : [];
+    const stops = params.map((p, i) => `\${${i + 1}:${escape(p.split(/[:=]/)[0].trim())}}`).join(', ');
     const generic = params.length > 0;
     const name = escape(member.name);
 

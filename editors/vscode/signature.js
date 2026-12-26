@@ -166,7 +166,8 @@ async function problemOf(targets, texts) {
 
 /**
  * The list after a name: from `offset`, past blanks, comments and a `<…>` of type arguments or parameters, a `(` and
- * its matching `)`, split at commas outside brackets, literals and comments.
+ * its matching `)`, split at commas outside brackets, literals and comments. The `<…>` of a parameter's type are
+ * brackets; after its `=` and in an array's length a `<` compares, and `<<` shifts.
  *
  * @returns `{ open, close, items, unsafe }`: the offsets of `(` and `)`, each item's trimmed `text` and `offset`, and
  * whether the list holds a `//` comment; null when no list follows or it does not close.
@@ -185,11 +186,12 @@ function listAt(text, offset) {
     }
 
     const [open, items] = [i, []];
-    let [depth, start, unsafe] = [0, i + 1, false];
+    const nest = [];
+    let [start, unsafe, value] = [i + 1, false, false];
     const item = () => {
         const slice = text.slice(start, i);
         items.push({ text: slice.trim(), offset: start + slice.length - slice.trimStart().length });
-        start = i + 1;
+        [start, value] = [i + 1, false];
     };
 
     for (; i < text.length; i++) {
@@ -202,13 +204,21 @@ function listAt(text, offset) {
             continue;
         }
 
-        depth += '([{'.includes(text[i]) - ')]}'.includes(text[i]);
+        const compares = value || nest.includes('[') || text[i - 1] === '<' || text[i + 1] === '<';
 
-        if (depth === 0 || (depth === 1 && text[i] === ',')) {
+        if ('([{'.includes(text[i]) || (text[i] === '<' && !compares)) {
+            nest.push(text[i]);
+        } else if (')]}'.includes(text[i]) || (text[i] === '>' && nest.at(-1) === '<')) {
+            nest.pop();
+        }
+
+        value ||= text[i] === '=';
+
+        if (nest.length === 0 || (nest.length === 1 && text[i] === ',')) {
             item();
         }
 
-        if (depth === 0) {
+        if (nest.length === 0) {
             const none = items.length === 1 && !items[0].text;
 
             return { open, close: i, items: none ? [] : items, unsafe };
