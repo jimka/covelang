@@ -375,9 +375,6 @@ private:
     /** True in the pass-2 parser of a function body, where `??` and `?.` are allowed (spec 4.4). */
     bool _in_body = false;
 
-    /** The cursor is in a deferred statement (Type::in_defer). */
-    bool _in_defer = false;
-
     /** This is parses_as's copy, in which no argument is tried again, so that nested calls are not tried 2^n times. */
     bool _trial = false;
 

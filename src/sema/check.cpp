@@ -702,6 +702,7 @@ bool check_types(Program &program) {
         checker.check_module(*module);
     }
 
+    checker.check_captures();
     checker.decide_enums(true);
     program.types.decide_enum = nullptr;
     checker.check_inline_calls();

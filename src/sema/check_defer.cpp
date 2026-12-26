@@ -5,6 +5,8 @@
 #include <algorithm>
 
 #include "sema/check_internal.h"
+#include "sema/lookup.h"
+#include "sema/names.h"
 #include "support/diag.h"
 
 // Deferred statements: the scopes jumps leave, and the `defer`s each exit runs (spec 7.12).
@@ -30,6 +32,77 @@ bool report_in_deferred(bool deferred, const Stmt *stmt, const std::string &what
     }
 
     return deferred;
+}
+
+/** The line and column a block declares `local` at; 0 and 0 for a parameter or a module's symbol, of no block. */
+std::pair<uint32_t, uint32_t> declared_at(const LocalRef &local) {
+    auto place = [](const Loc &loc) { return std::pair(loc.line, loc.col); };
+
+    bool own = local.decl != nullptr && local.decl->sym == nullptr;
+
+    return own                           ? place(local.decl->name.loc)
+           : local.tag != nullptr        ? place(local.tag->loc)
+           : local.enumerator != nullptr ? place(local.enumerator->name.loc)
+           : local.c_name != nullptr     ? std::pair<uint32_t, uint32_t>(local.c_name->line, local.c_name->col)
+                                         : std::pair<uint32_t, uint32_t>(0, 0);
+}
+
+/**
+ * The key of the Cove declaration that libclang's error `text` is about, which no question declares (spec 3.6): an
+ * exported function, variable or typedef it finds undeclared, or an exported tag it finds incomplete; "" for none.
+ */
+std::string exported_key(const Module &module, TypeTable &types, const std::string &text) {
+    std::string name = undeclared_name(text);
+
+    if (!name.empty()) {
+        return exported_c_symbol(module, name, true) != nullptr ? name : "";
+    }
+
+    for (TagKind kind : {TagKind::Struct, TagKind::Union, TagKind::Enum}) {
+        std::string head = "type '" + c_tag_key(kind, "");  // `… to an incomplete type 'struct shape'`
+        size_t at = text.rfind(head);
+        std::string tag = at != text.npos ? text.substr(at + head.size()) : "";
+        name = tag.substr(0, tag.find('\''));
+
+        if (text.find("incomplete") != text.npos && printed_c_tag(module, types, kind, name).tag != nullptr) {
+            return c_tag_key(kind, name);
+        }
+    }
+
+    return "";
+}
+
+/**
+ * The declarations outside the call that the expansion of `macro` names, by key, as libclang reads it: in `answer`, its
+ * question about the use, or for none where the headers' parse typed the macro (CName::references). Empty where the
+ * call has an error other than Cove's own names, which may hide a declaration of the expansion's own.
+ */
+std::vector<std::string> expansion_keys(const Module &module, TypeTable &types, const CName &macro,
+                                        const MacroAnswer *answer) {
+    if (answer == nullptr) {
+        return macro.function_like ? std::vector<std::string>{} : macro.references;
+    }
+
+    std::vector<std::string> keys = answer->references;
+    keys.insert(keys.end(), answer->stand_ins.begin(), answer->stand_ins.end());
+
+    if (answer->value != nullptr || (answer->type != nullptr && !is_unknown(answer->type)) || answer->problem.empty()) {
+        return keys;
+    }
+
+    bool told = !answer->errors.empty();
+
+    for (const MacroAnswer::Error &error : answer->errors) {
+        std::string exported = exported_key(module, types, error.text);
+        keys.insert(keys.end(), exported.empty() ? 0 : 1, exported);
+
+        // The first line with an error is the call's, before the other probes'; a local without a stand-in is
+        // declared unavailable (declare_expansion_local).
+        told = told && (!exported.empty() || error.line != answer->errors.front().line ||
+                        error.text.ends_with("is unavailable"));
+    }
+
+    return told ? keys : std::vector<std::string>{};
 }
 
 } // namespace
@@ -186,6 +259,60 @@ std::vector<const Stmt *> Checker::defers_leaving(const std::vector<JumpScope> &
     }
 
     return out;
+}
+
+/** True if a use of a macro, the name `path` or the `call` of it, binds `key` to a local declared past `defer`. */
+static bool binds_own(const NamePath &path, const Expr *call, const std::string &key, const Loc &defer) {
+    std::vector<std::pair<std::string, LocalRef>> locals = path.rare->expansion_locals;
+
+    for (const Expr *arg : call != nullptr ? call->args : std::vector<Expr *>{}) {
+        std::ranges::copy(arg->name.rare->expansion_locals, std::back_inserter(locals));
+
+        if (arg->kind == ExprKind::Name && arg->name.local != LocalRef{}) {
+            locals.emplace_back(arg->name.segments.back().name, arg->name.local);
+        }
+    }
+
+    return std::ranges::any_of(locals, [&](const auto &local) {
+        return local.first == key.substr(key.find(' ') + 1) && (local.second.tag != nullptr) == is_tag_key(key) &&
+               declared_at(local.second) > std::pair(defer.line, defer.col);
+    });
+}
+
+/**
+ * Report each declaration after a `defer` of a name that a macro in its deferred statement names outside itself, whose
+ * copies would see it (spec 7.12), by what libclang told of the macro's use.
+ */
+void Checker::check_captures() {
+    for (const auto &module : _program.modules) {
+        std::set<uint32_t> reported;  // the offsets of the declarations
+
+        for (const MacroDefer &defer : module->macro_defers) {
+            std::map<std::pair<std::string, bool>, std::string> named;  // a name or tag, and the macro that names it
+
+            for (const auto &[expr, type] : defer.later.empty() ? std::vector<ExpandedUse>{} : defer.uses) {
+                const NamePath &path = type != nullptr                  ? type->name
+                                       : expr->kind == ExprKind::Call ? expr->lhs->name
+                                                                      : expr->name;
+                const MacroAnswer *answer = type != nullptr ? type->rare->macro_answer : expr->rare->macro_answer;
+
+                for (const std::string &key : expansion_keys(*module, _types, *path.c_decl, answer)) {
+                    if (!key.starts_with(MACRO_KEY) && !binds_own(path, expr, key, defer.stmt->loc)) {
+                        named.try_emplace({key.substr(key.find(' ') + 1), is_tag_key(key)}, path.segments.back().name);
+                    }
+                }
+            }
+
+            for (const auto &[name, tag] : defer.later) {
+                auto found = named.find({name.name, tag});
+
+                if (found != named.end() && reported.insert(name.loc.offset).second) {  // by the first defer
+                    std::string through = " through '" + found->second + "'";
+                    error(name.loc, capture_message(name.name, defer.stmt->loc.line, through));
+                }
+            }
+        }
+    }
 }
 
 bool Checker::in_deferred_statement() const {

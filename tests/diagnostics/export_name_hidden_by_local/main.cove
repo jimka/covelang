@@ -70,6 +70,14 @@ int declared_extern() {
     return lib::limit + limit;
 }
 
+// Accepted: the deferred statement and the later declaration mean one object.
+int deferred_extern() {
+    defer total = 1;
+    extern int c_total;
+
+    return c_total;
+}
+
 // Accepted: the same object, a tag beside an ordinary name, a local after its block, and a default's value.
 int accepted() {
     extern int limit;
@@ -88,5 +96,5 @@ int accepted() {
 int main() {
     int sum = variable() + function(1) + own_module() + selected_name() + type(1) + static_function() + tag();
 
-    return sum + declaring() + deferred() + accepted() + declared_extern();
+    return sum + declaring() + deferred() + accepted() + declared_extern() + deferred_extern();
 }

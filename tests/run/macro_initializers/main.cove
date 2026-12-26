@@ -245,7 +245,8 @@ static void counted(void) {
     io::printf("%zu %zu\n", all.len, rest.len);
 }
 
-// A slice without an end has the length the array has where it stands, not the one Cove knows.
+// An array sized by a macro in a deferred statement has one length in every copy, as no local may hide what the macro
+// names; one whose length depends on its line keeps the C array's own (spec 7.12, 7.14).
 static int sliced(int n) {
     defer {
         char room[HIDDEN] = {};
@@ -257,8 +258,8 @@ static int sliced(int n) {
     io::printf("%d\n", count_of(line[1:]) + 1 == sizeof(line));
 
     if (n > 0) {
-        constexpr int hidden = 3;
-        return hidden;
+        constexpr int other = 3;
+        return other;
     }
 
     return 0;

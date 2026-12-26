@@ -3469,3 +3469,11 @@ TOML
 printf 'int main() {\n    return 0;\n}\n' >number/source/main.cove
 [ "$(cd number && limits | grep '^char:')" == 'char: 1 byte, 0 to 255 on x86_64-unknown-linux-gnu' ]
 [ "$(cd number && limits --release | grep '^char:')" == 'char: 1 byte, -128 to 127 on x86_64-unknown-linux-gnu' ]
+
+# An object-like macro that is a whole statement, a deferred one too, keeps the type of its value.
+printf '#define UP step++\n#define VOIDED ((void)0)\n' >steps.h
+printf 'import c "steps.h";\n\nint main() {\n    int step = -1;\n    defer VOIDED;\n    UP;\n' >steps.cove
+printf '    return step;\n}\n' >>steps.cove
+out=$("$COVE" check --index steps.cove | tr '\t' '|')
+grep -qxF 'use|steps.cove|5|11|6|macro|./steps.h|2|9|void|read|' <<<"$out"
+grep -qxF 'use|steps.cove|6|5|2|macro|./steps.h|1|9|int|read|' <<<"$out"

@@ -412,6 +412,9 @@ inline constexpr std::string_view UNTOLD_VALUE = "struct __cove_untold__ __cove_
 /** clang 20's error for a builtin used without a call, the problem of the C-name question for a builtin (spec 2.4). */
 inline constexpr const char *BUILTIN_NOT_CALLED = "builtin functions must be directly called";
 
+/** The name libclang's error `text` finds undeclared; empty for another error. */
+std::string undeclared_name(const std::string &text);
+
 /** How clang 20's note on an undeclared C library function starts, before the header it records (report_names). */
 inline constexpr std::string_view INCLUDE_HEADER = "include the header <";
 
@@ -551,10 +554,13 @@ struct MacroAnswer {
     bool falls_off = false;
 
     /**
-     * The C declarations the probes reference outside the question's own C, by key (CName::references), and the
-     * macros its own text expands, each after MACRO_KEY, sorted, which unused imports reads.
+     * The C declarations the call references outside the question's own C, by key (CName::references), and the macros
+     * the question's own text expands, each after MACRO_KEY, sorted, which unused imports reads.
      */
     std::vector<std::string> references;
+
+    /** The question's own declarations before the call that it references, by key: the stand-ins of Cove's names. */
+    std::vector<std::string> stand_ins;
 };
 
 /** A call of `callee` with marker arguments whose pieces `shape` gives, `a` for one with tokens, `e` an empty one. */

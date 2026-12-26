@@ -136,7 +136,11 @@ private:
             resolve_expr(decl->bit_width);
 
             if (declares_locals) {
-                reject_capture(decl->name);
+                // `extern int total;` where no local is `total` names the object that a deferred statement uses.
+                if (!has_linkage({.decl = decl}) || find_local(decl->name.name) != nullptr) {
+                    reject_capture(decl->name);
+                }
+
                 declare_local(decl->name, LocalRef{.decl = decl});
             }
 
@@ -331,6 +335,7 @@ private:
         case TypeKind::Named:
             resolve_type_name(type->name);
             resolve_type_args(type->name);
+            note_deferred_macro({.type = type}, type->name);
             break;
         case TypeKind::Tag:
             resolve_tag(type->tag);
@@ -343,6 +348,7 @@ private:
             resolve_value_name(type->name, true);  // a C name; its arguments are C tokens (spec 2.4)
             std::string arguments = type->rare->macro_text.substr(type->rare->macro_text.find('('));
             note_expansion_locals(type->name, arguments);
+            note_deferred_macro({.type = type}, type->name);
             note_written_text(arguments);
             note_pasted_names(type->name, split_arguments(arguments.substr(1, arguments.size() - 2)));
 
@@ -434,7 +440,7 @@ private:
 
         if (tag->has_name() && local_definition) {
             const Ident &name = tag->name.segments[0];
-            reject_capture(name);
+            reject_capture(name, true);
             declare_local(name, LocalRef{.tag = tag});
             auto earlier = _locals.back().tags.find(name.name);
 
@@ -498,7 +504,7 @@ private:
         NamePath &path = tag->name;
 
         if (!path.is_qualified()) {
-            note_deferred_use(path.segments[0].name);
+            note_deferred_use(path.segments[0].name, true);
 
             if (TagDecl *local = find_local_tag(path.segments[0].name)) {
                 path.local = LocalRef{.tag = local};
@@ -817,7 +823,7 @@ private:
      * a macro call that declares `name`, wherever its expansion reads the argument.
      */
     void check_printed_name(const Loc &loc, const std::string &spelling, const std::string &name, bool tag = false) {
-        note_deferred_use(name);
+        note_deferred_use(name, tag);
         const TagDecl *hiding_tag = tag ? find_local_tag(name) : nullptr;
         const LocalRef *local = tag ? nullptr : find_local(name);
         bool hides = hiding_tag != nullptr || (local != nullptr && (is_ordinary(*local) || local->c_name != nullptr) &&
@@ -1627,37 +1633,61 @@ private:
 
     // ---- deferred statements (spec 7.12)
 
-    /** Resolve `defer statement`, then record the names it uses on the block that holds it. */
+    /** Resolve `defer statement`, then record the names and macros it uses on the block that holds it. */
     void resolve_defer(Stmt *stmt) {
-        _deferred.push_back({_locals.size(), stmt->loc.line, {}});
+        _deferred.push_back({.depth = _locals.size(), .line = stmt->loc.line, .names = {}, .macros = {.stmt = stmt}});
         resolve_stmt(stmt->body);
-        _locals.back().deferred.merge(_deferred.back().names);  // the first defer to use a name keeps it
+        BlockScope &block = _locals.back();
+        block.deferred.merge(_deferred.back().names);  // the first defer to use a name keeps it
+
+        if (MacroDefer &macros = _deferred.back().macros; !macros.uses.empty()) {
+            block.macro_defers.push_back(&_module.macro_defers.emplace_back(std::move(macros)));
+        }
+
         _deferred.pop_back();
     }
 
-    /** Note a use of `name` by each deferred statement being resolved that does not declare `name` itself. */
-    void note_deferred_use(const std::string &name) {
+    /** Note a use of `name`, or of the `tag` `struct name`, by each deferred statement being resolved without its own. */
+    void note_deferred_use(const std::string &name, bool tag = false) {
         for (DeferredUses &uses : _deferred) {
-            auto declares = [&](const BlockScope &scope) { return scope.names.contains(name); };
+            auto declares = [&](const BlockScope &scope) {
+                return tag ? scope.tags.contains(name) : scope.names.contains(name);
+            };
 
             if (!std::ranges::any_of(std::span(_locals).subspan(uses.depth), declares)) {
-                uses.names.try_emplace(name, uses.line);
+                uses.names.try_emplace((tag ? "struct " : "") + name, uses.line);
             }
         }
     }
 
-    /** Report a block-scope declaration of a name a pending `defer` uses, whose copies would see it. */
-    void reject_capture(const Ident &name) {
+    /** Record `use` on each deferred statement being resolved, if `name` is a macro it expands. */
+    void note_deferred_macro(const ExpandedUse &use, const NamePath &name) {
+        if (name.c_decl != nullptr && name.c_decl->kind == CKind::Macro) {
+            std::ranges::for_each(_deferred, [&](DeferredUses &uses) { uses.macros.uses.push_back(use); });
+        }
+    }
+
+    /**
+     * Report a block-scope declaration of a name, or a `tag`, a pending `defer` uses, whose copies would see it, and
+     * record it for those whose macros may, as the checker knows (Checker::check_captures).
+     */
+    void reject_capture(const Ident &name, bool tag = false) {
         size_t outermost = _deferred.empty() ? 0 : _deferred.back().depth;
+        const uint32_t *line = nullptr;
 
         for (size_t i = _locals.size(); i > outermost; i--) {
-            if (auto it = _locals[i - 1].deferred.find(name.name); it != _locals[i - 1].deferred.end()) {
-                error(name.loc, "'" + name.name + "' cannot be declared here: the defer on line " +
-                                    std::to_string(it->second) + " uses that name, and its copies at later exits " +
-                                    "would refer to this declaration (spec 7.12)");
+            const BlockScope &scope = _locals[i - 1];
+            auto it = scope.deferred.find(name.name);
+            it = tag && it == scope.deferred.end() ? scope.deferred.find("struct " + name.name) : it;
+            line = line == nullptr && it != scope.deferred.end() ? &it->second : line;
 
-                return;
+            for (MacroDefer *macros : scope.macro_defers) {
+                macros->later.emplace_back(name, tag);
             }
+        }
+
+        if (line != nullptr) {
+            error(name.loc, capture_message(name.name, *line));
         }
     }
 
@@ -1694,6 +1724,7 @@ private:
             expr->name.printing_settles = _macro_argument && expr != _callee && expr->name.c_decl != nullptr &&
                                           expr->name.c_decl->function_like;
             note_declaration_use(expr->name);
+            note_deferred_macro({.expr = expr}, expr->name);
             resolve_type_args(expr->name, _callee != nullptr && expr == strip_parens(_callee));
 
             return;
@@ -1722,6 +1753,7 @@ private:
 
         if (expr->kind == ExprKind::Call) {
             resolve_call_arguments(expr);
+            note_deferred_macro({.expr = expr}, expr->lhs->name);
         } else {
             std::ranges::for_each(expr->args, [&](Expr *piece) { resolve_expr(piece); });    // a string's (spec 2.4)
         }
@@ -1761,9 +1793,10 @@ private:
     /** Bind what `call`, written at `loc`, declares with `scope` in the innermost block, as its C locals `declared`. */
     void bind_block_names(const MacroAnswer *call, const std::vector<CName *> &declared, const Loc &loc,
                           MacroAnswer::Scope scope = MacroAnswer::Scope::Block) {
-        for (size_t i = 0; i < declared.size(); i++) {
+        for (size_t i = 0; call != nullptr && i < declared.size(); i++) {
             if (const std::string &name = call->declares[i].name; call->declares[i].scope == scope) {
-                reject_capture(Ident{name.substr(name.find(' ') + 1), loc});
+                reject_capture(Ident{name.substr(name.find(' ') + 1), loc},
+                               name.find(' ') != std::string::npos);
                 bind_call_name(name, *declared[i], loc);
             }
         }
@@ -2047,8 +2080,14 @@ private:
             for (std::string_view word : c_identifiers(arg->rare->macro_arg_text)) {
                 std::string name(word);
 
-                if (find_local(name) != nullptr || find_unqualified(_scope, name) != nullptr) {
-                    arg->name.rare.edit().expansion_locals.emplace_back(name, LocalRef{});
+                const LocalRef *local = find_local(name);
+                bool bound = local != nullptr || find_unqualified(_scope, name) != nullptr;
+                bool own = local == nullptr || (local->c_name != nullptr && _declaring_call != nullptr &&  // the call's
+                                                local->c_name->line == _declaring_call->loc.line &&
+                                                local->c_name->col == _declaring_call->loc.col);
+
+                if (bound) {
+                    arg->name.rare.edit().expansion_locals.emplace_back(name, own ? LocalRef{} : *local);
                 }
             }
 
@@ -2226,8 +2265,11 @@ private:
         std::unordered_map<std::string, LocalRef> names;
         std::unordered_map<std::string, TagDecl *> tags;
 
-        /** The names this block's `defer`s use, each with the line of the first `defer` using it (spec 7.12). */
+        /** The names this block's `defer`s use, a tag's as `struct T`, each with the line of the first (spec 7.12). */
         std::unordered_map<std::string, uint32_t> deferred;
+
+        /** This block's `defer`s that use macros, in Module::macro_defers. */
+        std::vector<MacroDefer *> macro_defers;
 
         /** The references `struct X` that declared X in this block, which its definition here binds (C23 6.7.2.3). */
         std::unordered_map<std::string, std::vector<TagDecl *>> declared_tags;
@@ -2241,6 +2283,7 @@ private:
         size_t depth = 0;
         uint32_t line = 0;
         std::unordered_map<std::string, uint32_t> names;
+        MacroDefer macros;
     };
 
     /** The deferred statements being resolved, innermost last (spec 7.12). */

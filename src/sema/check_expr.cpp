@@ -1030,7 +1030,11 @@ const SemType *Checker::used_name_type(Expr *expr) {
     const CName *c = expr->name.c_decl;
     bool asked = c != nullptr && c->kind == CKind::Macro && !c->function_like && !c->names_type && is_unknown(c->type);
     const SemType *type = name_type(expr->name);
-    expr->rare.set(&ExprDetails::macro_answer, asked ? macro_value(expr->name) : nullptr);
+
+    if (asked) {
+        keep_answer(expr, *macro_value(expr->name), {});
+    }
+
 
     return type;
 }
@@ -1982,10 +1986,7 @@ const SemType *Checker::call_type(Expr *expr) {
     }
 
     if (macro != nullptr && macro->function_like) {
-        const Stmt *stmt = _at.statement;
-        bool statement = stmt != nullptr && stmt->kind == StmtKind::Expr && stmt->expr == expr;
-
-        return macro_call_type(expr, statement);
+        return macro_call_type(expr, is_statement(expr));
     }
 
     check_call_arguments(expr, callee_type, 0, declaration_of(called_function(*expr)));

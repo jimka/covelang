@@ -478,6 +478,9 @@ public:
     /** Check each Cove declaration's C name against the C of every module, once every type is known (spec 3.6). */
     void check_c_names();
 
+    /** Report what a macro in a deferred statement names and a later declaration hides from its copies (spec 7.12). */
+    void check_captures();
+
 private:
     /** Where the expression being checked stands. A field left out has the value it has outside every declaration. */
     struct Place {
@@ -645,10 +648,12 @@ private:
     std::string question_argument(Expr *arg, size_t index, MacroQuestion &question);
     std::string macro_use_text(const Expr *use, MacroQuestion &question);
     bool misread(const Expr *use, const MacroAnswer &answer);
-    const MacroAnswer *initializer_answer(const Expr *value, const SemType *target);
-    bool fills_whole(const SemType *aggregate, const Expr *value);
+    const MacroAnswer *initializer_answer(Expr *value, const SemType *target);
+    bool fills_whole(const SemType *aggregate, Expr *value);
     const SemType *blocked_call_type(const SemType *blocking, const std::string &what);
     const MacroAnswer *macro_value(const NamePath &path);
+    bool is_statement(const Expr *expr) const;
+    void keep_answer(Expr *expr, const MacroAnswer &answer, const MacroQuestion &question);
     const SemType *used_name_type(Expr *expr);
     void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
     void add_value_tags(const SemType *type, MacroQuestion &question);
@@ -669,7 +674,7 @@ private:
     void type_call_names(const std::vector<CName *> &names, const MacroAnswer &call, const MacroAnswer &answer,
                          const MacroQuestion &question, const std::string &what);
     const SemType *local_type(const LocalRef &local);
-    void declare_expansion_locals(const NamePath &path, MacroQuestion &question);
+    void declare_expansion_locals(const NamePath &path, MacroQuestion &question, const Expr *call = nullptr);
     void declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,
                                  MacroQuestion &question);
     const SemType *prefixed_character_type(const std::string &text);
@@ -958,10 +963,10 @@ private:
     std::string _named_early;
 
     /**
-     * The value of each `constexpr` object asked about, by the object, whether an array's length was computed and
-     * whether that array is in a deferred statement (object_value).
+     * The value of each `constexpr` object asked about, by the object and whether an array's length was computed
+     * (object_value).
      */
-    std::map<std::tuple<const Decl *, bool, bool>, ConstantValue> _object_values;
+    std::map<std::pair<const Decl *, bool>, ConstantValue> _object_values;
 
     /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
     std::unordered_set<const Decl *> _constants_in_progress;

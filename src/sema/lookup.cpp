@@ -526,9 +526,10 @@ const SemType *parsed_macro_type(const Type &type) {
     return type.name.rare->expansion_locals.empty() && !is_unknown(told) ? told : nullptr;
 }
 
-Symbol *exported_c_symbol(const Module &module, const Module &target, const std::string &name) {
+Symbol *exported_c_symbol(const Module &module, const Module &target, const std::string &name, bool typedefs) {
     auto declares = [&](const Symbol &sym) {
-        bool declared = sym.kind == SymbolKind::Function || sym.kind == SymbolKind::Variable;
+        bool declared = sym.kind == SymbolKind::Function || sym.kind == SymbolKind::Variable ||
+                        (typedefs && sym.kind == SymbolKind::Typedef);
 
         return declared && sym.c_name == name && !sym.is_generic() && (!sym.is_static || &target == &module);
     };
@@ -552,11 +553,12 @@ Symbol *exported_c_symbol(const Module &module, const Module &target, const std:
     return nullptr;
 }
 
-Symbol *exported_c_symbol(const Module &module, const std::string &name) {
-    Symbol *found = exported_c_symbol(module, module, name);
+Symbol *exported_c_symbol(const Module &module, const std::string &name, bool typedefs) {
+    Symbol *found = exported_c_symbol(module, module, name, typedefs);
 
     for (const Import &import : module.imports.imports) {
-        found = found == nullptr && import.target != nullptr ? exported_c_symbol(module, *import.target, name) : found;
+        found = found == nullptr && import.target != nullptr
+                    ? exported_c_symbol(module, *import.target, name, typedefs) : found;
     }
 
     return found;

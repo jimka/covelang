@@ -80,3 +80,17 @@ void after_clearing(void) {
     Slice<char> past = late_room[0:9];  // past its 8 elements
     (void)past;
 }
+
+enum { cove_name = 4 };
+
+[[export("wire_word")]] typedef unsigned int WireWord;
+
+// A macro reads C names, and nothing in the generated C is called `cove_name`; a deferred statement's length is judged
+// as any other.
+void names_cove(void) {
+    char room[COVE_NAME];
+    defer { char copied[COVE_NAME + 1]; (void)copied; }
+    defer { char counted[COUNT]; (void)counted; }
+    char words[WIRE_ROOM(2)];  // `wire_word` is a C name of the generated C
+    (void)room; (void)words;
+}
