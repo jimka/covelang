@@ -14,7 +14,7 @@ The second compiler review ([research/compiler-review.md](research/compiler-revi
 
 ### A deferred statement uses the names its macros expand to (bug 11, gaps deferred-statements 15 and 16)
 
-libclang says what a macro's expansion references outside the call, in the answer that each use already has in the checker (`MacroAnswer::references` and `stand_ins`, or `CName::references`). Resolution, which knows the blocks, records the macro uses of each `defer` and the declarations after it (`MacroDefer`), and `Checker::check_captures` reports each declaration a macro uses, the capture error of spec 7.12. A copy then reads what the statement reads, so an array length in a deferred statement needs no rule of its own: `Type::in_defer` goes, and libclang judges such a length as any other, which reports bug 11.
+libclang says what a macro's expansion references outside the call, in the answer that each use already has in the checker (`MacroAnswer::references` and `stand_ins`, or `CName::references`). Resolution, which knows the blocks, records the macro uses of each `defer` and the declarations after it (`MacroDefer`), and `Checker::check_captures` reports each declaration that a macro uses, the capture error of spec 7.12. A copy then reads what the statement reads, so an array length in a deferred statement needs no rule of its own: `Type::in_defer` goes, and libclang judges such a length as any other, which reports bug 11.
 
 ### Nesting is counted in the parser, and the stack holds what it allows (bug 8)
 
@@ -66,3 +66,19 @@ The files of the steps above, with tests under `tests/run`, `tests/diagnostics`,
 ## Notes
 
 [^stack]: Measured before the change: a sanitized build uses up to 8 KB of stack a level, so 10,000 levels fit in 128 MB, which Linux keeps free below the main thread's stack. Clang takes sums of 20,000 terms and, with its 8 MB stack, `else if` chains of a few thousand, but no more than 256 nested brackets. Walking chains without recursion was not chosen, as every stage would need it, nor a thread with a large stack, whose heap glibc keeps apart.
+
+## Implementation Notes
+
+Deviations from the steps, and choices pending review:
+
+- **Size.** 547 added and 165 removed lines in `src/` against 180 added: the linkage of C declarations, which bug 6 turned out to need, the stack's limit, and the names a macro uses in a `defer`, which the audits asked for, make the difference.
+- **What a macro uses in a `defer`** was first read from its definition's tokens, and each of three audits found a false error in that. It is now libclang's answer about the use. A question also declares the locals that a call's arguments kept as written name, as those of a log macro that joins its format to a literal. An object-like macro that is a whole deferred statement and has no value is asked about as a statement, the one new question, since only that reads `do … while (0)`. Where libclang has an error of its own for the call, nothing is reported (`deferred-statements.md`).
+- **A tag written in a `defer`** no longer collides with a later variable of its name, nor does a later `extern` declaration of the object that the statement uses.
+- **Bug 6 needed the linkage of a C declaration.** A header macro that declares `extern int limit;` in the block names the exported object itself, so `CName::linked` records what libclang says of each declaration.
+- **The macro array length** that names a Cove enumerator is reported with the rule it breaks, `a macro reads C names, not Cove's (spec 2.4)`, also outside a `defer`.
+- **Nesting.** One limit for every kind, 10,000, with each link of a chain a level; no helper in `src/support/`, as only `generate_c` needs the stack. Structs nested thousands deep and long prefix operator chains are slow (`supported-c.md`), as they were.
+- **Destructured names (step 5) are not changed.** Spec 6.3 puts a name in scope for the later elements' types but not for the call, so the names would have to be declared, taken back for the call and declared again, for a program that names a variable like a type it casts to in the same statement. The gap stays recorded.
+- **Method type arguments in parentheses,** `(x.m<int>)(3)`, stay a syntax error (spec 3.4).
+- **`p?.m` in parentheses,** `(p?.m)()`, stays an error: the null-safe chain ends at the `)` (spec 4.4), so its value, a method, is not called there.
+- **`__complex__` and `__typeof_unqual__`** joined the rejected words instead of having their gap reworded.
+- **macro-calls' `for` entry** still holds for an expansion that declares variables, as glibc's `FD_ZERO`, so it was narrowed, not removed.
