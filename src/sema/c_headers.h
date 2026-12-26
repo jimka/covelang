@@ -289,15 +289,6 @@ inline std::string computed_length_type(const std::string &length) {
 /** True for a name C reserves (C23 7.1.3): one starting with `__`, or a tag whose name does, `struct __locale_struct`. */
 bool is_reserved_c_name(const std::string &key);
 
-/** The headers of a module's C file as C: per line of `lines`, a `#line` naming its `import c`, then the `#include`. */
-std::string headers_source(const std::vector<CHeaderLine> &lines);
-
-/**
- * The module's own preprocessor lines as C for decide_conditionals, one chunk per line (spec 2.4): a `#line` naming its
- * place, then its text, but an empty line for a `#pragma`, which only a function body takes and which decides no line.
- */
-std::vector<std::string> directive_chunks(const Module &module);
-
 /** Why libclang made no unit: the error of a header parse, and the problem `CReader::ask` gives every question. */
 inline constexpr const char *UNPARSED_FLAGS = "libclang cannot parse C with the build's C flags";
 
@@ -307,7 +298,7 @@ inline constexpr std::string_view ENUM_TOO_LARGE = "enumeration values exceed ra
 /** clang 20's error for a builtin used without a call, the problem of the C-name question for a builtin (spec 2.4). */
 inline constexpr const char *BUILTIN_NOT_CALLED = "builtin functions must be directly called";
 
-/** How clang 20's note on an undeclared C library function starts, before the header it records (probe_c_names). */
+/** How clang 20's note on an undeclared C library function starts, before the header it records (report_names). */
 inline constexpr std::string_view INCLUDE_HEADER = "include the header <";
 
 /**
@@ -393,6 +384,19 @@ struct MacroAnswer {
      * <string.h> or explicitly provide a declaration for 'memcpy'`; empty for none.
      */
     std::string note;
+
+    /** An error of the question's own C, at its place there. */
+    struct Error {
+        unsigned line = 0;
+        unsigned column = 0;
+        std::string text;
+    };
+
+    /** Every error of the question's own C, in order. */
+    std::vector<Error> errors;
+
+    /** The conditionals question (CReader::decide_lines): `1` at `i` when marker `i` exists, else `0`; else empty. */
+    std::string kept;
 
     /** A role probe's answer (CReader::macro_roles): one role per argument. */
     std::vector<MacroRole> roles;
@@ -512,12 +516,13 @@ public:
     const MacroAnswer &returns(const Module &module, const std::string &name, const SemType *function);
 
     /**
-     * Parse `text`, a module's kept probe, as a question is parsed, set `kept[i]` when no range libclang skips holds
-     * `lines[i]`, the line after directive `i`, and add the files it includes to `files`. False after reporting
-     * libclang's located errors, or why it cannot tell at `first` (spec 2.4).
+     * Ask which lines the conditionals of `module` keep, after its C file, and drop the others (drop_skipped_lines,
+     * spec 2.4). Asks nothing for a module without a conditional or an `#error`, and in every run for one that tests
+     * for a file or reads `__LINE__` in them, which no cache key holds. Needs `read` first.
+     *
+     * @returns false after reporting libclang's errors at their places.
      */
-    bool kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
-                    std::vector<bool> &kept, std::set<std::string> &files);
+    bool decide_lines(Module &module);
 
     /**
      * What the program's C files looked up, also those that do not compile, for `found`: the number of directories

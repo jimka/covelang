@@ -969,35 +969,14 @@ void Checker::warn_unseen_paste(const NamePath &path) {
                             "spelled so may reach the copy of '" + copy + "' (spec 8.5)");
 }
 
-/** libclang's answer for `path`, a name nothing the frontend declares (spec 2.4); nullopt for any other name. */
-std::optional<CAnswer> Checker::c_answer(const NamePath &path) {
-    auto index = static_cast<size_t>(_module->index);
-    const auto &answers = _program.c_name_answers;
-    auto unknown = [&](const NameFinding &finding) {
-        return finding.path == &path && finding.problem == NameProblem::Unknown;
-    };
-
-    if (std::ranges::none_of(_program.modules.at(index)->name_findings, unknown)) {
-        return std::nullopt;
-    }
-
-    if (index >= answers.size()) {
-        return CAnswer::Unknown;
-    }
-
-    auto found = answers[index].find(path.segments[0].name);
-
-    return found != answers[index].end() ? found->second : CAnswer::Unknown;
-}
-
 /** True if `expr` holds a name nothing declares, which report_names reports as not declared (spec 2.4). */
 bool Checker::holds_undeclared(const Expr *expr) {
     if (expr == nullptr) {
         return false;
     }
 
-    return (expr->kind == ExprKind::Name && c_answer(expr->name) == CAnswer::Unknown) || holds_undeclared(expr->lhs) ||
-           holds_undeclared(expr->rhs) || holds_undeclared(expr->cond) ||
+    return (expr->kind == ExprKind::Name && c_name_answer(_program, *_module, expr->name) == CAnswer::Unknown) ||
+           holds_undeclared(expr->lhs) || holds_undeclared(expr->rhs) || holds_undeclared(expr->cond) ||
            std::ranges::any_of(expr->args, [&](const Expr *arg) { return holds_undeclared(arg); });
 }
 
@@ -1090,7 +1069,7 @@ const SemType *Checker::c_name_type(const NamePath &path) {
     }
 
     // Unknown is the silent unknown: report_names reports it as not declared.
-    CAnswer answer = c_answer(path).value_or(CAnswer::Unknown);
+    CAnswer answer = c_name_answer(_program, *_module, path).value_or(CAnswer::Unknown);
 
     // C takes a builtin only as a callee; a macro's argument stands where the macro puts it (spec 2.4).
     if (answer == CAnswer::Builtin && call_of(path) == nullptr && _macro_argument == nullptr) {
@@ -1104,7 +1083,7 @@ const SemType *Checker::c_name_type(const NamePath &path) {
                ? _types.untold("only the C compiler knows '" + name + "', which Cove passes to it as written")
            : answer == CAnswer::CannotTell
                ? _types.reported(_types.untold("Cove cannot tell whether '" + name + "' is declared: " +
-                                               _program.c_names_problem))
+                                               UNPARSED_FLAGS))
                : _types.unknown();
 }
 
@@ -1972,7 +1951,8 @@ const SemType *Checker::call_type(Expr *expr) {
         MacroRole::Kind role = arg->macro_role.kind;
 
         // Nothing that nothing declares is a macro.
-        bool undeclared = role == MacroRole::Unknown && c_answer(named->name) == CAnswer::Unknown;
+        bool undeclared = role == MacroRole::Unknown &&
+                          c_name_answer(_program, *_module, named->name) == CAnswer::Unknown;
 
         if (role == MacroRole::Value || undeclared || (role == MacroRole::Type && arg->kind != ExprKind::Name)) {
             const Expr *outer = std::exchange(_macro_argument, macro != nullptr && macro->function_like ? arg : nullptr);

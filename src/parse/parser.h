@@ -74,7 +74,7 @@ bool lex_module(Module &module);
 
 /**
  * Remove from `module.tokens`, into Module::skipped_tokens, its conditional preprocessor lines and the lines the C
- * compiler skips, as `kept` says per preprocessor line: whether the lines after it are kept (decide_conditionals).
+ * compiler skips, as `kept` says per preprocessor line: whether the lines after it are kept (CReader::decide_lines).
  * Module::directive_lines then holds the kept preprocessor lines, and Module::skipped each run of skipped lines.
  */
 void drop_skipped_lines(Module &module, const std::vector<bool> &kept);

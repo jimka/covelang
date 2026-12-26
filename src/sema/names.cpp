@@ -26,6 +26,23 @@ std::string finding_key(const NameFinding &finding) {
 
 } // namespace
 
+std::optional<CAnswer> c_name_answer(const Program &program, const Module &module, const NamePath &path) {
+    auto unknown = [&](const NameFinding &finding) {
+        return finding.path == &path && finding.problem == NameProblem::Unknown;
+    };
+
+    if (std::ranges::none_of(module.name_findings, unknown)) {
+        return std::nullopt;
+    }
+
+    const std::string &problem = program.c_reader->name_question(module, path.segments[0].name).problem;
+
+    return problem.empty()                 ? CAnswer::Known
+           : problem == BUILTIN_NOT_CALLED ? CAnswer::Builtin
+           : problem == UNPARSED_FLAGS     ? CAnswer::CannotTell
+                                           : CAnswer::Unknown;
+}
+
 const Module *exposing_module(const Program &program, const Module &module, const std::string &key) {
     auto exposes = [&](const Module *other) { return other != &module && other->c_exported.has(key); };
 
@@ -151,27 +168,27 @@ void suggest_name(const Module &module, const NameFinding &finding) {
  * it and for the header of a C library function, a builtin used as a type, which is not one, or declared by C but given
  * type arguments.
  */
-void report_unknown(const Program &program, const Module &module, const NameFinding &finding, CAnswer answer,
-                    const std::string &problem) {
+void report_unknown(const Program &program, const Module &module, const NameFinding &finding) {
     const NamePath &path = *finding.path;
     const std::string &name = path.segments[0].name;
+    auto answer = c_name_answer(program, module, path);
 
     if (answer == CAnswer::CannotTell) {
-        warning(path.loc(), "Cove cannot tell whether '" + name + "' is declared: " + problem + " (spec 2.4)");
+        warning(path.loc(), "Cove cannot tell whether '" + name + "' is declared: " + UNPARSED_FLAGS + " (spec 2.4)");
     } else if (answer == CAnswer::Unknown) {
         std::string what = finding.as_type ? "a declared type" : "declared";
         error(path.loc(), "'" + name + "' is not " + what + " (spec 2.4)");
         note_declaring_modules(program, module, path.segments[0], finding.as_type ? NameUse::Type : NameUse::Value);
         suggest_name(module, finding);
 
-        auto header = program.c_library_headers.find(name);
-
         // The header clang records for a C library function, if including it after the C file declares it (spec 2.4).
-        if (header != program.c_library_headers.end() && !finding.as_type &&
-            program.c_reader->name_question(module, name, header->second).problem.empty()) {
-            note(path.loc(), "the C compiler knows '" + name + "' as a function of the C library that \"" +
-                                 header->second + "\" declares: write 'import c \"" + header->second +
-                                 "\";' (spec 2.4)");
+        const std::string &hint = program.c_reader->name_question(module, name).note;
+        bool named = !finding.as_type && hint.starts_with(INCLUDE_HEADER);
+        std::string header = named ? hint.substr(INCLUDE_HEADER.size(), hint.find('>') - INCLUDE_HEADER.size()) : "";
+
+        if (named && program.c_reader->name_question(module, name, header).problem.empty()) {
+            note(path.loc(), "the C compiler knows '" + name + "' as a function of the C library that \"" + header +
+                                 "\" declares: write 'import c \"" + header + "\";' (spec 2.4)");
         } else {
             offer_function(program, module, path.segments[0], nullptr);
         }
@@ -249,14 +266,13 @@ void report_finding(const Program &program, const Module &module, const NameFind
 /**
  * Report an UntoldArgument finding, a name argument whose use libclang cannot tell (spec 2.4), as a warning: when its
  * callee is a C macro that libclang does not expand after the module's C file, or a name that nothing the frontend
- * reads declares and that the C compiler knows, a builtin among them (`answers`, null when none was asked); nothing
- * when the compiler does not know the callee, whose own error says more.
+ * reads declares and that the C compiler knows, a builtin among them (c_name_answer); nothing when the compiler does
+ * not know the callee, whose own error says more.
  */
-void report_untold(const NameFinding &finding, const std::unordered_map<std::string, CAnswer> *answers) {
+void report_untold(const Program &program, const Module &module, const NameFinding &finding) {
     const NamePath &callee = *finding.callee;
     const std::string &name = callee.segments.back().name;
-    auto answer = answers != nullptr && answers->contains(callee.segments[0].name) ? answers->at(callee.segments[0].name)
-                                                                                    : CAnswer::Unknown;
+    auto answer = callee.c_decl == nullptr ? c_name_answer(program, module, callee) : std::nullopt;
     bool known = answer == CAnswer::Known || answer == CAnswer::Builtin;
     std::string why = callee.c_decl != nullptr ? "does not expand '" + name + "' after this module's C file"
                                                : "does not know '" + name + "', which only the C compiler declares";
@@ -271,33 +287,9 @@ void report_untold(const NameFinding &finding, const std::unordered_map<std::str
 
 } // namespace
 
-std::vector<std::vector<std::string>> unknown_names(const Program &program) {
-    std::vector<std::vector<std::string>> names(program.modules.size());
-    bool any = false;
-
-    for (const auto &module : program.modules) {
-        std::vector<std::string> &own = names[static_cast<size_t>(module->index)];
-
-        for (const NameFinding &finding : module->name_findings) {
-            std::string query = finding.problem == NameProblem::Unknown ? finding.path->segments[0].name : "";
-
-            if (!query.empty() && std::ranges::find(own, query) == own.end()) {
-                own.push_back(query);
-                any = true;
-            }
-        }
-    }
-
-    return any ? names : std::vector<std::vector<std::string>>{};
-}
-
 void report_names(const Program &program) {
-    const std::vector<std::unordered_map<std::string, CAnswer>> &answers = program.c_name_answers;
-
     for (const auto &module : program.modules) {
         for (const NameFinding &finding : module->name_findings) {
-            auto index = static_cast<size_t>(module->index);
-
             if (finding.problem == NameProblem::MacroReplacesName) {
                 const std::string &name = finding.local.name;
                 std::string subject = finding.called ? "'" + name + "'"
@@ -306,11 +298,9 @@ void report_names(const Program &program) {
                                                             "in this module";
                 error(finding.local.loc, macro_collision_message(subject, *finding.macro, finding.called));
             } else if (finding.problem == NameProblem::UntoldArgument) {
-                report_untold(finding, index < answers.size() ? &answers[index] : nullptr);
+                report_untold(program, *module, finding);
             } else if (finding.problem == NameProblem::Unknown) {
-                const auto &own = answers.at(static_cast<size_t>(module->index));
-                report_unknown(program, *module, finding, own.at(finding.path->segments[0].name),
-                               program.c_names_problem);
+                report_unknown(program, *module, finding);
             } else {
                 report_finding(program, *module, finding);
             }

@@ -14,9 +14,9 @@ No `#include` in Cove files (user decision, 2026-12-03, supported-c.md): `#inclu
 
 Not the user's; open to change (unseen-c-types, 2026-11-30).
 
-- libclang decides a module's conditionals, and a lone `#error`, with the build's flags over a text of the prelude, the module's headers and its own preprocessor lines, each followed by an empty line: the lines after a directive are kept when no range `clang_getSkippedRanges` gives holds its empty line (which needs `CXTranslationUnit_DetailedPreprocessingRecord`); before the headers are read, so the questions and the generated C see the kept lines alone (`plans/implemented/clang-only.md`, which replaced an `-E` run of the configured compiler).
-- An error libclang reports at a line of that text is reported there, as the header errors are; a text libclang cannot parse with the flags stops the build with an error that says Cove cannot tell, at the file's first conditional, and no answer is kept.
-- The answers are kept in `cove-c-kept.cache` by `reader_identity()` (libclang's version and cove's build ID) and the flags, each text without its `#line` lines, and the files libclang included; every module with a conditional is asked again when one has no answer; an answer read from a file the editor holds unsaved is not kept, and one kept is not taken while a file it lists is unsaved.
+- libclang decides a module's conditionals, and a lone `#error`, with the build's flags, in a question after the module's C file as every other question about C is asked (`CReader::decide_lines`), once the headers are read and just before the module's declarations are parsed, so that the parser's questions reuse its parse: a marker declaration, `extern int __cove_kept_<i>__;`, follows each directive, and the lines after a directive are kept when its marker exists (`plans/implemented/c-questions-one-path.md`, 2026-12-25, which replaced a parse and a cache of its own and `clang_getSkippedRanges`, before the headers were read).
+- An error libclang reports in those lines is reported at its place in the file, as a header's errors are: a second form of the question, asked only after an error or when a directive reaches `__LINE__`, puts each directive on its own line by empty lines, not by `#line`, which clang ignores among skipped lines (2026-12-25). Flags libclang cannot parse stop the build before that, when the headers are read.
+- The answers are kept in the header cache's answers files, under the digest of the module's C file and the directives without their line numbers, but for a module whose own directives test for a file (`__has_include`, `__has_embed`, by `tested_names`) or reach `__LINE__`, which is asked in every run, about 35 ms with a large set of headers (2026-12-25). Not chosen: what the tests find as part of the key, which does not look in the compiler's own directories.
 
 Not the user's; open to change (module-c-visibility, 2026-11-30, as no-cove-macros left it, 2026-12-03).
 
@@ -25,4 +25,5 @@ Not the user's; open to change (module-c-visibility, 2026-11-30, as no-cove-macr
 
 ## Known gaps
 
-- Like the header cache, the conditionals cache does not notice a header that would now be found where none was before. It is silent: `cove run` runs the old program until `cove clean`.
+- A file test that a `##` pastes together in a module's own directive, as `CAT(__has_, include)("x.h")` with a header's `CAT`, is not seen, as in a header (c-headers.md), so its answer is kept and a file made later is not noticed; and `__FILE__` in a test names the question, not the module's file.
+- In a file whose directives reach `__LINE__`, a conditional on the line directly after another has no line for the first one's marker, which then counts as not kept. No line stands between the two, so what Cove reads is exact, but the index's `skip` runs, which an editor greys out, may cover conditional lines beside or between skipped ones, or start a run of such lines alone.

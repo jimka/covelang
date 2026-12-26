@@ -33,6 +33,37 @@ ConstantValue known(WideInt value, const SemType *type) {
     return ConstantValue{.state = State::Known, .value = value, .type = type};
 }
 
+/**
+ * The C that asks for the underlying type of the Cove enum `def` (spec 7.4): `head`, the C its values need first, then
+ * its definition, each enumerator with its value in `values`, empty for one C computes as the previous plus 1.
+ */
+std::string enum_question(const std::string &head, const TagDecl &def, const std::vector<std::string> &values) {
+    std::string attrs = attributes_text(def.attrs);
+    std::string text = head + "typedef enum " + attrs + (attrs.empty() ? "{" : " {");
+
+    for (size_t j = 0; j < values.size(); j++) {
+        std::string value = values[j].empty() ? "" : " = " + values[j];
+        text += (j == 0 ? " __cove_e" : ", __cove_e") + std::to_string(j) + "__" + value;
+    }
+
+    // `underlying` is a value of the enum's underlying type: a pointer to an enum is compatible only with a pointer to
+    // its underlying type, one of the integer types C23 6.7.3.3 lets an enum be compatible with that are not
+    // bit-precise, from `bool` to `unsigned __int128`. The answer is that type where the constants are `int`, and a
+    // pointer to it where they have the enum's type.
+    std::string underlying = "_Generic((__cove_enum__ *)0";
+
+    for (auto kind = static_cast<int>(BuiltinKind::Bool); kind <= static_cast<int>(BuiltinKind::UnsignedInt128);
+         kind++) {
+        std::string type(builtin_spelling(static_cast<BuiltinKind>(kind), Spelling::C));
+        underlying += ", " + type + " *: (" + type + ")0";
+    }
+
+    underlying += ")";
+
+    return text + " } __cove_enum__;\nvoid __cove_value__(void) { __typeof__((_Generic(__cove_e0__, int: " +
+           underlying + ", default: (__typeof__(" + underlying + ") *)0))) *__cove_result__; }\n";
+}
+
 /** A constant without a value Cove can give, for `why`: Undefined, Implementation or Unevaluated. */
 ConstantValue without_value(State why) {
     return ConstantValue{.state = why};
@@ -952,9 +983,7 @@ void Checker::keep_enum_values(const TagDecl &decl) {
     }
 }
 
-void Checker::decide_enum_types(const EnumTypeAnswers &answers) {
-    _answers = answers;
-
+void Checker::decide_enum_types() {
     for (const auto &module : _program.modules) {
         for (const TagDecl &decl : module->ast.all<TagDecl>()) {
             if (decl.kind == TagKind::Enum && decl.has_body) {
@@ -1006,24 +1035,32 @@ void Checker::decide_enum(TagInfo &tag) {
     // libclang reads the enum as C writes it (spec 7.4): each value's C, after the Cove tags and stand-ins it needs; a
     // value Cove does not write, or a type it cannot tell, leaves the type to that reason.
     MacroQuestion written;
-    EnumQuestion question{.tag = &tag, .module = module, .head = {}, .values = {}, .tags = {}};
+    std::vector<std::string> values;
 
     for (const Enumerator &enumerator : decl.enumerators) {
         written.at = &enumerator;
         written.subject = "the value of '" + enumerator.name.name + "'";
-        question.values.push_back(enumerator.value != nullptr ? written_constant(enumerator.value, written) : "");
+        values.push_back(enumerator.value != nullptr ? written_constant(enumerator.value, written) : "");
     }
 
-    const SemType *blocking = written.blocking;
-    question.head = written.head();
-    question.tags = written.tags;
-    EnumAnswer answer = blocking == nullptr ? _answers(question) : EnumAnswer{};
-    std::string cannot_ask = ", so Cove cannot ask libclang the underlying type of '" + tag.name() + "'";
-    tag.underlying = blocking == nullptr        ? answer.underlying
-                     : blocking->reason.empty() ? blocking
-                                                : _types.untold(blocking->reason + cannot_ask);
-    tag.enum_typed_constants = answer.enum_typed_constants;
     _module = outer;
+
+    if (const SemType *blocking = written.blocking) {
+        std::string cannot_ask = ", so Cove cannot ask libclang the underlying type of '" + tag.name() + "'";
+        tag.underlying = blocking->reason.empty() ? blocking : _types.untold(blocking->reason + cannot_ask);
+
+        return;
+    }
+
+    std::string text = enum_question(written.head(), decl, values);
+    const MacroAnswer &answer = _program.c_reader->ask(*module, text, written.tags, nullptr, true);
+    const SemType *type = answer.problem.empty() ? answer.value : nullptr;  // an error's recovery is no answer
+    tag.enum_typed_constants = type != nullptr && type->kind == SemKind::Pointer;
+    tag.underlying = tag.enum_typed_constants           ? type->base
+                     : type != nullptr                  ? type
+                     : answer.problem == ENUM_TOO_LARGE ? _types.too_large_enum(tag.name())
+                                                        : _types.untold("libclang gives no underlying type of '" +
+                                                                        tag.name() + "': " + answer.problem);
 }
 
 /**

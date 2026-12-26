@@ -4,9 +4,8 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
-#include <unordered_map>
-#include <vector>
 
 #include "program.h"
 
@@ -15,15 +14,17 @@
 
 namespace cove {
 
-/** Per module, by Module::index, the distinct names of its Unknown findings, in source order; empty if none. */
-std::vector<std::vector<std::string>> unknown_names(const Program &program);
+/**
+ * libclang's answer for `path`, a name that name resolution placed nowhere (NameProblem::Unknown), asked after
+ * `module`'s C file; nullopt for any other path (spec 2.4).
+ */
+std::optional<CAnswer> c_name_answer(const Program &program, const Module &module, const NamePath &path);
 
 /**
  * Report every module's name findings (spec 2.4): WrongKind as an error; an Unknown one by the C compiler's answer
- * (Program::c_name_answers): nothing when the compiler knows the name, a warning with Program::c_names_problem when it
- * cannot tell, else an error, with a note naming the header clang records (Program::c_library_headers) when the name is
- * a C library function used as a value and the module's C file knows it with that header included after it
- * (CReader::name_question).
+ * (c_name_answer): nothing when the compiler knows the name, a warning with UNPARSED_FLAGS when it cannot tell, else an
+ * error, with a note naming the header clang records (INCLUDE_HEADER) when the name is a C library function used as a
+ * value and the module's C file knows it with that header included after it (CReader::name_question).
  */
 void report_names(const Program &program);
 

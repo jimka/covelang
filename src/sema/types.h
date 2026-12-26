@@ -465,6 +465,9 @@ std::string decimal_text(WideInt value);
  */
 std::string c_integer_text(WideInt v);
 
+/** `[[a, b(1)]]` for the attributes C should see, or empty. Cove's own attributes are dropped. */
+std::string attributes_text(const Attributes &attrs);
+
 /**
  * The value of an integer literal's text, its digit separators and suffix ignored, `wb` included, or nullopt if it
  * does not fit 64 bits or is no integer.

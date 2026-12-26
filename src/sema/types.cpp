@@ -12,6 +12,7 @@
 #include <set>
 #include <string_view>
 
+#include "modules/imports.h"
 #include "program.h"
 #include "sema/impls.h"
 
@@ -398,6 +399,21 @@ std::string c_integer_text(WideInt v) {
     // 2 to the 64 as two factors of 2 to the 32, each of which a `long` holds.
     return "((int128_t)" + c_integer_text(v >> LONG_BITS) + " * 4294967296 * 4294967296 + " +
            decimal_text(v & ULONG_GREATEST) + "u)";
+}
+
+std::string attributes_text(const Attributes &attrs) {
+    std::string out;
+
+    for (const Attribute &attr : attrs) {
+        if (is_cove_attribute(attr)) {
+            continue;
+        }
+
+        out += out.empty() ? "" : ", ";
+        out += attr.spelling + (attr.has_args ? "(" + join_path(attr.args, ", ") + ")" : "");
+    }
+
+    return out.empty() ? "" : "[[" + out + "]]";
 }
 
 std::optional<uint64_t> integer_literal_value(const std::string &written) {

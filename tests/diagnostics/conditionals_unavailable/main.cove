@@ -1,9 +1,0 @@
-// Conditionals (spec 2.4): when libclang cannot parse C with the build's flags, Cove cannot tell which lines '#if'
-// keeps, so it stops.
-#ifdef NEVER
-int helper() { return 1; }
-#endif
-
-int main(void) {
-    return 0;
-}
