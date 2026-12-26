@@ -27,13 +27,13 @@ const SemType *struct_reference_type(const Module &module, const TagDecl &tag, T
     const NamePath &name = tag.name;
 
     // What resolution bound the tag to, a Cove type by its C name and a typedef's tag included (printed_c_tag).
-    if (name.c_tag != nullptr) {
-        return types.tag_type(*name.c_tag);
+    if (TagInfo *bound_to = name.by_c_name ? printed_tag(types, name.to.sym()) : name.to.c_tag()) {
+        return types.tag_type(*bound_to);
     }
 
-    bool named_here = name.sym == nullptr && reference_length(module, name.segments) == name.segments.size();
+    bool named_here = name.to.sym() == nullptr && reference_length(module, name.segments) == name.segments.size();
     const NameMeaning found =
-        named_here ? lookup_module_level(module, name.segments, NameUse::Type) : NameMeaning{{name.sym}};
+        named_here ? lookup_module_level(module, name.segments, NameUse::Type) : NameMeaning{{name.to.sym()}};
     Symbol *sym = found.sym();
 
     if (sym != nullptr && sym->kind == SymbolKind::Tag && !sym->is_generic()) {
@@ -43,7 +43,7 @@ const SemType *struct_reference_type(const Module &module, const TagDecl &tag, T
     if (sym == nullptr && !name.is_qualified()) {
         const std::string &spelled = name.segments[0].name;
         TagInfo *in_file = c_tag_in(module, tag.kind, spelled);
-        TagInfo *cove = printed_c_tag(module, types, tag.kind, spelled).tag;
+        TagInfo *cove = printed_tag(types, printed_c_tag(module, tag.kind, spelled));
         TagInfo *c_tag = cove != nullptr ? cove : in_file != nullptr ? in_file
                           // Once names are bound, a tag nothing declares is C's too (Checker::lower_tag).
                           : bound              ? &types.c_tag(tag.kind, spelled)
@@ -214,7 +214,7 @@ const SemType *head_type(const Module &module, const Type &type, TypeTable &type
         base = pointee != nullptr ? types.pointer_to(pointee) : nullptr;
     } else if (type.kind == TypeKind::Named) {
         base = named_head_type(module, type.name, types, read);
-    } else if (type.kind == TypeKind::Tag && !type.tag->has_body && type.tag->name.local.tag == nullptr) {
+    } else if (type.kind == TypeKind::Tag && !type.tag->has_body && type.tag->name.to.tag() == nullptr) {
         base = struct_reference_type(module, *type.tag, types, read.bound, read.problem);
     } else if (read.bound) {
         base = late_type(module, type, types, read);
@@ -333,28 +333,28 @@ bool fill_defaults(const Symbol &generic, std::vector<const SemType *> &args, co
 /** impl_head_type of a named type inside `read`, as head_type has it. */
 const SemType *named_head_type(const Module &module, const NamePath &path, TypeTable &types, HeadRead &read) {
     // What resolution bound the name to; at collection nothing is bound.
-    if (path.local.type_param != nullptr) {
-        return types.type_param(*path.local.type_param);
+    if (path.to.type_param() != nullptr) {
+        return types.type_param(*path.to.type_param());
     }
 
-    if (path.local.decl != nullptr && (path.local.decl->group->storage & STORAGE_TYPEDEF) != 0) {
-        return typedef_type(module, *path.local.decl, path.loc(), types, read);
+    if (path.to.decl() != nullptr && (path.to.decl()->group->storage & STORAGE_TYPEDEF) != 0) {
+        return typedef_type(module, *path.to.decl(), path.loc(), types, read);
     }
 
     // Resolution has reported a local that is no type.
-    if (path.local != LocalRef{}) {
-        read.problem = {path.loc(), path.local.tag != nullptr ? UNTAGGED : ""};
+    if (path.to.is_local()) {
+        read.problem = {path.loc(), path.to.tag() != nullptr ? UNTAGGED : ""};
 
         return nullptr;
     }
 
-    if (path.c_decl != nullptr && path.c_decl->is_type()) {
-        return path.c_decl->type;
+    if (path.to.c_name() != nullptr && path.to.c_name()->is_type()) {
+        return path.to.c_name()->type;
     }
 
-    bool named_here = path.sym == nullptr && reference_length(module, path.segments) == path.segments.size();
+    bool named_here = path.to.sym() == nullptr && reference_length(module, path.segments) == path.segments.size();
     const NameMeaning found =
-        named_here ? lookup_module_level(module, path.segments, NameUse::Type) : NameMeaning{{path.sym}};
+        named_here ? lookup_module_level(module, path.segments, NameUse::Type) : NameMeaning{{path.to.sym()}};
     const CName *c_type = path.type_args.empty() ? found.c_type() : nullptr;
     Symbol *sym = found.sym();
     std::string spelling = "'" + path.spelling() + "'";
@@ -412,16 +412,15 @@ const SemType *named_head_type(const Module &module, const NamePath &path, TypeT
     return nullptr;
 }
 
-/** The tag `sym` gives the C tag `kind name` (spec 2.4): its own, or the tag without a name it names; else null. */
-TagInfo *own_c_tag(TypeTable &types, const Symbol &sym, TagKind kind, std::string_view name) {
+/**
+ * Whether the generated C defines `kind name` for `sym` (spec 2.4): its own tag, or the tag without a name it names.
+ */
+bool defines_c_tag(const Symbol &sym, TagKind kind, std::string_view name) {
     const TagDecl *named = sym.kind == SymbolKind::Typedef ? sym.decl->group->defined_tag() : nullptr;
     bool tag = sym.kind == SymbolKind::Tag && !sym.is_generic() && sym.tag_kind == kind;
     bool typedef_tag = named != nullptr && named->typedef_sym == &sym && named->kind == kind;
 
-    return sym.c_name != name ? nullptr
-           : tag              ? &types.tag_for_symbol(sym)
-           : typedef_tag      ? &types.tag_for_definition(*named)
-                              : nullptr;
+    return sym.c_name == name && (tag || typedef_tag);
 }
 
 } // namespace
@@ -564,24 +563,30 @@ Symbol *exported_c_symbol(const Module &module, const std::string &name, bool ty
     return found;
 }
 
-PrintedTag printed_c_tag(const Module &module, TypeTable &types, TagKind kind, const std::string &name) {
+Symbol *printed_c_tag(const Module &module, TagKind kind, const std::string &name) {
     TagInfo *in_file = c_tag_in(module, kind, name);
 
     // A definition of the module's C file wins.
     if (in_file != nullptr && !in_file->c_declared_only) {
-        return {};
+        return nullptr;
     }
 
     // The modules its imports reach at any depth: those of the import cycles whose types headers its C includes.
     for (const Module *reached : reached_modules(module)) {
         for (const auto &[spelling, sym] : reached->scope.symbols) {
-            if (TagInfo *tag = own_c_tag(types, *sym, kind, name)) {
-                return {tag, sym.get()};
+            if (defines_c_tag(*sym, kind, name)) {
+                return sym.get();
             }
         }
     }
 
-    return {};
+    return nullptr;
+}
+
+TagInfo *printed_tag(TypeTable &types, const Symbol *printed) {
+    return printed == nullptr                 ? nullptr
+           : printed->kind == SymbolKind::Tag ? &types.tag_for_symbol(*printed)
+                                              : &types.tag_for_definition(*printed->decl->group->defined_tag());
 }
 
 std::vector<const Module *> reached_modules(const Module &module) {
@@ -628,8 +633,8 @@ bool is_callable_variable(const Symbol &sym) {
 
     while (type != nullptr && type->kind == TypeKind::Named && followed.insert(type).second) {
         const NamePath &name = type->name;
-        bool known = name.sym != nullptr || name.c_decl != nullptr;
-        const Symbol *named = known ? name.sym : lookup_module_level(*module, name.segments, NameUse::Type).sym();
+        bool known = name.to.sym() != nullptr || name.to.c_name() != nullptr;
+        const Symbol *named = known ? name.to.sym() : lookup_module_level(*module, name.segments, NameUse::Type).sym();
         type = named != nullptr && named->decl != nullptr ? named->decl->type : nullptr;
         module = named != nullptr ? named->module : module;
     }
@@ -765,7 +770,7 @@ void bind_trait_path(const Program &program, const Module &module, NamePath &pat
         error(path.loc(), "'" + path.spelling() + "' does not name a trait (spec 3)");
     } else {
         const NameMeaning found = lookup_trait(program, module, path.segments, path.loc());
-        path.sym = found.sym();
+        path.to = found.sym();
         path.import = found.import;
     }
 }

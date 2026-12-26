@@ -25,10 +25,10 @@ namespace cove {
 namespace {
 
 /** True if a block-scope name denotes a type: a tag or a typedef. */
-bool is_local_type(const LocalRef &ref) {
-    return ref.tag != nullptr || ref.type_param != nullptr ||
-           (ref.c_name != nullptr && ref.c_name->kind == CKind::Typedef) ||
-           (ref.decl != nullptr && (ref.decl->group->storage & STORAGE_TYPEDEF) != 0);
+bool is_local_type(const Binding &ref) {
+    return ref.tag() != nullptr || ref.type_param() != nullptr ||
+           (ref.c_name() != nullptr && ref.c_name()->kind == CKind::Typedef) ||
+           (ref.decl() != nullptr && (ref.decl()->group->storage & STORAGE_TYPEDEF) != 0);
 }
 
 /**
@@ -137,11 +137,11 @@ private:
 
             if (declares_locals) {
                 // `extern int total;` where no local is `total` names the object that a deferred statement uses.
-                if (!has_linkage({.decl = decl}) || find_local(decl->name.name) != nullptr) {
+                if (!has_linkage(decl) || find_local(decl->name.name) != nullptr) {
                     reject_capture(decl->name);
                 }
 
-                declare_local(decl->name, LocalRef{.decl = decl});
+                declare_local(decl->name, decl);
             }
 
             Printed initializer = _printed == Printed::Constant ? Printed::Constant : Printed::InPlace;
@@ -218,25 +218,25 @@ private:
             resolve_type(arg);
         }
 
-        if (impl.trait.sym != nullptr) {
-            check_trait_arg_count(impl.trait, *impl.trait.sym, impl.trait.type_args.size());
+        if (impl.trait.to.sym() != nullptr) {
+            check_trait_arg_count(impl.trait, *impl.trait.to.sym(), impl.trait.type_args.size());
         }
 
         resolve_type(impl.type);  // a type-name head (spec 3.8), which the checker lowers to check its bounds (8.7)
 
         // A C struct or type the head names, also as `m::ctype`, is placed as any C name or tag is (spec 2.4, 2.5, 3.7,
         // 3.8), which records it for the index and unused imports.
-        if (impl.target_is_tag && impl.target.sym->is_c_struct()) {
+        if (impl.target_is_tag && impl.type_sym->is_c_struct()) {
             check_c_tag(impl.target, TagKind::Struct);
-        } else if (impl.head == nullptr && !impl.target.segments.empty()) {  // none for `impl int`
+        } else if (impl.target.to == Binding{} && !impl.target.segments.empty()) {  // none for `impl int`
             bind_c_name(impl.target, lookup_file_scope(impl.target, NameUse::Struct), true);
         }
 
         // Collection made the symbol of an instance; `Self` names its generic with the head's arguments, or for a
         // typedef of the instance, which writes none, the instance's symbol, as for `impl int` (spec 8.6).
-        bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag &&
-                        !impl.target.type_args.empty();
-        _self_sym = instance ? impl.head : impl.target.sym;
+        const SemType *type = impl.type_sym->type;
+        bool instance = type != nullptr && type->kind == SemKind::Tag && !impl.target.type_args.empty();
+        _self_sym = instance ? impl.target.to.sym() : impl.type_sym;
         _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
         _self_impl = &impl;
 
@@ -272,12 +272,12 @@ private:
         push_scope();
 
         for (Param &param : function->type->params) {
-            declare_local(param.name, LocalRef{.param = &param});
+            declare_local(param.name, &param);
         }
 
         if (function->has_va_param()) {
             Param &va_param = function->type->rare.edit().va_param;
-            declare_local(va_param.name, LocalRef{.param = &va_param});
+            declare_local(va_param.name, &va_param);
         }
 
         resolve_stmt(function->body);
@@ -321,7 +321,7 @@ private:
             _in_default = true;
             resolve_initializer(param.default_value);  // a default sees the parameters before it (spec 7.15)
             _in_default = false;
-            declare_local(param.name, LocalRef{.param = &param});
+            declare_local(param.name, &param);
         }
 
         pop_scope();
@@ -386,11 +386,11 @@ private:
         // In a generic impl or an impl on one instance, `Self` takes the head's type arguments, and none written; in a
         // trait none either, which resolve_type_args, skipping a trait's names, would not report (spec 8.3).
         if (!path.is_qualified() && path.segments[0].name == "Self") {
-            path.sym = _self_sym;
+            path.to = _self_sym;
             path.rare.set(&NameDetails::self_impl, _self_impl);
             check_printed_symbol(path);
 
-            if (_self_type_args != nullptr || (path.sym != nullptr && path.sym->kind == SymbolKind::Trait)) {
+            if (_self_type_args != nullptr || (path.to.sym() != nullptr && path.to.sym()->kind == SymbolKind::Trait)) {
                 check_type_arg_count(path, "Self", nullptr, path.type_args.size());
                 path.type_args = _self_type_args != nullptr ? *_self_type_args : std::vector<Type *>{};
             }
@@ -401,15 +401,14 @@ private:
         if (!path.is_qualified()) {
             note_deferred_use(path.segments[0].name);
 
-            if (const LocalRef *local = find_local(path.segments[0].name)) {
+            if (const Binding *local = find_local(path.segments[0].name)) {
                 if (!is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is not a type");
-                } else if (_type_arguments && local->decl != nullptr) {
-                    local->decl->used_by_type = true;
+                } else if (_type_arguments && local->decl() != nullptr) {
+                    local->decl()->used_by_type = true;
                 }
 
-                path.local = local->c_name != nullptr ? LocalRef{} : *local;
-                path.c_decl = local->c_name;
+                path.to = *local;
 
                 return;
             }
@@ -430,7 +429,7 @@ private:
             return;
         }
 
-        path.sym = sym;
+        path.to = sym;
         check_printed_symbol(path);
     }
 
@@ -441,7 +440,7 @@ private:
         if (tag->has_name() && local_definition) {
             const Ident &name = tag->name.segments[0];
             reject_capture(name, true);
-            declare_local(name, LocalRef{.tag = tag});
+            declare_local(name, tag);
             auto earlier = _locals.back().tags.find(name.name);
 
             if (earlier != _locals.back().tags.end() && !earlier->second->has_body) {
@@ -453,14 +452,14 @@ private:
             // The references that declared the tag in this block name this definition (C23 6.7.2.3).
             for (TagDecl *reference : std::exchange(innermost_block().declared_tags[name.name], {})) {
                 if (reference->kind == tag->kind) {
-                    reference->name.local = LocalRef{.tag = tag};
+                    reference->name.to = tag;
                 }
             }
         } else if (tag->has_name()) {
             resolve_tag_reference(tag);
         }
 
-        bool collected = tag->name.sym != nullptr && tag->name.sym->tag_def == tag;
+        bool collected = tag->name.to.sym() != nullptr && tag->name.to.sym()->tag_def == tag;
 
         if (!tag->type_params.empty() && !collected) {
             error(tag->loc, "a generic struct must be defined at file scope (spec 8.2)");
@@ -491,7 +490,7 @@ private:
 
             if (_in_function) {
                 reject_capture(enumerator.name);
-                declare_local(enumerator.name, LocalRef{.enumerator = &enumerator});
+                declare_local(enumerator.name, &enumerator);
             }
         }
     }
@@ -507,7 +506,7 @@ private:
             note_deferred_use(path.segments[0].name, true);
 
             if (TagDecl *local = find_local_tag(path.segments[0].name)) {
-                path.local = LocalRef{.tag = local};
+                path.to = local;
 
                 return;
             }
@@ -517,11 +516,8 @@ private:
         const std::string &name = path.segments[0].name;
         bool c_tag = sym == nullptr && !path.is_qualified() && !path.reported;
         // Where the module's C file does not define the tag, a Cove type its generated C defines under that name does.
-        PrintedTag printed = c_tag ? printed_c_tag(_module, _types, tag->kind, name) : PrintedTag{};
-
-        if (printed.tag != nullptr) {
-            path.sym = printed.owner;
-            path.c_tag = printed.tag;
+        if (Symbol *printed = c_tag ? printed_c_tag(_module, tag->kind, name) : nullptr) {
+            path.to = printed;
             path.by_c_name = true;
 
             return;
@@ -534,7 +530,7 @@ private:
 
             // In a function, a tag the module's C file does not declare is declared in the innermost block, unless an
             // earlier reference declared it in a block around it (C23 6.7.2.3).
-            if (c_tag && _in_function && path.c_tag == nullptr) {
+            if (c_tag && _in_function && path.to.c_tag() == nullptr) {
                 auto scopes = _locals | std::views::reverse;
                 auto declared = [&](const BlockScope &scope) { return scope.declared_tags.contains(name); };
                 auto earlier = std::ranges::find_if(scopes, declared);
@@ -550,7 +546,7 @@ private:
             return;
         }
 
-        path.sym = sym;
+        path.to = sym;
         check_printed_symbol(path);
 
         if (sym->is_generic() && !tag->has_body) {
@@ -608,20 +604,20 @@ private:
             return;
         }
 
-        const std::vector<TypeParam> *params = path.sym != nullptr ? path.sym->type_params() : nullptr;
+        const std::vector<TypeParam> *params = path.to.sym() != nullptr ? path.to.sym()->type_params() : nullptr;
 
         // `Tr::m<A>` names the trait, not the function, whose type parameters the checker counts (spec 8.7).
-        if (path.sym != nullptr && path.sym->kind == SymbolKind::Trait) {
+        if (path.to.sym() != nullptr && path.to.sym()->kind == SymbolKind::Trait) {
             return;
         }
 
         bool missing = params != nullptr && path.type_args.empty();
         // A name nothing binds has its own error: lookup's for `m::name`, else report_names' once the C compiler is
         // asked, which says that one C declares is not generic (spec 2.4, 2.5).
-        bool unbound = path.sym == nullptr && path.c_decl == nullptr && path.local == LocalRef{} && !path.left_to_c;
+        bool unbound = path.to == Binding{} && !path.left_to_c;
 
         // A call may leave out its function's own type arguments, which its arguments decide (spec 8.3).
-        if (missing && !(called && path.sym->kind == SymbolKind::Function)) {
+        if (missing && !(called && path.to.sym()->kind == SymbolKind::Function)) {
             report_missing_type_args(path);
         } else if (!missing && !unbound) {
             check_type_arg_count(path, path.spelling(), params, path.type_args.size());
@@ -629,7 +625,7 @@ private:
 
         // A generic impl's function counts the arguments before `::` against its struct's parameters, with their
         // defaults, or a family impl's own one (spec 8.2, 8.6).
-        const Symbol *function = path.sym;
+        const Symbol *function = path.to.sym();
         const std::vector<TypeParam> *impl_params = function != nullptr ? function->impl_type_params() : nullptr;
         const std::vector<TypeParam> *struct_params =
             impl_params != nullptr && function->impl->type->is_generic() ? function->impl->type->type_params()
@@ -680,7 +676,7 @@ private:
 
     static void report_missing_type_args(const NamePath &path) {
         error(path.loc(), "'" + path.spelling() + "' is generic; write its type arguments, as in '" + path.spelling() +
-                              "<" + example_args(*path.sym->type_params()) + ">' (spec 8.3)");
+                              "<" + example_args(*path.to.sym()->type_params()) + ">' (spec 8.3)");
     }
 
     // ---- name lookup
@@ -723,7 +719,7 @@ private:
         const std::string &name = path.segments[1].name;
         Symbol *head = find_unqualified(_scope, path.segments[0].name);
         std::optional<HeadProblem> problem;
-        const TypeFunctions &functions = functions_of(_impls, qualifier_type(path, {.sym = head}, problem));
+        const TypeFunctions &functions = functions_of(_impls, qualifier_type(path, {.to = head}, problem));
         bool type_has = lookup_impl_function(functions, name, _module, ImplFunctionKind::Static).any() != nullptr;
         const Decl *method =
             head != nullptr && head->kind == SymbolKind::Trait ? find_trait_function(*head->trait_def, name) : nullptr;
@@ -770,21 +766,21 @@ private:
         bool wrong = macro ? used->names_type != as_type
                            : used == nullptr && (as_type ? c->value : c->type).name != nullptr;
         bool reserved = is_reserved_c_name(name);
-        path.c_decl = c->visible ? used : nullptr;
+        path.to = c->visible ? used : nullptr;
         path.rare.set(&NameDetails::c_hidden, macro ? (as_type ? c->type : c->value).name : nullptr);
 
-        if (path.c_decl != nullptr && path.c_decl->kind == CKind::Macro) {
-            note_unseen_paste(path, *path.c_decl);
-            warn_unknown_definition(path, *path.c_decl);
+        if (path.to.c_name() != nullptr && path.to.c_name()->kind == CKind::Macro) {
+            note_unseen_paste(path, *path.to.c_name());
+            warn_unknown_definition(path, *path.to.c_name());
         }
 
-        if (through != nullptr && path.c_decl != nullptr && path.c_decl->kind != CKind::Macro) {
+        if (through != nullptr && path.to.c_name() != nullptr && path.to.c_name()->kind != CKind::Macro) {
             check_printed_name(loc, spelling, name);  // `m::name` prints bare, as C spells it
         } else if (through != nullptr) {
             note_deferred_use(name);
         }
 
-        if (path.c_decl != nullptr && _warn_c_names && !is_quiet_c_name(through, name)) {
+        if (path.to.c_name() != nullptr && _warn_c_names && !is_quiet_c_name(through, name)) {
             warning(loc, "'" + spelling + "' is a C name, not a Cove declaration (warn_c_names)");
         }
 
@@ -796,7 +792,7 @@ private:
         } else if (used != nullptr && c->visible && c->reads(as_type, expanded).seen) {
             return;
         } else if (used != nullptr && c->in_file && !reserved) {
-            path.c_decl = used;
+            path.to = used;
             add_finding(path, as_type, NameProblem::NotVisible, {}, expanded);
         } else if (c->macro.name != nullptr && (c->visible || (c->in_file && !reserved))) {
             add_finding(path, as_type, NameProblem::Unexpanded, {}, expanded);
@@ -825,9 +821,9 @@ private:
     void check_printed_name(const Loc &loc, const std::string &spelling, const std::string &name, bool tag = false) {
         note_deferred_use(name, tag);
         const TagDecl *hiding_tag = tag ? find_local_tag(name) : nullptr;
-        const LocalRef *local = tag ? nullptr : find_local(name);
-        bool hides = hiding_tag != nullptr || (local != nullptr && (is_ordinary(*local) || local->c_name != nullptr) &&
-                                               !has_linkage(*local));
+        const Binding *local = tag ? nullptr : find_local(name);
+        bool printed = local != nullptr && (is_ordinary(*local) || local->c_name() != nullptr);
+        bool hides = hiding_tag != nullptr || (printed && !has_linkage(*local));
         bool declared = !tag && declares(_declaring_call, name);
 
         if ((!hides && !declared) || _in_default || _type_arguments || _printed == Printed::Nowhere) {
@@ -847,7 +843,7 @@ private:
      * name holds `__` (spec 3.6), as a generic's copies' do.
      */
     void check_printed_symbol(const NamePath &path) {
-        const Symbol *sym = path.sym;
+        const Symbol *sym = path.to.sym();
 
         if (sym != nullptr && !sym->is_generic() && sym->c_name.find("__") == std::string::npos) {
             check_printed_name(path.loc(), path.spelling(), sym->c_name, sym->kind == SymbolKind::Tag);
@@ -921,7 +917,7 @@ private:
             return;
         }
 
-        path.sym = &exported;
+        path.to = &exported;
         path.by_c_name = true;
     }
 
@@ -939,7 +935,7 @@ private:
 
     /**
      * Place `struct X`, `union X` or `enum X` that no Cove declaration or local names (spec 2.4), binding it to the tag
-     * the module's C file means (NamePath::c_tag): a visible tag, as the header declares it; one the module's C file
+     * the module's C file means (Binding::c_tag): a visible tag, as the header declares it; one the module's C file
      * declares but does not make visible, with a warning, or none when its name starts with `__`; one only other
      * modules' C files declare, an error, since this module's C would name another, incomplete struct; one no header
      * declares keeps C's meaning. Neither finding is recorded for a generated C name (generated_c_name), which the
@@ -948,7 +944,7 @@ private:
     void check_c_tag(NamePath &path, TagKind kind) {
         std::string key = c_tag_key(kind, path.segments[0].name);
         const CMeaning &found = c_meaning(_module, key);
-        path.c_tag = found.tag_info;
+        path.to = found.tag_info;
         std::optional<NameProblem> problem;
 
         if (found.visible) {
@@ -1008,14 +1004,13 @@ private:
         if (!path.is_qualified()) {
             note_deferred_use(path.segments[0].name);
 
-            if (const LocalRef *local = find_local(path.segments[0].name)) {
+            if (const Binding *local = find_local(path.segments[0].name)) {
                 if (is_local_type(*local)) {
                     error(path.loc(), "'" + path.spelling() + "' is a type, not a value");
                 }
 
                 // A name a macro call statement declares is C's, printed as written (spec 2.4).
-                path.local = local->c_name != nullptr ? LocalRef{} : *local;
-                path.c_decl = local->c_name;
+                path.to = *local;
 
                 return;
             }
@@ -1046,7 +1041,7 @@ private:
             return;
         }
 
-        path.sym = sym;
+        path.to = sym;
     }
 
     // ---- impl functions (spec 3.4)
@@ -1069,7 +1064,7 @@ private:
 
         std::span<const Ident> rest = segments.subspan(head_length);
         const Qualifier named = is_self ? Qualifier{} : read_head(path, head_length);
-        Symbol *head = is_self ? _self_sym : named.sym;
+        Symbol *head = is_self ? _self_sym : named.to.sym();
         std::vector<Qualifier> &qualifiers = path.rare.edit().qualifiers;
         qualifiers.assign(segments.size() - 1, {});
         qualifiers[head_length - 1] = named;
@@ -1082,7 +1077,7 @@ private:
 
         // A typedef, of a block, of Cove or of C, names the impls of its type (spec 3.4), mock's `T::m` too (spec 7.9).
         bool is_struct = head != nullptr && head->kind == SymbolKind::Tag && head->tag_kind == TagKind::Struct;
-        bool is_typedef = named.local.decl != nullptr || named.c_typedef != nullptr ||
+        bool is_typedef = named.to.decl() != nullptr || named.to.c_name() != nullptr ||
                           (head != nullptr && head->kind == SymbolKind::Typedef);
 
         if (is_self) {
@@ -1094,7 +1089,7 @@ private:
         if (is_typedef && !path.rare->head_type_args.empty()) {
             // Once, resolving no further (spec 8.3).
             check_type_arg_count(path, segments[head_length - 1].name, nullptr, path.rare->head_type_args.size());
-        } else if (is_typedef || named.local.tag != nullptr || is_struct) {
+        } else if (is_typedef || named.to.tag() != nullptr || is_struct) {
             resolve_type_path(path, named, rest);
         } else if (head == nullptr) {
             if (!path.reported) {
@@ -1116,12 +1111,12 @@ private:
     Qualifier read_head(NamePath &path, size_t length) const {
         std::span<const Ident> head = std::span(path.segments).first(length);
 
-        if (const LocalRef *local = length == 1 ? find_local(head[0].name, true) : nullptr) {
-            if (local->decl != nullptr) {
-                local->decl->used_by_type = true;
+        if (const Binding *local = length == 1 ? find_local(head[0].name, true) : nullptr) {
+            if (local->decl() != nullptr) {
+                local->decl()->used_by_type = true;
             }
 
-            return {.local = *local};
+            return {.to = *local};
         }
 
         const NameMeaning found = lookup_module_level(_module, head, NameUse::Head);
@@ -1129,7 +1124,11 @@ private:
         path.import = found.import;
         path.reported = found.reported;
 
-        return {.sym = found.sym(), .c_typedef = type != nullptr && type->kind == CKind::Typedef ? type : nullptr};
+        if (Symbol *sym = found.sym()) {
+            return {.to = sym};
+        }
+
+        return {.to = type != nullptr && type->kind == CKind::Typedef ? type : nullptr};
     }
 
     /**
@@ -1181,22 +1180,28 @@ private:
     const SemType *qualifier_type(const NamePath &path, const Qualifier &named,
                                   std::optional<HeadProblem> &problem) const {
         if (path.segments[0].name == "Self" && _self_impl != nullptr) {
-            return _self_impl->target.sym != nullptr ? impl_type(_types, *_self_impl) : nullptr;
+            return _self_impl->type_sym != nullptr ? impl_type(_types, *_self_impl) : nullptr;
         }
 
-        if (named.c_typedef != nullptr) {
-            return named.c_typedef->type;
+        if (const CName *c = named.to.c_name()) {
+            // As the type a macro call declares, which only the checker asks libclang about.
+            if (is_unknown(c->type)) {
+                problem = {path.loc(), "cannot be told" + (c->type->reason.empty() ? "" : ": " + c->type->reason)};
+            }
+
+            return c->type;
         }
 
-        if ((named.sym == nullptr || !named.sym->is_type()) && named.local == LocalRef{}) {
+        const Symbol *sym = named.to.sym();
+
+        if (sym != nullptr ? !sym->is_type() : !named.to.is_local()) {
             return nullptr;
         }
 
-        bool generic = named.sym != nullptr && named.sym->kind == SymbolKind::Tag && named.sym->is_generic();
+        bool generic = sym != nullptr && sym->kind == SymbolKind::Tag && sym->is_generic();
         NamePath head;
         head.segments = {path.segments[reference_length(_module, path.segments) - 1]};
-        head.sym = named.sym;
-        head.local = named.local;
+        head.to = named.to;
         head.type_args = path.rare->head_type_args;
         const SemType *type = bound_type(_module, head, _types, problem.emplace());
 
@@ -1204,7 +1209,7 @@ private:
             problem.reset();
         }
 
-        return type == nullptr && generic ? owner_type(_types, *named.sym) : type;
+        return type == nullptr && generic ? owner_type(_types, *sym) : type;
     }
 
     /**
@@ -1250,11 +1255,11 @@ private:
         bool generic = type != nullptr && type->kind == SemKind::Tag && type->tag->sym != nullptr &&
                        type->tag->sym->is_generic();
 
-        if (generic && path.sym != nullptr && path.sym->impl_type_params() == nullptr) {
+        if (generic && path.to.sym() != nullptr && path.to.sym()->impl_type_params() == nullptr) {
             path.rare.edit().head_type_args.clear();
             path.rare.edit().head_type_arg_types.clear();
-        } else if (path.sym != nullptr && path.sym->impl != nullptr && path.rare->head_type_args.empty()) {
-            path.rare.set(&NameDetails::head_type_arg_types, owner_arguments(*path.sym->impl, type));
+        } else if (path.to.sym() != nullptr && path.to.sym()->impl != nullptr && path.rare->head_type_args.empty()) {
+            path.rare.set(&NameDetails::head_type_arg_types, owner_arguments(*path.to.sym()->impl, type));
         }
     }
 
@@ -1276,7 +1281,7 @@ private:
 
         switch (found.outcome) {
         case ImplLookup::Outcome::Found:
-            path.sym = found.function;
+            path.to = found.function;
             break;
         case ImplLookup::Outcome::Ambiguous:
             report_ambiguous_static(path, name, found.candidates);
@@ -1349,7 +1354,7 @@ private:
             return;
         }
 
-        path.rare.edit().qualifiers[path.segments.size() - 2].sym = trait;
+        path.rare.edit().qualifiers[path.segments.size() - 2].to = trait;
 
         const TraitFunctions *implemented = functions.implemented(*trait);
         const ImplInfo *scope = implemented != nullptr ? implemented->scope_of(name) : nullptr;
@@ -1387,7 +1392,7 @@ private:
         } else if (it->second->decl->has_self && !declared->has_self) {
             report_static_in_trait(path, name, trait);
         } else {
-            path.sym = it->second;
+            path.to = it->second;
         }
     }
 
@@ -1431,7 +1436,7 @@ private:
             error(path.loc(), "'" + name + "' is a static function of trait '" + trait.name + "'; call it through a "
                               "type, as in 'T::" + trait.name + "::" + name + "()' (spec 3.4)");
         } else {
-            path.sym = &trait;
+            path.to = &trait;
         }
 
         if (!path.rare->head_type_args.empty()) {
@@ -1452,14 +1457,14 @@ private:
      */
     void declare_type_params(std::vector<TypeParam> &params) {
         for (TypeParam &param : params) {
-            declare_local(param.name, LocalRef{.type_param = &param});
+            declare_local(param.name, &param);
 
             for (NamePath &bound : param.bounds) {
                 bind_trait_path(_program, _module, bound);
-                auto same_trait = [&](const NamePath &earlier) { return earlier.sym == bound.sym; };
+                auto same_trait = [&](const NamePath &earlier) { return earlier.to.sym() == bound.to.sym(); };
 
-                if (bound.sym != nullptr && std::any_of(param.bounds.data(), &bound, same_trait)) {
-                    error(bound.loc(), "type parameter '" + param.name.name + "' names trait '" + bound.sym->name +
+                if (bound.to.sym() != nullptr && std::any_of(param.bounds.data(), &bound, same_trait)) {
+                    error(bound.loc(), "type parameter '" + param.name.name + "' names trait '" + bound.to.sym()->name +
                                            "' in two bounds (spec 8.7)");
                 }
             }
@@ -1471,8 +1476,8 @@ private:
                     resolve_type(arg);
                 }
 
-                if (bound.sym != nullptr) {
-                    check_trait_arg_count(bound, *bound.sym, bound.type_args.size());
+                if (bound.to.sym() != nullptr) {
+                    check_trait_arg_count(bound, *bound.to.sym(), bound.type_args.size());
                 }
             }
 
@@ -1485,15 +1490,15 @@ private:
     }
 
     /** Declare a block-scope name. */
-    void declare_local(const Ident &name, LocalRef ref) {
+    void declare_local(const Ident &name, Binding ref) {
         if (name.name.empty()) {
             return;
         }
 
         // A declarator `name(…)`, of a parameter or a block-scope function, prints `(` after the name.
-        const Type *type = ref.param != nullptr ? ref.param->type : ref.decl != nullptr ? ref.decl->type : nullptr;
+        const Type *type = ref.written_type();
 
-        if (ref.type_param == nullptr && ref.c_name == nullptr) {
+        if (ref.type_param() == nullptr && ref.c_name() == nullptr) {
             check_written_name(name, type != nullptr && type->kind == TypeKind::Function, false);
         }
 
@@ -1501,7 +1506,7 @@ private:
 
         // On a clash the first binding stays; any other later declaration binds the name, as in C.
         if (!added && redeclares(earlier->second, ref)) {
-            bool param = earlier->second.param != nullptr;
+            bool param = earlier->second.param() != nullptr;
             std::string what = param ? "a parameter of this function" : "declared in this block";
             error(name.loc, "'" + name.name + "' is already " + what + ", on line " +
                                 std::to_string(declared_line(earlier->second)) + " (C23 6.7.1)");
@@ -1511,32 +1516,33 @@ private:
     }
 
     /** The line of the declaration `ref` names, ordinary (is_ordinary) or a macro call statement's. */
-    static uint32_t declared_line(const LocalRef &ref) {
-        return ref.decl != nullptr     ? ref.decl->name.loc.line
-               : ref.param != nullptr  ? ref.param->name.loc.line
-               : ref.c_name != nullptr ? ref.c_name->line
-                                       : ref.enumerator->name.loc.line;
+    static uint32_t declared_line(const Binding &ref) {
+        return ref.decl() != nullptr         ? ref.decl()->name.loc.line
+               : ref.param() != nullptr      ? ref.param()->name.loc.line
+               : ref.enumerator() != nullptr ? ref.enumerator()->name.loc.line
+               : ref.c_name() != nullptr     ? ref.c_name()->line
+                                             : 0;
     }
 
     /**
      * True for a declaration of an ordinary identifier (C23 6.2.3) that Cove prints: a variable, function, typedef,
      * parameter or enumeration constant; false for a tag, and for a type parameter, which prints as its argument.
      */
-    static bool is_ordinary(const LocalRef &ref) {
-        return ref.decl != nullptr || ref.param != nullptr || ref.enumerator != nullptr;
+    static bool is_ordinary(const Binding &ref) {
+        return ref.decl() != nullptr || ref.param() != nullptr || ref.enumerator() != nullptr;
     }
 
     /** True for a declaration with linkage (C23 6.2.2): an `extern`'s, or a function's, also one a macro declares. */
-    static bool has_linkage(const LocalRef &ref) {
-        bool function = ref.decl != nullptr && ref.decl->type->kind == TypeKind::Function;
+    static bool has_linkage(const Binding &ref) {
+        bool function = ref.decl() != nullptr && ref.decl()->type->kind == TypeKind::Function;
 
         return (storage_of(ref) & STORAGE_EXTERN) != 0 || (function && (storage_of(ref) & STORAGE_TYPEDEF) == 0) ||
-               (ref.c_name != nullptr && ref.c_name->linked);
+               (ref.c_name() != nullptr && ref.c_name()->linked);
     }
 
     /** The storage classes a local's declaration is written with. */
-    static uint8_t storage_of(const LocalRef &ref) {
-        return ref.decl != nullptr ? ref.decl->group->storage : 0;
+    static uint8_t storage_of(const Binding &ref) {
+        return ref.decl() != nullptr ? ref.decl()->group->storage : 0;
     }
 
     /**
@@ -1544,7 +1550,7 @@ private:
      * and not both declarations with linkage, nor both typedefs, which C allows when they name the same type and the C
      * compiler judges. A function's parameters and its body's outermost block are one block (C23 6.2.1).
      */
-    static bool redeclares(const LocalRef &earlier, const LocalRef &later) {
+    static bool redeclares(const Binding &earlier, const Binding &later) {
         bool typedefs = (storage_of(earlier) & storage_of(later) & STORAGE_TYPEDEF) != 0;
 
         return is_ordinary(earlier) && is_ordinary(later) && !(has_linkage(earlier) && has_linkage(later)) && !typedefs;
@@ -1576,7 +1582,7 @@ private:
     }
 
     /** What `name` names in the innermost block that declares it, or, if `types_only`, declares it as a type. */
-    const LocalRef *find_local(const std::string &name, bool types_only = false) const {
+    const Binding *find_local(const std::string &name, bool types_only = false) const {
         for (auto scope = _locals.rbegin(); scope != _locals.rend(); ++scope) {
             auto it = scope->names.find(name);
 
@@ -1602,16 +1608,17 @@ private:
         for (const std::string &local : _locals | std::views::transform(&BlockScope::names) | std::views::join |
                                             std::views::keys) {
             if (is_misspelling(name.name, local)) {
-                const LocalRef &ref = *find_local(local);
-                const Initializer *init = ref.decl != nullptr && _sizeof_operand == nullptr ? ref.decl->init : nullptr;
+                const Binding &ref = *find_local(local);
+                const Decl *decl = _sizeof_operand == nullptr ? ref.decl() : nullptr;
+                const Initializer *init = decl != nullptr ? decl->init : nullptr;
                 bool right_kind = finding.use == NameUse::Value || is_local_type(ref) == finding.as_type;
                 bool has_value = init == nullptr || name.loc.offset >= init->end;
-                finding.near[local] = right_kind && has_value ? ref : LocalRef{};
+                finding.near[local] = right_kind && has_value ? ref : Binding{};
             }
         }
 
         if (_declaring != nullptr && _declaring->kind == SymbolKind::Variable && _sizeof_operand == nullptr) {
-            finding.near.emplace(_declaring->name, LocalRef{});
+            finding.near.emplace(_declaring->name, Binding{});
         }
     }
 
@@ -1662,7 +1669,7 @@ private:
 
     /** Record `use` on each deferred statement being resolved, if `name` is a macro it expands. */
     void note_deferred_macro(const ExpandedUse &use, const NamePath &name) {
-        if (name.c_decl != nullptr && name.c_decl->kind == CKind::Macro) {
+        if (name.to.c_name() != nullptr && name.to.c_name()->kind == CKind::Macro) {
             std::ranges::for_each(_deferred, [&](DeferredUses &uses) { uses.macros.uses.push_back(use); });
         }
     }
@@ -1695,7 +1702,7 @@ private:
 
     /** Record the function or variable `path` names in the declaration resolved, and a constant's first object. */
     void note_declaration_use(const NamePath &path) {
-        Symbol *sym = path.sym;
+        Symbol *sym = path.to.sym();
 
         if (_declaring == nullptr || sym == nullptr ||
             (sym->kind != SymbolKind::Function && sym->kind != SymbolKind::Variable)) {
@@ -1721,8 +1728,8 @@ private:
             check_printed_symbol(expr->name);
             // Printing tells how C uses a function-like macro's name an expansion call's argument holds
             // (settle_expansion).
-            expr->name.printing_settles = _macro_argument && expr != _callee && expr->name.c_decl != nullptr &&
-                                          expr->name.c_decl->function_like;
+            expr->name.printing_settles = _macro_argument && expr != _callee && expr->name.to.c_name() != nullptr &&
+                                          expr->name.to.c_name()->function_like;
             note_declaration_use(expr->name);
             note_deferred_macro({.expr = expr}, expr->name);
             resolve_type_args(expr->name, _callee != nullptr && expr == strip_parens(_callee));
@@ -1776,7 +1783,7 @@ private:
     /** Bind `name`, or a tag as `struct foo`, that a macro call at `loc` declares as `local`, in the innermost block. */
     void bind_call_name(const std::string &name, CName &local, const Loc &loc) {
         if (!is_tag_key(name)) {
-            innermost_block().names[name] = LocalRef{.c_name = &local};
+            innermost_block().names[name] = &local;
 
             return;
         }
@@ -1786,7 +1793,7 @@ private:
         tag.kind = name[0] == 's' ? TagKind::Struct : name[0] == 'u' ? TagKind::Union : TagKind::Enum;
         tag.loc = loc;
         tag.name.segments = {Ident{own, loc}};
-        tag.name.c_decl = &local;
+        tag.name.to = &local;
         innermost_block().tags[own] = &tag;
     }
 
@@ -1877,7 +1884,7 @@ private:
         }
 
         // The expansion of an argument kept as tokens may name a tag, as `struct n` does.
-        bool macro = callee != nullptr && callee->c_decl != nullptr && callee->c_decl->kind == CKind::Macro;
+        bool macro = callee != nullptr && callee->to.c_name() != nullptr && callee->to.c_name()->kind == CKind::Macro;
 
         if (macro && std::ranges::any_of(call->args, [](const Expr *arg) {
                 return arg->macro_role.kind == MacroRole::Other;
@@ -1888,8 +1895,8 @@ private:
 
     /** Note the names the `##` of the macro `callee` names form in a call with `pieces` (pasted_names, spec 8.5). */
     void note_pasted_names(const NamePath &callee, const std::vector<std::string> &pieces) {
-        for (const std::string &name : callee.c_decl != nullptr && callee.c_decl->kind == CKind::Macro
-                                           ? pasted_names(*callee.c_decl, pieces)
+        for (const std::string &name : callee.to.c_name() != nullptr && callee.to.c_name()->kind == CKind::Macro
+                                           ? pasted_names(*callee.to.c_name(), pieces)
                                            : std::vector<std::string>{}) {
             _module.written_names.insert(name);
         }
@@ -1911,20 +1918,20 @@ private:
      * block's there, as a question then does.
      */
     void note_hiding_locals(NamePath &path, bool pasted) {
-        std::map<std::string, LocalRef> hiding;  // by key, the innermost block's
+        std::map<std::string, Binding> hiding;  // by key, the innermost block's
 
         for (const BlockScope &scope : _locals) {
             for (const auto &[name, local] : scope.names) {
                 const CMeaning &meaning = c_meaning(_module, name);
 
-                if (pasted && meaning.in_file && meaning.macro.name == nullptr && local.tag == nullptr) {
+                if (pasted && meaning.in_file && meaning.macro.name == nullptr && local.tag() == nullptr) {
                     hiding[name] = local;
                 }
             }
 
             for (const auto &[name, tag] : scope.tags) {
                 if (c_meaning(_module, c_tag_key(tag->kind, name)).in_file) {
-                    hiding[c_tag_key(tag->kind, name)] = {.tag = tag};
+                    hiding[c_tag_key(tag->kind, name)] = tag;
                 }
             }
         }
@@ -1944,7 +1951,7 @@ private:
      * objects and types.
      */
     void note_expansion_locals(NamePath &path, std::string_view arguments = {}) {
-        const CName *macro = path.c_decl;
+        const CName *macro = path.to.c_name();
         std::vector<std::string_view> names = c_identifiers(arguments);
         CName written{.uses = {names.begin(), names.end()}};
         std::vector<const CName *> pending{&written};
@@ -1972,15 +1979,15 @@ private:
                     continue;
                 }
 
-                const LocalRef *local = find_local(name);
+                const Binding *local = find_local(name);
                 TagDecl *tag = find_local_tag(name);  // which C keeps apart from a variable of its name (C23 6.2.3)
 
-                if (local != nullptr && local->tag == nullptr) {
+                if (local != nullptr && local->tag() == nullptr) {
                     path.rare.edit().expansion_locals.emplace_back(name, *local);
                 }
 
                 if (tag != nullptr) {
-                    path.rare.edit().expansion_locals.emplace_back(name, LocalRef{.tag = tag});
+                    path.rare.edit().expansion_locals.emplace_back(name, tag);
                 }
 
                 const CName *reached = local == nullptr && tag == nullptr ? c_meaning(_module, name).macro.name : nullptr;
@@ -2008,15 +2015,15 @@ private:
             for (const auto &[spelling, sym] : reached->scope.symbols) {
                 if (sym->c_name == name && !c_meaning(_module, name).in_file &&
                     (sym->kind == SymbolKind::Variable || sym->kind == SymbolKind::Typedef)) {
-                    path.rare.edit().expansion_locals.emplace_back(name, LocalRef{.decl = sym->decl});
+                    path.rare.edit().expansion_locals.emplace_back(name, sym->decl);
                 }
             }
         }
 
         for (TagKind kind : {TagKind::Struct, TagKind::Union, TagKind::Enum}) {
-            if (const Symbol *owner = printed_c_tag(_module, _types, kind, name).owner) {
+            if (const Symbol *owner = printed_c_tag(_module, kind, name)) {
                 TagDecl *tag = owner->tag_def != nullptr ? owner->tag_def : owner->decl->group->defined_tag();
-                path.rare.edit().expansion_locals.emplace_back(name, LocalRef{.tag = tag});
+                path.rare.edit().expansion_locals.emplace_back(name, tag);
             }
         }
     }
@@ -2080,14 +2087,15 @@ private:
             for (std::string_view word : c_identifiers(arg->rare->macro_arg_text)) {
                 std::string name(word);
 
-                const LocalRef *local = find_local(name);
+                const Binding *local = find_local(name);
                 bool bound = local != nullptr || find_unqualified(_scope, name) != nullptr;
-                bool own = local == nullptr || (local->c_name != nullptr && _declaring_call != nullptr &&  // the call's
-                                                local->c_name->line == _declaring_call->loc.line &&
-                                                local->c_name->col == _declaring_call->loc.col);
+                const CName *c = local != nullptr ? local->c_name() : nullptr;
+                bool own = local == nullptr || (c != nullptr && _declaring_call != nullptr &&  // the call's
+                                                c->line == _declaring_call->loc.line &&
+                                                c->col == _declaring_call->loc.col);
 
                 if (bound) {
-                    arg->name.rare.edit().expansion_locals.emplace_back(name, own ? LocalRef{} : *local);
+                    arg->name.rare.edit().expansion_locals.emplace_back(name, own ? Binding{} : *local);
                 }
             }
 
@@ -2262,7 +2270,7 @@ private:
 
     /** One block scope: its ordinary names, and its struct, union and enum tags, which C keeps apart (C23 6.2.3). */
     struct BlockScope {
-        std::unordered_map<std::string, LocalRef> names;
+        std::unordered_map<std::string, Binding> names;
         std::unordered_map<std::string, TagDecl *> tags;
 
         /** The names this block's `defer`s use, a tag's as `struct T`, each with the line of the first (spec 7.12). */

@@ -206,6 +206,10 @@ std::string literal_text(const Expr &literal) {
     return text;
 }
 
+const Type *Binding::written_type() const {
+    return decl() != nullptr ? decl()->type : param() != nullptr ? param()->type : nullptr;
+}
+
 const Expr *lane_group_of(const Expr *expr) {
     expr = strip_parens(expr);
 

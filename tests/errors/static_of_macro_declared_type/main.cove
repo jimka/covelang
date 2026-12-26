@@ -1,0 +1,16 @@
+// `Own` is a type, declared by a macro call that is asked about only once names are bound, so its impls are not known
+// where `Own::origin` is resolved (spec 2.4, 3.4).
+import c "point.h";
+
+impl struct point {
+    static int origin() {
+        return 0;
+    }
+}
+
+int main() {
+    DECLARE_POINT_TYPE(Own);
+    Own a = {.x = 1};
+
+    return Own::origin() + a.x;
+}

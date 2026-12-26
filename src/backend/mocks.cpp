@@ -35,7 +35,7 @@ std::string hook_name(const std::string &function) {
  * own, so the adapter returns what the fake returns in the target's struct.
  */
 std::string adapter(const NamePath &target, const std::string &name, const std::string &fake) {
-    const Symbol &sym = *target.sym;
+    const Symbol &sym = *target.to.sym();
     const Decl &decl = sym.definition != nullptr ? *sym.definition : *sym.decl;
     std::vector<const SemType *> args = target.rare->head_type_arg_types;
     args.insert(args.end(), target.type_arg_types.begin(), target.type_arg_types.end());
@@ -56,13 +56,13 @@ std::string adapter(const NamePath &target, const std::string &name, const std::
 std::string use_text(const NamePath &path) {
     std::string name = name_text(path, false);
     Instances &instances = active_instances();
-    const Symbol *sym = path.sym;
-    const LocalRef &local = path.local;
+    const Symbol *sym = path.to.sym();
+    const Binding &local = path.to;
     bool binding = sym != nullptr && sym->kind == SymbolKind::Function && sym->definition == nullptr;
     // A block-scope declaration of a function, `int atoi(const char *);`, names the external function (C23 6.2.2).
-    bool local_function = local.decl != nullptr && local.decl->type->kind == TypeKind::Function;
-    bool from_c = sym == nullptr && (local.decl == nullptr || local_function) && local.param == nullptr &&
-                  local.enumerator == nullptr;
+    bool local_function = local.decl() != nullptr && local.decl()->type->kind == TypeKind::Function;
+    bool from_c = sym == nullptr && (local.decl() == nullptr || local_function) && local.param() == nullptr &&
+                  local.enumerator() == nullptr;
 
     if ((!binding && !from_c) || !instances.mocks.c_functions.contains(name) ||
         path.loc().file == instances.mocks.unmocked) {
@@ -104,7 +104,7 @@ std::string mock_text(const Expr &call, bool mocks) {
     std::string value = hooks ? "nullptr" : "sizeof(" + type + ")";
 
     if (mocks) {
-        bool several = target.sym != nullptr && target.sym->decl->group->base->kind == TypeKind::Results;
+        bool several = target.to.sym() != nullptr && target.to.sym()->decl->group->base->kind == TypeKind::Results;
         std::string fake = expr_text(call.args[1]);
 
         // With one result check_mock compared the fake's type, but for types Cove cannot see, which C compares here:

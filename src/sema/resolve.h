@@ -11,8 +11,8 @@ namespace cove {
 /**
  * Name resolution: bind every name in every module to what it denotes.
  *
- * Each name resolves to a local (NamePath::local), a module-level symbol (NamePath::sym; the backend prints its
- * mangled name, spec 3.6), or nothing.
+ * Each name's Binding (NamePath::to) is a local, a module-level symbol, whose mangled name the backend prints (spec
+ * 3.6), a C header's declaration, or nothing.
  * Unresolved unqualified names are assumed to come from C headers or macros and are emitted as written, because the
  * frontend cannot see into headers until libclang support lands (spec 2.4). Qualified names must resolve through an
  * import (spec 2.5).

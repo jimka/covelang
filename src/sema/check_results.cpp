@@ -317,7 +317,7 @@ void Checker::reject_dangling_slice(const Expr *value, bool pointer) {
 bool Checker::is_automatic(const Expr *expr) const {
     expr = strip_parens(expr);
     bool in_array = expr->kind == ExprKind::Index && expr->lhs->sem->kind == SemKind::Array;
-    const Decl *local = expr->kind == ExprKind::Name ? expr->name.local.decl : nullptr;
+    const Decl *local = expr->kind == ExprKind::Name ? expr->name.to.decl() : nullptr;
 
     // `*&a` is `a`.
     const Expr *address = expr->kind == ExprKind::Unary && expr->op == "*" ? strip_parens(expr->lhs) : nullptr;
@@ -332,7 +332,7 @@ bool Checker::is_automatic(const Expr *expr) const {
 
     uint8_t lasting = STORAGE_STATIC | STORAGE_EXTERN | STORAGE_THREAD_LOCAL;
 
-    return (local != nullptr && (local->group->storage & lasting) == 0) || expr->name.local.param != nullptr ||
+    return (local != nullptr && (local->group->storage & lasting) == 0) || expr->name.to.param() != nullptr ||
            (expr->kind == ExprKind::CompoundLiteral && _at.function != nullptr);
 }
 

@@ -197,18 +197,18 @@ struct DeclarationWriter {
         const std::vector<TypeParam> &params = trait->trait_def->type_params;
 
         for (size_t i = 0; i < params.size(); i++) {
-            if (&params[i] == path.local.type_param) {
+            if (&params[i] == path.to.type_param()) {
                 return trait_args[i];
             }
         }
 
-        if (path.sym != nullptr && path.rare->qualifiers.empty() && name != "Self") {
-            return name_of(*path.sym);
+        if (path.to.sym() != nullptr && path.rare->qualifiers.empty() && name != "Self") {
+            return name_of(*path.to.sym());
         }
 
-        bool seen = name == "Self" || path.local.type_param != nullptr || path.local.param != nullptr;
+        bool seen = name == "Self" || path.to.type_param() != nullptr || path.to.param() != nullptr;
 
-        if (path.c_decl != nullptr) {
+        if (path.to.c_name() != nullptr) {
             seen = c_name(name);
         }
 
@@ -353,7 +353,7 @@ struct FunctionWriter : DeclarationWriter {
     Decl *function = nullptr;  // the one around the call
 
     /** `type` around a tab for a name, as the declaration `ref` names writes it, if it names one. */
-    std::optional<std::string> text_around(const LocalRef &ref, const SemType *type) {
+    std::optional<std::string> text_around(const Binding &ref, const SemType *type) {
         bool told = !is_unknown(type) && !is_local(type);
         std::optional<std::string> declared = told ? declared_around(*module.file, ref) : std::nullopt;
 
@@ -366,7 +366,7 @@ struct FunctionWriter : DeclarationWriter {
     }
 
     /** The return type, around a tab for the name, of a function whose result `targets` take; none for an array. */
-    std::optional<std::string> stored_in(const std::vector<std::pair<LocalRef, const SemType *>> &targets) {
+    std::optional<std::string> stored_in(const std::vector<std::pair<Binding, const SemType *>> &targets) {
         std::string list;
 
         for (const auto &[ref, type] : targets) {
@@ -389,8 +389,8 @@ struct FunctionWriter : DeclarationWriter {
     }
 
     /** What the statement `stmt` stores the call's result in, the variables it declares. */
-    std::vector<std::pair<LocalRef, const SemType *>> stores(const Stmt &stmt) const {
-        std::vector<std::pair<LocalRef, const SemType *>> targets;
+    std::vector<std::pair<Binding, const SemType *>> stores(const Stmt &stmt) const {
+        std::vector<std::pair<Binding, const SemType *>> targets;
         // The initializer of a static, thread_local or constexpr object can call nothing.
         bool single = stmt.decl != nullptr && (stmt.decl->storage & ~STORAGE_AUTO) == 0 &&
                       stmt.decl->decl != nullptr && stmt.decl->decl->init != nullptr &&
@@ -398,7 +398,7 @@ struct FunctionWriter : DeclarationWriter {
 
         for (const DeclGroup *group : single ? std::vector{stmt.decl} : stmt.elements) {
             Decl *decl = group != nullptr ? group->decl : nullptr;  // null for `_`
-            targets.emplace_back(LocalRef{.decl = decl}, decl != nullptr ? decl->sem : nullptr);
+            targets.emplace_back(Binding(decl), decl != nullptr ? decl->sem : nullptr);
         }
 
         return targets;
@@ -416,7 +416,7 @@ struct FunctionWriter : DeclarationWriter {
             // `a, b = f();`, whose function returns a list, is not told.
             if (here || (stmt.kind == StmtKind::Expr && stmt.expr->kind == ExprKind::Comma &&
                          is_call(stmt.expr->rhs->rhs))) {
-                return stmt.kind == StmtKind::Return ? text_around({.decl = function}, function->sem->base)
+                return stmt.kind == StmtKind::Return ? text_around(function, function->sem->base)
                        : stmt.kind >= StmtKind::If && stmt.kind <= StmtKind::For ? std::optional("bool \t")
                        : here && stmt.kind == StmtKind::Expr                     ? std::optional("void \t")
                                                                                  : std::nullopt;
@@ -427,7 +427,7 @@ struct FunctionWriter : DeclarationWriter {
             auto arg = std::ranges::find_if(e.args, [&](const Expr *each) { return is_call(each); });
 
             if (e.op == "=" && is_call(e.rhs)) {
-                return stored_in({{strip_parens(e.lhs)->name.local, e.lhs->sem}});
+                return stored_in({{strip_parens(e.lhs)->name.to, e.lhs->sem}});
             }
 
             if ((e.op == "!" || e.op == "&&" || e.op == "||") && (is_call(e.lhs) || is_call(e.rhs))) {
@@ -450,8 +450,9 @@ struct FunctionWriter : DeclarationWriter {
         for (const Expr *arg : call->args) {
             const Expr *value = strip_parens(arg);
             const Expr *named = value->kind == ExprKind::Call ? strip_parens(value->lhs) : value;
-            const LocalRef &local = named->name.local;
-            bool variable = (local.decl != nullptr || local.param != nullptr) && named->name.segments[0].name != "self";
+            const Binding &local = named->name.to;
+            bool variable = (local.decl() != nullptr || local.param() != nullptr) &&
+                            named->name.segments[0].name != "self";
             const std::string &field = named->access->member.name;
             bool member = named->kind == ExprKind::Member && c_meaning(module, field).expands(false) == nullptr;
             std::string base = member ? field : variable ? named->name.segments[0].name : "value";
@@ -463,10 +464,10 @@ struct FunctionWriter : DeclarationWriter {
             }
 
             // An enum's constant, whose type is `int` (C23 6.7.3.3), is passed as the enum.
-            const Enumerator *constant = value->name.sym != nullptr ? value->name.sym->enumerator : nullptr;
-            const Symbol *owner = constant != nullptr ? constant->owner->name.sym : nullptr;
+            const Enumerator *constant = value->name.to.sym() != nullptr ? value->name.to.sym()->enumerator : nullptr;
+            const Symbol *owner = constant != nullptr ? constant->owner->name.to.sym() : nullptr;
             std::optional<std::string> text = owner != nullptr ? tabbed(name_of(*owner))
-                                                               : text_around(value->name.local, value->sem);
+                                                               : text_around(value->name.to, value->sem);
 
             bool adds_const = points_to_literal(value) && value->sem->base != nullptr &&
                               (value->sem->base->quals & QUAL_CONST) == 0;
@@ -490,8 +491,8 @@ bool collect_cases(const Program &program, const Stmt *stmt, std::set<WideInt> &
     }
 
     if (stmt->kind == StmtKind::Case) {
-        const NamePath &name = strip_parens(stmt->expr)->name;
-        auto found = program.enumerator_values.find(name.sym != nullptr ? name.sym->enumerator : name.local.enumerator);
+        const Binding &name = strip_parens(stmt->expr)->name.to;
+        auto found = program.enumerator_values.find(name.sym() != nullptr ? name.sym()->enumerator : name.enumerator());
 
         bool kept = found != program.enumerator_values.end();
         const WideInt *value = kept ? std::get_if<WideInt>(&found->second) : nullptr;
@@ -976,7 +977,7 @@ void offer_function(const Program &program, const Module &module, const Ident &c
         std::string quals = (owner->quals & QUAL_CONST) != 0 ? " const" : "";
         *result = "    " + *result + quals + " {\n        " + STUB + "\n    }\n";
         auto block = std::ranges::find_if(module.ast.items, [&](const DeclGroup *item) {
-            return item->impl != nullptr && !item->impl->is_trait_impl() && item->impl->target.sym == tag->sym;
+            return item->impl != nullptr && !item->impl->is_trait_impl() && item->impl->type_sym == tag->sym;
         });
         std::string added = "impl " + tag->sym->name + " {\n" + *result + "}";
         writer.edits.push_back(block != module.ast.items.end() ? impl_edit(*(*block)->impl, *result)

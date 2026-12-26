@@ -214,7 +214,7 @@ int wide_bit_width(WideMagnitude value) {
 } // namespace
 
 bool is_float_param(const SemType *type) {
-    auto is_float = [](const NamePath &bound) { return bound.sym != nullptr && is_float_trait(*bound.sym); };
+    auto is_float = [](const NamePath &bound) { return bound.to.sym() != nullptr && is_float_trait(*bound.to.sym()); };
 
     return type->kind == SemKind::Param && std::ranges::any_of(type->param->bounds, is_float);
 }
@@ -1399,7 +1399,7 @@ const SemType *matrix_type(TypeTable &types, const SemType *element, const Type 
 
     if (column_count < 0 || row_count < 0) {
         problem = std::string(LANE_COUNT_RULE);
-    } else if (written.kind == TypeKind::Named && written.name.local.type_param == nullptr) {
+    } else if (written.kind == TypeKind::Named && written.name.to.type_param() == nullptr) {
         problem = "a matrix's elements are written 'float' or 'double', or as a type parameter bounded by "
                   "'ops::Float', as in 'float<4,4>' or 'T<4,4>'; a typedef names the whole matrix: 'typedef "
                   "float<4,4> Mat4;' (spec 7.17)";

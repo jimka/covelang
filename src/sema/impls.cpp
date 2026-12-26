@@ -385,7 +385,7 @@ const SemType *impl_type(TypeTable &types, const ImplDecl &impl) {
         params.push_back(types.type_param(param));
     }
 
-    return owner_instance(types, *impl.target.sym, params);
+    return owner_instance(types, *impl.type_sym, params);
 }
 
 CopiedFunction copied_function(const ImplTable &table, TypeTable &types, const Symbol &generic,
@@ -427,7 +427,7 @@ bool callable_on_bound(const Symbol &trait) {
 }
 
 const Decl *bound_function(const NamePath &bound, const std::string &name) {
-    return bound.sym != nullptr ? find_trait_function(*bound.sym->trait_def, name) : nullptr;
+    return bound.to.sym() != nullptr ? find_trait_function(*bound.to.sym()->trait_def, name) : nullptr;
 }
 
 /**
@@ -559,7 +559,7 @@ std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTabl
 
     if (unqualified->kind == SemKind::Param) {
         const std::vector<NamePath> &bounds = unqualified->param->bounds;
-        auto bound = std::ranges::find(bounds, &trait, &NamePath::sym);
+        auto bound = std::ranges::find_if(bounds, [&](const NamePath &path) { return path.to.sym() == &trait; });
 
         if (bound != bounds.end()) {
             return bound->type_arg_types;
@@ -646,7 +646,7 @@ bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, co
 static bool is_own_key(const ImplTable &table, TypeTable &types, const SemType *receiver, const Symbol &trait,
                        const SemType *self, const Substitution &substitution) {
     const std::vector<NamePath> &bounds = types.without_quals(receiver)->param->bounds;
-    auto bound = std::ranges::find(bounds, &trait, &NamePath::sym);
+    auto bound = std::ranges::find_if(bounds, [&](const NamePath &path) { return path.to.sym() == &trait; });
     const TraitFunctions *entry = applying_entry(table, types, self, trait);
     std::optional<std::vector<const SemType *>> given =
         entry != nullptr ? entry->arguments(table, types, self) : std::nullopt;
@@ -701,7 +701,7 @@ static bool bounds_hold(const ImplTable &table, TypeTable &types, const ImplInfo
         for (const NamePath &bound : param.bounds) {
             std::vector<const SemType *> required = types.substitute_all(bound.type_arg_types, binding);
 
-            if (bound.sym != nullptr && !satisfies(table, types, arg, *bound.sym, required, used)) {
+            if (bound.to.sym() != nullptr && !satisfies(table, types, arg, *bound.to.sym(), required, used)) {
                 return false;
             }
         }

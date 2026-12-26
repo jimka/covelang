@@ -35,23 +35,22 @@ bool report_in_deferred(bool deferred, const Stmt *stmt, const std::string &what
 }
 
 /** The line and column a block declares `local` at; 0 and 0 for a parameter or a module's symbol, of no block. */
-std::pair<uint32_t, uint32_t> declared_at(const LocalRef &local) {
+std::pair<uint32_t, uint32_t> declared_at(const Binding &local) {
     auto place = [](const Loc &loc) { return std::pair(loc.line, loc.col); };
+    bool own = local.decl() != nullptr && local.decl()->sym == nullptr;
 
-    bool own = local.decl != nullptr && local.decl->sym == nullptr;
-
-    return own                           ? place(local.decl->name.loc)
-           : local.tag != nullptr        ? place(local.tag->loc)
-           : local.enumerator != nullptr ? place(local.enumerator->name.loc)
-           : local.c_name != nullptr     ? std::pair<uint32_t, uint32_t>(local.c_name->line, local.c_name->col)
-                                         : std::pair<uint32_t, uint32_t>(0, 0);
+    return own                             ? place(local.decl()->name.loc)
+           : local.tag() != nullptr        ? place(local.tag()->loc)
+           : local.enumerator() != nullptr ? place(local.enumerator()->name.loc)
+           : local.c_name() != nullptr     ? std::pair<uint32_t, uint32_t>(local.c_name()->line, local.c_name()->col)
+                                           : std::pair<uint32_t, uint32_t>(0, 0);
 }
 
 /**
  * The key of the Cove declaration that libclang's error `text` is about, which no question declares (spec 3.6): an
  * exported function, variable or typedef it finds undeclared, or an exported tag it finds incomplete; "" for none.
  */
-std::string exported_key(const Module &module, TypeTable &types, const std::string &text) {
+std::string exported_key(const Module &module, const std::string &text) {
     std::string name = undeclared_name(text);
 
     if (!name.empty()) {
@@ -64,7 +63,7 @@ std::string exported_key(const Module &module, TypeTable &types, const std::stri
         std::string tag = at != text.npos ? text.substr(at + head.size()) : "";
         name = tag.substr(0, tag.find('\''));
 
-        if (text.find("incomplete") != text.npos && printed_c_tag(module, types, kind, name).tag != nullptr) {
+        if (text.find("incomplete") != text.npos && printed_c_tag(module, kind, name) != nullptr) {
             return c_tag_key(kind, name);
         }
     }
@@ -77,8 +76,7 @@ std::string exported_key(const Module &module, TypeTable &types, const std::stri
  * question about the use, or for none where the headers' parse typed the macro (CName::references). Empty where the
  * call has an error other than Cove's own names, which may hide a declaration of the expansion's own.
  */
-std::vector<std::string> expansion_keys(const Module &module, TypeTable &types, const CName &macro,
-                                        const MacroAnswer *answer) {
+std::vector<std::string> expansion_keys(const Module &module, const CName &macro, const MacroAnswer *answer) {
     if (answer == nullptr) {
         return macro.function_like ? std::vector<std::string>{} : macro.references;
     }
@@ -93,7 +91,7 @@ std::vector<std::string> expansion_keys(const Module &module, TypeTable &types, 
     bool told = !answer->errors.empty();
 
     for (const MacroAnswer::Error &error : answer->errors) {
-        std::string exported = exported_key(module, types, error.text);
+        std::string exported = exported_key(module, error.text);
         keys.insert(keys.end(), exported.empty() ? 0 : 1, exported);
 
         // The first line with an error is the call's, before the other probes'; a local without a stand-in is
@@ -263,18 +261,18 @@ std::vector<const Stmt *> Checker::defers_leaving(const std::vector<JumpScope> &
 
 /** True if a use of a macro, the name `path` or the `call` of it, binds `key` to a local declared past `defer`. */
 static bool binds_own(const NamePath &path, const Expr *call, const std::string &key, const Loc &defer) {
-    std::vector<std::pair<std::string, LocalRef>> locals = path.rare->expansion_locals;
+    std::vector<std::pair<std::string, Binding>> locals = path.rare->expansion_locals;
 
     for (const Expr *arg : call != nullptr ? call->args : std::vector<Expr *>{}) {
         std::ranges::copy(arg->name.rare->expansion_locals, std::back_inserter(locals));
 
-        if (arg->kind == ExprKind::Name && arg->name.local != LocalRef{}) {
-            locals.emplace_back(arg->name.segments.back().name, arg->name.local);
+        if (arg->kind == ExprKind::Name && arg->name.to.is_local()) {
+            locals.emplace_back(arg->name.segments.back().name, arg->name.to);
         }
     }
 
     return std::ranges::any_of(locals, [&](const auto &local) {
-        return local.first == key.substr(key.find(' ') + 1) && (local.second.tag != nullptr) == is_tag_key(key) &&
+        return local.first == key.substr(key.find(' ') + 1) && (local.second.tag() != nullptr) == is_tag_key(key) &&
                declared_at(local.second) > std::pair(defer.line, defer.col);
     });
 }
@@ -296,7 +294,7 @@ void Checker::check_captures() {
                                                                       : expr->name;
                 const MacroAnswer *answer = type != nullptr ? type->rare->macro_answer : expr->rare->macro_answer;
 
-                for (const std::string &key : expansion_keys(*module, _types, *path.c_decl, answer)) {
+                for (const std::string &key : expansion_keys(*module, *path.to.c_name(), answer)) {
                     if (!key.starts_with(MACRO_KEY) && !binds_own(path, expr, key, defer.stmt->loc)) {
                         named.try_emplace({key.substr(key.find(' ') + 1), is_tag_key(key)}, path.segments.back().name);
                     }

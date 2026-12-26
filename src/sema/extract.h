@@ -33,7 +33,7 @@ std::pair<Decl *, const ImplDecl *> enclosing_function(const Module &module, uin
  * The type of the variable or parameter `ref`, or what the function `ref` returns, as declared, its own qualifiers
  * aside, around a tab for a name; none for text that means nothing outside the function around it.
  */
-std::optional<std::string> declared_around(const SourceFile &file, const LocalRef &ref);
+std::optional<std::string> declared_around(const SourceFile &file, const Binding &ref);
 
 /**
  * What `function` returns, as its declaration writes it before the name: `int (*` where the type goes on after the

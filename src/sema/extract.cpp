@@ -163,7 +163,7 @@ namespace {
 
 /** The first name under `e` that names a variable `group` declares, as `n` in `int n = f(n);`; else empty. */
 std::string_view own_declared_name(const Expr *e, const DeclGroup &group) {
-    const Decl *named = e->kind == ExprKind::Name ? e->name.local.decl : nullptr;
+    const Decl *named = e->kind == ExprKind::Name ? e->name.to.decl() : nullptr;
 
     if (named != nullptr && named == group.decl) {
         return e->name.segments.back().name;
@@ -287,7 +287,7 @@ constexpr uint8_t LASTING_STORAGE = STORAGE_STATIC | STORAGE_EXTERN | STORAGE_TH
 
 /** A name of the enclosing function: declared outside the selection, a parameter; in it and used after it, a result. */
 struct Local {
-    LocalRef ref;  // its `decl` or `param`
+    Binding ref;  // its `decl` or `param`
     std::string_view name;
     uint32_t first = 0;  // the offset of its declaration's first token
     uint32_t at = 0;     // the offset of its name there
@@ -386,7 +386,7 @@ std::string_view project_macro(const Module &module, const std::string &root, ui
     std::unordered_set<std::string_view> defined;
 
     for (const Expr &e : module.ast.all<Expr>()) {
-        const CName *macro = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
+        const CName *macro = e.kind == ExprKind::Name ? e.name.to.c_name() : nullptr;
 
         if (macro != nullptr && macro->kind == CKind::Macro && under(macro->file, root)) {
             defined.insert(e.name.segments.back().name);
@@ -423,9 +423,10 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
     int dropping = -1;    // the depth of that `[`, or of what `alignas` or `[[inline]]` opens, until its end
     bool alignment = false;  // whether the token before is `alignas`
     std::string_view attribute = returned ? "[[" : "[[inline]]";  // the start of an attribute left out
-    const Type *type = local.ref.decl != nullptr ? local.ref.decl->type : local.ref.param->type;
-    // The first qualifiers' owner.
-    bool pointee = returned && (type->kind == TypeKind::Function ? type->base : type)->kind == TypeKind::Pointer;
+    const Type *type = local.ref.written_type();
+    bool function = type != nullptr && type->kind == TypeKind::Function;
+    const Type *own = function ? type->base : type;
+    bool pointee = returned && own != nullptr && own->kind == TypeKind::Pointer;  // the first qualifiers' owner
     std::string name(local.name);
     std::string text;
     size_t unqualified = 0;     // the length of `text` after its last word that is no qualifier
@@ -466,7 +467,7 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
             text.resize(unqualified);
             text += text.ends_with('*') ? word : " " + word;
 
-            if (type->kind == TypeKind::Function) {
+            if (function) {
                 break;  // its parameters and body, which the type it returns has no part in
             }
         } else if (numbered) {
@@ -497,7 +498,7 @@ const Stmt *declaring(const std::vector<const Stmt *> &statements, const DeclGro
  * list in docs/editors/refactoring.md, Extracting a function; empty when it can.
  */
 std::string result_refusal(const SourceFile &file, const Moved &moved, const Local &local) {
-    const Decl *decl = local.ref.decl;
+    const Decl *decl = local.ref.decl();
     const DeclGroup *group = decl != nullptr ? decl->group : nullptr;
     uint8_t storage = group != nullptr ? group->storage : 0;
     // A destructuring's element has no initializer of its own, and gets its value from the call.
@@ -531,13 +532,13 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, M
     std::string result_message;
 
     for (const Expr &e : module.ast.all<Expr>()) {
-        const LocalRef &ref = e.name.local;
-        const Decl *decl = ref.decl;
+        const Binding &ref = e.name.to;
+        const Decl *decl = ref.decl();
         uint8_t storage = decl != nullptr ? decl->group->storage : 0;
         bool after = end <= e.loc.offset && e.loc.offset < moved.function->body->end_loc.offset;
-        const Ident *declared = decl != nullptr              ? &decl->name
-                                : ref.enumerator != nullptr ? &ref.enumerator->name
-                                                            : nullptr;
+        const Ident *declared = decl != nullptr               ? &decl->name
+                                : ref.enumerator() != nullptr ? &ref.enumerator()->name
+                                                              : nullptr;
         bool own = declared != nullptr && inside(declared->loc);
 
         if (e.kind != ExprKind::Name || (own ? !after : !inside(e.loc))) {
@@ -566,31 +567,32 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, M
             continue;
         }
 
-        if (ref.enumerator != nullptr || (e.name.c_decl != nullptr && e.name.c_decl->file == module.file->path)) {
+        if (ref.enumerator() != nullptr || (ref.c_name() != nullptr && ref.c_name()->file == module.file->path)) {
             return "The selection names '" + e.name.spelling() + "', " +
-                   (ref.enumerator != nullptr ? "an enum constant declared in the function." : "declared by a macro.");
+                   (ref.enumerator() != nullptr ? "an enum constant declared in the function."
+                                                : "declared by a macro.");
         }
 
-        if (ref.param == nullptr && (decl == nullptr || (storage & STORAGE_TYPEDEF) != 0 || decl->is_function())) {
+        if (ref.param() == nullptr && (decl == nullptr || (storage & STORAGE_TYPEDEF) != 0 || decl->is_function())) {
             continue;
         }
 
-        const Ident &name = decl != nullptr ? decl->name : ref.param->name;
+        const Ident &name = decl != nullptr ? decl->name : ref.param()->name;
 
         if (decl != nullptr && decl->type->kind == TypeKind::Array && decl->type->array_size == nullptr) {
             return "'" + name.name + "' is an array sized by its initializer; write its size first.";
         }
 
-        if (decl == nullptr && ref.param->loc.file == nullptr) {
+        if (decl == nullptr && ref.param()->loc.file == nullptr) {
             return "'" + name.name + "' cannot be passed to another function.";
         }
 
         auto local = std::find_if(locals.begin(), locals.end(), same);
 
         if (local == locals.end()) {
-            uint32_t first = decl != nullptr ? decl->group->loc.offset : ref.param->loc.offset;
+            uint32_t first = decl != nullptr ? decl->group->loc.offset : ref.param()->loc.offset;
             bool array = decl != nullptr && decl->type->kind == TypeKind::Array;
-            bool adjusted = decl == nullptr && ref.param->type->kind == TypeKind::Array;
+            bool adjusted = decl == nullptr && ref.param()->type->kind == TypeKind::Array;
             // Only an automatic scalar may go by value: a copy of anything else could miss a change.
             bool scalar = e.sem != nullptr && (e.sem->quals & QUAL_VOLATILE) == 0 &&
                           (e.sem->kind == SemKind::Builtin || e.sem->kind == SemKind::Pointer);
@@ -685,23 +687,23 @@ std::string address_refusal(Moved &moved) {
         return is_unknown(type) ||
                (!is_arithmetic(type) && type->kind != SemKind::Vector && type->kind != SemKind::Matrix);
     };
-    bool carried = std::ranges::any_of(moved.results, holds_address, [](const Local &l) { return l.ref.decl->sem; });
+    bool carried = std::ranges::any_of(moved.results, holds_address, [](const Local &l) { return l.ref.decl()->sem; });
     std::string refusal;
     std::vector<const Stmt *> path;
     const Stmt *walked = nullptr;
     auto check = [&](const Expr *object, bool passed) {
-        const LocalRef ref = object->kind == ExprKind::Name ? object->name.local : LocalRef{};
-        const DeclGroup *group = ref.decl != nullptr ? ref.decl->group : nullptr;
+        const Binding ref = object->kind == ExprKind::Name ? object->name.to : Binding{};
+        const DeclGroup *group = ref.decl() != nullptr ? ref.decl()->group : nullptr;
         const Stmt *holder = declaring(moved.statements, group);
         bool own = group != nullptr && holder != nullptr && (group->storage & LASTING_STORAGE) == 0 &&
-                   !ref.decl->is_function();
+                   !ref.decl()->is_function();
         bool result = own && std::ranges::find(moved.results, ref, &Local::ref) != moved.results.end();
 
         if (!result && !(carried && (own || (object->kind == ExprKind::CompoundLiteral && path.empty())))) {
             return;
         }
 
-        std::string name = own ? "'" + ref.decl->name.name + "'" : "a compound literal";
+        std::string name = own ? "'" + ref.decl()->name.name + "'" : "a compound literal";
 
         if (!passed && refusal.empty()) {
             refusal = "The selection keeps the address of " + name +
@@ -807,10 +809,10 @@ std::string function_refusal(const Module &module, const std::string &root, uint
 void mark_pointers(const Module &module, uint32_t begin, uint32_t end, Moved &moved) {
     auto mark = [&moved](const Expr *e) {
         const Expr *named = strip_parens(e);
-        LocalRef ref = named->kind == ExprKind::Name ? named->name.local : LocalRef{};
+        Binding ref = named->kind == ExprKind::Name ? named->name.to : Binding{};
 
         for (Local &local : moved.locals) {
-            local.pointer = local.pointer || (ref != LocalRef{} && local.ref == ref);
+            local.pointer = local.pointer || (ref != Binding{} && local.ref == ref);
         }
     };
     auto selected = [begin, end](const Loc &loc) { return begin <= loc.offset && loc.offset < end; };
@@ -851,8 +853,8 @@ struct OwnNames {
 
     /** `path`'s name if the function declares it and no parameter in `passed` has its value, else its arguments'. */
     std::string_view in(const NamePath &path) const {
-        auto same = [&path](const Local &local) { return local.ref == path.local && !local.pointer; };
-        bool usable = path.local == LocalRef{} || std::ranges::any_of(passed, same);
+        auto same = [&path](const Local &local) { return local.ref == path.to && !local.pointer; };
+        bool usable = !path.to.is_local() || std::ranges::any_of(passed, same);
         std::string_view name = usable ? std::string_view() : path.segments.back().name;
 
         for (const Type *arg : path.type_args) {
@@ -910,9 +912,9 @@ struct OwnNames {
  */
 std::string own_name_refusal(Moved &moved) {
     auto refusal = [](Local &local, std::span<const Local> passed) {
-        const auto [decl, param] = std::pair(local.ref.decl, local.ref.param);
-        std::string_view name = OwnNames{passed, local.lengths}.in(decl != nullptr ? decl->type : param->type,
-                                                                   decl != nullptr ? decl->sem : param->sem);
+        const auto [decl, param] = std::pair(local.ref.decl(), local.ref.param());
+        const SemType *sem = decl != nullptr ? decl->sem : param != nullptr ? param->sem : nullptr;
+        std::string_view name = OwnNames{passed, local.lengths}.in(local.ref.written_type(), sem);
 
         return name.empty() ? "" : "The type of '" + std::string(local.name) + "' names '" + std::string(name) +
                                        "', a name of this function that the new one's declaration cannot use.";
@@ -1002,8 +1004,8 @@ constexpr int LABELED = 3;  // a label, from which a goto may run what follows w
 using Changed = std::map<const void *, std::string>;
 
 /** The declaration of the variable or parameter `ref` names; null for anything else. */
-const void *declaration_of(const LocalRef &ref) {
-    return ref.decl != nullptr ? static_cast<const void *>(ref.decl) : ref.param;
+const void *declaration_of(const Binding &ref) {
+    return ref.decl() != nullptr ? static_cast<const void *>(ref.decl()) : ref.param();
 }
 
 /** How the expression around one uses it: its value, only its place, as `&` does, or a part of the object it names. */
@@ -1011,13 +1013,14 @@ enum class Access : uint8_t { Value, Place, Part };
 
 /** What evaluating the name `e`, whose type is `type`, depends on, FIXED or READS; `place` for its address alone. */
 int name_evaluation(const Expr &e, const SemType *type, const Changed &changed, bool place) {
-    const CName *c = e.name.c_decl;
-    const Symbol *sym = e.name.sym;
-    const LocalRef &ref = e.name.local;
+    const Binding &ref = e.name.to;
+    const CName *c = ref.c_name();
+    const Symbol *sym = ref.sym();
     bool macro = c != nullptr && c->kind == CKind::Macro;
-    bool shared = ref.decl != nullptr && (ref.decl->group->storage & STORAGE_EXTERN) != 0;  // other functions change it
+    // Other functions change it.
+    bool shared = ref.decl() != nullptr && (ref.decl()->group->storage & STORAGE_EXTERN) != 0;
     bool unchanged = declaration_of(ref) != nullptr && !shared && !changed.contains(declaration_of(ref));
-    bool constant = ref.enumerator != nullptr || (sym != nullptr && sym->kind != SymbolKind::Variable) ||
+    bool constant = ref.enumerator() != nullptr || (sym != nullptr && sym->kind != SymbolKind::Variable) ||
                     (c != nullptr && (macro ? c->constant.has_value() : c->kind != CKind::Variable)) ||
                     (type != nullptr && (type->quals & QUAL_CONST) != 0);
 
@@ -1035,7 +1038,7 @@ int evaluation(const Expr *e, const Changed &changed, Access access = Access::Va
                                                 : e->kind == ExprKind::Unary && e->op == "*";
     bool part = (e->kind == ExprKind::Member || e->kind == ExprKind::Index) && !pointer;
     const Expr *written = written_operand(*e);
-    const void *stored = written != nullptr ? declaration_of(whole_object(written)->name.local) : nullptr;
+    const void *stored = written != nullptr ? declaration_of(whole_object(written)->name.to) : nullptr;
 
     if ((e->kind >= ExprKind::SizeofExpr && e->kind <= ExprKind::AlignofType) || e->kind == ExprKind::StringLiteral) {
         return FIXED;
@@ -1123,14 +1126,14 @@ Changed changed_in(const Inlined &inlined) {
     };
     auto add = [&](const Expr *part, const std::string &how, bool assigned = false) {
         const Expr *object = whole_object(part);
-        const LocalRef &ref = object->name.local;
-        bool automatic = ref.decl == nullptr || (ref.decl->group->storage & LASTING_STORAGE) == 0;
+        const Binding &ref = object->name.to;
+        bool automatic = ref.decl() == nullptr || (ref.decl()->group->storage & LASTING_STORAGE) == 0;
         bool meets = named.contains(declaration_of(ref)) && inlined.statement->loc.offset <= object->loc.offset &&
                      object->loc.offset < inlined.block->end_loc.offset;
         // `q[0]` counts as a part of `q` where Cove does not know the type of `q`, which may be a pointer's.
         change(declaration_of(ref), object, how, !assigned || !automatic || is_unknown(object->sem) || meets);
     };
-    auto collect = [&named](const Expr *e) { named.insert(declaration_of(e->name.local)); };
+    auto collect = [&named](const Expr *e) { named.insert(declaration_of(e->name.to)); };
     for_initializer(inlined.decl->init, [&collect](const Expr *init) { for_parts(init, collect); });
 
     walk(inlined.function->body, path, [&](const Stmt *stmt, const std::vector<const Stmt *> &) {
@@ -1221,7 +1224,7 @@ void collect_uses(Inlined &inlined) {
     walk(inlined.function->body, path, [&](const Stmt *stmt, const std::vector<const Stmt *> &around) {
         for_roots(stmt, [&](const Expr *root) {
             for_parts(root, [&](const Expr *e) {
-                if (e->name.local.decl == inlined.decl && stmt != inlined.statement) {
+                if (e->name.to.decl() == inlined.decl && stmt != inlined.statement) {
                     Use &use = inlined.uses.emplace_back(Use{.name = e, .holder = stmt});
                     find_use(root, use, inlined.changed);
                     follow_use(use, root, around, inlined);
@@ -1311,7 +1314,7 @@ std::string name_refusal(const Module &module, const Inlined &inlined) {
     auto inside = [](uint32_t low, const Loc &loc, uint32_t high) { return low <= loc.offset && loc.offset < high; };
 
     for (const Expr &e : module.ast.all<Expr>()) {
-        const CName *c = e.name.c_decl;
+        const CName *c = e.name.to.c_name();
 
         if (c != nullptr && c->kind == CKind::Macro && inside(inlined.function->body->loc.offset, e.loc, end) &&
             names_through(module, e.name.segments.back().name).contains(inlined.decl->name.name)) {
@@ -1404,7 +1407,7 @@ std::string type_refusal(const Module &module, Inlined &inlined) {
                "', and only a number or a pointer can be cast.";
     }
 
-    Local local{{.decl = const_cast<Decl *>(decl)}, decl->name.name, decl->group->loc.offset, decl->name.loc.offset,
+    Local local{const_cast<Decl *>(decl), decl->name.name, decl->group->loc.offset, decl->name.loc.offset,
                 {}, {}, {}, {}};
     std::string type = parameter_text(*module.file, local, true);
     type.erase(type.find('\t'), 1);
@@ -1443,20 +1446,27 @@ std::string use_refusal(const Inlined &inlined, const Use &use) {
     });
 }
 
+/** Why nothing is inlined where the cursor is on no variable of a function. */
+constexpr const char *NO_VARIABLE = "Put the cursor on the name of a local variable.";
+
 /** Why the variable cannot be inlined; empty when it can, with its uses and the cast in `inlined`. */
 std::string inline_refusal(const Module &module, Inlined &inlined) {
     const Decl *decl = inlined.decl;
     std::vector<const Stmt *> path;
 
-    walk(inlined.function != nullptr ? inlined.function->body : nullptr, path, [&](const Stmt *stmt, auto &around) {
-        if (decl != nullptr && declaring({stmt}, decl->group) != nullptr) {
+    if (inlined.function == nullptr || decl == nullptr) {
+        return NO_VARIABLE;
+    }
+
+    walk(inlined.function->body, path, [&](const Stmt *stmt, auto &around) {
+        if (declaring({stmt}, decl->group) != nullptr) {
             inlined.statement = stmt;
             inlined.block = around.back();
         }
     });
 
     if (inlined.statement == nullptr || (decl->group->storage & STORAGE_TYPEDEF) != 0 || decl->is_function()) {
-        return "Put the cursor on the name of a local variable.";
+        return NO_VARIABLE;
     }
 
     inlined.changed = changed_in(inlined);
@@ -1467,7 +1477,7 @@ std::string inline_refusal(const Module &module, Inlined &inlined) {
 
     inlined.needs = evaluation(decl->init->expr, inlined.changed);
     collect_uses(inlined);
-    auto named = std::ranges::count(module.ast.all<Expr>(), decl, [](const Expr &e) { return e.name.local.decl; });
+    auto named = std::ranges::count(module.ast.all<Expr>(), decl, [](const Expr &e) { return e.name.to.decl(); });
 
     if (named == 0 || std::ssize(inlined.uses) != named) {  // typeof(x), an array's length, or its own initializer
         return named == 0 ? "Nothing uses '" + decl->name.name + "'."
@@ -1497,7 +1507,7 @@ bool only_tested(const Use &use) {
 /** The text to put before and after the initializer `init` where it replaces `use`, given a cast to `cast` or "". */
 std::pair<std::string, std::string> wrapping(const Use &use, const Expr *init, const std::string &cast) {
     const Expr *parent = use.around.empty() ? nullptr : use.around.front();
-    const CName *c = init->name.c_decl;
+    const CName *c = init->name.to.c_name();
     bool primary = init->kind == ExprKind::Paren || init->kind == ExprKind::Member || init->kind == ExprKind::Index ||
                    (init->kind == ExprKind::Name && (c == nullptr || c->kind != CKind::Macro)) ||
                    (init->kind == ExprKind::Call && called_macro(*init) == nullptr) ||
@@ -1518,8 +1528,8 @@ const Decl *variable_at(const Module &module, uint32_t at) {
     auto holds = [at](const Ident &name) { return name.loc.offset <= at && at <= name.loc.offset + name.name.size(); };
 
     for (const Expr &e : module.ast.all<Expr>()) {
-        if (e.name.local.decl != nullptr && holds(e.name.segments.back())) {
-            return e.name.local.decl;
+        if (e.name.to.decl() != nullptr && holds(e.name.segments.back())) {
+            return e.name.to.decl();
         }
     }
 
@@ -1570,16 +1580,16 @@ bool means_same_outside(const Type *type) {
                means_same_outside(type->base) && std::ranges::all_of(type->params, means_same_outside, &Param::type);
     }
 
-    return name.local == LocalRef{} && (name.segments.empty() || name.segments.front().name != "Self") &&
+    return !name.to.is_local() && (name.segments.empty() || name.segments.front().name != "Self") &&
            std::ranges::all_of(name.type_args, means_same_outside);
 }
 
 } // namespace
 
-std::optional<std::string> declared_around(const SourceFile &file, const LocalRef &ref) {
-    const Decl *decl = ref.decl;
-    const Type *type = decl != nullptr ? decl->type : ref.param != nullptr ? ref.param->type : nullptr;
-    const Loc *first = decl != nullptr ? &decl->group->loc : type != nullptr ? &ref.param->loc : nullptr;
+std::optional<std::string> declared_around(const SourceFile &file, const Binding &ref) {
+    const Decl *decl = ref.decl();
+    const Type *type = ref.written_type();
+    const Loc *first = decl != nullptr ? &decl->group->loc : type != nullptr ? &ref.param()->loc : nullptr;
     const Type *own = type != nullptr && type->kind == TypeKind::Function ? type->base : type;
 
     // The type that a function returning a function pointer returns goes on after its parameters.
@@ -1588,13 +1598,13 @@ std::optional<std::string> declared_around(const SourceFile &file, const LocalRe
         return std::nullopt;
     }
 
-    const Ident &name = decl != nullptr ? decl->name : ref.param->name;
+    const Ident &name = decl != nullptr ? decl->name : ref.param()->name;
 
     return parameter_text(file, {ref, name.name, first->offset, name.loc.offset, {}, {}, {}, {}}, true);
 }
 
 std::string returned_text(const SourceFile &file, const Decl &function) {
-    Local local{{.decl = const_cast<Decl *>(&function)}, function.name.name, function.group->loc.offset,
+    Local local{const_cast<Decl *>(&function), function.name.name, function.group->loc.offset,
                 function.name.loc.offset, {}, {}, {}, {}};
     std::string text = parameter_text(file, local, true, true);
 

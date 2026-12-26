@@ -109,7 +109,7 @@ struct NameFinding {
      * Unknown: the locals in scope that the name may be a misspelling of, and the variable whose declaration holds
      * it, or none for one that cannot stand there, which hides a declaration of its name all the same.
      */
-    std::map<std::string, LocalRef> near{};
+    std::map<std::string, Binding> near{};
 
     /** UntoldArgument: the call's callee. */
     const NamePath *callee = nullptr;
@@ -224,10 +224,10 @@ struct Module {
     /** The names name resolution could not place; report_names reports them. */
     std::vector<NameFinding> name_findings;
 
-    /** The variables and functions macro call statements declare (spec 2.4), which LocalRef::c_name points into. */
+    /** The variables and functions macro call statements declare (spec 2.4), which Binding::c_name points into. */
     std::deque<CName> c_locals;
 
-    /** The tags that macro calls in its functions declare, whose `name.c_decl`, one of c_locals, has the type (2.4). */
+    /** The tags that macro calls in its functions declare, each name bound to one of c_locals with the type (2.4). */
     std::deque<TagDecl> c_local_tags;
 
     /** The deferred statements that use macros (Checker::check_captures), which BlockScope::macro_defers points into. */

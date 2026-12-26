@@ -12,7 +12,7 @@
 
 // The type checker's part of impl blocks and traits (spec 3): trait conformance and method/field clashes, checked
 // before function bodies, and calls of impl functions through `x.m()` and `Tr::m(p)`, recorded on the call for the
-// emitter (CallDetails::method, Expr::receiver).
+// emitter (CallDetails::callee, Expr::receiver).
 
 namespace cove {
 
@@ -23,13 +23,14 @@ bool names_variable(const Expr *expr) {
         return false;
     }
 
-    if (name.local.decl != nullptr) {
-        return (name.local.decl->group->storage & STORAGE_TYPEDEF) == 0;
+    if (name.to.decl() != nullptr) {
+        return (name.to.decl()->group->storage & STORAGE_TYPEDEF) == 0;
     }
 
-    const CName *c = name.sym == nullptr ? name.c_decl : nullptr;
+    const Symbol *sym = name.to.sym();
+    const CName *c = name.to.c_name();
 
-    return name.local.param != nullptr || (name.sym != nullptr && name.sym->kind == SymbolKind::Variable) ||
+    return name.to.param() != nullptr || (sym != nullptr && sym->kind == SymbolKind::Variable) ||
            (c != nullptr && c->kind == CKind::Variable);
 }
 
@@ -54,7 +55,7 @@ bool is_lvalue(const Expr *expr) {
     }
 
     if (expr->kind == ExprKind::Name) {
-        const CName *c = expr->name.sym == nullptr ? expr->name.c_decl : nullptr;
+        const CName *c = expr->name.to.c_name();
 
         bool addressable =
             expr->name.rare->expansion_locals.empty() ? c != nullptr && c->addressable : expr->addressable;
@@ -187,7 +188,7 @@ void Checker::check_decided_parameters(const ImplInfo &impl) {
     const std::vector<TypeParam> &params = impl.decl->type_params;
     std::vector<const SemType *> args = decided_arguments(_impls, _types, impl, impl_type(_types, *impl.decl));
     bool unresolved = std::ranges::any_of(params, [](const TypeParam &param) {
-        return std::ranges::any_of(param.bounds, [](const NamePath &bound) { return bound.sym == nullptr; });
+        return std::ranges::any_of(param.bounds, [](const NamePath &bound) { return bound.to.sym() == nullptr; });
     });
 
     for (size_t i = 0; !unresolved && i < args.size(); i++) {
@@ -441,8 +442,9 @@ bool Checker::same_bounds(const Decl &declared, const Decl &defined, const Subst
     return std::ranges::equal(declared.type_params, defined.type_params, [&](const TypeParam &a, const TypeParam &b) {
         return a.bounds.size() == b.bounds.size() && std::ranges::all_of(a.bounds, [&](const NamePath &x) {
                    return std::ranges::any_of(b.bounds, [&](const NamePath &y) {
-                       return x.sym == y.sym && same_arguments(_types.substitute_all(x.type_arg_types, trait),
-                                                               _types.substitute_all(y.type_arg_types, own));
+                       return x.to.sym() == y.to.sym() &&
+                              same_arguments(_types.substitute_all(x.type_arg_types, trait),
+                                             _types.substitute_all(y.type_arg_types, own));
                    });
                });
     });
@@ -619,7 +621,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     Expr *member = call->lhs;
     const auto &[name, loc] = member->access->member;
     const NamePath &bound = *found.bound;
-    const Symbol &trait = *bound.sym;
+    const Symbol &trait = *bound.to.sym();
     const OperatorTrait *row = find_operator_trait(trait);
     member->sem = _types.unknown();
 
@@ -697,7 +699,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
 /** The type of `Tr::m(p, args)`: method `m` of `Tr`'s impl for the type `p` points to (spec 3.4). */
 const SemType *Checker::trait_call_type(Expr *call) {
     Expr *callee = call->lhs;
-    const Symbol &trait = *callee->name.sym;
+    const Symbol &trait = *callee->name.to.sym();
     callee->sem = _types.unknown();
 
     for (Expr *arg : call->args) {
@@ -822,10 +824,10 @@ const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &e
     }
 
     for (const NamePath &bound : param.bounds) {
-        const OperatorTrait *row = bound.sym != nullptr ? find_operator_trait(*bound.sym) : nullptr;
+        const OperatorTrait *row = bound.to.sym() != nullptr ? find_operator_trait(*bound.to.sym()) : nullptr;
 
         if (row != nullptr && row->trait == entry.trait) {
-            return record_operator(expr, entry, *bound.sym, lhs, nullptr);
+            return record_operator(expr, entry, *bound.to.sym(), lhs, nullptr);
         }
     }
 

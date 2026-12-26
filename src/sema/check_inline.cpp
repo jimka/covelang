@@ -160,21 +160,22 @@ void Checker::note_call(Expr *expr) {
  * names in a declaration its module's header prints, which declares no such static (spec 7.4).
  */
 void Checker::note_static_use(const NamePath &path) {
-    bool object = path.sym != nullptr && path.sym->is_static &&
-                  (path.sym->kind == SymbolKind::Function || path.sym->kind == SymbolKind::Variable);
-    bool is_static_object = object && !path.sym->is_types_header_constant();
-    bool waits = object && !_constants_placed && path.sym->is_constexpr_object();  // placed after (place_constants)
+    const Symbol *sym = path.to.sym();
+    bool object = sym != nullptr && sym->is_static &&
+                  (sym->kind == SymbolKind::Function || sym->kind == SymbolKind::Variable);
+    bool is_static_object = object && !sym->is_types_header_constant();
+    bool waits = object && !_constants_placed && sym->is_constexpr_object();  // placed after (place_constants)
 
     if (_at.function != nullptr && is_static_object && _at.function->static_name.name.empty()) {
         _at.function->static_name = Ident{path.spelling(), path.loc()};
     }
 
-    if (_at.in_header != nullptr && (is_static_object || waits) && !path.sym->is_reached) {
+    if (_at.in_header != nullptr && (is_static_object || waits) && !sym->is_reached) {
         std::string text = "'" + path.spelling() + "' is static in its module, but the module's header prints it in " +
                            "the declaration of '" + _at.in_header->name.name + "' (spec 7.4)";
 
         if (waits) {
-            _program.placed_diagnostics.emplace_back(path.sym, path.loc(), text, true);
+            _program.placed_diagnostics.emplace_back(path.to.sym(), path.loc(), text, true);
         } else {
             error(path.loc(), text);
         }

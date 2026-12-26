@@ -164,7 +164,7 @@ public:
             binding(path.import_at(i));
         }
 
-        if (!path.rare->qualifiers.empty() && path.rare->qualifiers[0].c_typedef != nullptr) {
+        if (!path.rare->qualifiers.empty() && path.rare->qualifiers[0].to.c_name() != nullptr) {
             c_name_use(path.segments[0].name);
         }
 
@@ -283,7 +283,7 @@ private:
      */
     void last(const NamePath &path) {
         const std::string &name = path.segments.back().name;
-        const Symbol *sym = path.sym;
+        const Symbol *sym = path.to.sym();
 
         bool type = sym != nullptr && (sym->kind == SymbolKind::Tag || sym->kind == SymbolKind::Typedef);
 
@@ -295,14 +295,12 @@ private:
 
         // A C declaration of a Cove function's or variable's C name: the definition links in through each import that
         // brings in its module.
-        if (auto defined = _linked.find(name); path.c_decl != nullptr && defined != _linked.end()) {
+        if (auto defined = _linked.find(name); path.to.c_name() != nullptr && defined != _linked.end()) {
             reaching(*defined->second);
         }
 
-        bool c_name = (sym == nullptr || path.c_decl != nullptr) && path.local == LocalRef{};
-
-        if (c_name && !path.is_qualified()) {
-            c_name_use(name, path.c_decl);
+        if (sym == nullptr && !path.to.is_local() && !path.is_qualified()) {
+            c_name_use(name, path.to.c_name());
         }
     }
 
@@ -444,7 +442,7 @@ private:
 };
 
 /**
- * Mark an impl's head by what it names as written (ImplDecl::head): a module segment, the binding of its symbol, the
+ * Mark an impl's head by what it names as written (ImplDecl::target): a module segment, the binding of its symbol, the
  * Cove type `impl struct X` names by its C name (spec 2.4), a C typedef, or the C tag of `impl struct X` (spec 3.7).
  */
 void impl_head(ImportUses &uses, const ImplDecl &impl) {
@@ -457,13 +455,13 @@ void impl_head(ImportUses &uses, const ImplDecl &impl) {
     const std::string &name = target.segments.back().name;
     uses.binding(target.import);
 
-    if (impl.head != nullptr && target.by_c_name) {
-        uses.defines_c_tag(*impl.head->module);
-    } else if (target.c_decl != nullptr && !target.is_qualified()) {
+    if (target.by_c_name && target.to.sym() != nullptr) {
+        uses.defines_c_tag(*target.to.sym()->module);
+    } else if (target.to.c_name() != nullptr && !target.is_qualified()) {
         uses.c_name_use(name);
     }
 
-    if (impl.target_is_tag && target.sym != nullptr && target.sym->is_c_struct()) {
+    if (impl.target_is_tag && impl.type_sym != nullptr && impl.type_sym->is_c_struct()) {
         uses.c_name_use(c_tag_key(TagKind::Struct, name));
     }
 }
@@ -478,7 +476,7 @@ void walk(ImportUses &uses, const Module &module) {
         }
     };
     auto object_like = [](const NamePath &path) {
-        const CName *c = path.c_decl;
+        const CName *c = path.to.c_name();
 
         return c != nullptr && c->kind == CKind::Macro && !c->function_like ? c : nullptr;
     };
@@ -489,14 +487,14 @@ void walk(ImportUses &uses, const Module &module) {
         }
 
         if (type.kind == TypeKind::Macro) {
-            uses.expansion(type.rare->macro_answer, type.name.c_decl);
+            uses.expansion(type.rare->macro_answer, type.name.to.c_name());
         } else if (type.kind == TypeKind::Named) {
             uses.expansion(nullptr, object_like(type.name));
         }
     }
 
     for (const TagDecl &tag : module.ast.all<TagDecl>()) {
-        bool c = tag.has_name() && !tag.name.is_qualified() && tag.name.sym == nullptr && tag.name.local == LocalRef{};
+        bool c = tag.has_name() && !tag.name.is_qualified() && tag.name.to.sym() == nullptr && !tag.name.to.is_local();
 
         if (c) {
             uses.c_name_use(c_tag_key(tag.kind, tag.name.segments[0].name));  // C keeps tags apart from names

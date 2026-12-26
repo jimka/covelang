@@ -322,12 +322,13 @@ const CName *called_macro(const Expr &e) {
 
 Effect own_effect(const Expr &e, bool addressed) {
     const CName *called = called_macro(e);
-    const CName *c = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
+    const CName *c = e.kind == ExprKind::Name ? e.name.to.c_name() : nullptr;
     const MacroAnswer *answer = e.rare->macro_answer;  // a call's, or an object-like macro's where it is used
     bool reads = e.kind == ExprKind::Name || e.kind == ExprKind::Member || e.kind == ExprKind::Index ||
                  (e.kind == ExprKind::Unary && e.op == "*");
 
-    if ((e.kind == ExprKind::Call && (called == nullptr || !called->function_like)) || e.called->callee.has_receiver() ||
+    if ((e.kind == ExprKind::Call && (called == nullptr || !called->function_like)) ||
+        e.called->callee.has_receiver() ||
         (reads && !addressed && e.sem != nullptr && (e.sem->quals & QUAL_VOLATILE) != 0)) {
         return Effect::Acts;
     }
@@ -1107,7 +1108,7 @@ private:
      */
     void bound_methods(const SemType *type, const MemberSink &sink) {
         for (const NamePath &bound : type->param->bounds) {
-            const TraitDecl *trait = bound.sym != nullptr ? bound.sym->trait_def : nullptr;
+            const TraitDecl *trait = bound.to.sym() != nullptr ? bound.to.sym()->trait_def : nullptr;
             Substitution self =
                 trait != nullptr ? bind_trait_params(*trait, type, bound.type_arg_types) : Substitution{};
 
@@ -1116,7 +1117,7 @@ private:
                     if (bound_function(bound, decl->name.name) == decl) {
                         sink(decl->name.name, decl->has_self ? "method" : "function", target_of(decl->name.loc),
                              _program.types.substitute(decl->sem, self), nullptr,
-                             decl->has_self && callable_on_bound(*bound.sym), "");
+                             decl->has_self && callable_on_bound(*bound.to.sym()), "");
                     }
                 }
             }
@@ -1395,7 +1396,7 @@ private:
             const Ident *name = tag.has_name() ? &tag.name.segments.back() : nullptr;
 
             if (tag.has_body && name != nullptr) {
-                declare(*name, tag.kind == TagKind::Enum ? "enum" : "struct", tag.name.sym);
+                declare(*name, tag.kind == TagKind::Enum ? "enum" : "struct", tag.name.to.sym());
                 span(*name, tag.loc, tag.signature_end, tag.body_end.line);
             }
 
@@ -1878,7 +1879,7 @@ private:
 
     /**
      * What an impl's head names, which `Self` names in it too, as an index kind and a target, once per impl: the
-     * declaration its name names as written (ImplDecl::head), a typedef or an instance's generic too; a C typedef by
+     * declaration its name names as written (ImplDecl::target), a typedef or an instance's generic too; a C typedef by
      * its header place; the C struct of `impl struct X`; for a head written as a type (`impl box_t *`, `impl struct tm
      * *`, `impl int`), the declaration it names through pointers, by its spelling or else its type (type_target),
      * none for a built-in type.
@@ -1894,13 +1895,13 @@ private:
         std::pair<const char *, Target> found{"type", NO_TARGET};
 
         if (impl.type != nullptr) {
-            found.second = type_target(impl.type, head.sym != nullptr ? head.sym->type : nullptr);
-        } else if (impl.head != nullptr && impl.head->module != nullptr) {
-            found = {symbol_kind(*impl.head), target_of(declared_at(*impl.head))};
-        } else if (head.c_decl != nullptr) {
-            found = {"type", c_target(*head.c_decl, head.segments.back().name)};
-        } else if (impl.target_is_tag && head.sym != nullptr) {
-            found = {"struct", impl_type_place(*head.sym)};
+            found.second = type_target(impl.type, impl.type_sym != nullptr ? impl.type_sym->type : nullptr);
+        } else if (head.to.sym() != nullptr && head.to.sym()->module != nullptr) {
+            found = {symbol_kind(*head.to.sym()), target_of(declared_at(*head.to.sym()))};
+        } else if (head.to.c_name() != nullptr) {
+            found = {"type", c_target(*head.to.c_name(), head.segments.back().name)};
+        } else if (impl.target_is_tag && impl.type_sym != nullptr) {
+            found = {"struct", impl_type_place(*impl.type_sym)};
         }
 
         return _heads.emplace(&impl, found).first->second;
@@ -1948,7 +1949,8 @@ private:
      * struct, the trait's that it is the type argument for, of the impl's trait, else of the first bound.
      */
     void impl_param_docs(const ImplDecl &impl) {
-        const std::vector<TypeParam> *owned = impl.target.sym != nullptr ? impl.target.sym->type_params() : nullptr;
+        const Symbol *type = impl.type_sym;
+        const std::vector<TypeParam> *owned = type != nullptr ? type->type_params() : nullptr;
         std::vector<const NamePath *> traits{&impl.trait};
 
         for (const TypeParam &param : impl.type_params) {
@@ -1959,14 +1961,14 @@ private:
             const TypeParam &param = impl.type_params[i];
 
             if (owned != nullptr && i < owned->size()) {
-                type_param_line(param, impl.target.sym->tag_def->name.segments.back().loc, (*owned)[i]);
+                type_param_line(param, type->tag_def->name.segments.back().loc, (*owned)[i]);
                 continue;
             }
 
             for (const NamePath *trait : traits) {
                 const std::vector<const SemType *> &args = trait->type_arg_types;
                 auto n = static_cast<size_t>(std::ranges::find(args, _program.types.type_param(param)) - args.begin());
-                const TraitDecl *decl = trait->sym != nullptr ? trait->sym->trait_def : nullptr;
+                const TraitDecl *decl = trait->to.sym() != nullptr ? trait->to.sym()->trait_def : nullptr;
 
                 if (n < args.size() && decl != nullptr && n < decl->type_params.size()) {
                     type_param_line(param, decl->name.loc, decl->type_params[n]);
@@ -2244,10 +2246,12 @@ private:
         // A C tag named without a body, `struct tm`, to where its header declares it, before `path` finds no target.
         for (const TagDecl &tag : _module->ast.all<TagDecl>()) {
             const NamePath &name = tag.name;
-            bool bare = !tag.has_body && tag.has_name() && name.sym == nullptr && name.local == LocalRef{};
-            const TagInfo *c_tag = !bare                   ? nullptr
-                                   : name.c_tag != nullptr ? name.c_tag
-                                                           : _program.types.find_c_tag(tag.kind, name.segments[0].name);
+            bool bare = !tag.has_body && tag.has_name() && name.to.sym() == nullptr && !name.to.is_local();
+            const TagInfo *c_tag = name.to.c_tag();
+
+            if (bare && c_tag == nullptr) {
+                c_tag = _program.types.find_c_tag(tag.kind, name.segments[0].name);
+            }
 
             if (c_tag != nullptr) {
                 const char *kind = tag.kind == TagKind::Enum ? "enum" : "struct";
@@ -2438,7 +2442,7 @@ private:
 
     /** The Cove function, method or bound's trait function `call` names, through a `*` too; null for another callee. */
     static const Decl *named_function(const Expr &call, const Expr &callee) {
-        const Symbol *sym = callee.kind == ExprKind::Name ? callee.name.sym : nullptr;
+        const Symbol *sym = callee.kind == ExprKind::Name ? callee.name.to.sym() : nullptr;
         const Decl *called = call.called->callee.declaration;
 
         return called == nullptr && sym != nullptr && sym->kind == SymbolKind::Function ? sym->decl : called;
@@ -2691,7 +2695,7 @@ private:
     /** A function-like macro's name at its call, with the call's type as its detail and on a `macrocall` line. */
     void macro_call(const Expr &call, const NamePath &macro) {
         const Ident &last = macro.segments.back();
-        record("use", last, "macro", c_target(*macro.c_decl, last.name), described(call.sem));
+        record("use", last, "macro", c_target(*macro.to.c_name(), last.name), described(call.sem));
         type_line(last, type_target(nullptr, call.sem));
         macrocall_line(last, call.sem);
     }
@@ -2708,11 +2712,11 @@ private:
         if (kind != nullptr) {
             record("use", name.segments.back(), kind, to, described(type));
             callable_line(to, type);
-            designates_line(name.segments.back(), name.c_decl, type);
+            designates_line(name.segments.back(), name.to.c_name(), type);
         }
 
         // A macro's type is its use's, which no declaration of it gives: a `type` line at the use.
-        if (name.c_decl != nullptr && name.c_decl->kind == CKind::Macro) {
+        if (name.to.c_name() != nullptr && name.to.c_name()->kind == CKind::Macro) {
             type_line(name.segments.back(), type_target(nullptr, type));
         }
     }
@@ -2722,38 +2726,39 @@ private:
      * nothing, or for a type name, `type` and NO_TARGET.
      */
     std::pair<const char *, Target> name_target(const NamePath &name, bool as_type) {
-        const LocalRef &local = name.local;
+        const Binding &to = name.to;
 
         if (name.rare->self_impl != nullptr && !name.is_qualified()) {
             return head_target(*name.rare->self_impl);
         }
 
-        if (name.sym != nullptr) {
-            return {symbol_kind(*name.sym), target_of(declared_at(*name.sym))};
+        if (to.sym() != nullptr) {
+            return {symbol_kind(*to.sym()), target_of(declared_at(*to.sym()))};
         }
 
-        if (local.decl != nullptr) {
-            return {as_type ? "type" : "variable", target_of(local.decl->name.loc)};
+        if (to.decl() != nullptr) {
+            return {as_type ? "type" : "variable", target_of(to.decl()->name.loc)};
         }
 
-        if (local.param != nullptr) {
-            return {"parameter", target_of(local.param->name.loc)};
+        if (to.param() != nullptr) {
+            return {"parameter", target_of(to.param()->name.loc)};
         }
 
-        if (local.tag != nullptr) {
-            return {local.tag->kind == TagKind::Enum ? "enum" : "struct", target_of(local.tag->name.segments.back().loc)};
+        if (to.tag() != nullptr) {
+            return {to.tag()->kind == TagKind::Enum ? "enum" : "struct",
+                    target_of(to.tag()->name.segments.back().loc)};
         }
 
-        if (local.enumerator != nullptr) {
-            return {"enumMember", target_of(local.enumerator->name.loc)};
+        if (to.enumerator() != nullptr) {
+            return {"enumMember", target_of(to.enumerator()->name.loc)};
         }
 
-        if (local.type_param != nullptr) {
-            return {"typeParameter", target_of(local.type_param->name.loc)};
+        if (to.type_param() != nullptr) {
+            return {"typeParameter", target_of(to.type_param()->name.loc)};
         }
 
-        if (name.c_decl != nullptr) {
-            return {c_kind(*name.c_decl, as_type), c_target(*name.c_decl, name.segments.back().name)};
+        if (to.c_name() != nullptr) {
+            return {c_kind(*to.c_name(), as_type), c_target(*to.c_name(), name.segments.back().name)};
         }
 
         return {as_type ? "type" : nullptr, NO_TARGET};
@@ -2852,17 +2857,17 @@ private:
                 auto [kind, to] = head_target(*name.rare->self_impl);
                 record("use", ident, kind, to);
                 statics_at(at, qualifier.type);
-            } else if (qualifier.sym != nullptr && qualifier.sym->module != nullptr) {
-                record("use", ident, symbol_kind(*qualifier.sym), target_of(declared_at(*qualifier.sym)));
+            } else if (qualifier.to.sym() != nullptr && qualifier.to.sym()->module != nullptr) {
+                record("use", ident, symbol_kind(*qualifier.to.sym()), target_of(declared_at(*qualifier.to.sym())));
                 statics_at(at, qualifier.type);
-            } else if (qualifier.local != LocalRef{}) {
+            } else if (qualifier.to.is_local()) {
                 NamePath named;
-                named.local = qualifier.local;
+                named.to = qualifier.to;
                 auto [kind, to] = name_target(named, true);
                 record("use", ident, kind, to);
                 statics_at(at, qualifier.type);
-            } else if (qualifier.c_typedef != nullptr) {
-                record("use", ident, "type", c_target(*qualifier.c_typedef, ident.name));
+            } else if (qualifier.to.c_name() != nullptr) {
+                record("use", ident, "type", c_target(*qualifier.to.c_name(), ident.name));
                 statics_at(at, qualifier.type);
             }
         }

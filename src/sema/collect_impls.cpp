@@ -236,7 +236,7 @@ bool report_unread_head(const HeadProblem &problem, const char *rule) {
 /**
  * Resolve an impl's struct (spec 3): a struct by its own name or `struct X` (spec 3.7), a family, `T<3>` (spec 8.6),
  * or, for a type name written out and for a typedef, the symbol of its type (type_owner; spec 3.7, 3.8, 8.6). Reports
- * and returns null otherwise. Sets `impl.head` to the module-level symbol the head's name names.
+ * and returns null otherwise. Binds `impl.target` to the module-level symbol it names.
  */
 Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &impl) {
     const NamePath &path = impl.target;
@@ -283,7 +283,7 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
     Symbol *sym = found.sym();
     bool is_struct = sym != nullptr && sym->kind == SymbolKind::Tag && sym->tag_kind == TagKind::Struct;
     impl.target.import = found.import;
-    impl.head = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? sym : nullptr;
+    impl.target.to = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? sym : nullptr;
 
     if (is_struct) {
         return sym;
@@ -293,7 +293,7 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
         const std::string &name = path.segments[0].name;
         TagInfo *in_file = c_tag_in(module, TagKind::Struct, name);
         // Where the module's C file does not define the tag, the Cove type its generated C defines under that name.
-        Symbol *owner = printed_c_tag(module, program.types, TagKind::Struct, name).owner;
+        Symbol *owner = printed_c_tag(module, TagKind::Struct, name);
         Symbol *behind = owner != nullptr && owner->kind == SymbolKind::Tag ? owner : nullptr;
 
         if (owner != nullptr && behind == nullptr) {
@@ -302,7 +302,7 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
         }
 
         if (owner != nullptr) {
-            impl.head = owner;
+            impl.target.to = owner;
             impl.target.by_c_name = true;
 
             return behind;
@@ -462,7 +462,7 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
         bind_trait_path(program, module, impl.trait);
     }
 
-    Symbol *trait = impl.trait.sym;
+    Symbol *trait = impl.trait.to.sym();
 
     if (type == nullptr || (impl.is_trait_impl() && trait == nullptr)) {
         return;
@@ -482,7 +482,7 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
         return;
     }
 
-    impl.target.sym = type;
+    impl.type_sym = type;
     const OperatorTrait *operators = trait != nullptr ? find_operator_trait(*trait) : nullptr;
 
     if (trait != nullptr && is_float_trait(*trait)) {
