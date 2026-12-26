@@ -22,7 +22,7 @@ const DIAGNOSTIC = /^(?:fix\t(.*)|([^\s:][^:]*):(\d+):(\d+): (error|warning|note
 const ESCAPES = { '\\\\': '\\', '\\n': '\n', '\\t': '\t' };
 
 /** The version of the index's format this extension reads (docs/build/editor-index.md), which its first line names. */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 /** cove's severities as VS Code's. */
 const SEVERITIES = {

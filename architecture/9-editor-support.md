@@ -104,7 +104,7 @@ For hover, `hoverAt` gives its text and the ranges of the doc comments in it (`d
 
 ## Unused imports (`imports.js`)
 
-`imports.js` reads the `unused` lines (`parseIndex`'s `unused`, each file's places, and `paused`, the error count of the `paused` line; none while the index is `kept`, when its pause item stays hidden too) into hint diagnostics tagged unnecessary in the `cove-unused` collection, refreshed on `onDidChange` and as documents open and change, a quick fix per finding and the source action `source.organizeImports` over all of them (`actionsFor`, `editOf` grouping a statement's findings into one `removal`), computing the edits from the places of the index's `importstmt` and `importentry` lines (`parseIndex`'s `statements`; `findingsIn`, which shows a statement only while its lines keep one shift through `lineMapping`, `moved`, `removal`, `wholeRemoval`), and shows a status bar item while the active file has an import statement and its index is paused (`showPause`), whose hints it then leaves out (`unusedIn`).
+`imports.js` reads the `unused` lines (`parseIndex`'s `unused`, each file's findings, and `paused`, the error count of the `paused` line; none while the index is `kept`, when its pause item stays hidden too) into hint diagnostics tagged unnecessary in the `cove-unused` collection, refreshed on `onDidChange` and as documents open and change, a quick fix per finding and the source action `source.organizeImports` over all of them (`actionsFor`), both applying the deletions the lines give, a finding's `removal` and every finding's `share`, moved to the document's lines (`findingsIn`, which leaves out a span once a line of it changes or the lines between shift, by `lineMapping`), and shows a status bar item while the active file has an import statement and its index is paused (`showPause`), whose hints it then leaves out (`unusedIn`).
 
 ## What the refactorings share (`refactor.js`)
 
@@ -138,7 +138,7 @@ For hover, `hoverAt` gives its text and the ranges of the doc comments in it (`d
 
 ## Writing a name with or without its module (`qualify.js`)
 
-`qualify.js` registers the command `cove.requalify` and a `refactor.rewrite` code action (`qualifyActions`) that writes an imported name with or without its module's: `changeAt` gives the edits of its uses and of the import's list from the index's records and `importstmt` lines, `requalify` passes them to `checkedEdit`, whose `clash` here, `otherwise`, compares the target of every name outside the import statements, in order, before and after.
+`qualify.js` registers the command `cove.requalify` and a `refactor.rewrite` code action (`qualifyActions`) that writes an imported name with or without its module's: `changeAt` gives the edits of its uses and of the import's list from the index's records and the insertion and deletions of its `importstmt` and `importentry` lines, `requalify` passes them to `checkedEdit`, whose `clash` here, `otherwise`, compares the target of every name outside the import statements, in order, before and after.
 
 ## Change signature (`signature.js`)
 

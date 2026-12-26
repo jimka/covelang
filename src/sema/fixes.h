@@ -29,6 +29,9 @@ void offer(const Module &module, const std::string &title, const std::vector<Edi
  */
 std::optional<std::string> reach_module(const Module &module, const std::string &target, std::vector<Edit> &edits);
 
+/** The insertion of `name` into the list of `import`, a statement of `module`'s file, or of a list with it. */
+Edit list_edit(const Module &module, const Import &import, const std::string &name);
+
 /** How a file writes a name of a module: `qualifier`, then the name, once `edits`, at most one insertion, is made. */
 struct NameReach {
     std::string qualifier;

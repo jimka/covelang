@@ -15,7 +15,7 @@
 namespace cove {
 
 /** The first line of an index: its kind and the number of the format, which readers of another refuse. */
-inline constexpr std::string_view INDEX_START = "index\t2";
+inline constexpr std::string_view INDEX_START = "index\t3";
 
 /** A line of an index as each_index_line gives it. */
 struct IndexLine {

@@ -277,6 +277,8 @@ done <<'END'
 ~
 void~
 int a, const char *s /* , */ = "a,)"~parameter|int |a|;parameter| const char *|s| /* , */ | "a,)";
+int n = (pick<int, long>(1))~parameter|int |n| | (pick<int, long>(1));
+int n = pick<int, long>(1)~refuse|expected ')' to close the parameter list, found '>';
 int (*cb)(int x), int (*rows)[4], int a[static 4]~parameter|int (*|cb|)(int x);parameter| int (*|rows|)[4];parameter| int |a|[static 4];
 map::Map<int, List<int>> *m = nullptr, int n~parameter|map::Map<int, List<int>> *|m| | nullptr;parameter| int |n|;
 int a[of(n < 4)], bool b = 1 < 2, int c = 3 > 2~parameter|int |a|[of(n < 4)];parameter| bool |b| | 1 < 2;parameter| int |c| | 3 > 2;

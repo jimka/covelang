@@ -460,8 +460,11 @@ public:
 
         alias_lines();
 
-        for (const UnusedImport &finding : unused) {
-            keep("unused", finding.import->loc, finding.entry, spot_of(finding.entry.empty() ? Loc{} : finding.loc));
+        for (auto first = unused.begin(); first != unused.end();) {
+            auto other = [&first](const UnusedImport &finding) { return finding.import != first->import; };
+            auto last = std::find_if(first, unused.end(), other);
+            unused_lines({first, last});
+            first = last;
         }
 
         for (const auto &[place, name, type] : _number_lines) {
@@ -1331,24 +1334,69 @@ private:
         }
     }
 
+    /** The start and the end of `span` of `file`. */
+    static TextRange range_of(const SourceFile &file, const ByteSpan &span) {
+        const Loc begin = loc_at(file, span.begin);
+        const Loc end = loc_at(file, span.end);
+
+        return {begin.line, begin.col, end.line, end.col};
+    }
+
     /**
-     * Keep the `importstmt` line of `import`, with the places an editor removes its entries by, and an `importentry`
-     * line for each listed name and `*`: from its `import` to its `;`, with ends after their last byte.
+     * Keep the `unused` line of each of `unused`, the findings of one import: its place, message, fix and share of the
+     * fix that removes all of them, each span with the first finding in it.
+     */
+    void unused_lines(const std::vector<UnusedImport> &unused) {
+        const Import &import = *unused[0].import;
+        const SourceFile &file = *import.loc.file;
+        std::vector<uint32_t> entries;
+
+        for (const UnusedImport &finding : unused) {
+            if (!finding.entry.empty()) {
+                entries.push_back(finding.loc.offset);
+            }
+        }
+
+        std::vector<ByteSpan> all = import_removal(file.text, import, entries);
+        auto next = all.begin();
+
+        for (const UnusedImport &finding : unused) {
+            auto listed = std::ranges::find(import.names, finding.loc.offset,
+                                            [](const ImportedName &name) { return name.loc.offset; });
+            Spot end = listed != import.names.end() ? spot_of(listed->binding_loc, listed->binding.size())
+                                                    : spot_of(entries.empty() ? import.end : finding.loc, 1);
+            bool own = next != all.end() && next->begin <= finding.loc.offset;
+            std::vector<uint32_t> alone(entries.empty() ? 0 : 1, finding.loc.offset);
+            keep("unused", finding.loc, end, unused_import_message(finding), unused_import_title(finding),
+                 range_of(file, import_removal(file.text, import, alone)[0]),
+                 own ? range_of(file, *next++) : TextRange{});
+        }
+    }
+
+    /**
+     * Keep the `importstmt` line of `import`, with the insertion that lists another name in it, and an `importentry`
+     * line for each listed name and `*`, with the span whose removal unlists it: from its `import` to its `;`, with
+     * ends after their last byte.
      */
     void statement(const Import &import) {
+        const SourceFile &file = *_module->file;
+        auto entry = [&](const Loc &loc, const Spot &end, const std::string &name) {
+            keep("importentry", import.loc, spot_of(loc), end, name,
+                 range_of(file, import_removal(file.text, import, {loc.offset})[0]));
+        };
         bool path = !import.path.empty();
+        Edit listing = list_edit(*_module, import, "*");
         Spot path_end = path ? spot_of(import.path_locs.back(), import.path.back().size()) : Spot{};
         keep("importstmt", import.loc, spot_of(path ? import.path_locs[0] : Loc{}), path_end,
-             spot_of(import.binding_loc, import.binding.size()), spot_of(import.list_open), spot_of(import.list_close),
-             spot_of(import.end), import.module_name(), import.binding);
+             spot_of(import.binding_loc, import.binding.size()), spot_of(import.end), import.module_name(),
+             import.binding, spot_of(path ? listing.at : Loc{}), path ? listing.text : "");
 
         for (const ImportedName &listed : import.names) {
-            keep("importentry", import.loc, spot_of(listed.loc), spot_of(listed.binding_loc, listed.binding.size()),
-                 listed.name);
+            entry(listed.loc, spot_of(listed.binding_loc, listed.binding.size()), listed.name);
         }
 
         if (import.is_wildcard) {
-            keep("importentry", import.loc, spot_of(import.wildcard_loc), spot_of(import.wildcard_loc, 1), "*");
+            entry(import.wildcard_loc, spot_of(import.wildcard_loc, 1), "*");
         }
     }
 

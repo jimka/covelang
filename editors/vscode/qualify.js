@@ -11,7 +11,6 @@ const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, targetsOf } = require('./check');
 const { recordAt, placeKey } = require('./index');
-const { insertion, removal } = require('./imports');
 const { isLocal, currentIndexes, checkedEdit, within } = require('./refactor');
 const { preprocessorWords } = require('./rename');
 const { GAP } = require('./signature');
@@ -114,12 +113,14 @@ function changeAt(index, file, record) {
     const edits = uses.map(({ record: { line, start, end }, qualifier }) => ({
         from: { line, character: qualifier?.start ?? start }, to: { line, character: end },
         text: name.module ? bare : qualified }));
-    const list = !name.module
-        ? removal(lines, statement, [statement.entries.indexOf(entry)]).map(span => ({ ...span, text: '' }))
-        : entry || statement.entries[0]?.name === '*' ? [] : [insertion(statement, name.text)];
+    const { list } = statement;
+    const relisted = !name.module
+        ? [{ ...entry.removal, text: '' }]
+        : entry || statement.entries[0]?.name === '*' ? []
+            : [{ from: list.at, to: list.at, text: list.text.replace('*', () => name.text) }];
 
     return { title: name.module ? `Write '${qualified}' as '${bare}'` : `Write '${bare}' as '${qualified}'`, bare,
-        qualified, edits: [...list, ...edits].map(e => ({ file, ...e })) };
+        qualified, edits: [...relisted, ...edits].map(e => ({ file, ...e })) };
 }
 
 /** The command: the change of the name at `position` of the active editor, applied once cove has checked it. */

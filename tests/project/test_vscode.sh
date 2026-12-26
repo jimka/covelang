@@ -307,7 +307,7 @@ const indexFrom = rows => {
         })].join('\t'));
     }
 
-    return `index\t2\n${[...sections].map(([file, { files, lines }]) => [`section\t${file}`,
+    return `index\t3\n${[...sections].map(([file, { files, lines }]) => [`section\t${file}`,
         ...files.slice(2).map(each => `path\t${each}`), ...lines, ''].join('\n')).join('')}`;
 };
 // rowsOf INDEX: the rows of an index cove printed (tools/docs/cove_index.py), each with its files as paths.
@@ -1628,8 +1628,8 @@ fs.writeFileSync(impFile, impSaved.join('\n'));
 fs.writeFileSync(`${imp}/source/helper.cove`, impSaved.join('\n'));
 // The program build's index holds main.cove, the test build's helper.cove, which only a test file imports.
 const impIndex = held => indexFrom([`use|source/${held}|1|8|3|namespace|@source/geo.cove|1|1|||`,
-    `importstmt|source/${held}|1|1|1|8|1|11|1|11|||||1|11|geo|geo`,
-    `importstmt|source/${held}|2|1|2|8|2|15|2|22|||||2|22|std::io|out`,
+    `importstmt|source/${held}|1|1|1|8|1|11|1|11|1|11|geo|geo`,
+    `importstmt|source/${held}|2|1|2|8|2|15|2|22|2|22|std::io|out`,
     'importable|source/geo.cove|geo|0', 'importable|source/geo_test.cove|geo_test|1',
     'importable|source/main.cove|main|0', 'importable|source/net/http.cove|net::http|0',
     'importable|/sys/std/io.cove|std::io|0', 'importable|/sys/std/libc.cove|std::libc|0',
@@ -1662,7 +1662,7 @@ const exlLines = ['import geo { Point, z as w };', 'import c "own.h";', '', ''];
 fs.writeFileSync(exlFile, exlLines.join('\n'));
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(exlFile), indexFrom([
     'use|hub.cove|1|8|3|namespace|@geo.cove|1|1|||', 'binding|hub.cove|geo|@geo.cove',
-    'importstmt|hub.cove|1|1|1|8|1|11|1|11|1|12|1|29|1|30|geo|geo',
+    'importstmt|hub.cove|1|1|1|8|1|11|1|11|1|30|geo|geo',
     'importentry|hub.cove|1|1|1|14|1|19|Point', 'importentry|hub.cove|1|1|1|21|1|27|z',
     'import|hub.cove|Point|struct|@geo.cove|1|8|0', 'import|hub.cove|w|variable|@geo.cove|3|5|0',
     'cprivate|hub.cove|own_fn|function|@own.h|1|5', 'cprivate|hub.cove|OWN_MAX|macro|@own.h|2|9',
@@ -3393,9 +3393,9 @@ assert.deepStrictEqual(specLinks.filter(([, page, anchor]) => !fs.existsSync(pat
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.suggest.matchOnWordStartOnly'], false);
-// Unused imports (imports.js), from the places of real indexes of the project `uimp`: each row of the removal table
-// gives its text, one with a comment inside, a name that is not ASCII or a second statement on the line too.
-const { removal, findingsIn, registerUnusedImports } = require(`${process.env.EXT}/imports.js`);
+// Unused imports (imports.js), from real indexes of the project `uimp`: each row's import section, what its main returns,
+// the section after each finding's own fix, and after "Remove all unused imports".
+const { findingsIn, registerUnusedImports } = require(`${process.env.EXT}/imports.js`);
 const uimp = `${process.cwd()}/uimp`;
 fs.mkdirSync(`${uimp}/source`, { recursive: true });
 fs.writeFileSync(`${uimp}/cove.project`, '[project]\nname = "uimp"\n');
@@ -3408,79 +3408,86 @@ for (const [name, text] of [['shapes', 'struct Box {\n    int w;\n}\n'], ['ext',
 }
 fs.writeFileSync(`${uimp}/source/calc.h`, 'int calc(int x);\n');
 const unusedFile = `${uimp}/source/main.cove`;
-// The index of main.cove holding `head`, its import section, then a main.
-const uimpIndex = head => {
-    fs.writeFileSync(unusedFile, `${head}\n\nint main() {\n    return 0;\n}\n`);
-    return childProcess.execFileSync(process.env.COVE, ['check', '--index'],
-        { maxBuffer: indexBytes, cwd: uimp }).toString();
+const uimpPrinted = () => childProcess.spawnSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: uimp }).stdout.toString();
+// The text and the index of main.cove holding `head`, its import section, then a main returning `value`.
+const uimpIndex = (head, value = '0') => {
+    const text = `${head}\n\nint main() {\n    return ${value};\n}\n`;
+    fs.writeFileSync(unusedFile, text);
+    return [text, parseIndex(uimp, uimpPrinted())];
 };
-const statementsOf = head => parseIndex(uimp, uimpIndex(head)).statements.get(unusedFile);
 const applied = (text, spans) => {
     const lines = text.split('\n');
     const offset = ({ line, character }) => lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + character;
     return spans.map(({ from, to }) => [offset(from), offset(to)]).sort((a, b) => b[0] - a[0])
         .reduce((result, [from, to]) => result.slice(0, from) + result.slice(to), text);
 };
-for (const [before, names, after] of [
-    ['import geo;          // shapes\nint x;', null, 'int x;'],
-    ['import a; import b;', null, 'import b;'],
-    ['import util { one, two, three };', ['one'], 'import util { two, three };'],
-    ['import util { one, two, three };', ['two', 'three'], 'import util { one };'],
-    ['import util { one, two };', ['one', 'two'], 'import util;'],
-    ['import text { * };', ['*'], 'import text;'],
-    ['import geo { Point as P, Size };', ['Point'], 'import geo { Size };'],
-    ['import geo {\n    Point,\n    Size,\n};', ['Size'], 'import geo {\n    Point,\n};'],
-    ['import geo {\n    Size, // the size\n    Point\n};', ['Size'], 'import geo {\n    Point\n};'],
-    ['import geo { /* kept */ Point, Size };', ['Size'], 'import geo { /* kept */ Point };'],
-    ['import geometrie { Flaeche as F, Punkt };', ['Flaeche'], 'import geometrie { Punkt };'],
+const longNames = (count, joint) => [...Array(count).keys()].map(n => `long_name_${n}`).join(joint);
+for (const [before, value, each, all] of [
+    ['import geo;          // shapes\nimport c "calc.h";', '0', ['import c "calc.h";'], 'import c "calc.h";'],
+    ['import geo; /* shapes */', '0', ['/* shapes */'], '/* shapes */'],
+    ['  import geo;\t', '0', [''], ''],
+    ['import a; import geo;', '0', ['import geo;', 'import a;'], ''],
+    ['import util { one, two, three };', 'two() + three()', ['import util { two, three };'],
+        'import util { two, three };'],
+    ['import util { one, two, three };', 'one()', ['import util { one, three };', 'import util { one, two };'],
+        'import util { one };'],
+    ['import util { one, two, three };', 'two()', ['import util { two, three };', 'import util { one, two };'],
+        'import util { two };'],
+    ['import util { one, two };', 'util::three()', ['import util { two };', 'import util { one };'], 'import util;'],
+    ['import text { * };', 'text::text_size()', ['import text;'], 'import text;'],
+    ['import geo as g { Point };', 'sizeof(g::Size)', ['import geo as g;'], 'import geo as g;'],
+    ['import geo { Size as S, Point };', 'sizeof(Point)', ['import geo { Point };'], 'import geo { Point };'],
+    ['import geo {\n    Point,\n    Size,\n};', 'sizeof(Point)', ['import geo {\n    Point,\n};'],
+        'import geo {\n    Point,\n};'],
+    ['import geo {\n    Size, // the size\n    Point\n};', 'sizeof(Point)', ['import geo {\n    Point\n};'],
+        'import geo {\n    Point\n};'],
+    ['import geo { /* kept */ Point, Size };', 'sizeof(Point)', ['import geo { /* kept */ Point };'],
+        'import geo { /* kept */ Point };'],
+    ['/* é */ import geo { Size, Point };', 'sizeof(Point)', ['/* é */ import geo { Point };'],
+        '/* é */ import geo { Point };'],
+    // One declaration listed twice, of which the program uses one entry.
+    ['import util { one, one as uno };', 'one()', ['import util { one };'], 'import util { one };'],
+    ['import util { one, one as uno };', 'uno()', ['import util { one as uno };'], 'import util { one as uno };'],
     // The list goes past column 99, so the index's lines, sorted as text, are not in the order of the entries.
-    [`import wide { ${[...Array(9).keys()].map(n => `long_name_${n}`).join(', ')} };`, ['long_name_8'],
-        `import wide { ${[...Array(8).keys()].map(n => `long_name_${n}`).join(', ')} };`],
+    [`import wide { ${longNames(9, ', ')} };`, `${longNames(8, '() + ')}()`,
+        [`import wide { ${longNames(8, ', ')} };`], `import wide { ${longNames(8, ', ')} };`],
 ]) {
-    const text = `${before}\n\nint main() {\n    return 0;\n}\n`;
-    const [statement] = statementsOf(before);
-    const numbers = names && statement.entries.flatMap((entry, n) => (names.includes(entry.name) ? [n] : []));
-    assert.strictEqual(applied(text, removal(text.split('\n'), statement, numbers)), text.replace(before, after), before);
+    const [text, index] = uimpIndex(before, value);
+    const lines = text.split('\n');
+    const found = findingsIn(index.unused.get(unusedFile), lineMapping(lines, lines));
+    const heads = [...found.map(f => [f.removal]), found.map(f => f.share).filter(Boolean)]
+        .map(spans => applied(text, spans).split('\nint main')[0].trimEnd());
+    assert.deepStrictEqual(heads, [...each, all], before);
 }
-// The findings of main.cove at the places of three unused lines, by range and message, a hint over its name and
-// alias; the same places in a text whose line 6 is no longer an import give two, as a statement
-// shows only while its lines keep one shift.
+// The findings of main.cove by range and message, a hint over its name and alias. Once line 6 is no longer an import, or
+// a line comes into a list, the findings on those lines go, and "Remove all" leaves out a deletion that meets them.
 const unusedMain = ['import shapes;', 'import util { one, two };', 'import ext;', 'import std::libc::io;',
     'import std::libc::stdlib as cstd;', 'import std::libc::math;', 'import text { * };', 'import c "calc.h";'];
-const unusedPlaces = [{ line: 1, character: 0, name: 'two', entry: { line: 1, character: 19 } },
-    { line: 5, character: 0, name: '', entry: null },
-    { line: 6, character: 0, name: '*', entry: { line: 6, character: 14 } }];
 const findingText = f => `${f.from.line}:${f.from.character}-${f.to.line}:${f.to.character} ${f.message}`;
-const aliased = 'import geometrie { Flaeche as F, Punkt };';
-assert.deepStrictEqual(findingsIn(statementsOf(aliased), [{ line: 0, character: 0, name: 'Flaeche',
-    entry: { line: 0, character: 19 } }],
-    lineMapping([aliased], [aliased])).map(findingText), ["0:19-0:31 'Flaeche' is listed but never used"]);
-const unusedBase = uimpIndex(unusedMain.join('\n')).split('\n').filter(line => !line.startsWith('unused\t')).join('\n');
-const unusedLines = fs.readFileSync(unusedFile, 'utf8').split('\n');
-const unusedStatements = parseIndex(uimp, unusedBase).statements.get(unusedFile);
-assert.deepStrictEqual(findingsIn(unusedStatements, unusedPlaces, lineMapping(unusedLines, unusedLines)).map(findingText),
-    ["1:19-1:22 'two' is listed but never used", "5:0-5:23 'math' is imported but never used",
-        "6:14-6:15 no name that '*' brings from 'text' is used"]);
-assert.strictEqual(findingsIn(unusedStatements, unusedPlaces, lineMapping(unusedLines, unusedLines.map((text, n) =>
-    (n === 5 ? 'int x;' : text)))).length, 2);
-// A list that names one declaration twice, of which the program uses one entry: the other alone is found and removed.
-for (const [used, after] of [['one', 'import util { one };'], ['uno', 'import util { one as uno };']]) {
-    const text = `import util { one, one as uno };\n\nint main() {\n    return ${used}();\n}\n`;
-    fs.writeFileSync(unusedFile, text);
-    const index = parseIndex(uimp, childProcess.execFileSync(process.env.COVE, ['check', '--index'],
-        { maxBuffer: indexBytes, cwd: uimp }).toString());
-    const lines = text.split('\n');
-    const [finding, ...rest] = findingsIn(index.statements.get(unusedFile), index.unused.get(unusedFile),
-        lineMapping(lines, lines));
-    assert.deepStrictEqual([rest, applied(text, removal(lines, finding.statement, [finding.number])).split('\n')[0]],
-        [[], after]);
-}
+const findingsWhen = (index, before, now) => findingsIn(index.unused.get(unusedFile), lineMapping(before, now))
+    .map(f => `${findingText(f)}${f.share ? '' : ', no share'}`);
+const [spreadText, spreadIndex] = uimpIndex('import util {\n    one,\n    two,\n    three as last\n};', 'one()');
+const spreadLines = spreadText.split('\n');
+assert.deepStrictEqual(findingsWhen(spreadIndex, spreadLines, spreadLines), ["2:4-2:7 'two' is listed but never used",
+    "3:4-3:17 'three' is listed but never used, no share"]);
+assert.deepStrictEqual(findingsWhen(spreadIndex, spreadLines, ['// new', ...spreadLines]),
+    ["3:4-3:7 'two' is listed but never used", "4:4-4:17 'three' is listed but never used, no share"]);
+assert.deepStrictEqual(findingsWhen(spreadIndex, spreadLines, spreadLines.map((l, n) => (n === 3 ? '    three' : l))),
+    []);
+assert.deepStrictEqual(findingsWhen(spreadIndex, spreadLines,
+    spreadLines.flatMap((l, n) => (n === 3 ? ['    // new', l] : [l]))), []);
+const [unusedText, unusedIndex] = uimpIndex(unusedMain.join('\n'),
+    'sizeof(shapes::Box) + one() + ext::ext_value() + text::text_size() + cstd::abs(0) + io::puts("")');
+const unusedLines = unusedText.split('\n');
+const unusedNow = ["1:19-1:22 'two' is listed but never used", "5:0-5:23 'math' is imported but never used",
+    "6:14-6:15 no name that '*' brings from 'text' is used"];
+assert.deepStrictEqual(findingsWhen(unusedIndex, unusedLines, unusedLines), unusedNow);
+assert.deepStrictEqual(findingsWhen(unusedIndex, unusedLines, unusedLines.map((l, n) => (n === 5 ? 'int x;' : l))),
+    [unusedNow[0], unusedNow[2]]);
 fs.writeFileSync(unusedFile, unusedLines.join('\n'));
-// The unused lines of an index: places per file, and the error count of a check that judged none as `paused`.
-const unusedIndex = parseIndex(proj, indexFrom('unused\tsource/main.cove\t2\t1\ttwo\t2\t6\npaused\t2\n'));
-assert.deepStrictEqual(unusedIndex.unused.get(`${proj}/source/main.cove`), [{ line: 1, character: 0, name: 'two',
-    entry: { line: 1, character: 5 } }]);
-assert.deepStrictEqual([unusedIndex.paused, index.paused], [2, 0]);
+// The error count of a check that judged no import.
+assert.deepStrictEqual([parseIndex(proj, indexFrom('paused\t2\n')).paused, index.paused], [2, 0]);
 // After a check, the open file's findings are faded hints with a quick fix each, and "Remove all unused imports"
 // removes the three; after a check with an error none show and the status bar says so, with the count; after a check
 // that printed no index, which keeps the earlier one, none show and index.js's item says why instead; a file without
@@ -3491,10 +3498,9 @@ registerUnusedImports({ subscriptions: [] }, unusedStore);
 const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'cove', getText: () => unusedLines.join('\n') };
 vscode.workspace.textDocuments = [unusedDoc];
 vscode.window.activeTextEditor = { document: unusedDoc };
-const unusedCheck = lines => unusedStore.update(checkTarget(unusedFile),
-    unusedBase + indexFrom(lines).replace(/^.*\n/, ''));
-unusedCheck('unused\tsource/main.cove\t2\t1\ttwo\t2\t20\nunused\tsource/main.cove\t6\t1\n' +
-    'unused\tsource/main.cove\t7\t1\t*\t7\t15\n');
+const unusedPrinted = uimpPrinted();
+const unusedCheck = printed => unusedStore.update(checkTarget(unusedFile), printed);
+unusedCheck(unusedPrinted);
 const hints = shown.get(unusedFile);
 assert.deepStrictEqual(hints.map(d => [d.severity, d.tags, d.source]), Array(3).fill([3, [1], 'cove']));
 assert.ok(!statusItem.shown);
@@ -3506,11 +3512,13 @@ assert.strictEqual(applied(unusedLines.join('\n'), spansOf(fixes[0].edit)).split
 assert.deepStrictEqual(applied(unusedLines.join('\n'), spansOf(fixes[1].edit)).split('\n').slice(0, 7), ['import shapes;',
     'import util { one };', 'import ext;', 'import std::libc::io;', 'import std::libc::stdlib as cstd;', 'import text;',
     'import c "calc.h";']);
-unusedCheck('paused\t1\n');
+fs.writeFileSync(unusedFile, `${unusedText}int wrong = missing;\n`);
+unusedCheck(uimpPrinted());
+fs.writeFileSync(unusedFile, unusedText);
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, statusItem.text], [[], true,
     '$(eye-closed) Unused imports paused: 1 error']);
-unusedCheck('unused\tsource/main.cove\t6\t1\n');
-assert.deepStrictEqual([shown.get(unusedFile).length, statusItem.shown], [1, false]);
+unusedCheck(unusedPrinted);
+assert.deepStrictEqual([shown.get(unusedFile).length, statusItem.shown], [3, false]);
 unusedStore.update(checkTarget(unusedFile), '');
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, unusedIndexItem.shown], [[], false, true]);
 vscode.window.activeTextEditor = { document: { uri: { fsPath: `${proj}/source/main.cove` }, getText: () => 'int x;' } };

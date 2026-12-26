@@ -162,4 +162,4 @@ After type checking, when no error was reported and `--warn-unused-imports`, `[b
 - the C names of attribute arguments and of kept `#include`, `#embed`, `#line` and `#pragma` lines mark as C names and by `linked_c_names` (`c_text`, `attribute_words`, `directive_words`), and the words of the lines the build skips by their spelling (`word`, `Module::skipped_tokens`);
 - and `ImportUses::last` marks, for a bare name bound to a C declaration whose spelling is the C name a Cove function or variable links by (`linked_c_names`: one not `static` nor generic, or an impl function), each import whose module reaches the defining module, since removing them would leave the definition unlinked.
 
-Each unused import, else each unused entry or `*`, is an `UnusedImport`, and `unused_import_message` gives its message.
+Each unused import, else each unused entry or `*`, is an `UnusedImport`, `unused_import_message` and `unused_import_title` give its message and its fix's title, and `import_removal` what to delete to remove it, alone or with others of its list; the index writes them.

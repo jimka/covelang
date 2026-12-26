@@ -337,12 +337,12 @@ It is empty for a macro, a typedef, a tag, a member or a variable. It is empty t
 
 A `cdecl` line, four fields, marks the place of a C declaration that a line targets, a header's: `cdecl` and its place. The place of a struct, union or enum that a macro call in Cove code makes, and of its members, is where the macro's replacement list writes the name, that of the inner macro when macros nest, as `len` for a member of `BUFFER(8) b;` with `#define BUFFER(n) struct { int len; char bytes[n]; }`; for a name that the call's arguments give, or that `##` makes, it is the macro's name in its `#define`; and there is none for a macro without a header, as a `-D` flag's. A reader tells a C declaration from a Cove one by these lines, not by its file's name. A `module` line, three fields, gives each module's name: `module`, its file and its name, as in `module|source/geo.cove|geo` and `module|/usr/local/lib/cove/std/io.cove|std::io`.
 
-An `importstmt` line, eighteen fields, gives the places of each import statement, from which an editor removes it or its entries: `importstmt`, the file, the line and column of its `import`, of its path's start and its path's end, of the end of what stands before `{`, its alias or else its path, of its `{` and its `}`, `0` and `0` without a list, and of its `;`, then its path joined by `::` and the name it binds; an `import c` line has `0` and `0` for its path, the path's end and the end before `{`, and an empty path and name. An `importentry` line, nine fields, gives each entry of a list: `importentry`, the file, the place of its statement's first token, the entry's start and its end, its alias included, and its name as written before `as`, or `*`. Each end is the column after the last byte. A `qualifier` line, four fields, marks each name written before `::` outside an import, a module's, a type's, a trait's or `Self`: `qualifier` and its place. For `import geo { Point as P, Size };` on line 1:
+An `importstmt` line, seventeen fields, gives the places of each import statement: `importstmt`, the file, the line and column of its `import`, of its path's start and its path's end, of the end of what stands before `{`, its alias or else its path, and of its `;`, then its path joined by `::` and the name it binds, and last the edit that lists another name in it, the line and column to insert at and the text to insert, where `*` stands for the name. An `import c` line has `0` and `0` for its path, the path's end, the end before `{` and the edit's place, and an empty path, name and text. An `importentry` line, thirteen fields, gives each entry of a list: `importentry`, the file, the place of its statement's first token, the entry's start and its end, its alias included, its name as written before `as`, or `*`, and the start and the end of the text whose deletion takes it out of the list. Each end is the column after the last byte. A `qualifier` line, four fields, marks each name written before `::` outside an import, a module's, a type's, a trait's or `Self`: `qualifier` and its place. For `import geo { Point as P, Size };` on line 1:
 
 ```text
-importentry|source/main.cove|1|1|1|14|1|24|Point
-importentry|source/main.cove|1|1|1|26|1|30|Size
-importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|12|1|31|1|32|geo|geo
+importentry|source/main.cove|1|1|1|14|1|24|Point|1|14|1|26
+importentry|source/main.cove|1|1|1|26|1|30|Size|1|24|1|30
+importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|32|geo|geo|1|30|, *
 ```
 
 An `exportstmt` line, eleven fields, gives the places of each export line ([spec 2.2](../spec/2-modules.md#22-visibility)): `exportstmt`, the file, the line and column of its `export`, of its `;`, of its path's start and of its path's end, `0` and `0` each without a path, and its path joined by `::`, empty without one. Its path's segments have the `use` records of an import's, and an export list's entry its `use` record to what it passes on, after a `use` record and a `qualifier` line for a module name before `::`. For `export geo;` on line 2 and `export { Point };` on line 3:
@@ -445,12 +445,12 @@ binding|source/main.cove|geo|source/geo.cove
 import|source/main.cove|Point|struct|source/geo.cove|2|8|0
 ```
 
-An `unused` line, seven fields, gives each unused import of a module of the source root, as `warn_unused_imports` finds them, whether or not the key is on: `unused`, the file, the line and column of the import's `import` keyword, what is unused, empty for the whole import, `*` for its `{ * }`, else a listed name as written before `as`, and that entry's line and column, `0` and `0` for the whole import. For the imports of the warning example under [cove.project](projects.md#coveproject):
+An `unused` line, sixteen fields, gives each unused import of a module of the source root, and each unused entry of a used import's list, as `warn_unused_imports` finds them, whether or not the key is on: `unused`, the file, the start and the end of the import, its `;` included, or of the entry, its alias included, the warning's message, the title of its fix, the start and the end of the text whose deletion is the fix, and those of the text this line adds to the deletion that removes all unused imports at once. The entries after the last one that stays go in one deletion, as do all of them when none stays; the first of them has it, and the others have `0` for all four numbers. For the imports of the warning example under [cove.project](projects.md#coveproject):
 
 ```text
-unused|source/main.cove|2|1|two|2|20
-unused|source/main.cove|6|1||0|0
-unused|source/main.cove|7|1|*|7|15
+unused|source/main.cove|2|20|2|23|'two' is listed but never used|Remove 'two' from the import|2|18|2|23|2|18|2|23
+unused|source/main.cove|6|1|6|24|'math' is imported but never used|Remove unused import 'math'|6|1|7|1|6|1|7|1
+unused|source/main.cove|7|15|7|16|no name that '*' brings from 'text' is used|Remove '{ * }'|7|12|7|18|7|12|7|18
 ```
 
 When the check found an error, no import is judged, and one `paused` line, `paused` and the number of errors, as in `paused|1`, says so instead, so an editor knows that its unused imports are not known.

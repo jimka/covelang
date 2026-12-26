@@ -23,7 +23,7 @@
 
 Every command's compiler is `CLANG`, the `COVE_CLANG` the Makefile fixes from `llvm-config --bindir`, the clang of libclang's own LLVM installation; `--cc` (`reject_cc`) and a `[build] cc` key (`project.cpp`) are errors that name the change. It also sets `Program::warn_c_names`, on when `--warn-c-names` (`Options::warn_c_names`) or the project's `[build] warn_c_names` (`Project::warn_c_names`) is, with no option to turn the key off.
 
-`Program::warn_unused_imports` is set the same way from `--warn-unused-imports` and `[build] warn_unused_imports`; `generate_c` takes `find_unused_imports`' findings after an error-free check, when that or `--index` asks, warns at each when it is on, before `-Werror`'s count, and hands them to `write_index`, which writes an `unused` line per finding (`Indexer::members`), or, when the check had errors and the findings are null, one `paused` line with `error_count()`.
+`Program::warn_unused_imports` is set the same way from `--warn-unused-imports` and `[build] warn_unused_imports`; `generate_c` takes `find_unused_imports`' findings after an error-free check, when that or `--index` asks, warns at each when it is on, before `-Werror`'s count, and hands them to `write_index`, which writes an `unused` line per finding with its message, title and deletions (`Indexer::unused_lines`, `import_removal`), or, when the check had errors and the findings are null, one `paused` line with `error_count()`.
 
 ## The C compiler's command
 
@@ -168,7 +168,7 @@ Beside the names stand
 - `module`, `qualifier`, `span`, `static`, `tag`, `test`, `type`,
 - `unreached` (`Indexer::unreached_lines`, with each function's `alias` line, in the typedef's section: each module where `Indexer::reach`, the shared rule, finds the function shadowed or the call ambiguous: its scope holds the function (`impl_in_scope`) and `lookup_impl_function`, which the checker's `x.m()` and `T::f` ask, answers otherwise, or the function is a method named like a field (`reads_field`), as a vector's trait method named like a swizzle; only for a module's own Cove typedefs, whose hover reads them, which `typedef_names` notes in `Indexer::_own_typedefs`),
 - `untyped` and `value` lines: the editors' facts,
-    - an `importstmt` and an `importentry` per entry from `Import`'s places (`Indexer::statement`),
+    - an `importstmt` and an `importentry` per entry from `Import`'s places (`Indexer::statement`), with the insertion that lists a name (`list_edit`, the fixes') and the deletion that unlists the entry (`import_removal`),
     - an `exportstmt` per export line with its path's `use` records (`path_uses`, shared with `import_path`) and each entry's, to what it passes on (`Indexer::export_lines`, `exported_entry`),
     - a `cprivate` line per C name of its own headers the module does not pass on (`private_c_names`),
     - an `exported` line per `Decl` with `[[export]]` in its own or its group's attributes and its `Symbol::c_name`,
