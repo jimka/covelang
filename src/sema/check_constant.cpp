@@ -321,7 +321,8 @@ std::optional<std::string_view> character_body(const std::string &text) {
     return std::string_view(text).substr(open + 1, text.size() - open - 2);
 }
 
-/** What `expr` is, for a message, where C does not have it as written, by its form or what checking it found; or "". */
+} // namespace
+
 std::string own_form(const Expr *expr) {
     ExprKind kind = expr->kind;
     bool call = kind == ExprKind::Call && expr->called->callee.kind != Callee::Kind::C && !is_expansion_call(*expr);
@@ -338,6 +339,8 @@ std::string own_form(const Expr *expr) {
            : own                                                 ? "an operator of Cove's own"
                                                                  : "";
 }
+
+namespace {
 
 /** The names C gives a value by where they stand (C23 6.4.3.2, 6.10.10.2) or when they are compiled, clang's too. */
 constexpr std::array PLACE_NAMES = {
@@ -579,12 +582,14 @@ ConstantValue Checker::constant_value(const Expr *expr) {
         return _at.length_of != nullptr && macro ? called_constant(expr) : named_constant(expr->name);
     }
 
-    if (expr->kind == ExprKind::Cast) {
-        return cast_constant(expr);
-    }
+    if (expr->kind == ExprKind::Cast || expr->kind == ExprKind::Unary || expr->kind == ExprKind::Binary) {
+        ConstantValue value = expr->kind == ExprKind::Cast    ? cast_constant(expr)
+                              : expr->kind == ExprKind::Unary ? unary_constant(expr)
+                                                              : binary_constant(expr);
+        const Expr *macro = taken_apart(expr);  // after its operands' values, for which each macro call is checked
+        const Expr *name = macro == nullptr || macro->lhs == nullptr ? macro : strip_parens(macro->lhs);
 
-    if (expr->kind == ExprKind::Unary) {
-        return unary_constant(expr);
+        return name == nullptr ? value : asked_constant(expr, name->name);
     }
 
     // In a copy's `static_assert`, the one size Cove knows: 0 (has_size_zero).
@@ -596,7 +601,7 @@ ConstantValue Checker::constant_value(const Expr *expr) {
                    : without_value(State::Unevaluated);
     }
 
-    return expr->kind == ExprKind::Binary ? binary_constant(expr) : called_constant(expr);
+    return called_constant(expr);
 }
 
 /**
@@ -647,8 +652,13 @@ ConstantValue Checker::called_constant(const Expr *use) {
         return {};
     }
 
+    return asked_constant(use, named ? use->name : strip_parens(use->lhs)->name);
+}
+
+/** The value libclang gives `use`, which uses the macro `path` names, as constant_answer asks; None for none. */
+ConstantValue Checker::asked_constant(const Expr *use, const NamePath &path) {
     MacroQuestion question;
-    const MacroAnswer *answer = constant_answer(use, named ? use->name : strip_parens(use->lhs)->name, question);
+    const MacroAnswer *answer = constant_answer(use, path, question);
     const SemType *type = answer != nullptr && answer->value != nullptr ? _types.without_quals(answer->value) : nullptr;
     bool exact = type != nullptr && is_integer(type) && question.told_exactly(*answer);
 
@@ -1151,11 +1161,23 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
     return mark + written_form(expr, question) + mark;
 }
 
+/** True if a part of `expr`, checked, or a type it names has a type that a type parameter decides. */
+bool Checker::names_param(const Expr *expr) {
+    if (expr == nullptr) {
+        return false;
+    }
+
+    return type_param_in(expr->sem) != nullptr ||
+           (expr->type != nullptr && type_param_in(lower_type(expr->type)) != nullptr) || names_param(expr->lhs) ||
+           names_param(expr->rhs) || names_param(expr->cond) ||
+           std::ranges::any_of(expr->args, [&](const Expr *arg) { return names_param(arg); });
+}
+
 /**
  * What stands for `expr` in a `standing` question where its own C is not written, else none: a value of unknown type for
  * what is not checked yet or has a type Cove cannot tell, unless a macro in it may be why; a stand-in for what C does
- * not have as written (own_form), a value where that is one; and, where that holds the operator asked about, the
- * operand it is in, alone.
+ * not have as written (own_form) and for one of a known type with a type parameter in its parts, a value where that is
+ * one; and, where that holds the operator asked about, the operand it is in, alone.
  */
 std::optional<std::string> Checker::standing_operand(const Expr *expr, MacroQuestion &question) {
     const Checking *inner = nullptr;
@@ -1179,7 +1201,10 @@ std::optional<std::string> Checker::standing_operand(const Expr *expr, MacroQues
         return "__cove_any__";
     }
 
-    if (!own && !local) {
+    // In a generic body, `self.len` of a `Box<T>` is an `int` in every copy, though C has no `self` to ask about.
+    bool typed = !own && !local && !leaf && !holds_param(expr->sem) && holds_together(expr) && names_param(expr);
+
+    if (!own && !local && !typed) {
         return std::nullopt;
     }
 

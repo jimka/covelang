@@ -360,11 +360,23 @@ bool is_value(const Expr *expr);
 /** True if C expands a macro at `expr`, a name or a call of one, or at an operand of it (check_operands.cpp). */
 bool uses_macro(const Expr *expr);
 
+/** What `expr` is, for a message, where C does not have it as written, by its form or what checking it found; or "". */
+std::string own_form(const Expr *expr);
+
+/**
+ * The use of a macro whose expansion `expr`, an operator checked with its operands, or an operator that an operand holds
+ * without parentheses takes apart, as `-SUM` does `1 + 2`; null for none (check_operands.cpp).
+ */
+const Expr *taken_apart(const Expr *expr);
+
+/** True if no operator beside `expr`, checked, can take a macro's expansion in it apart (check_operands.cpp). */
+bool holds_together(const Expr *expr);
+
+/** True for the unknown type an error that was reported leaves (TypeTable::unknown). */
+bool after_error(const SemType *type);
+
 /** What stands before and after the operator that Checker::as_c_reads asks about, which no C text holds. */
 constexpr char OPERATOR_MARK = '\x02';
-
-/** What Checker::as_c_reads is asked about for the types of a `?:`'s branches, on which Cove is stricter than clang. */
-constexpr std::string_view BRANCHES = "the branches of ?:";
 
 /** True if `expr` names a variable, a C one included, or a parameter, so reading it again has no effect. */
 bool names_variable(const Expr *expr);
@@ -788,8 +800,10 @@ private:
     const Decl *constexpr_object(const NamePath &path);
     const MacroAnswer *constant_answer(const Expr *use, const NamePath &path, MacroQuestion &question);
     ConstantValue called_constant(const Expr *use);
+    ConstantValue asked_constant(const Expr *use, const NamePath &path);
     std::string written_constant(const Expr *expr, MacroQuestion &question);
     std::string written_form(const Expr *expr, MacroQuestion &question);
+    bool names_param(const Expr *expr);
     std::optional<std::string> standing_operand(const Expr *expr, MacroQuestion &question);
     bool names_c_local(const NamePath &name) const;
     std::string written_name(const NamePath &path, MacroQuestion &question);

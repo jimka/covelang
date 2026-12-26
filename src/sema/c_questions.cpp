@@ -639,6 +639,7 @@ void UnitReader::read_value(CXCursor function, MacroAnswer &answer) {
 
                 if (name == "__cove_result__") {
                     answer.value = convert(clang_getPointeeType(type));
+                    answer.grouping = grouping_of(decl, 2);  // the last one's, the first asking about a comma
                 } else if (name == "__cove_address__") {
                     answer.addressable = true;
                 } else if (name == "__cove_null__") {

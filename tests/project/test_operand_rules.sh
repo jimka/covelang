@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 
 # C's rules for operands (spec 7.1): every operator over every pair of a header's operands, one of each kind of type,
 # as a line of Cove and the same line of C. `cove check` must report the lines the C compiler rejects and no others,
-# but for the differences `known` lists.
+# but for the differences `known` lists, and give an expression around a macro that does not hold together clang's type.
 
 if ! command -v python3 >/dev/null; then
     echo "python3 is not installed: the operand rules are not compared with clang's" >&2
@@ -79,6 +79,10 @@ extern V4f vf; extern V4i vi; extern const V4f cvf; extern X4f xf; extern X4i xi
 #define LITERAL (struct S){ 1, 2 }
 #define SAME p == p
 #define STEP p++
+#define SUM 1 + 2
+#define NEGATED -1
+#define WHOLE (1 + 2)
+#define BOTH i | 2
 C
 cat >operands/table.py <<'PY'
 import re, subprocess, sys
@@ -170,6 +174,34 @@ def errors(command, name):
     return found
 
 
+def types_unlike():
+    """How many expressions around a macro, valid C, have another type to Cove than to clang (taken_apart)."""
+    places = AROUND[:-1] + ["(%s) + 1", "-%s", "%s * 2.5", "1 | %s", "arr[%s]", "%s == 1 ? p : 0"]
+    assert AROUND[-1] == "%s->a"  # whose own error is the one this looks for
+    texts = [outer.replace("%s", inner.replace("%s", macro)) for macro in OBJECTS + ["SUM", "NEGATED", "WHOLE", "BOTH"]
+             for inner in places for outer in ["%s", "(%s)", "(char)%s", "2 * %s", "%s + 1", "fn2(1, %s)"]]
+
+    with open("types.c", "w") as c, open("types.cove", "w") as own:
+        c.write('#include "ops.h"\nvoid types(void) {\n' + "".join(f"{{ __typeof__(({x})) a; a.none; }}\n" for x in texts) + "}\n")
+        own.write('import c "ops.h";\nvoid types(void) {\n' + "".join(f"{{ auto a = {x}; a.none; }}\n" for x in texts) + "}\n")
+
+    theirs = errors(CLANG + ["types.c"], "types.c")
+    ours = errors([cove, "check", "types.cove"], "types.cove")
+    unlike = 0
+
+    for line, text in enumerate(texts, 3):
+        # An error clang has in the expression itself comes before the member's; Cove is stricter than it on `?:`.
+        type_of = re.match(r"member reference base type (?:'typeof .*?' [(]aka )?'([^']*)'.*is not a", theirs[line])
+        given = re.match("'.none' needs a struct or union, but the operand has type '([^']*)'", ours.get(line, ""))
+        stricter = ours.get(line, "").startswith("a branch of this '?:'")
+
+        if type_of and not stricter and (not given or given[1].replace("* *", "**") != type_of[1].replace("_Bool", "bool")):
+            unlike += 1
+            print(f"{text}: cove: {ours.get(line, 'no error')}; clang: {type_of[1]}")
+
+    return unlike
+
+
 with open("table.c", "w") as c, open("table.cove", "w") as cove:
     c.write('#include "ops.h"\nvoid table(void) {\nint own = 1; int *two = 0; const int at = 2;\n')
     cove.write('import c "ops.h";\nvoid table(void) {\nint own = 1; int *two = nullptr; const int at = 2;\n')
@@ -186,10 +218,11 @@ with open("table.c", "w") as c, open("table.cove", "w") as cove:
     cove.write("}\n")
 
 clang, cove = sys.argv[1:]
-theirs = errors([clang, "-std=c23", "-fsyntax-only", "-w", "-ferror-limit=0", "-fno-caret-diagnostics", "table.c"], "table.c")
+CLANG = [clang, "-std=c23", "-fsyntax-only", "-w", "-ferror-limit=0", "-fno-caret-diagnostics"]
+theirs = errors(CLANG + ["table.c"], "table.c")
 ours = errors([cove, "check", "table.cove"], "table.cove")
+wrong = types_unlike()
 refused = {text for number, (_, _, text) in enumerate(cases) if number + 4 in ours}
-wrong = 0
 
 for number, (operator, operands, text) in enumerate(cases):
     line = number + 4

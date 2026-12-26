@@ -26,6 +26,12 @@ struct Program;
 /** What a C name is, by the cursor libclang declares it with. */
 enum class CKind : uint8_t { Typedef, Function, Variable, Constant, Macro };
 
+/**
+ * How a macro's expansion holds together beside an operator: as one operand, a literal, name, postfix expression or
+ * parenthesized group; as one but for a postfix operator or `sizeof`, as `-1` or `(char)n`; or not, as `1 + 2`.
+ */
+enum class Grouping : uint8_t { Whole, Prefix, Loose };
+
 /** A name a C header declares or defines as a macro, as name resolution binds it (Binding::c_name). */
 struct CName {
     /** The type a typedef denotes, or the type of a function, variable, enumeration constant or macro. */
@@ -39,6 +45,9 @@ struct CName {
 
     /** A macro whose expansion C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;
+
+    /** An object-like macro whose value probe has a type: what of its expansion an operator beside it may take. */
+    Grouping grouping = Grouping::Whole;
 
     /** A macro a `-D` flag defines, which every module's C file reads before its headers (spec 2.4). */
     bool command_line = false;
@@ -478,6 +487,9 @@ struct MacroAnswer {
 
     /** `__typeof__(&(<call>)) *__cove_address__;` in `__cove_value__` is valid: C takes the call's address. */
     bool addressable = false;
+
+    /** What of the expansion that gives `value` an operator beside the call may take. */
+    Grouping grouping = Grouping::Whole;
 
     /**
      * `__typeof__(char[(<call>) ? 1 : 1]) *__cove_constant__;` in `__cove_value__`: whether the array's length is

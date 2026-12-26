@@ -139,4 +139,9 @@ main.cove:269:6: error: '[]' takes a pointer or an array and an integer, or an i
 main.cove:270:5: error: '*' takes a pointer, not 'double' (C23 6.5.4.2)
 main.cove:272:13: error: '==' takes two numbers, two pointers, or a pointer and a null pointer, not 'nullptr_t' and 'unsigned long' (C23 6.5.10)
 main.cove:274:7: error: a branch of this '?:' is the pointer 'int *' and the other has type 'unsigned long', which is no null pointer constant (C23 6.5.16)
+main.cove:284:17: error: '-' takes a number, not 'struct pair' (C23 6.5.4.3)
+main.cove:285:20: error: 'struct pair' has no member named 'missing'
+main.cove:286:5: warning: result of 'pass()' is unused; cast it to (void) to discard it (spec 6)
+main.cove:287:5: warning: result of 'pass()' is unused; cast it to (void) to discard it (spec 6)
 main.cove:161:5: error: 'missing' is not declared (spec 2.4)
+main.cove:283:17: error: 'missing' is not declared (spec 2.4)

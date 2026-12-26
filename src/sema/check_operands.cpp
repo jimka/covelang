@@ -123,11 +123,6 @@ constexpr auto OPERATORS = std::to_array<OperatorRules>({
     {Form::Condition, "switch", "C23 6.8.5.3", "an integer", {{{INTEGER, ANY_CLASS}}}},
 });
 
-/** True for the unknown type an error that was reported leaves (TypeTable::unknown). */
-bool after_error(const SemType *type) {
-    return is_unknown(type) && type->spelling.empty() && type->reason.empty();
-}
-
 /** The class of `type`, decayed; a type parameter bounded by ops::Float is a real number (spec 8.4). */
 uint16_t operand_class(const SemType *type) {
     if (is_pointer(type)) {
@@ -186,7 +181,20 @@ std::string value_text(const Expr *value) {
     return macro != nullptr ? "what '" + macro->name + "' expands to" : "a value";
 }
 
+/** How the expansion of the macro `expr` is a use of holds together; Whole for any other expression. */
+Grouping use_grouping(const Expr *expr) {
+    // A call, and a name whose expansion reads a local, by its own question's answer.
+    const MacroAnswer *answer = macro_name(expr) != nullptr ? expr->rare->macro_answer : nullptr;
+    const CName *macro = expr->kind == ExprKind::Name && uses_macro(expr) ? expr->name.to.c_name() : nullptr;
+
+    return answer != nullptr ? answer->grouping : macro != nullptr ? macro->grouping : Grouping::Whole;
+}
+
 } // namespace
+
+bool after_error(const SemType *type) {
+    return is_unknown(type) && type->spelling.empty() && type->reason.empty();
+}
 
 bool uses_macro(const Expr *expr) {
     if (expr == nullptr) {
@@ -199,6 +207,39 @@ bool uses_macro(const Expr *expr) {
 
     return used || uses_macro(expr->lhs) || uses_macro(expr->rhs) || uses_macro(expr->cond) ||
            std::ranges::any_of(expr->args, uses_macro);
+}
+
+bool holds_together(const Expr *expr) {
+    return use_grouping(expr) == Grouping::Whole && taken_apart(expr) == nullptr;
+}
+
+const Expr *taken_apart(const Expr *expr) {
+    using enum ExprKind;
+    bool postfix = expr->kind == PostIncDec || expr->kind == Member || expr->kind == Index || expr->kind == SizeofExpr ||
+                   (expr->kind == Call && !is_expansion_call(*expr));
+    bool splits = postfix || expr->kind == Unary || expr->kind == Cast || expr->kind == Binary;
+
+    // What C does not have as written is printed as a call or a list, which no operator around it takes a part of.
+    if ((!splits && expr->kind != Conditional && expr->kind != Assign && expr->kind != Comma) ||
+        !own_form(expr).empty()) {
+        return nullptr;
+    }
+
+    for (const Expr *operand : {expr->cond, expr->lhs, expr->kind != Index ? expr->rhs : nullptr}) {
+        if (operand == nullptr) {
+            continue;
+        }
+
+        if ((splits || operand == expr->cond) && use_grouping(operand) > (postfix ? Grouping::Whole : Grouping::Prefix)) {
+            return operand;
+        }
+
+        if (const Expr *inner = taken_apart(operand)) {
+            return inner;
+        }
+    }
+
+    return nullptr;
 }
 
 /**
@@ -274,7 +315,8 @@ void report_operands(const OperatorRules &rules, const std::string &op, const Se
  * where the error stands: no macro is about, or C has an error in the operator's own text. Else its type, or why Cove
  * cannot tell it. libclang is asked about the smallest expression that no macro and no operator around it takes apart:
  * out from the operator, up to what encloses it, as parentheses do, and on through each macro call that has it in an
- * argument. The test of a statement or a destructuring's target, in no expression, is `operand`, which `op` names; or `op` is BRANCHES.
+ * argument. The test of a statement or a destructuring's target, in no expression, is `operand`, which `op` names.
+ * `op` is "branches" for the types of the branches of a `?:`, on which Cove is stricter than clang.
  */
 const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
     const Expr *whole = _at.checking != nullptr ? _at.checking->expr : operand;
@@ -322,7 +364,7 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
                                 : value_question(text, question, question_parameters());
 
     // clang only warns about a pointer beside a number or a pointer to another type, which are errors in Cove.
-    if (op == BRANCHES) {
+    if (op == "branches") {
         asked.warnings = true;
         asked.text = "#pragma clang diagnostic error \"-Wconditional-type-mismatch\"\n"
                      "#pragma clang diagnostic error \"-Wpointer-type-mismatch\"\n" + asked.text;

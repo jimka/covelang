@@ -123,6 +123,23 @@ const SemType *type_param_in(const SemType *type) {
     return nullptr;
 }
 
+/**
+ * True if an operator around `at`'s expression, or a macro that has it as argument,
+ * may take a part of it (as_c_reads).
+ */
+static bool is_operand(const Checking &at) {
+    const Expr *outer = at.outer != nullptr ? at.outer->expr : nullptr;
+    bool operand = outer != nullptr && outer->kind != ExprKind::Paren &&
+                   (outer->lhs == at.expr || outer->cond == at.expr ||
+                    (outer->rhs == at.expr && outer->kind != ExprKind::Index));
+
+    for (const Checking *in = at.outer; !operand && in != nullptr; in = in->outer) {
+        operand = in->expr != nullptr && in->expr->kind == ExprKind::Call && is_expansion_call(*in->expr);
+    }
+
+    return operand;
+}
+
 /** Give `expr` its semantic type, memoized in `expr->sem`; null in, null out. */
 const SemType *Checker::check_expr(Expr *expr) {
     if (expr == nullptr) {
@@ -153,6 +170,14 @@ const SemType *Checker::check_expr(Expr *expr) {
     Scoped innermost(_at.checking, &checking);
     const SemType *type = compute_type(expr);
     using enum ExprKind;
+
+    // Where an operator takes a macro's expansion apart, C has the type of the whole that nothing around it takes apart,
+    // which an operator around this one asks about.
+    if (!after_error(type) && !is_operand(checking) && !is_statement(expr) && taken_apart(expr) != nullptr) {
+        const SemType *read = as_c_reads();
+        type = read != nullptr ? read : _types.untold("a macro decides which operands C gives this operator");
+    }
+
     // An operator's result is a value: it has no qualifiers, and an array is a pointer (C23 6.3.2.1).
     bool result = (expr->kind == Unary && expr->op != "*") || expr->kind == PostIncDec || expr->kind == Binary ||
                   expr->kind == Assign || expr->kind == Conditional || expr->kind == Comma || expr->kind == Cast ||
@@ -1443,10 +1468,8 @@ const SemType *Checker::conditional_type(Expr *expr) {
 
     // clang picks lane by lane, and pairs branches that C's other `?:` does not (spec 7.11).
     if (expr->cond->sem->kind == SemKind::Vector) {
-        const SemType *lanes = _types.without_quals(expr->lhs->sem);
-
-        return lanes->kind == SemKind::Vector && same_type(lanes, expr->rhs->sem)
-                   ? (expr->rhs->sem->ext ? _types.without_quals(expr->rhs->sem) : lanes)
+        return expr->lhs->sem->kind == SemKind::Vector && same_type(expr->lhs->sem, expr->rhs->sem)
+                   ? (expr->rhs->sem->ext ? expr->rhs->sem : expr->lhs->sem)
                    : _types.untold("the condition of this '?:' is a vector, which picks its lanes one by one");
     }
 
@@ -1595,7 +1618,7 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
 const SemType *Checker::refuse_branches(const Expr *a, const Expr *b, const Loc &loc, const std::string &problem) {
     bool checking = _at.checking != nullptr && _at.checking->expr->kind == ExprKind::Conditional &&
                     _at.checking->expr->lhs == a && !is_void(a->sem) && !is_void(b->sem);
-    const SemType *read = checking ? as_c_reads(nullptr, std::string(BRANCHES)) : nullptr;
+    const SemType *read = checking ? as_c_reads(nullptr, "branches") : nullptr;
 
     if (read != nullptr) {
         return read;
@@ -1632,10 +1655,10 @@ const SemType *Checker::common_slice(const SemType *a, const SemType *b) {
 }
 
 /**
- * The type of `?:` with the branches `a_expr` and `b_expr`, pointers after decay (C23 6.5.16): `void *` beside a pointer to `void`, else `a`
- * when the pointees are compatible, each pointing to both pointees' qualifiers. Pointers to incompatible types are an
- * error; where Cove cannot tell whether they are compatible, the type is a pointer to the pointee it cannot tell, or
- * one it cannot tell.
+ * The type of `?:` with the branches `a_expr` and `b_expr`, pointers after decay (C23 6.5.16): `void *` beside a
+ * pointer to `void`, else the first's when the pointees are compatible, each pointing to both pointees' qualifiers.
+ * Pointers to incompatible types are an error; where Cove cannot tell whether they are compatible, the type is a
+ * pointer to the pointee it cannot tell, or one it cannot tell.
  */
 const SemType *Checker::pointer_branches_type(const Expr *a_expr, const Expr *b_expr, const Loc &loc,
                                               const std::string &op) {

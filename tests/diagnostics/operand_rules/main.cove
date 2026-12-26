@@ -273,3 +273,18 @@ void rarer(int *p, Slice<int> all) {
     nullptr == sizeof(int[0]);
     p ? p : sizeof(int);
 }
+
+T pass<T>(T v) {
+    return v;
+}
+
+// An error in an operand beside a macro is the only one, also where its type is asked for afterwards.
+void broken(struct pair c) {
+    auto lost = missing * TOTAL;
+    auto none = -c * TOTAL;
+    auto wrong = c.missing + TOTAL;
+    pass(lost);
+    pass(none);
+    lost.m();
+    wrong.m();
+}
