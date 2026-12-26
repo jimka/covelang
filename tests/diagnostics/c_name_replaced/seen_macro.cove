@@ -1,4 +1,4 @@
-// Module b passes evil.h on, so the macro is seen.
+// Modules good and b each pass their own `limit` on, and this module's C holds only b's macro (spec 2.4).
 import good;
 import a;
 import b;

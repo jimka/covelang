@@ -1,0 +1,14 @@
+// A C name that module y passes on is no struct and no trait (spec 3).
+import y;
+
+struct Point {
+    int x;
+};
+
+impl y::LIMIT {
+    int first() { return 1; }
+}
+
+impl y::LIMIT for Point {}
+
+int main(void) { return 0; }

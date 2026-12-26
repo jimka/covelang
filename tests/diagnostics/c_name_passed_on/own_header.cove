@@ -1,0 +1,6 @@
+import e;
+import c "a.h";
+
+int own_header(void) {
+    return e::SIZE + SIZE;
+}

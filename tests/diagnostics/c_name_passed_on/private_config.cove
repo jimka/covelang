@@ -1,0 +1,7 @@
+// The private config.h of z configures the lib.h that y passes on.
+import z;
+import y;
+
+int private_config(void) {
+    return y::MAX + MAX + z::z_value();
+}

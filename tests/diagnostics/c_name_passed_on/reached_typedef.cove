@@ -1,0 +1,7 @@
+// The other order: C reads the typedef, and net the macro.
+import y;
+import net;
+
+int reached_typedef(void) {
+    return (int)net::KIND_SIZE + (int)y::KIND_SIZE;
+}

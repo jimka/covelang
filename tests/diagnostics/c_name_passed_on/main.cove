@@ -1,0 +1,26 @@
+// C names whose record this module's C reads is not the one an import's module passes on (spec 2.4).
+import net_first;
+import y_first;
+import private_config;
+import only_net;
+import guarded;
+import expanded;
+import reached;
+import reached_kinds;
+import reached_typedef;
+import own_header;
+import two_headers;
+import two_kinds;
+import a_first::a;
+import a_first::b as after_a;
+import b_first::b;
+import b_first::a as after_b;
+
+int main(void) {
+    int sum = net_first::net_first() + y_first::y_first() + private_config::private_config() + only_net::only_net();
+    sum += guarded::guarded() + own_header::own_header() + two_headers::two_headers() + two_kinds::two_kinds();
+    sum += reached::reached() + reached_kinds::reached_kinds() + reached_typedef::reached_typedef() +
+           expanded::expanded();
+
+    return sum + a::a_value() + after_a::b_value() + b::b_value() + after_b::a_value();
+}

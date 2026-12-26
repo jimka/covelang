@@ -1,0 +1,5 @@
+import c "b.h";
+
+int k_value(void) {
+    return SIZE;
+}

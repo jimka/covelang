@@ -1,0 +1,6 @@
+import y;
+import net;
+
+int y_first(void) {
+    return y::MAX + net::MAX + MAX;
+}

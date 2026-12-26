@@ -158,10 +158,10 @@ struct DeclarationWriter {
         auto within = [&](const Loc &loc) { return loc.offset >= start && loc.offset < end; };
         auto add = [&](const NamePath &path) {
             // The parser places the types it adds, those of `self` and `...args`, where other text stands.
-            if (!path.segments.empty() && within(path.loc()) &&
-                source.compare(path.loc().offset, path.segments[0].name.size(), path.segments[0].name) == 0) {
+            if (!path.segments.empty() && within(path.segments[0].loc) &&
+                source.compare(path.segments[0].loc.offset, path.segments[0].name.size(), path.segments[0].name) == 0) {
                 std::optional<std::string> name = name_of(path);
-                Loc at = path.c_module.name.empty() ? path.loc() : path.c_module.loc;
+                Loc at = path.segments[0].loc;
                 ok = ok && name.has_value();
                 names[at.offset] = {at, end_of(path.segments.back()) - at.offset, name.value_or("")};
             }
@@ -221,7 +221,7 @@ struct DeclarationWriter {
             return std::nullopt;
         }
 
-        if (type.kind == TypeKind::Named) {  // the source, as resolution drops the `m::` of a C name
+        if (type.kind == TypeKind::Named) {  // the source, `m::` included
             uint32_t start = type.loc.offset;
             return module.file->text.substr(start, end_of(type.name.segments.back()) - start);
         }
@@ -843,7 +843,7 @@ void error_unknown_module(const Program &program, const Module &module, const Na
         auto bound = module.scope.module_bindings.find(meant);
 
         return bound != module.scope.module_bindings.end()
-                   ? exports_use(module, *bound->second, path.segments[1].name, NameUse::Any)
+                   ? exports_use(module, *bound->second.module(), path.segments[1].name, NameUse::Any)
                    : names_use(module, meant, NameUse::Head);
     });
 }

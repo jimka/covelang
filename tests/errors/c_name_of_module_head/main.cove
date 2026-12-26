@@ -1,0 +1,4 @@
+// A C name that module y passes on has no functions (spec 3.4).
+import y;
+
+int main(void) { return y::LIMIT::first(); }

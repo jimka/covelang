@@ -151,4 +151,7 @@ std::vector<std::string> dropped_lines(const std::string &record, const std::vec
  */
 std::vector<std::string_view> c_identifiers(std::string_view text);
 
+/** The tokens of the C text `text`, but each character of a punctuator by itself. */
+std::vector<std::string_view> c_tokens(std::string_view text);
+
 } // namespace cove

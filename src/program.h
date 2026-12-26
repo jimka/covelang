@@ -220,6 +220,9 @@ struct Module {
     /** The answers of c_meaning about its C file, by key; empty until CReader::read has filled every c_exposed. */
     mutable std::unordered_map<std::string, CMeaning> c_meanings;
 
+    /** By another module and the two records, what its C file reads otherwise than that module's (passed_other). */
+    mutable std::map<std::tuple<const Module *, const CName *, const CName *>, std::optional<PassedOther>> c_differing;
+
     /**
      * The C names an export list passes on, and those that each module it passes on whole passes on so: names
      * warn_c_names leaves quiet in its importers.

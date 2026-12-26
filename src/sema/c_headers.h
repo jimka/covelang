@@ -110,6 +110,9 @@ struct CName {
      */
     std::string definition{};
 
+    /** A macro: the digest of its tokens (MacroShape::tokens), which `(1+1)` and `(1 + 1)` share. */
+    size_t tokens = 0;
+
     /**
      * A macro: each `##` of its replacement list, in order, by its operands: `#3` for parameter 3, `##` for the token
      * the `##` before it forms, else the token as written (C23 6.10.5.3).
@@ -233,6 +236,7 @@ struct Context {
                                                 // alone as it relies on another line's macro, does not compile
                                                 // (read_alone); else empty
     const CDeclarations *predefined = nullptr;  // Program::predefined_macros
+    const Program *program = nullptr;           // whose c_reader answers questions about it
 
     /** Add the keys of the parts from `begin` on to `by_key`, which `holders` reads. */
     void index(size_t begin = 0);
@@ -245,9 +249,9 @@ struct Module;
 struct CHeaderLine;
 struct Import;
 
-/** True if two records of a macro are one definition, as two C files read it: the same text, in whichever header. */
+/** True if two records of a macro are one definition, as two C files read it: the same tokens, in whichever header. */
 inline bool same_definition(const CName *a, const CName *b) {
-    return a == b || (a != nullptr && b != nullptr && a->definition == b->definition);
+    return a == b || (a != nullptr && b != nullptr && a->tokens == b->tokens);
 }
 
 /** One kind of what a module's C file has under a name (CMeaning). */
@@ -255,8 +259,9 @@ struct CFound {
     const CName *name = nullptr;        // null for none, and for a tag
     const CHeaderLine *line = nullptr;  // the header line that reaches it; null for one of no header
     bool hidden = false;                // that line brings the file but does not make it visible to the module
-    bool seen = false;                  // a line that gives the module the name holds it, or every module has it
-    std::vector<const CHeaderLine *> given_by{};  // each such line, `line` first
+    bool own = false;                   // a visible line of the module's own headers holds it, or no header at all
+    bool given = false;                 // `own`, or a header line that an import passes on holds it
+    bool seen = false;                  // `own`, or an import's module reads the same record and sees it itself
 };
 
 /** What a name, or a tag as `struct tm`, means in a module's C file (spec 2.4). */
@@ -269,6 +274,8 @@ struct CMeaning {
     const CName *replaced = nullptr;  // CDeclarations::replaced of the last line that gives the module the name
     bool in_file = false;  // the C file has it, or clang's own typedefs do; a predefined macro alone does not count
     bool visible = false;  // the module sees something under the key
+    bool untold = false;   // visible, but no line that gives it has it here: Cove says nothing
+    bool settled = false;  // c_meaning has set each `seen`
 
     /** The macro that replaces the name where it is written, a function-like one only where it is `called`, or null. */
     const CName *expands(bool called) const {
@@ -293,6 +300,22 @@ struct CMeaning {
  * own typedefs and the predefined macros. Kept, so ask only once CReader::read has ended.
  */
 const CMeaning &c_meaning(const Module &module, const std::string &key);
+
+/** What a module passes on under a name, where it is not what this module's C reads there (spec 2.4). */
+struct PassedOther {
+    const Module *module = nullptr;
+    std::optional<CName> name{};  // none when it passes nothing on for this use; two macros' definitions are expanded
+    CName read;                   // what this module's C reads
+    std::string key;              // the name both stand under: the one used, or one that its macro reads
+    bool untold = false;          // the macro's expansion holds `key`; libclang does not tell whether it reads it
+};
+
+/**
+ * For the C name `path` that `module` uses, the import whose module reads something else under it than `module`'s C
+ * does: the one of `m::name`, or, for a bare name that no own header gives, the first of those that give it and read
+ * something for this use.
+ */
+std::optional<PassedOther> passed_other(const Module &module, const NamePath &path, bool as_type, bool called);
 
 /** Whether `module`'s own headers bring `key`; a `__` name only when its import lines list it (spec 2.4). */
 bool owns(const Module &module, const std::string &key);

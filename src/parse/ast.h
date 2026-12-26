@@ -41,6 +41,7 @@ struct TagInfo;
 struct Field;
 struct ImplDecl;
 struct TraitDecl;
+struct ImportBinding;  // sema/symbols.h
 class Parser;
 
 struct Ident {
@@ -105,6 +106,9 @@ struct Qualifier {
 
     /** The type `T` names in `T::f` (resolve's qualifier_type), whose functions it reaches (functions_of). */
     const SemType *type = nullptr;
+
+    /** What an import binds this segment to where the reference to the trait of `T::Tr::f` starts here, or null. */
+    const ImportBinding *import = nullptr;
 };
 
 /** What a question about a macro's expansion says of whether it is a null pointer constant (Expr::null_pointer). */
@@ -133,14 +137,32 @@ struct NamePath {
     /** Resolution: for `struct X` that no Cove declaration gives, the C tag its module's C file means (spec 2.4). */
     TagInfo *c_tag = nullptr;
 
-    /** Resolution: the `m` of `m::name` that bind_c_name dropped, for cove check --index; empty otherwise. */
-    Ident c_module;
+    /** Resolution: what an import binds the first segment to (spec 2.5); null for none, as for a C name alone. */
+    const ImportBinding *import = nullptr;
 
     /**
      * Resolution: a name no declaration it sees gives, which Cove leaves to the C compiler without asking it: a
      * reserved name its C file declares but does not make visible (spec 2.4 rule 4).
      */
     bool left_to_c = false;
+
+    /** Resolution: C gives the name (bind_c_name), which messages and the generated C spell without its `m::`. */
+    bool from_c = false;
+
+    /** Resolution: the lookup of this name at file scope has reported an error. */
+    bool reported = false;
+
+    /** Resolution: for a macro (expansion_locals), one its expansion reaches, or itself, holds a `#`. */
+    bool stringizes = false;
+
+    /** Resolution: `sym` was found by its C symbol, an `[[export]]` name (spec 2.4 rule 4). */
+    bool by_c_name = false;
+
+    /**
+     * Resolution: the name stands in an expansion call's arguments (is_expansion_call), bound to a function-like macro,
+     * and printing settles what it names by how C uses it there (settle_expansion, spec 2.4).
+     */
+    bool printing_settles = false;
 
     /**
      * Resolution: for a use of an object-like macro, or the callee of a function-like one's call, each local,
@@ -150,9 +172,6 @@ struct NamePath {
      * that Cove binds, without its local (Checker::misread).
      */
     std::vector<std::pair<std::string, LocalRef>> expansion_locals;
-
-    /** Resolution: for such a name, a macro its expansion reaches, or itself, holds a `#`, which reads its text. */
-    bool stringizes = false;
 
     /**
      * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
@@ -166,20 +185,11 @@ struct NamePath {
      */
     std::vector<Qualifier> qualifiers;
 
-    /** Resolution: `sym` was found by its C symbol, an `[[export]]` name (spec 2.4 rule 4). */
-    bool by_c_name = false;
-
     /**
      * Resolution: for a name bound to a function-like macro, the C declaration the macro hides, which the name binds
      * where C leaves it a name (settle_expansion); null for none.
      */
     const CName *c_hidden = nullptr;
-
-    /**
-     * Resolution: the name stands in an expansion call's arguments (is_expansion_call), bound to a function-like macro,
-     * and printing settles what it names by how C uses it there (settle_expansion, spec 2.4).
-     */
-    bool printing_settles = false;
 
     /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
     std::vector<Type *> type_args;
@@ -196,10 +206,16 @@ struct NamePath {
      */
     std::vector<const SemType *> head_type_arg_types;
 
+    /** What an import binds segment `i` to, where a reference looked up at file scope starts there, or null. */
+    const ImportBinding *import_at(size_t i) const {
+        return i == 0 ? import : i < qualifiers.size() ? qualifiers[i].import : nullptr;
+    }
+
+    /** Where messages place the name: at its first segment, or at a C name itself (from_c). */
     Loc loc() const;
     bool is_qualified() const;
 
-    /** The source spelling, segments joined with `::`. */
+    /** The source spelling, segments joined with `::`, or a C name alone (from_c). */
     std::string spelling() const;
 };
 

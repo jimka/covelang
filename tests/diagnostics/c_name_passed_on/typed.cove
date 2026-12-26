@@ -1,0 +1,2 @@
+import c "type.h";
+export c "type.h";

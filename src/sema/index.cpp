@@ -446,8 +446,8 @@ private:
     void bindings() {
         const std::string &file = _module->file->path;
 
-        for (const auto &[name, target] : _module->scope.module_bindings) {
-            _sorted.push_back("binding\t" + file + '\t' + name + '\t' + target->file->path + '\n');
+        for (const auto &[name, bound] : _module->scope.module_bindings) {
+            _sorted.push_back("binding\t" + file + '\t' + name + '\t' + bound.module()->file->path + '\n');
         }
 
         for (const auto &[name, bound] : _module->scope.imported) {
@@ -563,7 +563,7 @@ private:
         for (const NameFinding &finding : _module->name_findings) {
             if (finding.problem == NameProblem::Unknown &&
                 c_name_answer(_program, *_module, *finding.path) == CAnswer::Builtin) {
-                offsets.insert(finding.path->segments[0].loc.offset);
+                offsets.insert(finding.path->segments.back().loc.offset);
             }
         }
 
@@ -980,8 +980,12 @@ private:
     void exported_entry(const ExportedName &entry) {
         Ident qualifier{entry.qualifier, entry.qualifier_loc};
         qualifier_line(qualifier);
-        module_use(qualifier);
         const Module *target = entry.import != nullptr ? entry.import->target : nullptr;
+
+        if (target != nullptr && !entry.qualifier.empty()) {
+            record("use", qualifier, "namespace", target_of(target->file->path, 1, 1));
+        }
+
         bool own = entry.import == nullptr && owns(*_module, entry.name);
         NameMeaning found = target != nullptr ? meaning_in(*_module, *target, entry.name)
                             : own             ? NameMeaning{{}, &c_meaning(*_module, entry.name)}
@@ -1534,8 +1538,6 @@ private:
             return;
         }
 
-        module_use(head.c_module);  // `m` of `impl m::ctype`, which resolution dropped
-        qualifier_line(head.c_module);
         qualifiers(head);
         auto [kind, to] = head_target(impl);
 
@@ -2401,8 +2403,6 @@ private:
             return;
         }
 
-        module_use(name.c_module);  // `m` of `m::cname`, which resolution dropped
-        qualifier_line(name.c_module);
         qualifiers(name);
         auto [kind, to] = name_target(name, as_type);
 
@@ -2517,17 +2517,19 @@ private:
     }
 
     /**
-     * The segments before a name's last, by what resolution recorded (NamePath::qualifiers): a module, `Self` by what
-     * its impl's head names, a symbol or a block's type at its declaration, a C typedef at its header place; at the
-     * segment's own place, for a type, the static functions `T::f` reaches there (statics_at).
+     * The segments before a name's last, by what resolution recorded (NamePath::import_at and qualifiers): a module,
+     * `Self` by what its impl's head names, a symbol or a block's type at its declaration, a C typedef at its header
+     * place; at the segment's own place, for a type, the static functions `T::f` reaches there (statics_at).
      */
     void qualifiers(const NamePath &name) {
         for (size_t i = 0; i + 1 < name.segments.size(); i++) {
             const Ident &ident = name.segments[i];
             const Qualifier qualifier = i < name.qualifiers.size() ? name.qualifiers[i] : Qualifier{};
+            const ImportBinding *import = name.import_at(i);
             qualifier_line(ident);
 
-            if (module_use(ident)) {
+            if (import != nullptr && import->module() != nullptr) {
+                record("use", ident, "namespace", target_of(import->module()->file->path, 1, 1));
                 continue;
             }
 
@@ -2558,17 +2560,6 @@ private:
         if (spells(ident)) {
             _sorted.push_back("qualifier\t" + target_of(ident.loc) + '\n');
         }
-    }
-
-    /** A module name the file binds, before `::`, to the module's file; false, with no record, for another name. */
-    bool module_use(const Ident &ident) {
-        auto bound = _module->scope.module_bindings.find(ident.name);
-
-        if (bound != _module->scope.module_bindings.end()) {
-            record("use", ident, "namespace", target_of(bound->second->file->path, 1, 1));
-        }
-
-        return bound != _module->scope.module_bindings.end();
     }
 
     /**

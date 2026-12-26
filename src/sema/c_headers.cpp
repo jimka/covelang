@@ -1694,6 +1694,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->references = found.references;
         c->effects = found.effects;
         c->definition = std::move(shape.definition);
+        c->tokens = std::hash<std::string>{}(shape.tokens);
         c->pastes = std::move(shape.pastes);
     }
 
@@ -3213,6 +3214,7 @@ bool HeaderReader::read_exports(Module &module) {
         entry->second.relies.resize(lines.size());
         entry->second.unreadable.resize(lines.size());
         entry->second.predefined = &_program.predefined_macros;
+        entry->second.program = &_program;
 
         // A C file whose cache section still holds is read from it, so a change reads again only what it reaches.
         if (!load_context(key, entry->second) && !parse(lines, key.starts_with("\n"), entry->second)) {
@@ -3842,7 +3844,7 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
             std::string pastes;
             in.read(type, read.must_use, read.function_like, read.names_type, read.parenthesized, read.params,
                     read.variadic, read.system, kind, read.addressable, read.command_line, read.shape_unknown, uses,
-                    references, pastes, read.internal, read.effects, read.order);
+                    references, pastes, read.internal, read.effects, read.order, read.tokens);
             read.type = types.at(type);
             read.kind = static_cast<CKind>(kind);
             read.uses = read_uses_word(uses);
@@ -4117,7 +4119,8 @@ std::string HeaderReader::part_text(const CDeclarations &names,
                  << static_cast<int>(c.kind) << ' ' << c.addressable << ' ' << c.command_line << ' '
                  << c.shape_unknown << ' ' << uses_word(c.uses) << ' ' << uses_word(c.references) << ' '
                  << pastes_word(c.pastes) << ' ' << c.internal << ' ' << c.effects << ' ' << c.order << ' '
-                 << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, type_ids, tag_number) << ' '
+                 << c.tokens << ' ' << constant_text(c.constant) << ' '
+                 << write_type(c.enum_type, head, type_ids, tag_number) << ' '
                  << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
                  << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << range_word(c.doc) << ' '
                  << place_word(c.file) << '\n'
@@ -4943,9 +4946,9 @@ void HeaderReader::save_answers() {
     }
 }
 
-/** Whether `macro` expands to its own name, `limit limit`, `twice(x) twice(x)`, which C then leaves as it is. */
-bool names_itself(const CName &macro) {
-    std::string_view text = macro.definition;
+/** Whether `c` is a macro that expands to its own name, `limit limit`, `twice(x) twice(x)`, which C then leaves. */
+bool names_itself(const CName *c) {
+    std::string_view text = c != nullptr && c->kind == CKind::Macro ? std::string_view(c->definition) : "";
     size_t half = text.size() / 2;
 
     return text.size() % 2 == 1 && text[half] == ' ' && text.substr(0, half) == text.substr(half + 1);
@@ -5000,7 +5003,10 @@ std::vector<CHolder> Context::holders(const std::string &key) const {
     return held;
 }
 
-const CMeaning &c_meaning(const Module &module, const std::string &key) {
+namespace {
+
+/** c_meaning but for `CFound::seen`: what `module`'s C file alone tells, so it asks no other module. */
+CMeaning &c_reading(const Module &module, const std::string &key) {
     auto [kept, is_new] = module.c_meanings.try_emplace(key);
     CMeaning &meaning = kept->second;
 
@@ -5022,7 +5028,7 @@ const CMeaning &c_meaning(const Module &module, const std::string &key) {
         bool given = line == nullptr || (own && !has.at.hidden) ||
                      std::ranges::any_of(module.imports.imports, [&](const Import &i) { return gives(i, key, line); });
         int rank = line == nullptr ? 5 : given ? (own ? 0 : 1) : own ? 2 : has.at.hidden ? 4 : 3;
-        holders.push_back({has, {nullptr, line, has.at.hidden, given, {}}, rank});
+        holders.push_back({has, {nullptr, line, has.at.hidden, line == nullptr || rank == 0, given}, rank});
 
         if (given && has.replaced != nullptr && (line != nullptr || meaning.replaced == nullptr)) {
             meaning.replaced = has.replaced;
@@ -5037,7 +5043,7 @@ const CMeaning &c_meaning(const Module &module, const std::string &key) {
                       (by_flag && !is_reserved_c_name(key)) || owns(module, key);
 
     // A listed `__` name, or one that a header passed on does not have in this C file: Cove says nothing.
-    bool untold = meaning.visible && std::ranges::none_of(holders, [](const Holder &each) { return each.at.seen; });
+    meaning.untold = meaning.visible && std::ranges::none_of(holders, [](const Holder &each) { return each.at.given; });
     CHolder predefined{{static_cast<uint32_t>(headers + EXTRA_ENTRIES)}};
     predefined.take(*module.c_context->predefined, key);
     add(predefined);  // none of its kinds where no macro is predefined under the key
@@ -5046,17 +5052,13 @@ const CMeaning &c_meaning(const Module &module, const std::string &key) {
     for (Holder &holder : holders) {
         auto take = [&](CFound &kind, const auto *found) {
             if (found != nullptr && kind.name == nullptr && meaning.tag_info == nullptr) {
-                kind = {nullptr, holder.at.line, holder.at.hidden, holder.at.seen || untold, {}};
+                kind = holder.at;
 
                 if constexpr (std::is_same_v<decltype(found), const CTag *>) {
                     meaning.tag_info = found->tag;
                 } else {
                     kind.name = found;
                 }
-            }
-
-            if (found != nullptr && holder.at.seen && holder.at.line != nullptr) {
-                kind.given_by.push_back(holder.at.line);
             }
         };
 
@@ -5066,26 +5068,168 @@ const CMeaning &c_meaning(const Module &module, const std::string &key) {
         take(meaning.tag, holder.has.tag);
     }
 
-    // Its importers also see what the module that passes the name on reads and sees under it, as from a header that
-    // configures the one it passes on.
-    for (CFound CMeaning::*kind : {&CMeaning::macro, &CMeaning::type, &CMeaning::value}) {
-        CFound &found = meaning.*kind;
+    return meaning;
+}
 
-        for (const Import &import : module.imports.imports) {
-            if (found.name != nullptr && !found.seen && gives(import, key)) {
-                const CMeaning &there = c_meaning(*import.target, key);
-                found.seen = kind == &CMeaning::macro ? same_definition(there.macro.name, found.name)
-                                                      : (there.*kind).name != nullptr && !there.expands(false);
-                found.seen = found.seen && (there.*kind).seen;
+/** What `module`'s C reads at a use of `key` (CMeaning::used), past a macro that expands to its own name, or null. */
+const CName *read_under(const Module &module, const std::string &key, bool as_type, bool called) {
+    const CMeaning &c = c_reading(module, key);
+
+    return names_itself(c.used(as_type, called)) ? (as_type ? c.type : c.value).name : c.used(as_type, called);
+}
+
+/** Whether two records surely read the same: none, one constant or type, by whatever tokens, or one declaration. */
+bool same_reading(const CName *a, const CName *b) {
+    bool told = a != nullptr && b != nullptr && ((a->constant && b->constant) || (a->is_type() && b->is_type()) ||
+                                                 (a->kind == b->kind && a->kind != CKind::Macro));
+
+    return told ? a->constant == b->constant && (describe_type(a->type) == describe_type(b->type) ||
+                                                 compatible(a->type, b->type) != Compatibility::No)
+                : a == b;
+}
+
+/** The macro `name` with its expansion in `module`'s C file, as clang makes it, as its definition: `F(_0) (_0 + 8)`. */
+std::string expanded(const Module &module, const std::string &name, const CName &macro) {
+    std::string call = name + (macro.function_like ? "(" : "");
+
+    for (int i = 0; i < macro.params + (macro.variadic ? 1 : 0); i++) {
+        call += (i > 0 ? ", _" : "_") + std::to_string(i);
+    }
+
+    call += macro.function_like ? ")" : "";
+    std::string question = std::string(EXPANSION_MACROS) + "#define __COUNTER__ 0\n#define __LINE__ __LINE__\n" +
+                           "_Static_assert(0, \"" + std::string(EXPANSION_TAG) + "0 \" __cove_x(" + call + "));\n";
+    CReader *reader = module.c_context->program->c_reader;  // null for the modules --names lists, once they are read
+    auto made = reader != nullptr ? reader->ask(module, question, {}).expansions : std::vector<std::string>{};
+
+    return made.empty() ? macro.definition : call + " " + made[0];
+}
+
+/**
+ * What `module`'s C reads otherwise under `key`, `read`, than `other`'s, `there`; none for the same. Where a name that
+ * a macro reaches differs, clang's expansion in each C file decides, then the declarations it names.
+ */
+const std::optional<PassedOther> &difference(const Module &module, const CName *read, const Module &other,
+                                             const CName *there, const std::string &key) {
+    auto [kept, is_new] = module.c_differing.try_emplace({&other, read, there});
+    std::optional<PassedOther> &answer = kept->second;
+
+    if (!is_new || same_reading(read, there)) {
+        return answer;
+    }
+
+    answer = {&other, there != nullptr ? std::optional(*there) : std::nullopt, read != nullptr ? *read : CName{}, key};
+
+    if (read == nullptr || there == nullptr || read->kind != CKind::Macro || there->kind != CKind::Macro) {
+        return answer;
+    }
+
+    auto record = [](const Module &reader, const std::string &name, bool macros) {
+        const CMeaning &c = c_reading(reader, name);
+
+        return macros && c.macro.name != nullptr ? c.macro.name : (c.value.name != nullptr ? c.value : c.type).name;
+    };
+    const std::set<std::string> names = names_through(module, key);
+    bool constants = read->constant && there->constant && !names.contains("__LINE__");  // two that differ
+    // Whether the name's declarations differ, or with `macros`, what C expands, a macro that one C file lacks too.
+    auto differs = [&](const std::string &name, bool macros) {
+        const CName *a = record(module, name, macros);
+        const CName *b = record(other, name, macros);
+
+        return a != nullptr && b != nullptr ? !(macros ? same_definition(a, b) : same_reading(a, b))
+                                            : a != b && macros && (a != nullptr ? a : b)->kind == CKind::Macro;
+    };
+    bool may_differ = std::ranges::any_of(names, [&](const std::string &name) {
+        const CName *macro = c_reading(module, name).macro.name;
+
+        return differs(name, false) || differs(name, true) ||
+               (macro != nullptr && name != key && pastes_arguments(*macro));  // of an argument names_through lacks
+    });
+
+    if (!constants && !may_differ) {
+        return answer = std::nullopt;
+    }
+
+    answer->read.definition = expanded(module, key, *read);
+    const std::string_view text = answer->name->definition = expanded(other, key, *there);
+    bool same = c_tokens(text) == c_tokens(answer->read.definition);
+    bool told = read->names_type || read->type->kind != SemKind::Unknown;  // its probe holds, so `references` does too
+
+    for (std::string_view word : c_identifiers(text.substr(std::min(text.find(' '), text.size())))) {  // past `key`
+        const std::string name(word);
+
+        if (same && differs(name, false) && (!told || std::ranges::count(read->references, name) != 0)) {
+            return answer = {&other, *record(other, name, false), *record(module, name, false), name, !told};
+        }
+
+        if (!constants && c_reading(module, name).macro.name != nullptr && record(other, name, true) == nullptr) {
+            return answer = std::nullopt;  // `other`'s C lacks the macro, so its use does not compile there
+        }
+    }
+
+    return same && !constants ? answer = std::nullopt : answer;
+}
+
+/** Whether `module` sees the record of `kind` its C reads: it has it, or an import passes that very record on. */
+bool sees(const Module &module, const std::string &key, CFound CMeaning::*kind, std::vector<const Module *> &visited) {
+    const CMeaning &here = c_reading(module, key);
+    visited.push_back(&module);
+
+    return (here.*kind).own || std::ranges::any_of(module.imports.imports, [&](const Import &import) {
+        if (!gives(import, key) || std::ranges::count(visited, import.target) != 0) {
+            return false;
+        }
+
+        const CMeaning &there = c_reading(*import.target, key);
+        const auto &differs = difference(module, (here.*kind).name, *import.target, (there.*kind).name, key);
+        bool replaced = kind != &CMeaning::macro && there.expands(false) != nullptr && !names_itself(there.macro.name);
+
+        return !replaced && (!differs || differs->untold) &&
+               (there.tag_info != nullptr) == (here.tag_info != nullptr) && sees(*import.target, key, kind, visited);
+    });
+}
+
+} // namespace
+
+const CMeaning &c_meaning(const Module &module, const std::string &key) {
+    CMeaning &meaning = c_reading(module, key);
+
+    if (std::exchange(meaning.settled, true)) {
+        return meaning;
+    }
+
+    for (CFound CMeaning::*kind : {&CMeaning::macro, &CMeaning::type, &CMeaning::value, &CMeaning::tag}) {
+        std::vector<const Module *> visited;
+        CFound &found = meaning.*kind;
+        found.seen = found.own || (found.line != nullptr && (meaning.untold || sees(module, key, kind, visited)));
+    }
+
+    // C leaves a macro that expands to its own name to the declaration.
+    bool itself = names_itself(meaning.macro.name) && meaning.replaced == nullptr;
+    meaning.macro.seen = meaning.macro.seen || (itself && (meaning.type.seen || meaning.value.seen));
+
+    return meaning;
+}
+
+std::optional<PassedOther> passed_other(const Module &module, const NamePath &path, bool as_type, bool called) {
+    const std::string &key = path.segments.back().name;
+    const Import *through = path.is_qualified() ? path.import->imports.front() : nullptr;
+    const CFound &found = c_meaning(module, key).reads(as_type, called);
+    const CName *read = read_under(module, key, as_type, called);
+    bool judged = read != nullptr && !is_reserved_c_name(key) && (found.given || found.seen);
+
+    for (const Import &import : module.imports.imports) {
+        if (judged && (through != nullptr ? &import == through : !found.own && gives(import, key))) {
+            const CName *there = read_under(*import.target, key, as_type, called);
+            const auto &differs = difference(module, read, *import.target, there, key);
+
+            if (differs && (there != nullptr || through != nullptr)) {
+                return differs;
             }
         }
     }
 
-    // C leaves a macro that expands to its own name to the declaration.
-    bool itself = meaning.macro.name != nullptr && names_itself(*meaning.macro.name) && meaning.replaced == nullptr;
-    meaning.macro.seen = meaning.macro.seen || (itself && (meaning.type.seen || meaning.value.seen));
-
-    return meaning;
+    return std::nullopt;
 }
 
 const CName *CMeaning::replaced_name(bool as_type, bool called) const {
@@ -5100,8 +5244,9 @@ const CName *CMeaning::replaced_name(bool as_type, bool called) const {
     }
 
     const CFound &wanted = as_type ? type : value;
+    const CFound &other = as_type ? value : type;
 
-    return wanted.seen ? wanted.name : (as_type ? value : type).seen ? (as_type ? value : type).name : nullptr;
+    return wanted.given || wanted.seen ? wanted.name : other.given || other.seen ? other.name : nullptr;
 }
 
 bool gives(const Import &import, const std::string &key, const CHeaderLine *line) {

@@ -1,0 +1,4 @@
+import c "a.h";
+import c "b.h";
+
+export { SIZE };

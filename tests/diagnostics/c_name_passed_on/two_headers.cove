@@ -1,0 +1,7 @@
+// listed reads b.h last, and this module, through k, first.
+import k;
+import listed;
+
+int two_headers(void) {
+    return listed::SIZE + SIZE + k::k_value();
+}

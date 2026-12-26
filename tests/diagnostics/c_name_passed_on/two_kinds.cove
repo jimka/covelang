@@ -1,0 +1,11 @@
+// Each import passes on one meaning of T.
+import typed;
+import called;
+
+int two_kinds(void) {
+    called::T w = 1;
+    typed::T v = 2;
+    T u = 3;
+
+    return typed::T(w) + called::T(v) + T(u);
+}

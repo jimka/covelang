@@ -1,0 +1,7 @@
+// C reads net's lib.h first, configured (spec 2.4).
+import net;
+import y;
+
+int net_first(void) {
+    return y::MAX + net::MAX + MAX + (int)sizeof(y::W) + (int)sizeof(net::W) + (int)sizeof(W) + y::STEP;
+}
