@@ -1,0 +1,11 @@
+// `wide` comes first, so `w.h` is read with its macro and declares W as `long` here, and as `int` in module `w`.
+import show;
+import wide;
+import w;
+
+void show_width(void) {
+    W x = 1;
+    x.show();
+    w::W y = 1;
+    y.show();
+}

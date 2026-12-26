@@ -1,0 +1,5 @@
+import c "evil.h";
+
+int a_value(void) {
+    return 1;
+}

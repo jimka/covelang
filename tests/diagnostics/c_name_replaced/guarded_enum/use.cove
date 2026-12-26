@@ -1,0 +1,8 @@
+// The private macro makes one.h skip its enumerator.
+import guarded_enum::a;
+import guarded_enum::b;
+import c "guarded_enum/one.h";
+
+int guarded_enum(void) {
+    return limit;
+}

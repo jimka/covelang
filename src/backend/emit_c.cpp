@@ -649,12 +649,6 @@ void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo 
               members_text(&def, 1) + "};\n");
 }
 
-/** True if two records of a macro are one definition, as two C files read it: the same text from the same place. */
-bool same_definition(const CName *a, const CName *b) {
-    return a == b || (a != nullptr && b != nullptr && a->definition == b->definition && a->file == b->file &&
-                      a->line == b->line);
-}
-
 /**
  * The modules whose C files hold `module`'s headers, after their own imports' (Program::c_headers): `module` and those
  * whose components reach its component through Program::dependencies, which include its header, its types header or
@@ -674,7 +668,7 @@ std::vector<const Module *> header_readers(const Program &program, const Module 
 
 /**
  * The lines that give each name of `piece`'s written_names that a macro of some C file defines the macro its C file
- * has (macro_at, spec 8.5), around text it prints and `readers`, each a module whose C file reads the text: where a
+ * has (c_meaning, spec 8.5), around text it prints and `readers`, each a module whose C file reads the text: where a
  * reader's macro is another definition, `#undef` it, then `#define` it again with the piece's definition, if it has
  * one; push each first, and pop each in the result's `restore`. A name whose definition is a predefined macro, the
  * same in every translation unit, is left alone.
@@ -683,9 +677,9 @@ MacroGuard module_macros(const Program &program, const Module &piece, const std:
     MacroGuard guard;
 
     for (const std::string &name : piece.written_names) {
-        const CName *macro = program.c_macros.contains(name) ? macro_at(program, piece, name) : nullptr;
+        const CName *macro = program.c_macros.contains(name) ? c_meaning(piece, name).macro.name : nullptr;
         auto predefined = program.predefined_macros.macros.find(name);
-        auto agrees = [&](const Module *reader) { return same_definition(macro, macro_at(program, *reader, name)); };
+        auto agrees = [&](const Module *reader) { return same_definition(macro, c_meaning(*reader, name).macro.name); };
         bool left = !program.c_macros.contains(name) || std::ranges::all_of(readers, agrees) ||
                     (predefined != program.predefined_macros.macros.end() && macro == &predefined->second);
 
@@ -710,7 +704,7 @@ std::string undefined_macros(const Program &program, const Module &module) {
     std::string lines;
 
     for (const std::string &name : module.written_names) {
-        bool foreign = program.c_macros.contains(name) && macro_at(program, module, name) == nullptr;
+        bool foreign = program.c_macros.contains(name) && c_meaning(module, name).macro.name == nullptr;
         lines += foreign ? "#undef " + name + "\n" : "";
     }
 

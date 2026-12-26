@@ -1,0 +1,4 @@
+import c "config/config.h";
+import c "config/lib.h";
+
+export c "config/lib.h";

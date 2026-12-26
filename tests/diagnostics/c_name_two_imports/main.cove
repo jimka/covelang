@@ -1,0 +1,9 @@
+// Each import brings one meaning of T: here both are used, and in called only the macro (spec 2.4).
+import a;
+import b;
+import called;
+
+int main(void) {
+    T w = 1;
+    return T(w) + called::called();
+}

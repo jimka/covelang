@@ -36,5 +36,6 @@ From plan `parameter-hints` (not the user's, 2026-12-25): the popup answers only
 - An import statement on a line edited since the last index has no current place, so the module it names is still offered after `import `.
 - An import list's reason item shows at Ctrl+Space and goes once a character is typed after it, as VS Code filters it out; the next Ctrl+Space shows it again.
 - In a file no index holds, the import statements the path list leaves out are read from the text, by the line that starts each: a statement not at the start of its line, or whose path is on a later line, is not seen, and one in a block comment or a skipped `#if` region counts.
+- A C name that is both a typedef and a function-like macro is listed once, as the macro (`c_declared`), although C reads the typedef where no `(` follows.
 - `listAt` reads an import list as text: a comment inside the list, or a `}` in one, is read as entries, so a commented-out name counts as listed.
 - Editor completion: where the check gives no `dot` line, as when the line does not parse or the operand's type is not known, nothing is offered, and the check's diagnostic says why; a module that exposes a large header with C's visibility writes every name it exposes once (GTK 3: 30,681 export lines, about 3.5 MB); no swizzles.

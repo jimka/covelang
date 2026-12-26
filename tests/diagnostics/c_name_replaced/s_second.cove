@@ -1,0 +1,8 @@
+// The typedef is found whichever import comes first.
+import type_s;
+import macro_s;
+
+int s_second(void) {
+    S w = 4;
+    return w;
+}

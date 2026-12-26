@@ -1,0 +1,2 @@
+main.cove:7:5: warning: 'T' is not visible here; module 'b' imports "type.h" but does not export it: write 'import c "type.h";' here, or 'export c "type.h";' in module 'b' (spec 2.2)
+called.cove:2:1: warning: 'b' is imported but never used (warn_unused_imports)

@@ -1,0 +1,2 @@
+import c "good.h";
+export c "good.h";

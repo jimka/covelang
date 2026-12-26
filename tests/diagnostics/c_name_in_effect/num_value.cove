@@ -1,0 +1,8 @@
+// A private header's macro of the wrong kind replaces the typedef.
+import num;
+import five;
+
+int num_value(void) {
+    num::Num n = 1;
+    return n;
+}

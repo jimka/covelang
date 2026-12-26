@@ -348,7 +348,7 @@ const SemType *named_head_type(const Module &module, const NamePath &path, TypeT
         return nullptr;
     }
 
-    if (path.c_decl != nullptr && (path.c_decl->kind == CKind::Typedef || path.c_decl->names_type)) {
+    if (path.c_decl != nullptr && path.c_decl->is_type()) {
         return path.c_decl->type;
     }
 
@@ -445,6 +445,9 @@ Symbol *find_unqualified(const ModuleScope &scope, const std::string &name) {
     return imported == scope.imported.end() ? nullptr : imported->second.sym;
 }
 
+namespace {
+
+/** The Cove declarations `m::name` can name for the module `target` bound as `m` (meaning_in). */
 std::vector<Symbol *> exported_declarations(const Module &target, const std::string &name) {
     if (Symbol *own = target.scope.find_own(name)) {
         return {own};
@@ -477,6 +480,35 @@ std::vector<Symbol *> exported_declarations(const Module &target, const std::str
         }
 
         level = std::move(next);
+    }
+
+    return found;
+}
+
+} // namespace
+
+NameMeaning meaning(const Module &module, std::string_view m, const std::string &name) {
+    const ModuleScope &scope = module.scope;
+
+    if (!m.empty()) {
+        auto binding = scope.module_bindings.find(std::string(m));
+
+        return binding != scope.module_bindings.end() ? meaning_in(module, *binding->second, name) : NameMeaning{};
+    }
+
+    Symbol *sym = find_unqualified(scope, name);
+    auto ambiguous = scope.ambiguous_imports.find(name);
+
+    return sym != nullptr                             ? NameMeaning{{sym}}
+           : ambiguous != scope.ambiguous_imports.end() ? NameMeaning{ambiguous->second}
+                                                        : NameMeaning{{}, &c_meaning(module, name)};
+}
+
+NameMeaning meaning_in(const Module &module, const Module &target, const std::string &name) {
+    NameMeaning found{exported_declarations(target, name)};
+
+    if (found.cove.empty() && target.c_exposed.contains(name)) {
+        found.c = &c_meaning(module, name);
     }
 
     return found;
@@ -591,14 +623,16 @@ bool is_callable_variable(const Symbol &sym) {
     return type != nullptr && type->kind == TypeKind::Pointer && type->base->kind == TypeKind::Function;
 }
 
-/** Whether what `c` declares as `name`, if anything, can stand where `use` is. */
-bool can_stand(NameUse use, const CDeclarations &c, const std::string &name) {
-    auto found = c_declared(c, name);
-
+/** Whether what a C name means, `c`, if anything, can stand where `use` is. */
+bool can_stand(NameUse use, const CMeaning &c) {
     // A function-like macro is only called, and no other one is.
-    return found.has_value() && fits(use, found->first) &&
-           (use == NameUse::Any || found->second->kind != CKind::Macro ||
-            found->second->function_like == (use == NameUse::Callee));
+    bool called = use == NameUse::Callee || use == NameUse::Any;
+    auto stands = [&](const CName *name) {
+        return name != nullptr && fits(use, c_kind(*name, name->is_type())) &&
+               (use == NameUse::Any || name->kind != CKind::Macro || name->function_like == called);
+    };
+
+    return stands(c.used(true, called)) || stands(c.used(false, called));
 }
 
 } // namespace
@@ -615,22 +649,23 @@ bool can_stand(NameUse use, const Symbol &sym) {
 }
 
 bool names_use(const Module &module, const std::string &name, NameUse use) {
-    const Symbol *sym = find_unqualified(module.scope, name);
+    NameMeaning found = meaning(module, "", name);
 
-    return sym != nullptr ? can_stand(use, *sym) : can_stand(use, module.c_visible, name);
+    return found.c != nullptr ? found.c->visible && can_stand(use, *found.c)
+                              : found.sym() != nullptr && can_stand(use, *found.sym());
 }
 
 bool exports_use(const Module &from, const Module &target, const std::string &name, NameUse use) {
-    std::vector<Symbol *> found = exported_declarations(target, name);
-    const Symbol *sym = found.empty() ? nullptr : found[0];
+    NameMeaning found = meaning_in(from, target, name);
+    const Symbol *sym = found.sym();
 
-    return sym == nullptr ? can_stand(use, target.c_exported, name)
-                          : found.size() == 1 && (!sym->is_static || from.is_test_file) && can_stand(use, *sym);
+    return found.c != nullptr ? can_stand(use, *found.c)
+                              : sym != nullptr && (!sym->is_static || from.is_test_file) && can_stand(use, *sym);
 }
 
 Symbol *lookup_exported(const Module &from, const Module &target, const std::string &name, const Loc &loc,
                         NameUse use) {
-    std::vector<Symbol *> found = exported_declarations(target, name);
+    std::vector<Symbol *> found = meaning_in(from, target, name).cove;
 
     if (found.empty()) {
         error(loc, "module '" + target.name + "' has no declaration named '" + name + "'");
@@ -727,34 +762,16 @@ Symbol *lookup_trait_path(const Program &program, const Module &module, const Na
 }
 
 const CName *c_type_name(const Module &module, std::span<const Ident> reference) {
-    const std::string &name = reference.back().name;
-    auto binding = module.scope.module_bindings.find(reference[0].name);
-    bool qualified = reference.size() > 1;
-
-    if (reference.size() > 2 || (qualified && binding == module.scope.module_bindings.end())) {
+    if (reference.size() > 2) {
         return nullptr;
     }
 
-    // A name `*` imports make ambiguous is Cove's, which lookup_module_level reports (spec 2.5).
-    bool has_cove = qualified ? !exported_declarations(*binding->second, name).empty()
-                              : find_unqualified(module.scope, name) != nullptr ||
-                                    module.scope.ambiguous_imports.contains(name);
+    // Unqualified, a typedef the module's C file declares but does not make visible binds too, with a warning (spec
+    // 2.4). A name `*` imports make ambiguous is Cove's, which lookup_module_level reports (spec 2.5).
+    const CMeaning *c = meaning(module, reference.size() > 1 ? reference[0].name : "", reference.back().name).c;
+    const CName *type = c != nullptr ? c->used(true, false) : nullptr;
 
-    // Unqualified, a typedef the module's C file declares but does not make visible binds too, with a warning (spec 2.4).
-    const CDeclarations *c = qualified                       ? &binding->second->c_exported
-                             : module.c_visible.has(name) ? &module.c_visible
-                                                           : find_in_c_file(module, name).entry;
-
-    if (has_cove || c == nullptr) {
-        return nullptr;
-    }
-
-    auto found = c->typedefs.find(name);
-    auto macro = c->macros.find(name);
-
-    return found != c->typedefs.end()                                     ? &found->second
-           : macro != c->macros.end() && macro->second.names_type ? &macro->second
-                                                                          : nullptr;
+    return type != nullptr && type->is_type() ? type : nullptr;
 }
 
 const SemType *impl_head_type(const Module &module, const Type &type, TypeTable &types, HeadProblem *problem) {

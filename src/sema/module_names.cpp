@@ -181,7 +181,7 @@ bool read_declarations(Program &program, CReader &reader) {
         }
 
         ok = bind_import_modules(*module) && ok;
-        ModuleTypeOracle oracle(program, *module, reader);
+        ModuleTypeOracle oracle(*module, reader);
         ok = parse_module_declarations(*module, oracle) && ok;
     }
 

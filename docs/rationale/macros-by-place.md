@@ -25,12 +25,27 @@ static int caps__pick__int(int (*a)[CAP]);
 #pragma pop_macro("CAP")
 ```
 
-**Why.** The meaning of a macro in C depends on its file. A later header may define a name again or undefine it, and the C files of two modules hold different headers. Cove keeps one record per macro, typed by the definition the headers leave. One lookup, `macro_at`, reads that record, so every question about the macro gets the same answer. The record holds the definition's text, so a guard can write back the macros of each piece of code.
+**Why.** The meaning of a macro in C depends on its file. A later header may define a name again or undefine it, and the C files of two modules hold different headers. Cove keeps one record per macro, typed by the definition the headers leave. One lookup, `c_meaning`, reads that record, so every question about the macro gets the same answer. The record holds the definition's text, so a guard can write back the macros of each piece of code.
+
+Another module's private macro can also replace a name that a module sees. The C file of `main` includes the headers of the modules it imports, and the preprocessor does not know which of them are private to their module:
+
+```cove
+// with sizes passing on limit.h: enum { limit = 5 };, and a's private a.h: #define limit 9L
+import sizes;
+import a;
+
+int main() {
+    return (int)limit;    // 9: a.h's macro
+}
+```
+
+Cove gives `limit` the macro's type and value, because the C that runs does. It warns, because nothing in the source shows it: `'limit' reads the macro in 'a.h', which module 'a' brings, not the declaration in 'limit.h'; '#undef limit' in a header this module imports itself, after its others, gives the declaration back`.
 
 **Cost.** One batch of probes in the parse that types macros. A guard adds a `#define` only for a macro that the piece spells and that a C file reading the piece defines otherwise. So each C file that reads the piece sees its macros as the piece's module does, and gets its own definitions back after the piece.
 
 **Not chosen.**
 
+- Hiding a module's private macro from the C of the modules that import it: their own headers are read after its headers and may need the macro.
 - Probing a macro only where its header defines it: a header's macro could not see a later header that defines what it uses.
 - Asking a question per use of an object-like macro: a parse per place for every use.
 - Listing the names a copy reaches through `##` from the configured compiler's `-E`: its output is fully expanded. A formed name that is a macro is already replaced there, and the names met on the way are not printed. C23 defines `##` on a call's arguments as written, so Cove computes them from the call, and warns where only another expansion gives them.

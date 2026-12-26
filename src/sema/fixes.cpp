@@ -120,7 +120,7 @@ bool note_imported_declaration(const Module &module, const Ident &name, NameUse 
     for (const Import &import : module.imports.imports) {
         auto fitting = [&](const Symbol *sym) { return !sym->is_static && can_stand(use, *sym); };
 
-        if (import.target != nullptr && std::ranges::any_of(exported_declarations(*import.target, name.name), fitting)) {
+        if (import.target != nullptr && std::ranges::any_of(meaning_in(module, *import.target, name.name).cove, fitting)) {
             const std::string &target = import.target->name;
             note(name.loc, "'" + name.name + "' is declared in module '" + target + "': write '" + import.binding +
                                "::" + name.name + "', or list it, as in 'import " + target + " { " + name.name +
@@ -235,7 +235,7 @@ struct DeclarationWriter {
     bool c_name(const std::string &key) {
         const Module *exposing = exposing_module(program, module, key);
 
-        return module.c_visible.has(key) ||
+        return c_meaning(module, key).visible ||
                (exposing != nullptr && reach_module(module, exposing->name, edits).has_value());
     }
 
@@ -453,7 +453,7 @@ struct FunctionWriter : DeclarationWriter {
             const Expr *named = value->kind == ExprKind::Call ? strip_parens(value->lhs) : value;
             const LocalRef &local = named->name.local;
             bool variable = (local.decl != nullptr || local.param != nullptr) && named->name.segments[0].name != "self";
-            bool member = named->kind == ExprKind::Member && !replacing_macro(program, module, named->member, false);
+            bool member = named->kind == ExprKind::Member && c_meaning(module, named->member.name).expands(false) == nullptr;
             std::string base = member ? named->member.name : variable ? named->name.segments[0].name : "value";
             std::string name = base;
 
@@ -732,9 +732,7 @@ void suggest_spelling(const Module &module, const Ident &name, const std::vector
     std::ranges::for_each(module.scope.module_bindings | std::views::keys, add);
     std::ranges::for_each(module.scope.imported | std::views::keys, add);
 
-    for (const auto *names : {&module.c_visible.typedefs, &module.c_visible.values, &module.c_visible.macros}) {
-        std::ranges::for_each(*names | std::views::keys, add);
-    }
+    std::ranges::for_each(c_keys(module, false) | std::views::filter(std::not_fn(is_tag_key)), add);
 
     std::erase_if(meant, [&](const std::string &near) { return !fits(near); });
 
@@ -891,7 +889,7 @@ void offer_matching_modules(const Program &program, const Module &module, const 
 }
 
 void offer_declared_name(const Module &module, const Import &import, const Ident &name) {
-    if (exported_declarations(*import.target, name.name).size() != 1) {
+    if (meaning_in(module, *import.target, name.name).sym() == nullptr) {
         return;  // ambiguous
     }
 

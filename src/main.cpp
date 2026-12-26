@@ -748,7 +748,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
 
     // The file-scope expressions, once every module's type names are known (spec 2.3).
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(program, *module, reader);
+        cove::ModuleTypeOracle oracle(*module, reader);
         ok = cove::parse_module_expressions(*module, oracle) && ok;
     }
 
@@ -757,7 +757,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     }
 
     for (const auto &module : program.modules) {
-        cove::ModuleTypeOracle oracle(program, *module, reader);
+        cove::ModuleTypeOracle oracle(*module, reader);
         ok = cove::parse_module_bodies(*module, oracle, check_only) && ok;
     }
 

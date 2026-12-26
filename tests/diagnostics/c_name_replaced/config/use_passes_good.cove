@@ -1,0 +1,6 @@
+// `passes_good` does not see evil.h's limit either, so its importers get the warning.
+import config::passes_good;
+
+int use_passes_good(void) {
+    return (int)limit;
+}

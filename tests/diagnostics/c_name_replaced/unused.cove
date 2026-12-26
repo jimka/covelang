@@ -1,0 +1,6 @@
+import good;
+import a;
+
+int unused(void) {
+    return a::a_value();
+}

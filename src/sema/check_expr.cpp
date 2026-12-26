@@ -154,7 +154,7 @@ const SemType *Checker::check_expr(Expr *expr) {
     // for where C leaves it a member, which printing tells (leaf_text, settle_expansion, spec 2.4); its object is
     // checked first, and what another declaration checked meanwhile reports is not postponed.
     bool member = expr->in_expansion && expr->kind == ExprKind::Member;
-    const CName *macro = member ? macro_at(_program, *_at.module, expr->member.name) : nullptr;
+    const CName *macro = member ? c_meaning(*_at.module, expr->member.name).macro.name : nullptr;
     bool postponed = macro != nullptr && macro->function_like;
     Postponement outer;
 
@@ -1938,8 +1938,7 @@ const SemType *Checker::call_type(Expr *expr) {
     // the parser read as the macro's: its arguments are checked by their roles, and it calls no local (spec 2.4).
     const Ident *local = callee->kind == ExprKind::Name && callee->name.local != LocalRef{} ? &callee->name.segments[0]
                                                                                            : nullptr;
-    const CName *replacing = local != nullptr ? replacing_macro(_program, *_at.module, *local, true)
-                                              : nullptr;
+    const CName *replacing = local != nullptr ? c_meaning(*_at.module, local->name).expands(true) : nullptr;
     bool replaced = replacing != nullptr && replacing->function_like;
 
     if (replaced) {

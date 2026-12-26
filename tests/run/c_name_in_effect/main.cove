@@ -1,0 +1,26 @@
+// A C name means what this module's C file makes of it, whichever header brings the macro that replaces it (spec 2.4).
+import std::io;
+import show;
+import good;
+import a;
+import width;
+import guarded::use as guarded;
+import c "own.h";
+
+int main(void) {
+    limit.show();
+    good::limit.show();
+    int arr[good::limit] = {};
+    io::printf("%d\n", (int)sizeof(arr));
+    good::Num n = 1;
+    n.show();
+    twice(2).show();
+    good::twice(2).show();
+    width::show_width();
+    guarded::show_guarded();
+    int v = 3;
+    lim *p = &v;
+    good::lim *q = &v;
+    io::printf("%d %d\n", *p, *q);
+    return a::a_value() - 1;
+}

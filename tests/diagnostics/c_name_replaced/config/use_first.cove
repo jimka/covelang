@@ -1,0 +1,7 @@
+// `first` has the C read lim.h before the private evil.h of `passes`, so LIM is evil.h's here and not in `passes`.
+import config::first;
+import config::passes;
+
+int use_first(void) {
+    return passes::LIM;
+}

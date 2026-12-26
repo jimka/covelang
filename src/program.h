@@ -35,6 +35,7 @@ enum class NameProblem : uint8_t {
     WrongKind,          // a C type used as a value, or a C value used as a type
     Unexpanded,         // a function-like macro not followed by `(`, which C does not expand, that hides nothing
     NotVisible,         // a warning: the module's C file declares it, but it is not visible there
+    Replaced,           // a warning: C reads a record the module does not see in place of one it sees
     NotInCFile,         // a tag that only other modules' C files declare
     MacroReplacesName,  // a local, parameter, label or field spelled like a macro of the module's C file
     UntoldArgument,     // a warning: libclang cannot tell how a call uses a name argument, left to the C compiler
@@ -80,7 +81,7 @@ struct NameFinding {
     Ident local{};
     const CName *macro = nullptr;
 
-    /** MacroReplacesName: a field's name, or a function-like macro's at a `name(` declarator. */
+    /** MacroReplacesName: a field's name. `called`: a function-like macro of the name expands there. */
     bool field = false;
     bool called = false;
 
@@ -209,28 +210,15 @@ struct Module {
     Ast ast;
     ModuleScope scope;
 
-    /** The C names this module sees: c_own, and what its direct imports pass on, their c_exported (spec 2.2). */
-    CDeclarations c_visible;
-
     /**
-     * The typedefs and values of c_visible and c_exported that a macro of their name hides, for a header that removes
-     * the macro in the C file of a module that sees them (spec 2.4).
+     * The keys of the C names and tags it passes on, each with the headers it comes through: those of its own headers
+     * its `export c` lines and export lists name, and what the import lines its export lines name pass on, which
+     * importers see and `m::name` reaches (spec 2.2, 2.5). Views of the C files' and the import lines' strings.
      */
-    CDeclarations c_visible_hidden;
-    CDeclarations c_exported_hidden;
+    std::unordered_map<std::string_view, std::set<std::string_view>> c_exposed;
 
-    /**
-     * The C names its own `import c` headers make visible to it, after its `__` lists (spec 2.4); private unless an
-     * export line passes them on (spec 2.2).
-     */
-    CDeclarations c_own;
-
-    /**
-     * The C names it passes on: those of its own headers its `export c` lines and export lists name, and what the
-     * import lines its export lines name pass on (all of their module's, or the names a list gives), which importers
-     * see and `m::name` reaches (spec 2.2, 2.5).
-     */
-    CDeclarations c_exported;
+    /** The answers of c_meaning about its C file, by key; empty until CReader::read has filled every c_exposed. */
+    mutable std::unordered_map<std::string, CMeaning> c_meanings;
 
     /**
      * The C names an export list passes on, and those that each module it passes on whole passes on so: names
@@ -370,9 +358,9 @@ struct Program {
 
     /**
      * Every name a C file of the program declares, defines as a macro or tags, and the predefined macros, which
-     * check_c_names compares Cove's C names with; set by CReader::read.
+     * check_c_names compares Cove's C names with, views of the C files' strings; set by CReader::read.
      */
-    std::unordered_set<std::string> c_identifiers;
+    std::unordered_set<std::string_view> c_identifiers;
 
     /** The C names the generated C defines at file scope: filled by claim_symbol_names and the backend (spec 3.6). */
     PrintedNames printed_names;

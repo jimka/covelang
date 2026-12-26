@@ -1,0 +1,17 @@
+import std::io;
+
+trait Show {
+    void show() const;
+}
+
+impl Show for int {
+    void show() const {
+        io::printf("int\n");
+    }
+}
+
+impl Show for long {
+    void show() const {
+        io::printf("long\n");
+    }
+}

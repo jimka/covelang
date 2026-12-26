@@ -1,0 +1,7 @@
+import good;
+import a;
+import c "own.h";
+
+long own_macro(void) {
+    return limit;
+}

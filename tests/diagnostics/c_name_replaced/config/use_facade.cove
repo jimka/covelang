@@ -1,0 +1,6 @@
+// `facade` reads z.h's LIM itself under the name it passes on, so its importers see that one.
+import config::facade;
+
+int use_facade(void) {
+    return LIM;
+}

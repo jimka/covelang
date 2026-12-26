@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <set>
@@ -72,7 +73,7 @@ struct CName {
 
     /**
      * An object-like macro: the C declarations its expansion references, as libclang reads its probe, by key, a name
-     * or a tag as `struct tm` (find_in_c_file); a reference to a macro it reaches through `uses` is none.
+     * or a tag as `struct tm` (c_meaning); a reference to a macro it reaches through `uses` is none.
      */
     std::vector<std::string> references{};
 
@@ -115,6 +116,9 @@ struct CName {
      * that restores an earlier one: the last definition stands in, and Cove says it cannot tell (spec 2.4).
      */
     bool shape_unknown = false;
+
+    /** Whether it names a type: a typedef, or a macro whose expansion is one. */
+    bool is_type() const { return kind == CKind::Typedef || names_type; }
 };
 
 /** A tag with a name of its own that a C file declares: the TagInfo it means there (spec 2.4). */
@@ -144,16 +148,16 @@ struct CDeclarations {
     /** The tags with a name of their own these headers declare, by TagInfo::name, `struct tm` (spec 2.4). */
     std::unordered_map<std::string, CTag> tags;
 
-    /** True if `name` is one of these typedefs, values or macros, or `struct tm` one of these tags. */
+    /**
+     * What these headers define, or read alone declare, under a name for which the C file reads something else: the
+     * last such macro, untyped, or the kind and file of a declaration a conditional skips there (spec 2.4).
+     */
+    std::unordered_map<std::string, CName> replaced;
+
+    /** True if these headers bring `name`, or the tag `struct tm`, also where C reads something else under it. */
     bool has(const std::string &name) const {
-        return typedefs.contains(name) || values.contains(name) || macros.contains(name) || tags.contains(name);
-    }
-
-    /** True if `name` is a type name here: a typedef, or a macro naming a type; a macro hides a typedef. */
-    bool names_type(const std::string &name) const {
-        auto macro = macros.find(name);
-
-        return macro != macros.end() ? macro->second.names_type : typedefs.contains(name);
+        return typedefs.contains(name) || values.contains(name) || macros.contains(name) || tags.contains(name) ||
+               replaced.contains(name);
     }
 };
 
@@ -166,9 +170,9 @@ enum ExtraEntry : uint8_t {
 };
 
 /**
- * What one parse of a module's C file gave (HeaderReader::parse). The header entries hold the macros the headers leave
- * defined, each by the definition in effect after the headers (macro_at), and a line's `names` also what its header
- * declares read alone that the C file declares through another line (HeaderReader::give_alone_names).
+ * What one parse of a module's C file gave (HeaderReader::parse). A header line's entries hold what its files declare,
+ * and each macro they define: in `macros` where C reads that definition or one with the same tokens after the headers,
+ * else in `replaced`; its `names` also hold what its header has read alone (HeaderReader::give_alone_names).
  */
 struct Context {
     std::vector<CDeclarations> names;           // one per header line, then the ExtraEntry ones
@@ -180,6 +184,7 @@ struct Context {
     std::vector<std::string> unreadable;        // per header line: libclang's first error where its header, read
                                                 // alone as it relies on another line's macro, does not compile
                                                 // (read_alone); else empty
+    const CDeclarations *predefined = nullptr;  // Program::predefined_macros
 
     /** The entry the cache's index names: `names`, then `hidden`. */
     CDeclarations &entry(size_t index) { return index < names.size() ? names[index] : hidden.at(index - names.size()); }
@@ -190,26 +195,76 @@ struct Context {
 
     /** The number of entries: `names` and `hidden`. */
     size_t entries() const { return names.size() + hidden.size(); }
+
+    /** True if an entry has `key`, so that the C file declares it. */
+    bool has(const std::string &key) const {
+        auto held = [&](const CDeclarations &each) { return each.has(key); };
+
+        return std::ranges::any_of(names, held) || std::ranges::any_of(hidden, held);
+    }
 };
 
 struct Module;
 struct CHeaderLine;
 struct Import;
 
-/** Where a module's C file declares a name or a tag (find_in_c_file). */
-struct CFileDeclaration {
-    const CDeclarations *entry = nullptr;  // null when its C file does not declare it
-    const CHeaderLine *line = nullptr;     // a header line whose header reaches the declaring file, the module's own
-                                           // first; null for the command line and clang's own typedefs
-    bool hidden = false;                   // that line brings the file but does not make it visible to the module
+/** True if two records of a macro are one definition, as two C files read it: the same text, in whichever header. */
+inline bool same_definition(const CName *a, const CName *b) {
+    return a == b || (a != nullptr && b != nullptr && a->definition == b->definition);
+}
+
+/** One kind of what a module's C file has under a name (CMeaning). */
+struct CFound {
+    const CName *name = nullptr;        // null for none, and for a tag
+    const CHeaderLine *line = nullptr;  // the header line that reaches it; null for one of no header
+    bool hidden = false;                // that line brings the file but does not make it visible to the module
+    bool seen = false;                  // a line that gives the module the name holds it, or every module has it
+    std::vector<const CHeaderLine *> given_by{};  // each such line, `line` first
+};
+
+/** What a name, or a tag as `struct tm`, means in a module's C file (spec 2.4). */
+struct CMeaning {
+    CFound macro;  // the macro in effect after the headers, else a predefined one
+    CFound type;   // a typedef
+    CFound value;  // a function, variable or enumeration constant
+    CFound tag;    // its line; the tag is tag_info
+    TagInfo *tag_info = nullptr;
+    const CName *replaced = nullptr;  // CDeclarations::replaced of the last line that gives the module the name
+    bool in_file = false;  // the C file has it, or clang's own typedefs do; a predefined macro alone does not count
+    bool visible = false;  // the module sees something under the key
+
+    /** The macro that replaces the name where it is written, a function-like one only where it is `called`, or null. */
+    const CName *expands(bool called) const {
+        return macro.name != nullptr && (called || !macro.name->function_like) ? macro.name : nullptr;
+    }
+
+    /** What C reads at a use, as a type if `as_type`: the macro that `expands`, else the typedef or the value. */
+    const CFound &reads(bool as_type, bool called) const {
+        return expands(called) != nullptr ? macro : as_type ? type : value;
+    }
+
+    /** The name reads(as_type, called) finds, or null. */
+    const CName *used(bool as_type, bool called) const { return reads(as_type, called).name; }
+
+    /** What the module sees there instead, where C reads a record it does not see; null for none (spec 2.4). */
+    const CName *replaced_name(bool as_type, bool called) const;
 };
 
 /**
- * `key`, a name or a tag as `struct tm`, in `module`'s C file: the module's own header lines first, then the others,
- * each group's names before its hidden names, then the `-D` flags' macros, then the typedefs clang declares itself
- * (spec 2.4).
+ * What `key`, a name or a tag as `struct tm`, means in `module`'s C file (spec 2.4). Each kind is the first found: in
+ * the lines that give the module the name, its own first, its own that hide it, the others, the command line, clang's
+ * own typedefs and the predefined macros. Kept, so ask only once CReader::read has ended.
  */
-CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
+const CMeaning &c_meaning(const Module &module, const std::string &key);
+
+/** Whether `module`'s own headers bring `key`; a `__` name only when its import lines list it (spec 2.4). */
+bool owns(const Module &module, const std::string &key);
+
+/** Whether `import`'s module passes `key` on, through `line`'s header if given, any for a `__` name (spec 2.2, 2.4). */
+bool gives(const Import &import, const std::string &key, const CHeaderLine *line = nullptr);
+
+/** The keys `module` sees, or with `own` those its own headers bring; one may come twice. */
+std::vector<std::string_view> c_keys(const Module &module, bool own);
 
 /**
  * The import of `module` whose header is `line`'s, which makes the line the module's own also where a module below
@@ -222,18 +277,6 @@ const Import *own_import(const Module &module, const CHeaderLine &line);
  * declares; null when its C file declares none (spec 2.4).
  */
 TagInfo *c_tag_in(const Module &module, TagKind kind, const std::string &name);
-
-/**
- * The macro `name` of `module`'s C file (spec 2.4), typed: the one the headers leave, after the `-D` flags, else a
- * predefined one; null for none. The `.c` and the headers Cove prints read the same macros.
- */
-const CName *macro_at(const Program &program, const Module &module, const std::string &name);
-
-/**
- * The macro of `module`'s C file that replaces `name`, a name Cove prints as written (macro_at), or null: an
- * object-like one anywhere, a function-like one only where the name is `called`.
- */
-const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, bool called);
 
 /**
  * The place of the `i`th leaf of an expansion call as the backend prints it, until its question is answered: `i`
@@ -272,7 +315,7 @@ std::set<std::string> names_through(const Module &module, const std::string &nam
 /** Whether `name` is or reaches an atomic operation or `va_arg`, whose effect libclang's reading of a macro misses. */
 bool hides_effect(const Module &module, const std::string &name);
 
-/** The key of a C tag in CDeclarations::tags and find_in_c_file, as TagInfo::name spells it: `struct tm`. */
+/** The key of a C tag in CDeclarations::tags and c_meaning, as TagInfo::name spells it: `struct tm`. */
 inline std::string c_tag_key(TagKind kind, const std::string &name) {
     return std::string(tag_keyword(kind)) + " " + name;
 }
@@ -286,8 +329,16 @@ inline std::string computed_length_type(const std::string &length) {
     return "struct { char length[__builtin_constant_p(0) ? (" + length + ") : 0]; }";
 }
 
+/** What stands before a macro's name in MacroAnswer::references, as a tag's keyword does before a tag's. */
+inline constexpr std::string_view MACRO_KEY = "macro ";
+
+/** True for a key that is a tag, `struct tm`. */
+inline bool is_tag_key(std::string_view key) {
+    return key.find(' ') != key.npos;
+}
+
 /** True for a name C reserves (C23 7.1.3): one starting with `__`, or a tag whose name does, `struct __locale_struct`. */
-bool is_reserved_c_name(const std::string &key);
+bool is_reserved_c_name(std::string_view key);
 
 /** Why libclang made no unit: the error of a header parse, and the problem `CReader::ask` gives every question. */
 inline constexpr const char *UNPARSED_FLAGS = "libclang cannot parse C with the build's C flags";
@@ -421,8 +472,8 @@ struct MacroAnswer {
     bool falls_off = false;
 
     /**
-     * The C declarations the probes reference outside the question's own C, and the macros its own text expands, by
-     * key (CName::references), sorted, which unused imports reads.
+     * The C declarations the probes reference outside the question's own C, by key (CName::references), and the
+     * macros its own text expands, each after MACRO_KEY, sorted, which unused imports reads.
      */
     std::vector<std::string> references;
 };
@@ -453,12 +504,11 @@ public:
 
     /**
      * Read each module's C file through libclang, its `import c` headers and those of the modules it imports, into
-     * `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_own`, `c_exported` and `c_visible` (spec 2.2, 2.4,
-     * 2.5), `program.c_macros`, and the tags of `program.types`. A module's `c_exported` also holds what the import
-     * lines its export lines name pass on. What was read is kept in the shared header cache, a section file per C file,
-     * which any later run reads instead of the C file while its files have the same text and each name its headers look
-     * up finds the same files. With `program.strict_c_visibility`, a source-root module's headers make visible only
-     * their own declarations and those of their private files (spec 2.4).
+     * `program.c_contexts`, `Module::c_context`, `c_file_lines` and `c_exposed` (spec 2.2, 2.4, 2.5), which c_meaning
+     * reads, `program.c_macros`, and the tags of `program.types`. What was read is kept in the shared header cache, a
+     * section file per C file, which any later run reads instead of the C file while its files have the same text and
+     * each name its headers look up finds the same files. With `program.strict_c_visibility`, a source-root module's
+     * headers make visible only their own declarations and those of their private files (spec 2.4).
      *
      * @returns false after reporting the libclang errors of the first file that has any.
      */

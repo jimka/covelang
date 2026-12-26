@@ -1,0 +1,5 @@
+import c "sub1.h";
+
+int macro_s_value(void) {
+    return 1;
+}

@@ -175,7 +175,8 @@ private:
     void push_type_params(const std::vector<TypeParam> &params);
     size_t path_length(size_t ahead) const;
     bool path_names_type(size_t ahead) const;
-    void note_answer(const Loc &loc, std::string_view module, std::string_view name, bool macro, bool answer) const;
+    void note_answer(const Loc &loc, std::string_view module, std::string_view name, bool macro, bool called,
+                     bool answer) const;
     bool at_type_name_start(size_t ahead) const;
     std::string macro_call_text(size_t ahead) const;
     const MacroAnswer *macro_answer(size_t ahead) const;

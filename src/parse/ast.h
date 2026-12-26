@@ -1158,6 +1158,7 @@ struct PassOneAnswer {
     std::string module;               // its qualifier, empty for none
     std::string name;
     bool macro = false;               // a function-like macro call in a type's place, else names_type
+    bool called = false;              // `(` follows the name
     bool answer = false;              // a type, or a macro
 };
 
@@ -1167,7 +1168,7 @@ struct CDocEntry {
     std::string keyword;             // "struct", "union", "enum", or empty
     Ident name;                      // the name, or the tag's or typedef's name for a member
     Ident member;                    // the member's name; empty for none
-    const CName *c_name = nullptr;   // Collection: the name in Module::c_own, or the typedef a member is named by
+    const CName *c_name = nullptr;   // Collection: the module's own C name, or the typedef a member is named by
     const TagInfo *tag = nullptr;    // Collection: the tag, or the struct or union a member belongs to
     const Field *field = nullptr;    // Collection: the member
 

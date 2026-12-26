@@ -91,3 +91,15 @@ printf 'import d;\nimport c "x.h";\n' >path/a.cove
 printf 'import a;\nint main() { return sx(); }\n' >source/main.cove
 "$COVE" emit 2>warnings.txt
 grep -qxF "source/main.cove:2:21: warning: 'sx' is not visible here; module 'a' imports \"x.h\" but does not export it: write 'import c \"x.h\";' here (spec 2.2)" warnings.txt
+# X, which wrap.h's sub.h gives by a macro another module's private header defines, is hidden in main's C file and
+# visible through the library module, whose own C file reads the other definition: main reads its own, and sees it
+# (spec 2.4).
+printf '#ifdef WIDE\n#define X 1\n#else\n#define X 2\n#endif\n' >path/sub.h
+printf '#include "sub.h"\n' >path/wrap.h
+printf 'import c "wrap.h";\nexport c "wrap.h";\n' >path/wrap.cove
+printf '#define WIDE\n' >source/wide.h
+printf 'import c "wide.h";\n' >source/a.cove
+printf 'import a;\nimport wrap;\nint main() { return X - 1; }\n' >source/main.cove
+"$COVE" emit 2>warnings.txt
+[[ ! -s warnings.txt ]]
+"$COVE" run

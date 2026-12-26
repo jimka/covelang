@@ -219,7 +219,7 @@ bool parse_module_expressions(Module &module, const TypeOracle &oracle) {
 
     for (const PassOneAnswer &early : module.ast.pass_one_answers) {
         bool now = early.macro ? oracle.function_macro(early.module, early.name) != nullptr
-                               : oracle.names_type(early.module, early.name);
+                               : oracle.names_type(early.module, early.name, early.called);
 
         if (now == early.answer) {
             continue;
@@ -728,19 +728,20 @@ bool Parser::path_names_type(size_t ahead) const {
         }
     }
 
-    bool answer = _oracle.names_type(module, name);
-    note_answer(peek(ahead).loc, module, name, false, answer);
+    bool called = at("(", ahead + length);
+    bool answer = _oracle.names_type(module, name, called);
+    note_answer(peek(ahead).loc, module, name, false, called, answer);
     size_t end = answer ? 0 : unknown_generic_end(ahead);
 
     return answer || (end != 0 && !at("(", end) && at_type_name_start(ahead + length + 1));
 }
 
 /** Record an answer the oracle gave pass 1, which pass 2 asks again (Ast::pass_one_answers, spec 2.3). */
-void Parser::note_answer(const Loc &loc, std::string_view module, std::string_view name, bool macro,
+void Parser::note_answer(const Loc &loc, std::string_view module, std::string_view name, bool macro, bool called,
                          bool answer) const {
     if (!_types_known) {
         _ast.pass_one_answers.push_back(
-            {loc, std::string(module), std::string(name), macro, answer});
+            {loc, std::string(module), std::string(name), macro, called, answer});
     }
 }
 
@@ -791,7 +792,7 @@ const MacroAnswer *Parser::macro_answer(size_t ahead) const {
     std::string_view module = length == QUALIFIED_LENGTH ? peek(ahead).text : "";
     std::string_view name = peek(ahead + length - 1).text;
     const MacroAnswer *answer = _oracle.macro_call(module, name, text);
-    note_answer(peek(ahead).loc, module, name, true, answer != nullptr);
+    note_answer(peek(ahead).loc, module, name, true, true, answer != nullptr);
 
     return answer;
 }

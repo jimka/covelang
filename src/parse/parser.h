@@ -24,8 +24,11 @@ class TypeOracle {
 public:
     virtual ~TypeOracle() = default;
 
-    /** True if `name` names a type at file scope: in `module` if that is not empty, else unqualified. */
-    virtual bool names_type(std::string_view module, std::string_view name) const = 0;
+    /**
+     * True if `name` names a type at file scope: in `module` if that is not empty, else unqualified; where it is
+     * `called`, before a `(`, C expands a function-like macro of it first (spec 2.4).
+     */
+    virtual bool names_type(std::string_view module, std::string_view name, bool called) const = 0;
 
     /**
      * True if `name` names a generic function or a trait at file scope: in `module` if that is not empty, else
@@ -38,7 +41,7 @@ public:
 
     /**
      * The function-like macro `name` of the module's C file, which C then expands at its call (spec 2.4): unqualified
-     * when `module` is empty and no module-level Cove declaration names it (macro_at), else one that the import
+     * when `module` is empty and no module-level Cove declaration names it, else one that the import
      * `module` exports and no Cove declaration of it names; null for any other.
      */
     virtual const CName *function_macro(std::string_view module, std::string_view name) const = 0;

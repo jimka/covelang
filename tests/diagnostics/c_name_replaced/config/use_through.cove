@@ -1,0 +1,6 @@
+// As in use.cove, with the configuration in a module that `through` imports and does not pass on.
+import config::through;
+
+int use_through(void) {
+    return MAX_CONN;
+}

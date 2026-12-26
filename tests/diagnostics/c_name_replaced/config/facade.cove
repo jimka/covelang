@@ -1,0 +1,4 @@
+import config::passes;
+import c "config/z.h";
+
+export config::passes;

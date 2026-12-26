@@ -1,0 +1,2 @@
+import c "macro.h";
+export c "macro.h";
