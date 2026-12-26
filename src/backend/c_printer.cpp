@@ -589,9 +589,9 @@ std::string receiver_text(const Expr *call) {
         // A one-element array compound literal copies the value and decays to a pointer to the copy, which lives
         // until the end of the enclosing block (spec 7.4). A promoted method copies only the composed field. A
         // generic impl's method or a bound's copies the receiver's type, substituted in a copy (spec 8.6, 8.7).
-        const Symbol *type = call->method != nullptr ? call->method->impl->type : nullptr;
-        std::string spelled = type == nullptr || call->receiver_type != nullptr
-                                  ? active_instances().spelled_type(call->receiver_type)
+        const Symbol *type = call->called->method != nullptr ? call->called->method->impl->type : nullptr;
+        std::string spelled = type == nullptr || call->called->receiver_type != nullptr
+                                  ? active_instances().spelled_type(call->called->receiver_type)
                                   : std::string(type->is_c_struct() ? "" : "struct ") + type->c_name;
 
         return "(" + spelled + "[1]){ " + object + suffix + " }";
@@ -680,7 +680,8 @@ bool expands_as_macro(const Expr *call, const std::string &callee) {
 std::string three_way_text(const Expr *call) {
     std::string a = temporary_name(call, VALUE_TEMPORARY);
     std::string b = temporary_name(call, ADDRESS_TEMPORARY);
-    std::string type = c_type_spelling(active_instances().substituted(call->receiver_type));    // T, qualifiers kept
+    // T, qualifiers kept.
+    std::string type = c_type_spelling(active_instances().substituted(call->called->receiver_type));
 
     return "((" + a + " = *(" + receiver_text(call) + ")), (" + b + " = *(const typeof(" + type + ") *){ " +
            expr_text(call->args.front()) + " }), " + a + " < " + b + " ? -1 : " + a + " > " + b + ")";
@@ -692,7 +693,7 @@ std::string call_body_text(const Expr *expr) {
         return mock_text(*expr, mock->name == "mock");
     }
 
-    const Symbol *twin = placed_twin(expr->method);
+    const Symbol *twin = placed_twin(expr->called->method);
     std::string receiver = receiver_text(expr);
     CalledName called = active_instances().called_name(*expr, twin != nullptr ? twin : called_function(*expr),
                                                        receiver.empty() ? 0 : 1);
@@ -714,10 +715,10 @@ std::string call_body_text(const Expr *expr) {
     out += receiver;
 
     size_t written = 0;
-    size_t count = expr->filled.empty() ? expr->args.size() : expr->filled.size();
+    size_t count = expr->called->filled.empty() ? expr->args.size() : expr->called->filled.size();
 
     for (size_t i = 0; i < count; i++) {
-        const Param *filled = expr->filled.empty() ? nullptr : expr->filled[i];
+        const Param *filled = expr->called->filled.empty() ? nullptr : expr->called->filled[i];
         const Expr *arg = filled != nullptr ? filled->default_arg : expr->args[written++];
         std::string text = expr->in_function != nullptr ? assert_condition_text(*expr) : expr_text(arg);
         // A default prints away from its place, so it carries no line mark (spec 7.15).
@@ -827,7 +828,7 @@ std::string binary_text(const Expr *expr) {
         return vector_equality_text(expr);
     }
 
-    CalledName called = active_instances().called_name(*expr, expr->method, 0);
+    CalledName called = active_instances().called_name(*expr, expr->called->method, 0);
 
     // C's own operator, which calls nothing, or a bound's on a type that satisfies its trait as C does.
     if (called.name.empty()) {
@@ -837,8 +838,8 @@ std::string binary_text(const Expr *expr) {
     const OperatorTrait *entry = find_operator(expr->op);
 
     return std::string(entry->before) + called.name + "(" +
-           operand_text(expr->lhs, expr->receiver, expr->receiver_type) + ", " +
-           operand_text(expr->rhs, expr->rhs_receiver, expr->receiver_type) + ")" + std::string(entry->after);
+           operand_text(expr->lhs, expr->receiver, expr->called->receiver_type) + ", " +
+           operand_text(expr->rhs, expr->rhs_receiver, expr->called->receiver_type) + ")" + std::string(entry->after);
 }
 
 /**

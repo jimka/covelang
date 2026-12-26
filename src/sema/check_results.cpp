@@ -276,7 +276,8 @@ const SemType *Checker::multi_value_result(const Expr *call, const SemType *resu
 
 Ident callee_ident(const Expr *call) {
     if (call->kind == ExprKind::Binary) {
-        const Symbol *trait = call->method != nullptr ? call->method->impl->trait : call->bound_trait;
+        const Symbol *trait =
+            call->called->method != nullptr ? call->called->method->impl->trait : call->called->bound_trait;
 
         return Ident{trait->name + "::" + impl_method_name(*call), call->loc};
     }
@@ -301,8 +302,8 @@ void Checker::reject_dangling_slice(const Expr *value, bool pointer) {
     if (value->kind == ExprKind::Conditional) {
         reject_dangling_slice(value->lhs, pointer);
         reject_dangling_slice(value->rhs, pointer);
-    } else if (value->kind == ExprKind::Call && value->method != nullptr && value->lhs->kind == ExprKind::Member &&
-               value->method->module->name == "std::slice") {
+    } else if (value->kind == ExprKind::Call && value->called->method != nullptr &&
+               value->lhs->kind == ExprKind::Member && value->called->method->module->name == "std::slice") {
         reject_dangling_slice(value->lhs->lhs, pointer || value->sem->kind == SemKind::Pointer);  // `buf[a:b].at(0)`
     } else if (value->converted_from != nullptr && value->converted_from->kind == SemKind::Array &&
                is_automatic(value)) {

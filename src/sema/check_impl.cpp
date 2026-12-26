@@ -12,7 +12,7 @@
 
 // The type checker's part of impl blocks and traits (spec 3): trait conformance and method/field clashes, checked
 // before function bodies, and calls of impl functions through `x.m()` and `Tr::m(p)`, recorded on the call for the
-// emitter (Expr::method, Expr::receiver).
+// emitter (CallDetails::method, Expr::receiver).
 
 namespace cove {
 
@@ -463,10 +463,11 @@ const SemType *Checker::member_call_type(Expr *call) {
     }
 
     // A call made bound to its function, a comparison's view (spec 8.8), looks up no name.
-    MemberLookup found = call->method == nullptr ? find_member(member, true)
-                                                 : MemberLookup{.outcome = MemberLookup::Outcome::Method,
-                                                                .function = call->method,
-                                                                .owner = _types.without_quals(member->lhs->sem)};
+    const Symbol *made = call->called->method;
+    MemberLookup found = made == nullptr ? find_member(member, true)
+                                         : MemberLookup{.outcome = MemberLookup::Outcome::Method,
+                                                        .function = made,
+                                                        .owner = _types.without_quals(member->lhs->sem)};
 
     bool method = found.outcome == MemberLookup::Outcome::Method || found.outcome == MemberLookup::Outcome::Bound;
 
@@ -526,7 +527,7 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, con
         return _types.unknown();
     }
 
-    call->method = &function;
+    call->called.edit().method = &function;
     note_impl_call(member->member, &function);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *function.decl, function.impl, function.impl->trait,
@@ -572,7 +573,7 @@ const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const L
 
     args.insert(args.end(), written.type_arg_types.begin(), written.type_arg_types.end());
     check_function_bounds(function, args, loc);
-    call->receiver_type = generic_impl ? receiver : nullptr;
+    call->called.edit().receiver_type = generic_impl ? receiver : nullptr;
 
     return _types.substitute(type, bind_function_type_args(function, args));
 }
@@ -666,15 +667,16 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     check_bounds(own, member->name.type_arg_types, member->member.loc, trait.name + "::" + name, outer);
     outer.merge(bind_type_params(own, member->name.type_arg_types));
     member->sem = _types.substitute(decl_type(found.declared), outer);
-    call->bound_trait = &trait;
-    call->receiver_type = self;
+    call->called.edit().bound_trait = &trait;
+    call->called.edit().receiver_type = self;
     call->receiver = receiver_kind(member);
-    note_copy_use(CopyUse{nullptr, &trait, name, call->receiver_type, member->name.type_arg_types, member->member.loc});
+    note_copy_use(CopyUse{nullptr, &trait, name, call->called->receiver_type, member->name.type_arg_types,
+                          member->member.loc});
 
     // Ord's compare or Key's compare_key: a copy for a type with C's ops::Ord reads both values once (spec 8.8).
     if (three_way) {
-        hold_temporary(call, VALUE_TEMPORARY, call->receiver_type);
-        hold_temporary(call, ADDRESS_TEMPORARY, call->receiver_type);
+        hold_temporary(call, VALUE_TEMPORARY, call->called->receiver_type);
+        hold_temporary(call, ADDRESS_TEMPORARY, call->called->receiver_type);
     }
 
     note_self_pointers(call, *found.declared, found.bound_type, trait);
@@ -764,7 +766,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
     }
 
     callee->sem = type;
-    call->method = &function;
+    call->called.edit().method = &function;
     note_impl_call(Ident{callee->name.spelling(), callee->loc}, &function);
     check_const_receiver(receiver->base->quals, *function.decl, function.impl, &trait, first->loc);
 
@@ -894,9 +896,10 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
                                         const SemType *type, const Symbol *function) {
     auto addressable = [](const Expr *e) { return is_lvalue(e) && (e->sem->quals & ~QUAL_CONST) == 0; };
-    expr->method = function;
-    expr->bound_trait = function == nullptr ? &trait : nullptr;
-    expr->receiver_type = type;
+    CallDetails &called = expr->called.edit();
+    called.method = function;
+    called.bound_trait = function == nullptr ? &trait : nullptr;
+    called.receiver_type = type;
     std::string method(entry.method);
     note_impl_call(Ident{trait.name + "::" + method, expr->loc}, function);
     note_copy_use(CopyUse{nullptr, &trait, method, type, {}, expr->loc});

@@ -631,10 +631,11 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
 
     // A named argument needs a Cove declaration's parameter names (spec 7.16); a callee untyped without a reason gets
     // no error here, as it has its own (a name or member nothing declares) or one the C compiler gives (`(*5)(…)`).
-    if (!call->arg_names.empty() && declaration == nullptr && !(is_unknown(function) && function->reason.empty())) {
-        error(call->arg_names[0].name.loc, callee_name(callee_ident(call)) + " takes no named arguments: only a call "
-              "by name of a function Cove declares at file scope, in an impl or in a trait has the parameter names "
-              "they need (spec 7.16)");
+    if (!call->called->arg_names.empty() && declaration == nullptr &&
+        !(is_unknown(function) && function->reason.empty())) {
+        error(call->called->arg_names[0].name.loc, callee_name(callee_ident(call)) +
+              " takes no named arguments: only a call by name of a function Cove declares at file scope, in an impl or "
+              "in a trait has the parameter names they need (spec 7.16)");
 
         return;
     }
@@ -659,12 +660,12 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
     bool miscounted = check_argument_count(call, *pointer->base, skipped, declaration);
 
     // Each written argument's parameter, by position or by name, and the defaults of those left out (spec 7.15, 7.16).
-    bool placed = miscounted ? call->arg_names.empty()
+    bool placed = miscounted ? call->called->arg_names.empty()
                              : declaration == nullptr || call->forwards_va ||
                                    place_arguments(call, skipped, *declaration);
 
     // A name not finished offers its parameters with their types at this call, as `Self` is in a trait impl (7.16).
-    for (ArgName &named : call->arg_names) {
+    for (ArgName &named : call->called.edit().arg_names) {
         for (const Param &param : named.offered) {
             named.offered_types.push_back(params[static_cast<size_t>(&param - declaration->type->params.data())]);
         }
@@ -674,7 +675,7 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         return;
     }
 
-    size_t first_named = args.size() - call->arg_names.size();
+    size_t first_named = args.size() - call->called->arg_names.size();
     // A forwarded va_list stands for the arguments of `...`, never for a parameter, also after too few (spec 7.6).
     size_t written = args.size() - (call->forwards_va ? 1 : 0);
 
@@ -686,7 +687,7 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         }
 
         // A named argument has its parameter's type at this call, as `Self` is in a trait impl (spec 7.16).
-        ArgName *named = i < first_named ? nullptr : &call->arg_names[i - first_named];
+        ArgName *named = i < first_named ? nullptr : &call->called.edit().arg_names[i - first_named];
 
         if (named != nullptr) {
             named->type = params[at];
@@ -744,9 +745,9 @@ bool Checker::check_argument_count(const Expr *call, const SemType &function, si
     // A parameter with a default may be left out (spec 7.15).
     size_t least = declaration == nullptr ? needed : static_cast<size_t>(std::ranges::count(
         declaration->type->params | std::views::drop(skipped), nullptr, &Param::default_value));
-    bool unfinished = std::ranges::any_of(call->arg_names, [](const ArgName &named) { return !named.finished; });
+    bool unfinished = !std::ranges::all_of(call->called->arg_names, &ArgName::finished);
     bool miscounted = !unfinished && (function.variadic || !call->forwards_va) &&
-                      ((given < least && call->arg_names.empty()) || (given > needed && !at_least));
+                      ((given < least && call->called->arg_names.empty()) || (given > needed && !at_least));
 
     if (miscounted) {
         report_argument_count(call, least, needed, given, at_least);
@@ -774,15 +775,15 @@ void Checker::report_argument_count(const Expr *call, size_t least, size_t neede
 /**
  * Place the written arguments of `call` on the parameters of `declaration` after its first `skipped`, `self` (spec
  * 7.15): each positional one takes the next parameter in order, each named one its parameter (name_arguments, spec
- * 7.16), and each parameter left out must have a default, else it is an error at the callee. Sets `Expr::filled` when
- * some parameter is left out: one entry per parameter after `self`, null where the next written argument goes, else the
- * parameter whose default goes there; clears it otherwise.
+ * 7.16), and each parameter left out must have a default, else it is an error at the callee. Sets `CallDetails::filled`
+ * when some parameter is left out: one entry per parameter after `self`, null where the next written argument goes,
+ * else the parameter whose default goes there; clears it otherwise.
  *
  * @returns false when a parameter without a default is left out, or name_arguments returns false.
  */
 bool Checker::place_arguments(Expr *call, size_t skipped, const Decl &declaration) {
     const std::vector<Param> &params = declaration.type->params;
-    size_t positional = std::min(skipped + call->args.size() - call->arg_names.size(), params.size());
+    size_t positional = std::min(skipped + call->args.size() - call->called->arg_names.size(), params.size());
     std::vector<bool> passed(params.size(), false);
     std::fill(passed.begin() + static_cast<std::ptrdiff_t>(skipped),
               passed.begin() + static_cast<std::ptrdiff_t>(positional), true);
@@ -806,7 +807,11 @@ bool Checker::place_arguments(Expr *call, size_t skipped, const Decl &declaratio
         filled.push_back(passed[i] ? nullptr : &params[i]);
     }
 
-    call->filled = std::ranges::count(filled, nullptr) == std::ssize(filled) ? std::vector<const Param *>{} : filled;
+    if (std::ranges::count(filled, nullptr) == std::ssize(filled)) {
+        filled.clear();
+    }
+
+    call->called.set(&CallDetails::filled, std::move(filled));
 
     return true;
 }
@@ -823,10 +828,10 @@ bool Checker::place_arguments(Expr *call, size_t skipped, const Decl &declaratio
 bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration, std::vector<bool> &passed) {
     const std::vector<Param> &params = declaration.type->params;
     std::string callee = callee_name(callee_ident(call));
-    size_t next = skipped + call->args.size() - call->arg_names.size();  // the first parameter a name may take
+    size_t next = skipped + call->args.size() - call->called->arg_names.size();  // the first parameter a name may take
     ArgName *typed = nullptr;  // a name not finished, offered the parameters up to the next name's
 
-    for (ArgName &named : call->arg_names) {
+    for (ArgName &named : call->called.edit().arg_names) {
         if (!named.finished) {
             auto from = params.begin() + static_cast<std::ptrdiff_t>(std::min(next, params.size()));
             auto needed = std::ranges::find(from, params.end(), nullptr, &Param::default_value);
@@ -848,7 +853,7 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
                 auto is_meant = [&](const auto &each) { return each.name.name == meant; };
 
                 return std::ranges::any_of(params | std::views::drop(next), is_meant) &&
-                       std::ranges::none_of(call->arg_names, is_meant);
+                       std::ranges::none_of(call->called->arg_names, is_meant);
             });
 
             continue;
@@ -875,7 +880,7 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
     }
 
     // A name not finished or in error has no parameter.
-    return std::ranges::find(call->arg_names, nullptr, &ArgName::param) == call->arg_names.end();
+    return std::ranges::find(call->called->arg_names, nullptr, &ArgName::param) == call->called->arg_names.end();
 }
 
 /** An assignment has the unqualified type of its left operand; unknown after an error it reports at an operand. */
@@ -2145,7 +2150,8 @@ bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::st
     member->member = Ident{method, place};
     value = made_expr(ExprKind::Call, member->lhs->loc);
     value->lhs = member;
-    value->method = found != nullptr ? found->find(method) : nullptr;  // which no inherent or other trait's hides
+    // Which no inherent or other trait's hides.
+    value->called.edit().method = found != nullptr ? found->find(method) : nullptr;
     check_expr(value);
 
     return true;

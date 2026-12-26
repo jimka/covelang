@@ -569,7 +569,7 @@ void Checker::warn_if_discarded(const Expr *expr, const Loc *cast_at) {
  * a call of that function: unless it is `[[discardable]]`, which only a struct's impl can tell (spec 6.1, 8.8).
  */
 void Checker::warn_unused_operator(const Expr *expr) {
-    if (expr->method == nullptr || !is_discardable(*expr->method)) {
+    if (expr->called->method == nullptr || !is_discardable(*expr->called->method)) {
         warning(expr->loc, "result of '" + expr->op + "' is unused; cast it to (void) to discard it (spec 6)");
     }
 }
@@ -583,7 +583,7 @@ void Checker::warn_unused_result(const Expr *call, const Loc *cast_at) {
     const Expr *callee_expr = strip_parens(call->lhs);
     const CName *c_function = callee_expr->kind == ExprKind::Name ? callee_expr->name.c_decl : nullptr;
 
-    bool bound_call = call->bound_trait != nullptr && !is_void(call->sem);
+    bool bound_call = call->called->bound_trait != nullptr && !is_void(call->sem);
 
     // A C function is must-use only if its header marks it so (spec 6.1); a bound's method always is (spec 8.7).
     if (function == nullptr && !bound_call && (c_function == nullptr || !c_function->must_use)) {
@@ -611,8 +611,8 @@ void Checker::warn_unused_result(const Expr *call, const Loc *cast_at) {
 }
 
 const Symbol *called_function(const Expr &expr) {
-    if (expr.method != nullptr || expr.kind != ExprKind::Call) {
-        return expr.method;
+    if (expr.called->method != nullptr || expr.kind != ExprKind::Call) {
+        return expr.called->method;
     }
 
     const Expr *callee = strip_parens(expr.lhs);

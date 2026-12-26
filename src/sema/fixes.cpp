@@ -943,7 +943,7 @@ void offer_function(const Program &program, const Module &module, const Ident &c
         const Expr *called = e.kind == ExprKind::Call ? strip_parens(e.lhs) : &e;
         const Loc &name = owner != nullptr ? called->member.loc : called->loc;
 
-        return called != &e && name.offset == callee.loc.offset && e.arg_names.empty() && !e.forwards_va &&
+        return called != &e && name.offset == callee.loc.offset && e.called->arg_names.empty() && !e.forwards_va &&
                called->op != "->" && !called->null_safe && called->name.type_args.empty();
     };
     auto call = std::ranges::find_if(module.ast.all<Expr>(), calls);

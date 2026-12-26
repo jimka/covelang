@@ -487,9 +487,9 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
 void Checker::check_array_length(Type &array) {
     Scoped length(_at.length_of, &array);
     const Expr *e = length_operand(array.array_size, array.computed_length);
-    bool call = e != nullptr && e->kind == ExprKind::Call && e->close.file != nullptr;
+    bool call = e != nullptr && e->kind == ExprKind::Call && e->called->close.file != nullptr;
     uint32_t from = call ? e->lhs->loc.offset : 0;
-    std::string source = call ? e->loc.file->text.substr(from, e->close.offset + 1 - from) : "";
+    std::string source = call ? e->loc.file->text.substr(from, e->called->close.offset + 1 - from) : "";
     std::string text = e != nullptr && e->kind == ExprKind::Name ? e->name.spelling() : source;
 
     if (array.rare->star_loc.file != nullptr) {

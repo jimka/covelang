@@ -544,7 +544,7 @@ private:
      */
     void arguments() {
         for (const Expr &expr : _module->ast.all<Expr>()) {
-            for (const ArgName &named : expr.arg_names) {
+            for (const ArgName &named : expr.called->arg_names) {
                 for (size_t k = 0; k < named.offered.size(); k++) {
                     if (!named.offered[k].name.name.empty() && named.dot.file == _module->file.get()) {
                         _out << "argument\t" << _module->file->path << '\t' << named.dot.line << '\t' << named.dot.col
@@ -1737,7 +1737,7 @@ private:
 
         // A named argument gives its parameter a value, as a designator gives a field one (spec 7.16).
         for (const Expr &e : exprs) {
-            std::ranges::for_each(e.arg_names, [this](const ArgName &named) {
+            std::ranges::for_each(e.called->arg_names, [this](const ArgName &named) {
                 _access.try_emplace(named.name.loc.offset, "write");
             });
         }
@@ -1921,7 +1921,7 @@ private:
                 operator_call(expr);
             }
 
-            for (const ArgName &named : expr.arg_names) {
+            for (const ArgName &named : expr.called->arg_names) {
                 if (named.param != nullptr) {
                     record("use", named.name, "parameter", target_of(named.param->name.loc), described(named.type));
                 }
@@ -2035,7 +2035,7 @@ private:
      */
     void lists() {
         for (const Expr &call : _module->ast.all<Expr>()) {
-            bool written = _module->in_source_root && call.kind == ExprKind::Call && call.close.file != nullptr;
+            bool written = _module->in_source_root && call.kind == ExprKind::Call && call.called->close.file != nullptr;
             const Expr *callee = written ? callee_of(call.lhs) : nullptr;
             const Ident *name = callee != nullptr ? called_name(*callee) : nullptr;
 
@@ -2045,7 +2045,7 @@ private:
                 std::ranges::transform(call.args, std::back_inserter(items), [this](const Expr *arg) {
                     return std::string(EFFECTS.at(effect_of(arg))) + '\t' + fields_of(Loc{});
                 });
-                list(*name, call.loc, call.commas, call.close, receiver, items);
+                list(*name, call.loc, call.called->commas, call.called->close, receiver, items);
             }
         }
 
@@ -2080,11 +2080,11 @@ private:
         const Symbol *sym = callee.kind == ExprKind::Name ? callee.name.sym : nullptr;
         bool function = sym != nullptr && sym->kind == SymbolKind::Function && sym->decl->is_function();
 
-        return call.method != nullptr        ? call.method->decl
-               : call.bound_trait != nullptr ? find_trait_function(*call.bound_trait->trait_def,
+        return call.called->method != nullptr        ? call.called->method->decl
+               : call.called->bound_trait != nullptr ? find_trait_function(*call.called->bound_trait->trait_def,
                                                                    called_name(callee)->name)
-               : function                    ? sym->decl
-                                             : nullptr;
+               : function                            ? sym->decl
+                                                     : nullptr;
     }
 
     /** Whether the first argument of a call of `function` through `callee` is its `self`, as in `Tr::m(p)`. */
@@ -2116,7 +2116,7 @@ private:
         size_t skipped = receives_first(callee, function) ? 1 : 0;
         std::string passed;
 
-        for (size_t i = 0; i < std::max(call.args.size(), call.commas.size() + 1); i++) {
+        for (size_t i = 0; i < std::max(call.args.size(), call.called->commas.size() + 1); i++) {
             size_t at = passed_parameter(call, i, skipped, params);
             at = variadic && at != SIZE_MAX ? std::min(at, params) : at;
             passed += (i == 0 ? "" : ",") + (at < params + (variadic ? 1 : 0) ? std::to_string(at) : "-");
@@ -2133,10 +2133,10 @@ private:
      * SIZE_MAX for none: one of the first `skipped`, a name not finished or in error, or nothing typed after a name.
      */
     static size_t passed_parameter(const Expr &call, size_t i, size_t skipped, size_t params) {
-        size_t first_named = call.args.size() - call.arg_names.size();
+        size_t first_named = call.args.size() - call.called->arg_names.size();
 
-        if (!call.arg_names.empty() && i >= first_named) {
-            const ArgName *named = i < call.args.size() ? &call.arg_names[i - first_named] : nullptr;
+        if (!call.called->arg_names.empty() && i >= first_named) {
+            const ArgName *named = i < call.args.size() ? &call.called->arg_names[i - first_named] : nullptr;
 
             return named != nullptr && named->param != nullptr ? named->position : SIZE_MAX;
         }
@@ -2308,23 +2308,23 @@ private:
      * where the checker made the callee, a view, `s[i]` or `x[a:b]` (spec 7.7, 7.14, 8.8).
      */
     void callee(const Expr &call, const Expr &function) {
-        const TraitDecl *bound = call.bound_trait != nullptr ? call.bound_trait->trait_def : nullptr;
+        const TraitDecl *bound = call.called->bound_trait != nullptr ? call.called->bound_trait->trait_def : nullptr;
         const Expr &bare = *strip_parens(&function);  // `(cb)(1)` calls through `cb`'s value as `cb(1)` does
         bool object_like = bare.kind == ExprKind::Name && bare.name.c_decl != nullptr &&
                            bare.name.c_decl->kind == CKind::Macro && !bare.name.c_decl->function_like;
 
-        if (function.kind == ExprKind::Member && (call.method != nullptr || bound != nullptr)) {
-            std::string to = called_target(call.method, call.bound_trait, function.member.name);
+        if (function.kind == ExprKind::Member && (call.called->method != nullptr || bound != nullptr)) {
+            std::string to = called_target(call.called->method, call.called->bound_trait, function.member.name);
 
             if (function.made) {
                 made_line(function.member.loc, to, function.member.name);
             } else {
                 record("use", function.member, "method", to, described(function.sem));
             }
-        } else if (function.kind == ExprKind::Name && call.method != nullptr) {
+        } else if (function.kind == ExprKind::Name && call.called->method != nullptr) {
             qualifiers(function.name);
             const Ident &last = function.name.segments.back();
-            record("use", last, "method", target_of(call.method->loc), described(function.sem));
+            record("use", last, "method", target_of(call.called->method->loc), described(function.sem));
         } else if (function.kind == ExprKind::Name && function.name.c_decl != nullptr &&
                    function.name.c_decl->function_like) {
             macro_call(call, function.name);
@@ -2386,7 +2386,7 @@ private:
     /** The `made` line of an operator of std::ops, which calls its impl's function, on a `T` its trait's (spec 8.8). */
     void operator_call(const Expr &op) {
         std::string method = impl_method_name(op);
-        made_line(op.loc, called_target(op.method, op.bound_trait, method), method);
+        made_line(op.loc, called_target(op.called->method, op.called->bound_trait, method), method);
     }
 
     /** A function-like macro's name at its call, with the call's type as its detail and on a `macrocall` line. */

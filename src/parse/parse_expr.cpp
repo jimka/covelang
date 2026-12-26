@@ -330,7 +330,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
 
             while (!pieces && !at(")")) {
                 // Positional arguments come first; `.name = value` names its parameter (spec 7.16).
-                if (!call->arg_names.empty() && !at(".")) {
+                if (!call->called->arg_names.empty() && !at(".")) {
                     fail_here("a positional argument cannot follow a named one; name it, or move it before them (spec "
                               "7.16)");
                 }
@@ -346,7 +346,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
                     break;
                 }
 
-                call->commas.push_back(advance().loc);
+                call->called.edit().commas.push_back(advance().loc);
 
                 if (at(")")) {
                     report_unfinished("an argument after ','");
@@ -354,7 +354,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             }
 
             _open_calls--;
-            call->close = peek().loc;
+            call->called.edit().close = peek().loc;
 
             // A list still being typed ends at the `;`, so that its call and its body keep their nodes.
             if (at(";")) {
@@ -454,9 +454,9 @@ bool Parser::parse_argument_name(Expr *call) {
     Loc dot = advance().loc;
     auto unfinished = [this] { return at(")") || at(","); };
     Ident name = unfinished() ? Ident{"", dot} : expect_identifier("a parameter's name");
-    call->arg_names.push_back(ArgName{dot, name, !unfinished(), nullptr, {}, nullptr, {}});
+    call->called.edit().arg_names.push_back(ArgName{dot, name, !unfinished(), nullptr, {}, nullptr, {}});
 
-    if (call->arg_names.back().finished) {
+    if (call->called->arg_names.back().finished) {
         expect("=", "after the parameter's name");
 
         return true;

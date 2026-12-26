@@ -911,6 +911,38 @@ struct ArgName {
     size_t position = 0;  // Type checking: with `param`, its place among the parameters after `self`, from 0
 };
 
+/** What a call has, or an operator that calls an impl's function (Expr::called). */
+struct CallDetails {
+    /** Parser: a call's `)`, and the `,` between each two arguments, unless a macro's are split as C splits them. */
+    Loc close;
+    std::vector<Loc> commas;
+    std::vector<ArgName> arg_names;  // Parser: the names of a call's last arg_names.size() arguments (spec 7.16)
+
+    /**
+     * Type checking: the C call's arguments after the receiver, null for the next written one, else the parameter whose
+     * default goes there (spec 7.15); empty when the call leaves none out.
+     */
+    std::vector<const Param *> filled;
+
+    /**
+     * Type checking: the impl's function that a call `x.m()` or `Tr::m(p)`, or an operator with a struct operand (spec
+     * 8.8), calls; null for a bound's (bound_trait) and for `f()` and `T::f()`, whose name is bound to the function.
+     */
+    const Symbol *method = nullptr;
+
+    /**
+     * Type checking: for a call of a generic impl's method, the receiver's instance, with the type parameters of the
+     * enclosing generic still in it (spec 8.6); for a struct's operator, the struct; with `bound_trait`, the `T`.
+     */
+    const SemType *receiver_type = nullptr;
+
+    /**
+     * Type checking: for a bound's method called on a `T`, or an operator trait's operator on two `T`, the trait, whose
+     * function each copy finds (bound_callee, spec 8.7, 8.8); never set with `method`.
+     */
+    const Symbol *bound_trait = nullptr;
+};
+
 /**
  * An expression.
  *
@@ -944,10 +976,7 @@ struct Expr {
     /** A call's arguments, or a string literal's pieces: one-token literals and one-segment names (spec 2.4). */
     std::vector<Expr *> args;
 
-    /** Parser: a call's `)`, and the `,` between each two arguments, unless a macro's are split as C splits them. */
-    Loc close;
-    std::vector<Loc> commas;
-    std::vector<ArgName> arg_names;  // Parser: the names of a call's last arg_names.size() arguments (spec 7.16)
+    Rare<CallDetails> called;
 
     /**
      * The C call's position, after the receiver, of written argument `written`: the written-th null of `filled`, else
@@ -971,26 +1000,8 @@ struct Expr {
     /** Type checking: for `.`, how many pointer levels auto-deref removes from `lhs` (spec 4.1); 0 otherwise. */
     int auto_derefs = 0;
 
-    /**
-     * Type checking: the impl's function that a call `x.m()` or `Tr::m(p)`, or an operator with a struct operand (spec
-     * 8.8), calls; null for a bound's (bound_trait) and for `f()` and `T::f()`, whose name is bound to the function.
-     */
-    const Symbol *method = nullptr;
-
     /** Type checking: for `x.m()`, how `x` is passed as `self`. */
     ReceiverKind receiver = ReceiverKind::None;
-
-    /**
-     * Type checking: for a call of a generic impl's method, the receiver's instance, with the type parameters of the
-     * enclosing generic still in it (spec 8.6); for a struct's operator, the struct; with `bound_trait`, the `T`.
-     */
-    const SemType *receiver_type = nullptr;
-
-    /**
-     * Type checking: for a bound's method called on a `T`, or an operator trait's operator on two `T`, the trait, whose
-     * function each copy finds (bound_callee, spec 8.7, 8.8); never set with `method`.
-     */
-    const Symbol *bound_trait = nullptr;
 
     /** Type checking: for an operator that calls an impl's function, how its right operand is passed, as `receiver`. */
     ReceiverKind rhs_receiver = ReceiverKind::None;
@@ -1033,12 +1044,6 @@ struct Expr {
 
     /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
     const Symbol *str_literal = nullptr;
-
-    /**
-     * Type checking: the C call's arguments after the receiver, null for the next written one, else the parameter whose
-     * default goes there (spec 7.15); empty when the call leaves none out.
-     */
-    std::vector<const Param *> filled;
 
     /** Type checking: an array or `Slice<T>` converted to std::slice's `Slice` (7.14), its type before, else null. */
     const SemType *converted_from = nullptr;

@@ -1882,8 +1882,8 @@ private:
         const std::vector<MacroRole> &roles = _program.c_reader->macro_roles(_module, probe);
 
         for (size_t i = 0; i < call->args.size() && i < roles.size(); i++) {
-            uint32_t from = (i == 0 ? call->loc : call->commas[i - 1]).offset + 1;
-            uint32_t to = (i < call->commas.size() ? call->commas[i] : call->close).offset;
+            uint32_t from = (i == 0 ? call->loc : call->called->commas[i - 1]).offset + 1;
+            uint32_t to = (i < call->called->commas.size() ? call->called->commas[i] : call->called->close).offset;
             call->args[i]->macro_role = named(call->args[i]) ? roles[i] : MacroRole{};
             call->args[i]->macro_arg_text = call->loc.file->text.substr(from, to - from);
         }

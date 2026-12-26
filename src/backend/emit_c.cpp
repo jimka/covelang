@@ -511,12 +511,12 @@ private:
             deps.push_back(expr->name.sym);
         }
 
-        if (expr->method != nullptr) {
+        if (expr->called->method != nullptr) {
             Ident callee = callee_ident(expr);
-            report_use(*expr->method, callee.loc, callee.name);
+            report_use(*expr->called->method, callee.loc, callee.name);
         }
 
-        if (expr->bound_trait != nullptr) {
+        if (expr->called->bound_trait != nullptr) {
             report_bound_call(*expr);
         }
 

@@ -146,8 +146,8 @@ bool Decl::has_va_param() const {
 }
 
 size_t Expr::argument_position(size_t written) const {
-    for (size_t i = 0, seen = 0; i < filled.size(); i++) {
-        if (filled[i] == nullptr && seen++ == written) {
+    for (size_t i = 0, seen = 0; i < called->filled.size(); i++) {
+        if (called->filled[i] == nullptr && seen++ == written) {
             return i;
         }
     }

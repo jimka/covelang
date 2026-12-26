@@ -127,11 +127,11 @@ bool Checker::infer_type_args(const Expr &call, const SemType *function, const s
                               std::vector<bool>(own.size()), {}};
     // A method's `self` takes no argument written in `x.m(…)`, but the first of `Tr::m(p, …)` (spec 3.4).
     size_t skipped = call.lhs->kind == ExprKind::Member && names.has_self ? 1 : 0;
-    size_t first_named = call.args.size() - call.arg_names.size();
+    size_t first_named = call.args.size() - call.called->arg_names.size();
 
     // A named argument takes part by its parameter's name (spec 7.16); one not finished takes none.
     auto parameter_of = [&](size_t i) {
-        const ArgName *named = i < first_named ? nullptr : &call.arg_names[i - first_named];
+        const ArgName *named = i < first_named ? nullptr : &call.called->arg_names[i - first_named];
         auto found = named != nullptr ? std::ranges::find(names.type->params, named->name.name,
                                                           [](const Param &param) { return param.name.name; })
                                       : names.type->params.end();
@@ -330,7 +330,7 @@ std::string undecided_by_bounds(const ImplTable &table, TypeTable &types, const 
 bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, const std::string &name,
                                std::vector<const SemType *> &out) {
     std::vector<const SemType *> &types = inferred.types;
-    size_t first_named = call.args.size() - call.arg_names.size();
+    size_t first_named = call.args.size() - call.called->arg_names.size();
 
     for (size_t i = 0; i < types.size(); i++) {
         types[i] = types[i] != nullptr ? types[i] : inferred.own[i].default_sem;
@@ -339,7 +339,7 @@ bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, con
     // A named argument is named as it is written (spec 7.16).
     auto label = [&](size_t i) {
         return i < first_named ? "argument " + std::to_string(i + 1)
-                               : "argument '." + call.arg_names[i - first_named].name.name + "'";
+                               : "argument '." + call.called->arg_names[i - first_named].name.name + "'";
     };
 
     // The call with its type arguments written, `int` for one that has no type, holds one Cove does not know or cannot
