@@ -1,0 +1,11 @@
+import c "loops.h";
+
+int main() {
+    int n = 0;
+
+    FORI(i) {
+        n++;
+    }
+
+    return n;
+}

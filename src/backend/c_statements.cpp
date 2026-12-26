@@ -203,10 +203,10 @@ std::string statement_temporaries(const Stmt *stmt) {
 
 /**
  * True for a statement that declares something before itself (spec 7.4): temporaries of `??` and `?.`, or a
- * destructuring assignment's call result.
+ * destructuring assignment's call result; and for a macro's loop, whose expansion may (spec 2.4).
  */
 bool declares_first(const Stmt *stmt) {
-    return stmt->destructures || !statement_temporaries(stmt).empty();
+    return stmt->destructures || stmt->heads_loop || !statement_temporaries(stmt).empty();
 }
 
 /**
@@ -362,7 +362,7 @@ void emit_loop(CWriter &out, const Stmt *stmt, int indent) {
         std::string cond = stmt->expr != nullptr ? " " + expr_text(stmt->expr) : "";
         std::string inc = stmt->inc != nullptr ? " " + expr_text(stmt->inc) : "";
         std::string init = moves_for_declaration(stmt) ? ";" : for_init_text(stmt->init);
-        out.write("for (" + init + cond + ";" + inc + ") ");
+        out.write(stmt->heads_loop ? expr_text(stmt->init->expr) + " " : "for (" + init + cond + ";" + inc + ") ");
         emit_statement_body(out, stmt->body, indent);
     }
 }
@@ -389,9 +389,9 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
 
     // A declaration's names stay in scope, and so does a compound literal in an expression statement, which lives to
     // the end of its block (C23 6.5.3.6), so a block item declares its temporaries and a destructuring assignment's
-    // result unbraced. Other statements are wrapped in braces with them.
+    // result unbraced, as is a loop macro, which may declare names. Other statements are wrapped in braces with them.
     bool braced = (declares_first(stmt) && stmt->kind != StmtKind::Decl && stmt->kind != StmtKind::Destructure &&
-                   !(block_item && stmt->kind == StmtKind::Expr)) ||
+                   !(block_item && (stmt->kind == StmtKind::Expr || stmt->heads_loop))) ||
                   (stmt->kind != StmtKind::Compound && !stmt->defers.empty());  // a jump runs deferred statements first
     out.sync(stmt->loc);
     out.write(pad(indent) + (braced ? "{ " : "") + temporaries + (attrs.empty() ? "" : attrs + " "));

@@ -181,7 +181,7 @@ private:
     std::string macro_call_text(size_t ahead) const;
     std::optional<bool> local_is_type(const std::string &name) const;
     const MacroAnswer *macro_answer(size_t ahead) const;
-    void declare_call_names(const MacroAnswer *call, bool in_arguments);
+    void declare_call_names(const MacroAnswer *call, std::optional<MacroAnswer::Scope> scope);
     bool at_macro_type(size_t ahead) const;
     bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
@@ -289,7 +289,7 @@ private:
     Stmt *parse_jump();
     Stmt *parse_label();
     Stmt *parse_labeled_body();
-    Stmt *parse_expression_statement();
+    Stmt *parse_expression_statement(bool first_clause = false);
     Expr *parse_parenthesized_condition();
 
     // parse_stmt.cpp: destructuring declarations (spec 6.3)
@@ -312,7 +312,7 @@ private:
     Expr *parse_unary();
     Expr *parse_sizeof();
     Expr *parse_alignof();
-    Expr *parse_postfix_tail(Expr *expr);
+    Expr *parse_postfix_tail(Expr *expr, bool call_only = false);
     Expr *end_chain(Expr *expr, Expr *&first_test);
     void throw_away(Expr *expr);
     Expr *parse_call_argument();

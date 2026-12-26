@@ -435,12 +435,15 @@ struct MacroAnswer {
     /** `typedef <call> __cove_type__;`: the type a macro call names; one Cove cannot tell where C rejects part of it. */
     const SemType *type = nullptr;
 
+    /** Where a name a call declares is visible: after the call, only in the body of the loop it heads, or neither. */
+    enum class Scope : uint8_t { Block, Body, Inner };
+
     /** A name a call declares: a variable, function, typedef, enumeration constant or tag with a definition. */
     struct Declared {
         std::string name;               // a tag's as its key, `struct foo`
         const SemType *type = nullptr;  // told in a `__cove_stmt__`, as is `constant`
         CKind kind = CKind::Typedef;    // a tag's too
-        bool inner = false;             // declared in an inner block or a loop's head, so not visible after the call
+        Scope scope = Scope::Block;
         std::optional<WideInt> constant{};
 
         /**
@@ -455,6 +458,9 @@ struct MacroAnswer {
      * libclang types nothing, tells the names, and `void __cove_stmt__(void) { { <call>; } }` also their types.
      */
     std::vector<Declared> declares;
+
+    /** In a `__cove_names__`, what takes a statement after the call as body: a loop, or only an `if` or `switch`. */
+    enum class Heads : uint8_t { None, Condition, Loop } heads = Heads::None;
 
     /** A question that is `<call>;` alone: whether the call declares a variable or function at file scope. */
     bool declares_at_file_scope = false;

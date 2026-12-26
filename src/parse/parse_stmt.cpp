@@ -291,7 +291,9 @@ Expr *Parser::parse_parenthesized_condition() {
 Stmt *Parser::parse_body(BodyStart kind) {
     size_t first = _pos;
     bool braced = at("{");
+    push_scope();  // a block of its own (C23 6.8.5)
     Stmt *body = parse_statement();
+    pop_scope();
 
     if (!braced && first < _marks.size()) {
         // Braces around a body with a conditional line between its head and its end would close in one branch only.
@@ -349,7 +351,7 @@ Stmt *Parser::parse_for() {
         stmt->init = _ast.make<Stmt>(StmtKind::Decl, peek().loc);
         stmt->init->decl = parse_declaration(DeclContext::ForInit, force_type_name);
     } else if (!accept(";")) {
-        stmt->init = parse_expression_statement();
+        stmt->init = parse_expression_statement(true);
     }
 
     if (!at(";")) {
@@ -443,17 +445,42 @@ Stmt *Parser::parse_labeled_body() {
     return parse_block_item();
 }
 
-Stmt *Parser::parse_expression_statement() {
+/** Parse an expression statement, or, but as the `first_clause` of a `for`, a macro's loop and its body (spec 2.4). */
+Stmt *Parser::parse_expression_statement(bool first_clause) {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::Expr, peek().loc);
     const MacroAnswer *macro = macro_answer(0);
     push_scope();
-    declare_call_names(macro, true);
-    stmt->expr = parse_expression();
+    declare_call_names(macro, std::nullopt);
+    bool head = macro != nullptr && !first_clause && macro->heads != MacroAnswer::Heads::None;
+    stmt->expr = head ? parse_postfix_tail(parse_primary(), true) : parse_expression();
     pop_scope();
     bool whole = stmt->expr->kind == ExprKind::Call && stmt->expr->lhs->kind == ExprKind::Name;
     stmt->macro_answer = macro != nullptr && whole && !macro->declares.empty() ? macro : nullptr;
-    declare_call_names(stmt->macro_answer, false);
+    declare_call_names(stmt->macro_answer, MacroAnswer::Scope::Block);
     throw_away(stmt->expr);
+
+    if (head && macro->heads == MacroAnswer::Heads::Loop && !at(";")) {
+        Stmt *loop = _ast.make<Stmt>(StmtKind::For, stmt->loc);
+        loop->heads_loop = true;
+        loop->init = stmt;
+        stmt->macro_answer = macro;
+        push_scope();
+        declare_call_names(macro, MacroAnswer::Scope::Body);
+        loop->body = parse_body(BodyStart::Other);
+        loop->end_loc = _tokens[_pos - 1].loc;
+        pop_scope();
+
+        return loop;
+    }
+
+    if (macro != nullptr && whole && (head ? !at(";") : at("{"))) {
+        std::string name = "'" + stmt->expr->lhs->name.segments.back().name + "'";
+        fatal(stmt->loc, head ? name + " expands to an 'if' or 'switch' without its statement; only a loop macro takes "
+                                       "a body, so write the 'if' or 'switch' in Cove (spec 2.4)"
+                              : "libclang reads no loop without its body in this call of " + name +
+                                    ", so no '{' may follow it (spec 2.4)");
+    }
+
     expect_semicolon("after expression");
 
     return stmt;

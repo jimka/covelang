@@ -906,7 +906,7 @@ std::vector<MacroRole> ModuleTypeOracle::macro_roles(std::string_view name, cons
 /**
  * Asks for the type `text` names, and in `__cove_names__` what the call declares and which declaration each name in its
  * arguments means: once with each argument as its names and a value or type of no known form, as Cove has checked none
- * yet, and once as written, which `##` may need. What C does not know as written is declared first, a value as `int *`.
+ * yet, and once as written, which `##` may need, but for a type in Cove's own syntax. What C does not know as written is declared first, a value as `int *`.
  */
 const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::string_view name, const std::string &text,
                                                 const MacroPieces &pieces, const LocalIsType &local_is_type) const {
@@ -953,8 +953,10 @@ const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::st
 
         bool known = roles[i].kind == MacroRole::Value && shape[i] == 'a';
         bool type = roles[i].kind == MacroRole::Type || (known && pieces[i].second);
-        written += (i == 0 ? "\n" : "\n,\n") + pieces[i].first;
-        call += (i == 0 ? "\n" : "\n,\n") + (type    ? "__typeof__((" + uses + "__cove_struct__))"
+        std::string unknown_type = "__typeof__((" + uses + "__cove_struct__))";
+        bool cove = pieces[i].second && pieces[i].first.find_first_of("<:") != std::string::npos;  // `List<int>`
+        written += (i == 0 ? "\n" : "\n,\n") + (cove ? unknown_type : pieces[i].first);
+        call += (i == 0 ? "\n" : "\n,\n") + (type    ? unknown_type
                                               : known ? "(" + uses + "__cove_any__)"
                                                       : pieces[i].first);
     }

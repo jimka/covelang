@@ -21,7 +21,7 @@ std::string call_description(const Ident &callee) {
 
 /** Check the first clause of a `for`, where no multi-value call is allowed (spec 6.3, 6.4). */
 void Checker::check_for_init(Stmt *init) {
-    if (init == nullptr || init->kind != StmtKind::Expr || !init->declared.empty()) {
+    if (init == nullptr || init->kind != StmtKind::Expr || init->macro_answer != nullptr) {
         check_stmt(init);
 
         return;

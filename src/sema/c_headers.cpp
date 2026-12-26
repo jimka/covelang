@@ -4316,14 +4316,23 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
     return _question;
 }
 
-/** What a block of a question holds: its declarations, each with whether an inner scope has it, and its references. */
+/** What a block of a question holds: its declarations, each with the scopes around it, and its references. */
 struct BlockNames {
-    std::vector<std::pair<CXCursor, bool>> declared;
+    std::vector<std::pair<CXCursor, std::vector<CXCursor>>> declared;
     std::vector<CXCursor> references;
+    std::vector<CXCursor> around;  // the scopes around the `;` that ends the call, the block first
 };
 
-/** Add to `names` what is under `parent`, `inner` when that is in an inner block or a loop's head (C23 6.2.1). */
-void read_block(CXCursor parent, bool inner, BlockNames &names) {
+/** The line of `cursor` in the question itself, for a token of an expansion that of the macro's name. */
+unsigned written_line(CXCursor cursor) {
+    unsigned line = 0;
+    clang_getExpansionLocation(clang_getCursorLocation(cursor), nullptr, &line, nullptr, nullptr);
+
+    return line;
+}
+
+/** Add to `names` what is under `parent`; `scopes` are the block, inner blocks and loops around it (C23 6.2.1). */
+void read_block(CXCursor parent, const std::vector<CXCursor> &scopes, BlockNames &names) {
     std::vector<CXCursor> children;
     clang_visitChildren(parent, visit_child, &children);
 
@@ -4337,12 +4346,16 @@ void read_block(CXCursor parent, bool inner, BlockNames &names) {
         auto met = [&](const auto &name) { return clang_equalCursors(name.first, child) != 0; };  // a tag comes twice
 
         if (declares && std::ranges::none_of(names.declared, met)) {
-            names.declared.emplace_back(child, inner);
+            names.declared.emplace_back(child, scopes);
         } else if (kind == CXCursor_DeclRefExpr || kind == CXCursor_TypeRef) {
             names.references.push_back(child);
+        } else if (kind == CXCursor_NullStmt && written_line(child) > written_line(scopes.front())) {
+            names.around = scopes;
         }
 
-        read_block(child, inner || scope, names);
+        std::vector<CXCursor> inner = scopes;
+        inner.insert(inner.end(), scope ? 1 : 0, child);
+        read_block(child, inner, names);
     }
 }
 
@@ -4506,14 +4519,21 @@ void read_accesses(CXCursor probe, std::string &accesses) {
  */
 void HeaderReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answer) {
     BlockNames names;
-    read_block(block, false, names);
-    unsigned first = 0;
-    clang_getSpellingLocation(clang_getCursorLocation(block), nullptr, &first, nullptr, nullptr);
+    read_block(block, {block}, names);
     auto next = answer.declares.begin();  // each way to write the call declares its names in one order
+    auto loops = std::ranges::count(names.around, CXCursor_ForStmt, clang_getCursorKind) +
+                 std::ranges::count(names.around, CXCursor_WhileStmt, clang_getCursorKind);
+    answer.heads = std::max(answer.heads, loops > 0                 ? MacroAnswer::Heads::Loop
+                                          : names.around.size() > 1 ? MacroAnswer::Heads::Condition
+                                                                    : MacroAnswer::Heads::None);
 
-    for (const auto &[cursor, inner] : names.declared) {
+    for (const auto &[cursor, in] : names.declared) {
         CXCursorKind kind = clang_getCursorKind(cursor);
-        MacroAnswer::Declared name{.name = reference_key(cursor), .type = _types.unknown(), .inner = inner};
+        MacroAnswer::Declared name{.name = reference_key(cursor), .type = _types.unknown()};
+        bool body = in.size() <= names.around.size() && clang_equalCursors(names.around[in.size() - 1], in.back()) != 0;
+        name.scope = in.size() == 1 ? MacroAnswer::Scope::Block
+                     : body         ? MacroAnswer::Scope::Body
+                                    : MacroAnswer::Scope::Inner;
         bool typed = !untyped && clang_isInvalidDeclaration(cursor) == 0;
 
         if (is_tag_key(name.name)) {
@@ -4533,7 +4553,7 @@ void HeaderReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answ
             continue;
         }
 
-        name.args = untyped ? argument_uses(cursor, names.references, first) : "";
+        name.args = untyped ? argument_uses(cursor, names.references, written_line(block)) : "";
         auto known = std::find_if(next, answer.declares.end(), [&](const auto &told) { return told.name == name.name; });
         known = known == answer.declares.end() ? answer.declares.insert(next, name) : known;
         known->args.resize(std::max(known->args.size(), name.args.size()), '-');
@@ -4623,7 +4643,7 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
             }
 
             BlockNames last;
-            read_block(blocks.back(), false, last);
+            read_block(blocks.back(), {blocks.back()}, last);
             bool named = std::ranges::any_of(last.declared, [](const auto &name) {
                 return reference_key(name.first) == "__cove_type__" && clang_isInvalidDeclaration(name.first) == 0;
             });
@@ -4847,12 +4867,13 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
 
     out << "result " << type << ' ' << value << ' ' << static_cast<int>(answer.declares_at_file_scope) << ' '
         << static_cast<int>(answer.addressable) << ' ' << static_cast<int>(answer.null_pointer) << ' '
-        << static_cast<int>(answer.falls_off) << '\n';
+        << static_cast<int>(answer.falls_off) << ' ' << static_cast<int>(answer.heads) << '\n';
 
     for (size_t i = 0; i < declared.size(); i++) {
         const MacroAnswer::Declared &name = answer.declares[i];
-        out << "declared " << declared[i] << ' ' << static_cast<int>(name.kind) << ' ' << name.inner << ' '
-            << constant_text(name.constant) << ' ' << (name.args.empty() ? "-" : name.args) << ' ' << name.name << '\n';
+        out << "declared " << declared[i] << ' ' << static_cast<int>(name.kind) << ' '
+            << static_cast<int>(name.scope) << ' ' << constant_text(name.constant) << ' '
+            << (name.args.empty() ? "-" : name.args) << ' ' << name.name << '\n';
     }
 
     out << "roles " << role_word(answer.roles) << '\n';
@@ -4895,18 +4916,22 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
     for (std::string word; in.read(word);) {
         size_t type = 0;
         size_t value = 0;
+        int heads = 0;
 
         if (word == "type") {
             types.push_back(read_type(in, tag_at, types));
         } else if (word == "result") {
             in.read(type, value, answer.declares_at_file_scope, answer.addressable, answer.null_pointer,
-                    answer.falls_off);
+                    answer.falls_off, heads);
+            answer.heads = static_cast<MacroAnswer::Heads>(heads);
             answer.type = types.at(type);
             answer.value = types.at(value);
         } else if (word == "declared") {
             MacroAnswer::Declared &name = answer.declares.emplace_back();
             int kind = 0;
-            in.read(type, kind, name.inner);
+            int scope = 0;
+            in.read(type, kind, scope);
+            name.scope = static_cast<MacroAnswer::Scope>(scope);
             name.type = types.at(type);
             name.kind = static_cast<CKind>(kind);
             name.constant = read_constant(in);

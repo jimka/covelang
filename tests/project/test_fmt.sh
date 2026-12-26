@@ -132,3 +132,24 @@ fails "cove: error: 'source/fast.$other.cove' is not formatted: module 'fast' of
 printf 'int broken( {\n' >>source/main.cove
 fails "nothing is formatted" "$COVE" fmt
 [[ $stderr == source/main.cove:* && $stderr != *"is not formatted:"* ]]
+
+# The body of a loop macro (spec 2.4) gets braces and its indentation as that of a `for`.
+mkdir -p ../loops/source
+cd ../loops
+printf '[project]\nname = "loops"\n' >cove.project
+printf '#define EACH(i, n) for (int i = 0; i < (n); i++)\n' >source/loops.h
+printf 'import c "loops.h";\n\nint sum(int n) {\n    int s = 0;\n    EACH(i,3) s+=i;\n    EACH(i, 3){s += i;}\n    EACH(i, n)
+  EACH(j, i) *&s += j;\n    if (n) EACH(i, 2) s--; else s++;\n    EACH(i, 3);\n    return s;\n}\n' >source/sum.cove
+prints 'import c "loops.h";
+
+int sum(int n) {
+    int s = 0;
+    EACH(i, 3) { s += i; }
+    EACH(i, 3) { s += i; }
+    EACH(i, n) {
+        EACH(j, i) { *&s += j; }
+    }
+    if (n) { EACH(i, 2) { s--; } } else { s++; }
+    EACH(i, 3);
+    return s;
+}' "$COVE" fmt --print source/sum.cove

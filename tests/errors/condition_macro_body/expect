@@ -1,0 +1,1 @@
+main.cove:7:5: error: 'WHEN' expands to an 'if' or 'switch' without its statement; only a loop macro takes a body, so write the 'if' or 'switch' in Cove (spec 2.4)

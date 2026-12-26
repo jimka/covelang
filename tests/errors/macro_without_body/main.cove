@@ -1,0 +1,11 @@
+import c "loops.h";
+
+int main() {
+    int n = 0;
+
+    COUNT_UP(i, n) {
+        n++;
+    }
+
+    return n;
+}

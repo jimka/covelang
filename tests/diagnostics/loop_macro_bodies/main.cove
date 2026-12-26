@@ -1,0 +1,46 @@
+// The body of a loop macro (spec 2.4): what its names are and where they end, and calls that fit no loop.
+import c "loops.h";
+
+struct Point {
+    int x;
+}
+
+int use(int v) {
+    return v;
+}
+
+int main() {
+    int n = 3;
+    Point p = {.x = 1};
+
+    FORI(i, 3) {
+        int *wrong = i.x;
+        i.missing();
+        use(i);
+    }
+
+    n = i;
+
+    FORB(k, 3) {
+        use(k_e);
+    }
+
+    n = k_e;
+    n = k;
+
+    if (n == 2)
+        FORB(z, 3) use(z_e);
+
+    n = z_e;
+
+    FORI(one);
+    REG(1, 2) = 5;
+
+    WHILEP(n) {
+        p.y = 1;
+    }
+
+    WHILEP(n) use(nosuch);
+
+    return n;
+}

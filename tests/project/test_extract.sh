@@ -1444,3 +1444,40 @@ for at in 20 27 36; do
     prints $'refuse\tPut the cursor on the name of a local variable.' "$COVE" check --extract "inline:$at:$at:at.cove" \
         at.cove
 done
+
+# A loop macro with a body (spec 2.4): the body's expressions move within it, a name the macro declares cannot be passed
+# to a function, and the call's arguments, which run again each round, stay in it.
+printf '#define EACH(i, n) for (int i = 0; i < (n); i++)\n' >loops.h
+cat >loops.cove <<'COVE'
+import c "loops.h";
+
+int count() {
+    return 3;
+}
+
+int main() {
+    int s = 0;
+    int step = 2;
+    int limit = count();
+    EACH(i, count() + 1) {
+        s += step * 4;
+        s += i;
+    }
+    EACH(i, limit) {
+        s++;
+    }
+    return s;
+}
+COVE
+in_loops() {
+    local kind=$1 before
+    before=$(<loops.cove)
+    before=${before%%"$2"*}
+    "$COVE" check --extract "$kind:${#before}:$((${#before} + ${3:-${#2}})):loops.cove" loops.cove
+}
+prints $'variable\t158' in_loops variable 'step * 4'
+prints $'refuse\tThe expression is an argument of a C macro, which may evaluate it once, several times or not at all.' \
+    in_loops variable 'count() + 1'
+prints $'refuse\tThe selection names \'i\', declared by a macro.' in_loops function 's += i;'
+in_loops function 's += step * 4;' | grep -q $'^param\tstep\tvalue\tint step$'
+prints $'refuse\t\'limit\' is an argument of a C macro on line 15.' in_loops inline 'limit = ' 0
