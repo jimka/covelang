@@ -109,6 +109,27 @@ check after it. The program's own check then takes itself for one with errors an
 
 ---
 
+## Implementation Notes
+
+- **A note without a place stands alone.** The plan had every note belong to the diagnostic before it. `cove fmt` also
+  reports a file it does not format with a note that follows nothing, which the first version dropped
+  (`tests/project/test_fmt.sh` failed, and the audit found it). A note with a place, and a fix, belong to what comes
+  before them; a note without one is a diagnostic of its own.
+- **Three rules differ from the start point where no program was found that shows it.** What an inner scope does not
+  cover goes to the scope around it, where the inner one replaced the outer. An error that stops its stage is kept as
+  the stopping error also inside a scope that does not cover it. One that repeats an earlier error takes that one's
+  place in the order.
+- **Repeated errors are known by their printed first line**, one set for places in Cove files and in C headers, in
+  place of a set for each keyed by offset and by line.
+- **Checked against the start point's compiler:** `emit`, `check` in four forms, `query`, `fmt --check`, `deps` and
+  `--extract` over the 607 programs of tests/run, tests/errors and tests/diagnostics, and 6,200 damaged copies of
+  them: no line differs. A check of std's tests takes 2.150 billion instructions before and after, its index 3.749,
+  with 156 and 188 MB at the peak.
+- **A query's held text is still lost when libclang cannot be loaded in its check**, as before: only that error is
+  printed.
+
+---
+
 ## Notes
 
 [^signatures]: Two other branches change files with most of the calls at the same time. A report passed as a parameter
