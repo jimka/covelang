@@ -1,0 +1,23 @@
+// The module whose C file only declares struct foo: its impls on a pointer to it and on an instance for one are for the
+// same types as those of module b, whose C file defines it (C23 6.2.7).
+import c "fwd.h";
+import shapes;
+
+impl struct foo * {
+    int one() const { return 1; }
+    int both() const { return 10; }
+}
+
+impl shapes::Named for struct foo * {
+    int name_id() const { return 5; }
+}
+
+impl shapes::Box<struct foo *> {
+    int kind() const { return 2; }
+}
+
+int use(struct foo *p) { return p.one() + p.both(); }
+
+struct foo *pass(struct foo *p) { return p; }
+
+int calls(int (*f)(struct foo *), struct foo *p) { return f(p); }

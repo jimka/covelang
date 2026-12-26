@@ -1549,9 +1549,9 @@ std::string part_form(const SemType *type) {
 std::string mangled_type(const SemType *type) {
     std::string words = qualifier_words(type->quals);
 
-    // Only collection and impl lookup meet a type parameter, which no type symbol's key may match (spec 8.6).
+    // The lane of a family, whose functions' C names hold it (spec 8.6).
     if (type->kind == SemKind::Param) {
-        return "<" + type->param->name.name + ">";
+        return type->param->name.name;
     }
 
     if (type->kind == SemKind::Pointer) {

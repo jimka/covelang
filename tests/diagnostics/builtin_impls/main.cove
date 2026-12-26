@@ -28,6 +28,7 @@ struct Q_end { int x; }
 struct Hold<T> { T v; }
 impl Hold<Q> * { void f() { } }
 impl Hold<Q_end *> { void g() { } }
+impl Hold<Q_end *> { void f() { } }
 
 typedef float<4> Vec4;
 impl ops::Add for Vec4 { Self add(const Self *other) const { return *self + *other; } }

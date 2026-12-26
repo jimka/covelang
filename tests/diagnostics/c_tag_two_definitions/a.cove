@@ -1,0 +1,14 @@
+// Implements Id for a pointer to a.h's struct node, which takes Tag from c's impl.
+import c "a.h";
+import traits;
+
+impl traits::Id for struct node * {
+    int id() const { return (*self).x; }
+}
+
+int first() {
+    struct node value = { 1 };
+    struct node *node = &value;
+
+    return traits::id_of(&node) + traits::tag_of(&node);
+}

@@ -1,0 +1,12 @@
+// The traits of the c_tag_two_definitions test.
+trait Id {
+    int id() const;
+}
+
+trait Tag {
+    int tag() const;
+}
+
+int id_of<T: Id>(const T *value) { return value.id(); }
+
+int tag_of<T: Tag>(const T *value) { return value.tag(); }

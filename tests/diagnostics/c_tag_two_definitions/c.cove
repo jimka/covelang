@@ -1,0 +1,9 @@
+// Only declares struct node, and implements Tag for a pointer to it.
+import c "c.h";
+import traits;
+
+impl traits::Tag for struct node * {
+    int tag() const { return 3; }
+}
+
+int third(struct node *node) { return traits::id_of(&node); }

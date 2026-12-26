@@ -1,0 +1,26 @@
+// A pointer to a C struct that one C file only declares and another defines is one type (C23 6.2.7, spec 2.4): both
+// modules' impls on it are found, each module's own first, also by a bound in d, whose C file never sees the definition,
+// and main passes, chooses and infers it beside the definition's.
+import std::io;
+import c "fwd.h";
+import a;
+import b;
+import d;
+import shapes;
+
+T *same<T>(T *x, T *y) { return x == y ? x : nullptr; }
+
+int main() {
+    struct foo *p = b::make();
+    struct foo *all[2] = { p, p };
+    shapes::Box<struct foo *> box = { p };
+
+    io::printf("%d %d\n", a::use(p), b::use_b(p));
+    io::printf("%d %d %d %d\n", p.one(), p.two(), b::make().two(), p.name_id());
+    io::printf("%d %d\n", b::kind(p), box.kind());
+    io::printf("%d %d\n", b::sum(all), a::calls(b::read, p));
+    io::printf("%d %d\n", (p != nullptr ? p : b::make()).two(), same(p, b::make()) == p);
+    io::printf("%d\n", d::show(p));
+
+    return 0;
+}

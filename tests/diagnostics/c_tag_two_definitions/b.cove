@@ -1,0 +1,10 @@
+// Uses c's impl on a pointer to b.h's struct node.
+import c "b.h";
+import traits;
+
+int second() {
+    struct node value = { 2 };
+    struct node *node = &value;
+
+    return traits::tag_of(&node);
+}
