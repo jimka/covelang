@@ -29,3 +29,14 @@ Nothing in `src/`, `lib/`, `research/` or `CLAUDE.md` changes.
 ## Non-Goals
 
 - Faults found in the compiler or the spec: they are reported, not mended here.
+
+## Implementation Notes
+
+Choices of the implementation, pending the user's review:
+
+- **No text for changes that only make an answer right or an error earlier,** such as the nesting limit, the names that a deferred macro uses, exported names that a local hides and a parenthesised method name. The spec has their rules, and the errors explain themselves.
+- **Huge pages have no text.** A user can neither choose them nor see them but in the speed.
+- **The gain from sharing header parts is a ratio** in `docs/rationale/c-headers.md`, as the times and memory given there no longer held.
+- **One gap had an entry without a case,** a call of what a macro expands to. The other, a `#` reached through a macro passed as an argument, had neither. It is wider than the size of a string: a Cove variable's text is its C name, and the length Cove gives an array sized by such a text can pass the array's end.
+- **The audit's one round** found one wrong statement, that `nullptr` is valid under `<`, and seven unclear ones, all changed.
+- **Times** are medians of 5 to 25 runs of a release build on WSL2 with 24 threads, some beside other work.
