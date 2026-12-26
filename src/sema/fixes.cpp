@@ -485,7 +485,7 @@ struct FunctionWriter : DeclarationWriter {
 };
 
 /** Collect into `values` those of a switch's own cases under `stmt`; false for a `default` or another value. */
-bool collect_cases(const Program &program, const Stmt *stmt, std::set<std::string_view> &values) {
+bool collect_cases(const Program &program, const Stmt *stmt, std::set<WideInt> &values) {
     if (stmt == nullptr || stmt->kind == StmtKind::Switch) {
         return true;
     }
@@ -494,11 +494,14 @@ bool collect_cases(const Program &program, const Stmt *stmt, std::set<std::strin
         const NamePath &name = strip_parens(stmt->expr)->name;
         auto found = program.enumerator_values.find(name.sym != nullptr ? name.sym->enumerator : name.local.enumerator);
 
-        if (found == program.enumerator_values.end() || found->second.starts_with("-\t")) {
+        bool kept = found != program.enumerator_values.end();
+        const WideInt *value = kept ? std::get_if<WideInt>(&found->second) : nullptr;
+
+        if (value == nullptr) {
             return false;
         }
 
-        values.insert(found->second);
+        values.insert(*value);
     }
 
     return stmt->kind != StmtKind::Default && collect_cases(program, stmt->body, values) &&
@@ -511,7 +514,7 @@ std::vector<Edit> missing_cases(const Program &program, const Module &module, co
                                 const std::set<std::string_view> &locals) {
     const SemType *type = stmt.expr->sem;
     bool over_enum = type != nullptr && type->kind == SemKind::Tag && type->tag->kind == TagKind::Enum;
-    std::set<std::string_view> values;
+    std::set<WideInt> values;
     // A skipped line may hold a case that another build has.
     auto skipped = std::ranges::upper_bound(module.skipped, std::pair(stmt.loc.line, UINT32_MAX));
     bool skips = skipped != module.skipped.end() && skipped->first < stmt.body->end_loc.line;
@@ -530,15 +533,15 @@ std::vector<Edit> missing_cases(const Program &program, const Module &module, co
     std::string text;
 
     for (const Enumerator &enumerator : type->tag->def->enumerators) {
-        const std::string &value = program.enumerator_values.at(&enumerator);
+        const auto *value = std::get_if<WideInt>(&program.enumerator_values.at(&enumerator));
 
-        if (!values.insert(value).second) {
+        if (value != nullptr && !values.insert(*value).second) {
             continue;
         }
 
         auto name = enumerator.sym == nullptr ? enumerator.name.name : writer.name_of(*enumerator.sym);
 
-        if (value.starts_with("-\t") || !name || locals.contains(*name)) {
+        if (value == nullptr || !name || locals.contains(*name)) {
             return {};  // a value Cove cannot tell, or a name that is not the enumerator's here
         }
 

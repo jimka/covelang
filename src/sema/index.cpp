@@ -1548,8 +1548,11 @@ private:
             return;
         }
 
+        const auto *value = std::get_if<WideInt>(&found->second);
         _sorted.push_back("value\t" + target_of(enumerator.name.loc) + '\t' +
-                          (enum_name != nullptr ? target_of(enum_name->loc) : NO_TARGET) + '\t' + found->second + '\n');
+                          (enum_name != nullptr ? target_of(enum_name->loc) : NO_TARGET) + '\t' +
+                          (value != nullptr ? decimal_text(*value) + '\t' : "-\t" + std::get<std::string>(found->second)) +
+                          '\n');
     }
 
     /** Keep a `doc` line for the declaration at `to`, with its doc comment's range, unless it has none. */

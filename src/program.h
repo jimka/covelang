@@ -14,6 +14,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 #include "lex/lexer.h"
@@ -459,11 +460,8 @@ struct Program : BuildSettings {
      */
     std::unordered_map<const Module *, std::unordered_set<const Module *>> c_tag_owners;
 
-    /**
-     * Each Cove enumerator's value (spec 7.13), as the last two fields of its `value` line in cove check --index: its
-     * value in decimal and nothing, or `-` and why Cove cannot tell it; set by Checker::decide_enums.
-     */
-    std::unordered_map<const Enumerator *, std::string> enumerator_values;
+    /** Each Cove enumerator's value (spec 7.13), or why Cove cannot tell it; set by Checker::decide_enums. */
+    std::unordered_map<const Enumerator *, std::variant<WideInt, std::string>> enumerator_values;
 
     /**
      * What `<executable>.cove-names` lists, as emit_program prints them: `function` or `type`, the C name, the Cove
