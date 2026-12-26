@@ -1649,6 +1649,11 @@ std::string c_tag_spelling(const TagInfo &tag) {
                                      : tag_spelling(tag);
 }
 
+bool is_unnamed(const TagInfo &tag) {
+    return tag.def != nullptr ? !tag.def->has_name() && tag.def->typedef_sym == nullptr
+                              : tag.c_spelling.starts_with("__cove_");
+}
+
 bool is_block_tag(const TagInfo &tag) {
     return tag.def != nullptr && tag.sym == nullptr && tag.def->has_name();
 }

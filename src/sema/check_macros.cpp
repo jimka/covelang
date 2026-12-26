@@ -25,8 +25,7 @@ std::string value_snippet(const std::string &text, const MacroQuestion &question
 
 bool needs_block_tag(const SemType *type) {
     const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
-    bool unnamed = tag != nullptr && tag->def != nullptr && !tag->def->has_name() &&
-                   tag->def->typedef_sym == nullptr;  // else its typedef's name lets it reach itself
+    bool unnamed = tag != nullptr && is_unnamed(*tag);  // else its or its typedef's name lets it reach itself
 
     return (tag != nullptr && is_block_tag(*tag)) || std::ranges::any_of(type_parts(type), needs_block_tag) ||
            (unnamed && std::ranges::any_of(tag->fields, needs_block_tag, &Field::type));
@@ -44,7 +43,8 @@ bool needs_block_tag(const SemType *type) {
  * another tag of the question has, as one of an outer block, blocks it, as C could not name both.
  */
 void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question) {
-    TagInfo *tag = type->kind == SemKind::Tag && type->tag->def != nullptr ? type->tag : nullptr;
+    TagInfo *held = type->kind == SemKind::Tag ? type->tag : nullptr;
+    TagInfo *tag = held != nullptr && (held->def != nullptr || is_unnamed(*held)) ? held : nullptr;
 
     for (const SemType *part : type->kind == SemKind::Tag ? std::vector<const SemType *>{} : type_parts(type)) {
         add_cove_tags(part, by_value && type->kind == SemKind::Array, question);
@@ -56,9 +56,7 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
 
     std::string spelling = c_type_spelling(_types.tag_type(*tag));
     std::string own = c_tag_spelling(*tag);  // `struct main__Pair` where the type is spelled `main__Pair`
-    bool unnamed = !tag->def->has_name() && tag->def->typedef_sym == nullptr;  // C has no tag for it, so a question
-                                                                                // defines it wherever it is held
-
+    bool unnamed = is_unnamed(*tag);
     bool in_block = needs_block_tag(_types.tag_type(*tag));
 
     if (std::ranges::find(question.tags, tag) == question.tags.end()) {
