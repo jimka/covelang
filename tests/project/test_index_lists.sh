@@ -119,8 +119,16 @@ def kept():
     return {each.name: each.stat().st_mtime_ns for each in os.scandir(KEPT) if each.name.endswith(".names")}
 
 
+def age(*files):
+    """Date `files` an hour back: a file dated after the clock, which may be set back, counts as changed."""
+    for file in files:
+        then = os.stat(file).st_mtime_ns - 3600 * 10**9
+        os.utime(file, ns=(then, then))
+
+
 told(BODY % TRIPLE)
 write("added.cove", "int triple(int x) {\n    return 3 * x;\n}\n")
+age("added.cove", ".")
 row(BODY % TRIPLE, NO % "triple", FROM % ("triple", "added"))
 before = kept()
 assert before and notes(BODY % TRIPLE) and kept() == before
@@ -151,8 +159,8 @@ for flags, env in ((["-Ifirst", "-Isecond"], {}), (["-I", "first", "-I", "second
 
 # A header made later for a test whose name the header's text does not tell.
 write("outer.h", '#define OPTIONAL "_optional.h"\n#if __has_include(OPTIONAL)\n#include OPTIONAL\n#endif\n')
-for _ in range(2):  # a file written right before a reading counts as changed, so the next check reads again
-    assert "is declared" not in "".join(notes(BODY % "optional_one();"))
+age("outer.h", "wrapped.cove", ".")
+assert "is declared" not in "".join(notes(BODY % "optional_one();"))
 before = kept()
 assert "is declared" not in "".join(notes(BODY % "optional_one();")) and kept() == before
 write("unrelated.tmp", BODY % "optional_one();")  # as an editor saves: no header is made
