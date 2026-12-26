@@ -95,7 +95,7 @@ function pathError(Q, keywords) {
  * The module paths of a file's imports and export lines, from its index's `importstmt` and `exportstmt` lines. An
  * export line binds no name, so it counts as aliased: no use before `::` is renamed through it.
  *
- * @returns `{ line, start, endLine, end, path, aliased }` each: the path's place, in UTF-16 units from 0, the path
+ * @returns `{ from, to, path, aliased }` each: the path's place, `{ line, character }` in UTF-16 units from 0, the path
  * with its segments joined by `::`, and whether no use is renamed through it, as an `as` alias follows it.
  */
 function importsOf(index, file) {
@@ -105,9 +105,8 @@ function importsOf(index, file) {
     return [...(index.statements.get(file) ?? []).filter(statement => statement.path), ...exported].map(statement => {
         const { pathStart, pathEnd, headEnd } = statement;
 
-        return { line: pathStart.line, start: pathStart.character, endLine: pathEnd.line, end: pathEnd.character,
-            path: statement.path, aliased: headEnd === null || headEnd.line !== pathEnd.line ||
-                headEnd.character !== pathEnd.character };
+        return { from: pathStart, to: pathEnd, path: statement.path, aliased: headEnd === null ||
+            headEnd.line !== pathEnd.line || headEnd.character !== pathEnd.character };
     });
 }
 
@@ -146,7 +145,7 @@ function refuseClash(index, file, entry, name, own, root) {
  *
  * @param indexes - the targets' indexes, current (currentIndexes).
  * @param moves - a Map from each moved module's path to its new one.
- * @returns `{ file, line, start, endLine, end, text }` each.
+ * @returns `{ file, from, to, text }` each.
  * @throws Error - the refusal, when a new path or a name it binds would clash.
  */
 function moveEdits(indexes, moves, target) {
@@ -155,8 +154,7 @@ function moveEdits(indexes, moves, target) {
     const taken = new Set(moves.values());
     const found = new Map(); // place key -> its edit, so that a file both indexes hold is edited once
 
-    const add = (file, line, start, end, text, endLine = line) => found.set(placeKey({ file, line, character: start }),
-        { file, line, start, endLine, end, text });
+    const add = (file, from, to, text) => found.set(placeKey({ file, ...from }), { file, from, to, text });
 
     for (const index of indexes) {
         for (const [file, entry] of [...index].filter(([each]) => isLocal(each, target))) {
@@ -164,14 +162,14 @@ function moveEdits(indexes, moves, target) {
                 const Q = moves.get(im.path);
 
                 if (Q === undefined && taken.has(im.path)) {
-                    throw new Error(`${rel(root, file)}:${im.line + 1}: '${im.path}' already names a module, which ` +
-                        'the move would replace.');
+                    throw new Error(`${rel(root, file)}:${im.from.line + 1}: '${im.path}' already names a module, ` +
+                        'which the move would replace.');
                 }
 
                 const [old, neu] = [last(im.path), Q && last(Q)];
 
                 if (Q !== undefined) {
-                    add(file, im.line, im.start, im.end, Q, im.endLine);
+                    add(file, im.from, im.to, Q);
                 }
 
                 if (Q === undefined || im.aliased || old === neu) {
@@ -182,7 +180,7 @@ function moveEdits(indexes, moves, target) {
 
                 entry.records.filter(r => r.kind === 'namespace' && owner.get(r.target?.file) === im.path &&
                     spelled(entry, r) === old && beforeColons(index, file, r))
-                    .forEach(r => add(file, r.line, r.start, r.end, neu));
+                    .forEach(({ line, start, end }) => add(file, { line, character: start }, { line, character: end }, neu));
             }
         }
     }
@@ -326,7 +324,7 @@ async function moveEdit(store, checkNow, files) {
 
     try {
         const indexes = await currentIndexes(store, checkNow, targetsOf(first[0]));
-        const edit = workspaceEdit(moveEdits(indexes, movesOf(pairs, root, indexes[0].keywords), target), [], '');
+        const edit = workspaceEdit(moveEdits(indexes, movesOf(pairs, root, indexes[0].keywords), target));
         reportUnsearched(indexes, target);
 
         return edit;

@@ -228,7 +228,7 @@ function itemsFrom(index, names, space, file) {
 function importItems(index, found, document, position, prefix) {
     const file = document.uri.fsPath;
     const now = line => found.mapping.toCurrent(line);
-    const other = im => [now(im.line), now(im.endLine)].every(line => line >= 0 && line !== position.line);
+    const other = im => [now(im.from.line), now(im.to.line)].every(line => line >= 0 && line !== position.line);
     // With no index holding the file, its other statements are read from its text, a path on its `import` line.
     const written = () => document.getText().split('\n').filter((_, n) => n !== position.line)
         .map(text => text.match(IMPORT_NAMED)?.[1].replace(/\s+/g, '')).filter(Boolean);

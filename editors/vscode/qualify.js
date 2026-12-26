@@ -10,10 +10,9 @@
 const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, targetsOf } = require('./check');
-const { recordAt, placeKey, isExact } = require('./index');
+const { recordAt, placeKey } = require('./index');
 const { insertion, removal } = require('./imports');
-const { NOT_CURRENT, isLocal, currentIndexes, checkProposed, newErrors, textOf, placeAt, within,
-    workspaceEdit } = require('./refactor');
+const { isLocal, currentIndexes, checkedEdit, within } = require('./refactor');
 const { preprocessorWords } = require('./rename');
 const { GAP } = require('./signature');
 
@@ -83,7 +82,7 @@ function sameTarget(a, b) {
 /**
  * What writing the name of a record the other way changes in its file.
  *
- * @returns `{ title, bare, qualified, edits }`, the name's two spellings and the edits, `{ from, to, text }` each; null
+ * @returns `{ title, bare, qualified, edits }`, the name's two spellings and checkedEdit's edits; null
  * for a name that no import statement gives.
  */
 function changeAt(index, file, record) {
@@ -120,7 +119,7 @@ function changeAt(index, file, record) {
         : entry || statement.entries[0]?.name === '*' ? [] : [insertion(statement, name.text)];
 
     return { title: name.module ? `Write '${qualified}' as '${bare}'` : `Write '${bare}' as '${qualified}'`, bare,
-        qualified, edits: [...list, ...edits] };
+        qualified, edits: [...list, ...edits].map(e => ({ file, ...e })) };
 }
 
 /** The command: the change of the name at `position` of the active editor, applied once cove has checked it. */
@@ -138,57 +137,32 @@ async function requalify(store, checkNow, position) {
 
     // A `geo::size` on a line that cove does not read stays right; a bare `size` there may not.
     const unread = indexes.flatMap(index => preprocessorWords(file, index.get(file)?.lines ?? [], change.bare, '',
-        index.skips.get(file)).filter(w => !/::\s*$/.test(index.get(file).lines[w.line].slice(0, w.start))))[0];
+        index.skips.get(file)).filter(({ from }) => !/::\s*$/.test(index.get(file).lines[from.line]
+        .slice(0, from.character))))[0];
 
     if (unread) {
-        throw new Error(`${path.basename(file)}:${unread.line + 1}: a preprocessor line or one that an #if skips, ` +
-            `which cove does not read, holds '${change.bare}'.`);
+        throw new Error(`${path.basename(file)}:${unread.from.line + 1}: a preprocessor line or one that an #if skips, which ` +
+            `cove does not read, holds '${change.bare}'.`);
     }
 
-    const { text, moved } = proposal(textOf(file), change.edits);
-    const results = await checkProposed(targets, new Map([[file, text]]));
-    const problem = results.map((result, n) => problemOf(result, indexes[n], file, change, moved)).find(Boolean);
-
-    if (problem || indexes.some(index => !isExact(index, file))) {
-        throw new Error(problem || NOT_CURRENT);
-    }
-
-    await vscode.workspace.applyEdit(workspaceEdit(change.edits.map(e => ({ file, line: e.from.line,
-        start: e.from.character, endLine: e.to.line, end: e.to.character, text: e.text })), [], ''));
-}
-
-/** The text of a file (textOf) after edits, and `moved`, which gives a target of that file, outside them, in it. */
-function proposal(now, edits) {
-    const offset = place => now.starts[place.line] + place.character;
-    const spans = edits.map(e => ({ from: offset(e.from), to: offset(e.to), text: e.text }))
-        .sort((a, b) => b.from - a.from);
-    const text = spans.reduce((t, e) => t.slice(0, e.from) + e.text + t.slice(e.to), now.text);
-    const edited = textOf('', text);
-    const moved = place => ({ ...place, ...placeAt(edited, spans.filter(e => e.to <= offset(place))
-        .reduce((at, e) => at + e.text.length - (e.to - e.from), offset(place))) });
-
-    return { text, moved };
+    await vscode.workspace.applyEdit(await checkedEdit(targets, indexes, change.edits,
+        { clash: ({ index }, n, moved) => otherwise(index, indexes[n], file, change, moved) }));
 }
 
 /**
- * Why a build's check of the edited text refuses the change: a name of the file names another declaration than in
- * `was`, the build's index of the text now, or cove reports an error it does not report now; '' when nothing does.
+ * Why the change is refused by `index`, a build's index of the edited text: a name of the file names another
+ * declaration than in `was`, the build's index of the text now; '' when none does.
  */
-function problemOf({ target, index, errors }, was, file, change, moved) {
+function otherwise(index, was, file, change, moved) {
     // The changed name's own qualifiers come or go; every other name stays, in order.
     const names = each => namesOf(each, file).filter((n, k, all) => all[k + 1]?.qualifier !== n.record ||
         `${n.text}::${all[k + 1].text}` !== change.qualified);
-    const [before, after] = [names(was), index ? names(index) : []];
+    const [before, after] = [names(was), names(index)];
     const expected = place => (place?.file === file ? moved(place) : place);
     const other = before.find((n, k) => after[k] && !sameTarget(expected(n.record.target), after[k].record.target));
-    const [error] = [...newErrors(errors), ...(index ? [] : errors)]; // an old error can be why there is no index
 
-    if (other) {
-        return `${path.basename(file)}:${other.record.line + 1}: '${change.bare}' would name another declaration.`;
-    }
-
-    return error ? `In the changed text, ${path.relative(target.cwd, error.file)}:${error.line + 1}: ${error.message}`
-        : index && before.length === after.length ? '' : 'cove cannot read the changed text.';
+    return other ? `${path.basename(file)}:${other.record.line + 1}: '${change.bare}' would name another declaration.`
+        : before.length === after.length ? '' : 'cove cannot read the changed text.';
 }
 
-module.exports = { registerQualify, changeAt, proposal, problemOf };
+module.exports = { registerQualify, changeAt, otherwise };

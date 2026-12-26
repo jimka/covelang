@@ -573,60 +573,38 @@ Cove reads the modules once and keeps the result in the C headers' cache directo
 
 ## The extract query
 
-`cove check --extract <kind>:<begin>:<end>:<file>` answers one question for an editor's Extract variable, Extract function and [Inline variable](../editors/refactoring.md#inlining-a-variable) ([editors](../editors/refactoring.md#extracting-a-variable)): can bytes `<begin>` to `<end>` of `<file>` become a variable, and where does its declaration go, or become a function, and what does it need? Or, for `inline`, can the variable named at byte `<begin>` give way to its initializer? `<kind>` is `variable`, `function` or `inline`; the offsets count bytes from 0 in the text the check reads, the `--unsaved` text included; `<file>` is absolute, or relative to the project directory in a project and to the current directory for a single file, as for `--unsaved`, and comes last, so that it may hold `:`. The check runs as usual, its diagnostics on stderr and its exit status the check's, and once name resolution has finished without an error it prints the answer on stdout instead of anything else; `--extract` with `--index` is an error, and so is a request of another form.
+`cove check --extract <kind>:<begin>:<end>:<file>` makes one edit for an editor's Extract variable, Extract function and [Inline variable](../editors/refactoring.md#inlining-a-variable) ([editors](../editors/refactoring.md#extracting-a-variable)): `<kind>` is `variable` or `function`, which bytes `<begin>` to `<end>` of `<file>` become, or `inline`, for the variable named at byte `<begin>`. The offsets count bytes from 0 in the text the check reads, the `--unsaved` text included; `<file>` is absolute, or relative to the project directory in a project and to the current directory for a single file, as for `--unsaved`, and comes last, so that it may hold `:`. The check runs as usual, its diagnostics on stderr and its exit status the check's, and once name resolution has finished without an error it prints the answer on stdout instead of anything else; `--extract` with `--index` is an error, and so is a request of another form.
 
-The answer is lines of tab-separated fields: a `refuse` line alone, a `variable` line alone, an `inline` line followed by its `use` lines, or a `function` line, then a `kept` line when declarations at the selection's start stay before the call, then a `param` line per parameter and a `result` line per returned variable, each in the order of their declarations, then a `passed` line per object whose address a call gets, then a `use` line per use of a `pointer` parameter, in the order of the text:
+The answer is lines of tab-separated fields: a `refuse` line alone, or a `fix` line, which the others follow:
 
 | Line | Fields |
 |---|---|
-| `variable` | the byte offset of the statement the declaration goes before |
-| `function` | the byte offsets of the enclosing function's first token; of its `}`; of the first statement selected; of the item after the last one, or of the block's `}` |
-| `kept` | the byte offset of the first statement that moves, when the selected ones before it stay; the lines after this one describe only the statements that move |
-| `param` | the name of a variable or parameter the statements name and do not declare; `value` or `pointer`; its declaration as a parameter, an array length that names what the function declares as its number |
-| `result` | the name of a variable the statements declare and later code uses; its declaration without its initializer; its type before the name; its type after the name; array lengths as for `param` |
-| `passed` | an object of the statements whose address a call in them gets, as a message names it: `'xs'` or `a compound literal`; each once |
-| `use` | the byte offset of a name of a `pointer` parameter in the selection; the name |
-| `inline` | the byte offsets of the first token of the variable's declaration; after its `;`; of its initializer; after its initializer |
-| `use`, after `inline` | the byte offset of a use of the variable; its length in bytes; the text to put before the initializer there; the text to put after it; one line per use, in the order of the text |
+| `fix` | the action's title and the edits of `<file>`, as the fields of a [`fix` line](#fixes) |
+| `rename` | the byte offset, in the edited text, of the name the edits make up, at its use where the selection was, for the editor to rename |
+| `message` | what to tell the user once the edits are made |
 | `refuse` | why the selection cannot be extracted, or the variable not inlined, as a message for a person |
 
-For a function, the statements are the items of the innermost block around the selection that start in it; the editor checks that only blanks and comments lie between the selection's start and the first, and between its end and the next item. For the loop of [editors](../editors/refactoring.md#extracting-a-function), with `|` for each tab and made-up offsets:
+The edits are not checked: the editor checks the text they give in each build before it applies them. The name is `value` or `helper`, or the first of `value2`, `value3`… that is no word of the file. Blanks at both ends of the selection do not count, and a function's statements may have whole comments beside them, which move too. `--indent N` gives the steps by which the body of a new function is indented, `N` spaces or a `tab`; without it they are four spaces.
+
+For the selection `p.x * i` in `total += p.x * i;`, with `|` for each tab and made-up offsets:
 
 ```text
-function|560|1032|612|741
-param|p|pointer|Point *p
-param|total|pointer|int *total
-use|656|total
-use|665|p
-use|690|total
+fix|Extract variable|656|672|auto value = p.x * i;\n        total += value
+rename|695
 ```
 
-For the three declarations of [Variables that later code uses](../editors/refactoring.md#variables-that-later-code-uses):
+For the array `buf` of [Variables that later code uses](../editors/refactoring.md#variables-that-later-code-uses), whose declaration stays, with made-up offsets:
 
 ```text
-function|0|140|38|105
-param|base|value|int base
-result|w|int w|int |
-result|h|const int h|int |
-result|pad|int pad|int |
-```
-
-For the array `buf` there, whose declaration stays, with made-up offsets:
-
-```text
-function|29|190|46|163
-kept|71
-param|buf|pointer|char (*buf)[4]
-result|xs|List<int> xs|List<int> |
-passed|'xs'
-use|108|buf
+fix|Extract function|71|158|List<int> xs = helper(&buf);|192|192|\n\nstatic List<int> helper(char (*buf)[4]) {\n    List<int> xs = {};\n…\n    return xs;\n}
+rename|86
+message|The new function returns copies. If a call in it keeps the address of 'xs', that address is invalid once the function returns.
 ```
 
 For `inline`, `<begin>` is a byte of the variable's name, at its declaration or a use, or the one just after the name, and `<end>` is not looked at beyond being no smaller. For `long l = n + 1;` used in `f(l)`, with made-up offsets:
 
 ```text
-inline|201|216|210|215
-use|379|1|(long)(|)
+fix|Inline variable|197|217||379|380|(long)(n + 1)
 ```
 
 The refusals are messages meant to be shown, not a list to match: [Extracting a variable](../editors/refactoring.md#extracting-a-variable), [Inlining a variable](../editors/refactoring.md#inlining-a-variable) and [Extracting a function](../editors/refactoring.md#extracting-a-function) say what each covers. A file the build does not load gets `refuse` with `cove does not load <file> in this build.`

@@ -12,10 +12,10 @@
 const path = require('path');
 const vscode = require('vscode');
 const { targetsOf, checkTarget } = require('./check');
-const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf, isExact } = require('./index');
+const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf } = require('./index');
 const { CALLABLE } = require('./navigation');
-const { NOT_CURRENT, NOT_CHECKED, isLocal, nameError, currentIndexes, reportUnsearched, checkProposed, newErrors,
-    workspaceEdit, textOf, placeAt, within } = require('./refactor');
+const { NOT_CURRENT, isLocal, nameError, currentIndexes, reportUnsearched, checkedEdit, textOf, placeAt,
+    within } = require('./refactor');
 const { preprocessorWords } = require('./rename');
 
 /** An identifier as cove's lexer reads one, unanchored. */
@@ -111,57 +111,19 @@ async function changeSignature(store, checkNow, position) {
             return;
         }
 
-        const { edits, texts, notes } = signatureEdits(plan, change);
-        refuseTyped(texts, indexes);
-        const label = await problemOf(targets, texts);
+        const { edits, notes } = signatureEdits(plan, change);
         const question = `Change the parameters of '${plan.name}'? Check these places:`;
+        const confirm = async () => notes.length === 0 || await vscode.window.showWarningMessage(question,
+            { modal: true, detail: notes.join('\n') }, CONFIRM) === CONFIRM;
+        const edit = await checkedEdit(targets, indexes, edits, { preview: true, confirm });
 
-        if (notes.length > 0 && await vscode.window.showWarningMessage(question, { modal: true,
-            detail: notes.join('\n') }, CONFIRM) !== CONFIRM) {
-            return;
+        if (edit) {
+            await vscode.workspace.applyEdit(edit);
+            reportUnsearched(indexes, targets[0]);
         }
-
-        refuseTyped(texts, indexes);
-        await vscode.workspace.applyEdit(label ? workspaceEdit([], edits, label) : workspaceEdit(edits, [], ''));
-        reportUnsearched(indexes, targets[0]);
     } catch (failure) {
         vscode.window.showErrorMessage(failure.message);
     }
-}
-
-/**
- * Refuses edits that come from the text as currentIndexes found it when typing has changed it since: tested before the
- * check, for text typed while the box was open, and again before applying, for text typed during the check or dialog.
- *
- * @param texts - the changed text of each file the edits touch, by path.
- * @throws Error - NOT_CURRENT when an index no longer matches the text of one of those files.
- */
-function refuseTyped(texts, indexes) {
-    if ([...texts.keys()].some(file => indexes.some(index => !isExact(index, file)))) {
-        throw new Error(NOT_CURRENT);
-    }
-}
-
-/**
- * What the check of each build makes of the changed text.
- *
- * @returns '' when it finds no new error, the label of edits to confirm when cove cannot check.
- * @throws Error - with the first new error, or cove's first error when a build prints no index.
- */
-async function problemOf(targets, texts) {
-    const results = await checkProposed(targets, texts)
-        .catch(failure => (failure.notChecked ? NOT_CHECKED + failure.message : Promise.reject(failure)));
-
-    for (const { target, index, errors } of typeof results === 'string' ? [] : results) {
-        const first = index ? newErrors(errors, message => message)[0] : errors[0];
-
-        if (first || !index) {
-            throw new Error(first ? `${path.relative(target.cwd, first.file)}:${first.line + 1}: ${first.message}`
-                : 'cove found errors in the changed text.');
-        }
-    }
-
-    return typeof results === 'string' ? results : '';
 }
 
 /**
@@ -420,8 +382,7 @@ function listOf(m, file) {
  *
  * @param plan - planChange's result.
  * @param change - parseParameters' `change`.
- * @returns `{ edits, texts, notes }`: edits for workspaceEdit, a Map from each edited file to its changed text, and the
- * dialog's lines.
+ * @returns `{ edits, notes }`: edits for checkedEdit, and the dialog's lines.
  * @throws Error - the refusal: a removed parameter still used, a call with another number of arguments, or a list to
  * rewrite that holds a `//` comment.
  */
@@ -450,15 +411,14 @@ function signatureEdits(plan, change) {
         }
     }
 
-    const files = [...byFile].map(([file, lists]) => ({ file, ...rewriteFile(file, plan.fileOf(file), lists) }));
     const local = plan.indexes.flatMap(index => [...index.keys()]).filter(file => isLocal(file, plan.targets[0]));
     const skips = file => plan.indexes.flatMap(index => index.skips?.get(file) ?? []);
     const words = [...new Set(local)]
         .flatMap(file => preprocessorWords(file, currentLines(file), plan.name, '', skips(file)))
-        .map(w => `${plan.at(w.file, w.line, w.start)}: ${NOTES.preprocessor}`);
+        .map(w => `${plan.at(w.file, w.from.line, w.from.character)}: ${NOTES.preprocessor}`);
 
-    return { edits: files.flatMap(each => each.edits), notes: [...words, ...notes],
-        texts: new Map(files.filter(each => each.edits.length > 0).map(each => [each.file, each.text])) };
+    return { edits: [...byFile].flatMap(([file, lists]) => rewriteFile(file, plan.fileOf(file), lists)),
+        notes: [...words, ...notes] };
 }
 
 /**
@@ -561,7 +521,7 @@ function callItems(plan, change, u, removed, notes) {
  * @param now - its text and line starts (textOf).
  * @param lists - listOf's results, each with `rewrite`, from its item texts to its new ones, and `at`, its name's
  * place as messages write it.
- * @returns `{ text, edits }`: the file's changed text and its edits.
+ * @returns the file's edits.
  * @throws Error - when a list to edit holds a `//` comment, which joining on one line would make swallow the rest.
  * A preprocessor line can stand only in a struct body inside a list, which joining makes a syntax error the check
  * refuses.
@@ -586,11 +546,7 @@ function rewriteFile(file, now, lists) {
             text }];
     }
 
-    return { text: applied(0, now.text.length), edits: edits.map(e => {
-        const [from, to] = [placeAt(now, e.from), placeAt(now, e.to)];
-
-        return { file, line: from.line, start: from.character, endLine: to.line, end: to.character, text: e.text };
-    }) };
+    return edits.map(e => ({ file, from: placeAt(now, e.from), to: placeAt(now, e.to), text: e.text }));
 }
 
 module.exports = { registerChangeSignature, listAt, paramName, parseParameters, planChange, signatureEdits, GAP };

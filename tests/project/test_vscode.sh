@@ -755,7 +755,7 @@ assert.deepStrictEqual(skipIndex.skips.get(`${proj}/source/main.cove`), [{ first
 const skipLines = ['int old = 1;', '#ifdef NEVER', 'old(1);', '#endif', 'old(2);'];
 const { preprocessorWords } = require(`${process.env.EXT}/rename.js`);
 const skipWords = preprocessorWords('f', skipLines, 'old', 'new', [{ first: 2, last: 2 }]);
-assert.deepStrictEqual(skipWords.map(w => [w.line, w.start, w.text]), [[2, 0, 'new']]);
+assert.deepStrictEqual(skipWords.map(w => [w.from.line, w.from.character, w.text]), [[2, 0, 'new']]);
 // An index with a partial line replaces none: a target without an index takes it, one with an index keeps that one,
 // marked kept with the broken bodies' places, which the status item and the hover name; a check that printed no index
 // keeps it too, marked stopped; either way the target's check has ended. A replaced index starts unmarked.
@@ -2974,7 +2974,7 @@ assert.deepStrictEqual(navigators.highlights.provideDocumentHighlights(...madeAt
 const { renameEdits } = require(`${process.env.EXT}/rename.js`);
 const madeIndexes = require(`${process.env.EXT}/index.js`);
 assert.deepStrictEqual(renameEdits([...madeIndexes.indexes.values()], madeIndexes.recordAt(...madeAt(12, 10)), 'equals',
-    checkTarget(madeFile)).map(e => `${e.line + 1}:${e.start + 1}`).sort(), ['12:10', '63:35']);
+    checkTarget(madeFile)).map(e => `${e.from.line + 1}:${e.from.character + 1}`).sort(), ['12:10', '63:35']);
 // Hover shows a declaration's lines from its first to its signature's last, `static int` above the name included;
 // a function-like macro's call its type, or why Cove cannot tell it.
 const hierHover = (line, column) => hoverer.provideHover(...hierAt(line, column)).contents.value;
@@ -3699,6 +3699,14 @@ early.then(async () => {
     const moved = await renamer.prepareRename(...renAt('main', 9, 17));
     assert.deepStrictEqual(spawned.slice(before), ['check --index --unsaved', 'check --tests --index --unsaved']);
     assert.deepStrictEqual(moved.range.at, [8, 16, 8, 21]);
+    // Text typed while cove checks the renamed text refuses the edits, whose places are those of the text before.
+    const [dirty, checksBefore] = [renDirty(insert('    int extra = 1;')), spawned.length];
+    const { getText: textBefore } = dirty;
+    dirty.getText = () => `${spawned.length > checksBefore ? '\n' : ''}${textBefore.call(dirty)}`;
+    vscode.workspace.textDocuments = [dirty];
+    assert.strictEqual(await refusal(() => renamer.provideRenameEdits(...renAt('main', 9, 17), 'double_it')),
+        'The text changed while cove read it: try again.');
+    assert.ok(spawned.length > checksBefore);
     vscode.workspace.textDocuments = [renDirty(insert('    int x = ;'))];
     assert.match(await refusal(() => renamer.prepareRename(...renAt('main', 9, 17))), /does not match the text yet/);
     vscode.workspace.textDocuments = [];
@@ -3788,10 +3796,10 @@ early.then(async () => {
     // The module imports of a file, from its index's `importstmt` lines: two on one line, one renamed with `as`.
     const mvMain = `${mv}/source/main.cove`;
     assert.deepStrictEqual(importsOf(mvStore.indexOf(checkTarget(mvMain)), mvMain), [
-        { line: 0, start: 7, endLine: 0, end: 10, path: 'geo', aliased: false },
-        { line: 0, start: 19, endLine: 0, end: 23, path: 'util', aliased: false },
-        { line: 2, start: 7, endLine: 2, end: 17, path: 'util::text', aliased: true },
-        { line: 3, start: 7, endLine: 3, end: 20, path: 'std::libc::io', aliased: false }]);
+        { from: { line: 0, character: 7 }, to: { line: 0, character: 10 }, path: 'geo', aliased: false },
+        { from: { line: 0, character: 19 }, to: { line: 0, character: 23 }, path: 'util', aliased: false },
+        { from: { line: 2, character: 7 }, to: { line: 2, character: 17 }, path: 'util::text', aliased: true },
+        { from: { line: 3, character: 7 }, to: { line: 3, character: 20 }, path: 'std::libc::io', aliased: false }]);
     require(`${process.env.EXT}/rename.js`).registerRename({ subscriptions: [] }, mvStore, mvCheck);
     registerModuleMoves({ subscriptions: [] }, mvStore, mvCheck);
     const src = `${mv}/source`;
@@ -4173,7 +4181,7 @@ early.then(async () => {
     covePath = process.env.COVE;
     vscode.workspace.textDocuments = [];
     assert.deepStrictEqual([typed.edit, typed.errors, typed.dialogs, fs.existsSync('cove-ran')], [undefined,
-        ['The index does not match the text yet: fix the syntax errors, or try again.'], [], false]);
+        ['The text changed while cove read it: try again.'], [], false]);
     // A cove that cannot check the changed text: the same edits, each to confirm.
     covePath = `${process.cwd()}/old-cove`;
     const unchecked = await changed('main', 14, 13, 'int v, int k = 1');
@@ -4221,13 +4229,11 @@ early.then(async () => {
         "source/main.cove:13:99: removes the argument 'BAD(n)', which holds a macro whose effects cove cannot tell, so " +
         'it may have side effects'], []]);
 }).then(async () => {
-    // Extract variable (extract.js): the code action on a selection, the word rule of the fresh name; then, against
-    // the real cove and the project `ext` of test_extract.sh, the edit of a whole expression and the rename box after
-    // it, and the refusals of the check of the edited text, of the query and of a workspace not trusted.
-    const { registerExtract, freshName, reindent } = require(`${process.env.EXT}/extract.js`);
+    // Extract variable (extract.js): the code action on a selection; then, against the real cove and the project `ext`
+    // of test_extract.sh, the edit of a whole expression and the rename box after it, and the refusals of the check of
+    // the edited text, of the query and of a workspace not trusted.
+    const { registerExtract } = require(`${process.env.EXT}/extract.js`);
     registerExtract({ subscriptions: [] });
-    assert.strictEqual(freshName(['int value; int value2;'], 'value'), 'value3');
-    assert.strictEqual(freshName(['x'], 'value'), 'value');
     const ext = `${process.cwd()}/ext`;
     fs.mkdirSync(`${ext}/source`, { recursive: true });
     fs.writeFileSync(`${ext}/cove.project`, '[project]\nname = "ext"\n');
@@ -4328,7 +4334,7 @@ int main() {
     const made = await extract('p.x * i');
     assert.deepStrictEqual([made.errors, made.edit.replaced.map(e => [e.at, e.text])], [[],
         [[[line, 8, line, 24], 'auto value = p.x * i;\n        total += value']]]);
-    assert.deepStrictEqual([made.executed, vscode.window.activeTextEditor.selection.active],
+    assert.deepStrictEqual([made.executed, { ...vscode.window.activeTextEditor.selection.active }],
         [[['editor.action.rename']], { line: line + 1, character: 17 }]);
     // An `[[inline]]` statement: refused by the query, before the check of the edited text could find it left with
     // no Cove call to inline.
@@ -4342,9 +4348,10 @@ int main() {
         [undefined, ['This string literal becomes a Str only where it is written (spec 7.7).']]);
     // Text typed while the edited text is checked: the edit, from the text before, is refused.
     const mark = spawned.length;
-    Object.defineProperty(extDoc, 'version', { configurable: true, get: () => (spawned.length > mark + 1 ? 2 : 1) });
+    const { getText } = extDoc;
+    extDoc.getText = (...range) => `${spawned.length > mark + 1 ? ' ' : ''}${getText.apply(extDoc, range)}`;
     const typed = await extract('p.x * i');
-    Object.defineProperty(extDoc, 'version', { configurable: true, writable: true, value: 1 });
+    extDoc.getText = getText;
     assert.deepStrictEqual([typed.edit, typed.errors], [undefined, ['The text changed while cove read it: try again.']]);
     vscode.workspace.isTrusted = false;
     const spawns = spawned.length;
@@ -4355,9 +4362,6 @@ int main() {
     // Extract function (extract.js): the loop selected from the start of its line to the end of the line of its `}`
     // becomes a call, and a `static void` function after main's `}` holds it, its locals by pointer; then the rename
     // box on the call's name. The query's refusal, and a selection that ends inside a statement.
-    assert.strictEqual(freshName(['x'], 'helper'), 'helper');
-    assert.strictEqual(reindent('for (…) {\n        x++;\n    }', '    ', '    '), '    for (…) {\n        x++;\n    }');
-    assert.strictEqual(reindent('b();\n    c();', '    a(); ', '        '), '        b();\n        c();');
     // Run Extract function on the text from `from` to `to`, each found from 1, as the code action's command does.
     const outline = async (from, to) => {
         const before = [errors.length, appliedEdits.length, executed.length];
@@ -4384,7 +4388,7 @@ static void helper(Point *p, int *total) {
     }
 }
 `), extDoc.text);
-    assert.deepStrictEqual(vscode.window.activeTextEditor.selection.active, { line: loop, character: 4 });
+    assert.deepStrictEqual({ ...vscode.window.activeTextEditor.selection.active }, { line: loop, character: 4 });
     extDoc.text = original;
     const method = await outline('self.x += by;', 'self.y += by;');
     assert.deepStrictEqual([method.edit, method.errors], [undefined, ['Extracting a function from an impl is not '
@@ -4432,7 +4436,7 @@ static (int, int, int) helper(int base) {
     return w, h, pad;
 }
 `), extDoc.text);
-    assert.deepStrictEqual(vscode.window.activeTextEditor.selection.active, { line: 8, character: 34 });
+    assert.deepStrictEqual({ ...vscode.window.activeTextEditor.selection.active }, { line: 8, character: 34 });
     // The query checks the text of the file, which the next extraction starts from.
     fs.writeFileSync(extDoc.uri.fsPath, extDoc.text);
     const pointer = await outline('int (*cmp)', ' = add;');
@@ -4479,7 +4483,7 @@ static List<int> helper(char (*buf)[4]) {
     return xs;
 }
 `);
-    assert.deepStrictEqual(vscode.window.activeTextEditor.selection.active, { line: 5, character: 19 });
+    assert.deepStrictEqual({ ...vscode.window.activeTextEditor.selection.active }, { line: 5, character: 19 });
     fs.writeFileSync(extDoc.uri.fsPath, original);
     const stayStatuses = [staying, extDoc.text].map((text, i) => {
         fs.writeFileSync(`extracted/staying${i}.cove`, text);
@@ -5076,7 +5080,7 @@ int main() {
     const count = spawned.length;
     vscode.workspace.textDocuments[0].getText = () => `// typed\n${spawned.length > count ? '\n' : ''}${plain}`;
     assert.strictEqual(await run('', { line: 4, character: 10 }),
-        'The index does not match the text yet: fix the syntax errors, or try again.');
+        'The text changed while cove read it: try again.');
     assert.strictEqual(spawned.length, count + 1);
 
     // A clash in a file that only the test build reads, and a cove that cannot check the changed text.

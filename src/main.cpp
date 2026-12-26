@@ -200,6 +200,9 @@ struct Options {
     /** `cove check`'s --extract: the selection to answer the extract query for, instead of printing the index. */
     std::string extract;
 
+    /** `--extract`'s --indent: one step of indentation, for the function it writes. */
+    std::string indent = "    ";
+
     /** `cove check`'s --names: the file to answer the names query for, instead of printing the index. */
     std::string names;
 
@@ -264,6 +267,17 @@ template <typename T> void set_number(const std::string &needs, const std::strin
     }
 }
 
+/** `--indent`'s `store`. */
+void set_indent(Options &opts, const std::string &value) {
+    int spaces = 1;
+
+    if (value != "tab") {
+        set_number("'--indent' needs a number of spaces or 'tab'", value, spaces);
+    }
+
+    opts.indent = value == "tab" ? "\t" : std::string(static_cast<size_t>(std::max(spaces, 1)), ' ');
+}
+
 /** `--c-visibility`'s `store`. */
 void set_visibility(Options &opts, const std::string &value) {
     opts.c_visibility = value;
@@ -326,7 +340,9 @@ constexpr auto OPTIONS = std::to_array<Option>({
      [](Options &opts, const std::string &) { opts.index = &std::cout; },
      "check: also print the program's editor index on stdout and fixes on stderr (docs/build.md)"},
     {"--extract", "K:B:E:FILE", "check", OptionMode::Any, "", set_text<&Options::extract>,
-     "check: print what extracting bytes B to E of FILE as K needs: variable, function or inline (docs/build.md)"},
+     "check: print the edits that extract bytes B to E of FILE as K: variable, function or inline (docs/build.md)"},
+    {"--indent", "N", "check", OptionMode::Any, "", set_indent,
+     "check --extract: indent the new function's body by N spaces, or by a 'tab' (default: 4)"},
     {"--names", "FILE", "check", OptionMode::Any, "", set_text<&Options::names>,
      "check: print what each module an import could name declares, and how FILE reaches it (docs/build.md)"},
     {"--entry", "FILE", "check", OptionMode::Any, "", set_text<&Options::index_entry>,
@@ -819,7 +835,7 @@ bool generate_c(cove::Program &program, const Options &opts, const cove::CcComma
 
     // `cove check --index` or `--extract`: what resolution and type checking found, also when they reported errors.
     if (resolved && !opts.extract.empty()) {
-        ok = cove::write_extract(program, opts.extract, std::cout) && ok;
+        ok = cove::write_extract(program, opts.extract, opts.indent, std::cout) && ok;
     } else if (opts.index != nullptr && resolved) {
         cove::write_index(program, cmd.cflags, *opts.index, clean ? &unused : nullptr);
         program.indexed = true;

@@ -55,7 +55,7 @@ The extension refuses, with a message saying why:
 - an expression naming the variable its own declaration declares, as `f(n)` in `int n = f(n);`, where before the declaration `n` would name an outer variable or none: `The expression names 'n', which its own declaration declares: before the declaration, the name would mean another.`;
 - a statement that is the body of an `if`, `else`, loop or `switch` without braces: `Put the statement in braces first.`
 
-The extension asks `cove check --extract` ([the extract query](../build/editor-index.md#the-extract-query)) where the statement starts and whether the selection may move, then checks the edited text in each build, as for renaming, and refuses with cove's first new error, as a rename does. Extracting works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
+The extension asks `cove check --extract` ([the extract query](../build/editor-index.md#the-extract-query)) for the edit, then checks the edited text in each build, as for renaming, and refuses with cove's first new error, as a rename does. Extracting works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
 
 ## Inlining a variable
 
@@ -261,7 +261,7 @@ A returned variable is a copy, and the original ends when the new function retur
 
 ### Checks before the edit
 
-As for a variable, the extension asks `cove check --extract` what the statements need, then checks the edited text in each build and refuses with cove's first new error, such as `'inline' function 'twice' is copied into the modules that call it, but it uses 'helper', which is static in its module (spec 7.5)` when the enclosing function is an exported `inline` one. It works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
+As for a variable, the extension asks `cove check --extract` for the edit, then checks the edited text in each build and refuses with cove's first new error, such as `'inline' function 'twice' is copied into the modules that call it, but it uses 'helper', which is static in its module (spec 7.5)` when the enclosing function is an exported `inline` one. It works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
 
 ## Changing a signature
 

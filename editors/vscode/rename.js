@@ -12,8 +12,8 @@ const path = require('path');
 const vscode = require('vscode');
 const { targetsOf } = require('./check');
 const { recordAt, related, currentPlaces, placeKey, currentLines, recordsOf } = require('./index');
-const { NOT_CURRENT, NOT_CHECKED, localRoot, isLocal, nameError, currentIndexes, proposedTexts, checkProposed,
-    newErrors, workspaceEdit, reportUnsearched } = require('./refactor');
+const { NOT_CURRENT, localRoot, isLocal, nameError, currentIndexes, checkedEdit,
+    reportUnsearched } = require('./refactor');
 const { moduleOf, modulePlan, moduleRename } = require('./module');
 
 /** The label of an edit in a preprocessor line, in VS Code's refactor preview. */
@@ -121,28 +121,13 @@ async function renameTo(store, checkNow, document, position, name) {
     const files = new Set([p.only ?? p.declared, ...edits.map(e => e.file)]);
     const skips = file => p.indexes.flatMap(index => index.skips?.get(file) ?? []);
     const words = [...files].flatMap(file => preprocessorWords(file, currentLines(file), p.old, name, skips(file)));
-    const proposed = proposedTexts(edits, currentLines);
-    let results;
-
-    try {
-        results = await checkProposed(p.targets, proposed.texts);
-    } catch (failure) {
-        if (!failure.notChecked) {
-            throw failure;
-        }
-
-        return workspaceEdit([], [...edits, ...words], NOT_CHECKED + failure.message);
-    }
-
-    const problem = results.map(result => problemOf(result, p, edits, proposed.moved, name)).find(Boolean);
-
-    if (problem) {
-        throw new Error(problem);
-    }
+    const edit = await checkedEdit(p.targets, p.indexes, edits, { normalize: namesAlike(p.old, name), preview: true,
+        words, label: PREPROCESSOR_LABEL,
+        clash: (result, n, moved) => (result.errors.length > 0 ? '' : rebound(result, p, edits, moved, name)) });
 
     reportUnsearched(p.indexes, p.target);
 
-    return workspaceEdit(edits, words, PREPROCESSOR_LABEL);
+    return edit;
 }
 
 /**
@@ -153,7 +138,7 @@ async function renameTo(store, checkNow, document, position, name) {
  * @param indexes - the targets' indexes, current (currentIndexes).
  * @param found - recordAt's result for the record.
  * @param target - the target whose local root bounds the files.
- * @returns `{ file, line, start, end }` each.
+ * @returns `{ file, from, to }` each.
  */
 function renameEdits(indexes, found, old, target, only) {
     const held = file => isLocal(file, target) && indexes.some(index => index.has(file));
@@ -161,7 +146,8 @@ function renameEdits(indexes, found, old, target, only) {
 
     return recordsOf(found.index, found.record.target, currentPlaces(), { only })
         .filter(m => held(m.file) && spelled(m))
-        .map(({ file, record: r, location: at }) => ({ file, line: at.range.start.line, start: r.start, end: r.end }));
+        .map(({ file, record: r, location: { range: { start: { line } } } }) => ({ file,
+            from: { line, character: r.start }, to: { line, character: r.end } }));
 }
 
 /**
@@ -179,7 +165,8 @@ function preprocessorWords(file, lines, old, text, skips = []) {
         const directive = continued || skipped || /^\s*#/.test(line);
 
         for (const m of directive ? line.matchAll(word) : []) {
-            words.push({ file, line: n, start: m.index, end: m.index + old.length, text });
+            words.push({ file, from: { line: n, character: m.index },
+                to: { line: n, character: m.index + old.length }, text });
         }
 
         continued = directive && line.endsWith('\\');
@@ -199,33 +186,15 @@ function wordOf(name) {
 }
 
 /**
- * Why one build's check of the proposed text refuses the rename: it printed no index, it reports an error cove does
- * not report now, compared with each whole word that is the old or the new name written alike on both sides, or a
- * name binds otherwise (rebound).
- *
- * @returns the message, with the place, '' when nothing does.
- */
-function problemOf({ target, index, errors }, p, edits, moved, name) {
-    const where = (file, line) => `${path.relative(target.cwd, file)}:${line + 1}`;
-    const first = index ? newErrors(errors, namesAlike(p.old, name))[0] : errors[0];
-
-    if (first) {
-        return `${where(first.file, first.line)}: ${first.message}`;
-    }
-
-    return index ? rebound(index, p, edits, moved, name, where) : 'cove found errors in the renamed text.';
-}
-
-/**
  * Whether a name binds otherwise in the index of the proposed text: an edited place whose record does not name the
  * group, now at its places moved by the edits, or a record spelled like the new name, which no edit made, that does.
  *
- * @param where - a file and line as a message gives them.
  * @returns the message, '' when every name binds as before.
  */
-function rebound(index, p, edits, moved, name, where) {
+function rebound({ target, index }, p, edits, moved, name) {
+    const where = (file, line) => `${path.relative(target.cwd, file)}:${line + 1}`;
     const group = new Set([...p.group].map(key => placeKey(moved(placeOf(key)))));
-    const edited = edits.map(e => moved({ file: e.file, line: e.line, character: e.start }));
+    const edited = edits.map(e => moved({ file: e.file, ...e.from }));
     const keys = new Set(edited.map(placeKey));
     const names = r => r.target && group.has(placeKey(r.target));
     const lost = edited.find(e => index.has(e.file) &&
