@@ -64,7 +64,7 @@ Values:
 - [`SYMLINK`](#SYMLINK) = 10: a symbolic link
 - [`SOCKET`](#SOCKET) = 12: a socket
 
-[lib/std/fs.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L85)
+[lib/std/fs.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L66)
 
 ## <a id="FIFO"></a>`FIFO`
 
@@ -74,7 +74,7 @@ FIFO = DT_FIFO
 
 a named pipe
 
-[lib/std/fs.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L86)
+[lib/std/fs.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L67)
 
 ## <a id="CHAR_DEVICE"></a>`CHAR_DEVICE`
 
@@ -84,7 +84,7 @@ CHAR_DEVICE = DT_CHR
 
 a character device, such as a terminal
 
-[lib/std/fs.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L87)
+[lib/std/fs.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L68)
 
 ## <a id="DIRECTORY"></a>`DIRECTORY`
 
@@ -94,7 +94,7 @@ DIRECTORY = DT_DIR
 
 a directory
 
-[lib/std/fs.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L88)
+[lib/std/fs.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L69)
 
 ## <a id="BLOCK_DEVICE"></a>`BLOCK_DEVICE`
 
@@ -104,7 +104,7 @@ BLOCK_DEVICE = DT_BLK
 
 a block device, such as a disk
 
-[lib/std/fs.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L89)
+[lib/std/fs.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L70)
 
 ## <a id="REGULAR"></a>`REGULAR`
 
@@ -114,7 +114,7 @@ REGULAR = DT_REG
 
 a regular file
 
-[lib/std/fs.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L90)
+[lib/std/fs.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L71)
 
 ## <a id="SYMLINK"></a>`SYMLINK`
 
@@ -124,7 +124,7 @@ SYMLINK = DT_LNK
 
 a symbolic link
 
-[lib/std/fs.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L91)
+[lib/std/fs.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L72)
 
 ## <a id="SOCKET"></a>`SOCKET`
 
@@ -134,7 +134,7 @@ SOCKET = DT_SOCK
 
 a socket
 
-[lib/std/fs.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L92)
+[lib/std/fs.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L73)
 
 ## <a id="Metadata"></a>`Metadata`
 
@@ -177,7 +177,7 @@ Fields:
 
 Impls: [`impl Metadata`](#impl-Metadata).
 
-[lib/std/fs.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L121)
+[lib/std/fs.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L102)
 
 ### <a id="Metadata.size"></a>`Metadata.size`
 
@@ -187,7 +187,7 @@ uint64_t size
 
 the size in bytes
 
-[lib/std/fs.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L122)
+[lib/std/fs.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L103)
 
 ### <a id="Metadata.device"></a>`Metadata.device`
 
@@ -197,7 +197,7 @@ uint64_t device
 
 the device that holds the file
 
-[lib/std/fs.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L123)
+[lib/std/fs.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L104)
 
 ### <a id="Metadata.inode"></a>`Metadata.inode`
 
@@ -207,7 +207,7 @@ uint64_t inode
 
 the file's number on its device
 
-[lib/std/fs.cove:124](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L124)
+[lib/std/fs.cove:105](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L105)
 
 ### <a id="Metadata.kind"></a>`Metadata.kind`
 
@@ -217,11 +217,11 @@ Kind kind
 
 the file's kind
 
-[lib/std/fs.cove:125](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L125)
+[lib/std/fs.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L106)
 
 ## <a id="impl-Metadata"></a>`impl Metadata`
 
-[lib/std/fs.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L128)
+[lib/std/fs.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L109)
 
 ### <a id="Metadata.is_same_file"></a>`Metadata::is_same_file`
 
@@ -259,7 +259,7 @@ assert(!e2.failed() && !e3.failed());
 assert(by_name.is_same_file(&by_dot));    // two paths, one directory
 ```
 
-[lib/std/fs.cove:157](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L157)
+[lib/std/fs.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L138)
 
 ## <a id="metadata"></a>`metadata`
 
@@ -298,7 +298,7 @@ _, fs::Error missing = fs::metadata("no-such-file");    // how to ask whether a 
 assert(missing.is(ENOENT, error::ERRNO));
 ```
 
-[lib/std/fs.cove:223](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L223)
+[lib/std/fs.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L204)
 
 ## <a id="Entry"></a>`Entry`
 
@@ -339,7 +339,7 @@ Fields:
 - [`Str name`](#Entry.name): the entry's name, valid until the walk's next step or `close`; a null byte follows it
 - [`Kind kind`](#Entry.kind): its kind; a symbolic link is [`SYMLINK`](#SYMLINK), not followed
 
-[lib/std/fs.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L262)
+[lib/std/fs.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L243)
 
 ### <a id="Entry.name"></a>`Entry.name`
 
@@ -349,7 +349,7 @@ Str name
 
 the entry's name, valid until the walk's next step or `close`; a null byte follows it
 
-[lib/std/fs.cove:263](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L263)
+[lib/std/fs.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L244)
 
 ### <a id="Entry.kind"></a>`Entry.kind`
 
@@ -359,7 +359,7 @@ Kind kind
 
 its kind; a symbolic link is [`SYMLINK`](#SYMLINK), not followed
 
-[lib/std/fs.cove:264](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L264)
+[lib/std/fs.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L245)
 
 ## <a id="Dir"></a>`Dir`
 
@@ -394,11 +394,11 @@ assert(directories > 0);
 
 Impls: [`impl Dir`](#impl-Dir).
 
-[lib/std/fs.cove:292](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L292)
+[lib/std/fs.cove:273](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L273)
 
 ## <a id="impl-Dir"></a>`impl Dir`
 
-[lib/std/fs.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L297)
+[lib/std/fs.cove:278](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L278)
 
 ### <a id="Dir.next"></a>`Dir::next`
 
@@ -452,7 +452,7 @@ if (!made.failed()) {
 }
 ```
 
-[lib/std/fs.cove:342](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L342)
+[lib/std/fs.cove:323](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L323)
 
 ### <a id="Dir.close"></a>`Dir::close`
 
@@ -489,7 +489,7 @@ assert(!e.failed());
 assert(has_null);
 ```
 
-[lib/std/fs.cove:410](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L410)
+[lib/std/fs.cove:391](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L391)
 
 ## <a id="open_dir"></a>`open_dir`
 
@@ -530,7 +530,7 @@ _, fs::Error not_dir = fs::open_dir("/dev/null");
 assert(not_dir.is(ENOTDIR, error::ERRNO));
 ```
 
-[lib/std/fs.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L452)
+[lib/std/fs.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L433)
 
 ## <a id="open"></a>`open`
 
@@ -582,7 +582,7 @@ assert(!e.failed() && !removed.failed());
 assert(info.size == 12);
 ```
 
-[lib/std/fs.cove:507](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L507)
+[lib/std/fs.cove:488](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L488)
 
 ## <a id="read_file"></a>`read_file`
 
@@ -631,7 +631,7 @@ e = fs::remove(path);
 assert(!e.failed());
 ```
 
-[lib/std/fs.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L629)
+[lib/std/fs.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L610)
 
 ## <a id="write_file"></a>`write_file`
 
@@ -677,7 +677,7 @@ if (!e.failed()) {
 }
 ```
 
-[lib/std/fs.cove:683](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L683)
+[lib/std/fs.cove:664](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L664)
 
 ## <a id="create_dir"></a>`create_dir`
 
@@ -719,7 +719,7 @@ if (!e.failed()) {
 }
 ```
 
-[lib/std/fs.cove:728](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L728)
+[lib/std/fs.cove:709](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L709)
 
 ## <a id="create_dir_all"></a>`create_dir_all`
 
@@ -765,7 +765,7 @@ if (!site.failed()) {
 }
 ```
 
-[lib/std/fs.cove:835](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L835)
+[lib/std/fs.cove:816](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L816)
 
 ## <a id="remove_all"></a>`remove_all`
 
@@ -822,7 +822,7 @@ if (!made.failed()) {    // so the tree is this program's own
 }
 ```
 
-[lib/std/fs.cove:978](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L978)
+[lib/std/fs.cove:959](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L959)
 
 ## <a id="current_dir"></a>`current_dir`
 
@@ -859,7 +859,7 @@ assert(!found.failed());
 assert(here == "/");    // resolved by the system
 ```
 
-[lib/std/fs.cove:1042](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1042)
+[lib/std/fs.cove:1023](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1023)
 
 ## <a id="set_current_dir"></a>`set_current_dir`
 
@@ -895,7 +895,7 @@ assert(!found.failed());
 assert(info.kind == fs::CHAR_DEVICE);
 ```
 
-[lib/std/fs.cove:1078](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1078)
+[lib/std/fs.cove:1059](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1059)
 
 ## <a id="absolute"></a>`absolute`
 
@@ -938,7 +938,7 @@ assert(!e.failed());
 assert(path == "/srv/logs");
 ```
 
-[lib/std/fs.cove:1158](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1158)
+[lib/std/fs.cove:1139](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1139)
 
 ## <a id="canonical"></a>`canonical`
 
@@ -990,7 +990,7 @@ if (linked == 0) {
 }
 ```
 
-[lib/std/fs.cove:1214](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1214)
+[lib/std/fs.cove:1195](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1195)
 
 ## <a id="read_link"></a>`read_link`
 
@@ -1037,7 +1037,7 @@ if (linked == 0) {
 }
 ```
 
-[lib/std/fs.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1287)
+[lib/std/fs.cove:1268](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1268)
 
 ## <a id="make_temp_dir"></a>`make_temp_dir`
 
@@ -1083,7 +1083,7 @@ e = fs::remove_all(dir);    // with whatever was put into it
 assert(!e.failed());
 ```
 
-[lib/std/fs.cove:1406](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1406)
+[lib/std/fs.cove:1387](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1387)
 
 ## <a id="make_temp_file"></a>`make_temp_file`
 
@@ -1130,7 +1130,7 @@ e = fs::remove(path);
 assert(!e.failed());
 ```
 
-[lib/std/fs.cove:1464](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1464)
+[lib/std/fs.cove:1445](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1445)
 
 ## <a id="remove"></a>`remove`
 
@@ -1172,7 +1172,7 @@ e = fs::remove(path);    // unlike remove_all, a missing file is a failure
 assert(e.is(ENOENT, error::ERRNO));
 ```
 
-[lib/std/fs.cove:1523](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1523)
+[lib/std/fs.cove:1504](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1504)
 
 ## <a id="rename"></a>`rename`
 
@@ -1225,4 +1225,4 @@ e = fs::remove(config);
 assert(!e.failed());
 ```
 
-[lib/std/fs.cove:1577](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1577)
+[lib/std/fs.cove:1558](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1558)

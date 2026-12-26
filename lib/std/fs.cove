@@ -28,7 +28,7 @@
 import std::error { Error };
 import std::string { Str, String };
 import std::mem { Allocator };
-import std::io;                   // to_c_path, PathBuffer, Fd and Mode
+import std::io;                   // to_c_path, PathBuffer, Fd, Mode and _mkostemp
 import std::path;                 // is_absolute, normalize and _normalize_onto, for absolute and canonical
 import std::libc::io as stdio;    // C's remove and rename, which fs's own names hide
 import std::libc::errno;
@@ -44,25 +44,6 @@ import std::posix::dirent;              // DIR, readdir and the DT_ kinds
 // Importers get fs::Error, the result of every function, with its methods, fs::Str, the type of every path, and
 // fs::String and fs::Fd, the paths, texts and descriptors functions give back.
 export { Error, Str, String, io::Fd };
-
-/**
- * The C library's `mkostemp`: makes and opens a new file named by a pattern whose last six bytes, `XXXXXX`, it
- * replaces.
- *
- * Parameters:
- * - `pattern`: the path, ending in `XXXXXX`, which it rewrites into the new file's name.
- * - `flags`: `open` flags to add, such as `O_CLOEXEC`.
- *
- * Returns:
- * - `int`: the new file's descriptor, open for reading and writing; -1 on failure, with `errno` set.
- *
- * Cost:
- * C's `mkostemp`, whose cost the C library and the kernel decide.
- *
- * A GNU extension, which glibc and musl have and which `_DEFAULT_SOURCE` leaves hidden, so it is declared here, as
- * `std::string::search::portable` declares `memrchr`.
- */
-[[export("mkostemp")]] int _mkostemp(char *pattern, int flags);
 
 static constexpr size_t PROBE_SIZE = 32;    // read_file's read past an exact reservation, Rust's PROBE_SIZE
 
@@ -1469,7 +1450,7 @@ static (char *, Error) temp_pattern(Str prefix, io::PathBuffer *name) {
         return (io::Fd){}, String::make(alloc), e;
     }
 
-    int fd = _mkostemp(pattern, O_CLOEXEC);
+    int fd = io::_mkostemp(pattern, O_CLOEXEC);
 
     if (fd < 0) {
         return (io::Fd){}, String::make(alloc), error::from_errno();

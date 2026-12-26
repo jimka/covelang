@@ -60,8 +60,8 @@ not be lost. A test of the path before the call is not enough, since another pro
 The caller tests the failure with `e.is(EEXIST, error::ERRNO)`.
 
 Every mode ends in `e`, POSIX.1-2024's close-on-exec, which glibc and musl take: the stream's descriptor is closed
-when the process runs another program, so a program it starts does not get the file. `temp_file()`'s stream is the
-exception, since `tmpfile` cannot be asked for it.
+when the process runs another program, so a program it starts does not get the file. So is the
+descriptor of `temp_file()`, which C's `tmpfile` leaves open there.
 
 [The reference](../api/std/io.md#impl-File) gives each method of `io::File` with the C function it calls.
 

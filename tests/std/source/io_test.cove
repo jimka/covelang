@@ -117,6 +117,16 @@ static bool closes_on_exec(io::File *file) {
     test::succeeded(fs::remove((Str){ name, (size_t)len }));
 }
 
+[[test]] void a_temp_file_is_closed_in_a_program_the_process_runs() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::check(!opened.failed());
+    defer {
+        (void)file.close();
+    }
+
+    test::check(closes_on_exec(file));
+}
+
 [[test]] void a_temp_file_reads_back_lines_and_bytes() {
     io::File *file = first_and_second();
     char buffer[16];
