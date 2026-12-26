@@ -74,6 +74,15 @@ The tests hold a compile open without timing: a header with `__asm__(".include \
 - The printer keeps its marks in the text (review, backend-driver 5).
 - `cove query`'s index as views, the second point of 2.5.
 
+## Implementation Notes
+
+- **Size over the budget.** `src/` has 571 lines added and 506 removed, 65 more than before, against at most 260 added and a net decrease. The options table replaces the parser's chain, the misuse lists and the usage text, and one pipeline replaces three; both rewrite the lines they join. The table is 21 lines shorter than what it replaces. The lock, the note for a silent compiler, the digests and the freed program are new behaviour and need the rest.
+- **Measured** on a copy of `tests/std` with warm caches, release builds, the least of five runs. `check --tests`: 3.68 to 3.27 G instructions, 513 to 477 ms of CPU. `check --index --tests`: 5.98 to 5.58 G, 853 to 806 ms. `cove test` with nothing to compile: 3.69 to 3.30 G, 500 to 466 ms. A debug `cove test -j 12` from scratch, one run each: the peak of all processes 537 to 410 MB, and `cove` itself at its end 207 to 49 MB.
+- **Order.** The options table went in before the freed program, since both change the same functions.
+- **`punct_length` is unchanged:** only `cove fmt` uses it, on punctuators already lexed.
+- **Bug 12.** Two builds shared each object's `.log`. One read and removed it while the other's compiler still wrote, so the other printed only the exit status. A test compile held open by a FIFO shows this each time with the old compiler. Which shared file made the first compiler of the review's one failure in fourteen fail was not observed; the generated C, the objects and `obj/main.o` were all shared, and the lock now covers them.
+- **Plan choices, pending review:** `emit`, `run` and `test` wait like `build`; debug and release have separate locks; compilers inherit the lock; a file system without `flock` is an error, as it was for `cove test`; `cove clean` takes no lock (known gap).
+
 ## Notes
 
 [^late]: A file that only clang reads, and that no earlier object listed, is read into the table after the compile, as before.
