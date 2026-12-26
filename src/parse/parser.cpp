@@ -332,6 +332,11 @@ const Token &Parser::advance() {
         return _line_end_token;
     }
 
+    if (_depth > NESTING_LIMIT) {
+        fail_here("this nests more than " + std::to_string(NESTING_LIMIT) + " levels deep, the most Cove takes: split " +
+                  "it, as over several variables or functions (spec 7.1)");
+    }
+
     const Token &tok = _tokens[_pos];
 
     if (_pos + 1 < _tokens.size()) {

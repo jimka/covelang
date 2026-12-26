@@ -88,8 +88,10 @@ Expr *Parser::finish(Expr *expr) const {
 /** expression := assignment (, assignment)* */
 Expr *Parser::parse_expression() {
     Expr *expr = parse_assignment();
+    const Nested chain(_depth, _depth);
 
     while (at(",")) {
+        _depth++;
         Expr *comma = _ast.make<Expr>(ExprKind::Comma, advance().loc);
         comma->lhs = expr;
         throw_away(expr);
@@ -102,6 +104,7 @@ Expr *Parser::parse_expression() {
 
 /** assignment := conditional (assign-op assignment)? */
 Expr *Parser::parse_assignment() {
+    const Nested level(_depth, _depth + 1);
     Expr *lhs = parse_conditional();
 
     if (!(peek().kind == TokenKind::Punct && contains(ASSIGNMENT_OPERATORS, peek().text))) {
@@ -125,6 +128,7 @@ Expr *Parser::parse_conditional() {
         return cond;
     }
 
+    const Nested level(_depth, _depth + 1);
     Expr *expr = _ast.make<Expr>(ExprKind::Conditional, advance().loc);
     expr->cond = cond;
 
@@ -153,6 +157,7 @@ Expr *Parser::parse_coalesce() {
         fail_here(std::string(NULL_SAFE_PLACEMENT));
     }
 
+    const Nested level(_depth, _depth + 1);
     Expr *coalesce = _ast.make<Expr>(ExprKind::Coalesce, advance().loc);
     coalesce->lhs = lhs;
     lhs->any_chain_value = true;
@@ -164,6 +169,7 @@ Expr *Parser::parse_coalesce() {
 /** Precedence climbing over the binary operators; all are left-associative. */
 Expr *Parser::parse_binary(int min_precedence) {
     Expr *lhs = parse_cast();
+    const Nested chain(_depth, _depth);
 
     while (true) {
         int precedence = binary_precedence(peek());
@@ -172,6 +178,7 @@ Expr *Parser::parse_binary(int min_precedence) {
             return lhs;
         }
 
+        _depth++;
         const Token &op = advance();
         Expr *binary = _ast.make<Expr>(ExprKind::Binary, op.loc);
         binary->op = std::string(op.text);
@@ -187,6 +194,7 @@ Expr *Parser::parse_cast() {
         return parse_unary();
     }
 
+    const Nested level(_depth, _depth + 1);
     Loc loc = advance().loc;
     Type *type = parse_type_name(true);
 
@@ -226,6 +234,7 @@ Expr *Parser::parse_unary() {
     bool increment = at("++") || at("--");
 
     if (increment || (peek().kind == TokenKind::Punct && contains(PREFIX_OPERATORS, peek().text))) {
+        const Nested level(_depth, _depth + 1);
         mark(_pos, TokenRole::Prefix);
         const Token &op = advance();
         Expr *expr = _ast.make<Expr>(ExprKind::Unary, op.loc);
@@ -256,6 +265,7 @@ Expr *Parser::parse_unary() {
 
 /** sizeof unary | sizeof ( type-name ) | sizeof ( type-name ) { ... } */
 Expr *Parser::parse_sizeof() {
+    const Nested level(_depth, _depth + 1);
     Expr *expr = _ast.make<Expr>(ExprKind::SizeofExpr, advance().loc);
 
     if (!at_parenthesized_type()) {
@@ -299,8 +309,9 @@ Expr *Parser::parse_alignof() {
 /** Apply postfix operators, for `call_only` up to a call: indexing, calls, member access, increment and decrement. */
 Expr *Parser::parse_postfix_tail(Expr *expr, bool call_only) {
     Expr *first_test = nullptr;  // the chain's first `?.` member, while a chain is open
+    const Nested nested(_depth, _depth);
 
-    while (!call_only || expr->kind != ExprKind::Call) {
+    for (; !call_only || expr->kind != ExprKind::Call; _depth++) {
         Loc loc = peek().loc;
 
         if (accept("[")) {

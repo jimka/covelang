@@ -219,3 +219,26 @@ if [ -n "${MEMORY_CAP_KB:-}" ]; then
     echo 'int main(void) { return 0; }' >limited.cove
     (ulimit -Sv 300000 && "$COVE" check limited.cove)
 fi
+
+# Nesting, of brackets and of the links of a chain, is checked and formatted up to spec 7.1's limit, and an error past it.
+nest() {
+    printf 'int main() {\n    int a = 1;\n    a = '
+    printf "$2%.0s" $(seq "$1")
+    printf a
+    [ -z "$3" ] || printf "$3%.0s" $(seq "$1")
+    printf ';\n    return a;\n}\n'
+}
+for parts in '( )' 'a+' '(int)' 'a,'; do
+    read -r open close <<<"$parts"
+    nest 9900 "$open" "$close" >loose/deep.cove
+    "$COVE" check loose/deep.cove 2>/dev/null
+    "$COVE" fmt loose/deep.cove
+    nest 100000 "$open" "$close" >loose/deep.cove
+    fails "loose/deep.cove:3:" "$COVE" check loose/deep.cove
+    [[ $stderr == *"error: this nests more than 10000 levels deep"* ]]
+    fails "error: this nests more than 10000 levels deep" "$COVE" fmt loose/deep.cove
+done
+
+# The stack that takes is cove's own: the program it starts has the limit cove was started with.
+printf 'import c "stdlib.h";\n\nint main() {\n    return system("ulimit -s");\n}\n' >loose/limit.cove
+prints "$(ulimit -s)" "$COVE" run loose/limit.cove
