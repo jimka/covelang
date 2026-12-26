@@ -22,7 +22,9 @@ constexpr const char *MOCKS_OFF = "std__test__skip(\"mocks are off under --relea
  * those copies test too.
  */
 std::string ordinary_copy_name(const Symbol &function) {
-    return function.is_generic() ? active_instances().printed_copy().ordinary : function.c_name;
+    const FunctionCopy *copy = function.is_generic() ? active_instances().printed_copy() : nullptr;
+
+    return copy == nullptr ? function.c_name : copy->ordinary != nullptr ? copy->ordinary->c_name : copy->c_name;
 }
 
 /** The hook of `function`, a function's or copy's C name, registered so that it is declared and defined. */
@@ -31,18 +33,14 @@ std::string hook_name(const std::string &function) {
 }
 
 /**
- * The adapter from `fake` to `target`, a function with several results of C name `name`: each returns a struct of its
+ * The adapter from `fake` to `target`, a function with several results: each returns a struct of its
  * own, so the adapter returns what the fake returns in the target's struct.
  */
-std::string adapter(const NamePath &target, const std::string &name, const std::string &fake) {
+std::string adapter(const NamePath &target, const std::string &fake) {
     const Symbol &sym = *target.to.sym();
     const Decl &decl = sym.definition != nullptr ? *sym.definition : *sym.decl;
-    std::vector<const SemType *> args = target.rare->head_type_arg_types;
-    args.insert(args.end(), target.type_arg_types.begin(), target.type_arg_types.end());
-
     Instances &instances = active_instances();
-    Instances::Scope scope(instances, bind_function_type_args(sym, args),
-                           FunctionCopy{&sym, args, name, false, {}, name});
+    Instances::Scope scope(instances, sym.is_generic() ? instances.callee(&target, target.loc()).copy : nullptr);
     std::string out = "cove_fake" + std::to_string(instances.mocks.adapters++) + "__";
     std::string head = function_base_text(decl) + " " + declarator_text(decl.type, out);
     std::string text = "[[maybe_unused]] static " + head + " { " + forwarded_return_text(decl, fake) + " }\n";
@@ -110,7 +108,7 @@ std::string mock_text(const Expr &call, bool mocks) {
         // With one result check_mock compared the fake's type, but for types Cove cannot see, which C compares here:
         // the selection has no association for another.
         value = !several ? "_Generic((" + fake + "), " + type + ": (" + fake + "))"
-                : hooks  ? adapter(target, name, fake)
+                : hooks  ? adapter(target, fake)
                          : fake;
     }
 

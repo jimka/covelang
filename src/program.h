@@ -21,6 +21,7 @@
 #include "modules/imports.h"
 #include "parse/ast.h"
 #include "sema/c_headers.h"
+#include "sema/copies.h"
 #include "sema/impls.h"
 #include "sema/symbols.h"
 #include "sema/types.h"
@@ -412,6 +413,9 @@ struct Program : BuildSettings {
     /** The C names the generated C defines at file scope: filled by claim_symbol_names and the backend (spec 3.6). */
     PrintedNames printed_names;
 
+    /** The copies of generic functions and the instances of generic structs the C holds (spec 8.5), set by check_types. */
+    Copies copies;
+
     /**
      * The diagnostics that wait for place_constants (spec 7.4), each with its constant: name resolution's warnings of a
      * constant's text, which hold in its types header, and the checker's errors, true, which hold where it is in place.
@@ -491,12 +495,6 @@ struct Program : BuildSettings {
      * (docs/editors.md).
      */
     std::vector<std::array<std::string, 4>> debug_names;
-
-    /**
-     * The instances the generated C defines, as emit_program registered them (spec 8.5); empty where errors stopped the
-     * C. The index names these and the instances its other lines spell (Indexer::typedef_names).
-     */
-    std::vector<const TagInfo *> instances;
 
     /**
      * Print `[[gnu::used]]` on each copy of a `[[cpu]]` function and record each set's copy in cpu_copies, so the

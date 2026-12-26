@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "parse/ast.h"
+#include "sema/copies.h"
 
 // Formats AST fragments as C source. Names are printed with the spellings name resolution assigned, so the output
 // refers to mangled symbols, member accesses apply the auto-deref and the composed-field path the type checker
@@ -94,13 +95,6 @@ std::string results_struct_definition(const Decl &function);
  * `typeof_unqual(…)` of a result `T` whose argument is qualified (spec 8.5).
  */
 std::string function_base_text(const Decl &function);
-
-/**
- * What an always-inline copy's name appends to its function's or generic copy's C name (spec 7.5), as `__inline__` an
- * inline copy's. Generated names end in two underscores after a letter, which no Cove name or mangled symbol can (spec
- * 7.4).
- */
-constexpr const char *ALWAYS_INLINE_SUFFIX = "__always_inline__";
 
 /** The name of `function`'s inline copy, `<C name>__inline__`, or its always-inline copy, `<C name>__always_inline__`. */
 std::string inline_copy_name(const Symbol &function, bool always);

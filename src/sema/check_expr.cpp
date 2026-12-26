@@ -501,7 +501,7 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
     // A type parameter behind a pointer decides the shape rules, so each copy judges them again (spec 8.4).
     if (undecided) {
-        _copy_facts[_at.function].needs.push_back(
+        _copy_needs[_at.function].push_back(
             CopyNeed{.target = target, .loc = loc, .value = value, .members = transparent});
     }
 

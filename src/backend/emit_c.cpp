@@ -153,7 +153,7 @@ public:
 
     /**
      * The type definitions of every module, in build order, each after the definitions it needs complete, then the
-     * instances of generic structs, which visiting registers more of.
+     * instances of generic structs (Copies::instances).
      */
     std::vector<TypeDefinition> compute(const Program &program) {
         for (const auto &module : program.modules) {
@@ -172,8 +172,8 @@ public:
             }
         }
 
-        for (size_t i = 0; i < _instances.structs().size(); i++) {
-            visit_instance(_instances.structs()[i]);
+        for (TagInfo *instance : program.copies.instances) {
+            visit_instance(instance);
         }
 
         return std::move(_order);
@@ -264,14 +264,13 @@ private:
 
         std::vector<const Symbol *> deps;
         {
-            Instances::Scope scope(_instances, bind_type_params(instance->def->type_params, instance->type_args));
+            Instances::Scope scope(_instances, *instance);
             _instance = describe_type(_types->tag_type(*instance));
             collect_tag_deps(instance->def, false, deps);
             _instance.clear();
         }
 
         for (const Field &field : *_types->instance_fields(*instance)) {
-            _instances.note_struct_types(field.type);
             add_value_deps(field.type, deps);
         }
 
@@ -298,7 +297,7 @@ private:
         const TagDecl *def = type->tag->def;
         const Symbol *sym = type->tag->sym != nullptr ? type->tag->sym : def != nullptr ? def->typedef_sym : nullptr;
 
-        if (is_instance && _instances.register_instance(*type->tag)) {
+        if (is_instance) {
             _instance_deps.push_back(type->tag);
             note_held(type->tag);
         } else if (!is_instance && sym != nullptr && sym->type_group != nullptr) {
@@ -411,16 +410,15 @@ private:
         }
     }
 
-    /** Register the instance of a generic struct that `path` names, and need it complete unless behind a pointer. */
+    /** Need the instance of a generic struct that `path` names complete unless behind a pointer. */
     void note_instance(const NamePath &path, bool through_pointer) {
         if (path.type_arg_types.empty() || path.to.sym()->kind != SymbolKind::Tag) {
             return;
         }
 
         TagInfo &instance = _instances.struct_instance(path);
-        bool registered = _instances.register_instance(instance);
 
-        if (registered && !through_pointer) {
+        if (!through_pointer) {
             _instance_deps.push_back(&instance);
             note_held(&instance);
         }
@@ -562,7 +560,7 @@ private:
      * argument bound, which the message names (spec 7.4, 8.7, 8.8).
      */
     void report_bound_call(const Expr &expr) {
-        if (_instances.called_name(expr, nullptr, 0).how == BoundCallee::How::Function) {
+        if (_instances.callee(&expr, expr.loc).how == BoundCallee::How::Function) {
             Ident callee = callee_ident(&expr);
             std::string definition = _instance.empty() ? "a type definition" : "the instance '" + _instance + "'";
             report_object(callee.loc, callee.name, true, definition);
@@ -631,7 +629,7 @@ std::string c_includes(const std::vector<CHeaderLine> &lines) {
 /** The definition of an instance of a generic struct: the generic's members with its type arguments (spec 8.5). */
 void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo &instance) {
     const TagDecl &def = *instance.def;
-    Instances::Scope scope(instances, bind_type_params(def.type_params, instance.type_args));
+    Instances::Scope scope(instances, instance);
     std::string attrs = attributes_text(def.attrs);
 
     std::string name = instance.sym->module->name + "::" + without_keyword(instance.name());
@@ -955,16 +953,16 @@ std::string variable_declaration_text(const Symbol &sym, const std::string &stor
 }
 
 /**
- * The prototypes of the generic copies registered since the last call, each after its results struct (spec 7.4) and
+ * The prototypes of the generic copies noted since the last call, each after its results struct (spec 7.4) and
  * guarded for `reader` as their definitions are (emit_generic_copies).
  */
 std::string copy_prototypes(const Program &program, Instances &instances, const Module *reader) {
     std::string out;
 
     for (; instances.declared_functions < instances.functions().size(); instances.declared_functions++) {
-        FunctionCopy copy = instances.functions()[instances.declared_functions];
+        const FunctionCopy &copy = *instances.functions()[instances.declared_functions];
         const Decl &generic = *copy.generic->definition;
-        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args), copy);
+        Instances::Scope scope(instances, &copy);
         std::string results = results_struct_definition(generic);
         CWriter prototype;
         prototype.sync(generic.group->loc);
@@ -1270,9 +1268,9 @@ std::string copy_includes(const Module &module, const Instances &instances) {
     add_imports(included, module);
     std::vector<const Module *> needed = instances.impl_modules();
 
-    for (const FunctionCopy &copy : instances.functions()) {
-        needed.push_back(copy.generic->module);
-        add_imports(needed, *copy.generic->module);
+    for (const FunctionCopy *copy : instances.functions()) {
+        needed.push_back(copy->generic->module);
+        add_imports(needed, *copy->generic->module);
     }
 
     for (const Module *target : needed) {
@@ -1295,11 +1293,11 @@ GenericCopies emit_generic_copies(const Program &program, const Module &module, 
     std::string prototypes = copy_prototypes(program, instances, reader);
     std::string definitions;
 
-    // Printing a copy may add more, so this loop reads the list afresh each time, and copies the entry it prints.
+    // Printing a copy may add more, so this loop reads the list afresh each time.
     for (size_t i = 0; i < instances.functions().size(); i++) {
-        FunctionCopy copy = instances.functions()[i];
+        const FunctionCopy &copy = *instances.functions()[i];
         const Decl &generic = *copy.generic->definition;
-        Instances::Scope scope(instances, bind_function_type_args(*copy.generic, copy.args), copy);
+        Instances::Scope scope(instances, &copy);
         std::string guard = copy.c_name + "__copy__";
         CWriter definition;
         emit_function_definition(definition, generic, generic_copy_head(generic, copy.c_name, copy.always_inline),
@@ -1558,9 +1556,8 @@ std::string emit_test_main(const Program &program) {
 
 bool emit_program(Program &program, const std::string &out_dir, std::vector<std::string> &c_files) {
     int errors_before = error_count();
-    Instances instances(program.types, program.impls, program.mocks, program.c_macros, program.printed_names);
+    Instances instances(program);
     set_active_instances(&instances);
-    instances.program = &program;
     instances.cpu_copies = program.keep_cpu_copies ? &program.cpu_copies : nullptr;
 
     // Printing finds the generic copies and instances, so every module is printed before the types headers, and each
@@ -1575,6 +1572,12 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
 
     std::vector<TypeDefinition> order = TypeOrder(instances, program.types).compute(program);
     program.mocks.c_functions.clear();  // the hooks are declared after the type definitions, which need only types
+
+    // A definition that names a function, an error, has no copy of it to print.
+    if (error_count() != errors_before) {
+        order.clear();
+    }
+
     InstanceDefinitions definitions(program, order, instances);
     std::vector<std::string> cycles;
 
@@ -1599,8 +1602,6 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
     if (error_count() != errors_before) {
         return false;
     }
-
-    program.instances.assign(instances.structs().begin(), instances.structs().end());
 
     // `cove check` prints the program for the errors printing finds, and writes none of it.
     if (out_dir.empty()) {

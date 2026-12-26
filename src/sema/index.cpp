@@ -1652,7 +1652,7 @@ private:
     /**
      * The typedefs that name each type impls can be on, as `T::f` takes them (spec 3.4): each typedef's place, its name
      * and the type. They are every module's own Cove typedefs, the C typedefs its `import c` lines make
-     * visible, the own spelling of each instance the generated C defines (Program::instances) or another line spells
+     * visible, the own spelling of each instance the generated C defines (Copies::instances) or another line spells
      * (_spelled_instances), `struct Pair<int>`, at its generic struct's place, but for an instance over a type
      * parameter, which is no one type, as each impl's or function's `Box<T>` spells alike, and each family's `float`
      * and `double` members' own spellings, `double<3>`, at NO_TARGET (spec 8.6). Notes the places of the Cove typedefs
@@ -1666,7 +1666,7 @@ private:
         TypeTable &types = _program.types;
         // Taken now: the spelling lines below describe instances too (described).
         std::unordered_set<const TagInfo *> listed(_spelled_instances.begin(), _spelled_instances.end());
-        listed.insert(_program.instances.begin(), _program.instances.end());
+        listed.insert(_program.copies.instances.begin(), _program.copies.instances.end());
 
         for (TagInfo &tag : types.tags()) {
             if (listed.contains(&tag) && !tag.type_args.empty() && std::ranges::none_of(tag.type_args, holds_param)) {

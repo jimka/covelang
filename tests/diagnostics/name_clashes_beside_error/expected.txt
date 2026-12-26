@@ -1,0 +1,5 @@
+main.cove:25:28: error: 'struct Box<int *>' has no member named 'missing'
+main.cove:4:8: error: the C symbol name 'main__Box__int_ptr' of the instance 'struct Box<struct int_ptr>' collides with the instance 'struct Box<int *>' in module 'main'
+main.cove:8:5: error: the C symbol name 'main__size_of__int_ptr' of the copy 'size_of<struct int_ptr>' collides with the copy 'size_of<int *>' in module 'main'
+main.cove:12:13: error: the C symbol name 'main__measure__int_ptr' of the copy 'measure<struct int_ptr>' collides with the copy 'measure<int *>' in module 'main'
+main.cove:12:13: error: the C symbol name 'main__measure__int_ptr__ret' of the results struct of the copy 'measure<struct int_ptr>' collides with the results struct of the copy 'measure<int *>' in module 'main'
