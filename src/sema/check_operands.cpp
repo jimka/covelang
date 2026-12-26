@@ -445,6 +445,12 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, c
     std::string text = written_constant(whole, question);
 
     if (question.blocking != nullptr) {
+        // No question can hold a type parameter, but where no macro is around the operator or takes it apart, C groups
+        // it as Cove does.
+        if (!op.empty() && _at.checking != nullptr && whole == _at.checking->expr && taken_apart(whole) == nullptr) {
+            return nullptr;
+        }
+
         return blocked_call_type(question.blocking, "a macro here");
     }
 
@@ -503,6 +509,30 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, c
 }
 
 /**
+ * True if the pointers `a` and `b`, no null pointer constants, are to types C does not take as compatible, as `op`, a
+ * comparison or `-`, needs them, qualifiers but `atomic` aside; `==` and `!=` take a `void *` beside any other.
+ */
+bool Checker::pointers_apart(const std::string &op, const SemType *a, const SemType *b) {
+    if ((op == "==" || op == "!=") && (is_void(a->base) || is_void(b->base))) {
+        return false;
+    }
+
+    return ((a->base->quals ^ b->base->quals) & QUAL_ATOMIC) != 0 ||
+           compatible(_types.without_quals(a->base), _types.without_quals(b->base)) == Compatibility::No;
+}
+
+/** Leave `op` on the pointers `a` and `b`, whose pointees hold a type parameter, to each copy (spec 8.4). */
+void Checker::note_pointers(const std::string &op, const SemType *a, const SemType *b, const Loc &loc) {
+    CopyNeed need{.target = a, .loc = loc, .value = b, .op = op};
+
+    for (const Checking *in = _at.checking; in != nullptr; in = in->outer) {
+        need.around.push_back(in->expr);
+    }
+
+    _copy_needs[_at.function].push_back(need);
+}
+
+/**
  * The type `op` gives for the checked operands `left` and `right`, null for an operator of one operand, by the table of
  * C's rules (C23 6.5); null after an error at `loc`. An operand Cove cannot tell the type of fits any rule, and is the
  * result where its type decides that. For a compound assignment, `left` is the target, which takes the result. A
@@ -551,15 +581,16 @@ const SemType *Checker::operands_type(OperatorForm form, const std::string &op, 
     // A pointer compares with an integer that is a null pointer constant, stricter than clang, which only warns.
     bool no_null = compared && ((b_class == INTEGER && (a_class & ~ADDRESS) == 0 && null_pointer_constant(right) == false) ||
                                 (a_class == INTEGER && (b_class & ~ADDRESS) == 0 && null_pointer_constant(left) == false));
-    // `p - q` and `p == q` need pointers to one type, which a copy decides for a `T *`; `==` and `!=` also take `void *`
-    // beside any other, and a comparison a null pointer constant.
-    bool pointers = taken != nullptr && (compared || taken->result == Distance) && is_pointer(a) && is_pointer(b);
-    bool apart = pointers && !holds_param(a) && !holds_param(b) &&
-                 (((a->base->quals ^ b->base->quals) & QUAL_ATOMIC) != 0 ||
-                  compatible(_types.without_quals(a->base), _types.without_quals(b->base)) == Compatibility::No);
-    bool equality = name == "==" || name == "!=";
-    apart = apart && !(equality && (is_void(a->base) || is_void(b->base))) &&
-            !(compared && (null_pointer_constant(left) != false || null_pointer_constant(right) != false));
+    // `p - q` and `p == q` need pointers to one type, which a copy decides for a `T *`; a comparison also takes a null
+    // pointer constant.
+    bool pointers = taken != nullptr && (compared || taken->result == Distance) && is_pointer(a) && is_pointer(b) &&
+                    !(compared && (null_pointer_constant(left) != false || null_pointer_constant(right) != false));
+    bool by_copy = pointers && (holds_param(a) || holds_param(b));
+    bool apart = pointers && !by_copy && pointers_apart(op, a, b);
+
+    if (by_copy) {
+        note_pointers(op, a, b, loc);
+    }
 
     if (taken == nullptr || apart || no_null) {
         if (const SemType *read = as_c_reads(left, op)) {

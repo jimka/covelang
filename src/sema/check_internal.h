@@ -419,7 +419,9 @@ struct InlineCall {
  * impl's function (bound_callee). With `value`, and no `param`, that converting `value` to `target` as if by
  * assignment keeps spec 7.11's and 7.17's rules, with `members` for an argument at a header's transparent union
  * `target` by one of its members' types (Checker::judge_conversion). With `assertion`, and no `param`, that this
- * `static_assert` holds in the copy, as far as Cove can value its condition.
+ * `static_assert` holds in the copy, as far as Cove can value its condition. With `op`, a comparison or `-`, that the
+ * pointers `target` and `value` are ones it takes together (pointers_apart); `around` is its expression and those that
+ * hold it, innermost first, by which a macro may drop it or take it apart.
  */
 struct CopyNeed {
     const TypeParam *param = nullptr;
@@ -430,6 +432,8 @@ struct CopyNeed {
     const SemType *value = nullptr;
     bool members = false;
     const DeclGroup *assertion = nullptr;
+    std::string op{};
+    std::vector<const Expr *> around{};
 };
 
 /** A scope that jumps leave (spec 7.12): a block with the `defer`s passed so far, a loop, a switch or a deferred statement. */
@@ -613,6 +617,8 @@ private:
     // check_operands.cpp: C's rules for operands (C23 6.5, spec 7.1)
     const SemType *operands_type(OperatorForm form, const std::string &op, const Expr *left, const Expr *right,
                                  const Loc &loc);
+    bool pointers_apart(const std::string &op, const SemType *a, const SemType *b);
+    void note_pointers(const std::string &op, const SemType *a, const SemType *b, const Loc &loc);
     bool check_written(const Expr *target, const std::string &op, const std::string &clause, const Loc &loc);
     void check_scalar_cast(const Expr *cast, const SemType *operand, const SemType *type);
     bool reject_unaddressable(const Expr *operand, const std::string &op, const Loc &loc);

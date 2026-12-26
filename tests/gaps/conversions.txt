@@ -139,22 +139,6 @@ $ cove build main.cove
 main.cove:4:...: error: invalid operands to binary expression ('nullptr_t' and 'const int')
 [1]
 
-== generic-pointer-difference
--- main.cove
-long apart<T>(T *a, int *b) {
-    return a - b;
-}
-
-int main() {
-    double d = 1;
-    int n = 1;
-    return apart(&d, &n) == 0;
-}
-$ cove check main.cove
-$ cove build main.cove
-main.cove:2:...: error: 'double *' and 'int *' are not pointers to compatible types
-[1]
-
 == typeof-bit-field
 -- main.cove
 struct Flags {

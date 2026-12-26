@@ -113,7 +113,7 @@ struct Copies {
 struct BrokenNeed {
     Loc loc;           // where the body needs it
     std::string why;   // the clause after "it", with its spec reference
-    std::string does;  // what the body does there: "assigns"
+    std::string does;  // what the body does there: "assigns", "applies '=='"
 };
 
 /** The first need of `function`'s body that `args`, the arguments of a copy, break; none when they break none. */

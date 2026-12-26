@@ -1,0 +1,50 @@
+import c "macros.h";
+import std::ops;
+
+// Pointers whose pointees hold a type parameter compare and subtract by the types of each copy (spec 7.1, 8.4).
+
+struct Box<T> { T item; }
+
+bool eq<T>(T *a, int *b) { return a == b; }
+bool less<T>(T *a, const int *b) { return b < a; }
+long apart<T>(T *a, int *b) { return a - b; }
+bool cast<T>(T *a, int *b) { return (int *)a == b && a == (T *)b && a != nullptr && a != (void *)0; }
+bool two<T, U>(T *a, U *b) { return a != b; }
+bool boxes<T>(Box<T> *a, Box<int> *b) { return a == b; }
+bool deep<T>(T **a, int **b) { return a == b; }
+bool lanes<T: ops::Float>(T<4> *a, float<4> *b) { return a == b; }
+bool any<T>(T *a, void *b) { return a == b; }
+bool ordered<T>(T *a, void *b) { return a < b; }
+bool kept<T>(T *a, int *b) { return KEEP(a == b); }
+bool grouped<T>(T *a, int *b) { return ALONE(a == b) + 1; }
+int dropped<T>(T *a, int *b) { return DROP(a == b); }
+bool number<T>(T *a) { return a == THREE; }
+bool outer<T>(T *a, int *b) { return eq(a, b); }
+
+void copies(int *i, long *l, float *f, const int *c, void *v) {
+    (void)eq(i, i);
+    (void)eq(l, i);
+    (void)eq(c, i);
+    (void)less(i, i);
+    (void)less(l, i);
+    (void)apart(i, i);
+    (void)apart(l, i);
+    (void)cast(l, i);
+    (void)two(l, l);
+    (void)two(l, f);
+    (void)boxes<int>(nullptr, nullptr);
+    (void)boxes<long>(nullptr, nullptr);
+    (void)deep(&i, &i);
+    (void)deep(&l, &i);
+    float<4> four = {};
+    double<4> wide = {};
+    (void)lanes<float>(&four, &four);
+    (void)lanes<double>(&wide, &four);
+    (void)any(l, v);
+    (void)ordered(l, v);
+    (void)kept(i, i);
+    (void)kept(l, i);
+    (void)grouped(l, i);
+    (void)dropped(l, i);
+    (void)outer(l, i);
+}
