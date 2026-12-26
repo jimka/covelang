@@ -29,12 +29,15 @@ struct Query {
     std::vector<std::string> stopped;
 };
 
+/** Whether `cove query` reads the index lines of `kind`, the only ones its checks write. */
+bool query_reads(std::string_view kind);
+
 /**
- * Answer `query` (docs/build/queries.md) from `index`, the text of `cove check --index` of each build, the program's
+ * Answer `query` (docs/build/queries.md) from `indexes`, the text of `cove check --index` of each build, the program's
  * first, writing grep-like lines to `out`.
  *
  * @returns false after reporting a subject that names nothing.
  */
-bool answer_query(const Query &query, const std::string &index, std::ostream &out);
+bool answer_query(const Query &query, const std::vector<std::string_view> &indexes, std::ostream &out);
 
 } // namespace cove

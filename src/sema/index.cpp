@@ -30,6 +30,7 @@
 #include "sema/impls.h"
 #include "sema/lookup.h"
 #include "sema/names.h"
+#include "sema/query.h"
 #include "support/diag.h"
 
 // The editor index of `cove check --index` (docs/build/editor-index.md, The editor index): one line per name in a
@@ -243,7 +244,8 @@ std::string word_markdown(const Word &word, std::string_view note) {
 
 class Indexer {
 public:
-    Indexer(Program &program, std::ostream &out) : _program(program), _out(out), _tag_keys(tag_keys(program)) {}
+    Indexer(Program &program, std::ostream &out, bool for_query = false)
+        : _program(program), _out(out), _for_query(for_query), _tag_keys(tag_keys(program)) {}
 
     /**
      * Write the sorted lines: an `impl` line for each impl, with the declaration of the type it is on; an `alias` line
@@ -305,7 +307,11 @@ public:
         declarations();
         uses();
         labels();
-        lists();
+
+        if (wants("list", "item", "call")) {
+            lists();
+        }
+
         keep("module", module.file->path, module.name);
 
         for (std::string_view line : _records | std::views::values) {
@@ -315,17 +321,27 @@ public:
         _records.clear();
         _record_text.release();
         blocks();
-        dots();
         arguments();
-        words();
+
+        if (wants("dot")) {
+            dots();
+        }
+
+        if (wants("word")) {
+            words();
+        }
 
         for (const auto &[at, type] : _module->type_words) {
             number_line(target_of(_module->tokens[at].loc), "", _program.types.builtin(type));
         }
 
-        bindings();
-        tags();
-        exports(module);
+        // The C declarations that only these lines name are none a query finds.
+        if (wants("binding", "import", "tag", "passes", "export", "cprivate", "cname")) {
+            bindings();
+            tags();
+            exports(module);
+        }
+
         docs();
 
         // A test file reaches the statics of the modules it names (spec 7.9).
@@ -390,8 +406,17 @@ public:
         }
     }
 
-    /** Write a line of `kind` and its fields `parts`. */
+    /** Whether the index has lines of one of `kinds`: all, but for those a query's check leaves out (query_reads). */
+    template <typename... Kinds> bool wants(const Kinds &...kinds) const {
+        return !_for_query || (query_reads(kinds) || ...);
+    }
+
+    /** Write a line of `kind` and its fields `parts`, if the index has them (wants). */
     template <typename... Parts> void write(const char *kind, const Parts &...parts) {
+        if (!wants(kind)) {
+            return;
+        }
+
         _line.clear();
         append_fields(_line, kind, parts...);
         _out << _line << '\n';
@@ -2651,13 +2676,18 @@ private:
         return {at, _line.size()};
     }
 
-    /** Keep a line of `kind` and its fields `parts` among those that `members` sorts and writes once. */
+    /** Keep a line of `kind` and its fields `parts`, if the index has them (wants), for `members` to sort and write. */
     template <typename... Parts> void keep(const char *kind, const Parts &...parts) {
-        _sorted.push_back(line_in(_text, kind, parts...));
+        if (wants(kind)) {
+            _sorted.push_back(line_in(_text, kind, parts...));
+        }
     }
 
     Program &_program;
     std::ostream &_out;
+
+    /** Whether the lines are those of a query's check (Program::index_for_query). */
+    bool _for_query;
 
     /**
      * The key of each of the program's tags (tag_keys); one held twice is shared, and instance spellings give its tags
@@ -2789,7 +2819,7 @@ void write_names(Program &program, const std::vector<const Module *> &modules, s
 
 void write_index(Program &program, const std::vector<std::string> &cflags, std::ostream &out,
                  const std::vector<UnusedImport> *unused) {
-    Indexer indexer(program, out);
+    Indexer indexer(program, out, program.index_for_query);
 
     if (program.index_entry_only) {
         indexer.module(*program.entry);
@@ -2824,6 +2854,10 @@ void write_index(Program &program, const std::vector<std::string> &cflags, std::
 
     for (const std::string &header : headers) {
         indexer.write("header", header);
+    }
+
+    if (program.index_for_query) {
+        return;  // it reads none of what follows
     }
 
     // Each run of lines the build skips (spec 2.4), whose words rename offers as edits to confirm, and each rewrite.
