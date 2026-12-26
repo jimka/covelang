@@ -10,8 +10,8 @@
 #include <map>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -58,7 +58,12 @@ struct SemType {
     bool reported = false;
     std::optional<uint64_t> length;          // Array: its element count, where Cove computes it; none for `[]`
     bool untold_length = false;              // Array: a length Cove does not compute, unlike `[]`: written or completed
-    uint32_t nesting = 0;  // levels of pointers, function types and instances (nests_too_deep), set by TypeTable::make
+
+    // Set by TypeTable::make from the fields above.
+    const SemType *unqualified = nullptr;  // the type without top-level qualifiers, itself where it has none
+    uint32_t nesting = 0;                  // levels of pointers, function types and instances (nests_too_deep)
+    bool c_tag = false;                    // it is or holds, at any depth, a tag no Cove module defines
+    bool declared_tag = false;             // … a tag a C file declares but does not define (TagInfo::c_declared_only)
 };
 
 /** True for a type the frontend cannot see into: null or the unknown type. */
@@ -173,7 +178,7 @@ public:
     const SemType *with_quals(const SemType *type, uint8_t quals);
 
     /** `type` without any top-level qualifiers. */
-    const SemType *without_quals(const SemType *type);
+    static const SemType *without_quals(const SemType *type) { return type->unqualified; }
 
     const SemType *pointer_to(const SemType *pointee);
     /** An array of `element`, of `length` elements where it is known, else `untold` (SemType::untold_length). */
@@ -237,6 +242,9 @@ public:
     /** The instance of the generic struct `generic` for `args`: one tag per list of arguments (spec 8.5). */
     TagInfo &instance_tag(const Symbol &generic, std::vector<const SemType *> args);
 
+    /** `type` with each of its direct parts (type_parts) replaced by what `part` gives for it. */
+    const SemType *with_parts(const SemType *type, const std::function<const SemType *(const SemType *)> &part);
+
     /** `type` with each parameter in `substitution` replaced by its argument; instances are made for new arguments. */
     const SemType *substitute(const SemType *type, const Substitution &substitution);
 
@@ -263,10 +271,16 @@ public:
     const SemType *common_arithmetic(const SemType *a, const SemType *b);
 
 private:
+    /** Hashes and compares types by the fields that tell them apart, which make's derived ones do not. */
+    struct Structure {
+        size_t operator()(const SemType *type) const;
+        bool operator()(const SemType *a, const SemType *b) const;
+    };
+
     const SemType *make(SemType type);
 
-    /** The pointer or array type (`kind`) over `base`, an array of `length` elements where it is known. */
-    const SemType *derived(SemKind kind, const SemType *base, std::optional<uint64_t> length = std::nullopt);
+    /** The pointer or array type (`kind`) over `base`, an array's length as array_of's. */
+    const SemType *derived(SemKind kind, const SemType *base, std::optional<uint64_t> length, bool untold);
     TagInfo &make_tag(TagKind kind, const std::string &name, const TagDecl *def);
 
     std::deque<SemType> _types;
@@ -274,11 +288,8 @@ private:
     std::deque<Field> _fields;  // keep_field's, in place
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
-    std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
-                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t, std::string, bool,
-                        std::string, bool, std::optional<uint64_t>, bool>,
-             const SemType *>
-        _interned;
+    std::unordered_set<const SemType *, Structure, Structure> _interned;  // each of `_types`
+    const SemType *_silent = make({});  // the unknown type an error leaves; after what `make` fills
     std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
     std::unordered_map<const Symbol *, TagInfo *> _symbol_tags;
     std::unordered_map<const TagDecl *, TagInfo *> _definition_tags;
@@ -339,7 +350,7 @@ using RepeatStep =
  */
 const Symbol *endless_generic_of(TypeTable &types, const std::vector<GenericCopy> &chain, const RepeatStep &step);
 
-/** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
+/** The types `type` is made of: an instance's arguments, a list's results or a function's parameters, then any base. */
 std::vector<const SemType *> type_parts(const SemType *type);
 
 /** True if `type` holds a type parameter anywhere. */

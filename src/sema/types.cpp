@@ -459,30 +459,73 @@ std::optional<uint64_t> integer_literal_value(const std::string &written) {
     return parsed ? std::optional<uint64_t>(value) : std::nullopt;
 }
 
+size_t TypeTable::Structure::operator()(const SemType *type) const {
+    constexpr size_t GOLDEN_RATIO = 0x9E3779B97F4A7C15U;  // 2^64 over the golden ratio, which spreads a product's bits
+    constexpr int HALF = 32;
+    size_t hash = static_cast<size_t>(type->kind) << 8 | type->quals;
+    auto add = [&hash](size_t part) {
+        hash = (hash ^ part) * GOLDEN_RATIO;
+        hash ^= hash >> HALF;
+    };
+    auto add_type = [&add](const SemType *part) { add(std::hash<const SemType *>{}(part)); };
+
+    add(static_cast<size_t>(type->builtin) << HALF | type->bits);
+    add(type->length.value_or(0) << 8 | type->lanes);
+    add(std::hash<const void *>{}(type->tag) ^ std::hash<const void *>{}(type->param));
+    add_type(type->base);
+    std::ranges::for_each(type->params, add_type);
+    std::ranges::for_each(type->results, add_type);
+
+    if (type->kind == SemKind::Unknown) {
+        add(std::hash<std::string>{}(type->spelling) ^ std::hash<std::string>{}(type->reason));
+    }
+
+    return hash;
+}
+
+bool TypeTable::Structure::operator()(const SemType *a, const SemType *b) const {
+    auto fields = [](const SemType *type) {
+        return std::tie(type->kind, type->quals, type->builtin, type->base, type->tag, type->param, type->lanes,
+                        type->bits, type->variadic, type->length, type->untold_length, type->scalar, type->reported,
+                        type->params, type->results, type->spelling, type->reason);
+    };
+
+    return fields(a) == fields(b);
+}
+
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
     type.quals = type.kind == SemKind::Array ? type.base->quals : type.quals;  // C23 6.7.4.1: as its element's
 
-    auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
-                               type.results, type.param, type.lanes, type.bits, type.spelling, type.scalar,
-                               type.reason, type.reported, type.length, type.untold_length);
-    const SemType *&made = _interned[key];
-
-    if (made == nullptr) {
-        uint32_t deepest = 0;
-
-        for (const SemType *part : type_parts(&type)) {
-            deepest = std::max(deepest, part->nesting);
-        }
-
-        bool adds_level = type.kind == SemKind::Pointer || type.kind == SemKind::Function ||
-                          (type.kind == SemKind::Tag && !type.tag->type_args.empty());
-        type.nesting = deepest + (adds_level ? 1 : 0);
-        _types.push_back(std::move(type));
-        made = &_types.back();
+    if (auto found = _interned.find(&type); found != _interned.end()) {
+        return *found;
     }
 
-    return made;
+    bool instance = type.kind == SemKind::Tag && !type.tag->type_args.empty();
+    type.nesting = 0;
+    type.c_tag = type.kind == SemKind::Tag && type.tag->def == nullptr;
+    type.declared_tag = type.kind == SemKind::Tag && type.tag->c_declared_only;
+
+    for (const SemType *part : type_parts(&type)) {
+        type.nesting = std::max(type.nesting, part->nesting);
+        type.c_tag |= part->c_tag;
+        type.declared_tag |= part->declared_tag;
+    }
+
+    type.nesting += type.kind == SemKind::Pointer || type.kind == SemKind::Function || instance ? 1 : 0;
+    SemType &made = _types.emplace_back(std::move(type));
+    _interned.insert(&made);
+    made.unqualified = &made;
+
+    if (made.kind == SemKind::Array) {
+        made.unqualified = array_of(made.base->unqualified, made.length, made.untold_length);
+    } else if (made.quals != 0) {
+        SemType unqualified = made;
+        unqualified.quals = 0;
+        made.unqualified = make(std::move(unqualified));
+    }
+
+    return &made;
 }
 
 /** Store a new TagInfo in the arena, named in messages as `struct name`, or `struct <anonymous>` if `name` is empty. */
@@ -499,10 +542,14 @@ TagInfo &TypeTable::make_tag(TagKind kind, const std::string &name, const TagDec
 
 /** The unknown type of `spelling`, made on first use, whose reason names the C type. */
 const SemType *TypeTable::unknown(const std::string &spelling, bool scalar) {
+    if (spelling.empty()) {
+        return _silent;
+    }
+
     SemType type;
     type.spelling = spelling;
-    type.scalar = scalar && !spelling.empty();
-    type.reason = spelling.empty() ? "" : "the C type '" + spelling + "' is one Cove does not model";
+    type.scalar = scalar;
+    type.reason = "the C type '" + spelling + "' is one Cove does not model";
 
     return make(std::move(type));
 }
@@ -581,41 +628,23 @@ const SemType *TypeTable::with_quals(const SemType *type, uint8_t quals) {
     return make(std::move(copy));
 }
 
-/** `type` without top-level qualifiers, an array's being its element's (C23 6.7.4.1). */
-const SemType *TypeTable::without_quals(const SemType *type) {
-    if (type->quals == 0) {
-        return type;
-    }
-
-    if (type->kind == SemKind::Array) {
-        return array_of(without_quals(type->base), type->length, type->untold_length);
-    }
-
-    SemType copy = *type;
-    copy.quals = 0;
-
-    return make(std::move(copy));
-}
-
-const SemType *TypeTable::derived(SemKind kind, const SemType *base, std::optional<uint64_t> length) {
+const SemType *TypeTable::derived(SemKind kind, const SemType *base, std::optional<uint64_t> length, bool untold) {
     SemType type;
     type.kind = kind;
     type.base = base;
     type.length = length;
+    type.untold_length = untold && !length.has_value();
 
     return make(std::move(type));
 }
 
 /** A pointer to `pointee`. */
 const SemType *TypeTable::pointer_to(const SemType *pointee) {
-    return derived(SemKind::Pointer, pointee);
+    return derived(SemKind::Pointer, pointee, std::nullopt, false);
 }
 
 const SemType *TypeTable::array_of(const SemType *element, std::optional<uint64_t> length, bool untold) {
-    SemType type = *derived(SemKind::Array, element, length);
-    type.untold_length = untold && !length.has_value();
-
-    return make(std::move(type));
+    return derived(SemKind::Array, element, length, untold);
 }
 
 /**
@@ -761,29 +790,29 @@ const SemType *TypeTable::substitute(const SemType *type, const Substitution &su
         return bound == substitution.end() ? type : with_quals(bound->second, type->quals);
     }
 
-    // Types are interned by structure, so a copy with its parts substituted is the type they make.
+    return with_parts(type, [&](const SemType *part) { return substitute(part, substitution); });
+}
+
+const SemType *TypeTable::with_parts(const SemType *type, const std::function<const SemType *(const SemType *)> &part) {
+    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
+    auto replace = [&part](std::vector<const SemType *> &types) { std::ranges::transform(types, types.begin(), part); };
+
+    if (type->base == nullptr && type->params.empty() && type->results.empty() && !instance) {
+        return type;
+    }
+
     SemType copy = *type;
-    copy.base = type->base != nullptr ? substitute(type->base, substitution) : nullptr;
-
-    for (const SemType *&param : copy.params) {
-        param = substitute(param, substitution);
-    }
-
-    for (const SemType *&element : copy.results) {
-        element = substitute(element, substitution);
-    }
+    copy.base = type->base != nullptr ? part(type->base) : nullptr;
+    replace(copy.params);
+    replace(copy.results);
 
     if (type->kind == SemKind::Function) {
         return function(copy.base, std::move(copy.params), copy.variadic);
     }
 
-    if (type->kind == SemKind::Tag && !type->tag->type_args.empty()) {
-        std::vector<const SemType *> args;
-
-        for (const SemType *arg : type->tag->type_args) {
-            args.push_back(substitute(arg, substitution));
-        }
-
+    if (instance) {
+        std::vector<const SemType *> args = type->tag->type_args;
+        replace(args);
         copy.tag = &instance_tag(*type->tag->sym, std::move(args));
     }
 
@@ -1200,9 +1229,10 @@ const Symbol *endless_generic_of(TypeTable &types, const std::vector<GenericCopy
     return chain.back().generic;
 }
 
-/** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type) {
-    std::vector<const SemType *> parts = type->kind == SemKind::Tag ? type->tag->type_args : type->params;
+    std::vector<const SemType *> parts = type->kind == SemKind::Tag       ? type->tag->type_args
+                                         : type->kind == SemKind::Results ? type->results
+                                                                          : type->params;
 
     if (type->base != nullptr) {
         parts.push_back(type->base);

@@ -2683,7 +2683,7 @@ const TagInfo *incomplete_held(const SemType *type, bool whole) {
         return whole && undefined_c_tag(*type->tag) ? type->tag : nullptr;
     }
 
-    for (const SemType *part : type->kind == SemKind::Results ? type->results : type_parts(type)) {
+    for (const SemType *part : type_parts(type)) {
         if (const TagInfo *held = incomplete_held(part, holds)) {
             return held;
         }
