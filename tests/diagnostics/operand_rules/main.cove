@@ -288,3 +288,22 @@ void broken(struct pair c) {
     lost.m();
     wrong.m();
 }
+
+// A pointer compares with a pointer or a null pointer constant, stricter than clang, which warns (user, 2026-12-26).
+void addresses(int *p, const char *text, void *any, int i, int (*call)(void), enum side side) {
+    (void)(p == 3);
+    (void)(3 != p);
+    (void)(p < i);
+    (void)(i >= p);
+    (void)(text == 'a' - 'a' + 1);
+    (void)(call == i);
+    (void)(any != RIGHT);
+    (void)(p == side);
+    (void)(p == TOTAL);
+    (void)(p == ONE);
+    (void)USED(p == 3);
+    (void)ADDED(p == 3);
+    (void)VALUE((p == 3));
+
+    if (p == i) {}
+}

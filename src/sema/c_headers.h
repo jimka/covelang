@@ -603,7 +603,7 @@ struct CQuestion {
                                     // which the answer's types use in place of a C tag of their C name
     RoleProbe call{};
     bool untold_lengths = false;    // it writes something otherwise than the program has it, as a layout
-    bool warnings = false;          // clang's warnings FALLS_OFF and ENUM_TOO_LARGE are wanted
+    bool warnings = false;          // clang's warnings FALLS_OFF, ENUM_TOO_LARGE and STRICTER are wanted
     bool lasting = true;            // later runs may read its answer, which rests on no file but the C file's
 };
 

@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 
 # C's rules for operands (spec 7.1): every operator over every pair of a header's operands, one of each kind of type,
 # as a line of Cove and the same line of C. `cove check` must report the lines the C compiler rejects and no others,
-# but for the differences `known` lists, and give an expression around a macro that does not hold together clang's type.
+# but for the differences `known` lists and the warnings `STRICTER` names, errors in Cove, and give an expression around a macro that does not hold together clang's type.
 
 if ! command -v python3 >/dev/null; then
     echo "python3 is not installed: the operand rules are not compared with clang's" >&2
@@ -135,8 +135,8 @@ cases += [("macro", [macro], outer.replace("%s", inner.replace("%s", macro))) fo
           if not (outer.startswith("sizeof") and inner.startswith("("))]  # `sizeof (char)SAME` does not parse
 
 
-def known(operator, operands, text, by_cove):
-    """Why Cove's verdict on this case may differ from clang's: `by_cove` for an error only Cove reports; else ''."""
+def known(operator, operands, text, by_cove, message):
+    """Why Cove's verdict on this case may differ from clang's, `message`: `by_cove` for an error only Cove reports; else ''."""
     vectors = VECTORS.intersection(re.findall(r"\w+", text))
 
     if operator == "whole":
@@ -156,7 +156,7 @@ def known(operator, operands, text, by_cove):
     if operator == "[]" and operands[0] in ("MZERO", "MI"):
         return "clang's error is in the brackets, not at the operator, which only matters beside a macro"
 
-    if "nullptr" in operands and ("ci" in operands or "carr[1]" in operands):
+    if {"ci", "carr[1]"}.intersection(operands) and ("nullptr" in operands or re.match(STRICTER, message)):
         return "whether a header declares a 'const' object 'constexpr' is the C compiler's"
 
     return ""
@@ -190,10 +190,11 @@ def types_unlike():
     unlike = 0
 
     for line, text in enumerate(texts, 3):
-        # An error clang has in the expression itself comes before the member's; Cove is stricter than it on `?:`.
+        # An error clang has in the expression itself comes before the member's; Cove is stricter than it on `?:` and
+        # on comparisons of a pointer.
         type_of = re.match(r"member reference base type (?:'typeof .*?' [(]aka )?'([^']*)'.*is not a", theirs[line])
         given = re.match("'.none' needs a struct or union, but the operand has type '([^']*)'", ours.get(line, ""))
-        stricter = ours.get(line, "").startswith("a branch of this '?:'")
+        stricter = re.search("^a branch of this '[?]:'|cast one first", ours.get(line, ""))
 
         if type_of and not stricter and (not given or given[1].replace("* *", "**") != type_of[1].replace("_Bool", "bool")):
             unlike += 1
@@ -220,6 +221,12 @@ with open("table.c", "w") as c, open("table.cove", "w") as cove:
 clang, cove = sys.argv[1:]
 CLANG = [clang, "-std=c23", "-fsyntax-only", "-w", "-ferror-limit=0", "-fno-caret-diagnostics"]
 theirs = errors(CLANG + ["table.c"], "table.c")
+
+# What clang only warns about and Cove refuses (user decision, 2026-12-26).
+warned = subprocess.run(CLANG[:3] + ["-Weverything"] + CLANG[4:] + ["table.c"], capture_output=True, text=True).stderr
+STRICTER = "(?:ordered )?comparison between pointer and integer"
+theirs |= {int(line): text for line, text in re.findall(rf"^table.c:(\d+):\d+: warning: ({STRICTER}.*)", warned, re.M)
+           if int(line) not in theirs}
 ours = errors([cove, "check", "table.cove"], "table.cove")
 wrong = types_unlike()
 refused = {text for number, (_, _, text) in enumerate(cases) if number + 4 in ours}
@@ -233,7 +240,7 @@ for number, (operator, operands, text) in enumerate(cases):
         differ = (text in refused) != (operands[-1] in refused)
         operator = "whole"
 
-    if differ and not known(operator, operands, text, line in ours):
+    if differ and not known(operator, operands, text, line in ours, theirs.get(line, "")):
         wrong += 1
         print(f"{text}: cove: {ours.get(line, 'accepted')}; clang: {theirs.get(line, 'accepted')}")
 

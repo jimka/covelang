@@ -46,6 +46,12 @@ constexpr unsigned ROLE_VIEWS = 3;
  */
 constexpr std::array<const char *, 3> WARNING_FLAGS = {"-Wno-everything", "-Wreturn-type", "-Wenum-too-large"};
 
+/** How clang 20's warnings start that are errors in Cove, where a question asks for them (Checker::as_c_reads). */
+constexpr std::array<std::string_view, 5> STRICTER = {
+    "comparison between pointer and integer", "ordered comparison between pointer and integer",
+    "comparison of distinct pointer types", "pointer/integer type mismatch in conditional expression",
+    "pointer type mismatch"};
+
 /** The text of clang 20's warning that control reaches the end of a function that returns a value (read_answer). */
 constexpr std::string_view FALLS_OFF = "non-void function does not return a value";
 
@@ -567,8 +573,8 @@ void UnitReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answer
  * Read the errors of the question's parse: libclang's first error in the question, or a fatal error in any file, after
  * which clang reads no more, as in a header the question includes (CReader::name_question), and the first note libclang
  * attaches to that error (MacroAnswer::note). The warning FALLS_OFF, matched by its fixed text as read_roles matches
- * libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, is a problem as an
- * error is.
+ * libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE and STRICTER, matched alike, are
+ * problems as an error is.
  */
 void UnitReader::read_errors(MacroAnswer &answer) {
     // clang_getNumDiagnostics builds the diagnostics again on each call when they hold notes, so it is called once.
@@ -592,7 +598,10 @@ void UnitReader::read_errors(MacroAnswer &answer) {
         CXDiagnosticSeverity severity = clang_getDiagnosticSeverity(diagnostic);
         bool fatal = severity == CXDiagnostic_Fatal;  // clang reads no more, also in a header the question includes
 
-        if ((own || fatal) && ((severity >= CXDiagnostic_Error && text != FALLS_OFF) || text == ENUM_TOO_LARGE)) {
+        bool wanted = text == ENUM_TOO_LARGE ||
+                      std::ranges::any_of(STRICTER, [&](std::string_view start) { return text.starts_with(start); });
+
+        if ((own || fatal) && ((severity >= CXDiagnostic_Error && text != FALLS_OFF) || wanted)) {
             CXDiagnosticSet notes = clang_getChildDiagnostics(diagnostic);  // clang's notes on the error
             CXDiagnostic note = answer.problem.empty() ? clang_getDiagnosticInSet(notes, 0) : nullptr;  // null for none
             answer.note = note != nullptr ? take(clang_getDiagnosticSpelling(note)) : answer.note;

@@ -218,6 +218,15 @@ void reached(int *p, struct cell c, float<4> v, const float<2> *w) {
     io::printf("%d %d %d %g\n", pointer == p, cast, assigned, lanes.x);
 }
 
+// What a pointer compares with: a null pointer constant, also a macro's or a header's, and what C makes of a macro.
+void addresses(int *p, int (*call)(void)) {
+    enum { NONE, SOME };
+    int same = (p == 0) + (p != EMPTY_POINTER) * 2 + (p == nullptr) * 4 + (NOTHING != p) * 8 + (p == ZERO) * 16;
+    int more = (p == NONE) + (p != (void *)0) * 2 + (call == 0) * 4 + (p != 1 - 1) * 8 + (p == (int *)3) * 16;
+    int regrouped = (AT(5 == p)) + (KEEP(AT)(6 == 1 + p)) * 2 + DROP(p == 3, 0);
+    io::printf("%d %d %d %d\n", same, more, regrouped, p == EMPTY_POINTER || p == (int *)(unsigned long)SOME);
+}
+
 int main() {
     int items[3] = { 1, 2, 3 };
     Slice<int> all = items;
@@ -232,6 +241,7 @@ int main() {
     places((int[]){ 5, 6, 7 }, &(Outer){ .name = "a" }, (Money){ 1 });
     reached((int[]){ 5, 6 }, (struct cell){ .value = 4 }, (float<4>){ 1 }, &(float<2>){ 2, 3 });
     branches((int[]){ 5, 6 }, (struct cell){ .value = 4 });
+    addresses((int[]){ 5, 6 }, nullptr);
     io::printf("%d %d %ld %g\n", items[0], items[1], distance<int>(items, &items[2]), halve<double>(3, (double<4>){ 2 }));
 
     return 0;

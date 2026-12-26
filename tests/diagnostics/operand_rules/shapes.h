@@ -25,3 +25,6 @@ struct bits { unsigned a : 3; const int wide; };
 #define ROW 1 + shared
 extern int *_Atomic shared;
 extern _Float16 half;
+enum side { LEFT, RIGHT };
+#define ONE 1
+#define ADDED(x) 1 + (x)
