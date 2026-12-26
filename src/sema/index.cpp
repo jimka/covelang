@@ -527,12 +527,13 @@ private:
      */
     void dots() {
         for (const Expr &expr : _module->ast.all<Expr>()) {
+            const Loc &at = expr.access->op_loc;
             const SemType *type = expr.kind == ExprKind::Member && expr.lhs != nullptr ? expr.lhs->sem : nullptr;
             bool through = type != nullptr && (type->kind == SemKind::Pointer || type->kind == SemKind::Array);
             type = expr.op == "->" ? (through ? type->base : nullptr) : type;
 
-            if (type != nullptr && type->kind != SemKind::Unknown && expr.op_loc.file == _module->file.get()) {
-                _out << "dot\t" << _module->file->path << '\t' << expr.op_loc.line << '\t' << expr.op_loc.col << '\t'
+            if (type != nullptr && type->kind != SemKind::Unknown && at.file == _module->file.get()) {
+                _out << "dot\t" << _module->file->path << '\t' << at.line << '\t' << at.col << '\t'
                      << type_number(type) << '\n';
             }
         }
@@ -544,7 +545,7 @@ private:
      */
     void arguments() {
         for (const Expr &expr : _module->ast.all<Expr>()) {
-            for (const ArgName &named : expr.arg_names) {
+            for (const ArgName &named : expr.called->arg_names) {
                 for (size_t k = 0; k < named.offered.size(); k++) {
                     if (!named.offered[k].name.name.empty() && named.dot.file == _module->file.get()) {
                         _out << "argument\t" << _module->file->path << '\t' << named.dot.line << '\t' << named.dot.col
@@ -1156,7 +1157,7 @@ private:
                 }
             }
 
-            declare(type.va_param.name, "parameter", nullptr, type.va_param.sem);
+            declare(type.rare->va_param.name, "parameter", nullptr, type.rare->va_param.sem);
         }
     }
 
@@ -1708,7 +1709,7 @@ private:
             expr = expr != nullptr ? strip_parens(expr) : nullptr;
             bool named = expr != nullptr && expr->kind == ExprKind::Name && !expr->name.segments.empty();
             const Ident *name = named                                               ? &expr->name.segments.back()
-                                : expr != nullptr && expr->kind == ExprKind::Member ? &expr->member
+                                : expr != nullptr && expr->kind == ExprKind::Member ? &expr->access->member
                                                                                     : nullptr;
 
             if (name != nullptr) {
@@ -1737,7 +1738,7 @@ private:
 
         // A named argument gives its parameter a value, as a designator gives a field one (spec 7.16).
         for (const Expr &e : exprs) {
-            std::ranges::for_each(e.arg_names, [this](const ArgName &named) {
+            std::ranges::for_each(e.called->arg_names, [this](const ArgName &named) {
                 _access.try_emplace(named.name.loc.offset, "write");
             });
         }
@@ -1766,7 +1767,7 @@ private:
      */
     template <typename Mark> void macro_arguments(const Expr &call, const Mark &mark) {
         const std::string none;
-        const std::string &accesses = call.macro_answer != nullptr ? call.macro_answer->accesses : none;
+        const std::string &accesses = call.rare->macro_answer != nullptr ? call.rare->macro_answer->accesses : none;
 
         for (size_t i = 0; i < call.args.size(); i++) {
             const Expr *arg = call.args[i];
@@ -1910,18 +1911,18 @@ private:
         for (const Expr &expr : _module->ast.all<Expr>()) {
             // A name printing has not settled names the macro or the declaration it hides, which the index cannot tell
             // apart, unless the macro hides none (settle_expansion).
-            bool told = !expr.name.printing_settles || expr.name.c_hidden == nullptr ||
+            bool told = !expr.name.printing_settles || expr.name.rare->c_hidden == nullptr ||
                         (expr.uses & (Called | Bare)) != 0;
 
             if (expr.kind == ExprKind::Name && told) {
                 path(expr.name, expr.sem, false);
             } else if (expr.kind == ExprKind::Member) {
-                field(expr.member, expr.field);
+                field(expr.access->member, expr.access->field);
             } else if (expr.kind == ExprKind::Binary && calls_impl(expr)) {
                 operator_call(expr);
             }
 
-            for (const ArgName &named : expr.arg_names) {
+            for (const ArgName &named : expr.called->arg_names) {
                 if (named.param != nullptr) {
                     record("use", named.name, "parameter", target_of(named.param->name.loc), described(named.type));
                 }
@@ -2035,7 +2036,7 @@ private:
      */
     void lists() {
         for (const Expr &call : _module->ast.all<Expr>()) {
-            bool written = _module->in_source_root && call.kind == ExprKind::Call && call.close.file != nullptr;
+            bool written = _module->in_source_root && call.kind == ExprKind::Call && call.called->close.file != nullptr;
             const Expr *callee = written ? callee_of(call.lhs) : nullptr;
             const Ident *name = callee != nullptr ? called_name(*callee) : nullptr;
 
@@ -2045,7 +2046,7 @@ private:
                 std::ranges::transform(call.args, std::back_inserter(items), [this](const Expr *arg) {
                     return std::string(EFFECTS.at(effect_of(arg))) + '\t' + fields_of(Loc{});
                 });
-                list(*name, call.loc, call.commas, call.close, receiver, items);
+                list(*name, call.loc, call.called->commas, call.called->close, receiver, items);
             }
         }
 
@@ -2062,7 +2063,7 @@ private:
                                  '\t' + fields_of(named ? param.name.loc : Loc{}));
                 }
 
-                items.insert(items.end(), type->variadic ? 1 : 0, '\t' + fields_of(type->va_param.name.loc));
+                items.insert(items.end(), type->variadic ? 1 : 0, '\t' + fields_of(type->rare->va_param.name.loc));
                 list(decl.name, type->loc, type->commas, type->end_loc, false, items);
             }
         }
@@ -2070,7 +2071,7 @@ private:
 
     /** The name a call spells for what it calls, after `::` or `.`; null where its callee is no name. */
     static const Ident *called_name(const Expr &callee) {
-        return callee.kind == ExprKind::Member ? &callee.member
+        return callee.kind == ExprKind::Member ? &callee.access->member
                : callee.kind == ExprKind::Name ? &callee.name.segments.back()
                                                : nullptr;
     }
@@ -2080,11 +2081,11 @@ private:
         const Symbol *sym = callee.kind == ExprKind::Name ? callee.name.sym : nullptr;
         bool function = sym != nullptr && sym->kind == SymbolKind::Function && sym->decl->is_function();
 
-        return call.method != nullptr        ? call.method->decl
-               : call.bound_trait != nullptr ? find_trait_function(*call.bound_trait->trait_def,
-                                                                   called_name(callee)->name)
-               : function                    ? sym->decl
-                                             : nullptr;
+        return call.called->method != nullptr        ? call.called->method->decl
+               : call.called->bound_trait != nullptr ? find_trait_function(*call.called->bound_trait->trait_def,
+                                                                           called_name(callee)->name)
+               : function                            ? sym->decl
+                                                     : nullptr;
     }
 
     /** Whether the first argument of a call of `function` through `callee` is its `self`, as in `Tr::m(p)`. */
@@ -2116,7 +2117,7 @@ private:
         size_t skipped = receives_first(callee, function) ? 1 : 0;
         std::string passed;
 
-        for (size_t i = 0; i < std::max(call.args.size(), call.commas.size() + 1); i++) {
+        for (size_t i = 0; i < std::max(call.args.size(), call.called->commas.size() + 1); i++) {
             size_t at = passed_parameter(call, i, skipped, params);
             at = variadic && at != SIZE_MAX ? std::min(at, params) : at;
             passed += (i == 0 ? "" : ",") + (at < params + (variadic ? 1 : 0) ? std::to_string(at) : "-");
@@ -2133,10 +2134,10 @@ private:
      * SIZE_MAX for none: one of the first `skipped`, a name not finished or in error, or nothing typed after a name.
      */
     static size_t passed_parameter(const Expr &call, size_t i, size_t skipped, size_t params) {
-        size_t first_named = call.args.size() - call.arg_names.size();
+        size_t first_named = call.args.size() - call.called->arg_names.size();
 
-        if (!call.arg_names.empty() && i >= first_named) {
-            const ArgName *named = i < call.args.size() ? &call.arg_names[i - first_named] : nullptr;
+        if (!call.called->arg_names.empty() && i >= first_named) {
+            const ArgName *named = i < call.args.size() ? &call.called->arg_names[i - first_named] : nullptr;
 
             return named != nullptr && named->param != nullptr ? named->position : SIZE_MAX;
         }
@@ -2262,7 +2263,7 @@ private:
     size_t macro_effect(const Expr &e) const {
         const CName *c = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
         bool typed = c != nullptr && c->type != nullptr && c->type->kind != SemKind::Unknown && !c->names_type;
-        const MacroAnswer *answer = e.macro_answer;  // a call's, or an object-like macro's where it is used
+        const MacroAnswer *answer = e.rare->macro_answer;  // a call's, or an object-like macro's where it is used
         bool macro = (c != nullptr && c->kind == CKind::Macro) || is_macro_call(e);
 
         if (macro && hides_effect(*_module, (is_macro_call(e) ? *e.lhs : e).name.segments.back().name)) {
@@ -2308,30 +2309,30 @@ private:
      * where the checker made the callee, a view, `s[i]` or `x[a:b]` (spec 7.7, 7.14, 8.8).
      */
     void callee(const Expr &call, const Expr &function) {
-        const TraitDecl *bound = call.bound_trait != nullptr ? call.bound_trait->trait_def : nullptr;
+        const TraitDecl *bound = call.called->bound_trait != nullptr ? call.called->bound_trait->trait_def : nullptr;
         const Expr &bare = *strip_parens(&function);  // `(cb)(1)` calls through `cb`'s value as `cb(1)` does
         bool object_like = bare.kind == ExprKind::Name && bare.name.c_decl != nullptr &&
                            bare.name.c_decl->kind == CKind::Macro && !bare.name.c_decl->function_like;
 
-        if (function.kind == ExprKind::Member && (call.method != nullptr || bound != nullptr)) {
-            std::string to = called_target(call.method, call.bound_trait, function.member.name);
+        if (function.kind == ExprKind::Member && (call.called->method != nullptr || bound != nullptr)) {
+            std::string to = called_target(call.called->method, call.called->bound_trait, function.access->member.name);
 
             if (function.made) {
-                made_line(function.member.loc, to, function.member.name);
+                made_line(function.access->member.loc, to, function.access->member.name);
             } else {
-                record("use", function.member, "method", to, described(function.sem));
+                record("use", function.access->member, "method", to, described(function.sem));
             }
-        } else if (function.kind == ExprKind::Name && call.method != nullptr) {
+        } else if (function.kind == ExprKind::Name && call.called->method != nullptr) {
             qualifiers(function.name);
             const Ident &last = function.name.segments.back();
-            record("use", last, "method", target_of(call.method->loc), described(function.sem));
+            record("use", last, "method", target_of(call.called->method->loc), described(function.sem));
         } else if (function.kind == ExprKind::Name && function.name.c_decl != nullptr &&
                    function.name.c_decl->function_like) {
             macro_call(call, function.name);
         } else if (object_like) {
             macrocall_line(bare.name.segments.back(), call.sem);  // through an object-like macro's value
-        } else if (bare.kind == ExprKind::Member && bare.field != nullptr && bare.field->is_macro) {
-            macrocall_line(bare.member, call.sem);  // through a member macro's value, as glibc's `sa_handler`
+        } else if (bare.kind == ExprKind::Member && bare.access->field != nullptr && bare.access->field->is_macro) {
+            macrocall_line(bare.access->member, call.sem);  // through a member macro's value, as glibc's `sa_handler`
         }
     }
 
@@ -2386,7 +2387,7 @@ private:
     /** The `made` line of an operator of std::ops, which calls its impl's function, on a `T` its trait's (spec 8.8). */
     void operator_call(const Expr &op) {
         std::string method = impl_method_name(op);
-        made_line(op.loc, called_target(op.method, op.bound_trait, method), method);
+        made_line(op.loc, called_target(op.called->method, op.called->bound_trait, method), method);
     }
 
     /** A function-like macro's name at its call, with the call's type as its detail and on a `macrocall` line. */
@@ -2425,8 +2426,8 @@ private:
     std::pair<const char *, std::string> name_target(const NamePath &name, bool as_type) {
         const LocalRef &local = name.local;
 
-        if (name.self_impl != nullptr && !name.is_qualified()) {
-            return head_target(*name.self_impl);
+        if (name.rare->self_impl != nullptr && !name.is_qualified()) {
+            return head_target(*name.rare->self_impl);
         }
 
         if (name.sym != nullptr) {
@@ -2524,7 +2525,7 @@ private:
     void qualifiers(const NamePath &name) {
         for (size_t i = 0; i + 1 < name.segments.size(); i++) {
             const Ident &ident = name.segments[i];
-            const Qualifier qualifier = i < name.qualifiers.size() ? name.qualifiers[i] : Qualifier{};
+            const Qualifier qualifier = i < name.rare->qualifiers.size() ? name.rare->qualifiers[i] : Qualifier{};
             const ImportBinding *import = name.import_at(i);
             qualifier_line(ident);
 
@@ -2535,8 +2536,8 @@ private:
 
             std::string at = target_of(ident.loc);
 
-            if (i == 0 && name.self_impl != nullptr) {
-                auto [kind, to] = head_target(*name.self_impl);
+            if (i == 0 && name.rare->self_impl != nullptr) {
+                auto [kind, to] = head_target(*name.rare->self_impl);
                 record("use", ident, kind, to);
                 statics_at(at, qualifier.type);
             } else if (qualifier.sym != nullptr && qualifier.sym->module != nullptr) {

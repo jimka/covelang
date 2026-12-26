@@ -365,16 +365,16 @@ void settle_expansion(const Program &program, const Module &module, Expr &leaf, 
     leaf.uses |= uses;
     bool member = leaf.kind == ExprKind::Member;
     NamePath &path = leaf.name;
-    const Ident &name = member ? leaf.member : path.segments.back();
+    const Ident &name = member ? leaf.access->member : path.segments.back();
 
     // A C name C leaves a name is the declaration the macro hides, or an error with none; beside that, Untold tells
     // nothing of it, as C calls the name either way.
     if (!member && path.printing_settles) {
         if ((added & Bare) != 0) {
-            path.c_decl = path.c_hidden;
+            path.c_decl = path.rare->c_hidden;
         }
 
-        if ((added & Bare) != 0 && path.c_hidden == nullptr) {
+        if ((added & Bare) != 0 && path.rare->c_hidden == nullptr) {
             report_finding(program, module, {.path = &path, .as_type = false, .problem = NameProblem::Unexpanded});
         }
 

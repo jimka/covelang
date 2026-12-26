@@ -262,7 +262,7 @@ std::string Instances::name_text(const NamePath &path, bool as_type) {
         return as_type ? "struct " + name : name;
     }
 
-    std::vector<const SemType *> args = substituted(path.head_type_arg_types);
+    std::vector<const SemType *> args = substituted(path.rare->head_type_arg_types);
     std::vector<const SemType *> own = substituted(path.type_arg_types);
     args.insert(args.end(), own.begin(), own.end());
 
@@ -274,9 +274,9 @@ CalledName Instances::called_name(const Expr &call, const Symbol *function, size
     // An operator's `lhs` is an operand, not a callee, so an operator has no type arguments.
     const NamePath &name = call.kind == ExprKind::Call ? strip_parens(call.lhs)->name : none;
 
-    if (call.bound_trait != nullptr) {
-        auto [how, copied] = bound_callee(_impls, _types, call.receiver_type, *call.bound_trait, impl_method_name(call),
-                                          name.type_arg_types, _substitution);
+    if (call.called->bound_trait != nullptr) {
+        auto [how, copied] = bound_callee(_impls, _types, call.called->receiver_type, *call.called->bound_trait,
+                                          impl_method_name(call), name.type_arg_types, _substitution);
 
         return {how, how == BoundCallee::How::Function ? copy_name(*copied.function, copied.args, nullptr, {}) : ""};
     }
@@ -285,7 +285,7 @@ CalledName Instances::called_name(const Expr &call, const Symbol *function, size
         return {.name = function != nullptr ? va_variant_name(*function) : ""};
     }
 
-    bool by_name = call.kind == ExprKind::Call && call.method == nullptr;    // `f()` or `T::f()`
+    bool by_name = call.kind == ExprKind::Call && call.called->method == nullptr;    // `f()` or `T::f()`
     std::vector<std::string> functions = called_functions(function, call, skipped);
 
     if (call.kind == ExprKind::Call && !function->is_generic()) {
@@ -300,8 +300,8 @@ CalledName Instances::called_name(const Expr &call, const Symbol *function, size
 
     // Checking reported every use whose receiver does not decide the impl's parameters (spec 8.6).
     std::vector<const SemType *> args =
-        substituted(by_name ? name.head_type_arg_types
-                            : impl_arguments(_impls, _types, *function->impl, call.receiver_type).value());
+        substituted(by_name ? name.rare->head_type_arg_types
+                            : impl_arguments(_impls, _types, *function->impl, call.called->receiver_type).value());
     std::vector<const SemType *> own = substituted(name.type_arg_types);
     args.insert(args.end(), own.begin(), own.end());
 
@@ -352,7 +352,7 @@ std::string Instances::function_named(const Expr *arg) {
     }
 
     if (name.sym != nullptr && name.sym->kind == SymbolKind::Function) {
-        bool copy = !name.type_arg_types.empty() || !name.head_type_arg_types.empty();
+        bool copy = !name.type_arg_types.empty() || !name.rare->head_type_arg_types.empty();
 
         return copy ? name_text(name, false) : name.sym->c_name;
     }

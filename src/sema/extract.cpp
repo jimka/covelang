@@ -113,7 +113,7 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
  */
 Span span(const Expr *e) {
     bool named = e->kind == ExprKind::Name && !e->name.segments.empty();
-    uint32_t own = e->kind == ExprKind::Member ? e->member.loc.offset
+    uint32_t own = e->kind == ExprKind::Member ? e->access->member.loc.offset
                    : named                     ? e->name.segments.back().loc.offset
                                                : e->loc.offset;
     Span s = e->made ? Span{NONE, 0} : Span{std::min(e->loc.offset, own), own};
@@ -292,7 +292,8 @@ std::string variable_refusal(const Found &found, const Stmt *holder, const std::
              {kind == SemKind::Results, "A call that returns several values can only be destructured (spec 6.4)."},
              {kind == SemKind::Array, "An array would become a pointer in a variable."},
              {kind == SemKind::Function, "A function would become a function pointer in a variable."},
-             {e->str_literal != nullptr, "This string literal becomes a Str only where it is written (spec 7.7)."},
+             {e->rare->str_literal != nullptr,
+              "This string literal becomes a Str only where it is written (spec 7.7)."},
              {found.edge == Edge::Later, "The expression runs only in some cases, or after another part of its "
                                          "statement, so it cannot run first."},
              {found.edge == Edge::Unevaluated, "The expression is not evaluated here (sizeof, alignof)."},
@@ -712,7 +713,8 @@ const Expr *whole_object(const Expr *e) {
  * @param in_place - whether the expression around `e` uses it as an object, so that an array does not decay.
  */
 template <typename F> void for_addresses(const Expr *e, bool passed, bool in_place, F &&f) {
-    const SemType *type = e->converted_from != nullptr ? e->converted_from : e->sem;  // an array's, made a slice
+    const SemType *before = e->rare->converted_from;  // an array's, made a slice
+    const SemType *type = before != nullptr ? before : e->sem;
     bool array = type != nullptr && type->kind == SemKind::Array;
     bool call = e->kind == ExprKind::Call;
     const Expr *receiver = call && e->receiver != ReceiverKind::None ? e->lhs->lhs : e->lhs;
@@ -723,7 +725,7 @@ template <typename F> void for_addresses(const Expr *e, bool passed, bool in_pla
     std::vector<std::pair<const Expr *, Edge>> parts = operands(e);
     size_t macro_args = call && parts.back().second == Edge::Macro ? e->args.size() : 0;
 
-    if (array && (!in_place || e->converted_from != nullptr)) {
+    if (array && (!in_place || before != nullptr)) {
         f(whole_object(e), passed);
     }
 
@@ -740,7 +742,8 @@ template <typename F> void for_addresses(const Expr *e, bool passed, bool in_pla
     }
 
     for (size_t i = 0; i < macro_args; i++) {
-        std::string_view accesses = e->macro_answer != nullptr ? e->macro_answer->accesses : std::string_view();
+        const MacroAnswer *answer = e->rare->macro_answer;
+        std::string_view accesses = answer != nullptr ? answer->accesses : std::string_view();
 
         if (i >= accesses.size() || accesses[i] == 'a' || accesses[i] == '?') {
             f(whole_object(e->args[i]), true);
@@ -964,7 +967,7 @@ struct OwnNames {
         }
 
         const NamePath &path = type->kind == TypeKind::Tag ? type->tag->name : type->name;
-        const Expr *held = type->kind == TypeKind::Array ? type->array_size : type->typeof_expr;
+        const Expr *held = type->kind == TypeKind::Array ? type->array_size : type->rare->typeof_expr;
         bool computed = type->kind == TypeKind::Array && held != nullptr && sem != nullptr && sem->length;
         const SemType *base = sem == nullptr || type->kind == TypeKind::AtomicSpecifier ? sem : sem->base;
         std::string_view name = in(path);
@@ -979,7 +982,7 @@ struct OwnNames {
             name = name.empty() ? in(param.type, param.sem) : name;
         }
 
-        name = name.empty() ? in(type->typeof_type, sem) : name;
+        name = name.empty() ? in(type->rare->typeof_type, sem) : name;
 
         return name.empty() ? in(type->base, base) : name;
     }
@@ -1102,15 +1105,16 @@ int name_evaluation(const Expr &e, const SemType *type, const Changed &changed, 
     bool constant = ref.enumerator != nullptr || (sym != nullptr && sym->kind != SymbolKind::Variable) ||
                     (c != nullptr && (macro ? c->constant.has_value() : c->kind != CKind::Variable)) ||
                     (type != nullptr && (type->quals & QUAL_CONST) != 0);
-    bool acts = macro && (changed.contains(c) || (e.macro_answer != nullptr ? e.macro_answer->effects.value_or(true)
-                                                                            : is_unknown(c->type) || c->effects));
+    const MacroAnswer *answer = e.rare->macro_answer;
+    bool acts = macro && (changed.contains(c) || (answer != nullptr ? answer->effects.value_or(true)
+                                                                    : is_unknown(c->type) || c->effects));
 
     return constant || unchanged || (place && !macro) ? FIXED : acts ? ACTS : READS;
 }
 
 /** What evaluating `e` depends on and does: FIXED, READS or ACTS. */
 int evaluation(const Expr *e, const Changed &changed, Access access = Access::Value) {
-    const SemType *type = e->converted_from != nullptr ? e->converted_from : e->sem;
+    const SemType *type = e->rare->converted_from != nullptr ? e->rare->converted_from : e->sem;
     // An array's or function's value is its address.
     bool place = access == Access::Place || (access == Access::Value && type != nullptr &&
                                              (type->kind == SemKind::Array || type->kind == SemKind::Function));
@@ -1228,7 +1232,7 @@ Changed changed_in(const Module &module, const Inlined &inlined) {
                     change(c, e, "acts", hides_effect(module, e->name.segments.back().name));
                 }
 
-                for (const auto &[name, ref] : e->name.expansion_locals) {
+                for (const auto &[name, ref] : e->name.rare->expansion_locals) {
                     change(declaration_of(ref), e, "is named by a macro", true);
                 }
 
@@ -1350,7 +1354,7 @@ bool may_round(const Decl &decl, const Use &use) {
 bool converted_here(const Expr *e) {
     bool chooses = e->kind == ExprKind::Paren || e->kind == ExprKind::Conditional || e->kind == ExprKind::Coalesce;
 
-    return e->str_literal != nullptr || e->converted_from != nullptr ||
+    return e->rare->str_literal != nullptr || e->rare->converted_from != nullptr ||
            (chooses && (converted_here(e->lhs) || (e->rhs != nullptr && converted_here(e->rhs))));
 }
 
@@ -1467,7 +1471,7 @@ std::string type_refusal(const Module &module, Inlined &inlined) {
     const Decl *decl = inlined.decl;
     const Expr *init = decl->init->expr;
     bool bits = false;  // C computes with a bit-field in the type its width promotes to, which Cove does not record
-    for_parts(init, [&bits](const Expr *e) { bits |= e->field != nullptr && e->field->bit_field; });
+    for_parts(init, [&bits](const Expr *e) { bits |= e->access->field != nullptr && e->access->field->bit_field; });
     SemType value = *init->sem;
     value.quals = decl->sem->quals;  // the variable's own, which its value has not
     bool generic = is_float_param(decl->sem);

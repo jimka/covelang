@@ -684,13 +684,13 @@ BoundCallee bound_callee(const ImplTable &table, TypeTable &types, const SemType
 }
 
 bool calls_impl(const Expr &expr) {
-    return expr.method != nullptr || expr.bound_trait != nullptr;
+    return expr.called->method != nullptr || expr.called->bound_trait != nullptr;
 }
 
 std::string impl_method_name(const Expr &expr) {
     return expr.kind == ExprKind::Binary ? std::string(find_operator(expr.op)->method)
-           : expr.method != nullptr      ? expr.method->name
-                                         : expr.lhs->member.name;
+           : expr.called->method != nullptr      ? expr.called->method->name
+                                                 : expr.lhs->access->member.name;
 }
 
 /** True if the bounds of `impl`'s parameters hold for `type`, asked afresh; `used` as for satisfies (impl_applies). */

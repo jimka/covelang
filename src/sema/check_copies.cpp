@@ -90,7 +90,7 @@ void Checker::note_self_pointers(const Expr *call, const Decl &declared, const S
         bool param_pointer = given->kind == SemKind::Pointer && given->base->kind == SemKind::Param;
 
         if (to_self && param_pointer && (given->base->quals & ~params[i]->base->quals & QUAL_CONST) == 0) {
-            const Loc &loc = i == 0 ? call->lhs->member.loc : call->args[i - 1]->loc;
+            const Loc &loc = i == 0 ? call->lhs->access->member.loc : call->args[i - 1]->loc;
             _copy_facts[_at.function].needs.push_back(CopyNeed{given->base->param, params[i], &trait, &declared, loc});
         }
     }

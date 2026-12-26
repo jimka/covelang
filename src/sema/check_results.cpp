@@ -276,7 +276,8 @@ const SemType *Checker::multi_value_result(const Expr *call, const SemType *resu
 
 Ident callee_ident(const Expr *call) {
     if (call->kind == ExprKind::Binary) {
-        const Symbol *trait = call->method != nullptr ? call->method->impl->trait : call->bound_trait;
+        const Symbol *trait =
+            call->called->method != nullptr ? call->called->method->impl->trait : call->called->bound_trait;
 
         return Ident{trait->name + "::" + impl_method_name(*call), call->loc};
     }
@@ -284,7 +285,7 @@ Ident callee_ident(const Expr *call) {
     const Expr *callee = strip_parens(call->lhs);
 
     if (callee->kind == ExprKind::Member) {
-        return callee->member;
+        return callee->access->member;
     }
 
     if (callee->kind == ExprKind::Name) {
@@ -297,15 +298,16 @@ Ident callee_ident(const Expr *call) {
 /** Report a returned slice of, or `pointer` into, an automatic array, through `()`, `?:` and std::slice's methods. */
 void Checker::reject_dangling_slice(const Expr *value, bool pointer) {
     value = strip_parens(value);
+    const Symbol *method = value->called->method;
+    const SemType *before = value->rare->converted_from;
 
     if (value->kind == ExprKind::Conditional) {
         reject_dangling_slice(value->lhs, pointer);
         reject_dangling_slice(value->rhs, pointer);
-    } else if (value->kind == ExprKind::Call && value->method != nullptr && value->lhs->kind == ExprKind::Member &&
-               value->method->module->name == "std::slice") {
+    } else if (value->kind == ExprKind::Call && method != nullptr && value->lhs->kind == ExprKind::Member &&
+               method->module->name == "std::slice") {
         reject_dangling_slice(value->lhs->lhs, pointer || value->sem->kind == SemKind::Pointer);  // `buf[a:b].at(0)`
-    } else if (value->converted_from != nullptr && value->converted_from->kind == SemKind::Array &&
-               is_automatic(value)) {
+    } else if (before != nullptr && before->kind == SemKind::Array && is_automatic(value)) {
         error(value->loc, std::string(pointer ? "the pointer would outlive the array it points into"
                                               : "the slice would outlive the array it views") +
                               ", which ends when the function returns (spec 7.14)");

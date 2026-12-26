@@ -154,14 +154,14 @@ const SemType *Checker::check_expr(Expr *expr) {
     // for where C leaves it a member, which printing tells (leaf_text, settle_expansion, spec 2.4); its object is
     // checked first, and what another declaration checked meanwhile reports is not postponed.
     bool member = expr->in_expansion && expr->kind == ExprKind::Member;
-    const CName *macro = member ? c_meaning(*_at.module, expr->member.name).macro.name : nullptr;
+    const CName *macro = member ? c_meaning(*_at.module, expr->access->member.name).macro.name : nullptr;
     bool postponed = macro != nullptr && macro->function_like;
     Postponement outer;
 
     if (postponed) {
         check_unread(expr->lhs);
         auto &[_, diagnostics] = _program.postponed_members.emplace_back(expr, std::vector<PostponedDiagnostic>{});
-        outer = postpone_diagnostics({.into = &diagnostics, .from = expr->loc, .to = expr->member.loc});
+        outer = postpone_diagnostics({.into = &diagnostics, .from = expr->loc, .to = expr->access->member.loc});
     }
 
     const SemType *type = compute_type(expr);
@@ -187,7 +187,7 @@ const SemType *Checker::check_expr(Expr *expr) {
     }
 
     if (_at.function != nullptr && names_cove_function(_program, *expr)) {
-        expr->in_function = _at.function;
+        expr->rare.edit().in_function = _at.function;
     }
 
     note_call(expr);
@@ -219,8 +219,8 @@ const SemType *Checker::check_typeof(Expr *expr) {
 const SemType *Checker::compute_type(Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return expr->name.expansion_locals.empty() || expr->name.c_decl->function_like ? used_name_type(expr)
-                                                                                       : expansion_type(expr);
+        return expr->name.rare->expansion_locals.empty() || expr->name.c_decl->function_like ? used_name_type(expr)
+                                                                                             : expansion_type(expr);
     case ExprKind::IntLiteral:
         return integer_literal_type(expr->text);
     case ExprKind::FloatLiteral:
@@ -631,10 +631,11 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
 
     // A named argument needs a Cove declaration's parameter names (spec 7.16); a callee untyped without a reason gets
     // no error here, as it has its own (a name or member nothing declares) or one the C compiler gives (`(*5)(…)`).
-    if (!call->arg_names.empty() && declaration == nullptr && !(is_unknown(function) && function->reason.empty())) {
-        error(call->arg_names[0].name.loc, callee_name(callee_ident(call)) + " takes no named arguments: only a call "
-              "by name of a function Cove declares at file scope, in an impl or in a trait has the parameter names "
-              "they need (spec 7.16)");
+    if (!call->called->arg_names.empty() && declaration == nullptr &&
+        !(is_unknown(function) && function->reason.empty())) {
+        error(call->called->arg_names[0].name.loc, callee_name(callee_ident(call)) +
+              " takes no named arguments: only a call by name of a function Cove declares at file scope, in an impl or "
+              "in a trait has the parameter names they need (spec 7.16)");
 
         return;
     }
@@ -659,12 +660,12 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
     bool miscounted = check_argument_count(call, *pointer->base, skipped, declaration);
 
     // Each written argument's parameter, by position or by name, and the defaults of those left out (spec 7.15, 7.16).
-    bool placed = miscounted ? call->arg_names.empty()
+    bool placed = miscounted ? call->called->arg_names.empty()
                              : declaration == nullptr || call->forwards_va ||
                                    place_arguments(call, skipped, *declaration);
 
     // A name not finished offers its parameters with their types at this call, as `Self` is in a trait impl (7.16).
-    for (ArgName &named : call->arg_names) {
+    for (ArgName &named : call->called.edit().arg_names) {
         for (const Param &param : named.offered) {
             named.offered_types.push_back(params[static_cast<size_t>(&param - declaration->type->params.data())]);
         }
@@ -674,7 +675,7 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         return;
     }
 
-    size_t first_named = args.size() - call->arg_names.size();
+    size_t first_named = args.size() - call->called->arg_names.size();
     // A forwarded va_list stands for the arguments of `...`, never for a parameter, also after too few (spec 7.6).
     size_t written = args.size() - (call->forwards_va ? 1 : 0);
 
@@ -686,7 +687,7 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         }
 
         // A named argument has its parameter's type at this call, as `Self` is in a trait impl (spec 7.16).
-        ArgName *named = i < first_named ? nullptr : &call->arg_names[i - first_named];
+        ArgName *named = i < first_named ? nullptr : &call->called.edit().arg_names[i - first_named];
 
         if (named != nullptr) {
             named->type = params[at];
@@ -744,9 +745,9 @@ bool Checker::check_argument_count(const Expr *call, const SemType &function, si
     // A parameter with a default may be left out (spec 7.15).
     size_t least = declaration == nullptr ? needed : static_cast<size_t>(std::ranges::count(
         declaration->type->params | std::views::drop(skipped), nullptr, &Param::default_value));
-    bool unfinished = std::ranges::any_of(call->arg_names, [](const ArgName &named) { return !named.finished; });
+    bool unfinished = !std::ranges::all_of(call->called->arg_names, &ArgName::finished);
     bool miscounted = !unfinished && (function.variadic || !call->forwards_va) &&
-                      ((given < least && call->arg_names.empty()) || (given > needed && !at_least));
+                      ((given < least && call->called->arg_names.empty()) || (given > needed && !at_least));
 
     if (miscounted) {
         report_argument_count(call, least, needed, given, at_least);
@@ -774,15 +775,15 @@ void Checker::report_argument_count(const Expr *call, size_t least, size_t neede
 /**
  * Place the written arguments of `call` on the parameters of `declaration` after its first `skipped`, `self` (spec
  * 7.15): each positional one takes the next parameter in order, each named one its parameter (name_arguments, spec
- * 7.16), and each parameter left out must have a default, else it is an error at the callee. Sets `Expr::filled` when
- * some parameter is left out: one entry per parameter after `self`, null where the next written argument goes, else the
- * parameter whose default goes there; clears it otherwise.
+ * 7.16), and each parameter left out must have a default, else it is an error at the callee. Sets `CallDetails::filled`
+ * when some parameter is left out: one entry per parameter after `self`, null where the next written argument goes,
+ * else the parameter whose default goes there; clears it otherwise.
  *
  * @returns false when a parameter without a default is left out, or name_arguments returns false.
  */
 bool Checker::place_arguments(Expr *call, size_t skipped, const Decl &declaration) {
     const std::vector<Param> &params = declaration.type->params;
-    size_t positional = std::min(skipped + call->args.size() - call->arg_names.size(), params.size());
+    size_t positional = std::min(skipped + call->args.size() - call->called->arg_names.size(), params.size());
     std::vector<bool> passed(params.size(), false);
     std::fill(passed.begin() + static_cast<std::ptrdiff_t>(skipped),
               passed.begin() + static_cast<std::ptrdiff_t>(positional), true);
@@ -806,7 +807,8 @@ bool Checker::place_arguments(Expr *call, size_t skipped, const Decl &declaratio
         filled.push_back(passed[i] ? nullptr : &params[i]);
     }
 
-    call->filled = std::ranges::count(filled, nullptr) == std::ssize(filled) ? std::vector<const Param *>{} : filled;
+    bool all = std::ranges::count(filled, nullptr) == std::ssize(filled);
+    call->called.set(&CallDetails::filled, all ? std::vector<const Param *>{} : filled);
 
     return true;
 }
@@ -823,10 +825,10 @@ bool Checker::place_arguments(Expr *call, size_t skipped, const Decl &declaratio
 bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration, std::vector<bool> &passed) {
     const std::vector<Param> &params = declaration.type->params;
     std::string callee = callee_name(callee_ident(call));
-    size_t next = skipped + call->args.size() - call->arg_names.size();  // the first parameter a name may take
+    size_t next = skipped + call->args.size() - call->called->arg_names.size();  // the first parameter a name may take
     ArgName *typed = nullptr;  // a name not finished, offered the parameters up to the next name's
 
-    for (ArgName &named : call->arg_names) {
+    for (ArgName &named : call->called.edit().arg_names) {
         if (!named.finished) {
             auto from = params.begin() + static_cast<std::ptrdiff_t>(std::min(next, params.size()));
             auto needed = std::ranges::find(from, params.end(), nullptr, &Param::default_value);
@@ -848,7 +850,7 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
                 auto is_meant = [&](const auto &each) { return each.name.name == meant; };
 
                 return std::ranges::any_of(params | std::views::drop(next), is_meant) &&
-                       std::ranges::none_of(call->arg_names, is_meant);
+                       std::ranges::none_of(call->called->arg_names, is_meant);
             });
 
             continue;
@@ -875,7 +877,7 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
     }
 
     // A name not finished or in error has no parameter.
-    return std::ranges::find(call->arg_names, nullptr, &ArgName::param) == call->arg_names.end();
+    return std::ranges::find(call->called->arg_names, nullptr, &ArgName::param) == call->called->arg_names.end();
 }
 
 /** An assignment has the unqualified type of its left operand; unknown after an error it reports at an operand. */
@@ -1021,14 +1023,14 @@ const SemType *Checker::name_type(NamePath &path) {
 
 /**
  * The type of `expr`, a name, as name_type gives it; for an object-like macro its batch probe gave no type, which
- * c_name_type asks libclang about where it is used, that answer too, kept on the name (Expr::macro_answer) for the
- * index's effects.
+ * c_name_type asks libclang about where it is used, that answer too, kept on the name (ExprDetails::macro_answer) for
+ * the index's effects.
  */
 const SemType *Checker::used_name_type(Expr *expr) {
     const CName *c = expr->name.c_decl;
     bool asked = c != nullptr && c->kind == CKind::Macro && !c->function_like && !c->names_type && is_unknown(c->type);
     const SemType *type = name_type(expr->name);
-    expr->macro_answer = asked ? macro_value(expr->name) : nullptr;
+    expr->rare.set(&ExprDetails::macro_answer, asked ? macro_value(expr->name) : nullptr);
 
     return type;
 }
@@ -1099,18 +1101,20 @@ const Expr *Checker::call_of(const NamePath &path) const {
  */
 const SemType *Checker::generic_function_type(NamePath &path) {
     const Expr *call = call_of(path);
-    check_type_args(path.head_type_args);
+    check_type_args(path.rare->head_type_args);
     check_type_args(path.type_args);
     // A generic struct's defaults fill the arguments before `::`; a family impl's one comes from its type (spec 8.6).
     const Symbol *owner = path.sym->impl != nullptr ? path.sym->impl->type : nullptr;
     const Symbol *head = owner != nullptr && owner->is_generic() ? owner : nullptr;
-    bool heads_usable = lower_type_args(path.head_type_args, path.head_type_arg_types) &&
-                        (head == nullptr || fill_type_defaults(*head, path.head_type_arg_types, _types));
+    std::vector<const SemType *> heads = path.rare->head_type_arg_types;
+    bool heads_usable = lower_type_args(path.rare->head_type_args, heads) &&
+                        (head == nullptr || fill_type_defaults(*head, heads, _types));
+    path.rare.set(&NameDetails::head_type_arg_types, heads);
     bool own_usable = false;
 
     // The impl's parameters its bounds decide follow the struct's, as the instance gives them (spec 8.6).
-    if (heads_usable && head != nullptr && path.head_type_arg_types.size() == head->type_params()->size()) {
-        const SemType *instance = owner_instance(_types, *head, path.head_type_arg_types);
+    if (heads_usable && head != nullptr && heads.size() == head->type_params()->size()) {
+        const SemType *instance = owner_instance(_types, *head, heads);
         std::optional<std::vector<const SemType *>> decided =
             impl_arguments(_impls, _types, *path.sym->impl, instance);
 
@@ -1120,7 +1124,8 @@ const SemType *Checker::generic_function_type(NamePath &path) {
             return _types.unknown();
         }
 
-        path.head_type_arg_types = std::move(*decided);
+        heads = std::move(*decided);
+        path.rare.set(&NameDetails::head_type_arg_types, heads);
     }
 
     if (!path.type_args.empty() || path.sym->type_params() == nullptr) {
@@ -1129,7 +1134,7 @@ const SemType *Checker::generic_function_type(NamePath &path) {
     } else if (heads_usable && call != nullptr) {
         // Inferred for a callee; any other use without the list stays unknown, as resolution reported it.
         const SemType *function = _types.substitute(decl_type(path.sym->decl),
-                                                    bind_function_type_args(*path.sym, path.head_type_arg_types));
+                                                    bind_function_type_args(*path.sym, heads));
         own_usable = infer_type_args(*call, function, *path.sym->type_params(), *declaration_of(path.sym),
                                      path.type_arg_types);
     }
@@ -1138,11 +1143,10 @@ const SemType *Checker::generic_function_type(NamePath &path) {
         return _types.unknown();
     }
 
-    std::vector<const SemType *> args = path.head_type_arg_types;
-    args.insert(args.end(), path.type_arg_types.begin(), path.type_arg_types.end());
-    check_function_bounds(*path.sym, args, path.loc());
+    heads.insert(heads.end(), path.type_arg_types.begin(), path.type_arg_types.end());
+    check_function_bounds(*path.sym, heads, path.loc());
 
-    return _types.substitute(decl_type(path.sym->decl), bind_function_type_args(*path.sym, args));
+    return _types.substitute(decl_type(path.sym->decl), bind_function_type_args(*path.sym, heads));
 }
 
 /**
@@ -1295,15 +1299,15 @@ bool Checker::reject_lane_group_operation(const Expr *operand, const std::string
         slice = strip_parens(slice->lhs);
     }
 
-    if (slice->converted_from != nullptr) {
+    if (slice->rare->converted_from != nullptr) {
         error(operand->loc, "'" + op + "' needs an lvalue, but '[a:b]' makes a new slice (spec 7.14)");
 
         return true;
     }
 
     if (group != nullptr) {
-        error(group->member.loc, "'" + op + "' needs an lvalue, but '." + group->member.name +
-                                     "' reads its lanes into a new vector (spec 7.11)");
+        error(group->access->member.loc, "'" + op + "' needs an lvalue, but '." + group->access->member.name +
+                                             "' reads its lanes into a new vector (spec 7.11)");
     }
 
     return group != nullptr;
@@ -1819,12 +1823,13 @@ void Checker::hold_temporary(Expr *expr, VectorTemporary level, const SemType *t
         return;
     }
 
-    if (expr->temporary_types.empty()) {
+    if (expr->rare->temporary_types.empty()) {
         note_temporary(expr);
     }
 
-    expr->temporary_types.resize(std::max<size_t>(expr->temporary_types.size(), level + 1));
-    expr->temporary_types[level] = type;
+    std::vector<const SemType *> &types = expr->rare.edit().temporary_types;
+    types.resize(std::max<size_t>(types.size(), level + 1));
+    types[level] = type;
 }
 
 /**
@@ -2023,8 +2028,8 @@ void Checker::check_forwarding(Expr *call) {
  * (converts_to_str, spec 7.7), an array or `Slice<T>` to std::slice's `Slice` (converts_to_slice, spec 7.14), a number
  * literal to a type parameter bounded by `ops::Float` (spec 8.4), or a `?:` whose branches may be either, each branch
  * converted to a slice by convert_value, which reports it; any other known target ends a slice `?:`'s wait
- * (end_slice_wait). It records `Str`'s symbol or its type before for the emitter (Expr::converted_from), and it and
- * each parenthesis, sign and `?:` around it take the item as their type.
+ * (end_slice_wait). It records `Str`'s symbol or its type before for the emitter (ExprDetails::converted_from), and it
+ * and each parenthesis, sign and `?:` around it take the item as their type.
  */
 void Checker::convert_to_item(Expr *expr, const SemType *target) {
     const SemType *element = slice_element(target);
@@ -2053,10 +2058,11 @@ void Checker::convert_to_item(Expr *expr, const SemType *target) {
         convert_to_item(expr->rhs, target);
         expr->sem = branches_type(expr->lhs, expr->rhs, expr->loc, "'?:'");
     } else if (expr->kind == ExprKind::StringLiteral && element == nullptr && converts_to_str(expr)) {
-        expr->str_literal = target->tag->sym;
+        expr->rare.edit().str_literal = target->tag->sym;
         expr->sem = _types.without_quals(target);
     } else if (element != nullptr && converts_to_slice(expr, element)) {
-        expr->converted_from = expr->converted_from != nullptr ? expr->converted_from : expr->sem;  // `a[1:3]` stays
+        const SemType *&before = expr->rare.edit().converted_from;
+        before = before != nullptr ? before : expr->sem;  // `a[1:3]` stays
         expr->sem = _types.without_quals(target);
     } else if (const Expr *literal = to_float ? adoptable_literal(expr) : nullptr; literal != nullptr) {
         adopt_literal(expr, literal, target);
@@ -2140,10 +2146,11 @@ bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::st
     Expr *member = made_expr(ExprKind::Member, place);
     member->op = ".";
     member->lhs = value;
-    member->member = Ident{method, place};
+    member->access.edit().member = Ident{method, place};
     value = made_expr(ExprKind::Call, member->lhs->loc);
     value->lhs = member;
-    value->method = found != nullptr ? found->find(method) : nullptr;  // which no inherent or other trait's hides
+    // Which no inherent or other trait's hides.
+    value->called.edit().method = found != nullptr ? found->find(method) : nullptr;
     check_expr(value);
 
     return true;
@@ -2263,7 +2270,7 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
         std::optional<bool> within = constant_bounds_within(expr, *object->length);
 
         if (within.has_value()) {
-            expr->converted_from = *within ? object : nullptr;
+            expr->rare.set(&ExprDetails::converted_from, *within ? object : nullptr);
 
             return *within ? slice : _types.unknown();
         }
@@ -2271,14 +2278,14 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
 
     convert_value(expr->lhs, slice, expr->lhs->loc);  // an array; a slice is one already
 
-    if (array && strip_parens(expr->lhs)->converted_from == nullptr) {
+    if (array && strip_parens(expr->lhs)->rare->converted_from == nullptr) {
         return _types.unknown();  // refused, with convert_value's error and note
     }
 
     Expr *member = made_expr(ExprKind::Member, expr->loc);
     member->op = ".";
     member->lhs = expr->lhs;
-    member->member = Ident{expr->cond != nullptr ? "slice" : "slice_from", expr->loc};
+    member->access.edit().member = Ident{expr->cond != nullptr ? "slice" : "slice_from", expr->loc};
     expr->args = expr->cond != nullptr ? std::vector<Expr *>{expr->rhs, expr->cond} : std::vector<Expr *>{expr->rhs};
     expr->kind = ExprKind::Call;
     expr->lhs = member;
@@ -2355,7 +2362,7 @@ const SemType *Checker::index_type(Expr *expr) {
         Expr *member = made_expr(ExprKind::Member, expr->loc);
         member->op = ".";
         member->lhs = expr->lhs;
-        member->member = Ident{"at", expr->loc};
+        member->access.edit().member = Ident{"at", expr->loc};
         expr->lhs = made_expr(ExprKind::Call, expr->loc);
         expr->lhs->lhs = member;
         expr->lhs->args = {expr->rhs};
@@ -2409,7 +2416,7 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
  */
 MemberLookup Checker::find_member(Expr *member, bool called) {
     const SemType *object = check_unread(member->lhs);
-    const std::string &name = member->member.name;
+    const auto &[name, loc] = member->access->member;
     NameUse use = called ? NameUse::Callee : NameUse::Read;
     int depth = 0;
 
@@ -2424,7 +2431,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
 
         if (found.outcome != MemberLookup::Outcome::NotFound) {
             member->auto_derefs = depth;
-            report_member_lookup(member->member, level, found, member, use);
+            report_member_lookup(member->access->member, level, found, member, use);
 
             return found;
         }
@@ -2443,7 +2450,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     }
 
     if (!is_unknown(target) && target->kind == SemKind::Param && !target->param->bounds.empty()) {
-        return bound_member(member->member, target);
+        return bound_member(member->access->member, target);
     }
 
     // With nothing to look into, the member prints as written, which a macro of the file reaches, a warning
@@ -2451,11 +2458,11 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     // and `?.` takes it for one pointer level.
     if (is_unknown(target)) {
         const SemType *blind = is_unknown(object) ? object : target;
-        bool reported = check_written_member(member->member, nullptr, called, blind);
+        bool reported = check_written_member(member->access->member, nullptr, called, blind);
 
         if (!reported && member->op == ".") {
             note_unknown(blind, member->null_safe ? "'?." + name + "' takes it for a pointer"
-                                                  : "'." + name + "' is printed as written", member->member.loc);
+                                                  : "'." + name + "' is printed as written", loc);
         }
 
         // The member's type is one Cove cannot tell for the same reason, not the type itself, which a later use does not
@@ -2466,7 +2473,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         return incomplete;
     }
 
-    if (reject_type_parameter(target, nullptr, member->member.loc, "'" + member->op + member->member.name + "'")) {
+    if (reject_type_parameter(target, nullptr, loc, "'" + member->op + name + "'")) {
         return incomplete;
     }
 
@@ -2488,11 +2495,11 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         if (!missing || found.function != nullptr) {
             // A call finds only a method an impl out of scope defines (spec 3.5).
             if (called && missing) {
-                error_out_of_scope(*_at.module, member->member.loc,
+                error_out_of_scope(*_at.module, loc,
                                    "'" + describe_type(target) + "' has no method named '" + name + "'", name,
                                    found.function->impl->module);
             } else {
-                report_member_lookup(member->member, target, found, member, use);
+                report_member_lookup(member->access->member, target, found, member, use);
             }
 
             return found;
@@ -2502,41 +2509,41 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     if (!is_record(target)) {
         // `->` to a non-record: the C compiler reports it. A call found no impl's method above.
         if (member->op == "." && called) {
-            error(member->member.loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
-            suggest_member(member->member, target, use);
+            error(loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
+            suggest_member(member->access->member, target, use);
         } else if (member->op == "." && target->kind == SemKind::Vector) {
-            error(member->member.loc, "'." + name + "' is neither a swizzle, written with 'x', 'y', 'z' and 'w', nor a "
-                                      "method of '" + describe_type(target) + "' (spec 7.11)");
+            error(loc, "'." + name + "' is neither a swizzle, written with 'x', 'y', 'z' and 'w', nor a "
+                       "method of '" + describe_type(target) + "' (spec 7.11)");
         } else if (member->op == ".") {
-            error(member->member.loc, "'." + name + "' needs a struct or union, but the operand has type '" +
-                                          describe_type(object) + "' (spec 4.1)");
+            error(loc, "'." + name + "' needs a struct or union, but the operand has type '" +
+                       describe_type(object) + "' (spec 4.1)");
         }
 
         return incomplete;
     }
 
     TagInfo &tag = *target->tag;
-    MemberLookup found = lookup_member(tag, member->member, called);
+    MemberLookup found = lookup_member(tag, member->access->member, called);
 
-    if (found.outcome == MemberLookup::Outcome::Incomplete && report_incomplete(target, member->member.loc)) {
+    if (found.outcome == MemberLookup::Outcome::Incomplete && report_incomplete(target, loc)) {
         return found;
     }
 
-    report_member_lookup(member->member, target, found, member, use);
+    report_member_lookup(member->access->member, target, found, member, use);
 
     // A field prints as written, as does its composed path.
     bool field = found.outcome == MemberLookup::Outcome::Field;
 
     for (const Field *composed : field ? found.path : std::vector<const Field *>{}) {
-        check_written_member(Ident{composed->name, member->member.loc}, &tag, false);
+        check_written_member(Ident{composed->name, loc}, &tag, false);
     }
 
     if (found.prints_as_written()) {
-        check_written_member(member->member, &tag, called);
+        check_written_member(member->access->member, &tag, called);
     }
 
-    member->composed_path = dotted_path(found.path);
-    member->field = found.field;
+    member->access.edit().composed_path = dotted_path(found.path);
+    member->access.edit().field = found.field;
     report_arrow_promotion(*member, found);
 
     return found;
@@ -2548,8 +2555,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
  * once. Incomplete after an error.
  */
 MemberLookup Checker::swizzle_member(Expr *member, const SemType *vector) {
-    const std::string &letters = member->member.name;
-    const Loc &loc = member->member.loc;
+    const auto &[letters, loc] = member->access->member;
     std::string type = describe_type(vector);
     std::string lanes = std::to_string(vector->lanes);
     size_t past = letters.find_first_not_of(SWIZZLE_LETTERS.substr(0, vector->lanes));
@@ -2585,12 +2591,12 @@ MemberLookup Checker::swizzle_member(Expr *member, const SemType *vector) {
  */
 void Checker::swizzle_write(Expr *assign) {
     Expr *member = strip_parens(assign->lhs);
-    const std::string &letters = member->member.name;
+    const auto &[letters, loc] = member->access->member;
 
     for (size_t i = 0; i < letters.size(); i++) {
         if (letters.find(letters[i], i + 1) != std::string::npos) {
-            error(member->member.loc, "a swizzle that is written names each lane once, but '." + letters + "' names '" +
-                                          letters[i] + "' twice (spec 7.11)");
+            error(loc, "a swizzle that is written names each lane once, but '." + letters + "' names '" +
+                       letters[i] + "' twice (spec 7.11)");
 
             return;
         }
@@ -2600,7 +2606,7 @@ void Checker::swizzle_write(Expr *assign) {
         std::erase(_at.statement->temporaries, member);
     }
 
-    member->temporary_types.clear();
+    member->rare.set(&ExprDetails::temporary_types, {});
     hold_temporary(assign, VALUE_TEMPORARY, member->sem);
 
     if (!names_variable(member->lhs)) {
@@ -2620,11 +2626,11 @@ void Checker::report_arrow_promotion(const Expr &member, const MemberLookup &fou
         return;
     }
 
-    const std::string &name = member.member.name;
+    const auto &[name, loc] = member.access->member;
     std::string path = dotted_path(found.path);
 
-    error(member.member.loc, "'" + name + "' is promoted through '" + path + "'; use '.' or write the full path '" +
-                                 path + "." + name + "', since '->' keeps its C meaning (spec 4.2, 5.2)");
+    error(loc, "'" + name + "' is promoted through '" + path + "'; use '.' or write the full path '" +
+                   path + "." + name + "', since '->' keeps its C meaning (spec 4.2, 5.2)");
 }
 
 namespace {
@@ -2877,6 +2883,7 @@ const SemType *Checker::field_type(const Expr *member, const Field &field) {
 /** The type of `.m` or `->m` used as a value: a field's type (spec 4.1); a method must be called (spec 3.4). */
 const SemType *Checker::member_type(Expr *expr) {
     MemberLookup found = find_member(expr, false);
+    const auto &[name, loc] = expr->access->member;
 
     if (found.outcome == MemberLookup::Outcome::Field) {
         return field_type(expr, *found.field);
@@ -2884,13 +2891,13 @@ const SemType *Checker::member_type(Expr *expr) {
 
     if (found.outcome == MemberLookup::Outcome::Method) {
         const Symbol &function = *found.function;
-        error(expr->member.loc, "'" + function.name + "' is a method of '" + impl_type_spelling(*function.impl->type) +
-                                    "'; call it, as in 'x." + function.name + "()' (spec 3.4)");
+        error(loc, "'" + function.name + "' is a method of '" + impl_type_spelling(*function.impl->type) +
+                       "'; call it, as in 'x." + function.name + "()' (spec 3.4)");
     }
 
     if (found.outcome == MemberLookup::Outcome::Bound) {
-        error(expr->member.loc, "'" + expr->member.name + "' is a method of trait '" + found.bound->sym->name +
-                                    "'; call it, as in 'x." + expr->member.name + "()' (spec 3.4)");
+        error(loc, "'" + name + "' is a method of trait '" + found.bound->sym->name +
+                       "'; call it, as in 'x." + name + "()' (spec 3.4)");
     }
 
     return found.untold != nullptr ? found.untold : _types.unknown();

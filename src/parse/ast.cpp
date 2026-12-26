@@ -142,12 +142,12 @@ bool Decl::is_function() const {
 }
 
 bool Decl::has_va_param() const {
-    return is_function() && !type->va_param.name.name.empty();
+    return is_function() && !type->rare->va_param.name.name.empty();
 }
 
 size_t Expr::argument_position(size_t written) const {
-    for (size_t i = 0, seen = 0; i < filled.size(); i++) {
-        if (filled[i] == nullptr && seen++ == written) {
+    for (size_t i = 0, seen = 0; i < called->filled.size(); i++) {
+        if (called->filled[i] == nullptr && seen++ == written) {
             return i;
         }
     }
@@ -209,7 +209,7 @@ std::string literal_text(const Expr &literal) {
 const Expr *lane_group_of(const Expr *expr) {
     expr = strip_parens(expr);
 
-    if (expr->swizzle && expr->member.name.size() > 1) {
+    if (expr->swizzle && expr->access->member.name.size() > 1) {
         return expr;
     }
 

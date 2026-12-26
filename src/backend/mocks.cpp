@@ -37,7 +37,7 @@ std::string hook_name(const std::string &function) {
 std::string adapter(const NamePath &target, const std::string &name, const std::string &fake) {
     const Symbol &sym = *target.sym;
     const Decl &decl = sym.definition != nullptr ? *sym.definition : *sym.decl;
-    std::vector<const SemType *> args = target.head_type_arg_types;
+    std::vector<const SemType *> args = target.rare->head_type_arg_types;
     args.insert(args.end(), target.type_arg_types.begin(), target.type_arg_types.end());
 
     Instances &instances = active_instances();

@@ -1430,8 +1430,8 @@ std::string matrix_spelling(BuiltinKind element, long long columns, long long ro
 
 const SemType *matrix_type(TypeTable &types, const SemType *element, const Type &written, std::string &problem) {
     const SemType *plain = types.without_quals(element);
-    const std::string &columns = written.columns.name;
-    const std::string &rows = written.lanes.name;
+    const std::string &columns = written.rare->columns.name;
+    const std::string &rows = written.rare->lanes.name;
     long long column_count = decimal_count(columns);
     long long row_count = decimal_count(rows);
     auto fits = [](long long count) { return count >= MIN_MATRIX_COUNT && count <= MAX_MATRIX_COUNT; };

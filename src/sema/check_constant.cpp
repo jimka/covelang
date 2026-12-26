@@ -328,7 +328,7 @@ std::string own_form(const Expr *expr) {
     bool call = kind == ExprKind::Call && !calls_c(expr);
     SemKind left = expr->lhs != nullptr && expr->lhs->sem != nullptr ? expr->lhs->sem->kind : SemKind::Unknown;
     SemKind right = expr->rhs != nullptr && expr->rhs->sem != nullptr ? expr->rhs->sem->kind : SemKind::Unknown;
-    bool own = calls_impl(*expr) || expr->converted_from != nullptr || expr->str_literal != nullptr ||
+    bool own = calls_impl(*expr) || expr->rare->converted_from != nullptr || expr->rare->str_literal != nullptr ||
                ((left == SemKind::Vector || right == SemKind::Vector) && (expr->op == "==" || expr->op == "!=")) ||
                ((left == SemKind::Matrix || right == SemKind::Matrix) && kind != ExprKind::SizeofExpr) || expr->swizzle;
 
@@ -487,14 +487,14 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
 void Checker::check_array_length(Type &array) {
     Scoped length(_at.length_of, &array);
     const Expr *e = length_operand(array.array_size, array.computed_length);
-    bool call = e != nullptr && e->kind == ExprKind::Call && e->close.file != nullptr;
+    bool call = e != nullptr && e->kind == ExprKind::Call && e->called->close.file != nullptr;
     uint32_t from = call ? e->lhs->loc.offset : 0;
-    std::string source = call ? e->loc.file->text.substr(from, e->close.offset + 1 - from) : "";
+    std::string source = call ? e->loc.file->text.substr(from, e->called->close.offset + 1 - from) : "";
     std::string text = e != nullptr && e->kind == ExprKind::Name ? e->name.spelling() : source;
 
-    if (array.star_loc.file != nullptr) {
-        error(array.star_loc, "'[*]' declares a variable-length array, which Cove does not support: write a pointer "
-                              "(spec 7.1)");
+    if (array.rare->star_loc.file != nullptr) {
+        error(array.rare->star_loc, "'[*]' declares a variable-length array, which Cove does not support: write a "
+                                    "pointer (spec 7.1)");
     } else if (e != nullptr) {
         error(e->loc, (text.empty() ? "this operand" : "'" + text + "'") + " keeps this array's length from being a "
                       "constant, so the array would have a variable length, which Cove does not support: give a "
@@ -715,7 +715,7 @@ ConstantValue Checker::named_constant(const NamePath &path) {
     }
 
     // A macro whose expansion names a local is typed with it where it is used (expansion_type), as its value is.
-    const CName *c = path.expansion_locals.empty() ? path.c_decl : nullptr;
+    const CName *c = path.rare->expansion_locals.empty() ? path.c_decl : nullptr;
 
     return c != nullptr && c->constant.has_value() ? known(*c->constant, _types.without_quals(c_value_type(path)))
                                                    : ConstantValue{};
@@ -1115,7 +1115,7 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
     auto type = [&](Type *written) { return written_type(written, question); };
 
     if (kept_as_written(expr)) {
-        return expr->macro_arg_text;  // as question_argument keeps it
+        return expr->rare->macro_arg_text;  // as question_argument keeps it
     }
 
     std::string own = own_form(expr);
@@ -1169,7 +1169,8 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
         return type(expr->type);
     case ExprKind::Member:
         return "(" + std::string(static_cast<size_t>(expr->auto_derefs), '*') + text(expr->lhs) + ")" + expr->op +
-               (expr->composed_path.empty() ? "" : expr->composed_path + ".") + expr->member.name;
+               (expr->access->composed_path.empty() ? "" : expr->access->composed_path + ".") +
+               expr->access->member.name;
     case ExprKind::CompoundLiteral:
         return "(" + type(expr->type) + ")" + written_initializer(*expr->init, question);
     case ExprKind::MacroTokens:
@@ -1331,7 +1332,7 @@ std::string Checker::written_type(const SemType *type, const std::string &name, 
 std::string Checker::written_type(Type *type, MacroQuestion &question) {
     const Type *base = type;
     std::string stars;
-    auto plain = [](const Type &part) { return part.attrs.empty() && part.quals == 0 && part.lanes.name.empty(); };
+    auto plain = [](const Type &t) { return t.attrs.empty() && t.quals == 0 && t.rare->lanes.name.empty(); };
 
     for (; base->kind == TypeKind::Pointer && plain(*base); base = base->base) {
         stars += "*";

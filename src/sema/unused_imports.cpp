@@ -164,7 +164,7 @@ public:
             binding(path.import_at(i));
         }
 
-        if (!path.qualifiers.empty() && path.qualifiers[0].c_typedef != nullptr) {
+        if (!path.rare->qualifiers.empty() && path.rare->qualifiers[0].c_typedef != nullptr) {
             c_name_use(path.segments[0].name);
         }
 
@@ -492,7 +492,7 @@ void walk(ImportUses &uses, const Module &module) {
         }
 
         if (type.kind == TypeKind::Macro) {
-            uses.expansion(type.macro_answer, type.name.c_decl);
+            uses.expansion(type.rare->macro_answer, type.name.c_decl);
         } else if (type.kind == TypeKind::Named) {
             uses.expansion(nullptr, object_like(type.name));
         }
@@ -534,15 +534,15 @@ void walk(ImportUses &uses, const Module &module) {
                                                                                                : nullptr;
 
         if (macro != nullptr && macro->function_like) {
-            uses.expansion(expr.macro_answer, macro);
+            uses.expansion(expr.rare->macro_answer, macro);
         }
 
-        if (expr.method != nullptr && expr.method->impl != nullptr) {
-            uses.brings(*expr.method->impl->module);
+        if (expr.called->method != nullptr && expr.called->method->impl != nullptr) {
+            uses.brings(*expr.called->method->impl->module);
         }
 
         // A sub-slice of an array with constant bounds calls nothing but needs std::slice's impls (spec 7.14).
-        if (expr.op == ":" && expr.converted_from != nullptr) {
+        if (expr.op == ":" && expr.rare->converted_from != nullptr) {
             uses.brings(*expr.sem->tag->sym->module);
         }
     }

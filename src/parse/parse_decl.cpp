@@ -1087,12 +1087,12 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
 
         mark(_pos, TokenRole::Angle);
         advance();
-        explicit_type->lanes = count();
+        explicit_type->rare.edit().lanes = count();
 
         if (accept(",")) {
             mark(_pos - 1, TokenRole::Tight);
-            explicit_type->columns = explicit_type->lanes;
-            explicit_type->lanes = count();
+            explicit_type->rare.edit().columns = explicit_type->rare->lanes;
+            explicit_type->rare.edit().lanes = count();
         }
 
         close_angle();
@@ -1260,8 +1260,8 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
     // A macro call that names a type is printed as written, its arguments being C tokens (spec 2.4).
     if (macro != nullptr && macro->type != nullptr) {
         Type *type = _ast.make<Type>(TypeKind::Macro, peek().loc);
-        type->macro_text = macro_call_text(name_at);
-        type->macro_answer = macro;
+        type->rare.edit().macro_text = macro_call_text(name_at);
+        type->rare.edit().macro_answer = macro;
         type->name = parse_name_path();
         size_t open = _pos;
         skip_balanced();
@@ -1479,13 +1479,13 @@ void Parser::parse_enum_body(TagDecl *tag) {
 Type *Parser::parse_typeof_specifier() {
     const Token &keyword = advance();
     Type *type = _ast.make<Type>(TypeKind::Typeof, keyword.loc);
-    type->typeof_unqual = keyword.is("typeof_unqual");
+    type->rare.edit().typeof_unqual = keyword.is("typeof_unqual");
     expect("(", "after typeof");
     parse_or_defer(")", "to close typeof", false, [type](Parser &p) {
         if (p.at_type_name_start(0)) {
-            type->typeof_type = p.parse_type_name(false);
+            type->rare.edit().typeof_type = p.parse_type_name(false);
         } else {
-            type->typeof_expr = p.parse_expression();
+            type->rare.edit().typeof_expr = p.parse_expression();
         }
     });
     expect(")", "to close typeof");
@@ -1625,7 +1625,7 @@ Type *Parser::parse_array_suffix(Type *base) {
     }
 
     if (at("*") && at("]", 1)) {
-        array->star_loc = advance().loc;
+        array->rare.edit().star_loc = advance().loc;
     } else if (!at("]")) {
         parse_or_defer("]", "to close the array size", false,
                        [array](Parser &p) { array->array_size = p.parse_assignment(); });
@@ -1706,7 +1706,7 @@ void Parser::parse_parameter_list(Type *function) {
  * parameters before it on by name, so they must all have one.
  */
 void Parser::parse_va_param(Type *function) {
-    Param &param = function->va_param;
+    Param &param = function->rare.edit().va_param;
     param.name = expect_declared_name("a parameter name");
     param.type = _ast.make<Type>(TypeKind::Named, param.name.loc);
     param.type->name.segments.push_back(Ident{"va_list", param.name.loc});

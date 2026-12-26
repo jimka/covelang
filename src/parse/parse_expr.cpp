@@ -330,7 +330,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
 
             while (!pieces && !at(")")) {
                 // Positional arguments come first; `.name = value` names its parameter (spec 7.16).
-                if (!call->arg_names.empty() && !at(".")) {
+                if (!call->called->arg_names.empty() && !at(".")) {
                     fail_here("a positional argument cannot follow a named one; name it, or move it before them (spec "
                               "7.16)");
                 }
@@ -346,7 +346,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
                     break;
                 }
 
-                call->commas.push_back(advance().loc);
+                call->called.edit().commas.push_back(advance().loc);
 
                 if (at(")")) {
                     report_unfinished("an argument after ','");
@@ -354,7 +354,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             }
 
             _open_calls--;
-            call->close = peek().loc;
+            call->called.edit().close = peek().loc;
 
             // A list still being typed ends at the `;`, so that its call and its body keep their nodes.
             if (at(";")) {
@@ -375,16 +375,16 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
 
             const Token &op = advance();
             member->op = member->null_safe ? "." : std::string(op.text);
-            member->op_loc = op.loc;
+            member->access.edit().op_loc = op.loc;
             member->lhs = expr;
 
             // A member name not yet typed: an empty name at the operator, which no stage looks up.
             if (at_identifier()) {
-                member->member = expect_identifier("a member name");
+                member->access.edit().member = expect_identifier("a member name");
             } else {
                 report_missing("a member name");
                 end_line_at_missing();
-                member->member = Ident{"", op.loc};
+                member->access.edit().member = Ident{"", op.loc};
             }
 
             if (member->op == "." && at_call_type_args()) {
@@ -454,9 +454,9 @@ bool Parser::parse_argument_name(Expr *call) {
     Loc dot = advance().loc;
     auto unfinished = [this] { return at(")") || at(","); };
     Ident name = unfinished() ? Ident{"", dot} : expect_identifier("a parameter's name");
-    call->arg_names.push_back(ArgName{dot, name, !unfinished(), nullptr, {}, nullptr, {}});
+    call->called.edit().arg_names.push_back(ArgName{dot, name, !unfinished(), nullptr, {}, nullptr, {}});
 
-    if (call->arg_names.back().finished) {
+    if (call->called->arg_names.back().finished) {
         expect("=", "after the parameter's name");
 
         return true;
@@ -554,7 +554,7 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
 
         arg->macro_role = shared ? roles[j] : MacroRole{};
         arg->macro_span = static_cast<uint8_t>(k - j + 1);
-        arg->macro_arg_text = tokens_text(pieces[j].begin, _pos);
+        arg->rare.edit().macro_arg_text = tokens_text(pieces[j].begin, _pos);
         call->args.push_back(arg);
         j = k + 1;
         _pos += j < pieces.size() ? 1 : 0;  // the `,` before the next piece
@@ -662,7 +662,7 @@ Expr *Parser::parse_primary() {
         name->name = parse_name_path();
 
         if (generic_head) {
-            name->name.head_type_args = parse_type_args();
+            name->name.rare.edit().head_type_args = parse_type_args();
             continue_name_path(name->name);  // at_generic_head saw `::` after the arguments
         }
 

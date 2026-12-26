@@ -270,7 +270,11 @@ private:
             declare_local(param.name, LocalRef{.param = &param});
         }
 
-        declare_local(function->type->va_param.name, LocalRef{.param = &function->type->va_param});
+        if (function->has_va_param()) {
+            Param &va_param = function->type->rare.edit().va_param;
+            declare_local(va_param.name, LocalRef{.param = &va_param});
+        }
+
         resolve_stmt(function->body);
         pop_scope();
         _in_function = false;
@@ -331,12 +335,12 @@ private:
             resolve_tag(type->tag);
             break;
         case TypeKind::Typeof:
-            resolve_expr(type->typeof_expr);
-            resolve_type(type->typeof_type);
+            resolve_expr(type->rare->typeof_expr);
+            resolve_type(type->rare->typeof_type);
             break;
         case TypeKind::Macro: {
             resolve_value_name(type->name, true);  // a C name; its arguments are C tokens (spec 2.4)
-            std::string arguments = type->macro_text.substr(type->macro_text.find('('));
+            std::string arguments = type->rare->macro_text.substr(type->rare->macro_text.find('('));
             note_written_text(arguments);
             note_pasted_names(type->name, split_arguments(arguments.substr(1, arguments.size() - 2)));
             break;
@@ -369,7 +373,7 @@ private:
         // trait none either, which resolve_type_args, skipping a trait's names, would not report (spec 8.3).
         if (!path.is_qualified() && path.segments[0].name == "Self") {
             path.sym = _self_sym;
-            path.self_impl = _self_impl;
+            path.rare.set(&NameDetails::self_impl, _self_impl);
 
             if (_self_type_args != nullptr || (path.sym != nullptr && path.sym->kind == SymbolKind::Trait)) {
                 check_type_arg_count(path, "Self", nullptr, path.type_args.size());
@@ -614,7 +618,7 @@ private:
                                                                          : impl_params;
 
         // A typedef of an instance gave them all (resolve_impl_path).
-        size_t given = path.head_type_args.size() + path.head_type_arg_types.size();
+        size_t given = path.rare->head_type_args.size() + path.rare->head_type_arg_types.size();
 
         if (struct_params != nullptr && given == 0) {
             const std::string &type = function->impl->type->name;
@@ -719,7 +723,7 @@ private:
      * Place a name that file-scope lookup `found` to be C's, `name` or an `m::name` that module m passes on, by what
      * the module's C file makes of it (c_meaning, spec 2.4, 2.5); nothing for another. The first that applies decides:
      * - a type for a value or a value for a type, a macro's expansion included: a finding;
-     * - what C reads there, a macro with the declaration it hides (NamePath::c_hidden): bound to it, with a warning
+     * - what C reads there, a macro with the declaration it hides (NameDetails::c_hidden): bound to it, with a warning
      *   where an import passes another on, or the module does not see that record or, in its place, sees another;
      * - only a function-like macro, which does not expand there: a finding;
      * - the C symbol of a function or variable the generated C declares, an `[[export]]` name: bound to it;
@@ -753,7 +757,7 @@ private:
                            : used == nullptr && (as_type ? c->value : c->type).name != nullptr;
         bool reserved = is_reserved_c_name(name);
         path.c_decl = c->visible ? used : nullptr;
-        path.c_hidden = macro ? (as_type ? c->type : c->value).name : nullptr;
+        path.rare.set(&NameDetails::c_hidden, macro ? (as_type ? c->type : c->value).name : nullptr);
 
         if (path.c_decl != nullptr && path.c_decl->kind == CKind::Macro) {
             note_unseen_paste(path, *path.c_decl);
@@ -959,7 +963,7 @@ private:
     void resolve_value_name(NamePath &path, bool expanded) {
         // Before the function is looked up, which reads them; `Self`'s are the impl head's own (resolve_type_args).
         if (path.segments[0].name != "Self") {
-            resolve_arguments(path.head_type_args);
+            resolve_arguments(path.rare->head_type_args);
         }
 
         // A name not yet typed after `::`, which the parser reported (parse_name_path): left unbound, with no finding,
@@ -1019,7 +1023,7 @@ private:
     /**
      * Resolve the impl forms of a qualified value name (spec 3.4): `T::f`, `T::Tr::f` and `Tr::m`, where `T` and `Tr`
      * may be module-qualified and `T` may be `Self`, a struct, or a Cove or C typedef of any type an impl can be on
-     * (spec 3.7, 3.8), recording what `T` and `Tr` name as written in `path.qualifiers`; a typedef of an instance
+     * (spec 3.7, 3.8), recording what `T` and `Tr` name as written in its qualifiers; a typedef of an instance
      * passes its type arguments as `Self` passes its impl's (spec 8.6). Returns false for a plain `module::name`, which
      * the caller resolves.
      */
@@ -1035,11 +1039,12 @@ private:
         std::span<const Ident> rest = segments.subspan(head_length);
         const Qualifier named = is_self ? Qualifier{} : read_head(path, head_length);
         Symbol *head = is_self ? _self_sym : named.sym;
-        path.qualifiers.assign(segments.size() - 1, {});
-        path.qualifiers[head_length - 1] = named;
+        std::vector<Qualifier> &qualifiers = path.rare.edit().qualifiers;
+        qualifiers.assign(segments.size() - 1, {});
+        qualifiers[head_length - 1] = named;
 
         if (rest.size() > 1) {  // `Tr` or `n::Tr` of `T::Tr::f`, looked up at file scope as the head is
-            const ImportBinding *&import = path.qualifiers[head_length].import;
+            const ImportBinding *&import = qualifiers[head_length].import;
             import = meaning(_module, rest[0].name, "").import;
             import = import != nullptr ? import : meaning(_module, "", rest[0].name).import;
         }
@@ -1050,14 +1055,14 @@ private:
                           (head != nullptr && head->kind == SymbolKind::Typedef);
 
         if (is_self) {
-            path.self_impl = _self_impl;
-            check_type_arg_count(path, "Self", nullptr, path.head_type_args.size());
-            path.head_type_args = _self_type_args != nullptr ? *_self_type_args : std::vector<Type *>{};
+            path.rare.edit().self_impl = _self_impl;
+            check_type_arg_count(path, "Self", nullptr, path.rare->head_type_args.size());
+            path.rare.edit().head_type_args = _self_type_args != nullptr ? *_self_type_args : std::vector<Type *>{};
         }
 
-        if (is_typedef && !path.head_type_args.empty()) {
+        if (is_typedef && !path.rare->head_type_args.empty()) {
             // Once, resolving no further (spec 8.3).
-            check_type_arg_count(path, segments[head_length - 1].name, nullptr, path.head_type_args.size());
+            check_type_arg_count(path, segments[head_length - 1].name, nullptr, path.rare->head_type_args.size());
         } else if (is_typedef || named.local.tag != nullptr || is_struct) {
             resolve_type_path(path, named, rest);
         } else if (head == nullptr) {
@@ -1103,7 +1108,7 @@ private:
     void record_unfinished_head(NamePath &path) {
         bool is_self = path.segments[0].name == "Self";
         size_t head_length = is_self ? 1 : reference_length(_module, path.segments);
-        path.self_impl = is_self ? _self_impl : nullptr;
+        path.rare.set(&NameDetails::self_impl, is_self ? _self_impl : nullptr);
 
         if (head_length >= path.segments.size()) {  // `m::`
             path.import = meaning(_module, path.segments[0].name, "").import;
@@ -1112,8 +1117,9 @@ private:
         }
 
         std::optional<HeadProblem> problem;
-        path.qualifiers.assign(path.segments.size() - 1, {});
-        Qualifier &qualifier = path.qualifiers[head_length - 1];
+        std::vector<Qualifier> &qualifiers = path.rare.edit().qualifiers;
+        qualifiers.assign(path.segments.size() - 1, {});
+        Qualifier &qualifier = qualifiers[head_length - 1];
         qualifier = is_self ? Qualifier{} : read_head(path, head_length);
         qualifier.type = qualifier_type(path, qualifier, problem);
     }
@@ -1160,7 +1166,7 @@ private:
         head.segments = {path.segments[reference_length(_module, path.segments) - 1]};
         head.sym = named.sym;
         head.local = named.local;
-        head.type_args = path.head_type_args;
+        head.type_args = path.rare->head_type_args;
         const SemType *type = bound_type(_module, head, _types, problem.emplace());
 
         if (type != nullptr || (generic && head.type_args.empty())) {
@@ -1180,7 +1186,7 @@ private:
     void resolve_type_path(NamePath &path, const Qualifier &named, std::span<const Ident> rest) {
         std::optional<HeadProblem> problem;
         const SemType *type = qualifier_type(path, named, problem);
-        path.qualifiers[path.segments.size() - rest.size() - 1].type = type;
+        path.rare.edit().qualifiers[path.segments.size() - rest.size() - 1].type = type;
         const TypeFunctions &functions = functions_of(_impls, type);
 
         // Without the arguments, only what the generic's impls give every instance is sure (spec 8.6): an inherent
@@ -1214,10 +1220,10 @@ private:
                        type->tag->sym->is_generic();
 
         if (generic && path.sym != nullptr && path.sym->impl_type_params() == nullptr) {
-            path.head_type_args.clear();
-            path.head_type_arg_types.clear();
-        } else if (path.sym != nullptr && path.sym->impl != nullptr && path.head_type_args.empty()) {
-            path.head_type_arg_types = owner_arguments(*path.sym->impl, type);
+            path.rare.edit().head_type_args.clear();
+            path.rare.edit().head_type_arg_types.clear();
+        } else if (path.sym != nullptr && path.sym->impl != nullptr && path.rare->head_type_args.empty()) {
+            path.rare.set(&NameDetails::head_type_arg_types, owner_arguments(*path.sym->impl, type));
         }
     }
 
@@ -1312,7 +1318,7 @@ private:
             return;
         }
 
-        path.qualifiers[path.segments.size() - 2].sym = trait;
+        path.rare.edit().qualifiers[path.segments.size() - 2].sym = trait;
 
         const TraitFunctions *implemented = functions.implemented(*trait);
         const ImplInfo *scope = implemented != nullptr ? implemented->scope_of(name) : nullptr;
@@ -1397,8 +1403,8 @@ private:
             path.sym = &trait;
         }
 
-        if (!path.head_type_args.empty()) {
-            check_trait_arg_count(path, trait, path.head_type_args.size());
+        if (!path.rare->head_type_args.empty()) {
+            check_trait_arg_count(path, trait, path.rare->head_type_args.size());
         }
     }
 
@@ -1765,7 +1771,7 @@ private:
         std::vector<std::string> pieces;
 
         for (const Expr *arg : call->preprocessor_split ? call->args : std::vector<Expr *>{}) {
-            std::ranges::copy(split_arguments(arg->macro_arg_text), std::back_inserter(pieces));
+            std::ranges::copy(split_arguments(arg->rare->macro_arg_text), std::back_inserter(pieces));
         }
 
         if (callee != nullptr && call->preprocessor_split) {
@@ -1795,8 +1801,8 @@ private:
     /**
      * Record on `path`, a use of an object-like macro or a call's function-like one, each local and parameter its
      * expansion names here: each identifier of its replacement list, and of those of the macros in effect here that it
-     * reaches, that names one (NamePath::expansion_locals), and whether one of them holds a `#` (NamePath::stringizes).
-     * A local spelled like a macro is an error, so a name is one or the other.
+     * reaches, that names one (NameDetails::expansion_locals), and whether one of them holds a `#`
+     * (NamePath::stringizes). A local spelled like a macro is an error, so a name is one or the other.
      */
     void note_expansion_locals(NamePath &path) {
         const CName *macro = path.c_decl;
@@ -1826,11 +1832,11 @@ private:
                 TagDecl *tag = find_local_tag(name);  // which C keeps apart from a variable of its name (C23 6.2.3)
 
                 if (local != nullptr && local->tag == nullptr) {
-                    path.expansion_locals.emplace_back(name, *local);
+                    path.rare.edit().expansion_locals.emplace_back(name, *local);
                 }
 
                 if (tag != nullptr) {
-                    path.expansion_locals.emplace_back(name, LocalRef{.tag = tag});
+                    path.rare.edit().expansion_locals.emplace_back(name, LocalRef{.tag = tag});
                 }
 
                 const CName *reached = local == nullptr && tag == nullptr ? c_meaning(_module, name).macro.name : nullptr;
@@ -1847,7 +1853,7 @@ private:
         std::string text = call.lhs->name.spelling() + "(";
 
         for (size_t i = 0; i < call.args.size(); i++) {
-            text += (i == 0 ? "" : ", ") + call.args[i]->macro_arg_text;
+            text += (i == 0 ? "" : ", ") + call.args[i]->rare->macro_arg_text;
         }
 
         return text + ")";
@@ -1876,10 +1882,10 @@ private:
         const std::vector<MacroRole> &roles = _program.c_reader->macro_roles(_module, probe);
 
         for (size_t i = 0; i < call->args.size() && i < roles.size(); i++) {
-            uint32_t from = (i == 0 ? call->loc : call->commas[i - 1]).offset + 1;
-            uint32_t to = (i < call->commas.size() ? call->commas[i] : call->close).offset;
+            uint32_t from = (i == 0 ? call->loc : call->called->commas[i - 1]).offset + 1;
+            uint32_t to = (i < call->called->commas.size() ? call->called->commas[i] : call->called->close).offset;
             call->args[i]->macro_role = named(call->args[i]) ? roles[i] : MacroRole{};
-            call->args[i]->macro_arg_text = call->loc.file->text.substr(from, to - from);
+            call->args[i]->rare.edit().macro_arg_text = call->loc.file->text.substr(from, to - from);
         }
     }
 
@@ -1907,19 +1913,19 @@ private:
             }
             break;
         case MacroRole::Other:
-            note_written_text(arg->macro_arg_text);
+            note_written_text(arg->rare->macro_arg_text);
 
-            for (std::string_view word : c_identifiers(arg->macro_arg_text)) {
+            for (std::string_view word : c_identifiers(arg->rare->macro_arg_text)) {
                 std::string name(word);
 
                 if (find_local(name) != nullptr || find_unqualified(_scope, name) != nullptr) {
-                    arg->name.expansion_locals.emplace_back(name, LocalRef{});
+                    arg->name.rare.edit().expansion_locals.emplace_back(name, LocalRef{});
                 }
             }
 
             break;
         case MacroRole::Unknown:
-            note_written_text(arg->macro_arg_text);
+            note_written_text(arg->rare->macro_arg_text);
 
             if (const Expr *head = designator_head(arg); head->kind == ExprKind::Name) {
                 _module.name_findings.push_back({.path = &head->name,
@@ -2089,7 +2095,7 @@ private:
     /** Inside a generic impl or an impl on one instance, the head's type arguments, which `Self` takes (spec 8.6). */
     const std::vector<Type *> *_self_type_args = nullptr;
 
-    /** Inside an impl, the impl, whose head names what `Self` names, for NamePath::self_impl; null elsewhere. */
+    /** Inside an impl, the impl, whose head names what `Self` names, for NameDetails::self_impl; null elsewhere. */
     const ImplDecl *_self_impl = nullptr;
 
     /** One block scope: its ordinary names, and its struct, union and enum tags, which C keeps apart (C23 6.2.3). */

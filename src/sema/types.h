@@ -223,8 +223,8 @@ public:
     std::deque<TagInfo> &tags() { return _tags; }
 
     /**
-     * `field`, a member no tag holds (a swizzle's or a member macro's), kept as long as the table, so that Expr::field
-     * still points to it when cove check --index reads it after type checking.
+     * `field`, a member no tag holds (a swizzle's or a member macro's), kept as long as the table, so that
+     * MemberDetails::field still points to it when cove check --index reads it after type checking.
      */
     const Field *keep_field(Field field) { return &_fields.emplace_back(std::move(field)); }
 

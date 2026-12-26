@@ -12,7 +12,7 @@
 
 // The type checker's part of impl blocks and traits (spec 3): trait conformance and method/field clashes, checked
 // before function bodies, and calls of impl functions through `x.m()` and `Tr::m(p)`, recorded on the call for the
-// emitter (Expr::method, Expr::receiver).
+// emitter (CallDetails::method, Expr::receiver).
 
 namespace cove {
 
@@ -56,7 +56,8 @@ bool is_lvalue(const Expr *expr) {
     if (expr->kind == ExprKind::Name) {
         const CName *c = expr->name.sym == nullptr ? expr->name.c_decl : nullptr;
 
-        bool addressable = expr->name.expansion_locals.empty() ? c != nullptr && c->addressable : expr->addressable;
+        bool addressable =
+            expr->name.rare->expansion_locals.empty() ? c != nullptr && c->addressable : expr->addressable;
 
         return names_variable(expr) || (c != nullptr && c->kind == CKind::Macro && addressable);
     }
@@ -462,16 +463,17 @@ const SemType *Checker::member_call_type(Expr *call) {
     }
 
     // A call made bound to its function, a comparison's view (spec 8.8), looks up no name.
-    MemberLookup found = call->method == nullptr ? find_member(member, true)
-                                                 : MemberLookup{.outcome = MemberLookup::Outcome::Method,
-                                                                .function = call->method,
-                                                                .owner = _types.without_quals(member->lhs->sem)};
+    const Symbol *made = call->called->method;
+    MemberLookup found = made == nullptr ? find_member(member, true)
+                                         : MemberLookup{.outcome = MemberLookup::Outcome::Method,
+                                                        .function = made,
+                                                        .owner = _types.without_quals(member->lhs->sem)};
 
     bool method = found.outcome == MemberLookup::Outcome::Method || found.outcome == MemberLookup::Outcome::Bound;
 
     if (method && member->op == "->") {
-        error(member->member.loc, "'" + member->member.name + "' is a method; call it with '.', since '->' keeps its C "
-                                  "meaning (spec 4.2)");
+        const auto &[name, loc] = member->access->member;
+        error(loc, "'" + name + "' is a method; call it with '.', since '->' keeps its C meaning (spec 4.2)");
         member->sem = _types.unknown();
 
         return member->sem;
@@ -505,7 +507,7 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, con
     Expr *member = call->lhs;
     // The function's type with its type arguments, also for a static one, whose arguments are checked; none after an
     // error in them, as for a call by name (spec 8.6).
-    const SemType *type = generic_call_type(call, member->name, member->member.loc, function, owner);
+    const SemType *type = generic_call_type(call, member->name, member->access->member.loc, function, owner);
     member->sem = type != nullptr ? type : _types.unknown();
 
     if (!function.decl->has_self) {
@@ -515,8 +517,9 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, con
         bool named = function.impl->type->type == nullptr && !type_name.starts_with("struct ");
         std::string as = named ? "'" + type_name + "::" + function.name + "()'"
                                : "'Self::" + function.name + "()' in its impls or through a typedef";
-        error(member->member.loc, "'" + function.name + "' is a static function of '" +
-                                      impl_type_spelling(*function.impl->type) + "'; call it as " + as + " (spec 3.1)");
+        error(member->access->member.loc, "'" + function.name + "' is a static function of '" +
+                                              impl_type_spelling(*function.impl->type) + "'; call it as " + as +
+                                              " (spec 3.1)");
 
         return _types.unknown();
     }
@@ -525,11 +528,11 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, con
         return _types.unknown();
     }
 
-    call->method = &function;
-    note_impl_call(member->member, &function);
+    call->called.edit().method = &function;
+    note_impl_call(member->access->member, &function);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *function.decl, function.impl, function.impl->trait,
-                         member->member.loc);
+                         member->access->member.loc);
 
     return type->kind == SemKind::Function ? type->base : _types.unknown();
 }
@@ -571,7 +574,7 @@ const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const L
 
     args.insert(args.end(), written.type_arg_types.begin(), written.type_arg_types.end());
     check_function_bounds(function, args, loc);
-    call->receiver_type = generic_impl ? receiver : nullptr;
+    call->called.edit().receiver_type = generic_impl ? receiver : nullptr;
 
     return _types.substitute(type, bind_function_type_args(function, args));
 }
@@ -606,22 +609,22 @@ bool Checker::own_type_arguments(NamePath &written, const Loc &loc, const std::s
  */
 const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &found) {
     Expr *member = call->lhs;
-    const std::string &name = member->member.name;
+    const auto &[name, loc] = member->access->member;
     const NamePath &bound = *found.bound;
     const Symbol &trait = *bound.sym;
     const OperatorTrait *row = find_operator_trait(trait);
     member->sem = _types.unknown();
 
     if (!callable_on_bound(trait)) {
-        error(member->member.loc, "'" + name + "' of trait '" + trait.name + "' is reached through its operator, as " +
-                                      "in 'a " + std::string(row->op) + " b' (spec 8.8)");
+        error(loc, "'" + name + "' of trait '" + trait.name + "' is reached through its operator, as " +
+                       "in 'a " + std::string(row->op) + " b' (spec 8.8)");
 
         return _types.unknown();
     }
 
     if (!found.declared->has_self) {
-        error(member->member.loc, "'" + name + "' is a static function of trait '" + trait.name + "'; a generic body " +
-                                      "cannot call a bound's static functions yet (spec 8.7)");
+        error(loc, "'" + name + "' is a static function of trait '" + trait.name + "'; a generic body " +
+                       "cannot call a bound's static functions yet (spec 8.7)");
 
         return _types.unknown();
     }
@@ -634,15 +637,15 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
 
     if (form != nullptr && !is_unknown(form) &&
         !satisfies(_impls, _types, form, *trait.module->scope.find_own("Ord"), {}, nullptr)) {
-        error(member->member.loc, "'" + name + "' on '" + param + "' needs its key form '" + describe_type(form) +
-                                      "' to satisfy 'Ord' from std::ops (spec 8.8)");
+        error(loc, "'" + name + "' on '" + param + "' needs its key form '" + describe_type(form) +
+                       "' to satisfy 'Ord' from std::ops (spec 8.8)");
 
         return _types.unknown();
     }
 
     if (three_way && _at.statement == nullptr) {
-        error(member->member.loc, "'" + name + "' on '" + param + "' reads both values into temporaries, so it is " +
-                                      "allowed only in a function body (spec 8.8)");
+        error(loc, "'" + name + "' on '" + param + "' reads both values into temporaries, so it is " +
+                       "allowed only in a function body (spec 8.8)");
 
         return _types.unknown();
     }
@@ -656,28 +659,28 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     bool own_usable = member->name.type_args.empty() && !own.empty()
                           ? infer_type_args(*call, _types.substitute(decl_type(found.declared), outer), own,
                                             *found.declared, member->name.type_arg_types)
-                          : own_type_arguments(member->name, member->member.loc, name, own);
+                          : own_type_arguments(member->name, loc, name, own);
 
     if (!own_usable) {
         return _types.unknown();
     }
 
-    check_bounds(own, member->name.type_arg_types, member->member.loc, trait.name + "::" + name, outer);
+    check_bounds(own, member->name.type_arg_types, loc, trait.name + "::" + name, outer);
     outer.merge(bind_type_params(own, member->name.type_arg_types));
     member->sem = _types.substitute(decl_type(found.declared), outer);
-    call->bound_trait = &trait;
-    call->receiver_type = self;
+    call->called.edit().bound_trait = &trait;
+    call->called.edit().receiver_type = self;
     call->receiver = receiver_kind(member);
-    note_copy_use(CopyUse{nullptr, &trait, name, call->receiver_type, member->name.type_arg_types, member->member.loc});
+    note_copy_use(CopyUse{nullptr, &trait, name, call->called->receiver_type, member->name.type_arg_types, loc});
 
     // Ord's compare or Key's compare_key: a copy for a type with C's ops::Ord reads both values once (spec 8.8).
     if (three_way) {
-        hold_temporary(call, VALUE_TEMPORARY, call->receiver_type);
-        hold_temporary(call, ADDRESS_TEMPORARY, call->receiver_type);
+        hold_temporary(call, VALUE_TEMPORARY, call->called->receiver_type);
+        hold_temporary(call, ADDRESS_TEMPORARY, call->called->receiver_type);
     }
 
     note_self_pointers(call, *found.declared, found.bound_type, trait);
-    check_const_receiver(receiver_quals(member), *found.declared, nullptr, &trait, member->member.loc);
+    check_const_receiver(receiver_quals(member), *found.declared, nullptr, &trait, loc);
     check_call_arguments(call, member->sem, 1, found.declared);
 
     return function_result(member->sem);
@@ -740,10 +743,10 @@ const SemType *Checker::trait_call_type(Expr *call) {
     const SemType *self = _types.without_quals(receiver->base);
 
     // `Tr<A>::m(p)`: the type `p` points to must implement `Tr` with the arguments written (spec 3.4).
-    if (!callee->name.head_type_args.empty()) {
+    if (!callee->name.rare->head_type_args.empty()) {
         std::vector<const SemType *> written;
-        check_type_args(callee->name.head_type_args);
-        lower_type_args(callee->name.head_type_args, written);
+        check_type_args(callee->name.rare->head_type_args);
+        lower_type_args(callee->name.rare->head_type_args, written);
         // A type that does not decide the impl's parameters reaches generic_call_type's error.
         std::optional<std::vector<const SemType *>> implemented_args = implemented->arguments(_impls, _types, self);
 
@@ -763,7 +766,7 @@ const SemType *Checker::trait_call_type(Expr *call) {
     }
 
     callee->sem = type;
-    call->method = &function;
+    call->called.edit().method = &function;
     note_impl_call(Ident{callee->name.spelling(), callee->loc}, &function);
     check_const_receiver(receiver->base->quals, *function.decl, function.impl, &trait, first->loc);
 
@@ -893,9 +896,10 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
                                         const SemType *type, const Symbol *function) {
     auto addressable = [](const Expr *e) { return is_lvalue(e) && (e->sem->quals & ~QUAL_CONST) == 0; };
-    expr->method = function;
-    expr->bound_trait = function == nullptr ? &trait : nullptr;
-    expr->receiver_type = type;
+    CallDetails &called = expr->called.edit();
+    called.method = function;
+    called.bound_trait = function == nullptr ? &trait : nullptr;
+    called.receiver_type = type;
     std::string method(entry.method);
     note_impl_call(Ident{trait.name + "::" + method, expr->loc}, function);
     note_copy_use(CopyUse{nullptr, &trait, method, type, {}, expr->loc});

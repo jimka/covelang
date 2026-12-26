@@ -83,7 +83,7 @@ const Type *family_head(const ImplDecl &impl) {
         head = head->base;
     }
 
-    bool named = head != nullptr && head->kind == TypeKind::Named && !head->lanes.name.empty() &&
+    bool named = head != nullptr && head->kind == TypeKind::Named && !head->rare->lanes.name.empty() &&
                  head->name.segments.size() == 1;
     bool parameter = named && std::ranges::any_of(impl.type_params, [&](const TypeParam &param) {
         return param.name.name == head->name.segments[0].name;
@@ -103,9 +103,9 @@ Symbol &family_symbol(Program &program, const Type &head) {
     };
     TypeTable &types = program.types;
     auto shaped = [&](const SemType *lane) {
-        const SemType *column = types.vector(lane, count(head.lanes));
+        const SemType *column = types.vector(lane, count(head.rare->lanes));
 
-        return head.columns.name.empty() ? column : types.matrix(column, count(head.columns));
+        return head.rare->columns.name.empty() ? column : types.matrix(column, count(head.rare->columns));
     };
     auto [entry, is_new] = program.impls.families.try_emplace(family_key(shaped(types.builtin(BuiltinKind::Float))));
     Family &family = entry->second;

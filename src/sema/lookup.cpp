@@ -177,15 +177,15 @@ const SemType *late_type(const Module &module, const Type &type, TypeTable &type
     case TypeKind::AtomicSpecifier:
         return base != nullptr ? types.with_quals(base, QUAL_ATOMIC) : nullptr;
     case TypeKind::Macro:
-        return type.macro_answer->type;
+        return type.rare->macro_answer->type;
     case TypeKind::Typeof:
-        base = type.typeof_type != nullptr ? head_type(module, *type.typeof_type, types, read) : nullptr;
+        base = type.rare->typeof_type != nullptr ? head_type(module, *type.rare->typeof_type, types, read) : nullptr;
 
-        if (type.typeof_expr != nullptr) {
+        if (type.rare->typeof_expr != nullptr) {
             read.problem = {type.loc, TYPEOF_EXPRESSION};
         }
 
-        return base != nullptr && type.typeof_unqual ? types.without_quals(base) : base;
+        return base != nullptr && type.rare->typeof_unqual ? types.without_quals(base) : base;
     case TypeKind::Tag:
         read.problem = {type.loc, UNTAGGED};
         break;
@@ -225,13 +225,13 @@ const SemType *head_type(const Module &module, const Type &type, TypeTable &type
     std::string problem;
 
     // `impl float<4>`, `impl float<4,4>`; `impl float<5>` says why it is no vector (spec 7.11, 7.17).
-    if (base != nullptr && !type.lanes.name.empty()) {
-        base = type.columns.name.empty() ? vector_type(types, base, type.lanes.name, problem)
-                                         : matrix_type(types, base, type, problem);
+    if (base != nullptr && !type.rare->lanes.name.empty()) {
+        base = type.rare->columns.name.empty() ? vector_type(types, base, type.rare->lanes.name, problem)
+                                               : matrix_type(types, base, type, problem);
     }
 
     if (!problem.empty()) {
-        error((type.columns.name.empty() ? type.lanes : type.columns).loc, problem);
+        error((type.rare->columns.name.empty() ? type.rare->lanes : type.rare->columns).loc, problem);
         read.problem = {};
     }
 

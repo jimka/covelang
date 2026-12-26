@@ -311,7 +311,7 @@ void Parser::parse_function_body(Decl *function, const ImplDecl *impl) {
     }
 
     if (function->has_va_param()) {
-        declare(function->type->va_param.name.name, false);
+        declare(function->type->rare->va_param.name.name, false);
     }
 
     function->body = parse_compound();

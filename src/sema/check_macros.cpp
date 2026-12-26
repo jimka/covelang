@@ -147,13 +147,14 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
                    arg->kind == ExprKind::CharLiteral || arg->kind == ExprKind::StringLiteral ||
                    arg->kind == ExprKind::BoolLiteral || arg->kind == ExprKind::NullptrLiteral;
     const NamePath *name = arg->kind == ExprKind::Name ? &arg->name : nullptr;
-    bool c_name = name != nullptr && name->sym == nullptr && name->local == LocalRef{} && name->expansion_locals.empty() &&
+    bool c_name = name != nullptr && name->sym == nullptr && name->local == LocalRef{} &&
+                  name->rare->expansion_locals.empty() &&
                   (name->c_decl == nullptr || std::ranges::none_of(_at.module->c_locals, [&](const CName &local) {
                        return &local == name->c_decl;
                    }));
 
     if (kept_as_written(arg) || literal || c_name) {
-        return arg->macro_arg_text;
+        return arg->rare->macro_arg_text;
     }
 
     const SemType *type = arg->kind == ExprKind::TypeArg ? lower_type(arg->type) : arg->sem;
@@ -227,7 +228,7 @@ std::string Checker::macro_use_text(const Expr *use, MacroQuestion &question) {
  */
 bool Checker::misread(const Expr *use, const MacroAnswer &answer) {
     for (const Expr *arg : use->args) {
-        for (const auto &[name, local] : arg->name.expansion_locals) {
+        for (const auto &[name, local] : arg->name.rare->expansion_locals) {
             // A tag's key has its keyword first, `struct pt`.
             auto names = [&](const std::string &key) { return key.substr(key.find(' ') + 1) == name; };
 
@@ -266,7 +267,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
         statement ? ask_statement(text)
                   : _program.c_reader->ask(*_at.module, value_snippet(text, question, parameters), question.tags);
     const SemType *blocking = by_argument != nullptr || answer.value == nullptr ? question.blocking : nullptr;
-    call->macro_answer = &answer;
+    call->rare.edit().macro_answer = &answer;
     call->addressable = blocking == nullptr && answer.addressable;
     call->null_pointer = blocking == nullptr ? question.null_answer(answer.null_pointer) : NullAnswer::CannotTell;
 
@@ -302,7 +303,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
 
 /**
  * The type of `expr`, a use of an object-like macro whose expansion names locals or parameters there
- * (NamePath::expansion_locals), as C reads it there (spec 2.4): libclang's type for the expansion in a function that
+ * (NameDetails::expansion_locals), as C reads it there (spec 2.4): libclang's type for the expansion in a function that
  * first declares a stand-in of each, of its Cove type, with whether C takes its address and whether it is a null
  * pointer constant; else C's reason, or why a local that C reads has no stand-in.
  */
@@ -314,7 +315,7 @@ const SemType *Checker::expansion_type(Expr *expr) {
 
     std::string snippet = value_snippet(name, question, question_parameters());
     const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, question.tags);
-    expr->macro_answer = &answer;
+    expr->rare.edit().macro_answer = &answer;
 
     if (answer.value == nullptr && question.blocking != nullptr) {
         return question.blocking;
@@ -343,7 +344,7 @@ const SemType *Checker::local_type(const LocalRef &local) {
  */
 void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &question) {
     for (bool of_block : {true, false}) {
-        for (const auto &[name, local] : path.expansion_locals) {
+        for (const auto &[name, local] : path.rare->expansion_locals) {
             const SemType *type = local_type(local);
 
             if ((type != nullptr && needs_block_tag(type)) == of_block) {
@@ -472,7 +473,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
             c23 = c23 && piece->text.starts_with('"');
         } else if (c != nullptr && c->names_type) {
             return _types.unknown();
-        } else if (name.sym != nullptr || name.local != LocalRef{} || piece->in_function != nullptr ||
+        } else if (name.sym != nullptr || name.local != LocalRef{} || piece->rare->in_function != nullptr ||
                    (c != nullptr && (c->kind != CKind::Macro || c->function_like))) {
             error(piece->loc, "'" + name.spelling() + "' cannot join the string literal next to it: only a macro " +
                                   "that expands to a string literal can (spec 2.4)");
@@ -616,7 +617,7 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
             continue;
         }
 
-        const Ident &member = step->kind == ExprKind::Name ? step->name.segments[0] : step->member;
+        const Ident &member = step->kind == ExprKind::Name ? step->name.segments[0] : step->access->member;
 
         if (!is_record(type)) {
             error(member.loc, "'" + member.name + "' names a member, which needs a struct or union, but '" +

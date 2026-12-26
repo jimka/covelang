@@ -9,11 +9,14 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "support/source.h"
@@ -121,6 +124,74 @@ enum MacroUse : uint8_t {
     Untold = 4,  // libclang's expansion of the macro call whose argument holds it does not tell whether C expands it
 };
 
+/**
+ * A part of a node that few nodes have, made by the first write. `->` reads it, or an empty one where the node has
+ * none, so a reader never asks which.
+ */
+template <typename T> class Rare {
+public:
+    Rare() = default;
+    Rare(Rare &&) = default;
+    Rare &operator=(Rare &&) = default;
+    Rare(const Rare &other) : _value(other._value ? std::make_unique<T>(*other._value) : nullptr) {}
+    Rare &operator=(const Rare &other) { return *this = Rare(other); }
+
+    const T *operator->() const { return _value ? _value.get() : &NONE; }
+
+    /** The part to write to, made if there is none. What `->` gave before may be the empty one: read it again. */
+    T &edit() { return _value ? *_value : *(_value = std::make_unique<T>()); }
+
+    /** Set `member` to `value`, without making a part only to hold the default. */
+    template <typename M> void set(M T::*member, std::type_identity_t<M> value) {
+        if (_value || value != M{}) {
+            edit().*member = std::move(value);
+        }
+    }
+
+private:
+    static inline const T NONE{};
+    std::unique_ptr<T> _value;
+};
+
+/** What few names have (NamePath::rare). */
+struct NameDetails {
+    /**
+     * Resolution: for a use of an object-like macro, or the callee of a function-like one's call, each local,
+     * parameter and block-scope tag its expansion names there, through the macros it reaches, by name, which the
+     * checker declares to libclang in its questions about the use (spec 2.4); a name twice where it names both a
+     * variable and a tag, which C keeps apart (C23 6.2.3). For a macro's argument kept as its tokens, each name of them
+     * that Cove binds, without its local (Checker::misread).
+     */
+    std::vector<std::pair<std::string, LocalRef>> expansion_locals;
+
+    /**
+     * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
+     * cove check --index; null otherwise.
+     */
+    const ImplDecl *self_impl = nullptr;
+
+    /**
+     * Resolution: for the impl forms `T::f`, `T::Tr::f` and `Tr::m`, one per segment before the last, empty for a
+     * module's and for `Self`, whose impl self_impl gives; empty for any other name.
+     */
+    std::vector<Qualifier> qualifiers;
+
+    /**
+     * Resolution: for a name bound to a function-like macro, the C declaration the macro hides, which the name binds
+     * where C leaves it a name (settle_expansion); null for none.
+     */
+    const CName *c_hidden = nullptr;
+
+    /** Parser: the type arguments of a generic struct before `::`, `<int>` in `Stack<int>::new` (spec 8.6). */
+    std::vector<Type *> head_type_args;
+
+    /**
+     * Type checking: head_type_args lowered, as type_arg_types are; or, for a typedef of an instance before `::`, its
+     * type arguments, which resolution sets (spec 8.6).
+     */
+    std::vector<const SemType *> head_type_arg_types;
+};
+
 /** A possibly qualified name as written, `x` or `geo::Vec2`. */
 struct NamePath {
     std::vector<Ident> segments;
@@ -164,51 +235,17 @@ struct NamePath {
      */
     bool printing_settles = false;
 
-    /**
-     * Resolution: for a use of an object-like macro, or the callee of a function-like one's call, each local,
-     * parameter and block-scope tag its expansion names there, through the macros it reaches, by name, which the
-     * checker declares to libclang in its questions about the use (spec 2.4); a name twice where it names both a
-     * variable and a tag, which C keeps apart (C23 6.2.3). For a macro's argument kept as its tokens, each name of them
-     * that Cove binds, without its local (Checker::misread).
-     */
-    std::vector<std::pair<std::string, LocalRef>> expansion_locals;
-
-    /**
-     * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
-     * cove check --index; null otherwise.
-     */
-    const ImplDecl *self_impl = nullptr;
-
-    /**
-     * Resolution: for the impl forms `T::f`, `T::Tr::f` and `Tr::m`, one per segment before the last, empty for a
-     * module's and for `Self`, whose impl self_impl gives; empty for any other name.
-     */
-    std::vector<Qualifier> qualifiers;
-
-    /**
-     * Resolution: for a name bound to a function-like macro, the C declaration the macro hides, which the name binds
-     * where C leaves it a name (settle_expansion); null for none.
-     */
-    const CName *c_hidden = nullptr;
-
     /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
     std::vector<Type *> type_args;
 
     /** Type checking: the type arguments lowered, with `Param` types inside a generic declaration. */
     std::vector<const SemType *> type_arg_types;
 
-    /** Parser: the type arguments of a generic struct before `::`, `<int>` in `Stack<int>::new` (spec 8.6). */
-    std::vector<Type *> head_type_args;
-
-    /**
-     * Type checking: head_type_args lowered, as type_arg_types are; or, for a typedef of an instance before `::`, its
-     * type arguments, which resolution sets (spec 8.6).
-     */
-    std::vector<const SemType *> head_type_arg_types;
+    Rare<NameDetails> rare;
 
     /** What an import binds segment `i` to, where a reference looked up at file scope starts there, or null. */
     const ImportBinding *import_at(size_t i) const {
-        return i == 0 ? import : i < qualifiers.size() ? qualifiers[i].import : nullptr;
+        return i == 0 ? import : i < rare->qualifiers.size() ? rare->qualifiers[i].import : nullptr;
     }
 
     /** Where messages place the name: at its first segment, or at a C name itself (from_c). */
@@ -315,7 +352,7 @@ enum class TypeKind : uint8_t {
     Named,
     Tag,
     Typeof,
-    /** A call of a function-like macro that names a type, `VEC(int)` (spec 2.4); see Type::macro_text. */
+    /** A call of a function-like macro that names a type, `VEC(int)` (spec 2.4); see TypeDetails::macro_text. */
     Macro,
     AtomicSpecifier,
     /** No type specifier, only `auto`: C23 type inference. */
@@ -376,18 +413,8 @@ inline constexpr std::string_view LANE_COUNT_RULE =
     "a vector's lane count and a matrix's counts are decimal integer literals, as in 'float<4>' and 'float<3,4>' "
     "(spec 7.11, 7.17)";
 
-/**
- * A type as written.
- *
- * Declarators build derived types around a shared base: in `int *a, b[2];` both declarators' types bottom out in the
- * same Builtin node, which the emitter prints once as the declaration specifiers.
- */
-struct Type {
-    TypeKind kind = TypeKind::Builtin;
-    Loc loc;
-    uint8_t quals = 0;
-    Attributes attrs;
-
+/** What few types have (Type::rare). */
+struct TypeDetails {
     /**
      * A base kind: the lane count `4` of `float<4>`, which makes a vector of this type, or the row count `4` of
      * `float<3,4>`, the lanes of its columns, and its place (spec 7.11).
@@ -397,8 +424,51 @@ struct Type {
     /** A base kind: the column count `3` of `float<3,4>`, a matrix of 3 columns of `float<4>`; empty if none (7.17). */
     Ident columns;
 
+    /** Macro: the call as Parser::macro_call_text writes it, printed as written; `name` is the macro's name. */
+    std::string macro_text;
+
+    /** Macro: libclang's answer for the call, whose `type` it names and whose references unused imports reads. */
+    const MacroAnswer *macro_answer = nullptr;
+
+    // Typeof: exactly one of the two operands is set.
+    Expr *typeof_expr = nullptr;
+    Type *typeof_type = nullptr;
+    bool typeof_unqual = false;
+
+    Loc star_loc;  // Array: the `*` of `[*]`, which the checker reports (spec 7.1); empty for none
+
+    /**
+     * Function: the named variadic parameter `...args`, of type `va_list` as written (spec 7.6); its name is empty for
+     * plain `...`.
+     */
+    Param va_param;
+};
+
+/**
+ * A type as written.
+ *
+ * Declarators build derived types around a shared base: in `int *a, b[2];` both declarators' types bottom out in the
+ * same Builtin node, which the emitter prints once as the declaration specifiers.
+ */
+struct Type {
+    Loc loc;
+
+    // The kind and the flags, together so that no space is lost between them.
+    TypeKind kind = TypeKind::Builtin;
+    uint8_t quals = 0;
+    BuiltinKind builtin = BuiltinKind::Int;  // Builtin
+    uint8_t array_quals = 0;                 // Array
+    bool array_static = false;               // Array
+    bool in_defer = false;  // Array: written in a deferred statement, of which each exit runs a copy (spec 7.12)
+    bool variadic = false;  // Function
+
+    /** Type checking: the C compiler judges the length (computed_length_type), as one a header macro gives (spec 7.1). */
+    bool computed_length = false;
+
+    Attributes attrs;
+    Rare<TypeDetails> rare;
+
     // Builtin
-    BuiltinKind builtin = BuiltinKind::Int;
     Expr *bitint_width = nullptr;
 
     // Named: a typedef name or a struct tag used as a type name (spec 7.1).
@@ -407,38 +477,14 @@ struct Type {
     // Tag: a struct/union/enum reference or definition.
     TagDecl *tag = nullptr;
 
-    // Typeof: exactly one of the two operands is set.
-    /** Macro: the call as Parser::macro_call_text writes it, printed as written; `name` is the macro's name. */
-    std::string macro_text;
-
-    /** Macro: libclang's answer for the call, whose `type` it names and whose references unused imports reads. */
-    const MacroAnswer *macro_answer = nullptr;
-
-    Expr *typeof_expr = nullptr;
-    Type *typeof_type = nullptr;
-    bool typeof_unqual = false;
-
     // Pointer, Array, Function (return type), AtomicSpecifier (operand)
     Type *base = nullptr;
 
     // Array
     Expr *array_size = nullptr;
-    bool array_static = false;
-    Loc star_loc;  // the `*` of `[*]`, which the checker reports (spec 7.1); empty for none
-    uint8_t array_quals = 0;
-    bool in_defer = false;  // written in a deferred statement, of which each exit runs a copy (spec 7.12)
-
-    /** Type checking: the C compiler judges the length (computed_length_type), as one a header macro gives (spec 7.1). */
-    bool computed_length = false;
 
     // Function
     std::vector<Param> params;
-    bool variadic = false;
-    /**
-     * Function: the named variadic parameter `...args`, of type `va_list` as written (spec 7.6); its name is empty for
-     * plain `...`.
-     */
-    Param va_param;
 
     // Results: the element types, in order (spec 6.2).
     std::vector<Type *> results;
@@ -822,7 +868,9 @@ inline bool swizzle_shaped(std::string_view name) {
     return !name.empty() && name.size() <= MAX_SWIZZLE_LETTERS && letters;
 }
 
-/** The levels of Expr::temporary_types, a vector operation's and those of Ord's compare on a T (spec 7.11, 8.8). */
+/**
+ * The levels of ExprDetails::temporary_types, a vector operation's and those of Ord's compare on a T (spec 7.11, 8.8).
+ */
 enum VectorTemporary : uint8_t {
     // a `==` or `!=`'s lane mask, a swizzle's object or write's value, compare's receiver, a matrix operation's left or
     // only operand
@@ -859,6 +907,83 @@ struct ArgName {
     size_t position = 0;  // Type checking: with `param`, its place among the parameters after `self`, from 0
 };
 
+/** What a call has, or an operator that calls an impl's function (Expr::called). */
+struct CallDetails {
+    /** Parser: a call's `)`, and the `,` between each two arguments, unless a macro's are split as C splits them. */
+    Loc close;
+    std::vector<Loc> commas;
+    std::vector<ArgName> arg_names;  // Parser: the names of a call's last arg_names.size() arguments (spec 7.16)
+
+    /**
+     * Type checking: the C call's arguments after the receiver, null for the next written one, else the parameter whose
+     * default goes there (spec 7.15); empty when the call leaves none out.
+     */
+    std::vector<const Param *> filled;
+
+    /**
+     * Type checking: the impl's function that a call `x.m()` or `Tr::m(p)`, or an operator with a struct operand (spec
+     * 8.8), calls; null for a bound's (bound_trait) and for `f()` and `T::f()`, whose name is bound to the function.
+     */
+    const Symbol *method = nullptr;
+
+    /**
+     * Type checking: for a call of a generic impl's method, the receiver's instance, with the type parameters of the
+     * enclosing generic still in it (spec 8.6); for a struct's operator, the struct; with `bound_trait`, the `T`.
+     */
+    const SemType *receiver_type = nullptr;
+
+    /**
+     * Type checking: for a bound's method called on a `T`, or an operator trait's operator on two `T`, the trait, whose
+     * function each copy finds (bound_callee, spec 8.7, 8.8); never set with `method`.
+     */
+    const Symbol *bound_trait = nullptr;
+};
+
+/** What a Member has (Expr::access). */
+struct MemberDetails {
+    Ident member;
+
+    /** Parser: for Member, the place of its `.`, `->` or `?.`, which is also the member's when its name is missing. */
+    Loc op_loc;
+
+    /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
+    std::string composed_path;
+
+    /** Type checking: for `.m` or `->m` naming a field, the field, for cove check --index; else null. */
+    const Field *field = nullptr;
+};
+
+/** What few expressions of any kind have (Expr::rare). */
+struct ExprDetails {
+    /** Parser: an argument of a function-like macro call, its tokens as C's `#` would spell them (tokens_text). */
+    std::string macro_arg_text;
+
+    /**
+     * Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type); for an
+     * object-like macro asked about where it is used, the answer there (expansion_type, used_name_type).
+     */
+    const MacroAnswer *macro_answer = nullptr;
+
+    /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
+    const Symbol *str_literal = nullptr;
+
+    /** Type checking: an array or `Slice<T>` converted to std::slice's `Slice` (7.14), its type before, else null. */
+    const SemType *converted_from = nullptr;
+
+    /**
+     * Type checking: for a call of `<assert.h>`'s `assert` whose condition C evaluates, or a use of `__func__`,
+     * `__FUNCTION__` or `__PRETTY_FUNCTION__`, the function the code is in, whose Cove name the printer writes (spec
+     * 7.4); else null.
+     */
+    const Decl *in_function = nullptr;
+
+    /**
+     * Type checking: the type of each temporary a vector operation or a bound's `compare` stores a value in, by
+     * VectorTemporary level; null for a level it does not use (spec 7.11, 8.8).
+     */
+    std::vector<const SemType *> temporary_types;
+};
+
 /**
  * An expression.
  *
@@ -868,8 +993,79 @@ struct ArgName {
  * postfix expression of Chain.
  */
 struct Expr {
-    ExprKind kind = ExprKind::Name;
     Loc loc;
+
+    // The kind and the flags, together so that no space is lost between them.
+    ExprKind kind = ExprKind::Name;
+
+    /**
+     * Backend: for a name or member printed in an expansion call, the MacroUse set of every printing of it
+     * (settle_expansion, spec 2.4); 0 where none was asked.
+     */
+    uint8_t uses = 0;
+
+    /** Type checking: for `x.m()`, how `x` is passed as `self`. */
+    ReceiverKind receiver = ReceiverKind::None;
+
+    /** Type checking: for an operator that calls an impl's function, how its right operand is passed, as `receiver`. */
+    ReceiverKind rhs_receiver = ReceiverKind::None;
+
+    /** Type checking: a call or operator of an `[[inline]]` statement, which calls the always-inline copy (spec 7.5). */
+    bool always_inline = false;
+
+    /** Parser: a call whose last argument is written `...e`, forwarding e to the va_list variant (spec 7.6). */
+    bool forwards_va = false;
+
+    /** Parser: an argument of a macro call, how the expansion uses it; Value for any other argument. */
+    MacroRole macro_role;
+
+    /** Parser: how many of the C preprocessor's arguments this argument of a macro call spans (spec 2.4). */
+    uint8_t macro_span = 1;
+
+    /** Parser: a call whose arguments the parser split as the C preprocessor does (parse_macro_arguments). */
+    bool preprocessor_split = false;
+
+    /** Type checking: a macro call whose value C can take the address of, an lvalue receiver (spec 3.4 step 6). */
+    bool addressable = false;
+
+    /** Type checking: a node the checker made (made_expr), written nowhere of its own, so its operands are its text. */
+    bool made = false;
+
+    /**
+     * Type checking: for a macro call, or a macro typed with the locals it names, whether libclang reads it as a null
+     * pointer constant (C23 6.3.2.3, MacroAnswer); CannotTell where a stand-in, never a constant, took an operand's place.
+     */
+    NullAnswer null_pointer = NullAnswer::NotAsked;
+
+    /**
+     * Resolution: whether the expression is in an argument of an expansion call (is_expansion_call), at any depth, as
+     * written, where C may call a member a function-like macro spells; never in type arguments, which C does not see.
+     */
+    bool in_expansion = false;
+
+    /** Parser: for Member, written `?.`, a `.` that first tests each pointer level for null (spec 4.4). */
+    bool null_safe = false;
+
+    /**
+     * Parser: the expression is the left operand of `??`, the operand of `&`, or a value thrown away (`Parser::throw_away`),
+     * where a chain may give a value that is not a pointer (spec 4.4). Only a Chain reads it.
+     */
+    bool any_chain_value = false;
+
+    /** Type checking: for Coalesce, the left value is stored in a temporary and tested (spec 4.4, 7.4). */
+    bool tests_value = false;
+
+    /** Type checking: for a Member, a swizzle of a vector's lanes (spec 7.11). */
+    bool swizzle = false;
+
+    /**
+     * Type checking: a product of a matrix by a matrix or a vector that C computes at run time, which the printer may
+     * give a paired form beside its columns (spec 7.17); never one where C wants a constant.
+     */
+    bool pairable = false;
+
+    /** Type checking: for `.`, how many pointer levels auto-deref removes from `lhs` (spec 4.1); 0 otherwise. */
+    int auto_derefs = 0;
 
     /**
      * Operator spelling for Unary, PostIncDec, Binary, Assign and Member (`.` or `->`), and `:` for an Index that is a
@@ -892,10 +1088,9 @@ struct Expr {
     /** A call's arguments, or a string literal's pieces: one-token literals and one-segment names (spec 2.4). */
     std::vector<Expr *> args;
 
-    /** Parser: a call's `)`, and the `,` between each two arguments, unless a macro's are split as C splits them. */
-    Loc close;
-    std::vector<Loc> commas;
-    std::vector<ArgName> arg_names;  // Parser: the names of a call's last arg_names.size() arguments (spec 7.16)
+    Rare<CallDetails> called;
+    Rare<MemberDetails> access;
+    Rare<ExprDetails> rare;
 
     /**
      * The C call's position, after the receiver, of written argument `written`: the written-th null of `filled`, else
@@ -905,141 +1100,13 @@ struct Expr {
 
     Type *type = nullptr;
     Initializer *init = nullptr;
-    Ident member;
-
-    /**
-     * Backend: for a name or member printed in an expansion call, the MacroUse set of every printing of it
-     * (settle_expansion, spec 2.4); 0 where none was asked.
-     */
-    uint8_t uses = 0;
 
     /** Type checking: the expression's semantic type; null until checked. Unknown for types from C or macros. */
     const SemType *sem = nullptr;
-
-    /** Type checking: for `.`, how many pointer levels auto-deref removes from `lhs` (spec 4.1); 0 otherwise. */
-    int auto_derefs = 0;
-
-    /**
-     * Type checking: the impl's function that a call `x.m()` or `Tr::m(p)`, or an operator with a struct operand (spec
-     * 8.8), calls; null for a bound's (bound_trait) and for `f()` and `T::f()`, whose name is bound to the function.
-     */
-    const Symbol *method = nullptr;
-
-    /** Type checking: for `x.m()`, how `x` is passed as `self`. */
-    ReceiverKind receiver = ReceiverKind::None;
-
-    /**
-     * Type checking: for a call of a generic impl's method, the receiver's instance, with the type parameters of the
-     * enclosing generic still in it (spec 8.6); for a struct's operator, the struct; with `bound_trait`, the `T`.
-     */
-    const SemType *receiver_type = nullptr;
-
-    /**
-     * Type checking: for a bound's method called on a `T`, or an operator trait's operator on two `T`, the trait, whose
-     * function each copy finds (bound_callee, spec 8.7, 8.8); never set with `method`.
-     */
-    const Symbol *bound_trait = nullptr;
-
-    /** Type checking: for an operator that calls an impl's function, how its right operand is passed, as `receiver`. */
-    ReceiverKind rhs_receiver = ReceiverKind::None;
-
-    /** Type checking: a call or operator of an `[[inline]]` statement, which calls the always-inline copy (spec 7.5). */
-    bool always_inline = false;
-
-    /** Parser: a call whose last argument is written `...e`, forwarding e to the va_list variant (spec 7.6). */
-    bool forwards_va = false;
-
-    /** Parser: an argument of a function-like macro call, its tokens as C's `#` would spell them (tokens_text). */
-    std::string macro_arg_text;
-
-    /** Parser: an argument of a macro call, how the expansion uses it; Value for any other argument. */
-    MacroRole macro_role;
-
-    /** Parser: how many of the C preprocessor's arguments this argument of a macro call spans (spec 2.4). */
-    uint8_t macro_span = 1;
-
-    /** Parser: a call whose arguments the parser split as the C preprocessor does (parse_macro_arguments). */
-    bool preprocessor_split = false;
-
-    /** Type checking: a macro call whose value C can take the address of, an lvalue receiver (spec 3.4 step 6). */
-    bool addressable = false;
-
-    /** Type checking: a node the checker made (made_expr), written nowhere of its own, so its operands are its text. */
-    bool made = false;
-
-    /**
-     * Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type); for an
-     * object-like macro asked about where it is used, the answer there (expansion_type, used_name_type).
-     */
-    const MacroAnswer *macro_answer = nullptr;
-
-    /**
-     * Type checking: for a macro call, or a macro typed with the locals it names, whether libclang reads it as a null
-     * pointer constant (C23 6.3.2.3, MacroAnswer); CannotTell where a stand-in, never a constant, took an operand's place.
-     */
-    NullAnswer null_pointer = NullAnswer::NotAsked;
-
-    /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
-    const Symbol *str_literal = nullptr;
-
-    /**
-     * Type checking: the C call's arguments after the receiver, null for the next written one, else the parameter whose
-     * default goes there (spec 7.15); empty when the call leaves none out.
-     */
-    std::vector<const Param *> filled;
-
-    /** Type checking: an array or `Slice<T>` converted to std::slice's `Slice` (7.14), its type before, else null. */
-    const SemType *converted_from = nullptr;
-
-    /**
-     * Type checking: for a call of `<assert.h>`'s `assert` whose condition C evaluates, or a use of `__func__`,
-     * `__FUNCTION__` or `__PRETTY_FUNCTION__`, the function the code is in, whose Cove name the printer writes (spec
-     * 7.4); else null.
-     */
-    const Decl *in_function = nullptr;
-
-    /** Type checking: for `.m` found in a composed struct, the composed fields leading to it, dotted (5.2). */
-    std::string composed_path;
-
-    /** Type checking: for `.m` or `->m` naming a field, the field, for cove check --index; else null. */
-    const Field *field = nullptr;
-
-    /**
-     * Resolution: whether the expression is in an argument of an expansion call (is_expansion_call), at any depth, as
-     * written, where C may call a member a function-like macro spells; never in type arguments, which C does not see.
-     */
-    bool in_expansion = false;
-
-    /** Parser: for Member, written `?.`, a `.` that first tests each pointer level for null (spec 4.4). */
-    bool null_safe = false;
-
-    /** Parser: for Member, the place of its `.`, `->` or `?.`, which is also the member's when its name is missing. */
-    Loc op_loc;
-
-    /**
-     * Parser: the expression is the left operand of `??`, the operand of `&`, or a value thrown away (`Parser::throw_away`),
-     * where a chain may give a value that is not a pointer (spec 4.4). Only a Chain reads it.
-     */
-    bool any_chain_value = false;
-
-    /** Type checking: for Coalesce, the left value is stored in a temporary and tested (spec 4.4, 7.4). */
-    bool tests_value = false;
-
-    /** Type checking: for a Member, a swizzle of a vector's lanes (spec 7.11). */
-    bool swizzle = false;
-
-    /**
-     * Type checking: a product of a matrix by a matrix or a vector that C computes at run time, which the printer may
-     * give a paired form beside its columns (spec 7.17); never one where C wants a constant.
-     */
-    bool pairable = false;
-
-    /**
-     * Type checking: the type of each temporary a vector operation or a bound's `compare` stores a value in, by
-     * VectorTemporary level; null for a level it does not use (spec 7.11, 8.8).
-     */
-    std::vector<const SemType *> temporary_types;
 };
+
+// A run on std's tests makes 110,000 expressions, so each byte more costs it 110 KB.
+static_assert(sizeof(Expr) <= 384 && sizeof(Type) <= 360);
 
 /** The expression a `.` and `[]` chain starts with, as a member designator's does: `b` in `b`, `base.x`, `a[1].y`. */
 inline const Expr *designator_head(const Expr *expr) {
