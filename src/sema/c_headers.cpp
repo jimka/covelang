@@ -909,6 +909,9 @@ private:
     const std::vector<Comment> &comments_of(CXCursor cursor);
     TextRange documented(CXCursor cursor, unsigned signature);
 
+    /** `place`, or none for one in the in-memory C file, as of a tag a question's macro call makes: no file to open. */
+    CPlace on_disk(CPlace place) const { return place.file == _path ? CPlace{} : std::move(place); }
+
     Program &_program;
     TypeTable &_types;
     std::vector<const char *> _args;
@@ -1794,13 +1797,13 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
     if (kind == CXCursor_TypedefDecl) {
         c = &(out.typedefs[name] = CName{.type = convert(clang_getTypedefDeclUnderlyingType(cursor)),
                                          .kind = CKind::Typedef});
-        c->type_place = type_place_of(clang_getTypedefDeclUnderlyingType(cursor));
+        c->type_place = on_disk(type_place_of(clang_getTypedefDeclUnderlyingType(cursor)));
     } else if (kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) {
         bool function = kind == CXCursor_FunctionDecl;
         CXType type = clang_getCursorType(cursor);
         CKind value = function ? CKind::Function : kind == CXCursor_VarDecl ? CKind::Variable : CKind::Constant;
         c = &(out.values[name] = CName{convert(type), function && is_must_use(cursor), value});
-        c->type_place = type_place_of(function ? clang_getResultType(type) : type);
+        c->type_place = on_disk(type_place_of(function ? clang_getResultType(type) : type));
         c->definition = function ? prototype_of(cursor, name) : "";
         c->internal = kind != CXCursor_EnumConstantDecl && clang_getCursorLinkage(cursor) == CXLinkage_Internal;
 
@@ -3089,7 +3092,7 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
                         : !met.defined        ? &_types.declared_c_tag(met.kind, met.name)
                         : !definitions.empty() || !met.question.empty() ? &_types.distinct_c_tag(met.kind, met.name)
                                                                         : &_types.c_tag(met.kind, met.name);
-        entry->second->c_place = met.place;
+        entry->second->c_place = on_disk(met.place);
         entry->second->c_spelling =
             listed && row->element ? "typeof(**(" + std::string(row->typedef_name) + " *)0)"
             : of_call ? record_name
@@ -3147,8 +3150,8 @@ void HeaderReader::collect_fields(CXType record, std::vector<Field> &out) {
             CXSourceLocation end = clang_getRangeEnd(clang_getCursorExtent(field));
             clang_getExpansionLocation(end, nullptr, &last, nullptr, nullptr);
             place.doc = documented(field, last);
-            out.push_back(Field{std::move(name), convert(type), false, Loc{}, std::move(place),
-                                type_place_of(clang_getCursorType(field))});
+            out.push_back(Field{std::move(name), convert(type), false, Loc{}, on_disk(std::move(place)),
+                                on_disk(type_place_of(clang_getCursorType(field)))});
             out.back().bit_field = clang_Cursor_isBitField(field) != 0;
         }
     }

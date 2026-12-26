@@ -2043,8 +2043,8 @@ private:
 
     /**
      * A member or designator, to the field the checker found, if it found one, a macro's use for a member a macro
-     * replaces, as C's tools have it; for a C member, a `type` line from its place to its type's declaration, as for any
-     * C declaration a record names.
+     * replaces, as C's tools have it; for a C member, a `type` line from the use to its type's declaration, as one macro
+     * call or definition may declare several members at one place.
      */
     void field(const Ident &name, const Field *found) {
         record("use", name, found != nullptr && found->is_macro ? "macro" : "property",
@@ -2056,7 +2056,7 @@ private:
         }
 
         if (found != nullptr && found->loc.file == nullptr && !found->c_type_place.file.empty()) {
-            keep("type", found->c_place, found->c_type_place);
+            keep("type", name.loc, found->c_type_place);
         }
     }
 
