@@ -1,12 +1,12 @@
 # Type names and the C library
 
-**Why.** `std::libc` is the C headers in one import, or in twelve topic modules by header. `std::libc` imports the twelve topics and passes each on, so each C name's documentation is written once, in its topic. A few topics cost less to read than `std::libc`, and so do all twelve imported directly, since `std::libc` reads their headers once more together. These are the reads when the header cache misses, measured on 2026-12-15 with libclang 20 on WSL2 with 24 threads, cold `cove emit` minus warm:
+**Why.** `std::libc` is the C headers in one import, or in twelve topic modules by header. `std::libc` imports the twelve topics and passes each on, so each C name's documentation is written once, in its topic. A few topics cost less to read than `std::libc`, and so do all twelve imported directly, since `std::libc` reads their headers once more together. These are the reads when the header cache misses, measured on 2026-12-26 with libclang 20 on WSL2 with 24 threads, cold `cove emit` minus warm:
 
 | Import | Time to read |
 | --- | --- |
-| `std::libc::io` | about 33 ms |
-| `std::libc` | about 350 ms |
-| all twelve topic modules | about 270 ms |
+| `std::libc::io` | about 50 ms |
+| `std::libc` | about 320 ms |
+| all twelve topic modules | about 260 ms |
 
 `std::types` gathers the type names, their limits, the common vector types and the matrix shapes in one import. Typedefs are transparent, so its `Vec4f` is the same type as a user's own or a header's `__m128`, and its `Mat4f` the same type as a user's `float<4,4>`.
 

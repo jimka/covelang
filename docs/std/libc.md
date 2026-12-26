@@ -46,8 +46,8 @@ import the topic under another: `import std::libc::io as cio;`.
 
 - Cost: each topic is one more module. When the header cache misses, libclang reads each topic's headers
   on its own. `std::libc` reads its twelve topics' headers and then all of them together, so it costs more than the
-  twelve topics imported directly: about 33 ms for `std::libc::io`, 270 ms for all twelve and 350 ms for `std::libc`
-  (2026-12-15, libclang 20, WSL2 on 24 threads). A topic has no C file, so it adds no compile. `cove run` keeps the
+  twelve topics imported directly: about 50 ms for `std::libc::io`, 260 ms for all twelve and 320 ms for `std::libc`
+  (2026-12-26, libclang 20, WSL2 on 24 threads). A topic has no C file, so it adds no compile. `cove run` keeps the
   cache across runs, so only the first run pays. A few topics are lighter than `std::libc`.
 - A topic imports no other module. `std::libc` imports the twelve topics and passes each on.
 
