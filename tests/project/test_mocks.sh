@@ -802,11 +802,13 @@ COVE
 (cd spelled && "$COVE" test "${STRICT[@]}" | grep -q '^1 passed, 0 failed, 0 skipped$')
 
 # Whether a C function returns is clang's answer, which the user's warning flags do not change, for a function whose
-# parameter has a type Cove does not model too: its stand-in is spelled as libclang spells the type (spec 7.9).
+# parameter has a type Cove does not model too: its stand-in is spelled as libclang spells the type (spec 7.9). A fake
+# may have an enum's underlying type, which C counts as compatible (C23 6.7.3.3).
 mkdir -p returns/source
 printf '[project]\nname = "returns"\n[build]\ncflags = ["-I../sensor"]\nldflags = ["../sensor/sensor.o"]\n' \
     >returns/cove.project
-printf '#pragma once\nstatic inline void take_half(_Float16 h) { (void)h; }\n' >returns/source/half.h
+printf '#pragma once\nstatic inline void take_half(_Float16 h) { (void)h; }\nenum mode { SLOW, FAST };\nstatic inline enum mode mode_of(int id) { return id > 0 ? FAST : SLOW; }\n' \
+    >returns/source/half.h
 cat >returns/source/returns_test.cove <<'COVE'
 import std::test;
 import c "sensor.h";
@@ -814,7 +816,11 @@ import c "half.h";
 
 static int nine([[maybe_unused]] int id) { return 9; }
 
+static unsigned slow([[maybe_unused]] int id) { return 0; }
+
 [[test]] void returning() {
+    test::mock(mode_of, slow);
+    test::equal<int>((int)mode_of(1), SLOW);
     test::mock(sensor_twice, nine);
     test::equal<int>(sensor_twice(1), 9);
     test::unmock(take_half);

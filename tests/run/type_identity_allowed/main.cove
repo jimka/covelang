@@ -1,0 +1,39 @@
+// Correct code close to what tests/diagnostics/type_identity rejects: types that are the same through typedefs, qualifiers
+// that a slice may add, and impls on instances that differ only in a pointee.
+import std::slice { Slice };
+import std::io;
+import c "stddef.h";
+
+typedef int Num;
+typedef int (*Fn)(const char *, size_t);
+int f(const char *s, unsigned long n) { return s[0] + (int)n; }
+int use(Slice<Fn> fns) { return fns[0]("a", 1); }
+int sum(Slice<const Num> v) { int t = 0; for (size_t i = 0; i < v.len; i++) { t += v[i]; } return t; }
+int texts(Slice<const char *const> v) { return v[0][0]; }
+
+trait Grid { int at(int (*rows)[4], const Num *p, void (*cb)(int)); }
+struct S { int x; }
+impl Grid for S { int at(int (*r)[4], const int *p, void (*cb)(Num)) { cb(*p); return r[1][0]; } }
+void cb(int v) { io::printf("cb %d\n", v); }
+int total<T: Grid>(T *t, int (*rows)[4]) { int three = 3; return t.at(rows, &three, cb); }
+
+struct Box<T> { T v; }
+impl Box<const char *> { static int k() { return 1; } }
+impl Box<char *> { static int k() { return 2; } }
+typedef int Two[2];
+typedef Box<const char *> Cs;
+T pick<T>(int first, T a, T b) { return first ? a : b; }
+
+int main(void) {
+    int (*table[1])(const char *, size_t) = { f };
+    Num xs[3] = { 1, 2, 3 };
+    const char *names[2] = { "q", "r" };
+    int rows[2][4] = { { 1, 2, 3, 4 }, { 5, 6, 7, 8 } };
+    S s = { 1 };
+    io::printf("%d %d %d\n", use(table), sum(xs), texts(names));
+    io::printf("%d\n", total(&s, rows));
+    io::printf("%d %d\n", Cs::k(), Box<char *>::k());
+    Fn a = f;
+    io::printf("%d\n", pick(1, a, f)("b", 2));
+    return 0;
+}

@@ -1,0 +1,7 @@
+main.cove:21:9: error: 'sum' does not match trait 'Sum': the trait declares 'int (Self *, int[4] *)', this impl defines 'int (struct S *, int[2] *)' (spec 3.3)
+main.cove:23:9: error: 'call' does not match trait 'Sum': the trait declares 'int (Self *, int (int *) *)', this impl defines 'int (struct S *, int (const int *) *)' (spec 3.3)
+main.cove:48:20: error: cannot convert 'int (const char *) *[2]' to 'struct Slice<int (int) *>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:48:20: note: an array or slice converts only to a slice of its own element type, to which qualifiers such as 'const' may be added, but not 'atomic' (spec 7.14)
+main.cove:50:11: error: cannot convert 'char *[1]' to 'struct Slice<const char *>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:50:11: note: an array or slice converts only to a slice of its own element type, to which qualifiers such as 'const' may be added, but not 'atomic' (spec 7.14)
+main.cove:51:54: error: argument 1 of 'rows' has type 'int[4] *', and its [[exact]] parameter of type 'int[2] *' takes no conversion (spec 7.13)

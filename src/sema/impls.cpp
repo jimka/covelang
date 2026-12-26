@@ -596,7 +596,7 @@ std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTabl
 
 bool same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b) {
     return std::ranges::equal(a, b, [](const SemType *x, const SemType *y) {
-        return x == y || is_unknown(x) || is_unknown(y);
+        return is_unknown(x) || is_unknown(y) || (x->quals == y->quals && same_type(x, y));
     });
 }
 

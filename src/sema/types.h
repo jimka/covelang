@@ -388,7 +388,11 @@ TagInfo *composable_struct(const SemType *type);
  */
 const SemType *integer_type_of(const SemType *type);
 
-bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing
+/**
+ * True if `a` and `b` are one type apart from their top-level qualifiers: one interned type, or two that differ only in
+ * a tag that one C file declares and another defines (C23 6.2.7, spec 2.4). An unknown type equals nothing.
+ */
+bool same_type(const SemType *a, const SemType *b);
 
 /** The element type `T` of std::slice's `Slice<T>`, with any qualifiers; null for any other type (spec 7.14). */
 const SemType *slice_element(const SemType *type);
@@ -416,6 +420,18 @@ Compatibility compatible(const SemType *a, const SemType *b);
  * without its enum and array-length allowances; Unknown where Cove cannot tell a part, an uncomputed length included.
  */
 Compatibility same_c_type(const SemType *a, const SemType *b);
+
+/**
+ * True if `impl`, a function type or a return type list, matches `trait`, whose `Self` is already substituted (spec
+ * 3.3, 6.2): compatible, but an enum only with itself; an unknown matches anything.
+ */
+bool matches_trait_type(const SemType *trait, const SemType *impl);
+
+/**
+ * True if a value of type `value` has the type of an `[[exact]]` parameter of type `param` (spec 7.13): one type apart
+ * from qualifiers at any level and functions' parameters, which the C compiler checks; arrays of unknown length match.
+ */
+bool matches_exactly(const SemType *value, const SemType *param);
 
 /**
  * True if a vector may have `lanes` lanes of `lane` (spec 7.11): a lane lane_bytes knows, 3 or a power of two lanes,
@@ -553,18 +569,5 @@ bool is_block_tag(const TagInfo &tag);
  * with `lengths` none; an unknown type its C spelling (SemType::spelling).
  */
 std::string c_declaration(const SemType *type, const std::string &name, bool lengths = false);
-
-/**
- * Type equality for trait signatures (spec 3.3), with the trait's `Self` already substituted: structural, with
- * qualifiers compared below the top level of each parameter and the return type, parameter lists and variadic-ness
- * compared, and unknown equal to anything.
- */
-bool matches_trait_type(const SemType *trait, const SemType *impl);
-
-/**
- * Equality of two return type lists (spec 6.2): the same length, each element compared as trait signatures compare a
- * result, ignoring top-level qualifiers, with unknown equal to anything.
- */
-bool results_match(const SemType *a, const SemType *b);
 
 } // namespace cove
