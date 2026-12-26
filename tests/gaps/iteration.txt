@@ -1,0 +1,29 @@
+The known gaps of .agents/ssot/iteration.md (tests/CLAUDE.md, Known gaps).
+
+== entry-removed-during-its-groups-walk
+-- main.cove
+import std::io;
+import std::map;
+
+int main() {
+    map::Map<int, int> m = map::Map<int, int>::make();
+    defer m.free();
+    for (int i = 0; i < 12; i++) {
+        (void)m.put(i, i);
+    }
+
+    int walked = 0;
+    auto it = m.iter();
+    for (auto *e = it.next(); e != nullptr; e = it.next()) {
+        walked++;
+        for (int i = 0; i < 12; i++) {
+            if (i != e.key) {
+                (void)m.remove(i);
+            }
+        }
+    }
+    io::printf("%s\n", walked > 1 ? "removed entries returned" : "none returned");
+    return 0;
+}
+$ cove run main.cove
+removed entries returned

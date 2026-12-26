@@ -1,0 +1,585 @@
+The known gaps of .agents/ssot/macro-calls.md (tests/CLAUDE.md, Known gaps).
+
+== tagless-struct-as-a-type-argument
+-- pair.h
+#define PAIR(a, b) struct { a first; b second; }
+static struct { int count; struct { int v; } items[2]; } h;
+-- main.cove
+import c "pair.h";
+
+typedef PAIR(int, long) PL;
+
+struct Box<T> {
+    T v;
+}
+
+int main() {
+    Box<PL> b = {};
+    return b.v.first;
+}
+-- items.cove
+import c "pair.h";
+import std::slice;
+
+int main() {
+    return (int)h.items[:].len - 2;
+}
+$ cove check main.cove
+main.cove:10:9: error: 'struct <anonymous>' cannot be a type argument: it is a struct declared without a tag or at block scope (spec 8.3)
+[1]
+$ cove check items.cove
+$ cove build items.cove
+cove-out/items.c:6:...: error: expected identifier or '('
+cove-out/items.c:7:...: warning: extra tokens at end of #ifndef directive [-Wextra-tokens]
+cove-out/items.c:8:...: warning: ISO C99 requires whitespace after the macro name [-Wc99-extensions]
+...slice.cove:...: error: declaration of anonymous struct must be a definition
+...slice.cove:...: warning: declaration does not declare anything [-Wmissing-declarations]
+items.cove:5:...: error: declaration of anonymous struct must be a definition
+items.cove:5:...: error: type name requires a specifier or qualifier
+items.cove:5:...: error: member reference base type 'void' is not a structure or union
+[1]
+
+== const-local-in-a-macro-type
+-- buffer.h
+#define BUFFER(n) struct { char data[n]; }
+-- main.cove
+import c "buffer.h";
+
+int main() {
+    const int N = 4;
+    BUFFER(N) b;
+    b.data[0] = 0;
+    return b.data[0];
+}
+$ cove check main.cove
+main.cove:6:7: warning: Cove cannot tell the type of this operand, so '.data' is printed as written: libclang reports "fields must have a constant size: 'variable length array in structure' extension will never be supported" for the type 'BUFFER(N)' (spec 2.4)
+main.cove:7:14: warning: Cove cannot tell the type of this operand, so '.data' is printed as written: libclang reports "fields must have a constant size: 'variable length array in structure' extension will never be supported" for the type 'BUFFER(N)' (spec 2.4)
+$ cove build main.cove
+main.cove:6:...: warning: Cove cannot tell the type of this operand, so '.data' is printed as written: libclang reports "fields must have a constant size: 'variable length array in structure' extension will never be supported" for the type 'BUFFER(N)' (spec 2.4)
+main.cove:7:...: warning: Cove cannot tell the type of this operand, so '.data' is printed as written: libclang reports "fields must have a constant size: 'variable length array in structure' extension will never be supported" for the type 'BUFFER(N)' (spec 2.4)
+main.cove:5:...: warning: variable length array folded to constant array as an extension [-Wgnu-folding-constant]
+./buffer.h:1:...: note: expanded from macro 'BUFFER'
+
+== role-chosen-by-the-tokens
+-- select.h
+struct config { int len; };
+static struct config config;
+#define CAT(a, b) a ## b
+#define SEL_value(b) (b)
+#define SEL_member(b) (config.b)
+#define SEL(a, b) CAT(SEL_, a)(b)
+-- main.cove
+import c "select.h";
+
+int main() {
+    return SEL(member, len);
+}
+-- taken/main.cove
+import c "../select.h";
+
+int len = 3;
+
+int main() {
+    return SEL(member, len);
+}
+$ cove check main.cove
+main.cove:4:24: error: 'len' is not declared (spec 2.4)
+[1]
+$ cove run taken/main.cove
+taken/main.cove:6:...: error: no member named 'main__len' in 'struct config'
+taken/../select.h:6:...: note: expanded from macro 'SEL'
+taken/../select.h:5:...: note: expanded from macro 'SEL_member'
+[1]
+
+== argument-behind-a-syntax-error
+-- cast.h
+struct point { int x; };
+#define POINT(t, a, b) { .x = (t)a + (b) }
+-- main.cove
+import c "cast.h";
+
+int two() {
+    return 2;
+}
+
+int main() {
+    struct point p = POINT(int, 1, two());
+    return p.x - 3;
+}
+$ cove check main.cove
+main.cove:8:27: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct point': libclang reports "use of undeclared identifier 'two'" for this initializer (spec 2.4)
+$ cove build main.cove
+main.cove:8:...: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct point': libclang reports "use of undeclared identifier 'two'" for this initializer (spec 2.4)
+main.cove:8:...: error: use of undeclared identifier 'two'
+[1]
+
+== initializer-argument-that-is-no-expression
+-- fill.h
+struct point { int x, y; };
+#define ITEMS(...) { .y = 8, __VA_ARGS__ }
+#define ARR(...) { __VA_ARGS__ }
+-- main.cove
+import c "fill.h";
+
+int two = 2;
+
+int main() {
+    struct point p = ITEMS(.x = two);
+    return p.x + p.y - 10;
+}
+-- list.cove
+import c "fill.h";
+
+int main() {
+    int a[2][2] = ARR({ 1, 2 }, { 3, 4 });
+    return a[1][1] - 4;
+}
+$ cove check main.cove
+main.cove:6:27: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct point': libclang reports "use of undeclared identifier 'two'" for this initializer (spec 2.4)
+$ cove build main.cove
+main.cove:6:...: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct point': libclang reports "use of undeclared identifier 'two'" for this initializer (spec 2.4)
+main.cove:6:...: error: use of undeclared identifier 'two'
+[1]
+$ cove check list.cove
+list.cove:4:23: error: expected an expression, found '{'
+[1]
+
+== stringized-name-that-the-body-uses
+-- limit.h
+struct item { int a; const char *name; };
+static const int limit = 3;
+#define ITEM(n) { .a = limit, .name = #n }
+-- main.cove
+import c "limit.h";
+
+int limit = 1;
+
+int main() {
+    struct item i = ITEM(limit);
+    return i.a - 3 + limit - 1;
+}
+$ cove check main.cove
+main.cove:6:21: warning: the expansion of 'ITEM' reads 'limit' of an argument as a C header declares it, not as Cove binds it here: name the argument with another name (spec 2.4)
+main.cove:6:25: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct item': libclang reports "expected expression" for this call of 'ITEM' with stand-ins for its arguments (spec 2.4)
+$ cove run main.cove
+main.cove:6:...: warning: the expansion of 'ITEM' reads 'limit' of an argument as a C header declares it, not as Cove binds it here: name the argument with another name (spec 2.4)
+main.cove:6:...: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct item': libclang reports "expected expression" for this call of 'ITEM' with stand-ins for its arguments (spec 2.4)
+
+== argument-as-designator-and-value
+-- both.h
+struct item { int f; };
+#define ITEM(f) { .f = f }
+-- main.cove
+import c "both.h";
+
+int main() {
+    constexpr int f = 4;
+    struct item i = ITEM(f);
+    return i.f - 4;
+}
+$ cove check main.cove
+main.cove:5:25: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct item': libclang reports "expected a field designator, such as '.field = 4'" for this initializer (spec 2.4)
+$ cove build main.cove
+main.cove:5:...: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct item': libclang reports "expected a field designator, such as '.field = 4'" for this initializer (spec 2.4)
+
+== dot-where-the-macro-needs-an-arrow
+-- length.h
+#define LENGTH(b) (b.len)
+#define CFG(f) (cfg.f)
+#define ZERO(f) { .f = 0 }
+static struct { int len; } cfg;
+struct point { int x; };
+-- main.cove
+import c "length.h";
+
+struct Buffer {
+    int len;
+}
+
+int main() {
+    Buffer b = {};
+    Buffer *p = &b;
+    struct point q = ZERO(nosuch);
+    return LENGTH(p) + CFG(nosuch) + q.x;
+}
+$ cove check main.cove
+main.cove:10:26: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct point': libclang reports "field designator 'nosuch' does not refer to any field in type 'struct point'" for this initializer (spec 2.4)
+$ cove build main.cove
+main.cove:10:...: warning: Cove cannot tell the type of this operand, so only the C compiler checks its conversion to 'struct point': libclang reports "field designator 'nosuch' does not refer to any field in type 'struct point'" for this initializer (spec 2.4)
+main.cove:10:...: error: field designator 'nosuch' does not refer to any field in type 'struct point'
+./length.h:3:...: note: expanded from macro 'ZERO'
+main.cove:11:...: error: member reference type 'struct main__Buffer *' is a pointer; did you mean to use '->'?
+./length.h:1:...: note: expanded from macro 'LENGTH'
+main.cove:11:...: error: no member named 'nosuch' in 'struct (unnamed at ./length.h:4:8)'
+./length.h:2:...: note: expanded from macro 'CFG'
+[1]
+
+== argument-used-in-pieces
+-- pieces.h
+#define APPLY(...) PICK(__VA_ARGS__)
+#define PICK(a, b) (a)
+-- main.cove
+import c "pieces.h";
+
+int pick<T, U>(int n) {
+    return n;
+}
+
+int main() {
+    return APPLY(pick<int, long>(1)) - 1;
+}
+$ cove check main.cove
+main.cove:8:26: warning: the C preprocessor splits this argument of 'APPLY' here, into 2 arguments that 'APPLY' uses in different ways; Cove checks it as one expression (spec 2.4)
+$ cove build main.cove
+main.cove:8:...: warning: the C preprocessor splits this argument of 'APPLY' here, into 2 arguments that 'APPLY' uses in different ways; Cove checks it as one expression (spec 2.4)
+main.cove:8:...: error: too few arguments provided to function-like macro invocation
+./pieces.h:1:...: note: expanded from macro 'APPLY'
+./pieces.h:2:...: note: macro 'PICK' defined here
+main.cove:8:...: error: use of undeclared identifier 'PICK'
+./pieces.h:1:...: note: expanded from macro 'APPLY'
+[1]
+
+== tagless-struct-of-one-call-text
+-- vec.h
+#define VEC(T) struct { T *items; }
+-- main.cove
+import c "vec.h";
+
+int main() {
+    VEC(int) a = {};
+    VEC(int) b = {};
+    a = b;
+    return a.items != nullptr;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:6:...: error: assigning to 'struct (unnamed struct at main.cove:4:5)' from incompatible type 'struct (unnamed struct at main.cove:5:5)'
+[1]
+
+== call-over-a-type-parameter
+-- twice.h
+#define ADD(a) ((a) + (a))
+#define SIZE(a) ((int)(sizeof(a) / sizeof((a)[0])))
+-- main.cove
+import c "twice.h";
+
+void show<T>(T v) {
+    auto sum = ADD(v);
+    sum.nosuch();
+}
+
+struct S {
+    int x;
+}
+
+int main() {
+    int row[sizeof(S)] = {};
+    auto n = SIZE(row);
+    return n - 4;
+}
+$ cove check main.cove
+main.cove:5:9: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: an argument of this call of 'ADD' has a type that depends on 'T' (spec 2.4)
+$ cove build main.cove
+main.cove:5:...: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: an argument of this call of 'ADD' has a type that depends on 'T' (spec 2.4)
+
+== declaration-from-a-macro-at-file-scope
+-- declare.h
+#define DECLARE(n) static int n = 0
+-- main.cove
+import c "declare.h";
+
+DECLARE(count);
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+main.cove:3:1: error: 'DECLARE(count)' does not name a type: it expands to declarations, which Cove reads only in a function body; put the call in a header and import it with 'import c' (spec 2.4)
+[1]
+
+== macro-that-names-a-cove-declaration
+-- calls.h
+#define CALL_IT(n) (cove_twice(n))
+-- main.cove
+import c "calls.h";
+
+[[export("cove_twice")]] int twice(int n) {
+    return 2 * n;
+}
+
+int main() {
+    auto n = CALL_IT(0);
+    n.nosuch();
+    return CALL_IT(0);
+}
+$ cove check main.cove
+main.cove:9:7: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: libclang reports "use of undeclared identifier 'cove_twice'" for this call of 'CALL_IT' with stand-ins for its arguments (spec 2.4)
+
+== object-macro-pasted-before-a-call
+-- star.h
+static int real_impl(int n) { return n; }
+static int (*real)(int) = real_impl;
+#define STAR *real
+-- main.cove
+import c "star.h";
+
+int main() {
+    return STAR(3) - 3;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: indirection requires pointer operand ('int' invalid)
+./star.h:3:...: note: expanded from macro 'STAR'
+[1]
+
+== statement-macro-as-an-argument
+-- run.h
+#define RUN(s) do { s; } while (0)
+#define ID(x) (x)
+#define CLEAR(p) do { *(p) = 0; } while (0)
+-- main.cove
+import c "run.h";
+
+int main() {
+    int n = 1;
+    int x = ID(CLEAR(&n));
+    return x;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: error: expected expression
+./run.h:3:...: note: expanded from macro 'CLEAR'
+[1]
+
+== statement-macro-in-a-for-clause
+-- main.cove
+import c "sys/select.h";
+
+int main() {
+    fd_set set;
+    for (FD_ZERO(&set); false; ) {
+    }
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: error: expected expression
+...select.h:...: note: expanded from macro 'FD_ZERO'
+...select.h:...: note: expanded from macro '__FD_ZERO'
+[1]
+
+== argument-of-an-anonymous-struct
+-- in.h
+struct outer { struct { int v; } in; };
+static struct outer outer;
+#define ADDRESS(x) (&(x))
+-- main.cove
+import c "in.h";
+
+int main() {
+    auto p = ADDRESS(outer.in);
+    return p.v;
+}
+$ cove check main.cove
+main.cove:5:14: warning: Cove cannot tell the type of this operand, so '.v' is printed as written: libclang reports "declaration of anonymous struct must be a definition" for this call of 'ADDRESS' with stand-ins for its arguments (spec 2.4)
+$ cove build main.cove
+main.cove:5:...: warning: Cove cannot tell the type of this operand, so '.v' is printed as written: libclang reports "declaration of anonymous struct must be a definition" for this call of 'ADDRESS' with stand-ins for its arguments (spec 2.4)
+main.cove:5:...: error: member reference type 'struct (unnamed struct at ./in.h:1:16) *' is a pointer; did you mean to use '->'?
+[1]
+
+== value-that-depends-on-its-line
+-- room.h
+#define ROOM (__LINE__ + 1)
+-- main.cove
+import c "room.h";
+import std::io;
+
+void take([[exact]] unsigned char n) {
+    io::printf("%d\n", n);
+}
+
+int main() {
+    take(ROOM);
+    return 0;
+}
+$ cove check main.cove
+main.cove:9:10: error: argument 1 of 'take' is the constant ..., which its [[exact]] parameter of type 'unsigned char' does not hold exactly on every 64-bit target (spec 7.13)
+[1]
+$ cove run main.cove
+main.cove:9:...: error: argument 1 of 'take' is the constant ..., which its [[exact]] parameter of type 'unsigned char' does not hold exactly on every 64-bit target (spec 7.13)
+[1]
+
+== local-named-as-a-member-in-an-expansion
+-- packet.h
+struct packet { int length; char data[4]; };
+#define DATA_PLACE (int)__builtin_offsetof(struct packet, data)
+-- main.cove
+import c "packet.h";
+
+void take([[exact]] unsigned char n) {
+}
+
+void known() {
+    take(DATA_PLACE);
+}
+
+void hidden(char *data) {
+    take(DATA_PLACE);
+}
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+main.cove:11:10: error: argument 1 of 'take' has type 'int', and its [[exact]] parameter of type 'unsigned char' takes no conversion (spec 7.13)
+[1]
+
+== stringizing-behind-a-paste
+-- text.h
+#define CAT(a, b) a ## b
+#define TEXT_of(x) (int)sizeof(#x)
+#define MEASURE(k, x) CAT(TEXT_, k)(x)
+#define DIRECT(x) (int)sizeof(#x)
+-- low.cove
+import c "text.h";
+
+void take([[exact]] signed char n) {
+}
+
+struct Box<T> {
+    T item;
+}
+
+int main() {
+    constexpr int long_name = 1;
+    take(DIRECT(long_name) * 100);
+    take(MEASURE(of, long_name) * 100);
+    take(DIRECT(sizeof(Box<int>)) * 100);
+    take(MEASURE(of, sizeof(Box<int>)) * 100);
+    return 0;
+}
+$ cove check low.cove
+low.cove:12:28: error: argument 1 of 'take' has type 'int', and its [[exact]] parameter of type 'signed char' takes no conversion (spec 7.13)
+low.cove:13:33: error: argument 1 of 'take' is the constant 900, which its [[exact]] parameter of type 'signed char' does not hold exactly on every 64-bit target (spec 7.13)
+low.cove:14:35: error: argument 1 of 'take' has type 'int', and its [[exact]] parameter of type 'signed char' takes no conversion (spec 7.13)
+low.cove:15:40: error: argument 1 of 'take' is the constant 2900, which its [[exact]] parameter of type 'signed char' does not hold exactly on every 64-bit target (spec 7.13)
+[1]
+
+== name-only-under-a-typeof-cast
+-- once.h
+#define DECLARE_READ(n, v) int n = 0; int n ## _read = *(const volatile typeof(v) *)&(v)
+-- main.cove
+import c "once.h";
+
+impl int {
+    int same() const {
+        return *self;
+    }
+}
+
+int main() {
+    int xs[2] = { 0, 1 };
+    DECLARE_READ(n, xs[n.same()]);
+    return n_read;
+}
+$ cove check main.cove
+main.cove:11:26: warning: Cove cannot tell the type of this operand, so '.same' is printed as written: libclang does not tell one declaration that this 'n' means in the expansion of 'DECLARE_READ' (spec 2.4)
+$ cove build main.cove
+main.cove:11:...: warning: Cove cannot tell the type of this operand, so '.same' is printed as written: libclang does not tell one declaration that this 'n' means in the expansion of 'DECLARE_READ' (spec 2.4)
+main.cove:11:...: error: member reference base type 'int' is not a structure or union
+./once.h:1:...: note: expanded from macro 'DECLARE_READ'
+main.cove:11:...: error: member reference base type 'int' is not a structure or union
+./once.h:1:...: note: expanded from macro 'DECLARE_READ'
+[1]
+
+== unexported-typedef-in-a-macro-type
+-- ptr.h
+#define PTR(t) t *
+-- main.cove
+import c "ptr.h";
+
+typedef int num;
+
+int main() {
+    num n = 0;
+    PTR(num) p = &n;
+    p.nosuch();
+    return *p;
+}
+$ cove check main.cove
+main.cove:8:7: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: libclang reports "use of undeclared identifier 'num'" for the type 'PTR(num)' (spec 2.4)
+$ cove build main.cove
+main.cove:8:...: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: libclang reports "use of undeclared identifier 'num'" for the type 'PTR(num)' (spec 2.4)
+main.cove:7:...: error: use of undeclared identifier 'num'; did you mean 'enum'?
+./ptr.h:1:...: note: expanded from macro 'PTR'
+main.cove:7:...: error: expected identifier or '{'
+./ptr.h:1:...: note: expanded from macro 'PTR'
+main.cove:8:...: error: use of undeclared identifier 'p'
+main.cove:9:...: error: use of undeclared identifier 'p'
+[1]
+
+== argument-that-reads-what-the-call-declares
+-- both.h
+#define CONST(e, k, x) enum { e = 2 }; int k = (x)
+-- main.cove
+import c "both.h";
+
+int main() {
+    CONST(A, k, A + 0);
+    CONST(B, m, B.nosuch());
+    return k - 2;
+}
+$ cove check main.cove
+main.cove:5:19: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: this argument of the call reads what the call declares (spec 2.4)
+
+== guard-over-a-cove-variable
+-- guard.h
+#define GUARD(l) int *l ## _guard = &(l)
+-- main.cove
+import c "guard.h";
+
+int glob = 0;
+
+int main() {
+    GUARD(glob);
+    return *glob_guard;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:7:...: error: use of undeclared identifier 'glob_guard'
+[1]
+
+== argument-with-an-untold-type-below-a-pointer
+-- half.h
+static _Float16 half;
+static _Float16 *place = &half;
+#define SAME(p) (p)
+-- main.cove
+import c "half.h";
+
+int main() {
+    int *p = SAME(place);
+    return p == nullptr;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: warning: incompatible pointer types initializing 'int *' with an expression of type '_Float16 *' [-Wincompatible-pointer-types]
+
+== if-macro-before-an-else
+-- note.h
+#define NOTEIF(e) if (e) puts("noted")
+#include <stdio.h>
+-- main.cove
+import c "note.h";
+
+int main(int argc, char **argv) {
+    bool wanted = argc > 5;
+    if (wanted) NOTEIF(argc);
+    else puts("not wanted");
+    return 0;
+}
+$ cove check main.cove
+main.cove:6:10: warning: 'puts' is not visible here: 'stdio.h' declares it, which 'note.h' includes but does not make visible (spec 2.4)
+$ cove run main.cove
+main.cove:6:...: warning: 'puts' is not visible here: 'stdio.h' declares it, which 'note.h' includes but does not make visible (spec 2.4)
+main.cove:6:...: warning: add explicit braces to avoid dangling else [-Wdangling-else]

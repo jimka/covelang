@@ -82,29 +82,6 @@ $ cove check main.cove
 main.cove:14:26: error: 'int *' does not implement trait 'Counts'
 [1]
 
-== method-of-a-generic-selection
--- pick.h
-#define PICK(v) _Generic(1, int: v, default: v)
--- main.cove
-import c "pick.h";
-
-struct Vec {
-    int n;
-}
-
-impl Vec {
-    int get() {
-        return self.n;
-    }
-}
-
-int main() {
-    Vec v = { 0 };
-    return PICK(v).get();
-}
-$ cove check main.cove
-$ cove build main.cove
-
 == typeof-an-expression-before-a-path
 -- main.cove
 struct Vec {
