@@ -67,6 +67,14 @@ struct CopyCallee {
     FunctionCopy *copy = nullptr;      // for Function: its copy, when it is generic
 };
 
+/** A call or an operator of an `[[inline]]` statement (spec 7.5) in one copy, or in ordinary code, that is a site. */
+struct ForcedCall {
+    const Expr *call = nullptr;
+    const FunctionCopy *copy = nullptr;  // null in ordinary code
+    const Symbol *caller = nullptr;      // the function whose body holds it, null outside one
+    CopyCallee callee;
+};
+
 /** The copies and instances of a program, filled by find_copies. */
 struct Copies {
     /** A FunctionCopy, a TagInfo or null for ordinary code, and a call, operator or name in it: an Expr or NamePath. */
@@ -90,6 +98,9 @@ struct Copies {
     /** The instances the program's C defines, in the order found, and as a set. */
     std::vector<TagInfo *> instances;
     std::unordered_set<const TagInfo *> defined;
+
+    /** The forced calls of ordinary code and of the listed copies. */
+    std::vector<ForcedCall> forced;
 
     /** What the site `at` calls in `in`, a copy, an instance or null for ordinary code; null when it is not listed. */
     const CopyCallee *callee(const void *in, const void *at) const;
@@ -141,6 +152,12 @@ private:
     /** The types endless_generic is in, from the instance it was asked about, each with its followed_types index. */
     std::vector<std::pair<const SemType *, size_t>> _path;
 };
+
+/**
+ * The copy as messages name it: `std::sort::swap<const int>` for a function, `List<const int>::push` for a generic
+ * impl's function, with its own arguments after, and impl_function_spelling's form for any other impl function.
+ */
+std::string copy_spelling(TypeTable &types, const FunctionCopy &copy);
 
 /** The function `call` calls that is no bound's, a method's twin in its place (placed_twin); null when it calls none. */
 const Symbol *called_function(const Expr &call);

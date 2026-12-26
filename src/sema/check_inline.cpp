@@ -2,6 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -41,9 +42,9 @@ CopyBlocker copy_blocker(const Decl &function, bool exported) {
     return {};
 }
 
-/** Why `call` cannot call its callee's always-inline copy for a reason other than a copy_blocker, or empty. */
-std::string inline_refusal(const InlineCall &call) {
-    const Decl *body = call.callee->definition;
+/** Why no call can call `callee`'s always-inline copy for a reason other than a copy_blocker, or empty. */
+std::string inline_refusal(const Symbol &callee) {
+    const Decl *body = callee.definition;
 
     if (body == nullptr || body->body == nullptr) {
         return "Cove sees no body for it";
@@ -57,14 +58,16 @@ std::string inline_refusal(const InlineCall &call) {
     return body->type->variadic ? "it takes a variable number of arguments" : "";
 }
 
-/** True if `target` is `from` or a function that the forced calls of `forced`, caller to callee, lead to from it. */
-bool leads_back(const std::unordered_multimap<const Symbol *, const Symbol *> &forced, const Symbol *from,
-                const Symbol *target) {
-    std::vector<const Symbol *> pending{from};
-    std::unordered_set<const Symbol *> seen;
+/** Forced calls, each from its caller to its callee: a function's Symbol, or a FunctionCopy. */
+using ForcedGraph = std::unordered_multimap<const void *, const void *>;
+
+/** True if `target` is `from` or what the calls of `forced` lead to from it. */
+bool leads_back(const ForcedGraph &forced, const void *from, const void *target) {
+    std::vector<const void *> pending{from};
+    std::unordered_set<const void *> seen;
 
     while (!pending.empty()) {
-        const Symbol *next = pending.back();
+        const void *next = pending.back();
         pending.pop_back();
 
         if (next == target) {
@@ -83,6 +86,13 @@ bool leads_back(const std::unordered_multimap<const Symbol *, const Symbol *> &f
     return false;
 }
 
+/** Why `caller` cannot inline a call of `callee`, which leads back to it. */
+std::string never_ends(const Symbol &callee, const Symbol &caller) {
+    return &callee == &caller ? "a function cannot inline a call to itself"
+                              : "its '[[inline]]' calls lead back to '" + caller.name +
+                                    "', so the inlining would never end";
+}
+
 /**
  * Why each of `calls` cannot call its callee's always-inline copy, or empty, with the name that blocks its copy in
  * `blockers`: its callee's own reasons, else a cycle of the calls with none, whose callee leads back to the caller,
@@ -90,10 +100,10 @@ bool leads_back(const std::unordered_multimap<const Symbol *, const Symbol *> &f
  */
 std::vector<std::string> inline_refusals(const std::vector<InlineCall> &calls, std::vector<CopyBlocker> &blockers) {
     std::vector<std::string> reasons;
-    std::unordered_multimap<const Symbol *, const Symbol *> forced;
+    ForcedGraph forced;
 
     for (const InlineCall &call : calls) {
-        std::string reason = inline_refusal(call);
+        std::string reason = inline_refusal(*call.callee);
         bool exported = !call.callee->is_static;
         blockers.push_back(reason.empty() ? copy_blocker(*call.callee->definition, exported) : CopyBlocker{});
         reasons.push_back(reason + blockers.back().reason);  // at most one of the two is set
@@ -107,9 +117,7 @@ std::vector<std::string> inline_refusals(const std::vector<InlineCall> &calls, s
         const Symbol *caller = calls[i].caller->sym;
 
         if (reasons[i].empty() && leads_back(forced, calls[i].callee, caller)) {
-            reasons[i] = calls[i].callee == caller ? "a function cannot inline a call to itself"
-                                                   : "its '[[inline]]' calls lead back to '" + caller->name +
-                                                         "', so the inlining would never end";
+            reasons[i] = never_ends(*calls[i].callee, *caller);
         }
     }
 
@@ -145,12 +153,22 @@ void Checker::reject_inline_attribute(const DeclGroup &group) {
     }
 }
 
-/** Record `expr` where, in an `[[inline]]` statement, it is a call or an operator that calls a Cove function. */
+/**
+ * Mark `expr` where, in an `[[inline]]` statement, it is a call or an operator that calls a Cove function, or a bound's,
+ * which calls one in a copy whose type argument has it in an impl; record it where it names the function.
+ */
 void Checker::note_call(Expr *expr) {
-    const Symbol *callee = _at.in_inline_statement ? expr->called->callee.function() : nullptr;
+    const Callee &callee = expr->called->callee;
 
-    if (callee != nullptr) {
-        _inline_calls.push_back({expr, callee, _at.function});
+    if (!_at.in_inline_statement || (callee.function() == nullptr && callee.kind != Callee::Kind::Bound)) {
+        return;
+    }
+
+    expr->always_inline = true;
+    _forced_calls++;
+
+    if (callee.function() != nullptr) {
+        _inline_calls.push_back({expr, callee.function(), _at.function});
     }
 }
 
@@ -245,8 +263,73 @@ void Checker::check_generic_function(const Decl &function) {
     }
 }
 
-/** Check every call of an `[[inline]]` statement once every body is checked, and mark the copies they call. */
+/**
+ * Check every call of an `[[inline]]` statement once every body is checked and the copies are listed, and mark the
+ * functions that get an always-inline copy; a generic's are copies of their own.
+ */
 void Checker::check_inline_calls() {
+    check_named_inline_calls();
+
+    // What each copy calls where its type arguments decide it: a bound's impl function, or a function of an impl on one
+    // instance in a generic impl's place (spec 8.6, 8.7). A cycle is one of copies here, since `less` for `Box<Box<int>>`
+    // may well inline `less` for `Box<int>`.
+    ForcedGraph graph;
+
+    for (const InlineCall &call : _inline_calls) {
+        if (!call.callee->is_generic()) {
+            graph.emplace(call.caller->sym, call.callee);
+        }
+    }
+
+    for (const FunctionCopy *copy : _program.copies.listed) {
+        graph.emplace(copy, copy->generic);
+    }
+
+    auto from = [](const ForcedCall &call) {
+        return call.copy != nullptr ? static_cast<const void *>(call.copy) : call.caller;
+    };
+    auto to = [](const ForcedCall &call) {
+        return call.callee.copy != nullptr ? static_cast<const void *>(call.callee.copy) : call.callee.function;
+    };
+
+    for (const ForcedCall &call : _program.copies.forced) {
+        graph.emplace(from(call), to(call));
+    }
+
+    std::set<std::pair<const Expr *, const Symbol *>> reported;
+
+    for (const ForcedCall &call : _program.copies.forced) {
+        const Symbol &callee = *call.callee.function;
+
+        if (&callee == called_function(*call.call)) {
+            continue;  // checked by its name
+        }
+
+        std::string reason = inline_refusal(callee);
+        CopyBlocker blocker = reason.empty() ? copy_blocker(*callee.definition, !callee.is_static) : CopyBlocker{};
+        reason += blocker.reason;
+
+        if (reason.empty() && leads_back(graph, to(call), from(call))) {
+            reason = never_ends(callee, *call.caller);
+        }
+
+        if (reason.empty()) {
+            callee.definition->forced_copy = !callee.is_generic();
+        } else if (reported.emplace(call.call, &callee).second) {
+            Ident name = callee_ident(call.call);
+            error(name.loc, "cannot inline '" + name.name + "()': " + reason + " (spec 7.5)");
+            std::string where = call.copy != nullptr ? "in '" + copy_spelling(_types, *call.copy) + "' it" : "it";
+            note(callee.loc, where + " calls '" + callee.name + "', which is here");
+
+            if (blocker.at != nullptr) {
+                note(blocker.at->loc, "'" + blocker.at->name + "' is here");
+            }
+        }
+    }
+}
+
+/** check_inline_calls for the calls that name what they call, in every body, copied or not. */
+void Checker::check_named_inline_calls() {
     std::vector<CopyBlocker> blockers;
     std::vector<std::string> reasons = inline_refusals(_inline_calls, blockers);
 
@@ -257,8 +340,7 @@ void Checker::check_inline_calls() {
         const CopyBlocker &blocker = blockers[i];
 
         if (reason.empty()) {
-            inline_call.call->always_inline = true;
-            body->forced_copy = !inline_call.callee->is_generic();  // a generic's copies are found while printing
+            body->forced_copy = !inline_call.callee->is_generic();
 
             continue;
         }

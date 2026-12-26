@@ -267,7 +267,7 @@ for (size_t i = 0; i < 5 && first_repeat == 0; i++) {
 assert(first_repeat == 8);
 ```
 
-[lib/std/set.cove:232](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L232)
+[lib/std/set.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L234)
 
 ### <a id="Set.remove"></a>`Set::remove`
 
@@ -308,7 +308,7 @@ defer left.free();    // the caller's again
 assert(found && online.len() == 0);
 ```
 
-[lib/std/set.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L269)
+[lib/std/set.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L271)
 
 ### <a id="Set.reserve"></a>`Set::reserve`
 
@@ -351,7 +351,7 @@ assert(multiples.contains(300) && !multiples.contains(301));
 assert(multiples.capacity() == room);    // 500 keys, and no rebuild
 ```
 
-[lib/std/set.cove:333](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L333)
+[lib/std/set.cove:336](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L336)
 
 ### <a id="Set.iter"></a>`Set::iter`
 
@@ -393,7 +393,7 @@ for (const int *card = walk.next(); card != nullptr; card = walk.next()) {
 assert(shared == 1);
 ```
 
-[lib/std/set.cove:370](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L370)
+[lib/std/set.cove:373](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L373)
 
 ### <a id="Set.iter_mut"></a>`Set::iter_mut`
 
@@ -434,7 +434,7 @@ for (String *t = walk.next(); t != nullptr; t = walk.next()) {
 assert(freed == 1);
 ```
 
-[lib/std/set.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L406)
+[lib/std/set.cove:409](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L409)
 
 ### <a id="Set.clear"></a>`Set::clear`
 
@@ -465,7 +465,7 @@ assert(!letters.contains('a') && letters.len() == 0);
 assert(letters.capacity() == room);    // kept for the next word
 ```
 
-[lib/std/set.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L433)
+[lib/std/set.cove:436](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L436)
 
 ### <a id="Set.free"></a>`Set::free`
 
@@ -498,4 +498,4 @@ assert(!blocked.contains(13));
 blocked.free();
 ```
 
-[lib/std/set.cove:462](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L462)
+[lib/std/set.cove:465](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L465)

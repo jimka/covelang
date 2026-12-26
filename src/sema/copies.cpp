@@ -346,23 +346,6 @@ std::string function_suffix(const FunctionCopy &copy) {
     return suffix;
 }
 
-/**
- * The copy as messages name it: `std::sort::swap<const int>` for a function, `List<const int>::push` for a generic
- * impl's function, with its own arguments after, and impl_function_spelling's form for any other impl function.
- */
-std::string copy_spelling(TypeTable &types, const FunctionCopy &copy) {
-    const Symbol &function = *copy.generic;
-    const std::vector<TypeParam> *head = function.impl_type_params();
-    auto own = copy.args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
-    const SemType *type =
-        head != nullptr ? owner_instance(types, *function.impl->type, {copy.args.begin(), own}) : nullptr;
-    std::string owner = head != nullptr            ? without_keyword(describe_type(type)) + "::" + function.name
-                        : function.impl != nullptr ? impl_function_spelling(function)
-                                                   : function.module->name + "::" + function.name;
-
-    return owner + spelled_args({own, copy.args.end()});
-}
-
 /** Lists the copies of one program (find_copies). */
 class CopyFinder {
 public:
@@ -391,12 +374,14 @@ public:
         for (const Body &body : _bodies) {
             if (body.generic == nullptr) {
                 list_uses(body.uses, nullptr, {});
+                list_forced(body.uses, nullptr, body.function);
             }
 
             while (copies < _copies.listed.size() || instances < _copies.instances.size()) {
                 if (copies < _copies.listed.size()) {
                     const FunctionCopy &copy = *_copies.listed[copies++];
                     list_uses(uses_of(*copy.generic), &copy, bind_function_type_args(*copy.generic, copy.args));
+                    list_forced(uses_of(*copy.generic), &copy, copy.generic);
                 } else {
                     list_instance(*_copies.instances[instances++]);
                 }
@@ -408,6 +393,7 @@ private:
     /** The uses of a file-scope declaration, or of the definition of `generic`, a function or a struct. */
     struct Body {
         const Symbol *generic = nullptr;
+        const Symbol *function = nullptr;  // the function or variable declared, if any
         std::vector<CopyUse> uses;
     };
 
@@ -433,7 +419,7 @@ private:
             return;
         }
 
-        Body body{.generic = generic ? sym : nullptr, .uses = {}};
+        Body body{.generic = generic ? sym : nullptr, .function = sym, .uses = {}};
         UseWalk(_program, body.uses).group(&group);
 
         if (!body.uses.empty()) {
@@ -618,12 +604,6 @@ private:
             bool always = site.call != nullptr && site.call->always_inline;
             _copies.callees[key] = {callee->how, copied.function,
                                     generic ? copy_of(copied, std::move(functions), always) : nullptr};
-
-            if (always && !generic && copied.function != called_function(*site.call)) {
-                error(site.call->loc, "cannot inline '" + callee_ident(site.call).name + "()': a function of an impl " +
-                                          "on one instance replaces it here (spec 7.5)");
-                note(copied.function->loc, "the replacing '" + copied.function->name + "' is here");
-            }
         }
 
         return enter(site, _copies.callees[key].copy, chain);
@@ -762,6 +742,18 @@ private:
         }
     }
 
+    /** List the forced calls among `uses`, those of `function`'s body in `copy`, or in ordinary code for null. */
+    void list_forced(const std::vector<CopyUse> &uses, const FunctionCopy *copy, const Symbol *function) {
+        for (const CopyUse &use : uses) {
+            bool forced = use.call != nullptr && use.call->always_inline;
+            const CopyCallee *callee = forced ? _copies.callee(copy, use.at()) : nullptr;
+
+            if (callee != nullptr && callee->how == BoundCallee::How::Function) {
+                _copies.forced.push_back({use.call, copy, function, *callee});
+            }
+        }
+    }
+
     /**
      * List `copy` with its C name, unless it is null, listed, or in an error of check_root: claim that name, and that of
      * its results struct if it has one (spec 3.6).
@@ -855,6 +847,19 @@ std::string spelled_args(const std::vector<const SemType *> &args) {
     }
 
     return text.empty() ? "" : text + ">";
+}
+
+std::string copy_spelling(TypeTable &types, const FunctionCopy &copy) {
+    const Symbol &function = *copy.generic;
+    const std::vector<TypeParam> *head = function.impl_type_params();
+    auto own = copy.args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
+    const SemType *type =
+        head != nullptr ? owner_instance(types, *function.impl->type, {copy.args.begin(), own}) : nullptr;
+    std::string owner = head != nullptr            ? without_keyword(describe_type(type)) + "::" + function.name
+                        : function.impl != nullptr ? impl_function_spelling(function)
+                                                   : function.module->name + "::" + function.name;
+
+    return owner + spelled_args({own, copy.args.end()});
 }
 
 InstanceList::InstanceList(Program &program) : _program(program), _types(program.types) {}

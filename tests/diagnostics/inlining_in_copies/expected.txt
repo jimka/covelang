@@ -1,0 +1,7 @@
+main.cove:18:25: error: cannot inline 'Ord::compare()': its '[[inline]]' calls lead back to 'less', so the inlining would never end (spec 7.5)
+main.cove:26:9: note: in 'main::less<struct Ring>' it calls 'compare', which is here
+main.cove:43:25: error: cannot inline 'set()': it has a copy per instruction set, chosen when the call runs ('[[cpu]]', spec 7.18); give the caller the same '[[cpu]]', and its copies call those copies directly (spec 7.5)
+main.cove:48:26: note: in 'Box<char>::reset' it calls 'set', which is here
+main.cove:18:25: error: cannot inline 'Ord::compare()': it defines the static local 'calls' (spec 7.5)
+main.cove:9:9: note: in 'main::less<struct Counted>' it calls 'compare', which is here
+main.cove:10:20: note: 'calls' is here

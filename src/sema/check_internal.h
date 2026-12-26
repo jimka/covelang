@@ -447,6 +447,7 @@ public:
 
     /** Check every call of an `[[inline]]` statement, once every body is checked, and mark the copies (spec 7.5). */
     void check_inline_calls();
+    void check_named_inline_calls();
 
     /** List the program's copies, each checked against what its body needs of its arguments (find_copies, spec 8.4). */
     void list_copies();
@@ -915,8 +916,11 @@ private:
     /** What each function body, by its declaration, needs of its copies' arguments (spec 8.4). */
     std::unordered_map<const Decl *, std::vector<CopyNeed>> _copy_needs;
 
-    /** The calls of `[[inline]]` statements, in the order checked. */
+    /** The calls of `[[inline]]` statements that name what they call, in the order checked. */
     std::vector<InlineCall> _inline_calls;
+
+    /** How many calls and operators of `[[inline]]` statements call a Cove function, a bound's among them. */
+    size_t _forced_calls = 0;
 
     /** The type of each prefix of a character constant in each module, as libclang gives it (prefixed_character_type). */
     std::map<std::pair<const Module *, std::string>, const SemType *> _prefixed_types;

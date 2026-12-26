@@ -713,7 +713,8 @@ impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V
      * ```
      */
     inline const V *get(L key) const {
-        [[inline]] size_t i = self._table.find<L>(&key, key.hash(0), sizeof(Entry<K, V>), _same_form<K, L>);
+        uint64_t hash = key.hash(0);
+        [[inline]] size_t i = self._table.find<L>(&key, hash, sizeof(Entry<K, V>), _same_form<K, L>);
 
         if (i == _NOT_FOUND) {
             return nullptr;
@@ -756,7 +757,8 @@ impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V
      * ```
      */
     inline V *get_mut(L key) {
-        [[inline]] size_t i = self._table.find<L>(&key, key.hash(0), sizeof(Entry<K, V>), _same_form<K, L>);
+        uint64_t hash = key.hash(0);
+        [[inline]] size_t i = self._table.find<L>(&key, hash, sizeof(Entry<K, V>), _same_form<K, L>);
 
         if (i == _NOT_FOUND) {
             return nullptr;
@@ -891,7 +893,8 @@ impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V
      * ```
      */
     [[discardable]] (Entry<K, V>, bool) remove(L key) {
-        [[inline]] size_t i = self._table.find<L>(&key, key.hash(0), sizeof(Entry<K, V>), _same_form<K, L>);
+        uint64_t hash = key.hash(0);
+        [[inline]] size_t i = self._table.find<L>(&key, hash, sizeof(Entry<K, V>), _same_form<K, L>);
 
         return self._take(i);
     }

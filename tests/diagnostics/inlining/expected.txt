@@ -1,8 +1,6 @@
 main.cove:11:3: error: '[[inline]]' marks a statement; mark the function 'inline' to let other modules inline its calls (spec 7.5)
 main.cove:19:7: error: '[[inline]]' statement calls no Cove function it can inline (spec 7.5)
 main.cove:20:7: error: '[[inline]]' applies to an expression statement, a declaration or a 'return' (spec 7.5)
-main.cove:32:7: error: '[[inline]]' statement calls no Cove function it can inline (spec 7.5)
-main.cove:80:7: error: '[[inline]]' statement calls no Cove function it can inline (spec 7.5)
 lib.cove:30:16: error: 'inline' function 'fresh' is copied into the modules that call it, but it defines the static local 'next' (spec 7.5)
 lib.cove:35:30: error: 'inline' function 'secret' is copied into the modules that call it, but it uses 'hidden', which is static in its module (spec 7.5)
 lib.cove:39:40: error: 'inline' function 'size' is copied into the modules that call it, but it uses 'hidden', which is static in its module (spec 7.5)
