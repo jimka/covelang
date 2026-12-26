@@ -48,10 +48,10 @@ public:
     virtual const CName *function_macro(std::string_view module, std::string_view name) const = 0;
 
     /**
-     * The role of each piece of a call of the function_macro `name`, whose pieces `shape` gives, `a` for one with
-     * tokens and `e` for an empty one (spec 2.4): libclang's answer for a call of that shape.
+     * The role of each of `pieces`, as written, in a call of the function_macro `name` (spec 2.4): libclang's answer
+     * for a call with markers in their places, but for a macro that the call passes on, which decides the others' roles.
      */
-    virtual std::vector<MacroRole> macro_roles(std::string_view name, const std::string &shape) const = 0;
+    virtual std::vector<MacroRole> macro_roles(std::string_view name, const std::vector<std::string> &pieces) const = 0;
 
     using MacroPieces = std::vector<std::pair<std::string, bool>>;  // each argument, true if it starts a type name
     using LocalIsType = std::function<std::optional<bool>(const std::string &)>;  // Parser::local_is_type

@@ -28,7 +28,7 @@ public:
     bool names_generic(std::string_view, std::string_view) const override { return false; }
     bool declares(std::string_view, std::string_view) const override { return false; }
     const CName *function_macro(std::string_view, std::string_view) const override { return nullptr; }
-    std::vector<MacroRole> macro_roles(std::string_view, const std::string &) const override { return {}; }
+    std::vector<MacroRole> macro_roles(std::string_view, const std::vector<std::string> &) const override { return {}; }
 
     const MacroAnswer *macro_call(std::string_view, std::string_view name, const std::string &text, const MacroPieces &,
                                   const LocalIsType &) const override {

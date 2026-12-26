@@ -483,6 +483,22 @@ std::vector<Symbol *> exported_declarations(const Module &target, const std::str
 
 } // namespace
 
+const CName *passed_macro(const Module &module, const std::string &text) {
+    size_t colon = text.rfind("::");
+    size_t start = colon != std::string::npos ? colon + 2 : 0;
+    const std::string name = text.substr(start);
+    const CMeaning *c = meaning(module, text.substr(0, start > 0 ? colon : 0), name).c;
+    const CName *macro = c != nullptr ? c->macro.name : nullptr;
+    bool bare = macro != nullptr && (macro->function_like || macro->definition.find('(') == std::string::npos);
+    bool passes = bare && std::ranges::any_of(names_through(module, name), [&](const std::string &reached) {
+        const CName *called = c_meaning(module, reached).macro.name;
+
+        return called != nullptr && called->function_like;
+    });
+
+    return passes ? macro : nullptr;
+}
+
 NameMeaning meaning(const Module &module, std::string_view m, const std::string &name) {
     const ModuleScope &scope = module.scope;
 

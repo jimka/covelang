@@ -1758,6 +1758,7 @@ private:
 
         if (expr->kind == ExprKind::Call) {
             _callee = expr->lhs;
+            _call = expr;
         }
 
         const Expr *outer_operand = _sizeof_operand;
@@ -1975,7 +1976,7 @@ private:
     /**
      * Record on `path`, a use of an object-like macro or a call's function-like one, each local and parameter its
      * expansion names here: each identifier of its replacement list, and of those of the macros in effect here that it
-     * reaches, that names one (NameDetails::expansion_locals), and whether one of them holds a `#`
+     * reaches or the call passes it, that names one (NameDetails::expansion_locals), and whether one of them holds a `#`
      * (NamePath::stringizes) or is `__builtin_constant_p` (NamePath::asks_constant). A local spelled like a macro is
      * an error, so a name is one or the other. One that pastes an argument may name any of
      * note_hiding_locals. For a call that names a type, the names of its `arguments` count too, and Cove's exported
@@ -1993,6 +1994,12 @@ private:
 
         if (macro != nullptr && macro->kind == CKind::Macro && (!macro->function_like || called || !arguments.empty())) {
             pending.push_back(macro);
+        }
+
+        for (const Expr *arg : called ? _call->args : std::vector<Expr *>{}) {
+            if (const CName *passed = passed_macro(_module, arg->rare->macro_arg_text)) {
+                pending.push_back(passed);
+            }
         }
 
         while (!pending.empty()) {
@@ -2078,7 +2085,7 @@ private:
             return;
         }
 
-        RoleProbe probe{call->lhs->name.segments.back().name, std::string(call->args.size(), 'a')};
+        RoleProbe probe{call->lhs->name.segments.back().name, {call->args.size(), RoleProbe::MARKED}};
         const std::vector<MacroRole> &roles = _program.c_reader->macro_roles(_module, probe);
 
         for (size_t i = 0; i < call->args.size() && i < roles.size(); i++) {
@@ -2322,6 +2329,7 @@ private:
      * its list (spec 8.3), and a function-like macro expands only where the name is all of it (spec 2.4).
      */
     const Expr *_callee = nullptr;
+    const Expr *_call = nullptr;  // that call
 
     /** The operand of the `sizeof` being resolved, or null: a type may be all of it, and no variable in it is read. */
     const Expr *_sizeof_operand = nullptr;

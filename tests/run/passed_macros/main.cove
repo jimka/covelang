@@ -1,0 +1,44 @@
+// A macro passed to another macro decides how that one uses its other arguments (spec 2.4): what it stringizes, pastes
+// or looks up as a type or member is C's, as in a call of its own.
+import c "macros.h";
+import std::io;
+import std::slice;
+import names;
+
+int total = 1;
+
+struct Pair {
+    char first;
+    int second;
+}
+
+T same<T>(T x) {
+    return x;
+}
+
+int local(int n) {
+    return same(PASS(ADD_N, 1)) + PASS(names::ADD_N, total);
+}
+
+int main() {
+    io::printf("%s %s %s\n", STR(total), PASS(STR, total), PASS(names::STR, total));
+    io::printf("%s %s %s\n", PASS_TWO(PASS, STR, total), PASS(ALIAS, - 1), PASS_ALL(STR_ALL, total, - 1));
+
+    char minus[PASS(BYTES, - 1)];
+    char sum[PASS_TWO(PASS, BYTES, total + 1)];
+    io::printf("%zu %zu, %zu %zu\n", sizeof(minus), minus[:].len, sizeof(sum), sum[:].len);
+
+    int len2 = 7;
+    io::printf("%d %d\n", PASS_TWO(CAT, len, 2), local(4));
+    io::printf("%zu %zu\n", same(PASS(TYPE_SIZE, Pair)), PASS_TWO(OFFSET, struct Pair, second));
+
+    // Arguments that a passed macro uses as values, and a macro that is not passed on, are as before.
+    io::printf("%d %d %d\n", PASS(ADD_ONE, total), same(PASS(ADD_ONE, total * 2)), PASS(ADD_ONE, same(total)));
+    io::printf("%zu\n", same(AND_VALUE(ADD_ONE, total)));
+
+    // The cast hides `total` from the question, as C does not know the type, but not that it is a value to `PASS_ALL`.
+    int list[2] = PASS_ALL(CAST_LIST, int, 5, total);
+    io::printf("%d %d\n", PASS_ALL(CAST_SUM, int, 1, total), list[1]);
+
+    return 0;
+}

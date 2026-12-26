@@ -434,6 +434,40 @@ $ cove check main.cove
 main.cove:11:10: error: argument 1 of 'take' has type 'int', and its [[exact]] parameter of type 'unsigned char' takes no conversion (spec 7.13)
 [1]
 
+== stringized-argument-that-is-a-value-too
+-- text.h
+#define STR(x) #x
+#define SHOW(x) (x ? #x : "")
+-- main.cove
+import c "stdio.h";
+import c "text.h";
+
+int total = 1;
+
+int main() {
+    printf("%s, %s\n", STR(total), SHOW(total));
+    return 0;
+}
+$ cove run main.cove
+total, main__total
+
+== stringizing-by-what-a-call-gives
+-- text.h
+#define STR(x) #x
+#define ID(x) x
+-- main.cove
+import c "stdio.h";
+import c "text.h";
+
+int total = 1;
+
+int main() {
+    printf("%s, %s\n", STR(total), ID(STR)(total));
+    return 0;
+}
+$ cove run main.cove
+total, main__total
+
 == stringizing-behind-a-paste
 -- text.h
 #define CAT(a, b) a ## b

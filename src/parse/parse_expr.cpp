@@ -534,15 +534,15 @@ std::optional<std::vector<MacroPiece>> Parser::macro_pieces(const CName &macro) 
  */
 void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::vector<MacroPiece> &pieces) {
     const std::vector<Ident> &path = call->lhs->name.segments;
-    std::string shape;
+    std::vector<std::string> texts;
 
     for (const MacroPiece &piece : pieces) {
-        shape += piece.begin == piece.end ? 'e' : 'a';
+        texts.push_back(tokens_text(piece.begin, piece.end));
     }
 
     // A call whose definition in effect Cove cannot tell is kept as written (CName::shape_unknown).
     bool counted = !macro.shape_unknown && (macro.variadic ? pieces.size() >= macro.params : pieces.size() == macro.params);
-    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(path.back().name, shape)
+    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(path.back().name, texts)
                                            : std::vector<MacroRole>(pieces.size(), MacroRole{MacroRole::Other});
     call->preprocessor_split = true;
 

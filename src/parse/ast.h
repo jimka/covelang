@@ -877,6 +877,7 @@ struct MacroRole {
     /**
      * Read only where the call initializes an object, in a brace list C rejects as a statement: a marker is a name,
      * which fits also where C takes a designator or an operator, so an argument that does not parse as `kind` is Other.
+     * An Other one may be looked up after all, behind a syntax error in both.
      */
     bool perhaps = false;
 
