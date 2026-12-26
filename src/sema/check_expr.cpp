@@ -1540,8 +1540,9 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
 
         // A type parameter beside another type is the conversion error of spec 8.4, reported above.
         if (compatibility == Compatibility::No && left->kind != SemKind::Param && right->kind != SemKind::Param) {
-            error(loc, "the branches of this " + op + " have the types '" + describe_type(left) + "' and '" +
-                           describe_type(right) + "', which C23 6.5.16 does not allow together");
+            return refuse_branches(a_expr, b_expr, loc,
+                                   "the branches of this " + op + " have the types '" + describe_type(left) +
+                                       "' and '" + describe_type(right) + "', which C23 6.5.16 does not allow together");
         }
 
         return compatibility != Compatibility::Yes ? _types.unknown() : right->ext ? right : left;
@@ -1565,7 +1566,7 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
     std::optional<bool> b_null = null_pointer_constant(b_expr);
 
     if (is_pointer(a) && is_pointer(b) && a_null == false && b_null == false) {
-        return pointer_branches_type(a, b, loc, op);
+        return pointer_branches_type(a_expr, b_expr, loc, op);
     }
 
     // A pointer beside a null pointer constant has its type; beside a value Cove cannot tell as one, it cannot tell.
@@ -1580,8 +1581,27 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
 
     const SemType *pointer = is_pointer(a) ? a : b;
 
-    error(loc, "a branch of this " + op + " is the pointer '" + describe_type(pointer) + "' and the other has type '" +
-                   describe_type(pointer == a ? b : a) + "', which is no null pointer constant (C23 6.5.16)");
+    return refuse_branches(a_expr, b_expr, loc,
+                           "a branch of this " + op + " is the pointer '" + describe_type(pointer) +
+                               "' and the other has type '" + describe_type(pointer == a ? b : a) +
+                               "', which is no null pointer constant (C23 6.5.16)");
+}
+
+/**
+ * What C makes of the `?:` being checked, whose branches `a` and `b` do not go together as Cove reads them (as_c_reads);
+ * else the unknown type after the error `problem` at `loc`. A branch of type `void` is one however a macro groups it,
+ * and `??` and a `?:` typed again for its target are no operators C reads here.
+ */
+const SemType *Checker::refuse_branches(const Expr *a, const Expr *b, const Loc &loc, const std::string &problem) {
+    bool checking = _at.checking != nullptr && _at.checking->expr->kind == ExprKind::Conditional &&
+                    _at.checking->expr->lhs == a && !is_void(a->sem) && !is_void(b->sem);
+    const SemType *read = checking ? as_c_reads(nullptr, std::string(BRANCHES)) : nullptr;
+
+    if (read != nullptr) {
+        return read;
+    }
+
+    error(loc, problem);
 
     return _types.unknown();
 }
@@ -1612,13 +1632,15 @@ const SemType *Checker::common_slice(const SemType *a, const SemType *b) {
 }
 
 /**
- * The type of `?:` with the pointer branches `a` and `b` (C23 6.5.16): `void *` beside a pointer to `void`, else `a`
+ * The type of `?:` with the branches `a_expr` and `b_expr`, pointers after decay (C23 6.5.16): `void *` beside a pointer to `void`, else `a`
  * when the pointees are compatible, each pointing to both pointees' qualifiers. Pointers to incompatible types are an
  * error; where Cove cannot tell whether they are compatible, the type is a pointer to the pointee it cannot tell, or
  * one it cannot tell.
  */
-const SemType *Checker::pointer_branches_type(const SemType *a, const SemType *b, const Loc &loc,
+const SemType *Checker::pointer_branches_type(const Expr *a_expr, const Expr *b_expr, const Loc &loc,
                                               const std::string &op) {
+    const SemType *a = _types.decayed(a_expr->sem);
+    const SemType *b = _types.decayed(b_expr->sem);
     auto quals = static_cast<uint8_t>(a->base->quals | b->base->quals);
 
     if (is_void(a->base) || is_void(b->base)) {
@@ -1630,10 +1652,9 @@ const SemType *Checker::pointer_branches_type(const SemType *a, const SemType *b
     Compatibility compatibility = compatible(left, right);
 
     if (compatibility == Compatibility::No) {
-        error(loc, "the branches of this " + op + " point to the incompatible types '" + describe_type(left) + "' and '" +
-                       describe_type(right) + "' (C23 6.5.16)");
-
-        return _types.unknown();
+        return refuse_branches(a_expr, b_expr, loc,
+                               "the branches of this " + op + " point to the incompatible types '" +
+                                   describe_type(left) + "' and '" + describe_type(right) + "' (C23 6.5.16)");
     }
 
     if (compatibility == Compatibility::Unknown && !is_unknown(left) && !is_unknown(right)) {

@@ -193,6 +193,14 @@ void places(Slice<int> all, Outer *outer, Money money) {
     io::printf("%d %d %d %d\n", dropped + (int)sum.cents, inner, own, *address);
 }
 
+// Branches of `?:` that a macro takes apart, as `5 : c.value` (as_c_reads).
+void branches(int *p, struct cell c) {
+    float *f = nullptr;
+    int value = MEMBER(p ? 5 : c) + (p ? 5 : MEMBER(c));
+    auto other = AT(f ? 1 : p);
+    io::printf("%d %d %d\n", value, other, MEMBER(f ? *p : c) * 2);
+}
+
 // A macro whose name another macro's call gives, and what is a constant only to C.
 void reached(int *p, struct cell c, float<4> v, const float<2> *w) {
     int kept = KEEP(AT)(2 * p) + KEEP(TARGET)(p * 2) + KEEP(MEMBER)(2 * c);
@@ -223,6 +231,7 @@ int main() {
     regrouped();
     places((int[]){ 5, 6, 7 }, &(Outer){ .name = "a" }, (Money){ 1 });
     reached((int[]){ 5, 6 }, (struct cell){ .value = 4 }, (float<4>){ 1 }, &(float<2>){ 2, 3 });
+    branches((int[]){ 5, 6 }, (struct cell){ .value = 4 });
     io::printf("%d %d %ld %g\n", items[0], items[1], distance<int>(items, &items[2]), halve<double>(3, (double<4>){ 2 }));
 
     return 0;

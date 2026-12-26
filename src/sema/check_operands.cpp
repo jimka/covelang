@@ -274,7 +274,7 @@ void report_operands(const OperatorRules &rules, const std::string &op, const Se
  * where the error stands: no macro is about, or C has an error in the operator's own text. Else its type, or why Cove
  * cannot tell it. libclang is asked about the smallest expression that no macro and no operator around it takes apart:
  * out from the operator, up to what encloses it, as parentheses do, and on through each macro call that has it in an
- * argument. The test of a statement or a destructuring's target, in no expression, is `operand`, which `op` names.
+ * argument. The test of a statement or a destructuring's target, in no expression, is `operand`, which `op` names; or `op` is BRANCHES.
  */
 const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
     const Expr *whole = _at.checking != nullptr ? _at.checking->expr : operand;
@@ -320,6 +320,14 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
     CQuestion asked = statement ? question.in_function(CQuestion::Kind::Statement, "    { " + probe + " }\n",
                                                        question_parameters())
                                 : value_question(text, question, question_parameters());
+
+    // clang only warns about a pointer beside a number or a pointer to another type, which are errors in Cove.
+    if (op == BRANCHES) {
+        asked.warnings = true;
+        asked.text = "#pragma clang diagnostic error \"-Wconditional-type-mismatch\"\n"
+                     "#pragma clang diagnostic error \"-Wpointer-type-mismatch\"\n" + asked.text;
+    }
+
     size_t start = asked.text.find(OPERATOR_MARK);  // which every step out to `whole` writes
     size_t end = asked.text.find(OPERATOR_MARK, start + 1) - 1;  // less the first mark
     std::erase(asked.text, OPERATOR_MARK);

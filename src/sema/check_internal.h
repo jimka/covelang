@@ -363,6 +363,9 @@ bool uses_macro(const Expr *expr);
 /** What stands before and after the operator that Checker::as_c_reads asks about, which no C text holds. */
 constexpr char OPERATOR_MARK = '\x02';
 
+/** What Checker::as_c_reads is asked about for the types of a `?:`'s branches, on which Cove is stricter than clang. */
+constexpr std::string_view BRANCHES = "the branches of ?:";
+
 /** True if `expr` names a variable, a C one included, or a parameter, so reading it again has no effect. */
 bool names_variable(const Expr *expr);
 
@@ -616,7 +619,8 @@ private:
     bool end_slice_wait(Expr *expr, const SemType *target);
     void check_slice_position(const Expr *position, const std::string &what);
     const SemType *branches_type(Expr *a, Expr *b, const Loc &loc, const std::string &op);
-    const SemType *pointer_branches_type(const SemType *a, const SemType *b, const Loc &loc, const std::string &op);
+    const SemType *pointer_branches_type(const Expr *a_expr, const Expr *b_expr, const Loc &loc, const std::string &op);
+    const SemType *refuse_branches(const Expr *a, const Expr *b, const Loc &loc, const std::string &problem);
     const SemType *common_slice(const SemType *a, const SemType *b);
     std::optional<bool> null_pointer_constant(const Expr *expr);
     bool runtime_operand(const Expr *expr);

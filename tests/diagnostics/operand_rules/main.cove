@@ -248,6 +248,16 @@ float constants(float<4> v) {
     return v[PLUS(-TOTAL)] + v[PLUS(-TOTAL) + 3] + v[PLUS(sizeof TOTAL)];
 }
 
+// The branches of `?:` stay as strict beside a macro as without one, where clang only warns (C23 6.5.16).
+void branches(int *p, struct pair c, int i, float *f) {
+    (void)(p ? 5 : c);
+    (void)USED(i ? p : 1);
+    (void)USED(i ? p : f);
+    (void)VALUE(i ? p : 1);
+    (void)VALUE((p ? 5 : c));
+    (void)(i ? p : AT(f));
+}
+
 // What clang does not compile though C23 has it, a real number of a type Cove does not model, and a size, which is 0
 // only without elements or members.
 void rarer(int *p, Slice<int> all) {
