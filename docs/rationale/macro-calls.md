@@ -56,3 +56,40 @@ __typeof__(char[(CMSG_SPACE(sizeof(int))) ? 1 : 1]) *__cove_constant__;  // a co
 - Expanding macros in Cove from their tokens: it repeats the preprocessor and meets the C library's reserved internals.
 - Reading the types from the generated C after it is printed: printing needs them, for `.` and `->`.
 - Lowering a type call's arguments as Cove: `VEC(Point)` would print `VEC(struct main__Point)`, which pastes to `struct vec_struct main__Point`.
+
+## Loop macros
+
+A macro that expands to a loop's head takes the statement after its call as the loop's body:
+
+```cove
+// with each.h: #define EACH(i, n) for (int i = 0; i < (n); i++)
+import c "each.h";
+
+int sum(int n) {
+    int total = 0;
+
+    EACH(i, n) {
+        total += i;
+    }
+
+    return total;
+}
+```
+```c
+// generated C, abridged, in module each
+int each__sum(int n) {
+    int total = 0;
+    EACH(i, n) {
+        total += i;
+    }
+    return total;
+}
+```
+
+C code hides loops in such macros, `LIST_FOREACH` of `<sys/queue.h>` among them, and a body cannot be passed as an argument without losing its lines and its checks. The question that asks for the names of a call ends in a `;`. libclang says which statement of the expansion that `;` is a part of. So the same question tells whether the call lacks a loop's body, and which names the body sees. Cove then treats the call and its body as any other loop. So a `defer` in the body runs in each round, and `i` has the type that the macro gives it.
+
+A loop macro that is itself the body of an `if` or a loop is printed in braces. Without them, an `else` of Cove's would bind to an `if` inside the macro, and a macro that declares before its loop would leave the loop outside the `if`.
+
+**Cost.** None: the question about a call's names is asked anyway, and the generated C is what is written.
+
+**Not chosen.** A body after a macro that ends in `if (…)` or `switch (…)`. An `else` of Cove's after it would have to be matched with an `if` that only the expansion holds. A macro that already ends in `else` takes none.

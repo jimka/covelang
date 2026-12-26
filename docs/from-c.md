@@ -192,6 +192,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | A macro as an initializer or an array's length, `struct in6_addr a = IN6ADDR_ANY_INIT;`, `char b[CMSG_SPACE(sizeof(int))];` | The same | [Macro calls](rationale/macro-calls.md) |
 | `char b[K];` with `static const int k = 5;` and `#define K k` in a header, a variable-length array in C | The same line, an array of the fixed length 5 | [Supported C](rationale/supported-c.md) |
 | A statement macro that declares, `DECLARE_COUNTER(hits);` | The same: `hits` is declared, typed, as is a typedef, an enumerator or a tag | [Macro calls](rationale/macro-calls.md) |
+| A loop macro, `LIST_FOREACH(p, &list, link) { … }` | The same, `defer` in its body included; a macro that ends in `if (…)` or `switch (…)` takes no body: write the `if` in Cove | [Macro calls](rationale/macro-calls.md#loop-macros) |
 | `MAX(a)`, or a misspelt member in `offsetof(struct Pair, c)`, found by the C compiler at the build | Found by `cove check`, by how the macro uses each argument | [Checked macro calls](rationale/checked-macro-calls.md) |
 | A local named like a header's macro, `int limit = 0;` beside `#define limit 4`, silently replaced | An error naming the header that defines the macro | [Checked macro calls](rationale/checked-macro-calls.md) |
 | `#define` constants, function-like macros and type macros in a `.c` file | `constexpr` or an `enum`, an `inline` function or a generic, a `typedef`; a macro that has to stay one in a C header | [No macros of your own](rationale/no-macros-of-your-own.md) |
