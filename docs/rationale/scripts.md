@@ -20,7 +20,7 @@ $ ./count a -v
 
 **Why.** A small tool should not need a project or a build line. It should still get the optimizing C compiler, which an interpreter for C would give up. Cove keeps the build and reuses it as it does a project's. So a second run of a hello world with `std::io` takes about 20 ms instead of about 90 ms, in plan `shebang-scripts`'s measurements (2026-11-27, a release build). `cove` replaces itself with the program, so a shell, `make` or `systemd` sees the program's exit status and signals. It does not see those of a `cove` process waiting beside it.
 
-**Cost.** Nothing in the language or in the generated C: Cove skips the interpreter line like a comment, and C rejects `#!` anyway. The first run compiles everything. Each later run still parses, checks and writes the C. Each script keeps a directory under `$XDG_CACHE_HOME/cove/run/` that nothing removes.
+**Cost.** Nothing in the language or in the generated C: Cove skips the interpreter line like a comment, and C rejects `#!` anyway. The first run compiles everything. Each later run still parses, checks and writes the C. Each script keeps a directory under `$XDG_CACHE_HOME/cove/run/`, which `cove run` prunes above 1 GiB ([Scripts](../build/commands.md#scripts)).
 
 **Not chosen.**
 

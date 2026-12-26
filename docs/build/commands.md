@@ -76,16 +76,26 @@ The kernel runs it as `cove run ./tool a -v`, so the program gets `./tool a -v` 
 
 ```text
 ~/.cache/cove/run/
+  size              the bytes of all the directories, and size.lock beside it
   3f9c…e1.lock      the lock two runs of the same file take turns on
   3f9c…e1/
     c/              generated C and cove-generated
     obj/            objects, .d and .sum files, command and objects, as in a project
     bin/tool        the executable, named like the file without .cove
+    script          the file's absolute path, written at each run
 ```
 
 It is built as a project is ([Incremental builds](compiling.md#incremental-builds)), so a second run of an unchanged script runs the Cove frontend but no C compiler: about 20 ms instead of about 90 ms for a hello world with `std::io`. Two runs of one script wait for each other only while building, never while the programs run. Then `cove` replaces itself with the program, so its exit status, a signal that kills it, its standard input and its process ID are what the caller sees. A program that the kernel starts through an interpreter, as QEMU's user mode runs one built for another architecture, also keeps open the descriptor `cove` read it through, which the interpreter reads it from. When the program's dynamic loader or interpreter does not exist, `cove run` says so: `cannot run '<executable>': its dynamic loader or interpreter does not exist`; `cove run` in a project, `--watch` and `cove test` say so too. When neither variable is an absolute path, or the directory cannot be created, as with a `HOME` of `/dev/null`, is on a file system mounted `noexec`, or cannot be locked, on a file system without `flock`, `cove run` builds in a new temporary directory, compiles everything, and removes the directory before the program starts.
 
-A script is compiled without optimization unless its first line adds `--cflag -O2`: a single file has no profiles. Nothing removes a script's directory; deleting `cove/run` is always safe.
+A script is compiled without optimization unless its first line adds `--cflag -O2`: a single file has no profiles.
+
+The directories are pruned as the [C header cache](compiling.md#the-c-header-cache) is: once they hold more than 1 GiB, a `cove run` that compiled something removes directories until they hold at most 768 MiB, before it starts the program. First go those whose script no longer exists, then those of the scripts run longest ago. Removing one only means that its script compiles again. So it does no harm that a script on a file system that is not mounted looks gone, or that a clock set back changes the order.
+
+- A directory that another `cove run` is building in stays. The empty `.lock` files always stay, since a run may be waiting for one.
+- A program that is already running goes on when its directory is removed. A debugger or profiler that reads its executable, its C files or its Cove names afterwards no longer finds them; run the script again under it.
+- Each run that compiles adds what its directory grew by to `size`. Only when `size` passes 1 GiB, or is missing, does a run measure all the directories, which took 0.17 s for 0.8 GB in 1,840 directories (2026-12-26). A run that compiles nothing neither counts nor prunes.
+
+Deleting `cove/run` is always safe while no `cove run` is building.
 
 Limits: running one script by two spellings of its path (`./tool`, `~/bin/tool`) shares its directory, but the `-I` flag and the `#line` paths follow the spelling, so a change of spelling compiles everything again; a script reached through a symbolic link has the link's directory as its source root.
 
