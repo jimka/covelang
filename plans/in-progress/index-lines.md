@@ -64,3 +64,18 @@ libclang has no cursor kind for `va_arg` and clang's atomic operations, only `CX
 ## Notes
 
 [^token]: Tried with libclang 20: `clang_getToken` at the cursor's location gives `__c11_atomic_fetch_add` for `(TICKET)` with `#define TICKET atomic_fetch_add(&t, 1)`, and `__builtin_va_arg` for a macro's `va_arg(ap, int)`. An implicit conversion's cursor starts where its operand does, which has the effect too.
+
+## Implementation Notes
+
+- **Size over the budget.** `src/` has 566 lines added and 450 removed, 116 more than before, against at most 260 added and a net decrease. Every signature that takes a place and each of the 44 places that make a line changed, and a changed line counts as added. What is new is the values and how they are written (about 100 lines, with their comments), the choice of kinds for a query (about 40) and `is_unexposed_operation` (about 20).
+- **Measured** in a copy of `tests/std`, warm caches, median of 7, release build:
+
+    | Command | CPU before | CPU after | Instructions before | Instructions after | Peak before | Peak after |
+    |---|---|---|---|---|---|---|
+    | `check --index --tests` | 0.798 s | 0.645 s | 5.17 G | 4.37 G | 285 MB | 258 MB |
+    | `query def Slice` | 1.270 s | 0.639 s | 6.99 G | 4.25 G | 220 MB, and 351 MB in its child | 108 MB, and 208 MB in its child |
+    | `check --tests` | 0.435 s | 0.430 s | 2.90 G | 2.90 G | 232 MB | 232 MB |
+
+- **The passes a query skips.** The plan's kinds were to be left out as lines; the passes that make only such lines, the search for unused imports among them, are skipped too, which saves more than the lines do.
+- **`write_names` keeps every kind.** The lists of names that diagnostics read are made by the same `Indexer`, also in a query's check, so the choice of kinds is an argument of the `Indexer` and not read from the program in it.
+- **Pending review:** a macro call still counts as acting in Inline variable, though libclang's answer is now exact, as the user accepted that every macro call acts. The answer leaves out a jump of a statement expression, which would have to count before Inline variable believed it.
