@@ -646,17 +646,15 @@ private:
         std::unique_ptr<SourceFile> formatted = make_source(_file.path, text);
         LexRecords records;
         std::vector<Token> tokens;
-        int errors = error_count();
-        set_diagnostics_quiet(true);
+        std::vector<Diagnostic> found;
 
         try {
+            DiagnosticScope scope(found, loc_at(*formatted, 0), loc_at(*formatted, static_cast<uint32_t>(text.size())));
             tokens = tokenize(*formatted, 0, &records);
         } catch (const FatalError &) {
             tokens.clear();
         }
 
-        set_diagnostics_quiet(false);
-        take_held_diagnostics();
         std::vector<std::string> expected;
         std::vector<std::string> read;
         std::vector<uint32_t> lines;  // the line of each entry of `read`
@@ -681,7 +679,7 @@ private:
             lines.push_back(comment.range.line);
         }
 
-        if (error_count() == errors && read == expected) {
+        if (found.empty() && read == expected) {
             return true;
         }
 

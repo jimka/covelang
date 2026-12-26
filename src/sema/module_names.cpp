@@ -390,9 +390,8 @@ void ModuleNames::send(const std::vector<std::string> &modules, const std::strin
     }
 
     // The check's own diagnostics stay the parent's: what this reading reports only says which modules fail.
-    set_diagnostics_quiet(true);
-    set_warnings_as_errors(false);
-    postpone_diagnostics({});
+    std::string unread;
+    DiagnosticReport report(&unread);
 
     timespec now{};
     clock_gettime(CLOCK_REALTIME_COARSE, &now);  // the clock of files' times
@@ -442,9 +441,8 @@ std::set<std::string> ModuleNames::add_packages(const Program &listed, CcCommand
  */
 bool ModuleNames::read_modules(std::span<const std::string> modules, Program &listed, std::set<std::string> &stamps,
                                std::set<std::string> &missing, std::string &why) const {
-    forget_reported_errors();  // a repeated error is not counted, and would pass for success
-    forget_stopping_error();
-    int before = error_count();
+    std::string unread;
+    DiagnosticReport report(&unread);  // this reading's own: an error that another one had too counts here again
     static_cast<BuildSettings &>(listed) = _program;
     std::set<std::vector<std::string>> paths;
 
@@ -468,7 +466,7 @@ bool ModuleNames::read_modules(std::span<const std::string> modules, Program &li
     std::string c_dir = _c_dir + "/names";  // apart from the check's own, whose C file libclang may be reading
     CReader reader(listed, cmd.cflags, c_dir);
     listed.c_reader = &reader;
-    ok = ok && missing.empty() && read_declarations(listed, reader) && error_count() == before;
+    ok = ok && missing.empty() && read_declarations(listed, reader) && error_count() == 0;
     reader.save();
     listed.c_reader = nullptr;
 
@@ -484,8 +482,8 @@ bool ModuleNames::read_modules(std::span<const std::string> modules, Program &li
         stamps.insert(stamp("file", file));
     }
 
-    stop_since(before);
-    why = why.empty() ? std::string(stopping_error()) : why;
+    stop_since(0);
+    why = why.empty() ? stopping_error() : why;
 
     return ok;
 }

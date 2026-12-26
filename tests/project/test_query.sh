@@ -1250,7 +1250,14 @@ prints "$def_twice
 note: 'cove check --tests' stopped before name resolution with 1 error, shown on stderr, so no answer comes from it" \
     q def twice
 [[ $(q def twice 2>&1 >/dev/null) == *"a second time; link a directory once"* ]]
-rm source/one source/two
+# The walk's error is not the program's, whose check goes on to settle what a macro call's arguments name (spec 2.4).
+printf 'static inline int once(int x) { return x; }\n#define once(x) (x)\n#define ID(x) x\n' >once.h
+printf 'import c "../once.h";\n\nint main() {\n    int (*f)(int) = ID(once);\n\n    return f(0);\n}\n' >source/main.cove
+prints "source/main.cove:4:24: in main: int (*f)(int) = ID(once);
+note: 'cove check --tests' stopped before name resolution with 1 error, shown on stderr, so no answer comes from it" \
+    q refs once
+cp main.saved source/main.cove
+rm source/one source/two once.h
 cp source/geo.cove geo.saved
 echo 'struct Broken {' >>source/geo.cove
 fails 'source/geo.cove:36:1: error: struct body is never closed' q def twice

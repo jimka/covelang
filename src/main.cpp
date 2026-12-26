@@ -1305,7 +1305,6 @@ bool generate_program(const Options &opts, const cove::Project &project, BuildTa
                       BuildOutput &output) {
     bool tests = opts.command == "test" || opts.tests;
     cove::set_warnings_as_errors(opts.warnings_as_errors);
-    int errors_before = cove::error_count();  // the walk of a query's query_builds may have counted some
 
     // The command line wins over the project; a single file has only the command line.
     const std::string &visibility = !opts.c_visibility.empty() ? opts.c_visibility : project.c_visibility;
@@ -1330,8 +1329,8 @@ bool generate_program(const Options &opts, const cove::Project &project, BuildTa
     // `cove check --unsaved` reads the editor's texts before anything is loaded, so that the modules take them.
     if ((opts.unsaved && !cove::read_unsaved(std::cin)) ||
         (opts.command != "deps" && !choose_target(opts, project, target)) || !load(opts, program) ||
-        cove::error_count() > errors_before) {
-        cove::stop_since(errors_before);  // the pre-pass stops at any error
+        cove::error_count() > 0) {
+        cove::stop_since(0);  // the pre-pass stops at any error
 
         return false;
     }
@@ -1399,7 +1398,7 @@ int run_program(const Options &opts, const cove::Project &project, const fs::pat
 
     // `cove check --index` that printed none says which error stopped it, which an editor shows (docs/build.md).
     if (opts.index == &std::cout && !program->indexed) {
-        const std::string &stop = cove::stopping_error();
+        std::string stop = cove::stopping_error();
 
         std::cerr << "cove: note: no index: "
                   << (stop.empty() ? "Cove cannot tell which error stopped the check" : stop) << '\n';
@@ -1434,7 +1433,7 @@ int run_program(const Options &opts, const cove::Project &project, const fs::pat
 /**
  * The checks `cove query` runs, each whether it is the test build: the program's, for a project when
  * `source/main.cove` exists, it has no test files or they cannot be found, and the project's test build when it has
- * some or they cannot be found, which that build then reports. Run while quiet.
+ * some or they cannot be found, which that build then reports.
  *
  * @param in_project - whether the query is of the project in the current directory, not of a single file.
  */
@@ -1442,6 +1441,8 @@ std::vector<bool> query_builds(bool in_project) {
     std::vector<std::string> test_files;
     std::vector<std::string> source_files;
     std::vector<bool> builds;
+    std::string unread;
+    cove::DiagnosticReport report(&unread);  // the test build walks again, and reports what the walk finds
     bool walked = !in_project || cove::find_test_files("source", test_files, source_files);
 
     // The program's check also with no test build, which then says what is missing.
@@ -1498,7 +1499,7 @@ struct QueryBuild {
     /** Its index, empty unless name resolution has run. */
     std::string index;
 
-    /** The diagnostics it reported while quiet. */
+    /** The text of the diagnostics it reported. */
     std::string held;
 
     /** How many errors it counted. */
@@ -1541,10 +1542,11 @@ struct QueryBuild {
 
     std::ofstream results(build.results, std::ios::binary);
     opts.index = &results;
-    int before = cove::shown_error_count();
+    std::string held;
+    cove::DiagnosticReport report(&held);
     run_program(opts, project, start_dir);
     std::streamoff indexed = results.tellp();
-    results << cove::take_held_diagnostics() << '\n' << cove::shown_error_count() - before << ' ' << indexed;
+    results << held << '\n' << cove::shown_error_count() << ' ' << indexed;
 
     if (!results.flush()) {
         check_failed(build, "send its results");
@@ -1597,12 +1599,7 @@ int run_query(Options opts, const cove::Project &project, const fs::path &start_
     }
 
     opts.unsaved = false;
-    cove::set_diagnostics_quiet(true);
     std::vector<bool> tests_builds = query_builds(opts.entry.empty());
-
-    // What query_builds' walk reported is reported again by the test build that repeats it.
-    cove::take_held_diagnostics();
-    cove::forget_reported_errors();
     opts.command = "check";
     pid_t parent = getpid();
 
@@ -1621,14 +1618,12 @@ int run_query(Options opts, const cove::Project &project, const fs::path &start_
         }
 
         if (build.pid < 0) {
-            cove::set_diagnostics_quiet(false);
             cove::error_general("cannot start '" + build.command + "': " + std::strerror(errno));
 
             return EXIT_COMPILE_ERROR;
         }
     }
 
-    cove::set_diagnostics_quiet(false);
     bool whole = true;
 
     // Every child is waited for, also after one that ended badly.
@@ -1768,6 +1763,7 @@ int run_project(const Options &opts) {
 
 int main(int argc, char **argv) {
     cove::use_huge_pages();
+    cove::DiagnosticReport report;
 
     std::vector<std::string> args(argv + 1, argv + argc);
 
