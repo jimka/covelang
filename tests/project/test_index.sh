@@ -1900,7 +1900,7 @@ grep -qxF 'doc|source/tally.cove|2|8|1|1|1|30' <<<"$out"
 [[ $out != *'doc|source/notes.cove|1|1|'* && $out != *'doc|source/tally.cove|1|1|'* ]]
 
 # A value line per Cove enumerator: its place, its enum's, and its value (spec 7.13), a C macro's as the headers give
-# it, or `-` and why Cove cannot tell it; an anonymous enum's enumerator has no enum place.
+# it, or as libclang tells it, or `-` and why Cove cannot tell it; an anonymous enum's enumerator has no enum place.
 mkdir -p values/source
 printf '[project]\nname = "values"\n' >values/cove.project
 cat >values/source/main.cove <<'COVE'
@@ -1924,13 +1924,17 @@ enum : int {
 int main() {
     return FIRST + AFTER - 5;
 }
+
+struct Two { int a; int b; }
+enum Held { HELD = sizeof(struct Two) }
 COVE
 out=$(cd values && index)
 grep -qxF 'value|source/main.cove|4|5|source/main.cove|3|6|0|' <<<"$out"
 grep -qxF 'value|source/main.cove|5|5|source/main.cove|3|6|2|' <<<"$out"
 grep -qxF 'value|source/main.cove|6|5|source/main.cove|3|6|5|' <<<"$out"
-grep -qxF "value|source/main.cove|10|5|source/main.cove|9|6|-|Cove does not evaluate the value of 'WORD'" <<<"$out"
-grep -qxF "value|source/main.cove|11|5|source/main.cove|9|6|-|Cove does not evaluate the value of 'WORD'" <<<"$out"
+grep -qxF 'value|source/main.cove|10|5|source/main.cove|9|6|4|' <<<"$out"
+grep -qxF 'value|source/main.cove|11|5|source/main.cove|9|6|5|' <<<"$out"
+grep -qxF "value|source/main.cove|23|13|source/main.cove|23|6|-|Cove does not evaluate the value of 'HELD'" <<<"$out"
 grep -qxF 'value|source/main.cove|15|5||0|0|256|' <<<"$out"
 
 # A field's container is the name it is reached by: its struct's; for an anonymous struct or union without a

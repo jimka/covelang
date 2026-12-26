@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // The values of integer constant expressions (C23 6.6), where the checker can know them exactly (spec 7.13): literals,
-// enumerators, `constexpr` objects, C names with a value, and arithmetic over those. They judge the arguments of
-// `[[exact]]` parameters, index designators (spec 5.5) and vector lanes (spec 7.11), and what keeps an array length from
-// being one (spec 7.1).
+// enumerators, `constexpr` objects, C names with a value, and arithmetic over those; libclang tells the value of an
+// enumerator whose expression is another. They judge the arguments of `[[exact]]` parameters, index designators (spec
+// 5.5) and vector lanes (spec 7.11), and what keeps an array length from being one (spec 7.1).
 
 #include <bit>
 #include <cctype>
@@ -921,7 +921,9 @@ EnumeratorValue Checker::next_value(const TagDecl &tag, const std::vector<Enumer
 
 /**
  * The value of `enumerator`'s `= e`: Cove's, where it evaluates `e` (constant_value), else, with `e` checked, the one
- * libclang gives when asked for it alone. Its type is `int` where that holds it, else `e`'s (C23 6.7.3.3).
+ * libclang gives when asked for it alone, which is also the enumerator's for every reader where it is `exact`: the
+ * probe `__cove_fixed__` is a `constexpr` object, so clang takes no value there that overflows or that it folds as an
+ * extension. Its type is `int` where that holds it, else `e`'s (C23 6.7.3.3).
  */
 EnumeratorValue Checker::written_value(const Enumerator &enumerator) {
     const SemType *int_type = _types.builtin(BuiltinKind::Int);
@@ -950,8 +952,8 @@ EnumeratorValue Checker::written_value(const Enumerator &enumerator) {
     // One line for the first probes, so that an error in the value drops them (HeaderReader::read_answer).
     std::string body = "    { enum { __cove_e__ = " + text + " }; __typeof__(char[__cove_e__ ? 1 : 1]) " +
                        "*__cove_constant__; __auto_type __cove_integer__ = +__cove_e__; }\n    { __typeof__(" + text +
-                       ") *__cove_result__; }\n" + refused_names() + "    {\n" + question.locals + "    " +
-                       computed_length_type("!~(" + text + ")") + " *__cove_fixed__; }\n";
+                       ") *__cove_result__; }\n" + refused_names() + "    {\n" + question.locals +
+                       "    constexpr __auto_type __cove_fixed__ = " + text + "; }\n";
     const MacroAnswer &answer = _program.c_reader->ask(
         *_at.module, question.in_function("__cove_value__", "void", body), question.tags, nullptr, true);
     made.in_c = question.blocking == nullptr && answer.constant == true ? answer.integer : std::nullopt;
@@ -963,7 +965,12 @@ EnumeratorValue Checker::written_value(const Enumerator &enumerator) {
                 : question.blocking == nullptr      ? untold_underlying(_types, name, answer.problem)
                 : question.blocking->reason.empty() ? question.blocking
                                                     : _types.untold(question.blocking->reason + cannot_ask);
-    made.exact = question.told_exactly() && answer.fixed;
+    made.exact = question.told_exactly() && answer.fixed && made.value.state == State::Unevaluated;
+
+    // Where Cove gives no answer of its own, libclang's is the value, if it is the program's wherever it stands.
+    if (made.exact && made.in_c.has_value()) {
+        made.value = known(*made.in_c, made.type);
+    }
 
     return made;
 }
