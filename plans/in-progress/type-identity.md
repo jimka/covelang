@@ -99,3 +99,21 @@ The two new tests, `run/*`, `diagnostics/*`, `errors/*`, std's tests, `project/t
 
 - Pointers of incompatible types converted outside slices: the C compiler checks them (spec 7.1).
 - `check_macros.cpp`, `check_constant.cpp`: another branch changes them.
+
+---
+
+## Implementation Notes
+
+Choices made while implementing, all pending the user's review:
+
+- **Size.** `src/` gains 287 lines and loses 350, against a budget of 220 added. The two walks of `types.cpp` and the lookups of `impls.cpp` are replaced rather than edited, so their new lines count in full; the net is 63 lines fewer.
+- **`ImplTable::c_types`** stands for the plan's `ImplTable::declared`: every type an impl names that is or holds a tag no Cove module defines, definitions included, so that either side finds the other.
+- **Twins share both ways.** `add_shared_functions` first copies each twin's own functions, then adds the generic's or family's. The first form gave one side only a pointer to the other's symbol, so a type seen by a declaration that had an impl of its own missed those on the definition, and a bound on it failed. `TypeFunctions::shared` is gone.
+- **Two definitions.** Where a program defines a declared tag twice, the declaration's type takes neither definition's impls, as which one it means cannot be told; the definitions still take the declaration's.
+- **The error "has the C name form … of" is gone.** Two impl heads whose types share a mangled form compile unless two of their functions get one C name, which `claim_symbol_names` reports.
+- **Mocks compare by `compatible`**, so a fake that takes an enum's underlying type is accepted, as C accepts it; the gap entry in `.agents/ssot/tests.md` is removed.
+- **`is_std` compares names** and keeps no pointer to each known declaration: there was no measured gain, and it would need the program at every place that asks.
+
+Measured on a copy of `tests/std` with warm caches, five runs each beside other work, against `5d4815e8`: `cove check --tests` runs 3.31 instead of 3.68 billion instructions (−10 %) at a peak of 238.5 instead of 240.5 MB; `cove check --index --tests` 5.58 instead of 5.99 billion (−7 %) at 293.0 instead of 295.0 MB. The generated C, diagnostics and index of the 588 programs of `tests/run`, `tests/errors` and `tests/diagnostics` differ in `diagnostics/builtin_impls` alone, which loses the removed error.
+
+The audit's one round found no wrong result in code people write. Its two blocking findings are fixed: spec 7.9 says that a mock's fake may have a compatible type, and `diagnostics/c_tag_two_definitions` tests a tag the program defines twice. Specs 3.3 and 7.13 say how array lengths compare. Left as known gaps (`.agents/ssot/c-headers.md`): the error for a bound that fails because a tag has two definitions does not name them, and a type over several C tags takes the functions of one other spelling only. `implements_already` scans every impl, which costs 80 ms at 4,000 impls and nothing measurable at std's size.
