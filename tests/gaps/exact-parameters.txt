@@ -1,0 +1,74 @@
+The known gaps of .agents/ssot/exact-parameters.md (tests/CLAUDE.md, Known gaps).
+
+== implementation-defined-step-in-an-enumerator
+-- main.cove
+import std::io;
+
+void take([[exact]] int n) {
+    io::printf("%d\n", n);
+}
+
+enum {
+    CAST = (int)(sizeof(int) * 1000000000u),
+    SHIFT = sizeof(int) == 4 ? -8 >> 1 : 0,
+    SIGN = (int)sizeof(int) << 29
+};
+
+int main() {
+    take(CAST);
+    take(SHIFT);
+    take(SIGN);
+    return 0;
+}
+-- evaluated.cove
+void take([[exact]] int n) {
+}
+
+int main() {
+    take((int)4000000000u);
+    take(-8 >> 1);
+    take(4 << 29);
+    return 0;
+}
+$ cove run main.cove
+-294967296
+-4
+-2147483648
+$ cove check evaluated.cove
+evaluated.cove:5:10: error: argument 1 of 'take' has a value C leaves to the implementation: a conversion to a signed type that does not hold the value and a right shift of a negative value are implementation-defined (spec 7.13)
+evaluated.cove:6:13: error: argument 1 of 'take' has a value C leaves to the implementation: a conversion to a signed type that does not hold the value and a right shift of a negative value are implementation-defined (spec 7.13)
+evaluated.cove:7:12: error: argument 1 of 'take' has no value: C leaves an overflow, a division by zero and a shift by a negative count or by the width or more undefined (spec 7.13)
+[1]
+
+== overflow-in-a-header-macro
+-- bad.h
+#include <limits.h>
+#define BAD (INT_MAX + 1)
+-- main.cove
+import c "bad.h";
+import c "limits.h";
+
+void take([[exact]] int n) {
+}
+
+int main() {
+    take(BAD);
+    take(INT_MAX + 1);
+    return 0;
+}
+$ cove check main.cove
+main.cove:9:18: error: argument 1 of 'take' has no value: C leaves an overflow, a division by zero and a shift by a negative count or by the width or more undefined (spec 7.13)
+[1]
+
+== call-through-a-function-pointer
+-- main.cove
+void take([[exact]] unsigned char n) {
+}
+
+int main() {
+    void (*f)(unsigned char) = take;
+    f(300);
+    (*take)(300);
+    return 0;
+}
+$ cove check main.cove

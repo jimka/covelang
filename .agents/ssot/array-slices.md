@@ -50,5 +50,5 @@ From plan `std-slice-apis` (implemented 2026-12-10), not the user's and open to 
 
 ## Known gaps
 
-- An assignment of a slice of a local array to an object that outlives the array is not reported, as C's pointers are not; only `return` is.
-- `constexpr int k = sizeof(1 ? a : b);` with a `Slice<int>` and a `Slice<const int>` passes `cove check` and fails in clang, and so does such a `?:` in a file-scope array's designator, as the conversion to `Slice<const int>` prints a compound literal, whose initializer C wants constant at file scope (plan `checker-context`).
+- An assignment of a slice of a local array to an object that outlives the array is not reported, as C's pointers are not; only `return` is (`gap:slice-outlives-its-array`).
+- `constexpr int k = sizeof(1 ? a : b);` with a `Slice<int>` and a `Slice<const int>` passes `cove check` and fails in clang (`gap:sizeof-of-converted-slices`), and so does such a `?:` in a file-scope array's designator (`gap:designator-of-converted-slices`), as the conversion to `Slice<const int>` prints a compound literal, whose initializer C wants constant at file scope (plan `checker-context`).

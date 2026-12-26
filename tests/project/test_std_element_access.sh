@@ -5,7 +5,7 @@
 source "$(dirname "$0")/lib.sh"
 
 # A container's plain accessors give read-only pointers (docs/std/README.md, Rules for every module), so a write
-# through one is the C compiler's error at its Cove line, and storing one in a pointer to non-const is Cove's own.
+# through one is an error, and so is storing one in a pointer to non-const.
 # cove test cannot see either: a test that only reads compiles with either return type. The same holds for the
 # read-only walks iter() gives, and iter_mut() on a const receiver is Cove's own error.
 cat >writes.cove <<'COVE'

@@ -1,0 +1,16 @@
+// Promoted and whole-field designators do not mix behind an index of the same value, however it is written (spec 5.5).
+import c "one.h";
+
+struct Base { int id; int size; }
+struct Item { compose Base base; }
+
+constexpr int K = 1;
+enum { SECOND = 1 };
+
+int main() {
+    Item literal[2] = { [1].base = { .id = 1 }, [1].size = 2 };
+    Item macro[2] = { [ONE].base = { .id = 1 }, [ONE].size = 2 };
+    Item constant[2] = { [K].base = { .id = 1 }, [SECOND].size = 2 };
+    Item apart[2] = { [0].base = { .id = 1 }, [K].size = 2 };
+    return literal[0].id + macro[0].id + constant[0].id + apart[0].id;
+}

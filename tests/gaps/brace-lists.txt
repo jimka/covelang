@@ -1,0 +1,35 @@
+The known gaps of .agents/ssot/brace-lists.md (tests/CLAUDE.md, Known gaps).
+
+== elision-of-an-untold-aggregate
+-- main.cove
+struct Two<T> {
+    T first;
+    int second;
+}
+
+Two<T> make<T>() {
+    return (Two<T>){ 1, 2, 3 };
+}
+
+struct Pair {
+    int x;
+    int y;
+}
+
+int main() {
+    Two<Pair> t = make<Pair>();
+    return t.second - 3;
+}
+$ cove check main.cove
+$ cove build main.cove
+
+== items-past-the-end
+-- main.cove
+int main() {
+    int a[2] = { 1, 2, 3 };
+    char s[] = { "abc" };
+    return a[0] + s[0] == 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:2:...: warning: excess elements in array initializer [-Wexcess-initializers]

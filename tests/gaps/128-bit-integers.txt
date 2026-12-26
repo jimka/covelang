@@ -1,0 +1,39 @@
+The known gaps of .agents/ssot/128-bit-integers.md (tests/CLAUDE.md, Known gaps).
+
+== header-with-its-own-int128
+-- wide.h
+typedef struct { long low, high; } int128_t;
+-- main.cove
+import c "wide.h";
+
+int128_t wide(int128_t v) {
+    return v;
+}
+
+int main() {
+    return (int)wide(0);
+}
+$ cove check main.cove
+$ cove build main.cove
+In file included from cove-out/main.c:2:
+In file included from cove-out/main.cove.h:5:
+In file included from cove-out/main.types.cove.h:6:
+./wide.h:1:...: error: typedef redefinition with different types ('struct int128_t' vs '__int128')
+cove-out/cove_types.h:6:...: note: previous definition is here
+[1]
+
+== predefined-int128-name
+-- wide.h
+static inline __int128_t twice(__int128_t v) { return 2 * v; }
+-- main.cove
+import c "wide.h";
+
+int main() {
+    auto n = twice(2);
+    int128_t m = n;
+    __int128_t k = m;
+    return (int)k;
+}
+$ cove check main.cove
+main.cove:6:5: error: '__int128_t' is GCC's spelling, which Cove does not take: write 'int128_t' (spec 7.1)
+[1]

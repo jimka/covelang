@@ -12,4 +12,4 @@ Plan choices, not the user's and open to change: the names are keywords, so a de
 
 ## Known gaps
 
-- A C header or C code that declares `int128_t` or `uint128_t` as a type other than the 128-bit integer conflicts with the typedef in `cove_types.h`, which the C compiler reports; GCC's predefined `__int128_t` and `__uint128_t` are errors in Cove source that name `int128_t` and `uint128_t` (supported-c.md), while a header's uses of them are typed.
+- A C header or C code that declares `int128_t` or `uint128_t` as a type other than the 128-bit integer conflicts with the typedef in `cove_types.h`, which the C compiler reports (`gap:header-with-its-own-int128`); GCC's predefined `__int128_t` and `__uint128_t` are errors in Cove source that name `int128_t` and `uint128_t` (supported-c.md), while a header's uses of them are typed (`gap:predefined-int128-name`).

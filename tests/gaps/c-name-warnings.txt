@@ -1,0 +1,34 @@
+The known gaps of .agents/ssot/c-name-warnings.md (tests/CLAUDE.md, Known gaps).
+
+== places-without-a-warning
+-- names.h
+#define ARG(x) x
+#define USES count
+typedef struct { int n; } counter;
+struct tagged { int n; };
+static const int count = 1;
+static inline int twice(int n) { return 2 * n; }
+-- main.cove
+import c "names.h";
+
+impl counter {
+    int value() {
+        return self.n;
+    }
+
+    static int zero() {
+        return 0;
+    }
+}
+
+[[gnu::format(printf, 1, 2)]]
+int show(const char *format, ...);
+
+int main() {
+    struct tagged t = { .n = 0 };
+    __builtin_popcount(1);
+    return twice(counter::zero()) + t.n;
+}
+$ cove check --warn-c-names main.cove
+main.cove:3:6: warning: 'counter' is a C name, not a Cove declaration (warn_c_names)
+main.cove:19:12: warning: 'twice' is a C name, not a Cove declaration (warn_c_names)

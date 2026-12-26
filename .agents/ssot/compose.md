@@ -30,4 +30,4 @@ These defaults were accepted as they stand, to be revisited once there is more e
 
 ## Known gaps
 
-- `compose` needs an unqualified struct with a definition, in Cove or in a header, possibly through a typedef, and a member a header reaches through a macro (`sa_handler`) is not promoted, `->` does not reach promoted members (the error suggests `.`), and the rule against mixing promoted and whole-field designators (spec 5.5) stops at an array index that is not an integer literal, such as a macro: scaffold choices the spec does not cover, to be revisited.
+- `compose` needs an unqualified struct with a definition, in Cove or in a header, possibly through a typedef, and a member a header reaches through a macro (`sa_handler`) is not promoted (`gap:composed-macro-member`), `->` does not reach promoted members (the error suggests `.`; `gap:arrow-to-a-promoted-member`), and the rule against mixing promoted and whole-field designators (spec 5.5) stops at an array index whose value Cove does not know, such as `sizeof(int)` (`gap:mixed-designators-behind-sizeof`): scaffold choices the spec does not cover, to be revisited.

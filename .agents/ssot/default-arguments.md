@@ -31,4 +31,4 @@ From plan default-arguments, not the user's and open to change:
 ## Known gaps
 
 - Hover on a parameter shows its declaration without its default; the function's hover shows it.
-- A block-scope declaration of a function hides its file-scope defaults, as C's would.
+- A block-scope declaration of a function hides its file-scope defaults, as C's would (`gap:block-declaration-hides-defaults`).

@@ -19,5 +19,5 @@ Not the user's; open to change (`plans/implemented/unseen-c-types.md`).
 
 ## Known gaps
 
-- The extended floating types (`_Float16`, `__float128`, `__bf16`) and a header's GNU complex integers and decimal floating types stay unknown; in Cove source the latter two are errors (supported-c.md).
-- A width beyond the C compiler's `BITINT_MAXWIDTH` is the C compiler's to report.
+- The extended floating types (`_Float16`, `__float128`, `__bf16`) and a header's GNU complex integers and decimal floating types stay unknown (`gap:extended-floats-are-untold`); in Cove source the latter two are errors (supported-c.md).
+- A width beyond the C compiler's `BITINT_MAXWIDTH` is the C compiler's to report (`gap:width-beyond-the-largest`).

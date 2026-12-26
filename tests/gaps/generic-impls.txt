@@ -1,0 +1,95 @@
+The known gaps of .agents/ssot/generic-impls.md (tests/CLAUDE.md, Known gaps).
+
+== comparison-read-as-type-arguments
+-- main.cove
+struct S {
+    int m;
+}
+
+typedef int A;
+
+int main() {
+    S x = { 1 };
+    int y = 0;
+    return x.m < A > (y);
+}
+$ cove check main.cove
+main.cove:10:14: error: a call needs a function or a pointer to one, but 'm' has type 'int' (spec 3.4)
+[1]
+
+== impl-on-an-instance-a-copy-cannot-hold
+-- fwd.h
+struct fwd;
+-- main.cove
+import c "fwd.h";
+
+struct S<T> {
+    T v;
+}
+
+impl S<void> {
+    static unsigned long size() {
+        return sizeof(Self);
+    }
+}
+
+impl S<struct fwd> {
+    static unsigned long size() {
+        return sizeof(Self);
+    }
+}
+
+int main() {
+    return 0;
+}
+-- unnamed.cove
+import c "fwd.h";
+
+struct S<T> {
+    T v;
+}
+
+impl S<void> {
+    static int one() {
+        return 1;
+    }
+}
+
+impl S<struct fwd> {
+    static int one() {
+        return 1;
+    }
+}
+
+int main() {
+    return 0;
+}
+$ cove run unnamed.cove
+$ cove check main.cove
+main.cove:7:8: error: 'void' cannot be a type argument: it is void (spec 8.3)
+main.cove:13:8: error: 'struct fwd' cannot be a type argument: it is an incomplete struct; use a pointer to it (spec 8.3)
+[1]
+$ cove build main.cove
+main.cove:7:...: error: 'void' cannot be a type argument: it is void (spec 8.3)
+main.cove:13:...: error: 'struct fwd' cannot be a type argument: it is an incomplete struct; use a pointer to it (spec 8.3)
+[1]
+
+== static-function-called-as-a-method
+-- main.cove
+struct S<T> {
+    T v;
+}
+
+impl<T> S<T> {
+    static int zero() {
+        return 0;
+    }
+}
+
+int main() {
+    S<int> s = { 1 };
+    return s.zero();
+}
+$ cove check main.cove
+main.cove:13:14: error: 'zero' is a static function of 'struct S'; call it as 'S::zero()' (spec 3.1)
+[1]

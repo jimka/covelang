@@ -1,0 +1,2 @@
+main.cove:12:11: error: the C symbol name 'main__T_x3__size' of function 'T_x3::size' collides with function 'T<3>::size' in module 'main'
+main.cove:6:11: note: other declaration is here

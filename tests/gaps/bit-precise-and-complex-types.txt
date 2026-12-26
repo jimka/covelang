@@ -1,0 +1,34 @@
+The known gaps of .agents/ssot/bit-precise-and-complex-types.md (tests/CLAUDE.md, Known gaps).
+
+== extended-floats-are-untold
+-- floats.h
+static inline _Float16 half(void) { return 1; }
+static inline __bf16 brain(__bf16 b) { return b; }
+static inline _Complex int gauss(void) { return 1; }
+-- main.cove
+import c "floats.h";
+
+int main() {
+    auto h = half();
+    h.nosuch();
+    auto b = brain;
+    b(0).nosuch();
+    auto g = gauss();
+    g.nosuch();
+    return 0;
+}
+$ cove check main.cove
+main.cove:5:7: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: the C type '_Float16' is one Cove does not model (spec 2.4)
+main.cove:7:10: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: the C type '__bf16' is one Cove does not model (spec 2.4)
+main.cove:9:7: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: the C type '_Complex int' is one Cove does not model (spec 2.4)
+
+== width-beyond-the-largest
+-- main.cove
+int main() {
+    bitint(8388609) n = 0;
+    return (int)n;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:2:...: error: signed _BitInt of bit sizes greater than ... not supported
+[1]
