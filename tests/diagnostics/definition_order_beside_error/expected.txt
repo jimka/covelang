@@ -1,0 +1,5 @@
+main.cove:30:14: error: 'struct Point' has no member named 'missing'
+main.cove:3:1: error: 'struct Tree' contains itself by value
+main.cove:8:1: error: type definitions contain each other by value
+main.cove:17:23: error: 'count' is a function, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:20:1: error: 'first' cannot be declared: Cove cannot order it before the declarations its type or initializer names (spec 7.4)

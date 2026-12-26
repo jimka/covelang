@@ -68,7 +68,8 @@ const NamePath &called_name(const Expr &call) {
  */
 class UseWalk {
 public:
-    UseWalk(TypeTable &types, std::vector<CopyUse> &uses) : _types(types), _uses(uses) {}
+    UseWalk(Program &program, std::vector<CopyUse> &uses)
+        : _mocks(program.mocks), _types(program.types), _uses(uses) {}
 
     void group(const DeclGroup *group) {
         if (group == nullptr || group->kind == GroupKind::Directive) {
@@ -86,7 +87,13 @@ public:
 
         if (decl != nullptr) {
             expr(decl->bit_width);
+            // A file-scope, static or constexpr object's value is fixed before a test runs (spec 7.9), but no use in a
+            // types header follows a mock.
+            bool fixed = decl->sym != nullptr ? !in_types_header(group)
+                                              : (group->storage & (STORAGE_STATIC | STORAGE_CONSTEXPR)) != 0;
+            bool outer = std::exchange(_in_fixed_value, fixed);
             initializer(decl->init);
+            _in_fixed_value = outer;
             stmt(decl->body);
         }
     }
@@ -246,6 +253,12 @@ private:
 
         if (expr->kind == ExprKind::Name) {
             name(expr->name, expr->loc);
+
+            if (_in_fixed_value && is_mocked_c_function(_mocks, expr->name)) {
+                error(expr->name.loc(), "'" + expr->name.spelling() + "' is mocked by a test, and a static initializer " +
+                                            "cannot follow a mock; put a Cove function in between and mock that " +
+                                            "(spec 7.9)");
+            }
         }
 
         if (expr->kind == ExprKind::Binary && call_site(*expr) &&
@@ -298,8 +311,10 @@ private:
         this->stmt(stmt->else_body);
     }
 
+    const Mocks &_mocks;
     TypeTable &_types;
     std::vector<CopyUse> &_uses;
+    bool _in_fixed_value = false;  // whether in the initializer of a file-scope, static or constexpr object
 };
 
 /**
@@ -419,7 +434,7 @@ private:
         }
 
         Body body{.generic = generic ? sym : nullptr, .uses = {}};
-        UseWalk(_types, body.uses).group(&group);
+        UseWalk(_program, body.uses).group(&group);
 
         if (!body.uses.empty()) {
             _bodies.push_back(std::move(body));
@@ -944,6 +959,7 @@ bool InstanceList::add(TagInfo &instance) {
 
     met->second = true;
     _program.copies.instances.push_back(&instance);
+    _program.copies.defined.insert(&instance);
     _program.printed_names.claim(copy_c_name(generic, instance.type_args), true,
                                  {&generic, spelled_arguments(instance.type_args),
                                   "the instance '" + describe_type(type) + "'", generic.module, generic.loc});

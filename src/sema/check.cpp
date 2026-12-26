@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "sema/check_internal.h"
+#include "sema/definition_order.h"
 #include "sema/fixes.h"
 #include "support/diag.h"
 
@@ -695,6 +696,7 @@ bool check_types(Program &program) {
     program.types.decide_enum = nullptr;
     checker.check_inline_calls();
     checker.list_copies();
+    order_definitions(program);
     checker.check_c_names();
     close_written_names(program);
 

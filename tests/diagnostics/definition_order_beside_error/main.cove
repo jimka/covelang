@@ -1,0 +1,35 @@
+// Definitions and declarations that C can put in no order, and a type that names a function, are reported beside
+// another error (spec 7.4).
+struct Tree {
+    int x;
+    struct Tree inner;
+}
+
+struct Left {
+    struct Right right;
+}
+
+struct Right {
+    struct Left left;
+}
+
+struct Sized {
+    char bytes[sizeof(count())];
+}
+
+typeof(second) *first = &second;
+typeof(first) *second = &first;
+
+struct Point {
+    int x;
+}
+
+int count() {
+    Point p = {};
+
+    return p.missing;
+}
+
+int main() {
+    return count();
+}

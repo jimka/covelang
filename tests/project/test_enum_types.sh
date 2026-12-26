@@ -80,7 +80,9 @@ $(converts 19:14 'enum c_mode')
 $(converts 21:14 'enum c_mode')
 $(converts 23:14 'enum c_fixed')
 $(operand 'unsigned int')
-$(converts 29:17 'unsigned int')"
+$(converts 29:17 'unsigned int')
+source/main.cove:37:18: error: 'wide' is a function, which a type definition cannot name: the types header defines types \
+before any function or variable is declared (spec 7.4)"
 [ "$(check)" == "$expected" ]
 
 # A second check reads the answers its first kept, and gives the same types.

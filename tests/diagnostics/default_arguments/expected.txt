@@ -31,6 +31,7 @@ main.cove:71:11: error: this call of 'gap' leaves out 'b', which has no default 
 main.cove:72:11: error: 'gap' takes 1 to 2 arguments, but 0 were given
 main.cove:73:11: error: this call of 'holes' leaves out parameter 2, which has no default (spec 7.15)
 main.cove:74:32: error: a default is given only to a parameter of a function declared at file scope or in an inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, a typedef, a type name or a block-scope declaration takes none (spec 7.15)
+main.cove:12:21: error: 'counter' is a variable, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
 main.cove:46:24: error: 'nosuch' is not declared (spec 2.4)
 main.cove:47:34: error: 'nosuch' is not declared (spec 2.4)
 main.cove:51:38: error: 'nosuch' is not declared (spec 2.4)

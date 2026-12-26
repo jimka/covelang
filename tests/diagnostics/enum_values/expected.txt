@@ -17,3 +17,5 @@ main.cove:212:17: error: argument 1 of 'take_bool' has type 'int', and its [[exa
 main.cove:213:13: error: lane 4 is past the last lane of 'float<4>', which has 4 (spec 7.11)
 main.cove:214:13: error: lane 8 is past the last lane of 'float<4>', which has 4 (spec 7.11)
 main.cove:215:37: error: '[1:9]' is not within the 8 elements of 'char[8]' (spec 7.14)
+main.cove:16:1: error: type definitions need each other complete
+main.cove:186:24: error: 'pk' is a variable, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)

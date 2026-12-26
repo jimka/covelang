@@ -5,7 +5,7 @@
 #include "backend/c_printer.h"
 #include "backend/instances.h"
 #include "program.h"
-#include "support/diag.h"
+#include "sema/tests.h"
 
 // The C of mocks (spec 7.9): hooks, the uses of mocked C functions, and the calls of std::test's mock and unmock.
 
@@ -53,23 +53,9 @@ std::string adapter(const NamePath &target, const std::string &fake) {
 
 std::string use_text(const NamePath &path) {
     std::string name = name_text(path, false);
-    Instances &instances = active_instances();
-    const Symbol *sym = path.to.sym();
-    const Binding &local = path.to;
-    bool binding = sym != nullptr && sym->kind == SymbolKind::Function && sym->definition == nullptr;
-    // A block-scope declaration of a function, `int atoi(const char *);`, names the external function (C23 6.2.2).
-    bool local_function = local.decl() != nullptr && local.decl()->type->kind == TypeKind::Function;
-    bool from_c = sym == nullptr && (local.decl() == nullptr || local_function) && local.param() == nullptr &&
-                  local.enumerator() == nullptr;
 
-    if ((!binding && !from_c) || !instances.mocks.c_functions.contains(name) ||
-        path.loc().file == instances.mocks.unmocked) {
+    if (!is_mocked_c_function(active_instances().mocks, path)) {
         return name;
-    }
-
-    if (instances.in_static_initializer) {
-        error(path.loc(), "'" + name + "' is mocked by a test, and a static initializer cannot follow a mock; put a "
-                              "Cove function in between and mock that (spec 7.9)");
     }
 
     std::string hook = hook_name(name);

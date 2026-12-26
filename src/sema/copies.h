@@ -87,8 +87,9 @@ struct Copies {
     /** What each site calls: under no copy where the same in every one, as no type parameter decides it. */
     std::unordered_map<Site, CopyCallee, SiteHash> callees;
 
-    /** The instances the program's C defines, in the order found. */
+    /** The instances the program's C defines, in the order found, and as a set. */
     std::vector<TagInfo *> instances;
+    std::unordered_set<const TagInfo *> defined;
 
     /** What the site `at` calls in `in`, a copy, an instance or null for ordinary code; null when it is not listed. */
     const CopyCallee *callee(const void *in, const void *at) const;

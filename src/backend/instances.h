@@ -66,9 +66,6 @@ public:
     /** How many of functions() have their prototypes printed (copy_prototypes); cleared by start_module. */
     size_t declared_functions = 0;
 
-    /** While true, a static initializer prints, which cannot test a hook (spec 7.9). */
-    bool in_static_initializer = false;
-
     /** While true, a macro's argument prints, which the preprocessor ends at a comma outside parentheses (C23 6.10.5). */
     bool in_macro_argument = false;
 
@@ -148,7 +145,7 @@ public:
     /** The instance `path` names, with the arguments of the copy or instance being printed put in. */
     TagInfo &struct_instance(const NamePath &path);
 
-    /** Note `instance` for the file (file_structs); an internal error unless Copies::instances holds it. */
+    /** Note `instance` for the file (file_structs); an internal error unless Copies::defined holds it. */
     void note_instance(TagInfo &instance);
 
     /** Note every instance `type` contains, behind a pointer or not. */
@@ -209,9 +206,6 @@ private:
     std::vector<const FunctionCopy *> _functions;
     std::unordered_set<const FunctionCopy *> _function_seen;
     std::vector<const Module *> _impl_modules;
-
-    /** Copies::instances. */
-    std::unordered_set<const TagInfo *> _listed;
 
     /** The instances noted since start_file, in order and as a set. */
     std::vector<TagInfo *> _file_structs;

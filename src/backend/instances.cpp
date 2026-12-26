@@ -47,8 +47,7 @@ Instances::Scope::~Scope() {
 }
 
 Instances::Instances(Program &program)
-    : mocks(program.mocks), c_macros(program.c_macros), program(program), _types(program.types),
-      _listed(program.copies.instances.begin(), program.copies.instances.end()) {}
+    : mocks(program.mocks), c_macros(program.c_macros), program(program), _types(program.types) {}
 
 void Instances::start_module() {
     adapters.clear();
@@ -85,7 +84,7 @@ void Instances::note_instance(TagInfo &instance) {
         return;
     }
 
-    if (!_listed.contains(&instance)) {
+    if (!program.copies.defined.contains(&instance)) {
         error(instance.sym->loc, "internal error: the program's instances lack '" +
                                      describe_type(_types.tag_type(instance)) + "', which its C needs");
     }

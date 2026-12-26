@@ -896,14 +896,9 @@ std::string declarator_entry_text(const Decl *decl) {
     }
 
     if (decl->init != nullptr) {
-        // A file-scope, static or constexpr object's value is fixed before a test runs (spec 7.9).
-        active_instances().in_static_initializer =
-            decl->sym != nullptr || (decl->group->storage & (STORAGE_STATIC | STORAGE_CONSTEXPR)) != 0;
-
         // An `auto` object's value prints with its type: C infers none from a brace list (C23 6.7.10).
         bool inferred = decl->type->kind == TypeKind::Inferred && !decl->init->is_list;
         out += " = " + (inferred ? expr_text(decl->init->expr) : initializer_text(decl->init));
-        active_instances().in_static_initializer = false;
     }
 
     return out;

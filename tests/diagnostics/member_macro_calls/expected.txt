@@ -10,3 +10,6 @@ main.cove:47:15: error: 'struct pt' has no member named 'at'
 main.cove:48:15: error: 'struct pt' has no member named 'u'
 main.cove:30:37: error: 'struct pt' has no member named 'at'
 main.cove:30:68: error: 'struct pt' has no member named 'at'
+main.cove:44:23: error: 'gq' is a variable, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:47:12: error: 'gq' is a variable, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
+main.cove:48:12: error: 'gq' is a variable, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
