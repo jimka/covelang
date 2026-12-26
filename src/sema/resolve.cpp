@@ -270,7 +270,11 @@ private:
             declare_local(param.name, LocalRef{.param = &param});
         }
 
-        declare_local(function->type->va_param.name, LocalRef{.param = &function->type->va_param});
+        if (function->has_va_param()) {
+            Param &va_param = function->type->rare.edit().va_param;
+            declare_local(va_param.name, LocalRef{.param = &va_param});
+        }
+
         resolve_stmt(function->body);
         pop_scope();
         _in_function = false;
@@ -331,12 +335,12 @@ private:
             resolve_tag(type->tag);
             break;
         case TypeKind::Typeof:
-            resolve_expr(type->typeof_expr);
-            resolve_type(type->typeof_type);
+            resolve_expr(type->rare->typeof_expr);
+            resolve_type(type->rare->typeof_type);
             break;
         case TypeKind::Macro: {
             resolve_value_name(type->name, true);  // a C name; its arguments are C tokens (spec 2.4)
-            std::string arguments = type->macro_text.substr(type->macro_text.find('('));
+            std::string arguments = type->rare->macro_text.substr(type->rare->macro_text.find('('));
             note_written_text(arguments);
             note_pasted_names(type->name, split_arguments(arguments.substr(1, arguments.size() - 2)));
             break;

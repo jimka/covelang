@@ -1156,7 +1156,7 @@ private:
                 }
             }
 
-            declare(type.va_param.name, "parameter", nullptr, type.va_param.sem);
+            declare(type.rare->va_param.name, "parameter", nullptr, type.rare->va_param.sem);
         }
     }
 
@@ -2062,7 +2062,7 @@ private:
                                  '\t' + fields_of(named ? param.name.loc : Loc{}));
                 }
 
-                items.insert(items.end(), type->variadic ? 1 : 0, '\t' + fields_of(type->va_param.name.loc));
+                items.insert(items.end(), type->variadic ? 1 : 0, '\t' + fields_of(type->rare->va_param.name.loc));
                 list(decl.name, type->loc, type->commas, type->end_loc, false, items);
             }
         }

@@ -358,7 +358,7 @@ enum class TypeKind : uint8_t {
     Named,
     Tag,
     Typeof,
-    /** A call of a function-like macro that names a type, `VEC(int)` (spec 2.4); see Type::macro_text. */
+    /** A call of a function-like macro that names a type, `VEC(int)` (spec 2.4); see TypeDetails::macro_text. */
     Macro,
     AtomicSpecifier,
     /** No type specifier, only `auto`: C23 type inference. */
@@ -419,18 +419,8 @@ inline constexpr std::string_view LANE_COUNT_RULE =
     "a vector's lane count and a matrix's counts are decimal integer literals, as in 'float<4>' and 'float<3,4>' "
     "(spec 7.11, 7.17)";
 
-/**
- * A type as written.
- *
- * Declarators build derived types around a shared base: in `int *a, b[2];` both declarators' types bottom out in the
- * same Builtin node, which the emitter prints once as the declaration specifiers.
- */
-struct Type {
-    TypeKind kind = TypeKind::Builtin;
-    Loc loc;
-    uint8_t quals = 0;
-    Attributes attrs;
-
+/** What few types have (Type::rare). */
+struct TypeDetails {
     /**
      * A base kind: the lane count `4` of `float<4>`, which makes a vector of this type, or the row count `4` of
      * `float<3,4>`, the lanes of its columns, and its place (spec 7.11).
@@ -440,8 +430,51 @@ struct Type {
     /** A base kind: the column count `3` of `float<3,4>`, a matrix of 3 columns of `float<4>`; empty if none (7.17). */
     Ident columns;
 
+    /** Macro: the call as Parser::macro_call_text writes it, printed as written; `name` is the macro's name. */
+    std::string macro_text;
+
+    /** Macro: libclang's answer for the call, whose `type` it names and whose references unused imports reads. */
+    const MacroAnswer *macro_answer = nullptr;
+
+    // Typeof: exactly one of the two operands is set.
+    Expr *typeof_expr = nullptr;
+    Type *typeof_type = nullptr;
+    bool typeof_unqual = false;
+
+    Loc star_loc;  // Array: the `*` of `[*]`, which the checker reports (spec 7.1); empty for none
+
+    /**
+     * Function: the named variadic parameter `...args`, of type `va_list` as written (spec 7.6); its name is empty for
+     * plain `...`.
+     */
+    Param va_param;
+};
+
+/**
+ * A type as written.
+ *
+ * Declarators build derived types around a shared base: in `int *a, b[2];` both declarators' types bottom out in the
+ * same Builtin node, which the emitter prints once as the declaration specifiers.
+ */
+struct Type {
+    Loc loc;
+
+    // The kind and the flags, together so that no space is lost between them.
+    TypeKind kind = TypeKind::Builtin;
+    uint8_t quals = 0;
+    BuiltinKind builtin = BuiltinKind::Int;  // Builtin
+    uint8_t array_quals = 0;                 // Array
+    bool array_static = false;               // Array
+    bool in_defer = false;  // Array: written in a deferred statement, of which each exit runs a copy (spec 7.12)
+    bool variadic = false;  // Function
+
+    /** Type checking: the C compiler judges the length (computed_length_type), as one a header macro gives (spec 7.1). */
+    bool computed_length = false;
+
+    Attributes attrs;
+    Rare<TypeDetails> rare;
+
     // Builtin
-    BuiltinKind builtin = BuiltinKind::Int;
     Expr *bitint_width = nullptr;
 
     // Named: a typedef name or a struct tag used as a type name (spec 7.1).
@@ -450,38 +483,14 @@ struct Type {
     // Tag: a struct/union/enum reference or definition.
     TagDecl *tag = nullptr;
 
-    // Typeof: exactly one of the two operands is set.
-    /** Macro: the call as Parser::macro_call_text writes it, printed as written; `name` is the macro's name. */
-    std::string macro_text;
-
-    /** Macro: libclang's answer for the call, whose `type` it names and whose references unused imports reads. */
-    const MacroAnswer *macro_answer = nullptr;
-
-    Expr *typeof_expr = nullptr;
-    Type *typeof_type = nullptr;
-    bool typeof_unqual = false;
-
     // Pointer, Array, Function (return type), AtomicSpecifier (operand)
     Type *base = nullptr;
 
     // Array
     Expr *array_size = nullptr;
-    bool array_static = false;
-    Loc star_loc;  // the `*` of `[*]`, which the checker reports (spec 7.1); empty for none
-    uint8_t array_quals = 0;
-    bool in_defer = false;  // written in a deferred statement, of which each exit runs a copy (spec 7.12)
-
-    /** Type checking: the C compiler judges the length (computed_length_type), as one a header macro gives (spec 7.1). */
-    bool computed_length = false;
 
     // Function
     std::vector<Param> params;
-    bool variadic = false;
-    /**
-     * Function: the named variadic parameter `...args`, of type `va_list` as written (spec 7.6); its name is empty for
-     * plain `...`.
-     */
-    Param va_param;
 
     // Results: the element types, in order (spec 6.2).
     std::vector<Type *> results;

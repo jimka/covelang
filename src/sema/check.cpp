@@ -92,7 +92,7 @@ void Checker::check_definitions(DeclGroup *group) {
             Enter body(*this, {.module = spelling_module(group->loc), .function = decl});
 
             if (decl->has_va_param()) {
-                va_param_type(decl->type->va_param);
+                va_param_type(decl->type->rare.edit().va_param);
             }
 
             const SemType *type = decl_type(decl);
@@ -374,7 +374,7 @@ void Checker::check_base_exprs(Type *type) {
     }
 
     // `sizeof(float<5>)` lowers no type, so the lanes are checked here (spec 7.11).
-    if (!type->lanes.name.empty()) {
+    if (!type->rare->lanes.name.empty()) {
         lower_vector(type);
     }
 
@@ -386,8 +386,8 @@ void Checker::check_base_exprs(Type *type) {
         check_tag(type->tag);
         break;
     case TypeKind::Typeof:
-        check_typeof(type->typeof_expr);
-        check_type_exprs(type->typeof_type);
+        check_typeof(type->rare->typeof_expr);
+        check_type_exprs(type->rare->typeof_type);
         break;
     case TypeKind::AtomicSpecifier:
         check_type_exprs(type->base);

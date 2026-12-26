@@ -142,7 +142,7 @@ bool Decl::is_function() const {
 }
 
 bool Decl::has_va_param() const {
-    return is_function() && !type->va_param.name.name.empty();
+    return is_function() && !type->rare->va_param.name.name.empty();
 }
 
 size_t Expr::argument_position(size_t written) const {

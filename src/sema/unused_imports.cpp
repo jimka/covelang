@@ -492,7 +492,7 @@ void walk(ImportUses &uses, const Module &module) {
         }
 
         if (type.kind == TypeKind::Macro) {
-            uses.expansion(type.macro_answer, type.name.c_decl);
+            uses.expansion(type.rare->macro_answer, type.name.c_decl);
         } else if (type.kind == TypeKind::Named) {
             uses.expansion(nullptr, object_like(type.name));
         }

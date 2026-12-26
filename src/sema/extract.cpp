@@ -964,7 +964,7 @@ struct OwnNames {
         }
 
         const NamePath &path = type->kind == TypeKind::Tag ? type->tag->name : type->name;
-        const Expr *held = type->kind == TypeKind::Array ? type->array_size : type->typeof_expr;
+        const Expr *held = type->kind == TypeKind::Array ? type->array_size : type->rare->typeof_expr;
         bool computed = type->kind == TypeKind::Array && held != nullptr && sem != nullptr && sem->length;
         const SemType *base = sem == nullptr || type->kind == TypeKind::AtomicSpecifier ? sem : sem->base;
         std::string_view name = in(path);
@@ -979,7 +979,7 @@ struct OwnNames {
             name = name.empty() ? in(param.type, param.sem) : name;
         }
 
-        name = name.empty() ? in(type->typeof_type, sem) : name;
+        name = name.empty() ? in(type->rare->typeof_type, sem) : name;
 
         return name.empty() ? in(type->base, base) : name;
     }

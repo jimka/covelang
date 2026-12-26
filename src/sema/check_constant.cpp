@@ -492,9 +492,9 @@ void Checker::check_array_length(Type &array) {
     std::string source = call ? e->loc.file->text.substr(from, e->close.offset + 1 - from) : "";
     std::string text = e != nullptr && e->kind == ExprKind::Name ? e->name.spelling() : source;
 
-    if (array.star_loc.file != nullptr) {
-        error(array.star_loc, "'[*]' declares a variable-length array, which Cove does not support: write a pointer "
-                              "(spec 7.1)");
+    if (array.rare->star_loc.file != nullptr) {
+        error(array.rare->star_loc, "'[*]' declares a variable-length array, which Cove does not support: write a "
+                                    "pointer (spec 7.1)");
     } else if (e != nullptr) {
         error(e->loc, (text.empty() ? "this operand" : "'" + text + "'") + " keeps this array's length from being a "
                       "constant, so the array would have a variable length, which Cove does not support: give a "
@@ -1331,7 +1331,9 @@ std::string Checker::written_type(const SemType *type, const std::string &name, 
 std::string Checker::written_type(Type *type, MacroQuestion &question) {
     const Type *base = type;
     std::string stars;
-    auto plain = [](const Type &part) { return part.attrs.empty() && part.quals == 0 && part.lanes.name.empty(); };
+    auto plain = [](const Type &part) {
+        return part.attrs.empty() && part.quals == 0 && part.rare->lanes.name.empty();
+    };
 
     for (; base->kind == TypeKind::Pointer && plain(*base); base = base->base) {
         stars += "*";

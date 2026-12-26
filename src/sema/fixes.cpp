@@ -604,7 +604,7 @@ std::optional<std::vector<std::string>> parameter_labels(const Type &type) {
     }
 
     if (type.variadic) {
-        labels.push_back("..." + type.va_param.name.name);
+        labels.push_back("..." + type.rare->va_param.name.name);
     }
 
     return labels;

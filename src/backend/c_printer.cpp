@@ -1020,12 +1020,13 @@ std::string unqualified_base_text(const Type *base, int indent) {
     case TypeKind::Tag:
         return tag_text(base->tag, indent);
     case TypeKind::Typeof: {
-        std::string operand = base->typeof_type != nullptr ? type_text(base->typeof_type, "") : expr_text(base->typeof_expr);
+        std::string operand = base->rare->typeof_type != nullptr ? type_text(base->rare->typeof_type, "")
+                                                                 : expr_text(base->rare->typeof_expr);
 
-        return (base->typeof_unqual ? "typeof_unqual(" : "typeof(") + operand + ")";
+        return (base->rare->typeof_unqual ? "typeof_unqual(" : "typeof(") + operand + ")";
     }
     case TypeKind::Macro:
-        return base->macro_text;  // as written, its arguments being C tokens (spec 2.4)
+        return base->rare->macro_text;  // as written, its arguments being C tokens (spec 2.4)
     case TypeKind::AtomicSpecifier:
         return "_Atomic(" + type_text(base->base, "") + ")";
     case TypeKind::Inferred:
@@ -1051,15 +1052,18 @@ std::string base_type_text(const Type *base, int indent) {
         return quals.empty() ? "" : quals.substr(0, quals.size() - 1);
     }
 
-    if (!base->columns.name.empty()) {
+    if (!base->rare->columns.name.empty()) {
         // A matrix of `T` elements takes its element from the copy's argument (spec 7.17, 8.4).
         const TypeParam *param = base->kind == TypeKind::Named ? base->name.local.type_param : nullptr;
         BuiltinKind element = param != nullptr ? active_instances().type_argument(*param)->builtin : base->builtin;
 
-        return quals + matrix_spelling(element, decimal_count(base->columns.name), decimal_count(base->lanes.name));
+        return quals + matrix_spelling(element, decimal_count(base->rare->columns.name),
+                                       decimal_count(base->rare->lanes.name));
     }
 
-    return quals + (base->lanes.name.empty() ? text : vector_spelling(text, decimal_count(base->lanes.name)));
+    const std::string &lanes = base->rare->lanes.name;
+
+    return quals + (lanes.empty() ? text : vector_spelling(text, decimal_count(lanes)));
 }
 
 } // namespace
@@ -1177,7 +1181,7 @@ std::string va_variant_head(const Decl &function, std::string_view specifiers) {
     group.attrs = va_variant_attributes(group.attrs);
     Type type = *function.type;
     type.variadic = false;
-    type.params.push_back(type.va_param);
+    type.params.push_back(type.rare->va_param);
     Attribute &unused = type.params.back().attrs.emplace_back();    // a body may never read it
     unused.name = unused.spelling = "maybe_unused";
     Decl variant = function;

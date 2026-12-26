@@ -42,7 +42,7 @@ const SemType *Checker::lower_type(Type *type) {
         return _types.function(lower_type(type->base), std::move(params), type->variadic);
     }
 
-    const SemType *lowered = type->lanes.name.empty() ? lower_base(type) : lower_vector(type);
+    const SemType *lowered = type->rare->lanes.name.empty() ? lower_base(type) : lower_vector(type);
 
     // Where `atomic` is written, not again at each use of a typedef that has it (spec 7.17).
     if (lowered->kind == SemKind::Matrix &&
@@ -63,12 +63,12 @@ const SemType *Checker::lower_type(Type *type) {
 const SemType *Checker::lower_vector(Type *type) {
     std::string problem;
     const SemType *lane = lower_base(type);
-    const SemType *made = type->columns.name.empty()
-                              ? vector_type(_types, lane, type->lanes.name, problem)
+    const SemType *made = type->rare->columns.name.empty()
+                              ? vector_type(_types, lane, type->rare->lanes.name, problem)
                               : matrix_type(_types, lane, *type, problem);
 
     if (made == nullptr) {
-        error((type->columns.name.empty() ? type->lanes : type->columns).loc, problem);
+        error((type->rare->columns.name.empty() ? type->rare->lanes : type->rare->columns).loc, problem);
     }
 
     return made != nullptr ? made : _types.unknown();
@@ -93,10 +93,10 @@ const SemType *Checker::lower_base(Type *base) {
     }
 
     if (base->kind == TypeKind::Typeof) {
-        const SemType *operand = base->typeof_expr != nullptr ? check_typeof(base->typeof_expr)
-                                                              : lower_type(base->typeof_type);
+        const SemType *operand = base->rare->typeof_expr != nullptr ? check_typeof(base->rare->typeof_expr)
+                                                                    : lower_type(base->rare->typeof_type);
 
-        return _types.with_quals(base->typeof_unqual ? _types.without_quals(operand) : operand, base->quals);
+        return _types.with_quals(base->rare->typeof_unqual ? _types.without_quals(operand) : operand, base->quals);
     }
 
     if (base->kind == TypeKind::AtomicSpecifier) {
@@ -104,7 +104,7 @@ const SemType *Checker::lower_base(Type *base) {
     }
 
     if (base->kind == TypeKind::Macro) {
-        return _types.with_quals(base->macro_answer->type, base->quals);
+        return _types.with_quals(base->rare->macro_answer->type, base->quals);
     }
 
     if (base->kind == TypeKind::Results) {

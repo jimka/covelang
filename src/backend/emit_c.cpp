@@ -379,9 +379,11 @@ private:
             collect_tag_deps(type->tag, through_pointer, deps);
             break;
         case TypeKind::Typeof:
-            collect_expr_deps(type->typeof_expr, deps);
-            collect_type_deps(type->typeof_type, through_pointer, deps);
-            add_checked_deps(through_pointer || type->typeof_expr == nullptr ? nullptr : type->typeof_expr->sem, deps);
+            collect_expr_deps(type->rare->typeof_expr, deps);
+            collect_type_deps(type->rare->typeof_type, through_pointer, deps);
+            add_checked_deps(through_pointer || type->rare->typeof_expr == nullptr ? nullptr
+                                                                                  : type->rare->typeof_expr->sem,
+                             deps);
             break;
         case TypeKind::AtomicSpecifier:
             collect_type_deps(type->base, through_pointer, deps);
@@ -1346,7 +1348,7 @@ PendingFile emit_module_header(const Program &program, const Module &module, Ins
  */
 void emit_va_wrapper(CWriter &out, const Decl &function, const std::string &head) {
     const Type &type = *function.type;
-    const std::string &args = type.va_param.name.name;
+    const std::string &args = type.rare->va_param.name.name;
     std::string call = va_variant_name(*function.sym) + "(";
 
     for (const Param &param : type.params) {
