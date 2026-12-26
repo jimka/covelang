@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -1776,6 +1777,15 @@ private:
         if (callee != nullptr && call->preprocessor_split) {
             note_pasted_names(*callee, pieces);
         }
+
+        // The expansion of an argument kept as tokens may name a tag, as `struct n` does.
+        bool macro = callee != nullptr && callee->c_decl != nullptr && callee->c_decl->kind == CKind::Macro;
+
+        if (macro && std::ranges::any_of(call->args, [](const Expr *arg) {
+                return arg->macro_role.kind == MacroRole::Other;
+            })) {
+            note_hiding_locals(call->lhs->name, false);
+        }
     }
 
     /** Note the names the `##` of the macro `callee` names form in a call with `pieces` (pasted_names, spec 8.5). */
@@ -1798,10 +1808,40 @@ private:
     }
 
     /**
+     * Record on `path`, a macro whose expansion reads names that no replacement list spells, each tag of a block, and
+     * with `pasted` each local no macro replaces, that hides a C declaration of the module's C file: C reads the
+     * block's there, as a question then does.
+     */
+    void note_hiding_locals(NamePath &path, bool pasted) {
+        std::map<std::string, LocalRef> hiding;  // by key, the innermost block's
+
+        for (const BlockScope &scope : _locals) {
+            for (const auto &[name, local] : scope.names) {
+                const CMeaning &meaning = c_meaning(_module, name);
+
+                if (pasted && meaning.in_file && meaning.macro.name == nullptr && local.tag == nullptr) {
+                    hiding[name] = local;
+                }
+            }
+
+            for (const auto &[name, tag] : scope.tags) {
+                if (c_meaning(_module, c_tag_key(tag->kind, name)).in_file) {
+                    hiding[c_tag_key(tag->kind, name)] = {.tag = tag};
+                }
+            }
+        }
+
+        for (const auto &[key, local] : hiding) {
+            path.rare.edit().expansion_locals.emplace_back(key.substr(key.find(' ') + 1), local);
+        }
+    }
+
+    /**
      * Record on `path`, a use of an object-like macro or a call's function-like one, each local and parameter its
      * expansion names here: each identifier of its replacement list, and of those of the macros in effect here that it
      * reaches, that names one (NameDetails::expansion_locals), and whether one of them holds a `#`
      * (NamePath::stringizes). A local spelled like a macro is an error, so a name is one or the other.
+     * One that pastes an argument may name any of note_hiding_locals.
      */
     void note_expansion_locals(NamePath &path) {
         const CName *macro = path.c_decl;
@@ -1809,6 +1849,7 @@ private:
         std::set<std::string> seen{path.segments.back().name};
 
         bool called = _callee != nullptr && &_callee->name == &path;
+        bool pastes = false;
 
         if (macro != nullptr && macro->kind == CKind::Macro && (!macro->function_like || called)) {
             pending.push_back(macro);
@@ -1821,6 +1862,8 @@ private:
             for (size_t at = next->definition.find('#'); at != std::string::npos; at = next->definition.find('#', at + 2)) {
                 path.stringizes = path.stringizes || next->definition.compare(at, 2, "##") != 0;
             }
+
+            pastes = pastes || pastes_arguments(*next);
 
             for (const std::string &name : next->uses) {
                 if (!seen.insert(name).second) {
@@ -1844,6 +1887,10 @@ private:
                     pending.push_back(reached);
                 }
             }
+        }
+
+        if (pastes) {
+            note_hiding_locals(path, true);
         }
     }
 
