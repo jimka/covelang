@@ -23,20 +23,6 @@ constexpr auto BUILTIN_KINDS = std::to_array<std::pair<CXTypeKind, BuiltinKind>>
     {CXType_Int128, BuiltinKind::Int128}, {CXType_UInt128, BuiltinKind::UnsignedInt128},
 });
 
-/**
- * Where the declaration of `type`'s struct, union, enum or typedef is, through pointers and arrays, for cove check
- * --index's type lines; no file for a built-in or function type, which has none.
- */
-CPlace type_place_of(CXType type) {
-    while (type.kind == CXType_Pointer || clang_getArrayElementType(type).kind != CXType_Invalid) {
-        type = type.kind == CXType_Pointer ? clang_getPointeeType(type) : clang_getArrayElementType(type);
-    }
-
-    CXCursor declaration = clang_getTypeDeclaration(type);
-
-    return clang_isDeclaration(clang_getCursorKind(declaration)) != 0 ? place_of(declaration) : CPlace{};
-}
-
 /** Where a declaration with a type as clang spells it has its name: in `int (*)(void)` before the first `)`. */
 size_t name_place(const std::string &type) {
     size_t inner = type.find("(*");  // a pointer to a function or an array, whose name goes inside the parentheses
@@ -344,13 +330,13 @@ void UnitReader::record(CXCursor cursor, CXCursorKind kind, const std::string &n
     if (kind == CXCursor_TypedefDecl) {
         c = &(out.typedefs[name] = CName{.type = convert(clang_getTypedefDeclUnderlyingType(cursor)),
                                          .kind = CKind::Typedef});
-        c->type_place = _run.on_disk(type_place_of(clang_getTypedefDeclUnderlyingType(cursor)));
+        c->type_place = _run.type_place(clang_getTypedefDeclUnderlyingType(cursor));
     } else if (kind == CXCursor_FunctionDecl || kind == CXCursor_VarDecl || kind == CXCursor_EnumConstantDecl) {
         bool function = kind == CXCursor_FunctionDecl;
         CXType type = clang_getCursorType(cursor);
         CKind value = function ? CKind::Function : kind == CXCursor_VarDecl ? CKind::Variable : CKind::Constant;
         c = &(out.values[name] = CName{convert(type), function && is_must_use(cursor), value});
-        c->type_place = _run.on_disk(type_place_of(function ? clang_getResultType(type) : type));
+        c->type_place = _run.type_place(function ? clang_getResultType(type) : type);
         c->definition = function ? prototype_of(cursor, name) : "";
         c->internal = kind != CXCursor_EnumConstantDecl && clang_getCursorLinkage(cursor) == CXLinkage_Internal;
 
@@ -415,7 +401,8 @@ void UnitReader::record(CXCursor cursor, CXCursorKind kind, const std::string &n
 
 /**
  * The comments of the file `cursor` is in, where its macro expansion puts it, from libclang's tokens, which hold them,
- * once per file this run reads: each with whether only blanks stand before it and after it on its lines.
+ * once per file this run reads: each with whether only blanks stand before it and after it on its lines. The in-memory
+ * file documents nothing.
  */
 const std::vector<Comment> &HeaderReader::comments_of(CXCursor cursor) {
     CXFile file = nullptr;
@@ -423,7 +410,8 @@ const std::vector<Comment> &HeaderReader::comments_of(CXCursor cursor) {
     auto [found, is_new] = _comments.try_emplace(file != nullptr ? take(clang_getFileName(file)) : "");
     CXTranslationUnit unit = clang_Cursor_getTranslationUnit(cursor);
     size_t size = 0;
-    const char *text = is_new && file != nullptr ? clang_getFileContents(unit, file, &size) : nullptr;
+    bool read = is_new && !found->first.empty() && found->first != _path;
+    const char *text = read ? clang_getFileContents(unit, file, &size) : nullptr;
 
     if (text == nullptr) {
         return found->second;
@@ -635,14 +623,15 @@ TagInfo &UnitReader::tag_of(CXCursor declaration) {
                : cursor_kind == CXCursor_EnumDecl ? TagKind::Enum
                                                   : TagKind::Struct;
     met.usr = take(clang_getCursorUSR(declaration));
-    met.place = place_of(shown);
+    met.place = _run.declared_at(shown);
+    met.of_clang = file_of(shown) == nullptr;
     std::string name = take(clang_getCursorSpelling(declaration));
 
     // libclang spells an own-named tag `struct tm`, a typedef-named one `div_t`, others `struct (unnamed at …)`.
     met.own_name = spelling == std::string(tag_keyword(met.kind)) + " " + name;
     // libclang gives the tag without a name, or of a function, of each question one USR and place.
     bool alone = !met.own_name || clang_getCursorKind(clang_getCursorSemanticParent(shown)) == CXCursor_FunctionDecl;
-    met.question = alone && _record == nullptr && met.place.file == _path ? _asked : "";
+    met.question = alone && _record == nullptr && file_of(shown) == _own_file ? _asked : "";
     bool named = met.question.empty() && spelling.find(' ') == std::string::npos &&
                  !spelling.starts_with(TYPE_PROBE_PREFIX);  // by a typedef of the C file, not of a macro's probe
     met.name = met.own_name ? name : named ? spelling : "";
@@ -711,8 +700,7 @@ TagInfo &UnitReader::tag_of(CXCursor declaration) {
 
 /** The key `_tags` and a part's text have of a tag: its USR, and a definition's place and question, each a TagInfo. */
 std::string HeaderReader::tag_key(const MetTag &met) const {
-    std::string file = met.place.file == _path ? HEADERS_FILE : met.place.file;  // as FieldWriter::file writes it
-    std::string at = file + ":" + std::to_string(met.place.line) + ":" + std::to_string(met.place.col);
+    std::string at = met.place.file + ":" + std::to_string(met.place.line) + ":" + std::to_string(met.place.col);
 
     return met.defined ? met.usr + " " + at + met.question : met.usr;
 }
@@ -726,12 +714,11 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
     auto [entry, is_new] = _tags.try_emplace(tag_key(met), nullptr);
 
     if (is_new) {
-        // A record clang declares itself has no file, and `struct <name>` in C source would declare another tag. It is
-        // named and written through the typedef clang declares for it (CLANG_RECORDS), and one the table lacks is a
-        // type Cove cannot tell. The cached `tag` line holds `own_name`, the name and the file, so a context read from
-        // the header cache gets the same.
+        // `struct <name>` in C source for a record clang declares itself would declare another tag. It is named and
+        // written through the typedef clang declares for it (CLANG_RECORDS), and one the table lacks is a type Cove
+        // cannot tell.
         bool of_call = met.own_name && !met.question.empty();  // one that a macro call declares in a block
-        bool own_record = met.own_name && (met.place.file.empty() || of_call);
+        bool own_record = met.own_name && (met.of_clang || of_call);
         bool named = met.own_name && !own_record;  // a tag Cove source and other parses share by name
         const auto *row = std::ranges::find(CLANG_RECORDS, met.name, &ClangRecord::name);
         bool listed = own_record && row != CLANG_RECORDS.end();
@@ -744,7 +731,7 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
                         : !met.defined        ? &_types.declared_c_tag(met.kind, met.name)
                         : !definitions.empty() || !met.question.empty() ? &_types.distinct_c_tag(met.kind, met.name)
                                                                         : &_types.c_tag(met.kind, met.name);
-        entry->second->c_place = on_disk(met.place);
+        entry->second->c_place = met.place;
         entry->second->c_spelling =
             listed && row->element ? "typeof(**(" + std::string(row->typedef_name) + " *)0)"
             : of_call ? record_name
@@ -797,16 +784,72 @@ void UnitReader::collect_fields(CXType record, std::vector<Field> &out) {
                 out.push_back(std::move(member));
             }
         } else if (std::string name = take(clang_getCursorSpelling(field)); !name.empty()) {
-            CPlace place = place_of(field);
+            CPlace place = _run.declared_at(field);
             unsigned last = 0;
             CXSourceLocation end = clang_getRangeEnd(clang_getCursorExtent(field));
             clang_getExpansionLocation(end, nullptr, &last, nullptr, nullptr);
             place.doc = _run.documented(field, last);
-            out.push_back(Field{std::move(name), convert(type), false, Loc{}, _run.on_disk(std::move(place)),
-                                _run.on_disk(type_place_of(clang_getCursorType(field)))});
+            out.push_back(Field{std::move(name), convert(type), false, Loc{}, std::move(place),
+                                _run.type_place(clang_getCursorType(field))});
             out.back().bit_field = clang_Cursor_isBitField(field) != 0;
         }
     }
+}
+
+/**
+ * Where a header declares `cursor`, for cove check --index (place_of). For what a macro call of a question or a macro's
+ * probe makes, a struct or its member, that is where its name stands in the macro's replacement list, of the inner
+ * macro when macros nest, as libclang tells each token's. A name that is an argument, or that `##` pastes, stands in
+ * none, and has the name in the definition of the macro that the module's text calls, the innermost of a call in
+ * another's argument: where the text writes the argument is not known here, as calls of one text share a question. No
+ * file for what the in-memory file has otherwise, as by a `-D` flag's macro.
+ */
+CPlace HeaderReader::declared_at(CXCursor cursor) const {
+    CPlace place = place_of(cursor);
+
+    if (place.file != _path) {
+        return place;
+    }
+
+    CXFile own = file_of(cursor);
+    CXFile file = nullptr;
+    clang_getSpellingLocation(clang_getCursorLocation(cursor), &file, &place.line, &place.col, nullptr);
+    place.file = file != nullptr && file != own ? take(clang_getFileName(file)) : "";
+
+    if (!place.file.empty()) {
+        return place;
+    }
+
+    unsigned at = 0;  // the argument's place, or for a pasted name its macro's
+    clang_getFileLocation(clang_getCursorLocation(cursor), nullptr, nullptr, nullptr, &at);
+
+    for (CXCursor call : of_kind(top_level(clang_Cursor_getTranslationUnit(cursor)), CXCursor_MacroExpansion)) {
+        unsigned start = 0;
+        unsigned end = 0;
+        clang_getFileLocation(clang_getRangeStart(clang_getCursorExtent(call)), nullptr, nullptr, nullptr, &start);
+        clang_getFileLocation(clang_getRangeEnd(clang_getCursorExtent(call)), nullptr, nullptr, nullptr, &end);
+
+        // The calls come in the order of their places, so the innermost that holds `at` is the last.
+        if (file_of(call) == own && start <= at && at < end) {
+            place = place_of(clang_getCursorReferenced(call));
+        }
+    }
+
+    return place.file.empty() || place.file == _path ? CPlace{} : place;
+}
+
+/**
+ * Where the declaration of `type`'s struct, union, enum or typedef is (declared_at), through pointers and arrays, for
+ * cove check --index's type lines; no file for a built-in or function type, which has none.
+ */
+CPlace HeaderReader::type_place(CXType type) const {
+    while (type.kind == CXType_Pointer || clang_getArrayElementType(type).kind != CXType_Invalid) {
+        type = type.kind == CXType_Pointer ? clang_getPointeeType(type) : clang_getArrayElementType(type);
+    }
+
+    CXCursor declaration = clang_getTypeDeclaration(type);
+
+    return clang_isDeclaration(clang_getCursorKind(declaration)) != 0 ? declared_at(declaration) : CPlace{};
 }
 
 } // namespace cove

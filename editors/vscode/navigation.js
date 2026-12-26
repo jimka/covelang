@@ -13,7 +13,8 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const { targetsOf } = require('./check');
-const { indexes, OUTLINE, recordAt, locationOf, related, currentPlaces, placeKey, recordsOf, ready } = require('./index');
+const { indexes, OUTLINE, recordAt, locationOf, related, currentPlaces, placeKey, recordsOf, namedBy,
+    ready } = require('./index');
 
 /** The kinds of block that are a function's definition, from its name to its `}`. */
 const FUNCTION_BLOCKS = new Set(['function', 'method', 'impl']);
@@ -97,7 +98,8 @@ function highlights(document, position) {
         return occurrences(document, position);
     }
 
-    return recordsOf(found.index, found.record.target, currentPlaces(), { only: document.uri.fsPath })
+    return recordsOf(found.index, found.record.target, currentPlaces(),
+        { only: document.uri.fsPath, named: namedBy(found.entry, found.record) })
         .map(m => new vscode.DocumentHighlight(m.location.range, kind(m.record)));
 }
 

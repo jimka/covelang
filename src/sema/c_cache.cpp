@@ -259,7 +259,6 @@ struct FieldWriter {
     std::ostream &out;
     std::function<size_t(const SemType *)> type;        // a type's number (HeaderReader::write_type)
     std::function<std::string(const TagInfo *)> tag;    // a tag's
-    const std::string &path;                            // the in-memory file, written by its bare name
 
     std::string word(const SemType *of) const { return to_word(type(of)); }
     std::string word(TagInfo *of) const { return tag(of); }
@@ -267,7 +266,6 @@ struct FieldWriter {
 
     template <typename... T> void operator()(const T &...fields) const { ((out << word(fields) << ' '), ...); }
     void line(const std::string &text) const { out << text << '\n'; }
-    void file(const std::string &name) const { line(name == path ? HEADERS_FILE : name); }
 
     template <typename T, typename F> void list(const std::vector<T> &items, const F &fields) const {
         (*this)(items.size());
@@ -280,7 +278,6 @@ struct FieldReader {
     Words &in;
     const std::vector<const SemType *> &types;                 // by their numbers
     std::function<TagInfo *(const std::string &)> tag;         // the tag of a word
-    const std::string &path;
 
     void read(const SemType *&out) const {
         size_t number = 0;
@@ -315,11 +312,6 @@ struct FieldReader {
 
     void line(std::string &text) const { text = in.line(); }
 
-    void file(std::string &name) const {
-        name = in.line();
-        name = name == HEADERS_FILE ? path : name;
-    }
-
     template <typename T, typename F> void list(std::vector<T> &items, const F &fields) const {
         size_t count = 0;
         (*this)(count);
@@ -334,26 +326,26 @@ void name_fields(const auto &io, auto &c, auto &name) {
        c.addressable, c.command_line, c.shape_unknown, c.uses, c.references, c.pastes, c.internal, c.effects, c.order,
        c.tokens, c.constant, c.enum_type, name, c.first_line, c.last_line, c.type_place.line, c.type_place.col, c.line,
        c.col, c.doc);
-    io.file(c.file);
-    io.file(c.type_place.file);
+    io.line(c.file);
+    io.line(c.type_place.file);
     io.line(c.definition);
 }
 
 /** Of the tag `met`, but its members. */
 void tag_fields(const auto &io, auto &met) {
-    io(met.kind, met.defined, met.own_name, met.underlying, met.too_large, met.transparent, met.size_zero,
-       met.place.line, met.place.col, met.place.doc);
+    io(met.kind, met.defined, met.own_name, met.of_clang, met.underlying, met.too_large, met.transparent,
+       met.size_zero, met.place.line, met.place.col, met.place.doc);
     io.line(met.usr);
     io.line(met.name);
-    io.file(met.place.file);
+    io.line(met.place.file);
 }
 
 /** Of a tag's member `field`. */
 void member_fields(const auto &io, auto &field) {
     io(field.type, field.c_place.line, field.c_place.col, field.c_type_place.line, field.c_type_place.col,
        field.anonymous, field.bit_field, field.name, field.c_place.doc);
-    io.file(field.c_place.file);
-    io.file(field.c_type_place.file);
+    io.line(field.c_place.file);
+    io.line(field.c_type_place.file);
 }
 
 /** Of the answer `answer`; the lines `#if` keeps are on a line of their own, first. */
@@ -610,7 +602,7 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
     std::vector<const SemType *> types{nullptr};
     std::vector<TagInfo *> tags{nullptr};  // by the number a type or a member names each by
     auto tag_at = [&](const std::string &field) { return tags.at(std::stoul(field)); };
-    const FieldReader io{in, types, tag_at, _path};
+    const FieldReader io{in, types, tag_at};
     std::string word;
 
     while (in.read(word)) {
@@ -865,7 +857,7 @@ std::string HeaderReader::part_text(const CDeclarations &names,
         return std::to_string(id->second);
     };
     const FieldWriter io{body, [&](const SemType *type) { return write_type(type, head, type_ids, tag_number); },
-                         tag_number, _path};
+                         tag_number};
 
     for (const auto &[word, records] : {std::pair{"typedef", &names.typedefs}, {"value", &names.values},
                                       {"macro", &names.macros}, {"replaced", &names.replaced}}) {
@@ -898,8 +890,8 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
     std::unordered_map<const TagInfo *, size_t> tag_ids{{nullptr, 0}};  // each tag's first index
     auto tag_index = [&](const TagInfo *tag) { return std::to_string(tag_ids.at(tag)); };
     auto type_index = [&](const SemType *type) { return write_type(type, head, type_ids, tag_index); };
-    const FieldWriter tag_lines{tags, type_index, tag_index, _path};
-    const FieldWriter io{body, type_index, tag_index, _path};
+    const FieldWriter tag_lines{tags, type_index, tag_index};
+    const FieldWriter io{body, type_index, tag_index};
     head << "files " << record.files.size() << '\n';
 
     for (const auto &[file, digest] : record.files) {
@@ -987,7 +979,7 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
                                        : "0";
     };
     auto type_index = [&](const SemType *type) { return write_type(type, types, ids, tag_field); };
-    answer_fields(FieldWriter{out, type_index, tag_field, _path}, answer);
+    answer_fields(FieldWriter{out, type_index, tag_field}, answer);
 
     return kept ? types.str() + "answer\n" + out.str() + "\n" : "";
 }
@@ -1012,7 +1004,7 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
     }
 
     in.line();  // the rest of the `answer` line
-    answer_fields(FieldReader{in, types, tag_at, _path}, answer);
+    answer_fields(FieldReader{in, types, tag_at}, answer);
 
     return answer;
 }

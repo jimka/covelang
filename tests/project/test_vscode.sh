@@ -2929,6 +2929,32 @@ assert.deepStrictEqual([at1(navigators.typeDefinition.provideTypeDefinition(...b
     at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(17, 5))),
     at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(29, 12))),
     at1(navigators.typeDefinition.provideTypeDefinition(...boxAt(10, 18)))], ['2:20', '4:8', '4:8', '2:20']);
+// A C declaration's own doc comment and uses are told apart from those of others at its place alike: `both` and `extra`
+// are arguments of `PAIRS`, whose name is their place and whose comment is not theirs, and `len` stands in it; the
+// header's one call of `TWO` declares `one` and `two`. The type of a member is found from its use.
+const listed = `${process.cwd()}/listed`;
+fs.mkdirSync(listed, { recursive: true });
+fs.writeFileSync(`${listed}/made.h`, 'struct part { int id; };\n/** Two members, and more. */\n' +
+    '#define PAIRS(a, b) struct { int len; struct part a; char bytes[4]; int b; }\n' +
+    '#define TWO struct first { int one; }; struct second { int two; };\nTWO\n');
+const listedFile = `${listed}/main.cove`;
+const listedLines = ['import c "made.h";', '', 'int main() {', '    PAIRS(both, extra) p = {};', '    struct first f = {};',
+    '    struct second s = {};', '    return p.len + p.both.id + p.extra + f.one + s.two;', '}', ''];
+fs.writeFileSync(listedFile, listedLines.join('\n'));
+const listedStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+listedStore.update(checkTarget(listedFile), childProcess.execFileSync(process.env.COVE, ['check', '--index', 'main.cove'],
+    { maxBuffer: indexBytes, cwd: listed }).toString());
+const listedOf = (line, text) => [{ uri: { fsPath: listedFile }, getText: () => listedLines.join('\n'),
+    lineAt: n => ({ text: listedLines[n] }) }, { line, character: listedLines[line].indexOf(text) + text.length - 1 }];
+const listedDocs = (line, text) => hoverer.provideHover(...listedOf(line, text)).contents.plain;
+assert.deepStrictEqual([[3, 'PAIRS'], [6, 'p.len'], [6, 'p.both'], [6, 'p.extra']].map(at => listedDocs(...at)),
+    [['Two members, and more.'], undefined, undefined, undefined]);
+const listedRefs = (line, text) => referencer.provideReferences(...listedOf(line, text), { includeDeclaration: true })
+    .map(l => `${l.range.start.line}:${l.range.start.character}`);
+assert.deepStrictEqual([[3, 'PAIRS'], [6, 'p.both'], [6, 'p.extra'], [6, 'f.one']].map(at => listedRefs(...at)),
+    [['3:4'], ['6:21'], ['6:33'], ['6:43']]);
+const listedType = navigators.typeDefinition.provideTypeDefinition(...listedOf(6, 'p.both'));
+assert.deepStrictEqual([path.basename(listedType.uri.fsPath), listedType.range.start.line], ['made.h', 0]);
 assert.deepStrictEqual([boxAt(4, 8), boxAt(17, 5), boxAt(19, 12)].map(at => navigators.implementation
     .provideImplementation(...at).map(at1)), [['8:1'], ['8:1'], ['22:5']]);
 // Every declaration of std has a doc comment, a `doc` line of the index, which hover shows: each `top` record, field and
@@ -3432,12 +3458,14 @@ early.then(async () => {
         'trait Scale {\n    int scaled(int factor) const;\n}\n',
         'impl Scale for int {\n    int scaled(int k) const {\n        return *self * k;\n    }\n}\n'].join('\n'));
     fs.writeFileSync(`${ren}/source/area.h`, '#define AREA(p) (p).area()\n' +
-        '#define ROUNDS(i, n) for (int i = 0; i < (n); i++)\n');
+        '#define ROUNDS(i, n) for (int i = 0; i < (n); i++)\n' +
+        '#define BUFFER(name) struct { int len; int name; }\n');
     const renMain = ['import geo { Point as P, twice };', 'import std::libc::io;', 'import c "area.h";', '#ifdef area', '#endif',
         'int main() {', '    P p = { .x = 2, .y = 3 };', '    int total = twice(p.x) + AREA(p);', '    {',
         '        int inner = total;', '        total = inner + geo::twice(1);', '    }', '    io::printf("%d\\n", total);',
         '    return p.area() - total;', '}', '',
-        'int rounds() {', '    int sum = 0;', '    ROUNDS(i, 3) {', '        sum += i;', '    }', '    return sum;', '}', ''];
+        'int rounds() {', '    int sum = 0;', '    ROUNDS(i, 3) {', '        sum += i;', '    }', '    return sum;', '}', '',
+        'int made() {', '    BUFFER(size) b = {};', '    return b.len + b.size;', '}', ''];
     fs.writeFileSync(`${ren}/source/main.cove`, renMain.join('\n'));
     fs.writeFileSync(`${ren}/source/geo_test.cove`, 'import geo;\nimport std::test;\n\n[[test]] void doubles() {\n' +
         '    test::check(geo::twice(2) == 4);\n}\n\n[[test]] void triples() {\n' +
@@ -3559,6 +3587,10 @@ early.then(async () => {
         [['geo', 12, 16], "'self' cannot be renamed"],
         [['main', 6, 5], 'entry point'],
         [['main', 4, 2], 'Nothing cove indexed is here'],
+        // A member that a macro call makes is declared in the macro's `#define`, which a rename leaves alone.
+        [['main', 27, 14], 'source/area.h'],
+        [['main', 27, 22], 'source/area.h'],
+        [['main', 26, 5], 'source/area.h'],
     ]) {
         const message = await refusal(() => renamer.prepareRename(...renAt(...at)));
         assert.ok(message.includes(text), `${at.join(':')}: ${message}`);

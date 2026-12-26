@@ -38,13 +38,13 @@ namespace fs = std::filesystem;
  * The fields of each kind of index line a query reads (docs/build/editor-index.md, The editor index): a record's
  * twelve, ending in its access and container; a `block`'s and an `implements`' seven; a `span`'s nine, ending in two
  * columns; an `impl`'s ten, ending in its type's declaration; an `alias`'s nine, ending in the impl as a typedef spells
- * it and whether it applies to the typedef's type; a `cdoc`'s eleven; a `doc`'s and a `designates`' eight, the latter a
- * macro's use, the function it designates there and its name; a `made`'s nine, a call no name spells; a `partial`'s,
+ * it and whether it applies to the typedef's type; a `cdoc`'s eleven; a `doc`'s nine, ending in a C declaration's key; a
+ * `designates`' eight, a macro's use, the function it designates there and its name; a `made`'s nine, a call no name spells; a `partial`'s,
  * a `callable`'s and a `cdecl`'s four; a `scope`'s, a `module`'s and a `spelling`'s three; a `header`'s two.
  */
 const std::map<std::string_view, size_t> FIELDS = {
     {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
-    {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 11}, {"cdecl", 4},   {"module", 3},
+    {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 9},   {"cdoc", 11}, {"cdecl", 4},   {"module", 3},
     {"header", 2},  {"designates", 8}, {"alias", 9}, {"spelling", 3}, {"made", 9}};
 
 /**
@@ -117,7 +117,7 @@ struct Index {
     std::set<std::string_view> modules;         // the file of each module a build loaded
     std::map<std::string_view, std::string_view> module_names;  // a module's file -> its name, `geo`, `std::io`
     std::set<std::string_view> headers;         // each file the reading of the C headers read
-    std::map<Place, TextRange> docs;            // a declaration's name -> its doc comment
+    std::map<std::pair<Place, std::string_view>, TextRange> docs;  // a declaration, a C one with its key -> its comment
     std::set<Place> cdecls;                     // each place of a C declaration a record targets
 
     /** Each instance's spelling and its spelling with every module path (`spelling` lines). */
@@ -241,7 +241,7 @@ void read_index(std::string_view text, Index &index) {
             parse_number(f[8], doc.end_line);
             parse_number(f[9], doc.end_col);
         } else if (head == "doc") {
-            TextRange &doc = index.docs[place_of(f, 1)];
+            TextRange &doc = index.docs[{place_of(f, 1), f[8]}];
             parse_number(f[4], doc.line);
             parse_number(f[5], doc.col);
             parse_number(f[6], doc.end_line);
@@ -656,16 +656,29 @@ private:
         return found != _index.spans.end() ? found->second : Span{place.line, place.line, place.line};
     }
 
+    /** The doc comment of the declaration at `place`, a C one's that `use` names there (c_doc_keys); null for none. */
+    const TextRange *doc_of(const Place &place, const Record *use = nullptr) {
+        bool c = use != nullptr && _index.cdecls.contains(place);
+
+        for (const std::string &key : c ? c_doc_keys(*use) : std::vector<std::string>{""}) {
+            if (auto doc = _index.docs.find({place, key}); doc != _index.docs.end()) {
+                return &doc->second;
+            }
+        }
+
+        return nullptr;
+    }
+
     /**
-     * A declaration as one line: its lines from its first to its signature's last, the last cut where a doc comment
+     * A declaration, a C one that `use` names, as one line: its lines from its first to its signature's last, the last cut where a doc comment
      * on it starts (a `doc` line), each trimmed, joined by spaces, without a `{` at the end; a declaration without a
      * `span` line, its name's line.
      */
-    std::string declaration(const Place &place) {
+    std::string declaration(const Place &place, const Record *use = nullptr) {
         Span span = span_of(place);
-        auto doc = _index.docs.find(place);
-        bool trailing = doc != _index.docs.end() && doc->second.line == span.signature;
-        uint32_t cut = trailing ? doc->second.col - 1 : UINT32_MAX;  // the byte where the doc comment starts
+        const TextRange *doc = doc_of(place, use);
+        bool trailing = doc != nullptr && doc->line == span.signature;
+        uint32_t cut = trailing ? doc->col - 1 : UINT32_MAX;  // the byte where the doc comment starts
         std::string text;
 
         for (uint32_t n = span.first; n <= span.signature; n++) {
@@ -683,7 +696,7 @@ private:
 
     /** A declaration line: its heading and the declaration. */
     std::string declaration_line(const Record &r) {
-        return heading(r.at, r) + ": " + declaration(r.at);
+        return heading(r.at, r) + ": " + declaration(r.at, r.use);
     }
 
     /**
@@ -877,8 +890,8 @@ private:
             const Block *body = function_block(s.at);
             Place at = body != nullptr ? body->from : s.at;
             uint32_t last = body != nullptr ? body->to.line : span_of(at).last;
-            auto doc = _index.docs.find(at);  // its doc comment's first line, when it stands above it
-            uint32_t first = std::min(span_of(at).first, doc != _index.docs.end() ? doc->second.line : UINT32_MAX);
+            const TextRange *doc = doc_of(at, s.use);  // its doc comment's first line, when it stands above it
+            uint32_t first = std::min(span_of(at).first, doc != nullptr ? doc->line : UINT32_MAX);
             uint32_t shown = std::min(last, first + MAX_SHOW_LINES - 1);
             _out << declaration_line(s) << '\n';
 
@@ -942,15 +955,15 @@ private:
     /** For a function of a trait impl, `From `Trait::name` (place):` and the trait function's doc comment's lines. */
     void trait_doc(const Place &impl_function) {
         auto link = _index.implements.find(impl_function);
-        auto doc = link != _index.implements.end() ? _index.docs.find(link->second) : _index.docs.end();
+        const TextRange *doc = link != _index.implements.end() ? doc_of(link->second) : nullptr;
 
-        if (doc == _index.docs.end()) {
+        if (doc == nullptr) {
             return;
         }
 
         _out << "From `" << qualified(record(link->second)) << "` (" << format(link->second) << "):\n";
 
-        for (uint32_t n = doc->second.line; n <= doc->second.end_line; n++) {
+        for (uint32_t n = doc->line; n <= doc->end_line; n++) {
             _out << std::setw(5) << n << " | " << line(link->second.file, n) << '\n';
         }
     }

@@ -196,6 +196,7 @@ struct MetTag {
     bool defined = false;                 // the parse reads its definition, at `place`
     bool own_name = false;                // `struct tm`, not a typedef's name, `div_t`, nor none
     std::string question;                 // the key in `_answers` of the question that alone has it
+    bool of_clang = false;                // a record clang declares itself, in no file
     std::string usr;                      // with members_digest for a tag without a name
     std::string name;                     // its own name, else its typedef's, else empty
     CPlace place;                         // the definition's, else the declaration's, with its doc comment
@@ -540,9 +541,8 @@ private:
                                     const std::vector<Inclusion> &entries);
     const std::vector<Comment> &comments_of(CXCursor cursor);
     TextRange documented(CXCursor cursor, unsigned signature);
-
-    /** `place`, or none for one in the in-memory C file, as of a tag a question's macro call makes: no file to open. */
-    CPlace on_disk(CPlace place) const { return place.file == _path ? CPlace{} : std::move(place); }
+    CPlace declared_at(CXCursor cursor) const;
+    CPlace type_place(CXType type) const;
 
     Program &_program;
     TypeTable &_types;
