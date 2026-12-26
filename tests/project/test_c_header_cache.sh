@@ -656,3 +656,36 @@ for run in asked cached; do
     fails "attempt to use a poisoned identifier" "$COVE" run left/call.cove
     prints "unsigned int" "$COVE" run left/packed.cove
 done
+
+# loads COMMAND…: which libclang files the command loads, by the dynamic linker's log.
+loads() {
+    LD_DEBUG=files "$@" 2>&1 | grep -oE "calling init: .*libclang.*" || true
+}
+
+# A run whose every answer the cache holds does not load libclang, and one that the cache cannot answer does.
+printf 'import c "stdio.h";\nint main() { return puts("") < 0; }\n' >left/warm.cove
+"$COVE" check --index left/warm.cove >warm.index
+test -z "$(loads "$COVE" check left/warm.cove)"
+test -z "$(loads "$COVE" fmt --check left/warm.cove)"
+test -z "$(loads "$COVE" help)"
+"$COVE" check --index left/warm.cove | cmp - warm.index
+test -z "$(loads "$COVE" check --index left/warm.cove)"
+test -n "$(loads "$COVE" check --cflag -DNEW left/warm.cove)"
+
+# Another program with the same headers and flags, whose generated C has a directory, and so an -I flag, of its own.
+cp left/warm.cove left/other.cove
+test -z "$(loads "$COVE" check --index left/other.cove)"
+
+# A flag that reads a file, whose text the target's file does not tell, is asked about in every run.
+printf '#undef __FLT_DIG__\n#define __FLT_DIG__ 1\n' >left/limits.h
+"$COVE" check --index --cflag -include --cflag "$PWD/left/limits.h" left/warm.cove >/dev/null
+printf '#undef __FLT_DIG__\n#define __FLT_DIG__ 2\n' >left/limits.h
+"$COVE" check --index --cflag -include --cflag "$PWD/left/limits.h" left/warm.cove | grep "^limits.float.* 2 reliable" >/dev/null
+
+# A cove whose libclang is gone, here a copy that names another file, says so once; what needs no C still works.
+LC_ALL=C sed -E 's/(libclang[-.0-9a-z]*\.s)o/\1x/g' "$COVE" >gone
+chmod +x gone
+./gone help >/dev/null
+fails "cannot load libclang" ./gone check left/warm.cove
+test "$(./gone check left/warm.cove 2>&1 | grep -c "")" = 1
+fails "cannot load libclang" ./gone query def main left/warm.cove

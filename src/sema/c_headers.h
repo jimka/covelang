@@ -416,8 +416,9 @@ std::string undeclared_name(const std::string &text);
 inline constexpr std::string_view INCLUDE_HEADER = "include the header <";
 
 /**
- * What any answer of libclang depends on besides its input: libclang's version and the build of cove, by its
- * executable's build ID, or its digest where the linker wrote it none.
+ * What any answer of libclang depends on besides its input: the library's path, size and time, which tell one libclang
+ * from another without loading it, and the build of cove, by its executable's build ID, or its digest where the linker
+ * wrote it none. Empty when either cannot be read.
  */
 std::string reader_identity();
 

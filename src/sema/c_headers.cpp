@@ -162,17 +162,9 @@ HeaderReader::HeaderReader(Program &program, const std::vector<std::string> &cfl
     name_unsaved_headers();
 
     // Every program and check shares the cache; without a home for it, it goes with the generated C.
-    std::string home = cache_home();
-    std::string shared = home + "/cove/c-headers";
-    std::error_code ec;
-
-    if (!home.empty()) {
-        std::filesystem::create_directories(shared, ec);
-    }
-
-    _cache_dir = home.empty() || ec ? c_dir : shared;
-
-    _key = cache_key();
+    std::string shared = cache_dir();
+    _cache_dir = shared.empty() ? c_dir : shared;
+    _key = flags_key({_args.begin(), _args.end()}, _command_line);
     _headerless.digest = context_digest(_command_line, _headerless);
 }
 

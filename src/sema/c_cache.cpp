@@ -100,6 +100,9 @@ constexpr std::string_view PART_SUFFIX = ".part";
 /** The ending of a cache file that keeps libclang's answers about one module C file (save_answers). */
 constexpr std::string_view ANSWERS_SUFFIX = ".answers";
 
+/** The ending of a cache file that keeps what libclang said of a target (kept_for_target). */
+constexpr std::string_view TARGET_SUFFIX = ".target";
+
 /** The ending of a cache file being written, which a rename then puts in its place (write_cache_file). */
 constexpr std::string_view TEMP_SUFFIX = ".tmp";
 
@@ -441,37 +444,20 @@ void HeaderReader::seal(Context &context, ContextRecord &record, std::deque<CDec
     }
 }
 
-/**
- * The cache's key: reader_identity, libclang's flags without the -I ones and C_INCLUDE_PATH's value, each part after
- * its length, so that different lists never give the same text: what every section depends on besides its own C file
- * and what its lookups find in the -I, CPATH and C_INCLUDE_PATH directories (found_digest). Empty, which turns the
- * cache off, when the executable cannot be read, or when the flags, the -D lines included, spell what tested_names
- * cannot tell or a test, or name a `--config` file, a VFS overlay, modules or MSVC's rules.
- */
-std::string HeaderReader::cache_key() const {
-    std::string identity = reader_identity();
-    std::vector<std::string> parts{identity};
-
-    // Two programs differ in their -I directories, so found_digest checks those per section instead, with CPATH's.
-    for (size_t i = 0; i < _args.size(); ++i) {
-        std::string_view arg = _args[i];
-        i += arg == "-I" ? 1 : 0;  // its directory too
-
-        if (!arg.starts_with("-I")) {
-            parts.emplace_back(arg);
-        }
-    }
-
+std::string flags_key(const std::vector<std::string> &cflags, const std::string &command_line) {
     // C_INCLUDE_PATH's directories, as -isystem's, make their headers system ones, whose errors clang drops.
     const char *system = std::getenv("C_INCLUDE_PATH");
-    parts.emplace_back(system == nullptr ? "" : system);
+    std::string identity = reader_identity();
+    std::string key = identity + "\n" + (system == nullptr ? "" : system) + "\n";
+    std::string flags = command_line;  // a line per flag, for tested_names
 
-    std::string key;
-    std::string flags = _command_line;  // a line per part, for tested_names
+    for (size_t i = 0; i < cflags.size(); ++i) {
+        const std::string &flag = cflags[i];
+        i += flag == "-I" ? 1 : 0;  // its directory too
 
-    for (const std::string &part : parts) {
-        key += std::to_string(part.size()) + "\n" + part;
-        flags += part + "\n";
+        if (!flag.starts_with("-I")) {
+            flags += std::to_string(flag.size()) + "\n" + flag + "\n";
+        }
     }
 
     // Every C file reads the flags, so one whose macro makes clang look up a file turns the cache off, as do a
@@ -483,7 +469,7 @@ std::string HeaderReader::cache_key() const {
     auto spells = [&flags](std::string_view flag) { return flags.find(flag) != std::string::npos; };
     bool told = tested_names(flags, "", tests) && tests.empty() && std::ranges::none_of(UNTOLD_FLAGS, spells);
 
-    return identity.empty() || !told ? "" : std::to_string(std::hash<std::string>{}(key));
+    return identity.empty() || !told ? "" : std::to_string(std::hash<std::string>{}(key + flags));
 }
 
 /** The cache file of `key` under this run's key: a C file's section (save_cache), or what modules declare (keep). */
@@ -784,7 +770,7 @@ void HeaderReader::save_cache() {
     }
 
     for (const auto &[digest, text] : _unwritten) {
-        write_cache_file(_cache_dir + "/" + digest + std::string(PART_SUFFIX), text);
+        keep_file(_cache_dir + "/" + digest + std::string(PART_SUFFIX), text);
     }
 
     std::ostringstream head;
@@ -812,25 +798,18 @@ void HeaderReader::save_cache() {
             out << dir << '\n' << name << '\n';
         }
 
-        write_cache_file(cache_path(key, SECTION_SUFFIX), out.str() + context_section(context, record));
+        keep_file(cache_path(key, SECTION_SUFFIX), out.str() + context_section(context, record));
     }
 }
 
-/**
- * Write `text` after its digest to `path` in the cache directory, which it makes if missing, through a file of this
- * process's own that a rename puts in its place, so that a reader never sees half a file being written; one a full
- * disk cut short takes its place too, and its digest line makes readers skip it. The caches only save time, so a file
- * that cannot be written is skipped without a message.
- */
-void HeaderReader::write_cache_file(const std::string &path, const std::string &text) {
+void write_cache_file(const std::string &path, const std::string &text) {
     std::string temporary = path + "." + std::to_string(getpid()) + std::string(TEMP_SUFFIX);
     std::error_code ec;
-    std::filesystem::create_directories(_cache_dir, ec);
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     std::ofstream out(temporary, std::ios::binary);
     out << text_digest(text) << text;
     out.close();
     std::filesystem::rename(temporary, path, ec);  // a file cut short fails its digest line, so no reader takes it
-    _wrote = true;
 
     if (ec) {
         std::filesystem::remove(temporary, ec);
@@ -853,7 +832,7 @@ void HeaderReader::prune_cache() const {
         struct stat info{};
 
         if ((extension == SECTION_SUFFIX || extension == PART_SUFFIX || extension == ANSWERS_SUFFIX ||
-             extension == NAMES_SUFFIX || extension == TEMP_SUFFIX) &&
+             extension == NAMES_SUFFIX || extension == TARGET_SUFFIX || extension == TEMP_SUFFIX) &&
             stat(at->path().c_str(), &info) == 0) {
             files.emplace_back(info.st_mtime, info.st_size, at->path().string());
             total += static_cast<std::uintmax_t>(info.st_size);
@@ -1085,7 +1064,7 @@ void HeaderReader::save_answers() {
             text += "answer " + question + " " + std::to_string(lines.size()) + "\n" + lines;
         }
 
-        write_cache_file(_cache_dir + "/" + digest + std::string(ANSWERS_SUFFIX), text);
+        keep_file(_cache_dir + "/" + digest + std::string(ANSWERS_SUFFIX), text);
     }
 
     if (_wrote) {
@@ -1093,11 +1072,49 @@ void HeaderReader::save_answers() {
     }
 }
 
+std::string cache_dir() {
+    std::string dir = cache_home();
+    std::error_code ec;
+
+    if (!dir.empty()) {
+        dir += "/cove/c-headers";
+        std::filesystem::create_directories(dir, ec);
+    }
+
+    return ec ? "" : dir;
+}
+
+std::string kept_for_target(const std::vector<std::string> &cflags, const std::string &question,
+                            const std::function<std::string()> &ask) {
+    bool reads = std::ranges::any_of(cflags, [](const std::string &flag) {
+        return flag.starts_with("-include") || flag.starts_with("-imacros");
+    });
+    std::string key = reads ? "" : flags_key(cflags, "");
+    std::string dir = key.empty() ? "" : cache_dir();
+    std::string path = dir + "/" + text_digest(question + "\n" + key) + std::string(TARGET_SUFFIX);
+    std::string text;
+
+    if (!dir.empty() && read_cache_file(path, text)) {
+        return text;
+    }
+
+    text = ask();
+
+    if (!dir.empty() && !text.empty()) {
+        write_cache_file(path, "\n" + text);
+    }
+
+    return text;
+}
+
 std::string reader_identity() {
     std::string id = build_id();
     std::string exe = id.empty() ? files_digest({SELF_EXE}) : text_digest(id);
+    struct stat info{};
+    bool found = stat(COVE_LIBCLANG, &info) == 0;
 
-    return exe.empty() ? "" : take(clang_getClangVersion()) + "\n" + exe;
+    return exe.empty() || !found ? "" : COVE_LIBCLANG " " + std::to_string(info.st_size) + " " +
+                                            std::to_string(info.st_mtime) + "\n" + exe;
 }
 
 } // namespace cove

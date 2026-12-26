@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <sstream>
 
 namespace cove {
 
@@ -14,22 +15,21 @@ namespace {
 /** The in-memory file parse_for_target parses: c_target's is empty, number_limits' declares its probes. */
 constexpr const char *TARGET_FILE = "cove-target.c";
 
-/** Parse the C `text` with `cflags` and give `read` the unit; not called for flags libclang rejects. */
-void parse_for_target(const std::vector<std::string> &cflags, const std::string &text,
-                      const std::function<void(CXTranslationUnit)> &read) {
-    std::vector<const char *> args;
-    std::ranges::transform(cflags, std::back_inserter(args), [](const std::string &flag) { return flag.c_str(); });
-    CXUnsavedFile file{TARGET_FILE, text.data(), text.size()};
-    CXIndex index = clang_createIndex(0, 0);
-    CXTranslationUnit unit = nullptr;
+/** What `read` tells of the parse of the C `text` with `cflags`, or the cache; "" for flags libclang rejects. */
+std::string ask_target(const std::vector<std::string> &cflags, const std::string &text,
+                       const std::function<std::string(CXTranslationUnit)> &read) {
+    return kept_for_target(cflags, text, [&] {
+        std::vector<const char *> args;
+        std::ranges::transform(cflags, std::back_inserter(args), [](const std::string &flag) { return flag.c_str(); });
+        CXUnsavedFile file{TARGET_FILE, text.data(), text.size()};
+        Index index(clang_createIndex(0, 0));
+        CXTranslationUnit parsed = nullptr;
+        CXErrorCode result = clang_parseTranslationUnit2(index.get(), TARGET_FILE, args.data(),
+                                                         static_cast<int>(args.size()), &file, 1, 0, &parsed);
+        Unit unit(parsed);
 
-    if (clang_parseTranslationUnit2(index, TARGET_FILE, args.data(), static_cast<int>(args.size()), &file, 1, 0,
-                                    &unit) == CXError_Success) {
-        read(unit);
-        clang_disposeTranslationUnit(unit);
-    }
-
-    clang_disposeIndex(index);
+        return result == CXError_Success ? read(unit.get()) : "";
+    });
 }
 
 /** The number types, in BuiltinKind's order; the last ones are the floating types. */
@@ -95,10 +95,11 @@ std::string floating_limits(CXCursor probe) {
 
 std::vector<std::pair<BuiltinKind, std::string>> number_limits(const std::vector<std::string> &cflags) {
     constexpr size_t FLOATING = FLOATING_PREFIXES.size();
-    std::vector<std::pair<BuiltinKind, std::string>> limits;
 
-    parse_for_target(cflags, number_probes(), [&limits](CXTranslationUnit unit) {
+    // A line per type, its limits, or empty where clang gives none.
+    std::istringstream lines(ask_target(cflags, number_probes(), [](CXTranslationUnit unit) {
         std::vector<CXCursor> probes;
+        std::string told;
         clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_probe, &probes);
 
         for (size_t i = 0; probes.size() == NUMBERS + FLOATING && i < NUMBERS; i++) {
@@ -107,24 +108,32 @@ std::vector<std::pair<BuiltinKind, std::string>> number_limits(const std::vector
             std::string range = i >= NUMBERS - FLOATING ? floating_limits(probes[i + FLOATING])
                                 : bytes > 0             ? integer_limits(type, bytes)
                                                         : "";
-
-            if (bytes > 0 && !range.empty()) {
-                limits.emplace_back(static_cast<BuiltinKind>(FIRST_NUMBER + i),
-                                    std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes") + range);
-            }
+            bool known = bytes > 0 && !range.empty();
+            told += (known ? std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes") + range : "") + "\n";
         }
-    });
+
+        return told;
+    }));
+    std::vector<std::pair<BuiltinKind, std::string>> limits;
+
+    std::string line;
+
+    for (size_t kind = FIRST_NUMBER; std::getline(lines, line); ++kind) {
+        if (!line.empty()) {
+            limits.emplace_back(static_cast<BuiltinKind>(kind), line);
+        }
+    }
 
     return limits;
 }
 
 std::string c_target(const std::vector<std::string> &cflags, std::string &problem) {
-    std::string triple;
-
-    parse_for_target(cflags, "", [&triple](CXTranslationUnit unit) {
+    std::string triple = ask_target(cflags, "", [](CXTranslationUnit unit) {
         CXTargetInfo target = clang_getTranslationUnitTargetInfo(unit);
-        triple = take(clang_TargetInfo_getTriple(target));
+        std::string told = take(clang_TargetInfo_getTriple(target));
         clang_TargetInfo_dispose(target);
+
+        return told;
     });
 
     problem = triple.empty() ? UNPARSED_FLAGS : "";

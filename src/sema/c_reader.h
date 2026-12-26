@@ -4,8 +4,6 @@
 
 #pragma once
 
-#include <clang-c/Index.h>
-
 #include <array>
 #include <deque>
 #include <functional>
@@ -23,6 +21,7 @@
 
 #include "program.h"
 #include "sema/c_headers.h"
+#include "sema/libclang.h"
 #include "support/source.h"
 
 // Private to the reader of C: the reader of a run's C headers and questions (HeaderReader) and of one parse
@@ -273,6 +272,34 @@ std::string directory_of(const std::string &path);
  */
 bool tested_names(std::string_view text, const std::string &dir, std::set<Look> &out);
 
+/**
+ * Write `text` after its digest to `path` in the cache directory, which it makes if missing, through a file of this
+ * process's own that a rename puts in its place, so that a reader never sees half a file being written; one a full
+ * disk cut short takes its place too, and its digest line makes readers skip it. The caches only save time, so a file
+ * that cannot be written is skipped without a message.
+ */
+void write_cache_file(const std::string &path, const std::string &text);
+
+/** The cache's directory, which every program and check shares; empty without a home for it. */
+std::string cache_dir();
+
+/**
+ * The key of what libclang reads with `cflags` and `command_line`, the lines of the -D ones: what every cached answer
+ * depends on besides its own C and what lookups find in the -I, CPATH and C_INCLUDE_PATH directories (found_digest). It
+ * tells apart builds of cove and libclang (reader_identity), C_INCLUDE_PATH's values and the flags but the -I ones, in
+ * which programs differ. Empty, which turns the cache off, when the executable or libclang cannot be found, or when the
+ * flags spell what tested_names cannot tell or a test, or name a `--config` file, a VFS overlay, modules or MSVC's
+ * rules.
+ */
+std::string flags_key(const std::vector<std::string> &cflags, const std::string &command_line);
+
+/**
+ * What `ask` asks libclang about the target of `cflags`, kept in the cache under `question`, so that a check whose every
+ * answer the cache holds does not load libclang; an empty answer is not kept, nor any for flags that read a file.
+ */
+std::string kept_for_target(const std::vector<std::string> &cflags, const std::string &question,
+                            const std::function<std::string()> &ask);
+
 /** Read into `text` what write_cache_file wrote to `path` after its digest; false for a file cut short or edited. */
 bool read_cache_file(const std::string &path, std::string &text);
 
@@ -447,7 +474,7 @@ public:
     /** CReader::keep. */
     void keep(const std::string &key, const std::string &text) {
         if (!_key.empty()) {
-            write_cache_file(cache_path(key, NAMES_SUFFIX), "\n" + text);
+            keep_file(cache_path(key, NAMES_SUFFIX), "\n" + text);
         }
     }
 
@@ -475,9 +502,8 @@ private:
                         const std::vector<MetTag> &tags);
     MacroAnswer decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags,
                         const std::vector<MetTag> &tags);
-    std::string cache_key() const;
     std::string cache_path(const std::string &key, std::string_view suffix) const;
-    void write_cache_file(const std::string &path, const std::string &text);
+    void keep_file(const std::string &path, const std::string &text) { write_cache_file(path, text), _wrote = true; }
     void prune_cache() const;
     std::map<std::string, std::string> &answers_of(const std::string &digest);
     std::set<Look> looks_of(const std::vector<CHeaderLine> &lines, const ContextRecord &record) const;
@@ -520,7 +546,7 @@ private:
     std::vector<std::string> _include_dirs;  // the -I directories of the flags, then CPATH's and C_INCLUDE_PATH's
     std::string _command_line;           // the lines the -D and -U flags amount to (command_line_source)
     unsigned _command_lines = 0;         // its number of lines, which come first in every in-memory file
-    std::string _key;                    // the cache's key; empty when the cache is off (cache_key)
+    std::string _key;                    // the cache's key; empty when the cache is off (flags_key)
     std::set<std::string> _noted;            // every file a parse of this run read (note_contents)
     std::map<std::string, std::set<Look>> _looks{{"", {}}};  // by file: "" for none, _path for modules' directives
     std::set<std::string> _unknown_lookups;  // files, as _looks' keys, whose lookups or text note_contents cannot tell

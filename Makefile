@@ -87,6 +87,9 @@ DEPS := $(OBJS:.o=.d)
 INCS := -I$(SRCDIR) -isystem $(shell $(LLVM_CONFIG) --includedir)
 # The C compiler of every build is the clang of the LLVM installation that libclang comes from (docs/build.md).
 INCS += -DCOVE_CLANG='"$(LLVM_BINDIR)/clang"'
+# cove loads libclang itself, when it first asks it something (src/sema/libclang.h), by the file that libclang.so, which
+# only the development package has, names; in the LLVM installation's directory, where it finds clang's own headers.
+INCS += -DCOVE_LIBCLANG='"$(LLVM_LIBDIR)/$(notdir $(realpath $(LLVM_LIBDIR)/libclang.so))"'
 
 CXXERRORFLAGS := \
 	-pedantic \
@@ -119,11 +122,10 @@ COMMONFLAGS := -MMD -MP $(OPTFLAGS) $(CXXERRORFLAGS) $(DEBUGFLAGS) $(SANITIZERFL
 CXXFLAGS := $(CXXVERSION) $(COMMONFLAGS)
 # The build ID tells one build of cove from another in the keys of its caches (reader_identity).
 LDFLAGS := $(SANITIZERFLAGS) -Wl,--build-id=sha1
-LDLIBS := -L$(LLVM_LIBDIR) -lclang -Wl,-rpath,$(LLVM_LIBDIR)
 
 $(TARGET): $(OBJS) | $(ROOT_BUILDDIR)/lib/cove
 	@echo "  $(CXX) $@"
-	$(Q)$(CXX) $(OBJS) -o $@ $(LDFLAGS) $(LDLIBS)
+	$(Q)$(CXX) $(OBJS) -o $@ $(LDFLAGS)
 
 # The compiler's default system directory is ../lib/cove beside it (spec 2.6): point it at the repo's lib/.
 $(ROOT_BUILDDIR)/lib/cove:
