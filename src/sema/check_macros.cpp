@@ -261,7 +261,8 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
                   name->rare->expansion_locals.empty() && !names_c_local(*name);
 
     bool own = question.declaring && name != nullptr && name->to.c_name() != nullptr &&  // what this call declares
-               name->to.c_name()->line == _at.statement->loc.line && name->to.c_name()->col == _at.statement->loc.col;
+               name->to.c_name()->line == _at.statement->loc.line() &&
+               name->to.c_name()->col == _at.statement->loc.col();
 
     if (kept_as_written(arg) || literal || c_name || own) {
         return arg->rare->macro_arg_text;

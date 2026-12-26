@@ -995,7 +995,7 @@ std::string own_name_refusal(Moved &moved) {
 bool only_comments(const Module &module, uint32_t from, uint32_t to) {
     auto between = [from, to](const Token &token) { return from <= token.loc.offset && token.loc.offset < to; };
     Loc at = loc_at(*module.file, from);
-    std::pair place(at.line, at.col);
+    std::pair place(at.line(), at.col());
     auto cut = [&place](const Comment &comment) {
         const TextRange &range = comment.range;
 
@@ -1274,7 +1274,7 @@ Changed changed_in(const Inlined &inlined) {
     std::vector<const Stmt *> path;
     auto change = [&](const void *local, const Expr *e, const std::string &how, bool reaches) {
         if (reaches) {
-            changed.try_emplace(local, how + " on line " + std::to_string(e->loc.line));
+            changed.try_emplace(local, how + " on line " + std::to_string(e->loc.line()));
         }
     };
     auto add = [&](const Expr *part, const std::string &how, bool assigned = false) {
@@ -1480,7 +1480,7 @@ std::string name_refusal(const Module &module, const Inlined &inlined) {
             if (token.kind == TokenKind::Directive && inside(start, token.loc, end) &&
                 (inlined.needs > FIXED || token.loc.offset < from ||
                  std::regex_search(std::string(token.text), own_word))) {
-                return "Cove does not read the preprocessor line on line " + std::to_string(token.loc.line) +
+                return "Cove does not read the preprocessor line on line " + std::to_string(token.loc.line()) +
                        ", which may name '" + std::string(own) + "' or change what runs, here or in another build.";
             }
         }
@@ -1497,7 +1497,7 @@ std::string name_refusal(const Module &module, const Inlined &inlined) {
 
         if (name && token.text == own && inside(from, token.loc, end) &&
             (use == inlined.uses.end() || (use++)->name->loc.offset != token.loc.offset)) {
-            return "'" + std::string(own) + "' on line " + std::to_string(token.loc.line) +
+            return "'" + std::string(own) + "' on line " + std::to_string(token.loc.line()) +
                    " is no use that can be replaced.";
         }
     }
@@ -1506,7 +1506,7 @@ std::string name_refusal(const Module &module, const Inlined &inlined) {
 
     for (const Token &token : module.skipped_tokens) {
         if (inside(start, token.loc, end) && words.contains(std::string(token.text))) {
-            return "Line " + std::to_string(token.loc.line) + ", which this build skips, names '" +
+            return "Line " + std::to_string(token.loc.line()) + ", which this build skips, names '" +
                    std::string(token.text) + "'.";
         }
     }
@@ -1572,7 +1572,7 @@ std::string type_refusal(const Module &module, Inlined &inlined) {
 /** Why the initializer cannot be evaluated at `use` instead of at the declaration; empty when it can. */
 std::string use_refusal(const Inlined &inlined, const Use &use) {
     const Expr *init = inlined.decl->init->expr;
-    std::string line = " on line " + std::to_string(use.name->loc.line);
+    std::string line = " on line " + std::to_string(use.name->loc.line());
     std::string acting = "The initializer calls a function or has another effect, and ";
     bool acts = inlined.needs == ACTS;
     bool literal = false;

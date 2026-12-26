@@ -199,7 +199,7 @@ std::string unary_text(const Expr *expr) {
  * in exactly two underscores after a digit, which no Cove identifier or mangled symbol can (spec 3.6).
  */
 std::string temporary_name(const Expr *expr, int level) {
-    return "cove_n" + std::to_string(expr->loc.line) + "_" + std::to_string(expr->loc.col) + "_" +
+    return "cove_n" + std::to_string(expr->loc.line()) + "_" + std::to_string(expr->loc.col()) + "_" +
            std::to_string(level) + "__";
 }
 
@@ -607,11 +607,11 @@ std::string check_site_text(const Expr *expr, std::string call) {
         return call;
     }
 
-    std::string_view line = loc.file->line_text(loc.line);
+    std::string_view line = loc.file->line_text(loc.line());
     line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
 
     return "std__test__report__inline__(" + call + ", " + c_string(loc.file->path) + ", " +
-           std::to_string(loc.line) + ", " + c_string(line) + ")";
+           std::to_string(loc.line()) + ", " + c_string(line) + ")";
 }
 
 /**
@@ -625,7 +625,7 @@ std::string assert_condition_text(const Expr &call) {
     active_instances().printed_assert = true;
 
     return "(" + expr_text(&condition) + ") || (cove_assert__(" + c_string(condition.rare->macro_arg_text) + ", " +
-           c_string(loc.file->path) + ", " + std::to_string(loc.line) + ", " +
+           c_string(loc.file->path) + ", " + std::to_string(loc.line()) + ", " +
            c_string(call.rare->in_function->name.name) + "), false)";
 }
 
@@ -701,7 +701,8 @@ std::string call_body_text(const Expr *expr) {
 
     active_instances().in_macro_argument = outer;
 
-    out += twin != nullptr ? ", " + c_string(expr->loc.file->path) + ", " + std::to_string(expr->loc.line) + ")" : ")";
+    out += twin != nullptr ? ", " + c_string(expr->loc.file->path) + ", " + std::to_string(expr->loc.line()) : "";
+    out += ")";
 
     return check_site_text(expr, macro ? forward_marks(out) : out);
 }

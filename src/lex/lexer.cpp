@@ -210,24 +210,15 @@ char Lexer::peek(size_t ahead) const {
 }
 
 void Lexer::advance(size_t count) {
-    for (size_t i = 0; i < count && _pos < _text.size(); i++) {
-        if (_text[_pos] == '\n') {
-            _line++;
-            _col = 1;
-        } else {
-            _col++;
-        }
-
-        _pos++;
-    }
+    _pos = std::min(_pos + count, _text.size());
 }
 
 Loc Lexer::here() const {
-    return Loc{&_file, static_cast<uint32_t>(_pos), _line, _col};
+    return loc_at(_file, static_cast<uint32_t>(_pos));
 }
 
 Token Lexer::make(TokenKind kind, size_t begin, const Loc &loc) const {
-    return Token{kind, _text.substr(begin, _pos - begin), loc};
+    return Token{_text.substr(begin, _pos - begin), loc, kind};
 }
 
 /** Skip whitespace, comments and backslash-newline continuations, tracking whether a new line has started. */
@@ -266,12 +257,10 @@ bool Lexer::skip_comment_or_continuation() {
     }
 
     if (line_comment) {
-        while (_pos < _text.size() && peek() != '\n') {
-            advance();
-        }
+        _pos = std::min(_text.find('\n', _pos), _text.size());
 
         if (_text[_pos - 1] == '\\') {
-            error(Loc{&_file, static_cast<uint32_t>(_pos - 1), _line, _col - 1},
+            error(loc_at(_file, static_cast<uint32_t>(_pos - 1)),
                   "this comment ends in '\\', which C reads as going on to the next line and Cove does not: remove "
                   "the '\\' (spec 7.1)");
         }
@@ -283,8 +272,10 @@ bool Lexer::skip_comment_or_continuation() {
 
     if (_records != nullptr) {
         size_t line_end = std::min(_text.find('\n', _pos), _text.size());
-        Comment comment{{start.line, start.col, _line, _col}, line_comment, false, false};
-        comment.alone_before = blank_between(start.offset - (start.col - 1), start.offset);
+        const Spot first = start.spot();
+        const Spot last = here().spot();
+        Comment comment{{first.line, first.col, last.line, last.col}, line_comment, false, false};
+        comment.alone_before = blank_between(start.offset - (first.col - 1), start.offset);
         comment.alone_after = blank_between(_pos, line_end);
         _records->comments.push_back(comment);
     }
@@ -298,18 +289,13 @@ bool Lexer::blank_between(size_t from, size_t to) const {
 }
 
 void Lexer::skip_block_comment() {
-    Loc start = here();
-    advance(2);
+    size_t close = _text.find("*/", _pos + 2);
 
-    while (_pos < _text.size() && !(peek() == '*' && peek(1) == '/')) {
-        advance();
+    if (close == std::string_view::npos) {
+        fatal(here(), "unterminated comment");
     }
 
-    if (_pos >= _text.size()) {
-        fatal(start, "unterminated comment");
-    }
-
-    advance(2);
+    _pos = close + 2;
 }
 
 /**
@@ -348,7 +334,7 @@ Token Lexer::lex_directive() {
         end--;
     }
 
-    return Token{TokenKind::Directive, _text.substr(begin, end - begin), loc};
+    return Token{_text.substr(begin, end - begin), loc, TokenKind::Directive};
 }
 
 /** Lex a preprocessing number (C23 6.4.8): digits, letters, `.`, digit separators and signed exponents. */

@@ -32,16 +32,36 @@ struct SourceFile {
     std::string_view line_text(uint32_t line) const;
 };
 
-/** A position in a source file. Line and column are 1-based; a default Loc has no file. */
-struct Loc {
-    const SourceFile *file = nullptr;
-    uint32_t offset = 0;
+/** A line and a column of a file, each 1-based, the column counted in bytes; zeros for none. */
+struct Spot {
     uint32_t line = 0;
     uint32_t col = 0;
 };
 
-/** The place of byte `offset` of `file`: its 1-based line and column, counted in bytes as the lexer counts them. */
-Loc loc_at(const SourceFile &file, uint32_t offset);
+/**
+ * A position in a source file; a default Loc has no file.
+ *
+ * A program holds a million or so, so it is only what the rest follows from, and a node that holds one declares it
+ * `[[no_unique_address]]`, which lets the next fields use the four bytes after its offset.
+ */
+struct Loc {
+    const SourceFile *file = nullptr;
+    uint32_t offset = 0;
+
+    /** Its line and column, found in the file's line_starts; zeros for no file. */
+    Spot spot() const;
+
+    uint32_t line() const { return spot().line; }
+    uint32_t col() const { return spot().col; }
+};
+
+/** The place of byte `offset` of `file`. */
+inline Loc loc_at(const SourceFile &file, uint32_t offset) {
+    return Loc{&file, offset};
+}
+
+/** True if `loc` is on a later line than `before`, a place before it in the same file. */
+bool on_later_line(const Loc &loc, const Loc &before);
 
 /** A range of a file: its first line and column and its last line and the column after its last byte; 0 for none. */
 struct TextRange {
@@ -96,7 +116,7 @@ std::string unreadable_source(const std::string &path, const std::string &name);
  */
 std::unique_ptr<SourceFile> load_source(const std::string &path);
 
-/** A SourceFile of `text` named `path`, its line starts filled; load_source and cove fmt's check build theirs so. */
+/** A SourceFile of `text` named `path`, its line starts filled: how every SourceFile is made. */
 std::unique_ptr<SourceFile> make_source(const std::string &path, std::string text);
 
 /** Read the whole file at `path` into `text`; false if it cannot be opened. */

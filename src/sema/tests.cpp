@@ -441,7 +441,7 @@ bool collect_tests(Program &program) {
         bool helper = imported_by_tests(program, *module);
 
         if (ok && program.is_test_build() && module->is_test_module && program.tests.size() == first && !helper) {
-            warning(Loc{.file = module->file.get(), .line = 1, .col = 1}, "this test file has no [[test]] function");
+            warning(loc_at(*module->file, 0), "this test file has no [[test]] function");
         }
 
         // In source order: a scope is a hash map.

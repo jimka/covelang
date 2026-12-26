@@ -36,7 +36,7 @@ bool report_in_deferred(bool deferred, const Stmt *stmt, const std::string &what
 
 /** The line and column a block declares `local` at; 0 and 0 for a parameter or a module's symbol, of no block. */
 std::pair<uint32_t, uint32_t> declared_at(const Binding &local) {
-    auto place = [](const Loc &loc) { return std::pair(loc.line, loc.col); };
+    auto place = [](const Loc &loc) { return std::pair(loc.line(), loc.col()); };
     bool own = local.decl() != nullptr && local.decl()->sym == nullptr;
 
     return own                             ? place(local.decl()->name.loc)
@@ -194,7 +194,7 @@ void Checker::check_case_label(const Stmt *stmt) {
 
         if (!scope.defers.empty()) {
             error(stmt->loc, "this '" + label + "' label jumps past the defer on line " +
-                                 std::to_string(scope.defers.back()->loc.line) + " into its scope (spec 7.12)");
+                                 std::to_string(scope.defers.back()->loc.line()) + " into its scope (spec 7.12)");
 
             return;
         }
@@ -238,7 +238,7 @@ void Checker::check_goto(Stmt *jump, const std::vector<JumpScope> &from, const s
 
     if (skipped != nullptr) {
         error(jump->loc, "'goto " + jump->label.name + "' jumps past the defer on line " +
-                             std::to_string(skipped->loc.line) + " into its scope (spec 7.12)");
+                             std::to_string(skipped->loc.line()) + " into its scope (spec 7.12)");
 
         return;
     }
@@ -273,7 +273,7 @@ static bool binds_own(const NamePath &path, const Expr *call, const std::string 
 
     return std::ranges::any_of(locals, [&](const auto &local) {
         return local.first == key.substr(key.find(' ') + 1) && (local.second.tag() != nullptr) == is_tag_key(key) &&
-               declared_at(local.second) > std::pair(defer.line, defer.col);
+               declared_at(local.second) > std::pair(defer.line(), defer.col());
     });
 }
 
@@ -315,11 +315,11 @@ void Checker::check_captures() {
 
                 if (found != named.end() && reported.insert(name.loc.offset).second) {  // by the first defer
                     std::string through = " through '" + found->second + "'";
-                    error(name.loc, capture_message(name.name, defer.stmt->loc.line, through));
+                    error(name.loc, capture_message(name.name, defer.stmt->loc.line(), through));
                 } else if (auto may = perhaps.find(name.name);
                            found == named.end() && may != perhaps.end() && reported.insert(name.loc.offset).second) {
                     warning(name.loc, "Cove cannot tell whether the defer on line " +
-                                          std::to_string(defer.stmt->loc.line) + " uses the name '" + name.name +
+                                          std::to_string(defer.stmt->loc.line()) + " uses the name '" + name.name +
                                           "' through '" + may->second + "', and its copies at later exits would then " +
                                           "refer to this declaration: rename it (spec 7.12)");
                 }

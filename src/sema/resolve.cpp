@@ -830,7 +830,7 @@ private:
             return;
         }
 
-        uint32_t line = hiding_tag != nullptr ? hiding_tag->loc.line : hides ? declared_line(*local) : 0;
+        uint32_t line = hiding_tag != nullptr ? hiding_tag->loc.line() : hides ? declared_line(*local) : 0;
         error(loc, declared ? "'" + spelling + "' names the C name '" + name + "', but this call declares a '" + name +
                                   "', which the generated C may read instead: rename the declared one (spec 2.5)"
                             : hidden_c_name_message(spelling, name, line));
@@ -1529,9 +1529,9 @@ private:
 
     /** The line of the declaration `ref` names, ordinary (is_ordinary) or a macro call statement's. */
     static uint32_t declared_line(const Binding &ref) {
-        return ref.decl() != nullptr         ? ref.decl()->name.loc.line
-               : ref.param() != nullptr      ? ref.param()->name.loc.line
-               : ref.enumerator() != nullptr ? ref.enumerator()->name.loc.line
+        return ref.decl() != nullptr         ? ref.decl()->name.loc.line()
+               : ref.param() != nullptr      ? ref.param()->name.loc.line()
+               : ref.enumerator() != nullptr ? ref.enumerator()->name.loc.line()
                : ref.c_name() != nullptr     ? ref.c_name()->line
                                              : 0;
     }
@@ -1654,7 +1654,7 @@ private:
 
     /** Resolve `defer statement`, then record the names and macros it uses on the block that holds it. */
     void resolve_defer(Stmt *stmt) {
-        _deferred.push_back({.depth = _locals.size(), .line = stmt->loc.line, .names = {}, .macros = {.stmt = stmt}});
+        _deferred.push_back({.depth = _locals.size(), .line = stmt->loc.line(), .names = {}, .macros = {.stmt = stmt}});
         resolve_stmt(stmt->body);
         BlockScope &block = _locals.back();
         block.deferred.merge(_deferred.back().names);  // the first defer to use a name keeps it
@@ -1787,7 +1787,8 @@ private:
 
         for (const MacroAnswer::Declared &name : call != nullptr ? call->declares : decltype(call->declares){}) {
             const SemType *type = _types.untold("Cove has not read the call that declares '" + name.name + "'");
-            CName local{.type = type, .kind = name.kind, .file = _module.file->path, .line = loc.line, .col = loc.col};
+            CName local{.type = type, .kind = name.kind, .file = _module.file->path,
+                        .line = loc.line(), .col = loc.col()};
             local.linked = name.linked;
             declared.push_back(&_module.c_locals.emplace_back(std::move(local)));
         }
@@ -2160,8 +2161,8 @@ private:
                 bool bound = local != nullptr || find_unqualified(_scope, name) != nullptr;
                 const CName *c = local != nullptr ? local->c_name() : nullptr;
                 bool own = local == nullptr || (c != nullptr && _declaring_call != nullptr &&  // the call's
-                                                c->line == _declaring_call->loc.line &&
-                                                c->col == _declaring_call->loc.col);
+                                                c->line == _declaring_call->loc.line() &&
+                                                c->col == _declaring_call->loc.col());
 
                 if (bound) {
                     arg->name.rare.edit().expansion_locals.emplace_back(name, own ? Binding{} : *local);

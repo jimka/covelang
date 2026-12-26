@@ -417,7 +417,7 @@ void Parser::finish_named_tag_definition(const DeclGroup *group, const TagDecl *
     }
 
     const Token &next = peek();
-    bool same_line = next.loc.line == tag->body_end.line;
+    bool same_line = !on_later_line(next.loc, tag->body_end);
 
     if (same_line && (next.kind == TokenKind::Identifier || next.is("*"))) {
         fatal(next.loc, "a named " + keyword + " definition cannot be followed by declarators (spec 7.2); declare '" +

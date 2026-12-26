@@ -80,7 +80,7 @@ std::string headers_source(const std::vector<CHeaderLine> &lines) {
 
     for (const CHeaderLine &line : lines) {  // LINES_PER_HEADER lines each
         const Import &import = *line.import;
-        source += "#line " + std::to_string(import.loc.line) + " \"" + import.loc.file->path + "\"\n";
+        source += "#line " + std::to_string(import.loc.line()) + " \"" + import.loc.file->path + "\"\n";
         source += "#include \"" + import.header + "\"\n";
     }
 
@@ -111,13 +111,13 @@ std::string conditionals_question(const Module &module, bool placed) {
 
     for (const Token &token : module.tokens) {
         if (is_decided(token)) {
-            if (!placed || line < token.loc.line) {
+            if (!placed || line < token.loc.line()) {
                 text += marker;
                 line += marker.empty() ? 0 : 1;
             }
 
-            text.append(placed ? token.loc.line - line : 0, '\n');
-            text += std::string(token.loc.col - 1, ' ') + std::string(token.text) + "\n";
+            text.append(placed ? token.loc.line() - line : 0, '\n');
+            text += std::string(token.loc.col() - 1, ' ') + std::string(token.text) + "\n";
             line = module.directive_lines[index].second + 1;
             marker = "extern int " + std::string(KEPT_MARKER) + std::to_string(index) + "__;\n";
         }

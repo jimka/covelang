@@ -66,7 +66,7 @@ std::string value_temporary(size_t i) {
 
 /** The temporary of a destructuring, named after its line and column so two in one block differ. */
 std::string destructuring_temporary(const Stmt *stmt) {
-    return "cove_r" + std::to_string(stmt->loc.line) + "_" + std::to_string(stmt->loc.col) + "__";
+    return "cove_r" + std::to_string(stmt->loc.line()) + "_" + std::to_string(stmt->loc.col()) + "__";
 }
 
 /**
@@ -74,8 +74,8 @@ std::string destructuring_temporary(const Stmt *stmt) {
  * drops (spec 7.4). Like every generated name it ends in two underscores after a digit.
  */
 std::string discard_variable(const Stmt *stmt, size_t i) {
-    return "cove_r" + std::to_string(stmt->loc.line) + "_" + std::to_string(stmt->loc.col) + "_" + std::to_string(i) +
-           "__";
+    return "cove_r" + std::to_string(stmt->loc.line()) + "_" + std::to_string(stmt->loc.col()) + "_" +
+           std::to_string(i) + "__";
 }
 
 /** `return (struct f__ret){ cove_r__._0, … };`: the results temporary's values in `function`'s struct (spec 7.4). */
@@ -457,7 +457,7 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
 } // namespace
 
 std::string line_mark(const Loc &loc) {
-    return loc.file == nullptr ? "" : std::string(MARK_START) + std::to_string(loc.line) + MARK_END;
+    return loc.file == nullptr ? "" : std::string(MARK_START) + std::to_string(loc.line()) + MARK_END;
 }
 
 std::string forward_marks(std::string text) {
@@ -510,13 +510,13 @@ void CWriter::write(std::string_view text) {
 }
 
 void CWriter::sync(const Loc &loc) {
-    if (loc.file == nullptr || (loc.file == _file && loc.line == _line)) {
+    if (loc.file == nullptr || (loc.file == _file && loc.line() == _line)) {
         return;
     }
 
-    _out += "#line " + std::to_string(loc.line) + " \"" + escape_path(loc.file->path) + "\"\n";
+    _out += "#line " + std::to_string(loc.line()) + " \"" + escape_path(loc.file->path) + "\"\n";
     _file = loc.file;
-    _line = loc.line;
+    _line = loc.line();
 }
 
 void CWriter::forget() {
@@ -579,7 +579,7 @@ std::string cove_function_name(const Symbol &function) {
 void note_function_name(const Decl &function, const std::string &c_name) {
     if (function.sym != nullptr) {
         active_instances().debug_names.push_back({"function", c_name, cove_function_name(*function.sym),
-                                                  std::to_string(function.group->loc.line)});
+                                                  std::to_string(function.group->loc.line())});
     }
 }
 

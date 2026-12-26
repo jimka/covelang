@@ -311,7 +311,7 @@ private:
                 report_redefinition(decl->name, *sym);
             } else {
                 error(decl->name.loc, "'" + sym->name + "' is declared again here; it is declared on line " +
-                                          std::to_string(sym->loc.line) + ", and a name may be used before its "
+                                          std::to_string(sym->loc.line()) + ", and a name may be used before its "
                                           "declaration (spec 2.3), so Cove takes one declaration of it: keep the "
                                           "definition (spec 7.1)");
                 note(sym->loc, "the first declaration is here");
@@ -617,7 +617,7 @@ void check_c_doc_entry(Program &program, const Module &module, const CDoc &state
 /** Check each doc statement of `module` (spec 2.8): its doc comment, then each entry (check_c_doc_entry). */
 void check_c_docs(Program &program, Module &module) {
     for (CDoc &statement : module.ast.c_docs) {
-        statement.doc = doc_comment(module.comments, statement.loc.line, statement.end.line);
+        statement.doc = doc_comment(module.comments, statement.loc.line(), statement.end.line());
 
         if (statement.doc.line == 0) {
             error(statement.loc, "this doc statement has no doc comment: write one directly above it, or at the end of "
