@@ -76,3 +76,22 @@ Targeted: `gaps*`, `style*`, `site*`, `project/*`, `run/*`, `errors/*`, `diagnos
 
 - Vectors of two lane types, a language rule for the user.
 - What `feature/found-fixes` changes.
+
+---
+
+## Implementation Notes
+
+Plan choices, not the user's, pending review:
+
+- `distinct-tags-of-one-name` blamed instances of a generic struct, whose layouts are right in sibling modules. The fault is any value whose C struct the using module's C defines otherwise; each use gets a warning, as a macro or declaration that differs does (spec 2.4), not an error. The case keeps what is left, one shared spelling.
+- `later-entry-under-another-macro` blamed the guard; the cause was a header line that two imports share.
+- Two gaps found on the way stay, with cases: `const-anonymous-member-of-a-header`, whose `const` libclang does not tell, and `compose-in-a-const-anonymous-member`.
+- `struct-of-two-layouts` is new and gives a silent wrong result: one definition read with other members in two modules is one tag. Its layout in the tag's key would make structs that only a pointer passes between modules distinct types, an error on code that works.
+- `header-test-that-a-paste-forms` keeps the tests that several `##` form of short words, as glibc spells `__` and `include`. A header that spells the longer part, `__has_`, is read again by each run.
+- `argument-the-expansion-drops` keeps members, `m::name`, names in braces and what only an inner macro leaves out.
+- `macro-of-two-readings` became `macro-of-two-spellings`: a needless warning, no silent result.
+- `io::temp_file` makes its file with `mkostemp` in `/tmp` and unlinks it, in place of `tmpfile`; an `fcntl` after `tmpfile` would race a `fork` in another thread.
+- `pointer-hash-of-pointee` is unchanged but for its words, which say that the result is silent: a diagnostic would change auto-deref, the user's decision.
+- The check of calls that a local hides leaves out calls of `inline` methods, which call copies with names of their own.
+- A `do`'s condition is resolved after its body, in source order.
+- The size budget of 400 added lines in `src/` is used up.
