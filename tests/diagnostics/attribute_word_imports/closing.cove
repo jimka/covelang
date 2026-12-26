@@ -1,0 +1,4 @@
+/** Clears `n`. */
+[[export("close_number")]] void close(int *n) {
+    *n = 0;
+}

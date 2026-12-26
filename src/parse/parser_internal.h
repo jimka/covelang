@@ -332,6 +332,9 @@ private:
     /** The module's type_words, which parse_decl_specifiers fills for cove check --index. */
     std::vector<std::pair<size_t, BuiltinKind>> &_type_words;
 
+    /** The module's attribute_arguments, which parse_attribute fills for the unused imports. */
+    std::vector<std::pair<size_t, size_t>> &_attribute_arguments;
+
     /** A test file of a test build, where a qualified name with type arguments may be a value (spec 7.9). */
     const bool _in_test_file;
 

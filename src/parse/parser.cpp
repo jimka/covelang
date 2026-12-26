@@ -243,7 +243,8 @@ bool parse_module_expressions(Module &module, const TypeOracle &oracle) {
 
 Parser::Parser(Module &module, const TypeOracle &oracle)
     : _ast(module.ast), _tokens(module.tokens), _skipped(module.skipped_tokens), _oracle(oracle),
-      _marks(module.token_marks), _type_words(module.type_words), _in_test_file(module.is_test_file) {
+      _marks(module.token_marks), _type_words(module.type_words),
+      _attribute_arguments(module.attribute_arguments), _in_test_file(module.is_test_file) {
     _marks.resize(_tokens.size());  // a module's later parsers keep its marks
 }
 
@@ -1190,7 +1191,7 @@ Attribute Parser::parse_attribute(AttributePlace place) {
         }
 
         mark_verbatim(pieces->front().begin, pieces->back().end);
-
+        _attribute_arguments.emplace_back(pieces->front().begin, pieces->back().end);
         _pos = pieces->back().end;
         expect(")", "to close the attribute's arguments");
     }

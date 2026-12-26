@@ -1,0 +1,15 @@
+// A C name in an attribute's arguments or a doc statement uses the import that gives it (docs/build/projects.md,
+// warn_unused_imports); the attribute's own name uses none, as `cold` here.
+import c "documented.h";
+import closing;
+import documented;
+import cold;
+
+/** Doubles a number. */
+[[doc(doubled_value)]];
+
+[[gnu::cold, gnu::malloc(close_number, 1)]] int *number(void);
+
+int main(void) {
+    return 0;
+}

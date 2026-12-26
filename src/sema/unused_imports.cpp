@@ -412,26 +412,23 @@ private:
         }
     }
 
-    /**
-     * The C names in the arguments of each attribute, between `[[` and `]]`: they are C text that nothing resolves.
-     * The attribute's own name, such as `test`, names nothing an import declares.
-     */
+    /** The C names in the arguments of each attribute, and those each doc statement gives (spec 2.8). */
     void attribute_words() {
-        const std::vector<Token> &tokens = _module.tokens;
-        bool inside = false;
-        int depth = 0; // of the parentheses inside the attribute
-
-        for (size_t i = 0; i + 1 < tokens.size(); i++) {
-            if (!inside && tokens[i].is("[") && tokens[i + 1].is("[")) {
-                inside = true;
-            } else if (inside && depth == 0 && tokens[i].is("]") && tokens[i + 1].is("]")) {
-                inside = false;
-            } else if (inside) {
-                depth += static_cast<int>(tokens[i].is("(")) - static_cast<int>(tokens[i].is(")"));
+        for (const auto &[begin, end] : _module.attribute_arguments) {
+            for (size_t i = begin; i < end; i++) {
+                if (_module.tokens[i].kind == TokenKind::Identifier) {
+                    c_text(std::string(_module.tokens[i].text));
+                }
             }
+        }
 
-            if (inside && depth > 0 && tokens[i].kind == TokenKind::Identifier) {
-                c_text(std::string(tokens[i].text));
+        for (const CDoc &statement : _module.ast.c_docs) {
+            for (const CDocEntry &entry : statement.entries) {
+                c_text(entry.name.name);
+
+                if (!entry.member.name.empty()) {
+                    c_text(entry.member.name);
+                }
             }
         }
     }
