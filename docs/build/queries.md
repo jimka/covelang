@@ -7,7 +7,7 @@ note: 'cove check' found 2 errors, shown on stderr, so answers may be incomplete
 note: 'cove check --tests' stopped before name resolution with 1 error, shown on stderr, so no answer comes from it
 ```
 
-When no check gives an index, their diagnostics are the output, and when they reported none either, the one line `'cove check' stopped before name resolution and reported nothing, so there is nothing to query`. A test build runs also when `source/` cannot be walked for test files, and then reports why. A check whose process ends otherwise than by sending its results, killed for instance, gives no answer and the error `cove: error: 'cove check' ended with Killed before it sent its results, so there is no answer`, one for each such check, and killing the query ends its checks.
+When no check gives an index, their diagnostics are the output, and when they reported none either, the one line `'cove check' stopped before name resolution and reported nothing, so there is nothing to query`. A test build runs also when `source/` cannot be walked for test files, and then reports why. A check that ends because libclang cannot be loaded reports what it found before, and that error comes last, once for both checks. A check whose process ends otherwise than by sending its results, killed for instance, gives no answer and the error `cove: error: 'cove check' ended with Killed before it sent its results, so there is no answer`, one for each such check, and killing the query ends its checks.
 
 The subject is a name or a place:
 

@@ -1528,21 +1528,24 @@ struct QueryBuild {
     /** The unnamed temporary file the child writes its results to, which take_results reads. */
     std::string results;
 
-    /** The unnamed temporary file the child's stderr goes to, which take_results copies to stderr in order. */
+    /** The unnamed temporary file the child's stderr goes to, and its text, which take_results reads. */
     std::string stderr_file;
+    std::string log;
 };
 
 /** End a query's check, in its child process, after writing to stderr that it could not `what` and errno's reason. */
 [[noreturn]] void check_failed(const QueryBuild &build, const std::string &what) {
     std::string reason = std::strerror(errno);
     std::cerr << "cove: error: '" << build.command << "' could not " << what << ": " << reason << '\n';
-    std::exit(EXIT_COMPILE_ERROR);
+    _exit(EXIT_COMPILE_ERROR);  // not exit, which may be what called it (send_check)
 }
 
 /**
  * Run `build`'s check in its child process and send its results: run_program with its stderr in `build.stderr_file` and
  * the index written to `build.results`, then write there the diagnostics the check held back and a last line, `<errors>
- * <index bytes>`, and end the process, with status 0 once the file is written (take_results reads it).
+ * <index bytes>`, and end the process, with status 0 once the file is written (take_results reads it). It writes them
+ * where the process ends, so that a check that an error on stderr ends early, as without libclang (libclang_function),
+ * sends what it found before.
  *
  * @param parent - the query's process, which the child does not outlive, so that killing the query ends its checks.
  */
@@ -1557,31 +1560,39 @@ struct QueryBuild {
 
     close(log);
 
-    std::ofstream results(build.results, std::ios::binary);
+    static std::ofstream results(build.results, std::ios::binary);
+    static std::string held;
+    static bool finished = false;  // else the error that ended the check is on stderr, uncounted
+    static const QueryBuild &sent = build;
+    static const pid_t child = getpid();  // which the names' reading, a process of its own, is not (ModuleNames::send)
     opts.index = &results;
-    std::string held;
     cove::DiagnosticReport report(&held);
+
+    std::atexit([] {
+        std::streamoff indexed = results.tellp();
+
+        if (getpid() == child &&
+            !(results << held << '\n' << cove::shown_error_count() + (finished ? 0 : 1) << ' ' << indexed).flush()) {
+            check_failed(sent, "send its results");
+        }
+    });
+
     run_program(opts, project, start_dir);
-    std::streamoff indexed = results.tellp();
-    results << held << '\n' << cove::shown_error_count() << ' ' << indexed;
-
-    if (!results.flush()) {
-        check_failed(build, "send its results");
-    }
-
+    finished = true;
     std::exit(0);
 }
 
 /**
- * Take the results of `build`'s check from its child (send_check): wait for the child to end, copy its stderr to
- * stderr, then read its results, setting the check's index, error count and held diagnostics.
+ * Take the results of `build`'s check from its child (send_check): wait for the child to end, then read its stderr and
+ * its results, setting the check's log, index, error count and held diagnostics.
  *
  * @param status - receives the child's status, as waitpid gives it.
- * @returns whether the child exited with 0 and its results are whole.
+ * @returns whether the child exited, with 0 or an error's status, and its results are whole.
  */
 bool take_results(QueryBuild &build, int &status) {
-    bool exited = waitpid(build.pid, &status, 0) == build.pid && status == 0;
-    std::cerr << cove::take_log(build.stderr_file);
+    bool exited = waitpid(build.pid, &status, 0) == build.pid &&
+                  (status == 0 || cove::exit_status(status) == EXIT_COMPILE_ERROR);
+    build.log = cove::take_log(build.stderr_file);
     build.index = cove::take_log(build.results);
     size_t last = build.index.rfind('\n');
     size_t indexed = 0;
@@ -1600,8 +1611,8 @@ bool take_results(QueryBuild &build, int &status) {
 /**
  * `cove query` (docs/build/queries.md): run `query_builds`' checks quietly and side by side, each in a child process
  * (send_check), then read their results in order (take_results), and answer from their indexes.
- * The diagnostics of each check that counted an error go to stderr first, and a note after the answer names that
- * check; when none gives an index, those diagnostics are the output.
+ * The diagnostics of each check that counted an error go to stderr first, then what the checks wrote there, and a
+ * note after the answer names that check; when none gives an index, those diagnostics are the output.
  *
  * @param project - the project in the current directory, or file_project's for the single file `opts.entry`.
  * @param start_dir - where cove was started, which a relative file in the subject is taken from.
@@ -1648,6 +1659,7 @@ int run_query(Options opts, const cove::Project &project, const fs::path &start_
         int status = 0;
 
         if (!take_results(build, status)) {
+            std::cerr << std::exchange(build.log, "");
             cove::error_general("'" + build.command + "' ended with " + cove::ending_text(status) +
                                 " before it sent its results, so there is no answer");
             whole = false;
@@ -1677,8 +1689,15 @@ int run_query(Options opts, const cove::Project &project, const fs::path &start_
         }
     }
 
+    // What the checks wrote to stderr themselves, once where it is the same, as that libclang cannot be loaded.
+    for (auto build = builds.begin(); build != builds.end(); ++build) {
+        std::cerr << (std::find_if(builds.begin(), build, [&](auto &other) { return other.log == build->log; }) == build
+                          ? build->log
+                          : "");
+    }
+
     if (none) {
-        bool held = std::ranges::any_of(builds, [](const QueryBuild &build) { return !build.held.empty(); });
+        bool held = std::ranges::any_of(builds, [](const QueryBuild &build) { return !(build.held + build.log).empty(); });
 
         if (!held) {
             cove::error_general("'" + checks.front() + "' stopped before name resolution and reported nothing, so "

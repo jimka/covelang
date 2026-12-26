@@ -715,3 +715,29 @@ chmod +x gone
 fails "cannot load libclang" ./gone check left/warm.cove
 test "$(./gone check left/warm.cove 2>&1 | grep -c "")" = 1
 fails "cannot load libclang" ./gone query def main left/warm.cove
+
+# cove query prints what its checks found before they needed libclang, then the error that it cannot be loaded, once for
+# both. The cache has the headers and not the value of `ONE(3)`: a copy of cove reads libclang from the directory it runs
+# in, where a file of the same size and time, which tell the cache one libclang from another, takes its place.
+library=$(grep -aoE '/[-./0-9A-Za-z_]*/libclang[-.0-9a-z]*\.so[.0-9]*' "$COVE" | head -1)
+padded=$(printf './%*s' $((${#library} - 2)) "/${library##*/}" | tr ' ' /)
+LC_ALL=C sed "s|$library|$padded|g" "$COVE" >own
+chmod +x own
+mkdir -p query/source
+ln -s "$library" "query/${library##*/}"
+printf '[project]\nname = "query"\n' >query/cove.project
+printf '#define ONE(x) ((x) + 1)\n' >query/source/one.h
+printf 'import c "one.h";\nint main() { return ONE(2); }\n' >query/source/main.cove
+printf 'import c "one.h";\n[[test]] void adds() { (void)ONE(2); }\n' >query/source/main_test.cove
+export COVE_HOME=${COVE%/*}/../lib/cove
+(cd query && ../own check && ../own check --tests)
+rm "query/${library##*/}"
+truncate -r "$library" "query/${library##*/}"
+touch -r "$library" "query/${library##*/}"
+printf 'import c "one.h";\nint main() { int *p = nullptr; p * 2; return ONE(3); }\n' >query/source/main.cove
+printf 'import c "one.h";\n[[test]] void adds() { double d = 1; (void)(d %% 2); (void)ONE(3); }\n' >query/source/main_test.cove
+(cd query && fails "cannot load libclang" ../own query def main && printf '%s\n' "$stderr") >query.out
+test "$(grep -c "cannot load libclang" query.out)" = 1
+grep -q "main.cove:2:34: error: '\*' takes two numbers" query.out
+grep -q "main_test.cove:2:47: error: '%' takes two integers" query.out
+tail -1 query.out | grep -q "cannot load libclang"
