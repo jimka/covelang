@@ -1,0 +1,9 @@
+// A macro of the same text reads another value where a name it reaches does; spaces and an array's length do not count.
+import net;
+import y;
+
+int reached(void) {
+    int sum = y::BUFFER + net::BUFFER + BUFFER + y::ROUND(8) + (int)sizeof(y::WIDTH) + y::NEXT;
+
+    return sum + y::SPACED + SPACED + (int)(&y::table[0] == &table[0]);
+}

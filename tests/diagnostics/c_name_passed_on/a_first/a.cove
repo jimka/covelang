@@ -1,0 +1,8 @@
+// Imports b, which passes this module on, before the t that gives LIM.
+import a_first::b;
+import t;
+export t;
+
+int a_value(void) {
+    return LIM + b::b_value();
+}

@@ -473,6 +473,7 @@ bool ModuleNames::read_modules(std::span<const std::string> modules, Program &li
     listed.c_reader = &reader;
     ok = ok && missing.empty() && read_declarations(listed, reader) && error_count() == before;
     reader.save();
+    listed.c_reader = nullptr;
 
     stamps.insert(stamp("lookups", reader.lookups()));
 

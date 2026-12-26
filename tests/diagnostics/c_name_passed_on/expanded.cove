@@ -1,0 +1,14 @@
+// What a macro reads is told by its expansion: the names `##` forms, a macro passed by name, a macro that only net's C
+// has, but not the same value by other tokens or spaces, a line number, a member, or what does not compile in y's C.
+// Cove cannot tell a local of the macro's own from the constant that it hides.
+import net;
+import y;
+
+int expanded(void) {
+    int sum = y::PASTED + y::PASTED_ARGUMENTS + y::PASTED_LARGER(2) + y::APPLIED;
+    sum += y::FOUR + y::FIVE + (int)y::LIMIT_OFFSET + y::THIRD_TIMER.limit + y::OWN_LOCAL;
+
+    sum += (int)y::HERE + y::PASTED_SPACES(1) + (int)sizeof(y::MODE_TEXT) + y::MODE_VALUE + y::PLUS_MODE(1);
+
+    return sum + y::OWN_LOCAL_OF(3);
+}

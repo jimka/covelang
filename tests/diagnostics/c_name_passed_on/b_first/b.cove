@@ -1,0 +1,6 @@
+import b_first::a;
+export b_first::a;
+
+int b_value(void) {
+    return LIM;
+}

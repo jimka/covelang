@@ -286,45 +286,46 @@ std::vector<std::string> dropped_lines(const std::string &record, const std::vec
     return dropped;
 }
 
-std::vector<std::string_view> c_identifiers(std::string_view text) {
+std::vector<std::string_view> c_tokens(std::string_view text) {
     auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
-    auto quote = [&](size_t i) { return i < text.size() && (text[i] == '"' || text[i] == '\''); };
     auto digit = [&](size_t i) { return i < text.size() && std::isdigit(static_cast<unsigned char>(text[i])) != 0; };
     // A number runs on through `.` and a digit separator, as C's pp-number does (C23 6.4.8); an exponent's sign starts
     // another number.
     auto in_number = [&](size_t i) {
-        bool separator = text[i] == '\'' && i + 1 < text.size() && word_char(text[i + 1]);
-
-        return word_char(text[i]) || text[i] == '.' || separator;
+        return word_char(text[i]) || text[i] == '.' ||
+               (text[i] == '\'' && i + 1 < text.size() && word_char(text[i + 1]));
     };
-    std::vector<std::string_view> names;
+    std::vector<std::string_view> tokens;
 
-    for (size_t i = 0; i < text.size(); i++) {
-        size_t start = i;
+    for (size_t start = 0, i = 0; i < text.size(); start = i) {
         bool number = digit(i) || (text[i] == '.' && digit(i + 1));
 
-        while (number && i < text.size() && in_number(i)) {
+        while (i < text.size() && (number ? in_number(i) : word_char(text[i]))) {
             i++;
         }
 
-        if (quote(i)) {
-            for (char close = text[i++]; i < text.size() && text[i] != close; i++) {
-                i += text[i] == '\\' ? 1 : 0;
+        if (i < text.size() && (text[i] == '"' || text[i] == '\'')) {  // a literal, with its prefix
+            for (char close = text[i++]; i < text.size() && text[i++] != close;) {
+                i += text[i - 1] == '\\' ? 1 : 0;
             }
-
-            continue;
         }
 
-        while (i < text.size() && word_char(text[i])) {
-            i++;
-        }
+        i += i == start ? 1 : 0;
 
-        if (i > start && !number && !quote(i)) {
-            names.push_back(text.substr(start, i - start));
+        if (std::isspace(static_cast<unsigned char>(text[start])) == 0) {
+            tokens.push_back(text.substr(start, i - start));
         }
-
-        i -= i > start ? 1 : 0;  // the loop's step goes to the character after the word
     }
+
+    return tokens;
+}
+
+std::vector<std::string_view> c_identifiers(std::string_view text) {
+    std::vector<std::string_view> names = c_tokens(text);
+    std::erase_if(names, [](std::string_view token) {
+        return (std::isalpha(static_cast<unsigned char>(token[0])) == 0 && token[0] != '_') ||
+               token.find_first_of("\"'") != std::string_view::npos;
+    });
 
     return names;
 }

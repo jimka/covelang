@@ -10,7 +10,6 @@
 #include <ranges>
 #include <span>
 #include <unordered_map>
-#include <unordered_set>
 
 #include "parse/parser.h"
 #include "sema/fixes.h"
@@ -721,7 +720,7 @@ private:
      * the module's C file makes of it (c_meaning, spec 2.4, 2.5); nothing for another. The first that applies decides:
      * - a type for a value or a value for a type, a macro's expansion included: a finding;
      * - what C reads there, a macro with the declaration it hides (NamePath::c_hidden): bound to it, with a warning
-     *   where the module does not see that record or, in its place, sees another;
+     *   where an import passes another on, or the module does not see that record or, in its place, sees another;
      * - only a function-like macro, which does not expand there: a finding;
      * - the C symbol of a function or variable the generated C declares, an `[[export]]` name: bound to it;
      * - no C name at all: a finding, which the C compiler settles where the name is (report_names).
@@ -771,10 +770,11 @@ private:
 
         if (wrong && (c->visible || !reserved)) {
             add_finding(path, as_type, NameProblem::WrongKind, {}, expanded);
+        } else if (used != nullptr && c->visible && (passed_other(_module, path, as_type, expanded) ||
+                                                     c->replaced_name(as_type, expanded) != nullptr)) {
+            add_finding(path, as_type, NameProblem::Replaced, {}, expanded);
         } else if (used != nullptr && c->visible && c->reads(as_type, expanded).seen) {
             return;
-        } else if (used != nullptr && c->visible && c->replaced_name(as_type, expanded) != nullptr) {
-            add_finding(path, as_type, NameProblem::Replaced, {}, expanded);
         } else if (used != nullptr && c->in_file && !reserved) {
             path.c_decl = used;
             add_finding(path, as_type, NameProblem::NotVisible, {}, expanded);
@@ -826,23 +826,24 @@ private:
      * a header other modules include.
      */
     void note_unseen_paste(const NamePath &path, const CName &macro) {
-        std::vector<std::string> pending = macro.uses;
-        std::unordered_set<std::string> seen;
+        const std::string &via = path.segments.back().name;
+        const std::set<std::string> names = names_through(_module, via);
+        auto pasting = std::ranges::find_if(names, [&](const std::string &name) {
+            const CName *reached = c_meaning(_module, name).macro.name;
 
-        while (!pending.empty()) {
-            std::string name = std::move(pending.back());
-            pending.pop_back();
-            const CName *reached = seen.insert(name).second ? c_meaning(_module, name).macro.name : nullptr;
+            return reached != nullptr && reached != &macro && pastes_arguments(*reached);
+        });
 
-            if (reached != nullptr && pastes_arguments(*reached)) {
-                record_unseen_paste(path, name);
+        if (pasting != names.end() && printed_in_header()) {
+            header_warning(path.loc(), "Cove cannot tell which names '" + *pasting + "' forms with '##' in the " +
+                                           "expansion of '" + via + "', so a macro of an importing module's C " +
+                                           "file spelled so may reach this declaration in the header it includes " +
+                                           "(spec 8.5)");
+        }
 
-                return;
-            }
-
-            if (reached != nullptr) {
-                pending.insert(pending.end(), reached->uses.begin(), reached->uses.end());
-            }
+        if (pasting != names.end() && _function != nullptr && _function->unseen_paste.name.empty()) {
+            _function->unseen_paste = Ident{*pasting, path.loc()};
+            _function->unseen_paste_via = via;
         }
     }
 
@@ -859,23 +860,6 @@ private:
             std::string consequence = "where a module that defines it otherwise reads this text, Cove gives it its "
                                       "last definition, '" + macro.definition + "'";
             header_warning(path.loc(), unknown_shape_message(path.segments.back().name, consequence));
-        }
-    }
-
-    /** Record `pasting`, a macro whose `##` the expansion of the macro at `path` gives arguments (note_unseen_paste). */
-    void record_unseen_paste(const NamePath &path, const std::string &pasting) {
-        const std::string &via = path.segments.back().name;
-
-        if (printed_in_header()) {
-            header_warning(path.loc(), "Cove cannot tell which names '" + pasting + "' forms with '##' in the " +
-                                           "expansion of '" + via + "', so a macro of an importing module's C " +
-                                           "file spelled so may reach this declaration in the header it includes " +
-                                           "(spec 8.5)");
-        }
-
-        if (_function != nullptr && _function->unseen_paste.name.empty()) {
-            _function->unseen_paste = Ident{pasting, path.loc()};
-            _function->unseen_paste_via = via;
         }
     }
 

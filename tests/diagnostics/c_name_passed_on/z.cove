@@ -1,0 +1,5 @@
+import c "config.h";
+
+int z_value(void) {
+    return CFG;
+}

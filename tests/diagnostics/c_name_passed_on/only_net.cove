@@ -1,0 +1,5 @@
+import net;
+
+int only_net(void) {
+    return net::MAX + MAX;
+}

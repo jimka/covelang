@@ -1,0 +1,6 @@
+import t;
+import plain;
+
+int guarded(void) {
+    return plain::LIM + t::LIM + LIM;
+}

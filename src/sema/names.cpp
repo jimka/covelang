@@ -198,12 +198,39 @@ size_t unreadable_own_line(const Module &module) {
     return module.c_file_lines.size();
 }
 
+/** Warn that `path` reads another record in this module's C than `other`'s module passes on (spec 2.4). */
+void report_passed_other(const NamePath &path, const PassedOther &other) {
+    const std::string &name = path.segments.back().name;
+    bool alike = other.name && other.read.definition == other.name->definition;  // where only the values tell
+    auto shown = [&](const CName &c) {
+        std::string text = c.kind == CKind::Macro && !alike ? c.definition
+                           : c.constant                     ? other.key + " = " + decimal_text(*c.constant)
+                                                            : describe_type(c.type);
+
+        return "'" + text + (c.file.empty() ? "'" : "' in '" + last_part(c.file) + "'");
+    };
+    std::string written = (other.untold ? "Cove cannot tell whether '" : "'") +
+                          (path.is_qualified() ? path.segments[0].name + "::" : "") + name;
+    std::string by = "module '" + other.module->name + "' does";
+    std::string instead = other.name ? "not " + shown(*other.name) + " as " + by : "which " + by + " not pass on";
+    written += other.key != name ? "', through '" + other.key + "'," : "'";
+    warning(path.segments[0].loc, written + " reads " + shown(other.read) + ", " + instead + ": this module's C " +
+                                      "holds only one " + (other.name ? "of them" : "'" + name + "'") + " (spec 2.4)");
+}
+
 /**
  * Warn that `finding`, a Replaced one, reads what a header `module` does not see gives the name (spec 2.4), in place of
  * what: with how to get that back, but where a conditional skips the declaration, which nothing gives back.
  */
 void report_replaced(const Module &module, const NameFinding &finding) {
     const std::string &name = finding.path->segments.back().name;
+
+    if (auto other = passed_other(module, *finding.path, finding.as_type, finding.called)) {
+        report_passed_other(*finding.path, *other);
+
+        return;
+    }
+
     const CMeaning &meaning = c_meaning(module, name);
     const CFound &read = meaning.reads(finding.as_type, finding.called);
     const CName &seen = *meaning.replaced_name(finding.as_type, finding.called);
@@ -351,7 +378,8 @@ void settle_expansion(const Program &program, const Module &module, Expr &leaf, 
             report_finding(program, module, {.path = &path, .as_type = false, .problem = NameProblem::Unexpanded});
         }
 
-        if ((added & Called) != 0 && c_meaning(module, name.name).replaced_name(false, true) != nullptr) {
+        if ((added & Called) != 0 && (passed_other(module, path, false, true) ||
+                                      c_meaning(module, name.name).replaced_name(false, true) != nullptr)) {
             report_finding(program, module, {.path = &path, .problem = NameProblem::Replaced, .called = true});
         }
 

@@ -1,0 +1,13 @@
+// What a macro reaches is what C reads there: a macro or a typedef, the constant a macro of its own name leaves, and
+// max() only where it is called, not where it names a member or `timer` a tag.
+import net;
+import y;
+
+int reached_kinds(void) {
+    struct Range range = { 1 };
+    int sum = (int)y::KIND_SIZE + (int)net::KIND_SIZE + y::AFTER + y::LARGER(2);
+    struct timer t = { 1 };
+    sum += y::WRAPPED + y::VALID(t);
+
+    return sum + (int)y::TIMER_SIZE + y::RANGE_MAX(range) + RANGE_MAX(range);
+}

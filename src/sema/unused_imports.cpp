@@ -173,26 +173,37 @@ public:
 
     /**
      * Mark what brings the record that a use of the C name or tag `key`, `struct tm`, reads: `read`, or, for null, each
-     * kind the module's C file has of it (c_meaning). For one the module sees, each import that gives the name through a
-     * header that holds it, else each that gives the name (exposed). For another, also each import whose module reaches
-     * the one whose header line brought it, as removing all of them would drop it from the module's C (spec 2.4).
+     * kind the module's C file has of it (c_meaning): each import that gives the name and whose module reads something
+     * of that kind, beside an own header only the same macro, else each that gives the name (exposed). For one the
+     * module does not see, also each import whose module reaches the one whose header line brought it, as removing all
+     * of them would drop it from the module's C (spec 2.4).
      */
     void c_name_use(const std::string &key, const CName *read = nullptr) {
         const CMeaning &c = c_meaning(_module, key);
         bool given = false;  // whether a header that gives the module the name holds a record read
 
-        for (const CFound *found : {&c.macro, &c.type, &c.value, &c.tag}) {
-            if (found->line == nullptr || (read != nullptr && read != found->name)) {
+        for (CFound CMeaning::*kind : {&CMeaning::macro, &CMeaning::type, &CMeaning::value, &CMeaning::tag}) {
+            const CFound &found = c.*kind;
+
+            if (found.line == nullptr || (read != nullptr && read != found.name)) {
                 continue;
             }
 
-            if (!found->seen && found->line->module != &_module) {
-                reaching(*found->line->module);
+            if (!found.seen && found.line->module != &_module) {
+                reaching(*found.line->module);
             }
 
-            for (const CHeaderLine *line : found->given_by) {
-                exposed(key, line);
-                given = true;
+            given = given || found.own;
+
+            for (const Import &import : _module.imports.imports) {
+                bool gives_it = found.given && gives(import, key);
+                const CFound there = gives_it ? c_meaning(*import.target, key).*kind : CFound{};
+                bool other = found.own && kind == &CMeaning::macro && !same_definition(there.name, found.name);
+
+                if (there.line != nullptr && !other) {
+                    exposed(key, &import);
+                    given = true;
+                }
             }
         }
 
@@ -217,20 +228,12 @@ public:
             c_name_use(name, expanded ? c_meaning(_module, name).macro.name : nullptr);
         }
 
-        std::vector<const CName *> pending{macro};
-        std::unordered_set<std::string> seen;
+        std::set<std::string> names(macro->uses.begin(), macro->uses.end());
+        close_names(_module, names);
 
-        while (!pending.empty()) {
-            const CName *reached = pending.back();
-            pending.pop_back();
-
-            for (const std::string &name : reached->uses) {
-                const CName *found = seen.insert(name).second ? c_meaning(_module, name).macro.name : nullptr;
-
-                if (found != nullptr) {
-                    c_name_use(name, found);
-                    pending.push_back(found);
-                }
+        for (const std::string &name : names) {
+            if (const CName *found = c_meaning(_module, name).macro.name) {
+                c_name_use(name, found);
             }
         }
     }
@@ -303,8 +306,8 @@ private:
         }
     }
 
-    /** Mark the imports and list entries that give the visible `key`, through `line`'s header where given (spec 2.2). */
-    void exposed(const std::string &key, const CHeaderLine *line = nullptr) {
+    /** Mark the list entries that give the visible `key`, and `through`, or for null each import that gives it. */
+    void exposed(const std::string &key, const Import *through = nullptr) {
         for (Use &use : _uses) {
             const Import &import = *use.import;
 
@@ -312,7 +315,7 @@ private:
                 use.entries[j] = use.entries[j] || import.names[j].name == key;
             }
 
-            use.whole = use.whole || gives(import, key, line);
+            use.whole = use.whole || (through != nullptr ? &import == through : gives(import, key));
         }
     }
 
