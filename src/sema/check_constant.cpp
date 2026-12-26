@@ -522,12 +522,16 @@ void Checker::check_array_length(Type &array) {
 
 /**
  * The value of `expr`, the length of `array` or, with null, an index, when Cove computes it and it is not negative; else
- * nullopt.
+ * nullopt, a negative length reported.
  */
 std::optional<uint64_t> Checker::constant_count(const Expr *expr, const Type *array) {
     Scoped length(_at.length_of, array);
     ConstantValue value = constant_value(expr);
     bool known = value.state == ConstantValue::State::Known && value.value >= 0 && value.value <= UINT64_MAX;
+
+    if (array != nullptr && value.state == ConstantValue::State::Known && value.value < 0) {
+        error(expr->loc, "an array's length cannot be " + decimal_text(value.value) + ", a negative number (C23 6.7.7.3)");
+    }
 
     return known ? std::optional(static_cast<uint64_t>(value.value)) : std::nullopt;
 }
