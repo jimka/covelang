@@ -79,8 +79,9 @@ constexpr auto UNSUPPORTED_WORDS = std::to_array<UnsupportedWord>({
     {"_Generic", 4, ""}, {"_Imaginary", 5, ""}, {"_Decimal32", 6, ""}, {"_Decimal64", 6, ""}, {"_Decimal128", 6, ""},
     {"__attribute__", 7, ""}, {"__attribute", 7, ""}, {"__declspec", 8, ""}, {"__extension__", 9, ""},
     {"__real__", 10, ""}, {"__real", 10, ""}, {"__imag__", 10, ""}, {"__imag", 10, ""}, {"__label__", 11, ""},
-    {"__asm__", 12, ""}, {"__asm", 12, ""}, {"_Pragma", 13, ""}, {"_Atomic", 14, "atomic"},
-    {"_Complex", 14, "complex"}, {"_BitInt", 14, "bitint"},
+    {"__typeof_unqual__", 1, "typeof_unqual"}, {"__typeof_unqual", 1, "typeof_unqual"}, {"__complex__", 1, "complex"},
+    {"__complex", 1, "complex"}, {"__asm__", 12, ""}, {"__asm", 12, ""}, {"_Pragma", 13, ""},
+    {"_Atomic", 14, "atomic"}, {"_Complex", 14, "complex"}, {"_BitInt", 14, "bitint"},
 });
 
 /** Punctuators, longest first so the first match is the longest one. */

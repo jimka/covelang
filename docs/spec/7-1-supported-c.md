@@ -80,7 +80,7 @@ A pointer converts, as if by assignment, only to a pointer whose pointee has eve
 | a `#pragma` outside a function body | `[[gnu::packed]]` or `[[gnu::aligned(n)]]`; a flag in `cflags` (above) |
 | `_Bool`, `_Alignas`, `_Alignof`, `_Static_assert`, `_Thread_local` | `bool`, `alignas`, `alignof`, `static_assert`, `thread_local` |
 | `_Atomic`, `_Complex`, `_BitInt` | `atomic`, `complex`, `bitint` (below) |
-| `__typeof__`, `__auto_type`, `__alignof__`, `__inline__`, `__restrict__`, `__const__`, `__volatile__`, `__signed__`, `__thread`, `__int128_t`, `__uint128_t`, `__FUNCTION__`, `__PRETTY_FUNCTION__`, and their forms without the trailing `__` | `typeof`, `auto`, `alignof`, `inline`, `restrict`, `const`, `volatile`, `signed`, `thread_local`, `int128_t`, `uint128_t`, `__func__` |
+| `__typeof__`, `__typeof_unqual__`, `__complex__`, `__auto_type`, `__alignof__`, `__inline__`, `__restrict__`, `__const__`, `__volatile__`, `__signed__`, `__thread`, `__int128_t`, `__uint128_t`, `__FUNCTION__`, `__PRETTY_FUNCTION__`, and their forms without the trailing `__` | `typeof`, `typeof_unqual`, `complex`, `auto`, `alignof`, `inline`, `restrict`, `const`, `volatile`, `signed`, `thread_local`, `int128_t`, `uint128_t`, `__func__` |
 | `_Noreturn` | `[[noreturn]]` |
 | `register` | nothing: delete it |
 | `_Generic` | a function for the type, or a generic function (8) |
