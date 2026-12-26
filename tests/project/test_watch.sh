@@ -230,3 +230,23 @@ cp source/main.cove main.saved
 { echo 'import c "guard.h";'; cat main.saved; printf '#if 1\n#endif\n'; } >source/main.cove
 if COVE_WATCH_LIST=$PWD/list "$COVE" build --cflag -Iguard 2>/dev/null; then exit 1; fi
 grep -q 'guard/guard.h$' list
+
+# A header saved while its program compiles: the run that the save starts compiles it. The compiler opens the FIFO
+# `gate` once it has read the headers, and waits there until the save (test_incremental.sh).
+mkdir saved saved/source
+cd saved
+printf '[project]\nname = "saved"\n' >cove.project
+printf 'import c "n.h";\nimport c "stdio.h";\n\nint main() {\n    printf("%%d\\n", NUMBER);\n\n    return 0;\n}\n' >source/main.cove
+printf '#define NUMBER 1\n__asm__(".include \\"gate\\"");\n' >source/n.h
+mkfifo gate
+timeout 300 "$COVE" run --watch </dev/null >log 2>&1 &
+watcher=$!
+exec 9>gate
+sed -i 's/NUMBER 1/NUMBER 2/' source/n.h
+rm gate
+touch gate
+exec 9>&-
+waits 2
+grep -qx 'changed: source/n.h' log
+grep -qx 2 log
+stop_watcher

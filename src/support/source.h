@@ -142,11 +142,21 @@ inline constexpr std::uintmax_t CACHE_LIMIT = std::uintmax_t{1} << 30;
 inline constexpr std::uintmax_t CACHE_KEEP = CACHE_LIMIT / 4 * 3;
 
 /**
- * A digest of the path and content of each file of `paths`, in order, to tell whether any of them changed.
+ * A digest of the path and the content (file_digest) of each file of `paths`, in order, to tell whether any changed.
  *
  * @returns the digest, or "" if one of the files cannot be read.
  */
 std::string files_digest(const std::vector<std::string> &paths);
+
+/**
+ * The digest of the text this run read `path` with, or "" when it cannot be read. The run's first reading counts,
+ * whether this function's or one note_read tells of, until write_file writes the file: what cove made of a file and what
+ * it records of it (files_digest) then agree, and a file saved since differs from the record in the next run.
+ */
+const std::string &file_digest(const std::string &path);
+
+/** Tell file_digest that this run read `path` as `text`; whether the first reading had that text too. */
+bool note_read(const std::string &path, std::string_view text);
 
 /** A digest of `text`, to tell whether it changed. */
 std::string text_digest(std::string_view text);

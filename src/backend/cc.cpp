@@ -203,8 +203,8 @@ std::string input_digest(const std::string &depfile, std::string &unreadable) {
 
     std::string digest = files_digest(inputs);
 
-    for (size_t i = 0; digest.empty() && unreadable.empty() && i < inputs.size(); i++) {
-        unreadable = load_source(inputs[i]) == nullptr ? inputs[i] : "";
+    if (digest.empty()) {
+        unreadable = *std::ranges::find_if(inputs, [](const std::string &file) { return file_digest(file).empty(); });
     }
 
     return digest;

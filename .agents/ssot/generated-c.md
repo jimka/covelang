@@ -30,6 +30,7 @@ From the self-referential-tagless-types plan (2026-12-17): a struct, union or en
 
 ## Known gaps
 
+- A file that only the C compiler reads, such as one a header names with `#embed`, saved while the first object that reads it compiles, is taken for what the object holds, as cove first reads it once the compile has ended and lists it.
 - On a case-insensitive file system, renaming a module only by case (`old` to `Old`) makes `remove_stale_files` remove the new C file by the old name, so that build fails and the next one succeeds.
 - Left to the C compiler, which reports at the line where two declarations meet: a copy's or instance's name against a C declaration, as only C written against Cove's output declares one; a clash in the headers a module's `.c` includes only for a copy or an impl function (`copy_includes`); the length of an array Cove does not compute, which a question spells as unknown, and a declaration whose type Cove cannot spell (a return type list, a C type it does not model and has no spelling for); in a module whose generated C does not hold the declaration, a C function that a macro of the same header hides; two Cove declarations of one C name, compatible or not, are always the error of the whole-program check, also where they would be one C function (`plans/implemented/c-side-clashes.md`).
 - Copies and instances claim their C names while the backend prints them, so `cove check` and the editor report a clash between two of them only once the program has no other error, since only then does `cove check` print.

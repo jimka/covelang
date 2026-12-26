@@ -30,6 +30,18 @@ constexpr size_t MAX_UNSAVED_BYTES = size_t{64} << 20;
 /** The texts read_unsaved read, by canonical path, which load_source gives instead of the saved files. */
 std::unordered_map<std::string, std::string> g_unsaved;
 
+/** The digest of each file's text as this run read or wrote it, by digest_key; "" for one it cannot read. */
+std::unordered_map<std::string, std::string> g_digests;
+
+/** `path` without a leading `./`, which libclang's names keep and clang's dependency files leave out. */
+std::string digest_key(std::string path) {
+    while (path.starts_with("./")) {
+        path.erase(0, std::min(path.find_first_not_of('/', 1), path.size()));
+    }
+
+    return path;
+}
+
 /**
  * `path` made absolute, with its symbolic links resolved as far as it exists, so that two names of a file agree;
  * absolute comes first, as weakly_canonical leaves a relative path relative when nothing of it exists.
@@ -219,6 +231,8 @@ std::unique_ptr<SourceFile> make_source(const std::string &path, std::string tex
 }
 
 bool write_file(const std::string &path, const std::string &text) {
+    g_digests[digest_key(path)] = text_digest(text);
+
     // An unchanged file is left alone, so it keeps its timestamp and the tools that compare times see no edit.
     std::string existing;
 
@@ -254,17 +268,34 @@ std::string files_digest(const std::vector<std::string> &paths) {
     std::string inputs;
 
     for (const std::string &path : paths) {
-        std::string text;
+        const std::string &digest = file_digest(path);
 
-        if (!read_file(path, text)) {
+        if (digest.empty()) {
             return "";
         }
 
-        // The length before each file's text marks where it ends, so two different lists never give the same string.
-        inputs += path + "\n" + std::to_string(text.size()) + "\n" + text;
+        inputs += path + "\n" + digest + "\n";
     }
 
     return text_digest(inputs);
+}
+
+const std::string &file_digest(const std::string &path) {
+    auto [found, fresh] = g_digests.try_emplace(digest_key(path));
+
+    if (fresh) {
+        const std::string *unsaved = unsaved_text(path);
+        std::string text;
+        found->second = unsaved != nullptr ? text_digest(*unsaved) : read_file(path, text) ? text_digest(text) : "";
+    }
+
+    return found->second;
+}
+
+bool note_read(const std::string &path, std::string_view text) {
+    std::string digest = text_digest(text);
+
+    return g_digests.try_emplace(digest_key(path), digest).first->second == digest;
 }
 
 std::string text_digest(std::string_view text) {
