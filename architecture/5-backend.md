@@ -108,7 +108,7 @@ A copy of a function with a return type list returns `struct <copy name>__ret`, 
 
 `Instances::called_name` picks the C name of every call and operator:
 
-- from `called_function` (or its `placed_twin`), and for `CallDetails::bound_trait` from `bound_callee` (`src/sema/impls.cpp`, which `Checker::copied_by` and `broken_need` ask too), which puts the copy's arguments in and answers an impl's function, the key itself (`OwnKey`) or C's operators (`AsC`): `Key`'s on a key with an impl, but on a key that is its own form in the copy by no impl that applies (`applying_entry`) giving it its own type, qualifiers aside, nothing for `key` and `Ord`'s `compare` for `compare_key`;
+- from `Callee::function` (or its `placed_twin`), and for a `Bound` `Callee` from `bound_callee` (`src/sema/impls.cpp`, which `Checker::copied_by` and `broken_need` ask too), which puts the copy's arguments in and answers an impl's function, the key itself (`OwnKey`) or C's operators (`AsC`): `Key`'s on a key with an impl, but on a key that is its own form in the copy by no impl that applies (`applying_entry`) giving it its own type, qualifiers aside, nothing for `key` and `Ord`'s `compare` for `compare_key`;
 - or nothing for a built-in type, which keeps C's operator (`binary_text` in `src/backend/c_printer.cpp`, spec 8.7, 8.8);
 - the result of a binary operator, `?:` or `??` typed as a type parameter is converted to the copy's argument where C promotes it (`operator_result_text`, `Instances::promotes`);
 - a bound `compare`, or `compare_key`, with no impl function prints `three_way_text`, its operands in the call's two temporaries, and a bound `key` with none the receiver's value;
