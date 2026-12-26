@@ -815,6 +815,8 @@ bool generate_c(cove::Program &program, const Options &opts, const cove::CcComma
     // -Werror makes those warnings errors.
     ok = ok && cove::error_count() == 0;
 
+    reader.free_parses();  // printing asked the last question about a macro call, and the index is a check's peak
+
     // `cove check --index` or `--extract`: what resolution and type checking found, also when they reported errors.
     if (resolved && !opts.extract.empty()) {
         ok = cove::write_extract(program, opts.extract, std::cout) && ok;

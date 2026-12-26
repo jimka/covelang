@@ -822,6 +822,7 @@ public:
 
     const MacroAnswer &ask(const Module &module, const CQuestion &question);
     void save_answers();
+    void free_questions() { _questions = {}; }
     bool note_own_tests(const std::string &text);
 
 private:
@@ -6051,6 +6052,10 @@ bool CReader::read_kept(const std::string &key, std::string &text) const {
 
 void CReader::keep(const std::string &key, const std::string &text) {
     _state->reader.keep(key, text);
+}
+
+void CReader::free_parses() {
+    _state->reader.free_questions();
 }
 
 void CReader::save() {

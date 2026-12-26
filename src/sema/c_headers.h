@@ -708,6 +708,9 @@ public:
     /** Keep `text` under `key` beside the shared header cache's sections, for read_kept; nothing if that is off. */
     void keep(const std::string &key, const std::string &text);
 
+    /** Free the parses kept for the next question, once few or none come: one asked after this parses its C file anew. */
+    void free_parses();
+
     /**
      * Write the answers file of each C file about which this run asked a new question, beside the shared header cache's
      * sections, and prune that directory when this run wrote to it. The cache only saves time, so a file that cannot be
