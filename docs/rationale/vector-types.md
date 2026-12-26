@@ -64,17 +64,25 @@ bool vectors__same(vectors__Vec4 a, vectors__Vec4 b) {
 
 **Why.** Game math wants `a + b` on 2, 3 and 4 lanes, and SIMD code wants it on 16 or 32. Since clang already compiles the `vector_size` extension to SSE, AVX or NEON, Cove types that extension rather than wrapping a library. A swizzle, as a compound literal of lane reads, compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit.
 
-`==` gives one `bool` because `if (pos == target)` is what game code means. The ordering comparisons keep SIMD's masks. Two vectors of different lane types take a cast or a conversion, because C would read the integers' bits as floats. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower.
+`==` gives one `bool` because `if (pos == target)` is what game code means. The ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower.
+
+Two vectors of different lane types do not mix: `v + n` with a `float<4> v` and an `int<4> n` is an error. C would read the bits of `n` as floats, without a warning, so an `n` of 1 would add 1.4e-45. The code has to say which of two things it means:
+
+- `(float<4>)n` keeps the bits, as C's cast does;
+- `__builtin_convertvector(n, float<4>)` converts each lane's value, 1 to 1.0f.
+
+`int` and `unsigned` lanes do not mix either. C gives the result the type of the left operand. So whether it then divides as signed or unsigned would depend on the order, `n + u` or `u + n`.
 
 The lane count follows the type, so a vector needs no typedef. It reads like the generic types beside it (`Stack<int>`, `Pair<float<2>>`). And `<` followed by a number was free after a type: no type argument starts with a number, and no C expression puts a type before `<`.
 
-**Cost.** None at run time beyond C's: the operators are the C compiler's. A value that a lowering reads more than once costs a local, which the compiler keeps in a register. `==` costs a reduction over the mask. For a mask of up to 16 bytes, clang turns that reduction into one mask move.
+**Cost.** None at run time beyond C's: the operators are the C compiler's. A value that a lowering reads more than once costs a local, which the compiler keeps in a register. A cast between lane types costs nothing, and `__builtin_convertvector` from `int` to `float` lanes is one instruction. `==` costs a reduction over the mask. For a mask of up to 16 bytes, clang turns that reduction into one mask move.
 
 **Not chosen.**
 
 - `[[vector(n)]]` on a typedef, Cove's first spelling: every vector type needed a typedef, so a parameter, cast or type argument could not name one directly.
 - `float[<3>]` or built-in names such as `float3`: `[<` is new punctuation, and names do not scale to SIMD widths.
 - `rgba` swizzles: two spellings of one thing.
+- Converting unlike lanes by value, as C converts an `int` beside a `float`: the same line means something else in C, and the conversion would be an instruction that the source does not show.
 - `==` as C's mask: `if (a == b)` would not compile.
 - A statement expression `({ … })` for values read twice: not C23, as for `??`.
 - A generated typedef per vector type without one: a registry, like the one for struct instances, for something `typeof` already spells.

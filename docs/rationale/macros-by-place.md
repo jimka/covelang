@@ -43,6 +43,23 @@ Cove gives `limit` the macro's type and value, because the C that runs does. It 
 
 Two imports can also pass on one header that they read differently: `net` includes `config.h`, which makes `lib.h` define `MAX` as 2, and in `y`, which includes `lib.h` alone, `MAX` is 1. A module that imports `net` and then `y` has one C file with one `MAX`, so `y::MAX` is 2 there, and Cove warns. To get `y`'s value, use the name in a module that imports only `y`, or through a function of `y`.
 
+The same can happen to a C struct. A value of it that passes between the two modules would then be read wrong, with no word from the C compiler, which sees one module at a time:
+
+```cove
+// with config passing on config.h: #define WITH_TAG 1, and wire's packet.h, whose struct packet has an int tag before
+// its int size under #ifdef WITH_TAG
+import config;
+import wire;
+
+int main() {
+    struct packet p = { .size = 5 };
+
+    return wire::size_of(p);    // 0: wire reads the tag as the size
+}
+```
+
+Cove compares how the two C files lay the struct out, and warns: `module 'wire' reads the 'struct packet' of 'packet.h:1' with 'size' as int at bit 0, but this module's C reads it with 'size' as int at bit 32, so a value passed between the two is read wrong: import the same headers in both, in one order`. Here, import `config` in `wire` as well, so that both read the tag.
+
 **Cost.** One batch of probes in the parse that types macros. A guard adds a `#define` only for a macro that the piece spells and that a C file reading the piece defines otherwise. So each C file that reads the piece sees its macros as the piece's module does, and gets its own definitions back after the piece.
 
 **Not chosen.**

@@ -140,6 +140,7 @@ A type argument keeps its qualifiers. So a `Slice<const int>` is the read-only v
 - a modifiable `T`, where the body assigns to one;
 - the qualifiers that a pointer type keeps, where the body converts a `T *` to it;
 - a conversion that spec 7.11 and 7.17 allow for a vector or a matrix, where a type parameter behind a pointer decides it, such as `float *f = p;` with a `T *p`;
+- pointers to compatible types, where the body compares or subtracts them, as in `p == q` or `p - q` with a `T *p` and an `int *q`;
 - an unqualified `T`, where the body calls a method of a bound that is not const;
 - a `T` with which a `static_assert` in the body holds, such as `static_assert(sizeof(T) > 0);`.
 
