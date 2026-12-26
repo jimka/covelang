@@ -437,10 +437,10 @@ void Checker::check_tag(TagDecl *tag) {
     // A fixed underlying type holds every value of its enum (C23 6.7.3.3).
     const SemType *underlying = tag->has_body && tag->enum_base != nullptr ? lower_tag(tag)->tag->underlying : nullptr;
     const SemType *fixed = underlying != nullptr && is_integer(underlying) ? underlying : nullptr;
-    const std::vector<ConstantValue> *values = fixed != nullptr ? &enum_values(*tag) : nullptr;
+    const std::vector<EnumeratorValue> *values = fixed != nullptr ? &enum_values(*tag) : nullptr;
 
     for (size_t i = 0; values != nullptr && i < values->size(); i++) {
-        const ConstantValue &value = (*values)[i];
+        const ConstantValue &value = (*values)[i].value;
         const Ident &name = tag->enumerators[i].name;
 
         if (value.state == ConstantValue::State::Known && !holds_integer(fixed, value.value)) {
@@ -693,9 +693,10 @@ void Checker::place_constants() {
 bool check_types(Program &program) {
     int errors_before = error_count();
     Checker checker(program);
-    checker.decide_enum_types();
+    checker.open_enums();
     checker.lower_trait_arguments();
     checker.check_impls();
+    checker.decide_enums(false);
 
     // The constants first, so that each is placed before the groups that name it are checked (spec 7.4).
     for (const auto &module : program.modules) {

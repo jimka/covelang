@@ -127,12 +127,6 @@ struct TagInfo {
      * tell it, an unknown type with the reason, or the silent unknown after an error or while it is decided.
      */
     const SemType *underlying = nullptr;
-
-    /**
-     * A Cove enum without a fixed type: libclang gives its constants the enum's type, not `int`, as a value outside
-     * `int` does (C23 6.7.3.3); enum_constants_type reads it where Cove does not know every value.
-     */
-    bool enum_typed_constants = false;
 };
 
 /** Type arguments in place of type parameters (spec 8.5). */
@@ -187,7 +181,7 @@ public:
     const SemType *function(const SemType *result, std::vector<const SemType *> params, bool variadic);
     const SemType *tag_type(TagInfo &tag);
 
-    /** While set, called by tag_type first for an enum with a Cove definition, from Checker::decide_enum_types on. */
+    /** While set, called by tag_type first for an enum with a Cove definition, from Checker::open_enums on. */
     std::function<void(TagInfo &)> decide_enum;
 
     /** The result of a function with a return type list: one type per value (spec 6.2). */

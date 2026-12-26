@@ -409,13 +409,11 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
     }
 
     question.exact &= constant && is_integer(type);
+    question.stand_in_count++;  // the declaration below
 
-    // One met again in its own initializer, which C rejects, is declared without its value.
-    if (constant && !question.subject.empty() && local.decl->init != nullptr && !local.decl->init->is_list &&
-        _constants_in_progress.insert(local.decl).second) {
+    if (constant && type->kind != SemKind::Array && !question.subject.empty()) {
         std::string typed = is_integer(type) ? written_object_type(*local.decl, question) + " " + name : declaration;
-        declaration = "constexpr " + typed + " = " + written_constant(local.decl->init->expr, question);
-        _constants_in_progress.erase(local.decl);
+        declaration = "constexpr " + typed + " = " + written_object(*local.decl, question);
     }
 
     std::string line = "    " + declaration + ";\n";

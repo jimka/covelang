@@ -1,0 +1,192 @@
+// The values of enumerators (spec 7.4, 7.13): Cove evaluates each, or checks it and asks libclang for that one value,
+// from which the enum's type and its constants' follow.
+import c "values.h";
+
+struct Packet { char data[64]; int n; }
+struct Pair { int a; int b; }
+struct Cell { char c; }
+
+enum OfCell { CELL = sizeof(((struct Cell *)nullptr)->c) }
+enum Big { H = 3000000000, N = H * 2, T = H + 1, V }
+enum Lg { LGA = 9223372036854775807, LGB, LGC = LGB < 0 }
+enum Ty { TA = sizeof(int), TC = (typeof(TA))7 }
+
+// Two enums whose values name each other: 'QA' names 'PA' before C declares it.
+enum P { PA = QA + sizeof(int) }
+enum Q { QA = PA + sizeof(int) }
+
+struct Packet pk = {};
+constexpr struct Pair PP = { 7, 2 };
+constexpr int XS[2] = { 3, 4 };
+constexpr float<4> V4 = { 1, 2, 3, 4 };
+constexpr char NAME[] = "abc";
+constexpr struct Packet CPK = { "x", 1 };
+constexpr struct Point CP = { 7, 2 };
+
+// Macros that name a `constexpr` object with a brace list, whose value the question declares too.
+enum Count { NXS = COUNT(XS), NNAME = COUNT(NAME), NDATA = COUNT(CPK.data), KCP = KIND(CP), NEXT, SECOND = ID(XS[1]) }
+
+// The initializer completes `[]`, and an item may be a member of another constant or a compound literal.
+constexpr int SIZES[] = { 16, PP.a, 64 };
+constexpr struct Point POINTS[] = { (struct Point){ 1, 2 }, { .y = 4 } };
+enum Member { W0 = PP.a }
+enum Table { NSIZES = COUNT(SIZES), THIRD = ID(SIZES[2]), HALF = 100 / (NSIZES - 1), Y = ID(POINTS[1].y) }
+
+static void take_int([[exact]] int v) {
+    (void)v;
+}
+
+static void take_long([[exact]] long v) {
+    (void)v;
+}
+
+static void take_bool([[exact]] bool v) {
+    (void)v;
+}
+
+// The struct depends on `T`, its member's size does not.
+struct Box<T> { T item; char tag[8]; }
+
+static void generic<T>(Box<T> *box) {
+    enum Tag { TAG = sizeof(box.tag), TAGS = COUNT(box.tag) };
+    take_int(TAG);
+    take_int(TAGS);
+}
+
+static int first() {
+    return 1;
+}
+
+// Values Cove types when it checks them: an 'int' holds each, so an [[exact]] 'int' takes it.
+static void checked() {
+    int xs[2] = {};
+    constexpr int K = 3;
+    enum Room { ROOM = sizeof(pk.data) };
+    enum Lit { LIT = sizeof((int[3]){ 1, 2, 3 }) };
+    enum Call { CALL = sizeof(first()) };
+    enum Addr { ADDR = sizeof((&xs[1])[0]) };
+    enum Named { NAMED = sizeof(NAME) };
+    enum Local { LOCAL = USES_K + sizeof(int) };
+    take_int(ROOM);
+    take_int(LIT);
+    take_int(CALL);
+    take_int(ADDR);
+    take_int(CELL);
+    take_int(NAMED);
+    take_int(LOCAL);
+    take_int(NXS);
+    take_int(NNAME);
+    take_int(NDATA);
+    take_int(NEXT);
+    take_int(LGC);
+    take_int(HALF);
+    take_int(Y);
+    take_int(W0);
+    int counted[COUNT(CPK.data)] = {};
+    static_assert(NXS == 2 && NNAME == 4 && NDATA == 64 && KCP == 1 && NEXT == 2 && SECOND == 4 && LGC == 1);
+    static_assert(NSIZES == 3 && THIRD == 64 && HALF == 50 && Y == 4 && W0 == 7);
+    (void)counted;
+}
+
+// An enumerator beyond 'int' has its value's type inside its own enum, and a later one computes with it.
+static void typed() {
+    take_long(N);
+    take_long(T);
+    take_long(V);
+    take_long(TC);
+    take_bool(N);    // the constant 6000000000
+    take_bool(LGB);  // the least 'long', as clang wraps
+}
+
+// A value that depends on where its macro stands has none, through a constant and an enumerator too.
+static void placed() {
+    constexpr int K = __LINE__;
+    enum Line { LL = __LINE__ };
+    take_bool(ADDK(1000));     // an int, whose value Cove does not name
+    take_bool(ID(LL + 1000));  // the same
+}
+
+// A variable length, though the macro's use also names a `constexpr` object.
+static void variable(int n) {
+    int a[ROUND_UP(n, COUNT(XS))];
+    int b[ROUND_UP(n, COUNT(SIZES))];
+    int c[ROUND_UP(5, XS[1])] = {};
+    a[0] = b[0] = c[0];
+}
+
+// The next value is one a fixed type does not hold, so it does not wrap.
+enum Full : unsigned long { FA = 18446744073709551615u, FB }
+
+// What libclang is not asked, and what C takes though Cove gives it no value.
+static void untold() {
+    int counted = 1;
+    int a[ID(XS[0])] = {};
+    enum Counted { CC = counted + COUNT(XS) };
+    enum Overflow { U0 = 2147483647 + 1 };
+    enum After { V0 = U0 + sizeof(int) };
+    (void)a;
+    (void)((enum Counted)0 + 0).x;  // cannot tell: 'counted' is no constant
+    (void)((enum After)0 + 0).x;    // unsigned long: clang folds U0 to the least int
+    enum Operator { OP = V4 == V4 };
+    (void)((enum Operator)0 + 0).x;  // cannot tell: Cove's own operator
+    (void)((enum P)0 + 0).x;        // cannot tell: a cycle
+}
+
+// Each link names the one before three times, which takes no longer for that.
+static void chains() {
+    enum Chain {
+        E0 = sizeof(int), E1 = E0 + E0 - E0, E2 = E1 + E1 - E1, E3 = E2 + E2 - E2, E4 = E3 + E3 - E3, E5 = E4
+            + E4 - E4, E6 = E5 + E5 - E5, E7 = E6 + E6 - E6, E8 = E7 + E7 - E7, E9 = E8 + E8 - E8, E10 = E9 +
+            E9 - E9, E11 = E10 + E10 - E10, E12 = E11 + E11 - E11, E13 = E12 + E12 - E12
+    };
+    constexpr int I0 = sizeof(int);
+    constexpr int I1 = I0 + I0 - I0;
+    constexpr int I2 = I1 + I1 - I1;
+    constexpr int I3 = I2 + I2 - I2;
+    constexpr int I4 = I3 + I3 - I3;
+    constexpr int I5 = I4 + I4 - I4;
+    constexpr int I6 = I5 + I5 - I5;
+    constexpr int I7 = I6 + I6 - I6;
+    constexpr int I8 = I7 + I7 - I7;
+    constexpr int I9 = I8 + I8 - I8;
+    constexpr int I10 = I9 + I9 - I9;
+    constexpr int I11 = I10 + I10 - I10;
+    constexpr int I12 = I11 + I11 - I11;
+    constexpr int I13 = I12 + I12 - I12;
+    constexpr double D0 = sizeof(int);
+    constexpr double D1 = D0 + D0 - D0;
+    constexpr double D2 = D1 + D1 - D1;
+    constexpr double D3 = D2 + D2 - D2;
+    constexpr double D4 = D3 + D3 - D3;
+    constexpr double D5 = D4 + D4 - D4;
+    constexpr double D6 = D5 + D5 - D5;
+    constexpr double D7 = D6 + D6 - D6;
+    constexpr double D8 = D7 + D7 - D7;
+    constexpr double D9 = D8 + D8 - D8;
+    constexpr double D10 = D9 + D9 - D9;
+    constexpr double D11 = D10 + D10 - D10;
+    constexpr double D12 = D11 + D11 - D11;
+    constexpr double D13 = D12 + D12 - D12;
+    enum Last { LAST_INT = I13, LAST_DOUBLE = (int)D13 };
+    int by_enumerator[ID(E13)] = {};
+    int by_int[ID(I13)] = {};
+    int by_double[ID((int)D13)] = {};
+    take_int(E13);
+    take_int(LAST_INT);
+    take_int(LAST_DOUBLE);
+    (void)by_enumerator;
+    (void)by_int;
+    (void)by_double;
+}
+
+int main() {
+    checked();
+    typed();
+    variable(3);
+    Box<int> box = {};
+    generic(&box);
+    placed();
+    untold();
+    chains();
+    return 0;
+}

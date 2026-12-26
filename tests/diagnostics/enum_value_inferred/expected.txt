@@ -1,0 +1,1 @@
+main.cove:19:34: error: 'get_of' is a function, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
