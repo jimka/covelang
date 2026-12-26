@@ -50,7 +50,6 @@ Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
 
 - `cove check` says nothing of a macro's length that only the C compiler judges and that is not constant, as `SPACE(s.x)` with a member of a struct; the build rejects it in clang's words, `fields must have a constant size` or `'length' declared as an array with a negative size`, at the array's line (plan c-macro-initializers).
 - A parenthesized parameter name, `void f(int (x))` with `x` no type, is not reported, as a parameter's parentheses may hold a function type's parameter (stopping rule: rare).
-- The error for an operand of an array length that is neither a name nor a call quotes no text, "this operand", as an expression carries no end offset (stopping rule).
 - `#warning` is shown by the C compiler at the build only, not by `cove check`.
 - A `#pragma` inside a function body is passed to C unchecked.
 - Where a `#pragma` stands is judged on the lines the build keeps, as the parser decides it, so a file-scope `#pragma` under an `#if` the build skips is not reported until a build keeps it (stopping rule: an exact verdict across configurations needs a brace walk over every line, and cannot tell where conditionals unbalance the braces).
