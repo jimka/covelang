@@ -1,0 +1,8 @@
+// y's inline method, which this module's C compiles as the copy of y's generic function calls it through its bound.
+import low;
+import y { Seven, peek_at };
+
+int use() {
+    Seven seven = { 0 };
+    return peek_at(seven);
+}

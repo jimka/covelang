@@ -33,6 +33,7 @@ constexpr long long MIN_MATRIX_COUNT = 2;
 constexpr long long MAX_MATRIX_COUNT = 4;
 
 struct TagInfo;
+struct Context;
 
 /** A semantic type, with typedefs resolved. Owned by TypeTable. */
 struct SemType {
@@ -121,6 +122,8 @@ struct TagInfo {
     bool c_declared_only = false;      // a C tag a module's C file declares but does not define (spec 2.4)
     bool transparent = false;          // a C union whose definition clang keeps `transparent_union` on (spec 7.1)
     bool size_zero = false;            // a C tag whose definition has size 0 (Checker::has_size_zero)
+    std::string c_layout;              // a C tag's definition as the first C file to read it does (add_layout)
+    std::unordered_map<const Context *, std::string> c_other_layouts;  // as each C file does that reads it otherwise
     std::vector<CPlace> c_definitions; // for such a tag: each definition of its kind and name the program reads
     std::string c_spelling;            // how C spells a tag it cannot name by a tag: `main__Pair`, or
                                        // `struct main__NodePtr` for one a pointer typedef names; a record clang

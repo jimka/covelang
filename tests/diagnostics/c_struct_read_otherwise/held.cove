@@ -1,0 +1,7 @@
+// A Cove struct that holds the C one by value, whose later members lie elsewhere here.
+import low;
+import y { Holder, holder };
+
+int use() {
+    return holder().n;
+}

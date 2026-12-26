@@ -1,0 +1,10 @@
+// Another module's generics with this module's own values, which the copies in this module's C lay out as it does.
+import low;
+import c "arr.h";
+import tools { Box, id, width };
+
+int use() {
+    struct arr mine = { 1, 2 };
+    Box<struct arr> box = { mine };
+    return id(mine).a + box.get().a + box.v.a + width();
+}

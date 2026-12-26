@@ -1,0 +1,7 @@
+// y's inline function, whose copy this module's C compiles.
+import low;
+import y { peek };
+
+int use() {
+    return peek();
+}

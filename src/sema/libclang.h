@@ -38,6 +38,7 @@ template <typename R, typename... A> struct LibclangFunction<R(A...)> {
     X(clang_EvalResult_getAsUnsigned) X(clang_EvalResult_getKind) X(clang_EvalResult_isUnsignedInt) \
     X(clang_Location_isInSystemHeader) X(clang_PrintingPolicy_dispose) X(clang_PrintingPolicy_setProperty) \
     X(clang_TargetInfo_dispose) X(clang_TargetInfo_getTriple) X(clang_Type_getNamedType) X(clang_Type_getSizeOf) \
+    X(clang_Type_getOffsetOf) X(clang_Type_getAlignOf) X(clang_getFieldDeclBitWidth) \
     X(clang_Type_getValueType) X(clang_Type_visitFields) X(clang_createIndex) X(clang_createIndexWithOptions) \
     X(clang_defaultReparseOptions) X(clang_disposeDiagnostic) X(clang_disposeIndex) X(clang_disposeString) \
     X(clang_disposeTokens) X(clang_disposeTranslationUnit) X(clang_equalCursors) X(clang_equalLocations) \

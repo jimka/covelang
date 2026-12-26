@@ -337,6 +337,7 @@ void tag_fields(const auto &io, auto &met) {
        met.size_zero, met.place.line, met.place.col, met.place.doc);
     io.line(met.usr);
     io.line(met.name);
+    io.line(met.layout);
     io.line(met.place.file);
 }
 

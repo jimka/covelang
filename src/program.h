@@ -424,6 +424,9 @@ struct Program : BuildSettings {
     /** Every name a C file of the program defines as a macro. */
     std::unordered_set<std::string> c_macros;
 
+    /** The names, without a keyword, of the C tags that two C files lay out otherwise; none in most programs. */
+    std::unordered_set<std::string> c_tags_read_otherwise;
+
     /**
      * Every name a C file of the program declares, defines as a macro or tags, and the predefined macros, which
      * check_c_names compares Cove's C names with, views of the C files' strings; set by CReader::read.

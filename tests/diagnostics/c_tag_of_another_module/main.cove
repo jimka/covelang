@@ -1,7 +1,7 @@
-// A function, a method or a field of another module whose type holds a C struct that this module's C defines otherwise,
-// by a.h, which it reads first: C would read b.h's struct as a.h's.
+// A C struct of another module's types that this module's C defines otherwise, by a.h, which it reads first: a warning at
+// the first mention of each.
 import one { one, alike };
-import two { Holder, two, boxed, sum, handle };
+import two { Holder, two, boxed, sum, handle, both, lend, corner };
 
 int main() {
     auto a = two();
@@ -10,10 +10,17 @@ int main() {
     auto c = h.get();
     auto d = h.held;
 
-    // The struct this module's C holds too, one it only declares, and a function whose type holds none.
+    // The struct this module's C holds too, one it only declares, and one that both definitions lay out alike.
     auto e = one();
     auto f = alike();
     auto g = handle();
+    auto i = both();
 
-    return a.a + b.v.a + c.a + d.a + e.a + f.n + (g != nullptr) + (int)sum();
+    // A pointer that is only passed on, whose struct is another one all the same.
+    auto j = lend();
+
+    // One of the same size, whose member has another name.
+    auto k = corner();
+
+    return a.a + b.v.a + c.a + d.a + e.a + f.n + (g != nullptr) + i.n + (j != nullptr) + (k != nullptr) + (int)sum();
 }

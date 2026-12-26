@@ -22,7 +22,7 @@ The place is the first mention of the tag in the module, which every such module
 
 ### One mechanism
 
-Two different definitions under one name are the same fault, so the check replaces `Checker::warn_other_tag`, which warned at each use. Two definitions laid out alike no longer warn.
+Two different definitions under one name are the same fault, so the check replaces `Checker::warn_other_tag`, which warned at each use. Two definitions laid out alike no longer warn. Nor does a member with another name at the same place, an enumerator that one C file alone reads, or a pointer to another function type: glibc's headers vary so by feature macros, and the values stay the same.
 
 ---
 

@@ -1,0 +1,7 @@
+// y's generic function, whose copy this module's C compiles.
+import low;
+import y { peek_as };
+
+int use() {
+    return peek_as(1);
+}

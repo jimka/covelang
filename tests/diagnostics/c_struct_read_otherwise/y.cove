@@ -1,0 +1,150 @@
+import c "arr.h";
+
+struct Holder {
+    struct arr held;
+    int n;
+}
+
+impl Holder {
+    struct arr get() const {
+        return self.held;
+    }
+
+    int count() const {
+        return self.n;
+    }
+}
+
+struct Handle {
+    struct passed *at;
+}
+
+struct Wrapper {
+    struct event *at;
+}
+
+static struct event happened = { .raw = 7 };
+static struct arr kept = { 7 };
+static struct passed hidden = { 7 };
+
+struct arr make() {
+    return kept;
+}
+
+struct arr *lend() {
+    return &kept;
+}
+
+void fill(struct arr *into) {
+    into.a = 7;
+}
+
+Holder holder() {
+    Holder r = { { 7 }, 8 };
+    return r;
+}
+
+struct packed pack() {
+    struct packed r = { 'a', 7 };
+    return r;
+}
+
+cell cell_of() {
+    cell r = { 7 };
+    return r;
+}
+
+struct outer nest() {
+    struct outer r = { { 7 }, 8 };
+    return r;
+}
+
+struct bits flags() {
+    struct bits r = { 1, 2 };
+    return r;
+}
+
+struct chain linked() {
+    struct chain r = { &kept };
+    return r;
+}
+
+struct same alike() {
+    struct same r = { 7 };
+    return r;
+}
+
+struct passed *open() {
+    return &hidden;
+}
+
+int read(const struct passed *from) {
+    return from.a;
+}
+
+Handle handle() {
+    Handle r = { &hidden };
+    return r;
+}
+
+int size() {
+    return (int)sizeof(struct arr);
+}
+
+enum mode mode_of() {
+    return ON;
+}
+
+void clear(struct buffer *into) {
+    *into = (struct buffer){};
+}
+
+struct renamed other_name() {
+    return (struct renamed){ 7 };
+}
+
+enum level level_of() {
+    return HIGH;
+}
+
+Wrapper wrap() {
+    Wrapper r = { &happened };
+    return r;
+}
+
+inline int peek() {
+    return make().a;
+}
+
+int peek_as<T>(T unused) {
+    (void)unused;
+    return make().a;
+}
+
+trait Peek {
+    int peek() const;
+}
+
+struct Seven {
+    int unused;
+}
+
+struct Eight {
+    int value;
+}
+
+impl Peek for Seven {
+    inline int peek() const {
+        return make().a;
+    }
+}
+
+impl Peek for Eight {
+    inline int peek() const {
+        return self.value;
+    }
+}
+
+int peek_at<T: Peek>(T from) {
+    return from.peek();
+}

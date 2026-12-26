@@ -205,6 +205,7 @@ struct MetTag {
     bool too_large = false;               // an enum whose values fit no integer type (-Wenum-too-large)
     bool transparent = false;             // a union definition clang keeps `transparent_union` on
     bool size_zero = false;               // a definition of size 0, as GNU C's `struct X {}`
+    std::string layout;                   // its definition's members and size (add_layout)
     TagInfo *tag = nullptr;               // what register_tag gave
 };
 
@@ -570,6 +571,7 @@ private:
     bool _wrote = false;        // this run wrote, or tried to, a cache file, so save_answers prunes
     std::unordered_map<std::string, TagInfo *> _tags;  // by USR, the same in every unit, and a definition's place
     std::unordered_map<std::string, std::vector<CPlace>> _definitions;  // each USR's definitions read (tag_of)
+    std::unordered_map<std::string, std::string> _defined;  // by MetTag::name, the first definition's layout
     std::unordered_map<std::string, MacroAnswer> _answers;  // this run's, by the question's digest
     // By ContextRecord::digest, the answers about that C file: by question digest, encoded's lines (answers_of).
     std::unordered_map<std::string, std::map<std::string, std::string>> _answer_files;
