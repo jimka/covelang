@@ -166,9 +166,11 @@ fails "'--extract' replaces '--index'" "$COVE" check --index --extract variable:
 # parentheses, a destructuring and a vector's subscript; arguments of C macros of two headers; an
 # `[[inline]]` statement that is not a declaration.
 mkdir ../more
-echo '#define TWICE(x) ((x) + (x))' >../more/twice.h
+printf '#define TWICE(x) ((x) + (x))\n#define ONE(x) (1 x)\n' >../more/twice.h
 cat >../more/more.cove <<'COVE'
 import std::libc::assert;
+import c "inttypes.h";
+import std::libc::io;
 import c "twice.h";
 
 struct Inner {
@@ -185,6 +187,14 @@ struct Outer {
 
 int twice(int v) {
     return 2 * v;
+}
+
+int inner_x(struct Inner i) {
+    return i.x;
+}
+
+T id<T>(T v) {
+    return v;
 }
 
 int main() {
@@ -220,6 +230,18 @@ int main() {
     b = TWICE(n - 1);
     b += __builtin_clz(8u + 1u);
     [[inline]] b = twice(a + 7);
+    b += (int)sizeof(int);
+    b += (int)alignof(long);
+    b += inner_x((struct Inner){});
+    fp = id<int>;
+    io::printf("%" PRId64 "\n", (long)n);
+    b += id<int>(n);
+    b += twice((n + 9));
+    b += 3 * n + 5;
+    b += ONE();
+    b += __builtin_types_compatible_p(int, const long);
+    int many[1 + 9];
+    b += (int)sizeof many;
     return a + b + s + *q + fp(1) + (int)v[1];
 }
 COVE
@@ -257,6 +279,21 @@ prints "$macro" more 'n - 1'
 # A builtin function of clang's is no macro.
 prints "variable|$(offset 'b += __builtin_clz')" more '8u + 1u'
 prints "$inlined" more 'a + 7'
+# A whole expression that ends in a type, a brace or type arguments, a string literal of pieces, and parentheses.
+prints "variable|$(offset 'b += (int)sizeof(int)')" more 'sizeof(int)'
+prints "variable|$(offset 'b += (int)alignof(long)')" more 'alignof(long)'
+prints "variable|$(offset 'b += inner_x(')" more '(struct Inner){}'
+prints 'refuse|A function would become a function pointer in a variable.' more 'id<int>;' 0 7
+prints 'refuse|An array would become a pointer in a variable.' more '"%" PRId64 "\n"'
+prints "variable|$(offset 'b += id<int>(n)')" more 'id<int>(n)'
+prints "variable|$(offset 'b += twice((n + 9))')" more 'twice((n + 9))'
+prints "variable|$(offset 'b += twice((n + 9))')" more 'twice((n + 9))' 6 7
+prints "variable|$(offset 'b += twice((n + 9))')" more 'twice((n + 9))' 7 5
+# No whole expression: `n + 5` of `(3 * n) + 5`, an empty argument, a type, and an expression in one.
+prints 'refuse|Select a whole expression of a statement.' more '3 * n + 5' 4 5
+prints 'refuse|Select a whole expression of a statement.' more 'ONE()' 4 0
+prints 'refuse|Select a whole expression of a statement.' more 'const long'
+prints 'refuse|Select a whole expression of a statement.' more '[1 + 9]' 1 5
 prints "refuse|The expression names 'n', which its own declaration declares: before the declaration, the name would mean \
 another." more 'int n = twice(n)' 8 8
 

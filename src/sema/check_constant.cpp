@@ -487,18 +487,19 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
 void Checker::check_array_length(Type &array) {
     Scoped length(_at.length_of, &array);
     const Expr *e = length_operand(array.array_size, array.computed_length);
-    bool call = e != nullptr && e->kind == ExprKind::Call && e->called->close.file != nullptr;
-    uint32_t from = call ? e->lhs->loc.offset : 0;
-    std::string source = call ? e->loc.file->text.substr(from, e->called->close.offset + 1 - from) : "";
-    std::string text = e != nullptr && e->kind == ExprKind::Name ? e->name.spelling() : source;
+
+    // A view the checker made, as of the `s` of `s == "x"`, is quoted as the operand it is made of (make_view).
+    while (e != nullptr && e->made) {
+        e = e->lhs;
+    }
 
     if (array.rare->star_loc.file != nullptr) {
         error(array.rare->star_loc, "'[*]' declares a variable-length array, which Cove does not support: write a "
                                     "pointer (spec 7.1)");
     } else if (e != nullptr) {
-        error(e->loc, (text.empty() ? "this operand" : "'" + text + "'") + " keeps this array's length from being a "
-                      "constant, so the array would have a variable length, which Cove does not support: give a "
-                      "constant length, allocate the array, or for a parameter write a pointer, as 'int *a' (spec "
+        error(e->loc, "'" + e->loc.file->text.substr(e->begin, e->end - e->begin) + "' keeps this array's length from "
+                      "being a constant, so the array would have a variable length, which Cove does not support: give "
+                      "a constant length, allocate the array, or for a parameter write a pointer, as 'int *a' (spec "
                       "7.1)");
     }
 }
