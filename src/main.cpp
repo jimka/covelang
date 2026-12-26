@@ -56,6 +56,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
+/** The usage text up to the options' lines. */
 constexpr const char *USAGE = R"(usage: cove [<command> [options] [<file>] [-- program arguments]]
        cove run [options] <file> [program arguments]
        cove query <kind> <name | file:line[:col]> [<file>]
@@ -77,31 +78,10 @@ commands:
   fmt         rewrite the source files in the layout of docs/conventions.md, keeping line breaks
 
 options:
-  --release         build the project's release profile instead of debug
-  --no-debug-info   leave out debug information, whatever the profile's debug_info says
-  --root DIR        single file: source root; module names are paths relative to it (default: the file's directory)
-  -d DIR            single file: directory for generated C (default: cove-out)
-  -o FILE           single file: executable to write (default: the file's name without .cove)
-  --cflag FLAG      extra C compiler flag; repeatable
-  --c-visibility V  what a source module's C header makes visible: strict (default) or transitive (spec 2.4)
-  --warn-c-names    warn at each use of a C name in the source's modules, listed names excepted
-  --warn-unused-imports  warn at each import, list entry or { * } the source's modules do not use
-  -j N              compile N C files at once in a build, run or test (default: one per core)
-  -Werror           make cove's warnings errors (for the C compiler's, use --cflag -Werror)
-  --filter TEXT     test: only the tests whose module::name contains TEXT, or is exactly TEXT
-  --timeout N       test: seconds each test may run (default: 10)
-  --bench           test: run the [[bench]] functions instead, release profile, one at a time, no timeout
-  --tests           check: the project's test build (its *_test.cove files) instead of its program
-  --index           check: also print the program's editor index on stdout and fixes on stderr (docs/build.md)
-  --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K needs: variable, function or inline (docs/build.md)
-  --names FILE      check: print what each module an import could name declares, and how FILE reaches it (docs/build.md)
-  --entry FILE      check --index: check FILE as the program's entry, and print the index of its names alone (docs/build.md)
-  --check           fmt: write nothing; list the files that would change, and fail if any would
-  --print FILE      fmt: write nothing; print FILE's formatted text
-  --libraries       fmt: also format the modules read from COVE_PATH and the system directory
-  --unsaved         check, query, fmt: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
-  --watch           build, run, test, check in a project: run again whenever cove.project, a source file or a file the last run read changes
+)";
 
+/** The usage text after the options' lines (OPTIONS). */
+constexpr const char *USAGE_END = R"(
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
   COVE_HOME       the system directory, which holds the std modules (default: <cove's directory>/../lib/cove)
@@ -192,7 +172,7 @@ struct Options {
     bool warn_c_names = false;
     bool warn_unused_imports = false;
     bool release = false;
-    bool debug_info = true;
+    bool no_debug_info = false;
     int jobs = 0;
     std::vector<std::string> program_args;
 
@@ -235,14 +215,11 @@ struct Options {
     /** The arguments after `cove`, which `--watch` runs again without itself. */
     std::vector<std::string> command_line;
 
-    /** The indexes in command_line of the arguments parse_options took as the `--watch` flag. */
-    std::vector<size_t> watch_flags;
-
     /** The index in command_line where the program arguments start, past a `--` that ends the options. */
     size_t program_at = 0;
 
-    /** Each option given, as spelled, `--` included, in command-line order; check_mode_options judges each. */
-    std::vector<std::string> given;
+    /** The indexes in command_line of the options given, `--` included; check_mode_options judges each. */
+    std::vector<size_t> given;
 
     /** The indexes in command_line of `cove query`'s kind and subject. */
     std::vector<size_t> query_at;
@@ -251,69 +228,157 @@ struct Options {
     std::string watch_list;
 };
 
-/** Store the value of an option that takes one, advancing `i`. Returns false if the value is missing or invalid. */
-bool take_option_value(const std::vector<std::string> &args, size_t &i, Options &opts) {
-    const std::string &option = args[i];
+/** Which mode of a command an option takes effect in: on a project, on a single file, or both. */
+enum class OptionMode : uint8_t { Any, Project, File };
 
-    if (i + 1 >= args.size()) {
-        cove::error_general("option '" + option + "' needs a value");
+/** An option of the command line: all that parsing, check_mode_options and the usage text know of it. */
+struct Option {
+    std::string_view name;
+    std::string_view value;     // what the usage text calls its value; empty for a flag, which takes none
+    std::string_view commands;  // those it takes effect in, separated by spaces, in the order a message names them
+    OptionMode mode;            // the mode those commands take it in
+    std::string_view hint;      // why it does nothing in the other mode, for `needs a project` or `needs a source file`
+    void (*store)(Options &opts, const std::string &value);  // reports a value the option does not take
+    std::string_view help;      // its line of the usage text; empty for none
+};
 
-        return false;
+/** An option's `store` that sets the flag `Member`. */
+template <bool Options::*Member> void set_flag(Options &opts, const std::string & /*value*/) {
+    opts.*Member = true;
+}
+
+/** An option's `store` that keeps the value in `Member`. */
+template <std::string Options::*Member> void set_text(Options &opts, const std::string &value) {
+    opts.*Member = value;
+}
+
+/** Read `text` into `number`, or report `needs` and the text when it is no whole number above 0. */
+template <typename T> void set_number(const std::string &needs, const std::string &text, T &number) {
+    auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), number);
+
+    if (ec != std::errc() || end != text.data() + text.size() || number < 1) {
+        cove::error_general(needs + ", not '" + text + "'");
+    }
+}
+
+/** `--c-visibility`'s `store`. */
+void set_visibility(Options &opts, const std::string &value) {
+    opts.c_visibility = value;
+
+    if (value != "strict" && value != "transitive") {
+        cove::error_general("'--c-visibility' needs 'strict' or 'transitive', not '" + value + "'");
+    }
+}
+
+/** `--cc`'s `store`: its value is taken, so that the error names the option rather than the value as a file. */
+void reject_cc(Options & /*opts*/, const std::string & /*value*/) {
+    cove::error_general("the option '--cc' is gone: Cove builds with '" + std::string(CLANG) +
+                        "', the clang of the LLVM installation its libclang comes from (docs/build.md)");
+}
+
+/** Every option (docs/build/commands.md, Options), in the order the usage text lists them. */
+constexpr auto OPTIONS = std::to_array<Option>({
+    {"--release", "", "deps emit check build run test query fmt", OptionMode::Project, "a single file has no profiles",
+     set_flag<&Options::release>,
+     "build the project's release profile instead of debug"},
+    {"--no-debug-info", "", "build run test", OptionMode::Any, "", set_flag<&Options::no_debug_info>,
+     "leave out debug information, whatever the profile's debug_info says"},
+    {"--root", "DIR", "deps emit check build run query fmt", OptionMode::File, "a project's sources are in source/",
+     set_text<&Options::root>,
+     "single file: source root; module names are paths relative to it (default: the file's directory)"},
+    {"-d", "DIR", "emit build", OptionMode::File, "a project's generated C goes to build/<profile>/c",
+     set_text<&Options::out_dir>,
+     "single file: directory for generated C (default: cove-out)"},
+    {"-o", "FILE", "build", OptionMode::File, "a project's executable is build/<profile>/<name>",
+     set_text<&Options::output>,
+     "single file: executable to write (default: the file's name without .cove)"},
+    {"--cflag", "FLAG", "deps emit check build run test query fmt", OptionMode::Any, "",
+     [](Options &opts, const std::string &flag) { opts.cflags.push_back(flag); },
+     "extra C compiler flag; repeatable"},
+    {"--c-visibility", "V", "emit check build run test query fmt", OptionMode::Any, "", set_visibility,
+     "what a source module's C header makes visible: strict (default) or transitive (spec 2.4)"},
+    {"--warn-c-names", "", "emit check build run test query", OptionMode::Any, "", set_flag<&Options::warn_c_names>,
+     "warn at each use of a C name in the source's modules, listed names excepted"},
+    {"--warn-unused-imports", "", "emit check build run test query", OptionMode::Any, "",
+     set_flag<&Options::warn_unused_imports>,
+     "warn at each import, list entry or { * } the source's modules do not use"},
+    {"-j", "N", "build run test", OptionMode::Any, "",
+     [](Options &opts, const std::string &text) { set_number("'-j' needs a positive number", text, opts.jobs); },
+     "compile N C files at once in a build, run or test (default: one per core)"},
+    {"-Werror", "", "emit check build run test query", OptionMode::Any, "", set_flag<&Options::warnings_as_errors>,
+     "make cove's warnings errors (for the C compiler's, use --cflag -Werror)"},
+    {"--filter", "TEXT", "test", OptionMode::Any, "", set_text<&Options::filter>,
+     "test: only the tests whose module::name contains TEXT, or is exactly TEXT"},
+    {"--timeout", "N", "test", OptionMode::Any, "",
+     [](Options &opts, const std::string &text) {
+         set_number("'--timeout' needs a positive number of seconds", text, opts.timeout);
+     },
+     "test: seconds each test may run (default: 10)"},
+    {"--bench", "", "test", OptionMode::Any, "",
+     [](Options &opts, const std::string &) { opts.bench = opts.release = true; },
+     "test: run the [[bench]] functions instead, release profile, one at a time, no timeout"},
+    {"--tests", "", "check", OptionMode::Project, "a single file has no test files", set_flag<&Options::tests>,
+     "check: the project's test build (its *_test.cove files) instead of its program"},
+    {"--index", "", "check", OptionMode::Any, "",
+     [](Options &opts, const std::string &) { opts.index = &std::cout; },
+     "check: also print the program's editor index on stdout and fixes on stderr (docs/build.md)"},
+    {"--extract", "K:B:E:FILE", "check", OptionMode::Any, "", set_text<&Options::extract>,
+     "check: print what extracting bytes B to E of FILE as K needs: variable, function or inline (docs/build.md)"},
+    {"--names", "FILE", "check", OptionMode::Any, "", set_text<&Options::names>,
+     "check: print what each module an import could name declares, and how FILE reaches it (docs/build.md)"},
+    {"--entry", "FILE", "check", OptionMode::Any, "", set_text<&Options::index_entry>,
+     "check --index: check FILE as the program's entry, and print the index of its names alone (docs/build.md)"},
+    {"--check", "", "fmt", OptionMode::Any, "",
+     [](Options &opts, const std::string &) { opts.format.check = true; },
+     "fmt: write nothing; list the files that would change, and fail if any would"},
+    {"--print", "FILE", "fmt", OptionMode::Any, "",
+     [](Options &opts, const std::string &file) { opts.format.print = file; },
+     "fmt: write nothing; print FILE's formatted text"},
+    {"--libraries", "", "fmt", OptionMode::Any, "",
+     [](Options &opts, const std::string &) { opts.format.libraries = true; },
+     "fmt: also format the modules read from COVE_PATH and the system directory"},
+    {"--unsaved", "", "check query fmt", OptionMode::Any, "", set_flag<&Options::unsaved>,
+     "check, query, fmt: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the "
+     "saved files"},
+    {"--watch", "", "build run test check", OptionMode::Project, "a single file is not watched",
+     set_flag<&Options::watch>,
+     "build, run, test, check in a project: run again whenever cove.project, a source file or a file the last run "
+     "read changes"},
+    {"--", "", "run", OptionMode::Any, "", nullptr, ""},  // parse_options ends the options there
+    {"--cc", "CC", "", OptionMode::Any, "", reject_cc, ""},
+});
+
+/** The text `cove help` prints. */
+std::string usage() {
+    // The column where the options' descriptions start, two blanks after most names, and the least room before one.
+    constexpr size_t NAME_WIDTH = 18;
+    constexpr size_t GAP = 2;
+    std::string text = USAGE;
+
+    for (const Option &option : OPTIONS) {
+        std::string name = std::string(option.name) + (option.value.empty() ? "" : " ") + std::string(option.value);
+        name.resize(std::max(NAME_WIDTH, name.size() + GAP), ' ');
+        text += option.help.empty() ? "" : "  " + name + std::string(option.help) + "\n";
     }
 
-    const std::string &value = args[++i];
+    return text + USAGE_END;
+}
 
-    if (option == "--root") {
-        opts.root = value;
-    } else if (option == "-d") {
-        opts.out_dir = value;
-    } else if (option == "-o") {
-        opts.output = value;
-    } else if (option == "--cc") {
-        // Its value is taken, so that the error names the option rather than the value as a file.
-        cove::error_general("the option '--cc' is gone: Cove builds with '" + std::string(CLANG) +
-                            "', the clang of the LLVM installation its libclang comes from (docs/build.md)");
+/** Take the option at `args[i]`, moving `i` to its value if it has one; false after reporting what is wrong with it. */
+bool take_option(const std::vector<std::string> &args, size_t &i, Options &opts) {
+    const std::string &name = args[i];
+    const auto *option = std::ranges::find(OPTIONS, name, &Option::name);
+    int errors = cove::error_count();
 
-        return false;
-    } else if (option == "-j") {
-        auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), opts.jobs);
-
-        if (ec != std::errc() || end != value.data() + value.size() || opts.jobs < 1) {
-            cove::error_general("'-j' needs a positive number, not '" + value + "'");
-
-            return false;
-        }
-    } else if (option == "--timeout") {
-        auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), opts.timeout);
-
-        if (ec != std::errc() || end != value.data() + value.size() || opts.timeout < 1) {
-            cove::error_general("'--timeout' needs a positive number of seconds, not '" + value + "'");
-
-            return false;
-        }
-    } else if (option == "--filter") {
-        opts.filter = value;
-    } else if (option == "--extract") {
-        opts.extract = value;
-    } else if (option == "--names") {
-        opts.names = value;
-    } else if (option == "--entry") {
-        opts.index_entry = value;
-    } else if (option == "--print") {
-        opts.format.print = value;
-    } else if (option == "--c-visibility") {
-        if (value != "strict" && value != "transitive") {
-            cove::error_general("'--c-visibility' needs 'strict' or 'transitive', not '" + value + "'");
-
-            return false;
-        }
-
-        opts.c_visibility = value;
+    if (option == OPTIONS.end()) {
+        cove::error_general("unknown option '" + name + "'");
+    } else if (!option->value.empty() && ++i >= args.size()) {
+        cove::error_general("option '" + name + "' needs a value");
     } else {
-        opts.cflags.push_back(value);
+        option->store(opts, option->value.empty() ? "" : args[i]);
     }
 
-    return true;
+    return cove::error_count() == errors;
 }
 
 bool parse_options(const std::vector<std::string> &args, Options &opts) {
@@ -327,14 +392,11 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
 
     for (size_t i = 1; i < args.size(); i++) {
         const std::string &arg = args[i];
+        bool option = arg.size() > 1 && arg[0] == '-';
 
-        if (arg == "--" || (arg.size() > 1 && arg[0] == '-')) {
-            opts.given.push_back(arg);
+        if (option) {
+            opts.given.push_back(i);
         }
-
-        bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag" ||
-                           arg == "-j" || arg == "--c-visibility" || arg == "--filter" || arg == "--timeout" ||
-                           arg == "--extract" || arg == "--names" || arg == "--entry" || arg == "--print";
 
         if (arg == "--") {
             opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
@@ -343,41 +405,10 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             break;
         }
 
-        if (takes_value) {
-            if (!take_option_value(args, i, opts)) {
+        if (option) {
+            if (!take_option(args, i, opts)) {
                 return false;
             }
-        } else if (arg == "-Werror") {
-            opts.warnings_as_errors = true;
-        } else if (arg == "--tests") {
-            opts.tests = true;
-        } else if (arg == "--check") {
-            opts.format.check = true;
-        } else if (arg == "--libraries") {
-            opts.format.libraries = true;
-        } else if (arg == "--index") {
-            opts.index = &std::cout;
-        } else if (arg == "--unsaved") {
-            opts.unsaved = true;
-        } else if (arg == "--watch") {
-            opts.watch = true;
-            opts.watch_flags.push_back(i);
-        } else if (arg == "--release") {
-            opts.release = true;
-        } else if (arg == "--bench") {
-            // Benchmarks measure optimized code, so --bench builds the release profile.
-            opts.bench = true;
-            opts.release = true;
-        } else if (arg == "--no-debug-info") {
-            opts.debug_info = false;
-        } else if (arg == "--warn-c-names") {
-            opts.warn_c_names = true;
-        } else if (arg == "--warn-unused-imports") {
-            opts.warn_unused_imports = true;
-        } else if (arg.size() > 1 && arg[0] == '-') {
-            cove::error_general("unknown option '" + arg + "'");
-
-            return false;
         } else if (opts.command == "query" && opts.query_subject.empty()) {
             (opts.query_kind.empty() ? opts.query_kind : opts.query_subject) = arg;
             opts.query_at.push_back(i);
@@ -401,47 +432,6 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
     return true;
 }
 
-/** Which mode of a command an option takes effect in: on a project, on a single file, or both. */
-enum class OptionMode : uint8_t { Any, Project, File };
-
-/** Where an option takes effect: its commands, in one mode or both, and why not in the other mode. */
-struct OptionUse {
-    /** The options, separated by spaces. */
-    std::string_view options;
-
-    /** The commands, separated by spaces, in the order the message that lists them names them. */
-    std::string_view commands;
-
-    /** The mode the commands take the options in. */
-    OptionMode mode;
-
-    /** Why the option does nothing in the other mode, for the message `needs a project` or `needs a source file`. */
-    std::string_view hint;
-};
-
-/**
- * Every option, by each command and mode it takes effect in (docs/build/commands.md, Options); check_mode_options
- * judges.
- */
-constexpr std::array<OptionUse, 16> OPTION_USES = {{
-    {"--release", "deps emit check build run test query fmt", OptionMode::Project, "a single file has no profiles"},
-    {"--no-debug-info", "build run test", OptionMode::Any, ""},
-    {"--root", "deps emit check build run query fmt", OptionMode::File, "a project's sources are in source/"},
-    {"-d", "emit build", OptionMode::File, "a project's generated C goes to build/<profile>/c"},
-    {"-o", "build", OptionMode::File, "a project's executable is build/<profile>/<name>"},
-    {"--cflag", "deps emit check build run test query fmt", OptionMode::Any, ""},
-    {"--c-visibility", "emit check build run test query fmt", OptionMode::Any, ""},
-    {"--warn-c-names --warn-unused-imports -Werror", "emit check build run test query", OptionMode::Any, ""},
-    {"-j", "build run test", OptionMode::Any, ""},
-    {"--filter --timeout --bench", "test", OptionMode::Any, ""},
-    {"--tests", "check", OptionMode::Project, "a single file has no test files"},
-    {"--index --extract --names --entry", "check", OptionMode::Any, ""},
-    {"--unsaved", "check query fmt", OptionMode::Any, ""},
-    {"--check --print --libraries", "fmt", OptionMode::Any, ""},
-    {"--watch", "build run test check", OptionMode::Project, "a single file is not watched"},
-    {"--", "run", OptionMode::Any, ""},
-}};
-
 /** Whether `word` is one of the words of `list`, separated by spaces. */
 bool has_word(std::string_view list, const std::string &word) {
     return std::ranges::count(cove::split_command(std::string(list)), word) > 0;
@@ -459,41 +449,30 @@ std::string join_list(const std::vector<std::string> &items) {
 }
 
 /**
- * Why `option` does nothing for `command` in this mode (OPTION_USES), or "": the commands it belongs to, or, when a
- * row lists the command for the other mode, that it needs that mode and why.
+ * Why the option `name` does nothing for `command` in this mode, or "": the commands it belongs to, or, when it is one
+ * of the command's in the other mode, that it needs that mode and why.
  */
-std::string option_misuse(const std::string &option, const std::string &command, bool project_mode) {
+std::string option_misuse(const std::string &name, const std::string &command, bool project_mode) {
+    const Option &option = *std::ranges::find(OPTIONS, name, &Option::name);
+    bool mode = option.mode == OptionMode::Any || (option.mode == OptionMode::Project) == project_mode;
+
+    if (has_word(option.commands, command)) {
+        return mode ? ""
+                    : "'" + name + "' needs " + (project_mode ? "a source file; " : "a project; ") +
+                          std::string(option.hint);
+    }
+
     std::vector<std::string> commands;
-    const OptionUse *other_mode = nullptr;
 
-    for (const OptionUse &use : OPTION_USES) {
-        if (!has_word(use.options, option)) {
-            continue;
-        }
-
-        bool mode = use.mode == OptionMode::Any || (use.mode == OptionMode::Project) == project_mode;
-
-        if (has_word(use.commands, command) && mode) {
-            return "";
-        }
-
-        other_mode = has_word(use.commands, command) ? &use : other_mode;
-
-        for (const std::string &listed : cove::split_command(std::string(use.commands))) {
-            commands.push_back("'cove " + listed + "'");
-        }
+    for (const std::string &listed : cove::split_command(std::string(option.commands))) {
+        commands.push_back("'cove " + listed + "'");
     }
 
-    if (other_mode != nullptr) {
-        return "'" + option + "' needs " + (other_mode->mode == OptionMode::Project ? "a project; " : "a source file; ") +
-               std::string(other_mode->hint);
-    }
-
-    return "'" + option + "' belongs to " + join_list(commands);
+    return "'" + name + "' belongs to " + join_list(commands);
 }
 
 /**
- * Reject a command line that does not fit the command and its mode: an option that does nothing there (OPTION_USES),
+ * Reject a command line that does not fit the command and its mode: an option that does nothing there (option_misuse),
  * a query without a kind and a subject, a file given to `test` or `clean`, and options that exclude each other.
  * Returns false after reporting the first problem.
  */
@@ -513,7 +492,7 @@ bool check_mode_options(const Options &opts, bool project_mode) {
     }
 
     for (size_t i = 0; message.empty() && i < opts.given.size(); i++) {
-        message = option_misuse(opts.given[i], opts.command, project_mode);
+        message = option_misuse(opts.command_line[opts.given[i]], opts.command, project_mode);
     }
 
     if (message.empty() && !opts.extract.empty() && opts.index != nullptr) {
@@ -595,7 +574,7 @@ bool add_package_flags(const cove::LinkItem &package, cove::CcCommand &cmd) {
     return flags.why.empty();
 }
 
-/** The settings of a single file, which has no cove.project: its --cflags reach the link too, such as -L or -fsanitize. */
+/** The settings of a single file, which has no cove.project; its --cflags reach the link too, as -L must. */
 cove::Project file_project(const Options &opts) {
     cove::Project project;
     project.ldflags = opts.cflags;
@@ -653,7 +632,7 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
     }
 
     // Before the package and user flags too, so that a later -g… of the user's wins; libclang never sees them.
-    if (opts.debug_info && profile.debug_info) {
+    if (!opts.no_debug_info && profile.debug_info) {
         cmd.cflags.insert(cmd.cflags.end(), DEBUG_FLAGS.begin(), DEBUG_FLAGS.end());
         cmd.ldflags.insert(cmd.ldflags.begin(), COMPRESS_DEBUG_FLAG);
     }
@@ -1690,7 +1669,7 @@ cove::WatchCommand watch_command(const Options &opts, const fs::path &start_dir)
     std::vector<std::string> args;
 
     for (size_t i = 0; i < (run ? opts.program_at : opts.command_line.size()); i++) {
-        if (std::ranges::find(opts.watch_flags, i) == opts.watch_flags.end()) {
+        if (opts.command_line[i] != "--watch" || std::ranges::find(opts.given, i) == opts.given.end()) {
             args.push_back(opts.command_line[i]);
         }
     }
@@ -1754,7 +1733,7 @@ int main(int argc, char **argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
 
     if (!args.empty() && (args[0] == "help" || args[0] == "-h" || args[0] == "--help")) {
-        std::cout << USAGE;
+        std::cout << usage();
 
         return 0;
     }
@@ -1777,7 +1756,7 @@ int main(int argc, char **argv) {
                                            args[0] == "fmt");
 
     if (!known_command || !parse_options(args, opts)) {
-        std::cerr << USAGE;
+        std::cerr << usage();
 
         return EXIT_USAGE;
     }
