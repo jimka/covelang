@@ -1085,11 +1085,8 @@ std::string cache_dir() {
 }
 
 std::string kept_for_target(const std::vector<std::string> &cflags, const std::string &question,
-                            const std::function<std::string()> &ask) {
-    bool reads = std::ranges::any_of(cflags, [](const std::string &flag) {
-        return flag.starts_with("-include") || flag.starts_with("-imacros");
-    });
-    std::string key = reads ? "" : flags_key(cflags, "");
+                            const std::function<std::string(bool &)> &ask) {
+    std::string key = flags_key(cflags, "");
     std::string dir = key.empty() ? "" : cache_dir();
     std::string path = dir + "/" + text_digest(question + "\n" + key) + std::string(TARGET_SUFFIX);
     std::string text;
@@ -1098,9 +1095,10 @@ std::string kept_for_target(const std::vector<std::string> &cflags, const std::s
         return text;
     }
 
-    text = ask();
+    bool lasting = true;
+    text = ask(lasting);
 
-    if (!dir.empty() && !text.empty()) {
+    if (!dir.empty() && lasting) {
         write_cache_file(path, "\n" + text);
     }
 

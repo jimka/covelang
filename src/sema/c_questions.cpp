@@ -757,11 +757,6 @@ MacroAnswer UnitReader::read_answer(const CQuestion &question, const std::string
  * asked once, of a C file without headers.
  */
 bool HeaderReader::needs_headers(const CQuestion &question, const std::string &digest) {
-    auto brings_file = [](std::string_view arg) {
-        arg.remove_prefix(arg.starts_with("--") ? 1 : 0);
-
-        return arg.starts_with("-include") || arg.starts_with("-imacros");
-    };
     auto from_header = [&](std::string_view name) {
         return name == "include" || _program.c_identifiers.contains(name) || typed_by_header(name);
     };
@@ -770,12 +765,12 @@ bool HeaderReader::needs_headers(const CQuestion &question, const std::string &d
     auto [needs, is_new] = _needs_headers.try_emplace(digest);
 
     if (is_new) {
-        needs->second = question.kind == CQuestion::Kind::Conditionals || !question.tags.empty() ||
-                        std::ranges::any_of(_args, brings_file) ||
+        _brings_file = _brings_file ? _brings_file : brings_file({_args.begin(), _args.end()});
+        needs->second = question.kind == CQuestion::Kind::Conditionals || *_brings_file ||
                         std::ranges::any_of(c_identifiers(question.text), from_header);
     }
 
-    return needs->second;
+    return needs->second || !question.tags.empty();  // which question_digest leaves out
 }
 
 const MacroAnswer &HeaderReader::ask(const Module &module, const CQuestion &question) {

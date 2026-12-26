@@ -12,13 +12,16 @@ namespace cove {
 
 namespace {
 
-/** The in-memory file parse_for_target parses: c_target's is empty, number_limits' declares its probes. */
+/** The in-memory file ask_target parses: c_target's is empty, brings_file's blank, number_limits' declares its probes. */
 constexpr const char *TARGET_FILE = "cove-target.c";
 
-/** What `read` tells of the parse of the C `text` with `cflags`, or the cache; "" for flags libclang rejects. */
+/**
+ * What `read` tells of the parse of the C `text` with `cflags`, or the cache, which keeps it unless the parse read a
+ * file, as one a flag names, or missed one, a fatal error; "" for flags libclang rejects.
+ */
 std::string ask_target(const std::vector<std::string> &cflags, const std::string &text,
                        const std::function<std::string(CXTranslationUnit)> &read) {
-    return kept_for_target(cflags, text, [&] {
+    return kept_for_target(cflags, text, [&](bool &lasting) -> std::string {
         std::vector<const char *> args;
         std::ranges::transform(cflags, std::back_inserter(args), [](const std::string &flag) { return flag.c_str(); });
         CXUnsavedFile file{TARGET_FILE, text.data(), text.size()};
@@ -27,8 +30,15 @@ std::string ask_target(const std::vector<std::string> &cflags, const std::string
         CXErrorCode result = clang_parseTranslationUnit2(index.get(), TARGET_FILE, args.data(),
                                                          static_cast<int>(args.size()), &file, 1, 0, &parsed);
         Unit unit(parsed);
+        lasting = result == CXError_Success && entries_of(parsed).empty();
 
-        return result == CXError_Success ? read(unit.get()) : "";
+        for (unsigned i = 0, count = lasting ? clang_getNumDiagnostics(parsed) : 0; i < count; ++i) {
+            CXDiagnostic diagnostic = clang_getDiagnostic(parsed, i);
+            lasting = lasting && clang_getDiagnosticSeverity(diagnostic) != CXDiagnostic_Fatal;
+            clang_disposeDiagnostic(diagnostic);
+        }
+
+        return result == CXError_Success ? read(parsed) : "";
     });
 }
 
@@ -125,6 +135,11 @@ std::vector<std::pair<BuiltinKind, std::string>> number_limits(const std::vector
     }
 
     return limits;
+}
+
+bool brings_file(const std::vector<std::string> &cflags) {
+    return ask_target(cflags, "\n", [](CXTranslationUnit unit) { return entries_of(unit).empty() ? "none" : "a file"; }) !=
+           "none";
 }
 
 std::string c_target(const std::vector<std::string> &cflags, std::string &problem) {

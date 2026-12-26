@@ -295,10 +295,13 @@ std::string flags_key(const std::vector<std::string> &cflags, const std::string 
 
 /**
  * What `ask` asks libclang about the target of `cflags`, kept in the cache under `question`, so that a check whose every
- * answer the cache holds does not load libclang; an empty answer is not kept, nor any for flags that read a file.
+ * answer the cache holds does not load libclang; not kept when `ask` clears its argument.
  */
 std::string kept_for_target(const std::vector<std::string> &cflags, const std::string &question,
-                            const std::function<std::string()> &ask);
+                            const std::function<std::string(bool &)> &ask);
+
+/** Whether `cflags` bring a file into each C file, as `-include` does, which only a module's C file then lists. */
+bool brings_file(const std::vector<std::string> &cflags);
 
 /** Read into `text` what write_cache_file wrote to `path` after its digest; false for a file cut short or edited. */
 bool read_cache_file(const std::string &path, std::string &text);
@@ -553,7 +556,7 @@ private:
     std::unordered_map<std::string, bool> _exists;  // found_digest's, by path, once a run
     std::unordered_map<const Context *, ContextRecord> _records;  // each context's, parsed or read from its section
     std::map<std::string, std::string> _unwritten;  // the texts of the parts parsed by this run, by digest
-    std::vector<std::string> _assert_files;         // the files assert_file's parse read
+    std::vector<std::string> _assert_files;         // the files find_assert_file's parse read
     std::vector<std::pair<std::string, const std::string *>> _unsaved;  // name_unsaved_headers: names and texts
     std::unordered_map<std::string, AloneRead> _alone;  // read_alone's, by header
     bool _assert_read = false;  // Program::c_assert_file is set (find_assert_file)
@@ -566,6 +569,7 @@ private:
     std::set<std::string> _grown_answers;  // the digests of _answer_files to which this run added an answer
     ContextRecord _headerless;                    // the C file without headers (needs_headers)
     std::unordered_map<std::string, bool> _needs_headers;  // needs_headers', by question_digest
+    std::optional<bool> _brings_file;             // brings_file(_args), once needs_headers asks
     Index _question_index;
     std::array<QuestionUnit, 2> _questions;        // of the C file without headers, of the last module's
     std::unordered_map<std::string, std::vector<Comment>> _comments;  // each file's by name, once a run (comments_of)
