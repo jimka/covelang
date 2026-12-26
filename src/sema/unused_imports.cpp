@@ -30,32 +30,6 @@ namespace cove {
 namespace {
 
 /**
- * Whether `from`, or a module it imports at any depth, is one `holds` accepts: what removing an import of `from` may
- * drop from the program.
- */
-template <typename Holds> bool reaches(const Module &from, Holds holds) {
-    std::vector<const Module *> todo = {&from};
-    std::unordered_set<const Module *> seen = {&from};
-
-    while (!todo.empty()) {
-        const Module *module = todo.back();
-        todo.pop_back();
-
-        if (holds(*module)) {
-            return true;
-        }
-
-        for (const Import &import : module->imports.imports) {
-            if (import.target != nullptr && seen.insert(import.target).second) {
-                todo.push_back(import.target);
-            }
-        }
-    }
-
-    return false;
-}
-
-/**
  * The modules of the free trait impls the bounds of the program found: each outside its trait's module, on a type that
  * module does not declare, such as a built-in, pointer or C struct type, which no name loads, so only the imports that
  * keep its module in the program keep it (spec 3.7, 3.8, 8.7). An impl in the trait's or the type's module is loaded
@@ -176,7 +150,7 @@ public:
     /** Mark every import whose module is `module` or imports it at any depth: removing all of them drops it. */
     void reaching(const Module &module) {
         for (Use &use : _uses) {
-            use.whole = use.whole || reaches(*use.import->target, [&](const Module &each) { return &each == &module; });
+            use.whole = use.whole || _program.includes_types_of(use.import->target->component, module.component);
         }
     }
 
@@ -186,9 +160,8 @@ public:
      * as two imports giving the same names are.
      */
     void free_impls(const std::unordered_set<const Module *> &needed) {
-        for (Use &use : _uses) {
-            auto holds = [&](const Module &each) { return needed.contains(&each); };
-            use.whole = use.whole || reaches(*use.import->target, holds);
+        for (const Module *module : needed) {
+            reaching(*module);
         }
     }
 

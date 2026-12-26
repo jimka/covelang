@@ -2698,6 +2698,58 @@ private:
     std::map<std::string, const Word *> _unlisted;
 };
 
+/**
+ * Write a `cdoc` line for each documented C name, tag or member (spec 2.8) at each place a parse of a C file of the
+ * program declares it, with its key (c_doc_key), which tells apart what one place declares, its doc comment's place
+ * and, for a function, its prototype.
+ */
+void write_c_docs(const Program &program, std::ostream &out) {
+    // The documented entries by the name or tag each starts from, each with its line's fields for its doc comment.
+    std::unordered_multimap<std::string, std::pair<CDocEntry, std::string>> documented;
+
+    for (const DocumentedC &each : program.documented_c | std::views::values) {
+        const TextRange &doc = each.statement->doc;
+        std::string text = each.module->file->path + '\t' + std::to_string(doc.line) + '\t' + std::to_string(doc.col) +
+                           '\t' + std::to_string(doc.end_line) + '\t' + std::to_string(doc.end_col) + '\t';
+        documented.emplace(each.entry->base(), std::pair{*each.entry, std::move(text)});
+    }
+
+    std::set<std::string> lines;
+
+    for (const Context &context : program.c_contexts | std::views::values) {
+        for (size_t i = 0; i < context.entries(); i++) {
+            const CDeclarations &c = context.entry(i);
+
+            // A name that is both a typedef and a macro comes twice, and `lines` keeps its line once.
+            auto add = [&](const auto &names) {
+                for (const std::string &name : names | std::views::keys) {
+                    auto [first, last] = documented.equal_range(name);
+
+                    for (auto &[entry, text] : std::ranges::subrange(first, last) | std::views::values) {
+                        find_c_doc_entry(c, entry);
+                        std::optional<CPlace> place = documented_place(entry);
+
+                        if (place && !place->file.empty()) {
+                            bool function = entry.c_name != nullptr && entry.c_name->kind == CKind::Function;
+                            lines.insert("cdoc\t" + target_of(*place) + '\t' + c_doc_key(entry) + '\t' + text +
+                                         (function ? entry.c_name->definition : "") + '\n');
+                        }
+                    }
+                }
+            };
+
+            add(c.typedefs);
+            add(c.values);
+            add(c.macros);
+            add(c.tags);
+        }
+    }
+
+    for (const std::string &line : lines) {
+        out << line;
+    }
+}
+
 } // namespace
 
 const char *symbol_kind(const Symbol &sym) {
@@ -2755,35 +2807,7 @@ void write_index(Program &program, const std::vector<std::string> &cflags, std::
         }
     }
 
-    // Each documented C name, tag or member (spec 2.8), at each place a parse of a C file of the program declares it,
-    // with its key (c_doc_key), which tells apart what one place declares, its doc comment's place and, for a function,
-    // its prototype.
-    std::set<std::string> c_docs;
-
-    for (const auto &[key, documented] : program.documented_c) {
-        CDocEntry entry = *documented.entry;
-        const TextRange &doc = documented.statement->doc;
-        std::string text = documented.module->file->path + '\t' + std::to_string(doc.line) + '\t' +
-                           std::to_string(doc.col) + '\t' + std::to_string(doc.end_line) + '\t' +
-                           std::to_string(doc.end_col) + '\t';
-
-        for (const Context &context : program.c_contexts | std::views::values) {
-            for (size_t i = 0; i < context.entries(); i++) {
-                find_c_doc_entry(context.entry(i), entry);
-                std::optional<CPlace> place = documented_place(entry);
-
-                if (place && !place->file.empty()) {
-                    bool function = entry.c_name != nullptr && entry.c_name->kind == CKind::Function;
-                    c_docs.insert("cdoc\t" + target_of(*place) + '\t' + c_doc_key(entry) + '\t' + text +
-                                  (function ? entry.c_name->definition : "") + '\n');
-                }
-            }
-        }
-    }
-
-    for (const std::string &line : c_docs) {
-        out << line;
-    }
+    write_c_docs(program, out);
 
     // Each file the headers' reading read, so that an editor checks again when one of them changes.
     std::set<std::string> headers;

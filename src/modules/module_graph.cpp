@@ -8,7 +8,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
-#include <iterator>
 #include <map>
 #include <ranges>
 #include <set>
@@ -608,13 +607,26 @@ std::vector<fs::path> search_dirs(const std::string &root, const std::vector<std
     return {program.search_dirs.begin(), program.search_dirs.end()};
 }
 
-/** Compute the build order of the loaded modules, each module's component in it and its re-exports (spec 2.2, 2.3). */
+/**
+ * Compute the build order of the loaded modules, each module's component in it, what each component reaches
+ * (Program::reached_components) and each module's re-exports (spec 2.2, 2.3).
+ */
 void finish_graph(Program &program) {
     program.build_order = BuildOrder(program).compute(program);
 
     for (size_t k = 0; k < program.build_order.size(); k++) {
         for (Module *module : program.build_order[k]) {
             module->component = k;
+        }
+
+        // A component's dependencies come before it, so their components and what each reaches are known.
+        std::vector<bool> &reached = program.reached_components.emplace_back(program.build_order.size());
+        reached[k] = true;
+
+        for (size_t dependency : program.dependencies(k)) {
+            for (size_t i = 0; i <= dependency; i++) {
+                reached[i] = reached[i] || program.reached_components[dependency][i];
+            }
         }
     }
 
@@ -642,20 +654,7 @@ std::vector<size_t> Program::dependencies(size_t component) const {
 }
 
 bool Program::includes_types_of(size_t component, size_t other) const {
-    std::vector<size_t> pending{component};
-    std::vector<bool> seen(build_order.size());
-
-    while (!pending.empty() && !seen[other]) {
-        size_t next = pending.back();
-        pending.pop_back();
-
-        if (!seen[next]) {
-            seen[next] = true;
-            std::ranges::copy(dependencies(next), std::back_inserter(pending));
-        }
-    }
-
-    return seen[other];
+    return reached_components[component][other];
 }
 
 void add_imports(std::vector<const Module *> &included, const Module &module) {

@@ -1159,6 +1159,9 @@ struct CDocEntry {
     const TagInfo *tag = nullptr;    // Collection: the tag, or the struct or union a member belongs to
     const Field *field = nullptr;    // Collection: the member
 
+    /** The name or tag it starts from: `memcpy`, `struct tm`, `div_t` of `div_t.quot`. */
+    std::string base() const;
+
     /** How errors and the duplicate check name it: `memcpy`, `struct tm`, `struct tm.tm_year`, `div_t.quot`. */
     std::string key() const;
 };

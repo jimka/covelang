@@ -350,6 +350,12 @@ struct Program {
      */
     std::vector<std::vector<Module *>> build_order;
 
+    /**
+     * Per component, by its index in build_order: whether its modules reach those of each component through their
+     * imports, at any depth, itself included (includes_types_of); set by finish_graph.
+     */
+    std::vector<std::vector<bool>> reached_components;
+
     /** Semantic types made by the type checker; Expr::sem points into it. */
     TypeTable types;
 
@@ -499,7 +505,10 @@ struct Program {
      */
     std::vector<size_t> dependencies(size_t component) const;
 
-    /** Whether the types header of `component` includes that of `other`, at any depth, or is it (spec 2.4). */
+    /**
+     * Whether the modules of `component` reach those of `other` through their imports, at any depth, or are them
+     * (reached_components): then its types header includes the other's (spec 2.4).
+     */
     bool includes_types_of(size_t component, size_t other) const;
 
     /**

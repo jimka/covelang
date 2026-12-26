@@ -676,12 +676,11 @@ std::vector<const Module *> header_readers(const Program &program, const Module 
  * The lines that give each name of `piece`'s written_names that a macro of some C file defines the macro its C file
  * has (macro_at, spec 8.5), around text it prints and `readers`, each a module whose C file reads the text: where a
  * reader's macro is another definition, `#undef` it, then `#define` it again with the piece's definition, if it has
- * one; push each first, and pop each in `restore`. A name whose definition is a predefined macro, the same in every
- * translation unit, is left alone.
+ * one; push each first, and pop each in the result's `restore`. A name whose definition is a predefined macro, the
+ * same in every translation unit, is left alone.
  */
-std::string module_macros(const Program &program, const Module &piece, const std::vector<const Module *> &readers,
-                          std::string &restore) {
-    std::string lines;
+MacroGuard module_macros(const Program &program, const Module &piece, const std::vector<const Module *> &readers) {
+    MacroGuard guard;
 
     for (const std::string &name : piece.written_names) {
         const CName *macro = program.c_macros.contains(name) ? macro_at(program, piece, name) : nullptr;
@@ -694,12 +693,12 @@ std::string module_macros(const Program &program, const Module &piece, const std
             continue;
         }
 
-        lines += "#pragma push_macro(\"" + name + "\")\n#undef " + name + "\n" +
-                 (macro != nullptr ? "#define " + macro->definition + "\n" : "");
-        restore += "#pragma pop_macro(\"" + name + "\")\n";
+        guard.save += "#pragma push_macro(\"" + name + "\")\n#undef " + name + "\n" +
+                      (macro != nullptr ? "#define " + macro->definition + "\n" : "");
+        guard.restore += "#pragma pop_macro(\"" + name + "\")\n";
     }
 
-    return lines;
+    return guard;
 }
 
 /**
@@ -722,15 +721,18 @@ std::string undefined_macros(const Program &program, const Module &module) {
  * `text`, which `piece` prints, read at `reader`, or, for a header's piece, whose readers are not known when it is
  * printed, after the headers of each module that holds the piece's headers (header_readers), with the macros of the
  * names it spells as its module has them (module_macros), and those of the translation unit restored after (spec 8.5),
- * so that it means in every translation unit what its module's checks checked.
+ * so that it means in every translation unit what its module's checks checked. The lines are kept per piece's module
+ * and reader (Instances::guards).
  */
 std::string guarded(const Program &program, const Module &piece, const Module *reader, const std::string &text) {
-    std::vector<const Module *> readers = reader != nullptr ? std::vector{reader} : header_readers(program, piece);
+    auto [kept, is_new] = active_instances().guards.try_emplace({&piece, reader});
 
-    std::string restore;
-    std::string save = module_macros(program, piece, readers, restore);
+    if (is_new) {
+        std::vector<const Module *> readers = reader != nullptr ? std::vector{reader} : header_readers(program, piece);
+        kept->second = module_macros(program, piece, readers);
+    }
 
-    return save + text + restore;
+    return kept->second.save + text + kept->second.restore;
 }
 
 /** A generated file whose instance definitions are known only once every module is printed (spec 8.5). */
