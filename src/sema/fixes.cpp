@@ -700,6 +700,13 @@ void write_doc_rewrite(const Module &module, const DeclGroup &group, std::ostrea
 
 } // namespace
 
+std::optional<std::string> source_type(const Program &program, const Module &module, const SemType *type) {
+    DeclarationWriter writer{.program = program, .module = module};
+    std::optional<std::string> text = writer.type_text(type);
+
+    return writer.edits.empty() ? text : std::nullopt;
+}
+
 bool is_misspelling(std::string_view written, std::string_view meant) {
     // In a shorter name, one letter is half of it or more: `j` for `i`, `id` for `fd`.
     constexpr size_t MIN_MISSPELLED = 3;

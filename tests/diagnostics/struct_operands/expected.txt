@@ -15,7 +15,7 @@ main.cove:29:15: note: '==' on 'struct P' calls 'equals' of its impl of 'Eq' fro
 main.cove:30:15: error: cannot convert 'struct Q' to 'struct P': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
 main.cove:30:12: note: '==' on 'struct P' calls 'equals' of its impl of 'Eq' from std::ops, which takes two 'struct P' values (spec 8.8)
 main.cove:31:12: error: '==' on 'struct Q' needs an impl of 'Eq' from std::ops that applies to it (spec 8.8)
-main.cove:32:12: error: '==' takes two numbers, two pointers, or a pointer and a null pointer, not 'union U' and 'union U' (C23 6.5.10)
+main.cove:32:12: error: '==' takes two numbers, two pointers to compatible types, or a pointer and a 'void *' or null pointer, not 'union U' and 'union U' (C23 6.5.10)
 main.cove:33:12: error: '%' takes two integers, not 'struct P' and 'int' (C23 6.5.6)
 main.cove:34:12: error: '<<' takes two integers, not 'struct P' and 'int' (C23 6.5.8)
 main.cove:35:10: error: '-' takes a number, not 'struct P' (C23 6.5.4.3)

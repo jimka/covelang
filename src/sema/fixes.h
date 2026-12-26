@@ -95,6 +95,9 @@ void offer_declared_name(const Module &module, const Import &import, const Ident
 void error_out_of_scope(const Module &module, const Loc &loc, const std::string &message, const std::string &name,
                         const Module *impl_module);
 
+/** `type`, its own qualifiers aside, as `module`'s file writes it without a further import; none if it cannot. */
+std::optional<std::string> source_type(const Program &program, const Module &module, const SemType *type);
+
 /** Offer the functions `missing` from the trait impl `impl`, with bodies that trap, if its file can declare them. */
 void offer_missing_functions(const Program &program, const ImplInfo &impl, const std::vector<const Decl *> &missing);
 

@@ -227,8 +227,21 @@ void addresses(int *p, int (*call)(void)) {
     io::printf("%d %d %d %d\n", same, more, regrouped, p == EMPTY_POINTER || p == (int *)(unsigned long)SOME);
 }
 
+enum small: int { SMALL };
+
+// Two pointers compare where C has their pointees as compatible, and with `void *`.
+int nearby(int *p, const int *fixed, void *any, enum small *named, int (*open)[], int (*two)[2], int **rows) {
+    char *bytes = (char *)p;
+    int same = (p == fixed) + (p == any) * 2 + (any != (void *)bytes) * 4 + (p == named) * 8 + (open == two) * 16;
+
+    return same + (p < fixed + 1) * 32 + (KEEP(AT)(p == rows)) * 64 +
+           ((void *)p <= any) * 128 + DROP(p == rows, 0);
+}
+
 int main() {
     int items[3] = { 1, 2, 3 };
+    int *first = items;
+    io::printf("%d\n", nearby(items, items, items, (enum small *)items, nullptr, nullptr, &first));
     Slice<int> all = items;
     const Slice<int> fixed = all;
     fixed[1] = 8;

@@ -156,6 +156,9 @@ def known(operator, operands, text, by_cove, message):
     if operator == "[]" and operands[0] in ("MZERO", "MI"):
         return "clang's error is in the brackets, not at the operator, which only matters beside a macro"
 
+    if "NULL" in operands and message.startswith("comparison of distinct"):
+        return "a null pointer constant is ordered against any pointer, as '0' is"
+
     if {"ci", "carr[1]"}.intersection(operands) and ("nullptr" in operands or re.match(STRICTER, message)):
         return "whether a header declares a 'const' object 'constexpr' is the C compiler's"
 
@@ -224,7 +227,7 @@ theirs = errors(CLANG + ["table.c"], "table.c")
 
 # What clang only warns about and Cove refuses (user decision, 2026-12-26).
 warned = subprocess.run(CLANG[:3] + ["-Weverything"] + CLANG[4:] + ["table.c"], capture_output=True, text=True).stderr
-STRICTER = "(?:ordered )?comparison between pointer and integer"
+STRICTER = "(?:ordered )?comparison between pointer and integer|comparison of distinct pointer types"
 theirs |= {int(line): text for line, text in re.findall(rf"^table.c:(\d+):\d+: warning: ({STRICTER}.*)", warned, re.M)
            if int(line) not in theirs}
 ours = errors([cove, "check", "table.cove"], "table.cove")

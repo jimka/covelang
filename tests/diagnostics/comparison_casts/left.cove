@@ -1,0 +1,4 @@
+struct Same { int a; }
+struct Listed { int a; }
+const int LIMIT = 40;
+float table[4];

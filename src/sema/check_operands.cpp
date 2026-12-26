@@ -4,10 +4,12 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "sema/check_internal.h"
+#include "sema/fixes.h"
 #include "support/diag.h"
 
 // The operands C's operators take and the types they give (C23 6.5, spec 7.1), and what an operator may write to. The
@@ -95,12 +97,14 @@ constexpr auto OPERATORS = std::to_array<OperatorRules>({
      SUBTRACTION},
     {Form::Binary, "<<", "C23 6.5.8", "two integers", SHIFT},
     {Form::Binary, ">>", "C23 6.5.8", "two integers", SHIFT},
-    {Form::Binary, "<", "C23 6.5.9", "two real numbers or two pointers", ORDER},
-    {Form::Binary, "<=", "C23 6.5.9", "two real numbers or two pointers", ORDER},
-    {Form::Binary, ">", "C23 6.5.9", "two real numbers or two pointers", ORDER},
-    {Form::Binary, ">=", "C23 6.5.9", "two real numbers or two pointers", ORDER},
-    {Form::Binary, "==", "C23 6.5.10", "two numbers, two pointers, or a pointer and a null pointer", EQUALITY},
-    {Form::Binary, "!=", "C23 6.5.10", "two numbers, two pointers, or a pointer and a null pointer", EQUALITY},
+    {Form::Binary, "<", "C23 6.5.9", "two real numbers, or two pointers to compatible types", ORDER},
+    {Form::Binary, "<=", "C23 6.5.9", "two real numbers, or two pointers to compatible types", ORDER},
+    {Form::Binary, ">", "C23 6.5.9", "two real numbers, or two pointers to compatible types", ORDER},
+    {Form::Binary, ">=", "C23 6.5.9", "two real numbers, or two pointers to compatible types", ORDER},
+    {Form::Binary, "==", "C23 6.5.10",
+     "two numbers, two pointers to compatible types, or a pointer and a 'void *' or null pointer", EQUALITY},
+    {Form::Binary, "!=", "C23 6.5.10",
+     "two numbers, two pointers to compatible types, or a pointer and a 'void *' or null pointer", EQUALITY},
     {Form::Binary, "&", "C23 6.5.11", "two integers", BITS},
     {Form::Binary, "^", "C23 6.5.12", "two integers", BITS},
     {Form::Binary, "|", "C23 6.5.13", "two integers", BITS},
@@ -284,15 +288,23 @@ bool is_value(const Expr *expr) {
 
 namespace {
 
-/** The end of an error about a comparison, how to cast its operand `value` to the pointer type `type`. */
-std::string cast_advice(const Expr *value, const SemType *type) {
+/**
+ * The end of an error about a comparison, how to cast its operand `value` to the pointer type `type` as the source
+ * writes it, `source`, none where it cannot.
+ */
+std::string cast_advice(const Expr *value, const std::optional<std::string> &source) {
     const Expr *bare = strip_parens(value);
     bool literal = bare->kind == ExprKind::IntLiteral || bare->kind == ExprKind::CharLiteral;
-    std::string text = literal ? bare->text : bare->kind == ExprKind::Name ? bare->name.segments.back().name : "…";
-    text = literal || (text != "…" && !uses_macro(bare)) ? text : "(" + text + ")";
-    bool written = type->base->kind != SemKind::Function && type->base->kind != SemKind::Array;  // `int (*)[4]` is not
+    bool named = bare->kind == ExprKind::Name && bare->name.type_args.empty() && bare->name.rare->head_type_args.empty();
+    std::string text = literal ? bare->text : named ? "" : "…";
 
-    return "; cast one first" + (written ? ", as in '(" + describe_type(type) + ")" + text + "'" : "");
+    for (size_t i = 0; named && i < bare->name.segments.size(); i++) {
+        text += (i == 0 ? "" : "::") + bare->name.segments[i].name;
+    }
+
+    text = literal || (named && !uses_macro(bare)) ? text : "(" + text + ")";
+
+    return "; cast one first" + (source ? ", as in '(" + *source + ")" + text + "'" : "");
 }
 
 /**
@@ -468,18 +480,34 @@ const SemType *Checker::operands_type(OperatorForm form, const std::string &op, 
     // A pointer compares with an integer that is a null pointer constant, stricter than clang, which only warns.
     bool no_null = compared && ((b_class == INTEGER && (a_class & ~ADDRESS) == 0 && null_pointer_constant(right) == false) ||
                                 (a_class == INTEGER && (b_class & ~ADDRESS) == 0 && null_pointer_constant(left) == false));
-    // `p - q` needs pointers to one type, which a copy decides for a `T *`.
-    bool apart = taken != nullptr && taken->result == Distance && is_pointer(a) && is_pointer(b) && !holds_param(a) &&
-                 !holds_param(b) &&
+    // `p - q` and `p == q` need pointers to one type, which a copy decides for a `T *`; `==` and `!=` also take `void *`
+    // beside any other, and a comparison a null pointer constant.
+    bool pointers = taken != nullptr && (compared || taken->result == Distance) && is_pointer(a) && is_pointer(b);
+    bool apart = pointers && !holds_param(a) && !holds_param(b) &&
                  (((a->base->quals ^ b->base->quals) & QUAL_ATOMIC) != 0 ||
                   compatible(_types.without_quals(a->base), _types.without_quals(b->base)) == Compatibility::No);
+    bool equality = name == "==" || name == "!=";
+    apart = apart && !(equality && (is_void(a->base) || is_void(b->base))) &&
+            !(compared && (null_pointer_constant(left) != false || null_pointer_constant(right) != false));
 
     if (taken == nullptr || apart || no_null) {
         if (const SemType *read = as_c_reads(left, op)) {
             return read;
         }
 
-        report_operands(rules, op, a, b, loc, no_null && pointer != nullptr ? cast_advice(pointer == a ? right : left, pointer) : "");
+        // The advice casts the integer to the pointer's type, the `void *`, or else the right operand to the left's type.
+        bool cast_left = apart ? is_void(a->base) : pointer != a;
+        bool advised = compared && pointer != nullptr;
+        std::string advice;
+
+        if (advised) {
+            auto source = [&](const SemType *type) { return source_type(_program, *_at.module, type); };
+            bool alike = describe_type(a) == describe_type(b) && source(a) && source(b);  // of two modules
+            advice = (alike ? ", which are '" + *source(a) + "' and '" + *source(b) + "'" : "") +
+                     cast_advice(cast_left ? left : right, source(cast_left ? b : a));
+        }
+
+        report_operands(rules, op, a, b, loc, advice);
 
         return nullptr;
     }

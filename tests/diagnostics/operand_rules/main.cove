@@ -307,3 +307,30 @@ void addresses(int *p, const char *text, void *any, int i, int (*call)(void), en
 
     if (p == i) {}
 }
+
+// Two pointers compare when C takes their pointees as compatible, qualifiers aside, stricter than clang too.
+void apart(int *p, float *f, const char *text, unsigned char *bytes, void *any, int **deep, atomic int *shared_int) {
+    int (*four)[4] = nullptr;
+    int (*five)[5] = nullptr;
+    int (*call)(void) = nullptr;
+    int (*other)(int) = nullptr;
+    Base *base = nullptr;
+    Shape *shape = nullptr;
+    struct pair *c = nullptr;
+    (void)(p == f);
+    (void)(f != p);
+    (void)(p < f);
+    (void)(bytes == text);
+    (void)(p == shared_int);
+    (void)(p == deep);
+    (void)(four == five);
+    (void)(call != other);
+    (void)(p == call);
+    (void)(base == shape);
+    (void)(c >= base);
+    (void)(any < p);
+    (void)(p >= any);
+    (void)(&p[1] == &f[1]);
+    (void)USED(p == f);
+    (void)ADDED(p == f);
+}
