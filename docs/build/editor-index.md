@@ -173,12 +173,12 @@ An `implements` line, seven fields, links each function of a trait impl to the t
 implements|source/geo.cove|18|9|source/geo.cove|8|9
 ```
 
-A `value` line, nine fields, gives the value of each enumerator of a Cove enum (spec 7.13), as the compiler computes it: `value`, the enumerator's place, the place of its enum's name, an empty file and `0` and `0` for an anonymous enum, then its value in decimal and an empty field, or `-` and why Cove cannot tell it, as for the enum's type. A value set from a C name is the one the build's headers give. An editor lists an enum's values on hover from these lines. For an `enum Shade` on lines 3 to 7, with `DARK`, `LIGHT = SEEK_END` and `BYTES = sizeof(int)` one a line:
+A `value` line, nine fields, gives the value of each enumerator of a Cove enum (spec 7.13), as the compiler computes it: `value`, the enumerator's place, the place of its enum's name, an empty file and `0` and `0` for an anonymous enum, then its value in decimal and an empty field, or `-` and why Cove cannot tell it, as for the enum's type. A value set from a C name is the one the build's headers give. libclang tells a value Cove does not evaluate, such as `BYTES` below; one it cannot tell for the program, as the `sizeof` of a Cove struct, is `-`. An editor lists an enum's values on hover from these lines. For an `enum Shade` on lines 3 to 7, with `DARK`, `LIGHT = SEEK_END` and `BYTES = sizeof(int)` one a line:
 
 ```text
 value|source/main.cove|4|5|source/main.cove|3|6|0|
 value|source/main.cove|5|5|source/main.cove|3|6|2|
-value|source/main.cove|6|5|source/main.cove|3|6|-|Cove does not evaluate the value of 'BYTES'
+value|source/main.cove|6|5|source/main.cove|3|6|4|
 ```
 
 An `impl` line, ten fields, gives each impl block: `impl`, the place of its head, the place of its trait's declaration, an empty file and `0` and `0` for an inherent impl, and the place of the declaration of the struct, union or enum it is on, through pointers and typedefs, the generic struct for a generic impl or an instance's, an empty file and `0` and `0` for a built-in type. The head's place is that of its last name segment, `Pair` in `impl<T> Pair<T>` and `box` in `impl struct box`, or of the `impl` keyword for an impl on a type written as a type name, such as `impl char *`. An editor finds a trait's impls, or a type's, through these lines. For `impl Point` and `impl Area for Point` of the first example:
