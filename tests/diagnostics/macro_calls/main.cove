@@ -79,7 +79,7 @@ int bumped(int *cursor) {
     return x + *cursor;
 }
 
-// A tag or an enumerator of the block hides a header's, and is one Cove does not declare to libclang.
+// A tag or an enumerator of the block hides a header's; the enumerator is one Cove does not declare to libclang.
 void block_names(void *raw) {
     struct box { char width; }
     struct lone { int v; }

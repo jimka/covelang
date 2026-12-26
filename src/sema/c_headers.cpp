@@ -643,6 +643,7 @@ struct MetTag {
     TagKind kind = TagKind::Struct;
     bool defined = false;                 // the parse reads its definition, at `place`
     bool own_name = false;                // `struct tm`, not a typedef's name, `div_t`, nor none
+    std::string question;                 // the key in `_answers` of the question that alone has it
     std::string usr;
     std::string name;                     // its own name, else its typedef's, else empty
     CPlace place;                         // the definition's, else the declaration's, with its doc comment
@@ -935,6 +936,8 @@ private:
     std::string _question_key;                     // its context's key
     bool _question_warnings = false;               // it was parsed with WARNING_FLAGS
     std::vector<TagInfo *> _question_tags;         // the Cove tags of the question being read, which tag_of returns
+    std::string _question_asked;                   // the last question's key in `_answers`
+    bool _untold_lengths = false;                  // a question's struct over Cove tags, unsized there, is read
     std::unordered_map<std::string, std::vector<Comment>> _comments;  // each file's by name, once a run (comments_of)
 };
 
@@ -2689,10 +2692,10 @@ const SemType *HeaderReader::convert_unqualified(CXType type, CXType parts) {
 
     if (type.kind == CXType_ConstantArray || type.kind == CXType_IncompleteArray ||
         type.kind == CXType_VariableArray) {
-        long long size = clang_getArraySize(type);  // -1 for `[]` and a variable length
+        long long size = _untold_lengths ? -1 : clang_getArraySize(type);  // -1 for `[]` and a variable length
         std::optional<uint64_t> length = size >= 0 ? std::optional(static_cast<uint64_t>(size)) : std::nullopt;
 
-        return _types.array_of(convert(clang_getArrayElementType(parts)), length);
+        return _types.array_of(convert(clang_getArrayElementType(parts)), length, _untold_lengths);
     }
 
     if (type.kind == CXType_FunctionProto || type.kind == CXType_FunctionNoProto) {
@@ -2796,7 +2799,10 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
 
     // libclang spells an own-named tag `struct tm`, a typedef-named one `div_t`, others `struct (unnamed at …)`.
     met.own_name = spelling == std::string(tag_keyword(met.kind)) + " " + name;
-    met.name = met.own_name ? name : spelling.find(' ') == std::string::npos ? spelling : "";
+    // libclang gives the tag without a name, or of a function, of each question one USR and place.
+    bool alone = !met.own_name || clang_getCursorKind(clang_getCursorSemanticParent(shown)) == CXCursor_FunctionDecl;
+    met.question = alone && presumed_file(shown) == QUESTION_FILE ? _question_asked : "";
+    met.name = met.own_name ? name : met.question.empty() && spelling.find(' ') == std::string::npos ? spelling : "";
 
     std::string key = tag_key(met);
 
@@ -2827,7 +2833,9 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
 
     if (_record == nullptr) {
         if (build) {
+            bool outer = std::exchange(_untold_lengths, !met.question.empty() && !_question_tags.empty());
             collect_fields(clang_getCursorType(definition), tag.fields);
+            _untold_lengths = outer;
         }
 
         return tag;
@@ -2853,11 +2861,11 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
     return tag;
 }
 
-/** The key `_tags` and a part's text have of a tag: its USR, and a definition's place, as each has a TagInfo. */
+/** The key `_tags` and a part's text have of a tag: its USR, and a definition's place and question, each a TagInfo. */
 std::string HeaderReader::tag_key(const MetTag &met) const {
     std::string at = std::to_string(met.place.line) + ":" + std::to_string(met.place.col);
 
-    return met.defined ? met.usr + " " + place_word(met.place.file) + ":" + at : met.usr;
+    return met.defined ? met.usr + " " + place_word(met.place.file) + ":" + at + met.question : met.usr;
 }
 
 /**
@@ -2880,18 +2888,23 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
         std::string record_name = listed && !row->element ? std::string(row->typedef_name)
                                                           : std::string(tag_keyword(met.kind)) + " " + met.name;
         std::vector<CPlace> &definitions = _definitions[met.usr];
+        std::string digest = met.question.substr(0, met.question.find(' '));
         entry->second = own_record            ? &_types.anonymous_c_tag(met.kind, record_name)
                         : !named              ? &_types.anonymous_c_tag(met.kind, met.name)
                         : !met.defined        ? &_types.declared_c_tag(met.kind, met.name)
-                        : definitions.empty() ? &_types.c_tag(met.kind, met.name)
-                                              : &_types.distinct_c_tag(met.kind, met.name);
+                        : !definitions.empty() || !met.question.empty() ? &_types.distinct_c_tag(met.kind, met.name)
+                                                                        : &_types.c_tag(met.kind, met.name);
         entry->second->c_place = met.place;
         entry->second->c_spelling =
-            listed && row->element ? "typeof(**(" + std::string(row->typedef_name) + " *)0)" : "";
+            listed && row->element ? "typeof(**(" + std::string(row->typedef_name) + " *)0)"
+            : !named && !met.question.empty() ? "__cove_" + text_digest(digest + met.usr)
+                                              : "";
 
         if (own_record && !listed) {
             entry->second->type = _types.untold("'" + record_name + "' is a record clang declares itself, which Cove "
                                                 "cannot write in C");
+        } else if (met.own_name && !met.question.empty()) {
+            entry->second->type = _types.untold("the macro call defines '" + record_name + "' itself, of Cove's names");
         }
 
         entry->second->c_definitions = met.own_name && !met.defined ? definitions : std::vector<CPlace>{};
@@ -4543,6 +4556,9 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         clang_disposeDiagnostic(diagnostic);
     }
 
+    bool rejected = answer.type != nullptr && error_lines.contains(1);  // the typedef's line in CReader::macro_call
+    answer.type = rejected ? _types.untold("libclang rejects a part of the macro type") : answer.type;
+
     for (CXCursor top : children_of(clang_getTranslationUnitCursor(unit), CXCursor_FunctionDecl)) {
         std::string probe = take(clang_getCursorSpelling(top));
 
@@ -4647,7 +4663,9 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     // The answer holds while the C file reads the same files (ContextRecord::digest); the key tells C files apart also
     // when the cache is off and every digest is empty.
     std::string digest = text_digest(key + "\n" + record.digest + "\n" + snippet);
-    auto [answer, is_new] = _answers.try_emplace(digest);
+    std::string asked = digest;  // two blocks' tags may have one C text
+    std::ranges::for_each(cove_tags, [&](auto *tag) { asked += " " + std::to_string(reinterpret_cast<uintptr_t>(tag)); });
+    auto [answer, is_new] = _answers.try_emplace(asked);
 
     if (!is_new) {
         return answer->second;
@@ -4684,6 +4702,7 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
 
     CXTranslationUnit unit = question_unit(key, source, warnings, preamble);
     _question_tags = cove_tags;
+    _question_asked = asked;
     MacroAnswer unread;
     unread.problem = UNPARSED_FLAGS;
     answer->second = unit != nullptr ? read_answer(unit, probe) : unread;

@@ -104,7 +104,7 @@ const SemType *Checker::lower_base(Type *base) {
     }
 
     if (base->kind == TypeKind::Macro) {
-        return _types.with_quals(base->rare->macro_answer->type, base->quals);
+        return _types.with_quals(macro_type(base), base->quals);
     }
 
     if (base->kind == TypeKind::Results) {
@@ -436,7 +436,7 @@ std::string Checker::unusable_type_argument(const SemType *type, bool top_level)
         return type->reason.empty() ? "" : "Cove cannot tell it: " + type->reason;
     }
 
-    if (tag != nullptr && tag->def != nullptr && tag->sym == nullptr) {
+    if (tag != nullptr && (tag->def != nullptr ? tag->sym == nullptr : is_unnamed(*tag))) {
         return "it is a struct declared without a tag or at block scope";
     }
 

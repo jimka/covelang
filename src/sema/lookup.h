@@ -79,6 +79,9 @@ PrintedTag printed_c_tag(const Module &module, TypeTable &types, TagKind kind, c
 /** `module` and every module its imports reach, at any depth, each once, the nearest first. */
 std::vector<const Module *> reached_modules(const Module &module);
 
+/** The type the parser was told of a macro call that names one, where C takes it without Cove's names; else null. */
+const SemType *parsed_macro_type(const Type &type);
+
 /**
  * True if `name` is a generated C name of the program (spec 3.6, 8.5): it starts with the C name, own or `[[export]]`,
  * of a generic or of a function with several results, then `__`, and no Cove type has it as its C name.

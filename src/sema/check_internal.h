@@ -649,6 +649,7 @@ private:
     const Expr *call_of(const NamePath &path) const;
     bool holds_undeclared(const Expr *expr);
     const SemType *expansion_type(Expr *expr);
+    const SemType *macro_type(Type *type);
     const SemType *local_type(const LocalRef &local);
     void declare_expansion_locals(const NamePath &path, MacroQuestion &question);
     void declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,

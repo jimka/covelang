@@ -1,0 +1,41 @@
+// A struct without a tag that one question to libclang defines is not another question's, and a type of a block is the
+// one of the block that asks.
+import c "shapes.h";
+import c "stdio.h";
+import std::slice;
+
+trait Named { int nm(); }
+impl Named for int { int nm() { return 1; } }
+impl Named for long { int nm() { return 2; } }
+
+struct Short { BUFFER(8) b; }
+struct Long { BUFFER(16) b; }
+struct Both { PAIR(int, long) pairs[2]; BUFFER(4) b; }
+
+void first_block(void) {
+    struct Own { int a; }
+    Own own = { 1 };
+    Own copy = SAME(own);
+    printf("%d\n", copy.a);
+}
+
+void second_block(void) {
+    struct Own { int a; }
+    Own own = { 2 };
+    Own copy = SAME(own);
+    printf("%d\n", copy.a);
+}
+
+int main(void) {
+    Short s = {};
+    Long l = {};
+    Both both = {};
+    printf("%zu %zu %zu\n", s.b.bytes[:].len, l.b.bytes[:].len, both.b.bytes[:].len);
+
+    // Such a struct is one an argument may have.
+    printf("%d %d\n", ITEM(both.pairs, 1).first.nm(), SAME(both).pairs[0].second.nm());
+    first_block();
+    second_block();
+
+    return 0;
+}

@@ -1,0 +1,35 @@
+// A macro call that names a type Cove cannot tell says why; one over Cove's names has the members C gives it.
+import c "shapes.h";
+
+struct [[export("Node")]] Node { long v; }
+
+struct Box<T> { T v; }
+
+int generic<T>(T x) {
+    SIZED(T) s;
+    return s.d[0];
+}
+
+int main(void) {
+    enum { COUNT = 4 };
+    constexpr int LENGTH = 4;
+    BUFFER(COUNT) counted = {};
+    BUFFER(LENGTH) known = {};
+    PAIR(struct Undefined, int) missing;
+    PAIR(struct Node, int) pair = {};
+    (void)counted.bytes.x;
+    (void)known.bytes.x;
+    (void)missing.first;
+    (void)pair.first.w;
+
+    // A tag that such a call defines itself has no members to Cove.
+    typedef long number;
+    NAMED(own, number) named = { 1 };
+    (void)named.x;
+
+    // C has no name for its struct, so no copy can take it.
+    Box<PAIR(int, long)> box = {};
+    (void)box.v;
+
+    return generic(1);
+}

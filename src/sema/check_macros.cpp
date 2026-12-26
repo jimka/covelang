@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "sema/check_internal.h"
+#include "sema/lookup.h"
 #include "sema/names.h"
 #include "support/diag.h"
 
@@ -25,8 +26,7 @@ std::string value_snippet(const std::string &text, const MacroQuestion &question
 
 bool needs_block_tag(const SemType *type) {
     const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
-    bool unnamed = tag != nullptr && tag->def != nullptr && !tag->def->has_name() &&
-                   tag->def->typedef_sym == nullptr;  // else its typedef's name lets it reach itself
+    bool unnamed = tag != nullptr && is_unnamed(*tag);  // else its or its typedef's name lets it reach itself
 
     return (tag != nullptr && is_block_tag(*tag)) || std::ranges::any_of(type_parts(type), needs_block_tag) ||
            (unnamed && std::ranges::any_of(tag->fields, needs_block_tag, &Field::type));
@@ -44,7 +44,8 @@ bool needs_block_tag(const SemType *type) {
  * another tag of the question has, as one of an outer block, blocks it, as C could not name both.
  */
 void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question) {
-    TagInfo *tag = type->kind == SemKind::Tag && type->tag->def != nullptr ? type->tag : nullptr;
+    TagInfo *held = type->kind == SemKind::Tag ? type->tag : nullptr;
+    TagInfo *tag = held != nullptr && (held->def != nullptr || is_unnamed(*held)) ? held : nullptr;
 
     for (const SemType *part : type->kind == SemKind::Tag ? std::vector<const SemType *>{} : type_parts(type)) {
         add_cove_tags(part, by_value && type->kind == SemKind::Array, question);
@@ -56,9 +57,7 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
 
     std::string spelling = c_type_spelling(_types.tag_type(*tag));
     std::string own = c_tag_spelling(*tag);  // `struct main__Pair` where the type is spelled `main__Pair`
-    bool unnamed = !tag->def->has_name() && tag->def->typedef_sym == nullptr;  // C has no tag for it, so a question
-                                                                                // defines it wherever it is held
-
+    bool unnamed = is_unnamed(*tag);
     bool in_block = needs_block_tag(_types.tag_type(*tag));
 
     if (std::ranges::find(question.tags, tag) == question.tags.end()) {
@@ -329,9 +328,36 @@ const SemType *Checker::expansion_type(Expr *expr) {
                                                    "' with the locals it names");
 }
 
-/** The type of `local`, which a macro's expansion names; null for a block-scope enumerator or tag. */
+/**
+ * The type that the macro call `type` names (spec 2.4): the one the parser was told where that stands (parsed_macro_type),
+ * else libclang's with what the call names of Cove's declared, or why libclang rejects it.
+ */
+const SemType *Checker::macro_type(Type *type) {
+    if (const SemType *told = parsed_macro_type(*type)) {
+        return told;
+    }
+
+    MacroQuestion question;
+    question.subject = "the type '" + type->rare->macro_text + "'";
+    declare_expansion_locals(type->name, question);
+    std::string probe = "    __typeof__(" + type->rare->macro_text + ") *__cove_result__;\n";
+    std::string snippet = question.in_function("__cove_value__", "void", probe);
+    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, question.tags);
+    type->rare.edit().macro_answer = &answer;
+
+    bool untold_length = answer.problem.empty() && answer.value->kind == SemKind::Array && !question.tags.empty();
+
+    return untold_length                  ? _types.array_of(answer.value->base, std::nullopt, true)
+           : answer.problem.empty()       ? answer.value
+           : question.blocking != nullptr ? question.blocking
+                                          : _types.untold("libclang reports \"" + answer.problem + "\" for " +
+                                                          question.subject);
+}
+
+/** The type of `local`, which a macro's expansion names; null for a block-scope enumerator. */
 const SemType *Checker::local_type(const LocalRef &local) {
     return local.decl != nullptr         ? decl_type(local.decl)
+           : local.tag != nullptr        ? lower_tag(local.tag)
            : local.param != nullptr      ? param_type(*local.param)
            : local.c_name != nullptr     ? local.c_name->type
            : local.type_param != nullptr ? _types.type_param(*local.type_param)
@@ -356,11 +382,11 @@ void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &ques
 
 /**
  * Add to `question` the stand-in declaration of `local`, named `name`, that the expansion of `path` names, of its Cove
- * type, a `typedef` for a local typedef, and its Cove tags; in a constant question a `constexpr` object with its value
- * (written_constant), the one kind that leaves the question exact, when an integer. A local with no stand-in blocks the
- * question, and is declared so that each use of it is an error, which leaves an expansion without a value exactly where
- * C reads the local, not a member of its name: a block-scope enumerator or tag, a type parameter, or a local whose type
- * is or holds one Cove cannot tell or depends on a type parameter.
+ * type, a `typedef` for a local typedef, and its Cove tags, all a tag needs; in a constant question a `constexpr` object
+ * with its value (written_constant), the one kind that leaves the question exact, when an integer. A local with no
+ * stand-in blocks the question, and is declared so that each use of it is an error, which leaves an expansion without a
+ * value exactly where C reads the local, not a member of its name: a block-scope enumerator, a type parameter, or a
+ * local whose type is or holds one Cove cannot tell or depends on a type parameter.
  */
 void Checker::declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,
                                       MacroQuestion &question) {
@@ -370,20 +396,19 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
     const SemType *untold = is_unknown(type) ? type : nullptr;
 
     if (type == nullptr || param != nullptr) {
-        std::string what = local.enumerator != nullptr ? "a block-scope enumerator" : "a block-scope tag";
-
         untold = _types.untold(names + (param != nullptr ? "whose type depends on '" + param->param->name.name + "'"
-                                                         : what + " Cove does not declare to libclang"));
+                                                         : "a block-scope enumerator Cove does not declare to libclang"));
     } else if (untold == nullptr) {
         const SemType *earlier = std::exchange(question.blocking, nullptr);
         add_value_tags(type, question);
         untold = std::exchange(question.blocking, earlier);  // an enum its type holds, which no question can write
     }
 
-    if (untold != nullptr) {
+    if (untold != nullptr || local.tag != nullptr) {
         question.block(untold);
-        question.locals += local.tag != nullptr ? "    struct __attribute__((__unavailable__)) " + name + ";\n"
-                                                : "    int " + name + " __attribute__((__unavailable__));\n";
+        question.locals += untold == nullptr      ? ""
+                           : local.tag != nullptr ? "    struct __attribute__((__unavailable__)) " + name + ";\n"
+                                                  : "    int " + name + " __attribute__((__unavailable__));\n";
 
         return;
     }

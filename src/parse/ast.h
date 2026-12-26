@@ -160,7 +160,7 @@ struct NameDetails {
      * parameter and block-scope tag its expansion names there, through the macros it reaches, by name, which the
      * checker declares to libclang in its questions about the use (spec 2.4); a name twice where it names both a
      * variable and a tag, which C keeps apart (C23 6.2.3). For a macro's argument kept as its tokens, each name of them
-     * that Cove binds, without its local (Checker::misread).
+     * that Cove binds, without its local (Checker::misread). For a macro type, also Cove's exports.
      */
     std::vector<std::pair<std::string, LocalRef>> expansion_locals;
 
@@ -427,7 +427,7 @@ struct TypeDetails {
     /** Macro: the call as Parser::macro_call_text writes it, printed as written; `name` is the macro's name. */
     std::string macro_text;
 
-    /** Macro: libclang's answer for the call, whose `type` it names and whose references unused imports reads. */
+    /** Macro: libclang's last answer about the call, whose references unused imports reads (Checker::macro_type). */
     const MacroAnswer *macro_answer = nullptr;
 
     // Typeof: exactly one of the two operands is set.

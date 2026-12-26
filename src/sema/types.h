@@ -120,7 +120,7 @@ struct TagInfo {
     std::string c_spelling;            // how C spells a tag it cannot name by a tag: `main__Pair`, or
                                        // `struct main__NodePtr` for one a pointer typedef names; a record clang
                                        // declares itself as an array's element, x86-64's `struct __va_list_tag`,
-                                       // through clang's typedef; empty for any other tag
+                                       // through clang's typedef; or an unnamed macro type's for questions
 
     /**
      * An enum: its underlying type (spec 7.4), fixed or libclang's, an unqualified integer builtin; where Cove cannot
@@ -529,6 +529,9 @@ std::string c_type_spelling(const SemType *type);
  * else as C spells its type (spec 7.4).
  */
 std::string c_tag_spelling(const TagInfo &tag);
+
+/** True for a tag C has no name for, which a question defines by its fields: Cove's, or one a question's macro defines. */
+bool is_unnamed(const TagInfo &tag);
 
 /** True for a Cove tag with a name of its own declared in a block, which C spells by that name alone (C23 6.2.1). */
 bool is_block_tag(const TagInfo &tag);
