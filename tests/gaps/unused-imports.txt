@@ -139,44 +139,6 @@ int main() {
 }
 $ cove check --warn-unused-imports main.cove
 
-== later-entry-under-another-macro
--- twice.h
-#ifndef TWICE_H
-#define TWICE_H
-#if BAR
-static inline int barred(void) { return 0; }
-#endif
-#else
-static inline int again(void) { return 0; }
-#endif
--- bar.h
-#define BAR 1
--- bar.cove
-import c "bar.h";
-
-int bar() {
-    return 1;
-}
--- first.cove
-import c "twice.h";
-
-int first() {
-    return 1;
-}
--- main.cove
-import bar;
-import first;
-import c "twice.h";
-
-int main() {
-    return barred() + first::first() - 1;
-}
-$ cove check --warn-unused-imports main.cove
-main.cove:1:1: warning: 'bar' is imported but never used (warn_unused_imports)
-$ sed -i 1d main.cove; cove check main.cove
-main.cove:5:12: error: 'barred' is not declared (spec 2.4)
-[1]
-
 == name-declared-both-ways
 -- bar.h
 #define BAR 1

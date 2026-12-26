@@ -1,0 +1,5 @@
+import c "bar.h";
+
+int bar() {
+    return 1;
+}

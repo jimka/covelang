@@ -1,0 +1,10 @@
+// A header line that an imported module and this one share is this one's own too: the import whose macro it tests is
+// used, as without it `barred` is not declared.
+import bar;
+import idle;
+import first;
+import c "shared.h";
+
+int main() {
+    return barred() + first::first() - 1;
+}

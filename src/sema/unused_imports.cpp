@@ -351,15 +351,16 @@ private:
     }
 
     /**
-     * Mark each import reaching a module whose header line one of the module's own header lines relies on
-     * (Context::relies), as removing all of them drops a declaration or macro that line's header uses.
+     * Mark each import reaching a module whose header line one of the module's own header lines, also one that it
+     * shares with an import, relies on (Context::relies), as removing all of them drops a declaration or macro that
+     * line's header uses.
      */
     void relied_on() {
         const Context *context = _module.c_context;
         const std::vector<CHeaderLine> &lines = _module.c_file_lines;
 
         for (size_t l = 0; l < context->relies.size(); ++l) {
-            for (uint32_t relied : lines[l].module == &_module ? context->relies[l] : std::vector<uint32_t>{}) {
+            for (uint32_t relied : own_import(_module, lines[l]) != nullptr ? context->relies[l] : std::vector<uint32_t>{}) {
                 if (relied < lines.size() && lines[relied].module != &_module) {
                     reaching(*lines[relied].module);
                 }

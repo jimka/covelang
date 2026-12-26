@@ -1,0 +1,5 @@
+import c "shared.h";
+
+int first() {
+    return 1;
+}
