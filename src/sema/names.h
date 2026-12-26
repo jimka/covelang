@@ -49,6 +49,9 @@ const Module *exposing_module(const Program &program, const Module &module, cons
  */
 std::string unknown_shape_message(const std::string &name, const std::string &consequence);
 
+/** The error where C code printed for `written`, by its C name `name`, would read a local declared on `line` (spec 2.5). */
+std::string hidden_c_name_message(const std::string &written, const std::string &name, uint32_t line);
+
 /**
  * The error for a declaration of `name` that copies of the `defer` on `line` would see, which uses the name written, or
  * as `through` says, ` through 'M'` for a macro `M` (spec 7.12).

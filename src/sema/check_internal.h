@@ -481,6 +481,9 @@ public:
     /** Report what a macro in a deferred statement names and a later declaration hides from its copies (spec 7.12). */
     void check_captures();
 
+    /** Report each call of a method whose `[[export]]` name a local would hide from it in the generated C (spec 2.5). */
+    void check_method_names();
+
 private:
     /** Where the expression being checked stands. A field left out has the value it has outside every declaration. */
     struct Place {
@@ -952,6 +955,16 @@ private:
 
     /** The calls of `[[inline]]` statements that name what they call, in the order checked. */
     std::vector<InlineCall> _inline_calls;
+
+    /** A call or operator that calls a method, and the `defer`s around it. */
+    struct MethodCall {
+        const Expr *call = nullptr;
+        const Module *module = nullptr;
+        std::vector<const Stmt *> defers{};
+    };
+
+    /** The calls of methods in a program with Program::exported_methods. */
+    std::vector<MethodCall> _method_calls;
 
     /** How many calls and operators of `[[inline]]` statements call a Cove function, a bound's among them. */
     size_t _forced_calls = 0;

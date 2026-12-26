@@ -831,21 +831,21 @@ private:
         }
 
         uint32_t line = hiding_tag != nullptr ? hiding_tag->loc.line : hides ? declared_line(*local) : 0;
-        error(loc, "'" + spelling + "' names the C name '" + name + "', but " +
-                       (declared ? "this call declares a '" + name + "', which the generated C may read instead: " +
-                                       "rename the declared one (spec 2.5)"
-                                 : "the generated C would read the local '" + name + "' declared on line " +
-                                       std::to_string(line) + ": rename the local (spec 2.5)"));
+        error(loc, declared ? "'" + spelling + "' names the C name '" + name + "', but this call declares a '" + name +
+                                  "', which the generated C may read instead: rename the declared one (spec 2.5)"
+                            : hidden_c_name_message(spelling, name, line));
     }
 
     /**
      * check_printed_name for the symbol `path` is bound to, whose `[[export]]` name alone a local may have: any other C
-     * name holds `__` (spec 3.6), as a generic's copies' do.
+     * name holds `__` (spec 3.6), as a generic's copies' do, and that of the header copy a call of an `inline` one calls.
      */
     void check_printed_symbol(const NamePath &path) {
         const Symbol *sym = path.to.sym();
 
-        if (sym != nullptr && !sym->is_generic() && sym->c_name.find("__") == std::string::npos) {
+        bool copy = sym != nullptr && _callee != nullptr && &_callee->name == &path && sym->is_exported_inline();
+
+        if (sym != nullptr && !copy && !sym->is_generic() && sym->c_name.find("__") == std::string::npos) {
             check_printed_name(path.loc(), path.spelling(), sym->c_name, sym->kind == SymbolKind::Tag);
         }
     }
@@ -1486,7 +1486,18 @@ private:
     }
 
     void pop_scope() {
+        for (HidingLocal *hiding : _locals.back().hiding) {
+            hiding->end = _last_offset;
+        }
+
         _locals.pop_back();
+    }
+
+    /** Note that `name`, declared in `scope` as `ref`, hides the C name of an exported method, if it does (spec 2.5). */
+    void note_hiding(BlockScope &scope, const Ident &name, const Binding &ref) {
+        if (_program.exported_methods.contains(name.name) && !has_linkage(ref)) {
+            scope.hiding.push_back(&_module.hiding_locals.emplace_back(name));
+        }
     }
 
     /** Declare a block-scope name. */
@@ -1502,6 +1513,7 @@ private:
             check_written_name(name, type != nullptr && type->kind == TypeKind::Function, false);
         }
 
+        note_hiding(_locals.back(), name, ref);
         auto [earlier, added] = _locals.back().names.try_emplace(name.name, ref);
 
         // On a clash the first binding stays; any other later declaration binds the name, as in C.
@@ -1647,7 +1659,9 @@ private:
         BlockScope &block = _locals.back();
         block.deferred.merge(_deferred.back().names);  // the first defer to use a name keeps it
 
-        if (MacroDefer &macros = _deferred.back().macros; !macros.uses.empty()) {
+        MacroDefer &macros = _deferred.back().macros;
+
+        if (!macros.uses.empty() || !_program.exported_methods.empty()) {
             block.macro_defers.push_back(&_module.macro_defers.emplace_back(std::move(macros)));
         }
 
@@ -1722,6 +1736,7 @@ private:
         }
 
         expr->in_expansion = _in_expansion && !_type_arguments;
+        _last_offset = std::max(_last_offset, expr->end);
 
         if (expr->kind == ExprKind::Name) {
             resolve_value_name(expr->name, expr == _callee || _macro_argument);
@@ -1783,6 +1798,7 @@ private:
     /** Bind `name`, or a tag as `struct foo`, that a macro call at `loc` declares as `local`, in the innermost block. */
     void bind_call_name(const std::string &name, CName &local, const Loc &loc) {
         if (!is_tag_key(name)) {
+            note_hiding(innermost_block(), Ident{name, loc}, &local);
             innermost_block().names[name] = &local;
 
             return;
@@ -2172,7 +2188,7 @@ private:
         stmt->declared = make_call_names(stmt->macro_answer, stmt->loc);
         resolve_stmt(stmt->heads_loop ? nullptr : stmt->init);
         const Stmt *outer = std::exchange(_declaring_call, stmt->macro_answer != nullptr ? stmt : nullptr);
-        resolve_expr(stmt->expr);
+        resolve_expr(stmt->kind == StmtKind::DoWhile ? nullptr : stmt->expr);
         _declaring_call = outer;
         resolve_expr(stmt->inc);
 
@@ -2202,6 +2218,7 @@ private:
 
         if (controls) {
             pop_scope();
+            resolve_expr(stmt->kind == StmtKind::DoWhile ? stmt->expr : nullptr);  // in source order (_last_offset)
             push_scope();
             resolve_stmt(stmt->else_body);
             pop_scope();
@@ -2280,6 +2297,9 @@ private:
         /** The references `struct X` that declared X in this block, which its definition here binds (C23 6.7.2.3). */
         std::unordered_map<std::string, std::vector<TagDecl *>> declared_tags;
 
+        /** The locals of this block in Module::hiding_locals. */
+        std::vector<HidingLocal *> hiding;
+
         /** A struct's or union's member list, whose tags belong to the block around it. */
         bool members = false;
     };
@@ -2297,6 +2317,9 @@ private:
 
     std::vector<BlockScope> _locals;
     bool _in_function = false;
+
+    /** Where the last expression resolved ends, before which a scope that is closed then ends. */
+    uint32_t _last_offset = 0;
 
     /** Resolving the first argument of std::test's mock or unmock, whose `T::m` may name a method (spec 7.9). */
     bool _names_target = false;

@@ -403,6 +403,11 @@ std::string unknown_shape_message(const std::string &name, const std::string &co
            " (spec 2.4)";
 }
 
+std::string hidden_c_name_message(const std::string &written, const std::string &name, uint32_t line) {
+    return "'" + written + "' names the C name '" + name + "', but the generated C would read the local '" + name +
+           "' declared on line " + std::to_string(line) + ": rename the local (spec 2.5)";
+}
+
 std::string capture_message(const std::string &name, uint32_t line, const std::string &through) {
     return "'" + name + "' cannot be declared here: the defer on line " + std::to_string(line) + " uses that name" +
            through + ", and its copies at later exits would refer to this declaration (spec 7.12)";

@@ -419,7 +419,7 @@ const Symbol *clashing_function(const ImplInfo &info, const TypeFunctions &funct
 }
 
 /** Give one impl function its symbol and C name, unless its name clashes (spec 3.2, 3.3). */
-void add_impl_function(Module &module, ImplInfo &info, TypeFunctions &functions, Decl &decl) {
+void add_impl_function(Program &program, Module &module, ImplInfo &info, TypeFunctions &functions, Decl &decl) {
     const std::string &name = decl.name.name;
 
     if (const Symbol *previous = clashing_function(info, functions, decl)) {
@@ -441,6 +441,10 @@ void add_impl_function(Module &module, ImplInfo &info, TypeFunctions &functions,
     sym->definition = &decl;
     sym->impl = &info;
     sym->c_name = impl_function_c_name(info, decl);
+
+    if (!export_name(decl.group->attrs, decl.attrs).empty()) {
+        program.exported_methods.insert(sym->c_name);
+    }
 
     Symbol *raw = sym.get();
     module.scope.impl_functions.push_back(std::move(sym));
@@ -514,7 +518,7 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
 
     for (DeclGroup *item : impl.items) {
         if (item->kind == GroupKind::Declarations) {
-            add_impl_function(module, info, functions, *item->decl);
+            add_impl_function(program, module, info, functions, *item->decl);
         }
     }
 

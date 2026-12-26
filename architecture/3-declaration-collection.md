@@ -18,6 +18,8 @@ A name is declared once per module: `collect_decl` reports a second file-scope d
 
 `check_printed_name` takes every name the generated C prints other than as written, a C declaration's `m::name` and a symbol's `[[export]]` name (`check_printed_symbol`; any other C name holds `__`, as no local may): it notes the printed name for pending `defer`s, and reports it where a local, or for a tag a block's tag, would capture it, but not under a local with linkage (`has_linkage`; `CName::linked` for a macro call's), in a default (`_in_default`) or in a type argument, which print no such name (spec 2.5).
 
+What a method call calls only the checker knows, so for a program with exported methods (`Program::exported_methods`, from collection) `note_hiding` records each local that hides one, with the end of its scope (`Module::hiding_locals`), and `resolve_defer` keeps every deferred statement. `note_call` notes the calls of methods, and `Checker::check_method_names` compares both once the copies are listed, so a bound's call is judged by what each copy calls.
+
 ## Names from `m::name` and `import m { * }`
 
 `m::name` names m's own declaration, else searches by depth the modules its export lines pass on (an import line export lists name only for some names only for those, `Import::passes_on`; `meaning_in`, `lookup_exported` in `src/sema/lookup.cpp`, where `meaning` and `meaning_in` give what `name` and `m::name` mean, the Cove declarations or else the C name (`NameMeaning`), spec 2.5); an impl is in scope also when a directly imported module re-exports its module (`impl_in_scope`, spec 3.5).

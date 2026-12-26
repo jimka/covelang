@@ -150,6 +150,47 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     }
 }
 
+void Checker::check_method_names() {
+    std::set<uint32_t> captured;  // the offsets of the declarations a deferred call's error names
+
+    for (const auto &[call, module, defers] : _method_calls) {
+        std::set<const Symbol *> functions;  // what it calls, in each copy for a bound's
+
+        if (call->called->callee.kind == Callee::Kind::Method) {
+            functions.insert(called_function(*call));
+        } else {
+            for (const FunctionCopy &copy : _program.copies.found) {
+                const CopyCallee *callee = _program.copies.callee(&copy, call);
+                functions.insert(callee != nullptr ? callee->function : nullptr);
+            }
+        }
+
+        const Loc &loc = call->kind == ExprKind::Call ? callee_ident(call).loc : call->loc;
+
+        for (const Symbol *function : functions) {
+            // A call of an `inline` method, or in an `[[inline]]` statement, calls a copy, whose name holds `__`.
+            bool copy = call->always_inline || function == nullptr || function->is_exported_inline();
+            auto named = [&](const Ident &name) { return !copy && name.name == function->c_name; };
+
+            for (const auto &[name, end] : module->hiding_locals) {
+                if (named(name) && name.loc.offset < loc.offset && loc.offset < end) {
+                    error(loc, hidden_c_name_message(function->name, name.name, name.loc.line));
+                }
+            }
+
+            for (const MacroDefer &defer : module->macro_defers) {
+                for (const auto &[name, tag] : defer.later) {
+                    if (named(name) && !tag && std::ranges::count(defers, defer.stmt) != 0 &&
+                        captured.insert(name.loc.offset).second) {
+                        error(name.loc, capture_message(name.name, defer.stmt->loc.line,
+                                                        " through '" + function->name + "'"));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * The declaration a question about `sym`'s C name writes, standing for the one the generated C prints, after the Cove
  * tags its type names, which `question` gains, a tag without a name defined under its C spelling; empty when Cove
