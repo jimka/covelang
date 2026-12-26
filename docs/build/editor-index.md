@@ -45,6 +45,7 @@ A `place` line holds what the index says of one place of the section's file besi
 | marks | letters: `c` for a `cdecl` row, `f` for a `callable` one, `q` for a `qualifier` one and `m` for a `macrocall` one |
 | type: file, line, column | the `type` row's: where the type is declared |
 | span: line, column, line, column, line | the `span` row's: the first token, the signature's end, the last line |
+| takes: number, text | the `takes` row's: how many parameters, the type parameters |
 | exported | the `exported` row's C name |
 | call type | the `macrocall` row's type |
 | untyped | the `untyped` row's reason |
@@ -147,6 +148,12 @@ A `span` line, nine fields, gives the lines of a declaration: `span`, the place 
 
 ```text
 span|source/geo.cove|14|9|13|5|14|20|16
+```
+
+A `takes` line, six fields, says what a declaration takes: `takes`, the place of its name, a function's number of parameters, and the names of the type parameters of a generic function, type, trait or impl, joined by `,`. The number leaves out `self` and counts variable arguments as one; it is `0` for what is no function. A C function that a line names has one too, without names. An editor writes the brackets of a chosen name by it. For `int pick<T>(T a, int n)`:
+
+```text
+takes|source/geo.cove|24|5|2|T
 ```
 
 A `type` line, seven fields, gives where the type a declaration is declared with is declared, through pointers, arrays and a function's result: `type`, the place of the declaration's name, then the place of the type's declaration, a struct's, union's or enum's, a typedef's or a type parameter's, the generic struct for an instance. `auto` and `typeof` take the checked type's struct, union or enum. A declaration of a built-in type, as `int (*fp)(Point)`, whose result is `int`, has none. `self`, which Cove declares, has one at its method's `(`, which its uses target. `Self`, in a type or before `::`, names what its impl's head names, a C typedef for `impl box_t` and the C tag for `impl struct box`, and so does `self`'s line; a name whose declaration has no place takes its checked type's. A macro's use, whose type no declaration gives, has its own `type` line at its place, from the type the checker gives it, a function-like macro's call's included. So has a use of a C member, as one place in a header may declare several. For `p`, declared by `Point p = {1, 2};`:

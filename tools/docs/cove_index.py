@@ -37,8 +37,8 @@ WHOLE = {"header", "importable", "spelling", "paused", "limits", "keyword", "wor
 # The facts of a `place` line after its line and column: each with its fields, and the letter of its mark, if a mark in
 # the line's third field says it.
 MARKS = {"cdecl": "c", "callable": "f", "qualifier": "q", "macrocall": "m"}
-FACTS = {"type": "fnn", "span": "nnnnn", "exported": "t", "macrocall": "t", "untyped": "t",
-         "designates": "fnnt"}
+FACTS = {"type": "fnn", "span": "nnnnn", "takes": "nt", "exported": "t", "macrocall": "t",
+         "untyped": "t", "designates": "fnnt"}
 
 
 class IndexFormatError(Exception):

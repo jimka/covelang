@@ -498,7 +498,8 @@ function semanticTokens(document, legend) {
  * struct or union, as for a record, `applies` whether `x.name` can call it, `path` the composed fields that reach its
  * struct, as `a.c`, '' for the type's own; `dots`, from a file to its `.`, `->` and `?.` with their receiver's type,
  * `<file>\n<file as cove names it>\n<name>`, `{ line, character, type }`; `spans`, from a declaration's
- * placeKey to its lines and its first token's character, `{ first, signature, last, start }`; `types`, from a
+ * placeKey to its lines and its first token's character, `{ first, signature, last, start }`; `takes`, from a function's or a generic type's to
+ * `{ parameters, typeParameters }`, the number of the one, `self` left out, and the names of the other; `types`, from a
  * declaration's placeKey, or the use's of a macro or a C member, to its type's declaration's place; `untyped`, from a
  * use's placeKey to why Cove cannot tell its macro call's type; `tags`, from a
  * file to the tags it can name, `{ keyword, name, file, line, character }`; `cnames`, from a module's file to the C
@@ -588,7 +589,7 @@ function parseIndex(cwd, text, texts = new Map()) {
 
 /** The Maps and Sets of an index's sections that a Joined reads as one, by their name in an index (parseIndex). */
 const JOINED = ['members', 'scopes', 'exports', 'passes', 'tests', 'imports', 'bindings', 'blocks', 'partial', 'unused',
-    'skips', 'dots', 'spans', 'types', 'untyped', 'tags', 'cnames', 'cprivates', 'statics', 'statements',
+    'skips', 'dots', 'spans', 'takes', 'types', 'untyped', 'tags', 'cnames', 'cprivates', 'statics', 'statements',
     'exportStatements', 'exporteds', 'docs', 'cdecls', 'modules', 'lists', 'qualifiers', 'callables', 'values', 'named',
     'cdocs', 'designates', 'macroCalls', 'aliases', 'unreached', 'shadowed', 'rewrites', 'parameters', 'typeParameters',
     'calls', 'numbers'];
@@ -716,13 +717,15 @@ function parseSection(cwd, file, digest, written, linesOf) {
             marks.includes('c') && note('cdecls', key);
             marks.includes('f') && note('callables', key);
             marks.includes('q') && note('qualifiers', key);
-            marks.includes('m') && set('macroCalls', key, f[13] ?? '');
+            marks.includes('m') && set('macroCalls', key, f[15] ?? '');
             f[4] && set('types', key, placeAt(f, 4));
             f[7] && set('spans', key, { first: f[7] - 1, signature: f[9] - 1, last: f[11] - 1,
                 start: spot(f, 7).character });
-            f[12] && set('exporteds', key, f[12]);
-            f[14] && set('untyped', key, f[14]);
-            f[18] && set('designates', key, { use: here(f), target: placeAt(f, 15), name: f[18] });
+            (f[12] || f[13]) && set('takes', key, { parameters: Number(f[12]),
+                typeParameters: f[13] ? f[13].split(',') : [] });
+            f[14] && set('exporteds', key, f[14]);
+            f[16] && set('untyped', key, f[16]);
+            f[20] && set('designates', key, { use: here(f), target: placeAt(f, 17), name: f[20] });
         },
         doc: f => {
             const to = spot(f, 5);

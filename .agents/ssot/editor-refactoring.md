@@ -63,6 +63,7 @@ Not the user's; open to change (`plans/implemented/edit-model.md`, 2026-12-26), 
 - The extract query answers all three kinds with one `fix` line, a `rename`, a `message` or a `refuse` line, in place of offsets, `param`, `use` and `result` lines; it trims the selection, checks what stands beside its statements, picks the free name and indents, by `--indent`.
 - The extract query's fourth kind, `parameters:<list>`, parses a typed parameter list with the parser's own rule, without a program, so Change Signature has no reader of its own (`paramName` and its kin are gone) and shows the parser's message; it refuses to open its box with a cove that has no such query, and for a list that holds a `//` comment.
 - The index gives the deletions of unused imports and of list entries, and the insertion that lists a name (unused-imports.md, format 3).
+- The index says how many parameters a function takes and names a declaration's type parameters (`takes`), so completion reads no declaration's text to write the brackets of a name.
 - `checkedEdit` (`refactor.js`) is the only way from a refactoring's edits to a change of the text: it refuses when a file is no longer what the edits were made from, before cove's check of the edited text and again after it, and when the check finds a new error or the caller's own rule a clash. Such a refusal says that it is about the changed text.
 
 ## Plan choices of editor-accuracy

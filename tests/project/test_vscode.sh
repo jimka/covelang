@@ -1251,6 +1251,39 @@ assert.deepStrictEqual(['kit', 'sum', 'main', 'kit_c', 'pick', 'struct', 'if', '
     'Pair', 'break'].map(label => inserted(inLoop.get(label))), ['kit::', 'sum($0)', 'main()', 'kit_c($0)', 'pick<${1:T}>($2)',
     'struct ', 'if ', 'return ', 'int ', undefined, 'Box ', 'Item ', 'Pair<${1:K}, ${2:V}> $0', undefined]);
 assert.strictEqual(inserted(itemsAt('    return;', '    ').get('return')), undefined); // in `void touch`
+// A function with several results and none or one parameter, and methods whose `self` or parameter has a type with
+// commas: the brackets hold the cursor only for a parameter beside `self`. An import's `as` name inserts as its
+// function's own does, no bracket in a default or a comment counts, and an exported function is not generic.
+const counts = `${process.cwd()}/counts`;
+const countsFile = `${counts}/main.cove`;
+fs.mkdirSync(counts);
+fs.writeFileSync(`${counts}/m.cove`, 'int plain(int a) {\n    return a;\n}\n\nint pick<T>(\n    T a) {\n    (void)a;\n' +
+    '    return 0;\n}\n\nint none(void) {    // (one)\n    return 0;\n}\n\nint inner(/* none */) {\n    return 0;\n}\n\n' +
+    'int shift(int a = 1 << 3) {\n    return a;\n}\n\nint split(char open = \'(\') {\n    return open;\n}\n\n' +
+    'int less<T>(int n, // smaller: <\n    T b) {\n    (void)b;\n    return n;\n}\n\nint gen<T>(void) {\n' +
+    '    return 0;\n}\n');
+fs.writeFileSync(countsFile, ['import m { plain as pl, pick as pk, none as no, shift, split, less as le, gen, inner };\n\nstruct Two<K, V> {\n    K k;\n    V v;\n}\n',
+    'impl<K, V> Two<K, V> {\n    int size() const {\n        return 2;\n    }\n',
+    '    (int, bool) both() const {\n        return 1, true;\n    }\n',
+    '    int with(Two<K, V> other) const {\n        return other.size();\n    }\n}\n',
+    '(int, bool) pair(void) {\n    return 1, true;\n}\n', '(int, bool) paired(int n) {\n    return n, true;\n}\n',
+    '[[export("counts_sent")]] int sent(int n) {\n    return n;\n}\n',
+    'int main() {\n    Two<int, int> t = {};\n\n    t.\n\n    return 0;\n}\n'].join('\n'));
+const countsPrinted = childProcess.spawnSync(process.env.COVE, ['check', '--index', countsFile],
+    { maxBuffer: indexBytes, cwd: counts }).stdout.toString();
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(countsFile), countsPrinted);
+const countsLines = fs.readFileSync(countsFile, 'utf8').split('\n');
+const insertedIn = (text, labels) => {
+    const line = countsLines.indexOf('    t.');
+    const lines = countsLines.map((each, n) => (n === line ? text : each));
+    const document = { uri: { fsPath: countsFile }, getText: () => lines.join('\n'), lineAt: n => ({ text: lines[n] }) };
+    const items = completer.provideCompletionItems(document, { line, character: text.length });
+    return labels.map(label => inserted(items.find(i => i.label === label)));
+};
+assert.deepStrictEqual(insertedIn('    t.', ['size', 'both', 'with']), ['size()', 'both()', 'with($0)']);
+assert.deepStrictEqual(insertedIn('    p', ['pair', 'paired', 'sent', 'pl', 'pk', 'no', 'shift', 'split', 'le', 'gen', 'inner']),
+    ['pair()', 'paired($0)', 'sent($0)', 'pl($0)', 'pk<${1:T}>($2)', 'no()', 'shift($0)', 'split($0)',
+        'le<${1:T}>($2)', 'gen<${1:T}>()', 'inner()']);
 // The trailing space only where nothing follows on the line: not before the `>` of type arguments being typed, the
 // `)` of a cast or a space already there, and the rest of the name being completed does not count.
 for (const after of ['>', ')', ' x', ', V>']) {

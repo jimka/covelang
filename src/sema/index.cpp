@@ -120,6 +120,8 @@ struct Facts {
     bool macro_call = false;  // a macro's name at a call
     Target type;              // where the type of what is declared, or of a macro's use, is declared
     std::array<uint32_t, 5> span{};  // the first token's line and column, the signature's end's, the last line
+    std::string parameters;   // how many parameters the function declared here takes, `self` left out
+    std::string type_params;  // the type parameters' names of what is declared here, joined by `,`
     std::string exported;     // the C name `[[export]]` gives
     std::string call_type;    // a macro call's type
     std::string_view untyped; // why Cove cannot tell it
@@ -203,8 +205,8 @@ public:
                                 (facts.qualifier ? "q" : "") + (facts.macro_call ? "m" : "");
             const auto &[first, from, signature, to, last] = facts.span;
             add("place", Spot{at.first, at.second}, marks, facts.type, Spot{first, from}, Spot{signature, to},
-                last != 0 ? std::to_string(last) : "", facts.exported, facts.call_type, facts.untyped, facts.designates,
-                facts.designated);
+                last != 0 ? std::to_string(last) : "", facts.parameters, facts.type_params, facts.exported,
+                facts.call_type, facts.untyped, facts.designates, facts.designated);
         }
 
         if (_lines.empty()) {
@@ -577,6 +579,10 @@ public:
 
             if (own != nullptr) {
                 symbol_span(*own);
+
+                if (own->type_params() != nullptr) {
+                    own_type_params(*own->type_params(), declared_at(*own));
+                }
             }
         }
 
@@ -1505,7 +1511,7 @@ private:
             }
 
             if (decl.group != nullptr && decl.end_loc.file != nullptr) {
-                span(decl.name, decl.group->loc, decl.signature_end, decl.end_loc.line);
+                decl_span(decl);
             }
         }
 
@@ -1827,10 +1833,21 @@ private:
         }
     }
 
+    /** The `span` line of `decl`, and a function's number of parameters. */
+    void decl_span(const Decl &decl) {
+        span(decl.name, decl.group->loc, decl.signature_end, decl.end_loc.line);
+
+        if (decl.is_function() && spells(decl.name)) {
+            const Type &type = *decl.type;
+            size_t count = type.params.size() + (type.variadic ? 1 : 0) - (decl.has_self ? 1 : 0);
+            facts(decl.name.loc).parameters = std::to_string(count);
+        }
+    }
+
     /** The `span` line of `sym`, a symbol of the module, from its declaration (span). */
     void symbol_span(const Symbol &sym) {
         if (const Decl *decl = sym.decl; decl != nullptr && decl->group != nullptr && decl->end_loc.file != nullptr) {
-            span(decl->name, decl->group->loc, decl->signature_end, decl->end_loc.line);
+            decl_span(*decl);
         } else if (const TagDecl *tag = sym.tag_def; tag != nullptr && tag->has_name()) {
             span(tag->name.segments.back(), tag->loc, tag->signature_end, tag->body_end.line);
         } else if (const TraitDecl *trait = sym.trait_def; trait != nullptr) {
@@ -1984,10 +2001,12 @@ private:
         }
     }
 
-    /** Keep the `typeparam` line of each of `params` to its own declaration, that of the name at `owner`. */
+    /** Keep the `typeparam` line of each of `params` to its own declaration, that of the name at `owner`, and names. */
     void own_type_params(const std::vector<TypeParam> &params, const Loc &owner) {
         for (const TypeParam &param : params) {
+            std::string &names = facts(owner).type_params;
             type_param_line(param, owner, param);
+            names += (names.empty() ? "" : ",") + param.name.name;
         }
     }
 
@@ -2832,6 +2851,10 @@ private:
         if (c.first_line != 0) {
             std::array<uint32_t, 5> span{c.first_line, 0, c.last_line, 0, c.last_line};  // no columns are kept of these
             facts(to).span = std::max(facts(to).span, span);  // of two that one place declares, the greater
+        }
+
+        if (c.kind == CKind::Function && c.type != nullptr && c.type->kind == SemKind::Function) {
+            facts(to).parameters = std::to_string(c.type->params.size() + (c.type->variadic ? 1 : 0));
         }
 
         if (!c.type_place.file.empty()) {

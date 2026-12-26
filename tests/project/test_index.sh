@@ -106,6 +106,7 @@ scope|source/main.cove|source/main.cove
 scope|source/main.cove|source/geo.cove
 rewrite|source/main.cove|46|50|Add a doc comment\t42\t42\t/**\\n *\\n *\\n * Returns:\\n * - `int`:\\n */\\n
 span|source/main.cove|4|5|4|1|4|11|9
+takes|source/main.cove|4|5|0|
 type|source/main.cove|5|11|source/geo.cove|2|8
 span|source/main.cove|5|11|5|5|5|12|5
 span|source/main.cove|6|9|6|5|6|14|6
@@ -166,16 +167,20 @@ span|source/geo.cove|3|9|3|5|3|10|3
 span|source/geo.cove|4|9|4|5|4|10|4
 span|source/geo.cove|7|7|7|1|7|11|9
 span|source/geo.cove|8|9|8|5|8|21|8
+takes|source/geo.cove|8|9|0|
 type|source/geo.cove|8|13|source/geo.cove|7|7
 span|source/geo.cove|11|6|11|1|11|11|15
 span|source/geo.cove|12|9|12|5|12|20|14
+takes|source/geo.cove|12|9|0|
 type|source/geo.cove|12|12|source/geo.cove|2|8
 span|source/geo.cove|17|15|17|1|17|20|21
 span|source/geo.cove|18|9|18|5|18|21|20
+takes|source/geo.cove|18|9|0|
 type|source/geo.cove|18|13|source/geo.cove|2|8
 header|source/calc.h
 cdecl|source/calc.h|1|5
 span|source/calc.h|1|5|1|0|1|0|1
+takes|source/calc.h|1|5|1|
 cdecl|source/calc.h|2|9
 span|source/calc.h|2|9|2|0|2|0|2
 INDEX
@@ -717,6 +722,48 @@ done
 
 [[ $out != *"import|source/main.cove|dup|"* ]]
 [[ $out != *"import|source/main.cove|other_fn|"* ]]
+
+# What a declaration takes: a function's parameters, `self` left out and variable arguments counted as one, whatever its
+# default or a macro writes, and a generic function's, type's, trait's and impl's type parameters.
+mkdir takes
+printf '#define NOARGS (void)\nint none NOARGS;\nint print(const char *format, ...);\n' >takes/t.h
+cat >takes/main.cove <<'COVE'
+import c "t.h";
+
+struct Pair<K, V> {
+    K k;
+    V v;
+}
+
+impl<K, V> Pair<K, V> {
+    int with<U>(U other, int n = 1 << 3) const {
+        (void)other;
+        return n;
+    }
+}
+
+trait Key<L> {
+    static int of(L from);
+}
+
+int sum(int count, ...args) {
+    return count;
+}
+
+int main(/* none */) {
+    return none() + print("") + sum(0);
+}
+COVE
+prints 'takes|main.cove|3|8|0|K,V
+takes|main.cove|8|12|0|K,V
+takes|main.cove|9|9|2|U
+takes|main.cove|15|7|0|L
+takes|main.cove|16|16|1|
+takes|main.cove|19|5|2|
+takes|main.cove|23|5|0|
+takes|t.h|2|5|0|
+takes|t.h|3|5|2|' bash -c '"$COVE" check --index takes/main.cove | python3 "$0" | tr "\t" "|" | grep "^takes" | sed "s:takes/::" | sort -t"|" -k2,2 -k3,3n' \
+    "$repo/tools/docs/cove_index.py"
 
 # Unused imports: an `unused` line for an unused entry of a used import's list, for an unused `{ * }`, and for
 # `std::libc::math`, which nothing names and which the file's own `import c` header `calc.h` does not rely on; none for
