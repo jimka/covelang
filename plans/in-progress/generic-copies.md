@@ -136,3 +136,41 @@ the header reader, the index's format.
 [^per-file]: The review proposed that the stage also gives each module its lists. The stage would then have to repeat
     which declaration, definition and inline copy goes into which file, a rule that `emit_c.cpp` holds. Looking a copy up
     while printing keeps that rule in one place and the order of the copies as it is.
+
+## Implementation Notes
+
+**The list against the old backend.** Before the old way went, a build that did both compared them over 1,214 runs:
+`tests/run`, `tests/diagnostics` and `tests/errors` in debug and `--release`, and std, simdutf's tests and the project
+fixture in both, with and without `--tests`. The copies, the instances and what each call calls were the same, but for
+two programs with errors (`diagnostics/types_header_calls`, `diagnostics/enum_value_inferred`), where a type's
+definition calls a function. The printer's internal error never fired there, nor in 3,000 randomly changed programs.
+
+**Generated C against the start point**, over 605 programs. `run/ops_key` and `run/macro_initializers` differ in the
+order of instance definitions, and `run/type_argument_inference` in a pair of parentheses around a generic's name. The
+other differences are errors that are now reported beside others, the instances the index names beside errors, and new
+or changed tests.
+
+**Measured**, `cove check --tests` on std with warm caches:
+
+| | Start point | Phase 1 | Phase 2 | Phase 3 |
+|---|---|---|---|---|
+| Instructions | 2,914 M | 2,888 M | 2,896 M | 2,216 M (-24 %) |
+| User time | 0.27 s | | | 0.22 s |
+| Peak memory | 240 MB | | | 232 MB |
+
+**Size.** `src/` has 2,308 lines added and 1,437 removed, 871 more than before, moved lines counted on both sides. That
+is over the budget of 100 more: the uses of a body have a walk of their own, which the printer did not need, and the
+order of definitions and `[[inline]]` in copies are decided before printing.
+
+**Differences from the plan.**
+
+- `type_order` is `definition_order`, as it orders declarations too.
+- `lib/std/map.cove` and `lib/std/set.cove` take the key's hash outside their `[[inline]]` statements. Forcing it would
+  refuse a user's `hash` that cannot be inlined.
+- An instance is followed through every type its definition names, not only its fields' types. This closes the gap of
+  an instance that grows through what its members only measure; the audit found that such growth through two members
+  still did not end.
+
+**Decisions to review.** `[[inline]]` in a generic body forces a bound's method, an operator on a type parameter and an
+instance's own function that replaces a generic impl's; that last was an error by a decision of 2026-11-22. The index
+names the instances of a program with errors, a gap recorded on 2026-12-24.
