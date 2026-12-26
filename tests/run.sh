@@ -1262,11 +1262,11 @@ for expected in tests/deps/*.expected; do
 done
 
 # The inputs of every project script but its own file: the fixture and the helpers, of the scripts and of the tables in
-# test_index_*.sh, the tests of tests/run and tests/diagnostics that several scripts copy, lib/, the tools that
-# test_api_docs.sh, test_index_missing.sh and test_query.sh run, and what test_vscode.sh reads of the extension, the
+# test_index_*.sh, the tests of tests/run, tests/diagnostics and tests/errors that several scripts read, lib/, the tools
+# that test_api_docs.sh, test_index_missing.sh and test_query.sh run, and what test_vscode.sh reads of the extension, the
 # lexer's keywords, the license and the spec pages hover texts link.
-PROJECT_INPUTS="tests/project/lib.sh tests/project/fixes.py tests/project/fixture tests/run tests/diagnostics lib"
-PROJECT_INPUTS+=" tools editors src/lex/lexer.cpp LICENSE docs/spec"
+PROJECT_INPUTS="tests/project/lib.sh tests/project/fixes.py tests/project/fixture tests/run tests/diagnostics"
+PROJECT_INPUTS+=" tests/errors lib tools editors src/lex/lexer.cpp LICENSE docs/spec"
 
 for script in tests/project/test_*.sh; do
     class=wide

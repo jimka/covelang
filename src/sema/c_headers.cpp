@@ -2827,7 +2827,7 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
     met.own_name = spelling == std::string(tag_keyword(met.kind)) + " " + name;
     // libclang gives the tag without a name, or of a function, of each question one USR and place.
     bool alone = !met.own_name || clang_getCursorKind(clang_getCursorSemanticParent(shown)) == CXCursor_FunctionDecl;
-    met.question = alone && presumed_file(shown) == QUESTION_FILE ? _question_asked : "";
+    met.question = alone && _record == nullptr && met.place.file == _path ? _question_asked : "";
     met.name = met.own_name ? name : met.question.empty() && spelling.find(' ') == std::string::npos ? spelling : "";
 
     std::string key = tag_key(met);
