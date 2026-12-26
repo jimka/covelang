@@ -975,13 +975,13 @@ const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::st
 
     question += "{ " + call + "\n); } { " + written + "\n); } { int __cove_any__; typedef " + call;
 
-    return &_reader.ask(_module, question + "\n) __cove_type__; } }\n", {});
+    return &_reader.ask(_module, {CQuestion::Kind::Names, question + "\n) __cove_type__; } }\n"});
 }
 
 bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view module, std::string_view name,
                                                     const std::string &text) const {
     return function_macro(module, name) != nullptr &&
-           _reader.ask(_module, text + ";\n", {}).declares_at_file_scope;
+           _reader.ask(_module, {CQuestion::Kind::FileScope, text + ";\n"}).declares_at_file_scope;
 }
 
 bool ModuleTypeOracle::names_generic(std::string_view module, std::string_view name) const {

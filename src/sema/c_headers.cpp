@@ -820,8 +820,7 @@ public:
         }
     }
 
-    const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
-                           const RoleProbe *probe, bool warnings = false, bool keep = true);
+    const MacroAnswer &ask(const Module &module, const CQuestion &question);
     void save_answers();
     bool note_own_tests(const std::string &text);
 
@@ -835,7 +834,7 @@ private:
         bool warnings = false;  // it was parsed with WARNING_FLAGS
     };
 
-    bool needs_headers(const std::string &snippet, const std::vector<TagInfo *> &cove_tags);
+    bool needs_headers(const CQuestion &question, const std::string &digest);
     std::vector<CHeaderLine> context(const Module &module, std::string &key) const;
     std::string context_source(const std::vector<CHeaderLine> &lines) const;
     CXTranslationUnit question_unit(QuestionUnit &kept, const std::string &key, const std::string &source,
@@ -908,7 +907,7 @@ private:
     std::unordered_map<std::string, std::map<std::string, std::string>> _answer_files;
     std::set<std::string> _grown_answers;  // the digests of _answer_files to which this run added an answer
     ContextRecord _headerless;                    // the C file without headers (needs_headers)
-    std::unordered_map<std::string, bool> _needs_headers;  // needs_headers', by the question's digest, tags aside
+    std::unordered_map<std::string, bool> _needs_headers;  // needs_headers', by question_digest
     Index _question_index;
     std::array<QuestionUnit, 2> _questions;        // of the C file without headers, of the last module's
     std::unordered_map<std::string, std::vector<Comment>> _comments;  // each file's by name, once a run (comments_of)
@@ -930,10 +929,13 @@ public:
                       Context &out, ContextRecord &record);
     std::deque<CDeclarations> &drafts() { return _drafts; }
     void read_alone_keys(const CHeaderLine &line, AloneRead &out);
-    MacroAnswer read_answer(const std::vector<TagInfo *> &cove_tags, const std::string &asked, bool untold_lengths,
-                            const RoleProbe *probe);
+    MacroAnswer read_answer(const CQuestion &question, const std::string &asked);
 
 private:
+    void read_errors(MacroAnswer &answer);
+    void read_value(CXCursor function, MacroAnswer &answer);
+    void read_call(CXCursor function, MacroAnswer &answer);
+    void read_file_scope(MacroAnswer &answer) const;
     void read_declaration(CXCursor cursor);
     void note_inclusions(const std::vector<Inclusion> &entries);
     void read_declares(CXCursor block, bool untyped, MacroAnswer &answer);
@@ -984,9 +986,10 @@ private:
     std::vector<CXSourceLocation> _too_large;  // the enums the parse warns of (report_header_errors)
 
     // Of a question.
-    std::vector<TagInfo *> _question_tags;  // its Cove tags, which tag_of returns
-    std::string _question_asked;            // its key in HeaderReader::_answers
-    bool _untold_lengths = false;           // it has UNTOLD_LAYOUT
+    CQuestion _question;
+    std::string _asked;             // its key in HeaderReader::_answers
+    std::set<unsigned> _error_lines;  // the lines of its own C with an error
+    bool _untold_lengths = false;   // CQuestion::untold_lengths, but in a definition that is a header's
 };
 
 /** `clang_Type_visitFields`'s callback: append each field cursor to the `std::vector<CXCursor>` in `fields`. */
@@ -2983,9 +2986,9 @@ TagInfo &UnitReader::tag_of(CXCursor declaration) {
 
     // A Cove tag a question defines or declares is never a C tag (CReader::ask), and a block's only the one the
     // question's own C declares, as a header may have another tag of its name.
-    bool own = !_question_tags.empty() && presumed_file(declaration) == QUESTION_FILE;
+    bool own = !_question.tags.empty() && presumed_file(declaration) == QUESTION_FILE;
 
-    for (TagInfo *tag : _question_tags) {
+    for (TagInfo *tag : _question.tags) {
         if (c_tag_spelling(*tag) == spelling && (own || !is_block_tag(*tag))) {
             return *tag;
         }
@@ -3007,7 +3010,7 @@ TagInfo &UnitReader::tag_of(CXCursor declaration) {
     met.own_name = spelling == std::string(tag_keyword(met.kind)) + " " + name;
     // libclang gives the tag without a name, or of a function, of each question one USR and place.
     bool alone = !met.own_name || clang_getCursorKind(clang_getCursorSemanticParent(shown)) == CXCursor_FunctionDecl;
-    met.question = alone && _record == nullptr && met.place.file == _path ? _question_asked : "";
+    met.question = alone && _record == nullptr && met.place.file == _path ? _asked : "";
     met.name = met.own_name ? name : met.question.empty() && spelling.find(' ') == std::string::npos ? spelling : "";
 
     std::string key = _run.tag_key(met);
@@ -4676,33 +4679,23 @@ void UnitReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answer
     }
 }
 
+/** The function that holds the probes of a Value, Statement or Names question. */
+std::string_view probe_function(CQuestion::Kind kind) {
+    return kind == CQuestion::Kind::Value       ? "__cove_value__"
+           : kind == CQuestion::Kind::Statement ? "__cove_stmt__"
+                                                : "__cove_names__";
+}
+
 /**
- * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error
- * in the question, or a fatal error in any file, after which clang reads no more, as in a header the question includes
- * (CReader::name_question), and the first note libclang attaches to that error (MacroAnswer::note), and the roles of
- * the pieces of `roles` when it is not null (read_roles). The warning FALLS_OFF, matched by its fixed text as
- * read_roles matches libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, is
- * a problem as an error is.
+ * Read the errors of the question's parse: libclang's first error in the question, or a fatal error in any file, after
+ * which clang reads no more, as in a header the question includes (CReader::name_question), and the first note libclang
+ * attaches to that error (MacroAnswer::note). The warning FALLS_OFF, matched by its fixed text as read_roles matches
+ * libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, is a problem as an
+ * error is.
  */
-MacroAnswer UnitReader::read_answer(const std::vector<TagInfo *> &cove_tags, const std::string &asked,
-                                    bool untold_lengths, const RoleProbe *roles) {
-    _question_tags = cove_tags;
-    _question_asked = asked;
-    _untold_lengths = untold_lengths;
-    MacroAnswer answer;
-    answer.roles = roles != nullptr ? read_roles(_unit, QUESTION_FILE, *roles) : std::vector<MacroRole>{};
-
-    std::vector<CXCursor> functions = of_kind(_tops, CXCursor_FunctionDecl);
-
-    for (CXCursor top : of_kind(_tops, CXCursor_TypedefDecl)) {
-        if (take(clang_getCursorSpelling(top)) == "__cove_type__" && clang_isInvalidDeclaration(top) == 0) {
-            answer.type = convert(clang_getTypedefDeclUnderlyingType(top));
-        }
-    }
-
-    std::set<unsigned> error_lines;  // of the question's own C
-
-    for (unsigned i = 0; i < clang_getNumDiagnostics(_unit); ++i) {
+void UnitReader::read_errors(MacroAnswer &answer) {
+    // clang_getNumDiagnostics builds the diagnostics again on each call when they hold notes, so it is called once.
+    for (unsigned i = 0, count = clang_getNumDiagnostics(_unit); i < count; ++i) {
         CXDiagnostic diagnostic = clang_getDiagnostic(_unit, i);
         CXString file;
         unsigned line = 0;
@@ -4710,156 +4703,226 @@ MacroAnswer UnitReader::read_answer(const std::vector<TagInfo *> &cove_tags, con
         clang_getPresumedLocation(clang_getDiagnosticLocation(diagnostic), &file, &line, &column);
 
         std::string text = take(clang_getDiagnosticSpelling(diagnostic));
-        bool question = take(file) == QUESTION_FILE && text.find("__cove_untold__") == std::string::npos;
-        answer.falls_off = answer.falls_off || (question && text == FALLS_OFF);
+        bool own = take(file) == QUESTION_FILE && text.find("__cove_untold__") == std::string::npos;
+        answer.falls_off = answer.falls_off || (own && text == FALLS_OFF);
         CXDiagnosticSeverity severity = clang_getDiagnosticSeverity(diagnostic);
         bool fatal = severity == CXDiagnostic_Fatal;  // clang reads no more, also in a header the question includes
 
-        if ((question || fatal) && ((severity >= CXDiagnostic_Error && text != FALLS_OFF) || text == ENUM_TOO_LARGE)) {
+        if ((own || fatal) && ((severity >= CXDiagnostic_Error && text != FALLS_OFF) || text == ENUM_TOO_LARGE)) {
             CXDiagnosticSet notes = clang_getChildDiagnostics(diagnostic);  // clang's notes on the error
             CXDiagnostic note = answer.problem.empty() ? clang_getDiagnosticInSet(notes, 0) : nullptr;  // null for none
             answer.note = note != nullptr ? take(clang_getDiagnosticSpelling(note)) : answer.note;
             clang_disposeDiagnostic(note);
             answer.problem = answer.problem.empty() ? text : answer.problem;
 
-            if (question) {
-                error_lines.insert(line);
+            if (own) {
+                _error_lines.insert(line);
                 answer.errors.push_back({line, column, text});
-            }
-
-            std::string tag = std::string(ASSERTION_FAILED) + std::string(EXPANSION_TAG);
-            size_t index = 0;
-            auto [end, failed] = question && text.starts_with(tag)
-                                     ? std::from_chars(text.data() + tag.size(), text.data() + text.size(), index)
-                                     : std::from_chars_result{nullptr, std::errc::invalid_argument};
-
-            if (failed == std::errc{} && *end == ' ') {  // `text` ends in a null character
-                answer.expansions.resize(std::max(answer.expansions.size(), index + 1));
-                answer.expansions[index] = text.substr(static_cast<size_t>(end + 1 - text.data()));
             }
         }
 
         clang_disposeDiagnostic(diagnostic);
     }
+}
 
-    bool rejected = answer.type != nullptr && error_lines.contains(1);  // the typedef's line in CReader::macro_call
-    answer.type = rejected ? _types.untold("libclang rejects a part of the macro type") : answer.type;
+/** Read the expansions that an Expansions question's errors spell, by their indexes, into `answer`. */
+void read_expansions(MacroAnswer &answer) {
+    const std::string tag = std::string(ASSERTION_FAILED) + std::string(EXPANSION_TAG);
 
-    for (CXCursor top : functions) {
-        std::string probe = take(clang_getCursorSpelling(top));
+    for (const MacroAnswer::Error &error : answer.errors) {
+        const std::string &text = error.text;
+        size_t index = 0;
+        auto [end, failed] = text.starts_with(tag)
+                                 ? std::from_chars(text.data() + tag.size(), text.data() + text.size(), index)
+                                 : std::from_chars_result{nullptr, std::errc::invalid_argument};
 
-        bool value = probe == "__cove_value__";
-        bool names = probe == "__cove_names__";
-        bool call = names || probe == "__cove_stmt__";
-        std::vector<CXCursor> bodies = value || call ? children_of(top, CXCursor_CompoundStmt)
-                                                     : std::vector<CXCursor>{};
-
-        // The call stands in a block of its own, in a `__cove_names__` in one per way to write it, then as a typedef.
-        if (auto blocks = call && !bodies.empty() ? children_of(bodies.front(), CXCursor_CompoundStmt) : bodies;
-            call && !blocks.empty()) {
-            for (size_t i = 0; i == 0 || i + 1 < blocks.size(); i++) {
-                read_declares(blocks[i], names, answer);
-            }
-
-            BlockNames last;
-            read_block(blocks.back(), {blocks.back()}, last);
-            bool named = std::ranges::any_of(last.declared, [](const auto &name) {
-                return reference_key(name.first) == "__cove_type__" && clang_isInvalidDeclaration(name.first) == 0;
-            });
-            answer.type = named && answer.type == nullptr ? _types.untold("C alone cannot tell it") : answer.type;
-            bodies.clear();
+        if (failed == std::errc{} && *end == ' ') {  // `text` ends in a null character
+            answer.expansions.resize(std::max(answer.expansions.size(), index + 1));
+            answer.expansions[index] = text.substr(static_cast<size_t>(end + 1 - text.data()));
         }
+    }
+}
 
-        // Each probe of a constant question has a block of its own.
-        std::ranges::copy(value && !bodies.empty() ? children_of(bodies.front(), CXCursor_CompoundStmt)
-                                                   : std::vector<CXCursor>{}, std::back_inserter(bodies));
+/**
+ * Read how the expansion in `function`, a Value or Statement question's, uses its stand-ins and whether it has effects,
+ * where C accepts it: a value with a type, as its address and null pointer lines may be errors. clang's evaluator drops
+ * the effects of `(f(), 5)`, whose value is then not all it means, so only a constant keeps its value then.
+ */
+void read_use(CXCursor function, CQuestion::Kind kind, MacroAnswer &answer) {
+    if (kind == CQuestion::Kind::Value ? answer.value != nullptr
+                                       : kind == CQuestion::Kind::Statement && answer.problem.empty()) {
+        read_accesses(function, answer.accesses);
+        answer.effects = has_effects(function);
+    }
 
-        for (CXCursor body : bodies) {
-            for (CXCursor statement : children_of(body, CXCursor_DeclStmt)) {
-                std::vector<CXCursor> declared = children_of(statement, CXCursor_VarDecl);
+    answer.integer = answer.constant == true || answer.effects == false ? answer.integer : std::nullopt;
+}
 
-                for (CXCursor decl : declared) {
-                    // A value probe's type is that of the expression on its line, so libclang's recovery from an
-                    // error there, as `typeof ("x")` from `("x" name)`, is no answer; a declaration's type is written.
-                    unsigned line = 0;
-                    clang_getPresumedLocation(clang_getCursorLocation(decl), nullptr, &line, nullptr);
-                    bool valid = clang_isInvalidDeclaration(decl) == 0 && !error_lines.contains(line);
-                    const SemType *type = valid ? convert(clang_getCursorType(decl)) : _types.unknown();
+/**
+ * Read a Value question's probes, each in the body of `__cove_value__` or in a block of its own there, into `answer`.
+ * A probe's type is that of the expression on its line, so libclang's recovery from an error there, as `typeof ("x")`
+ * from `("x" name)`, is no answer; a declaration's type is written.
+ */
+void UnitReader::read_value(CXCursor function, MacroAnswer &answer) {
+    std::vector<CXCursor> bodies = children_of(function, CXCursor_CompoundStmt);
 
-                    std::string name = take(clang_getCursorSpelling(decl));
+    if (!bodies.empty()) {
+        std::vector<CXCursor> blocks = children_of(bodies.front(), CXCursor_CompoundStmt);
+        bodies.insert(bodies.end(), blocks.begin(), blocks.end());
+    }
 
-                    if (valid && name == "__cove_result__") {
-                        answer.value = convert(clang_getPointeeType(clang_getCursorType(decl)));
-                    } else if (valid && name == "__cove_address__") {
-                        answer.addressable = true;
-                    } else if (valid && name == "__cove_null__") {
-                        answer.null_pointer = true;
-                    } else if (valid && name == "__cove_constant__") {
-                        CXType array = clang_getCanonicalType(clang_getPointeeType(clang_getCursorType(decl)));
-                        answer.constant = array.kind == CXType_ConstantArray;
-                    } else if (valid && name == "__cove_fixed__") {
-                        answer.fixed = true;
-                    } else if (valid && name == "__cove_integer__" && is_integer(type)) {
-                        answer.integer = probe_value(decl);
-                    } else if (valid && name == "__cove_object__" && declared.size() == 1) {
-                        answer.value = type;  // `T x = {1}, y;` declares a second object, so its text is no initializer
-                    }
+    for (CXCursor body : bodies) {
+        for (CXCursor statement : children_of(body, CXCursor_DeclStmt)) {
+            std::vector<CXCursor> declared = children_of(statement, CXCursor_VarDecl);
+
+            for (CXCursor decl : declared) {
+                unsigned line = 0;
+                clang_getPresumedLocation(clang_getCursorLocation(decl), nullptr, &line, nullptr);
+
+                if (clang_isInvalidDeclaration(decl) != 0 || _error_lines.contains(line)) {
+                    continue;
+                }
+
+                CXType type = clang_getCursorType(decl);
+                std::string name = take(clang_getCursorSpelling(decl));
+
+                if (name == "__cove_result__") {
+                    answer.value = convert(clang_getPointeeType(type));
+                } else if (name == "__cove_address__") {
+                    answer.addressable = true;
+                } else if (name == "__cove_null__") {
+                    answer.null_pointer = true;
+                } else if (name == "__cove_constant__") {
+                    CXType array = clang_getCanonicalType(clang_getPointeeType(type));
+                    answer.constant = array.kind == CXType_ConstantArray;
+                } else if (name == "__cove_fixed__") {
+                    answer.fixed = true;
+                } else if (name == "__cove_integer__" && is_integer(convert(type))) {
+                    answer.integer = probe_value(decl);
+                } else if (name == "__cove_object__" && declared.size() == 1) {
+                    answer.value = convert(type);  // `T x = {1}, y;` declares two, so its text is no initializer
                 }
             }
         }
     }
+}
 
-    std::vector<CXCursor> declared = of_kind(_tops, CXCursor_VarDecl);
-    std::ranges::copy(functions, std::back_inserter(declared));
+/**
+ * Read a Statement or Names question's call into `answer`, in a block of its own in `function`, in a Names question in
+ * one per way to write it, then as a typedef, and the type a Names question's typedef at file scope names.
+ */
+void UnitReader::read_call(CXCursor function, MacroAnswer &answer) {
+    std::vector<CXCursor> bodies = children_of(function, CXCursor_CompoundStmt);
+    std::vector<CXCursor> blocks = bodies.empty() ? bodies : children_of(bodies.front(), CXCursor_CompoundStmt);
+    bool names = _question.kind == CQuestion::Kind::Names;
 
-    // A declaration of the question's own C other than a probe is the call's at file scope, unless libclang made it up
-    // to recover from an error on its line, as from `f(1);`, which it reads as a declaration without a type.
-    for (CXCursor top : declared) {
-        CXString file;
+    for (size_t i = 0; i < blocks.size() && (i == 0 || i + 1 < blocks.size()); i++) {
+        read_declares(blocks[i], names, answer);
+    }
+
+    if (!names || blocks.empty()) {
+        return;
+    }
+
+    BlockNames last;
+    read_block(blocks.back(), {blocks.back()}, last);
+    bool named = std::ranges::any_of(last.declared, [](const auto &name) {
+        return reference_key(name.first) == "__cove_type__" && clang_isInvalidDeclaration(name.first) == 0;
+    });
+
+    for (CXCursor top : of_kind(_tops, CXCursor_TypedefDecl)) {
+        if (take(clang_getCursorSpelling(top)) == "__cove_type__" && clang_isInvalidDeclaration(top) == 0) {
+            answer.type = convert(clang_getTypedefDeclUnderlyingType(top));
+        }
+    }
+
+    bool rejected = answer.type != nullptr && _error_lines.contains(1);  // the typedef's line in macro_call
+    answer.type = rejected                           ? _types.untold("libclang rejects a part of the macro type")
+                  : named && answer.type == nullptr ? _types.untold("C alone cannot tell it")
+                                                    : answer.type;
+}
+
+/**
+ * Read what the question's C declares at file scope into `answer`: a Conditionals question's markers, and whether a
+ * FileScope question's call declares anything, unless libclang made it up to recover from an error on its line, as from
+ * `f(1);`, which it reads as a declaration without a type.
+ */
+void UnitReader::read_file_scope(MacroAnswer &answer) const {
+    for (CXCursor top : _tops) {
+        CXCursorKind kind = clang_getCursorKind(top);
         unsigned line = 0;
-        clang_getPresumedLocation(clang_getCursorLocation(top), &file, &line, nullptr);
+        clang_getPresumedLocation(clang_getCursorLocation(top), nullptr, &line, nullptr);
         std::string name = take(clang_getCursorSpelling(top));
-        bool own = take(file) == QUESTION_FILE && !name.starts_with("__cove_") &&
-                   clang_isInvalidDeclaration(top) == 0 && !error_lines.contains(line);
 
         if (name.starts_with(KEPT_MARKER)) {
             size_t marker = std::stoul(name.substr(KEPT_MARKER.size()));
             answer.kept.resize(std::max(answer.kept.size(), marker + 1), '0');
             answer.kept[marker] = '1';
-        }
-
-        answer.declares_at_file_scope = answer.declares_at_file_scope || own;
-    }
-
-    read_references(_tops, answer);
-
-    // Only from a probe C accepts: a value probe with a type, as its address and null pointer lines may be errors.
-    for (CXCursor top : functions) {
-        std::string probe = take(clang_getCursorSpelling(top));
-
-        bool accepted = probe == "__cove_stmt__" ? answer.problem.empty() : answer.value != nullptr;
-
-        if ((probe == "__cove_stmt__" || probe == "__cove_value__") && accepted) {
-            read_accesses(top, answer.accesses);
-            answer.effects = answer.effects.value_or(false) || has_effects(top);
+        } else if (kind == CXCursor_VarDecl || kind == CXCursor_FunctionDecl) {
+            answer.declares_at_file_scope = answer.declares_at_file_scope ||
+                                            (presumed_file(top) == QUESTION_FILE &&
+                                             clang_isInvalidDeclaration(top) == 0 && !_error_lines.contains(line));
         }
     }
+}
 
-    // clang's evaluator drops the effects of `(f(), 5)`, whose value is then not all it means.
-    answer.integer = answer.constant == true || answer.effects == false ? answer.integer : std::nullopt;
+/** Read `question`'s parse, of key `asked` in HeaderReader::_answers, into an answer, as its kind says. */
+MacroAnswer UnitReader::read_answer(const CQuestion &question, const std::string &asked) {
+    _question = question;
+    _asked = asked;
+    _untold_lengths = question.untold_lengths;
+    MacroAnswer answer;
+    read_errors(answer);
+
+    switch (question.kind) {
+    case CQuestion::Kind::Check:
+    case CQuestion::Kind::Returns:
+        break;  // read_errors read it
+    case CQuestion::Kind::Roles:
+        answer.roles = read_roles(_unit, QUESTION_FILE, question.call);
+        break;
+    case CQuestion::Kind::Expansions:
+        read_expansions(answer);
+        break;
+    case CQuestion::Kind::FileScope:
+    case CQuestion::Kind::Conditionals:
+        read_file_scope(answer);
+        break;
+    case CQuestion::Kind::Value:
+    case CQuestion::Kind::Statement:
+    case CQuestion::Kind::Names:
+        for (CXCursor function : of_kind(_tops, CXCursor_FunctionDecl)) {
+            if (take(clang_getCursorSpelling(function)) == probe_function(question.kind)) {
+                question.kind == CQuestion::Kind::Value ? read_value(function, answer) : read_call(function, answer);
+                read_use(function, question.kind, answer);
+            }
+        }
+
+        read_references(_tops, answer);
+    }
 
     return answer;
 }
 
+/** The digest of `question`, but its tags, which its text declares: a member it leaves out does not compile. */
+std::string question_digest(const CQuestion &question) {
+    const auto &[kind, text, tags, call, untold_lengths, warnings, lasting] = question;
+    std::ostringstream parts;
+    parts << static_cast<int>(kind) << untold_lengths << warnings << lasting << call.callee << ' ' << call.shape << '\n'
+          << text;
+
+    return text_digest(parts.str());
+}
+
 /**
- * Whether the answer to `snippet`, whose Cove tags are `cove_tags`, may depend on the headers of the module that asks:
- * it has a Cove tag, includes a header, or names what a C file of the program declares or defines as a macro, the
- * command line's and predefined ones too, or a built-in that rests on a header's type (typed_by_header). A module's
- * conditionals always may, as a poisoned name or `__COUNTER__` decides them too, and the C compiler never sees them.
- * Every answer may under a flag that brings a file into each C file, as only a module's C file lists the files it
- * read. Any other question is asked once, of a C file without headers.
+ * Whether the answer to `question`, of digest `digest`, may depend on the headers of the module that asks: it has a
+ * Cove tag, includes a header, or names what a C file of the program declares or defines as a macro, the command line's
+ * and predefined ones too, or a built-in that rests on a header's type (typed_by_header). A module's conditionals always
+ * may, as a poisoned name or `__COUNTER__` decides them too, and the C compiler never sees them. Every answer may under
+ * a flag that brings a file into each C file, as only a module's C file lists the files it read. Any other question is
+ * asked once, of a C file without headers.
  */
-bool HeaderReader::needs_headers(const std::string &snippet, const std::vector<TagInfo *> &cove_tags) {
+bool HeaderReader::needs_headers(const CQuestion &question, const std::string &digest) {
     auto brings_file = [](std::string_view arg) {
         arg.remove_prefix(arg.starts_with("--") ? 1 : 0);
 
@@ -4870,29 +4933,30 @@ bool HeaderReader::needs_headers(const std::string &snippet, const std::vector<T
     };
 
     // One text is asked about many times, as each call of a macro asks for its roles.
-    auto [needs, is_new] = _needs_headers.try_emplace(text_digest(snippet));
+    auto [needs, is_new] = _needs_headers.try_emplace(digest);
 
     if (is_new) {
-        needs->second = snippet.find(KEPT_MARKER) != std::string::npos || std::ranges::any_of(_args, brings_file) ||
-                        std::ranges::any_of(c_identifiers(snippet), from_header);
+        needs->second = question.kind == CQuestion::Kind::Conditionals || !question.tags.empty() ||
+                        std::ranges::any_of(_args, brings_file) ||
+                        std::ranges::any_of(c_identifiers(question.text), from_header);
     }
 
-    return needs->second || !cove_tags.empty();
+    return needs->second;
 }
 
-const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &snippet,
-                                     const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings,
-                                     bool keep) {
+const MacroAnswer &HeaderReader::ask(const Module &module, const CQuestion &question) {
     std::string key;
-    bool headers = needs_headers(snippet, cove_tags);
+    std::string digest = question_digest(question);
+    bool headers = needs_headers(question, digest);
     std::vector<CHeaderLine> lines = headers ? context(module, key) : std::vector<CHeaderLine>{};
     const ContextRecord &record = headers ? _records.at(module.c_context) : _headerless;
 
     // The answer holds while the C file reads the same files (ContextRecord::digest); the key tells C files apart also
     // when the cache is off and every digest is empty.
-    std::string digest = text_digest(key + "\n" + record.digest + "\n" + snippet);
+    digest = text_digest(key + "\n" + record.digest + "\n" + digest);
     std::string asked = digest;  // two blocks' tags may have one C text
-    std::ranges::for_each(cove_tags, [&](auto *tag) { asked += " " + std::to_string(reinterpret_cast<uintptr_t>(tag)); });
+    std::ranges::for_each(question.tags,
+                          [&](auto *tag) { asked += " " + std::to_string(reinterpret_cast<uintptr_t>(tag)); });
     auto [answer, is_new] = _answers.try_emplace(asked);
 
     if (!is_new) {
@@ -4902,14 +4966,14 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     std::map<std::string, std::string> &file = answers_of(record.digest);
 
     if (auto cached = file.find(digest); cached != file.end()) {
-        answer->second = decoded(cached->second, cove_tags, record.tags);
+        answer->second = decoded(cached->second, question.tags, record.tags);
 
         return answer->second;
     }
 
     // The prelude ends the precompiled preamble, when there is one, which every question of the context reuses.
     std::string source = context_source(lines) + c_prelude() + "\n#line 1 \"" +
-                         std::string(QUESTION_FILE) + "\"\n" + snippet;
+                         std::string(QUESTION_FILE) + "\"\n" + question.text;
 
     // A preamble names the files it read by their absolute paths without `.` parts or repeated `/` (clang 20's
     // ASTWriter), so it is kept only where the C file's parse names each file so; else a question would name others.
@@ -4928,23 +4992,25 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
         made = std::ofstream(_path).is_open();
     }
 
-    CXTranslationUnit unit = question_unit(_questions.at(headers ? 1 : 0), key, source, warnings, preamble);
-    bool untold_lengths = snippet.find(UNTOLD_LAYOUT) != std::string::npos;
-    MacroAnswer unread;
-    unread.problem = UNPARSED_FLAGS;
-    answer->second =
-        unit != nullptr ? UnitReader(*this, unit).read_answer(cove_tags, asked, untold_lengths, probe) : unread;
-    std::string encoded_lines = unit != nullptr && keep ? encoded(answer->second, cove_tags, record.tags) : "";
+    CXTranslationUnit unit = question_unit(_questions.at(headers ? 1 : 0), key, source, question.warnings, preamble);
+    answer->second.problem = UNPARSED_FLAGS;
+
+    if (unit != nullptr) {
+        answer->second = UnitReader(*this, unit).read_answer(question, asked);
+    }
+
+    bool lasts = unit != nullptr && question.lasting;
+    std::string encoded_lines = lasts ? encoded(answer->second, question.tags, record.tags) : "";
 
     if (!encoded_lines.empty()) {
         file[digest] = std::move(encoded_lines);
         _grown_answers.insert(record.digest);
     }
 
-    // An answer kept for the run only reads files no C file's parse lists, which --watch watches all the same
+    // An answer that does not last reads files no C file's parse lists, which --watch watches all the same
     // (write_watch_list): those its `#include` directives name, as clang_getInclusions leaves out every file included
     // after a precompiled preamble.
-    if (!keep && unit != nullptr) {
+    if (!question.lasting && unit != nullptr) {
         for (CXCursor directive : of_kind(top_level(unit), CXCursor_InclusionDirective)) {
             CXFile included = clang_getIncludedFile(directive);  // null for a file not found
 
@@ -5240,7 +5306,8 @@ std::string expanded(const Module &module, const std::string &name, const CName 
     std::string question = std::string(EXPANSION_MACROS) + "#define __COUNTER__ 0\n#define __LINE__ __LINE__\n" +
                            "_Static_assert(0, \"" + std::string(EXPANSION_TAG) + "0 \" __cove_x(" + call + "));\n";
     CReader *reader = module.c_context->program->c_reader;  // null for the modules --names lists, once they are read
-    auto made = reader != nullptr ? reader->ask(module, question, {}).expansions : std::vector<std::string>{};
+    auto made = reader != nullptr ? reader->ask(module, {CQuestion::Kind::Expansions, question}).expansions
+                                  : std::vector<std::string>{};
 
     return made.empty() ? macro.definition : call + " " + made[0];
 }
@@ -5779,6 +5846,13 @@ std::string c_target(const std::vector<std::string> &cflags, std::string &proble
     return triple;
 }
 
+CQuestion probe_question(CQuestion::Kind kind, const std::string &body, const std::string &parameters,
+                         const std::string &head) {
+    std::string function = "void " + std::string(probe_function(kind)) + "(" + parameters + ") {\n" + body + "}\n";
+
+    return {kind, head + function};
+}
+
 /** The reader of a check's C files, which CReader keeps for the questions after the headers. */
 struct CReader::State {
     HeaderReader reader;
@@ -5792,13 +5866,14 @@ CReader::CReader(Program &program, const std::vector<std::string> &cflags, const
 
 CReader::~CReader() = default;
 
-const MacroAnswer &CReader::ask(const Module &module, const std::string &snippet,
-                                const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings) {
-    return _state->reader.ask(module, snippet, cove_tags, probe, warnings);
+const MacroAnswer &CReader::ask(const Module &module, const CQuestion &question) {
+    return _state->reader.ask(module, question);
 }
 
 const std::vector<MacroRole> &CReader::macro_roles(const Module &module, const RoleProbe &probe) {
-    return ask(module, marker_structs(probe.shape.size()) + role_probes(probe), {}, &probe).roles;
+    std::string text = marker_structs(probe.shape.size()) + role_probes(probe);
+
+    return ask(module, {.kind = CQuestion::Kind::Roles, .text = text, .call = probe}).roles;
 }
 
 std::vector<uint8_t> CReader::macro_uses(const Module &module, uint32_t line, const std::string &call,
@@ -5825,7 +5900,7 @@ std::vector<uint8_t> CReader::macro_uses(const Module &module, uint32_t line, co
             question += " \" __cove_x((" + spelled_leaves(call, names, i - 1, fresh + "name_") + ")));\n";
         }
 
-        expansions = ask(module, question, {}).expansions;
+        expansions = ask(module, {CQuestion::Kind::Expansions, question}).expansions;
         expansions.resize(names.size() + 1);
     }
 
@@ -5846,7 +5921,7 @@ const MacroAnswer &CReader::name_question(const Module &module, const std::strin
                            "void __cove_name__(void) { __typeof__(" + name + ") *__cove_use__; }\n" + "#elif " +
                            unnamed + " && __has_builtin(" + name + ")\n#error " + BUILTIN_NOT_CALLED + "\n#endif\n";
 
-    return _state->reader.ask(module, question, {}, nullptr, false, header.empty());
+    return ask(module, {.text = question, .lasting = header.empty()});
 }
 
 const MacroAnswer &CReader::returns(const Module &module, const std::string &name, const SemType *function) {
@@ -5857,8 +5932,9 @@ const MacroAnswer &CReader::returns(const Module &module, const std::string &nam
         arguments += "(*(__typeof__(" + c_declaration(param, "") + ") *)0)";
     }
 
-    return _state->reader.ask(module, "int __cove_returns__(void) {\n    " + name + "(" + arguments + ");\n}\n", {},
-                              nullptr, true);
+    return ask(module, {.kind = CQuestion::Kind::Returns,
+                        .text = "int __cove_returns__(void) {\n    " + name + "(" + arguments + ");\n}\n",
+                        .warnings = true});
 }
 
 namespace {
@@ -5914,15 +5990,15 @@ bool CReader::decide_lines(Module &module) {
     }
 
     HeaderReader &reader = _state->reader;
-    std::string plain = conditionals_question(module, false);
-    bool keep = reader.note_own_tests(plain);
-    bool reads_line = std::ranges::any_of(c_identifiers(plain), [&](std::string_view name) {
+    CQuestion question{CQuestion::Kind::Conditionals, conditionals_question(module, false)};
+    question.lasting = reader.note_own_tests(question.text);
+    bool reads_line = std::ranges::any_of(c_identifiers(question.text), [&](std::string_view name) {
         return names_through(module, std::string(name)).contains("__LINE__");
     });
-    const MacroAnswer *answer = reads_line ? nullptr : &reader.ask(module, plain, {}, nullptr, false, keep);
+    const MacroAnswer *answer = reads_line ? nullptr : &ask(module, question);
 
     if (answer == nullptr || !answer->problem.empty()) {
-        answer = &reader.ask(module, conditionals_question(module, true), {}, nullptr, false, false);
+        answer = &ask(module, {.kind = question.kind, .text = conditionals_question(module, true), .lasting = false});
     }
 
     if (!answer->problem.empty()) {

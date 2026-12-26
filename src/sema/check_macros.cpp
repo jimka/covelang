@@ -13,23 +13,24 @@
 namespace cove {
 
 /**
- * The function a value question asks about `text` (spec 2.4): the type of its value, whether C takes its address, and
+ * The question about the value of `text` (spec 2.4): the type of its value, whether C takes its address, and
  * whether it is a null pointer constant (C23 6.3.2.3), each on a line of its own after the value's, so that where the
  * value has an error, that is the answer's problem. `question` holds what `text` needs declared, and `parameters` is
  * the function's parameter list (Checker::question_parameters).
  */
-std::string value_snippet(const std::string &text, const MacroQuestion &question, const std::string &parameters) {
-    return question.in_function("__cove_value__", parameters,
+CQuestion value_question(const std::string &text, const MacroQuestion &question, const std::string &parameters) {
+    return question.in_function(CQuestion::Kind::Value,
                                 // A bit-field has no typeof, so its type is a comma's; the next line's wins elsewhere.
-                                "    __typeof__((0, (" + text + "))) *__cove_result__;\n" +
-                                    "    { __typeof__((" + text + ")) *__cove_result__; }\n    __typeof__(&(" + text +
-                                    ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text + ");\n");
+                                "    __typeof__((0, (" + text + "))) *__cove_result__;\n    " +
+                                    result_probe("(" + text + ")") + "\n    __typeof__(&(" + text +
+                                    ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text + ");\n",
+                                parameters);
 }
 
-/** The function a question asks in about `text` as a statement, the other parameters as value_snippet's. */
-static std::string statement_snippet(const std::string &text, const MacroQuestion &question,
-                                     const std::string &parameters) {
-    return question.in_function("__cove_stmt__", parameters, "    { " + text + "; }\n");
+/** The question about `text` as a statement, the other parameters as value_question's. */
+static CQuestion statement_question(const std::string &text, const MacroQuestion &question,
+                                    const std::string &parameters) {
+    return question.in_function(CQuestion::Kind::Statement, "    { " + text + "; }\n", parameters);
 }
 
 /** True if `expr` is all of the statement being checked, whose value nothing uses. */
@@ -348,11 +349,11 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
 
     std::string parameters = question_parameters();
     auto ask_statement = [&](const std::string &body) -> const MacroAnswer & {
-        return _program.c_reader->ask(*_at.module, statement_snippet(body, question, parameters), question.tags);
+        return _program.c_reader->ask(*_at.module, statement_question(body, question, parameters));
     };
     const MacroAnswer &answer =
         statement ? ask_statement(text)
-                  : _program.c_reader->ask(*_at.module, value_snippet(text, question, parameters), question.tags);
+                  : _program.c_reader->ask(*_at.module, value_question(text, question, parameters));
     const SemType *blocking = by_argument != nullptr || answer.value == nullptr ? question.blocking : nullptr;
     call->rare.edit().macro_answer = &answer;
     call->addressable = blocking == nullptr && answer.addressable;
@@ -399,8 +400,9 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
  */
 void Checker::keep_answer(Expr *expr, const MacroAnswer &answer, const MacroQuestion &question) {
     bool statement = answer.value == nullptr && is_statement(expr) && in_deferred_statement();
-    std::string snippet = statement ? statement_snippet(expr->name.segments.back().name, question, "void") : "";
-    expr->rare.edit().macro_answer = statement ? &_program.c_reader->ask(*_at.module, snippet, question.tags) : &answer;
+    const std::string &name = expr->name.segments.back().name;
+    expr->rare.edit().macro_answer =
+        statement ? &_program.c_reader->ask(*_at.module, statement_question(name, question, "void")) : &answer;
 }
 
 /**
@@ -415,8 +417,8 @@ const SemType *Checker::expansion_type(Expr *expr) {
     MacroQuestion question;
     declare_expansion_locals(path, question);
 
-    std::string snippet = value_snippet(name, question, question_parameters());
-    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, question.tags);
+    const MacroAnswer &answer =
+        _program.c_reader->ask(*_at.module, value_question(name, question, question_parameters()));
     keep_answer(expr, answer, question);
 
     if (answer.value == nullptr && question.blocking != nullptr) {
@@ -481,9 +483,9 @@ const SemType *Checker::macro_type(Type *type) {
     MacroQuestion question;
     question.subject = "the type '" + type->rare->macro_text + "'";
     declare_expansion_locals(type->name, question);
-    std::string probe = "  { __typeof__(" + type->rare->macro_text + ") *__cove_result__; }\n";
-    std::string snippet = question.in_function("__cove_stmt__", "void", probe);
-    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, question.tags);
+    std::string probe = "    " + result_probe(type->rare->macro_text) + "\n";
+    const MacroAnswer &answer =
+        _program.c_reader->ask(*_at.module, question.in_function(CQuestion::Kind::Statement, probe));
     type_call_names(declared, *type->rare->macro_answer, answer, question, question.subject);
     type->rare.edit().macro_answer = declared.empty() ? &answer : type->rare->macro_answer;
 
@@ -618,8 +620,8 @@ const MacroAnswer *Checker::initializer_answer(Expr *value, const SemType *targe
     }
 
     std::string object = "    " + c_declaration(target, "__cove_object__") + " = " + text + ";\n";
-    const MacroAnswer &answer = _program.c_reader->ask(
-        *_at.module, question.in_function("__cove_value__", "void", object), question.tags);
+    const MacroAnswer &answer =
+        _program.c_reader->ask(*_at.module, question.in_function(CQuestion::Kind::Value, object));
 
     // Where C takes it, what it references is the use's answer.
     value->rare.set(&ExprDetails::macro_answer, answer.value != nullptr ? &answer : value->rare->macro_answer);
@@ -666,8 +668,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
         return _types.array_of(_types.builtin(BuiltinKind::Char), string_length(*literal), true);
     }
 
-    std::string snippet = value_snippet(literal_text(*literal));
-    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, {});
+    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, value_question(literal_text(*literal)));
 
     if (answer.value == nullptr && unbound == nullptr) {
         error(literal->loc, "C does not read these pieces as one string literal: libclang reports \"" +
@@ -888,13 +889,13 @@ void Checker::note_unknown(const SemType *type, const std::string &use, const Lo
 }
 
 /**
- * libclang's answer for the value of the object-like macro `path` where it is used (value_snippet): its type, whether it
+ * libclang's answer for the value of the object-like macro `path` where it is used (value_question): its type, whether it
  * is a null pointer constant, and C's error.
  */
 const MacroAnswer *Checker::macro_value(const NamePath &path) {
     const std::string &name = path.segments.back().name;
 
-    return &_program.c_reader->ask(*_at.module, value_snippet(name), {});
+    return &_program.c_reader->ask(*_at.module, value_question(name));
 }
 
 } // namespace cove

@@ -879,9 +879,9 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
  */
 const Field *Checker::macro_member(TagInfo &tag, const Ident &member, const CName &macro) {
     std::string record = c_declaration(_types.pointer_to(_types.tag_type(tag)), "");
-    std::string snippet = "void __cove_value__(void) {\n    __typeof__((((" + record + ")0)->" + member.name +
-                          ")) *__cove_result__;\n}\n";
-    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, {});
+    std::string probe = result_probe("(((" + record + ")0)->" + member.name + ")");
+    const MacroAnswer &answer =
+        _program.c_reader->ask(*_at.module, probe_question(CQuestion::Kind::Value, probe));
     const SemType *type = answer.value != nullptr
                               ? view(answer.value)
                               : _types.untold("libclang reports \"" + answer.problem + "\" for the member macro '" +

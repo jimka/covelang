@@ -1214,7 +1214,7 @@ const SemType *Checker::prefixed_character_type(const std::string &text) {
     const SemType *&type = _prefixed_types[{_at.module, prefix}];
 
     if (type == nullptr) {
-        const MacroAnswer &answer = _program.c_reader->ask(*_at.module, value_snippet(prefix + "'\\0'"), {});
+        const MacroAnswer &answer = _program.c_reader->ask(*_at.module, value_question(prefix + "'\\0'"));
         type = answer.value != nullptr ? answer.value
                                        : _types.untold("libclang reports \"" + answer.problem + "\" for the type of " + prefix +
                                                        "'\\0'");

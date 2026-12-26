@@ -132,8 +132,8 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
         return;
     }
 
-    std::string snippet = question.declarations + "#undef " + c_name + "\n" + question.definitions + text;
-    const MacroAnswer &answer = _program.c_reader->ask(module, snippet, question.tags);
+    std::string c = question.declarations + "#undef " + c_name + "\n" + question.definitions + text;
+    const MacroAnswer &answer = _program.c_reader->ask(module, {.text = c, .tags = question.tags});
 
     if (!answer.problem.empty()) {
         error(sym.loc, "the C name '" + c_name + "' of " + describe_symbol(sym) + " clashes with the C of module '" +

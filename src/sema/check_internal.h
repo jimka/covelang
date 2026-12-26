@@ -146,7 +146,7 @@ bool needs_block_tag(const SemType *type);
 
 /** The C a question writes before its probe for the Cove names, types and locals it reaches (spec 2.4). */
 struct MacroQuestion {
-    std::vector<TagInfo *> tags;     // the Cove tags its arguments reach, as CReader::ask takes them
+    std::vector<TagInfo *> tags;     // the Cove tags its arguments reach (CQuestion::tags)
     std::vector<TagInfo *> defined;  // those it defines: held by value, reached through a
                                      // value's pointers, or without a name
     std::string declarations;        // `struct main__Node;` per tag with a name
@@ -179,7 +179,7 @@ struct MacroQuestion {
 
     /** True when its C means what the program's does: written_exactly, and no error before the probes in `answer`. */
     bool told_exactly(const MacroAnswer &answer) const {
-        auto head = std::ranges::count(in_function("", "", ""), '\n') - 1;  // less the function's `}`
+        auto head = std::ranges::count(in_function(CQuestion::Kind::Value, "").text, '\n') - 1;  // less the function's `}`
 
         return written_exactly() && std::ranges::none_of(answer.errors, [&](const auto &error) { return error.line <= head; });
     }
@@ -196,15 +196,18 @@ struct MacroQuestion {
     }
 
     /**
-     * The question's C: its file-scope tags and the stand-ins of them, whose types are there no references of the
-     * expansion's (MacroAnswer), then the function `name` taking `parameters`, in it a block's tags and their
-     * stand-ins, which hide a header's tags of their names there as in the program, its locals, and `body`; marked
-     * UNTOLD_LAYOUT unless written_exactly.
+     * The question of `kind` whose C is its file-scope tags and the stand-ins of them, whose types are there no
+     * references of the expansion's (MacroAnswer), then the function of its kind taking `parameters`, in it a block's
+     * tags and their stand-ins, which hide a header's tags of their names there as in the program, its locals, and
+     * `body`.
      */
-    std::string in_function(const std::string &name, const std::string &parameters, const std::string &body) const {
-        return std::string(written_exactly() ? "" : UNTOLD_LAYOUT) + declarations + definitions + stand_ins + "void " +
-               name + "(" + parameters + ") {\n" +
-               block_declarations + block_definitions + locals + body + "}\n";
+    CQuestion in_function(CQuestion::Kind kind, const std::string &body, const std::string &parameters = "void") const {
+        CQuestion made = probe_question(kind, block_declarations + block_definitions + locals + body, parameters,
+                                        declarations + definitions + stand_ins);
+        made.tags = tags;
+        made.untold_lengths = !written_exactly();
+
+        return made;
     }
 
     /** What its answer says of a null pointer constant: a stand-in is never a constant, so a no then cannot tell. */
@@ -213,9 +216,9 @@ struct MacroQuestion {
     }
 };
 
-/** The C of `question` asking for the value of `text` (check_macros.cpp), in a function taking `parameters`. */
-std::string value_snippet(const std::string &text, const MacroQuestion &question = {},
-                          const std::string &parameters = "void");
+/** The question for the value of `text` (check_macros.cpp), in a function taking `parameters`. */
+CQuestion value_question(const std::string &text, const MacroQuestion &question = {},
+                         const std::string &parameters = "void");
 
 /** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–5, 4.1 rule 3, 5.2). */
 struct MemberLookup {
