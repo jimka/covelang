@@ -671,7 +671,8 @@ struct DeclGroup {
     Type *align_type = nullptr;
     Expr *align_expr = nullptr;
     Type *base = nullptr;
-    std::vector<Decl *> decls;
+    /** What it declares; null for a tag alone, `struct S { … };`, and for no declaration. */
+    Decl *decl = nullptr;
 
     // StaticAssert
     Expr *assert_cond = nullptr;
@@ -684,7 +685,7 @@ struct DeclGroup {
     ImplDecl *impl = nullptr;
     TraitDecl *trait = nullptr;
 
-    /** A `compose T name;` struct member (spec 5.1): `base` is the type name T and `decls` holds the one field. */
+    /** A `compose T name;` struct member (spec 5.1): `base` is the type name T and `decl` the field. */
     bool is_compose = false;
     bool in_body = false;  // Resolution: declared inside a function body, so it is checked in its turn there
 

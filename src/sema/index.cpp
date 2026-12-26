@@ -778,7 +778,7 @@ private:
                 trait != nullptr ? bind_trait_params(*trait, type, bound.type_arg_types) : Substitution{};
 
             for (const DeclGroup *group : trait != nullptr ? trait->items : std::vector<DeclGroup *>{}) {
-                for (const Decl *decl : group->decls) {
+                if (const Decl *decl = group->decl; decl != nullptr) {
                     if (bound_function(bound, decl->name.name) == decl) {
                         sink(decl->name.name, decl->has_self ? "method" : "function", target_of(decl->name.loc),
                              _program.types.substitute(decl->sem, self), nullptr,
@@ -1050,7 +1050,7 @@ private:
             reached[&tag] = name;
 
             for (const DeclGroup *group : tag.members) {
-                if (group->decls.empty() && group->base != nullptr && group->base->tag != nullptr &&
+                if (group->decl == nullptr && group->base != nullptr && group->base->tag != nullptr &&
                     !group->base->tag->has_name()) {
                     self(self, *group->base->tag, name);
                 }
@@ -1059,8 +1059,8 @@ private:
 
         for (const DeclGroup &group : _module->ast.all<DeclGroup>()) {
             if (group.base != nullptr && group.base->tag != nullptr && (group.storage & STORAGE_TYPEDEF) != 0 &&
-                !group.base->tag->has_name() && !group.decls.empty()) {
-                reach(reach, *group.base->tag, group.decls[0]->name.name);
+                !group.base->tag->has_name() && group.decl != nullptr) {
+                reach(reach, *group.base->tag, group.decl->name.name);
             }
         }
 
@@ -1079,7 +1079,7 @@ private:
             }
 
             for (const DeclGroup *group : tag.members) {
-                for (const Decl *decl : group->decls) {
+                if (const Decl *decl = group->decl; decl != nullptr) {
                     declare(decl->name, "property", nullptr, decl->sem, reached[&tag]);
                 }
             }
@@ -1096,7 +1096,7 @@ private:
             span(trait.name, trait.loc, trait.signature_end, trait.end_loc.line);
 
             for (const DeclGroup *group : trait.items) {
-                for (const Decl *decl : group->decls) {
+                if (const Decl *decl = group->decl; decl != nullptr) {
                     declare(decl->name, decl->has_self ? "method" : "function", nullptr, decl->sem, trait.name.name);
                 }
             }
@@ -1107,7 +1107,7 @@ private:
         for (const Stmt &stmt : _module->ast.all<Stmt>()) {
             for (const DeclGroup *element : stmt.elements) {
                 if (element != nullptr && is_typed_discard(*element)) {
-                    discards.insert(element->decls.front());
+                    discards.insert(element->decl);
                 }
             }
         }

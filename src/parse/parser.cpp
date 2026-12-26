@@ -44,40 +44,36 @@ std::string describe(const Token &tok) {
 }
 
 /**
- * Pass 2 for one group: parse the body of each function it defines, in `impl` or at file scope (null). A body with a
+ * Pass 2 for one group: parse the body of the function it defines, in `impl` or at file scope (null). A body with a
  * syntax error leaves no node in the Ast: those the error stopped halfway lack the operands their kind promises, and
  * the stages after the parser read every node (Ast::all).
  *
  * @param recover - go on after a body with a syntax error, which then keeps no body, instead of throwing.
- * @returns false if a body had a syntax error, already reported.
+ * @returns false if the body had a syntax error, already reported.
  */
 bool parse_group_bodies(Module &module, const TypeOracle &oracle, const DeclGroup &group, const ImplDecl *impl,
                         bool recover) {
-    bool ok = true;
-
-    for (Decl *decl : group.decls) {
-        if (!decl->has_body) {
-            continue;
-        }
-
-        Ast::NodeCounts before = module.ast.node_counts();
-
-        // A parser for each body, so that one that stops halfway leaves no scope behind for the next.
-        try {
-            Parser parser(module, oracle);
-            parser.parse_function_body(decl, impl);
-        } catch (const FatalError &) {
-            module.ast.drop_nodes_after(before);
-
-            if (!recover) {
-                throw;
-            }
-
-            ok = false;
-        }
+    if (group.decl == nullptr || !group.decl->has_body) {
+        return true;
     }
 
-    return ok;
+    Ast::NodeCounts before = module.ast.node_counts();
+
+    // A parser for each body, so that one that stops halfway leaves no scope behind for the next.
+    try {
+        Parser parser(module, oracle);
+        parser.parse_function_body(group.decl, impl);
+    } catch (const FatalError &) {
+        module.ast.drop_nodes_after(before);
+
+        if (!recover) {
+            throw;
+        }
+
+        return false;
+    }
+
+    return true;
 }
 
 } // namespace

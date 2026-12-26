@@ -71,7 +71,7 @@ bool Symbol::is_types_header_constant() const {
 }
 
 Symbol *defined_constant(const DeclGroup &group) {
-    Symbol *sym = group.decls.empty() ? nullptr : group.decls.front()->sym;
+    Symbol *sym = group.decl != nullptr ? group.decl->sym : nullptr;
 
     return sym != nullptr && sym->is_constexpr_object() ? sym : nullptr;
 }
@@ -168,7 +168,7 @@ public:
 
             collect_tag(group);
 
-            for (Decl *decl : group->decls) {
+            if (Decl *decl = group->decl; decl != nullptr) {
                 collect_decl(group, decl);
             }
         }
@@ -182,7 +182,7 @@ private:
         }
 
         TagDecl *tag = group->base->tag;
-        const Attribute *lead = group->decls.empty() ? find_attribute(group->attrs, "export") : nullptr;
+        const Attribute *lead = group->decl == nullptr ? find_attribute(group->attrs, "export") : nullptr;
 
         // As in C23, an attribute before `struct` in a declaration with no declarator belongs to no declaration.
         if (lead != nullptr) {
@@ -192,7 +192,7 @@ private:
 
         if (tag->has_body && tag->has_name()) {
             declare_tag(tag, group, true);
-        } else if (!tag->has_body && tag->has_name() && group->decls.empty() && !tag->name.is_qualified()) {
+        } else if (!tag->has_body && tag->has_name() && group->decl == nullptr && !tag->name.is_qualified()) {
             declare_tag(tag, group, false);
         }
 
@@ -244,7 +244,7 @@ private:
         std::unordered_map<std::string, const Decl *> seen;
 
         for (const DeclGroup *item : trait->items) {
-            for (const Decl *decl : item->decls) {
+            if (const Decl *decl = item->decl; decl != nullptr) {
                 if (auto [it, inserted] = seen.emplace(decl->name.name, decl); !inserted) {
                     error(decl->name.loc, "redefinition of '" + decl->name.name + "'");
                     note(it->second->name.loc, "previous definition is here");
@@ -810,7 +810,7 @@ bool lower_type_defaults(Program &program) {
                 std::span<DeclGroup *const> items = impl != nullptr ? std::span(impl->items) : std::span(&group, 1);
 
                 for (DeclGroup *item : items) {
-                    for (Decl *decl : item->decls) {
+                    if (Decl *decl = item->decl; decl != nullptr) {
                         std::string in = impl != nullptr ? impl->target.spelling() + "::" : "";
                         lower(decl->type_params, impl, in + decl->name.name);
                     }

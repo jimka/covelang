@@ -148,7 +148,7 @@ void Parser::parse_destructuring_element(Stmt *stmt) {
 void Parser::add_destructuring_element(Stmt *stmt, DeclGroup *element) {
     check_destructuring_element(*element);
     stmt->elements.push_back(element);
-    Decl *decl = element->decls.front();
+    Decl *decl = element->decl;
 
     if (at(",")) {
         if (decl->init != nullptr) {
@@ -174,11 +174,11 @@ void Parser::add_destructuring_element(Stmt *stmt, DeclGroup *element) {
 
 /** Reject an element that is more than a type and a name (spec 6.3). */
 void Parser::check_destructuring_element(const DeclGroup &element) const {
-    if (element.kind != GroupKind::Declarations || element.decls.size() != 1) {
+    if (element.decl == nullptr) {
         fatal(element.loc, "expected a type and a name, or '_', in a destructuring declaration (spec 6.3)");
     }
 
-    const Decl &decl = *element.decls.front();
+    const Decl &decl = *element.decl;
 
     if (decl.type->kind == TypeKind::Function) {
         fatal(decl.name.loc, "an element of a destructuring declaration declares a variable, not a function (spec 6.3)");

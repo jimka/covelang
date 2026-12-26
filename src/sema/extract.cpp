@@ -143,8 +143,8 @@ template <typename F> void for_roots(const Stmt *stmt, F &&f) {
         }
     }
 
-    if (stmt->decl != nullptr && !stmt->decl->decls.empty()) {
-        for_initializer(stmt->decl->decls.front()->init, f);
+    if (stmt->decl != nullptr && stmt->decl->decl != nullptr) {
+        for_initializer(stmt->decl->decl->init, f);
     }
 }
 
@@ -156,10 +156,10 @@ std::pair<Decl *, const ImplDecl *> enclosing_function(const Module &module, uin
         std::vector<DeclGroup *> items = impl != nullptr ? impl->items : std::vector<DeclGroup *>{group};
 
         for (const DeclGroup *item : items) {
-            for (Decl *decl : item->decls) {
-                if (decl->body != nullptr && decl->body->loc.offset < begin && end <= decl->body->end_loc.offset) {
-                    return {decl, impl};
-                }
+            const Stmt *body = item->decl != nullptr ? item->decl->body : nullptr;
+
+            if (body != nullptr && body->loc.offset < begin && end <= body->end_loc.offset) {
+                return {item->decl, impl};
             }
         }
     }
@@ -173,7 +173,7 @@ namespace {
 std::string_view own_declared_name(const Expr *e, const DeclGroup &group) {
     const Decl *named = e->kind == ExprKind::Name ? e->name.local.decl : nullptr;
 
-    if (named != nullptr && std::ranges::find(group.decls, named) != group.decls.end()) {
+    if (named != nullptr && named == group.decl) {
         return e->name.segments.back().name;
     }
 
@@ -738,8 +738,8 @@ std::string address_refusal(Moved &moved) {
 bool keep_declarations(Moved &moved) {
     auto variables = [](const DeclGroup *group) {
         return group == nullptr ||  // a destructuring's `_`
-               (!group->decls.empty() && (group->storage & STORAGE_TYPEDEF) == 0 && group->defined_tag() == nullptr &&
-                !group->decls.front()->is_function());
+               (group->decl != nullptr && (group->storage & STORAGE_TYPEDEF) == 0 && group->defined_tag() == nullptr &&
+                !group->decl->is_function());
     };
     auto declares = [&variables](const Stmt *s) {
         return (s->kind == StmtKind::Decl && variables(s->decl)) ||

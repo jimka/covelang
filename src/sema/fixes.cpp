@@ -393,11 +393,11 @@ struct FunctionWriter : DeclarationWriter {
         std::vector<std::pair<LocalRef, const SemType *>> targets;
         // The initializer of a static, thread_local or constexpr object can call nothing.
         bool single = stmt.decl != nullptr && (stmt.decl->storage & ~STORAGE_AUTO) == 0 &&
-                      !stmt.decl->decls.empty() && stmt.decl->decls.front()->init != nullptr &&
-                      is_call(stmt.decl->decls.front()->init->expr);
+                      stmt.decl->decl != nullptr && stmt.decl->decl->init != nullptr &&
+                      is_call(stmt.decl->decl->init->expr);
 
         for (const DeclGroup *group : single ? std::vector{stmt.decl} : stmt.elements) {
-            Decl *decl = group != nullptr ? group->decls.front() : nullptr;  // null for `_`
+            Decl *decl = group != nullptr ? group->decl : nullptr;  // null for `_`
             targets.emplace_back(LocalRef{.decl = decl}, decl != nullptr ? decl->sem : nullptr);
         }
 
@@ -656,7 +656,7 @@ std::string doc_comment_layout(const Module &module, const Decl *decl, const std
 
 /** Write the `rewrite` line that adds a doc comment without its texts to `group`, at its name, unless it has one. */
 void write_doc_rewrite(const Module &module, const DeclGroup &group, std::ostream &out) {
-    const Decl *decl = group.decls.empty() ? nullptr : group.decls.front();
+    const Decl *decl = group.decl;
     const TagDecl *tag = group.defined_tag();
     const Ident *name = decl != nullptr                        ? &decl->name
                         : group.trait != nullptr               ? &group.trait->name
@@ -1005,13 +1005,18 @@ void offer_impl(const Program &program, const Module &module, const Loc &loc, co
     }
 
     std::vector<const Decl *> functions;
-    std::ranges::copy(trait.trait_def->items | std::views::transform(&DeclGroup::decls) | std::views::join,
-                      std::back_inserter(functions));
+
+    for (const DeclGroup *item : trait.trait_def->items) {
+        if (item->decl != nullptr) {
+            functions.push_back(item->decl);
+        }
+    }
 
     // A method cannot have the name of a field (spec 3.4). A Cove struct's fields may not be read yet, a C one's are.
     bool clashes = std::ranges::any_of(functions, [&](const Decl *each) {
-        auto same = [&](const Decl *field) { return field->name.name == each->name.name; };
-        auto holds = [&](const DeclGroup *member) { return std::ranges::any_of(member->decls, same); };
+        auto holds = [&](const DeclGroup *member) {
+            return member->decl != nullptr && member->decl->name.name == each->name.name;
+        };
         bool own = type->tag->def != nullptr && std::ranges::any_of(type->tag->def->members, holds);
 
         return each->has_self && (own || reads_field(type, each->name.name));

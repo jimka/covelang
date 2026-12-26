@@ -762,7 +762,7 @@ const TraitFunctions *find_as_str_functions(const TypeFunctions &functions) {
 
 const Decl *find_trait_function(const TraitDecl &trait, const std::string &name) {
     for (const DeclGroup *item : trait.items) {
-        for (const Decl *decl : item->decls) {
+        if (const Decl *decl = item->decl; decl != nullptr) {
             if (decl->name.name == name) {
                 return decl;
             }

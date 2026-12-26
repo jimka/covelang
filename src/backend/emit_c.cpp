@@ -60,7 +60,7 @@ bool in_types_header(const DeclGroup *group) {
     }
 
     // A generic struct prints nothing itself; its instances do (spec 8.5).
-    return group->decls.empty() && group->defined_tag() != nullptr && group->defined_tag()->type_params.empty();
+    return group->decl == nullptr && group->defined_tag() != nullptr && group->defined_tag()->type_params.empty();
 }
 
 /**
@@ -344,9 +344,9 @@ private:
             return;
         }
 
-        // Each declarator's type ends in the group's base, so the base counts once per declarator and only by value
-        // where that declarator uses it by value. With no declarators (a tag definition) the base is collected alone.
-        if (group->decls.empty()) {
+        // The declarator's type ends in the group's base, so the base counts by value only where the declarator uses it
+        // so. With no declarator (a tag definition) the base is collected alone.
+        if (group->decl == nullptr) {
             collect_type_deps(group->base, false, deps);
         }
 
@@ -355,7 +355,7 @@ private:
         _in_expression = outer;
         collect_expr_deps(group->align_expr, deps);
 
-        for (const Decl *decl : group->decls) {
+        if (const Decl *decl = group->decl; decl != nullptr) {
             collect_type_deps(decl->type, false, deps);
             collect_expr_deps(decl->bit_width, deps);
             collect_init_deps(decl->init, deps);
@@ -1426,8 +1426,8 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
                 out.write(item->directive + "\n");
                 out.forget();
             } else if (group.kind == GroupKind::Impl && item->kind == GroupKind::Declarations &&
-                       !item->decls.front()->sym->is_generic()) {
-                emit_definition(out, *item->decls.front());
+                       !item->decl->sym->is_generic()) {
+                emit_definition(out, *item->decl);
             }
         }
 
@@ -1443,24 +1443,23 @@ void emit_top_level_group(CWriter &out, const DeclGroup &group) {
         return;
     }
 
-    if (in_types_header(&group) || group.decls.empty() || !group.decls.front()->type_params.empty()) {
+    const Decl *decl = group.decl;
+
+    if (in_types_header(&group) || decl == nullptr || !decl->type_params.empty()) {
         return;
     }
 
-    if (group.decls.front()->body != nullptr) {
-        emit_definition(out, *group.decls.front());
+    if (decl->body != nullptr) {
+        emit_definition(out, *decl);
 
         return;
     }
-
-    bool all_prototypes = std::all_of(group.decls.begin(), group.decls.end(), [](const Decl *d) { return d->is_function(); });
-    bool no_initializers = std::all_of(group.decls.begin(), group.decls.end(), [](const Decl *d) { return d->init == nullptr; });
 
     // A constant is in its types header, its module header or the `.c`'s declarations, as are some variables.
-    const Symbol *sym = group.decls.front()->sym;
+    const Symbol *sym = decl->sym;
     bool elsewhere = sym != nullptr && (sym->is_constexpr_object() || defined_with_declarations(*sym, true));
 
-    if (all_prototypes || elsewhere || ((group.storage & STORAGE_EXTERN) != 0 && no_initializers)) {
+    if (decl->is_function() || elsewhere || ((group.storage & STORAGE_EXTERN) != 0 && decl->init == nullptr)) {
         return;
     }
 

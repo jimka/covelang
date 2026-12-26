@@ -184,11 +184,11 @@ void Checker::note_static_use(const NamePath &path) {
 /** Remember the first `static` local that is not constant in the function being checked. */
 void Checker::note_static_local(const Stmt *stmt) {
     const DeclGroup *group = stmt->decl;
-    bool is_static = _at.function != nullptr && group != nullptr && !group->decls.empty() &&
+    bool is_static = _at.function != nullptr && group != nullptr && group->decl != nullptr &&
                      (group->storage & STORAGE_STATIC) != 0 && (group->storage & STORAGE_CONSTEXPR) == 0;
 
-    if (is_static && _at.function->static_local.name.empty() && !is_const_object(decl_type(group->decls.front()))) {
-        _at.function->static_local = group->decls.front()->name;
+    if (is_static && _at.function->static_local.name.empty() && !is_const_object(decl_type(group->decl))) {
+        _at.function->static_local = group->decl->name;
     }
 }
 
