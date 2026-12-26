@@ -134,6 +134,16 @@ struct CcCommand {
 };
 
 /**
+ * Take an exclusive lock on the file `path`, creating it and its directory, and keep it until the descriptor is closed
+ * or cove ends, however it ends, or replaces itself with a program. While another process holds it, say so on stderr
+ * and wait.
+ *
+ * @param report - whether to say that it waits, or why it fails; `cove run` on a file builds elsewhere instead.
+ * @returns the descriptor, which children do not inherit, or -1 when the directory cannot be made or the file not locked.
+ */
+int lock_build(const std::string &path, bool report = true);
+
+/**
  * Compile each of `c_files` into `obj_dir/<stem>.o` when it is out of date, at most `jobs` at once (0: one per core),
  * then link `exe` if the commands changed, an object was compiled, `exe` is missing, or the objects differ from
  * those listed in `obj_dir/objects`.

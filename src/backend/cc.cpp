@@ -18,6 +18,7 @@
 #include <spawn.h>
 #include <sstream>
 #include <string_view>
+#include <sys/file.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -249,20 +250,20 @@ bool remove_stale_objects(const std::string &record, const std::vector<std::stri
  * (start_failure says why).
  */
 int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running) {
-    std::map<pid_t, std::string> running_logs;
+    std::map<pid_t, const CompileJob *> running;
     std::string last_output;
     size_t next = 0;
     int result = 0;
 
-    while (!running_logs.empty() || (result == 0 && next < jobs.size())) {
-        if (result == 0 && next < jobs.size() && running_logs.size() < max_running) {
+    while (!running.empty() || (result == 0 && next < jobs.size())) {
+        if (result == 0 && next < jobs.size() && running.size() < max_running) {
             const CompileJob &job = jobs[next++];
             std::string log = job.base + ".log";
             pid_t pid = start_process(job.argv, log);
             result = pid < 0 ? -1 : 0;
 
             if (pid >= 0) {
-                running_logs[pid] = log;
+                running[pid] = &job;
             } else {
                 std::error_code ignored;
                 fs::remove(log, ignored);  // a file the start may have created
@@ -284,8 +285,13 @@ int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running) {
         }
 
         result = result == 0 ? status : result;
-        std::string output = take_log(running_logs[pid]);
-        running_logs.erase(pid);
+        const CompileJob &job = *running.extract(pid).mapped();
+        std::string output = take_log(job.base + ".log");
+
+        if (status != 0 && output.empty()) {
+            output = "cove: note: the C compiler printed nothing about '" + job.c_file + "'; its command was: " +
+                     join_path(job.argv, " ") + "\n";
+        }
 
         // Compiles that fail the same way, as they all do when the compiler is missing, print their output once.
         if (output != last_output) {
@@ -671,6 +677,38 @@ bool pkg_config(const std::string &option, const std::vector<std::string> &requi
     flags.insert(flags.end(), words.begin(), words.end());
 
     return true;
+}
+
+int lock_build(const std::string &path, bool report) {
+    std::error_code ec;
+    std::string dir = fs::path(path).parent_path();
+    fs::create_directories(dir, ec);
+
+    if (ec) {
+        if (report) {
+            error_general("cannot create output directory '" + dir + "': " + ec.message());
+        }
+
+        return -1;
+    }
+
+    int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, OUTPUT_FILE_MODE);
+    bool locked = fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0;
+
+    if (fd >= 0 && !locked && errno == EWOULDBLOCK) {
+        if (report) {
+            std::fputs(("cove: note: waiting for another cove that builds here, which holds '" + path + "'\n").c_str(),
+                       stderr);
+        }
+
+        locked = flock(fd, LOCK_EX) == 0;
+    }
+
+    if (!locked && report) {
+        error_general("cannot lock '" + path + "': " + std::strerror(errno));
+    }
+
+    return locked ? fd : -1;
 }
 
 bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &obj_dir,

@@ -9,8 +9,8 @@
 
 #include "program.h"
 
-// The runner of `cove test` (spec 7.8, docs/build.md): finds the test files, keeps concurrent runs apart and runs each
-// selected test in a process of its own.
+// The runner of `cove test` (spec 7.8, docs/build.md): finds the test files and runs each selected test in a
+// process of its own.
 
 namespace cove {
 
@@ -29,20 +29,11 @@ inline constexpr unsigned DEFAULT_TEST_TIMEOUT = 10;
 bool find_test_files(const std::string &root, std::vector<std::string> &tests, std::vector<std::string> &all);
 
 /**
- * Take an exclusive lock on `<out>.lock`, waiting for another run that holds it, and keep it until cove exits or
- * replaces itself with a program, as the lock file is not inherited.
- *
- * @param out - the build's directory: `build/<profile>-test`, or the directory where `cove run` builds a file.
- * @param report - whether to report a failure; `cove run` builds elsewhere instead.
- * @returns false, after reporting it if asked, when the lock file cannot be opened or locked.
- */
-bool lock_build(const std::string &out, bool report = true);
-
-/**
  * The tests `filter` selects, or the benchmarks when `benches` is set: the one whose `module::name` is `filter`, else
- * every one whose name contains it, in `program.tests` order. An empty filter selects every one of that kind.
+ * every one whose name contains it, in `program.tests` order, each by that name. An empty filter selects every one of
+ * that kind.
  */
-std::vector<const Symbol *> select_tests(const Program &program, const std::string &filter, bool benches);
+std::vector<std::string> select_tests(const Program &program, const std::string &filter, bool benches);
 
 /**
  * Run each test as `<exe> <module::name> --results <file> --alarm <seconds>`, at most `jobs` at once (0: one per core),
@@ -54,7 +45,7 @@ std::vector<const Symbol *> select_tests(const Program &program, const std::stri
  *
  * @returns true if none failed; false also after reporting that a test could not be started or waited for.
  */
-bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests, int jobs, unsigned timeout,
+bool run_tests(const std::string &exe, const std::vector<std::string> &tests, int jobs, unsigned timeout,
                bool show_output);
 
 } // namespace cove

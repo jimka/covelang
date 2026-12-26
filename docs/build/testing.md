@@ -78,8 +78,8 @@ $ gdb --args build/debug-test/score score_test::clamps_high_scores
 
 - Tests run in the project directory, at once and in no fixed order, so give the files a test writes names of its
   own, or run with `-j 1`.
-- A second `cove test` in the same profile waits until the first ends, through `build/debug-test.lock` or
-  `build/release-test.lock`.
+- A second `cove test` in the same profile waits until the first ends, and says so
+  ([Builds at once](compiling.md#builds-at-once)).
 - A sanitizer goes in both `cflags` and `ldflags`, such as `cflags = ["-fsanitize=undefined"]`. `cove test` runs each
   test with `UBSAN_OPTIONS` set to `halt_on_error=1`, followed by `:` and the user's own `UBSAN_OPTIONS` when set, so
   UBSan's first report ends the test with exit status 1, which fails it, and no `-fno-sanitize-recover` is needed. A
