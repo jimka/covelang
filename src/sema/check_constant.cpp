@@ -960,7 +960,7 @@ EnumeratorValue Checker::written_value(const Enumerator &enumerator) {
     std::string text = written_constant(enumerator.value, question);
     std::string name = lower_tag(enumerator.owner)->tag->name();
 
-    // One line for the first probes, so that an error in the value drops them (HeaderReader::read_answer).
+    // One line for the first probes, so that an error in the value drops them (UnitReader::read_answer).
     std::string body = "    { enum { __cove_e__ = " + text + " }; __typeof__(char[__cove_e__ ? 1 : 1]) " +
                        "*__cove_constant__; __auto_type __cove_integer__ = +__cove_e__; }\n    { __typeof__(" + text +
                        ") *__cove_result__; }\n" + refused_names() + "    {\n" + question.locals +

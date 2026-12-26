@@ -226,7 +226,7 @@ struct CHolder {
 
 /**
  * What one parse of a module's C file gave (HeaderReader::parse). Each file it read is a part, and so is what a header
- * line has only when its header is read alone (HeaderReader::give_alone_names). A macro is in its part's `macros` where
+ * line has only when its header is read alone (UnitReader::give_alone_names). A macro is in its part's `macros` where
  * C reads that definition or one with the same tokens after the headers, else in `replaced`.
  */
 struct Context {
