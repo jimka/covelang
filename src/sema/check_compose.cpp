@@ -380,7 +380,7 @@ const SemType *Checker::place_value(InitCursor &cursor, Initializer &list, size_
     if (unseen == nullptr) {
         error(value.loc, place_name(cursor) + " needs braces of its own, as Cove rejects C's brace elision (C23 "
                                               "6.7.11): write '" + fix + "' for it (spec 5.5)");
-        offer(*_module, "Add the braces", braces);
+        offer(*_at.module, "Add the braces", braces);
     }
 
     return nullptr;

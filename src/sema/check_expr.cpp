@@ -154,7 +154,7 @@ const SemType *Checker::check_expr(Expr *expr) {
     // for where C leaves it a member, which printing tells (leaf_text, settle_expansion, spec 2.4); its object is
     // checked first, and what another declaration checked meanwhile reports is not postponed.
     bool member = expr->in_expansion && expr->kind == ExprKind::Member;
-    const CName *macro = member ? macro_at(_program, *_module, expr->member.name) : nullptr;
+    const CName *macro = member ? macro_at(_program, *_at.module, expr->member.name) : nullptr;
     bool postponed = macro != nullptr && macro->function_like;
     Postponement outer;
 
@@ -180,19 +180,19 @@ const SemType *Checker::check_expr(Expr *expr) {
     // is unknown, so no use of it reports it again; a results list keeps its values for its destructuring or return.
     bool value = (expr->kind == ExprKind::Unary && expr->op == "*") || expr->kind == ExprKind::Call ||
                  (expr->kind == ExprKind::Name && declared_only_object(expr->name));
-    bool reported = value && expr != _unread && report_incomplete(expr->sem, expr->loc);
+    bool reported = value && expr != _at.unread && report_incomplete(expr->sem, expr->loc);
 
     if (reported && expr->sem->kind != SemKind::Results) {
         expr->sem = _types.unknown();
     }
 
-    if (_function != nullptr && names_cove_function(_program, *expr)) {
-        expr->in_function = _function;
+    if (_at.function != nullptr && names_cove_function(_program, *expr)) {
+        expr->in_function = _at.function;
     }
 
     if (expr->kind == ExprKind::Call) {
         note_call(expr);
-        check_mock(_program, *_module, *expr, _function);
+        check_mock(_program, *_at.module, *expr, _at.function);
         check_forwarding(expr);
     }
 
@@ -204,11 +204,9 @@ const SemType *Checker::check_expr(Expr *expr) {
  * object of `.`, `->` or `?.`, which needs no complete type itself (spec 2.4).
  */
 const SemType *Checker::check_unread(Expr *expr) {
-    const Expr *outer = std::exchange(_unread, expr != nullptr ? strip_parens(expr) : nullptr);
-    const SemType *type = check_expr(expr);
-    _unread = outer;
+    Scoped unread(_at.unread, expr != nullptr ? strip_parens(expr) : nullptr);
 
-    return type;
+    return check_expr(expr);
 }
 
 /** check_expr of a `typeof` operand: C reads no value of it, but needs a call's result complete (spec 2.4). */
@@ -499,7 +497,7 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
     // A type parameter behind a pointer decides the shape rules, so each copy judges them again (spec 8.4).
     if (undecided) {
-        _copy_facts[_function].needs.push_back(
+        _copy_facts[_at.function].needs.push_back(
             CopyNeed{.target = target, .loc = loc, .value = value, .members = transparent});
     }
 
@@ -550,7 +548,7 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
     if (view != nullptr && lookup_impl_member(from, "as_str").function == view->find("as_str")) {
         std::string hint =
-            impl_in_scope(*_module, *view->impl->module) ? "" : out_of_scope_hint("as_str", *view->impl->module);
+            impl_in_scope(*_at.module, *view->impl->module) ? "" : out_of_scope_hint("as_str", *view->impl->module);
         note(loc, "'" + describe_type(from) + "' gives its 'Str' view with 'as_str()'; it becomes a 'Str' by itself "
                   "only as an argument whose parameter is declared 'Str' or is a lookup's key form 'Str' (spec 7.7)" +
                       hint);
@@ -845,7 +843,7 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
         if (found == params.end()) {
             error(named.name.loc, callee + " has no parameter '" + name + "' (spec 7.16)");
             note(declaration.name.loc, callee + " is declared here");
-            suggest_spelling(*_module, named.name, {}, [&](const std::string &meant) {
+            suggest_spelling(*_at.module, named.name, {}, [&](const std::string &meant) {
                 auto is_meant = [&](const auto &each) { return each.name.name == meant; };
 
                 return std::ranges::any_of(params | std::views::drop(next), is_meant) &&
@@ -952,7 +950,7 @@ const SemType *Checker::sizeof_type(Expr *expr) {
 void Checker::warn_unseen_paste(const NamePath &path) {
     const Symbol &function = *path.sym;
     const Decl *body = function.definition;
-    bool copied = function.is_generic() || (function.is_exported_inline() && function.module != _module);
+    bool copied = function.is_generic() || (function.is_exported_inline() && function.module != _at.module);
 
     if (body == nullptr || !copied || body->unseen_paste.name.empty()) {
         return;
@@ -975,7 +973,7 @@ bool Checker::holds_undeclared(const Expr *expr) {
         return false;
     }
 
-    return (expr->kind == ExprKind::Name && c_name_answer(_program, *_module, expr->name) == CAnswer::Unknown) ||
+    return (expr->kind == ExprKind::Name && c_name_answer(_program, *_at.module, expr->name) == CAnswer::Unknown) ||
            holds_undeclared(expr->lhs) || holds_undeclared(expr->rhs) || holds_undeclared(expr->cond) ||
            std::ranges::any_of(expr->args, [&](const Expr *arg) { return holds_undeclared(arg); });
 }
@@ -1069,10 +1067,10 @@ const SemType *Checker::c_name_type(const NamePath &path) {
     }
 
     // Unknown is the silent unknown: report_names reports it as not declared.
-    CAnswer answer = c_name_answer(_program, *_module, path).value_or(CAnswer::Unknown);
+    CAnswer answer = c_name_answer(_program, *_at.module, path).value_or(CAnswer::Unknown);
 
     // C takes a builtin only as a callee; a macro's argument stands where the macro puts it (spec 2.4).
-    if (answer == CAnswer::Builtin && call_of(path) == nullptr && _macro_argument == nullptr) {
+    if (answer == CAnswer::Builtin && call_of(path) == nullptr && _at.macro_argument == nullptr) {
         error(path.loc(), "'" + name + "' is a clang builtin, which must be called (spec 2.4)");
 
         return _types.unknown();
@@ -1087,9 +1085,9 @@ const SemType *Checker::c_name_type(const NamePath &path) {
                : _types.unknown();
 }
 
-/** `_called_by` if `path` is its callee, parentheses aside, as C reads `(f)(x)` as `f(x)`; null for any other use. */
+/** `_at.called_by` if `path` is its callee, parentheses aside, as C reads `(f)(x)` as `f(x)`; null for another use. */
 const Expr *Checker::call_of(const NamePath &path) const {
-    return _called_by != nullptr && &strip_parens(_called_by->lhs)->name == &path ? _called_by : nullptr;
+    return _at.called_by != nullptr && &strip_parens(_at.called_by->lhs)->name == &path ? _at.called_by : nullptr;
 }
 
 /**
@@ -1204,10 +1202,10 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
  */
 const SemType *Checker::prefixed_character_type(const std::string &text) {
     std::string prefix = text.substr(0, text.find('\''));
-    const SemType *&type = _prefixed_types[{_module, prefix}];
+    const SemType *&type = _prefixed_types[{_at.module, prefix}];
 
     if (type == nullptr && _program.c_reader != nullptr) {
-        const MacroAnswer &answer = _program.c_reader->ask(*_module, value_snippet(prefix + "'\\0'"), {});
+        const MacroAnswer &answer = _program.c_reader->ask(*_at.module, value_snippet(prefix + "'\\0'"), {});
         type = answer.value != nullptr ? answer.value
                                        : _types.untold("libclang reports \"" + answer.problem + "\" for the type of " + prefix +
                                                        "'\\0'");
@@ -1488,8 +1486,8 @@ const SemType *Checker::matrix_operator_type(Expr *expr, const SemType *left, co
     // C wants a constant at file scope and in a static, thread_local or constexpr initializer, which a pairing union's
     // read is not.
     uint8_t constant_storage = STORAGE_STATIC | STORAGE_THREAD_LOCAL | STORAGE_CONSTEXPR;
-    bool wants_constant = _statement == nullptr ||
-                          (_statement->kind == StmtKind::Decl && (_statement->decl->storage & constant_storage) != 0);
+    const DeclGroup *group = _at.statement != nullptr ? _at.statement->decl : nullptr;
+    bool wants_constant = _at.statement == nullptr || (group != nullptr && (group->storage & constant_storage) != 0);
     expr->pairable = op == "*" && (by_matrix || by_vector) && !wants_constant;
 
     return result;
@@ -1532,12 +1530,12 @@ const SemType *Checker::conditional_type(Expr *expr) {
 
     // A literal beside a `Str` waits for a `Str` target, which types the `?:` again (convert_to_item).
     if (literal_beside_str(expr->lhs, expr->rhs)) {
-        _literal_beside_str.push_back(expr);
+        _at.literal_beside_str.push_back(expr);
     }
 
     // A slice branch waits for a slice target, and settle_slice_conditionals settles a `?:` that gets none (spec 7.14).
     if (slice_element(expr->lhs->sem) != nullptr || slice_element(expr->rhs->sem) != nullptr) {
-        _slice_conditionals.push_back(expr);
+        _at.slice_conditionals.push_back(expr);
         const SemType *common = common_slice(expr->lhs->sem, expr->rhs->sem);
 
         return common != nullptr ? common : _types.reported(_types.untold("a branch of this '?:' is a slice"));
@@ -1557,7 +1555,7 @@ bool Checker::literal_beside_str(const Expr *a, const Expr *b) {
  * 6.5.16 does not allow beside a structure (spec 7.7).
  */
 void Checker::report_literals_beside_str() {
-    for (const Expr *expr : std::exchange(_literal_beside_str, {})) {
+    for (const Expr *expr : std::exchange(_at.literal_beside_str, {})) {
         if (is_unknown(expr->sem)) {
             error(expr->loc, "a string literal beside a 'Str' in '?:' converts to 'Str' only where the '?:' is "
                              "converted to 'Str', as an initializer, argument, return value or right operand of '='; "
@@ -1574,13 +1572,13 @@ void Checker::report_literals_beside_str() {
 void Checker::settle_slice_conditionals() {
     std::vector<const Expr *> inside;
 
-    for (const Expr *expr : _slice_conditionals) {
+    for (const Expr *expr : _at.slice_conditionals) {
         if (common_slice(expr->lhs->sem, expr->rhs->sem) != nullptr) {
             inside.insert(inside.end(), {strip_parens(expr->lhs), strip_parens(expr->rhs)});
         }
     }
 
-    for (Expr *expr : std::exchange(_slice_conditionals, {})) {
+    for (Expr *expr : std::exchange(_at.slice_conditionals, {})) {
         const SemType *common = common_slice(expr->lhs->sem, expr->rhs->sem);
 
         if (common != nullptr && std::ranges::count(inside, expr) == 0) {
@@ -1803,8 +1801,8 @@ bool Checker::runtime_operand(const Expr *expr) {
  * (spec 7.4, 7.11).
  */
 void Checker::note_temporary(const Expr *expr) {
-    if (_statement != nullptr) {  // null only outside bodies, where the parser rejects `?.` and `??`
-        _statement->temporaries.push_back(expr);
+    if (_at.statement != nullptr) {  // null only outside bodies, where the parser rejects `?.` and `??`
+        _at.statement->temporaries.push_back(expr);
     }
 }
 
@@ -1813,7 +1811,7 @@ void Checker::note_temporary(const Expr *expr) {
  * declared before the statement being checked (spec 7.11, 8.8); an error outside a function body, with no statement.
  */
 void Checker::hold_temporary(Expr *expr, VectorTemporary level, const SemType *type) {
-    if (_statement == nullptr) {
+    if (_at.statement == nullptr) {
         error(expr->loc, "this vector or matrix operation stores a value in a temporary, so it is allowed only in a "
                          "function body (spec 7.11, 7.17)");
 
@@ -1927,9 +1925,12 @@ const SemType *Checker::call_type(Expr *expr) {
     }
 
     // A generic callee without its type arguments infers them from this call's arguments (spec 8.3).
-    const Expr *outer_call = std::exchange(_called_by, expr);
-    const SemType *callee_type = check_expr(expr->lhs);
-    _called_by = outer_call;
+    const SemType *callee_type = nullptr;
+
+    {
+        Scoped call(_at.called_by, expr);
+        callee_type = check_expr(expr->lhs);
+    }
 
     const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
 
@@ -1937,7 +1938,7 @@ const SemType *Checker::call_type(Expr *expr) {
     // the parser read as the macro's: its arguments are checked by their roles, and it calls no local (spec 2.4).
     const Ident *local = callee->kind == ExprKind::Name && callee->name.local != LocalRef{} ? &callee->name.segments[0]
                                                                                            : nullptr;
-    const CName *replacing = local != nullptr ? replacing_macro(_program, *_module, *local, true)
+    const CName *replacing = local != nullptr ? replacing_macro(_program, *_at.module, *local, true)
                                               : nullptr;
     bool replaced = replacing != nullptr && replacing->function_like;
 
@@ -1952,12 +1953,11 @@ const SemType *Checker::call_type(Expr *expr) {
 
         // Nothing that nothing declares is a macro.
         bool undeclared = role == MacroRole::Unknown &&
-                          c_name_answer(_program, *_module, named->name) == CAnswer::Unknown;
+                          c_name_answer(_program, *_at.module, named->name) == CAnswer::Unknown;
 
         if (role == MacroRole::Value || undeclared || (role == MacroRole::Type && arg->kind != ExprKind::Name)) {
-            const Expr *outer = std::exchange(_macro_argument, macro != nullptr && macro->function_like ? arg : nullptr);
+            Scoped passed(_at.macro_argument, macro != nullptr && macro->function_like ? arg : nullptr);
             check_expr(arg);
-            _macro_argument = outer;
         }
     }
 
@@ -1977,7 +1977,8 @@ const SemType *Checker::call_type(Expr *expr) {
     }
 
     if (macro != nullptr && macro->function_like) {
-        bool statement = _statement != nullptr && _statement->kind == StmtKind::Expr && _statement->expr == expr;
+        const Stmt *stmt = _at.statement;
+        bool statement = stmt != nullptr && stmt->kind == StmtKind::Expr && stmt->expr == expr;
 
         return macro_call_type(expr, statement);
     }
@@ -2043,8 +2044,8 @@ void Checker::convert_to_item(Expr *expr, const SemType *target) {
         convert_to_item(expr->lhs, target);
         expr->sem = expr->lhs->sem;
     } else if (expr->kind == ExprKind::Conditional && element != nullptr) {
-        std::erase(_slice_conditionals, expr);
-        std::erase(_literal_beside_str, expr);
+        std::erase(_at.slice_conditionals, expr);
+        std::erase(_at.literal_beside_str, expr);
         convert_value(expr->lhs, target, expr->lhs->loc);
         convert_value(expr->rhs, target, expr->rhs->loc);
         bool converted = same_type(expr->lhs->sem, target) && same_type(expr->rhs->sem, target);
@@ -2132,8 +2133,8 @@ bool Checker::view_as_key(Expr *&value, const SemType *form, const Symbol &key, 
 bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::string &method, const std::string &form,
                         const Loc &place) {
     // The view calls the impl's function, which must be in scope as a method's (spec 3.5).
-    if (found != nullptr && !impl_in_scope(*_module, *found->impl->module)) {
-        error_out_of_scope(*_module, value->loc, "'" + describe_type(_types.without_quals(value->sem)) +
+    if (found != nullptr && !impl_in_scope(*_at.module, *found->impl->module)) {
+        error_out_of_scope(*_at.module, value->loc, "'" + describe_type(_types.without_quals(value->sem)) +
                                                      "' becomes a '" + form + "' here through its '" + method + "()'",
                            method, found->impl->module);
     }
@@ -2187,7 +2188,7 @@ bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
         return end_slice_wait(expr->lhs, target);
     }
 
-    if (expr->kind != ExprKind::Conditional || std::erase(_slice_conditionals, expr) == 0) {
+    if (expr->kind != ExprKind::Conditional || std::erase(_at.slice_conditionals, expr) == 0) {
         return false;
     }
 
@@ -2208,7 +2209,7 @@ bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
  * (view_as_str, spec 7.7, 8.8).
  */
 Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
-    Expr *made = const_cast<Ast &>(_module->ast).make<Expr>(kind, loc);
+    Expr *made = const_cast<Ast &>(_at.module->ast).make<Expr>(kind, loc);
     made->made = true;
 
     return made;
@@ -2244,7 +2245,7 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
     std::string unusable = array ? unusable_type_argument(element, true) : "";
 
     if (element == nullptr || !unusable.empty() || slices == _program.modules.end() ||
-        !impl_in_scope(*_module, **slices)) {
+        !impl_in_scope(*_at.module, **slices)) {
         error(expr->loc,
               element == nullptr  ? "'[a:b]' takes an array or a slice, not '" + describe_type(object) + "' (spec 7.14)"
               : !unusable.empty() ? "'[a:b]' would make a slice of '" + describe_type(element) +
@@ -2252,7 +2253,7 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
                                   : "'[a:b]' needs 'import std::slice;' (spec 7.14)");
 
         if (element != nullptr && unusable.empty()) {
-            offer_import(*_module, "std::slice");
+            offer_import(*_at.module, "std::slice");
         }
 
         return _types.unknown();
@@ -2344,9 +2345,9 @@ const SemType *Checker::index_type(Expr *expr) {
 
     // `s[i]` on a slice is `*s.at(i)`, made `s.at(i)[0]` so that the node stays a subscript (spec 7.14).
     if (slice_element(lhs) != nullptr) {
-        if (!impl_in_scope(*_module, *_types.without_quals(lhs)->tag->sym->module)) {
+        if (!impl_in_scope(*_at.module, *_types.without_quals(lhs)->tag->sym->module)) {
             error(expr->loc, "'[]' on '" + describe_type(lhs) + "' needs 'import std::slice;' (spec 7.14)");
-            offer_import(*_module, "std::slice");
+            offer_import(*_at.module, "std::slice");
 
             return _types.unknown();
         }
@@ -2489,7 +2490,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         if (!missing || found.function != nullptr) {
             // A call finds only a method an impl out of scope defines (spec 3.5).
             if (called && missing) {
-                error_out_of_scope(*_module, member->member.loc,
+                error_out_of_scope(*_at.module, member->member.loc,
                                    "'" + describe_type(target) + "' has no method named '" + name + "'", name,
                                    found.function->impl->module);
             } else {
@@ -2597,8 +2598,8 @@ void Checker::swizzle_write(Expr *assign) {
         }
     }
 
-    if (_statement != nullptr) {
-        std::erase(_statement->temporaries, member);
+    if (_at.statement != nullptr) {
+        std::erase(_at.statement->temporaries, member);
     }
 
     member->temporary_types.clear();
@@ -2736,9 +2737,10 @@ std::string Checker::other_kind_tag(const TagInfo &tag) {
     std::string name = without_keyword(tag.name());
 
     for (TagKind kind : {TagKind::Struct, TagKind::Union, TagKind::Enum}) {
-        bool other = kind != tag.kind && _module != nullptr;
+        bool other = kind != tag.kind && _at.module != nullptr;
 
-        if (other && (c_tag_in(*_module, kind, name) != nullptr || printed_c_tag(*_module, _types, kind, name).tag)) {
+        if (other && (c_tag_in(*_at.module, kind, name) != nullptr ||
+                      printed_c_tag(*_at.module, _types, kind, name).tag)) {
             return c_tag_key(kind, name);
         }
     }
@@ -2834,11 +2836,11 @@ void Checker::report_member_lookup(const Ident &member, const SemType *target, c
     std::string record = describe_type(target);
 
     if (found.outcome == MemberLookup::Outcome::NotFound) {
-        report_missing_member(*_module, member, record, found);
+        report_missing_member(*_at.module, member, record, found);
 
         if (found.function == nullptr) {
             suggest_member(member, target, use);
-            offer_function(_program, *_module, member, target);
+            offer_function(_program, *_at.module, member, target);
         }
     } else if (found.outcome == MemberLookup::Outcome::Ambiguous) {
         report_ambiguous_traits(member, record, found, access);
@@ -2853,7 +2855,7 @@ void Checker::suggest_member(const Ident &member, const SemType *target, NameUse
     std::vector<std::string> own;  // a C struct's fields are in no module's text
     std::ranges::transform(fields, std::back_inserter(own), &Field::name);
 
-    suggest_spelling(*_module, member, own, [&](const std::string &meant) {
+    suggest_spelling(*_at.module, member, own, [&](const std::string &meant) {
         MemberLookup found = is_record(target)
                                  ? lookup_member(*target->tag, Ident{meant, member.loc}, use == NameUse::Callee)
                                  : lookup_impl_member(target, meant);
@@ -2908,7 +2910,7 @@ const SemType *Checker::cast_type(Expr *expr) {
 
     if (braces != nullptr && braces->value != nullptr) {
         expr->kind = ExprKind::CompoundLiteral;
-        expr->init = const_cast<Ast &>(_module->ast).make<Initializer>(expr->lhs->loc);
+        expr->init = const_cast<Ast &>(_at.module->ast).make<Initializer>(expr->lhs->loc);
         expr->init->expr = std::exchange(expr->lhs, nullptr);
     }
 

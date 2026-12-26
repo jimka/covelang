@@ -1,0 +1,8 @@
+// Uses without.cove's variables before that module is checked.
+import std::slice;
+import without { size };
+import c "full.h";
+
+long sum(void) {
+    return without::element + (long)size;
+}

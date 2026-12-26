@@ -187,7 +187,7 @@ public:
     const SemType *function(const SemType *result, std::vector<const SemType *> params, bool variadic);
     const SemType *tag_type(TagInfo &tag);
 
-    /** While set, called by tag_type first for an enum with a Cove definition (Checker::decide_enum_types). */
+    /** While set, called by tag_type first for an enum with a Cove definition, from Checker::decide_enum_types on. */
     std::function<void(TagInfo &)> decide_enum;
 
     /** The result of a function with a return type list: one type per value (spec 6.2). */

@@ -1,0 +1,53 @@
+// A declaration outside a function body is checked where it stands, whoever asks for its type first: with its own
+// module's imports and headers, outside every statement, and as the header prints it (spec 2.4, 7.4, 7.5, 7.14).
+import lib { revealed, Record, Show };
+import user { sum };
+import c "m.h";
+
+struct Point {
+    int x;
+}
+
+impl Show for Point {
+    int show(int x) { return x; }
+}
+
+inline int one(void) { return 1; }
+
+long uses(void) {
+    struct Record r = {0};
+    [[inline]] int n = one() + variadic_result;  // variadic() is no call of this statement
+
+    return lib::element + r.x + same_lanes + static_result + n + ID(uncalled) + sum();
+}
+
+typeof(revealed) asked;
+
+float<4> v;
+float<4> w;
+typeof((v == w) ? 1 : 2) same_lanes = 1;
+
+static int helper(void) { return 1; }
+
+typeof(helper()) static_result = 4;
+
+int variadic(int n, ...) { return n; }
+
+typeof(variadic(1)) variadic_result = 4;
+typeof(sizeof(__builtin_popcount)) uncalled = 4;
+
+int table[4];
+
+/** An enum in a body is decided before its values are checked, so an index of its own enumerator tells its type. */
+int decided(void) {
+    enum Own { FIRST = 1, NEXT = sizeof(typeof(table[FIRST])) };
+    enum Own own = NEXT;
+
+    return (own + 1).nope;
+}
+
+int main(void) {
+    struct Point p = {1};
+
+    return (int)uses() + p.show(asked) + decided();
+}

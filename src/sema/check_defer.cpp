@@ -66,7 +66,7 @@ void Checker::note_jump(Stmt *stmt) {
     } else if (kind == StmtKind::Return &&
                !report_in_deferred(deferred, stmt, "'return' cannot leave a deferred statement")) {
         stmt->defers = defers_leaving(_jump_scopes, 0);
-        stmt->function = stmt->defers.empty() ? nullptr : _function;
+        stmt->function = stmt->defers.empty() ? nullptr : _at.function;
     } else if (kind == StmtKind::Goto &&
                !report_in_deferred(deferred, stmt, "'goto' cannot leave a deferred statement, which has no labels")) {
         _goto_scopes.emplace_back(stmt, _jump_scopes);
