@@ -750,11 +750,7 @@ const TraitFunctions *find_operator_functions(const TypeFunctions &functions, st
 }
 
 const TraitFunctions *find_as_str_functions(const TypeFunctions &functions) {
-    auto is_as_str = [](const TraitFunctions &entry) {
-        const Symbol &trait = *entry.impl->trait;
-
-        return trait.name == "AsStr" && trait.module != nullptr && trait.module->name == "std::string";
-    };
+    auto is_as_str = [](const TraitFunctions &entry) { return is_std(entry.impl->trait, "std::string", "AsStr"); };
     auto found = std::ranges::find_if(functions.traits, is_as_str);
 
     return found != functions.traits.end() ? &*found : nullptr;

@@ -1293,10 +1293,9 @@ bool results_match(const SemType *a, const SemType *b) {
 
 const SemType *slice_element(const SemType *type) {
     const TagInfo *tag = type != nullptr && type->kind == SemKind::Tag ? type->tag : nullptr;
-    const Symbol *sym = tag != nullptr ? tag->sym : nullptr;
-    bool slice = sym != nullptr && sym->name == "Slice" && sym->module != nullptr && sym->module->name == "std::slice";
+    bool slice = tag != nullptr && tag->type_args.size() == 1 && is_std(tag->sym, "std::slice", "Slice");
 
-    return slice && tag->type_args.size() == 1 ? tag->type_args[0] : nullptr;
+    return slice ? tag->type_args[0] : nullptr;
 }
 
 bool adds_qualifiers(const SemType *from, const SemType *element) {

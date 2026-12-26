@@ -98,9 +98,7 @@ bool has_slice_branch(const Expr *expr) {
 } // namespace
 
 bool is_std_str(const SemType *type) {
-    const Symbol *sym = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
-
-    return sym != nullptr && sym->name == "Str" && sym->module != nullptr && sym->module->name == "std::string";
+    return type != nullptr && type->kind == SemKind::Tag && is_std(type->tag->sym, "std::string", "Str");
 }
 
 bool converts_to_str(const Expr *expr) {

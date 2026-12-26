@@ -333,9 +333,8 @@ bool is_bench(const Symbol &sym) {
 const Symbol *mock_function(const Expr &expr) {
     const Expr *callee = expr.lhs != nullptr ? strip_parens(expr.lhs) : nullptr;
     const Symbol *sym = callee != nullptr && callee->kind == ExprKind::Name ? callee->name.sym : nullptr;
-    bool in_std_test = sym != nullptr && sym->module != nullptr && sym->module->name == "std::test";
 
-    return in_std_test && (sym->name == "mock" || sym->name == "unmock") ? sym : nullptr;
+    return is_std(sym, "std::test", "mock") || is_std(sym, "std::test", "unmock") ? sym : nullptr;
 }
 
 void check_mock(Program &program, const Module &module, const Expr &call, const Decl *caller) {
