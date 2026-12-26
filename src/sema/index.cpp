@@ -1775,7 +1775,7 @@ private:
 
     /**
      * Fill `_access` with how each name of an expression is used (docs/build/editor-index.md, The editor index): an
-     * argument of a function-like macro's call, as its expansion uses it (macro_arguments), then the name a store
+     * argument of a call a function-like macro takes, as its expansion uses it (macro_arguments), then the name a store
      * writes, a designator or a named argument's name, then a call's callee, then the operand of `&`, after
      * parentheses, a name's last segment or a member's name; then every other name of an expression, which is read.
      */
@@ -1795,7 +1795,9 @@ private:
         const auto &exprs = _module->ast.all<Expr>();
 
         for (const Expr &e : exprs) {
-            if (const CName *macro = called_macro(e); macro != nullptr && macro->function_like) {
+            const CName *macro = called_macro(e);
+
+            if (macro != nullptr && (macro->function_like || taken_by_macro(e, *macro))) {
                 macro_arguments(e, mark);
             }
         }
@@ -1826,6 +1828,16 @@ private:
             mark(e.kind == ExprKind::Unary && e.op == "&" ? e.lhs : nullptr, "address");
         });
         std::ranges::for_each(exprs, [&](const Expr &e) { mark(&e, "read"); });
+    }
+
+    /**
+     * Whether a function-like macro takes `call`, which `c`, an object-like macro, is written as the callee of, or Cove
+     * cannot tell: the expansion of `c` ends as one's name, or has no type and no end (expansion_of).
+     */
+    bool taken_by_macro(const Expr &call, const CName &c) {
+        auto [last, taken] = expansion_of(call.lhs->name.segments.back().name, c);
+
+        return taken || (last.empty() && is_unknown(call.lhs->sem));
     }
 
     /**
@@ -1905,9 +1917,8 @@ private:
      * designates a function in the module's C file, to that function, with its name, so that the use is a use of the
      * function (`#define cb real`). Its value is of function type and its replacement list names one identifier
      * (CName::uses, keywords included), so it is that name under parentheses or `*`, as `(real)`, not `(*hook)`, a
-     * cast or `_Generic`; the name is followed through object-like macros as the C compiler rescans the expansion, a
-     * macro's own name in it left as it is, to a function, none where a function-like macro has its name, at a call,
-     * which the macro takes (C23 6.10.4), and at a read alike. The line is the use's, as another module's C file may
+     * cast or `_Generic`; that name's expansion (expansion_of) is a function, none where a function-like macro has its
+     * name, at a call, which the macro takes, and at a read alike. The line is the use's, as another module's C file may
      * give the expansion another meaning.
      */
     void designates_line(const Ident &name, const CName *c, const SemType *type) {
@@ -1917,23 +1928,34 @@ private:
             return;
         }
 
-        std::set<std::string> expanding{name.name};  // the macros the expansion is in, whose names it leaves
+        auto [last, taken] = expansion_of(name.name, *c);
 
-        for (const CName *macro = c; macro->uses.size() == 1;) {
+        if (!last.empty() && !taken) {
+            function_line(name, last);
+        }
+    }
+
+    /**
+     * What the expansion of `c`, an object-like macro written as `name`, ends as while each replacement list names one
+     * identifier: that identifier, followed through object-like macros as the C compiler rescans the expansion, a
+     * macro's own name in it left as it is (C23 6.10.5.5), and whether it names a function-like macro, which takes a
+     * call written after it; an empty name where a list names none or several.
+     */
+    std::pair<std::string, bool> expansion_of(const std::string &name, const CName &c) {
+        std::set<std::string> expanding{name};  // the macros the expansion is in, whose names it leaves
+
+        for (const CName *macro = &c; macro->uses.size() == 1;) {
             const std::string &next = macro->uses[0];
             macro = expanding.contains(next) ? nullptr : c_meaning(*_module, next).macro.name;
 
-            if (macro != nullptr && macro->function_like) {
-                return;
-            }
-
-            if (macro == nullptr) {
-                function_line(name, next);
-                return;
+            if (macro == nullptr || macro->function_like) {
+                return {next, macro != nullptr};
             }
 
             expanding.insert(next);
         }
+
+        return {"", false};
     }
 
     /** The `designates` line from the use `name` to the function `key` of the module's C file, if it is one. */

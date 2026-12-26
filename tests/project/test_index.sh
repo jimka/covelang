@@ -1734,6 +1734,24 @@ prints "$(sed -n 's|.*(\(.*\));  *// \(.*\)|\2|p' hidden/main.cove)" awk -F'|' '
     END { for (line = 1; line <= length(noted); line++) if (line in found) print found[line] }' hidden/main.cove - <<<"$out"
 grep -qxE 'item\|main.cove\|20\|37\|0\|.*\|effect\|0\|0' <<<"$out"
 
+# The argument of a call through an object-like macro: `macro` where a function-like macro takes the call, also through
+# another macro or beside a function of its name, as Cove does not follow it; else read by the function
+# or the clang builtin called.
+mkdir taken
+cat >taken/taken.h <<'C'
+int real(int n);
+int both(int n);
+#define REAL(a) ((a)++)
+#define both(a) ((a) = 3)
+#define TAKEN REAL
+#define TWICE_TAKEN TAKEN
+#define HIDES both
+#define CALLS real
+#define BUILTIN __builtin_abs
+C
+printf 'import c "taken.h";\n\nvoid f(int n) {\n    TAKEN(n);\n    TWICE_TAKEN(n);\n    HIDES(n);\n    CALLS(n);\n    BUILTIN(n);\n}\n' >taken/main.cove
+prints $'macro\nmacro\nmacro\nread\nread' awk -F'\t' '$1 == "use" && $6 == "parameter" { print $11 }' <(cd taken && "$COVE" check --index main.cove 2>/dev/null)
+
 # The `call` line of each call written in the source root that has a `list` line, at the same place: the parameter each
 # argument gives, counted without `self`, `-` for none, one more after a `,` that no argument follows; and for a callee
 # no Cove function declares its signature, from its type, with each parameter's place in it.
