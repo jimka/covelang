@@ -1651,6 +1651,8 @@ static _Atomic int tickets;
 #define NEXT_INT(ap) va_arg(ap, int)
 #define SEVEN 7
 #define TWICE(n) ((n) * 2)
+#define NEXT_SIZE(ap) ((int)sizeof(va_arg(ap, int)))
+#define PASTED(op) __c11_atomic_##op(&tickets, 5)
 C
 cat >hidden/main.cove <<'COVE'
 import std::ops;
@@ -1679,6 +1681,7 @@ void rest(int n, ...) {
     va_start(ap, n);
     take(va_arg(ap, int));    // effect
     take(NEXT_INT(ap));       // effect
+    take(NEXT_SIZE(ap));      // none
     va_end(ap);
 }
 
@@ -1688,6 +1691,7 @@ int main() {
     show(a + a);              // effect
     take(TICKET);             // effect
     take(DRAWN);              // effect
+    take(PASTED(load));       // effect
     take(SEVEN);              // none
     take(TWICE(n));           // none
     take(n + 1);              // none

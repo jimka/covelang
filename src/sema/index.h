@@ -37,6 +37,20 @@ const char *symbol_kind(const Symbol &sym);
 /** The index kind of a C name: `type` where a type is named, else `macro`, `function` or `variable`. */
 const char *c_kind(const CName &c, bool as_type);
 
+/** The macro, function-like or not, whose name `e` calls; null where `e` calls no macro. */
+const CName *called_macro(const Expr &e);
+
+/** What evaluating an expression may do beyond giving its value, from the weakest: Untold where Cove cannot tell. */
+enum class Effect : uint8_t { None, Untold, Acts };
+
+/**
+ * The Effect of `e` itself, without that of its operands and of the operand it writes (written_operand): it acts as a
+ * call, an operator's of a trait too, or as a read of a volatile object, not `addressed`; a macro's name or a call of a
+ * function-like one does what libclang reads in its expansion (has_effects), where it is used first
+ * (MacroAnswer::effects, CName::effects), untold for one that is no expression or a call C reports an error for.
+ */
+Effect own_effect(const Expr &e, bool addressed);
+
 /** The macro `c` holds, else its typedef, else its value, with its index kind; nothing if it holds none. */
 std::optional<std::pair<const char *, const CName *>> c_declared(const CMeaning &c);
 

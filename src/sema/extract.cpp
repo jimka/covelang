@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "sema/index.h"
 #include "support/diag.h"
 
 // The extract query (docs/build/editor-index.md, The extract query).
@@ -45,15 +46,6 @@ struct Found {
     bool in_place = false;
 };
 
-/** True if `e` calls a macro: a name neither Cove nor a header declares as anything else, but for clang's builtins. */
-bool is_macro_call(const Expr &e) {
-    const NamePath *name = e.kind == ExprKind::Call && e.lhs->kind == ExprKind::Name ? &e.lhs->name : nullptr;
-
-    return name != nullptr && name->sym == nullptr && name->local == LocalRef{} &&
-           (name->c_decl == nullptr ? !name->segments.back().name.starts_with("__builtin_")
-                                    : name->c_decl->kind == CKind::Macro);
-}
-
 /**
  * The operands of `e`, initializer items included, each with how it is evaluated: the right of `&&`, `||`, `??` and
  * `,`, the branches of `?:` and a chain's postfix expression run later or not at all, a C macro's arguments as the
@@ -65,7 +57,7 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
     bool right_later = (e->kind == ExprKind::Binary && (e->op == "&&" || e->op == "||")) ||
                        e->kind == ExprKind::Coalesce || e->kind == ExprKind::Comma || e->kind == ExprKind::Conditional;
     bool left_later = e->kind == ExprKind::Conditional || e->kind == ExprKind::Chain;
-    bool macro = is_macro_call(*e);
+    bool macro = called_macro(*e) != nullptr;
     std::vector<std::pair<const Expr *, Edge>> operands;
 
     for_children(*e, [&](const Expr *child) {
@@ -1006,7 +998,6 @@ constexpr int LABELED = 3;  // a label, from which a goto may run what follows w
  * The variables and parameters a function changes after their declaration, by declaration, each with how, as a refusal
  * says it: "is assigned again on line 12". Left out, so that they count as fixed, are the locals that only stores to
  * their own names change, unless the inlined variable or its initializer names one that is stored to while it lives.
- * Also each macro without parameters that reaches an atomic operation or `va_arg`, which CName::effects misses.
  */
 using Changed = std::map<const void *, std::string>;
 
@@ -1018,7 +1009,7 @@ const void *declaration_of(const LocalRef &ref) {
 /** How the expression around one uses it: its value, only its place, as `&` does, or a part of the object it names. */
 enum class Access : uint8_t { Value, Place, Part };
 
-/** What evaluating the name `e`, whose type is `type`, depends on and does; `place` for its address alone. */
+/** What evaluating the name `e`, whose type is `type`, depends on, FIXED or READS; `place` for its address alone. */
 int name_evaluation(const Expr &e, const SemType *type, const Changed &changed, bool place) {
     const CName *c = e.name.c_decl;
     const Symbol *sym = e.name.sym;
@@ -1029,11 +1020,8 @@ int name_evaluation(const Expr &e, const SemType *type, const Changed &changed, 
     bool constant = ref.enumerator != nullptr || (sym != nullptr && sym->kind != SymbolKind::Variable) ||
                     (c != nullptr && (macro ? c->constant.has_value() : c->kind != CKind::Variable)) ||
                     (type != nullptr && (type->quals & QUAL_CONST) != 0);
-    const MacroAnswer *answer = e.rare->macro_answer;
-    bool acts = macro && (changed.contains(c) || (answer != nullptr ? answer->effects.value_or(true)
-                                                                    : is_unknown(c->type) || c->effects));
 
-    return constant || unchanged || (place && !macro) ? FIXED : acts ? ACTS : READS;
+    return constant || unchanged || (place && !macro) ? FIXED : READS;
 }
 
 /** What evaluating `e` depends on and does: FIXED, READS or ACTS. */
@@ -1053,10 +1041,10 @@ int evaluation(const Expr *e, const Changed &changed, Access access = Access::Va
         return FIXED;
     }
 
-    // An operator of a trait is a call, and so may a macro's be: libclang's answer misses `va_arg` and the atomics.
-    if (e->kind == ExprKind::Call || calls_impl(*e) ||
+    // Every call acts, a macro's too, whatever it calls.
+    if (e->kind == ExprKind::Call || own_effect(*e, place) != Effect::None ||
         (written != nullptr && (stored == nullptr || changed.contains(stored))) ||
-        (!place && type != nullptr && (type->quals & (QUAL_VOLATILE | QUAL_ATOMIC)) != 0)) {
+        (!place && type != nullptr && (type->quals & QUAL_ATOMIC) != 0)) {
         return ACTS;
     }
 
@@ -1124,7 +1112,7 @@ struct Inlined {
 };
 
 /** What the function changes (Changed), for the variable whose `decl`, `statement` and `block` are in `inlined`. */
-Changed changed_in(const Module &module, const Inlined &inlined) {
+Changed changed_in(const Inlined &inlined) {
     Changed changed;
     std::unordered_set<const void *> named = {inlined.decl};
     std::vector<const Stmt *> path;
@@ -1152,15 +1140,11 @@ Changed changed_in(const Module &module, const Inlined &inlined) {
                     add(written_operand(*e), "is assigned again", true);
                 }
 
-                if (const CName *c = e->name.c_decl; c != nullptr && c->kind == CKind::Macro) {
-                    change(c, e, "acts", hides_effect(module, e->name.segments.back().name));
-                }
-
                 for (const auto &[name, ref] : e->name.rare->expansion_locals) {
                     change(declaration_of(ref), e, "is named by a macro", true);
                 }
 
-                for (const Expr *arg : is_macro_call(*e) ? e->args : std::vector<Expr *>{}) {
+                for (const Expr *arg : called_macro(*e) != nullptr ? e->args : std::vector<Expr *>{}) {
                     add(arg, "is an argument of a C macro");
                 }
             });
@@ -1475,7 +1459,7 @@ std::string inline_refusal(const Module &module, Inlined &inlined) {
         return "Put the cursor on the name of a local variable.";
     }
 
-    inlined.changed = changed_in(module, inlined);
+    inlined.changed = changed_in(inlined);
 
     if (std::string refusal = declaration_refusal(inlined); !refusal.empty()) {
         return refusal;
@@ -1516,7 +1500,7 @@ std::pair<std::string, std::string> wrapping(const Use &use, const Expr *init, c
     const CName *c = init->name.c_decl;
     bool primary = init->kind == ExprKind::Paren || init->kind == ExprKind::Member || init->kind == ExprKind::Index ||
                    (init->kind == ExprKind::Name && (c == nullptr || c->kind != CKind::Macro)) ||
-                   (init->kind == ExprKind::Call && !is_macro_call(*init)) ||
+                   (init->kind == ExprKind::Call && called_macro(*init) == nullptr) ||
                    (init->kind >= ExprKind::IntLiteral && init->kind <= ExprKind::NullptrLiteral);
     // Whether the use has a place of its own, which any initializer fits.
     bool closed = parent == nullptr || parent->kind == ExprKind::Paren || parent->kind == ExprKind::CompoundLiteral ||

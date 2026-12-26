@@ -72,6 +72,35 @@ const char *c_kind(const CName &c, bool as_type) {
     return as_type ? "type" : c.kind == CKind::Macro ? "macro" : function ? "function" : "variable";
 }
 
+const CName *called_macro(const Expr &e) {
+    const CName *c = e.kind == ExprKind::Call && e.lhs->kind == ExprKind::Name ? e.lhs->name.c_decl : nullptr;
+
+    return c != nullptr && c->kind == CKind::Macro ? c : nullptr;
+}
+
+Effect own_effect(const Expr &e, bool addressed) {
+    const CName *called = called_macro(e);
+    const CName *c = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
+    const MacroAnswer *answer = e.rare->macro_answer;  // a call's, or an object-like macro's where it is used
+    bool reads = e.kind == ExprKind::Name || e.kind == ExprKind::Member || e.kind == ExprKind::Index ||
+                 (e.kind == ExprKind::Unary && e.op == "*");
+
+    if ((e.kind == ExprKind::Call && (called == nullptr || !called->function_like)) || calls_impl(e) ||
+        (reads && !addressed && e.sem != nullptr && (e.sem->quals & QUAL_VOLATILE) != 0)) {
+        return Effect::Acts;
+    }
+
+    if (called == nullptr && (c == nullptr || c->kind != CKind::Macro)) {
+        return Effect::None;
+    }
+
+    bool typed = c != nullptr && !is_unknown(c->type) && !c->names_type && !c->function_like;
+    std::optional<bool> acts = answer != nullptr ? answer->effects : std::nullopt;
+    acts = !acts && typed ? std::optional(c->effects) : acts;
+
+    return !acts ? Effect::Untold : *acts ? Effect::Acts : Effect::None;
+}
+
 std::optional<std::pair<const char *, const CName *>> c_declared(const CMeaning &c) {
     const CName *name = c.macro.name != nullptr ? c.macro.name : c.type.name != nullptr ? c.type.name : c.value.name;
 
@@ -1719,7 +1748,7 @@ private:
         const auto &exprs = _module->ast.all<Expr>();
 
         for (const Expr &e : exprs) {
-            if (is_macro_call(e)) {
+            if (const CName *macro = called_macro(e); macro != nullptr && macro->function_like) {
                 macro_arguments(e, mark);
             }
         }
@@ -1750,13 +1779,6 @@ private:
             mark(e.kind == ExprKind::Unary && e.op == "&" ? e.lhs : nullptr, "address");
         });
         std::ranges::for_each(exprs, [&](const Expr &e) { mark(&e, "read"); });
-    }
-
-    /** True if `e` calls a function-like macro by its name. */
-    static bool is_macro_call(const Expr &e) {
-        bool named = e.kind == ExprKind::Call && e.lhs != nullptr && e.lhs->kind == ExprKind::Name;
-
-        return named && e.lhs->name.c_decl != nullptr && e.lhs->name.c_decl->function_like;
     }
 
     /**
@@ -2201,13 +2223,12 @@ private:
         return _module->file->line_starts.at(range.line - 1) + range.col - 1;
     }
 
-    /** The words of `item` lines for an argument's effect_of, from the weakest. */
+    /** The words of `item` lines for an argument's effect_of, by Effect. */
     static constexpr std::array<std::string_view, 3> EFFECTS = {"none", "macro", "effect"};
 
     /**
-     * What evaluating an argument `e` may do beyond giving its value, as an index into EFFECTS: an `effect` for a call,
-     * an operator's of a trait too, a store, `++`, `--` or a read of a volatile object, not `addressed`; a macro's or a
-     * function-like macro call's own as libclang reads it (macro_effect); else the strongest of what it evaluates. C
+     * What evaluating an argument `e` may do beyond giving its value, as an index into EFFECTS: an `effect` for a
+     * store, `++` or `--`; else the strongest of its own_effect, `addressed` or not, and of what it evaluates. C
      * evaluates no operand of `alignof`, nor one of `sizeof` but a variable-length array's (C23 6.5.4.4), so a `sizeof`
      * operand counts only where its type may be such an array, a length Cove does not compute, and a type name after
      * `sizeof` by its arrays' sizes.
@@ -2232,53 +2253,18 @@ private:
             return variable ? effect_of(e->lhs) : 0;
         }
 
-        bool stores = e->kind == ExprKind::Assign || e->kind == ExprKind::PostIncDec ||
-                      (e->kind == ExprKind::Unary && (e->op == "++" || e->op == "--"));
-        bool volatile_read = !addressed && e->sem != nullptr && (e->sem->quals & QUAL_VOLATILE) != 0 &&
-                             (e->kind == ExprKind::Name || e->kind == ExprKind::Member ||
-                              e->kind == ExprKind::Index || (e->kind == ExprKind::Unary && e->op == "*"));
-        if (stores || volatile_read || calls_impl(*e) || (e->kind == ExprKind::Call && !is_macro_call(*e))) {
-            return 2;
-        }
-
+        const CName *macro = called_macro(*e);
         bool pass_address = (e->kind == ExprKind::Unary && e->op == "&") || e->kind == ExprKind::Paren ||
                             (e->kind == ExprKind::Member && e->op == ".");
-        size_t strongest = macro_effect(*e);
+        Effect own = written_operand(*e) != nullptr ? Effect::Acts : own_effect(*e, addressed);
+        auto strongest = static_cast<size_t>(own);
 
         for_children(*e, [&](const Expr *child) {
-            bool callee = child == e->lhs && is_macro_call(*e);
             bool address = child == e->lhs && pass_address && (addressed || e->op == "&");
-            strongest = std::max(strongest, callee ? 0 : effect_of(child, address));
+            strongest = std::max(strongest, macro != nullptr && child == e->lhs ? 0 : effect_of(child, address));
         });
 
         return strongest;
-    }
-
-    /**
-     * The effect of `e` itself when it names a macro or calls a function-like one, as libclang reads its expansion, the
-     * answer where it is used first (MacroAnswer::effects, CName::effects), and hides_effect: `effect` or `none`, else
-     * `macro` where no probe or question gives it, as for a macro that is no expression or a call C reports an error
-     * for; `none` for anything else.
-     */
-    size_t macro_effect(const Expr &e) const {
-        const CName *c = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
-        bool typed = c != nullptr && c->type != nullptr && c->type->kind != SemKind::Unknown && !c->names_type;
-        const MacroAnswer *answer = e.rare->macro_answer;  // a call's, or an object-like macro's where it is used
-        bool macro = (c != nullptr && c->kind == CKind::Macro) || is_macro_call(e);
-
-        if (macro && hides_effect(*_module, (is_macro_call(e) ? *e.lhs : e).name.segments.back().name)) {
-            return 2;
-        }
-
-        if (answer != nullptr && answer->effects) {
-            return *answer->effects ? 2 : 0;
-        }
-
-        if (c != nullptr && c->kind == CKind::Macro) {
-            return typed && !c->function_like ? (c->effects ? 2 : 0) : 1;
-        }
-
-        return is_macro_call(e) ? 1 : 0;
     }
 
     /** The strongest effect_of of the array sizes a type name writes, through its derived types. */

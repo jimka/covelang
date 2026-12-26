@@ -1971,12 +1971,34 @@ bool probe_only(CXCursor cursor) {
 }
 
 /**
+ * True if the expression at `cursor` is `va_arg` or one of clang's atomic operations, for which libclang has no cursor
+ * kind of its own: the token it starts at names it, through macros and `##` too. An implicit conversion, which starts
+ * at `operand`, its operand, is none.
+ */
+bool is_unexposed_operation(CXCursor cursor, CXCursor operand) {
+    CXSourceLocation at = clang_getCursorLocation(cursor);
+
+    if (clang_getCursorKind(cursor) != CXCursor_UnexposedExpr ||
+        clang_equalLocations(at, clang_getCursorLocation(operand)) != 0) {
+        return false;
+    }
+
+    CXTranslationUnit unit = clang_Cursor_getTranslationUnit(cursor);
+    CXToken *token = clang_getToken(unit, at);
+    std::string name = token != nullptr ? take(clang_getTokenSpelling(unit, *token)) : "";
+    clang_disposeTokens(unit, token, token != nullptr ? 1 : 0);
+
+    return name == "__builtin_va_arg" || name.starts_with("__c11_atomic_") || name.starts_with("__atomic_") ||
+           name.starts_with("__scoped_atomic_");
+}
+
+/**
  * True if evaluating the expression under `cursor` may do more than give its value, an `item` line's `effect`: a call,
- * an assignment, `++`, `--` or a read of a volatile object, a name's, a member's, an element's or a dereference's, not
- * `addressed`, past parentheses and `.`. C evaluates no operand of `alignof`, nor one of `sizeof` but a variable-length
- * array's, which alone makes it no integer constant, nor a `_Generic`'s controlling expression (C23 6.5.2.1,
- * 6.5.4.4), which are left out, as are a value question's own probes (probe_only); a `_Generic`'s associations all
- * count, as libclang's cursors do not say which it selects.
+ * an assignment, `++`, `--`, `va_arg`, an atomic operation or a read of a volatile object, a name's, a member's, an
+ * element's or a dereference's, not `addressed`, past parentheses and `.`. C evaluates no operand of `alignof`,
+ * nor one of `sizeof` but a variable-length array's, which alone makes it no integer constant, nor a `_Generic`'s
+ * controlling expression (C23 6.5.2.1, 6.5.4.4), which are left out, as are a value question's own probes (probe_only);
+ * a `_Generic`'s associations all count, as libclang's cursors do not say which it selects.
  */
 bool has_effects(CXCursor cursor, bool addressed = false) {
     CXCursorKind kind = clang_getCursorKind(cursor);
@@ -2000,6 +2022,11 @@ bool has_effects(CXCursor cursor, bool addressed = false) {
 
     std::vector<CXCursor> children;
     clang_visitChildren(cursor, visit_child, &children);
+
+    if (!children.empty() && is_unexposed_operation(cursor, children.front())) {
+        return true;
+    }
+
     size_t first = kind == CXCursor_GenericSelectionExpr ? 1 : 0;  // the controlling expression
     bool dot = kind == CXCursor_MemberRefExpr && !children.empty() &&
                clang_getCursorType(children.front()).kind != CXType_Pointer;  // `.`, not `->`, which reads the pointer
@@ -5535,13 +5562,6 @@ std::set<std::string> names_through(const Module &module, const std::string &nam
     close_names(module, names);
 
     return names;
-}
-
-bool hides_effect(const Module &module, const std::string &name) {
-    return std::ranges::any_of(names_through(module, name), [](const std::string &reached) {
-        return reached == "__builtin_va_arg" || reached.starts_with("__c11_atomic_") ||
-               reached.starts_with("__atomic_");
-    });
 }
 
 void close_written_names(Program &program) {
