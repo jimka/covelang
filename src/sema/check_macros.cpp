@@ -45,7 +45,8 @@ bool needs_block_tag(const SemType *type) {
  */
 void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question) {
     TagInfo *held = type->kind == SemKind::Tag ? type->tag : nullptr;
-    TagInfo *tag = held != nullptr && (held->def != nullptr || is_unnamed(*held)) ? held : nullptr;
+    bool written = held != nullptr && (held->def != nullptr || is_unnamed(*held) || is_block_tag(*held));
+    TagInfo *tag = written ? held : nullptr;
 
     for (const SemType *part : type->kind == SemKind::Tag ? std::vector<const SemType *>{} : type_parts(type)) {
         add_cove_tags(part, by_value && type->kind == SemKind::Array, question);
@@ -139,7 +140,7 @@ bool kept_as_written(const Expr *arg) {
  * which MacroAnswer::accesses numbers by, whose typedef `question` gains with its Cove
  * tags, so that what the stand-in names is no reference of the expansion's. `0`, with the question blocked by the
  * argument's type, when that is unknown or depends on a type parameter (blocked_call_type): the answer's references
- * still count.
+ * still count. A question about a call that declares names has `__cove_any__` instead (UNTOLD_VALUE).
  */
 std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &question) {
     bool literal = arg->kind == ExprKind::IntLiteral || arg->kind == ExprKind::FloatLiteral ||
@@ -152,7 +153,10 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
                        return &local == name->c_decl;
                    }));
 
-    if (kept_as_written(arg) || literal || c_name) {
+    bool own = question.declaring && name != nullptr && name->c_decl != nullptr &&  // what this call declares
+               name->c_decl->line == _at.statement->loc.line && name->c_decl->col == _at.statement->loc.col;
+
+    if (kept_as_written(arg) || literal || c_name || own) {
         return arg->rare->macro_arg_text;
     }
 
@@ -160,9 +164,15 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
     const SemType *param = type_param_in(type);
 
     if (is_unknown(type) || param != nullptr) {
-        question.block(type != nullptr ? type : _types.unknown());
+        question.block(type != nullptr ? type : _types.untold("this argument of the call reads what the call declares"));
 
-        return "0";
+        return !question.declaring ? "0" : arg->kind == ExprKind::TypeArg ? "__typeof__(__cove_any__)" : "__cove_any__";
+    }
+
+    if (question.declaring && name != nullptr && name->local != LocalRef{}) {
+        declare_expansion_local(*name, name->segments.back().name, name->local, question);
+
+        return arg->rare->macro_arg_text;  // the expansion may paste it too, as in `int *l##_guard = &(l)`
     }
 
     add_value_tags(type, question);
@@ -253,6 +263,9 @@ bool Checker::misread(const Expr *use, const MacroAnswer &answer) {
 const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     MacroQuestion question;
     std::string name = call->lhs->name.segments.back().name;
+    const std::vector<CName *> &declared = statement ? _at.statement->declared : std::vector<CName *>{};
+    question.declaring = !declared.empty();
+    question.locals = question.declaring ? "    " + std::string(UNTOLD_VALUE) + "\n" : "";
     std::string text = macro_use_text(call, question);
     const SemType *by_argument = question.blocking;
     declare_expansion_locals(call->lhs->name, question);
@@ -260,7 +273,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     std::string parameters = question_parameters();
     auto ask_statement = [&](const std::string &body) -> const MacroAnswer & {
         return _program.c_reader->ask(
-            *_at.module, question.in_function("__cove_stmt__", parameters, "    " + body + ";\n"), question.tags);
+            *_at.module, question.in_function("__cove_stmt__", parameters, "    { " + body + "; }\n"), question.tags);
     };
     const MacroAnswer &answer =
         statement ? ask_statement(text)
@@ -271,6 +284,11 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     call->null_pointer = blocking == nullptr ? question.null_answer(answer.null_pointer) : NullAnswer::CannotTell;
 
     misread(call, answer);
+
+    // A type the question before the arguments that read the names told stays, so that a tag is one tag.
+    if (std::ranges::any_of(declared, is_unknown, &CName::type)) {
+        type_call_names(declared, *_at.statement->macro_answer, answer, question, "this call of '" + name + "'");
+    }
 
     if (statement) {
         return _types.unknown();  // a statement's value is not used, so its question asks for none
@@ -328,22 +346,61 @@ const SemType *Checker::expansion_type(Expr *expr) {
                                                    "' with the locals it names");
 }
 
+/** True if libclang cannot have made `type` up: no part is unknown, an own tag or, without `lengths`, an array. */
+static bool stands_alone(const SemType *type, bool lengths) {
+    bool own_tag = type->kind == SemKind::Tag && type->tag->def == nullptr && !type->tag->c_spelling.empty();
+
+    return !is_unknown(type) && (type->kind != SemKind::Array || (lengths && type->length.has_value())) && !own_tag &&
+           std::ranges::all_of(type_parts(type), [&](const SemType *part) { return stands_alone(part, lengths); });
+}
+
+/**
+ * Give each of `names`, the C locals of what the macro call `what` declares by `call`, the type and value libclang has
+ * for it in `answer`, to `question` (spec 2.4). With an error or an untyped argument, libclang makes up fields' types
+ * and enumerators' values, and lengths by them, so only a type that stands alone (stands_alone) is told, else why not.
+ */
+void Checker::type_call_names(const std::vector<CName *> &names, const MacroAnswer &call, const MacroAnswer &answer,
+                              const MacroQuestion &question, const std::string &what) {
+    bool trusted = answer.problem.empty() && question.blocking == nullptr;
+    bool lengths = type_param_in(question.blocking) == nullptr && std::ranges::all_of(answer.declares, [](const auto &d) {
+        return d.kind != CKind::Constant && stands_alone(d.type, true);
+    });
+    const SemType *reason = question.blocking != nullptr
+                                ? blocked_call_type(question.blocking, what)
+                                : _types.untold("libclang reports \"" + answer.problem + "\" for " + what +
+                                                " with stand-ins for its arguments");
+    auto next = answer.declares.begin();  // the names of both answers stand in one order
+
+    for (size_t i = 0; i < names.size(); i++) {
+        auto name = std::ranges::find(next, answer.declares.end(), call.declares[i].name, &MacroAnswer::Declared::name);
+        bool told = name != answer.declares.end() &&
+                    (trusted || (name->kind != CKind::Constant && stands_alone(name->type, lengths)));
+        names[i]->type = told ? name->type : reason;
+        names[i]->constant = told ? name->constant : std::nullopt;
+        next = name != answer.declares.end() ? name + 1 : next;
+    }
+}
+
 /**
  * The type that the macro call `type` names (spec 2.4): the one the parser was told where that stands (parsed_macro_type),
- * else libclang's with what the call names of Cove's declared, or why libclang rejects it.
+ * else libclang's with what the call names of Cove's declared, or why libclang rejects it. A call that declares names
+ * too is always asked about again, so that its type and its names have the same tags.
  */
 const SemType *Checker::macro_type(Type *type) {
-    if (const SemType *told = parsed_macro_type(*type)) {
+    const std::vector<CName *> &declared = type->rare->declared;
+
+    if (const SemType *told = declared.empty() ? parsed_macro_type(*type) : nullptr) {
         return told;
     }
 
     MacroQuestion question;
     question.subject = "the type '" + type->rare->macro_text + "'";
     declare_expansion_locals(type->name, question);
-    std::string probe = "    __typeof__(" + type->rare->macro_text + ") *__cove_result__;\n";
-    std::string snippet = question.in_function("__cove_value__", "void", probe);
+    std::string probe = "  { __typeof__(" + type->rare->macro_text + ") *__cove_result__; }\n";
+    std::string snippet = question.in_function("__cove_stmt__", "void", probe);
     const MacroAnswer &answer = _program.c_reader->ask(*_at.module, snippet, question.tags);
-    type->rare.edit().macro_answer = &answer;
+    type_call_names(declared, *type->rare->macro_answer, answer, question, question.subject);
+    type->rare.edit().macro_answer = declared.empty() ? &answer : type->rare->macro_answer;
 
     bool untold_length = answer.problem.empty() && answer.value->kind == SemKind::Array && !question.tags.empty();
 
@@ -413,7 +470,8 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
         return;
     }
 
-    bool type_name = local.decl != nullptr && (local.decl->group->storage & STORAGE_TYPEDEF) != 0;
+    bool type_name = (local.decl != nullptr && (local.decl->group->storage & STORAGE_TYPEDEF) != 0) ||
+                     (local.c_name != nullptr && local.c_name->kind == CKind::Typedef);
     bool constant = local.decl != nullptr && (local.decl->group->storage & STORAGE_CONSTEXPR) != 0;
     question.for_constant = question.for_constant || constant;  // its stand-in is no named constant
     std::string declaration = std::string(type_name ? "typedef " : "") + c_declaration(type, name);

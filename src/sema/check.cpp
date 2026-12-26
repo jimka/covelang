@@ -404,7 +404,9 @@ void Checker::check_base_exprs(Type *type) {
         }
 
         break;
-    case TypeKind::Macro:  // its arguments are C tokens (spec 2.4)
+    case TypeKind::Macro:  // its arguments are C tokens (spec 2.4), but the names it declares need their types
+        macro_type(type);
+        break;
     case TypeKind::Inferred:
     case TypeKind::Pointer:
     case TypeKind::Array:

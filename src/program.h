@@ -210,6 +210,9 @@ struct Module {
     /** The variables and functions macro call statements declare (spec 2.4), which LocalRef::c_name points into. */
     std::deque<CName> c_locals;
 
+    /** The tags that macro calls in its functions declare, whose `name.c_decl`, one of c_locals, has the type (2.4). */
+    std::deque<TagDecl> c_local_tags;
+
     Ast ast;
     ModuleScope scope;
 

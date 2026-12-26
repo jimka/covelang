@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -52,13 +53,16 @@ public:
      */
     virtual std::vector<MacroRole> macro_roles(std::string_view name, const std::string &shape) const = 0;
 
+    using MacroPieces = std::vector<std::pair<std::string, bool>>;  // each argument, true if it starts a type name
+    using LocalIsType = std::function<std::optional<bool>(const std::string &)>;  // Parser::local_is_type
+
     /**
      * libclang's answer for a call of `name`, `module::name` when `module` is not empty, written as `text`
      * (Parser::macro_call_text), when it is a function_macro there: an empty one when its expansion is parenthesized,
      * which is never a type or a declaration; null for any other name.
      */
-    virtual const MacroAnswer *macro_call(std::string_view module, std::string_view name,
-                                          const std::string &text) const = 0;
+    virtual const MacroAnswer *macro_call(std::string_view module, std::string_view name, const std::string &text,
+                                          const MacroPieces &pieces, const LocalIsType &local_is_type) const = 0;
 
     /**
      * Whether the call `text` of the function_macro `name`, `module::name` when `module` is not empty, alone at file

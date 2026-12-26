@@ -14,4 +14,7 @@ int fn(int x);
 #define DECLARE_INIT(name, v) int name = (v)
 #define DECLARE_READ(name, v) __typeof__(v) name = *(const volatile __typeof__(v) *)&(v)
 #define DECLARE_AFTER(v, name) int first = (v), name = 1
+#define LOOP(i, n) for (int i = 0; i < (n); i++)
+#define DECLARE_ENUM(name, v) enum { name = 4 }; int e_##name = (v)
+#define DECLARE_ARRAY(n, name) int first[(n)], name = (n)
 #endif

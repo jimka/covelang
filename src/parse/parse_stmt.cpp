@@ -49,21 +49,7 @@ Stmt *Parser::parse_block_item() {
         return stmt;
     }
 
-    // A statement that is a macro call and nothing more declares what its expansion declares (spec 2.4).
-    const MacroAnswer *macro = macro_answer(0);
-    Stmt *stmt = parse_statement();
-    const Expr *call = stmt->kind == StmtKind::Expr ? stmt->expr : nullptr;
-    bool whole = call != nullptr && call->kind == ExprKind::Call && call->lhs->kind == ExprKind::Name &&
-                 call->lhs->loc.offset == loc.offset;
-    stmt->macro_answer = macro != nullptr && whole && !macro->declares.empty() ? macro : nullptr;
-
-    if (stmt->macro_answer != nullptr) {
-        for (const MacroAnswer::Declared &declared : macro->declares) {
-            declare(declared.name, false);
-        }
-    }
-
-    return stmt;
+    return parse_statement();
 }
 
 /** True for the identifier `_` `ahead` tokens on, which discards a value in a destructuring (spec 6.3). */
@@ -459,7 +445,14 @@ Stmt *Parser::parse_labeled_body() {
 
 Stmt *Parser::parse_expression_statement() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::Expr, peek().loc);
+    const MacroAnswer *macro = macro_answer(0);
+    push_scope();
+    declare_call_names(macro, true);
     stmt->expr = parse_expression();
+    pop_scope();
+    bool whole = stmt->expr->kind == ExprKind::Call && stmt->expr->lhs->kind == ExprKind::Name;
+    stmt->macro_answer = macro != nullptr && whole && !macro->declares.empty() ? macro : nullptr;
+    declare_call_names(stmt->macro_answer, false);
     throw_away(stmt->expr);
     expect_semicolon("after expression");
 

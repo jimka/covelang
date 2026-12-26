@@ -2,7 +2,6 @@ main.cove:13:23: warning: Cove cannot tell the type of this operand, so '??' tak
 main.cove:15:15: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: the C type '_Float16' is one Cove does not model (spec 2.4)
 main.cove:16:28: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: the C type '_Float16' is one Cove does not model (spec 2.4)
 main.cove:17:15: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: the C type '_Float16' is one Cove does not model (spec 2.4)
-main.cove:20:13: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: libclang finds the declaration of 'n' in 'DECLARE_LIKE(n, local_struct)' invalid: "use of undeclared identifier 'local_struct'" (spec 2.4)
 main.cove:21:33: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: only the C compiler knows '__builtin_bswap32', which Cove passes to it as written (spec 2.4)
 main.cove:23:9: error: '_Float16' cannot be a type argument: Cove cannot tell it: the C type '_Float16' is one Cove does not model (spec 8.3)
 main.cove:24:16: warning: Cove cannot tell the type of this operand, so the chain's value stands where only a pointer may: the C type '_Float16' is one Cove does not model (spec 2.4)

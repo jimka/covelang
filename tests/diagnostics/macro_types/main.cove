@@ -22,10 +22,10 @@ int main(void) {
     (void)missing.first;
     (void)pair.first.w;
 
-    // A tag that such a call defines itself has no members to Cove.
+    // A tag that such a call defines itself has its members.
     typedef long number;
     NAMED(own, number) named = { 1 };
-    (void)named.x;
+    (void)named.x.w;
 
     // C has no name for its struct, so no copy can take it.
     Box<PAIR(int, long)> box = {};

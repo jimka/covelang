@@ -1,0 +1,8 @@
+// A macro call that only names a type (spec 2.4) declares nothing as a statement of its own.
+import c "shapes.h";
+
+int main(void) {
+    VEC(int);
+
+    return 0;
+}

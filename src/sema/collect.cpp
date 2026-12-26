@@ -5,6 +5,7 @@
 #include "sema/collect.h"
 
 #include <algorithm>
+#include <set>
 
 #include "sema/collect_internal.h"
 #include "sema/index.h"
@@ -902,16 +903,73 @@ std::vector<MacroRole> ModuleTypeOracle::macro_roles(std::string_view name, cons
     return roles.size() == shape.size() ? roles : std::vector<MacroRole>(shape.size(), MacroRole{MacroRole::Unknown});
 }
 
-const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::string_view name,
-                                                const std::string &text) const {
+/**
+ * Asks for the type `text` names, and in `__cove_names__` what the call declares and which declaration each name in its
+ * arguments means: once with each argument as its names and a value or type of no known form, as Cove has checked none
+ * yet, and once as written, which `##` may need. What C does not know as written is declared first, a value as `int *`.
+ */
+const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::string_view name, const std::string &text,
+                                                const MacroPieces &pieces, const LocalIsType &local_is_type) const {
     static const MacroAnswer EXPRESSION;  // no type and no declaration
     const CName *macro = function_macro(module, name);
 
-    if (macro == nullptr) {
-        return nullptr;
+    if (macro == nullptr || macro->parenthesized) {
+        return macro == nullptr ? nullptr : &EXPRESSION;
     }
 
-    return macro->parenthesized ? &EXPRESSION : &_reader.macro_call(_module, text);
+    std::set<std::string> stand_ins;
+    auto stand_in = [&](const std::string &used, bool argument) {
+        std::optional<bool> local = local_is_type(used);
+
+        if (local || (argument && !c_meaning(_module, used).in_file)) {
+            bool type = local.value_or(names_type("", used, false));
+            stand_ins.insert((is_tag_key(used) ? "" : type ? "typedef int " : argument ? "int *" : "int ") + used + ";");
+        }
+    };
+
+    std::string shape;
+    std::ranges::for_each(pieces, [&](const auto &piece) { shape += piece.first.empty() ? 'e' : 'a'; });
+    std::vector<MacroRole> roles = macro_roles(name, shape);
+    std::string call = std::string(name) + "(";
+    std::string written = call;
+
+    for (size_t i = 0; i < pieces.size(); i++) {
+        std::string uses;
+        std::string tag;  // the keyword before a tag's name
+
+        for (std::string_view word : c_identifiers(pieces[i].first)) {
+            // A macro's name reaches what its expansion names; a reserved name is a builtin's or C's own.
+            for (const std::string &used : names_through(_module, tag + std::string(word))) {
+                bool replaced = !local_is_type(used) && c_meaning(_module, used).macro.name != nullptr;
+
+                if (!replaced && !is_keyword(used) && !used.starts_with("__")) {
+                    stand_in(used, true);
+                    uses += "(void)_Generic(" + used + ", default: 0), ";
+                }
+            }
+
+            tag = word == "struct" || word == "union" || word == "enum" ? std::string(word) + " " : "";
+        }
+
+        bool known = roles[i].kind == MacroRole::Value && shape[i] == 'a';
+        bool type = roles[i].kind == MacroRole::Type || (known && pieces[i].second);
+        written += (i == 0 ? "\n" : "\n,\n") + pieces[i].first;
+        call += (i == 0 ? "\n" : "\n,\n") + (type    ? "__typeof__((" + uses + "__cove_struct__))"
+                                              : known ? "(" + uses + "__cove_any__)"
+                                                      : pieces[i].first);
+    }
+
+    for (const std::string &used : names_through(_module, std::string(name))) {
+        stand_in(used, false);
+    }
+
+    std::string question = "typedef " + text + " __cove_type__;\n#line 1 \"cove-names\"\nvoid __cove_names__(void) { " +
+                           "struct { char c; } __cove_struct__; " + std::string(UNTOLD_VALUE) + " ";
+    std::ranges::for_each(stand_ins, [&](const std::string &line) { question += line; });
+
+    question += "{ " + call + "\n); } { " + written + "\n); } { int __cove_any__; typedef " + call;
+
+    return &_reader.ask(_module, question + "\n) __cove_type__; } }\n", {});
 }
 
 bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view module, std::string_view name,

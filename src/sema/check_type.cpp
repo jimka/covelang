@@ -436,7 +436,7 @@ std::string Checker::unusable_type_argument(const SemType *type, bool top_level)
         return type->reason.empty() ? "" : "Cove cannot tell it: " + type->reason;
     }
 
-    if (tag != nullptr && (tag->def != nullptr ? tag->sym == nullptr : is_unnamed(*tag))) {
+    if (tag != nullptr && (tag->def != nullptr ? tag->sym == nullptr : is_unnamed(*tag) || is_block_tag(*tag))) {
         return "it is a struct declared without a tag or at block scope";
     }
 
@@ -479,7 +479,8 @@ const SemType *Checker::lower_tag(const TagDecl *tag) {
     if (const TagDecl *local = tag->name.local.tag) {
         const TagDecl *def = local->completed_by != nullptr ? local->completed_by : local;
 
-        return _types.tag_type(_types.tag_for_definition(*def));
+        return def->name.c_decl != nullptr ? def->name.c_decl->type  // a macro call's (Module::c_local_tags)
+                                           : _types.tag_type(_types.tag_for_definition(*def));
     }
 
     if (tag->has_body) {

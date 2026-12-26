@@ -1,0 +1,124 @@
+// What a macro call declares is seen only where C sees it, and Cove says why it cannot tell a type or a name it reads
+// two ways (spec 2.4).
+import c "names.h";
+
+trait Named { int nm(); }
+impl Named for int { int nm() { return 1; } }
+impl Named for long { int nm() { return 2; } }
+
+struct Node { long value; }
+
+int helper(void) {
+    return 3;
+}
+
+int after_loop(void) {
+    FORI(i, 3);
+
+    return i;
+}
+
+int after_block(void) {
+    BLOCKUSE(t, 1);
+
+    return t;
+}
+
+int twice(long n) {
+    {
+        TWICE(n, n.nm());
+
+        return a + n.nm();
+    }
+}
+
+// clang drops the operand of a cast to its own type, so libclang tells of no use of 'n' there.
+int unseen(int *values) {
+    DECLREAD(n, values[n.nm()]);
+
+    return n.nm();
+}
+
+int generic<T>(T v) {
+    DECLT(n, v);
+
+    return n.nm();
+}
+
+int members(void) {
+    TAGV(foo, v, Node);
+
+    return v.x.nm();
+}
+
+int member<T>(T x) {
+    TAGV(foo, v, T);
+    v.x = x;
+
+    return v.x.nm();
+}
+
+int by_value(void) {
+    TAGDEFT(foo, Node);
+    struct foo f = {};
+
+    return f.x.value.nm() + f.x.nm();
+}
+
+int own_tag(void) {
+    TAGDEF(foo);
+    DECLP(struct foo *, p);
+
+    return p.x;
+}
+
+T first<T>(T v) {
+    return v;
+}
+
+int type_argument(void) {
+    TAGV(foo, v, long);
+
+    return first(v).x;
+}
+
+// libclang makes up an enumerator's value where an argument has no type yet.
+int read_enumerator(void) {
+    ENUMR(A, k, A.nm());
+
+    return k;
+}
+
+constexpr int K = 5;
+
+// A length that rests on a made-up value or struct is none that Cove can tell.
+int stack(void) {
+    STACK(numbers, K);
+
+    return numbers[0].nm();
+}
+
+void sized<T>(T v) {
+    SIZED(T, bytes);
+    (void)bytes[0].nm();
+}
+
+int enumerator(void) {
+    ENUML(k, K);
+    int a[k];
+    a[0] = 1;
+
+    return a[0] + k.nm();
+}
+
+int rejected(void) {
+    DECLT(n, helper);
+
+    return n.nm();
+}
+
+int main(void) {
+    sized<long>(1);
+
+    return after_loop() + after_block() + twice(1) + unseen(nullptr) + type_argument() + read_enumerator() + stack() + generic<long>(1) + members() + own_tag() + enumerator() + rejected() + by_value() + member<int>(1);
+}

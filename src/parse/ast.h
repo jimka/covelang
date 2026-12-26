@@ -90,7 +90,7 @@ struct LocalRef {
     TagDecl *tag = nullptr;            // block-scope struct, union or enum definition
     Enumerator *enumerator = nullptr;  // constant of a block-scope enum
     const TypeParam *type_param = nullptr;  // a type parameter of the enclosing generic declaration (spec 8)
-    const CName *c_name = nullptr;     // a variable or function a macro call statement declares (spec 2.4)
+    const CName *c_name = nullptr;     // a name other than a tag that a macro call declares (spec 2.4)
 
     /** Equal when both name the same declaration; `LocalRef{}` names none. */
     bool operator==(const LocalRef &) const = default;
@@ -429,6 +429,9 @@ struct TypeDetails {
 
     /** Macro: libclang's last answer about the call, whose references unused imports reads (Checker::macro_type). */
     const MacroAnswer *macro_answer = nullptr;
+
+    /** Resolution, Macro in a body: what the call declares besides, as Stmt::declared. */
+    std::vector<CName *> declared;
 
     // Typeof: exactly one of the two operands is set.
     Expr *typeof_expr = nullptr;
@@ -1027,8 +1030,11 @@ struct Expr {
     /** Parser: how many of the C preprocessor's arguments this argument of a macro call spans (spec 2.4). */
     uint8_t macro_span = 1;
 
+    /** Resolution: an argument of a macro call statement that reads a name the call declares (spec 2.4). */
+    bool reads_declared : 1 = false;
+
     /** Parser: a call whose arguments the parser split as the C preprocessor does (parse_macro_arguments). */
-    bool preprocessor_split = false;
+    bool preprocessor_split : 1 = false;
 
     /** Type checking: a macro call whose value C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;
@@ -1178,6 +1184,9 @@ struct Stmt {
 
     /** Parsing: for an expression statement that is a macro call, libclang's answer, whose names it declares (2.4). */
     const MacroAnswer *macro_answer = nullptr;
+
+    /** Resolution: what `macro_answer` declares, one C local (Module::c_locals) per name, which the checker types. */
+    std::vector<CName *> declared;
 
     /** Destructure: one declaration per value, in order, each with one declarator; null for `_`. `expr` is the call. */
     std::vector<DeclGroup *> elements;

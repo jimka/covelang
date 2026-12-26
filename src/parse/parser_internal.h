@@ -157,7 +157,7 @@ private:
     bool starts_after_operand(size_t i, bool call_closed) const;
     void reject_unsupported_keyword() const;
     std::string tokens_text(size_t begin, size_t end) const;
-    std::optional<std::vector<MacroPiece>> comma_pieces() const;
+    std::optional<std::vector<MacroPiece>> comma_pieces(size_t ahead = 0) const;
     std::optional<std::vector<MacroPiece>> macro_pieces(const CName &macro) const;
     void parse_macro_arguments(Expr *call, const CName &macro, const std::vector<MacroPiece> &pieces);
     Expr *parse_macro_argument(const MacroPiece &piece, MacroRole role);
@@ -179,7 +179,9 @@ private:
                      bool answer) const;
     bool at_type_name_start(size_t ahead) const;
     std::string macro_call_text(size_t ahead) const;
+    std::optional<bool> local_is_type(const std::string &name) const;
     const MacroAnswer *macro_answer(size_t ahead) const;
+    void declare_call_names(const MacroAnswer *call, bool in_arguments);
     bool at_macro_type(size_t ahead) const;
     bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;

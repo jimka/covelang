@@ -474,16 +474,16 @@ bool Parser::parse_argument_name(Expr *call) {
 }
 
 /**
- * The token ranges from `_pos`, just after a `(`, to its matching `)`, split as the C preprocessor splits a macro
+ * The token ranges `ahead` tokens on, just after a `(`, to its matching `)`, split as the C preprocessor splits a macro
  * call's arguments (C23 6.10.5): at each `,` outside nested parentheses, brackets and braces counting for nothing; `()`
  * gives one empty piece. Null when the parentheses do not close.
  */
-std::optional<std::vector<MacroPiece>> Parser::comma_pieces() const {
+std::optional<std::vector<MacroPiece>> Parser::comma_pieces(size_t ahead) const {
     std::vector<MacroPiece> pieces;
-    size_t begin = _pos;
+    size_t begin = _pos + ahead;
     int depth = 0;
 
-    for (size_t i = _pos; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
+    for (size_t i = begin; i < _tokens.size() && _tokens[i].kind != TokenKind::Eof; i++) {
         bool last = depth == 0 && _tokens[i].is(")");
 
         if (last || (depth == 0 && _tokens[i].is(","))) {
