@@ -296,11 +296,11 @@ Expr *Parser::parse_alignof() {
     return finish(expr);
 }
 
-/** Apply postfix operators: indexing, calls, member access and post-increment/decrement. */
-Expr *Parser::parse_postfix_tail(Expr *expr) {
+/** Apply postfix operators, for `call_only` up to a call: indexing, calls, member access, increment and decrement. */
+Expr *Parser::parse_postfix_tail(Expr *expr, bool call_only) {
     Expr *first_test = nullptr;  // the chain's first `?.` member, while a chain is open
 
-    while (true) {
+    while (!call_only || expr->kind != ExprKind::Call) {
         Loc loc = peek().loc;
 
         if (accept("[")) {
@@ -408,6 +408,8 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             return end_chain(expr, first_test);
         }
     }
+
+    return expr;
 }
 
 /**
@@ -533,6 +535,13 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
     std::vector<MacroRole> roles = counted ? _oracle.macro_roles(path.back().name, shape)
                                            : std::vector<MacroRole>(pieces.size(), MacroRole{MacroRole::Other});
     call->preprocessor_split = true;
+
+    // The checker reports any other count, but a body after the call would be an error of its own first (spec 2.4).
+    if (!counted && !macro.shape_unknown && !pieces.empty() && at("{", pieces.back().end + 1 - _pos)) {
+        fatal(call->lhs->loc, "wrong number of arguments for '" + path.back().name + "': " +
+                                  (macro.variadic ? "at least " : "") + std::to_string(macro.params) + " expected, " +
+                                  std::to_string(pieces.size()) + " given");
+    }
 
     for (size_t j = 0; j < pieces.size();) {
         bool as_written = roles.at(j).perhaps && (_trial || !parses_as(pieces, j, roles[j]));

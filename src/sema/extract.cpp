@@ -574,9 +574,9 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, M
             continue;
         }
 
-        if (ref.enumerator != nullptr) {
-            return "The selection names '" + ref.enumerator->name.name +
-                   "', an enum constant declared in the function.";
+        if (ref.enumerator != nullptr || (e.name.c_decl != nullptr && e.name.c_decl->file == module.file->path)) {
+            return "The selection names '" + e.name.spelling() + "', " +
+                   (ref.enumerator != nullptr ? "an enum constant declared in the function." : "declared by a macro.");
         }
 
         if (ref.param == nullptr && (decl == nullptr || (storage & STORAGE_TYPEDEF) != 0 || decl->is_function())) {

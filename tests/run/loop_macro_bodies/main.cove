@@ -1,0 +1,235 @@
+import std::io;
+import std::list { List };
+import c "loops.h";
+import c "sys/queue.h";
+
+int calls = 0;
+
+int count() {
+    calls++;
+
+    return 3;
+}
+
+impl int {
+    bool even() {
+        return *self % 2 == 0;
+    }
+}
+
+impl long {
+    const char *width() {
+        return "long";
+    }
+}
+
+impl struct link {
+    int doubled() {
+        return self.value * 2;
+    }
+}
+
+/** A plain loop: both forms of body, `break`, `continue`, `defer`, a type and a method of its variable. */
+void plain() {
+    int s = 0;
+
+    FORI(i, 3) {
+        s += i;
+    }
+
+    FORI(i, 3) s += i;
+    io::printf("sum %d\n", s);
+
+    FORI(i, 5) {
+        defer io::printf("deferred %d\n", i);
+
+        if (i.even() && i != 0) {
+            break;
+        }
+
+        if (i == 1) {
+            continue;
+        }
+
+        typeof(i) next = i + 1;
+        io::printf("end of round, next %d\n", next);
+    }
+
+    int n = 3;
+
+    WHILEP(n) n--;
+
+    WHILEP(n + 1) {
+        n = -1;
+    }
+
+    io::printf("n %d\n", n);
+}
+
+/** What follows the call never joins it to one expression. */
+void starts(int *p) {
+    FORI(i, 3) *p += i;
+    FORI(i, 3) (*p)++;
+    FORI(i, 3) ++*p;
+    FORI(i, 3);
+    io::printf("p %d\n", *p);
+}
+
+void outer_names(int i) {
+    FORI(i, 2) {
+        io::printf("inner %d\n", i);
+    }
+
+    io::printf("outer %d\n", i);
+
+    FORB(k, count()) {
+        io::printf("%d of %d\n", k, k_e);
+    }
+
+    io::printf("k_e %d, count called %d times\n", k_e, calls);
+}
+
+/** A loop macro that is another statement's body, with an `if` of its own or a declaration before its loop. */
+void nested(bool on) {
+    if (on) EACH_IF(i, 4) {
+        io::printf("odd %d\n", i);
+    } else {
+        io::printf("off\n");
+    }
+
+    if (on) FORB(i, 2) io::printf("bound %d\n", i_e);
+
+    if (on)
+        EACH_UNLESS(i, 3) io::printf("even %d\n", i);
+    else
+        FORI(i, 1) io::printf("else %d\n", i);
+
+    int rounds = 0;
+    FORI(i, 3) FORI(j, i) rounds += j + 1;
+    FORI(i, 2) while (true) FORB(j, 2) {
+        rounds++;
+
+        if (j == 1) {
+            goto next;
+        }
+    }
+
+next:
+    switch (rounds) {
+    case 6:
+        FORI(i, 1) io::printf("rounds %d\n", rounds);
+        break;
+    default:
+        FORB(i, 1) io::printf("wrong %d\n", rounds);
+    }
+
+    GRID(x, y) {
+        if (y == 1) {
+            break;
+        }
+
+        io::printf("cell %d %d\n", x, y);
+    }
+}
+
+int find(int wanted) {
+    FORI(i, 10) {
+        defer io::printf("left %d\n", i);
+
+        if (i == wanted) {
+            return i * 10;
+        }
+    }
+
+    return -1;
+}
+
+void jumps() {
+    int again = 0;
+
+retry:
+    FORB(i, 2) {
+        defer io::printf("jump %d\n", i);
+
+        if (again++ == 0) {
+            goto retry;
+        }
+    }
+
+    {
+        defer FORI(i, 2) io::printf("deferred loop %d\n", i);
+        io::printf("before\n");
+    }
+}
+
+void lists() {
+    struct link second = {.value = 2};
+    struct link first = {.value = 1, .next = &second};
+    struct chain chain = {.first = &first};
+
+    EACH(item, &chain) {
+        io::printf("item %d, doubled %d\n", item.value, item.doubled());
+    }
+
+    ONCE(flag, 7) {
+        struct flag copy = flag;
+        io::printf("flag %d\n", copy.v);
+    }
+
+    struct node nodes[3] = {{.value = 1}, {.value = 2}, {.value = 3}};
+    struct node_list list;
+    struct node_queue queue;
+    LIST_INIT(&list);
+    TAILQ_INIT(&queue);
+
+    FORI(i, 3) {
+        LIST_INSERT_HEAD(&list, &nodes[i], link);
+        TAILQ_INSERT_TAIL(&queue, &nodes[i], queued);
+    }
+
+    struct node *n;
+
+    LIST_FOREACH(n, &list, link) {
+        io::printf("listed %d\n", n.value);
+    }
+
+    TAILQ_FOREACH(n, &queue, queued) io::printf("queued %d\n", n.value);
+}
+
+/** The `else` of an `if` whose body, without braces, is a loop: what its macro declares ends with the body. */
+void after_branch(bool looped) {
+    long i_e = 9;
+
+    if (looped) FORB(i, 1) { io::printf("bound %d, ", i_e); } else io::printf("outer %s, ", i_e.width());
+
+    io::printf("then %s\n", i_e.width());
+}
+
+/** A type argument in Cove's own syntax. */
+void cove_type() {
+    List<int> numbers = {};
+    (void)numbers.push(4);
+
+    POINTER_ONCE(List<int>, list, &numbers) {
+        io::printf("length %zu\n", list.len());
+    }
+
+    numbers.free();
+}
+
+int main() {
+    int p = 0;
+    plain();
+    starts(&p);
+    outer_names(9);
+    nested(true);
+    nested(false);
+    io::printf("found %d\n", find(1));
+    jumps();
+    lists();
+    after_branch(true);
+    after_branch(false);
+    cove_type();
+
+    return 0;
+}

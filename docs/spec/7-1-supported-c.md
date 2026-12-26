@@ -45,7 +45,7 @@ A header's macro, its call and a name only the C compiler knows are judged as li
 
 A length that Cove cannot ask libclang about exactly as the program has it is printed in the same way, and the C compiler judges it, in each copy of a generic: `SPACE(sizeof(T))` in a generic body, a macro over the size of a Cove struct, and any in a deferred statement, whose copies stand elsewhere. One that is not constant is then an error of the build, `fields must have a constant size`, at the array's line, which `cove check` does not report. So no array in the generated C has a variable length.
 
-**Statements:** blocks, `if`, `else`, `while`, `do`, `for` with a declaration, `switch`, `case`, `default`, `break`, `continue`, `return`, `goto` and labels, C23's labels before declarations and at a block's end included, expression and null statements, and Cove's `defer` (7.12).
+**Statements:** blocks, `if`, `else`, `while`, `do`, `for` with a declaration, `switch`, `case`, `default`, `break`, `continue`, `return`, `goto` and labels, C23's labels before declarations and at a block's end included, expression and null statements, a call of a macro that expands to a loop's head with its body (2.4), and Cove's `defer` (7.12).
 
 **Expressions and initializers:**
 

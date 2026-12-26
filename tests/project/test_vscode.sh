@@ -3425,11 +3425,13 @@ early.then(async () => {
         'int twice(int v) {\n    return 2 * v;\n}\n', 'int thrice(int v) {\n    return 3 * v;\n}\n',
         'trait Scale {\n    int scaled(int factor) const;\n}\n',
         'impl Scale for int {\n    int scaled(int k) const {\n        return *self * k;\n    }\n}\n'].join('\n'));
-    fs.writeFileSync(`${ren}/source/area.h`, '#define AREA(p) (p).area()\n');
+    fs.writeFileSync(`${ren}/source/area.h`, '#define AREA(p) (p).area()\n' +
+        '#define ROUNDS(i, n) for (int i = 0; i < (n); i++)\n');
     const renMain = ['import geo { Point as P, twice };', 'import std::libc::io;', 'import c "area.h";', '#ifdef area', '#endif',
         'int main() {', '    P p = { .x = 2, .y = 3 };', '    int total = twice(p.x) + AREA(p);', '    {',
         '        int inner = total;', '        total = inner + geo::twice(1);', '    }', '    io::printf("%d\\n", total);',
-        '    return p.area() - total;', '}', ''];
+        '    return p.area() - total;', '}', '',
+        'int rounds() {', '    int sum = 0;', '    ROUNDS(i, 3) {', '        sum += i;', '    }', '    return sum;', '}', ''];
     fs.writeFileSync(`${ren}/source/main.cove`, renMain.join('\n'));
     fs.writeFileSync(`${ren}/source/geo_test.cove`, 'import geo;\nimport std::test;\n\n[[test]] void doubles() {\n' +
         '    test::check(geo::twice(2) == 4);\n}\n\n[[test]] void triples() {\n' +
@@ -3473,6 +3475,7 @@ early.then(async () => {
         [['geo', 5, 8], 'Spot', ['geo 5:8', 'geo 10:15', 'main 1:14'], []],
         [['main', 7, 7], 'pt', ['main 7:7', 'main 8:23', 'main 8:35', 'main 14:12'], []],
         [['main', 10, 13], 'rest', ['main 10:13', 'main 11:17'], []],
+        [['main', 18, 9], 'all', ['main 18:9', 'main 20:9', 'main 22:12'], []],
         [['geo', 20, 16], 'times', ['geo 20:16', 'geo 21:16', 'geo_test 9:30'], []],
         [['geo_test', 9, 30], 'times', ['geo 20:16', 'geo 21:16', 'geo_test 9:30'], []],
         // A trait's parameter, which a call of its impl's function names (spec 7.16).
@@ -3534,6 +3537,8 @@ early.then(async () => {
         [['main', 8, 9], 'inner', 'main.cove', 'would name'],
         [['geo', 16, 5], 'thrice', "redefinition of 'thrice'"],
         [['geo', 6, 9], 'area', 'has the same name as a field'],
+        // The variable of a loop macro, whose name its call gives, which no edit of the body reaches (spec 2.4).
+        [['main', 20, 16], 'k', "'k' is not declared"],
         [['main', 8, 17], '2x', 'is not an identifier'],
         [['main', 8, 17], 'int', 'is a keyword'],
         [['main', 8, 17], 'a__b', "'__'"],

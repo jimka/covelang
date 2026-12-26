@@ -815,11 +815,11 @@ std::optional<bool> Parser::local_is_type(const std::string &name) const {
 
 /**
  * Declare what the macro call that `call`, null for none, is about declares, but for tags (spec 2.4): in the block it
- * stands in, or `in_arguments`, whose uses then name it.
+ * stands in or the body of its loop, by `scope`, or, for nullopt, in its arguments, whose uses then name it.
  */
-void Parser::declare_call_names(const MacroAnswer *call, bool in_arguments) {
+void Parser::declare_call_names(const MacroAnswer *call, std::optional<MacroAnswer::Scope> scope) {
     for (const MacroAnswer::Declared &name : call != nullptr ? call->declares : decltype(call->declares){}) {
-        if ((in_arguments ? name.args.find_first_of("d?") != std::string::npos : !name.inner) &&
+        if ((scope ? name.scope == *scope : name.args.find_first_of("d?") != std::string::npos) &&
             name.name.find(' ') == std::string::npos) {
             declare(name.name, name.kind == CKind::Typedef);
         }

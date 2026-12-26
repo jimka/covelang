@@ -1741,10 +1741,11 @@ private:
         innermost_block().tags[own] = &tag;
     }
 
-    /** Bind what `call`, written at `loc`, declares in the innermost block, as its C locals `declared`. */
-    void bind_block_names(const MacroAnswer *call, const std::vector<CName *> &declared, const Loc &loc) {
+    /** Bind what `call`, written at `loc`, declares with `scope` in the innermost block, as its C locals `declared`. */
+    void bind_block_names(const MacroAnswer *call, const std::vector<CName *> &declared, const Loc &loc,
+                          MacroAnswer::Scope scope = MacroAnswer::Scope::Block) {
         for (size_t i = 0; i < declared.size(); i++) {
-            if (const std::string &name = call->declares[i].name; !call->declares[i].inner) {
+            if (const std::string &name = call->declares[i].name; call->declares[i].scope == scope) {
                 reject_capture(Ident{name.substr(name.find(' ') + 1), loc});
                 bind_call_name(name, *declared[i], loc);
             }
@@ -1759,7 +1760,7 @@ private:
         push_scope();
 
         for (size_t i = 0; i < call.declared.size(); i++) {
-            const auto &[name, type, kind, inner, constant, args] = call.macro_answer->declares[i];
+            const auto &[name, type, kind, scope, constant, args] = call.macro_answer->declares[i];
             std::string uses = piece < args.size() ? args.substr(piece, arg->macro_span) : "";
             CName *local = call.declared[i];
             std::erase(uses, '-');
@@ -2084,7 +2085,12 @@ private:
 
         // A function's body block is the parameters' scope (C23 6.2.1), which resolve_function_body pushed.
         bool body = _function != nullptr && stmt == _function->body;
-        bool scoped = (stmt->kind == StmtKind::Compound && !body) || stmt->kind == StmtKind::For;
+        bool controls = stmt->kind >= StmtKind::If && stmt->kind <= StmtKind::Switch;  // a block, and its body
+        bool scoped = (stmt->kind == StmtKind::Compound && !body) || controls;
+
+        if (stmt->heads_loop) {
+            resolve_stmt(stmt->init);  // what the macro declares before its loop stays visible after it
+        }
 
         if (scoped) {
             push_scope();
@@ -2099,13 +2105,17 @@ private:
         }
 
         stmt->declared = make_call_names(stmt->macro_answer, stmt->loc);
-        resolve_stmt(stmt->init);
+        resolve_stmt(stmt->heads_loop ? nullptr : stmt->init);
         const Stmt *outer = std::exchange(_declaring_call, stmt->macro_answer != nullptr ? stmt : nullptr);
         resolve_expr(stmt->expr);
         _declaring_call = outer;
         resolve_expr(stmt->inc);
 
         bind_block_names(stmt->macro_answer, stmt->declared, stmt->loc);
+
+        if (stmt->heads_loop) {
+            bind_block_names(stmt->init->macro_answer, stmt->init->declared, stmt->loc, MacroAnswer::Scope::Body);
+        }
 
         // A destructuring declaration's call runs before its names exist (spec 6.3), so it is resolved first. A typed
         // discard, `T _`, declares no name (spec 6.3).
@@ -2119,8 +2129,18 @@ private:
             resolve_stmt(item);
         }
 
+        if (controls) {
+            push_scope();
+        }
+
         resolve_stmt(stmt->body);
-        resolve_stmt(stmt->else_body);
+
+        if (controls) {
+            pop_scope();
+            push_scope();
+            resolve_stmt(stmt->else_body);
+            pop_scope();
+        }
 
         if (scoped) {
             pop_scope();

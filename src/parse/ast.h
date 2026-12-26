@@ -1182,8 +1182,11 @@ struct Stmt {
     Ident label;
     Loc end_loc;
 
-    /** Parsing: for an expression statement that is a macro call, libclang's answer, whose names it declares (2.4). */
+    /** Parsing: libclang's answer for an expression statement: a macro call that declares or heads a loop (2.4). */
     const MacroAnswer *macro_answer = nullptr;
+
+    /** Parsing: a For whose head is the macro call in `init`; `expr` and `inc` are null (spec 2.4). */
+    bool heads_loop = false;
 
     /** Resolution: what `macro_answer` declares, one C local (Module::c_locals) per name, which the checker types. */
     std::vector<CName *> declared;

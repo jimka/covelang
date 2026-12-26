@@ -1,0 +1,12 @@
+import c "checks.h";
+
+int main() {
+    int n = 1;
+    WHEN(n);
+
+    WHEN(n) {
+        n = 0;
+    }
+
+    return n;
+}

@@ -1,0 +1,51 @@
+sum 6
+end of round, next 1
+deferred 0
+deferred 1
+deferred 2
+n -1
+p 9
+inner 0
+inner 1
+outer 9
+0 of 3
+1 of 3
+2 of 3
+k_e 3, count called 1 times
+odd 1
+odd 3
+bound 2
+bound 2
+even 0
+even 2
+rounds 6
+cell 0 0
+cell 1 0
+cell 2 0
+off
+else 0
+rounds 6
+cell 0 0
+cell 1 0
+cell 2 0
+left 0
+left 1
+found 10
+jump 0
+jump 0
+jump 1
+before
+deferred loop 0
+deferred loop 1
+item 1, doubled 2
+item 2, doubled 4
+flag 7
+listed 3
+listed 2
+listed 1
+queued 1
+queued 2
+queued 3
+bound 1, then long
+outer long, then long
+length 1

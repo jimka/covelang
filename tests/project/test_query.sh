@@ -173,6 +173,14 @@ prints "$main_outline" bash -c 'cd source && "$COVE" query outline main.cove'
 # A single file.
 printf 'int twice(int x) {\n    return 2 * x;\n}\n\nint main() {\n    return twice(0);\n}\n' >one.cove
 prints 'one.cove:5:5: function main: calls on line 6' q callers twice one.cove
+# A loop macro's variable (spec 2.4), declared by the call: its type, and its uses in the body alone.
+printf '#define EACH(i, n) for (int i = 0; i < (n); i++)\n' >loops.h
+printf 'import c "loops.h";\n\nint main() {\n    long i = 0;\n    EACH(i, 3) {\n        (void)i;\n    }\n    return i != 0;\n}\n' \
+    >loops.cove
+prints 'loops.cove:5:5: macro EACH: EACH(i, 3)' q def loops.cove:6:15 loops.cove
+prints 'loops.cove:6:15: in main: (void)i;' q refs loops.cove:6:15 loops.cove
+prints 'loops.cove:8:12: in main: return i != 0;' q refs loops.cove:8:12 loops.cove
+
 # A file the single file's check does not load names that one check.
 fails "cove: error: 'source/main.cove' is in no build: 'cove check one.cove' does not load it" q outline \
     source/main.cove one.cove
