@@ -588,8 +588,8 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
 
 /**
  * True if the argument at the cursor, from the piece `j` of `pieces` on, parses by `role`, and up to a piece's end:
- * tried in a copy of the parser, with its diagnostics, nodes and type words dropped, as the parse that is kept gives
- * them again.
+ * tried in a copy of the parser, with its diagnostics, nodes, type words and attribute arguments dropped, as the parse
+ * that is kept gives them again.
  */
 bool Parser::parses_as(const std::vector<MacroPiece> &pieces, size_t j, MacroRole role) const {
     Parser trial(*this);
@@ -598,6 +598,7 @@ bool Parser::parses_as(const std::vector<MacroPiece> &pieces, size_t j, MacroRol
     Postponement outer = postpone_diagnostics({.into = &found, .from = peek().loc, .to = _tokens.back().loc});
     Ast::NodeCounts nodes = _ast.node_counts();
     size_t words = _type_words.size();
+    size_t attributes = _attribute_arguments.size();
 
     try {
         trial.parse_macro_argument(pieces[j], role);
@@ -608,6 +609,7 @@ bool Parser::parses_as(const std::vector<MacroPiece> &pieces, size_t j, MacroRol
     postpone_diagnostics(outer);
     _ast.drop_nodes_after(nodes);
     _type_words.resize(words);
+    _attribute_arguments.resize(attributes);
 
     // The parser goes on past some errors, as a struct defined in a type name.
     return std::ranges::none_of(found, &PostponedDiagnostic::is_error) &&
