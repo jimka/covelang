@@ -1,0 +1,8 @@
+// The words of a kept `#pragma` line use their import also with a comment before the directive's name.
+import std::libc::io { puts };
+import std::libc::ctype;
+
+int main() {
+#/* c */pragma GCC dependency puts
+    return 0;
+}

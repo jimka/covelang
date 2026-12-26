@@ -229,18 +229,6 @@ int main() {
 }
 $ cove check --warn-unused-imports main.cove
 
-== comment-before-directive-name
--- main.cove
-import std::libc::io { puts };
-
-int main() {
-#/* c */pragma GCC dependency puts
-    return 0;
-}
-$ cove check --warn-unused-imports main.cove
-main.cove:1:1: warning: 'io' is imported but never used (warn_unused_imports)
-$ sed -i 's|#/. c ./|#|' main.cove; cove check --warn-unused-imports main.cove
-
 == directive-words-of-pragma-comment
 -- main.cove
 import std::libc::io { puts };
