@@ -204,3 +204,11 @@ fails "'--tests' belongs to 'cove check'" "$COVE" build --tests
 [ "$status" -eq 2 ]
 fails "'--tests' needs a project; a single file has no test files" "$COVE" check --tests loose/one.cove
 [ "$status" -eq 2 ]
+
+# A table on one line takes a second, not a minute: each place in the printed C is found by one search (next_mark).
+{
+    printf 'static const int TABLE[] = {'
+    seq -s ', ' 200000
+    printf '};\n\nint main(void) {\n    return TABLE[0] - 1;\n}\n'
+} >table.cove
+timeout 40 "$COVE" check table.cove

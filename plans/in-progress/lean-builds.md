@@ -8,7 +8,7 @@ Sections 2.2, 2.3, the first point of 2.5 and 3.3 of [the second compiler review
 
 ### Searches
 
-`next_mark` looks for a newline and tests the byte after it. `lex_punct` and `punct_length` test a punctuator's first character before they compare the rest.
+`next_mark` looks for a newline and tests the byte after it. `lex_punct` tests a punctuator's first character before they compare the rest.
 
 ### One table of digests
 
