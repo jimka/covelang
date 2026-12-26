@@ -16,7 +16,7 @@ repo=$(realpath "$(dirname "$0")/../..")
 # Module grid lives in $root/lib, which the API reference documents, beside a copy of std::ops it imports there.
 root=$PWD/api
 mkdir -p "$root/tools/docs" "$root/lib/std"
-cp "$repo/tools/docs/gen_api.py" "$root/tools/docs/"
+cp "$repo/tools/docs/"{gen_api,cove_index}.py "$root/tools/docs/"
 # The fixture's declarations have no examples, which its cases are not about.
 sed -i 's/ if required and not blocks else/ if False else/' "$root/tools/docs/gen_api.py"
 grep -qF ' if False else' "$root/tools/docs/gen_api.py"
@@ -818,7 +818,7 @@ R9 C10 index static|source/main.cove|24|46|unit|GRID|275|16|int (void)|1
 R9 C11 index member|18:59|size|method|source/opaque.cove|15|9|int (const struct node *)|0|1||1|
 R9 C11 index static|source/main.cove|24|64|unit|source/opaque.cove|16|16|int (void)|1
 R9b C7 index decl|GRID|63|15|1|typeParameter|GRID|63|15|||
-R9b C7 index span|GRID|63|7|63|63|85|1|17
+R9b C7 index span|GRID|63|7|63|1|63|17|85
 R9b C7 index block|GRID|63|1|85|1|generic
 R9b C7 index member|93:13|size|method|GRID|73|7|T (const X *)|1|0||1|
 R10 C7 api Impls: [`impl Point`](#impl-Point), [`impl Named for Point`](#impl-Named-for-Point), [`impl Measure<long> for Point`](#impl-Measure-long-for-Point), [`impl ops::Add for Point`](#impl-ops.Add-for-Point).
@@ -895,13 +895,13 @@ R11 C15 run R11 C15 91
 R11 C16 none no family
 R9 C12 index member|58:55|f|method|GRID|355|9|int (const float<3> *)|0|1||1|
 R9 C12 index static|source/main.cove|65|48|s|GRID|369|16|int (const float *)|1
-R9 C12 index alias|GRID|355|9|GRID|331|18|Vec3f|1
+R9 C12 index alias|GRID|331|18|GRID|355|9|Vec3f|1
 R9 C13 index member|59:66|f|method|GRID|435|9|int (const double<3> *)|0|1||1|
 R9 C13 index static|source/main.cove|66|59|s|GRID|369|16|int (const double *)|1
-R9 C13 noindex alias|GRID|355|9|GRID|334|
+R9 C13 noindex alias|GRID|334|18|GRID|355|9|
 R9 C14 index member|59:82|name|method|GRID|450|9|int (const double<3> *)|0|1||1|
 R9 C14 index static|source/main.cove|66|84|kind|GRID|417|16|int (void)|1
-R9 C14 index alias|GRID|417|16||0|0|double<3>::Named|1
+R9 C14 index alias||0|0|GRID|417|16|double<3>::Named|1
 R9 C14 query grid::double<3>::Named::kind GRID:417:16: function T<3>::Named::kind: static int kind() { return 74; }
 R9 C15 index member|60:66|f|method|GRID|473|9|int (const double<2,2> *)|0|1||1|
 R9 C16 index static|source/main.cove|68|37|kind|GRID|201|16|int (void)|1
@@ -952,15 +952,13 @@ export COVE_PATH=$root/lib
 ran=$("$COVE" run)
 names=$(cut -f1-3 build/debug/app.cove-names | tr '\t' '|')
 tested=$("$COVE" test)
-index=$("$COVE" check --index | tr '\t' '|' | sed "s|$grid|GRID|g")
+index=$(index_rows --index | sed "s|$grid|GRID|g")
 python3 -B "$root/tools/docs/gen_api.py" "$COVE"
 page=$root/docs/api/grid.md
 
 # member LINE:COL REST: the member line REST of the type of the `dot` line at LINE:COL of main.cove.
 member() {
-    local number
-    number=$(grep -oP "^dot\|source/main.cove\|${1%:*}\|${1#*:}\|\K\d+$" <<<"$index")
-    grep -qxF "member|$number|$2" <<<"$index"
+    grep -qxF "member|$(grep -F "dot|source/main.cove|${1/:/|}|" <<<"$index" | cut -d'|' -f5-)|$2" <<<"$index"
 }
 
 while read -r row column kind text; do
@@ -1117,10 +1115,10 @@ Keyed<struct Bag> *)' (spec 8.6)" "$COVE" check other/main.cove
 
 # Completion offers no function of an impl that does not decide its parameters for the type (spec 8.6).
 decided "$generic_f"$'\n\nint main() {\n    Keyed<Plain> p = {};\n\n    return p.key.x;\n}'
-(cd other && "$COVE" check --index main.cove) | tr '\t' '|' >other/index.txt
-number=$(grep -oP '^dot\|[^|]*main.cove\|44\|13\|\K\d+$' other/index.txt)
-grep -q "^member|$number|key|" other/index.txt
-! grep -q "^member|$number|f|" other/index.txt
+(cd other && index_rows --index main.cove) >other/index.txt
+type=$(grep '^dot|[^|]*main.cove|44|13|' other/index.txt | cut -d'|' -f5-)
+grep -qF "member|$type|key|" other/index.txt
+! grep -qF "member|$type|f|" other/index.txt
 
 # A decided type whose impl's bounds ask that same impl again, or ask ever larger types, decides nothing and the impl
 # does not apply, for the reason given (spec 8.6); a type parameter decides only through a bound naming the trait.

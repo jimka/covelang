@@ -4,29 +4,47 @@
 
 #pragma once
 
+#include <functional>
 #include <ostream>
+#include <string_view>
+#include <vector>
 
 #include "program.h"
 #include "sema/unused_imports.h"
 
 namespace cove {
 
+/** The first line of an index: its kind and the number of the format, which readers of another refuse. */
+inline constexpr std::string_view INDEX_START = "index\t2";
+
+/** A line of an index as each_index_line gives it. */
+struct IndexLine {
+    std::vector<std::string_view> fields;  // its kind first
+    std::vector<std::string_view> files;   // by number: "", its section's own, then those of the `path` lines
+
+    /** Field `i`; empty for one the line leaves out. */
+    std::string_view operator[](size_t i) const { return i < fields.size() ? fields[i] : ""; }
+
+    /** The path of the file whose number field `i` holds; empty for none. */
+    std::string_view file(size_t i) const;
+};
+
 /**
- * Write the editor index of `cove check --index` (docs/build/editor-index.md, The editor index): one tab-separated line
- * per name in each module's file, in the order of the modules and of the names in each file, with how a use uses it,
- * then the file's blocks and the receiver of each `.`; then, sorted, the lines of each declaration's lines and its
- * type's declaration, of each impl, of what `m::name` reaches through each module and of the module names, names and
- * tags each file sees (spec 2.5), and of each import statement, argument and parameter list, doc comment, C declaration
- * and module name; then the members of each receiver; then a line per pair of modules where the first can call the
- * second's impls (spec 3.5); then a line per module an import could name (importable_modules), then the
- * size and limits of each number type (number_limits); last a line per keyword.
- * With Program::index_entry_only, only the lines a file has of its own are written, those of the entry's names, blocks,
- * receivers, arguments and words.
- * The program is not const because an instance's fields are built and types are made on first use.
+ * Give `take` each line of `text`, an index or the names of write_names (docs/build/editor-index.md, The editor index),
+ * but the lines that say the format, a section and its files.
+ */
+void each_index_line(std::string_view text, const std::function<void(const IndexLine &)> &take);
+
+/**
+ * Write the editor index of `cove check --index` (docs/build/editor-index.md, The editor index): a section per file the
+ * program's modules and the C headers' declarations they name are in, with the facts about that file, and one of what
+ * is about no file. The text of a section is the same as long as its facts are. With Program::index_entry_only, only
+ * the section of the entry is written. The program is not const because an instance's fields are built and types are
+ * made on first use.
  *
  * @param cflags - the C compiler's flags, for the number types' limits.
- * @param unused - the unused imports, an `unused` line each among the sorted lines; null when the check had errors, so
- * that no import was judged, which one `unused` line with the error count says before the keyword lines.
+ * @param unused - the unused imports, an `unused` line each; null when the check had errors, so that no import was
+ * judged, which a `paused` line with the error count says.
  */
 void write_index(Program &program, const std::vector<std::string> &cflags, std::ostream &out,
                  const std::vector<UnusedImport> *unused);
@@ -55,8 +73,8 @@ Effect own_effect(const Expr &e, bool addressed);
 std::optional<std::pair<const char *, const CName *>> c_declared(const CMeaning &c);
 
 /**
- * Write what each of `modules` declares for its importers, for ModuleNames: sorted `module`, `export`, `cdecl`, `doc`
- * and `span` lines, as write_index's, but an `export` line for a name that `m::name` reaches (spec 2.5) only if the
+ * Write what each of `modules` declares for its importers, for ModuleNames: sections with `module`, `export` and
+ * `place` lines, as write_index's, but an `export` line for a name that `m::name` reaches (spec 2.5) only if the
  * module, or an `import c` header of its own, declares it, or if the module declares nothing and only passes names on,
  * but for a C name whose header one of its submodules imports; none for a static or a Cove name that starts with `_`.
  * Needs collected declarations only.

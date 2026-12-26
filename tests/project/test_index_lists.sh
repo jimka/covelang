@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 
+from cove_index import rows
 from fixes import BODY, COVE, FROM, NO, NO_TYPE, check, row, write
 
 
@@ -28,12 +29,12 @@ def notes(text, *options, **env):
 
 
 def names(*options, **env):
-    """The lines of `cove check --names main.cove`, as lists of fields."""
+    """The rows of `cove check --names main.cove`."""
     run = subprocess.run([COVE, "check", "--names", "main.cove", *options, "main.cove"], capture_output=True, text=True,
                          env={**os.environ, **env})
     assert run.returncode == 0 and not run.stderr, run.stderr
 
-    return [line.split("\t") for line in run.stdout.splitlines()]
+    return list(rows(run.stdout))
 
 
 # A module that cannot be read costs only itself, and is named where its text may declare the name.

@@ -529,12 +529,12 @@ printf '#define SEEK_Y 1\n' >alike/bits/arch.h
 printf 'import c "first.h";\nint low(void) { return SEEK_X; }\n' >alike/low.cove
 printf 'import low;\nimport c "later.h";\nimport c "generic.h";\nint main() { return SEEK_X + SEEK_Y + low::low(); }\n' >alike/main.cove
 rm -rf "$(header_cache)"
-cold=$("$COVE" check alike/main.cove --index)
-warm=$("$COVE" check alike/main.cove --index)
+cold=$(index_rows alike/main.cove --index)
+warm=$(index_rows alike/main.cove --index)
 test "$cold" = "$warm"
-grep -qE $'alike/low.cove\t2\t24\t.*alike/first.h\t1\t9' <<<"$warm"
-grep -qE $'alike/main.cove\t4\t21\t.*alike/later.h\t2\t9' <<<"$warm"
-grep -qE $'alike/main.cove\t4\t30\t.*alike/bits/arch.h\t1\t9' <<<"$warm"
+grep -qE 'alike/low.cove\|2\|24\|.*alike/first.h\|1\|9' <<<"$warm"
+grep -qE 'alike/main.cove\|4\|21\|.*alike/later.h\|2\|9' <<<"$warm"
+grep -qE 'alike/main.cove\|4\|30\|.*alike/bits/arch.h\|1\|9' <<<"$warm"
 
 # With the cache off, as by a flag that spells __has_include, C files share their parts in memory and write none.
 rm -rf "$(header_cache)"

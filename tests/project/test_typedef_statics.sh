@@ -24,7 +24,7 @@ grep -qF 'geometry__int__first()' $main
 # The index keeps a `static` line at each name written before `::`, for each static function `T::f` reaches there,
 # which completion offers after it: `Mat4f` only `float<4,4>`'s, and `size_t` and `uint64_t`, one type, the same
 # function at each.
-out=$("$COVE" check --index | tr '\t' '|')
+out=$(index_rows --index)
 grep -qF 'static|source/main.cove|12|15|identity|source/geometry.cove|12|18|' <<<"$out"
 grep -qF 'static|source/main.cove|13|25|scale|source/geometry.cove|16|18|' <<<"$out"
 grep -qF 'static|source/main.cove|14|31|splat|source/geometry.cove|22|18|' <<<"$out"
@@ -69,7 +69,7 @@ int first(void) {
 }
 COVE
 sed -i 's/^import std::io;$/import std::io;\nimport points;/' source/main.cove
-out=$("$COVE" check --index | tr '\t' '|')
+out=$(index_rows --index)
 grep -qF 'static|source/points.cove|28|12|origin|source/points.cove|12|18|' <<<"$out"
 grep -qF 'static|source/points.cove|13|16|at|source/points.cove|16|18|' <<<"$out"
 grep -qF 'static|source/points.cove|28|30|none|source/points.cove|22|18|' <<<"$out"
@@ -77,7 +77,7 @@ grep -qF 'static|source/points.cove|28|30|none|source/points.cove|22|18|' <<<"$o
 # `Self::` with nothing typed after it yet has its record, of the impl's head, which completion reads (spec 3.4).
 text=$(sed '13s/Self::at(0);/Self::/' source/points.cove)
 out=$(printf '%s source/points.cove\n%s\n' "$(($(printf '%s\n' "$text" | wc -c)))" "$text" |
-    "$COVE" check --index --unsaved 2>/dev/null | tr '\t' '|') || true
+    index_rows --index --unsaved 2>/dev/null) || true
 grep -qF 'use|source/points.cove|13|16|4|type|source/points.cove|9|15|' <<<"$out"
 
 # A typedef of an instance, `Self` in an impl on one and an instance written with its arguments, finished or not yet,
@@ -86,7 +86,7 @@ rm -f source/*.cove source/*.h
 run=$(dirname "$0")/../run/typedef_instance_statics
 cp "$run/main.cove" "$run/box.cove" "$run/names.cove" source/
 prints "$(cat "$run/expected.txt")" "$COVE" run
-out=$("$COVE" check --index | tr '\t' '|')
+out=$(index_rows --index)
 grep -qF 'static|source/main.cove|9|30|make|source/box.cove|12|22|' <<<"$out"
 grep -qF 'static|source/main.cove|15|31|make|source/box.cove|38|22|' <<<"$out"
 grep -qF 'static|source/main.cove|15|31|with|source/box.cove|18|22|' <<<"$out"
@@ -100,7 +100,7 @@ lacks -qF 'static|source/box.cove|21|16|make|source/box.cove|38|22|' <<<"$out"
 for type in long char; do
     text=$(sed "18s/.*/    box::Box<$type>::/" source/main.cove)
     out=$(printf '%s source/main.cove\n%s\n' "$(($(printf '%s\n' "$text" | wc -c)))" "$text" |
-        "$COVE" check --index --unsaved 2>/dev/null | tr '\t' '|') || true
+        index_rows --index --unsaved 2>/dev/null) || true
     [ "$(grep -c '^static|source/main.cove|18|10|' <<<"$out")" -eq 3 ]
     grep -qF "static|source/main.cove|18|10|make|source/box.cove|$([ $type = long ] && echo 12 || echo 38)|22|" <<<"$out"
 done

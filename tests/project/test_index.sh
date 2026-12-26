@@ -17,7 +17,13 @@ repo=$(realpath "$(dirname "$0")/../..")
 # index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written, without the
 # keyword, importable, word, worddoc, call, number and limits lines, which their own parts check.
 index() {
-    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d; /^importable|/d; /^word|/d; /^worddoc|/d; /^call|/d; /^number|/d; /^limits|/d'
+    index_rows --index "$@" | sed '/^keyword|/d; /^importable|/d; /^word|/d; /^worddoc|/d; /^call|/d; /^number|/d; /^limits|/d'
+}
+
+# capped_cove ARGS...: cove ARGS under the tests' memory cap (capped) for at most 20 s, as COVE for index_rows.
+cove=$COVE
+capped_cove() {
+    capped timeout 20 "$cove" "$@"
 }
 
 printf 'int twice(int x);\n#define LIMIT 10\n' >source/calc.h
@@ -57,6 +63,16 @@ int main() {
 COVE
 
 expected=$(cat <<'INDEX'
+importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|12|1|20|1|21|geo|geo
+importentry|source/main.cove|1|1|1|14|1|19|Point
+importstmt|source/main.cove|2|1|0|0|0|0|0|0|0|0|0|0|2|18||
+list|source/main.cove|6|19|6|22|6|23|0|0
+list|source/main.cove|6|27|6|32|6|36|0|0
+item|source/main.cove|6|27|0|6|33|6|36|none|0|0
+list|source/main.cove|6|51|6|55|6|58|1|0
+item|source/main.cove|6|51|0|6|56|6|58|none|0|0
+list|source/main.cove|4|5|4|9|4|10|0|0
+module|source/main.cove|main
 use|source/main.cove|1|8|3|namespace|source/geo.cove|1|1|||
 use|source/main.cove|1|14|5|struct|source/geo.cove|2|8|||
 top|source/main.cove|4|5|4|function|source/main.cove|4|5|int (void)||
@@ -78,8 +94,27 @@ use|source/main.cove|6|57|1|variable|source/main.cove|5|11|struct Point|address|
 use|source/main.cove|8|12|5|variable|source/main.cove|6|9|int|read|
 block|source/main.cove|4|5|9|1|function
 block|source/main.cove|4|12|9|1|block
-dot|source/main.cove|6|18|0
-dot|source/main.cove|6|34|0
+dot|source/main.cove|6|18|source/geo.cove|struct Point
+dot|source/main.cove|6|34|source/geo.cove|struct Point
+binding|source/main.cove|geo|source/geo.cove
+import|source/main.cove|Point|struct|source/geo.cove|2|8|0
+tag|source/main.cove|struct|Point|source/geo.cove|2|8
+cprivate|source/main.cove|LIMIT|macro|source/calc.h|2|9
+cprivate|source/main.cove|twice|function|source/calc.h|1|5
+export|source/main.cove|main|function|source/main.cove|4|5|0
+scope|source/main.cove|source/main.cove
+scope|source/main.cove|source/geo.cove
+rewrite|source/main.cove|46|50|Add a doc comment\t42\t42\t/**\\n *\\n *\\n * Returns:\\n * - `int`:\\n */\\n
+span|source/main.cove|4|5|4|1|4|11|9
+type|source/main.cove|5|11|source/geo.cove|2|8
+span|source/main.cove|5|11|5|5|5|12|5
+span|source/main.cove|6|9|6|5|6|14|6
+qualifier|source/main.cove|6|40
+qualifier|source/main.cove|6|45
+list|source/geo.cove|8|9|8|13|8|14|0|0
+list|source/geo.cove|12|9|12|12|12|13|0|0
+list|source/geo.cove|18|9|18|13|18|14|0|0
+module|source/geo.cove|geo
 top|source/geo.cove|2|8|5|struct|source/geo.cove|2|8|||
 decl|source/geo.cove|3|9|1|property|source/geo.cove|3|9|int||Point
 decl|source/geo.cove|4|9|1|property|source/geo.cove|4|9|int||Point
@@ -103,75 +138,46 @@ block|source/geo.cove|18|9|20|5|method
 block|source/geo.cove|12|21|14|5|block
 block|source/geo.cove|18|22|20|5|block
 block|source/geo.cove|8|13|8|14|prototype
-dot|source/geo.cove|13|20|1
-dot|source/geo.cove|13|29|1
-dot|source/geo.cove|19|20|1
-dot|source/geo.cove|19|29|1
-binding|source/main.cove|geo|source/geo.cove
-cdecl|source/calc.h|1|5
-cdecl|source/calc.h|2|9
-cprivate|source/main.cove|LIMIT|macro|source/calc.h|2|9
-cprivate|source/main.cove|twice|function|source/calc.h|1|5
-doc|source/geo.cove|2|8|1|1|1|29|
+dot|source/geo.cove|13|20|source/geo.cove|const struct Point *
+dot|source/geo.cove|13|29|source/geo.cove|const struct Point *
+dot|source/geo.cove|19|20|source/geo.cove|const struct Point *
+dot|source/geo.cove|19|29|source/geo.cove|const struct Point *
+tag|source/geo.cove|struct|Point|source/geo.cove|2|8
 export|source/geo.cove|Area|interface|source/geo.cove|7|7|0
 export|source/geo.cove|Point|struct|source/geo.cove|2|8|0
-export|source/main.cove|main|function|source/main.cove|4|5|0
+doc|source/geo.cove|2|8|1|1|1|29|
 impl|source/geo.cove|11|6||0|0|source/geo.cove|2|8
 impl|source/geo.cove|17|15|source/geo.cove|7|7|source/geo.cove|2|8
 implements|source/geo.cove|18|9|source/geo.cove|8|9
-import|source/main.cove|Point|struct|source/geo.cove|2|8|0
-importentry|source/main.cove|1|1|1|14|1|19|Point
-importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|12|1|20|1|21|geo|geo
-importstmt|source/main.cove|2|1|0|0|0|0|0|0|0|0|0|0|2|18||
-item|source/main.cove|6|27|0|6|33|6|36|none|0|0
-item|source/main.cove|6|51|0|6|56|6|58|none|0|0
-list|source/geo.cove|12|9|12|12|12|13|0|0
-list|source/geo.cove|18|9|18|13|18|14|0|0
-list|source/geo.cove|8|9|8|13|8|14|0|0
-list|source/main.cove|4|5|4|9|4|10|0|0
-list|source/main.cove|6|19|6|22|6|23|0|0
-list|source/main.cove|6|27|6|32|6|36|0|0
-list|source/main.cove|6|51|6|55|6|58|1|0
-module|source/geo.cove|geo
-module|source/main.cove|main
-qualifier|source/main.cove|6|40
-qualifier|source/main.cove|6|45
-span|source/calc.h|1|5|1|1|1|0|0
-span|source/calc.h|2|9|2|2|2|0|0
-span|source/geo.cove|11|6|11|11|15|1|11
-span|source/geo.cove|12|9|12|12|14|5|20
-span|source/geo.cove|17|15|17|17|21|1|20
-span|source/geo.cove|18|9|18|18|20|5|21
-span|source/geo.cove|2|8|2|2|5|1|13
-span|source/geo.cove|3|9|3|3|3|5|10
-span|source/geo.cove|4|9|4|4|4|5|10
-span|source/geo.cove|7|7|7|7|9|1|11
-span|source/geo.cove|8|9|8|8|8|5|21
-span|source/main.cove|4|5|4|4|9|1|11
-span|source/main.cove|5|11|5|5|5|5|12
-span|source/main.cove|6|9|6|6|6|5|14
-tag|source/geo.cove|struct|Point|source/geo.cove|2|8
-tag|source/main.cove|struct|Point|source/geo.cove|2|8
-type|source/geo.cove|12|12|source/geo.cove|2|8
-type|source/geo.cove|18|13|source/geo.cove|2|8
-type|source/geo.cove|8|13|source/geo.cove|7|7
-type|source/main.cove|5|11|source/geo.cove|2|8
-member|0|area|method|source/geo.cove|18|9|int (const struct Point *)|0|1||1|
-member|0|sum|method|source/geo.cove|12|9|int (const struct Point *)|0|1||1|
-member|0|x|property|source/geo.cove|3|9|int|0|0||1|
-member|0|y|property|source/geo.cove|4|9|int|0|0||1|
-member|1|area|method|source/geo.cove|18|9|int (const struct Point *)|1|1||1|
-member|1|sum|method|source/geo.cove|12|9|int (const struct Point *)|1|1||1|
-member|1|x|property|source/geo.cove|3|9|int|1|0||1|
-member|1|y|property|source/geo.cove|4|9|int|1|0||1|
-scope|source/main.cove|source/main.cove
-scope|source/main.cove|source/geo.cove
+member|source/geo.cove|const struct Point *|area|method|source/geo.cove|18|9|int (const struct Point *)|1|1||1|
+member|source/geo.cove|const struct Point *|sum|method|source/geo.cove|12|9|int (const struct Point *)|1|1||1|
+member|source/geo.cove|const struct Point *|x|property|source/geo.cove|3|9|int|1|0||1|
+member|source/geo.cove|const struct Point *|y|property|source/geo.cove|4|9|int|1|0||1|
+member|source/geo.cove|struct Point|area|method|source/geo.cove|18|9|int (const struct Point *)|0|1||1|
+member|source/geo.cove|struct Point|sum|method|source/geo.cove|12|9|int (const struct Point *)|0|1||1|
+member|source/geo.cove|struct Point|x|property|source/geo.cove|3|9|int|0|0||1|
+member|source/geo.cove|struct Point|y|property|source/geo.cove|4|9|int|0|0||1|
 scope|source/geo.cove|source/geo.cove
-header|source/calc.h
-rewrite|source/main.cove|46|50|Add a doc comment\t42\t42\t/**\\n *\\n *\\n * Returns:\\n * - `int`:\\n */\\n
 rewrite|source/geo.cove|75|79|Add a doc comment\t69\t69\t/**\\n *\\n */\\n
 rewrite|source/geo.cove|90|94|Add a doc comment\t82\t82\t    /**\\n     *\\n     *\\n     * Returns:\\n     * - `int`:\\n     */\\n
 rewrite|source/geo.cove|128|131|Add a doc comment\t120\t120\t    /**\\n     *\\n     *\\n     * Returns:\\n     * - `int`:\\n     */\\n
+span|source/geo.cove|2|8|2|1|2|13|5
+span|source/geo.cove|3|9|3|5|3|10|3
+span|source/geo.cove|4|9|4|5|4|10|4
+span|source/geo.cove|7|7|7|1|7|11|9
+span|source/geo.cove|8|9|8|5|8|21|8
+type|source/geo.cove|8|13|source/geo.cove|7|7
+span|source/geo.cove|11|6|11|1|11|11|15
+span|source/geo.cove|12|9|12|5|12|20|14
+type|source/geo.cove|12|12|source/geo.cove|2|8
+span|source/geo.cove|17|15|17|1|17|20|21
+span|source/geo.cove|18|9|18|5|18|21|20
+type|source/geo.cove|18|13|source/geo.cove|2|8
+header|source/calc.h
+cdecl|source/calc.h|1|5
+span|source/calc.h|1|5|1|0|1|0|1
+cdecl|source/calc.h|2|9
+span|source/calc.h|2|9|2|0|2|0|2
 INDEX
 )
 
@@ -240,12 +246,12 @@ mkdir forms
 fails "expected an expression, found ')'" "$COVE" check --index forms/forms.cove
 [ "$status" -eq 1 ]
 [ "$(grep -c ': error: ' <<<"$stderr")" -eq $((${#forms[@]} + 1)) ]  # and the method's
-out=$("$COVE" check --index forms/forms.cove 2>/dev/null | tr '\t' '|') || true
+out=$(index_rows --index forms/forms.cove 2>/dev/null) || true
 [ "$(grep -c '^partial|' <<<"$out")" -eq $((${#forms[@]} + 1)) ]
 [[ $out == *"use|forms/forms.cove|22|21|5|function|forms/forms.cove|3|5|"* ]]
 # The bodies start after column 30 of lines 4 to 21; `word` and `number` lines are the text's keywords.
 [ -z "$(awk -F'|' '$1 != "word" && $1 != "number" && $3 >= 4 && $3 <= 21 && $4 > 30' <<<"$out")" ]
-grep -qxF 'number|forms/forms.cove|14|32||int' <<<"$out"
+grep -qxF 'number|forms/forms.cove|14|32|int|' <<<"$out"
 
 # An argument unfinished, as while a call is typed: an operand missing before `)`, `,`, `]` or `;`, or a `)` before `;`.
 # Each body gives its errors, in order, and parses on; one whose list goes on into the next line, one with its operand
@@ -261,7 +267,7 @@ typing() {
     printf 'int typed(int a, int *v) { %s }\nint main() { return two(1); }\nint none() { return 0; }\n' "$body" >>typing/t.cove
     printf 'struct P { int x; };\ntrait Tr { int m() const; }\nimpl Tr for P { int m() const { return self->x; } }\n' >>typing/t.cove
     printf 'int exact_byte([[exact]] unsigned char b) { return b; }\n' >>typing/t.cove
-    errors=$(timeout 20 "$COVE" check --index typing/t.cove 2>&1 >typing/out | sed -n 's/^[^:]*:[0-9]*:[0-9]*: error: //p')
+    errors=$(COVE=capped_cove index_rows --index typing/t.cove 2>&1 >typing/out | sed -n 's/^[^:]*:[0-9]*:[0-9]*: error: //p')
     [ "$errors" = "$(printf '%s\n' "$@")" ] || { printf 'typing %s:\n%s\n' "$body" "$errors" >&2; return 1; }
     [ "$(grep -c '^partial' typing/out)" -eq "$partial" ]
     grep -q '^use.*t.cove.[56].21.3.function' typing/out
@@ -408,7 +414,7 @@ entry_lines() {
     grep -qxF "use|$1|4|5|5|struct|${target#./}|2|8|||" <<<"$lines"
     grep -qxF "use|$1|5|14|1|property|${target#./}|3|9|int|read|" <<<"$lines"
     [ "$(grep -E '^(use|decl|top|block)\|' <<<"$lines" | cut -d'|' -f2 | sort -u)" = "$1" ]
-    lacks -E '^(scope|header|span|doc|unused|skip|export|module)\|' <<<"$lines"
+    lacks -E '^(scope|header|unused|skip|member|impl)\|' <<<"$lines"
 }
 
 example=$'import geo { Point };\n\nint f() {\n    Point p = {};\n    return p.x;\n}\n'
@@ -450,7 +456,7 @@ mkdir loose
 printf 'int main() {\n    int n = 0;\n\n    return n;\n}\n' >loose/one.cove
 printf 'int f12(void);\n' >loose/two.cove
 printf 'int f13(void);\n' >loose/three_test.cove
-(cd loose && XDG_CACHE_HOME="$PWD/../cache" "$COVE" check --index one.cove | tr '\t' '|' >../one.idx)
+(cd loose && XDG_CACHE_HOME="$PWD/../cache" index_rows --index one.cove >../one.idx)
 grep -qx 'use|one.cove|4|12|1|variable|one.cove|2|9|int|read|' one.idx
 # A single file's source root is its directory, so its other files are modules an import could name; only a project
 # has test files, so none is marked (spec 7.8).
@@ -519,21 +525,25 @@ int main() {
 COVE
 out=$(index)
 
-# members LINE COL: the member lines, without their number, of the type of the dot line at LINE:COL of main.cove.
+# type_at FILE LINE COL: the type of the dot line at LINE:COL of source/FILE, `<file>|<name>`; members FILE LINE COL: the
+# member lines of that type, each without it.
+type_at() {
+    grep -F "dot|source/$1|$2|$3|" <<<"$out" | cut -d'|' -f5-
+}
 members() {
-    grep "^member|$(grep -oP "^dot\|source/main.cove\|$1\|$2\|\K\d+$" <<<"$out")|" <<<"$out" | cut -d'|' -f3-
+    awk -v start="member|$(type_at "$@")|" 'index($0, start) == 1 { print substr($0, length(start) + 1) }' <<<"$out"
 }
 
-[ "$(members 6 14)" = 'base|composed|source/shapes.cove|12|18|struct Base|1|0||1|
+[ "$(members main.cove 6 14)" = 'base|composed|source/shapes.cove|12|18|struct Base|1|0||1|
 r|property|source/shapes.cove|13|9|int|1|0||1|
 hidden|method|source/hidden.cove|4|9|int (const struct Base *)|2|1||1|base
 id|property|source/shapes.cove|2|9|int|2|0||1|base
 ident|method|source/shapes.cove|6|9|int (const struct Base *)|2|1||1|base
 passed|method|source/passed.cove|4|9|int (const struct Base *)|2|1||1|base' ]
-[ "$(members 6 23)" = 'first|property|source/shapes.cove|17|7|int|0|0||1|
+[ "$(members main.cove 6 23)" = 'first|property|source/shapes.cove|17|7|int|0|0||1|
 left|method|source/shapes.cove|22|8|int * (struct Pair<int> *)|0|1||1|
 second|property|source/shapes.cove|18|7|int|0|0||1|' ]
-[ "$(members 6 36)" = 'head|method|source/shapes.cove|28|10|char (char *const *)|0|1||1|' ]
+[ "$(members main.cove 6 36)" = 'head|method|source/shapes.cove|28|10|char (char *const *)|0|1||1|' ]
 
 for line in 'decl|source/main.cove|4|24|1|parameter|source/main.cove|4|24|const struct Circle *||' \
     'decl|source/main.cove|4|33|4|parameter|source/main.cove|4|33|char *||' \
@@ -764,8 +774,8 @@ out=$( (cd unused && index -Werror) 2>/dev/null) || true
 [[ $(grep -c '^unused|source/main.cove|' <<<"$out") == 3 ]]
 printf '\nint bad(shapes::Circle c) {\n    return c.nothing();\n}\n' >>unused/source/main.cove
 out=$( (cd unused && index) 2>unused/warnings.txt) || true
-grep -qxF 'unused|1' <<<"$out"
-[[ $(grep -c '^unused' <<<"$out") == 1 ]]
+grep -qxF 'paused|1' <<<"$out"
+[[ $(grep -c '^unused' <<<"$out") == 0 ]]
 [[ $(<unused/warnings.txt) != *warn_unused_imports* ]]
 
 # A type a list names, used only before `::` to call its static function, keeps its entry.
@@ -894,7 +904,7 @@ int main() {
     return count() + twice(slot) - 4;
 }
 COVE
-words=$(cd words && "$COVE" check --index | tr '\t' '|')
+words=$(cd words && index_rows --index)
 [[ $(grep '^word|source/main.cove|' <<<"$words") == 'word|source/main.cove|1|1|6|import
 word|source/main.cove|1|16|2|as
 word|source/main.cove|2|1|6|import
@@ -927,7 +937,7 @@ word|source/main.cove|18|5|6|return' ]]
 # `c` and `as` as names, outside an import line, are no words.
 mkdir names
 printf 'int names(void) {\n    int c = 0;\n    int as = 1;\n\n    return c + as;\n}\n' >names/names.cove
-[[ $(cd names && "$COVE" check --index names.cove | awk -F'\t' '$1 == "word" { print $6 }' | tr '\n' ' ') == 'int void int int return ' ]]
+[[ $(cd names && index_rows --index names.cove | awk -F'|' '$1 == "word" { print $6 }' | tr '\n' ' ') == 'int void int int return ' ]]
 # Every key a word or keyword line names, and each import line word, has its text, whose last paragraph is its See:.
 texts() {
     awk -F'|' -v key="$1" '$1 == "worddoc" && $2 == key' <<<"$words" | cut -d'|' -f3-
@@ -952,19 +962,19 @@ done
 # An index written beside errors: a prefixed attribute Cove rejects has the shared text, which says so; an unknown one
 # without a prefix, which has no text, has no word line.
 printf 'void done(int *p) {\n    *p = 0;\n}\n\nint main() {\n    [[gnu::cleanup(done)]] int x = 1;\n    [[fallthrugh]] int y = 2;\n\n    return x + y;\n}\n' >names/rejected.cove
-rejected=$(cd names && "$COVE" check --index rejected.cove 2>/dev/null | tr '\t' '|' || true)
+rejected=$(cd names && index_rows --index rejected.cove 2>/dev/null || true)
 attributes=$(awk -F'|' '$1 == "word" && $6 ~ /^\[\[/ { print $3 ":" $4 " " $6 }' <<<"$rejected" | tr '\n' ' ')
 [[ $attributes == '6:7 [[gnu::cleanup]] 6:12 [[gnu::cleanup]] ' ]]
 [[ $(awk -F'|' '$1 == "worddoc" && $2 == "[[gnu::cleanup]]"' <<<"$rejected" | cut -d'|' -f3-) == "$shared" ]]
 grep -q 'Cove rejects .*`gnu::cleanup`' <<<"$shared"
 # A prefix with no name after its `::`, the parser's error, has no word line, and the keyword after the list keeps its.
 printf 'int main() {\n    [[gnu::]] int z = 3;\n\n    return z;\n}\n' >names/prefix.cove
-prefix=$(cd names && "$COVE" check --index prefix.cove 2>/dev/null | tr '\t' '|' || true)
+prefix=$(cd names && index_rows --index prefix.cove 2>/dev/null || true)
 [[ $(awk -F'|' '$1 == "word" { print $3 ":" $4 " " $6 }' <<<"$prefix" | tr '\n' ' ') == '1:1 int 2:15 int 4:5 return ' ]]
 # A list closed by one `]` skips nothing after it; a token its grammar does not allow ends it, and a name that no `(`,
 # `,` or `]` follows is no attribute's.
 printf 'int one() {\n    [[maybe_unused] int a = 1;\n\n    return a;\n}\n\nint two() {\n    [[::maybe_unused]] int b = 2;\n\n    return b;\n}\n\nint three() {\n    [[gnu:: int c = 3;\n\n    return c;\n}\n' >names/forms.cove
-forms=$(cd names && "$COVE" check --index forms.cove 2>/dev/null | tr '\t' '|' || true)
+forms=$(cd names && index_rows --index forms.cove 2>/dev/null || true)
 [[ $(awk -F'|' '$1 == "word" { print $3 ":" $4 " " $6 }' <<<"$forms" | tr '\n' ' ') == '1:1 int 2:7 [[maybe_unused]] 2:21 int 4:5 return 7:1 int 8:24 int 10:5 return 13:1 int 14:13 int 16:5 return ' ]]
 # A clang builtin, a name only the C compiler knows, has a word line at each use, keyed by its name, called, in a
 # condition or a keyword clang knows as one, and none in a comment, a literal or a skipped line. One without an entry of
@@ -995,7 +1005,7 @@ int main() {
     return (int)__builtin_offsetof(struct Pair, b) - 4 + (int)sizeof(text) - 8;
 }
 COVE
-builtins=$(cd builtins && "$COVE" check --index | tr '\t' '|')
+builtins=$(cd builtins && index_rows --index)
 [[ $(awk -F'|' '$1 == "word" && $6 ~ /^__/ { print $3 ":" $4 ":" $5 " " $6 }' <<<"$builtins" | tr '\n' ' ') == \
     '10:14:23 __builtin_shufflevector 16:9:16 __builtin_expect 17:9:14 __builtin_trap 20:17:18 __builtin_offsetof ' ]]
 builtin_text() {
@@ -1147,13 +1157,13 @@ for run in libclang cache; do
         'use|source/main.cove|87|16|4|type|source/box.h|1|8|||' \
         'type|source/main.cove|84|13|source/box.h|1|8' \
         'tag|source/main.cove|struct|box|source/box.h|1|8' \
-        'span|source/box.h|5|20|5|5|5|0|0' \
+        'span|source/box.h|5|20|5|0|5|0|5' \
         'type|source/box.h|5|20|source/box.h|1|8'; do
         grep -qxF "$line" <<<"$out" || { echo "$run: missing $line" >&2; false; }
     done
 
     grep -q '^use|source/main.cove|37|5|2|namespace|.*std/libc/io.cove|1|1|||$' <<<"$out"
-    grep -qxF "member|$(grep -oP '^dot\|source/main.cove\|37\|25\|\K\d+$' <<<"$out")|w|property|source/box.h|2|9|int|0|0|struct box|1|" \
+    grep -qxF "member|$(type_at main.cove 37 25)|w|property|source/box.h|2|9|int|0|0|struct box|1|" \
         <<<"$out"
     ls "$(header_cache)"/*.section >/dev/null
 done
@@ -1286,15 +1296,6 @@ out=$(cd acc && index 2>warnings.txt)
 [[ $(<acc/warnings.txt) == *"'low_value' is not visible here; module 'low' exposes it"* ]]
 [ "$(grep -c ': error: ' acc/warnings.txt)" -eq 0 ]
 
-# number FILE LINE COL: the type number of the dot line at LINE:COL of source/FILE; members FILE LINE COL: the member
-# lines of that type, each without its number.
-number() {
-    grep -oP "^dot\|source/$1\|$2\|$3\|\K\d+$" <<<"$out"
-}
-members() {
-    grep "^member|$(number "$@")|" <<<"$out" | cut -d'|' -f3-
-}
-
 for line in 'use|source/main.cove|24|5|1|variable|source/main.cove|21|9|int|write|' \
     'use|source/main.cove|25|5|1|variable|source/main.cove|21|9|int|write|' \
     'use|source/main.cove|26|5|1|variable|source/main.cove|19|12|struct Circle|read|' \
@@ -1309,13 +1310,13 @@ for line in 'use|source/main.cove|24|5|1|variable|source/main.cove|21|9|int|writ
     'use|source/main.cove|16|5|1|namespace|source/a.cove|1|1|||' \
     'use|source/main.cove|27|64|5|macro|source/acc.h|1|9|int|read|' \
     'use|source/main.cove|27|72|3|macro|source/acc.h|2|9||call|' \
-    'span|source/main.cove|11|1|10|11|13|1|13' \
-    'span|source/shapes.cove|60|6|60|60|60|1|10' \
-    'span|source/shapes.cove|60|13|60|60|60|13|14' \
-    'span|source/shapes.cove|60|16|60|60|60|16|21' \
-    'span|source/shapes.cove|7|9|7|7|11|1|15' \
-    'span|source/shapes.cove|42|1|42|42|46|1|13' \
-    'span|source/shapes.cove|32|19|32|32|32|5|23' \
+    'span|source/main.cove|11|1|10|1|11|13|13' \
+    'span|source/shapes.cove|60|6|60|1|60|10|60' \
+    'span|source/shapes.cove|60|13|60|13|60|14|60' \
+    'span|source/shapes.cove|60|16|60|16|60|21|60' \
+    'span|source/shapes.cove|7|9|7|1|7|15|11' \
+    'span|source/shapes.cove|42|1|42|1|42|13|46' \
+    'span|source/shapes.cove|32|19|32|5|32|23|32' \
     'type|source/main.cove|19|12|source/shapes.cove|31|8' \
     'impl|source/shapes.cove|42|1||0|0|source/shapes.cove|38|8' \
     'impl|source/shapes.cove|7|9||0|0|source/shapes.cove|3|8' \
@@ -1332,10 +1333,10 @@ grep -qxP 'tag\|source/main.cove\|struct\|tm\|/.+/bits/types/struct_tm\.h\|7\|8'
 # `self`, at its method's `(`, has its type's declaration, of an impl on a C struct too; a trait has its lines.
 grep -qxP 'type\|source/main.cove\|39\|12\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
 grep -qxF 'type|source/shapes.cove|22|14|source/shapes.cove|17|8' <<<"$out"
-grep -qxF 'span|source/shapes.cove|13|7|13|13|15|1|11' <<<"$out"
+grep -qxF 'span|source/shapes.cove|13|7|13|1|13|11|15' <<<"$out"
 # An object-like macro's use has the type of its own, which its declaration cannot give.
 grep -qxP 'type\|source/main.cove\|35\|12\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
-[ "$(number main.cove 27 10)" != "$(number main.cove 27 16)" ]
+[ "$(type_at main.cove 27 10)" != "$(type_at main.cove 27 16)" ]
 [ "$(members main.cove 27 10)" = 'x|property|source/a.cove|2|9|int|0|0||1|' ]
 [ "$(members main.cove 27 16)" = 'y|property|source/b.cove|2|9|int|0|0||1|' ]
 [ "$(members main.cove 27 22)" = 'at|method|source/shapes.cove|8|7|int (const struct Vec<int> *, unsigned long)|0|1||1|
@@ -1728,7 +1729,7 @@ int main() {
     return 0;
 }
 COVE
-out=$(cd hidden && "$COVE" check --index main.cove | tr '\t' '|')
+out=$(cd hidden && index_rows --index main.cove)
 prints "$(sed -n 's|.*(\(.*\));  *// \(.*\)|\2|p' hidden/main.cove)" awk -F'|' 'NR == FNR { noted[FNR] = / \/\/ (effect|none|macro)$/; next }
     $1 == "item" && $2 == "main.cove" && noted[$3] { found[$3] = $10 }
     END { for (line = 1; line <= length(noted); line++) if (line in found) print found[line] }' hidden/main.cove - <<<"$out"
@@ -1750,7 +1751,7 @@ int both(int n);
 #define BUILTIN __builtin_abs
 C
 printf 'import c "taken.h";\n\nvoid f(int n) {\n    TAKEN(n);\n    TWICE_TAKEN(n);\n    HIDES(n);\n    CALLS(n);\n    BUILTIN(n);\n}\n' >taken/main.cove
-prints $'macro\nmacro\nmacro\nread\nread' awk -F'\t' '$1 == "use" && $6 == "parameter" { print $11 }' <(cd taken && "$COVE" check --index main.cove 2>/dev/null)
+prints $'macro\nmacro\nmacro\nread\nread' awk -F'|' '$1 == "use" && $6 == "parameter" { print $11 }' <(cd taken && index_rows --index main.cove 2>/dev/null)
 
 # The `call` line of each call written in the source root that has a `list` line, at the same place: the parameter each
 # argument gives, counted without `self`, `-` for none, one more after a `,` that no argument follows; and for a callee
@@ -1809,7 +1810,7 @@ printf '    %s
 ' "${calls[@]%%=>*}" >>calls/calls.cove
 printf '}
 ' >>calls/calls.cove
-"$COVE" check --index calls/calls.cove 2>/dev/null | tr '	' '|' >calls/out || true
+index_rows --index calls/calls.cove 2>/dev/null >calls/out || true
 
 for call in "${calls[@]}"; do
     line=$((line + 1))
@@ -2073,7 +2074,7 @@ ln -s .. imp/source/net/up
 ln -s net imp/source/alias
 # importable ARGS...: the importable lines of cove check --index ARGS in imp/, with `|` for each tab.
 importable() {
-    (cd imp && COVE_PATH=../path:extra_path COVE_HOME=../home "$COVE" check --index "$@") | tr '\t' '|' |
+    (cd imp && COVE_PATH=../path:extra_path COVE_HOME=../home index_rows --index "$@") |
         sed -n 's/^importable|//p'
 }
 prints "$P/path/ab.cove|ab|0
@@ -2096,7 +2097,7 @@ for line in 'source/net/new.cove|net::new|0' 'source/alias/new.cove|alias::new|0
 done
 # A file of std checked alone has std's directory as its source root, whose other files import by their std names only.
 printf 'int g(void);\n' >home/std/line.cove
-std_lines=$(cd home/std && COVE_HOME=.. "$COVE" check --index line.cove | tr '\t' '|' | sed -n 's/^importable|//p')
+std_lines=$(cd home/std && COVE_HOME=.. index_rows --index line.cove | sed -n 's/^importable|//p')
 [ "$std_lines" = "line.cove|line|0
 $P/home/std/line.cove|std::line|0
 $P/home/std/text.cove|std::text|0" ]
@@ -2106,7 +2107,7 @@ rm home/std/line.cove
 (cd imp && fails "cove: note: no index: libclang cannot parse C with the build's C flags" \
     "$COVE" check --index --cflag --target=nonsense)
 # The test build: the entry module of the program is importable, and the source root's test files, loaded, are marked.
-tests_lines=$(cd imp && "$COVE" check --tests --index 2>/dev/null | tr '\t' '|' | sed -n 's/^importable|//p')
+tests_lines=$(cd imp && index_rows --tests --index 2>/dev/null | sed -n 's/^importable|//p')
 [[ $tests_lines == *'source/main.cove|main|0'* && $tests_lines == *'source/main_test.cove|main_test|1'* ]]
 
 # A check that prints no index ends stderr with the error that stopped it, which is not an error before it that stops
@@ -2253,18 +2254,18 @@ int block_type(void) {
 }
 COVE
 out=$(cd bounded && index)
-for line in 'alias|source/main.cove|17|19|source/main.cove|41|18|IntBox|1' \
-    'alias|source/main.cove|18|9|source/main.cove|41|18|IntBox|1' \
-    'alias|source/main.cove|31|29|source/main.cove|41|18|IntBox::Named|1' \
-    'alias|source/main.cove|7|9|source/main.cove|42|16|PBox|1' \
-    'alias|source/main.cove|12|16|source/main.cove|42|16|PBox|1' \
-    'alias|source/main.cove|17|19|source/main.cove|42|16|PBox|0' \
-    'alias|source/main.cove|18|9|source/main.cove|42|16|PBox|0' \
-    'alias|source/main.cove|22|16|source/main.cove|42|16|PBox|0' \
-    'alias|source/main.cove|31|29|source/main.cove|42|16|PBox::Named|0' \
-    'alias|source/main.cove|32|9|source/main.cove|42|16|PBox::Named|0' \
-    'alias|source/main.cove|7|9|source/main.cove|3|8|struct main::Box<struct main::P>|1' \
-    'alias|source/main.cove|18|9|source/main.cove|3|8|struct main::Box<struct main::P>|0' \
+for line in 'alias|source/main.cove|41|18|source/main.cove|17|19|IntBox|1' \
+    'alias|source/main.cove|41|18|source/main.cove|18|9|IntBox|1' \
+    'alias|source/main.cove|41|18|source/main.cove|31|29|IntBox::Named|1' \
+    'alias|source/main.cove|42|16|source/main.cove|7|9|PBox|1' \
+    'alias|source/main.cove|42|16|source/main.cove|12|16|PBox|1' \
+    'alias|source/main.cove|42|16|source/main.cove|17|19|PBox|0' \
+    'alias|source/main.cove|42|16|source/main.cove|18|9|PBox|0' \
+    'alias|source/main.cove|42|16|source/main.cove|22|16|PBox|0' \
+    'alias|source/main.cove|42|16|source/main.cove|31|29|PBox::Named|0' \
+    'alias|source/main.cove|42|16|source/main.cove|32|9|PBox::Named|0' \
+    'alias|source/main.cove|3|8|source/main.cove|7|9|struct main::Box<struct main::P>|1' \
+    'alias|source/main.cove|3|8|source/main.cove|18|9|struct main::Box<struct main::P>|0' \
     'static|source/main.cove|56|34|ordered|source/main.cove|22|16|int (void)|1' \
     'static|source/main.cove|56|53|make|source/main.cove|12|16|int (void)|1'; do
     grep -qxF "$line" <<<"$out"
@@ -2426,13 +2427,13 @@ int main() {
 }
 COVE
 out=$(cd samename && index)
-for line in 'member|2|measure|method|source/shapes.cove|50|9|int (const struct Box<struct P> *)|0|1||0|' \
-    'member|1|measure|method|source/shapes.cove|36|9|int (const struct Box<int> *)|0|1||1|' \
-    'member|1|measure|method|source/shapes.cove|50|9|int (const struct Box<int> *)|0|1||1|' \
-    'member|0|measure|method|source/shapes.cove|22|9|int (const struct Point *)|0|1||1|' \
-    'member|0|measure|method|source/size.cove|9|9|int (const struct Point *)|0|1||1|' \
-    'member|4|size|method|source/outer.cove|19|9|int (const struct Outer<struct P> *)|0|1||0|' \
-    'member|4|size|method|source/outer.cove|8|9|int (const struct Inner *)|1|1||1|in' \
+for line in 'member|source/shapes.cove|struct shapes::Box<struct shapes::P>|measure|method|source/shapes.cove|50|9|int (const struct Box<struct P> *)|0|1||0|' \
+    'member|source/shapes.cove|struct shapes::Box<int>|measure|method|source/shapes.cove|36|9|int (const struct Box<int> *)|0|1||1|' \
+    'member|source/shapes.cove|struct shapes::Box<int>|measure|method|source/shapes.cove|50|9|int (const struct Box<int> *)|0|1||1|' \
+    'member|source/shapes.cove|struct Point|measure|method|source/shapes.cove|22|9|int (const struct Point *)|0|1||1|' \
+    'member|source/shapes.cove|struct Point|measure|method|source/size.cove|9|9|int (const struct Point *)|0|1||1|' \
+    'member|source/outer.cove|struct outer::Outer<struct shapes::P>|size|method|source/outer.cove|19|9|int (const struct Outer<struct P> *)|0|1||0|' \
+    'member|source/outer.cove|struct outer::Outer<struct shapes::P>|size|method|source/outer.cove|8|9|int (const struct Inner *)|1|1||1|in' \
     'static|source/main.cove|12|46|make|source/shapes.cove|30|16|int (void)|1' \
     'static|source/main.cove|12|46|make|source/size.cove|13|16|int (void)|1' \
     'static|source/main.cove|12|68|make|source/shapes.cove|54|16|int (void)|1' \
@@ -2444,12 +2445,10 @@ for prefix in 'static|source/main.cove|12|68|make|source/shapes.cove|44|' \
     'static|source/main.cove|12|87|make|source/shapes.cove|44|' 'static|source/one.cove|4|18|make|source/size.cove|'; do
     [[ $out != *"$prefix"* ]] || { echo "unexpected $prefix" >&2; false; }
 done
-[ "$(grep '^shadowed|' <<<"$out" | LC_ALL=C sort)" = "$(printf 'shadowed|source/%s\n' \
-    main.cove\|0\|\|source/shapes.cove\|26\|9 main.cove\|1\|\|source/shapes.cove\|36\|9 \
-    main.cove\|2\|\|source/shapes.cove\|36\|9 one.cove\|1\|\|source/shapes.cove\|36\|9 \
-    one.cove\|2\|\|source/shapes.cove\|36\|9 shapes.cove\|1\|\|source/shapes.cove\|36\|9 \
-    shapes.cove\|2\|\|source/shapes.cove\|36\|9 size.cove\|0\|\|source/shapes.cove\|26\|9 \
-    size.cove\|1\|\|source/shapes.cove\|36\|9 size.cove\|2\|\|source/shapes.cove\|36\|9)" ]
+[ "$(grep '^shadowed|' <<<"$out" | LC_ALL=C sort)" = "$(printf 'shadowed|source/shapes.cove|%s|9\n' \
+    'struct shapes::Box<int>|source/'{main,one,shapes,size}'.cove||source/shapes.cove|36' \
+    'struct shapes::Box<struct shapes::P>|source/'{main,one,shapes,size}'.cove||source/shapes.cove|36' \
+    'struct Point|source/'{main,size}'.cove||source/shapes.cove|26' | LC_ALL=C sort)" ]
 
 # Member lines carry the path of composed fields that reaches their struct, walked as the checker walks depths, so two
 # instances of one generic struct, whose members have one place, keep their own lines and shadowed lines: in Far,
@@ -2553,19 +2552,16 @@ int made<T: Get + Make>(T t) {
 }
 COVE
 out=$(cd twin && index)
-twin_dot() {
-    grep -oP "^dot\|source/main.cove\|$1\|$2\|\K\d+$" <<<"$out"
-}
-for line in "member|$(twin_dot 66 27)|count|property|source/main.cove|9|9|int|1|0||1|bd" \
-    "member|$(twin_dot 66 27)|count|property|source/main.cove|9|9|int|1|0||1|bi" \
-    "member|$(twin_dot 66 48)|n|property|source/main.cove|44|9|int|2|0||1|a.c" \
-    "member|$(twin_dot 66 48)|n|property|source/main.cove|44|9|int|2|0||1|b.c" \
-    "member|$(twin_dot 86 13)|m|function|source/main.cove|78|16|int (void)|0|0||0|" \
-    "member|$(twin_dot 86 13)|m|method|source/main.cove|70|9|int (const T *)|0|0||1|"; do
+for line in "member|$(type_at main.cove 66 27)|count|property|source/main.cove|9|9|int|1|0||1|bd" \
+    "member|$(type_at main.cove 66 27)|count|property|source/main.cove|9|9|int|1|0||1|bi" \
+    "member|$(type_at main.cove 66 48)|n|property|source/main.cove|44|9|int|2|0||1|a.c" \
+    "member|$(type_at main.cove 66 48)|n|property|source/main.cove|44|9|int|2|0||1|b.c" \
+    "member|$(type_at main.cove 86 13)|m|function|source/main.cove|78|16|int (void)|0|0||0|" \
+    "member|$(type_at main.cove 86 13)|m|method|source/main.cove|70|9|int (const T *)|0|0||1|"; do
     grep -qxF "$line" <<<"$out" || { echo "missing $line" >&2; false; }
 done
-[ "$(grep '^shadowed|' <<<"$out" | LC_ALL=C sort)" = "shadowed|source/main.cove|$(twin_dot 66 13)|mid.bi|source/main.cove|13|9
-shadowed|source/main.cove|$(twin_dot 66 27)|bi|source/main.cove|13|9" ]
+[ "$(grep '^shadowed|' <<<"$out" | LC_ALL=C sort)" = "$(printf 'shadowed|%s|source/main.cove|%s|source/main.cove|13|9\n' \
+    "$(type_at main.cove 66 13)" mid.bi "$(type_at main.cove 66 27)" bi | LC_ALL=C sort)" ]
 
 # An instance's spelling gives a struct its module where another struct, union or enum of the program has its keyword
 # and name: the generic's and each argument's, through nested instances, so `Box<a::P>` and `Box<b::P>` get their own
@@ -2668,13 +2664,13 @@ for line in 'top|source/a.cove|24|21|4|type|source/a.cove|24|21|struct Box<struc
     'decl|source/main.cove|8|30|1|variable|source/main.cove|8|30|struct Box<struct Box<struct a::P>>||' \
     'use|source/main.cove|10|26|5|property|source/box.cove|4|7|struct Box<struct a::P>|read|' \
     'use|source/main.cove|10|32|5|property|source/box.cove|4|7|struct P|read|' \
-    'alias|source/box.cove|8|9|source/box.cove|3|8|struct box::Box<struct a::P>|1' \
-    'alias|source/box.cove|8|9|source/box.cove|3|8|struct box::Box<struct b::P>|0' \
-    'alias|source/box.cove|8|9|source/box.cove|3|8|struct box::Box<struct b::Q>|0' \
-    'alias|source/box.cove|8|9|source/box.cove|3|8|struct box::Box<struct box::Box<struct a::P>>|0' \
-    'alias|source/a.cove|27|9|source/box.cove|3|8|struct box::Box<struct a::P>|1' \
-    'alias|source/a.cove|19|16|source/a.cove|14|8|struct a::Wrap<int>|1' \
-    'alias|source/b.cove|16|16|source/b.cove|11|8|struct b::Wrap<int>|1' \
+    'alias|source/box.cove|3|8|source/box.cove|8|9|struct box::Box<struct a::P>|1' \
+    'alias|source/box.cove|3|8|source/box.cove|8|9|struct box::Box<struct b::P>|0' \
+    'alias|source/box.cove|3|8|source/box.cove|8|9|struct box::Box<struct b::Q>|0' \
+    'alias|source/box.cove|3|8|source/box.cove|8|9|struct box::Box<struct box::Box<struct a::P>>|0' \
+    'alias|source/box.cove|3|8|source/a.cove|27|9|struct box::Box<struct a::P>|1' \
+    'alias|source/a.cove|14|8|source/a.cove|19|16|struct a::Wrap<int>|1' \
+    'alias|source/b.cove|11|8|source/b.cove|16|16|struct b::Wrap<int>|1' \
     'spelling|struct Box<struct a::P>|struct box::Box<struct a::P>' \
     'spelling|struct Box<struct b::P>|struct box::Box<struct b::P>' \
     'spelling|struct Box<struct Q>|struct box::Box<struct b::Q>' \
@@ -2683,7 +2679,7 @@ for line in 'top|source/a.cove|24|21|4|type|source/a.cove|24|21|struct Box<struc
     'spelling|struct Box<struct Box<struct a::P>>|struct box::Box<struct box::Box<struct a::P>>'; do
     grep -qxF "$line" <<<"$out" || { echo "missing $line" >&2; false; }
 done
-grep -qP '^member\|\d+\|first\|method\|source/a\.cove\|27\|9\|int \(const struct Box<struct a::P> \*\)\|' <<<"$out"
+grep -qP '^member\|[^|]+\|[^|]+\|first\|method\|source/a\.cove\|27\|9\|int \(const struct Box<struct a::P> \*\)\|' <<<"$out"
 for text in 'struct Box<struct P>' 'struct Wrap<int>' 'struct Box<struct Box<struct P>>' 'spelling|struct Box<T>'; do
     [[ $out != *"$text"* ]] || { echo "unexpected $text" >&2; false; }
 done
@@ -2811,20 +2807,20 @@ endless="does not end: its type arguments nest more than 32 levels deep (spec 8.
 for name in doubling bound; do
     fails "instantiating 'grow' $endless" capped timeout 20 "$COVE" check --index deep/$name.cove
     [ "$status" -eq 1 ]
-    out=$(capped timeout 20 "$COVE" check --index deep/$name.cove 2>/dev/null | tr '\t' '|')
+    out=$(COVE=capped_cove index_rows --index deep/$name.cove 2>/dev/null) || true
     lacks -q '^spelling|' <<<"$out"
 done
 fails "cannot decide type parameter 'T' of the impl of 'W::Next::next' for 'struct W<struct S<struct End>>': an impl's \
 parameter 'R', which trait 'Inc' decides, would nest more than 32 levels deep (spec 8.6)" \
     capped timeout 20 "$COVE" check --index deep/decided.cove
 [ "$status" -eq 1 ]
-out=$(capped timeout 20 "$COVE" check --index deep/decided.cove 2>/dev/null | tr '\t' '|')
+out=$(COVE=capped_cove index_rows --index deep/decided.cove 2>/dev/null) || true
 grep -q '^spelling|struct S<struct End>|' <<<"$out"
 grep -q '^spelling|struct W<struct S<struct End>>|' <<<"$out"
 lacks -q 'Pair<struct Pair' <<<"$out"
 fails "instantiating 'G' $endless" capped timeout 20 "$COVE" check --index deep/field.cove
 [ "$status" -eq 1 ]
-out=$(capped timeout 20 "$COVE" check --index deep/field.cove 2>/dev/null | tr '\t' '|')
+out=$(COVE=capped_cove index_rows --index deep/field.cove 2>/dev/null) || true
 grep -q '^spelling|struct G<int>|' <<<"$out"
 lacks -q '^spelling|struct G<struct Pair' <<<"$out"
 lacks -q 'Pair<struct Pair' <<<"$out"
@@ -2852,16 +2848,16 @@ int main() {
     return f<int>(1);
 }
 COVE
-out=$(capped timeout 20 "$COVE" check --index deep/copied.cove | tr '\t' '|')
+out=$(COVE=capped_cove index_rows --index deep/copied.cove)
 grep -q '^spelling|struct Box<int>|' <<<"$out"
-grep -q '^alias|deep/copied.cove|6|7|deep/copied.cove|1|8|struct copied::Box<int>|1$' <<<"$out"
+grep -q '^alias|deep/copied.cove|1|8|deep/copied.cove|6|7|struct copied::Box<int>|1$' <<<"$out"
 answer=$(capped timeout 20 "$COVE" query def 'Box<int>::get' deep/copied.cove)
 grep -q '^deep/copied.cove:6:7: method Box::get' <<<"$answer"
 { sed '/^int main/,$d' deep/copied.cove; sed '/^int main/,$d' deep/field.cove; } >deep/copied_field.cove
 printf 'int main() {\n    G<int> *g = nullptr;\n    return f<int>(1);\n}\n' >>deep/copied_field.cove
 fails "instantiating 'G' $endless" capped timeout 20 "$COVE" check --index deep/copied_field.cove
 [ "$status" -eq 1 ]
-out=$(capped timeout 20 "$COVE" check --index deep/copied_field.cove 2>/dev/null | tr '\t' '|')
+out=$(COVE=capped_cove index_rows --index deep/copied_field.cove 2>/dev/null) || true
 grep -q '^spelling|struct G<int>|' <<<"$out"
 lacks -q '^spelling|struct Box<int>|' <<<"$out"
 # A subject such a check names nothing for is an error, and the note that the check found errors still follows.
@@ -3060,7 +3056,7 @@ out=$(cd cdocs && index)
 while read -r line; do
     grep -qxF "$line" <<<"$out" || { echo "missing: $line" >&2; false; }
 done <<'INDEX'
-span|source/main.cove|4|7|4|4|4|1|31
+span|source/main.cove|4|7|4|1|4|31|4
 doc|source/main.cove|4|7|3|1|3|16|
 cdocentry|source/main.cove|4|7|5|1|1
 cdocentry|source/main.cove|4|14|6|1...|1
@@ -3068,13 +3064,13 @@ cdocentry|source/main.cove|4|22|5|0|0
 use|source/main.cove|4|7|5|function|source/dt.h|1|5|||
 use|source/main.cove|4|14|6|function|source/dt.h|2|5|||
 use|source/main.cove|4|22|5|function|source/dt.h|3|6|||
-span|source/main.cove|6|7|6|6|6|1|20
+span|source/main.cove|6|7|6|1|6|20|6
 doc|source/main.cove|6|7|6|22|6|32|
 cdocentry|source/main.cove|6|7|2|1|-
 cdocentry|source/main.cove|6|11|5|-|-
 use|source/main.cove|6|7|2|macro|source/dt.h|6|9|||
 use|source/main.cove|6|11|5|macro|source/dt.h|7|9|||
-span|source/main.cove|9|7|9|9|9|1|46
+span|source/main.cove|9|7|9|1|9|46|9
 doc|source/main.cove|9|7|8|1|8|30|
 cdocentry|source/main.cove|9|7|11|-|-
 cdocentry|source/main.cove|9|20|13|-|-
@@ -3082,13 +3078,13 @@ cdocentry|source/main.cove|9|35|7|-|-
 use|source/main.cove|9|14|4|struct|source/dt.h|4|8|||
 use|source/main.cove|9|32|1|property|source/dt.h|4|26|||struct pair
 use|source/main.cove|9|41|1|property|source/dt.h|5|23|||box_t
-span|source/main.cove|12|7|12|12|12|1|53
+span|source/main.cove|12|7|12|1|12|53|12
 doc|source/main.cove|12|7|11|1|11|31|
 cdocentry|source/main.cove|12|7|8|?|?
 cdocentry|source/main.cove|12|17|13|?|?
 cdocentry|source/main.cove|12|32|7|?|?
 INDEX
-cdocs=$(grep '^cdoc|' <<<"$out")
+cdocs=$(grep '^cdoc|' <<<"$out" | LC_ALL=C sort)
 [ "$cdocs" == "$(cat <<'INDEX'
 cdoc|source/dt.h|1|5|twice|source/main.cove|3|1|3|16|int twice({int @})
 cdoc|source/dt.h|2|5|log_to|source/main.cove|3|1|3|16|int log_to({const char *@}, {...})
@@ -3250,7 +3246,7 @@ int paren(void) {
 COVE
 out=$(cd alias && index)
 grep -qxF 'use|source/main.cove|4|12|2|macro|source/alias.h|2|9|int (int)|call|' <<<"$out"
-[ "$(grep -E '^(callable|designates|macrocall)\|' <<<"$out")" == "$(cat <<'INDEX'
+[ "$(grep -E '^(callable|designates|macrocall)\|' <<<"$out" | LC_ALL=C sort)" == "$(cat <<'INDEX'
 callable|source/alias.h|16|9
 callable|source/alias.h|4|9
 designates|source/main.cove|14|13|source/alias.h|1|5|real
@@ -3304,8 +3300,8 @@ int main() {
     return w[1] - 7;
 }
 COVE
-out=$(cd trial && "$COVE" check --index main.cove | tr '\t' '|')
-grep -qxF 'number|main.cove|4|5||int' <<<"$out"
+out=$(cd trial && index_rows --index main.cove)
+grep -qxF 'number|main.cove|4|5|int|' <<<"$out"
 grep -qxF 'macrocall|main.cove|4|16|' <<<"$out"
 if grep -qE '^(decl|span)\|main.cove\|4\|42\||^number\|main.cove\|4\|38\|' <<<"$out"; then exit 1; fi
 
@@ -3387,7 +3383,7 @@ int main() {
     return strings(&name) + slices() + money();
 }
 COVE
-out=$(cd made && "$COVE" check --index made.cove | tr '\t' '|')
+out=$(cd made && index_rows --index made.cove)
 [ "$(grep '^made|made.cove|' <<<"$out" | sed -E 's#\|[^|]*/std/([a-z_/]+)\.cove\|[0-9]+\|[0-9]+\|#|std/\1|#' | LC_ALL=C sort)" == \
     "$(LC_ALL=C sort <<'INDEX'
 made|made.cove|42|21|1|std/string|as_str
@@ -3431,11 +3427,11 @@ int sum(long const unsigned int n, unsigned u, signed s, void *p) {
 }
 COVE
 # Each number line as its line, the word at its place and its type.
-[ "$("$COVE" check --index number/one.cove | awk -F'\t' '
+[ "$(index_rows --index number/one.cove | awk -F'|' '
     FNR == NR { text[FNR] = $0; next }
     $1 == "number" && $2 == "number/one.cove" {
         match(substr(text[$3], $4), /^[A-Za-z0-9_]+/)
-        print $3 "|" substr(text[$3], $4, RLENGTH) "|" $5 "|" $6
+        print $3 "|" substr(text[$3], $4, RLENGTH) "|" $6 "|" $5
     }' number/one.cove - | sort -t'|' -k1,1n -k2,2)" == "$(sort -t'|' -k1,1n -k2,2 <<'NUMBERS'
 1|unsigned||unsigned int
 1|int||unsigned int
@@ -3501,6 +3497,57 @@ limits number/one.cove --cflag --target=x86_64-linux-gnu --cflag -mlong-double-6
 # `bool` is C's `_Bool` also before C23, where it is no keyword.
 limits number/one.cove --cflag -std=gnu17 | grep -q '^bool: 1 byte, 0 to 1 on'
 
+# The index in its sections: two runs print the same text, and an edit changes the section of its file alone, also one
+# in a comment, after which no line is another; the first use of a type changes also the section of the type's file.
+mkdir sections
+cat >sections/kept.cove <<'COVE'
+struct K {
+    int k;
+};
+
+K make(int k) {
+    return (K){.k = k};
+}
+COVE
+cat >sections/c.h <<'C'
+/** A pair. */
+struct pair {
+    int first; /**< The first one. */
+};
+C
+cat >sections/main.cove <<'COVE'
+import c "c.h";
+import kept { K, make };
+
+int main() {
+    K one = make(1); // één
+    /* é */ int two = one.k;
+
+    return two - 1;
+}
+COVE
+sections_of() { (cd sections && "$COVE" check --index main.cove 2>/dev/null); }
+# changed BEFORE: the files whose section is another in the index now, which the next call compares with.
+changed() { comm -13 <(grep '^section' <<<"$1" | sort) <(sections_of | grep '^section' | sort) | cut -f2; }
+printed=$(sections_of)
+[ "$(head -1 <<<"$printed")" == $'index\t2' ]
+[ "$(sections_of)" == "$printed" ]
+prints '' changed "$printed"
+sed -i 's|^    return two|    struct pair p = {.first = 0};\n    typeof(p.first) z = p.first;\n&|' sections/main.cove
+prints $'./c.h\nmain.cove' changed "$printed"
+printed=$(sections_of)
+sed -i 's|één|èén|' sections/main.cove
+prints main.cove changed "$printed"
+# A column is in bytes, with its count in UTF-16 units where that is another.
+sections_of | grep -qxF $'decl\t6\t18/17\t3\tvariable\t1\t6\t18/17\tint'
+sections_of | grep -qxF $'dot\t6\t27/26\t2\tstruct K'
+# A C struct's member that only a `.` could name is a C declaration as a used one is, with its doc comment.
+sed -i 's|^    typeof.*|    p.;|; s|\.first = 0||' sections/main.cove
+out=$(cd sections && index_rows --index main.cove 2>/dev/null) || true
+grep -qx 'member|.*|first|property|.*c.h|3|9|int|.*' <<<"$out"
+grep -qx 'cdecl|.*c.h|3|9' <<<"$out"
+grep -qx 'doc|.*c.h|3|9|3|16|3|38|struct pair.first' <<<"$out"
+
 # The index is one build's: the debug profile's flags, or with --release the release profile's.
 cat >number/cove.project <<'TOML'
 [project]
@@ -3520,6 +3567,6 @@ printf 'int main() {\n    return 0;\n}\n' >number/source/main.cove
 printf '#define UP step++\n#define VOIDED ((void)0)\n' >steps.h
 printf 'import c "steps.h";\n\nint main() {\n    int step = -1;\n    defer VOIDED;\n    UP;\n' >steps.cove
 printf '    return step;\n}\n' >>steps.cove
-out=$("$COVE" check --index steps.cove | tr '\t' '|')
+out=$(index_rows --index steps.cove)
 grep -qxF 'use|steps.cove|5|11|6|macro|./steps.h|2|9|void|read|' <<<"$out"
 grep -qxF 'use|steps.cove|6|5|2|macro|./steps.h|1|9|int|read|' <<<"$out"

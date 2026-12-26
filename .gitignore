@@ -1,6 +1,7 @@
 /build/
 cove-out/
 .worktrees/
+/tools/docs/__pycache__/
 /tools/mkdocs/__pycache__/
 /editors/vscode/debugger/__pycache__/
 /tests/std/build/

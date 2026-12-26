@@ -10,6 +10,7 @@ source "$(dirname "$0")/lib.sh"
 fixes <<'PY'
 import subprocess
 
+from cove_index import rows
 from fixes import (
     BODY, COLOR_FILE, COVE, CREATE, CREATE_METHOD, IMPORT_COLOR, NO, NO_METHOD, STRUCT, TIME, check, row,
     write, written)
@@ -129,5 +130,5 @@ for argument, errors in [("n", []), ("nomod::a", []), ("P", []), ("zz", []), ("p
                                                  [NO % "helper", *errors]), stderr
 write("main.cove", ARGUMENT % "n")
 run = subprocess.run([COVE, "check", "--index", "main.cove"], capture_output=True, text=True)
-assert "use\tmain.cove\t6\t12\t1\tparameter\tmain.cove\t5\t17\tint\tread\t" in run.stdout.splitlines(), run.stdout
+assert "use|main.cove|6|12|1|parameter|main.cove|5|17|int|read|" in map("|".join, rows(run.stdout)), run.stdout
 PY

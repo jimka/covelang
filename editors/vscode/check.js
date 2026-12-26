@@ -21,6 +21,9 @@ const DIAGNOSTIC = /^(?:fix\t(.*)|([^\s:][^:]*):(\d+):(\d+): (error|warning|note
 /** What a fix's field writes for a backslash, a newline and a tab. */
 const ESCAPES = { '\\\\': '\\', '\\n': '\n', '\\t': '\t' };
 
+/** The version of the index's format this extension reads (docs/build/editor-index.md), which its first line names. */
+const INDEX_VERSION = 2;
+
 /** cove's severities as VS Code's. */
 const SEVERITIES = {
     error: vscode.DiagnosticSeverity.Error,
@@ -267,7 +270,7 @@ function runCheck(target, collection, checks, reports, index) {
     checks.set(target.key, check);
     reports.set(keyOf(target), report);
 
-    // The second function reports a cove that cannot start.
+    // The second function reports a cove that cannot start or whose index the extension cannot read, once.
     return (check.done = run.then(({ status, stdout, stderr: text, texts }) => {
         // Replaced: by a later check of the same build, whose end this one's waiters take; by the other build's,
         // after which this build runs again, unless a check of it runs by then, so that neither stays behind.
@@ -309,7 +312,12 @@ function runCheck(target, collection, checks, reports, index) {
         if (check.child === run.child) {
             check.child = null;
             report.sent = run.sent;
-            vscode.window.showWarningMessage(`cove check: ${error.message} (setting cove.path)`);
+
+            if (error.message !== report.failure) {
+                vscode.window.showWarningMessage(`cove check: ${error.message} (setting cove.path)`);
+            }
+
+            report.failure = error.message;
         }
     }));
 }
@@ -344,7 +352,8 @@ function showDiagnostics(collection, reports, files) {
  * @param target - what to check, from checkTarget or targetsOf.
  * @param texts - a Map from an absolute path to the text to check in place of the file's.
  * @returns a promise of `{ status, stdout, stderr, texts }`, `texts` all that cove read in place of the files, which
- * rejects when cove cannot start; its `child` is the process, which the caller may kill, and `sent` the texts.
+ * rejects when cove cannot start or prints an index of another format (formatError); its `child` is the process, which
+ * the caller may kill, and `sent` the texts.
  */
 function checkWith(target, texts) {
     const cove = vscode.workspace.getConfiguration('cove').get('path');
@@ -361,11 +370,29 @@ function checkWith(target, texts) {
 
     const done = new Promise((resolve, reject) => {
         child.on('error', reject);
-        child.on('close', status => resolve({ status, stdout: Buffer.concat(stdout).toString(),
-            stderr: Buffer.concat(stderr).toString(), texts: sent }));
+        child.on('close', status => {
+            const [printed, said] = [stdout, stderr].map(chunks => Buffer.concat(chunks).toString());
+            const asked = target.args.includes('--index') || target.args.includes('--names');
+            const error = asked ? formatError(cove, printed) : null;
+            error ? reject(error) : resolve({ status, stdout: printed, stderr: said, texts: sent });
+        });
     });
 
     return Object.assign(done, { child, sent });
+}
+
+/** The error that says which of `cove` and the extension is older when the index `text` is not of INDEX_VERSION. */
+function formatError(cove, text) {
+    const first = text.slice(0, text.indexOf('\n'));
+
+    if (!text || first === `index\t${INDEX_VERSION}`) {
+        return null;
+    }
+
+    const newer = Number(/^index\t(\d+)$/.exec(first)?.[1]) > INDEX_VERSION;
+
+    return new Error(`${cove} is ${newer ? 'newer' : 'older'} than this extension, which cannot read its index; ` +
+        'install both from the same checkout');
 }
 
 /**

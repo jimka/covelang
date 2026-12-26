@@ -48,6 +48,16 @@ prints() {
     fi
 }
 
+# index_rows ARGS...: the rows of the index that `cove check ARGS` prints, each with its places in full and its tabs as
+# `|` (tools/docs/cove_index.py), with cove's status.
+index_rows() {
+    local printed status=0
+    printed=$("$COVE" check "$@") || status=$?
+    [ -z "$printed" ] || python3 -B "$(dirname "${BASH_SOURCE[0]}")/../../tools/docs/cove_index.py" <<<"$printed" | tr '\t' '|'
+
+    return "$status"
+}
+
 # lacks ARGS...: grep with ARGS, as `lacks -qF TEXT FILE`, must find no match. `! grep` cannot stop a `bash -e`
 # script, which ignores the status of a command that `!` negates.
 lacks() {
