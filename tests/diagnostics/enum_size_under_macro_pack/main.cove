@@ -1,0 +1,16 @@
+// The size of a struct in a function body is untold in a module that uses a macro whose expansion holds a
+// `#pragma pack`, written in a `_Pragma` or as an argument that becomes one, so whether `SIZE` fits an [[exact]]
+// parameter is untold too. Another pragma, as in quiet.cove, leaves it told.
+import by_argument { by_argument };
+import by_macro_argument { by_macro_argument };
+import by_string { by_string };
+import quiet { quiet };
+
+int main() {
+    by_argument();
+    by_macro_argument();
+    by_string();
+    quiet();
+
+    return 0;
+}

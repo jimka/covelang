@@ -1,0 +1,12 @@
+import c "pack.h";
+import take { take };
+
+void by_argument() {
+    PRAGMA(pack(1));
+    struct Tight {
+        char c;
+        int n;
+    }
+    enum { SIZE = (int)sizeof(Tight) - 6 };
+    take(SIZE);
+}

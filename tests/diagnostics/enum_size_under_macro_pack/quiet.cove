@@ -1,0 +1,13 @@
+import c "pack.h";
+import take { take };
+
+void quiet() {
+    QUIET;
+    (void)CHECK(0);
+    struct Tight {
+        char c;
+        int n;
+    }
+    enum { SIZE = (int)sizeof(Tight) - 6 };
+    take(SIZE);
+}

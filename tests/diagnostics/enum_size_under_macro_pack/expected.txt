@@ -1,0 +1,3 @@
+by_argument.cove:11:10: error: cannot tell whether argument 1 of 'take' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
+by_macro_argument.cove:11:10: error: cannot tell whether argument 1 of 'take' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
+by_string.cove:11:10: error: cannot tell whether argument 1 of 'take' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
