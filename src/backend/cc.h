@@ -157,11 +157,13 @@ int lock_build(const std::string &path, bool report = true);
  * the files of each object that `obj_dir/objects` listed and this link did not use (`.o`, `.d`, `.sum`, `.log`) are
  * removed.
  *
+ * @param started - called once the first compiles have started, so that what it takes costs the build no time; not
+ * called when nothing is compiled.
  * @returns false after reporting "C compiler '<cc>' failed (<how it ended>)" if a compile or the link fails, or "could
  * not be started: <reason>" (start_failure), or a file that could not be created or written.
  */
 bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &obj_dir,
-                           const std::string &exe, int jobs);
+                           const std::string &exe, int jobs, const std::function<void()> &started);
 
 /**
  * The gain warning of `[[cpu]]` (spec 7.18): read `copies`, each set's copy and the flags' copy, from the linked

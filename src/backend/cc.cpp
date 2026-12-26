@@ -246,10 +246,11 @@ bool remove_stale_objects(const std::string &record, const std::vector<std::stri
 /**
  * Run `jobs` with at most `max_running` at once. After a failure no new job starts, but the running ones finish.
  *
+ * @param started - called once as many jobs as may run at once have started, before the first wait.
  * @returns 0 if every job succeeded, else the wait status of the first that failed, or -1 if it could not be started
  * (start_failure says why).
  */
-int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running) {
+int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running, std::function<void()> started) {
     std::map<pid_t, const CompileJob *> running;
     std::string last_output;
     size_t next = 0;
@@ -270,6 +271,10 @@ int run_parallel(const std::vector<CompileJob> &jobs, size_t max_running) {
             }
 
             continue;
+        }
+
+        if (started) {
+            std::exchange(started, nullptr)();
         }
 
         // Waiting for any child is safe: the compiles are the only children cove has running here.
@@ -712,7 +717,7 @@ int lock_build(const std::string &path, bool report) {
 }
 
 bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &obj_dir,
-                           const std::string &exe, int jobs) {
+                           const std::string &exe, int jobs, const std::function<void()> &started) {
     std::error_code ec;
     fs::create_directories(obj_dir, ec);
 
@@ -747,7 +752,7 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
 
     // hardware_concurrency() is 0 when the core count is unknown; then compile one file at a time.
     size_t cores = std::max(std::thread::hardware_concurrency(), 1U);
-    int status = run_parallel(compiles, jobs > 0 ? static_cast<size_t>(jobs) : cores);
+    int status = run_parallel(compiles, jobs > 0 ? static_cast<size_t>(jobs) : cores, started);
 
     if (status != 0) {
         return report_cc_failure(cmd, status);

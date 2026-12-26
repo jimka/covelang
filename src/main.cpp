@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <malloc.h>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -819,9 +820,10 @@ struct BuildTarget {
 struct BuildOutput {
     cove::CcCommand cmd;
     std::vector<std::string> c_files;
-    std::vector<std::array<std::string, 4>> debug_names;  // Program::debug_names
-    std::vector<cove::CpuCopy> cpu_copies;                // Program::cpu_copies
-    std::vector<std::string> tests;                       // those `cove test` runs, as `module::name`
+    std::vector<std::array<std::string, 4>> debug_names;     // Program::debug_names
+    std::vector<cove::CpuCopy> cpu_copies;                   // Program::cpu_copies
+    std::vector<std::unique_ptr<cove::SourceFile>> files;    // those the copies' places are in, once free_program ran
+    std::vector<std::string> tests;                          // those `cove test` runs, as `module::name`
 };
 
 /**
@@ -843,14 +845,27 @@ bool write_debug_names(const std::vector<std::array<std::string, 4>> &names, con
     return cove::write_file(exe + ".cove-names", text);
 }
 
+/** Free `program` and give its memory back to the system, keeping its files in `output`. */
+void free_program(std::unique_ptr<cove::Program> &program, BuildOutput &output) {
+    for (const auto &module : program->modules) {
+        output.files.push_back(std::move(module->file));
+    }
+
+    program.reset();
+    malloc_trim(0);  // free alone keeps the pages of small blocks; 0: keep no spare bytes at the end of the heap
+}
+
 /**
  * Build `target`'s executable from `output`, compiling only what changed, write its names file and check what its
- * `[[cpu]]` copies gain; false after reporting why not. Every command that builds goes through here.
+ * `[[cpu]]` copies gain; false after reporting why not. Every command that builds goes through here. A `program` is
+ * freed once compilers run, whose memory adds to its own; a build that compiles nothing takes no time for it.
  */
-bool build_target(const Options &opts, const BuildTarget &target, const BuildOutput &output) {
+bool build_target(const Options &opts, const BuildTarget &target, BuildOutput &output,
+                  std::unique_ptr<cove::Program> &program) {
     // The compilers hold the lock too, so the next build waits for those that a killed cove leaves behind.
     fcntl(target.lock, F_SETFD, 0);
-    bool compiled = cove::compile_incrementally(output.cmd, output.c_files, target.obj_dir, target.exe, opts.jobs);
+    bool compiled = cove::compile_incrementally(output.cmd, output.c_files, target.obj_dir, target.exe, opts.jobs,
+                                                [&] { free_program(program, output); });
     fcntl(target.lock, F_SETFD, FD_CLOEXEC);
 
     return compiled && write_debug_names(output.debug_names, target.exe) &&
@@ -1339,15 +1354,15 @@ bool write_watch_list(const cove::Program &program, const std::string &path) {
 }
 
 #if !__has_feature(address_sanitizer)
-/** The program run_program loaded, which nothing frees: the process's exit takes its memory back at once. */
+/** The program run_program loaded, unless a build freed it: the process's exit takes its memory back at once. */
 cove::Program *g_kept_program = nullptr;
 #endif
 
 /**
  * Run a command on a project or a single file: the front end (generate_program), write_watch_list for a run `--watch`
- * started, then the build and what it built. The program is not freed, as the process's exit takes its memory back
- * faster than its destructors would, except under AddressSanitizer, whose leak check at exit would otherwise miss what
- * those destructors fail to free.
+ * started, then the build and what it built. A program the build did not free (free_program) is not freed, as the
+ * process's exit takes its memory back faster than its destructors would, except under AddressSanitizer, whose leak
+ * check at exit would otherwise miss what those destructors fail to free.
  *
  * @param start_dir - where `cove run` runs a project's program.
  */
@@ -1372,7 +1387,7 @@ int run_program(const Options &opts, const cove::Project &project, const fs::pat
     }
 
     ok = (opts.watch_list.empty() || write_watch_list(*program, opts.watch_list)) && ok;
-    ok = ok && (target.exe.empty() || build_target(opts, target, output));
+    ok = ok && (target.exe.empty() || build_target(opts, target, output, program));
 
     if (!target.run_dir.empty()) {
         count_run_growth(target.run_dir, target.run_size);

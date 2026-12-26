@@ -52,7 +52,9 @@ A project command changes to the project directory first, so every path is relat
 
 `choose_target` fills the `BuildTarget`, the directories, the executable and the lock (`lock_build`, `src/backend/cc.cpp`), an exclusive `flock` that commands writing C take before the program is loaded, so that a build that waited reads the files as they are then. Its descriptor is closed on `exec`, but while `compile_incrementally` runs `build_target` lets children inherit it, so that a killed cove's compilers hold the lock until they end. `run_executable` closes it once the program has started.
 
-`run_program` keeps its `Program` until exit (`g_kept_program`), as exit takes its memory back faster than its destructors would, except under AddressSanitizer (`__has_feature(address_sanitizer)`), where it frees it, so that the leak check at exit still finds what those destructors fail to free.
+A build frees the `Program` once its first C compilers have started (`free_program`, which `compile_incrementally` calls as its `started`), since cove's memory adds to theirs, and keeps only the modules' files, whose lines `check_cpu_gains` shows. So `build_target` and `run_built` take a `BuildOutput`, never the `Program`.
+
+Without a compile, `run_program` keeps its `Program` until exit (`g_kept_program`), as exit takes its memory back faster than its destructors would, except under AddressSanitizer (`__has_feature(address_sanitizer)`), where it frees it, so that the leak check at exit still finds what those destructors fail to free.
 
 ## `cove run` on a file
 
