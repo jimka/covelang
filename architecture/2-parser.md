@@ -91,7 +91,7 @@ An argument Cove's grammar continues past a `,`, as a compound literal, spans se
 
 ## Syntax errors that typing makes
 
-Six syntax errors that typing makes stop no body: each is reported where the next token is (`report_missing`, which remembers that token in `_missing_at`) and parsing goes on as if the missing token were there.
+These syntax errors, which typing makes, stop no body: each is reported where the next token is (`report_missing`, which remembers that token in `_missing_at`) and parsing goes on as if the missing token were there.
 
 - A member name missing after `.`, `->` or `?.` gives a `Member` with an empty name at its operator, whose place `MemberDetails::op_loc` keeps;
 - a name missing after `::` in a body, a `NamePath` whose last segment is empty (`parse_name_path`, whose tail `continue_name_path` holds, so the generic head `Stack<int>::` ends with an empty segment as `T::` does; `path_names_type` takes no path followed by `::` for a type);

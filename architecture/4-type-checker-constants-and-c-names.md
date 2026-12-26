@@ -146,4 +146,6 @@ After type checking, when no error was reported and `--warn-unused-imports`, `[b
     - and when the C file does not declare it, as `__func__` or a member in `offsetof`, none;
 - the module's own header lines mark each import reaching a module whose line they rely on (`relied_on`, `Context::relies`, [stage 6](6-c-headers.md));
 - the C names of attribute arguments and of kept `#include`, `#embed`, `#line` and `#pragma` lines mark as C names and by `linked_c_names` (`c_text`, `attribute_words`, `directive_words`), and the words of the lines the build skips by their spelling (`word`, `Module::skipped_tokens`);
-- and `ImportUses::last` marks, for a bare name bound to a C declaration whose spelling is the C name a Cove function or variable links by (`linked_c_names`: one not `static` nor generic, or an impl function), each import whose module reaches the defining module, since removing them would leave the definition unlinked), giving each unused import, else each unused entry or `*`, as an `UnusedImport`, and `unused_import_message` its message.
+- and `ImportUses::last` marks, for a bare name bound to a C declaration whose spelling is the C name a Cove function or variable links by (`linked_c_names`: one not `static` nor generic, or an impl function), each import whose module reaches the defining module, since removing them would leave the definition unlinked.
+
+Each unused import, else each unused entry or `*`, is an `UnusedImport`, and `unused_import_message` gives its message.

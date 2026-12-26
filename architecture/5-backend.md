@@ -1,12 +1,10 @@
 # 5. Backend
 
-**Backend v0** (`src/backend/`):
+The backend (`src/backend/`) works in these steps:
 
 - emit C23, one `.c` (none for a module with nothing to compile: no definition but a types-header constant's, `static_assert` or preprocessor line, `emit_module_source`) plus a generated header `<prefix>.cove.h` per module,
 - with `#line` directives (`CWriter` prints one before each statement, `else`, do-while `while` and file-scope group whose line it does not already hold; `CWriter::forget()` after each preprocessor line and each copy guard's `#endif` makes the next one print, as a skipped group hides its `#line`s; `line_mark` before each member, enumerator and body `}` makes `CWriter::write` pad with newlines, or write a `#line` where the mark goes back, except for a forward mark, which only pads: `call_text` turns every mark of a call that may be a macro's invocation into one (`forward_marks`), as C leaves a directive in a macro's arguments undefined, when its printed callee ends in a name of `Instances::c_macros` (`Program::c_macros`), as a C struct's member may, or is a name resolution bound to nothing (`expands_as_macro`); `expr_text` puts a `line_mark` before each leaf and prefix form and before the operator of a binary operator, assignment, `?:`, call (before `(`, and before a callee printed by its C name, as a method's, which carries no mark of its own), subscript and member access, and `designator_text` before each designator, so a statement over several lines keeps its line breaks; `without_marks` strips the marks where text prints away from its place (a temporary's `typeof_unqual` operand, a mock adapter, a default that `call_text` prints for a parameter of `CallDetails::filled`, spec 7.15) and for `unary_text`'s check against fusing `- -x`),
 - then invoke a C compiler, linking `Program::link_items()` (a `link` library as `-l<name>`, a `pkg` package, one `LinkItem` per package name with every `requirements` string the program's `pkg` clauses give it, as its flags from `[pkg.<name>]` or from pkg-config given them all, `package_flags` in `src/main.cpp`, which reports nothing, as `ModuleNames` asks it too through `CcCommand::package_flags`, and `add_package_flags`, which reports) before `[build] libs` (in a project, one object per module with a `.c`, compiled in parallel and only when out of date, and relinked when the commands changed, an object was compiled or the list of objects in `obj/objects` changed, `src/backend/cc.cpp`).
-
-An LLVM IR backend may replace this later with identical semantics.
 
 ## The files a module's C goes to
 
