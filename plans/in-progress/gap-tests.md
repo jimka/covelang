@@ -62,3 +62,17 @@ An entry names a case as `` (`gap:volatile-receiver`) `` after the words it show
 - Fixing a gap.
 - A case for what a program cannot show: other hardware, a race, another program's fault, a measurement, a missing feature, a choice of taste.
 - The entries of the six faults that `feature/found-fixes` fixes.
+
+---
+
+## Implementation Notes
+
+The choices below are this plan's, pending the user's review, not decisions of the user.
+
+- **Count.** 309 cases in 61 files. 204 of the 340 entries that are left name at least one; the others state a measurement, a missing feature, a race, another machine or an editor's behaviour, or were not tried, which the entries do not say.
+- **Class.** The plan gave `gaps/<area>` the class `light`. A sanitized cove takes up to 1,190 MB of private memory there (`unused-imports`; `checked-names` 790, `preprocessor` 730), so the class is `wide`, whose peak on a release cove is the same 300 MB; the most there is 200 MB. `gaps/names` stays `light`.
+- **Time.** `make test ONLY='gaps/*' FRESH=1` takes 8 s, 66 s of CPU time, on the release cove with other work on the machine; one after another the areas take 32 s, and 110 s on the sanitized cove. The result cache answers later runs while cove, `lib/` and the area stay the same. Every area's inputs hold `lib/`, so a change there runs all of them.
+- **Outputs.** The places in the C compiler's messages lose their columns, and a build whose several C files fail uses `-j 1`, since the files' messages come in the order they end. The cases hold for x86-64 and, cross-built and run under QEMU, AArch64; two that did not were rewritten.
+- **Budget.** `tests/gaps.py` has 200 lines, the budget; `tests/run.sh` adds 26 and drops 3, one line of it past the 25 for the comment on the memory classes.
+- **The faults of `feature/found-fixes`.** The entries of `conversions.md` on a macro taken apart and on `?:`, and the words of `vector-types.md` on a vector as a condition, have no case, as that branch closes them.
+- **Audit.** Three rounds, the last one full. It found cases that hold on one architecture only, cases that did not show their words, a wrong entry on matrix operators in enum values, and cases of faults another branch fixes. All are fixed; the last two, `column-after-latin-1` and `impl-on-an-instance-a-copy-cannot-hold`, after the third round, so no reviewer has read their new form.
