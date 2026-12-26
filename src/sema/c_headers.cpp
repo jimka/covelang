@@ -699,6 +699,23 @@ constexpr auto CLANG_TYPEDEFS = std::to_array<std::string_view>({
 #include <clang/Basic/WebAssemblyReferenceTypes.def>
 });
 
+/**
+ * Whether clang 20's built-in `name` has in its type `FILE` (`P`), `jmp_buf` (`J`) or `ucontext_t` (`K`), which clang
+ * takes from a header: `__builtin_fprintf` is undeclared before one declares `FILE` (HeaderReader::needs_headers).
+ */
+bool typed_by_header(std::string_view name) {
+#define BUILTIN(ID, TYPE, ATTRS)                                                   \
+    if constexpr (std::string_view(TYPE).find_first_of("PJK") != std::string_view::npos) { \
+        if (name == #ID) {                                                         \
+            return true;                                                           \
+        }                                                                          \
+    }
+#include <clang/Basic/Builtins.inc>
+#undef BUILTIN
+
+    return false;
+}
+
 /** Read into `text` what write_cache_file wrote to `path` after its digest; false for a file cut short or edited. */
 bool read_cache_file(const std::string &path, std::string &text) {
     if (!read_file(path, text)) {
@@ -773,11 +790,12 @@ public:
         _cache_dir = home.empty() || ec ? c_dir : shared;
 
         _key = cache_key();
+        _headerless.digest = context_digest(_command_line, _headerless);
     }
 
     ~HeaderReader() {
-        if (_question != nullptr) {
-            clang_disposeTranslationUnit(_question);
+        for (const QuestionUnit &kept : _questions) {
+            clang_disposeTranslationUnit(kept.unit);  // which takes null
         }
 
         if (_question_index != nullptr) {
@@ -819,9 +837,17 @@ public:
     void note_inclusion(CXFile file, unsigned line);
 
 private:
+    /** The parse of the last question about a C file; a visit of it skips the preamble's declarations. */
+    struct QuestionUnit {
+        CXTranslationUnit unit = nullptr;
+        std::string key{};      // its context's key
+        bool warnings = false;  // it was parsed with WARNING_FLAGS
+    };
+
+    bool needs_headers(const std::string &snippet, const std::vector<TagInfo *> &cove_tags);
     std::vector<CHeaderLine> context(const Module &module, std::string &key) const;
     std::string context_source(const std::vector<CHeaderLine> &lines) const;
-    CXTranslationUnit question_unit(const std::string &key, const std::string &source, bool warnings, bool preamble);
+    CXTranslationUnit question_unit(QuestionUnit &kept, const std::string &key, const std::string &source, bool warnings, bool preamble);
     void read_declares(CXCursor block, bool untyped, MacroAnswer &answer);
     MacroAnswer read_answer(CXTranslationUnit unit, const RoleProbe *probe);
     std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
@@ -929,11 +955,10 @@ private:
     // By ContextRecord::digest, the answers about that C file: by question digest, encoded's lines (answers_of).
     std::unordered_map<std::string, std::map<std::string, std::string>> _answer_files;
     std::set<std::string> _grown_answers;  // the digests of _answer_files to which this run added an answer
-    // The parse of the last question's C file (question_unit); a visit of it skips the preamble's declarations.
+    ContextRecord _headerless;                    // the C file without headers (needs_headers)
+    std::unordered_map<std::string, bool> _needs_headers;  // needs_headers', by the question's digest, tags aside
     CXIndex _question_index = nullptr;
-    CXTranslationUnit _question = nullptr;
-    std::string _question_key;                     // its context's key
-    bool _question_warnings = false;               // it was parsed with WARNING_FLAGS
+    std::array<QuestionUnit, 2> _questions;        // of the C file without headers, of the last module's
     std::vector<TagInfo *> _question_tags;         // the Cove tags of the question being read, which tag_of returns
     std::string _question_asked;                   // the last question's key in `_answers`
     bool _untold_lengths = false;                  // a question that has UNTOLD_LAYOUT is read
@@ -4273,13 +4298,13 @@ std::string HeaderReader::assert_file() {
 }
 
 /**
- * The parse of a question's C, `source`, for the C file of `key`: the last parse again when it was of that C file and
- * `warnings`, else a new one; null when libclang cannot parse it. With `preamble`, the first parse builds a precompiled
+ * The parse of a question's C, `source`, for the C file of `key`: that in `kept` again when it was of that C file and
+ * `warnings`, else a new one, which takes its place; null when libclang cannot parse it. With `preamble`, the first parse builds a precompiled
  * preamble of its headers, which memory keeps for the next, while the in-memory C file exists on disk (ask). With
  * `warnings`, WARNING_FLAGS take the place of the `-w` the constructor appends last.
  */
-CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std::string &source, bool warnings,
-                                              bool preamble) {
+CXTranslationUnit HeaderReader::question_unit(QuestionUnit &kept, const std::string &key, const std::string &source,
+                                              bool warnings, bool preamble) {
     std::vector<CXUnsavedFile> files = unsaved_c_files({_path.c_str(), source.data(), source.size()});
     auto count = static_cast<unsigned>(files.size());
 
@@ -4292,38 +4317,33 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
 
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
 
-    if (_question != nullptr && key == _question_key && warnings == _question_warnings &&
-        clang_reparseTranslationUnit(_question, count, files.data(), clang_defaultReparseOptions(_question)) == 0) {
-        return _question;
+    if (kept.unit != nullptr && key == kept.key && warnings == kept.warnings &&
+        clang_reparseTranslationUnit(kept.unit, count, files.data(), clang_defaultReparseOptions(kept.unit)) == 0) {
+        return kept.unit;
     }
 
-    // A reparse that failed leaves a unit only disposal may use.
-    if (_question != nullptr) {
-        clang_disposeTranslationUnit(_question);
-        _question = nullptr;
-    }
+    clang_disposeTranslationUnit(kept.unit);  // a reparse that failed leaves a unit only disposal may use
+    kept = {.key = key, .warnings = warnings};
 
     if (_question_index == nullptr) {
-        CXIndexOptions kept{};
-        kept.Size = sizeof kept;
-        kept.ExcludeDeclarationsFromPCH = 1;  // a question reads only what follows the preamble (read_answer)
-        kept.StorePreamblesInMemory = 1;      // no temporary file per preamble
-        _question_index = clang_createIndexWithOptions(&kept);
+        CXIndexOptions in_memory{};
+        in_memory.Size = sizeof in_memory;
+        in_memory.ExcludeDeclarationsFromPCH = 1;  // a question reads only what follows the preamble (read_answer)
+        in_memory.StorePreamblesInMemory = 1;      // no temporary file per preamble
+        _question_index = clang_createIndexWithOptions(&in_memory);
     }
 
-    _question_key = key;
-    _question_warnings = warnings;
     unsigned options = (preamble ? CXTranslationUnit_PrecompiledPreamble | CXTranslationUnit_CreatePreambleOnFirstParse
                                  : CXTranslationUnit_None) |
                        CXTranslationUnit_SkipFunctionBodies | CXTranslationUnit_LimitSkipFunctionBodiesToPreamble |
                        CXTranslationUnit_DetailedPreprocessingRecord;  // the macros a question expands (read_answer)
 
     if (clang_parseTranslationUnit2(_question_index, _path.c_str(), args.data(), static_cast<int>(args.size()),
-                                    files.data(), count, options, &_question) != CXError_Success) {
-        _question = nullptr;
+                                    files.data(), count, options, &kept.unit) != CXError_Success) {
+        kept.unit = nullptr;
     }
 
-    return _question;
+    return kept.unit;
 }
 
 /** What a block of a question holds: its declarations, each with the scopes around it, and its references. */
@@ -4743,12 +4763,42 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
     return answer;
 }
 
+/**
+ * Whether the answer to `snippet`, whose Cove tags are `cove_tags`, may depend on the headers of the module that asks:
+ * it has a Cove tag, includes a header, or names what a C file of the program declares or defines as a macro, the
+ * command line's and predefined ones too, or a built-in that rests on a header's type (typed_by_header). A module's
+ * conditionals always may, as a poisoned name or `__COUNTER__` decides them too, and the C compiler never sees them.
+ * Every answer may under a flag that brings a file into each C file, as only a module's C file lists the files it
+ * read. Any other question is asked once, of a C file without headers.
+ */
+bool HeaderReader::needs_headers(const std::string &snippet, const std::vector<TagInfo *> &cove_tags) {
+    auto brings_file = [](std::string_view arg) {
+        arg.remove_prefix(arg.starts_with("--") ? 1 : 0);
+
+        return arg.starts_with("-include") || arg.starts_with("-imacros");
+    };
+    auto from_header = [&](std::string_view name) {
+        return name == "include" || _program.c_identifiers.contains(name) || typed_by_header(name);
+    };
+
+    // One text is asked about many times, as each call of a macro asks for its roles.
+    auto [needs, is_new] = _needs_headers.try_emplace(text_digest(snippet));
+
+    if (is_new) {
+        needs->second = snippet.find(KEPT_MARKER) != std::string::npos || std::ranges::any_of(_args, brings_file) ||
+                        std::ranges::any_of(c_identifiers(snippet), from_header);
+    }
+
+    return needs->second || !cove_tags.empty();
+}
+
 const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &snippet,
                                      const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings,
                                      bool keep) {
     std::string key;
-    std::vector<CHeaderLine> lines = context(module, key);
-    const ContextRecord &record = _records.at(module.c_context);
+    bool headers = needs_headers(snippet, cove_tags);
+    std::vector<CHeaderLine> lines = headers ? context(module, key) : std::vector<CHeaderLine>{};
+    const ContextRecord &record = headers ? _records.at(module.c_context) : _headerless;
 
     // The answer holds while the C file reads the same files (ContextRecord::digest); the key tells C files apart also
     // when the cache is off and every digest is empty.
@@ -4790,7 +4840,7 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
         made = std::ofstream(_path).is_open();
     }
 
-    CXTranslationUnit unit = question_unit(key, source, warnings, preamble);
+    CXTranslationUnit unit = question_unit(_questions.at(headers ? 1 : 0), key, source, warnings, preamble);
     _question_tags = cove_tags;
     _untold_lengths = snippet.find(UNTOLD_LAYOUT) != std::string::npos;
     _question_asked = asked;
