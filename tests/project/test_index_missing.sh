@@ -143,6 +143,7 @@ for before, parameters, switch in [
         ('import c "kinds.h";\n\n', "enum kind c", "switch (c) {\n    case KIND_A:\n        break;\n    }"),
         (ENUM, "Color c", "switch (c) {\n    case (Color)1:\n        break;\n    }"),
         (ENUM, "Color c, int BLUE", OF_RED),
+        (ENUM, "Color c", "enum { BLUE = 7 };\n    " + OF_RED),
         (ENUM, "Color c", OF_RED[:-5] + "#ifdef OTHER\n" + BLUE + "#endif\n    }"),
         (ENUM + "void g() {\n}\n\n", "Color c", "switch (c) {\n    case RED:\n        g();\n        defer g();\n    }")]:
     assert not rewrites(before + SWITCH % (parameters, switch)), switch
