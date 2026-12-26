@@ -395,10 +395,10 @@ inline constexpr const char *MATRIX_CONVERSION_RULE = "a matrix converts only to
 inline constexpr const char *TRANSPARENT_UNION_RULE =
     "a transparent union parameter takes the union or a value that converts to one of its members' types, where a "
     "structure or union converts only to and from a compatible one, a matrix only to and from its own type and a "
-    "vector only to a vector of its lane count (C23 6.5.17.2, spec 7.1, 7.11, 7.17)";
+    "vector only to a vector of its lane count and type (C23 6.5.17.2, spec 7.1, 7.11, 7.17)";
 
-/** The shape rule a conversion breaks: none, one a type parameter decides (spec 8.4), spec 7.17's or spec 7.11's. */
-enum class ShapeRule : uint8_t { None, Undecided, Matrix, Vector };
+/** The shape rule a conversion breaks: none, one a type parameter decides (spec 8.4), spec 7.17's or spec 7.11's two. */
+enum class ShapeRule : uint8_t { None, Undecided, Matrix, Vector, Lanes };
 
 /** A call in an `[[inline]]` statement (spec 7.5), checked once every body has been. */
 struct InlineCall {
@@ -732,6 +732,15 @@ private:
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
     ShapeRule shape_rule(const SemType *target, const SemType *value);
+
+    /**
+     * True if two vectors' lane types `a` and `b` hold the same values (spec 7.11), as `long` and `long long` do and, on a
+     * target whose `char` is signed, `char` and `signed char`; or one is a type parameter, which spec 8.4 judges.
+     */
+    bool same_lanes(const SemType *a, const SemType *b);
+
+    /** What to write where the vector or pointer type `value` meets `target`, of other lanes, ending an error (spec 7.11). */
+    std::string lanes_advice(const SemType *value, const SemType *target);
     void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
     bool check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument = false);
     bool convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument = false);

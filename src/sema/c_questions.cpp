@@ -9,6 +9,7 @@
 #include <climits>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <sstream>
 
 namespace cove {
@@ -51,6 +52,9 @@ constexpr std::array<std::string_view, 5> STRICTER = {
     "comparison between pointer and integer", "ordered comparison between pointer and integer",
     "comparison of distinct pointer types", "pointer/integer type mismatch in conditional expression",
     "pointer type mismatch"};
+
+/** The flags that give the warnings STRICTER lists, and make two vectors of different lane types an error (spec 7.11). */
+constexpr std::array<const char *, 2> STRICTER_FLAGS = {"-Weverything", "-fno-lax-vector-conversions"};
 
 /** The text of clang 20's warning that control reaches the end of a function that returns a value (read_answer). */
 constexpr std::string_view FALLS_OFF = "non-void function does not return a value";
@@ -464,7 +468,8 @@ void read_use(CXCursor function, CQuestion::Kind kind, MacroAnswer &answer) {
 std::string question_digest(const CQuestion &question) {
     const auto &[kind, text, tags, call, untold_lengths, warnings, lasting] = question;
     std::ostringstream parts;
-    parts << static_cast<int>(kind) << untold_lengths << warnings << lasting << call.callee << ' ' << call.shape << '\n'
+    parts << static_cast<int>(kind) << untold_lengths << static_cast<int>(warnings) << lasting << call.callee << ' '
+          << call.shape << '\n'
           << text;
 
     return text_digest(parts.str());
@@ -476,15 +481,18 @@ std::string question_digest(const CQuestion &question) {
  * The parse of a question's C, `source`, for the C file of `key`: that in `kept` again when it was of that C file and
  * `warnings`, else a new one, which takes its place; null when libclang cannot parse it. With `preamble`, the first
  * parse builds a precompiled preamble of its headers, which memory keeps for the next, while the in-memory C file
- * exists on disk (ask). With `warnings`, WARNING_FLAGS take the place of the `-w` the constructor appends last.
+ * exists on disk (ask). WARNING_FLAGS, or STRICTER_FLAGS, take the place of the `-w` the constructor
+ * appends last, by `warnings`.
  */
 CXTranslationUnit HeaderReader::question_unit(QuestionUnit &kept, const std::string &key, const std::string &source,
-                                              bool warnings, bool preamble) {
+                                              CWarnings warnings, bool preamble) {
     std::vector<const char *> args = _args;
 
-    if (warnings) {
+    if (warnings != CWarnings::None) {
+        std::span<const char *const> flags = STRICTER_FLAGS;
+        flags = warnings == CWarnings::Some ? WARNING_FLAGS : flags;
         args.pop_back();
-        args.insert(args.end(), WARNING_FLAGS.begin(), WARNING_FLAGS.end());
+        args.insert(args.end(), flags.begin(), flags.end());
     }
 
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
@@ -989,7 +997,7 @@ const MacroAnswer &CReader::returns(const Module &module, const std::string &nam
 
     return ask(module, {.kind = CQuestion::Kind::Returns,
                         .text = "int __cove_returns__(void) {\n    " + name + "(" + arguments + ");\n}\n",
-                        .warnings = true});
+                        .warnings = CWarnings::Some});
 }
 
 } // namespace cove

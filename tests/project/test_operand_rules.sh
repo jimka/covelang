@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 
 # C's rules for operands (spec 7.1): every operator over every pair of a header's operands, one of each kind of type,
 # as a line of Cove and the same line of C. `cove check` must report the lines the C compiler rejects and no others,
-# but for the differences `known` lists and the warnings `STRICTER` names, errors in Cove, and give an expression around a macro that does not hold together clang's type.
+# but for the differences `known` lists and what `STRICTER` names, errors in Cove, and give an expression around a macro that does not hold together clang's type.
 
 if ! command -v python3 >/dev/null; then
     echo "python3 is not installed: the operand rules are not compared with clang's" >&2
@@ -145,13 +145,17 @@ def known(operator, operands, text, by_cove, message):
     if operator == "macro":
         return "" if by_cove else "clang's error is in another operator than Cove's, which a macro takes apart"
 
+    if by_cove and set(operands) == {"xf", "xi"}:
+        return "clang takes two vectors of 'ext_vector_type' with different lanes under every flag"
+
     if by_cove:
         # clang orders a complex number and a vector's lanes.
         return "complex lanes" if vectors and "z" in operands and operator[0] in "<>" else ""
 
     if vectors and (operator == "cast" or text[:4] in ("(cha", "(dou") or
-                    (len(operands) == 2 and (operator not in ("&&", "||") or UNLIKE_LANES.issuperset(operands)))):
-        return "whether a number or another vector converts to a lane is the C compiler's"
+                    (len(operands) == 2 and (not VECTORS.issuperset(operands) if operator not in ("&&", "||")
+                                            else UNLIKE_LANES.issuperset(operands)))):
+        return "whether a number converts to a lane is the C compiler's"
 
     if operator == "[]" and operands[0] in ("MZERO", "MI"):
         return "clang's error is in the brackets, not at the operator, which only matters beside a macro"
@@ -225,10 +229,11 @@ clang, cove = sys.argv[1:]
 CLANG = [clang, "-std=c23", "-fsyntax-only", "-w", "-ferror-limit=0", "-fno-caret-diagnostics"]
 theirs = errors(CLANG + ["table.c"], "table.c")
 
-# What clang only warns about and Cove refuses (user decision, 2026-12-26).
-warned = subprocess.run(CLANG[:3] + ["-Weverything"] + CLANG[4:] + ["table.c"], capture_output=True, text=True).stderr
-STRICTER = "(?:ordered )?comparison between pointer and integer|comparison of distinct pointer types"
-theirs |= {int(line): text for line, text in re.findall(rf"^table.c:(\d+):\d+: warning: ({STRICTER}.*)", warned, re.M)
+# What clang only warns about, or takes without a word as two vectors of different lanes, and Cove refuses (user
+# decisions, 2026-12-26).
+warned = subprocess.run(CLANG[:3] + ["-Weverything", "-fno-lax-vector-conversions"] + CLANG[4:] + ["table.c"], capture_output=True, text=True).stderr
+STRICTER = "cannot convert between vector type|(?:ordered )?comparison between pointer and integer|comparison of distinct pointer types"
+theirs |= {int(line): text for line, text in re.findall(rf"^table.c:(\d+):\d+: (?:warning|error): ({STRICTER}.*)", warned, re.M)
            if int(line) not in theirs}
 ours = errors([cove, "check", "table.cove"], "table.cove")
 wrong = types_unlike()

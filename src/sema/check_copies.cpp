@@ -89,6 +89,7 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
         return judge_conversion(target, value, need.members, undecided) != Compatibility::No ? ""
                : rule == ShapeRule::Matrix ? types + MATRIX_CONVERSION_RULE
                : rule == ShapeRule::Vector ? types + "a vector converts only to a vector of its lane count (spec 7.11)"
+               : rule == ShapeRule::Lanes  ? types + "a vector converts only to a vector of its lane type (spec 7.11)"
                                            : types + TRANSPARENT_UNION_RULE;
     }
 

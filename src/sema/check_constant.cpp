@@ -63,7 +63,7 @@ CQuestion enum_question(const TagDecl &def, WideInt value) {
     CQuestion question = probe_question(CQuestion::Kind::Value, result_probe(underlying + ")"), "void",
                                         "typedef enum " + attrs + (attrs.empty() ? "{" : " {") + " __cove_e__ = " +
                                             c_integer_text(value) + " } __cove_enum__;\n");
-    question.warnings = true;
+    question.warnings = CWarnings::Some;
 
     return question;
 }
@@ -989,7 +989,7 @@ EnumeratorValue Checker::written_value(const Enumerator &enumerator) {
                        result_probe(text) + "\n" + refused_names() + "    {\n" + question.locals +
                        "    constexpr __auto_type __cove_fixed__ = " + text + "; }\n";
     CQuestion asked = question.in_function(CQuestion::Kind::Value, body);
-    asked.warnings = true;
+    asked.warnings = CWarnings::Some;
     const MacroAnswer &answer = _program.c_reader->ask(*_at.module, asked);
     made.in_c = question.blocking == nullptr && answer.constant == true ? answer.integer : std::nullopt;
     std::string unwritten = question.subject + question.unwritten + ", which Cove does not write in a question";

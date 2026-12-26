@@ -1,0 +1,10 @@
+// Lanes of `char` hold the values of `unsigned char` where a flag says so (spec 7.11).
+
+void letters(char<16> c, signed char<16> s, unsigned char<16> u) {
+    char<16> mask = c < c;
+    c = s;
+    s = c + s;
+    c = u;
+    (void)(u == c);
+    (void)mask;
+}

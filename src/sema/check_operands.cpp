@@ -342,7 +342,8 @@ void report_operands(const OperatorRules &rules, const std::string &op, const Se
  * cannot tell it. libclang is asked about the smallest expression that no macro and no operator around it takes apart:
  * out from the operator, up to what encloses it, as parentheses do, and on through each macro call that has it in an
  * argument. The test of a statement or a destructuring's target, in no expression, is `operand`, which `op` names.
- * `op` is "branches" for the types of the branches of a `?:`, on which Cove is stricter than clang, as on a comparison.
+ * `op` is "branches" for the types of the branches of a `?:` and "lanes" for two vectors' lane types, on which Cove is
+ * stricter than clang, as on a comparison.
  */
 const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
     const Expr *whole = _at.checking != nullptr ? _at.checking->expr : operand;
@@ -389,14 +390,12 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op) {
                                                        question_parameters())
                                 : value_question(text, question, question_parameters());
 
-    // clang only warns about a pointer beside a number or a pointer to another type, which are errors in Cove: a
-    // warnings question reads those warnings as errors.
-    if (op == "branches" || std::ranges::any_of(OPERATORS, [&](const OperatorRules &entry) {
-            return entry.op == op && entry.rules[0].result == Compared;
-        })) {
-        asked.warnings = true;
-        asked.text = "#pragma clang diagnostic warning \"-Weverything\"\n" + asked.text;
-    }
+    // clang only warns about a pointer beside a number or a pointer to another type, and takes two vectors of different
+    // lanes, which are errors in Cove.
+    bool stricter = op == "branches" || op == "lanes" || std::ranges::any_of(OPERATORS, [&](const OperatorRules &entry) {
+        return entry.op == op && entry.rules[0].result == Compared;
+    });
+    asked.warnings = stricter ? CWarnings::Stricter : CWarnings::None;
 
     size_t start = asked.text.find(OPERATOR_MARK);  // which every step out to `whole` writes
     size_t end = asked.text.find(OPERATOR_MARK, start + 1) - 1;  // less the first mark

@@ -1,0 +1,54 @@
+import c "lanes.h";
+import std::io;
+import std::libc::stdint;
+import std::ops;
+
+// What stays valid between vectors (spec 7.11): lane types that hold the same values under two names, a shift's counts of
+// either sign, lanes converted or cast on purpose, and lanes of one type parameter.
+
+// `char` has the values of one of these, as the target or a flag says.
+#ifdef __CHAR_UNSIGNED__
+typedef unsigned char Letter;
+#else
+typedef signed char Letter;
+#endif
+
+T largest<T: ops::Float>(T<4> v) {
+    T<4> kept = v;
+    T<4> *at = &kept;
+    kept += *at;
+
+    return kept[3];
+}
+
+int main() {
+    long<2> a = { 1, 2 };
+    int64_t<2> b = a;
+    long long<2> c = a;
+    c += b;
+    b = sum(a, c);
+    bool same = b == a + c;
+    a = same ? c : a;
+    letters text = { 'a', 'b' };
+    char<16> more = text;
+    Letter<16> same_letters = more;
+    more = same_letters == more ? same_letters : more;
+    int<4> n = { 1, 2, 3, 4 };
+    unsigned<4> u = { 1, 1, 2, 2 };
+    int<4> shifted = n << u;
+    shifted <<= u;
+    float<4> f = __builtin_convertvector(n, float<4>);
+    int<4> bits = (int<4>)f;
+    unsigned<4> masked = (unsigned<4>)(f > 2) & u;
+    auto converted = __builtin_convertvector(n, float<4>);
+    converted += __builtin_convertvector(u, lanes);
+    const float<4> *seen = &f;
+    float<4> rows[2] = { __builtin_convertvector(n, float<4>), *seen };
+    int<2> two = { 5, 6 };
+    long<2> regrouped = ITEM(a + two);
+    io::printf("%ld %ld %d %c %d\n", b[0], a[1], same, more[1], shifted[3]);
+    io::printf("%g\n", converted[1]);
+    io::printf("%g %d %u %g %ld %g\n", f[3], bits[0], masked[2], rows[1][0], regrouped[1], largest<float>(f));
+
+    return 0;
+}
