@@ -1,0 +1,148 @@
+// `m::name` for a C name prints as `name` (spec 2.5), so it is an error where the generated C would read a local of that
+// name, and only there.
+import m;
+
+int value(void) {
+    int limit = 1;
+
+    return m::limit + limit;
+}
+
+int callee(int fn) {
+    return m::fn(1) + (m::fn)(2) + fn;
+}
+
+int type(int num) {
+    m::num x = num;
+
+    return x;
+}
+
+int typedef_name(void) {
+    typedef long num;
+    num wide = 1;
+
+    return (int)sizeof(m::num) + (int)wide;
+}
+
+int initializer(void) {
+    int limit = m::limit;
+
+    return limit;
+}
+
+int argument(int limit) {
+    return m::ID(m::limit) + m::VIA(m::limit);
+}
+
+int type_argument(int num) {
+    return (int)m::SIZE(m::num) + num;
+}
+
+int generic<T>(T limit) {
+    (void)limit;
+
+    return m::limit;
+}
+
+int declared(void) {
+    m::DECLARE_COUNTER(limit);
+
+    return m::limit + limit;
+}
+
+// In an argument of a macro call that declares the name, wherever the expansion reads the argument, also beside a Cove
+// name, which C does not know.
+int declaring(void) {
+    m::DECLARE_INIT(limit, m::limit);
+    m::DECLARE_READ(counter, m::counter + m::cove_limit);
+    m::DECLARE_AFTER(m::fn(1), fn);
+
+    return limit + counter + first + fn;
+}
+
+int inner(int limit) {
+    if (limit > 0) {
+        return m::limit;
+    }
+
+    return 0;
+}
+
+// Accepted: a macro's name, what its expansion names, an argument it only reads the text of.
+int macros(int TWICE, int limit) {
+    return m::TWICE(2) + m::VIA(1) + (int)sizeof(m::STR(m::limit)) + TWICE + limit;
+}
+
+// Accepted: the same C object, or function, declared in the block.
+int same_object(void) {
+    extern int counter;
+    extern int fn(int x);
+
+    return m::counter + counter + m::fn(1) + fn(1);
+}
+
+// Accepted: a type parameter prints as its argument, so the name keeps the header's meaning.
+int parameter<num>(num v) {
+    m::num x = 1;
+    (void)v;
+
+    return x;
+}
+
+// Accepted: a type argument prints as a part of the copy's name.
+int argument_type(int num) {
+    return same<m::num>(num);
+}
+
+T same<T>(T v) {
+    return v;
+}
+
+// Accepted: C keeps a tag apart from the other names.
+int tag(void) {
+    struct limit {
+        int v;
+    }
+
+    struct limit s = { 1 };
+
+    return m::limit + s.v;
+}
+
+// Accepted: before the local's declaration, and after its block.
+int outside(void) {
+    int before = m::limit;
+
+    {
+        int limit = 2;
+        before += limit;
+    }
+
+    int after = m::limit;
+    int limit = before + after;
+
+    return limit;
+}
+
+// Accepted: a default prints as its value.
+int with_default(int LOW, int x = m::LOW) {
+    return LOW + x;
+}
+
+// Accepted: the call declares another name, or `m::name` is a Cove declaration, whose generated name differs.
+int declares_other(void) {
+    m::DECLARE_INIT(other, m::limit);
+    m::DECLARE_INIT(cove_limit, m::cove_limit);
+
+    return other + cove_limit;
+}
+
+int main(void) {
+    int total = value() + callee(1) + type(1) + typedef_name() + initializer() + argument(1) + type_argument(1);
+    total += generic<int>(1) + generic<long>(1) + declared() + inner(1) + macros(1, 2);
+    total += argument_type(1) + same_object() + parameter<long>(1) + tag() + outside() + with_default(1);
+    total += declaring() + declares_other();
+
+    return total;
+}

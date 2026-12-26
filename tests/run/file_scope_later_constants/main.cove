@@ -97,6 +97,21 @@ struct Ops {
     int (*get)(void);
 }
 
+// Each constant takes the value of the one before, named nine times: evaluated once each, not nine times as often as the
+// one after it.
+constexpr int KEPT_0 = 6;
+constexpr int KEPT_1 = KEPT_0 ^ KEPT_0 ^ KEPT_0 ^ KEPT_0 ^ KEPT_0 ^ KEPT_0 ^ KEPT_0 ^ KEPT_0 ^ KEPT_0;
+constexpr int KEPT_2 = KEPT_1 ^ KEPT_1 ^ KEPT_1 ^ KEPT_1 ^ KEPT_1 ^ KEPT_1 ^ KEPT_1 ^ KEPT_1 ^ KEPT_1;
+constexpr int KEPT_3 = KEPT_2 ^ KEPT_2 ^ KEPT_2 ^ KEPT_2 ^ KEPT_2 ^ KEPT_2 ^ KEPT_2 ^ KEPT_2 ^ KEPT_2;
+constexpr int KEPT_4 = KEPT_3 ^ KEPT_3 ^ KEPT_3 ^ KEPT_3 ^ KEPT_3 ^ KEPT_3 ^ KEPT_3 ^ KEPT_3 ^ KEPT_3;
+constexpr int KEPT_5 = KEPT_4 ^ KEPT_4 ^ KEPT_4 ^ KEPT_4 ^ KEPT_4 ^ KEPT_4 ^ KEPT_4 ^ KEPT_4 ^ KEPT_4;
+constexpr int KEPT_6 = KEPT_5 ^ KEPT_5 ^ KEPT_5 ^ KEPT_5 ^ KEPT_5 ^ KEPT_5 ^ KEPT_5 ^ KEPT_5 ^ KEPT_5;
+constexpr int KEPT_7 = KEPT_6 ^ KEPT_6 ^ KEPT_6 ^ KEPT_6 ^ KEPT_6 ^ KEPT_6 ^ KEPT_6 ^ KEPT_6 ^ KEPT_6;
+constexpr int KEPT_8 = KEPT_7 ^ KEPT_7 ^ KEPT_7 ^ KEPT_7 ^ KEPT_7 ^ KEPT_7 ^ KEPT_7 ^ KEPT_7 ^ KEPT_7;
+constexpr int KEPT_9 = KEPT_8 ^ KEPT_8 ^ KEPT_8 ^ KEPT_8 ^ KEPT_8 ^ KEPT_8 ^ KEPT_8 ^ KEPT_8 ^ KEPT_8;
+constexpr int KEPT_10 = KEPT_9 ^ KEPT_9 ^ KEPT_9 ^ KEPT_9 ^ KEPT_9 ^ KEPT_9 ^ KEPT_9 ^ KEPT_9 ^ KEPT_9;
+static int kept[KEPT_10];
+
 int main(void) {
     Holder h = {};
     int rows[NAME_COUNT] = {};
@@ -109,6 +124,7 @@ int main(void) {
                sizeof(Uses));
     io::printf("%zu %zu %d\n", DOUBLED, sizeof(sized) / sizeof(sized[0]), sized[0]);
     io::printf("%zu %zu %s %d\n", PRIME_COUNT, TWICE, NAMES[NAME_COUNT - 1], ring::weights[1]);
+    io::printf("%zu %d\n", sizeof(kept) / sizeof(kept[0]), kept[5]);
     io::printf("%zu %d %d %d %zu\n", above(), COLORS[3], SHADES[1], counts[0], fill(&rows));
 
     return 0;

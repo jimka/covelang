@@ -12,6 +12,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -65,10 +66,6 @@ std::optional<uint32_t> prefixed_character(const std::string &text);
 
 /** The length of an unprefixed string literal: its pieces' bytes and a null (C23 6.4.5); nullopt for a malformed one. */
 std::optional<uint64_t> string_length(const Expr &literal);
-
-/** value_snippet's question (check_macros.cpp) about `text`, after the stand-ins `locals`, taking `parameters`. */
-std::string value_snippet(const std::string &text, const std::string &locals = "",
-                          const std::string &parameters = "void");
 
 /** Report that `value`, the constant at `leaf`, has no value if C gives one of `state` none (spec 7.13); true if so. */
 bool report_no_value(const Expr *leaf, ConstantValue::State state, const std::string &value);
@@ -128,20 +125,30 @@ const SemType *member_object(const Expr *member);
 /** True if `arg`, a macro argument or a part of one, is kept as written: not looked up by C, or not checked by its role. */
 bool kept_as_written(const Expr *arg);
 
+/**
+ * True if C must see a block's tag to read `type`: it is such a tag or made of one, as a pointer to it or a struct
+ * without a name that has a member of it, whose fields are built.
+ */
+bool needs_block_tag(const SemType *type);
+
 /** The C a question writes before its probe for the Cove names, types and locals it reaches (spec 2.4). */
 struct MacroQuestion {
     std::vector<TagInfo *> tags;     // the Cove tags its arguments reach, as CReader::ask takes them
-    std::vector<TagInfo *> defined;  // those it defines: held by value, or without a name
+    std::vector<TagInfo *> defined;  // those it defines: held by value, reached through a
+                                     // value's pointers, or without a name
     std::string declarations;        // `struct main__Node;` per tag with a name
     std::string definitions;         // `struct main__Node { … };` or `typedef struct { … } main__Pair;` per defined
                                      // tag, inner ones first
-    std::string stand_ins;           // `typedef struct vec_point __cove_arg_0;` per stand-in, after the definitions
+    std::string block_declarations;  // the same of the tags that only a block declares, whose names a header may have too,
+    std::string block_definitions;   // and of those made of them, as a struct without a name that has one
+    std::string stand_ins;           // `typedef struct vec_point __cove_arg_0;` per stand-in (add_stand_in)
+    size_t stand_in_count = 0;
     std::string locals;              // the stand-ins of the locals an expansion names, first in the function's body
     std::string subject;             // what a constant is written for, `the value of 'N'`; empty in other questions
     const Enumerator *at = nullptr;  // the enumerator whose value is written, in an enum question
     bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
     bool exact = true;               // all it writes for Cove's part is as the program has it, but for its tags
-    const SemType *blocking = nullptr;  // the unknown or generic type for which the question cannot be asked
+    const SemType *blocking = nullptr;  // the unknown or generic type of what the question cannot write
 
     /** Block the question for `why`, unless an earlier reason does; null blocks nothing. */
     void block(const SemType *why) {
@@ -153,9 +160,25 @@ struct MacroQuestion {
         return exact && tags.empty();
     }
 
-    /** The file-scope C before the probe's function. */
+    /** Add the typedef `line` of a stand-in for `type`, beside the tags it needs, so that it names no other of their name. */
+    void add_stand_in(const SemType *type, const std::string &line) {
+        (needs_block_tag(type) ? block_definitions : stand_ins) += line;
+        stand_in_count++;
+    }
+
+    /** The C of the types a probe names, before it. */
     std::string head() const {
-        return declarations + definitions + stand_ins;
+        return declarations + definitions + stand_ins + block_declarations + block_definitions;
+    }
+
+    /**
+     * The question's C: its file-scope tags and the stand-ins of them, whose types are there no references of the
+     * expansion's (MacroAnswer), then the function `name` taking `parameters`, in it a block's tags and their
+     * stand-ins, which hide a header's tags of their names there as in the program, its locals, and `body`.
+     */
+    std::string in_function(const std::string &name, const std::string &parameters, const std::string &body) const {
+        return declarations + definitions + stand_ins + "void " + name + "(" + parameters + ") {\n" +
+               block_declarations + block_definitions + locals + body + "}\n";
     }
 
     /** What its answer says of a null pointer constant: a stand-in is never a constant, so a no then cannot tell. */
@@ -163,6 +186,10 @@ struct MacroQuestion {
         return null_pointer ? NullAnswer::Yes : for_constant ? NullAnswer::CannotTell : NullAnswer::No;
     }
 };
+
+/** The C of `question` asking for the value of `text` (check_macros.cpp), in a function taking `parameters`. */
+std::string value_snippet(const std::string &text, const MacroQuestion &question = {},
+                          const std::string &parameters = "void");
 
 /** The outcome of looking up member `m` in a struct or union (spec 3.4 steps 2–5, 4.1 rule 3, 5.2). */
 struct MemberLookup {
@@ -518,6 +545,7 @@ private:
     const MacroAnswer *macro_value(const NamePath &path);
     const SemType *used_name_type(Expr *expr);
     void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
+    void add_value_tags(const SemType *type, MacroQuestion &question);
 
     /**
      * Warn at `loc` that Cove cannot tell `type`, an unknown type with a reason, so `use`, and why (spec 2.4); nothing
@@ -530,6 +558,7 @@ private:
     std::optional<CAnswer> c_answer(const NamePath &path);
     bool holds_undeclared(const Expr *expr);
     const SemType *expansion_type(Expr *expr);
+    const SemType *local_type(const LocalRef &local);
     void declare_expansion_locals(const NamePath &path, MacroQuestion &question);
     void declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,
                                  MacroQuestion &question);
@@ -608,6 +637,7 @@ private:
     ConstantValue constant_value(const Expr *expr);
     std::optional<uint64_t> constant_count(const Expr *expr, const Type *array = nullptr);
     ConstantValue named_constant(const NamePath &path);
+    ConstantValue object_value(const Decl &object);
     ConstantValue cast_constant(const Expr *expr);
     ConstantValue unary_constant(const Expr *expr);
     ConstantValue binary_constant(const Expr *expr);
@@ -855,6 +885,12 @@ private:
 
     /** Each enum's enumerator values, in order, filled by enum_values; partly built while one is evaluated. */
     std::unordered_map<const TagDecl *, std::vector<ConstantValue>> _enum_values;
+
+    /**
+     * The value of each `constexpr` object asked about, by the object, whether an array's length was computed and
+     * whether that array is in a deferred statement (object_value).
+     */
+    std::map<std::tuple<const Decl *, bool, bool>, ConstantValue> _object_values;
 
     /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
     std::unordered_set<const Decl *> _constants_in_progress;

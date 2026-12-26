@@ -25,4 +25,4 @@ Not the user's; open to change (module-c-visibility, 2026-11-30, as no-cove-macr
 
 ## Known gaps
 
-- Like the header cache, the conditionals cache does not notice a header that would now be found where none was before.
+- Like the header cache, the conditionals cache does not notice a header that would now be found where none was before. It is silent: `cove run` runs the old program until `cove clean`.

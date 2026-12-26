@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <algorithm>
+#include <utility>
 
 #include "sema/check_internal.h"
 #include "sema/names.h"
@@ -13,13 +14,22 @@ namespace cove {
 /**
  * The function a value question asks about `text` (spec 2.4): the type of its value, whether C takes its address, and
  * whether it is a null pointer constant (C23 6.3.2.3), each on a line of its own after the value's, so that where the
- * value has an error, that is the answer's problem. `locals` are stand-in declarations the function body starts with,
- * and `parameters` the function's parameter list (Checker::question_parameters).
+ * value has an error, that is the answer's problem. `question` holds what `text` needs declared, and `parameters` is
+ * the function's parameter list (Checker::question_parameters).
  */
-std::string value_snippet(const std::string &text, const std::string &locals, const std::string &parameters) {
-    return "void __cove_value__(" + parameters + ") {\n" + locals + "    __typeof__((" + text + ")) *__cove_result__;" +
-           "\n    __typeof__(&(" + text + ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text +
-           ");\n}\n";
+std::string value_snippet(const std::string &text, const MacroQuestion &question, const std::string &parameters) {
+    return question.in_function("__cove_value__", parameters,
+                                "    __typeof__((" + text + ")) *__cove_result__;\n    __typeof__(&(" + text +
+                                    ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text + ");\n");
+}
+
+bool needs_block_tag(const SemType *type) {
+    const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
+    bool unnamed = tag != nullptr && tag->def != nullptr && !tag->def->has_name() &&
+                   tag->def->typedef_sym == nullptr;  // else its typedef's name lets it reach itself
+
+    return (tag != nullptr && is_block_tag(*tag)) || std::ranges::any_of(type_parts(type), needs_block_tag) ||
+           (unnamed && std::ranges::any_of(tag->fields, needs_block_tag, &Field::type));
 }
 
 /**
@@ -29,7 +39,9 @@ std::string value_snippet(const std::string &text, const std::string &locals, co
  * through pointers, by the tag the generated C gives it, the typedef's C name (c_tag_spelling), with that typedef where
  * C spells the type by it; any other without a name, which C cannot declare, defined wherever it is held, under its C
  * spelling (TagInfo::c_spelling), an enum with its underlying type and one enumerator; an enum whose underlying type
- * Cove cannot tell is not written, and blocks the question; a C tag is the module's headers' own.
+ * Cove cannot tell is not written, and blocks the question; a C tag is the module's headers' own. A tag of a block, or
+ * made of one (needs_block_tag), is written apart, for the function (MacroQuestion::in_function), and one whose name
+ * another tag of the question has, as one of an outer block, blocks it, as C could not name both.
  */
 void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question) {
     TagInfo *tag = type->kind == SemKind::Tag && type->tag->def != nullptr ? type->tag : nullptr;
@@ -47,7 +59,12 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
     bool unnamed = !tag->def->has_name() && tag->def->typedef_sym == nullptr;  // C has no tag for it, so a question
                                                                                 // defines it wherever it is held
 
+    bool in_block = needs_block_tag(_types.tag_type(*tag));
+
     if (std::ranges::find(question.tags, tag) == question.tags.end()) {
+        bool taken = std::ranges::find(question.tags, own, [](TagInfo *other) { return c_tag_spelling(*other); }) !=
+                     question.tags.end();
+        question.block(taken ? _types.untold("two tags in scope here are both '" + own + "' in C") : nullptr);
         question.tags.push_back(tag);
 
         // A Cove enum has its underlying type, and none where Cove cannot tell it, so that a question needing the type
@@ -60,7 +77,8 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
         question.block(tag->kind == TagKind::Enum && fixed.empty() ? underlying : nullptr);
         std::string enumerator = " { __cove_enumerator_" + std::to_string(question.tags.size()) + " } ";
         std::string typedef_line = own != spelling ? "typedef " + own + " " + spelling + ";\n" : "";
-        question.declarations += unnamed ? "" : own + (tag->kind == TagKind::Enum ? fixed : "") + ";\n" + typedef_line;
+        std::string &declarations = in_block ? question.block_declarations : question.declarations;
+        declarations += unnamed ? "" : own + (tag->kind == TagKind::Enum ? fixed : "") + ";\n" + typedef_line;
         question.definitions += unnamed && tag->kind == TagKind::Enum && !fixed.empty()
                                     ? "typedef enum" + fixed + enumerator + spelling + ";\n"
                                     : "";
@@ -80,9 +98,22 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
         members += "    " + c_declaration(field.type, field.name) + ";\n";
     }
 
-    question.definitions += unnamed ? "typedef " + std::string(tag_keyword(tag->kind)) + " {\n" + members + "} " +
-                                          spelling + ";\n"
-                                    : own + " {\n" + members + "};\n";
+    std::string &definitions =
+        needs_block_tag(_types.tag_type(*tag)) ? question.block_definitions : question.definitions;
+    definitions += unnamed ? "typedef " + std::string(tag_keyword(tag->kind)) + " {\n" + members + "} " + spelling + ";\n"
+                           : own + " {\n" + members + "};\n";
+}
+
+/**
+ * Add to `question` the Cove tags of `type`, a value's an expansion uses (add_cove_tags), those it reaches through
+ * pointers and arrays defined too, as C needs them complete in `p[0]`, `p + 1` and `sizeof(*p)` (C23 6.5.4.4, 6.5.7).
+ */
+void Checker::add_value_tags(const SemType *type, MacroQuestion &question) {
+    add_cove_tags(type, true, question);
+
+    for (; type->kind == SemKind::Pointer || type->kind == SemKind::Array; type = type->base) {
+        add_cove_tags(type->base, true, question);
+    }
 }
 
 namespace {
@@ -134,7 +165,7 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
         return "0";
     }
 
-    add_cove_tags(type, true, question);
+    add_value_tags(type, question);
     question.for_constant = question.for_constant || (arg->kind != ExprKind::TypeArg && !runtime_operand(arg));
     bool type_arg = arg->kind == ExprKind::TypeArg;
 
@@ -143,7 +174,7 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
     }
 
     std::string stand_in = "__cove_arg_" + std::to_string(index);
-    question.stand_ins += "typedef " + c_declaration(type, stand_in) + ";\n";
+    question.add_stand_in(type, "typedef " + c_declaration(type, stand_in) + ";\n");
 
     return type_arg ? stand_in : "(*(" + stand_in + " *)0)";
 }
@@ -213,30 +244,33 @@ bool Checker::misread(const Expr *use, const MacroAnswer &answer) {
 }
 
 /**
- * The type C gives the call of a function-like macro `call` (spec 2.4), asked with a stand-in for each argument, as a
- * statement when `statement`, whose value is not used: its value's type, or the unknown type an argument passes on, or
- * why C cannot type it. A call C reads as a statement but not as an expression, as `do … while (0)`, is an error here,
- * where a value is needed, and has type `void`; as a macro's whole argument, a type Cove cannot tell.
+ * The type C gives the call of a function-like macro `call` (spec 2.4), asked with a stand-in for each argument and for
+ * each local its expansion names, as a statement when `statement`, whose value is not used: its value's type, or the
+ * unknown type an argument passes on, or why C cannot type it, a local without a stand-in that C reads
+ * (declare_expansion_local). A call C reads as a statement but not as an expression, as `do … while (0)`, is an error
+ * here, where a value is needed, and has type `void`; as a macro's whole argument, a type Cove cannot tell.
  */
 const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     MacroQuestion question;
     std::string name = call->lhs->name.segments.back().name;
     std::string text = macro_use_text(call, question);
-    const SemType *blocking = question.blocking;
+    const SemType *by_argument = question.blocking;
+    declare_expansion_locals(call->lhs->name, question);
 
     if (_program.c_reader == nullptr) {
-        return blocking != nullptr ? blocked_call_type(blocking, "this call of '" + name + "'") : _types.unknown();
+        return question.blocking != nullptr ? blocked_call_type(question.blocking, "this call of '" + name + "'")
+                                            : _types.unknown();
     }
 
     std::string parameters = question_parameters();
-    std::string head = question.head();
     auto ask_statement = [&](const std::string &body) -> const MacroAnswer & {
-        return _program.c_reader->ask(*_module, head + "void __cove_stmt__(" + parameters + ") {\n    " + body +
-                                                    ";\n}\n", question.tags);
+        return _program.c_reader->ask(*_module, question.in_function("__cove_stmt__", parameters, "    " + body + ";\n"),
+                                      question.tags);
     };
-    const MacroAnswer &answer = statement ? ask_statement(text)
-                                          : _program.c_reader->ask(*_module, head + value_snippet(text, "", parameters),
-                                                                   question.tags);
+    const MacroAnswer &answer =
+        statement ? ask_statement(text)
+                  : _program.c_reader->ask(*_module, value_snippet(text, question, parameters), question.tags);
+    const SemType *blocking = by_argument != nullptr || answer.value == nullptr ? question.blocking : nullptr;
     call->macro_answer = &answer;
     call->addressable = blocking == nullptr && answer.addressable;
     call->null_pointer = blocking == nullptr ? question.null_answer(answer.null_pointer) : NullAnswer::CannotTell;
@@ -275,7 +309,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
  * The type of `expr`, a use of an object-like macro whose expansion names locals or parameters there
  * (NamePath::expansion_locals), as C reads it there (spec 2.4): libclang's type for the expansion in a function that
  * first declares a stand-in of each, of its Cove type, with whether C takes its address and whether it is a null
- * pointer constant; else C's reason, or why a local has no stand-in.
+ * pointer constant; else C's reason, or why a local that C reads has no stand-in.
  */
 const SemType *Checker::expansion_type(Expr *expr) {
     const NamePath &path = expr->name;
@@ -283,17 +317,18 @@ const SemType *Checker::expansion_type(Expr *expr) {
     MacroQuestion question;
     declare_expansion_locals(path, question);
 
-    if (question.blocking != nullptr) {
+    if (_program.c_reader == nullptr) {
+        return question.blocking != nullptr ? question.blocking : _types.unknown();
+    }
+
+    std::string snippet = value_snippet(name, question, question_parameters());
+    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags);
+    expr->macro_answer = &answer;
+
+    if (answer.value == nullptr && question.blocking != nullptr) {
         return question.blocking;
     }
 
-    if (_program.c_reader == nullptr) {
-        return _types.unknown();
-    }
-
-    std::string snippet = question.head() + value_snippet(name, question.locals, question_parameters());
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags);
-    expr->macro_answer = &answer;
     expr->addressable = answer.addressable;
     expr->null_pointer = question.null_answer(answer.null_pointer);
 
@@ -302,10 +337,28 @@ const SemType *Checker::expansion_type(Expr *expr) {
                                                    "' with the locals it names");
 }
 
-/** Declare to `question` each local the expansion of the macro `path` names where it is used. */
+/** The type of `local`, which a macro's expansion names; null for a block-scope enumerator or tag. */
+const SemType *Checker::local_type(const LocalRef &local) {
+    return local.decl != nullptr         ? decl_type(local.decl)
+           : local.param != nullptr      ? param_type(*local.param)
+           : local.c_name != nullptr     ? local.c_name->type
+           : local.type_param != nullptr ? _types.type_param(*local.type_param)
+                                         : nullptr;
+}
+
+/**
+ * Declare to `question` each local the expansion of the macro `path` names where it is used, first those of a type that
+ * needs a block's tag, so that the others' are written knowing whether one may hide a header's.
+ */
 void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &question) {
-    for (const auto &[name, local] : path.expansion_locals) {
-        declare_expansion_local(path, name, local, question);
+    for (bool of_block : {true, false}) {
+        for (const auto &[name, local] : path.expansion_locals) {
+            const SemType *type = local_type(local);
+
+            if ((type != nullptr && needs_block_tag(type)) == of_block) {
+                declare_expansion_local(path, name, local, question);
+            }
+        }
     }
 }
 
@@ -313,40 +366,48 @@ void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &ques
  * Add to `question` the stand-in declaration of `local`, named `name`, that the expansion of `path` names, of its Cove
  * type, a `typedef` for a local typedef, and its Cove tags; in a constant question a `constexpr` object with its value
  * (written_constant), the one kind that leaves the question exact, when an integer. A local with no stand-in blocks the
- * question: a block-scope enumerator or tag, a type parameter, or a local of a type Cove cannot tell or that depends on
- * one.
+ * question, and is declared so that each use of it is an error, which leaves an expansion without a value exactly where
+ * C reads the local, not a member of its name: a block-scope enumerator or tag, a type parameter, or a local whose type
+ * is or holds one Cove cannot tell or depends on a type parameter.
  */
 void Checker::declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,
                                       MacroQuestion &question) {
     std::string names = "the expansion of '" + path.segments[0].name + "' names '" + name + "', ";
-    const SemType *type = local.decl != nullptr      ? decl_type(local.decl)
-                          : local.param != nullptr  ? param_type(*local.param)
-                          : local.c_name != nullptr ? local.c_name->type
-                          : local.type_param != nullptr ? _types.type_param(*local.type_param)
-                                                         : nullptr;
+    const SemType *type = local_type(local);
     const SemType *param = type != nullptr ? type_param_in(type) : nullptr;
+    const SemType *untold = is_unknown(type) ? type : nullptr;
 
     if (type == nullptr || param != nullptr) {
         std::string what = local.enumerator != nullptr ? "a block-scope enumerator" : "a block-scope tag";
 
-        question.block(_types.untold(names + (param != nullptr
-                                                  ? "whose type depends on '" + param->param->name.name + "'"
-                                                  : what + " Cove does not declare to libclang")));
-
-        return;
+        untold = _types.untold(names + (param != nullptr ? "whose type depends on '" + param->param->name.name + "'"
+                                                         : what + " Cove does not declare to libclang"));
+    } else if (untold == nullptr) {
+        const SemType *earlier = std::exchange(question.blocking, nullptr);
+        add_value_tags(type, question);
+        untold = std::exchange(question.blocking, earlier);  // an enum its type holds, which no question can write
     }
 
-    if (is_unknown(type)) {
-        question.block(type);
+    if (untold != nullptr) {
+        question.block(untold);
+        question.locals += local.tag != nullptr ? "    struct __attribute__((__unavailable__)) " + name + ";\n"
+                                                : "    int " + name + " __attribute__((__unavailable__));\n";
 
         return;
     }
 
     bool type_name = local.decl != nullptr && (local.decl->group->storage & STORAGE_TYPEDEF) != 0;
-    add_cove_tags(type, true, question);
     bool constant = local.decl != nullptr && (local.decl->group->storage & STORAGE_CONSTEXPR) != 0;
     question.for_constant = question.for_constant || constant;  // its stand-in is no named constant
     std::string declaration = std::string(type_name ? "typedef " : "") + c_declaration(type, name);
+
+    // A header's tag is named before the function, where no block's tag of its name hides it.
+    if (!question.block_declarations.empty() && !needs_block_tag(type) && !constant) {
+        std::string stand_in = "__cove_local_" + name;
+        question.add_stand_in(type, "typedef " + c_declaration(type, stand_in) + ";\n");
+        declaration = (type_name ? "typedef " : "") + stand_in + " " + name;
+    }
+
     question.exact &= constant && is_integer(type);
 
     // One met again in its own initializer, which C rejects, is declared without its value.
@@ -380,10 +441,12 @@ const MacroAnswer *Checker::initializer_answer(const Expr *value, const SemType 
     }
 
     MacroQuestion question;
-    declare_expansion_locals(path, question);
     std::string text = macro_use_text(value, question);
+    declare_expansion_locals(path, question);
+    MacroQuestion filled;  // the target alone: only its fields are what the braces of an expansion fill
     add_cove_tags(target, true, question);
-    bool flat = std::ranges::any_of(question.defined, [&](TagInfo *tag) {
+    add_cove_tags(target, true, filled);
+    bool flat = std::ranges::any_of(filled.defined, [&](TagInfo *tag) {
         return std::ranges::any_of(*fields_of(*tag), [](const Field &field) { return field.anonymous != nullptr; });
     });
 
@@ -393,7 +456,7 @@ const MacroAnswer *Checker::initializer_answer(const Expr *value, const SemType 
 
     std::string object = "    " + c_declaration(target, "__cove_object__") + " = " + text + ";\n";
     const MacroAnswer &answer = _program.c_reader->ask(
-        *_module, question.head() + "void __cove_value__(void) {\n" + question.locals + object + "}\n", question.tags);
+        *_module, question.in_function("__cove_value__", "void", object), question.tags);
 
     // A `void` value has its own error.
     return (answer.value != nullptr ? !misread(value, answer) : !is_void(value->sem)) ? &answer : nullptr;

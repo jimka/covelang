@@ -170,7 +170,7 @@ A type parameter converts only to and from itself: initializing, assigning, pass
 
 | The body, with `T a, b; T *p;` | Need of `T`'s argument |
 | --- | --- |
-| `a = b`, `*p = b`, `p[i] = b`, `s = t` with `Box<T> s, t`: an assignment to a value holding a `T` by value, not under `const` | modifiable: not `const`, nor a struct or union with a `const` member at any depth |
+| `a = b`, `*p = b`, `p[i] = b`, `s = t` with `Box<T> s, t`, or a target of `a, n = f();`: an assignment to a value holding a `T` by value, not under `const` | modifiable: not `const`, nor a struct or union with a `const` member at any depth |
 | `free(p)`, `memcpy(p, q, n)`, `void *v = p;`, `return p;` in a function returning `void *`: a `T *` converted to a pointer to another type | no qualifier that type's pointee lacks, `atomic` apart, which C converts to `void *` and reports as incompatible pointer types for any other pointee: `void *` takes none, `const void *` takes `const` |
 | `float *f = p;`, `T *q = f;` with `float *f`, `void **v = &p;`, `float<3> *w = p;`: a conversion as if by assignment whose types hold a type parameter behind a pointer | an argument with which the conversion keeps spec 7.11's and 7.17's rules: a vector converts only to a vector of its lane count, a matrix only to and from its own type, and to and from `void *` one level deep |
 | `a.show()` with `show` not const on a receiver that is an lvalue, `a.swap_with(&b)` with a `Self *other` parameter (8.7) | no qualifier: the impl's `Self` is the type without qualifiers |

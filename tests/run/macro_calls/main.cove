@@ -49,6 +49,42 @@ int start() {
     return 4;
 }
 
+trait Named {
+    const char *name() const;
+}
+
+impl Named for int {
+    const char *name() const {
+        return "int";
+    }
+}
+
+impl Named for long {
+    const char *name() const {
+        return "long";
+    }
+}
+
+struct Cell {
+    int a;
+    int b;
+}
+
+impl Cell {
+    int sum() const {
+        return self.a + self.b;
+    }
+}
+
+// `LEN` reaches a member, so a parameter of its name whose type depends on `T` changes nothing.
+const char *member_name<T>(struct box *b, [[maybe_unused]] T width) {
+    return LEN(b).name();
+}
+
+struct Rack {
+    struct box *top;
+}
+
 int main(void) {
     VEC(int) v = { 3, nullptr };
     VEC(int) *p = &v;
@@ -86,6 +122,36 @@ int main(void) {
         hits += (int)sizeof(vecs::QVEC(int));
         struct QHolder qh = { &q };
         io::printf("%d %d %d\n", qh.items.n, qcount(qcurrent), hits);
+    }
+
+    // A call's type is that of the locals its expansion names, not of a header's declarations that they hide.
+    [[maybe_unused]] int width = 3;
+    Cell cells[2] = { { 1, 2 }, { 3, 4 } };
+    Cell *cursor = cells;
+    struct box holder = { 5 };
+    BUMP(1);
+    io::printf("%s %d %s\n", PICK(1).name(), FIELD(0).sum(), member_name<long>(&holder, 6));
+
+    // An argument that is a pointer reaches a whole struct.
+    io::printf("%d\n", FIRST(cursor).sum());
+
+    struct box *outer_box = header_box();
+
+    // A struct of the block hides the header's of its name, for a local the expansion names and for an argument.
+    {
+        struct box { long width; }
+        struct box crates[1] = { { 9 } };
+        io::printf("%s %s %s\n", CRATE(0).name(), CRATE_0.name(), LEN(crates).name());
+
+        // The header's own struct of that name stays its own, from a header's function or field, or a Cove struct's.
+        struct shelf shelf = { header_box() };
+        struct Rack rack = { header_box() };
+        io::printf("%s %s\n", CHECKED_BOX(0)->width.name(), TOP_OR(&shelf, 0)->width.name());
+        io::printf("%s\n", TOP_OR(&rack, 0)->width.name());
+
+        // So does one that an argument or a local from outside the block has.
+        io::printf("%s %s\n", PICK_BOX(0, outer_box)->width.name(), PICK_OUTER(0)->width.name());
+        io::printf("%s\n", PICK_BOX(0, crates)->width.name());
     }
 
     return 0;

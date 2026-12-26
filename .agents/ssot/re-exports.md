@@ -8,10 +8,13 @@ Export lines (spec 2.1, 2.2, 2.4; user decisions, 2026-12-03; `research/export-l
 
 Kept from the earlier decisions (spec 2.2, 2.5, 3.5; user decisions, 2026-11-18 and 2026-11-19): what a whole re-export passes on: the module's declarations as `m::name`, its impls' functions, and its C names unqualified and as `m::name`; passing on chains; `m::name` searches by depth like `compose`: m's own declaration, then what it passes on, shallowest first, a same-depth clash an error on use, a module reached twice counted once; a passed-on name cannot be renamed, and an empty list is an error.
 
+`m::name` hidden by a local (user decision, 2026-12-25): `m::name` for a C name prints as `name`, so where the generated C would read a local of that name it is an error that names the local, and the generated C renames nothing.
+
 ## Plan choices
 
 Not the user's; open to change (`plans/implemented/export-lines.md`).
 
+- Where a local hides `m::name` (plan `silent-wrong-results`, 2026-12-25): the error stands where the printed name would mean the local, a parameter, a block-scope typedef or enumerator included. In an argument of a macro call that itself declares `name` (`MacroAnswer::declares`), `m::name` is always an error, whatever order C reads the two in, so `DECLARE_AFTER(m::limit, limit)`, which C reads right, is one too: renaming the declared name always works (plan choice, pending user review). Not chosen: asking libclang which of the two each place reads, by rewriting the call into valid C, as each macro form needed another stand-in. Accepted are a macro's name, which the preprocessor replaces first; a name that only a macro's expansion reaches; a local declared `extern` in the block or a function's block-scope declaration, the same C object; a parameter's default, printed as its value; a type argument, printed as part of the copy's name; a tag; and a type parameter.
 - An export line is attached to the import line it names by the text of the file alone, in the import pre-pass, which marks that line passed on whole (`Import::passes_whole`) or for a name (`Import::passed_names`); everything downstream reads `Import::passes_on`, as it read `export import`. `export c` takes no `link` or `pkg`.
 - `[[export]]` is unchanged: an attribute name may be a keyword.
 - A path after `export` always names a module; `export a::b::n;` with `a::b` imported is an error that shows `export { b::n };`.
@@ -21,4 +24,5 @@ Not the user's; open to change (`plans/implemented/export-lines.md`).
 
 ## Known gaps
 
-- `m::name` for a C name prints as `name`, which a local of that name captures in the generated C.
+- A name that a macro's statement declares `extern`, as after `DECLARE_EXTERN(limit);`, is taken for a local of its own, since libclang's answer does not say `extern`, so `m::limit` after it is an error though both are one object; `limit` works (plan `silent-wrong-results`).
+- A name that a macro declares in a block of its own hides `m::name` in the call's argument without an error, as in C for `name`: `FORI(limit, m::limit)` with `#define FORI(i, n) for (int i = 0; i < (n); i++)` compares the loop's variable with itself, since libclang is asked only for the variables and functions a call declares at the statement's level (plan `silent-wrong-results`). So does an enumerator the macro declares, and a name it declares after an array whose length is the argument, `int arr[(p)], name = (p)`, where clang stops reading the declaration. A declaring call as a `for` loop's first part, `for (DEF(limit, m::limit); …)`, which Cove does not read as declaring, gives none either.

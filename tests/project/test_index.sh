@@ -3192,6 +3192,24 @@ out=$(cd settled && index main.cove 2>/dev/null || true)
 if grep -qE '^use\|main.cove\|(178\|24|160\|11|162\|10)\|' <<<"$out"; then exit 1; fi
 grep -qxF 'use|main.cove|145|11|5|macro|./names.h|3|9||macro|' <<<"$out"
 
+# An argument that does not parse as an expression is kept as C text (spec 2.4), and has no line of what Cove tried to
+# parse it as: here a member `a` and its `int`.
+mkdir -p trial
+printf '#define RANGE(x) { [x] = 7 }\n' >trial/range.h
+cat >trial/main.cove <<'COVE'
+import c "range.h";
+
+int main() {
+    int w[4] = RANGE(sizeof(struct { int a; }) - 4 ... 2);
+
+    return w[1] - 7;
+}
+COVE
+out=$(cd trial && "$COVE" check --index main.cove | tr '\t' '|')
+grep -qxF 'number|main.cove|4|5||int' <<<"$out"
+grep -qxF 'macrocall|main.cove|4|16|' <<<"$out"
+if grep -qE '^(decl|span)\|main.cove\|4\|42\||^number\|main.cove\|4\|38\|' <<<"$out"; then exit 1; fi
+
 # A call Cove makes where no name is written (docs/build/editor-index.md, The editor index): a `made` line at the token
 # that stands for it, the call's `(` for an argument's view or key form, the operator for a comparison's view and for
 # an operator of std::ops on a struct or a `T`, the `[` of `s[i]` and `x[a:b]`, to the function it calls, or on a `K`

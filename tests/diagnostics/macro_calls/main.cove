@@ -63,3 +63,43 @@ int main(void) {
 
     return first<int>(w.v, hits) + (q != nullptr);
 }
+
+// `LEN` reads a member, but `PICK` and `FIELD` the parameters, whose types depend on `T`.
+void hidden<T>(struct box *b, T width, T *cursor) {
+    (void)LEN(b).x;
+    (void)PICK(1).x;
+    (void)FIELD(0).x;
+    (void)width;
+    (void)cursor;
+}
+
+int bumped(int *cursor) {
+    auto x = BUMP(1);
+
+    return x + *cursor;
+}
+
+// A tag or an enumerator of the block hides a header's, and is one Cove does not declare to libclang.
+void block_names(void *raw) {
+    struct box { char width; }
+    struct lone { int v; }
+    enum { DEEP = 3000000000 };
+    [[maybe_unused]] int box = 1;  // C keeps it apart from the tag
+    (void)BOXP->width.x;
+    (void)BOX_AT(0).width.x;
+    (void)LONE(0)->v;
+    (void)LEVEL.x;
+    (void)LEVEL_OF(1).x;
+}
+
+// Two blocks' structs of one name: no C question can name both.
+void nested_names(void) {
+    struct box { long width; }
+    struct box outer[1] = {};
+    {
+        struct box { char width; }
+        struct box inner[1] = {};
+        (void)BOTH_BOXES(0).x;
+        outer[0].width += inner[0].width;
+    }
+}

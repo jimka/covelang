@@ -5,3 +5,10 @@
 5 5
 10.0
 4 4 4
+int 7 int
+7
+long long long
+int int
+int
+int int
+long

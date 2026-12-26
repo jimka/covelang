@@ -1633,6 +1633,10 @@ std::string c_tag_spelling(const TagInfo &tag) {
                                      : tag_spelling(tag);
 }
 
+bool is_block_tag(const TagInfo &tag) {
+    return tag.def != nullptr && tag.sym == nullptr && tag.def->has_name();
+}
+
 /**
  * The prelude's choice of a matrix product's form by target (spec 7.17): the printer passes each macro the form
  * measured fastest on optimized x86-64, or there with AVX, then the other one. `cove_x86__` takes the first where the C

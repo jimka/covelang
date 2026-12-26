@@ -419,7 +419,7 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
 
     bool constant_use = answer != nullptr && answer->constant == true;
     bool fixed = answer != nullptr && answer->fixed && c != nullptr && c->kind == CKind::Macro;
-    bool reads = question.told_exactly() || !question.stand_ins.empty() || !question.locals.empty();
+    bool reads = question.told_exactly() || question.stand_in_count > 0 || !question.locals.empty();
 
     // Of a use that reads no object, a size the question has wrong may be why, as in a division by zero.
     if (answer != nullptr && answer->constant == false && !fixed && reads) {
@@ -549,10 +549,12 @@ const MacroAnswer *Checker::constant_answer(const Expr *use, const NamePath &pat
 
     if (question.blocking == nullptr && _program.c_reader != nullptr) {
         answer = &_program.c_reader->ask(
-            *_module, question.head() + "void __cove_value__(void) {\n" + question.locals + "    { __typeof__(" + text +
-                          ") *__cove_result__; }\n    { __typeof__(char[" + text + " ? 1 : 1]) *__cove_constant__; }\n" +
-                          "    { " + computed_length_type("!~" + text) + " *__cove_fixed__; }\n" + refused_names() +
-                          "    { __auto_type __cove_integer__ = " + text + "; }\n}\n",
+            *_module, question.in_function("__cove_value__", "void",
+                                           "    { __typeof__(" + text + ") *__cove_result__; }\n    { __typeof__(char[" +
+                                               text + " ? 1 : 1]) *__cove_constant__; }\n    { " +
+                                               computed_length_type("!~" + text) + " *__cove_fixed__; }\n" +
+                                               refused_names() + "    { __auto_type __cove_integer__ = " + text +
+                                               "; }\n"),
             question.tags);
     }
 
@@ -612,9 +614,44 @@ const Decl *Checker::constexpr_object(const NamePath &path) {
 }
 
 /**
- * The value of the name `path` binds (spec 7.13): an enumerator's, a `constexpr` object's initializer converted to its
- * type, a C name's that libclang gave; None for anything else, and for a `constexpr` object while its own initializer
- * is being evaluated.
+ * The value of the `constexpr` object `object`, its initializer's converted to its type (spec 7.13), evaluated once; None
+ * for one of no integer type, and while its own initializer is being evaluated. It is kept by whether an array's length
+ * is computed and whether that array stands in a deferred statement, which decide what a macro's use gives
+ * (called_constant). Two cases keep nothing: a copy's `static_assert`, where `sizeof` may be 0, and a value not known
+ * while an enum is open, whose constants may have a type later.
+ */
+ConstantValue Checker::object_value(const Decl &object) {
+    std::tuple asked{&object, _length_of != nullptr, _length_of != nullptr && _length_of->in_defer};
+    auto kept = _object_values.find(asked);
+
+    if (_copy_args == nullptr && kept != _object_values.end()) {
+        return kept->second;
+    }
+
+    if (!_constants_in_progress.insert(&object).second) {
+        return {};
+    }
+
+    ConstantValue value = constant_value(object.init->expr);
+    _constants_in_progress.erase(&object);
+    const SemType *type = _types.without_quals(decl_type(&object));
+
+    if (!is_integer(type)) {
+        value = {};
+    } else if (value.state == State::Known) {
+        value = fit(value.value, type, integer_type_of(type));
+    }
+
+    if (_copy_args == nullptr && (value.state == State::Known || _open_enums.empty())) {
+        _object_values.emplace(asked, value);
+    }
+
+    return value;
+}
+
+/**
+ * The value of the name `path` binds (spec 7.13): an enumerator's, a `constexpr` object's (object_value), a C name's
+ * that libclang gave; None for anything else.
  */
 ConstantValue Checker::named_constant(const NamePath &path) {
     const Enumerator *enumerator = path.sym != nullptr ? path.sym->enumerator : path.local.enumerator;
@@ -623,18 +660,8 @@ ConstantValue Checker::named_constant(const NamePath &path) {
         return enumerator_value(*enumerator);
     }
 
-    const Decl *decl = constexpr_object(path);
-
-    if (decl != nullptr && _constants_in_progress.insert(decl).second) {
-        ConstantValue value = constant_value(decl->init->expr);
-        _constants_in_progress.erase(decl);
-        const SemType *type = _types.without_quals(decl_type(decl));
-
-        if (!is_integer(type) || value.state != State::Known) {
-            return is_integer(type) ? value : ConstantValue{};
-        }
-
-        return fit(value.value, type, integer_type_of(type));
+    if (const Decl *decl = constexpr_object(path)) {
+        return object_value(*decl);
     }
 
     // A macro whose expansion names a local is typed with it where it is used (expansion_type), as its value is.
@@ -1195,8 +1222,8 @@ std::string Checker::written_name(const NamePath &path, MacroQuestion &question)
  * nothing is evaluated, as in `sizeof` (question_argument); its typedef goes to `question`.
  */
 std::string Checker::written_stand_in(const SemType *type, MacroQuestion &question) {
-    std::string stand_in = "__cove_value_" + std::to_string(std::ranges::count(question.stand_ins, '\n'));
-    question.stand_ins += "typedef " + written_type(type, stand_in, question) + ";\n";
+    std::string stand_in = "__cove_value_" + std::to_string(question.stand_in_count);
+    question.add_stand_in(type, "typedef " + written_type(type, stand_in, question) + ";\n");
     question.exact = false;
 
     return "(*(" + stand_in + " *)0)";
@@ -1352,9 +1379,8 @@ std::string Checker::written_call(const Expr *call, MacroQuestion &question) {
 
 /**
  * The C declaration of `name` of `type`, or `type` as C spells it with an empty `name`, in a constant `question` asks
- * about, with its Cove tags added (add_cove_tags), defined also where reached through pointers and arrays, as the value
- * may need them complete; a placeholder, with the question blocked, for a type Cove cannot tell or one a type parameter
- * decides, as a blocked question is not asked.
+ * about, with its Cove tags added (add_value_tags); a placeholder, with the question blocked, for a type Cove cannot
+ * tell or one a type parameter decides, as a blocked question is not asked.
  */
 std::string Checker::written_type(const SemType *type, const std::string &name, MacroQuestion &question) {
     const SemType *param = type_param_in(type);
@@ -1369,13 +1395,7 @@ std::string Checker::written_type(const SemType *type, const std::string &name, 
         return "int " + name;  // a placeholder: a blocked question is not asked
     }
 
-    add_cove_tags(type, true, question);
-
-    // A value may reach through pointers and arrays what C needs complete, as `sizeof(*p)` does (C23 6.5.4.4).
-    for (const SemType *level = type; level->kind == SemKind::Pointer || level->kind == SemKind::Array;
-         level = level->base) {
-        add_cove_tags(level->base, true, question);
-    }
+    add_value_tags(type, question);
 
     return c_declaration(type, name);
 }
