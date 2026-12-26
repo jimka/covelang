@@ -133,6 +133,15 @@ bool write_file(const std::string &path, const std::string &text);
 std::string cache_home();
 
 /**
+ * The size above which cove prunes a directory of the cache home, the C headers' or the scripts': 1 GiB, room for a few
+ * dozen builds' keys of all of std (29 MB each) while bounding what a user's home keeps; a setting is no plan's yet.
+ */
+inline constexpr std::uintmax_t CACHE_LIMIT = std::uintmax_t{1} << 30;
+
+/** What pruning leaves, three quarters of CACHE_LIMIT, so that the runs after it do not need to prune again at once. */
+inline constexpr std::uintmax_t CACHE_KEEP = CACHE_LIMIT / 4 * 3;
+
+/**
  * A digest of the path and content of each file of `paths`, in order, to tell whether any of them changed.
  *
  * @returns the digest, or "" if one of the files cannot be read.

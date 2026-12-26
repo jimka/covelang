@@ -13,15 +13,19 @@
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <sys/file.h>
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
@@ -866,25 +870,91 @@ int run_executable(const std::string &exe, const Options &opts) {
     return status;
 }
 
+/** The bytes of all that `dir` holds and the newest modification time in it. */
+std::pair<std::uintmax_t, time_t> measure_dir(const fs::path &dir) {
+    std::pair<std::uintmax_t, time_t> sum;
+    std::error_code ec;
+
+    for (fs::recursive_directory_iterator at(dir, ec), end; !ec && at != end; at.increment(ec)) {
+        struct stat info{};
+        lstat(at->path().c_str(), &info);  // a file gone meanwhile counts as empty
+        sum = {sum.first + static_cast<std::uintmax_t>(info.st_size), std::max(sum.second, info.st_mtime)};
+    }
+
+    return sum;
+}
+
+/**
+ * Remove script directories of `root` that no run holds when all sum to more than CACHE_LIMIT, until CACHE_KEEP is left:
+ * first those whose script is gone, then those used longest ago. Their lock files stay, as a run may be waiting on one.
+ *
+ * @returns the bytes left.
+ */
+std::uintmax_t prune_run_dirs(const fs::path &root) {
+    std::vector<std::tuple<bool, time_t, std::uintmax_t, std::string>> dirs;  // sorted, in the order to remove
+    std::uintmax_t total = 0;
+    std::error_code ec;
+
+    for (fs::directory_iterator at(root, ec), end; !ec && at != end; at.increment(ec)) {
+        std::error_code unknown;  // set when the system cannot tell whether a file exists
+
+        if (at->is_directory(unknown)) {
+            std::string script;
+            bool gone = cove::read_file(at->path() / "script", script) && !fs::exists(script, unknown) && !unknown;
+            auto [size, used] = measure_dir(at->path());
+            dirs.emplace_back(!gone, used, size, at->path());
+            total += size;
+        }
+    }
+
+    std::uintmax_t keep = total > cove::CACHE_LIMIT ? cove::CACHE_KEEP : total;
+    std::ranges::sort(dirs);
+
+    for (size_t i = 0; i < dirs.size() && total > keep; ++i) {
+        const auto &[exists, used, size, dir] = dirs[i];
+        int lock = open((dir + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR);
+
+        if (flock(lock, LOCK_EX | LOCK_NB) == 0 && fs::remove_all(dir, ec) != static_cast<std::uintmax_t>(-1)) {
+            total -= size;
+        }
+
+        close(lock);
+    }
+
+    return total;
+}
+
 /**
  * The directory where `cove run` builds `entry`, kept so that the next run compiles only what changed:
  * `<cache home>/cove/run/<digest of entry's absolute path>`, with its `bin` directory created (cache_home).
  *
  * @param entry - the source file, as the command line names it.
- * @returns the directory, or "" when there is no cache home, the directory cannot be created or it is on a file system
- * mounted `noexec`, from which the program could not run.
+ * @param lock - for a run: lock the directory (lock_build) and write that path to its file `script`, whose time is then
+ * the last run's, for prune_run_dirs.
+ * @returns the directory, or "" when there is no cache home, the directory cannot be locked or created or it is on a
+ * file system mounted `noexec`, from which the program could not run.
  */
-std::string run_build_dir(const std::string &entry) {
+std::string run_build_dir(const std::string &entry, bool lock) {
     std::string home = cove::cache_home();
 
     if (home.empty()) {
         return "";
     }
 
-    std::string name = cove::text_digest(fs::absolute(entry).lexically_normal().string());
-    fs::path path = fs::path(home) / "cove" / "run" / name;
+    std::string script = fs::absolute(entry).lexically_normal();
+    fs::path path = fs::path(home) / "cove" / "run" / cove::text_digest(script);
+
+    if (lock && !cove::lock_build(path, false)) {
+        return "";
+    }
+
     std::error_code ec;
     fs::create_directories(path / "bin", ec);
+
+    if (lock) {
+        std::ofstream(path / "script", std::ios::binary) << script;
+    }
+
     struct statvfs mount{};
     bool noexec = statvfs(path.c_str(), &mount) == 0 && (mount.f_flag & ST_NOEXEC) != 0;
 
@@ -909,17 +979,28 @@ std::string make_temp_build_dir() {
 }
 
 /**
+ * Add `growth`, what a run's directory grew by, to the size that `root` holds in its file `size` for all of them, and
+ * prune_run_dirs when that passes CACHE_LIMIT or no size is there. Other runs that count wait until cove ends.
+ */
+void count_run_growth(const fs::path &root, std::uintmax_t growth) {
+    std::uintmax_t total = 0;
+    cove::lock_build(root / "size", false);
+    bool known = static_cast<bool>(std::ifstream(root / "size") >> total);
+    total = known && total + growth <= cove::CACHE_LIMIT ? total + growth : prune_run_dirs(root);
+    std::ofstream(root / "size") << total << '\n';
+}
+
+/**
  * `cove run` on a file: build it in run_build_dir, compiling only what changed, or else in a temporary directory, then
  * replace cove with the program, which gets the file's path as argv[0] and the program arguments after it.
  *
  * @returns EXIT_COMPILE_ERROR when the build or the exec fails; otherwise it does not return.
  */
 int build_and_run(const Options &opts, cove::Program &program) {
-    std::string dir = run_build_dir(opts.entry);
+    std::string dir = run_build_dir(opts.entry, true);
     std::string temp_dir;
 
-    // A cache directory that cannot be locked, on a file system without flock, is not used either.
-    if (dir.empty() || !cove::lock_build(dir, false)) {
+    if (dir.empty()) {
         temp_dir = make_temp_build_dir();
         dir = temp_dir;
     }
@@ -931,11 +1012,18 @@ int build_and_run(const Options &opts, cove::Program &program) {
     std::string exe = dir + "/bin/" + fs::path(opts.entry).stem().string();
     std::vector<std::string> c_files;
     cove::CcCommand cmd;
-    bool ok = make_cc_command(opts, cove::Project{}, cove::Profile{}, dir + "/c", program, cmd);
+    std::uintmax_t size = measure_dir(dir).first;
+    bool built = make_cc_command(opts, cove::Project{}, cove::Profile{}, dir + "/c", program, cmd) &&
+                 generate_c(program, opts, cmd, dir + "/c", c_files) &&
+                 cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs) &&
+                 write_debug_names(program, exe);
+    std::uintmax_t growth = measure_dir(dir).first - size;  // 0 when nothing was compiled; less than 0 wraps
 
-    if (ok && generate_c(program, opts, cmd, dir + "/c", c_files) &&
-        cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs) &&
-        write_debug_names(program, exe)) {
+    if (temp_dir.empty() && growth != 0) {
+        count_run_growth(fs::path(dir).parent_path(), growth);
+    }
+
+    if (built) {
         std::vector<std::string> argv = {opts.entry};
         argv.insert(argv.end(), opts.program_args.begin(), opts.program_args.end());
         cove::exec_program(exe, argv, temp_dir);
@@ -1226,7 +1314,7 @@ int run_loaded(const Options &opts, const cove::Project *project, const fs::path
 
     // A single file's check reads its headers in the C directory `cove run` builds in, keeping the header cache there,
     // so that it writes nothing beside the file.
-    std::string run_dir = opts.command == "check" || opts.command == "fmt" ? run_build_dir(opts.entry) : "";
+    std::string run_dir = opts.command == "check" || opts.command == "fmt" ? run_build_dir(opts.entry, false) : "";
 
     std::string exe;
 

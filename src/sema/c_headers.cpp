@@ -60,15 +60,6 @@ constexpr std::string_view NAMES_SUFFIX = ".names";
 /** The ending of a cache file being written, which a rename then puts in its place (write_cache_file). */
 constexpr std::string_view TEMP_SUFFIX = ".tmp";
 
-/**
- * The size of the cache directory's files above which prune_cache removes the oldest: 1 GiB, room for a few dozen
- * builds' keys of all of std (29 MB each) while bounding what a user's home keeps; a setting is no plan's yet.
- */
-constexpr std::uintmax_t CACHE_LIMIT = std::uintmax_t{1} << 30;
-
-/** What pruning leaves, three quarters of CACHE_LIMIT, so that the runs after it do not need to prune again at once. */
-constexpr std::uintmax_t CACHE_KEEP = CACHE_LIMIT / 4 * 3;
-
 /** The file name `#line` gives a question's C, after its C file and the prelude, so its errors are told apart. */
 constexpr std::string_view QUESTION_FILE = "cove-question";
 
