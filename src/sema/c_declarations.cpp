@@ -174,6 +174,25 @@ bool is_transparent_union(CXCursor definition) {
            printed.find("[[gnu::transparent_union]]") != std::string::npos;
 }
 
+/** A digest of the members or constants of the tag `definition`: each one's name, kind and size, and no place. */
+std::string members_digest(CXCursor definition) {
+    std::string members;
+
+    for (CXCursor member : children_of(definition)) {
+        CXCursorKind kind = clang_getCursorKind(member);
+
+        if (kind != CXCursor_FieldDecl && kind != CXCursor_EnumConstantDecl) {
+            continue;  // a tag declared within, whose spelling has its place
+        }
+
+        CXType type = clang_getCanonicalType(clang_getCursorType(member));
+        members += take(clang_getCursorSpelling(member)) + ":" + std::to_string(type.kind) + ":" +
+                   std::to_string(clang_Type_getSizeOf(type)) + " ";
+    }
+
+    return text_digest(members);
+}
+
 } // namespace
 
 std::string take(CXString text) {
@@ -624,7 +643,14 @@ TagInfo &UnitReader::tag_of(CXCursor declaration) {
     // libclang gives the tag without a name, or of a function, of each question one USR and place.
     bool alone = !met.own_name || clang_getCursorKind(clang_getCursorSemanticParent(shown)) == CXCursor_FunctionDecl;
     met.question = alone && _record == nullptr && met.place.file == _path ? _asked : "";
-    met.name = met.own_name ? name : met.question.empty() && spelling.find(' ') == std::string::npos ? spelling : "";
+    bool named = met.question.empty() && spelling.find(' ') == std::string::npos &&
+                 !spelling.starts_with(TYPE_PROBE_PREFIX);  // by a typedef of the C file, not of a macro's probe
+    met.name = met.own_name ? name : named ? spelling : "";
+
+    // libclang gives the tags without a name of one macro call one USR and place too, which their members tell apart.
+    if (met.name.empty()) {
+        met.usr += " " + members_digest(shown);
+    }
 
     std::string key = _run.tag_key(met);
 

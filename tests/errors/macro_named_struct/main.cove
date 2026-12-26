@@ -1,0 +1,9 @@
+// A struct without a tag that an object-like macro names has none in messages, and a call may take a value of it.
+import c "vec.h";
+
+int main() {
+    VEC v = { 1, 2 };
+    v.w = 2;
+
+    return SAME(v).y;
+}

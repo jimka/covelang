@@ -15,9 +15,6 @@ namespace {
 /** Prefix of the probe variable read_macros declares for each macro to ask whether C takes its address. */
 constexpr std::string_view ADDRESS_PROBE_PREFIX = "__cove_addr_";
 
-/** Prefix of the probe typedef read_macros declares for each macro: `__cove_type_u8`. */
-constexpr std::string_view TYPE_PROBE_PREFIX = "__cove_type_";
-
 /** Prefix of the probe typedef read_macros declares for each name of CLANG_TYPEDEFS:
  *  `__cove_clang_type___builtin_va_list`. */
 constexpr std::string_view CLANG_TYPE_PROBE_PREFIX = "__cove_clang_type_";

@@ -69,6 +69,9 @@ constexpr std::string_view EXPANSION_TAG = "__cove_expansion ";
  */
 constexpr std::array<const char *, 2> ROLE_FLAGS = {"-ferror-limit=0", "-fno-spell-checking"};
 
+/** Prefix of the probe typedef read_macros declares for each macro: `__cove_type_u8`. */
+constexpr std::string_view TYPE_PROBE_PREFIX = "__cove_type_";
+
 /** What a macro's definition says before its expansion is read. */
 struct MacroShape {
     bool function_like = false;  // CName::function_like
@@ -193,7 +196,7 @@ struct MetTag {
     bool defined = false;                 // the parse reads its definition, at `place`
     bool own_name = false;                // `struct tm`, not a typedef's name, `div_t`, nor none
     std::string question;                 // the key in `_answers` of the question that alone has it
-    std::string usr;
+    std::string usr;                      // with members_digest for a tag without a name
     std::string name;                     // its own name, else its typedef's, else empty
     CPlace place;                         // the definition's, else the declaration's, with its doc comment
     std::vector<Field> fields;            // as this parse reads them; none for an enum or a tag it does not define
