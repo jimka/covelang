@@ -325,22 +325,6 @@ $ cove check main.cove
 main.cove:2:12: error: 'hidden_below' is not declared (spec 2.4)
 [1]
 
-== untold-array-length-message
--- main.cove
-struct S {
-    int a;
-}
-
-int main() {
-    int a[sizeof(S) * 2] = {};
-    int (*p)[3] = &a;
-    S s = &a;
-    return p == &a;
-}
-$ cove check main.cove
-main.cove:8:11: error: cannot convert 'int[] *' to 'struct S': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
-[1]
-
 == no-fix-for-unused-operator
 -- main.cove
 import std::ops { Add };

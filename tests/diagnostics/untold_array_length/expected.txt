@@ -1,0 +1,2 @@
+main.cove:10:11: error: cannot convert 'int[?] *' to 'struct S': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:11:7: error: cannot convert 'int[2] *' to 'struct S': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)

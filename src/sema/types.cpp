@@ -986,7 +986,9 @@ std::string describe(const SemType *type, const WithModule &with_module, bool in
         const SemType *element = type;
 
         for (; element->kind == SemKind::Array; element = element->base) {
-            lengths += "[" + (element->length ? std::to_string(*element->length) : "") + "]";
+            lengths += "[" + (element->length          ? std::to_string(*element->length)
+                               : element->untold_length ? "?"
+                                                        : "") + "]";
         }
 
         return describe(element, with_module, inside) + lengths;
