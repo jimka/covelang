@@ -90,3 +90,29 @@ The extension does not tell cove what it holds.[^sending]
 [^full-paths]: Those lines name each path once, so a number would only add a line.
 [^columns]: The other way, reading each target's file in the extension again, costs a read of hundreds of files per check, or a wrong column after an edit that keeps a line's length in bytes and changes its length in units.
 [^sending]: cove has to make a section to know its digest, so only the pipe is saved; the measurements are in the Implementation Notes.
+
+---
+
+## Implementation Notes
+
+- **Size over the budget.** `src/` has 731 lines added and 376 removed, `editors/vscode/` 323 and 242, against at most 250 each and a net decrease as the aim. In `src/`, about 190 lines are the sections, their numbers and the columns in UTF-16 units, 40 the types' names and 30 the reader that `cove query` and `ModuleNames` now share; most of the rest is every line that makes a line of the index, which changed. In the extension the reader is as long as before, and new are `Joined` and the message for another format.
+- **Measured** after the move onto `feature/c-headers-parts` and against it, in a release build with warm caches. The extension's times are of `parseIndex` alone, the median of 3 runs, cove's the median of 5:
+
+    | | std's tests before | after | a program importing `std::io` before | after |
+    |---|---|---|---|---|
+    | Size of the index | 36.3 MB | 11.1 MB | 4.83 MB | 1.26 MB |
+    | Sections that an edit changed | all of it | 281 KB | all of it | 1.5 KB |
+    | First parse | 666 ms | 366 ms | 103 ms | 58 ms |
+    | Parse after an edit | 582 ms | 15 ms | 82 ms | 1.3 ms |
+    | Heap of one index | 144 MB | 104 MB | 19.1 MB | 12.9 MB |
+
+    `cove check --index --tests` of std's tests takes 4.43 G instructions against 4.29 G, 3 % more, for the digests and the facts by place, with the same peak, 194 MB. `cove query def Slice` takes 4.24 G against 4.21 G. `cove check` without `--index` is unchanged.
+- **cove sends every section.** Leaving out those whose digest the extension holds would save only the writing and reading of at most 11 MB, and need an option and state on both sides. A reused section costs the extension no parsing.
+- **The first design named a header once.** Two parses can name one header differently, `./shape.h` and `./sub/../shape.h`, and the audit found three wrong answers from it: the second section replaced the first, the members of a struct stood twice, and a held section was taken under another name. A type's key and the digest now hold the file as cove names it.
+- **A fact that was missing.** The members of a C struct that only `member` lines named had no `cdecl` or `doc` line; they have one now.
+- **Finding 10 of the review.** `list` searches the comments by position. Left: `words()` by the parser's marks, as it changes the parser and nothing in the format; the two tables of keywords in the extension, as another branch changes that file; `cprivate` lines, 1.4 MB of std's tests' index with file numbers.
+- **`doc` lines stay their own**, so `place` replaces nine kinds, not ten. `feature/c-headers-parts`, onto which this branch moved, gives the struct members that one macro call makes one place, each with its own doc comment, and a `place` line holds one comment. A C name's `doc` line ends in its key, as a `number` line does. The `type` of a C member stands at its use, in that place's `place` line.
+- **Compared with `feature/c-headers-parts`** over 598 test programs, std's tests, simdutf's and the test fixture: the same generated C and diagnostics, the same answers to 706 queries, and the extension reads the same. The rows differ in three ways, all in headers: more `cdecl` and more `doc` rows for the members above, and one `type` row where two parses of a header found the type in two places, the one the old extension took.
+- **Known gaps**, in `.agents/ssot/editor-index.md`: columns after bytes that are not UTF-8, older than this plan, and a held section that keeps old lines when a file changes between cove's reading and the extension's and later returns to the same text.
+- **Decided by the user**, 2026-12-26: the size is accepted; a computed `goto` in a macro counts as an effect, as Cove does not know its label; the extension refuses an index of another format and says which side is older.
+- **Pending review:** the `doc` lines of their own, keyed for C names.
