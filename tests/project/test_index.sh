@@ -1640,7 +1640,8 @@ grep -qE '^item\|source/main.cove\|3\|5\|1\|3\|16\|3\|20\|\|0\|0$' <<<"$out"
 grep -qxF 'item|source/main.cove|8|9|1|8|23|8|34|effect|0|0' <<<"$out"
 
 # The effect of an argument whose call is not written as one: an operator of a trait, in a generic body too, and an
-# atomic operation or `va_arg`, which libclang does not show as such, also in macros and those that they name.
+# atomic operation or `va_arg`, which libclang does not show as such, also in macros and those that they name, and a jump
+# out of a macro's statement expression, not one inside it.
 mkdir hidden
 cat >hidden/hidden.h <<'C'
 #include <stdarg.h>
@@ -1653,6 +1654,18 @@ static _Atomic int tickets;
 #define TWICE(n) ((n) * 2)
 #define NEXT_SIZE(ap) ((int)sizeof(va_arg(ap, int)))
 #define PASTED(op) __c11_atomic_##op(&tickets, 5)
+static int shared;
+#define SCOPED __scoped_atomic_load_n(&shared, __ATOMIC_SEQ_CST, __MEMORY_SCOPE_SYSTEM)
+#define GIVE_UP ({ return; 1; })
+#define OR_RETURN(n) ({ if (n) return; (n); })
+#define OR_STOP(n) ({ if (n) goto stop; (n); })
+#define SKIPS(n) ({ if (n) goto end; end: (n); })
+#define LOOPS(n) ({ while (1) { if (n) break; } (n); })
+#define JOIN(a, b) a##b
+#define JOINED(a, b) JOIN(a, b)
+#define PASTED_LABEL(n) ({ if (n) goto JOINED(end, 1); JOINED(end, 1): (n); })
+#define COMPUTED(n) ({ void *to = &&stop; goto *to; (n); })
+#define BREAKS(n) ({ if (n) break; (n); })
 C
 cat >hidden/main.cove <<'COVE'
 import std::ops;
@@ -1683,6 +1696,21 @@ void rest(int n, ...) {
     take(NEXT_INT(ap));       // effect
     take(NEXT_SIZE(ap));      // none
     va_end(ap);
+    take(SCOPED);             // effect
+    take(GIVE_UP);            // effect
+    take(OR_RETURN(n));       // effect
+    take(OR_STOP(n));         // effect
+    take(SKIPS(n));           // none
+    take(LOOPS(n));           // none
+    take(PASTED_LABEL(n));    // none
+    take(COMPUTED(n));        // effect
+
+    while (n != 0) {
+        take(BREAKS(n));      // macro
+    }
+
+stop:
+    return;
 }
 
 int main() {
@@ -1701,7 +1729,7 @@ int main() {
 }
 COVE
 out=$(cd hidden && "$COVE" check --index main.cove | tr '\t' '|')
-prints "$(sed -n 's|.*(\(.*\));  *// \(.*\)|\2|p' hidden/main.cove)" awk -F'|' 'NR == FNR { noted[FNR] = / \/\/ (effect|none)$/; next }
+prints "$(sed -n 's|.*(\(.*\));  *// \(.*\)|\2|p' hidden/main.cove)" awk -F'|' 'NR == FNR { noted[FNR] = / \/\/ (effect|none|macro)$/; next }
     $1 == "item" && $2 == "main.cove" && noted[$3] { found[$3] = $10 }
     END { for (line = 1; line <= length(noted); line++) if (line in found) print found[line] }' hidden/main.cove - <<<"$out"
 grep -qxE 'item\|main.cove\|20\|37\|0\|.*\|effect\|0\|0' <<<"$out"

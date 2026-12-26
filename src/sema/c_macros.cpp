@@ -295,7 +295,19 @@ bool probe_only(CXCursor cursor) {
            (name == "__cove_address__" || name == "__cove_null__" || name == "__cove_fixed__");
 }
 
-bool has_effects(CXCursor cursor, bool addressed) {
+namespace {
+
+/** Add to `labels` the name of each label under `cursor`. */
+void add_labels(CXCursor cursor, std::set<std::string> &labels) {
+    if (clang_getCursorKind(cursor) == CXCursor_LabelStmt) {
+        labels.insert(take(clang_getCursorSpelling(cursor)));
+    }
+
+    std::ranges::for_each(children_of(cursor), [&labels](CXCursor child) { add_labels(child, labels); });
+}
+
+/** has_effects of a part of an expression whose own labels are `labels`, `addressed` where its address is taken. */
+bool part_has_effects(CXCursor cursor, const std::set<std::string> &labels, bool addressed) {
     CXCursorKind kind = clang_getCursorKind(cursor);
     CXUnaryOperatorKind unary = kind == CXCursor_UnaryOperator ? clang_getCursorUnaryOperatorKind(cursor)
                                                                : CXUnaryOperator_Invalid;
@@ -317,7 +329,11 @@ bool has_effects(CXCursor cursor, bool addressed) {
 
     std::vector<CXCursor> children = children_of(cursor);
 
-    if (!children.empty() && is_unexposed_operation(cursor, children.front())) {
+    bool leaves = kind == CXCursor_ReturnStmt || kind == CXCursor_IndirectGotoStmt ||
+                  (kind == CXCursor_GotoStmt &&
+                   (children.empty() || !labels.contains(take(clang_getCursorSpelling(children.front())))));
+
+    if (leaves || (!children.empty() && is_unexposed_operation(cursor, children.front()))) {
         return true;
     }
 
@@ -334,7 +350,16 @@ bool has_effects(CXCursor cursor, bool addressed) {
     }
 
     return std::any_of(children.begin() + static_cast<std::ptrdiff_t>(std::min(first, children.size())), children.end(),
-                       [passes](CXCursor child) { return has_effects(child, passes); });
+                       [&labels, passes](CXCursor child) { return part_has_effects(child, labels, passes); });
+}
+
+} // namespace
+
+bool has_effects(CXCursor cursor) {
+    std::set<std::string> labels;
+    add_labels(cursor, labels);
+
+    return part_has_effects(cursor, labels, false);
 }
 
 std::vector<CXFile> macro_files(const MacroDefinition &definition, const MacrosByName &definitions) {
