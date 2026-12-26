@@ -300,6 +300,7 @@ private:
     void check_destructuring_element(const DeclGroup &element) const;
 
     // parse_expr.cpp
+    Expr *finish(Expr *expr) const;
     Expr *parse_expression();
     Expr *parse_assignment();
     Expr *parse_conditional();

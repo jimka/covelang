@@ -995,6 +995,10 @@ struct ExprDetails {
 struct Expr {
     Loc loc;
 
+    /** Parser: the offsets of its first token and after its last one (Parser::finish); 0 for a `made` node. */
+    uint32_t begin = 0;
+    uint32_t end = 0;
+
     // The kind and the flags, together so that no space is lost between them.
     ExprKind kind = ExprKind::Name;
 
