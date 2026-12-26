@@ -2,9 +2,17 @@ import std::ops;
 
 struct Point { int x; int y; }
 trait Show { void show(); void swap_with(Self *other) const; }
+trait Shape { int area() const; int near(const Self *other) const; }
 impl Show for Point {
     void show() { self.x++; }
     void swap_with(Point *other) const { (void)other; }
+}
+impl Shape for Point {
+    int area() const { return self.x * self.y; }
+    int near(const Point *other) const { return self.x == other.x; }
+}
+impl ops::Add for Point {
+    Point add(const Point *other) const { return (Point){ self.x + other.x, self.y + other.y }; }
 }
 struct Pair<T> { T a; }
 impl<T> Show for Pair<T> {

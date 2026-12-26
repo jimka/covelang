@@ -1126,7 +1126,7 @@ int evaluation(const Expr *e, const Changed &changed, Access access = Access::Va
     }
 
     // An operator of a trait is a call, and so may a macro's be: libclang's answer misses `va_arg` and the atomics.
-    if (e->kind == ExprKind::Call || e->bound_trait != nullptr ||
+    if (e->kind == ExprKind::Call || calls_impl(*e) ||
         (written != nullptr && (stored == nullptr || changed.contains(stored))) ||
         (!place && type != nullptr && (type->quals & (QUAL_VOLATILE | QUAL_ATOMIC)) != 0)) {
         return ACTS;

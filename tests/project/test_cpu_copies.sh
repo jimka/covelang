@@ -142,3 +142,61 @@ void fake(float *v, size_t n, float k) {
 }
 COVE
 "$COVE" test
+
+# 8. An operator on a struct calls what a call of its impl's function by name does (spec 8.8): the copy for the caller's
+# set, or the flags' copy, and in an unmarked function the chooser.
+rm source/geo_test.cove
+cat >source/main.cove <<'COVE'
+import std::ops;
+
+struct V { int x; }
+struct W { int x; }
+
+impl ops::Add for V {
+    [[cpu("avx2")]] V add(const V *other) const { return (V){ self.x + other.x }; }
+}
+
+impl ops::Eq for V {
+    [[cpu("avx2")]] bool equals(const V *other) const { return self.x == other.x; }
+}
+
+impl ops::Ord for V {
+    [[cpu("avx2")]] int compare(const V *other) const { return self.x - other.x; }
+}
+
+impl ops::Add for W {
+    [[cpu("avx2")]] inline W add(const W *other) const { return (W){ self.x + other.x }; }
+}
+
+[[cpu("avx2")]] int both(V a, V b, W w) {
+    V sum = a + b;
+    V named = ops::Add::add(&a, &b);
+    W twice = w + w;
+
+    return sum.x + named.x + twice.x + (a != b) + (a < b);
+}
+
+int neither(V a, V b) {
+    return (a + b).x;
+}
+
+int main() {
+    return both((V){ 1 }, (V){ 2 }, (W){ 3 }) + neither((V){ 1 }, (V){ 2 }) == 17 ? 0 : 1;
+}
+COVE
+"$COVE" build
+"$COVE" run
+
+for copy in cpu_avx2 cpu; do
+    body main__both__${copy}__ $c/main.c >both
+
+    for call in "V sum = main__V__std__ops__Add__add__${copy}__(&a, &b);" \
+        "V named = main__V__std__ops__Add__add__${copy}__(&a, &b);" \
+        "W twice = main__W__std__ops__Add__add__${copy}__inline__(&w, &w);" \
+        "(!main__V__std__ops__Eq__equals__${copy}__(&a, &b))" \
+        "((main__V__std__ops__Ord__compare__${copy}__(&a, &b) < 0))"; do
+        grep -qF -- "$call" both
+    done
+done
+
+body main__neither $c/main.c | grep -qF 'main__V__std__ops__Add__add(&a, &b)'

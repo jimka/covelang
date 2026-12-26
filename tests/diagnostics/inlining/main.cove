@@ -1,4 +1,5 @@
 import lib;
+import std::ops;
 import std::libc::string;
 
 int prototype_only(int x);
@@ -61,4 +62,20 @@ int gather(int n) {
 
 int spread(int n, ...) {
     [[inline]] return gather(n);
+}
+
+struct V { int x; }
+
+impl ops::Add for V {
+    [[cpu("avx2")]] V add(const V *other) const { return (V){ self.x + other.x }; }
+}
+
+V summed(V a) {
+    [[inline]] V sum = a + a;
+
+    return sum;
+}
+
+T doubled<T: ops::Add>(T x) {
+    [[inline]] return x + x;
 }

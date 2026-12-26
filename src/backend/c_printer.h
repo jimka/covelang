@@ -168,6 +168,12 @@ std::string cpu_copy_name(const Decl &function, size_t set, bool header_copy);
  */
 std::optional<size_t> cpu_direct_set(const Decl &callee);
 
+/**
+ * The C name a call of `function`, not generic, calls: in a copy of a `[[cpu]]` function the copy that cpu_direct_set
+ * gives (spec 7.18), else its always-inline copy when `always_inline`, or its inline copy when it has one (spec 7.5).
+ */
+std::string function_name(const Symbol &function, bool always_inline);
+
 /** The C of `expr`, lowered; `__func__` and gcc's names of the function give its Cove name (spec 7.4). */
 std::string expr_text(const Expr *expr);
 

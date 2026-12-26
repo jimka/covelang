@@ -59,13 +59,13 @@ struct CopyStep {
 void Checker::note_assigned(const SemType *target, const Loc &loc) {
     for (const SemType *held : held_types(target)) {
         if (held->kind == SemKind::Param && (held->quals & QUAL_CONST) == 0) {
-            note_copy_need(*held->param, nullptr, false, loc);
+            note_copy_need(*held->param, nullptr, loc);
         }
     }
 }
 
-void Checker::note_copy_need(const TypeParam &param, const SemType *target, bool to_self, const Loc &loc) {
-    _copy_facts[_at.function].needs.push_back(CopyNeed{&param, target, to_self, loc});
+void Checker::note_copy_need(const TypeParam &param, const SemType *target, const Loc &loc) {
+    _copy_facts[_at.function].needs.push_back(CopyNeed{.param = &param, .target = target, .loc = loc});
 }
 
 /** Record a generic use: a concrete one is checked on its own (check_copy_needs), any other from each copy. */
@@ -74,23 +74,24 @@ void Checker::note_copy_use(CopyUse use) {
 }
 
 /**
- * Record a `to_self` need for each `T *` without `const` that the bound's method `declared`, called by `call` on a
- * `bound_type`, takes as a `Self *`: its `self` unless it is const or a temporary, whose copy is unqualified (spec
- * 3.4), and each argument for a `Self *` parameter.
+ * Record a need of `trait` for each `T *` that the bound's method `declared`, called by `call` on a `bound_type`, takes
+ * as a `Self *` or `const Self *`: its `self` unless it is a temporary, whose copy is unqualified (spec 3.4), and each
+ * argument; but for a `const T *` given for a `Self *`, the body's own error.
  */
 void Checker::note_self_pointers(const Expr *call, const Decl &declared, const SemType *bound_type,
                                  const Symbol &trait) {
-    const SemType *self_pointer = _types.pointer_to(_types.type_param(trait.trait_def->self_param));
+    const SemType *self = _types.type_param(trait.trait_def->self_param);
     const std::vector<const SemType *> &params = decl_type(&declared)->params;
 
     for (size_t i = call->receiver == ReceiverKind::Temporary ? 1 : 0; i < params.size() && i <= call->args.size();
          i++) {
         const SemType *given = i == 0 ? _types.pointer_to(bound_type) : _types.decayed(call->args[i - 1]->sem);
-        bool writable_param = given->kind == SemKind::Pointer && given->base->kind == SemKind::Param &&
-                              (given->base->quals & QUAL_CONST) == 0;
+        bool to_self = params[i]->kind == SemKind::Pointer && _types.without_quals(params[i]->base) == self;
+        bool param_pointer = given->kind == SemKind::Pointer && given->base->kind == SemKind::Param;
 
-        if (params[i] == self_pointer && writable_param) {
-            note_copy_need(*given->base->param, nullptr, true, i == 0 ? call->lhs->member.loc : call->args[i - 1]->loc);
+        if (to_self && param_pointer && (given->base->quals & ~params[i]->base->quals & QUAL_CONST) == 0) {
+            const Loc &loc = i == 0 ? call->lhs->member.loc : call->args[i - 1]->loc;
+            _copy_facts[_at.function].needs.push_back(CopyNeed{given->base->param, params[i], &trait, &declared, loc});
         }
     }
 }
@@ -158,9 +159,7 @@ void Checker::check_copies_of(const CopyUse &root) {
                 note(steps[at].loc, "through '" + copy_spelling(_types, steps[at].copy) + "', used here");
             }
 
-            std::string does = need.assertion != nullptr                 ? "asserts"
-                               : need.target == nullptr && !need.to_self ? "assigns"
-                                                                         : "converts";
+            std::string does = need.assertion != nullptr ? "asserts" : need.target == nullptr ? "assigns" : "converts";
             note(need.loc, "'" + copy_spelling(_types, steps[i].copy) + "' " + does + " here");
 
             return;
@@ -239,38 +238,17 @@ const Symbol *Checker::endless_copy(const CopyUse &use, const Substitution &subs
 }
 
 /**
- * The copy `use` makes with `substitution` put in, as Instances::copy_name and bound_callee find it: for a bound's
- * method or an operator, the function of the impl for the receiver of the trait called_by_bound names, its instance's
- * arguments first when its impl is generic; none when no impl or function is found.
+ * The copy `use` makes with `substitution` put in, as printing finds it: for a bound's method or operator the function
+ * of bound_callee, none when it calls none.
  */
 std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Substitution &substitution) {
-    std::vector<const SemType *> args;
-    const Symbol *function = use.function;
-
-    if (use.trait != nullptr) {
-        const SemType *receiver = _types.without_quals(_types.substitute(use.receiver, substitution));
-        BoundCall called = called_by_bound(_impls, _types, use.receiver, *use.trait, use.method, substitution);
-        function = called.trait != nullptr ? trait_function(_impls, receiver, *called.trait, called.method) : nullptr;
-
-        if (function == nullptr) {
-            return std::nullopt;
-        }
-
-        std::optional<std::vector<const SemType *>> decided =
-            impl_arguments(_impls, _types, *function->impl, receiver);
-
-        if (!decided.has_value()) {
-            return std::nullopt;
-        }
-
-        args = std::move(*decided);
+    if (use.trait == nullptr) {
+        return copied_function(_impls, _types, *use.function, _types.substitute_all(use.args, substitution));
     }
 
-    for (const SemType *arg : use.args) {
-        args.push_back(_types.substitute(arg, substitution));
-    }
+    BoundCallee called = bound_callee(_impls, _types, use.receiver, *use.trait, use.method, use.args, substitution);
 
-    return copied_function(_impls, _types, *function, std::move(args));
+    return called.how == BoundCallee::How::Function ? std::optional(std::move(called.copied)) : std::nullopt;
 }
 
 /**
@@ -310,16 +288,23 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
 
     const SemType *arg = bound->second;
 
-    if (need.target == nullptr && !need.to_self) {
+    if (need.target == nullptr) {
         std::string why = (arg->quals & QUAL_CONST) != 0 ? "is const" : "has a const member";
 
         return modifiable(arg) ? "" : "assigns to a '" + describe_type(arg) + "', which " + why + " (spec 8.4)";
     }
 
-    const SemType *target =
-        need.to_self ? _types.pointer_to(_types.without_quals(arg)) : _types.substitute(need.target, substitution);
+    bool to_self = need.trait != nullptr;
+    const SemType *self = _types.with_quals(_types.without_quals(arg), need.target->base->quals);
+    const SemType *target = to_self ? _types.pointer_to(self) : _types.substitute(need.target, substitution);
     // C converts an `_Atomic T *` to `void *` without a diagnostic, but not to the impl's `Self *`.
-    bool discards = (arg->quals & ~target->base->quals & (need.to_self ? ~0 : ~QUAL_ATOMIC)) != 0;
+    bool discards = (arg->quals & ~target->base->quals & (to_self ? ~0 : ~QUAL_ATOMIC)) != 0;
+
+    // A type that satisfies the trait as C does calls no function there, so nothing converts (spec 8.8).
+    if (discards && to_self) {
+        discards = bound_callee(_impls, _types, _types.type_param(*need.param), *need.trait, need.method->name.name, {},
+                                substitution).how == BoundCallee::How::Function;
+    }
 
     return discards ? "converts a '" + describe_type(_types.pointer_to(arg)) + "' to a '" + describe_type(target) +
                           "', which discards its qualifiers (spec 8.4)"

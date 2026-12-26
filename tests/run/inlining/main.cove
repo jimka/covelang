@@ -1,6 +1,7 @@
 // Inlining (spec 7.5): inline functions and [[inline]] statements, across modules.
 import calc;
 import std::io;
+import std::ops;
 import std::libc::io as stdio;    // printf: std::io passes on only the stdio.h names it lists
 
 struct Wrapper { compose calc::Counter counter; }
@@ -9,6 +10,22 @@ trait Doubled { int doubled(); }
 
 impl Doubled for calc::Counter {
     int doubled() { return 2 * self.get(); }
+}
+
+struct V { int x; }
+
+impl ops::Add for V {
+    V add(const V *other) const { return (V){ self.x + other.x }; }
+}
+
+impl ops::Eq for V {
+    bool equals(const V *other) const { return self.x == other.x; }
+}
+
+struct G<T> { T x; }
+
+impl<T: ops::Add> ops::Add for G<T> {
+    G<T> add(const G<T> *other) const { return (G<T>){ self.x + other.x }; }
 }
 
 static int square(int x) { return x * x; }
@@ -53,6 +70,13 @@ int main() {
     [[inline]] int through_dot = other.puts_of();               // a trait impl for every instance
     [[inline]] int through_trait = calc::Puts::puts_of(&other);
     io::printf("%d %d %d\n", other.value, through_dot, through_trait);
+
+    V v = { 20 };
+    G<int> g = { 21 };
+    [[inline]] V sum = v + v;                                // an operator on a struct calls its impl's function
+    [[inline]] int same = v == v;
+    [[inline]] G<int> twice = g + g;                         // a generic impl's
+    io::printf("%d %d %d\n", sum.x, same, twice.x);
 
     return 0;
 }

@@ -1,20 +1,26 @@
-main.cove:12:54: error: 'main::fill<const long>' cannot be copied: it assigns to a 'const long', which is const (spec 8.4)
-main.cove:8:34: note: through 'Box<const long>::set', used here
-main.cove:6:41: note: 'Box<const long>::set' assigns here
-main.cove:21:5: error: 'main::show_twice<const struct Point>' cannot be copied: it converts a 'const struct Point *' to a 'struct Point *', which discards its qualifiers (spec 8.4)
-main.cove:3:40: note: 'main::show_twice<const struct Point>' converts here
-main.cove:22:5: error: 'main::swap_two<volatile struct Point>' cannot be copied: it converts a 'volatile struct Point *' to a 'struct Point *', which discards its qualifiers (spec 8.4)
-main.cove:4:53: note: 'main::swap_two<volatile struct Point>' converts here
-main.cove:27:5: error: 'main::copy_box<struct C>' cannot be copied: it assigns to a 'struct C', which has a const member (spec 8.4)
-main.cove:9:51: note: 'main::copy_box<struct C>' assigns here
-main.cove:33:14: error: 'Pair<const int>::add' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
-geo.cove:17:15: note: 'Pair<const int>::add' assigns here
-main.cove:34:5: error: 'main::show_twice<struct Pair<const int>>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
-main.cove:3:40: note: through 'Pair<const int>::show', used here
-geo.cove:11:26: note: 'Pair<const int>::show' assigns here
-main.cove:35:5: error: 'main::drop<const int>' cannot be copied: it converts a 'const int *' to a 'void *', which discards its qualifiers (spec 8.4)
-main.cove:43:27: note: 'main::drop<const int>' converts here
-main.cove:36:5: error: 'main::split<const int>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
-main.cove:15:42: note: 'main::split<const int>' assigns here
-main.cove:37:5: error: 'main::split_member<const int>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
-main.cove:16:59: note: 'main::split_member<const int>' assigns here
+main.cove:13:54: error: 'main::fill<const long>' cannot be copied: it assigns to a 'const long', which is const (spec 8.4)
+main.cove:9:34: note: through 'Box<const long>::set', used here
+main.cove:7:41: note: 'Box<const long>::set' assigns here
+main.cove:22:5: error: 'main::show_twice<const struct Point>' cannot be copied: it converts a 'const struct Point *' to a 'struct Point *', which discards its qualifiers (spec 8.4)
+main.cove:4:40: note: 'main::show_twice<const struct Point>' converts here
+main.cove:23:5: error: 'main::swap_two<volatile struct Point>' cannot be copied: it converts a 'volatile struct Point *' to a 'const struct Point *', which discards its qualifiers (spec 8.4)
+main.cove:5:43: note: 'main::swap_two<volatile struct Point>' converts here
+main.cove:28:5: error: 'main::copy_box<struct C>' cannot be copied: it assigns to a 'struct C', which has a const member (spec 8.4)
+main.cove:10:51: note: 'main::copy_box<struct C>' assigns here
+main.cove:34:14: error: 'Pair<const int>::add' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+geo.cove:25:15: note: 'Pair<const int>::add' assigns here
+main.cove:35:5: error: 'main::show_twice<struct Pair<const int>>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:4:40: note: through 'Pair<const int>::show', used here
+geo.cove:19:26: note: 'Pair<const int>::show' assigns here
+main.cove:36:5: error: 'main::drop<const int>' cannot be copied: it converts a 'const int *' to a 'void *', which discards its qualifiers (spec 8.4)
+main.cove:50:27: note: 'main::drop<const int>' converts here
+main.cove:37:5: error: 'main::split<const int>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:16:42: note: 'main::split<const int>' assigns here
+main.cove:38:5: error: 'main::split_member<const int>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:17:59: note: 'main::split_member<const int>' assigns here
+main.cove:41:11: error: 'main::area_of<volatile struct Point>' cannot be copied: it converts a 'volatile struct Point *' to a 'const struct Point *', which discards its qualifiers (spec 8.4)
+main.cove:51:44: note: 'main::area_of<volatile struct Point>' converts here
+main.cove:42:11: error: 'main::area_at<volatile struct Point>' cannot be copied: it converts a 'volatile struct Point *' to a 'const struct Point *', which discards its qualifiers (spec 8.4)
+main.cove:52:51: note: 'main::area_at<volatile struct Point>' converts here
+main.cove:43:11: error: 'main::near<volatile struct Point>' cannot be copied: it converts a 'volatile struct Point *' to a 'const struct Point *', which discards its qualifiers (spec 8.4)
+main.cove:53:46: note: 'main::near<volatile struct Point>' converts here

@@ -1,2 +1,4 @@
-main.cove:7:28: error: cannot inline 'set()': a function of an impl on one instance replaces it here (spec 7.5)
-main.cove:12:10: note: the replacing 'set' is here
+main.cove:8:28: error: cannot inline 'set()': a function of an impl on one instance replaces it here (spec 7.5)
+main.cove:13:10: note: the replacing 'set' is here
+main.cove:34:29: error: cannot inline 'Add::add()': a function of an impl on one instance replaces it here (spec 7.5)
+main.cove:30:15: note: the replacing 'add' is here

@@ -1915,7 +1915,7 @@ private:
                 path(expr.name, expr.sem, false);
             } else if (expr.kind == ExprKind::Member) {
                 field(expr.member, expr.field);
-            } else if (expr.kind == ExprKind::Binary && expr.bound_trait != nullptr) {
+            } else if (expr.kind == ExprKind::Binary && calls_impl(expr)) {
                 operator_call(expr);
             }
 
@@ -2234,7 +2234,7 @@ private:
         bool volatile_read = !addressed && e->sem != nullptr && (e->sem->quals & QUAL_VOLATILE) != 0 &&
                              (e->kind == ExprKind::Name || e->kind == ExprKind::Member ||
                               e->kind == ExprKind::Index || (e->kind == ExprKind::Unary && e->op == "*"));
-        if (stores || volatile_read || e->bound_trait != nullptr || (e->kind == ExprKind::Call && !is_macro_call(*e))) {
+        if (stores || volatile_read || calls_impl(*e) || (e->kind == ExprKind::Call && !is_macro_call(*e))) {
             return 2;
         }
 
@@ -2383,9 +2383,8 @@ private:
 
     /** The `made` line of an operator of std::ops, which calls its impl's function, on a `T` its trait's (spec 8.8). */
     void operator_call(const Expr &op) {
-        std::string method(find_operator(op.op)->method);
-        const Symbol *function = trait_function(_program.impls, op.receiver_type, *op.bound_trait, method);
-        made_line(op.loc, called_target(function, op.bound_trait, method), method);
+        std::string method = impl_method_name(op);
+        made_line(op.loc, called_target(op.method, op.bound_trait, method), method);
     }
 
     /** A function-like macro's name at its call, with the call's type as its detail and on a `macrocall` line. */

@@ -1,6 +1,6 @@
 # Inlining
 
-`inline` on a function lets the compilers of its callers inline it. `[[inline]]` before a statement inlines every Cove call in it, a generic's too. Rules: [spec 7.5](../spec/7-5-inlining.md).
+`inline` on a function lets the compilers of its callers inline it. `[[inline]]` before a statement inlines every Cove call in it, an operator on a struct and a call of a generic too. Rules: [spec 7.5](../spec/7-5-inlining.md).
 
 ```cove
 // fast.cove

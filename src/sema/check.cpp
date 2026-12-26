@@ -559,7 +559,7 @@ void Checker::warn_if_discarded(const Expr *expr, const Loc *cast_at) {
         warn_if_discarded(expr->rhs);
     } else if (expr->kind == ExprKind::Call) {
         warn_unused_result(expr, cast_at);
-    } else if (expr->kind == ExprKind::Binary && expr->bound_trait != nullptr) {
+    } else if (expr->kind == ExprKind::Binary && calls_impl(*expr)) {
         warn_unused_operator(expr);
     }
 }
@@ -569,10 +569,7 @@ void Checker::warn_if_discarded(const Expr *expr, const Loc *cast_at) {
  * a call of that function: unless it is `[[discardable]]`, which only a struct's impl can tell (spec 6.1, 8.8).
  */
 void Checker::warn_unused_operator(const Expr *expr) {
-    std::string method = std::string(find_operator(expr->op)->method);
-    const Symbol *function = trait_function(_impls, expr->receiver_type, *expr->bound_trait, method);
-
-    if (function == nullptr || !is_discardable(*function)) {
+    if (expr->method == nullptr || !is_discardable(*expr->method)) {
         warning(expr->loc, "result of '" + expr->op + "' is unused; cast it to (void) to discard it (spec 6)");
     }
 }
@@ -582,7 +579,7 @@ void Checker::warn_unused_operator(const Expr *expr) {
  * one, or a C function its header marks must-use (spec 6.1, 8.7); with the fix that casts it at `cast_at`, unless null.
  */
 void Checker::warn_unused_result(const Expr *call, const Loc *cast_at) {
-    const Symbol *function = called_function(call);
+    const Symbol *function = called_function(*call);
     const Expr *callee_expr = strip_parens(call->lhs);
     const CName *c_function = callee_expr->kind == ExprKind::Name ? callee_expr->name.c_decl : nullptr;
 
@@ -613,16 +610,12 @@ void Checker::warn_unused_result(const Expr *call, const Loc *cast_at) {
     }
 }
 
-/**
- * The Cove function `call` calls: the impl function the type checker recorded for `x.m()` and `Tr::m(p)`, else the
- * function a parenthesis-stripped name callee is bound to (`f()`, `T::f()`); null for anything else.
- */
-const Symbol *Checker::called_function(const Expr *call) {
-    if (call->method != nullptr) {
-        return call->method;
+const Symbol *called_function(const Expr &expr) {
+    if (expr.method != nullptr || expr.kind != ExprKind::Call) {
+        return expr.method;
     }
 
-    const Expr *callee = strip_parens(call->lhs);
+    const Expr *callee = strip_parens(expr.lhs);
     bool names_function = callee->kind == ExprKind::Name && callee->name.sym != nullptr &&
                           callee->name.sym->kind == SymbolKind::Function;
 

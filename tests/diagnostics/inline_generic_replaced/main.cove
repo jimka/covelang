@@ -1,3 +1,4 @@
+import std::ops;
 struct Box<T> { T value; }
 
 impl<T> Box<T> {
@@ -17,4 +18,24 @@ int main() {
     box.reset('x');
 
     return 0;
+}
+
+struct Sum<T> { T v; }
+
+impl<T: ops::Add> ops::Add for Sum<T> {
+    Sum<T> add(const Sum<T> *other) const { return (Sum<T>){ self.v + other.v }; }
+}
+
+impl ops::Add for Sum<long> {
+    Sum<long> add(const Sum<long> *other) const { return (Sum<long>){ self.v - other.v }; }
+}
+
+T total<T: ops::Add>(Sum<T> s) {
+    [[inline]] Sum<T> t = s + s;
+
+    return t.v;
+}
+
+long use_total(Sum<long> s) {
+    return total<long>(s);
 }

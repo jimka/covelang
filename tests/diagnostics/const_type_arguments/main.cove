@@ -1,4 +1,5 @@
 import geo;
+import std::ops;
 
 void show_twice<T: geo::Show>(T x) { x.show(); }
 void swap_two<T: geo::Show>(T a, T b) { a.swap_with(&b); }
@@ -36,8 +37,18 @@ int main(void) {
     split<const int>(n);
     split_member<const int>(n);
     split_discard<const int>(n);
+    volatile geo::Point v = { 1, 2 };
+    (void)area_of<volatile geo::Point>(v);
+    (void)area_at<volatile geo::Point>(&v);
+    (void)near<volatile geo::Point>(v, v);
+    (void)area_of<const geo::Point>(p);
+    (void)twice<volatile geo::Point>(v);
     return 0;
 }
 
 void take(void *p) { (void)p; }
 void drop<T>(T *p) { take(p); }
+int area_of<T: geo::Shape>(T a) { return a.area(); }
+int area_at<T: geo::Shape>(const T *a) { return a.area(); }
+int near<T: geo::Shape>(T a, T b) { return a.near(&b); }
+T twice<T: ops::Add>(T a) { return a + a; }

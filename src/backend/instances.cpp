@@ -253,8 +253,7 @@ void Instances::note_struct_types(const SemType *type) {
     }
 }
 
-std::string Instances::name_text(const NamePath &path, bool as_type, const Expr *inline_call,
-                                 const std::vector<std::string> &functions) {
+std::string Instances::name_text(const NamePath &path, bool as_type) {
     if (path.sym->kind == SymbolKind::Tag) {
         TagInfo &instance = struct_instance(path);
         register_instance(instance);
@@ -267,18 +266,46 @@ std::string Instances::name_text(const NamePath &path, bool as_type, const Expr 
     std::vector<const SemType *> own = substituted(path.type_arg_types);
     args.insert(args.end(), own.begin(), own.end());
 
-    return copy_name(*path.sym, std::move(args), inline_call, functions);
+    return copy_name(*path.sym, std::move(args), nullptr, {});
 }
 
-std::string Instances::method_copy_name(const Symbol &method, const SemType *receiver,
-                                        const std::vector<const SemType *> &args, const Expr *inline_call,
-                                        const std::vector<std::string> &functions) {
-    // Checking reported every use whose receiver does not decide the impl's parameters (spec 8.6).
-    std::vector<const SemType *> all = substituted(impl_arguments(_impls, _types, *method.impl, receiver).value());
-    std::vector<const SemType *> own = substituted(args);
-    all.insert(all.end(), own.begin(), own.end());
+CalledName Instances::called_name(const Expr &call, const Symbol *function, size_t skipped) {
+    static const NamePath none;
+    // An operator's `lhs` is an operand, not a callee, so an operator has no type arguments.
+    const NamePath &name = call.kind == ExprKind::Call ? strip_parens(call.lhs)->name : none;
 
-    return copy_name(method, std::move(all), inline_call, functions);
+    if (call.bound_trait != nullptr) {
+        auto [how, copied] = bound_callee(_impls, _types, call.receiver_type, *call.bound_trait, impl_method_name(call),
+                                          name.type_arg_types, _substitution);
+
+        return {how, how == BoundCallee::How::Function ? copy_name(*copied.function, copied.args, nullptr, {}) : ""};
+    }
+
+    if (function == nullptr || call.forwards_va) {
+        return {.name = function != nullptr ? va_variant_name(*function) : ""};
+    }
+
+    bool by_name = call.kind == ExprKind::Call && call.method == nullptr;    // `f()` or `T::f()`
+    std::vector<std::string> functions = called_functions(function, call, skipped);
+
+    if (call.kind == ExprKind::Call && !function->is_generic()) {
+        std::string printed = function_name(*function, call.always_inline);
+
+        return {.name = by_name && printed == function->c_name ? "" : printed};
+    }
+
+    if (by_name && !call.always_inline && functions.empty()) {
+        return {};
+    }
+
+    // Checking reported every use whose receiver does not decide the impl's parameters (spec 8.6).
+    std::vector<const SemType *> args =
+        substituted(by_name ? name.head_type_arg_types
+                            : impl_arguments(_impls, _types, *function->impl, call.receiver_type).value());
+    std::vector<const SemType *> own = substituted(name.type_arg_types);
+    args.insert(args.end(), own.begin(), own.end());
+
+    return {.name = copy_name(*function, std::move(args), call.always_inline ? &call : nullptr, functions)};
 }
 
 std::vector<std::string> Instances::called_functions(const Symbol *callee, const Expr &call, size_t skipped) {
@@ -340,25 +367,30 @@ std::string Instances::function_named(const Expr *arg) {
  * The C name of the copy of `generic` for `args`, registered, its impl's arguments first, or of its always-inline copy
  * when `inline_call`, the `[[inline]]` call it is the callee of, is given (spec 7.5); for a generic impl's function,
  * the function that hides it in the instance's own impls instead, whose module is noted in impl_modules (spec 8.6),
- * which an `[[inline]]` call cannot force unless it is generic.
+ * which an `[[inline]]` call cannot force unless it is generic. An impl function that is not generic, which an operator
+ * or a bound calls, has its own name (function_name), its module noted too.
  */
 std::string Instances::copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call,
                                  std::vector<std::string> functions) {
     auto [copied, copied_args] = copied_function(_impls, _types, generic, args);
-    const Symbol *hider = copied != &generic ? copied : nullptr;
+    bool hidden = copied != &generic;
 
-    if (hider != nullptr && hider->is_generic()) {
-        return copy_name(*hider, std::move(copied_args), inline_call, std::move(functions));
+    if (hidden && copied->is_generic()) {
+        return copy_name(*copied, std::move(copied_args), inline_call, std::move(functions));
     }
 
-    if (hider != nullptr) {
-        if (inline_call != nullptr) {
-            error(inline_call->loc, "cannot inline '" + generic.name + "()': a function of an impl on one instance " +
-                                        "replaces it here (spec 7.5)");
-            note(hider->loc, "the replacing '" + hider->name + "' is here");
+    if (!copied->is_generic()) {
+        if (hidden && inline_call != nullptr) {
+            error(inline_call->loc, "cannot inline '" + callee_ident(inline_call).name + "()': a function of an impl on " +
+                                        "one instance replaces it here (spec 7.5)");
+            note(copied->loc, "the replacing '" + copied->name + "' is here");
         }
 
-        return impl_function_name(*hider);
+        if (std::ranges::find(_impl_modules, copied->module) == _impl_modules.end()) {
+            _impl_modules.push_back(copied->module);
+        }
+
+        return function_name(*copied, inline_call != nullptr);
     }
 
     bool always = inline_call != nullptr;
@@ -404,33 +436,6 @@ void Instances::claim_copy(const Symbol &generic, const std::vector<const SemTyp
         printed.what = "the results struct of " + printed.what;
         _printed.claim(name + "__ret", true, printed);
     }
-}
-
-/** The C name a call of the impl function `function`, not generic, calls, its module noted in impl_modules. */
-std::string Instances::impl_function_name(const Symbol &function) {
-    if (std::ranges::find(_impl_modules, function.module) == _impl_modules.end()) {
-        _impl_modules.push_back(function.module);
-    }
-
-    return function.is_exported_inline() ? inline_copy_name(function, false) : function.c_name;
-}
-
-std::string Instances::bound_callee(const SemType *type, const Symbol &trait, const std::string &method,
-                                    const std::vector<const SemType *> &args) {
-    const SemType *receiver = _types.substitute(type, _substitution);
-    BoundCall called = called_by_bound(_impls, _types, type, trait, method, _substitution);
-    const Symbol *function =
-        called.trait != nullptr ? trait_function(_impls, receiver, *called.trait, called.method) : nullptr;
-
-    if (function == nullptr) {
-        return "";
-    }
-
-    if (function->is_generic()) {
-        return method_copy_name(*function, receiver, args);
-    }
-
-    return impl_function_name(*function);
 }
 
 const FunctionCopy &Instances::printed_copy() const {

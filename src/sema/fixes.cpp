@@ -341,8 +341,7 @@ bool is_local(const SemType *type) {
 const SemType *parameter_type(const Expr &call, size_t written) {
     const SemType *callee = call.lhs->sem;
     const SemType *type = callee != nullptr && callee->kind == SemKind::Pointer ? callee->base : callee;
-    bool receiver = strip_parens(call.lhs)->kind == ExprKind::Member &&
-                    (call.method != nullptr || call.bound_trait != nullptr);
+    bool receiver = strip_parens(call.lhs)->kind == ExprKind::Member && calls_impl(call);
     size_t at = call.argument_position(written) + (receiver ? 1 : 0);
 
     return type != nullptr && type->kind == SemKind::Function && at < type->params.size() ? type->params[at] : nullptr;

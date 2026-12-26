@@ -353,19 +353,35 @@ bool is_float_trait(const Symbol &trait);
 /** True if `trait` is std::ops' `Key`, which a type with no impl of it satisfies as its own key (spec 8.8). */
 bool is_key_trait(const Symbol &trait);
 
-/** The trait and function a copy calls for a bound's method; a null trait for `key` on an own key (spec 8.8). */
-struct BoundCall {
-    const Symbol *trait;
-    std::string method;
+/** What a copy calls for a bound's method or an operator on a type parameter (spec 8.7, 8.8). */
+struct BoundCallee {
+    /** An impl's function; none, the value itself, for `key` on an own key; or none, C's operators, as for an `int`. */
+    enum class How : uint8_t { Function, OwnKey, AsC };
+
+    How how = How::AsC;
+    CopiedFunction copied;  // for Function
 };
 
 /**
- * What a copy calls for `method` of the bound `trait` on `receiver`, a type parameter, with `substitution` put in
- * (spec 8.8): that trait's function, but for `Key` on a receiver whose form is its type, which no impl that applies
- * gives it: for `key` a null trait, the value, and for `compare_key` `Ord`'s `compare`.
+ * What a copy calls for `method` of the trait `trait` on `receiver`, a bounded type parameter or an operator's struct,
+ * with the method's own `args`, once `substitution` is put in: that trait's function, but for `compare_key` on an own
+ * key `Ord`'s `compare`.
  */
-BoundCall called_by_bound(const ImplTable &table, TypeTable &types, const SemType *receiver, const Symbol &trait,
-                          const std::string &method, const Substitution &substitution);
+BoundCallee bound_callee(const ImplTable &table, TypeTable &types, const SemType *receiver, const Symbol &trait,
+                         const std::string &method, const std::vector<const SemType *> &args,
+                         const Substitution &substitution);
+
+/** The Cove function `expr`, a call or an operator, calls; null for a bound's, a C function, a macro or a pointer. */
+const Symbol *called_function(const Expr &expr);
+
+/** True for a call or an operator that calls an impl's function: one the checker found, or a bound's (spec 8.7). */
+bool calls_impl(const Expr &expr);
+
+/** The name of the function `expr` calls, for which calls_impl is true. */
+std::string impl_method_name(const Expr &expr);
+
+/** The callee as diagnostics show it: `m` of `x.m()`, the name of `f()` as written, `Add::add` for `+`, or no name. */
+Ident callee_ident(const Expr *call);
 
 /**
  * True if `type` satisfies the std::ops trait `trait` with no impl (spec 8.8): `Eq`, `Ord`, `Add`, `Sub`, `Mul` and

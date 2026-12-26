@@ -565,7 +565,7 @@ std::string member_text(const Expr *expr) {
 /** The `self` argument of a method call (spec 3.4 step 6, 4.1 rule 4), or empty if the call has none. */
 std::string receiver_text(const Expr *call) {
     // The type checker records a receiver only together with the method or bound it belongs to.
-    if (call->receiver == ReceiverKind::None || (call->method == nullptr && call->bound_trait == nullptr)) {
+    if (call->receiver == ReceiverKind::None || !calls_impl(*call)) {
         return "";
     }
 
@@ -693,50 +693,20 @@ std::string call_body_text(const Expr *expr) {
     }
 
     const Symbol *twin = placed_twin(expr->method);
-    const Symbol *method = twin != nullptr ? twin : expr->method;
-    const Expr *inline_call = expr->always_inline && expr->inline_callee->is_generic() ? expr : nullptr;
     std::string receiver = receiver_text(expr);
-    // The functions the arguments give the `inline` parameters of a generic function or method the call names.
-    const Expr *named = strip_parens(expr->lhs);
-    const Symbol *function = method != nullptr ? method : named->kind == ExprKind::Name ? named->name.sym : nullptr;
-    size_t skipped = receiver.empty() ? 0 : 1;
-    std::vector<std::string> functions = active_instances().called_functions(function, *expr, skipped);
-    const Expr *outer_callee = std::exchange(active_instances().printing_callee, expr->lhs);
-    std::string callee =
-        expr->bound_trait != nullptr ? active_instances().bound_callee(expr->receiver_type, *expr->bound_trait,
-                                                                       expr->lhs->member.name,
-                                                                       expr->lhs->name.type_arg_types)
-        : expr->va_callee != nullptr                 ? va_variant_name(*expr->va_callee)
-        : method != nullptr && method->is_generic() ? active_instances().method_copy_name(
-                                                        *method, expr->receiver_type, expr->lhs->name.type_arg_types,
-                                                        inline_call, functions)
-        : method != nullptr ? method->c_name
-        : inline_call != nullptr || !functions.empty()
-            ? active_instances().name_text(named->name, false, inline_call, functions)
-            : expr_text(expr->lhs);
-    active_instances().printing_callee = outer_callee;
+    CalledName called = active_instances().called_name(*expr, twin != nullptr ? twin : called_function(*expr),
+                                                       receiver.empty() ? 0 : 1);
 
-    // A bound's method with no impl function: Key's key on an own key is the value, and Ord's compare, or Key's
-    // compare_key on an own key, compares as C does (spec 8.8).
-    if (expr->bound_trait != nullptr && callee.empty()) {
-        return is_key_trait(*expr->bound_trait) && expr->lhs->member.name == "key" ? "(*(" + receiver + "))"
-                                                                                  : three_way_text(expr);
+    // Key's key on an own key is the value; a compare on a type with no impl compares as C does (spec 8.8).
+    if (called.how != BoundCallee::How::Function) {
+        return called.how == BoundCallee::How::OwnKey ? "(*(" + receiver + "))" : three_way_text(expr);
     }
 
-    // A generic callee's name above already is its copy's, so inline_copy_name is for one that is not generic.
-    bool has_copy = expr->inline_callee != nullptr && inline_call == nullptr;
-    std::string copy = has_copy ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
-    // In a copy of a `[[cpu]]` function, a call whose callee's choice is sure goes to that copy (spec 7.18).
-    const Decl *cpu_callee = function != nullptr && expr->va_callee == nullptr && expr->bound_trait == nullptr
-                                 ? function->definition
-                                 : nullptr;
-    std::optional<size_t> set = cpu_callee != nullptr ? cpu_direct_set(*cpu_callee) : std::nullopt;
     // A callee printed by its C name has no mark of its own, and C's debug information puts the call at the callee.
-    bool by_c_name = expr->bound_trait != nullptr || expr->va_callee != nullptr || method != nullptr || has_copy ||
-                     inline_call != nullptr || !functions.empty() || set.has_value();
-    std::string printed = set ? cpu_copy_name(*cpu_callee, *set, has_copy)
-                          : copy.empty() ? callee
-                                         : copy;
+    bool by_c_name = !called.name.empty();
+    const Expr *outer_callee = std::exchange(active_instances().printing_callee, expr->lhs);
+    std::string printed = by_c_name ? called.name : expr_text(expr->lhs);
+    active_instances().printing_callee = outer_callee;
     std::string out = (by_c_name ? line_mark(expr->lhs->loc) : "") + printed + line_mark(expr->loc) + "(";
     bool first = receiver.empty();
     bool macro = expands_as_macro(expr, printed);
@@ -857,17 +827,18 @@ std::string binary_text(const Expr *expr) {
         return vector_equality_text(expr);
     }
 
-    const OperatorTrait *entry = expr->bound_trait != nullptr ? find_operator(expr->op) : nullptr;
-    std::string callee = entry != nullptr ? active_instances().bound_callee(expr->receiver_type, *expr->bound_trait,
-                                                                            std::string(entry->method), {})
-                                          : "";
+    CalledName called = active_instances().called_name(*expr, expr->method, 0);
 
-    if (entry == nullptr || callee.empty()) {
+    // C's own operator, which calls nothing, or a bound's on a type that satisfies its trait as C does.
+    if (called.name.empty()) {
         return expr_text(expr->lhs) + " " + line_mark(expr->loc) + expr->op + " " + expr_text(expr->rhs);
     }
 
-    return std::string(entry->before) + callee + "(" + operand_text(expr->lhs, expr->receiver, expr->receiver_type) +
-           ", " + operand_text(expr->rhs, expr->rhs_receiver, expr->receiver_type) + ")" + std::string(entry->after);
+    const OperatorTrait *entry = find_operator(expr->op);
+
+    return std::string(entry->before) + called.name + "(" +
+           operand_text(expr->lhs, expr->receiver, expr->receiver_type) + ", " +
+           operand_text(expr->rhs, expr->rhs_receiver, expr->receiver_type) + ")" + std::string(entry->after);
 }
 
 /**
@@ -1320,6 +1291,15 @@ CpuSetText cpu_set_text(const std::string &set) {
 
     return {"gnu::target(\"" + target + "\")", test,
             "defined(__x86_64__) && !defined(COVE_STD_NO_RUNTIME_SIMD) && !(" + enabled + ")"};
+}
+
+std::string function_name(const Symbol &function, bool always_inline) {
+    std::optional<size_t> set = function.definition != nullptr ? cpu_direct_set(*function.definition) : std::nullopt;
+    bool header_copy = function.is_exported_inline();
+
+    return set                            ? cpu_copy_name(*function.definition, *set, header_copy)
+           : always_inline || header_copy ? inline_copy_name(function, always_inline)
+                                          : function.c_name;
 }
 
 std::string cpu_copy_name(const Decl &function, size_t set, bool header_copy) {

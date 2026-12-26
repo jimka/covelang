@@ -547,7 +547,7 @@ static ImplTable::Answer remembered(const ImplTable &table, const ImplTable::Que
 /**
  * `type`'s entry of `trait`, but for `Key` none when its impl's bounds fail (spec 8.8): implemented_arguments asks it
  * within its question on `type`, which a none makes its own key unless a cut-off fails that question (spec 8.6), and
- * satisfies and called_by_bound ask it after that question's yes, when impl_applies' answer within it is remembered.
+ * satisfies and bound_callee ask it after that question's yes, when impl_applies' answer within it is remembered.
  */
 static const TraitFunctions *applying_entry(const ImplTable &table, TypeTable &types, const SemType *type,
                                             const Symbol &trait) {
@@ -643,27 +643,54 @@ bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, co
                            [&] { return impl_applies(table, types, *entry->impl, unqualified, used); });
 }
 
-BoundCall called_by_bound(const ImplTable &table, TypeTable &types, const SemType *receiver, const Symbol &trait,
-                          const std::string &method, const Substitution &substitution) {
-    if (!is_key_trait(trait)) {
-        return {&trait, method};
-    }
-
-    const SemType *self = types.without_quals(types.substitute(receiver, substitution));
+/**
+ * True if `self`, the type parameter `receiver` with `substitution` put in, is its own key, its form in the bound
+ * `trait`, `Key`, being its type, which no impl that applies gives it (spec 8.8).
+ */
+static bool is_own_key(const ImplTable &table, TypeTable &types, const SemType *receiver, const Symbol &trait,
+                       const SemType *self, const Substitution &substitution) {
     const std::vector<NamePath> &bounds = types.without_quals(receiver)->param->bounds;
     auto bound = std::ranges::find(bounds, &trait, &NamePath::sym);
     const TraitFunctions *entry = applying_entry(table, types, self, trait);
     std::optional<std::vector<const SemType *>> given =
         entry != nullptr ? entry->arguments(table, types, self) : std::nullopt;
 
-    // A key whose form is its type, which no impl that applies gives it, is its value and orders by Ord (spec 8.8).
-    if (bound == bounds.end() || bound->type_arg_types.empty() ||
-        types.without_quals(types.substitute(bound->type_arg_types.front(), substitution)) != self ||
-        (given.has_value() && !given->empty() && types.without_quals(given->front()) == self)) {
-        return {&trait, method};
+    return bound != bounds.end() && !bound->type_arg_types.empty() &&
+           types.without_quals(types.substitute(bound->type_arg_types.front(), substitution)) == self &&
+           (!given.has_value() || given->empty() || types.without_quals(given->front()) != self);
+}
+
+BoundCallee bound_callee(const ImplTable &table, TypeTable &types, const SemType *receiver, const Symbol &trait,
+                         const std::string &method, const std::vector<const SemType *> &args,
+                         const Substitution &substitution) {
+    const SemType *self = types.without_quals(types.substitute(receiver, substitution));
+    bool own_key = is_key_trait(trait) && is_own_key(table, types, receiver, trait, self, substitution);
+
+    if (own_key && method == "key") {
+        return {BoundCallee::How::OwnKey, {}};
     }
 
-    return method == "key" ? BoundCall{nullptr, ""} : BoundCall{trait.module->scope.find_own("Ord"), "compare"};
+    const Symbol *function = own_key ? trait_function(table, self, *trait.module->scope.find_own("Ord"), "compare")
+                                     : trait_function(table, self, trait, method);
+    auto all = function != nullptr ? impl_arguments(table, types, *function->impl, self) : std::nullopt;
+
+    if (!all.has_value()) {
+        return {};
+    }
+
+    std::ranges::copy(types.substitute_all(args, substitution), std::back_inserter(*all));
+
+    return {BoundCallee::How::Function, copied_function(table, types, *function, std::move(*all))};
+}
+
+bool calls_impl(const Expr &expr) {
+    return expr.method != nullptr || expr.bound_trait != nullptr;
+}
+
+std::string impl_method_name(const Expr &expr) {
+    return expr.kind == ExprKind::Binary ? std::string(find_operator(expr.op)->method)
+           : expr.method != nullptr      ? expr.method->name
+                                         : expr.lhs->member.name;
 }
 
 /** True if the bounds of `impl`'s parameters hold for `type`, asked afresh; `used` as for satisfies (impl_applies). */

@@ -145,20 +145,12 @@ void Checker::reject_inline_attribute(const DeclGroup &group) {
     }
 }
 
-/** Record a checked call: of a Cove function in an `[[inline]]` statement, and of an exported `inline` function. */
-void Checker::note_call(Expr *call) {
-    const Symbol *callee = called_function(call);
+/** Record `expr` where, in an `[[inline]]` statement, it is a call or an operator that calls a Cove function. */
+void Checker::note_call(Expr *expr) {
+    const Symbol *callee = _at.in_inline_statement ? called_function(*expr) : nullptr;
 
-    if (callee == nullptr) {
-        return;  // a C function, a macro or a function pointer: left alone
-    }
-
-    if (_at.in_inline_statement) {
-        _inline_calls.push_back({call, callee, _at.function});
-    }
-
-    if (callee->is_exported_inline()) {
-        call->inline_callee = callee;  // check_inline_calls may upgrade it to the always-inline copy
+    if (callee != nullptr) {
+        _inline_calls.push_back({expr, callee, _at.function});
     }
 }
 
@@ -264,7 +256,6 @@ void Checker::check_inline_calls() {
         const CopyBlocker &blocker = blockers[i];
 
         if (reason.empty()) {
-            inline_call.call->inline_callee = inline_call.callee;
             inline_call.call->always_inline = true;
             body->forced_copy = !inline_call.callee->is_generic();  // a generic's copies are found while printing
 

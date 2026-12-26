@@ -893,7 +893,8 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
                                         const SemType *type, const Symbol *function) {
     auto addressable = [](const Expr *e) { return is_lvalue(e) && (e->sem->quals & ~QUAL_CONST) == 0; };
-    expr->bound_trait = &trait;
+    expr->method = function;
+    expr->bound_trait = function == nullptr ? &trait : nullptr;
     expr->receiver_type = type;
     std::string method(entry.method);
     note_impl_call(Ident{trait.name + "::" + method, expr->loc}, function);

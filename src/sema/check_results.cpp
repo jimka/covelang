@@ -274,8 +274,13 @@ const SemType *Checker::multi_value_result(const Expr *call, const SemType *resu
     return _types.unknown();
 }
 
-/** The callee as diagnostics show it: `m` of `x.m()`, the name of `f()` as written, or no name for anything else. */
-Ident Checker::callee_ident(const Expr *call) {
+Ident callee_ident(const Expr *call) {
+    if (call->kind == ExprKind::Binary) {
+        const Symbol *trait = call->method != nullptr ? call->method->impl->trait : call->bound_trait;
+
+        return Ident{trait->name + "::" + impl_method_name(*call), call->loc};
+    }
+
     const Expr *callee = strip_parens(call->lhs);
 
     if (callee->kind == ExprKind::Member) {
