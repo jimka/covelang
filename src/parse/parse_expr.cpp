@@ -669,7 +669,7 @@ Expr *Parser::parse_primary() {
                         : tok.is("nullptr")                ? ExprKind::NullptrLiteral
                                                            : ExprKind::BoolLiteral;
         Expr *literal = _ast.make<Expr>(kind, tok.loc);
-        literal->text = std::string(advance().text);
+        literal->text = advance().text;
 
         return finish(literal);
     }
@@ -712,10 +712,11 @@ Expr *Parser::parse_primary() {
 
 Expr *Parser::parse_number() {
     const Token &tok = advance();
-    std::string text = strip_digit_separators(tok.text);
+    bool separated = tok.text.find('\'') != std::string_view::npos;
+    std::string_view text = separated ? _ast.keep_text(strip_digit_separators(tok.text)) : tok.text;
     ExprKind kind = is_floating_constant(text) ? ExprKind::FloatLiteral : ExprKind::IntLiteral;
     Expr *literal = _ast.make<Expr>(kind, tok.loc);
-    literal->text = std::move(text);
+    literal->text = text;
 
     return finish(literal);
 }

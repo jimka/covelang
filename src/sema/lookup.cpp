@@ -314,8 +314,8 @@ const SemType *read_default(const Module &module, TypeParam &param, const std::s
 /** fill_type_defaults inside `read`, for a use at `loc`, where a default that cannot be read is the problem. */
 bool fill_defaults(const Symbol &generic, std::vector<const SemType *> &args, const Loc &loc, TypeTable &types,
                    HeadRead &read) {
-    std::vector<TypeParam> &params =
-        generic.kind == SymbolKind::Tag ? generic.tag_def->type_params : generic.decl->type_params;
+    std::span<TypeParam> params = generic.kind == SymbolKind::Tag ? std::span(generic.tag_def->type_params)
+                                                                  : std::span<TypeParam>(generic.decl->type_params);
 
     for (size_t i = args.size(); i < params.size() && params[i].default_type != nullptr; i++) {
         args.push_back(read_default(*generic.module, params[i], generic.name, loc, types, read));

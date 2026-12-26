@@ -371,7 +371,7 @@ bool Checker::misread(const Expr *use, const MacroAnswer &answer) {
 const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     MacroQuestion question;
     std::string name = call->lhs->name.segments.back().name;
-    const std::vector<CName *> &declared = statement ? _at.statement->declared : std::vector<CName *>{};
+    const std::vector<CName *> &declared = statement ? _at.statement->rare->declared : std::vector<CName *>{};
     question.declaring = !declared.empty();
     question.locals = question.declaring ? "    " + std::string(UNTOLD_VALUE) + "\n" : "";
     std::string text = macro_use_text(call, question);
@@ -394,7 +394,7 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
 
     // A type the question before the arguments that read the names told stays, so that a tag is one tag.
     if (std::ranges::any_of(declared, is_unknown, &CName::type)) {
-        type_call_names(declared, *_at.statement->macro_answer, answer, question, "this call of '" + name + "'");
+        type_call_names(declared, *_at.statement->rare->macro_answer, answer, question, "this call of '" + name + "'");
     }
 
     if (statement) {

@@ -671,7 +671,7 @@ private:
     std::vector<PassedFunction> passed_functions(const Expr &call, const FunctionCopy *copy, const Substitution &args) {
         const Symbol *callee = called_function(call);
         const std::vector<Param> *params =
-            callee != nullptr && callee->definition != nullptr ? &callee->definition->type->params : nullptr;
+            callee != nullptr && callee->definition != nullptr ? &callee->definition->type->params.get() : nullptr;
 
         if (params == nullptr || std::ranges::none_of(*params, &Param::is_inline)) {
             return {};

@@ -37,7 +37,7 @@ bool PrintedNames::claim(const std::string &c_name, bool tag, PrintedName name) 
 }
 
 const std::vector<TypeParam> *Symbol::type_params() const {
-    const std::vector<TypeParam> *params = kind == SymbolKind::Function && decl != nullptr ? &decl->type_params
+    const std::vector<TypeParam> *params = kind == SymbolKind::Function && decl != nullptr ? &decl->type_params.get()
                                            : kind == SymbolKind::Tag && tag_def != nullptr ? &tag_def->type_params
                                                                                            : nullptr;
 
@@ -788,7 +788,7 @@ bool lower_type_defaults(Program &program) {
 
     for (bool reading : {false, true}) {
         for (const auto &module : program.modules) {
-            auto lower = [&](std::vector<TypeParam> &params, const ImplDecl *impl, const std::string &generic) {
+            auto lower = [&](std::span<TypeParam> params, const ImplDecl *impl, const std::string &generic) {
                 for (TypeParam &param : params) {
                     const NamePath *named = param.default_type != nullptr && !reading
                                                 ? named_type_param(*param.default_type, params, impl)

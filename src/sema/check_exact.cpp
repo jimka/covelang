@@ -19,8 +19,8 @@ namespace cove {
 namespace {
 
 /** The digits of the floating literal `text`, without digit separators and suffix; `suffix` becomes `f`, `l` or `d`. */
-std::string floating_digits(const std::string &text, char &suffix) {
-    std::string digits = text;
+std::string floating_digits(std::string_view text, char &suffix) {
+    std::string digits(text);
     std::erase(digits, '\'');  // C23's digit separators
     suffix = static_cast<char>(std::tolower(static_cast<unsigned char>(digits.back())));
     bool hex = digits.size() > 1 && (digits[1] == 'x' || digits[1] == 'X');
@@ -40,7 +40,7 @@ std::string floating_digits(const std::string &text, char &suffix) {
  * 7.13): a `float` literal fits every real floating type, a `double` one `double` and `long double`, and `float` when
  * its value survives the round trip. A `long double` literal reaches here only for a `long double` `to`.
  */
-bool fits_floating(const std::string &text, const SemType *to) {
+bool fits_floating(std::string_view text, const SemType *to) {
     char suffix = 'd';
     std::string digits = floating_digits(text, suffix);
 
@@ -73,7 +73,7 @@ bool is_object_pointer(const SemType *type) {
 
 } // namespace
 
-bool float_keeps_literal(const std::string &text) {
+bool float_keeps_literal(std::string_view text) {
     char suffix = 'd';
     std::string digits = floating_digits(text, suffix);
     float narrow = std::strtof(digits.c_str(), nullptr);
@@ -197,9 +197,10 @@ void Checker::check_adopted_literal(const Expr *leaf, const SemType *param, cons
     bool adopted = literal->kind == ExprKind::FloatLiteral && is_float_param(literal->sem);
 
     if (adopted && !fits_floating(literal->text, _types.builtin(BuiltinKind::Float))) {
-        error(leaf->loc, names.value + " is the constant " + sign + literal->text + ", which 'float' does not hold " +
-                             "exactly, so neither does " + names.parameter + " of type '" + describe_type(param) +
-                             "' in the copy for 'float'" + names.fix + " (spec 7.13, 8.4)");
+        error(leaf->loc, names.value + " is the constant " + sign + std::string(literal->text) +
+                             ", which 'float' does not hold exactly, so neither does " + names.parameter +
+                             " of type '" + describe_type(param) + "' in the copy for 'float'" + names.fix +
+                             " (spec 7.13, 8.4)");
     } else {
         check_type_parameter_conversion(param, leaf->sem, leaf->loc);
     }
@@ -279,7 +280,7 @@ bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const ExactN
 
     if (literal->kind == ExprKind::FloatLiteral && real && !is_unknown(literal->sem) && !long_double) {
         if (!fits_floating(literal->text, to)) {
-            report_unheld_constant(leaf, to, names, sign + literal->text);
+            report_unheld_constant(leaf, to, names, sign + std::string(literal->text));
         }
 
         return true;

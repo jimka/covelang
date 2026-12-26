@@ -100,12 +100,12 @@ std::string returned_results(const Decl &function) {
 std::pair<std::string, std::string> results_return_parts(const Stmt *stmt) {
     std::string out;
     std::string fields;
-    const std::vector<Type *> &types = stmt->results_function->group->base->results;
+    const std::vector<Type *> &types = stmt->rare->results_function->group->base->results;
 
     if (stmt->expr->kind != ExprKind::Comma) {
         out = std::string("auto ") + RESULTS_TEMPORARY + " = " + expr_text(stmt->expr) + "; ";
 
-        return {out, returned_results(*stmt->results_function)};
+        return {out, returned_results(*stmt->rare->results_function)};
     }
 
     std::vector<Expr *> values = comma_operands(stmt->expr);
@@ -115,7 +115,7 @@ std::pair<std::string, std::string> results_return_parts(const Stmt *stmt) {
         fields += (i > 0 ? ", " : "") + value_temporary(i);
     }
 
-    return {out, "return (" + results_struct_type(*stmt->results_function) + "){ " + fields + " };"};
+    return {out, "return (" + results_struct_type(*stmt->rare->results_function) + "){ " + fields + " };"};
 }
 
 /**
@@ -193,7 +193,7 @@ std::string for_init_text(const Stmt *init);
  */
 bool moves_for_declaration(const Stmt *stmt) {
     return stmt->kind == StmtKind::For && stmt->init != nullptr && !stmt->temporaries.empty() &&
-           (stmt->init->kind == StmtKind::Decl || !stmt->init->declared.empty());
+           (stmt->init->kind == StmtKind::Decl || !stmt->init->rare->declared.empty());
 }
 
 /**
@@ -225,10 +225,10 @@ std::pair<std::string, std::string> exit_parts(const Stmt *stmt) {
     }
 
     if (stmt->kind == StmtKind::Goto) {
-        return {"", "goto " + stmt->label.name + ";"};
+        return {"", "goto " + stmt->rare->label.name + ";"};
     }
 
-    if (stmt->results_function != nullptr) {
+    if (stmt->rare->results_function != nullptr) {
         return results_return_parts(stmt);
     }
 
@@ -236,7 +236,7 @@ std::pair<std::string, std::string> exit_parts(const Stmt *stmt) {
         return {"", stmt->expr == nullptr ? "return;" : "return " + expr_text(stmt->expr) + ";"};
     }
 
-    const Decl &function = *stmt->function;
+    const Decl &function = *stmt->rare->function;
 
     if (function.returns_void) {
         return {expr_text(stmt->expr) + ";", "return;"};
@@ -254,7 +254,7 @@ void emit_exit(CWriter &out, const Stmt *stmt, int indent) {
 
     if (stmt->defers.empty()) {
         // A multi-value return keeps its braces when nothing runs before it (spec 7.4).
-        out.write((stmt->results_function != nullptr ? "{ " + value + jump + " }" : value + jump) + "\n");
+        out.write((stmt->rare->results_function != nullptr ? "{ " + value + jump + " }" : value + jump) + "\n");
 
         return;
     }
@@ -425,7 +425,7 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
         emit_labeled(out, "default:", stmt->body, indent, block_item);
         break;
     case StmtKind::Label:
-        emit_labeled(out, stmt->label.name + ":", stmt->body, indent, block_item);
+        emit_labeled(out, stmt->rare->label.name + ":", stmt->body, indent, block_item);
         break;
     case StmtKind::Expr:
         out.write((stmt->destructures ? destructuring_assignment_text(stmt) : expr_text(stmt->expr) + ";") + "\n");

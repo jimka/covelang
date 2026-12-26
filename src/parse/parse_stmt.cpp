@@ -32,7 +32,10 @@ Stmt *Parser::parse_block_item() {
         // An `[[inline]]` before a declaration marks the statement, and a destructuring element has no attributes.
         const Attribute *inline_attr = find_attribute(group->attrs, "inline");
         Attributes inline_attrs = inline_attr != nullptr ? Attributes{*inline_attr} : Attributes{};
-        std::erase_if(group->attrs, [](const Attribute &attr) { return attr.spelling == "inline"; });
+
+        if (inline_attr != nullptr) {
+            std::erase_if(group->attrs.edit(), [](const Attribute &attr) { return attr.spelling == "inline"; });
+        }
 
         // parse_one_declarator leaves a `,` only before another destructuring element (spec 6.3).
         Stmt *stmt = nullptr;
@@ -410,7 +413,7 @@ Stmt *Parser::parse_jump() {
                       "'inline' function (spec 7.1)");
         }
 
-        stmt->label = expect_identifier("a label name");
+        stmt->rare.edit().label = expect_identifier("a label name");
     } else {
         stmt = _ast.make<Stmt>(StmtKind::Return, keyword.loc);
 
@@ -426,7 +429,7 @@ Stmt *Parser::parse_jump() {
 
 Stmt *Parser::parse_label() {
     Stmt *stmt = _ast.make<Stmt>(StmtKind::Label, peek().loc);
-    stmt->label = expect_identifier("a label name");
+    stmt->rare.edit().label = expect_identifier("a label name");
     advance();
     stmt->body = parse_labeled_body();
 
@@ -454,15 +457,15 @@ Stmt *Parser::parse_expression_statement(bool first_clause) {
     stmt->expr = head ? parse_postfix_tail(parse_primary(), true) : parse_expression();
     pop_scope();
     bool whole = stmt->expr->kind == ExprKind::Call && stmt->expr->lhs->kind == ExprKind::Name;
-    stmt->macro_answer = macro != nullptr && whole && !macro->declares.empty() ? macro : nullptr;
-    declare_call_names(stmt->macro_answer, MacroAnswer::Scope::Block);
+    stmt->rare.set(&StmtDetails::macro_answer, macro != nullptr && whole && !macro->declares.empty() ? macro : nullptr);
+    declare_call_names(stmt->rare->macro_answer, MacroAnswer::Scope::Block);
     throw_away(stmt->expr);
 
     if (head && macro->heads == MacroAnswer::Heads::Loop && !at(";")) {
         Stmt *loop = _ast.make<Stmt>(StmtKind::For, stmt->loc);
         loop->heads_loop = true;
         loop->init = stmt;
-        stmt->macro_answer = macro;
+        stmt->rare.edit().macro_answer = macro;
         push_scope();
         declare_call_names(macro, MacroAnswer::Scope::Body);
         loop->body = parse_body(BodyStart::Other);

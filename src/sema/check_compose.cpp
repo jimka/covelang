@@ -541,7 +541,7 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target, c
     std::vector<DesignatedFields> designated;
 
     for (size_t index = 0; index < list.items.size(); index++) {
-        InitItem &item = list.items[index];
+        InitItem &item = list.items.edit()[index];
 
         for (Designator &designator : item.designators) {
             check_expr(designator.index);

@@ -331,7 +331,7 @@ struct Mocks {
 struct CpuCopy {
     Loc loc;                 // the `[[cpu]]` attribute's place
     std::string function;    // the function's name as written, `scale`
-    std::string set;         // the set as Decl::cpu_sets holds it, `avx2,bmi2`
+    std::string set;         // the set as DeclDetails::cpu_sets holds it, `avx2,bmi2`
     std::string copy;        // the set's copy's C name, `geo__scale__cpu_avx2__`
     std::string flags_copy;  // the flags' copy's C name, `geo__scale__cpu__`
 };

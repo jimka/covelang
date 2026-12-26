@@ -1153,7 +1153,7 @@ std::string va_variant_head(const Decl &function, std::string_view specifiers) {
     Type type = *function.type;
     type.variadic = false;
     type.params.push_back(type.rare->va_param);
-    Attribute &unused = type.params.back().attrs.emplace_back();    // a body may never read it
+    Attribute &unused = type.params.edit().back().attrs.edit().emplace_back();    // a body may never read it
     unused.name = unused.spelling = "maybe_unused";
     Decl variant = function;
     variant.group = &group;
@@ -1278,7 +1278,7 @@ std::string function_name(const Symbol &function, bool always_inline) {
 }
 
 std::string cpu_copy_name(const Decl &function, size_t set, bool header_copy) {
-    std::string part = set < function.cpu_sets.size() ? "_" + function.cpu_sets[set] : "";
+    std::string part = set < function.rare->cpu_sets.size() ? "_" + function.rare->cpu_sets[set] : "";
     std::ranges::replace_if(part, [](char c) { return c == ',' || c == '.' || c == '-'; }, '_');
 
     // Generated names end in two underscores after a letter or digit, which no Cove name or mangled symbol can (spec
@@ -1289,12 +1289,12 @@ std::string cpu_copy_name(const Decl &function, size_t set, bool header_copy) {
 std::optional<size_t> cpu_direct_set(const Decl &callee) {
     const Instances &instances = active_instances();
 
-    if (instances.cpu_function == nullptr || callee.cpu_sets.empty()) {
+    if (instances.cpu_function == nullptr || callee.rare->cpu_sets.empty()) {
         return std::nullopt;
     }
 
-    const std::vector<std::string> &mine = instances.cpu_function->cpu_sets;
-    const std::vector<std::string> &theirs = callee.cpu_sets;
+    const std::vector<std::string> &mine = instances.cpu_function->rare->cpu_sets;
+    const std::vector<std::string> &theirs = callee.rare->cpu_sets;
     size_t k = instances.cpu_set;
     auto found = k == mine.size() ? theirs.end() : std::ranges::find(theirs, mine[k]);
 
@@ -1357,12 +1357,12 @@ std::string unconverted_text(const Expr *expr) {
         return mark + (expr->rare->in_function != nullptr ? c_string(expr->rare->in_function->name.name)
                                                           : leaf_text(expr, use_text(expr->name)));
     case ExprKind::FloatLiteral:
-        return mark + expr->text + (float_copy_literal(expr) ? "f" : "");
+        return mark + std::string(expr->text) + (float_copy_literal(expr) ? "f" : "");
     case ExprKind::IntLiteral:
     case ExprKind::CharLiteral:
     case ExprKind::BoolLiteral:
     case ExprKind::NullptrLiteral:
-        return mark + expr->text;
+        return mark + std::string(expr->text);
     case ExprKind::StringLiteral:
         return mark + (expr->rare->str_literal != nullptr ? str_literal_text(expr, false) : literal_text(*expr));
     case ExprKind::Paren:

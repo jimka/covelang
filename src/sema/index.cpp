@@ -2440,17 +2440,17 @@ private:
 
         for (const Stmt &stmt : _module->ast.all<Stmt>()) {
             if (stmt.kind == StmtKind::Label) {
-                declared.emplace(std::pair{function_of(stmt.loc), stmt.label.name}, stmt.label.loc);
-                record("decl", stmt.label, "label", target_of(stmt.label.loc));
-                _docs.try_emplace(target_of(stmt.label.loc), stmt.label.loc.line(), stmt.label.loc.col(),
-                                  stmt.label.loc.line());
+                const Ident &label = stmt.rare->label;
+                declared.emplace(std::pair{function_of(stmt.loc), label.name}, label.loc);
+                record("decl", label, "label", target_of(label.loc));
+                _docs.try_emplace(target_of(label.loc), label.loc.line(), label.loc.col(), label.loc.line());
             }
         }
 
         for (const Stmt &stmt : _module->ast.all<Stmt>()) {
             if (stmt.kind == StmtKind::Goto) {
-                auto found = declared.find({function_of(stmt.loc), stmt.label.name});
-                record("use", stmt.label, "label", target_of(found != declared.end() ? found->second : Loc{}));
+                auto found = declared.find({function_of(stmt.loc), stmt.rare->label.name});
+                record("use", stmt.rare->label, "label", target_of(found != declared.end() ? found->second : Loc{}));
             }
         }
     }

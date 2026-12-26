@@ -311,7 +311,7 @@ std::optional<uint32_t> next_character(std::string_view body, size_t &at, bool u
 }
 
 /** The text between the quotes of the character constant `text`, after its prefix; nullopt for none. */
-std::optional<std::string_view> character_body(const std::string &text) {
+std::optional<std::string_view> character_body(std::string_view text) {
     size_t open = text.find('\'');
 
     if (open == std::string::npos || text.size() < open + 3 || text.back() != '\'') {
@@ -365,7 +365,7 @@ std::string refused_names() {
 
 } // namespace
 
-std::optional<unsigned char> single_character(const std::string &text) {
+std::optional<unsigned char> single_character(std::string_view text) {
     std::optional<std::string_view> body = text.starts_with('\'') ? character_body(text) : std::nullopt;
     size_t at = 0;
     auto character = body.has_value() ? next_character(*body, at, false, false) : std::nullopt;
@@ -375,7 +375,7 @@ std::optional<unsigned char> single_character(const std::string &text) {
                : std::nullopt;
 }
 
-std::optional<uint32_t> prefixed_character(const std::string &text) {
+std::optional<uint32_t> prefixed_character(std::string_view text) {
     std::optional<std::string_view> body = !text.starts_with('\'') ? character_body(text) : std::nullopt;
     size_t at = 0;
     auto character = body.has_value() ? next_character(*body, at, true, true) : std::nullopt;
@@ -672,7 +672,7 @@ ConstantValue Checker::asked_constant(const Expr *use, const NamePath &path) {
  * The value of a prefixed character constant `text` (C23 6.4.4.5), of the type libclang gives it: the code point of its
  * one character, the only one the lexer takes (spec 7.1), when the type holds it.
  */
-ConstantValue Checker::prefixed_constant(const std::string &text) {
+ConstantValue Checker::prefixed_constant(std::string_view text) {
     std::optional<uint32_t> character = prefixed_character(text);
     const SemType *type = _types.without_quals(prefixed_character_type(text));
 
@@ -1257,7 +1257,7 @@ std::string Checker::written_form(const Expr *expr, MacroQuestion &question) {
     case ExprKind::CharLiteral:
     case ExprKind::BoolLiteral:
     case ExprKind::NullptrLiteral:
-        return expr->text;
+        return std::string(expr->text);
     case ExprKind::StringLiteral:
         return literal_text(*expr);
     case ExprKind::Name:
