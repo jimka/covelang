@@ -28,18 +28,18 @@ Accurate information for the developer comes first (user decision, 2026-11-30): 
 
 ## Architecture
 
-The compiler runs in stages; [ARCHITECTURE.md](ARCHITECTURE.md) describes each in detail, with the functions and fields involved. Read the stage you change, and update its paragraph there in the same change.
+The compiler runs in stages, each described in detail on a page of `architecture/`, with the functions and fields involved; [ARCHITECTURE.md](ARCHITECTURE.md) is their index, which also lists the type checker's two further pages. Read the page of the stage you change, and update its paragraph there in the same change: under the heading that names the subject, one subject per paragraph, a new heading for a new subject.
 
-1. **Import pre-pass** (`src/modules/`): reads only the import sections, to build the module graph and build order (Tarjan SCCs, so cycles are allowed); module search and target files (`<path>.<arch>.cove`).
-2. **Parser** (`src/lex/`, `src/parse/`): hand-written recursive descent for the C of spec 7.1 plus Cove, in two passes, over the lines the C compiler keeps, since C cannot be parsed without knowing which names are types: top-level declarations first, function bodies once every module's type names are known.
-3. **Declaration collection and name resolution** (`src/sema/collect*.cpp`, `src/sema/resolve.cpp`, `src/sema/lookup.cpp`): every module's declarations, impls and mangled names first, so cycles and use before declaration work, then each name bound to a module-level symbol, a local or a C declaration, or reported after the C compiler is asked.
-4. **Type checker** (`src/sema/check*.cpp`, `src/sema/types.h`): semantic types, auto-deref, method lookup, must-use, multiple return values, generics and bounds, `defer` scopes, null-safe access, vectors.
-5. **Backend** (`src/backend/`): one `.c` and one `<prefix>.cove.h` per module, plus a types header per import cycle and the shared prelude `cove_types.h`, with `#line` directives; generic copies and instances; then the C compiler, incrementally in a project (`src/backend/cc.cpp`).
-6. **C headers** (`src/sema/c_headers.cpp`): `import c` headers read through libclang, with visibility, typed macros, macro calls and the roles of their arguments answered by libclang, the macros that replace names, and caches.
-7. **Driver** (`src/main.cpp`, `src/project/`): the command line, `cove.project` and its profiles, `cove run` on files and scripts, `cove check`, its `--index` and `--extract`, `cove query`, `cove fmt`, and `--watch`.
-8. **Tests** (`src/sema/tests.cpp`, `src/project/test_runner.cpp`, `src/backend/mocks.cpp`): `cove test`, mocks and benchmarks.
-9. **Editor support** (`editors/vscode/`, `tools/vscode/`): the VS Code extension, fed by `cove check --index` and `--extract`.
-10. **Formatter** (`src/format/`): `cove fmt`, which keeps line breaks and lays out the whitespace between tokens by the roles the parser marks on them (`Module::token_marks`), adding braces to one-statement bodies.
+1. **[Import pre-pass](architecture/1-import-pre-pass.md)** (`src/modules/`): reads only the import sections, to build the module graph and build order (Tarjan SCCs, so cycles are allowed); module search and target files (`<path>.<arch>.cove`).
+2. **[Parser](architecture/2-parser.md)** (`src/lex/`, `src/parse/`): hand-written recursive descent for the C of spec 7.1 plus Cove, in two passes, over the lines the C compiler keeps, since C cannot be parsed without knowing which names are types: top-level declarations first, function bodies once every module's type names are known.
+3. **[Declaration collection and name resolution](architecture/3-declaration-collection.md)** (`src/sema/collect*.cpp`, `src/sema/resolve.cpp`, `src/sema/lookup.cpp`): every module's declarations, impls and mangled names first, so cycles and use before declaration work, then each name bound to a module-level symbol, a local or a C declaration, or reported after the C compiler is asked.
+4. **[Type checker](architecture/4-type-checker.md)** (`src/sema/check*.cpp`, `src/sema/types.h`): semantic types, auto-deref, method lookup, must-use, multiple return values, generics and bounds, `defer` scopes, null-safe access, vectors.
+5. **[Backend](architecture/5-backend.md)** (`src/backend/`): one `.c` and one `<prefix>.cove.h` per module, plus a types header per import cycle and the shared prelude `cove_types.h`, with `#line` directives; generic copies and instances; then the C compiler, incrementally in a project (`src/backend/cc.cpp`).
+6. **[C headers](architecture/6-c-headers.md)** (`src/sema/c_headers.cpp`): `import c` headers read through libclang, with visibility, typed macros, macro calls and the roles of their arguments answered by libclang, the macros that replace names, and caches.
+7. **[Driver](architecture/7-driver.md)** (`src/main.cpp`, `src/project/`): the command line, `cove.project` and its profiles, `cove run` on files and scripts, `cove check`, its `--index` and `--extract`, `cove query`, `cove fmt`, and `--watch`.
+8. **[Tests](architecture/8-tests.md)** (`src/sema/tests.cpp`, `src/project/test_runner.cpp`, `src/backend/mocks.cpp`): `cove test`, mocks and benchmarks.
+9. **[Editor support](architecture/9-editor-support.md)** (`editors/vscode/`, `tools/vscode/`): the VS Code extension, fed by `cove check --index` and `--extract`.
+10. **[Formatter](architecture/10-formatter.md)** (`src/format/`): `cove fmt`, which keeps line breaks and lays out the whitespace between tokens by the roles the parser marks on them (`Module::token_marks`), adding braces to one-statement bodies.
 
 The scaffold's known gaps, limits the implementation accepts that the spec does not decide, are in the area files of [.agents/ssot/](.agents/ssot/README.md), beside the decisions; read the ones of the area you change, and record a new one there in the same change.
 
