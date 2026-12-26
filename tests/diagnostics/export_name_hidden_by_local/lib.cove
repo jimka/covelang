@@ -1,0 +1,16 @@
+[[export("limit")]] int limit = 0;
+[[export("num")]] typedef long Num;
+
+struct [[export("shape")]] Shape {
+    char bytes[32];
+}
+
+impl Shape {
+    [[export("shape_size")]] static int size() {
+        return 32;
+    }
+}
+
+[[export("answer")]] int answer() {
+    return 1;
+}

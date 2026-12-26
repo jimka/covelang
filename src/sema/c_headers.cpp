@@ -1498,7 +1498,7 @@ void answer_fields(const auto &io, auto &answer) {
         io.line(error.text);
     });
     io.list(answer.declares, [&](auto &declared) {
-        io(declared.type, declared.kind, declared.scope, declared.constant, declared.args);
+        io(declared.type, declared.kind, declared.scope, declared.linked, declared.constant, declared.args);
         io.line(declared.name);
     });
 }
@@ -4633,6 +4633,7 @@ void HeaderReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answ
             continue;
         }
 
+        name.linked = clang_getCursorLinkage(cursor) > CXLinkage_NoLinkage;
         name.args = untyped ? argument_uses(cursor, names.references, written_line(block)) : "";
         auto known = std::find_if(next, answer.declares.end(), [&](const auto &told) { return told.name == name.name; });
         known = known == answer.declares.end() ? answer.declares.insert(next, name) : known;

@@ -16,7 +16,7 @@ A name is declared once per module: `collect_decl` reports a second file-scope d
 
 `resolve_params` resolves a parameter's default after its type, before declaring the parameter, so a default sees the parameters before it (spec 7.15). `resolve_tag` resolves an enum's underlying type (`TagDecl::enum_base`) like any type name, so a Cove typedef there prints by its C name. Block-scope names record their declaration in `NamePath::local`. The resolver leaves a path whose last segment is empty unbound, with no finding, as the parser reported it.
 
-It reports an `m::name` whose printed `name` a local would capture (`reject_hidden_by_local`, by `local_at`), but none for a macro, a local with linkage, a default (`_in_default`) or a type argument, which print no such name (spec 2.5).
+`check_printed_name` takes every name the generated C prints other than as written, a C declaration's `m::name` and a symbol's `[[export]]` name (`check_printed_symbol`; any other C name holds `__`, as no local may): it notes the printed name for pending `defer`s, and reports it where a local, or for a tag a block's tag, would capture it, but not under a local with linkage (`has_linkage`; `CName::linked` for a macro call's), in a default (`_in_default`) or in a type argument, which print no such name (spec 2.5).
 
 ## Names from `m::name` and `import m { * }`
 

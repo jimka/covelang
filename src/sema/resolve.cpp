@@ -382,6 +382,7 @@ private:
         if (!path.is_qualified() && path.segments[0].name == "Self") {
             path.sym = _self_sym;
             path.rare.set(&NameDetails::self_impl, _self_impl);
+            check_printed_symbol(path);
 
             if (_self_type_args != nullptr || (path.sym != nullptr && path.sym->kind == SymbolKind::Trait)) {
                 check_type_arg_count(path, "Self", nullptr, path.type_args.size());
@@ -424,6 +425,7 @@ private:
         }
 
         path.sym = sym;
+        check_printed_symbol(path);
     }
 
     void resolve_tag(TagDecl *tag) {
@@ -543,6 +545,7 @@ private:
         }
 
         path.sym = sym;
+        check_printed_symbol(path);
 
         if (sym->is_generic() && !tag->has_body) {
             report_missing_type_args(path);
@@ -756,10 +759,6 @@ private:
         path.from_c = true;
         _module.written_names.insert(name);  // a C name prints as C spells it
 
-        if (through != nullptr) {
-            note_deferred_use(name);  // `m::name` prints bare, as C spells it
-        }
-
         const CName *used = c->used(as_type, expanded);
         bool macro = used != nullptr && used->kind == CKind::Macro;
         bool wrong = macro ? used->names_type != as_type
@@ -773,8 +772,10 @@ private:
             warn_unknown_definition(path, *path.c_decl);
         }
 
-        if (through != nullptr) {
-            reject_hidden_by_local(loc, spelling, path);
+        if (through != nullptr && path.c_decl != nullptr && path.c_decl->kind != CKind::Macro) {
+            check_printed_name(loc, spelling, name);  // `m::name` prints bare, as C spells it
+        } else if (through != nullptr) {
+            note_deferred_use(name);
         }
 
         if (path.c_decl != nullptr && _warn_c_names && !is_quiet_c_name(through, name)) {
@@ -810,26 +811,40 @@ private:
     }
 
     /**
-     * Report `path`, written `spelling` at `loc`, an `m::name` bound to a C name, where the generated C prints it as
-     * `name` and would read a local of that name (spec 2.5). A macro is replaced whatever a local is called, a default
-     * prints as its value, and a type argument as part of a copy's name; a local with linkage is the same C object.
-     * So is one in an argument of a macro call that declares `name`, wherever its expansion reads the argument.
+     * Note for pending defers that the generated C prints a name written `spelling` at `loc` as `name`, and report it
+     * where that C would read a local of that name, or for a `tag` a block's (spec 2.5). A default prints as its value,
+     * and a type argument as part of a copy's name; a local with linkage is the same C object. So too in an argument of
+     * a macro call that declares `name`, wherever its expansion reads the argument.
      */
-    void reject_hidden_by_local(const Loc &loc, const std::string &spelling, const NamePath &path) const {
-        const LocalRef *local = find_local(path.segments.back().name);
-        bool hides = local != nullptr && (is_ordinary(*local) || local->c_name != nullptr) && !has_linkage(*local);
-        bool printed = path.c_decl != nullptr && path.c_decl->kind != CKind::Macro && !_in_default &&
-                       !_type_arguments && _printed != Printed::Nowhere;
+    void check_printed_name(const Loc &loc, const std::string &spelling, const std::string &name, bool tag = false) {
+        note_deferred_use(name);
+        const TagDecl *hiding_tag = tag ? find_local_tag(name) : nullptr;
+        const LocalRef *local = tag ? nullptr : find_local(name);
+        bool hides = hiding_tag != nullptr || (local != nullptr && (is_ordinary(*local) || local->c_name != nullptr) &&
+                                               !has_linkage(*local));
+        bool declared = !tag && declares(_declaring_call, name);
 
-        if (printed && hides && !declares(_declaring_call, path.segments.back().name)) {
-            const std::string &name = path.segments.back().name;
-            error(loc, "'" + spelling + "' names the C name '" + name + "', but the generated C would read the local '" +
-                           name + "' declared on line " + std::to_string(declared_line(*local)) +
-                           ": rename the local (spec 2.5)");
-        } else if (printed && declares(_declaring_call, path.segments.back().name)) {
-            const std::string &name = path.segments.back().name;
-            error(loc, "'" + spelling + "' names the C name '" + name + "', but this call declares a '" + name +
-                           "', which the generated C may read instead: rename the declared one (spec 2.5)");
+        if ((!hides && !declared) || _in_default || _type_arguments || _printed == Printed::Nowhere) {
+            return;
+        }
+
+        uint32_t line = hiding_tag != nullptr ? hiding_tag->loc.line : hides ? declared_line(*local) : 0;
+        error(loc, "'" + spelling + "' names the C name '" + name + "', but " +
+                       (declared ? "this call declares a '" + name + "', which the generated C may read instead: " +
+                                       "rename the declared one (spec 2.5)"
+                                 : "the generated C would read the local '" + name + "' declared on line " +
+                                       std::to_string(line) + ": rename the local (spec 2.5)"));
+    }
+
+    /**
+     * check_printed_name for the symbol `path` is bound to, whose `[[export]]` name alone a local may have: any other C
+     * name holds `__` (spec 3.6), as a generic's copies' do.
+     */
+    void check_printed_symbol(const NamePath &path) {
+        const Symbol *sym = path.sym;
+
+        if (sym != nullptr && !sym->is_generic() && sym->c_name.find("__") == std::string::npos) {
+            check_printed_name(path.loc(), path.spelling(), sym->c_name, sym->kind == SymbolKind::Tag);
         }
     }
 
@@ -1510,7 +1525,7 @@ private:
         bool function = ref.decl != nullptr && ref.decl->type->kind == TypeKind::Function;
 
         return (storage_of(ref) & STORAGE_EXTERN) != 0 || (function && (storage_of(ref) & STORAGE_TYPEDEF) == 0) ||
-               (ref.c_name != nullptr && ref.c_name->kind == CKind::Function);
+               (ref.c_name != nullptr && ref.c_name->linked);
     }
 
     /** The storage classes a local's declaration is written with. */
@@ -1673,6 +1688,7 @@ private:
 
         if (expr->kind == ExprKind::Name) {
             resolve_value_name(expr->name, expr == _callee || _macro_argument);
+            check_printed_symbol(expr->name);
             // Printing tells how C uses a function-like macro's name an expansion call's argument holds
             // (settle_expansion).
             expr->name.printing_settles = _macro_argument && expr != _callee && expr->name.c_decl != nullptr &&
@@ -1718,6 +1734,7 @@ private:
         for (const MacroAnswer::Declared &name : call != nullptr ? call->declares : decltype(call->declares){}) {
             const SemType *type = _types.untold("Cove has not read the call that declares '" + name.name + "'");
             CName local{.type = type, .kind = name.kind, .file = _module.file->path, .line = loc.line, .col = loc.col};
+            local.linked = name.linked;
             declared.push_back(&_module.c_locals.emplace_back(std::move(local)));
         }
 
@@ -1760,7 +1777,7 @@ private:
         push_scope();
 
         for (size_t i = 0; i < call.declared.size(); i++) {
-            const auto &[name, type, kind, scope, constant, args] = call.macro_answer->declares[i];
+            const auto &[name, type, kind, scope, linked, constant, args] = call.macro_answer->declares[i];
             std::string uses = piece < args.size() ? args.substr(piece, arg->macro_span) : "";
             CName *local = call.declared[i];
             std::erase(uses, '-');

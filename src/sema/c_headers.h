@@ -70,6 +70,9 @@ struct CName {
      */
     std::vector<std::string> uses{};
 
+    /** A name a macro call declares in a block, with linkage (C23 6.2.2): `extern`'s, the object of that name outside. */
+    bool linked = false;
+
     /** A function or variable with internal linkage: no other translation unit's declaration meets it (C23 6.2.2). */
     bool internal = false;
 
@@ -444,6 +447,7 @@ struct MacroAnswer {
         const SemType *type = nullptr;  // told in a `__cove_stmt__`, as is `constant`
         CKind kind = CKind::Typedef;    // a tag's too
         Scope scope = Scope::Block;
+        bool linked = false;            // CName::linked
         std::optional<WideInt> constant{};
 
         /**
