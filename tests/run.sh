@@ -102,20 +102,21 @@ export PYTHONDONTWRITEBYTECODE=1
 # builds nothing, where a bare cove would build a cove.project found here.
 if ASAN_OPTIONS=help=1 "$COVE" help 2>&1 >/dev/null | grep -q '^Available flags for AddressSanitizer:'; then
     kind="with sanitizers"
-    # The memory in MB a check of each class is expected to reach at most, cove and the C compiler it starts together:
-    # a heavy check runs `cove test` on a project or reads all of std, a light one is mostly one cove and one clang.
-    # Measured on 2026-12-21, a sanitized cove takes 0.6 GB for an empty program and 1.5 GB for std's tests, a release
-    # one 90 MB and 770 MB; the peaks leave room for the C compiler. api/examples is a class of its own: with a
-    # project of 400 of std's examples (measured 2026-12-24), a sanitized cove and its C compilers take 2.5 GB, and a
-    # release one and its 0.9 GB.
-    declare -A PEAK_MB=([examples]=2900 [heavy]=1500 [light]=700)
+    # The memory in MB a check of each class is expected to reach at most, cove and all it starts together, without the
+    # pages of files, which processes share: measured over a full run on 2026-12-26, with the private memory of each
+    # check's processes summed every 0.05 s. `largest` is test_vscode.sh (release 990, sanitized 1970) and
+    # test_extract.sh (280, 2260); `heavy` std's test runs (720, 1770) and the checks of the API reference, `cove fmt`
+    # on std and simdutf (300, 1690); `wide` the other project scripts and the documents of std (290, 1280, a median of
+    # 650); `light` the rest (300, 800, and 90 of 100 below 470). A few go beyond their class's for a moment, on a
+    # sanitized cove: docs/std/bitset.md takes 1560, diagnostics/std_sse_headers 1310.
+    declare -A PEAK_MB=([largest]=2300 [heavy]=1800 [wide]=1300 [light]=700)
     # The virtual memory a check's cove may take, in KB, so a check whose memory runs away fails in seconds: 1 GiB,
     # where a release cove takes under 400 MB on every tests/errors row (measured 2026-12-24); none for a sanitized
     # cove, whose AddressSanitizer reserves terabytes of virtual memory.
     export MEMORY_CAP_KB=
 else
     kind="without sanitizers"
-    declare -A PEAK_MB=([examples]=1000 [heavy]=1000 [light]=300)
+    declare -A PEAK_MB=([largest]=1000 [heavy]=750 [wide]=300 [light]=300)
     export MEMORY_CAP_KB=1048576
 fi
 
@@ -1224,7 +1225,7 @@ start_std_runs() {
 # The inputs of the API reference's checks: gen_api.py reads lib/'s doc comments and looks up the guide pages in docs/.
 API_INPUTS="lib tools/docs docs"
 
-command -v python3 >/dev/null && start_check examples api/examples "$API_INPUTS" check_api_examples --examples
+command -v python3 >/dev/null && start_check heavy api/examples "$API_INPUTS" check_api_examples --examples
 start_std_runs 0 "${std_runs[@]}"
 start_std_runs 1 "${target_runs[@]}"
 
@@ -1265,15 +1266,16 @@ PROJECT_INPUTS="tests/project/lib.sh tests/project/fixes.py tests/project/fixtur
 PROJECT_INPUTS+=" tools editors src/lex/lexer.cpp LICENSE docs/spec"
 
 for script in tests/project/test_*.sh; do
-    class=light
-    # These read all of std, test_vscode.sh to check its doc comments and the index's scripts to list the names that
-    # modules declare, so they take what a heavy check does.
-    [[ $script == */test_vscode.sh || $script == */test_index*.sh ]] && class=heavy
+    class=wide
+    # test_vscode.sh reads all of std to check its doc comments, test_extract.sh runs many coves at once.
+    [[ $script == */test_vscode.sh || $script == */test_extract.sh ]] && class=largest
     start_check "$class" "project/$(basename "$script" .sh)" "$script $PROJECT_INPUTS" check_project "$script"
 done
 
 for doc in README.md docs/*.md docs/*/*.md; do
-    start_check light "$doc" "$doc lib" check_doc "$doc"
+    class=light
+    [[ $doc == docs/std/* ]] && class=wide
+    start_check "$class" "$doc" "$doc lib" check_doc "$doc"
 done
 
 # gen_api.py's doctests look up the guide pages in docs/, and prose_check.py's documents are README.md and docs/.
