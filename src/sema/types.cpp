@@ -414,8 +414,8 @@ size_t TypeTable::Structure::operator()(const SemType *type) const {
 bool TypeTable::Structure::operator()(const SemType *a, const SemType *b) const {
     auto fields = [](const SemType *type) {
         return std::tie(type->kind, type->quals, type->builtin, type->base, type->tag, type->param, type->lanes,
-                        type->bits, type->variadic, type->length, type->untold_length, type->scalar, type->reported,
-                        type->params, type->results, type->spelling, type->reason);
+                        type->ext, type->bits, type->variadic, type->length, type->untold_length, type->scalar,
+                        type->reported, type->params, type->results, type->spelling, type->reason);
     };
 
     return fields(a) == fields(b);
@@ -430,6 +430,7 @@ const SemType *TypeTable::make(SemType type) {
     }
 
     bool instance = type.kind == SemKind::Tag && !type.tag->type_args.empty();
+    bool ext_part = false;
     type.nesting = 0;
     type.c_tag = type.kind == SemKind::Tag && type.tag->def == nullptr;
     type.declared_tag = type.kind == SemKind::Tag && type.tag->c_declared_only;
@@ -438,6 +439,7 @@ const SemType *TypeTable::make(SemType type) {
         type.nesting = std::max(type.nesting, part->nesting);
         type.c_tag |= part->c_tag;
         type.declared_tag |= part->declared_tag;
+        ext_part |= part->plain != part->unqualified;
     }
 
     type.nesting += type.kind == SemKind::Pointer || type.kind == SemKind::Function || instance ? 1 : 0;
@@ -452,6 +454,11 @@ const SemType *TypeTable::make(SemType type) {
         unqualified.quals = 0;
         made.unqualified = make(std::move(unqualified));
     }
+
+    made.plain = made.unqualified != &made ? made.unqualified->plain
+                 : made.ext                ? vector(made.base, made.lanes)
+                 : ext_part ? with_parts(&made, [this](const SemType *part) { return type_argument(part); })
+                            : &made;
 
     return &made;
 }
@@ -602,11 +609,12 @@ const SemType *TypeTable::results(std::vector<const SemType *> elements) {
     return make(std::move(type));
 }
 
-const SemType *TypeTable::vector(const SemType *lane, uint8_t lanes) {
+const SemType *TypeTable::vector(const SemType *lane, uint8_t lanes, bool ext) {
     SemType type;
     type.kind = SemKind::Vector;
     type.base = lane;
     type.lanes = lanes;
+    type.ext = ext;
 
     return make(std::move(type));
 }
@@ -628,7 +636,7 @@ const SemType *TypeTable::lane_mask(const SemType *vector) {
                        : size == 2 ? BuiltinKind::Short
                                    : BuiltinKind::SignedChar;
 
-    return this->vector(builtin(kind), vector->lanes);
+    return this->vector(builtin(kind), vector->lanes, vector->ext);
 }
 
 /** The type of a tag, one per TagInfo; a Cove enum's underlying type decided first while decide_enum is set. */
@@ -673,6 +681,7 @@ const SemType *TypeTable::type_param(const TypeParam &param) {
 
 /** The instance of a generic struct, named in messages as `struct Pair<int, double>`. */
 TagInfo &TypeTable::instance_tag(const Symbol &generic, std::vector<const SemType *> args) {
+    std::ranges::transform(args, args.begin(), [this](const SemType *arg) { return type_argument(arg); });
     TagInfo *&instance = _instances[{&generic, args}];
 
     if (instance == nullptr) {
@@ -1255,7 +1264,7 @@ bool one_tag(const TagInfo &a, const TagInfo &b) {
 Compatibility compatible_as(const SemType *a, const SemType *b, bool quals, Rule rule) {
     bool same_quals = !quals || a->quals == b->quals;
 
-    if (a->unqualified == b->unqualified && same_quals) {
+    if (a->plain == b->plain && same_quals) {
         return Compatibility::Yes;
     }
 
@@ -1311,7 +1320,7 @@ Compatibility compatible_as(const SemType *a, const SemType *b, bool quals, Rule
 bool same_type(const SemType *a, const SemType *b) {
     bool declared = a->declared_tag || b->declared_tag;  // which another C file may define (one_tag)
 
-    return !is_unknown(a) && (a->unqualified == b->unqualified ||
+    return !is_unknown(a) && (a->plain == b->plain ||
                               (declared && compatible_as(a, b, false, Rule::Same) == Compatibility::Yes));
 }
 
@@ -1342,7 +1351,11 @@ bool valid_vector(const SemType *lane, long long lanes) {
     return size != 0 && (lanes == 3 || (power_of_two && lanes * static_cast<long long>(size) <= MAX_VECTOR_BYTES));
 }
 
-std::string vector_spelling(const std::string &lane, long long lanes) {
+std::string vector_spelling(const std::string &lane, long long lanes, bool ext) {
+    if (ext) {
+        return "typeof(" + lane + " __attribute__((ext_vector_type(" + std::to_string(lanes) + "))))";
+    }
+
     // The C23 attribute form is not accepted inside a type name, and `sizeof` lets the C compiler count the bytes.
     return "typeof(" + lane + " __attribute__((vector_size(" + std::to_string(stored_lanes(static_cast<int>(lanes))) +
            " * sizeof(" + lane + ")))))";
@@ -1532,7 +1545,7 @@ std::string spelled(const SemType *type, const std::string &inner, bool lengths)
     const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
     std::string base = tag != nullptr && !tag->c_spelling.empty() ? tag->c_spelling
                        : tag != nullptr                           ? tag_spelling(*tag)
-                       : type->kind == SemKind::Vector            ? vector_spelling(lane, type->lanes)
+                       : type->kind == SemKind::Vector            ? vector_spelling(lane, type->lanes, type->ext)
                        : type->kind == SemKind::Matrix
                            ? matrix_spelling(type->base->base->builtin, type->lanes, type->base->lanes)
                        : !type->spelling.empty()                  ? type->spelling

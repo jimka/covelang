@@ -107,6 +107,7 @@ CASTS = ["int", "double", "int *", "_Bool", "void", "enum E", "int (*)(void)", "
          "nullptr_t"]
 COVE = {"_Bool": "bool", "double _Complex": "complex double", "_BitInt(37)": "bitint(37)"}
 VECTORS = {"vf", "vi", "cvf", "xf", "xi"}
+UNLIKE_LANES = VECTORS | {"d", "ad", "h", "2.5", "vf[1]", "cvf[1]"}  # real numbers, and vectors of two lane types
 
 # Each case: the operator, its operands, and the expression in C.
 cases = []
@@ -144,8 +145,9 @@ def known(operator, operands, text, by_cove):
         # clang orders a complex number and a vector's lanes.
         return "complex lanes" if vectors and "z" in operands and operator[0] in "<>" else ""
 
-    if vectors and (len(operands) == 2 or operator in ("!", "?:", "cast", "bare")):
-        return "whether a number converts to a lane, and what clang's ext_vector_type takes, are the C compiler's"
+    if vectors and (operator == "cast" or text[:4] in ("(cha", "(dou") or
+                    (len(operands) == 2 and (operator not in ("&&", "||") or UNLIKE_LANES.issuperset(operands)))):
+        return "whether a number or another vector converts to a lane is the C compiler's"
 
     if operator == "[]" and operands[0] in ("MZERO", "MI"):
         return "clang's error is in the brackets, not at the operator, which only matters beside a macro"

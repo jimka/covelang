@@ -1330,7 +1330,7 @@ const SemType *Checker::binary_type(Expr *expr) {
  */
 const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, const SemType *right) {
     const std::string &op = expr->op;
-    const SemType *vector = left->kind == SemKind::Vector ? left : right;
+    const SemType *vector = left->kind == SemKind::Vector && !right->ext ? left : right;  // `ext` with one that is
     bool both = left->kind == SemKind::Vector && right->kind == SemKind::Vector;
     bool compares = op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
 
@@ -1348,7 +1348,7 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
     if (both) {
         check_type_parameter_conversion(left, right, expr->loc);
     } else {
-        convert_value(vector == left ? expr->rhs : expr->lhs, vector->base, expr->loc);
+        convert_value(left->kind == SemKind::Vector ? expr->rhs : expr->lhs, vector->base, expr->loc);
     }
 
     if (compares && vector->base->kind == SemKind::Param) {
@@ -1386,8 +1386,8 @@ const SemType *Checker::matrix_operator_type(Expr *expr, const SemType *left, co
     // Types are interned, so `==` compares them: a product's right column or vector has a lane per left column.
     const SemType *across = _types.vector(element, matrix->lanes);
     bool by_matrix = matrix == left && right->kind == SemKind::Matrix && right->base == across;
-    bool by_vector = matrix == left && right == across;
-    bool by_row = matrix == right && left == right->base;
+    bool by_vector = matrix == left && right->plain == across;
+    bool by_row = matrix == right && left->plain == right->base;
     const SemType *result = op == "*" && by_matrix                     ? _types.matrix(left->base, right->lanes)
                             : op == "*" && by_vector                   ? left->base
                             : op == "*" && by_row                      ? _types.vector(element, right->lanes)
@@ -1440,6 +1440,15 @@ const SemType *Checker::conditional_type(Expr *expr) {
     check_condition(expr->cond, "?:");
     check_expr(expr->lhs);
     check_expr(expr->rhs);
+
+    // clang picks lane by lane, and pairs branches that C's other `?:` does not (spec 7.11).
+    if (expr->cond->sem->kind == SemKind::Vector) {
+        const SemType *lanes = _types.without_quals(expr->lhs->sem);
+
+        return lanes->kind == SemKind::Vector && same_type(lanes, expr->rhs->sem)
+                   ? (expr->rhs->sem->ext ? _types.without_quals(expr->rhs->sem) : lanes)
+                   : _types.untold("the condition of this '?:' is a vector, which picks its lanes one by one");
+    }
 
     bool slice = has_slice_branch(expr);
 
@@ -1535,7 +1544,7 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
                            describe_type(right) + "', which C23 6.5.16 does not allow together");
         }
 
-        return compatibility == Compatibility::Yes ? left : _types.unknown();
+        return compatibility != Compatibility::Yes ? _types.unknown() : right->ext ? right : left;
     }
 
     // A string literal beside a `Str` converts where a `Str` is its target, which types the `?:` again then; where

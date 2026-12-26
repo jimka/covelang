@@ -617,7 +617,10 @@ const SemType *UnitReader::convert_unqualified(CXType type, CXType parts) {
         const SemType *lane = _types.without_quals(convert(clang_getElementType(parts)));
         long long lanes = clang_getNumElements(type);
 
-        return valid_vector(lane, lanes) ? _types.vector(lane, static_cast<uint8_t>(lanes)) : _types.unknown(spelling);
+        bool ext = type.kind == CXType_ExtVector;
+
+        return valid_vector(lane, lanes) ? _types.vector(lane, static_cast<uint8_t>(lanes), ext)
+                                         : _types.unknown(spelling);
     }
 
     // A builtin type Cove does not model, as `_Float16`, is arithmetic, a scalar a brace list may hold (C23 6.2.5).

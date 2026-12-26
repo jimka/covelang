@@ -61,7 +61,7 @@ void match_type_args(TypeTable &types, const SemType *param, const SemType *arg,
     size_t i = own_index(inferred.own, param);
 
     if (i != SIZE_MAX) {
-        const SemType *type = types.with_quals(types.without_quals(arg), arg->quals & ~param->quals);
+        const SemType *type = types.with_quals(arg->plain, arg->quals & ~param->quals);
         const SemType *&found = inferred.types[i];
 
         if (inferred.fixed[i]) {

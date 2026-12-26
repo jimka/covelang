@@ -29,6 +29,8 @@ enum OperandClass : uint16_t {
     INTEGER_LANES = 1 << 6,
     FLOAT_LANES = 1 << 7,
     MATRIX = 1 << 8,
+    EXT_INTEGER_LANES = 1 << 9,  // beside INTEGER_LANES: a vector of clang's `ext_vector_type` (SemType::ext)
+    EXT_FLOAT_LANES = 1 << 10,   // beside FLOAT_LANES
 };
 
 constexpr uint16_t NO_CLASS = 0;  // a structure, union or `void`, which no operator here takes
@@ -37,6 +39,7 @@ constexpr uint16_t NUMBER = INTEGER | REAL | COMPLEX;
 constexpr uint16_t POINTER = OBJECT_POINTER | FUNCTION_POINTER;
 constexpr uint16_t ADDRESS = POINTER | NULLPTR;
 constexpr uint16_t LANES = INTEGER_LANES | FLOAT_LANES;
+constexpr uint16_t EXT_LANES = EXT_INTEGER_LANES | EXT_FLOAT_LANES;
 
 /** The type an operator gives, from its operands' after decay; an operand's own is without qualifiers. */
 enum class ResultType : uint8_t { Common, Promoted, Left, Right, Pointee, Int, Distance };
@@ -73,9 +76,10 @@ constexpr std::array<OperandRule, 4> EQUALITY = {
     {{NUMBER | LANES, NUMBER | LANES}, {ADDRESS, ADDRESS | INTEGER}, {INTEGER, ADDRESS}}};
 constexpr std::array<OperandRule, 4> SIGN = {{{NUMBER | LANES | MATRIX, ANY_CLASS, Promoted}}};
 
-// A vector is left to the C compiler, as a type does not say whether a header declares it with `ext_vector_type`, whose
-// vectors clang takes here (spec 7.11).
-constexpr std::array<OperandRule, 4> TRUTH = {{{NUMBER | ADDRESS | LANES, NUMBER | ADDRESS | LANES}}};
+// clang takes a vector here only if it, or the one beside it, is of `ext_vector_type` (spec 7.11).
+constexpr std::array<OperandRule, 4> TRUTH = {{{NUMBER | ADDRESS, NUMBER | ADDRESS},
+                                               {EXT_LANES, INTEGER | REAL | LANES},
+                                               {INTEGER | REAL | LANES, EXT_LANES}}};
 constexpr std::array<OperandRule, 4> STEP = {{{NUMBER | POINTER, ANY_CLASS, Left}}};
 
 /** Every operator whose operands C judges by their types, compound assignments aside, which add to their operator's. */
@@ -106,13 +110,14 @@ constexpr auto OPERATORS = std::to_array<OperatorRules>({
     {Form::Prefix, "-", "C23 6.5.4.3", "a number", SIGN},
     {Form::Prefix, "~", "C23 6.5.4.3", "an integer",
      {{{INTEGER | COMPLEX | INTEGER_LANES, ANY_CLASS, Promoted}}}},
-    {Form::Prefix, "!", "C23 6.5.4.3", "a number or a pointer", TRUTH},
+    {Form::Prefix, "!", "C23 6.5.4.3", "a number or a pointer",
+     {{{NUMBER | ADDRESS | EXT_LANES, ANY_CLASS}}}},
     {Form::Prefix, "++", "C23 6.5.4.1", "a number or a pointer", STEP},
     {Form::Prefix, "--", "C23 6.5.4.1", "a number or a pointer", STEP},
     {Form::Postfix, "++", "C23 6.5.3.5", "a number or a pointer", STEP},
     {Form::Postfix, "--", "C23 6.5.3.5", "a number or a pointer", STEP},
     {Form::Condition, "?:", "C23 6.5.16", "a number or a pointer as its condition",
-     {{{NUMBER | ADDRESS | INTEGER_LANES, ANY_CLASS}}}},
+     {{{NUMBER | ADDRESS | EXT_INTEGER_LANES, ANY_CLASS}}}},
     {Form::Condition, "a condition", "C23 6.8.5, 6.8.6", "a number or a pointer",
      {{{NUMBER | ADDRESS, ANY_CLASS}}}},
     {Form::Condition, "switch", "C23 6.8.5.3", "an integer", {{{INTEGER, ANY_CLASS}}}},
@@ -132,7 +137,8 @@ uint16_t operand_class(const SemType *type) {
     }
 
     if (type->kind == SemKind::Vector) {
-        return is_integer(type->base) ? INTEGER_LANES : FLOAT_LANES;
+        return is_integer(type->base) ? INTEGER_LANES | (type->ext ? EXT_INTEGER_LANES : 0)
+                                      : FLOAT_LANES | (type->ext ? EXT_FLOAT_LANES : 0);
     }
 
     if (type->kind == SemKind::Builtin || type->kind == SemKind::Tag || is_float_param(type)) {
@@ -434,6 +440,12 @@ const SemType *Checker::operands_type(OperatorForm form, const std::string &op, 
 
     if (ambiguous) {
         return is_unknown(a) ? a : b;
+    }
+
+    // A comparison's lane mask, which vector_operator_type gives for the comparisons themselves.
+    if (const SemType *lanes = a->kind == SemKind::Vector ? a : b;
+        taken->result == Int && lanes != nullptr && lanes->kind == SemKind::Vector) {
+        return _types.lane_mask(_types.vector(lanes->base, lanes->lanes, true));
     }
 
     if (a->kind == SemKind::Vector || a->kind == SemKind::Matrix) {

@@ -48,6 +48,7 @@ Symbol &c_struct_symbol(Program &program, TagInfo &tag, const Loc &loc) {
  * spelled as C spells it.
  */
 Symbol &type_symbol(Program &program, const SemType *type, const Loc &loc) {
+    type = type->plain;
     auto [entry, is_new] = program.impls.type_symbols.try_emplace(type);
     Symbol &sym = entry->second;
 

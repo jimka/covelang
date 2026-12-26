@@ -142,7 +142,7 @@ A header enum's underlying type is `clang_getEnumDeclIntegerType` of its definit
 
 ## C types that map to Cove types
 
-libclang's `CXType_Vector` and `CXType_ExtVector` map to `SemKind::Vector` when `valid_vector` accepts them (`convert_unqualified`), `CXType_Complex` to a complex kind by its element type, and a type libclang spells `_BitInt(N)` to its width; the cache's `type` lines carry the lane count and the width. libclang's `CXType_Int128` and `CXType_UInt128` map to the 128-bit built-in types (`BUILTIN_KINDS`).
+libclang's `CXType_Vector` and `CXType_ExtVector` map to `SemKind::Vector`, the second with `SemType::ext`, when `valid_vector` accepts them (`convert_unqualified`), `CXType_Complex` to a complex kind by its element type, and a type libclang spells `_BitInt(N)` to its width; the cache's `type` lines carry the lane count, `ext` and the width. libclang's `CXType_Int128` and `CXType_UInt128` map to the 128-bit built-in types (`BUILTIN_KINDS`).
 
 ## `assert`, places and doc comments
 

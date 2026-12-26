@@ -48,6 +48,8 @@ struct SemType {
     const TypeParam *param = nullptr;        // Param
     uint8_t lanes = 0;                       // Vector: the lane count as written, 3 included; `base` is the lane type
                                              // Matrix: the column count, `base` the column vector
+    bool ext = false;                        // Vector: a C header declares it with clang's `ext_vector_type`, which
+                                             // `!`, `&&`, `||` and `?:` take lane by lane (spec 7.11)
     uint32_t bits = 0;                       // Builtin BitInt and UnsignedBitInt: the N of `_BitInt(N)` (C23 6.2.5)
     std::string spelling;                    // Unknown: the C type a declaration gives, as libclang spells it, or empty
     bool scalar = false;                     // Unknown with a spelling: libclang reads it as a scalar type (C23 6.2.5)
@@ -62,6 +64,7 @@ struct SemType {
 
     // Set by TypeTable::make from the fields above.
     const SemType *unqualified = nullptr;  // the type without top-level qualifiers, itself where it has none
+    const SemType *plain = nullptr;        // `unqualified` with no part `ext`, which C counts as the same type
     uint32_t nesting = 0;                  // levels of pointers, function types and instances (nests_too_deep)
     bool c_tag = false;                    // it is or holds, at any depth, a tag no Cove module defines
     bool declared_tag = false;             // … a tag a C file declares but does not define (TagInfo::c_declared_only)
@@ -188,6 +191,9 @@ public:
     /** `type` without any top-level qualifiers. */
     static const SemType *without_quals(const SemType *type) { return type->unqualified; }
 
+    /** `type` as a type argument: of two types C counts as one, always the same (SemType::plain). */
+    const SemType *type_argument(const SemType *type) { return with_quals(type->plain, type->quals); }
+
     const SemType *pointer_to(const SemType *pointee);
     /** An array of `element`, of `length` elements where it is known, else `untold` (SemType::untold_length). */
     const SemType *array_of(const SemType *element, std::optional<uint64_t> length = std::nullopt, bool untold = false);
@@ -200,13 +206,13 @@ public:
     /** The result of a function with a return type list: one type per value (spec 6.2). */
     const SemType *results(std::vector<const SemType *> elements);
 
-    /** A vector of `lanes` lanes of `lane`, an unqualified builtin that valid_vector accepts (spec 7.11). */
-    const SemType *vector(const SemType *lane, uint8_t lanes);
+    /** A vector of `lanes` lanes of `lane`, an unqualified builtin that valid_vector accepts; `ext` as SemType::ext. */
+    const SemType *vector(const SemType *lane, uint8_t lanes, bool ext = false);
 
     /** A matrix of `columns` columns of the vector `column`, whose lanes are a `float` or `double` (spec 7.17). */
     const SemType *matrix(const SemType *column, uint8_t columns);
 
-    /** The lane mask `<` gives on `vector`: the signed integer vector of its lane width and count (spec 7.11). */
+    /** The lane mask `<` gives on `vector`: the signed integer vector of its lane width, count and `ext` (spec 7.11). */
     const SemType *lane_mask(const SemType *vector);
 
     /** The tag a module-level tag symbol declares. */
@@ -506,9 +512,9 @@ std::optional<uint64_t> integer_literal_value(const std::string &text);
 
 /**
  * A vector type as C spells it without a typedef, from its lane type's C text and lane count (spec 7.11):
- * `typeof(float __attribute__((vector_size(4 * sizeof(float)))))`.
+ * `typeof(float __attribute__((vector_size(4 * sizeof(float)))))`, or by `ext_vector_type(4)` for `ext`.
  */
-std::string vector_spelling(const std::string &lane, long long lanes);
+std::string vector_spelling(const std::string &lane, long long lanes, bool ext = false);
 
 /** A typedef's vector attribute, `[[gnu::vector_size(n)]]`, or null (spec 7.11). */
 const Attribute *vector_attribute(const Attributes &attrs);
