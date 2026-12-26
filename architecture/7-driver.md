@@ -45,7 +45,7 @@ A project command changes to the project directory first, so every path is relat
 
 ## `cove run` on a file
 
-`cove run` on a file gives every argument after the file to the program (`parse_options`), builds in `run_build_dir` (`<cache home>/cove/run/<digest>/`, with `c/`, `obj/` and `bin/`, locked with `lock_build`) with `compile_incrementally`, the `--cflag`s also first in the link flags, else (no cache home, a `noexec` mount, no `flock`) in `make_temp_build_dir`, and replaces cove with the program through `exec_program` (`src/backend/cc.cpp`, `fexecve`, again with the descriptor left open when the kernel refuses a closed one to an interpreter, `ENOENT` after that naming the program's loader or interpreter), `argv[0]` being the file's path; `cove build` refuses an executable that is the source file.
+`cove run` on a file gives every argument after the file to the program (`parse_options`), builds in `run_build_dir` (`<cache home>/cove/run/<digest>/`, with `c/`, `obj/` and `bin/`, locked with `lock_build`, pruned above `CACHE_LIMIT` by `count_run_growth` and `prune_run_dirs`) with `compile_incrementally`, the `--cflag`s also first in the link flags, else (no cache home, a `noexec` mount, no `flock`) in `make_temp_build_dir`, and replaces cove with the program through `exec_program` (`src/backend/cc.cpp`, `fexecve`, again with the descriptor left open when the kernel refuses a closed one to an interpreter, `ENOENT` after that naming the program's loader or interpreter), `argv[0]` being the file's path; `cove build` refuses an executable that is the source file.
 
 ## `--watch`
 
