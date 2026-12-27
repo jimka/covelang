@@ -561,7 +561,7 @@ std::string take_log(const std::string &log) {
     std::error_code ec;
     fs::remove(log, ec);
 
-    return file != nullptr ? file->text : "";
+    return file != nullptr ? std::move(file->text) : "";
 }
 
 int run_process(const std::vector<std::string> &argv, const std::string &output, const std::string &errors) {

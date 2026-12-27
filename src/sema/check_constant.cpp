@@ -1031,8 +1031,13 @@ void Checker::keep_enum_values(const TagDecl &decl) {
 
     for (size_t i = 0; i < values.size(); i++) {
         const auto &[state, value, _] = values[i].value;
-        _program.enumerator_values[&decl.enumerators[i]] =
-            state == State::Known ? decimal_text(value) + '\t' : "-\t" + unknown_value(decl, i);
+        auto &kept = _program.enumerator_values[&decl.enumerators[i]];
+
+        if (state == State::Known) {
+            kept = value;
+        } else {
+            kept = unknown_value(decl, i);
+        }
     }
 }
 

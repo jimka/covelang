@@ -5,14 +5,20 @@
 #include "sema/index.h"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstring>
 #include <functional>
+#include <limits>
 #include <map>
+#include <memory_resource>
 #include <optional>
 #include <ranges>
 #include <set>
 #include <span>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -24,6 +30,7 @@
 #include "sema/impls.h"
 #include "sema/lookup.h"
 #include "sema/names.h"
+#include "sema/query.h"
 #include "support/diag.h"
 
 // The editor index of `cove check --index` (docs/build/editor-index.md, The editor index): one line per name in a
@@ -44,21 +51,70 @@ Loc declared_at(const Symbol &sym) {
     return sym.module != nullptr ? sym.loc : Loc{};
 }
 
-/** A record's target: the file as the index prints it, the line and the byte column; "", 0 and 0 for none. */
-std::string target_of(const std::string &file, uint32_t line, uint32_t col) {
-    return file + '\t' + std::to_string(line) + '\t' + std::to_string(col);
-}
+/** A place in a file, as three fields of a line: the file as the index prints it, the line and the byte column. */
+struct Target {
+    std::string_view file;
+    uint32_t line = 0;
+    uint32_t col = 0;
 
-std::string target_of(const Loc &loc) {
-    return loc.file == nullptr ? target_of("", 0, 0) : target_of(loc.file->path, loc.line, loc.col);
-}
-
-std::string target_of(const CPlace &place) {
-    return target_of(place.file, place.line, place.col);
-}
+    auto operator<=>(const Target &) const = default;
+};
 
 /** The target of no declaration. */
-const std::string NO_TARGET = target_of("", 0, 0);
+constexpr Target NO_TARGET;
+
+Target target_of(const Loc &loc) {
+    return loc.file == nullptr ? NO_TARGET : Target{loc.file->path, loc.line, loc.col};
+}
+
+Target target_of(const CPlace &place) {
+    return {place.file, place.line, place.col};
+}
+
+/** The target of a module's name: its file's first place. */
+Target target_of(const Module &module) {
+    return {module.file->path, 1, 1};
+}
+
+/** A place in the file a line has named before, as two fields: its line and byte column, 0 and 0 for none. */
+struct Spot {
+    uint32_t line = 0;
+    uint32_t col = 0;
+};
+
+/** The spot `bytes` after `loc`, on its line; none for no place. */
+Spot spot_of(const Loc &loc, size_t bytes = 0) {
+    return loc.file == nullptr ? Spot{} : Spot{loc.line, loc.col + static_cast<uint32_t>(bytes)};
+}
+
+/** Add `parts` to `line` as fields, with a tab between them: a text as it is, true as `1`, a place as its fields. */
+template <typename First, typename... Rest>
+void append_fields(std::string &line, const First &first, const Rest &...rest) {
+    if constexpr (requires { target_of(first); }) {
+        append_fields(line, target_of(first));
+    } else if constexpr (std::is_same_v<First, Target>) {
+        append_fields(line, first.file, first.line, first.col);
+    } else if constexpr (std::is_same_v<First, Spot>) {
+        append_fields(line, first.line, first.col);
+    } else if constexpr (std::is_same_v<First, bool>) {
+        line += first ? '1' : '0';
+    } else if constexpr (std::is_integral_v<First>) {
+        std::array<char, std::numeric_limits<First>::digits10 + 2> digits;  // with a sign
+        line.append(digits.data(), std::to_chars(digits.data(), digits.data() + digits.size(), first).ptr);
+    } else {
+        line += first;
+    }
+
+    ((line += '\t', append_fields(line, rest)), ...);
+}
+
+/** `parts` as fields (append_fields). */
+template <typename... Parts> std::string fields(const Parts &...parts) {
+    std::string line;
+    append_fields(line, parts...);
+
+    return line;
+}
 
 /** The kinds of record whose use reads, writes, calls or takes the address of a value. */
 const std::set<std::string_view> VALUE_KINDS = {"variable", "parameter", "property", "enumMember", "function", "method",
@@ -70,6 +126,35 @@ const char *c_kind(const CName &c, bool as_type) {
     bool function = c.type != nullptr && c.type->kind == SemKind::Function;
 
     return as_type ? "type" : c.kind == CKind::Macro ? "macro" : function ? "function" : "variable";
+}
+
+const CName *called_macro(const Expr &e) {
+    const CName *c = e.kind == ExprKind::Call && e.lhs->kind == ExprKind::Name ? e.lhs->name.c_decl : nullptr;
+
+    return c != nullptr && c->kind == CKind::Macro ? c : nullptr;
+}
+
+Effect own_effect(const Expr &e, bool addressed) {
+    const CName *called = called_macro(e);
+    const CName *c = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
+    const MacroAnswer *answer = e.rare->macro_answer;  // a call's, or an object-like macro's where it is used
+    bool reads = e.kind == ExprKind::Name || e.kind == ExprKind::Member || e.kind == ExprKind::Index ||
+                 (e.kind == ExprKind::Unary && e.op == "*");
+
+    if ((e.kind == ExprKind::Call && (called == nullptr || !called->function_like)) || calls_impl(e) ||
+        (reads && !addressed && e.sem != nullptr && (e.sem->quals & QUAL_VOLATILE) != 0)) {
+        return Effect::Acts;
+    }
+
+    if (called == nullptr && (c == nullptr || c->kind != CKind::Macro)) {
+        return Effect::None;
+    }
+
+    bool typed = c != nullptr && !is_unknown(c->type) && !c->names_type && !c->function_like;
+    std::optional<bool> acts = answer != nullptr ? answer->effects : std::nullopt;
+    acts = !acts && typed ? std::optional(c->effects) : acts;
+
+    return !acts ? Effect::Untold : *acts ? Effect::Acts : Effect::None;
 }
 
 std::optional<std::pair<const char *, const CName *>> c_declared(const CMeaning &c) {
@@ -100,7 +185,7 @@ std::optional<CPlace> documented_place(const CDocEntry &entry) {
 
 /** How an export or import line ends for a symbol: its kind, where it is declared, and 1 if static, else 0. */
 std::string declared(const Symbol &sym) {
-    return std::string(symbol_kind(sym)) + '\t' + target_of(declared_at(sym)) + '\t' + (sym.is_static ? "1" : "0");
+    return fields(symbol_kind(sym), declared_at(sym), sym.is_static);
 }
 
 /** A struct, union or enum's key among the program's tags: its keyword and its name, `struct P` (tag_keys). */
@@ -159,7 +244,8 @@ std::string word_markdown(const Word &word, std::string_view note) {
 
 class Indexer {
 public:
-    Indexer(Program &program, std::ostream &out) : _program(program), _out(out), _tag_keys(tag_keys(program)) {}
+    Indexer(Program &program, std::ostream &out, bool for_query = false)
+        : _program(program), _out(out), _for_query(for_query), _tag_keys(tag_keys(program)) {}
 
     /**
      * Write the sorted lines: an `impl` line for each impl, with the declaration of the type it is on; an `alias` line
@@ -182,8 +268,7 @@ public:
                 const Decl *declared = trait != nullptr ? find_trait_function(*trait, name) : nullptr;
 
                 if (declared != nullptr) {
-                    _sorted.push_back("implements\t" + target_of(function->loc) + '\t' + target_of(declared->name.loc) +
-                                      '\n');
+                    keep("implements", function->loc, declared->name.loc);
                     inherited_type_params(*function, *declared);
                 }
             }
@@ -192,16 +277,13 @@ public:
         alias_lines();
 
         for (const UnusedImport &finding : unused) {
-            const Loc &at = finding.import->loc;
-            _sorted.push_back("unused\t" + at.file->path + '\t' + std::to_string(at.line) + '\t' +
-                              std::to_string(at.col) + '\t' + finding.entry + '\t' +
-                              fields_of(finding.entry.empty() ? Loc{} : finding.loc) + '\n');
+            keep("unused", finding.import->loc, finding.entry, spot_of(finding.entry.empty() ? Loc{} : finding.loc));
         }
 
         std::ranges::sort(_sorted);
         _sorted.erase(std::ranges::unique(_sorted).begin(), _sorted.end());
 
-        for (const std::string &line : _sorted) {
+        for (std::string_view line : _sorted) {
             _out << line;
         }
 
@@ -225,31 +307,46 @@ public:
         declarations();
         uses();
         labels();
-        lists();
-        _sorted.push_back("module\t" + module.file->path + '\t' + module.name + '\n');
 
-        for (const auto &[offset, line] : _lines) {
+        if (wants("list", "item", "call")) {
+            lists();
+        }
+
+        keep("module", module.file->path, module.name);
+
+        for (std::string_view line : _records | std::views::values) {
             _out << line;
         }
 
-        _lines.clear();
+        _records.clear();
+        _record_text.release();
         blocks();
-        dots();
         arguments();
-        words();
+
+        if (wants("dot")) {
+            dots();
+        }
+
+        if (wants("word")) {
+            words();
+        }
 
         for (const auto &[at, type] : _module->type_words) {
             number_line(target_of(_module->tokens[at].loc), "", _program.types.builtin(type));
         }
 
-        bindings();
-        tags();
-        exports(module);
+        // The C declarations that only these lines name are none a query finds.
+        if (wants("binding", "import", "tag", "passes", "export", "cprivate", "cname")) {
+            bindings();
+            tags();
+            exports(module);
+        }
+
         docs();
 
         // A test file reaches the statics of the modules it names (spec 7.9).
         if (module.is_test_file) {
-            _sorted.push_back("test\t" + module.file->path + '\n');
+            keep("test", module.file->path);
         }
     }
 
@@ -277,7 +374,7 @@ public:
         };
 
         bool passes_only = std::ranges::none_of(reached, declares);
-        _sorted.push_back("module\t" + module.file->path + '\t' + module.name + '\n');
+        keep("module", module.file->path, module.name);
 
         for (const std::string &name : reached) {
             const Symbol *own = module.scope.find_own(name);
@@ -289,7 +386,7 @@ public:
                 continue;
             }
 
-            _sorted.push_back("export\t" + module.file->path + '\t' + name + '\t' + found + '\n');
+            keep("export", module.file->path, name, found);
 
             if (own != nullptr) {
                 symbol_span(*own);
@@ -304,9 +401,25 @@ public:
         std::ranges::sort(_sorted);
         _sorted.erase(std::ranges::unique(_sorted).begin(), _sorted.end());
 
-        for (const std::string &line : _sorted) {
+        for (std::string_view line : _sorted) {
             _out << (line.starts_with("type\t") || line.starts_with("number\t") ? "" : line);
         }
+    }
+
+    /** Whether the index has lines of one of `kinds`: all, but for those a query's check leaves out (query_reads). */
+    template <typename... Kinds> bool wants(const Kinds &...kinds) const {
+        return !_for_query || (query_reads(kinds) || ...);
+    }
+
+    /** Write a line of `kind` and its fields `parts`, if the index has them (wants). */
+    template <typename... Parts> void write(const char *kind, const Parts &...parts) {
+        if (!wants(kind)) {
+            return;
+        }
+
+        _line.clear();
+        append_fields(_line, kind, parts...);
+        _out << _line << '\n';
     }
 
     /**
@@ -315,9 +428,9 @@ public:
      * `_unlisted` under that key.
      */
     void word_docs() {
-        auto write = [this](const std::string &key, const std::string &markdown) {
+        auto write_text = [this](const std::string &key, const std::string &markdown) {
             for (const auto &line : std::views::split(markdown, '\n')) {
-                _out << "worddoc\t" << key << '\t' << std::string_view(line.begin(), line.end()) << '\n';
+                write("worddoc", key, std::string_view(line.begin(), line.end()));
             }
         };
         std::string_view note = find_word(WordKind::Builtin, "")->text;
@@ -325,12 +438,12 @@ public:
 
         for (const Word &entry : WORDS) {
             if (!entry.name.empty()) {  // the shared entries go out under _unlisted's keys
-                write(word_key(entry), word_markdown(entry, entry.kind == WordKind::Builtin ? note : ""));
+                write_text(word_key(entry), word_markdown(entry, entry.kind == WordKind::Builtin ? note : ""));
             }
         }
 
         for (const auto &[key, shared] : _unlisted) {
-            write(key, word_markdown(*shared, ""));
+            write_text(key, word_markdown(*shared, ""));
         }
     }
 
@@ -350,7 +463,7 @@ private:
 
             if (whole && std::ranges::find(import.target->reexports, &module) == import.target->reexports.end()) {
                 passed.push_back(import.target);
-                _out << "passes\t" << module.file->path << '\t' << import.target->file->path << '\n';
+                write("passes", module.file->path, import.target->file->path);
             }
         }
 
@@ -365,8 +478,7 @@ private:
             }
 
             if (own != inherited) {
-                _sorted.push_back("export\t" + module.file->path + '\t' + name + '\t' +
-                                  (own.empty() ? "none\t\t0\t0\t0" : own) + '\n');
+                keep("export", module.file->path, name, own.empty() ? "none\t\t0\t0\t0" : own);
             }
 
             shadowed_c_name(module, name);
@@ -402,8 +514,7 @@ private:
             std::string name(key);
 
             if (auto c = hidden ? c_declared(c_meaning(module, name)) : std::nullopt) {
-                _sorted.push_back("cprivate\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
-                                  c_target(*c->second, name) + '\n');
+                keep("cprivate", module.file->path, name, c->first, c_target(*c->second, name));
             }
         }
     }
@@ -417,8 +528,7 @@ private:
         auto c = shadowed ? c_declared(c_meaning(module, name)) : std::nullopt;
 
         if (c) {
-            _sorted.push_back("cname\t" + module.file->path + '\t' + name + '\t' + c->first + '\t' +
-                              c_target(*c->second, name) + '\n');
+            keep("cname", module.file->path, name, c->first, c_target(*c->second, name));
         }
     }
 
@@ -436,7 +546,7 @@ private:
 
         auto c = found.c != nullptr ? c_declared(*found.c) : std::nullopt;
 
-        return c ? std::string(c->first) + '\t' + c_target(*c->second, name) + "\t0" : "";
+        return c ? fields(c->first, c_target(*c->second, name), false) : "";
     }
 
     /**
@@ -447,11 +557,11 @@ private:
         const std::string &file = _module->file->path;
 
         for (const auto &[name, bound] : _module->scope.module_bindings) {
-            _sorted.push_back("binding\t" + file + '\t' + name + '\t' + bound.module()->file->path + '\n');
+            keep("binding", file, name, bound.module()->file->path);
         }
 
         for (const auto &[name, bound] : _module->scope.imported) {
-            _sorted.push_back("import\t" + file + '\t' + name + '\t' + declared(*bound.sym) + '\n');
+            keep("import", file, name, declared(*bound.sym));
         }
     }
 
@@ -468,8 +578,7 @@ private:
             if (decl.body != nullptr) {
                 block(decl.name.loc, decl.body->end_loc, decl.has_self ? "method" : in_impl ? "impl" : "function");
             } else if (decl.has_body) {
-                _out << "partial\t" << _module->file->path << '\t' << decl.name.loc.line << '\t' << decl.name.loc.col
-                     << '\n';
+                write("partial", decl.name.loc);
             }
         }
 
@@ -533,8 +642,7 @@ private:
             type = expr.op == "->" ? (through ? type->base : nullptr) : type;
 
             if (type != nullptr && type->kind != SemKind::Unknown && at.file == _module->file.get()) {
-                _out << "dot\t" << _module->file->path << '\t' << at.line << '\t' << at.col << '\t'
-                     << type_number(type) << '\n';
+                write("dot", at, type_number(type));
             }
         }
     }
@@ -548,9 +656,8 @@ private:
             for (const ArgName &named : expr.called->arg_names) {
                 for (size_t k = 0; k < named.offered.size(); k++) {
                     if (!named.offered[k].name.name.empty() && named.dot.file == _module->file.get()) {
-                        _out << "argument\t" << _module->file->path << '\t' << named.dot.line << '\t' << named.dot.col
-                             << '\t' << named.offered[k].name.name << '\t' << described(named.offered_types[k]) << '\t'
-                             << target_of(named.offered[k].name.loc) << '\n';
+                        write("argument", named.dot, named.offered[k].name.name, described(named.offered_types[k]),
+                              named.offered[k].name.loc);
                     }
                 }
             }
@@ -649,8 +756,7 @@ private:
 
     /** Write the `word` line of `token`, under `key`, which word_docs gives a text. */
     void word(const Token &token, const std::string &key) {
-        _out << "word\t" << _module->file->path << '\t' << token.loc.line << '\t' << token.loc.col << '\t'
-             << token.text.size() << '\t' << key << '\n';
+        write("word", token.loc, token.text.size(), key);
     }
 
     /** The number of `type` without its qualifiers, numbered on first use, whose members `members` writes. */
@@ -694,13 +800,11 @@ private:
                 std::vector<Composed> next;
 
                 for (const Composed &each : depth) {
-                    own_members(each.type, [&](const std::string &name, const char *kind, const std::string &at,
+                    own_members(each.type, [&](const std::string &name, const char *kind, const Target &at,
                                                const SemType *member_type, const Symbol *function, bool applies,
                                                const std::string &owner) {
-                        lines.insert("member\t" + std::to_string(number) + '\t' + name + '\t' + kind + '\t' + at +
-                                     '\t' + described(member_type) + '\t' + std::to_string(rank) + '\t' +
-                                     (function != nullptr ? "1" : "0") + '\t' + owner + (applies ? "\t1\t" : "\t0\t") +
-                                     each.path + '\n');
+                        lines.insert(fields("member", number, name, kind, at, described(member_type), rank,
+                                            function != nullptr, owner, applies, each.path));
                         const SemType *held = _program.types.without_quals(member_type);
 
                         if (function != nullptr) {
@@ -714,12 +818,12 @@ private:
                     });
                 }
 
-                std::ranges::for_each(lines, [this](const std::string &line) { _out << line; });
+                std::ranges::for_each(lines, [this](const std::string &line) { _out << line << '\n'; });
                 depth = std::move(next);
             }
         }
 
-        std::ranges::for_each(shadowed, [this](const std::string &line) { _out << line; });
+        std::ranges::for_each(shadowed, [this](const std::string &line) { _out << line << '\n'; });
     }
 
     /** What a pointer points to, without its qualifiers; null for another type. */
@@ -732,7 +836,7 @@ private:
      * decides whether a file can call it (spec 3.5), else null, whether `x.name` can call it, and for a C member its
      * struct's or union's name (owner_of).
      */
-    using MemberSink = std::function<void(const std::string &, const char *, const std::string &, const SemType *,
+    using MemberSink = std::function<void(const std::string &, const char *, const Target &, const SemType *,
                                           const Symbol *, bool, const std::string &)>;
 
     /**
@@ -799,8 +903,7 @@ private:
 
         for (const auto &module : _program.modules) {
             if (reach(at.type, functions, function, *module) == Reach::Shadowed) {
-                lines.insert("shadowed\t" + module->file->path + '\t' + std::to_string(number) + '\t' + at.path +
-                             '\t' + target_of(function.loc) + '\n');
+                lines.insert(fields("shadowed", module->file->path, number, at.path, function.loc));
             }
         }
     }
@@ -808,8 +911,7 @@ private:
     /** Write a block line: its start and end, the `}` or the last token of a `for`, and its kind. */
     void block(const Loc &from, const Loc &to, const char *kind) {
         if (to.file != nullptr) {
-            _out << "block\t" << _module->file->path << '\t' << from.line << '\t' << from.col << '\t' << to.line << '\t'
-                 << to.col << '\t' << kind << '\n';
+            write("block", from, spot_of(to), kind);
         }
     }
 
@@ -818,10 +920,9 @@ private:
      * its imports bind and the C tags its module sees (spec 2.2), each under its keyword, with its declaration.
      */
     void tags() {
-        auto add = [this](TagKind kind, const std::string &name, const std::string &to) {
+        auto add = [this](TagKind kind, const std::string &name, const Target &to) {
             if (to != NO_TARGET) {
-                _sorted.push_back("tag\t" + _module->file->path + '\t' + std::string(tag_keyword(kind)) + '\t' + name +
-                                  '\t' + to + '\n');
+                keep("tag", _module->file->path, tag_keyword(kind), name, to);
             }
         };
 
@@ -863,7 +964,7 @@ private:
 
                 if (bound != _module->scope.imported.end() && bound->second.entry == &listed) {
                     const Symbol &sym = *bound->second.sym;
-                    std::string to = target_of(declared_at(sym));
+                    Target to = target_of(declared_at(sym));
                     record("use", Ident{listed.name, listed.loc}, symbol_kind(sym), to);
                     record("use", Ident{listed.binding, listed.binding_loc}, symbol_kind(sym), to);
                 } else if (c_name) {
@@ -884,14 +985,14 @@ private:
      *
      * @returns the last segment's target.
      */
-    std::string path_uses(const std::vector<std::string> &path, const std::vector<Loc> &path_locs) {
+    Target path_uses(const std::vector<std::string> &path, const std::vector<Loc> &path_locs) {
         std::string name;
-        std::string to;
+        Target to;
 
         for (size_t i = 0; i < path_locs.size(); i++) {
             name += (i == 0 ? "" : "::") + path[i];
             const Module *module = loaded(name);
-            to = module != nullptr ? target_of(module->file->path, 1, 1) : target_of(Loc{});
+            to = module != nullptr ? target_of(*module) : NO_TARGET;
             record("use", Ident{path[i], path_locs[i]}, "namespace", to);
         }
 
@@ -906,10 +1007,9 @@ private:
     void export_lines() {
         for (const Export &line : _module->imports.exports) {
             bool path = !line.path.empty();
-            std::string path_end = path ? fields_of(line.path_locs.back(), line.path.back().size()) : fields_of(Loc{});
-            _sorted.push_back("exportstmt\t" + _module->file->path + '\t' + fields_of(line.loc) + '\t' +
-                              fields_of(line.end) + '\t' + fields_of(path ? line.path_locs[0] : Loc{}) + '\t' +
-                              path_end + '\t' + join_path(line.path, "::") + '\n');
+            Spot path_end = path ? spot_of(line.path_locs.back(), line.path.back().size()) : Spot{};
+            keep("exportstmt", line.loc, spot_of(line.end), spot_of(path ? line.path_locs[0] : Loc{}), path_end,
+                 join_path(line.path, "::"));
             path_uses(line.path, line.path_locs);
 
             for (const ExportedName &entry : line.names) {
@@ -925,15 +1025,14 @@ private:
      */
     void c_doc_statements() {
         for (const CDoc &statement : _module->ast.c_docs) {
-            std::string at = target_of(statement.entries[0].loc);
-            _sorted.push_back(span_line(at, statement.loc, statement.end, statement.end.line));
+            Target at = target_of(statement.entries[0].loc);
+            span_line(at, statement.loc, statement.end, statement.end.line);
             doc_line(at, statement.doc);
 
             for (const CDocEntry &entry : statement.entries) {
                 const Ident &last = entry.member.name.empty() ? entry.name : entry.member;
                 size_t length = last.loc.offset + last.name.size() - entry.loc.offset;
-                _sorted.push_back("cdocentry\t" + target_of(entry.loc) + '\t' + std::to_string(length) + '\t' +
-                                  c_doc_shape(entry) + '\n');
+                keep("cdocentry", entry.loc, length, c_doc_shape(entry));
 
                 if (entry.field != nullptr) {
                     record("use", entry.member, "property", c_place_target(entry.field->c_place), "", entry.tag->name());
@@ -964,7 +1063,7 @@ private:
         if (type != nullptr && type->kind == SemKind::Function) {
             std::string variadic = type->variadic ? "..." : "";
 
-            return std::to_string(type->params.size()) + variadic + '\t' + (is_void(type->base) ? "0" : "1");
+            return fields(std::to_string(type->params.size()) + variadic, !is_void(type->base));
         }
 
         if (c != nullptr && c->function_like) {
@@ -984,7 +1083,7 @@ private:
         const Module *target = entry.import != nullptr ? entry.import->target : nullptr;
 
         if (target != nullptr && !entry.qualifier.empty()) {
-            record("use", qualifier, "namespace", target_of(target->file->path, 1, 1));
+            record("use", qualifier, "namespace", target_of(*target));
         }
 
         bool own = entry.import == nullptr && owns(*_module, entry.name);
@@ -1005,29 +1104,20 @@ private:
      * line for each listed name and `*`: from its `import` to its `;`, with ends after their last byte.
      */
     void statement(const Import &import) {
-        const std::string &file = _module->file->path;
-        std::string head = fields_of(import.loc);
         bool path = !import.path.empty();
-        std::string path_end = path ? fields_of(import.path_locs.back(), import.path.back().size()) : fields_of(Loc{});
-        std::string list = fields_of(import.list_open) + '\t' + fields_of(import.list_close);
-        _sorted.push_back("importstmt\t" + file + '\t' + head + '\t' + fields_of(path ? import.path_locs[0] : Loc{}) +
-                          '\t' + path_end + '\t' + fields_of(import.binding_loc, import.binding.size()) + '\t' + list +
-                          '\t' + fields_of(import.end) + '\t' + import.module_name() + '\t' + import.binding + '\n');
+        Spot path_end = path ? spot_of(import.path_locs.back(), import.path.back().size()) : Spot{};
+        keep("importstmt", import.loc, spot_of(path ? import.path_locs[0] : Loc{}), path_end,
+             spot_of(import.binding_loc, import.binding.size()), spot_of(import.list_open), spot_of(import.list_close),
+             spot_of(import.end), import.module_name(), import.binding);
 
         for (const ImportedName &listed : import.names) {
-            _sorted.push_back("importentry\t" + file + '\t' + head + '\t' + fields_of(listed.loc) + '\t' +
-                              fields_of(listed.binding_loc, listed.binding.size()) + '\t' + listed.name + '\n');
+            keep("importentry", import.loc, spot_of(listed.loc), spot_of(listed.binding_loc, listed.binding.size()),
+                 listed.name);
         }
 
         if (import.is_wildcard) {
-            _sorted.push_back("importentry\t" + file + '\t' + head + '\t' + fields_of(import.wildcard_loc) + '\t' +
-                              fields_of(import.wildcard_loc, 1) + "\t*\n");
+            keep("importentry", import.loc, spot_of(import.wildcard_loc), spot_of(import.wildcard_loc, 1), "*");
         }
-    }
-
-    /** A place's line and its column `bytes` after it as two fields, `0` and `0` for none. */
-    static std::string fields_of(const Loc &loc, size_t bytes = 0) {
-        return loc.file == nullptr ? "0\t0" : std::to_string(loc.line) + '\t' + std::to_string(loc.col + bytes);
     }
 
     /** The module the program loaded as `name` (`util::text`), or null. */
@@ -1131,7 +1221,7 @@ private:
                             (decl.group != nullptr && find_attribute(decl.group->attrs, "export") != nullptr);
 
             if (exported && decl.sym != nullptr && spells(decl.name)) {
-                _sorted.push_back("exported\t" + target_of(decl.name.loc) + '\t' + decl.sym->c_name + '\n');
+                keep("exported", decl.name.loc, decl.sym->c_name);
             }
 
             if (decl.group != nullptr && decl.end_loc.file != nullptr) {
@@ -1165,16 +1255,16 @@ private:
      * Keep the `impl` line of `impl`: where its head is (head_place), where its trait is, and `type`, where the type it
      * is on is declared (impl_type_place); and a `span` line at its head, from its `impl` to its `{`.
      */
-    void impl_line(const ImplInfo &impl, const std::string &type) {
+    void impl_line(const ImplInfo &impl, const Target &type) {
         const ImplDecl &decl = *impl.decl;
         const Loc trait = impl.trait != nullptr ? declared_at(*impl.trait) : Loc{};
-        std::string at = head_place(impl);
-        _sorted.push_back("impl\t" + at + '\t' + target_of(trait) + '\t' + type + '\n');
-        _sorted.push_back(span_line(at, decl.loc, decl.signature_end, decl.end_loc.line));
+        Target at = head_place(impl);
+        keep("impl", at, trait, type);
+        span_line(at, decl.loc, decl.signature_end, decl.end_loc.line);
     }
 
     /** Where an impl's head is, as a target: its last name segment, else its `impl` keyword (`impl int`). */
-    static std::string head_place(const ImplInfo &impl) {
+    static Target head_place(const ImplInfo &impl) {
         return target_of(head_loc(*impl.decl));
     }
 
@@ -1192,11 +1282,9 @@ private:
         for (const auto &[type, to, name] : typedef_names()) {
             const TypeFunctions &functions = functions_of(_program.impls, type);
             // The structured bindings captured by init-captures, which the static analyzer follows.
-            auto alias = [&, of = type, &typedef_at = to, &spelled = name](const std::string &at,
-                                                                           const ImplInfo &impl) {
+            auto alias = [&, of = type, &typedef_at = to, &spelled = name](const Target &at, const ImplInfo &impl) {
                 bool applies = impl_applies(_program.impls, _program.types, impl, of);
-                _sorted.push_back("alias\t" + at + '\t' + typedef_at + '\t' + spelled + trait_part(impl) +
-                                  (applies ? "\t1\n" : "\t0\n"));
+                keep("alias", at, typedef_at, spelled + trait_part(impl), applies);
             };
 
             for (const ImplInfo *impl : functions.impls) {
@@ -1248,7 +1336,7 @@ private:
      * swizzle, or the call ambiguous.
      */
     void unreached_lines(const SemType *type, const TypeFunctions &functions, const Symbol &function,
-                         const std::string &to) {
+                         const Target &to) {
         if (!_own_typedefs.contains(to)) {
             return;
         }
@@ -1257,8 +1345,7 @@ private:
             Reach reached = reach(type, functions, function, *module);
 
             if (reached == Reach::Ambiguous || reached == Reach::Shadowed) {
-                _sorted.push_back("unreached\t" + module->file->path + '\t' + target_of(function.loc) + '\t' + to +
-                                  '\n');
+                keep("unreached", module->file->path, function.loc, to);
             }
         }
     }
@@ -1302,21 +1389,12 @@ private:
     }
 
     /**
-     * A `static` line at `to`, the place of a name written before `::`, for impl function `function` typed `type`,
-     * ending in whether its impl applies.
-     */
-    std::string static_line(const std::string &to, const Symbol &function, const SemType *type, bool applies) const {
-        return "static\t" + to + '\t' + function.name + '\t' + target_of(function.loc) + '\t' + described(type) +
-               (applies ? "\t1\n" : "\t0\n");
-    }
-
-    /**
      * Keep a `static` line at `to`, the place of a segment before `::`, in the module being written, for `type`, the
      * type that segment names (Qualifier::type): for each static function name, the function `T::f` reaches from that
      * module, or each candidate where the call is ambiguous there (reach), each line ending in whether its impl applies
      * (impl_applies): what completion offers after `T::`.
      */
-    void statics_at(const std::string &to, const SemType *type) {
+    void statics_at(const Target &to, const SemType *type) {
         const TypeFunctions &functions = functions_of(_program.impls, type);
 
         for (const Symbol *function : functions.every_function()) {
@@ -1328,7 +1406,7 @@ private:
 
             if (typed != nullptr) {
                 bool applies = impl_applies(_program.impls, _program.types, *function->impl, type);
-                _sorted.push_back(static_line(to, *function, typed, applies));
+                keep("static", to, function->name, function->loc, described(typed), applies);
             }
         }
     }
@@ -1344,8 +1422,8 @@ private:
      * module path, which `cove query` reads. An instance a walk made on its way to spec 8.5's limit is neither, so no
      * line spells it in full, 2^32 parts for a doubling one.
      */
-    std::set<std::tuple<const SemType *, std::string, std::string>> typedef_names() {
-        std::set<std::tuple<const SemType *, std::string, std::string>> names;
+    std::set<std::tuple<const SemType *, Target, std::string>> typedef_names() {
+        std::set<std::tuple<const SemType *, Target, std::string>> names;
         TypeTable &types = _program.types;
         // Taken now: the spelling lines below describe instances too (described).
         std::unordered_set<const TagInfo *> listed(_spelled_instances.begin(), _spelled_instances.end());
@@ -1356,7 +1434,7 @@ private:
                 const SemType *type = types.tag_type(tag);
                 std::string full = in_full(type);
                 names.emplace(type, impl_type_place(*tag.sym), full);
-                _sorted.push_back("spelling\t" + described(type) + '\t' + full + '\n');
+                keep("spelling", described(type), full);
             }
         }
 
@@ -1381,7 +1459,7 @@ private:
                 const CName *c = is_tag_key(key) ? nullptr : c_meaning(*module, name).used(true, false);
 
                 if (c != nullptr && c->kind == CKind::Typedef && c->type != nullptr) {
-                    names.emplace(c->type, target_of(c->file, c->line, c->col), name);
+                    names.emplace(c->type, Target{c->file, c->line, c->col}, name);
                 }
             }
         }
@@ -1393,7 +1471,7 @@ private:
      * Where the struct, union or enum an impl is on is declared, through pointers and typedefs (spec 3.7, 3.8, 8.6):
      * for a generic impl or an instance's, the generic struct; NO_TARGET for a built-in type.
      */
-    std::string impl_type_place(const Symbol &type) {
+    Target impl_type_place(const Symbol &type) {
         const SemType *sem = owner_type(_program.types, type);
 
         for (; sem->kind == SemKind::Pointer; sem = sem->base) {
@@ -1407,13 +1485,13 @@ private:
      * declaration a written type name names, else for a struct, union or enum, as `auto` or `typeof` give one, its
      * tag's; NO_TARGET for any other type.
      */
-    std::string type_target(const Type *type, const SemType *sem) {
+    Target type_target(const Type *type, const SemType *sem) {
         for (; type != nullptr && type->base != nullptr && is_derived(type->kind); type = type->base) {
         }
 
         // A name whose declaration has no place, as a C typedef libclang gives no file, has its checked type's.
-        std::string named = type != nullptr && type->kind == TypeKind::Named ? name_target(type->name, true).second
-                                                                             : NO_TARGET;
+        bool by_name = type != nullptr && type->kind == TypeKind::Named;
+        Target named = by_name ? name_target(type->name, true).second : NO_TARGET;
 
         if (named != NO_TARGET) {
             return named;
@@ -1435,9 +1513,9 @@ private:
      * the name's place in the module's file, also where it is not spelled, as `self` at its method's `(`, which its
      * uses target.
      */
-    void type_line(const Ident &name, const std::string &to) {
+    void type_line(const Ident &name, const Target &to) {
         if (to != NO_TARGET && name.loc.file == _module->file.get()) {
-            _sorted.push_back("type\t" + target_of(name.loc) + '\t' + to + '\n');
+            keep("type", name.loc, to);
         }
     }
 
@@ -1447,7 +1525,7 @@ private:
      */
     void span(const Ident &name, const Loc &first, const Loc &signature_end, uint32_t last) {
         if (spells(name)) {
-            _sorted.push_back(span_line(target_of(name.loc), first, signature_end, last));
+            span_line(target_of(name.loc), first, signature_end, last);
             _docs[target_of(name.loc)] = {first.line, first.col, signature_end.line};
         }
     }
@@ -1465,11 +1543,9 @@ private:
         }
     }
 
-    /** A `span` line at `to`: the first line, the signature's last, the last, then the two columns. */
-    static std::string span_line(const std::string &to, const Loc &first, const Loc &signature_end, uint32_t last) {
-        return "span\t" + to + '\t' + std::to_string(first.line) + '\t' + std::to_string(signature_end.line) + '\t' +
-               std::to_string(last) + '\t' + std::to_string(first.col) + '\t' + std::to_string(signature_end.col) +
-               '\n';
+    /** Keep a `span` line at `to`: the first line, the signature's last, the last, then the two columns. */
+    void span_line(const Target &to, const Loc &first, const Loc &signature_end, uint32_t last) {
+        keep("span", to, first.line, signature_end.line, last, first.col, signature_end.col);
     }
 
     /** The place just after `name`, on its line. */
@@ -1487,7 +1563,7 @@ private:
      * name targets.
      */
     void docs() {
-        std::vector<std::pair<std::tuple<uint32_t, uint32_t, uint32_t>, std::string>> starts;
+        std::vector<std::pair<std::tuple<uint32_t, uint32_t, uint32_t>, Target>> starts;
         std::set<std::pair<uint32_t, uint32_t>> given;  // the doc comments written, by their start
 
         for (const auto &[to, lines] : _docs) {
@@ -1505,7 +1581,7 @@ private:
         }
 
         _docs.clear();
-        doc_line(target_of(_module->file->path, 1, 1), _module->doc);
+        doc_line(target_of(*_module), _module->doc);
     }
 
     /**
@@ -1519,15 +1595,16 @@ private:
             return;
         }
 
-        _sorted.push_back("value\t" + target_of(enumerator.name.loc) + '\t' +
-                          (enum_name != nullptr ? target_of(enum_name->loc) : NO_TARGET) + '\t' + found->second + '\n');
+        const auto *value = std::get_if<WideInt>(&found->second);
+        keep("value", enumerator.name.loc, enum_name != nullptr ? enum_name->loc : Loc{},
+             value != nullptr ? decimal_text(*value) : "-",
+             value != nullptr ? "" : std::get<std::string>(found->second));
     }
 
     /** Keep a `doc` line for the declaration at `to`, with its doc comment's range, unless it has none. */
-    void doc_line(const std::string &to, const TextRange &doc) {
+    void doc_line(const Target &to, const TextRange &doc) {
         if (doc.line != 0) {
-            _sorted.push_back("doc\t" + to + '\t' + std::to_string(doc.line) + '\t' + std::to_string(doc.col) + '\t' +
-                              std::to_string(doc.end_line) + '\t' + std::to_string(doc.end_col) + '\n');
+            keep("doc", to, doc.line, doc.col, doc.end_line, doc.end_col);
         }
     }
 
@@ -1554,7 +1631,7 @@ private:
      * *`, `impl int`), the declaration it names through pointers, by its spelling or else its type (type_target),
      * none for a built-in type.
      */
-    std::pair<const char *, std::string> head_target(const ImplDecl &impl) {
+    std::pair<const char *, Target> head_target(const ImplDecl &impl) {
         auto known = _heads.find(&impl);
 
         if (known != _heads.end()) {
@@ -1562,7 +1639,7 @@ private:
         }
 
         const NamePath &head = impl.target;
-        std::pair<const char *, std::string> found{"type", NO_TARGET};
+        std::pair<const char *, Target> found{"type", NO_TARGET};
 
         if (impl.type != nullptr) {
             found.second = type_target(impl.type, head.sym != nullptr ? head.sym->type : nullptr);
@@ -1658,8 +1735,7 @@ private:
 
     /** Keep a `typeparam` line: `param`, then `described`, the one the doc comment of the name at `owner` describes. */
     void type_param_line(const TypeParam &param, const Loc &owner, const TypeParam &described) {
-        _sorted.push_back("typeparam\t" + target_of(param.name.loc) + '\t' + target_of(owner) + '\t' +
-                          target_of(described.name.loc) + '\n');
+        keep("typeparam", param.name.loc, owner, described.name.loc);
     }
 
     /** Type parameters, and the traits their bounds name. */
@@ -1719,7 +1795,7 @@ private:
         const auto &exprs = _module->ast.all<Expr>();
 
         for (const Expr &e : exprs) {
-            if (is_macro_call(e)) {
+            if (const CName *macro = called_macro(e); macro != nullptr && macro->function_like) {
                 macro_arguments(e, mark);
             }
         }
@@ -1750,13 +1826,6 @@ private:
             mark(e.kind == ExprKind::Unary && e.op == "&" ? e.lhs : nullptr, "address");
         });
         std::ranges::for_each(exprs, [&](const Expr &e) { mark(&e, "read"); });
-    }
-
-    /** True if `e` calls a function-like macro by its name. */
-    static bool is_macro_call(const Expr &e) {
-        bool named = e.kind == ExprKind::Call && e.lhs != nullptr && e.lhs->kind == ExprKind::Name;
-
-        return named && e.lhs->name.c_decl != nullptr && e.lhs->name.c_decl->function_like;
     }
 
     /**
@@ -1819,7 +1888,7 @@ private:
      * function through arrays and pointers, so that `cove query callers` lists the uses of what can be called by its
      * type, not its kind.
      */
-    void callable_line(const std::string &to, const SemType *type) {
+    void callable_line(const Target &to, const SemType *type) {
         const SemType *reached = type;
 
         for (; reached != nullptr && (reached->kind == SemKind::Pointer || reached->kind == SemKind::Array);
@@ -1827,7 +1896,7 @@ private:
         }
 
         if (to != NO_TARGET && reached != type && reached != nullptr && reached->kind == SemKind::Function) {
-            _sorted.push_back("callable\t" + to + '\n');
+            keep("callable", to);
         }
     }
 
@@ -1870,10 +1939,10 @@ private:
     /** The `designates` line from the use `name` to the function `key` of the module's C file, if it is one. */
     void function_line(const Ident &name, const std::string &key) {
         const CName *value = c_meaning(*_module, key).value.name;
-        std::string to = value != nullptr && value->kind == CKind::Function ? c_target(*value, key) : NO_TARGET;
+        Target to = value != nullptr && value->kind == CKind::Function ? c_target(*value, key) : NO_TARGET;
 
         if (to != NO_TARGET) {
-            _sorted.push_back("designates\t" + target_of(name.loc) + '\t' + to + '\t' + key + '\n');
+            keep("designates", name.loc, to, key);
         }
     }
 
@@ -1955,7 +2024,7 @@ private:
     }
 
     /** Where a field is declared: in a Cove struct, else in a C header (c_place_target). */
-    std::string field_target(const Field &field) {
+    Target field_target(const Field &field) {
         return field.loc.file != nullptr ? target_of(field.loc) : c_place_target(field.c_place);
     }
 
@@ -1963,7 +2032,7 @@ private:
      * Where a struct, union or enum is declared: a Cove tag's name, the generic's for an instance, a block-scope
      * definition's name, else the header's place for a C tag (c_place_target); NO_TARGET for none.
      */
-    std::string tag_target(const TagInfo &tag) {
+    Target tag_target(const TagInfo &tag) {
         if (tag.sym != nullptr && tag.sym->module != nullptr) {
             return target_of(tag.sym->loc);
         }
@@ -1979,7 +2048,7 @@ private:
      */
     void field(const Ident &name, const Field *found) {
         record("use", name, found != nullptr && found->is_macro ? "macro" : "property",
-               found != nullptr ? field_target(*found) : target_of(Loc{}),
+               found != nullptr ? field_target(*found) : NO_TARGET,
                found != nullptr ? described(found->type) : "", found != nullptr ? owner_of(*found) : "");
 
         if (found != nullptr) {
@@ -1987,7 +2056,7 @@ private:
         }
 
         if (found != nullptr && found->loc.file == nullptr && !found->c_type_place.file.empty()) {
-            _sorted.push_back("type\t" + target_of(found->c_place) + '\t' + target_of(found->c_type_place) + '\n');
+            keep("type", found->c_place, found->c_type_place);
         }
     }
 
@@ -2042,9 +2111,9 @@ private:
 
             if (name != nullptr && spells(*name) && call_line(call, *callee, *name)) {
                 bool receiver = receives_first(*callee, called_function(call, *callee));
-                std::vector<std::string> items;
+                std::vector<Item> items;
                 std::ranges::transform(call.args, std::back_inserter(items), [this](const Expr *arg) {
-                    return std::string(EFFECTS.at(effect_of(arg))) + '\t' + fields_of(Loc{});
+                    return Item{EFFECTS.at(effect_of(arg)), {}};
                 });
                 list(*name, call.loc, call.called->commas, call.called->close, receiver, items);
             }
@@ -2055,19 +2124,25 @@ private:
 
             if (type != nullptr && type->kind == TypeKind::Function && type->end_loc.file != nullptr) {
                 // `self` is not written in the list, where the parser places it at the `(` (Param::loc).
-                std::vector<std::string> items;
+                std::vector<Item> items;
 
                 for (const Param &param : type->params) {
                     bool named = !param.name.name.empty();
                     items.insert(items.end(), param.loc.file != nullptr ? 1 : 0,
-                                 '\t' + fields_of(named ? param.name.loc : Loc{}));
+                                 {"", spot_of(named ? param.name.loc : Loc{})});
                 }
 
-                items.insert(items.end(), type->variadic ? 1 : 0, '\t' + fields_of(type->rare->va_param.name.loc));
+                items.insert(items.end(), type->variadic ? 1 : 0, {"", spot_of(type->rare->va_param.name.loc)});
                 list(decl.name, type->loc, type->commas, type->end_loc, false, items);
             }
         }
     }
+
+    /** What an `item` line says of an entry of a list: an argument's effect or a parameter's name's place. */
+    struct Item {
+        std::string_view effect;
+        Spot name;
+    };
 
     /** The name a call spells for what it calls, after `::` or `.`; null where its callee is no name. */
     static const Ident *called_name(const Expr &callee) {
@@ -2123,8 +2198,7 @@ private:
             passed += (i == 0 ? "" : ",") + (at < params + (variadic ? 1 : 0) ? std::to_string(at) : "-");
         }
 
-        _sorted.push_back("call\t" + target_of(name.loc) + '\t' + passed + '\t' +
-                          (function != nullptr ? "\t" : signature_fields(name.name, *type)) + '\n');
+        keep("call", name.loc, passed, function != nullptr ? "\t" : signature_fields(name.name, *type));
 
         return true;
     }
@@ -2176,7 +2250,7 @@ private:
      * receiver, as in `Tr::m(p)`.
      */
     void list(const Ident &name, const Loc &open, const std::vector<Loc> &commas, const Loc &close, bool receiver,
-              const std::vector<std::string> &items) {
+              const std::vector<Item> &items) {
         if (!spells(name)) {
             return;
         }
@@ -2184,15 +2258,12 @@ private:
         bool comment = std::ranges::any_of(_module->comments, [&](const Comment &c) {
             return c.line_comment && open.offset < offset_of(c.range) && offset_of(c.range) < close.offset;
         });
-        std::string at = target_of(name.loc);
-        _sorted.push_back("list\t" + at + '\t' + fields_of(open) + '\t' + fields_of(close) + '\t' +
-                          (receiver ? "1" : "0") + '\t' + (comment ? "1" : "0") + '\n');
+        keep("list", name.loc, spot_of(open), spot_of(close), receiver, comment);
 
         for (size_t i = 0; i < items.size() && i <= commas.size(); i++) {
             const Loc &before = i == 0 ? open : commas[i - 1];
             const Loc &after = i < commas.size() ? commas[i] : close;
-            _sorted.push_back("item\t" + at + '\t' + std::to_string(i) + '\t' + fields_of(before, 1) + '\t' +
-                              fields_of(after) + '\t' + items[i] + '\n');
+            keep("item", name.loc, i, spot_of(before, 1), spot_of(after), items[i].effect, items[i].name);
         }
     }
 
@@ -2201,13 +2272,12 @@ private:
         return _module->file->line_starts.at(range.line - 1) + range.col - 1;
     }
 
-    /** The words of `item` lines for an argument's effect_of, from the weakest. */
+    /** The words of `item` lines for an argument's effect_of, by Effect. */
     static constexpr std::array<std::string_view, 3> EFFECTS = {"none", "macro", "effect"};
 
     /**
-     * What evaluating an argument `e` may do beyond giving its value, as an index into EFFECTS: an `effect` for a call,
-     * an operator's of a trait too, a store, `++`, `--` or a read of a volatile object, not `addressed`; a macro's or a
-     * function-like macro call's own as libclang reads it (macro_effect); else the strongest of what it evaluates. C
+     * What evaluating an argument `e` may do beyond giving its value, as an index into EFFECTS: an `effect` for a
+     * store, `++` or `--`; else the strongest of its own_effect, `addressed` or not, and of what it evaluates. C
      * evaluates no operand of `alignof`, nor one of `sizeof` but a variable-length array's (C23 6.5.4.4), so a `sizeof`
      * operand counts only where its type may be such an array, a length Cove does not compute, and a type name after
      * `sizeof` by its arrays' sizes.
@@ -2232,53 +2302,18 @@ private:
             return variable ? effect_of(e->lhs) : 0;
         }
 
-        bool stores = e->kind == ExprKind::Assign || e->kind == ExprKind::PostIncDec ||
-                      (e->kind == ExprKind::Unary && (e->op == "++" || e->op == "--"));
-        bool volatile_read = !addressed && e->sem != nullptr && (e->sem->quals & QUAL_VOLATILE) != 0 &&
-                             (e->kind == ExprKind::Name || e->kind == ExprKind::Member ||
-                              e->kind == ExprKind::Index || (e->kind == ExprKind::Unary && e->op == "*"));
-        if (stores || volatile_read || calls_impl(*e) || (e->kind == ExprKind::Call && !is_macro_call(*e))) {
-            return 2;
-        }
-
+        const CName *macro = called_macro(*e);
         bool pass_address = (e->kind == ExprKind::Unary && e->op == "&") || e->kind == ExprKind::Paren ||
                             (e->kind == ExprKind::Member && e->op == ".");
-        size_t strongest = macro_effect(*e);
+        Effect own = written_operand(*e) != nullptr ? Effect::Acts : own_effect(*e, addressed);
+        auto strongest = static_cast<size_t>(own);
 
         for_children(*e, [&](const Expr *child) {
-            bool callee = child == e->lhs && is_macro_call(*e);
             bool address = child == e->lhs && pass_address && (addressed || e->op == "&");
-            strongest = std::max(strongest, callee ? 0 : effect_of(child, address));
+            strongest = std::max(strongest, macro != nullptr && child == e->lhs ? 0 : effect_of(child, address));
         });
 
         return strongest;
-    }
-
-    /**
-     * The effect of `e` itself when it names a macro or calls a function-like one, as libclang reads its expansion, the
-     * answer where it is used first (MacroAnswer::effects, CName::effects), and hides_effect: `effect` or `none`, else
-     * `macro` where no probe or question gives it, as for a macro that is no expression or a call C reports an error
-     * for; `none` for anything else.
-     */
-    size_t macro_effect(const Expr &e) const {
-        const CName *c = e.kind == ExprKind::Name ? e.name.c_decl : nullptr;
-        bool typed = c != nullptr && c->type != nullptr && c->type->kind != SemKind::Unknown && !c->names_type;
-        const MacroAnswer *answer = e.rare->macro_answer;  // a call's, or an object-like macro's where it is used
-        bool macro = (c != nullptr && c->kind == CKind::Macro) || is_macro_call(e);
-
-        if (macro && hides_effect(*_module, (is_macro_call(e) ? *e.lhs : e).name.segments.back().name)) {
-            return 2;
-        }
-
-        if (answer != nullptr && answer->effects) {
-            return *answer->effects ? 2 : 0;
-        }
-
-        if (c != nullptr && c->kind == CKind::Macro) {
-            return typed && !c->function_like ? (c->effects ? 2 : 0) : 1;
-        }
-
-        return is_macro_call(e) ? 1 : 0;
     }
 
     /** The strongest effect_of of the array sizes a type name writes, through its derived types. */
@@ -2304,7 +2339,7 @@ private:
                            bare.name.c_decl->kind == CKind::Macro && !bare.name.c_decl->function_like;
 
         if (function.kind == ExprKind::Member && (call.called->method != nullptr || bound != nullptr)) {
-            std::string to = called_target(call.called->method, call.called->bound_trait, function.access->member.name);
+            Target to = called_target(call.called->method, call.called->bound_trait, function.access->member.name);
 
             if (function.made) {
                 made_line(function.access->member.loc, to, function.access->member.name);
@@ -2335,10 +2370,10 @@ private:
             return;
         }
 
-        _sorted.push_back("macrocall\t" + target_of(name.loc) + '\t' + described(type) + '\n');
+        keep("macrocall", name.loc, described(type));
 
         if (type != nullptr && type->kind == SemKind::Unknown && !type->reason.empty()) {
-            _sorted.push_back("untyped\t" + target_of(name.loc) + '\t' + type->reason + '\n');
+            keep("untyped", name.loc, type->reason);
         }
     }
 
@@ -2346,7 +2381,7 @@ private:
      * The target of a call of `function`, else of `trait`'s function `name`, as a bound's call or an operator on a `T`
      * calls it (spec 8.7, 8.8); NO_TARGET for neither.
      */
-    std::string called_target(const Symbol *function, const Symbol *trait, const std::string &name) const {
+    Target called_target(const Symbol *function, const Symbol *trait, const std::string &name) const {
         const Decl *declared =
             function == nullptr && trait != nullptr ? find_trait_function(*trait->trait_def, name) : nullptr;
 
@@ -2360,7 +2395,7 @@ private:
      * token that stands for it, the operator, the subscript's `[` or the call's `(`, with that token's length, to `to`,
      * the function's declaration, named `name`. None for NO_TARGET or a place outside the module's file.
      */
-    void made_line(const Loc &at, const std::string &to, const std::string &name) {
+    void made_line(const Loc &at, const Target &to, const std::string &name) {
         const std::vector<Token> &tokens = _module->tokens;
         auto token = std::ranges::lower_bound(tokens, at.offset, {}, [](const Token &t) { return t.loc.offset; });
 
@@ -2369,8 +2404,7 @@ private:
             return;
         }
 
-        _sorted.push_back("made\t" + target_of(at) + '\t' + std::to_string(token->text.size()) + '\t' + to + '\t' +
-                          name + '\n');
+        keep("made", at, token->text.size(), to, name);
     }
 
     /** The `made` line of an operator of std::ops, which calls its impl's function, on a `T` its trait's (spec 8.8). */
@@ -2412,7 +2446,7 @@ private:
      * What resolution bound a name's last segment to: its index kind and its declaration as a target; a null kind for
      * nothing, or for a type name, `type` and NO_TARGET.
      */
-    std::pair<const char *, std::string> name_target(const NamePath &name, bool as_type) {
+    std::pair<const char *, Target> name_target(const NamePath &name, bool as_type) {
         const LocalRef &local = name.local;
 
         if (name.rare->self_impl != nullptr && !name.is_qualified()) {
@@ -2454,21 +2488,25 @@ private:
      * Where a C name is declared, as a target: its header's place, with a `span` line of its extent and a `type` line
      * to its type's declaration when the header reader gave them, and a type's `number` line; else NO_TARGET.
      */
-    std::string c_target(const CName &c, const std::string &name) {
+    Target c_target(const CName &c, const std::string &name) {
+        Target to{c.file, c.line, c.col};
+
         if (c.file.empty()) {
             return NO_TARGET;
         }
 
-        std::string to = c_place_target({c.file, c.line, c.col, c.doc});
+        if (!_c_written.insert(&c).second) {
+            return to;
+        }
+
+        c_place_lines(to, c.doc);
 
         if (c.first_line != 0) {
-            std::string last = std::to_string(c.last_line);
-            _sorted.push_back("span\t" + to + '\t' + std::to_string(c.first_line) + '\t' + last + '\t' + last +
-                              "\t0\t0\n");  // Cove keeps no columns of libclang's extents
+            keep("span", to, c.first_line, c.last_line, c.last_line, Spot{});  // Cove keeps no columns of these
         }
 
         if (!c.type_place.file.empty()) {
-            _sorted.push_back("type\t" + to + '\t' + target_of(c.type_place) + '\n');
+            keep("type", to, c.type_place);
         }
 
         if (c.is_type()) {
@@ -2482,28 +2520,36 @@ private:
      * Keep the `number` line of `place`, a keyword or a typedef's name, where `type`, which may be null, is a number
      * type, without its qualifiers; `c_name` is the C name declared there, empty for a Cove file's place.
      */
-    void number_line(const std::string &place, const std::string &c_name, const SemType *type) {
+    void number_line(const Target &place, const std::string &c_name, const SemType *type) {
         if (type != nullptr && type->kind == SemKind::Builtin && type->builtin >= BuiltinKind::Bool &&
             type->builtin <= BuiltinKind::LongDouble) {
-            _sorted.push_back("number\t" + place + '\t' + c_name + '\t' +
-                              std::string(builtin_spelling(type->builtin, Spelling::Cove)) + '\n');
+            keep("number", place, c_name, builtin_spelling(type->builtin, Spelling::Cove));
         }
     }
 
     /**
-     * The place of a C declaration as a target, with a `cdecl` line, which tells a reader that a C declaration is
-     * there, and a `doc` line of its doc comment, the header reader's (CPlace::doc); NO_TARGET for one without a file.
+     * The place of a C declaration as a target, its lines kept the first time (c_place_lines); NO_TARGET for one
+     * without a file.
      */
-    std::string c_place_target(const CPlace &place) {
+    Target c_place_target(const CPlace &place) {
         if (place.file.empty()) {
             return NO_TARGET;
         }
 
-        std::string to = target_of(place);
-        _sorted.push_back("cdecl\t" + to + '\n');
-        doc_line(to, place.doc);
+        if (_c_written.insert(&place).second) {
+            c_place_lines(target_of(place), place.doc);
+        }
 
-        return to;
+        return target_of(place);
+    }
+
+    /**
+     * Keep the `cdecl` line at `to`, which tells a reader that a C declaration is there, and the `doc` line of its doc
+     * comment, the header reader's (CPlace::doc).
+     */
+    void c_place_lines(const Target &to, const TextRange &doc) {
+        keep("cdecl", to);
+        doc_line(to, doc);
     }
 
     /**
@@ -2519,11 +2565,11 @@ private:
             qualifier_line(ident);
 
             if (import != nullptr && import->module() != nullptr) {
-                record("use", ident, "namespace", target_of(import->module()->file->path, 1, 1));
+                record("use", ident, "namespace", target_of(*import->module()));
                 continue;
             }
 
-            std::string at = target_of(ident.loc);
+            Target at = target_of(ident.loc);
 
             if (i == 0 && name.rare->self_impl != nullptr) {
                 auto [kind, to] = head_target(*name.rare->self_impl);
@@ -2548,7 +2594,7 @@ private:
     /** Keep a `qualifier` line at `ident`, a segment spelled before `::` outside an import. */
     void qualifier_line(const Ident &ident) {
         if (spells(ident)) {
-            _sorted.push_back("qualifier\t" + target_of(ident.loc) + '\n');
+            keep("qualifier", ident.loc);
         }
     }
 
@@ -2600,9 +2646,11 @@ private:
      * for a use of a value, how `_access` says the name is used, a function's or method's `address` where it is read;
      * `container`, an impl function's impl, a field's struct or union or a trait function's trait.
      */
-    void record(const char *role, const Ident &name, const char *kind, const std::string &to,
+    void record(const char *role, const Ident &name, const char *kind, const Target &to,
                 const std::string &detail = "", const std::string &container = "") {
-        if (!spells(name)) {
+        auto [kept, added] = spells(name) ? _records.try_emplace(name.loc.offset) : std::pair{_records.end(), false};
+
+        if (!added) {
             return;
         }
 
@@ -2613,14 +2661,33 @@ private:
         std::string_view access = found == _access.end()                           ? ""
                                   : function && std::string_view(found->second) == "read" ? "address"
                                                                                            : found->second;
-        std::string line = std::string(role) + '\t' + at.file->path + '\t' + std::to_string(at.line) + '\t' +
-                           std::to_string(at.col) + '\t' + std::to_string(name.name.size()) + '\t' + kind + '\t' + to +
-                           '\t' + detail + '\t' + std::string(access) + '\t' + container + '\n';
-        _lines.try_emplace(at.offset, std::move(line));
+        kept->second = line_in(_record_text, role, at, name.name.size(), kind, to, detail, access, container);
+    }
+
+    /** The line of `parts`, with its line end, in `memory`, which keeps it at its place. */
+    template <typename... Parts>
+    std::string_view line_in(std::pmr::memory_resource &memory, const Parts &...parts) {
+        _line.clear();
+        append_fields(_line, parts...);
+        _line += '\n';
+        auto *at = static_cast<char *>(memory.allocate(_line.size(), 1));  // a text needs no alignment
+        std::memcpy(at, _line.data(), _line.size());
+
+        return {at, _line.size()};
+    }
+
+    /** Keep a line of `kind` and its fields `parts`, if the index has them (wants), for `members` to sort and write. */
+    template <typename... Parts> void keep(const char *kind, const Parts &...parts) {
+        if (wants(kind)) {
+            _sorted.push_back(line_in(_text, kind, parts...));
+        }
     }
 
     Program &_program;
     std::ostream &_out;
+
+    /** Whether the lines are those of a query's check (Program::index_for_query). */
+    bool _for_query;
 
     /**
      * The key of each of the program's tags (tag_keys); one held twice is shared, and instance spellings give its tags
@@ -2640,10 +2707,10 @@ private:
     mutable std::unordered_set<const TagInfo *> _spelled_instances;
 
     /** What each impl's head names (head_target). */
-    std::unordered_map<const ImplDecl *, std::pair<const char *, std::string>> _heads;
+    std::unordered_map<const ImplDecl *, std::pair<const char *, Target>> _heads;
 
     /** The places of the modules' own typedefs, the only ones whose hover reads `unreached` lines (typedef_names). */
-    std::set<std::string> _own_typedefs;
+    std::set<Target> _own_typedefs;
 
     /** The number of each type a `dot` line names, and the types by number, whose `member` lines `members` writes. */
     std::unordered_map<const SemType *, size_t> _numbers;
@@ -2653,13 +2720,21 @@ private:
      * The current module's declarations by their target, with their first token's line and column and their
      * signature's last line (docs).
      */
-    std::map<std::string, std::tuple<uint32_t, uint32_t, uint32_t>> _docs;
+    std::map<Target, std::tuple<uint32_t, uint32_t, uint32_t>> _docs;
 
     /** The current module's records by their offset: the first record for a place wins, and they print in order. */
-    std::map<uint32_t, std::string> _lines;
+    std::map<uint32_t, std::string_view> _records;
 
     /** The lines of `members`, which sorts them and keeps each once: `export`, `impl`, `implements`, `span`, `type`… */
-    std::vector<std::string> _sorted;
+    std::vector<std::string_view> _sorted;
+
+    /** The text of the lines of `_records` and of `_sorted`, and the line being made. */
+    std::pmr::monotonic_buffer_resource _record_text;
+    std::pmr::monotonic_buffer_resource _text;
+    std::string _line;
+
+    /** Each CName and CPlace whose lines are kept, so that its next use keeps none (c_target, c_place_target). */
+    std::unordered_set<const void *> _c_written;
 
     /**
      * The keys of the prefixed attributes and the builtins `word` lines name that WORDS has no entry for, each with the
@@ -2679,8 +2754,7 @@ void write_c_docs(const Program &program, std::ostream &out) {
 
     for (const DocumentedC &each : program.documented_c | std::views::values) {
         const TextRange &doc = each.statement->doc;
-        std::string text = each.module->file->path + '\t' + std::to_string(doc.line) + '\t' + std::to_string(doc.col) +
-                           '\t' + std::to_string(doc.end_line) + '\t' + std::to_string(doc.end_col) + '\t';
+        std::string text = fields(each.module->file->path, doc.line, doc.col, doc.end_line, doc.end_col);
         documented.emplace(each.entry->base(), std::pair{*each.entry, std::move(text)});
     }
 
@@ -2700,15 +2774,15 @@ void write_c_docs(const Program &program, std::ostream &out) {
 
                 if (place && !place->file.empty()) {
                     bool function = entry.c_name != nullptr && entry.c_name->kind == CKind::Function;
-                    lines.insert("cdoc\t" + target_of(*place) + '\t' + c_doc_key(entry) + '\t' + text +
-                                 (function ? entry.c_name->definition : "") + '\n');
+                    lines.insert(fields("cdoc", *place, c_doc_key(entry), text,
+                                        function ? entry.c_name->definition : ""));
                 }
             }
         });
     }
 
     for (const std::string &line : lines) {
-        out << line;
+        out << line << '\n';
     }
 }
 
@@ -2745,7 +2819,7 @@ void write_names(Program &program, const std::vector<const Module *> &modules, s
 
 void write_index(Program &program, const std::vector<std::string> &cflags, std::ostream &out,
                  const std::vector<UnusedImport> *unused) {
-    Indexer indexer(program, out);
+    Indexer indexer(program, out, program.index_for_query);
 
     if (program.index_entry_only) {
         indexer.module(*program.entry);
@@ -2764,7 +2838,7 @@ void write_index(Program &program, const std::vector<std::string> &cflags, std::
     for (const auto &from : program.modules) {
         for (const auto &to : program.modules) {
             if (impl_in_scope(*from, *to)) {
-                out << "scope\t" << from->file->path << '\t' << to->file->path << '\n';
+                indexer.write("scope", from->file->path, to->file->path);
             }
         }
     }
@@ -2779,13 +2853,17 @@ void write_index(Program &program, const std::vector<std::string> &cflags, std::
     }
 
     for (const std::string &header : headers) {
-        out << "header\t" << header << '\n';
+        indexer.write("header", header);
+    }
+
+    if (program.index_for_query) {
+        return;  // it reads none of what follows
     }
 
     // Each run of lines the build skips (spec 2.4), whose words rename offers as edits to confirm, and each rewrite.
     for (const auto &module : program.modules) {
         for (const auto &[first, last] : module->skipped) {
-            out << "skip\t" << module->file->path << '\t' << first << '\t' << last << '\n';
+            indexer.write("skip", module->file->path, first, last);
         }
 
         write_rewrites(program, *module, out);
@@ -2793,21 +2871,20 @@ void write_index(Program &program, const std::vector<std::string> &cflags, std::
 
     // Each module an import could name, so that an editor completes import paths (spec 2.6).
     for (const auto &[name, module] : importable_modules(program)) {
-        out << "importable\t" << module.file << '\t' << name << '\t' << (module.test_file ? 1 : 0) << '\n';
+        indexer.write("importable", module.file, name, module.test_file);
     }
 
     if (unused == nullptr) {
-        out << "unused\t" << error_count() << '\n';
+        indexer.write("unused", error_count());
     }
 
     // Each number type's size and limits in this build, as hover shows them.
     for (const auto &[kind, text] : number_limits(cflags)) {
-        out << "limits\t" << builtin_spelling(kind, Spelling::Cove) << '\t' << text << " on " << program.target_triple
-            << '\n';
+        indexer.write("limits", builtin_spelling(kind, Spelling::Cove), text + " on " + program.target_triple);
     }
 
     for (std::string_view word : keywords()) {
-        out << "keyword\t" << word << '\n';
+        indexer.write("keyword", word);
     }
 
     indexer.word_docs();

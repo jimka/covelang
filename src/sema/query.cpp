@@ -16,7 +16,6 @@
 #include <optional>
 #include <ranges>
 #include <set>
-#include <sstream>
 #include <string_view>
 #include <tuple>
 #include <vector>
@@ -43,7 +42,7 @@ namespace fs = std::filesystem;
  * macro's use, the function it designates there and its name; a `made`'s nine, a call no name spells; a `partial`'s,
  * a `callable`'s and a `cdecl`'s four; a `scope`'s, a `module`'s and a `spelling`'s three; a `header`'s two.
  */
-const std::map<std::string, size_t> FIELDS = {
+const std::map<std::string_view, size_t> FIELDS = {
     {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
     {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 11}, {"cdecl", 4},   {"module", 3},
     {"header", 2},  {"designates", 8}, {"alias", 9}, {"spelling", 3}, {"made", 9}};
@@ -54,9 +53,12 @@ const std::map<std::string, size_t> FIELDS = {
  */
 constexpr uint32_t MAX_SHOW_LINES = 50;
 
-/** A place as the index writes it: the file, the line and the byte column from 1; an empty file for none. */
+/**
+ * A place as the index writes it: the file, the line and the byte column from 1; an empty file for none. Its file and
+ * the texts of what follows are views of the indexes' text, or of the query's subject.
+ */
 struct Place {
-    std::string file;
+    std::string_view file;
     uint32_t line = 0;
     uint32_t col = 0;
 
@@ -65,16 +67,16 @@ struct Place {
 
 /** A line of the index that names something: `top`, `decl` or `use`, where, what, and the declaration it names. */
 struct Record {
-    std::string role;
+    std::string_view role;
     Place at;
     uint32_t length = 0;
-    std::string kind;
+    std::string_view kind;
     Place target;
-    std::string container;  // an impl function's impl, a field's struct or union, a trait function's trait
-    std::string access;     // a use of a value: `read`, `write`, `call` or `address`
-    const Record *use = nullptr;  // a C declaration found by a use: that use, whose name tells its `cdoc` line apart
-    std::string spelled{};        // a name its place may not spell, as a macro can write a declaration: a function's
-                                  // that a `designates` line names; else empty
+    std::string_view container;  // an impl function's impl, a field's struct or union, a trait function's trait
+    std::string_view access;     // a use of a value: `read`, `write`, `call` or `address`
+    const Record *use = nullptr;    // a C declaration found by a use: that use, whose name tells its `cdoc` line apart
+    std::string_view spelled{};     // a name its place may not spell, as a macro can write a declaration: a function's
+                                    // that a `designates` line names; else empty
 };
 
 /** A declaration's lines: its first, its signature's last and its last. */
@@ -87,7 +89,7 @@ struct Span {
 /** A typedef of an impl's type, from an `alias` line: its place, the impl as it spells it, whether the impl applies. */
 struct Alias {
     Place place;
-    std::string spelled;
+    std::string_view spelled;
     bool applies = false;
 };
 
@@ -112,19 +114,20 @@ struct Index {
                                                 // function its value designates, at the function's declaration
     std::vector<Record> made;                   // a call the checker makes where no name is written, a use with the
                                                 // access `made`, by place (`made` lines)
-    std::set<std::string> modules;              // the file of each module a build loaded
-    std::map<std::string, std::string> module_names;  // a module's file -> its name, `geo`, `std::io`
-    std::set<std::string> headers;              // each file the reading of the C headers read
+    std::set<std::string_view> modules;         // the file of each module a build loaded
+    std::map<std::string_view, std::string_view> module_names;  // a module's file -> its name, `geo`, `std::io`
+    std::set<std::string_view> headers;         // each file the reading of the C headers read
     std::map<Place, TextRange> docs;            // a declaration's name -> its doc comment
     std::set<Place> cdecls;                     // each place of a C declaration a record targets
-    std::set<std::pair<std::string, std::string>> spellings;  // each instance's spelling and its spelling with every
-                                                              // module path (spelling lines)
+
+    /** Each instance's spelling and its spelling with every module path (`spelling` lines). */
+    std::set<std::pair<std::string_view, std::string_view>> spellings;
 
     /**
      * A C declaration's place and a name it declares -> the file and range of the comment of the doc statement that
      * documents the name (spec 2.8).
      */
-    std::map<std::pair<Place, std::string>, std::pair<std::string, TextRange>> cdocs;
+    std::map<std::pair<Place, std::string_view>, std::pair<std::string_view, TextRange>> cdocs;
 };
 
 /** Store `text` as a number in `value`; false, leaving it alone, unless `text` is all digits. */
@@ -134,20 +137,16 @@ bool parse_number(std::string_view text, uint32_t &value) {
     return !text.empty() && ec == std::errc() && end == text.data() + text.size();
 }
 
-/** `text` split at each `separator`. */
-std::vector<std::string> split(std::string_view text, std::string_view separator) {
-    std::vector<std::string> parts;
+/** Put the fields of `line`, which its tabs separate, in `fields`. */
+void split_fields(std::string_view line, std::vector<std::string_view> &fields) {
+    fields.clear();
 
-    for (size_t start = 0;;) {
-        size_t end = text.find(separator, start);
-        parts.emplace_back(text.substr(start, end - start));
-
-        if (end == std::string_view::npos) {
-            return parts;
-        }
-
-        start = end + separator.size();
+    for (size_t tab = line.find('\t'); tab != std::string_view::npos; tab = line.find('\t')) {
+        fields.push_back(line.substr(0, tab));
+        line.remove_prefix(tab + 1);
     }
+
+    fields.push_back(line);
 }
 
 /** `text` without the blanks at its ends. */
@@ -158,7 +157,7 @@ std::string_view trimmed(std::string_view text) {
 }
 
 /** The place in fields `i` to `i + 2` of an index line. */
-Place place_of(const std::vector<std::string> &fields, size_t i) {
+Place place_of(const std::vector<std::string_view> &fields, size_t i) {
     Place place{fields[i], 0, 0};
     parse_number(fields[i + 1], place.line);
     parse_number(fields[i + 2], place.col);
@@ -168,22 +167,22 @@ Place place_of(const std::vector<std::string> &fields, size_t i) {
 
 /** A place as an answer line starts with it, `file:line:col`. */
 std::string format(const Place &place) {
-    return place.file + ':' + std::to_string(place.line) + ':' + std::to_string(place.col);
+    return std::string(place.file) + ':' + std::to_string(place.line) + ':' + std::to_string(place.col);
 }
 
 /** The kinds of `block` line that are a function's definition, from its name to its `}`. */
-const std::set<std::string> FUNCTION_BLOCKS = {"function", "method", "impl"};
+const std::set<std::string_view> FUNCTION_BLOCKS = {"function", "method", "impl"};
 
-/** Read the index lines a query uses (docs/build/editor-index.md, The editor index), skipping any other. */
-Index parse_index(const std::string &text) {
-    Index index;
-    std::istringstream lines(text);
-    std::string line;
+/** Read the lines of `text` that a query uses (docs/build/editor-index.md, The editor index) into `index`. */
+void read_index(std::string_view text, Index &index) {
+    std::vector<std::string_view> f;
 
-    while (std::getline(lines, line)) {
-        std::vector<std::string> f = split(line, "\t");
-        auto kind = FIELDS.find(f[0]);
-        const std::string &head = f[0];
+    // Each line ends in a line end.
+    for (size_t end = text.find('\n'); end != std::string_view::npos; end = text.find('\n')) {
+        split_fields(text.substr(0, end), f);
+        text.remove_prefix(end + 1);
+        std::string_view head = f[0];
+        auto kind = FIELDS.find(head);
 
         if (kind == FIELDS.end() || kind->second != f.size()) {
             continue;
@@ -249,7 +248,12 @@ Index parse_index(const std::string &text) {
             parse_number(f[7], doc.end_col);
         }
     }
+}
 
+/** What a query reads of `texts`, the builds' indexes. */
+Index read_indexes(const std::vector<std::string_view> &texts) {
+    Index index;
+    std::ranges::for_each(texts, [&index](std::string_view text) { read_index(text, index); });
     std::ranges::sort(index.made, {}, [](const Record &r) { return std::tie(r.at, r.target); });
 
     return index;
@@ -259,18 +263,18 @@ Index parse_index(const std::string &text) {
  * A subject that is a place, `file:line` or `file:line:col`: up to two `:<digits>` groups from the right, a `:` after
  * another `:` ending the search, so that `geo::twice` is a name.
  */
-std::optional<Place> parse_place(const std::string &subject) {
+std::optional<Place> parse_place(std::string_view subject) {
     Place place{subject, 0, 0};
 
     for (uint32_t *number : {&place.col, &place.line}) {
         size_t colon = place.file.rfind(':');
 
-        if (colon == std::string::npos || colon == 0 || place.file[colon - 1] == ':' ||
-            !parse_number(std::string_view(place.file).substr(colon + 1), *number)) {
+        if (colon == std::string_view::npos || colon == 0 || place.file[colon - 1] == ':' ||
+            !parse_number(place.file.substr(colon + 1), *number)) {
             break;
         }
 
-        place.file.resize(colon);
+        place.file = place.file.substr(0, colon);
     }
 
     // With one group, it is the line's.
@@ -310,7 +314,7 @@ std::string line_list(const std::vector<uint32_t> &lines) {
  * answer cannot follow from there: a call, its address taken, a macro's argument, its value read or a call made where
  * no name is written.
  */
-std::string use_text(const std::string &access, const std::vector<uint32_t> &lines) {
+std::string use_text(std::string_view access, const std::vector<uint32_t> &lines) {
     if (access == "address") {
         return "takes its address on " + line_list(lines) + " (calls through that pointer are not followed)";
     }
@@ -374,10 +378,10 @@ public:
                                                    {"callees", &Querier::callees}, {"impls", &Querier::impls}};
         std::vector<Record> subjects;
         std::optional<Place> place = parse_place(query.subject);
-        std::string file = query.kind == "outline" ? query.subject : place ? place->file : "";
+        std::string_view file = query.kind == "outline" ? query.subject : place ? place->file : "";
 
         if (!file.empty() && !loaded(file)) {
-            report_unloaded(file, query);
+            report_unloaded(std::string(file), query);
 
             return false;
         }
@@ -407,7 +411,7 @@ private:
     Index _index;
     std::string _base_dir;
     std::ostream &_out;
-    std::map<std::string, std::unique_ptr<SourceFile>> _sources;
+    std::map<std::string, std::unique_ptr<SourceFile>, std::less<>> _sources;
     std::map<std::string, std::string> _canonical;
     std::vector<std::string> _notes;  // for each declaration named only through an impl that does not apply (named)
     std::map<const Record *, Record> _calls;  // called's records, by the use each stands for
@@ -447,18 +451,18 @@ private:
     }
 
     /** A file, read once through load_source, so an unsaved text as the check read it; null if it cannot be read. */
-    const SourceFile *source(const std::string &file) {
-        std::unique_ptr<SourceFile> &source = _sources[file];
+    const SourceFile *source(std::string_view file) {
+        auto found = _sources.find(file);
 
-        if (source == nullptr) {
-            source = load_source(file);
+        if (found == _sources.end()) {
+            found = _sources.emplace(file, load_source(std::string(file))).first;
         }
 
-        return source.get();
+        return found->second.get();
     }
 
     /** Line `n` (from 1) of `file`, "" past its end. */
-    std::string_view line(const std::string &file, uint32_t n) {
+    std::string_view line(std::string_view file, uint32_t n) {
         const SourceFile *text = source(file);
 
         return text != nullptr ? text->line_text(n) : "";
@@ -477,7 +481,7 @@ private:
     }
 
     /** Whether the subject's `file`, relative to the base directory, is an index's `indexed` file. */
-    bool same_file(const std::string &file, const std::string &indexed) {
+    bool same_file(std::string_view file, std::string_view indexed) {
         return canonical(fs::path(_base_dir) / file) == canonical(indexed);
     }
 
@@ -502,8 +506,8 @@ private:
     }
 
     /** Whether a subject's `file` is a module's or a header's that a build read. */
-    bool loaded(const std::string &file) {
-        auto same = [&](const std::string &read) { return same_file(file, read); };
+    bool loaded(std::string_view file) {
+        auto same = [&](std::string_view read) { return same_file(file, read); };
 
         return std::ranges::any_of(_index.modules, same) || std::ranges::any_of(_index.headers, same);
     }
@@ -524,7 +528,7 @@ private:
      * The name a record spells, or for one standing for a C declaration found by a use, the use's, or for a function a
      * `designates` line names, its name there.
      */
-    std::string name(const Record &r) {
+    std::string_view name(const Record &r) {
         if (r.use != nullptr) {
             return name(*r.use);
         }
@@ -535,7 +539,7 @@ private:
 
         std::string_view text = line(r.at.file, r.at.line);
 
-        return std::string(text.substr(std::min<size_t>(r.at.col - 1, text.size()), r.length));
+        return text.substr(std::min<size_t>(r.at.col - 1, text.size()), r.length);
     }
 
     /**
@@ -543,11 +547,10 @@ private:
      * member found by a use, its key, as `struct tm.tm_year` (c_doc_keys).
      */
     std::string qualified(const Record &r) {
-        if (r.use != nullptr && r.kind == "property") {
-            return r.use->container + '.' + name(r);
-        }
+        bool member = r.use != nullptr && r.kind == "property";
+        std::string scope(member ? r.use->container : r.container);
 
-        return r.container.empty() ? name(r) : r.container + "::" + name(r);
+        return scope.append(member ? "." : scope.empty() ? "" : "::").append(name(r));
     }
 
     /**
@@ -559,9 +562,11 @@ private:
      */
     bool named(const Record &r, const std::string &subject) {
         auto module = _index.module_names.find(r.at.file);
-        std::string path = module != _index.module_names.end() ? "::" + module->second : "";
+        std::string path = module != _index.module_names.end() ? "::" + std::string(module->second) : "";
         auto ends = [&](const std::string &scope) { return (path + "::" + scope).ends_with("::" + subject); };
-        auto through = [&](const Alias &alias) { return ends(alias.spelled + "::" + name(r)); };
+        auto through = [&](const Alias &alias) {
+            return ends(std::string(alias.spelled).append("::").append(name(r)));
+        };
 
         if (ends(qualified(r))) {
             return true;
@@ -590,7 +595,7 @@ private:
             bool exact = false;  // written as an index spells it or with every module path
         };
         constexpr std::string_view KEYWORD = "struct ";  // an instance's spelling starts with it: a generic is a struct
-        std::map<std::string, Fit> fits;                   // each instance it writes, with every module path
+        std::map<std::string_view, Fit> fits;              // each instance it writes, with every module path
         size_t keyword = subject.find(KEYWORD);
         size_t start = keyword != std::string::npos && keyword >= 2 && subject.compare(keyword - 2, 2, "::") == 0
                            ? keyword : 0;
@@ -617,8 +622,8 @@ private:
         if (fits.size() > 1) {
             std::string list;
 
-            for (const std::string &full : fits | std::views::keys) {
-                list += (list.empty() ? "'" : ", '") + full + "'";
+            for (std::string_view full : fits | std::views::keys) {
+                list.append(list.empty() ? "'" : ", '").append(full).append("'");
             }
 
             error_general("'" + std::string(rest.substr(0, fits.begin()->second.length)) +
@@ -629,7 +634,7 @@ private:
 
         if (!fits.empty()) {
             const auto &[full, fit] = *fits.begin();
-            subject = subject.substr(0, start) + full + subject.substr(start + fit.length);
+            subject.replace(start, fit.length, full);
         }
 
         return true;
@@ -671,9 +676,14 @@ private:
         return std::string(text.ends_with('{') ? trimmed(std::string_view(text).substr(0, text.size() - 1)) : text);
     }
 
-    /** A declaration line: the place, the index's kind, the qualified name and the declaration. */
+    /** How a line starts that names a declaration: the place, the index's kind and the qualified name. */
+    std::string heading(const Place &at, const Record &r) {
+        return (format(at) + ": ").append(r.kind) + ' ' + qualified(r);
+    }
+
+    /** A declaration line: its heading and the declaration. */
     std::string declaration_line(const Record &r) {
-        return format(r.at) + ": " + r.kind + ' ' + qualified(r) + ": " + declaration(r.at);
+        return heading(r.at, r) + ": " + declaration(r.at);
     }
 
     /**
@@ -891,10 +901,10 @@ private:
      * container, a tag after its keyword, any other name as it is.
      */
     std::vector<std::string> c_doc_keys(const Record &use) {
-        std::string n = name(use);
+        std::string n(name(use));
 
         if (use.kind == "property") {
-            return {use.container + '.' + n};
+            return {std::string(use.container) + '.' + n};
         }
 
         return use.kind == "struct" ? std::vector<std::string>{"struct " + n, "union " + n}
@@ -917,7 +927,7 @@ private:
 
             for (const auto &[other, same] : _index.cdocs) {
                 if (other.first == c_declaration && same.first == text.first && same.second.line == text.second.line) {
-                    names += (names.empty() ? "`" : ", `") + other.second + '`';
+                    names.append(names.empty() ? "`" : ", `").append(other.second) += '`';
                 }
             }
 
@@ -1039,8 +1049,7 @@ private:
     std::string caller_line(const std::tuple<Place, std::string, std::string> &use, const std::vector<uint32_t> &lines) {
         const auto &[caller, access, trait] = use;
         Record r = record(caller);
-        std::string head =
-            caller.line != 0 ? format(caller) + ": " + r.kind + ' ' + qualified(r) : caller.file + ": file scope";
+        std::string head = caller.line != 0 ? heading(caller, r) : std::string(caller.file) + ": file scope";
 
         if (!trait.empty()) {
             return head + ": calls through trait '" + trait + "' on " + line_list(lines) + ", which may call another impl";
@@ -1085,7 +1094,7 @@ private:
 
             for (const Use &use : order) {
                 const auto &[t, lines] = uses.at(use);
-                std::string head = format(t.at) + ": " + t.kind + ' ' + qualified(t) + ": ";
+                std::string head = heading(t.at, t) + ": ";
                 // A macro whose value can be called, as glibc's `sa_handler`, is called through, as a pointer is.
                 bool expanded = t.kind == "macro" && !_index.callable.contains(use.first);
                 std::string unfollowed = expanded ? "the calls in its expansion are not followed"
@@ -1144,8 +1153,12 @@ private:
 
 } // namespace
 
-bool answer_query(const Query &query, const std::string &index, std::ostream &out) {
-    return Querier(parse_index(index), query.base_dir, out).answer(query);
+bool query_reads(std::string_view kind) {
+    return FIELDS.contains(kind);
+}
+
+bool answer_query(const Query &query, const std::vector<std::string_view> &indexes, std::ostream &out) {
+    return Querier(read_indexes(indexes), query.base_dir, out).answer(query);
 }
 
 } // namespace cove

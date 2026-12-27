@@ -780,11 +780,11 @@ bool generate_c(cove::Program &program, const Options &opts, const cove::CcComma
     // judgement and the index read (spec 2.4).
     ok = ok && cove::emit_program(program, check_only ? "" : c_dir, c_files);
 
-    // Imports are judged only after a check without errors, when the warning or the index asks (warn_unused_imports).
+    // Imports are judged only after a check without errors, when the warning or the editor asks (warn_unused_imports).
     bool clean = ok;
     std::vector<cove::UnusedImport> unused;
 
-    if (clean && (opts.index != nullptr || program.warn_unused_imports)) {
+    if (clean && ((opts.index != nullptr && !program.index_for_query) || program.warn_unused_imports)) {
         unused = cove::find_unused_imports(program);
     }
 
@@ -1297,6 +1297,7 @@ bool generate_program(const Options &opts, const cove::Project &project, BuildTa
     // Only a project has test files (spec 7.8).
     program.project_build = opts.entry.empty();
     program.index_entry_only = !opts.index_entry.empty();
+    program.index_for_query = !opts.query_kind.empty();
 
     // The target picks target files in the pre-pass, so it is asked with the user's flags, before the packages' are
     // known (make_cc_command).
@@ -1472,14 +1473,14 @@ struct QueryBuild {
     /** Its command, as the user would run it (check_command). */
     std::string command;
 
+    /** Its index, empty unless name resolution has run. */
+    std::string index;
+
     /** The diagnostics it reported while quiet. */
     std::string held;
 
     /** How many errors it counted. */
     int errors = 0;
-
-    /** Whether it wrote an index, which it does once name resolution has run. */
-    bool indexed = false;
 
     /** Its child process, which runs the check (send_check). */
     pid_t pid = -1;
@@ -1499,9 +1500,9 @@ struct QueryBuild {
 }
 
 /**
- * Run `build`'s check in its child process and send its results: run_program with the index in a string, its stderr
- * in `build.stderr_file`, then write to `build.results` the line `<errors> <held bytes>`, the diagnostics the check
- * held back, then the index, and end the process, with status 0 once the file is written (take_results reads it).
+ * Run `build`'s check in its child process and send its results: run_program with its stderr in `build.stderr_file` and
+ * the index written to `build.results`, then write there the diagnostics the check held back and a last line, `<errors>
+ * <index bytes>`, and end the process, with status 0 once the file is written (take_results reads it).
  *
  * @param parent - the query's process, which the child does not outlive, so that killing the query ends its checks.
  */
@@ -1516,15 +1517,14 @@ struct QueryBuild {
 
     close(log);
 
-    std::ostringstream index;
-    opts.index = &index;
+    std::ofstream results(build.results, std::ios::binary);
+    opts.index = &results;
     int before = cove::shown_error_count();
     run_program(opts, project, start_dir);
-    std::string held = cove::take_held_diagnostics();
-    std::string results = std::to_string(cove::shown_error_count() - before) + ' ' + std::to_string(held.size()) + '\n' +
-                          held + index.str();
+    std::streamoff indexed = results.tellp();
+    results << cove::take_held_diagnostics() << '\n' << cove::shown_error_count() - before << ' ' << indexed;
 
-    if (!cove::write_file(build.results, results)) {
+    if (!results.flush()) {
         check_failed(build, "send its results");
     }
 
@@ -1533,35 +1533,32 @@ struct QueryBuild {
 
 /**
  * Take the results of `build`'s check from its child (send_check): wait for the child to end, copy its stderr to
- * stderr, then read its results, setting the check's error count, held diagnostics and whether it indexed, and
- * append its index to `index`.
+ * stderr, then read its results, setting the check's index, error count and held diagnostics.
  *
  * @param status - receives the child's status, as waitpid gives it.
  * @returns whether the child exited with 0 and its results are whole.
  */
-bool take_results(QueryBuild &build, std::ostream &index, int &status) {
+bool take_results(QueryBuild &build, int &status) {
     bool exited = waitpid(build.pid, &status, 0) == build.pid && status == 0;
     std::cerr << cove::take_log(build.stderr_file);
-    std::string results = cove::take_log(build.results);
-    size_t newline = results.find('\n');
-    size_t held = 0;
-    std::istringstream counts(results.substr(0, newline));
+    build.index = cove::take_log(build.results);
+    size_t last = build.index.rfind('\n');
+    size_t indexed = 0;
+    std::istringstream counts(last != std::string::npos ? build.index.substr(last + 1) : "");
 
-    if (!exited || newline == std::string::npos || !(counts >> build.errors >> held) ||
-        results.size() - newline - 1 < held) {
+    if (!exited || !(counts >> build.errors >> indexed) || indexed > last) {
         return false;
     }
 
-    build.held = results.substr(newline + 1, held);
-    build.indexed = results.size() > newline + 1 + held;
-    index << std::string_view(results).substr(newline + 1 + held);
+    build.held = build.index.substr(indexed, last - indexed);
+    build.index.resize(indexed);
 
     return true;
 }
 
 /**
  * `cove query` (docs/build/queries.md): run `query_builds`' checks quietly and side by side, each in a child process
- * (send_check), then read their results in order (take_results), their indexes into one string, and answer from it.
+ * (send_check), then read their results in order (take_results), and answer from their indexes.
  * The diagnostics of each check that counted an error go to stderr first, and a note after the answer names that
  * check; when none gives an index, those diagnostics are the output.
  *
@@ -1569,7 +1566,6 @@ bool take_results(QueryBuild &build, std::ostream &index, int &status) {
  * @param start_dir - where cove was started, which a relative file in the subject is taken from.
  */
 int run_query(Options opts, const cove::Project &project, const fs::path &start_dir) {
-    std::ostringstream index;
     std::vector<QueryBuild> builds;
     const Options query = opts;
 
@@ -1617,7 +1613,7 @@ int run_query(Options opts, const cove::Project &project, const fs::path &start_
     for (QueryBuild &build : builds) {
         int status = 0;
 
-        if (!take_results(build, index, status)) {
+        if (!take_results(build, status)) {
             cove::error_general("'" + build.command + "' ended with " + cove::ending_text(status) +
                                 " before it sent its results, so there is no answer");
             whole = false;
@@ -1630,21 +1626,24 @@ int run_query(Options opts, const cove::Project &project, const fs::path &start_
 
     std::vector<std::string> checks;
     std::vector<std::string> stopped;
+    std::vector<std::string_view> indexes;
+    bool none = std::ranges::all_of(builds, [](const QueryBuild &build) { return build.index.empty(); });
 
     for (const QueryBuild &build : builds) {
         checks.push_back(build.command);
+        indexes.push_back(build.index);
 
-        if (!build.indexed) {
+        if (build.index.empty()) {
             stopped.push_back(build.command);
         }
 
         // With no index, every build's diagnostics are the output (docs/build/queries.md).
-        if (build.errors > 0 || index.str().empty()) {
+        if (build.errors > 0 || none) {
             std::cerr << build.held;
         }
     }
 
-    if (index.str().empty()) {
+    if (none) {
         bool held = std::ranges::any_of(builds, [](const QueryBuild &build) { return !build.held.empty(); });
 
         if (!held) {
@@ -1657,16 +1656,16 @@ int run_query(Options opts, const cove::Project &project, const fs::path &start_
 
     // A subject that names nothing is an error, which the notes still follow: a check's errors may be why.
     bool answered = cove::answer_query({opts.query_kind, opts.query_subject, start_dir.string(), checks, stopped},
-                                       index.str(), std::cout);
+                                       indexes, std::cout);
 
     for (const QueryBuild &build : builds) {
         std::string errors = std::to_string(build.errors) + (build.errors == 1 ? " error" : " errors");
 
         if (build.errors > 0) {
             std::cout << "note: '" << build.command << "' "
-                      << (build.indexed ? "found " + errors + ", shown on stderr, so answers may be incomplete\n"
-                                        : "stopped before name resolution with " + errors +
-                                              ", shown on stderr, so no answer comes from it\n");
+                      << (!build.index.empty() ? "found " + errors + ", shown on stderr, so answers may be incomplete\n"
+                                               : "stopped before name resolution with " + errors +
+                                                     ", shown on stderr, so no answer comes from it\n");
         }
     }
 
