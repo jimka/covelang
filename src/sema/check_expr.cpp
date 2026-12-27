@@ -176,7 +176,10 @@ const SemType *Checker::check_expr(Expr *expr) {
     }
 
     note_call(expr);
-    warn_other_tag(*expr);
+
+    if (!_program.c_tags_read_otherwise.empty()) {
+        _mentions.push_back({expr, _at.module, _at.function});
+    }
 
     if (expr->kind == ExprKind::Call) {
         check_mock(_program, *_at.module, *expr, _at.function);

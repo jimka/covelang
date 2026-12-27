@@ -1,5 +1,3 @@
-main.cove:7:14: warning: the type of 'two' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)
-main.cove:8:14: warning: the type of 'boxed' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)
-main.cove:10:16: warning: the type of 'get' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)
-main.cove:11:16: warning: the type of 'held' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)
-main.cove:18:20: warning: the type of 'v' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)
+main.cove:7:14: warning: module 'two' reads the 'struct s' of 'b.h:3' with 'a' as double at bit 0, but this module's C reads the one of 'a.h:3' in its place, with 'a' as int at bit 0, so a value passed between the two is read wrong: import the same headers in both, in one order (spec 2.4)
+main.cove:20:14: warning: module 'two' reads the 'struct passed' of 'b.h:5' with 'a' as double at bit 0, but this module's C reads the one of 'a.h:5' in its place, with 'a' as int at bit 0, so a value passed between the two is read wrong: import the same headers in both, in one order (spec 2.4)
+main.cove:23:14: warning: module 'two' reads the 'struct point' of 'b.h:6' with 'w' as int at bit 0, but this module's C reads the one of 'a.h:6' in its place, with 'x' as int at bit 0, so a value passed between the two is read wrong: import the same headers in both, in one order (spec 2.4)

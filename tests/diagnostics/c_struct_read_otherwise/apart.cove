@@ -1,0 +1,8 @@
+// A module that reads the structs otherwise than y, which neither imports the other.
+import c "cfg.h";
+import c "arr.h";
+
+int use() {
+    struct arr mine = { 1, 2 };
+    return mine.a;
+}

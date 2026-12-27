@@ -25,6 +25,19 @@ struct opaque *handle() {
     return nullptr;
 }
 
+struct twin both() {
+    struct twin b = { 3 };
+    return b;
+}
+
+struct point *corner() {
+    return nullptr;
+}
+
+struct passed *lend() {
+    return nullptr;
+}
+
 double sum() {
     Box<struct s> b = boxed();
     Holder h = { two() };

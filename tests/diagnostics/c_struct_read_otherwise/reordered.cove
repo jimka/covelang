@@ -1,0 +1,8 @@
+// The headers of y after another one, which changes no struct.
+import c "extra.h";
+import c "arr.h";
+import y { make, pack, nest, flags };
+
+int use() {
+    return make().a + (int)pack().at + nest().n + (int)flags().high;
+}

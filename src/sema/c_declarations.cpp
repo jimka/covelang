@@ -179,6 +179,49 @@ std::string members_digest(CXCursor definition) {
     return text_digest(members);
 }
 
+/**
+ * Append to `out` how a parse lays out the tag `definition`, each part with a `;` after it: an enum's enumerators,
+ * `'RED' as 0`, or each member of `record`, an anonymous struct's too, from bit `start` on, `'a' as int at bit 32`, with
+ * those of a struct without a name after `path`. Every pointer reads alike.
+ */
+void add_layout(CXCursor definition, CXType record, const std::string &path, long long start, std::string &out) {
+    for (CXCursor member : children_of(definition)) {
+        std::string own = take(clang_getCursorSpelling(member));
+        std::string name = path + own;
+
+        if (clang_getCursorKind(member) == CXCursor_EnumConstantDecl) {
+            out += "'" + name + "' as " + decimal_text(enum_constant_value(member).value_or(0)) + ";";
+        } else if (clang_Cursor_isAnonymousRecordDecl(member) != 0) {
+            add_layout(member, record, path, start, out);
+        } else if (clang_getCursorKind(member) == CXCursor_FieldDecl && !own.empty()) {
+            CXType type = clang_getCanonicalType(clang_getCursorType(member));
+            long long at = start + clang_Type_getOffsetOf(record, own.c_str());
+            int width = clang_getFieldDeclBitWidth(member);
+            std::string lengths;
+
+            for (; clang_getArrayElementType(type).kind != CXType_Invalid; type = clang_getArrayElementType(type)) {
+                lengths += "[" + std::to_string(std::max(clang_getArraySize(type), 0LL)) + "]";
+            }
+
+            bool pointer = type.kind == CXType_Pointer;
+            std::string text = pointer ? "pointer" : take(clang_getTypeSpelling(clang_getUnqualifiedType(type)));
+            text = text.substr(0, text.find("(unnamed") != text.npos ? text.find(' ') : text.npos);  // `struct`
+            text = text.starts_with("long long") ? text.substr(5) : text;  // of one size and sign
+            text = text == "unsigned long long" ? "unsigned long" : text;
+            out += "'" + name + "' as " + text + lengths + " at bit " + std::to_string(at);
+            out += width < 0 ? ";" : " of width " + std::to_string(width) + ";";
+
+            while (type.kind == CXType_Pointer) {
+                type = clang_getPointeeType(type);
+            }
+
+            if (CXCursor inner = clang_getTypeDeclaration(type); clang_Cursor_isAnonymous(inner) != 0) {
+                add_layout(inner, type, name + ".", pointer ? 0 : at, out);
+            }
+        }
+    }
+}
+
 } // namespace
 
 std::string take(CXString text) {
@@ -661,6 +704,14 @@ TagInfo &UnitReader::tag_of(CXCursor declaration) {
     met.underlying = underlying != nullptr && underlying->kind == SemKind::Builtin && is_integer(underlying)
                          ? underlying
                          : nullptr;
+
+    if (met.defined) {
+        CXType type = clang_getCursorType(definition);
+        add_layout(definition, type, "", 0, met.layout);
+        met.layout += "its size as " + std::to_string(clang_Type_getSizeOf(type)) + " and its alignment as " +
+                      std::to_string(clang_Type_getAlignOf(type));
+    }
+
     TagInfo &tag = _run.register_tag(met);
     bool build = tag.kind != TagKind::Enum && tag.fields_state != FieldsState::Built && met.defined;
 
@@ -746,6 +797,7 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
         entry->second->c_definitions = met.own_name && !met.defined ? definitions : std::vector<CPlace>{};
         entry->second->transparent = met.transparent;
         entry->second->size_zero = met.size_zero;
+        entry->second->c_layout = met.layout;
         entry->second->underlying = met.too_large              ? _types.too_large_enum(entry->second->name())
                                     : met.underlying != nullptr ? met.underlying
                                                                 : entry->second->underlying;
@@ -757,6 +809,11 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
 
         if (named && met.defined) {
             definitions.push_back(met.place);
+        }
+
+        // Another definition, whose USR is another one where a struct without a tag has a typedef's name.
+        if (met.defined && !met.name.empty() && _defined.try_emplace(met.name, met.layout).first->second != met.layout) {
+            _program.c_tags_read_otherwise.insert(met.name);
         }
     }
 

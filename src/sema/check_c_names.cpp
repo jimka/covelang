@@ -152,44 +152,157 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
 
 namespace {
 
-/** The first C tag `type` holds whose name `module`'s C gives another definition, `other`; null for none. */
-const TagInfo *other_c_tag(const Module &module, const SemType *type, const TagInfo *&other) {
-    if (type->kind == SemKind::Tag && type->tag->def == nullptr) {
-        const TagInfo &tag = *type->tag;
-        other = c_tag_in(module, tag.kind, without_keyword(tag.name()));
-        bool defined = other != nullptr && !other->c_declared_only && !tag.c_declared_only;
+/** How `module`'s C reads the definition of the C tag `tag` (TagInfo::c_layout). */
+const std::string &layout_in(const Module &module, const TagInfo &tag) {
+    auto other = tag.c_other_layouts.find(module.c_context);
 
-        return defined && other != &tag ? &tag : nullptr;
-    }
+    return other != tag.c_other_layouts.end() ? other->second : tag.c_layout;
+}
 
-    for (const SemType *part : type->c_tag ? type_parts(type) : std::vector<const SemType *>{}) {
-        if (const TagInfo *tag = other_c_tag(module, part, other)) {
-            return tag;
+/** The definition `module`'s C reads under the name of the C tag `tag`, its own or a typedef's; null for none. */
+const TagInfo *definition_in(const Module &module, const TagInfo &tag) {
+    const CMeaning &meaning = c_meaning(module, tag.name());
+    const SemType *type = meaning.type.name != nullptr ? meaning.type.name->type : nullptr;
+    const TagInfo *found = type != nullptr && type->kind == SemKind::Tag ? type->tag : meaning.tag_info;
+
+    return found != nullptr && !found->c_declared_only && found->def == nullptr ? found : nullptr;
+}
+
+/**
+ * The first parts (add_layout) that `there` and `here`, two layouts of one name, have apart: one name read otherwise, or
+ * the parts at one index where only one has the name; empty for none. In `one` definition, another name for the same
+ * member is no difference, nor is an enumerator that only one reads.
+ */
+std::pair<std::string, std::string> layout_difference(const std::string &there, const std::string &here, bool one) {
+    std::array<std::vector<std::string>, 2> layouts;
+
+    for (size_t i : {0U, 1U}) {
+        for (auto part : std::views::split(i == 0 ? there : here, ';')) {
+            layouts[i].emplace_back(part.begin(), part.end());
         }
     }
 
-    return nullptr;
+    for (size_t from : {0U, 1U}) {
+        const std::vector<std::string> &others = layouts[1 - from];
+
+        for (size_t i = 0; i < layouts[from].size(); i++) {
+            const std::string &part = layouts[from][i];
+            size_t name = part.find(" as ");
+            auto same = std::ranges::find_if(
+                others, [&](const std::string &other) { return other.starts_with(part.substr(0, name + 1)); });
+            bool renamed = same == others.end();
+            const std::string &other = renamed ? others[std::min(i, others.size() - 1)] : *same;
+            bool enumerator = part.find(" at bit ") == part.npos;
+            bool alike = renamed ? one && (enumerator || other.ends_with(part.substr(name))) : other == part;
+
+            if (!alike) {
+                return from == 0 ? std::pair{part, other} : std::pair{other, part};
+            }
+        }
+    }
+
+    return {};
 }
 
 } // namespace
 
-void Checker::warn_other_tag(const Expr &expr) const {
-    bool method = expr.kind == ExprKind::Call && expr.called->callee.has_receiver();
-    bool symbol = expr.kind == ExprKind::Name && expr.name.to.sym() != nullptr;
-    const TagInfo *read = nullptr;
-    bool asked = (method || symbol || expr.kind == ExprKind::Member) && expr.sem->c_tag && _at.module != nullptr;
-    const TagInfo *tag = asked ? other_c_tag(*_at.module, expr.sem, read) : nullptr;
+void Checker::check_other_tags() {
+    struct Mentioned {
+        std::vector<std::pair<const TagInfo *, Loc>> tags{};  // each with its first mention
+        std::unordered_set<const void *> seen{};              // the types, tags, inline functions and copies met
+    };
+    using Exprs = std::vector<const Expr *>;
+    std::unordered_map<const Module *, Exprs> exprs;
+    std::unordered_map<const Decl *, Exprs> bodies;
+    std::unordered_map<const Module *, Mentioned> declared;  // by what one module uses of each
 
-    if (tag != nullptr) {
-        auto place = [](const CPlace &at) {
-            return "'" + at.file.substr(at.file.rfind('/') + 1) + ":" + std::to_string(at.line) + "'";
+    // The tags `type` has, through pointers too, and those a struct it has holds by value.
+    std::function<void(const SemType *, const Loc &, Mentioned &)> add_type = [&](const SemType *type, const Loc &loc,
+                                                                                  Mentioned &out) {
+        if (nests_too_deep(type) || !out.seen.insert(type).second) {
+            return;
+        }
+
+        std::ranges::for_each(type_parts(type), [&](const SemType *part) { add_type(part, loc, out); });
+
+        if (type->kind == SemKind::Tag && out.seen.insert(type->tag).second) {
+            out.tags.emplace_back(type->tag, loc);
+            const std::vector<Field> *fields = fields_of(*type->tag);
+
+            for (const Field &field : fields != nullptr ? *fields : std::vector<Field>{}) {
+                if (type->tag->def != nullptr && type->tag->sym != nullptr && type->tag->type_args.empty()) {
+                    add_type(field.type, loc, declared[type->tag->sym->module]);
+                }
+
+                if (field.type->kind != SemKind::Pointer) {
+                    add_type(field.type, loc, out);
+                }
+            }
+        }
+    };
+
+    // The body of an inline or generic function, a `copy` of it, is compiled in the C of each module that uses it.
+    std::function<void(const Expr &, const FunctionCopy *, const Loc &, Mentioned &)> add =
+        [&](const Expr &expr, const FunctionCopy *copy, const Loc &loc, Mentioned &out) {
+            const CopyCallee *call = _program.copies.callee(copy, &expr);
+            const CopyCallee *callee = call != nullptr ? call : _program.copies.callee(copy, &expr.name);
+            const Symbol *function = callee != nullptr ? callee->function : expr.called->callee.function();
+            const Symbol *sym = function != nullptr ? function : expr.name.to.sym();
+            const Decl *decl = sym == nullptr ? nullptr : sym->definition != nullptr ? sym->definition : sym->decl;
+            const FunctionCopy *called = callee != nullptr ? callee->copy : nullptr;
+            const void *body = called != nullptr ? static_cast<const void *>(called) : decl;
+            add_type(expr.sem, loc, out);
+
+            if (decl != nullptr) {
+                add_type(decl_type(decl), loc, declared[sym->module]);
+                bool copied = decl->is_function() && (sym->is_generic() || decl->group->is_inline);
+
+                for (const Expr *inner : copied && out.seen.insert(body).second ? bodies[decl] : Exprs{}) {
+                    add_type(inner->sem, loc, declared[sym->module]);
+                    add(*inner, called, loc, out);
+                }
+            }
         };
-        const Ident name = method                          ? callee_ident(&expr)
-                           : expr.kind == ExprKind::Member ? expr.access->member
-                                                           : Ident{expr.name.spelling(), expr.loc};
-        warning(name.loc, "the type of '" + name.name + "' has the '" + tag->name() + "' of " + place(tag->c_place) +
-                              ", but this module's C reads the one of " + place(read->c_place) +
-                              " in its place: it holds only one of them (spec 2.4)");
+
+    auto place = [](const CPlace &c) {
+        return "'" + c.file.substr(c.file.rfind('/') + 1) + ":" + std::to_string(c.line) + "'";
+    };
+
+    for (const auto &[expr, module, function] : _mentions) {
+        exprs[module].push_back(expr);
+        bodies[function].push_back(expr);
+    }
+
+    for (const auto &module : _program.modules) {
+        Mentioned mentioned;
+        declared.clear();
+
+        for (const Expr *expr : exprs[module.get()]) {
+            add(*expr, nullptr, expr->loc, mentioned);
+        }
+
+        for (const auto &[tag, loc] : mentioned.tags) {
+            bool several = _program.c_tags_read_otherwise.contains(without_keyword(tag->name()));
+            const TagInfo *mine = several && tag->def == nullptr ? definition_in(*module, *tag) : nullptr;
+
+            for (const Module *from : mine != nullptr ? reached_modules(*module) : std::vector<const Module *>{}) {
+                if (!declared[from].seen.contains(tag) || definition_in(*from, *tag) != tag) {
+                    continue;
+                }
+
+                const std::string &own = layout_in(*module, *mine);
+                auto [there, here] = layout_difference(layout_in(*from, *tag), own, mine == tag);
+
+                if (!there.empty()) {
+                    warning(loc, "module '" + from->name + "' reads the '" + tag->name() + "' of " + place(tag->c_place) +
+                                     " with " + there + ", but this module's C reads " +
+                                     (mine == tag ? "it" : "the one of " + place(mine->c_place) + " in its place,") +
+                                     " with " + here + ", so a value passed between the two is read wrong: import the "
+                                     "same headers in both, in one order (spec 2.4)");
+                    break;
+                }
+            }
+        }
     }
 }
 

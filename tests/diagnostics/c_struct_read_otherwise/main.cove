@@ -1,0 +1,48 @@
+// A struct or enum that this module and y both name, and whose one definition y's C reads with other members or another
+// layout, as low.cove's cfg.h comes before arr.h in this module's C: a warning at the first mention of each.
+import low;
+import c "arr.h";
+import c "stdlib.h";
+import y {
+    Holder, Handle, make, lend, fill, linked, holder, pack, cell_of, nest, flags, mode_of, clear, alike, open, read,
+    handle, size, other_name, level_of, wrap
+};
+import inlined;
+import generic;
+import bound;
+import held;
+import quiet;
+import reordered;
+import own;
+import apart;
+
+int main() {
+    auto a = make();
+    auto b = holder();
+    auto c = b.get();
+    auto d = b.held;
+    int e = b.count() + b.n;
+    auto f = pack();
+    auto g = cell_of();
+    auto h = nest();
+    auto i = flags();
+    bool on = mode_of() == ON;
+    int j = lend().a + linked().first.a;
+    struct arr k = { 1, 2 };
+    fill(&k);
+
+    // Memory of this module's size, which y fills.
+    struct buffer *m = malloc(sizeof(struct buffer));
+    clear(m);
+    free(m);
+
+    // A struct that both read alike, and pointers that are only passed on, whose struct is another one all the same.
+    auto l = alike();
+    int n = read(open()) + read(handle().at);
+    int p = wrap().at.raw;
+    auto o = other_name();
+    (void)o;
+
+    return a.a + c.a + d.a + e + (int)f.at + (int)g.r + h.n + (int)i.high + on + j + k.a + l.n + n + size() + (int)level_of() + p +
+           inlined::use() + generic::use() + bound::use() + held::use() + quiet::use() + reordered::use() + own::use() + apart::use();
+}

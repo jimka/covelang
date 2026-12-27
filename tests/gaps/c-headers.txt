@@ -63,42 +63,6 @@ $ cove run main.cove
 1 4
 2 32
 
-== struct-of-two-layouts
--- cfg.h
-#define BIG 1
--- arr.h
-struct arr {
-#ifdef BIG
-    int pre;
-#endif
-    int a;
-};
--- low.cove
-import c "cfg.h";
--- y.cove
-import c "arr.h";
-
-struct arr make() {
-    struct arr r = { 1 };
-    return r;
-}
-
-int size() {
-    return (int)sizeof(struct arr);
-}
--- main.cove
-import low;
-import c "arr.h";
-import y { make, size };
-import std::io;
-
-int main() {
-    auto r = make();
-    io::printf("%d %d\n", size(), (int)sizeof(r));
-    return 0;
-}
-$ cove run main.cove
-4 8
 == macro-of-two-spellings
 -- two.h
 #ifdef HUGE
@@ -331,3 +295,105 @@ $ echo '#define X 1' >extra.h; XDG_CACHE_HOME=$PWD/cache cove check main.cove
 main.cove:8:23: error: argument 1 of 'take' is the constant -1, which its [[exact]] parameter of type 'unsigned int' does not hold exactly on every 64-bit target (spec 7.13)
 [1]
 $ XDG_CACHE_HOME=$PWD/other cove check main.cove
+== sizeof-of-a-struct-read-otherwise
+-- arr.h
+struct arr {
+#ifdef BIG
+    int pre;
+#endif
+    int a;
+};
+-- cfg.h
+#define BIG 1
+-- low.cove
+import c "cfg.h";
+-- y.cove
+import c "arr.h";
+
+struct Holder {
+    struct arr held;
+    int n;
+}
+
+int size() {
+    return (int)sizeof(Holder);
+}
+-- main.cove
+import low;
+import y { Holder, size };
+import std::io;
+
+int main() {
+    io::printf("%d %d\n", size(), (int)sizeof(Holder));
+    return 0;
+}
+$ cove run main.cove
+8 12
+
+== unnamed-struct-behind-a-pointer-typedef
+-- arr.h
+typedef struct {
+#ifdef BIG
+    int pre;
+#endif
+    int a;
+} *Handle;
+-- cfg.h
+#define BIG 1
+-- low.cove
+import c "cfg.h";
+-- y.cove
+import c "arr.h";
+import c "stdlib.h";
+
+Handle get() {
+    Handle h = calloc(1, 64);
+    h.a = 7;
+    return h;
+}
+-- main.cove
+import low;
+import y { get };
+import std::io;
+
+int main() {
+    io::printf("%d\n", get().a);
+    return 0;
+}
+$ cove run main.cove
+0
+
+== struct-read-otherwise-behind-a-void-pointer
+-- arr.h
+struct arr {
+#ifdef BIG
+    int pre;
+#endif
+    int a;
+};
+-- cfg.h
+#define BIG 1
+-- low.cove
+import c "cfg.h";
+-- y.cove
+import c "arr.h";
+import c "stdlib.h";
+
+void *raw() {
+    struct arr *kept = calloc(1, 64);
+    kept.a = 7;
+    return kept;
+}
+-- main.cove
+import low;
+import c "arr.h";
+import y { raw };
+import std::io;
+
+int main() {
+    const struct arr *mine = raw();
+    io::printf("%d\n", mine.a);
+    return 0;
+}
+$ cove run main.cove
+0

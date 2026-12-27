@@ -1,0 +1,8 @@
+// A module that names none of the structs its C reads otherwise, nor does the copy of y's generic function it calls.
+import low;
+import y { size, Eight, peek_at };
+
+int use() {
+    Eight eight = { 8 };
+    return size() + peek_at(eight);
+}

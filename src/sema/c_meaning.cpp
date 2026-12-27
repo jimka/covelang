@@ -446,6 +446,13 @@ bool HeaderReader::read_exports(Module &module) {
 
         ContextRecord &record = _records.at(&entry->second);
         record.digest = context_digest(key, record);
+
+        for (const MetTag &met : record.tags) {
+            if (met.layout != met.tag->c_layout && !met.name.empty()) {
+                met.tag->c_other_layouts.emplace(&entry->second, met.layout);
+                _program.c_tags_read_otherwise.insert(met.name);
+            }
+        }
     }
 
     module.c_context = &entry->second;

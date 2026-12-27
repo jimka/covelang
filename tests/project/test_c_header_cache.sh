@@ -659,6 +659,21 @@ for run in asked cached; do
     prints "unsigned int" "$COVE" run left/packed.cove
 done
 
+# A struct that two C files read with other members gives one warning, whether the run parses both C files, reads one of
+# them from the cache or reads both.
+mkdir layouts
+printf 'struct arr {\n#ifdef BIG\n    int pre;\n#endif\n    int a;\n};\n' >layouts/arr.h
+printf '#define BIG 1\n' >layouts/big.h
+printf 'import c "big.h";\n' >layouts/low.cove
+printf 'import c "arr.h";\nstruct arr make() { struct arr r = { 7 }; return r; }\n' >layouts/y.cove
+printf 'import low;\nimport y { make };\nint main() { return make().a; }\n' >layouts/main.cove
+"$COVE" check layouts/y.cove
+
+for cache in "$XDG_CACHE_HOME" "$XDG_CACHE_HOME" "$PWD/layouts/xdg"; do
+    XDG_CACHE_HOME=$cache "$COVE" check layouts/main.cove 2>&1 |
+        grep "with 'a' as int at bit 0, but this module's C reads it with 'a' as int at bit 32" >/dev/null
+done
+
 # loads COMMAND…: which libclang files the command loads, by the dynamic linker's log.
 loads() {
     LD_DEBUG=files "$@" 2>&1 | grep -oE "calling init: .*libclang.*" || true

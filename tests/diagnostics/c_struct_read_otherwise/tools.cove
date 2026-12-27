@@ -1,0 +1,25 @@
+import c "arr.h";
+
+struct Box<T> {
+    T v;
+}
+
+impl<T> Box<T> {
+    T get() const {
+        return self.v;
+    }
+}
+
+T id<T>(T v) {
+    return v;
+}
+
+static int first(const struct arr *from) {
+    return from.a;
+}
+
+// It uses the struct on its own, and passes none to another module.
+int width() {
+    struct arr mine = { 1 };
+    return first(&mine);
+}
