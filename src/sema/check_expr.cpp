@@ -304,12 +304,14 @@ const SemType *Checker::operand_type(Expr *expr) {
         return operand;
     }
 
-    if (check_written(expr->lhs, expr->op, "C23 6.5.3.5", expr->loc) ||
-        reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'")) {
+    const std::string op(expr->op);
+
+    if (check_written(expr->lhs, op, "C23 6.5.3.5", expr->loc) ||
+        reject_type_parameter(operand, nullptr, expr->loc, "'" + op + "'")) {
         return _types.unknown();
     }
 
-    const SemType *type = operands_type(OperatorForm::Postfix, expr->op, expr->lhs, nullptr, expr->loc);
+    const SemType *type = operands_type(OperatorForm::Postfix, op, expr->lhs, nullptr, expr->loc);
 
     return type != nullptr ? type : _types.unknown();
 }
@@ -945,21 +947,21 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
 const SemType *Checker::assign_type(Expr *expr) {
     const SemType *target = check_expr(expr->lhs);
     const SemType *value = check_expr(expr->rhs);
+    const std::string op(expr->op);
     // `=` converts its value; any other operator has rules for its operands.
     bool failed = false;
 
     // A compound assignment is no matrix operator; the operator written out is (spec 7.17).
-    if (expr->op != "=" && (target->kind == SemKind::Matrix || value->kind == SemKind::Matrix)) {
-        error(expr->loc, "'" + expr->op + "' does not take a matrix; write the operator out, as in 'm = m * n' (spec "
-                                          "7.17)");
+    if (op != "=" && (target->kind == SemKind::Matrix || value->kind == SemKind::Matrix)) {
+        error(expr->loc, "'" + op + "' does not take a matrix; write the operator out, as in 'm = m * n' (spec 7.17)");
 
         return _types.unknown();
     }
 
-    if (expr->op != "=") {
-        bool rejected = reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
+    if (op != "=") {
+        bool rejected = reject_type_parameter(target, value, expr->loc, "'" + op + "'");
         failed = rejected ||
-                 operands_type(OperatorForm::Compound, expr->op, expr->lhs, expr->rhs, expr->loc) == nullptr;
+                 operands_type(OperatorForm::Compound, op, expr->lhs, expr->rhs, expr->loc) == nullptr;
 
         // Only the value converts: a literal becomes a `T` target's type, and a `T` value takes a cast (spec 8.4).
         if (!rejected && is_float_param(target)) {
@@ -971,7 +973,7 @@ const SemType *Checker::assign_type(Expr *expr) {
         convert_value(expr->rhs, target, expr->loc);
     }
 
-    if (!failed && expr->op != "=" && target->kind == SemKind::Vector) {
+    if (!failed && op != "=" && target->kind == SemKind::Vector) {
         // `v += p` checks the lane counts as `v + p` does.
         vector_operator_type(expr, _types.without_quals(target), _types.without_quals(value));
     }
@@ -979,7 +981,7 @@ const SemType *Checker::assign_type(Expr *expr) {
     // A write into a swizzle of several lanes stores into its lanes, unless its object is itself such a value (7.11).
     const Expr *written = strip_parens(expr->lhs);
 
-    if (check_written(expr->lhs, expr->op, "C23 6.5.17.1", expr->loc)) {
+    if (check_written(expr->lhs, op, "C23 6.5.17.1", expr->loc)) {
         failed = true;
     } else if (lane_group_of(written) == written) {
         swizzle_write(expr);
@@ -1302,7 +1304,7 @@ const SemType *Checker::float_literal_type(std::string_view text) {
 
 /** The type of a prefix operator's result. */
 const SemType *Checker::unary_type(Expr *expr) {
-    const std::string &op = expr->op;
+    const std::string op(expr->op);
     const SemType *operand = op == "&" ? check_unread(expr->lhs) : check_expr(expr->lhs);
 
     if (op != "&" && reject_type_parameter(operand, nullptr, expr->loc, "'" + op + "'")) {
@@ -1365,7 +1367,7 @@ bool Checker::reject_lane_group_operation(const Expr *operand, const std::string
 const SemType *Checker::binary_type(Expr *expr) {
     const SemType *lhs = check_expr(expr->lhs);
     const SemType *rhs = check_expr(expr->rhs);
-    const std::string &op = expr->op;
+    const std::string op(expr->op);
     const OperatorTrait *entry = find_operator(op);
     const SemType *left = _types.without_quals(lhs);
     const SemType *right = _types.without_quals(rhs);
@@ -1415,7 +1417,7 @@ const SemType *Checker::binary_type(Expr *expr) {
  * operator, as no mask of `T` has a name.
  */
 const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, const SemType *right) {
-    const std::string &op = expr->op;
+    const std::string op(expr->op);
     const SemType *vector = left->kind == SemKind::Vector && !right->ext ? left : right;  // `ext` with one that is
     bool both = left->kind == SemKind::Vector && right->kind == SemKind::Vector;
     bool compares = op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
@@ -1475,7 +1477,7 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
  * Every operand read more than once is held, and a product C computes at run time is marked `Expr::pairable`.
  */
 const SemType *Checker::matrix_operator_type(Expr *expr, const SemType *left, const SemType *right) {
-    const std::string &op = expr->op;
+    const std::string op(expr->op);
     const SemType *matrix = left->kind == SemKind::Matrix ? left : right;
     const SemType *other = matrix == left ? right : left;
     const SemType *element = matrix->base->base;
@@ -2557,7 +2559,7 @@ MemberLookup Checker::find_member(Expr *member, bool called, bool expands) {
         return incomplete;
     }
 
-    if (reject_type_parameter(target, nullptr, loc, "'" + member->op + name + "'")) {
+    if (reject_type_parameter(target, nullptr, loc, "'" + std::string(member->op) + name + "'")) {
         return incomplete;
     }
 
@@ -2645,7 +2647,7 @@ MemberLookup Checker::swizzle_member(Expr *member, const SemType *vector) {
     std::string type = describe_type(vector);
     std::string lanes = std::to_string(vector->lanes);
     size_t past = letters.find_first_not_of(SWIZZLE_LETTERS.substr(0, vector->lanes));
-    std::string written = member->null_safe ? "?." : member->op;
+    std::string written(member->null_safe ? "?." : member->op);
 
     if (written != ".") {
         error(loc, "a swizzle follows '.', which reaches through pointers, not '" + written + "' (spec 4.1, 7.11)");

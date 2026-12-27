@@ -1162,8 +1162,9 @@ struct Expr {
     /**
      * Operator spelling for Unary, PostIncDec, Binary, Assign and Member (`.` or `->`), and `:` for an Index that is a
      * sub-slice `x[a:b]`, whose start is `rhs` and end `cond`, either null when left out (spec 7.14).
+     * A view of the source or of a literal, as a token's text is.
      */
-    std::string op;
+    std::string_view op;
 
     /**
      * Literal spelling, in the source or kept by the module's Ast (keep_text): the token of a literal; empty for a

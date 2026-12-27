@@ -570,7 +570,8 @@ void Checker::warn_unused_operator(const Expr *expr) {
     const Symbol *function = expr->called->callee.function();
 
     if (function == nullptr || !is_discardable(*function)) {
-        warning(expr->loc, "result of '" + expr->op + "' is unused; cast it to (void) to discard it (spec 6)");
+        warning(expr->loc, "result of '" + std::string(expr->op) +
+                               "' is unused; cast it to (void) to discard it (spec 6)");
     }
 }
 
