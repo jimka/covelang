@@ -3073,6 +3073,49 @@ out=$(cd named && index 2>/dev/null)
 [ "$(grep -c '^argument|source/main.cove|50|19|' <<<"$out")" = 1 ]
 grep -qxF 'argument|source/main.cove|50|19|w|int|source/main.cove|44|25' <<<"$out"
 
+# A header whose lines end in `\r\n` has the doc comments that it has with `\n`, whatever their form: above, of several
+# lines, `//` lines and at the line's end, on a function, a member, an enumerator and a macro; and no other.
+mkdir -p crlf/source
+printf '[project]\nname = "crlf"\n' >crlf/cove.project
+cat >crlf/source/win.h <<'C'
+/* Above. */
+int above(int);
+/*
+ * Several
+ * lines.
+ */
+int several(int);
+// Two
+// lines.
+int slashes(int);
+int after(int); /* At the end. */
+int after_too(int); // At the end.
+struct item {
+    int len; /* A member. */
+};
+enum colour {
+    RED /* An enumerator. */
+};
+/* A macro. */
+#define LIMIT 4
+/* Too far. */
+
+int apart(int); /* Not the last. */ int beside(int);
+C
+cat >crlf/source/main.cove <<'COVE'
+import c "win.h";
+
+int main() {
+    struct item i = { .len = RED };
+    return above(1) + several(1) + slashes(1) + after(1) + after_too(1) + apart(1) + beside(1) + i.len + LIMIT;
+}
+COVE
+unix=$(cd crlf && index | grep '^doc|source/win.h|')
+[ "$(cut -d'|' -f9 <<<"$unix" | tr '\n' ' ')" = 'above several slashes after after_too struct item.len RED LIMIT ' ] ||
+    { printf 'got:\n%s\n' "$unix" >&2; false; }
+sed -i 's/$/\r/' crlf/source/win.h
+diff <(echo "$unix") <(cd crlf && index | grep '^doc|source/win.h|') >&2
+
 # A cdocentry line's last field tells what a name is where its `use` record does not: `number` for a typedef of an
 # arithmetic type, also through another typedef or for a type only clang knows, `type` for any other, both also for a
 # macro that names a type, and `variable` for a variable and a macro that stands for one, an array's and an incomplete type's too; none for a
