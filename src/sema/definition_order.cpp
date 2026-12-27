@@ -539,7 +539,7 @@ std::vector<OrderedDeclaration> order_declarations(const Module &module, bool st
     std::function<bool(const Symbol &)> declare = [&](const Symbol &sym) {  // false if deferred
         if (auto found = ordered.find(&sym); found != ordered.end()) {
             if (!found->second) {
-                error(primary_decl(sym)->group->loc, cycle_message(sym.name));
+                error(sym.decl->group->loc, cycle_message(sym.name));
             }
 
             return true;
@@ -616,16 +616,12 @@ int ahead_depth(const Symbol &sym) {
     return record ? static_cast<int>(chain.size()) - 1 : -1;
 }
 
-const Decl *primary_decl(const Symbol &sym) {
-    return sym.definition != nullptr ? sym.definition : sym.decl;
-}
-
 bool defined_with_declarations(const Symbol &sym, bool statics) {
     if (sym.is_constexpr_object()) {
         return !sym.is_types_header_constant() && sym.is_reached != statics;
     }
 
-    const Decl *decl = statics && sym.kind == SymbolKind::Variable ? primary_decl(sym) : nullptr;
+    const Decl *decl = statics && sym.kind == SymbolKind::Variable ? sym.decl : nullptr;
 
     return decl != nullptr && has_unrepeatable_type(decl->type) &&
            (sym.definition != nullptr || (decl->group->storage & STORAGE_EXTERN) == 0);

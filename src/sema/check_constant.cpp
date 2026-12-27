@@ -686,9 +686,7 @@ ConstantValue Checker::prefixed_constant(std::string_view text) {
 /** The `constexpr` object `path` names, else null (spec 7.13). */
 const Decl *Checker::constexpr_object(const NamePath &path) {
     const Symbol *sym = path.to.sym();
-    const Decl *decl = sym == nullptr || sym->kind != SymbolKind::Variable ? path.to.decl()
-                       : sym->definition != nullptr                        ? sym->definition
-                                                                           : sym->decl;
+    const Decl *decl = sym != nullptr && sym->kind == SymbolKind::Variable ? sym->decl : path.to.decl();
     bool constant = decl != nullptr && decl->group != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0 &&
                     decl->init != nullptr;
 
@@ -1426,9 +1424,7 @@ std::string Checker::written_stand_in(const SemType *type, MacroQuestion &questi
 /** The declared type of the Cove variable, function or parameter `path` names; unknown for any other name. */
 const SemType *Checker::declared_type(const NamePath &path) {
     const Symbol *sym = path.to.sym();
-    const Decl *decl = sym == nullptr               ? path.to.decl()
-                       : sym->definition != nullptr ? sym->definition
-                                                    : sym->decl;
+    const Decl *decl = sym != nullptr ? sym->decl : path.to.decl();
 
     return decl != nullptr              ? decl_type(decl)
            : path.to.param() != nullptr ? param_type(*path.to.param())

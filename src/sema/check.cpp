@@ -175,19 +175,17 @@ void Checker::check_group(DeclGroup *group) {
 }
 
 /**
- * `decl` when its module's header prints its declaration (spec 7.4, 7.9): the primary declaration of a function or
- * variable, not generic, that is exported or that a test file names, but a constant its types header defines; else
- * null.
+ * `decl` when its module's header prints its declaration (spec 7.4, 7.9): a function's or variable's, not generic,
+ * that is exported or that a test file names, but a constant its types header defines; else null.
  */
 const Decl *Checker::header_declaration(const Decl &decl) {
     const Symbol *sym = decl.sym;
     bool object = sym != nullptr && (sym->kind == SymbolKind::Function || sym->kind == SymbolKind::Variable);
-    bool primary = object && &decl == (sym->definition != nullptr ? sym->definition : sym->decl);
 
     // Until the constants are placed, the errors one may get wait for its place (note_static_use).
     bool types_header = object && _constants_placed && sym->is_types_header_constant();
 
-    return primary && !sym->is_generic() && !types_header && (!sym->is_static || sym->is_reached) ? &decl : nullptr;
+    return object && !sym->is_generic() && !types_header && (!sym->is_static || sym->is_reached) ? &decl : nullptr;
 }
 
 /**
@@ -197,8 +195,7 @@ const Decl *Checker::header_declaration(const Decl &decl) {
  */
 void Checker::report_repeated_tag(const Decl &decl) {
     const Symbol *sym = decl.sym;
-    const Decl *primary = sym == nullptr ? nullptr : sym->definition != nullptr ? sym->definition : sym->decl;
-    bool function = primary == &decl && sym->kind == SymbolKind::Function && decl.has_body;
+    bool function = sym != nullptr && sym->kind == SymbolKind::Function && decl.has_body;
     bool declared = sym != nullptr && sym->kind == SymbolKind::Variable && header_declaration(decl) != nullptr;
     const Type *base = innermost(decl.type);
 

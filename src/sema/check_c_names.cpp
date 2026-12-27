@@ -142,11 +142,9 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
         // Its header would declare it again, which `-Wredundant-decls` reports; an `import c` header's declaration
         // reaches its importers too, an own line's only the module (spec 2.4). A prototype with attributes, which C's
         // may lack, stays; a variable's declaration has none.
-        const Decl *printed_decl = sym.definition != nullptr ? sym.definition : sym.decl;  // as emit_declarations
-        const DeclGroup &group = *printed_decl->group;
         sym.c_declared = sym.kind == SymbolKind::Variable ||
-                         (std::ranges::all_of(group.attrs, is_cove_attribute) &&
-                          std::ranges::all_of(printed_decl->attrs, is_cove_attribute));
+                         (std::ranges::all_of(sym.decl->group->attrs, is_cove_attribute) &&
+                          std::ranges::all_of(sym.decl->attrs, is_cove_attribute));
     }
 }
 
@@ -248,7 +246,7 @@ void Checker::check_other_tags() {
             const CopyCallee *callee = call != nullptr ? call : _program.copies.callee(copy, &expr.name);
             const Symbol *function = callee != nullptr ? callee->function : expr.called->callee.function();
             const Symbol *sym = function != nullptr ? function : expr.name.to.sym();
-            const Decl *decl = sym == nullptr ? nullptr : sym->definition != nullptr ? sym->definition : sym->decl;
+            const Decl *decl = sym != nullptr ? sym->decl : nullptr;
             const FunctionCopy *called = callee != nullptr ? callee->copy : nullptr;
             const void *body = called != nullptr ? static_cast<const void *>(called) : decl;
             add_type(expr.sem, loc, out);

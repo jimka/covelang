@@ -46,9 +46,6 @@ bool in_types_header(const DeclGroup *group);
  */
 int ahead_depth(const Symbol &sym);
 
-/** The definition of the function or variable `sym`, or its declaration where it has none. */
-const Decl *primary_decl(const Symbol &sym);
-
 /**
  * True for a file-scope declaration that its module's `.c`, for `statics`, or header defines among its declarations,
  * not in its place, as C has no declaration ahead for it (spec 2.3, 7.4): a constant defined in place, in the header

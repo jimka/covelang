@@ -1053,7 +1053,7 @@ const SemType *Checker::name_type(NamePath &path) {
     if (const Symbol *sym = path.to.sym()) {
         switch (sym->kind) {
         case SymbolKind::Variable:
-            return decl_type(sym->definition != nullptr ? sym->definition : sym->decl);
+            return decl_type(sym->decl);
         case SymbolKind::Function:
             warn_unseen_paste(path);
 
