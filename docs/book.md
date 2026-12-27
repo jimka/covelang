@@ -1,0 +1,65 @@
+# The Book of Cove
+
+This book teaches Cove from the beginning. You should have written small programs in some language before, in Python or JavaScript for example. You don't need to know C, or anything about memory or pointers. The book explains those when you meet them.
+
+Each chapter has one idea, a small program and what it prints. Type the programs in and change them, as that is how the ideas stick. Most chapters end with an exercise or two.
+
+If you already write C, [A Tour of Cove](tour.md) is the quicker way in.
+
+## Before you start
+
+You need a Linux machine, a terminal and a text editor. On Ubuntu 24.04 or later, these commands install Cove:
+
+```sh
+sudo apt update
+sudo apt install git make clang-20 libclang-20-dev llvm-20-dev
+git clone https://github.com/jimka/covelang.git
+cd covelang
+make PROFILE=release
+sudo make PROFILE=release install
+```
+
+Then check that your terminal finds it. `cove help` lists its commands. The [README](../README.md#install) says more about what Cove needs.
+
+[Editors and debugging](editors.md) shows how to set up VS Code, which then marks mistakes as you type.
+
+## The chapters
+
+The book is being written. Chapters with a link are ready; the others are planned and may change.
+
+### Part 1: First steps
+
+1. [Hello, Cove](book/hello-cove.md)
+2. [A first project](book/a-first-project.md)
+3. [Variables and numbers](book/variables-and-numbers.md)
+4. [Functions](book/functions.md)
+5. [Making choices](book/making-choices.md)
+6. [Repeating](book/repeating.md)
+7. [Arrays and slices](book/arrays-and-slices.md)
+8. [Text](book/text.md)
+9. [Reading input](book/reading-input.md)
+10. [A guessing game](book/a-guessing-game.md)
+
+### Part 2: Data and memory (not written yet)
+
+Structs and methods, pointers, memory and `defer`, strings that grow, and lists. You will build a to-do list.
+
+### Part 3: Larger programs (partly written)
+
+Modules, errors, files and tests, which are not written yet. The part's program is ready, and explains what it needs from the missing chapters:
+
+- [A small grep](book/a-small-grep.md)
+
+### Part 4: Abstractions (not written yet)
+
+Traits, composition, generics, and how to choose a container. You will build a log analyser.
+
+### Part 5: Systems (not written yet)
+
+Processes, time, threads and networking. You will build a key-value server.
+
+### Part 6: Going further (not written yet)
+
+Calling C, measuring speed, and vectors and matrices. You will make the log analyser faster.
+
+Next: [Hello, Cove](book/hello-cove.md)

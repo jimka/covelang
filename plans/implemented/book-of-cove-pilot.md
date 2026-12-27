@@ -1174,3 +1174,20 @@ Writing the programs showed these. None is fixed here, and the book tells the re
     each file whole on the page, that holds with one copy, and the check needs no marks that tie an excerpt to a file.
     The pilot's largest program is about 190 lines in three files, which a page can show. A later program that is too
     long to show whole can become a project under `tests/` then.
+
+## Implementation Notes
+
+- **The sample chapter differs from the plan's text in a few sentences.** The plan says to add `--cflag -Wall` to
+  `cove run`, but after the file's name the option goes to the program, without a word, so the page shows
+  `cove run --cflag -Wall trip.cove`. The reader round below also led to sentences on how far a cast reaches, on
+  `long long`, on what a bit is, on `%%` and on the name `std__io__printf` in a warning.
+- **The grep chapter runs `cove test -j 1`, not `cove test`.** Without it, `cove test` runs tests at once and prints each
+  as it ends, in no fixed order (`docs/build/testing.md`), so the page and its check could differ from run to run. The
+  page explains `-j 1`.
+- **A reader round before the audit.** A reviewer who had only the pages read them in order as someone who knows only
+  Python. Its findings led to additions in most chapters.
+- **`check_transcript` differs from the plan's text** (audit round 1). The plan's version read fences by a rule of its
+  own, which missed a `console` block indented in a list, so a wrong one passed, and it passed when its awk failed. Now
+  `extract_whole_files` alone decides what a fence is: it also writes the lines of the `console` blocks, which the check
+  runs and compares. Nothing else reads that file, and what the function prints is unchanged, so `check_doc` is as it was.
+- **`tests/run.sh`** grew by 40 lines net, of the 50 budgeted.

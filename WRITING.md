@@ -25,6 +25,7 @@ The documents are accurate, but often hard to read. A reader should understand e
 ## Rules per document
 
 - The tour and From C to Cove speak to the reader as "you".
+- The Book of Cove speaks to the reader as "you" and assumes no C. A `console` block there is run by `make test`, and its output compared; a `text` block is not.
 - The rationale keeps its sections (what, Cove beside its C, why, cost, not chosen), with a list wherever a section covers several items. A **Why.** or **Cost.** longer than 150 words continues in more paragraphs. A section that covers several modules gets a subheading for each module or group.
 - The spec stays normative, but states one rule per sentence.
 - The std pages lead with a working example and link their module's page of the API reference, which lists each declaration.

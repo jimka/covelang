@@ -22,7 +22,18 @@ Splitting the architecture (user decision, 2026-12-26): `ARCHITECTURE.md`, whose
 
 Splitting the guides (user decision, 2026-12-27): `docs/tour.md`, `docs/from-c.md` and `docs/conventions.md` are split into smaller pages too, since they are daunting to open. This supersedes the decision of 2026-12-11 that the first two stay whole.
 
+The Book of Cove (user decisions, 2026-12-27): the documentation gets a book, `docs/book.md`, that takes a reader from a first program to the end of the standard library, succinct but approachable. Its readers are not assumed to know C. It is started now, before ROADMAP tier 3. The pilot is Part 1 and the grep chapter of Part 3, and the user judges it before the rest is written. The outline has six parts, each with a program; the programs hold for now:
+
+- Part 1, First steps: a guessing game.
+- Part 2, Data and memory: a to-do list.
+- Part 3, Larger programs: a small grep.
+- Part 4, Abstractions: a log analyser.
+- Part 5, Systems: a key-value server.
+- Part 6, Going further: the log analyser made faster.
+
 ## Plan choices
+
+Plan choices of `plans/implemented/book-of-cove-pilot.md`, not the user's and open to change: a chapter's page is its project, each file shown once and whole, with no copy of a program elsewhere; in the book, a `console` block is run by `make test` and its output compared, and a `text` block is not; the pilot's chapter list and the word target of each chapter; `Error` and `Str` imported by name, since `io::Error`, `fmt::Error` and the others would look like different types to a newcomer; plain `//` comments in the programs instead of sectioned doc comments; the book is the beginner's tutorial, and the tour, which assumes C, the quick route.
 
 Choices of the architecture split, not the user's and open to change: the type checker in three pages by subject; headings that name a subject, a function or a file; a long sentence whose clauses each have a subject of their own shown as a list, its words unchanged; references between stages as links.
 
