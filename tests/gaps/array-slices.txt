@@ -48,6 +48,21 @@ $ cove build main.cove
 main.cove:5:...: error: initializer element is not a compile-time constant
 [1]
 
+== sizeof-of-a-lists-part
+-- main.cove
+import std::list { List };
+
+List<int> list = {};
+constexpr int k = sizeof(list[0:1]);
+
+int main() {
+    return k == 16 ? 0 : 1;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: initializer element is not a compile-time constant
+[1]
+
 == designator-of-converted-slices
 -- main.cove
 import std::slice { Slice };

@@ -63,3 +63,4 @@ From plan `str-indexing` (2026-12-27), not the user's and open to change:
 
 - An assignment of a slice of a local array to an object that outlives the array is not reported, as C's pointers are not; only `return` is (`gap:slice-outlives-its-array`).
 - `constexpr int k = sizeof(1 ? a : b);` with a `Slice<int>` and a `Slice<const int>` passes `cove check` and fails in clang (`gap:sizeof-of-converted-slices`), and so does such a `?:` in a file-scope array's designator (`gap:designator-of-converted-slices`), as the conversion to `Slice<const int>` prints a compound literal, whose initializer C wants constant at file scope (plan `checker-context`).
+- `constexpr int k = sizeof(list[0:1]);` with a `List` at file scope passes `cove check` and fails in clang in the same way (`gap:sizeof-of-a-lists-part`), as a list's part is taken from the slice that `as_slice_mut()` returns, which prints as a compound literal; so does a part of a slice's part, `sizeof(s[0:1][0:1])`.

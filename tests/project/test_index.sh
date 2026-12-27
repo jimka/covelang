@@ -3591,13 +3591,13 @@ if grep -qE '^(decl|span)\|main.cove\|4\|42\||^number\|main.cove\|4\|38\|' <<<"$
 # A call Cove makes where no name is written (docs/build/editor-index.md, The editor index): a `made` line at the token
 # that stands for it, the call's `(` for an argument's view or key form, the operator for a comparison's view and for
 # an operator of std::ops on a struct or a `T`, the `[` of `s[i]` and `x[a:b]`, to the function it calls, or on a `K`
-# or `T` its trait's; two calls at one `==` are two lines; and no `use` record at the `[`. A target in std is written
+# or `T` its trait's; two calls at one `==`, or at the `[` of a list's `x[a:b]`, are two lines; and no `use` record at the `[`. A target in std is written
 # `std/<file>`, its place left out; std's own lines are left out.
 mkdir -p made
 cat >made/made.cove <<'COVE'
 import std::string { Str, String };
 import std::map { Map };
-import std::slice { Slice };
+import std::list { List, Slice };
 import std::ops;
 import std::hash;
 
@@ -3672,6 +3672,13 @@ int views(Str s) {
 
     return s[0] + (int)part.len + (int)rest.len;
 }
+
+int lists(const List<int> *constant) {
+    List<int> list = *constant;
+    Slice<int> rest = list[1:];
+
+    return list[0] + (*constant)[0] + (int)rest.len;
+}
 COVE
 out=$(cd made && index_rows --index made.cove)
 [ "$(grep '^made|made.cove|' <<<"$out" | sed -E 's#\|[^|]*/std/([a-z_/]+)\.cove\|[0-9]+\|[0-9]+\|#|std/\1|#' | LC_ALL=C sort)" == \
@@ -3687,6 +3694,10 @@ made|made.cove|54|24|1|std/slice|slice_from
 made|made.cove|76|13|1|std/string|at
 made|made.cove|73|17|1|std/string|slice
 made|made.cove|74|17|1|std/string|slice_from
+made|made.cove|81|27|1|std/list|as_slice_mut
+made|made.cove|81|27|1|std/slice|slice_from
+made|made.cove|83|16|1|std/list|at_mut
+made|made.cove|83|33|1|std/list|at
 made|made.cove|61|17|1|made.cove|24|11|add
 made|made.cove|63|15|2|made.cove|12|10|equals
 made|made.cove|63|26|1|made.cove|18|9|compare
@@ -3695,6 +3706,7 @@ INDEX
 )" ]
 lacks -q '^use|made.cove|56|13|' <<<"$out"
 lacks -q '^use|made.cove|76|13|' <<<"$out"
+lacks -q '^use|made.cove|\(81|27\|83|16\|83|33\)|' <<<"$out"
 
 # Number types, for hover (docs/build/editor-index.md, Number types): a `number` line at each keyword of a number
 # type, with the whole type however its keywords are ordered, and at each typedef of one, at file scope or in a
