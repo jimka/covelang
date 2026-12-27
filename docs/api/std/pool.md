@@ -334,7 +334,8 @@ assert(tasks.len() == 1);    // the items in use, not the slots
 const T *at(Handle<T, I> h) const
 ```
 
-The address of an item, read-only.
+The address of an item, read-only. A release build leaves the check of the handle out, since every step along a
+chain of handles would pay the compare, and a stale handle would pass it.
 
 Parameters:
 
@@ -369,7 +370,7 @@ for (int i = 0; i < 100; i++) {
 assert(*scores.at(ada) == 90);
 ```
 
-[lib/std/pool.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L307)
+[lib/std/pool.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L308)
 
 ### <a id="Pool.at_mut"></a>`Pool::at_mut`
 
@@ -407,7 +408,7 @@ assert(!e.failed());
 assert(*scores.at(ada) == 95);
 ```
 
-[lib/std/pool.cove:341](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L341)
+[lib/std/pool.cove:342](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L342)
 
 ### <a id="Pool.add"></a>`Pool::add`
 
@@ -447,7 +448,7 @@ assert(!e.failed());
 assert(*scores.at(ada) == 90);
 ```
 
-[lib/std/pool.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L377)
+[lib/std/pool.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L378)
 
 ### <a id="Pool.remove"></a>`Pool::remove`
 
@@ -455,7 +456,7 @@ assert(*scores.at(ada) == 90);
 void remove(Handle<T, I> h)
 ```
 
-Puts an item's slot first on the free list.
+Puts an item's slot first on the free list. A release build leaves the check of the handle out, as [`at`](#Pool.at) does.
 
 Parameters:
 
@@ -483,7 +484,7 @@ assert(!e2.failed());
 assert(bob == ada && *scores.at(ada) == 70);    // so the stale handle names Bob's score
 ```
 
-[lib/std/pool.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L433)
+[lib/std/pool.cove:434](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L434)
 
 ### <a id="Pool.free"></a>`Pool::free`
 
@@ -515,4 +516,4 @@ assert(!e.failed());
 scores.free();
 ```
 
-[lib/std/pool.cove:465](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L465)
+[lib/std/pool.cove:466](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L466)
