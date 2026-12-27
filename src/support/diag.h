@@ -114,6 +114,9 @@ bool fixes_enabled();
 /** `text` as a field of a `fix` or index line: a backslash, a newline and a tab written `\\`, `\n` and `\t`. */
 std::string escaped_field(const std::string &text);
 
+/** The text that escaped_field wrote as `field`. */
+std::string unescaped_field(std::string_view field);
+
 /** The fields of a `fix` line after its kind: `title`, then the offsets of each edit's start and end and its text. */
 std::string fix_fields(const std::string &title, const std::vector<Edit> &edits);
 

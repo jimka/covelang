@@ -741,3 +741,40 @@ test "$(grep -c "cannot load libclang" query.out)" = 1
 grep -q "main.cove:2:34: error: '\*' takes two numbers" query.out
 grep -q "main_test.cove:2:47: error: '%' takes two integers" query.out
 tail -1 query.out | grep -q "cannot load libclang"
+
+# No text of the cache shifts the fields after it: an error's line breaks, backslashes and tabs, and a pasted operand
+# with a space. Every run is like the first, which reads the header.
+mkdir texts
+cat >texts/texts.h <<'EOF'
+#define COUNT(a) ({ _Static_assert(__builtin_types_compatible_p(__typeof__(a), int), \
+                                   "an int;\n\tcast \\n it"); (a); })
+#define WIDE L ## "a b"
+typedef struct Pair { int a; int b; } Pair;
+EOF
+cat >texts/main.cove <<'EOF'
+import c "texts.h";
+int main() {
+    int n = 0;
+    Pair pair = { .a = COUNT(n), .b = (int)sizeof(WIDE) };
+    return pair.a + (int)sizeof(WIDE) - pair.b;
+}
+EOF
+printf 'import c "texts.h";\nint main() { double d = 1; return (int)COUNT(d); }\n' >texts/wrong.cove
+
+# The same where the header's directory has line breaks, a tab and a backslash in its name, which a depfile cannot hold,
+# so only checks read it.
+odd=$'odd\n\n\tdir\\n'
+mkdir "$odd"
+mv texts/texts.h "$odd"
+
+for run in 1 2 3; do
+    cp "$odd/texts.h" texts
+    (cd texts && "$COVE" run main.cove)
+    (cd texts && fails "an int;" "$COVE" run wrong.cove && printf '%s\n' "$stderr") >wrong.$run
+    rm texts/texts.h
+    "$COVE" check --index --cflag "-I$odd" texts/main.cove >texts.$run
+    "$COVE" check --names texts/main.cove --cflag "-I$odd" texts/main.cove >names.$run
+    cmp wrong.1 wrong.$run
+    cmp texts.1 texts.$run
+    cmp names.1 names.$run
+done

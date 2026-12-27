@@ -336,7 +336,7 @@ std::string ModuleNames::read(const std::vector<std::string> &modules) {
     auto same = [this](std::string_view line) {
         size_t subject = line.find('\t', line.find('\t') + 1) + 1;
 
-        return stamp(line.substr(0, line.find('\t')), std::string(line.substr(subject))) == line;
+        return stamp(line.substr(0, line.find('\t')), unescaped_field(line.substr(subject))) == line;
     };
 
     if (_program.c_reader->read_kept(key, text)) {
@@ -557,7 +557,7 @@ std::string ModuleNames::stamp(std::string_view kind, const std::string &subject
                                           : std::to_string(info.st_size) + " " + std::to_string(changed);
     }
 
-    return std::string(kind) + '\t' + state + '\t' + subject;
+    return std::string(kind) + '\t' + state + '\t' + escaped_field(subject);
 }
 
 /** The `unread` line of `module`, which may declare `names` and cannot be read for `why`, in the program's section. */
