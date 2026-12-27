@@ -186,7 +186,8 @@ int main() {
 - Every function but the `printf`s and `open_file` is `inline` (spec 7.5), so a call costs its C call and one test of
   its result, plus `ferror` only after an end of file or a failure and a read of `errno` only after a failure, and
   `[[inline]]` forces it. `write` and `write_line` add a test of the text's length, which the C compiler drops for a
-  literal, since `fwrite` does not take the null pointer an empty `Str` may hold (C23 7.1.4); `read_line` adds a
+  literal, since `fwrite` does not take the null pointer an empty `Str` may hold (C23 7.1.4). `read_bytes` and
+  `read_exact` test the slice's length for the same reason, which the C compiler drops for an array. `read_line` adds a
   `strlen` for the `Str`'s length. `write_line` is two calls, `fwrite` and `fputc`, so a line written by two threads at
   once may interleave between them, where `puts` wrote it in one. A caller that tests `e.failed()` right after a call
   gets the code it would write in C: at `-O1` and above, clang 20 compiles `file.flush()` followed by that test to
@@ -234,14 +235,34 @@ The code that opened a descriptor, or received one as a result, owns it and clos
 
 | Method | What it does |
 | --- | --- |
-| `fd.read_bytes(buffer, size)` | reads until `size` bytes or the end, and returns the count and an `Error` only for a read error: end of file is not one |
-| `fd.read_some(buffer, size)` | one `read`, which may return fewer bytes than asked before the end, as a pipe or a socket gives what has arrived; 0 at end of file, which is not an error |
+| `fd.read_bytes(buffer)` | reads until `buffer` is full or the end, and returns the count and an `Error` only for a read error: end of file is not one |
+| `fd.read_some(buffer)` | one `read`, which may return fewer bytes than asked before the end, as a pipe or a socket gives what has arrived; 0 at end of file, which is not an error |
 | `fd.write_some(text)` | one `write` system call, which may take fewer bytes than given on a pipe, socket or terminal with less room; returns the count it took, which must be used, and an `Error` |
 | `fd.write(text)` | writes every byte or fails; its result may be dropped, as `File`'s writes' may |
 
 `read_bytes` and `write` repeat a system call that returns fewer bytes than asked, and one that a signal
-interrupts (`EINTR`). So a write to a regular file takes one system call, and a read one too when the file holds `size`
-bytes more, else a second that finds the end. `read_some` and `write_some` repeat only a call that a signal interrupts.
+interrupts (`EINTR`). So a write to a regular file takes one system call. A read takes one too when the file holds
+`buffer.len` bytes more, else a second that finds the end. `read_some` and `write_some` repeat only a call that a signal
+interrupts.
+
+The buffer to read into is a `Slice<char>`, on an `Fd` as on a `File`:
+
+- A `char` array is passed as it is, and brings its length: `fd.read_bytes(block)`.
+- A part of it is a sub-slice, with `import std::slice;`: `block[:n]` is its first `n` bytes, and `block[n:]` the rest.
+- [`room_of`](../api/std/string.md#room_of) gives the memory of an array or a slice of any other type:
+  `fd.read_bytes(room_of(packet))` for a `uint8_t packet[64]`, with `import std::string { room_of };`. The count
+  returned is of bytes, not of elements.
+- A `char` pointer and a size make a slice: `fd.read_bytes((Slice<char>){ p, n })`, with
+  `import std::slice { Slice };`.
+
+`File::read_exact` fills every element or fails, so it takes a slice of any type: `file.read_exact(numbers)` for an
+`int numbers[3]`, and `file.read_exact((Slice<Point>){ &point, 1 })` for one object. It writes the bytes as they come.
+Use it, and `room_of`, only for a type for which any bytes are a value, such as an integer or a struct of integers, or
+for what `bytes_of` wrote from the same type. A `bool` or a pointer may hold bytes that are no value of its type.
+
+An array of arrays, such as `int grid[2][3]`, converts to none of these slices, as an array is no type argument
+([spec 8.3](../spec/8-generics.md#83-type-arguments)). Write the slice of its
+innermost elements, `(Slice<int>){ &grid[0][0], 6 }`.
 
 The bytes to write are a `Str`, on an `Fd` as on a `File`, and need not be text:
 

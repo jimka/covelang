@@ -11,7 +11,8 @@ failure is read once at the end. [`Writer`](#writer) is the interface bytes are 
 [`io::FileWriter`](io.md#buffered-writes-filewriter) and a type of your own share. [std::io](io.md)'s writes take a
 `Str`, and its `read_line` returns one. A C string becomes a view with `p.to_str()`, on any `char *` or
 `const char *`, such as `argv[1].to_str()`. The bytes of an array or a slice of any type become one with
-`bytes_of(numbers)`, for a function that writes, sends or hashes bytes.
+`bytes_of(numbers)`, for a function that writes, sends or hashes bytes. `room_of(numbers)` gives the same memory as a
+`Slice<char>`, for a function that reads bytes into a buffer.
 `import std::string;` gives these names as `string::name`. It passes on `size_t`, unqualified and as `string::size_t`,
 and `std::error`'s `Error`, as `string::Error`, through `import std::error { Error };` and the export list
 `export { size_t, Error };` (spec 2.2).

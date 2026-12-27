@@ -18,6 +18,8 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | `fopen`, `fseek`, `ftell` and `fread` of a whole file into a `malloc`ed block | `String text, fs::Error e = fs::read_file(path);` | [The standard library](../rationale/the-standard-library.md) |
 | `fputs(s, f)`, or `fwrite(s, 1, n, f)` | `f.write(s)` with a `Str`; a C string as `f.write(string::view(p))` | [The standard library](../rationale/the-standard-library.md) |
 | `fwrite(a, sizeof a[0], n, f)` for an array `a` of any type | `f.write(bytes_of(a[:n]))`, with `import std::slice;` for the part and `import std::string { bytes_of };` | [The standard library](../rationale/the-standard-library.md) |
+| `fread(a, sizeof a[0], n, f) == n` for an array `a` of any type | `io::Error e = f.read_exact(a[:n]);` and `!e.failed()`, with `import std::slice;` for the part | [The standard library](../rationale/the-standard-library.md) |
+| `fread(buf, 1, sizeof buf, f)` | `size_t n, io::Error e = f.read_bytes(buf);` for a `char` array, `f.read_bytes(room_of(buf))` for one of another type, with `import std::string { room_of };` | [The standard library](../rationale/the-standard-library.md) |
 | `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf);` for an array, `f.read_line((Slice<char>){ buf, n })` for a pointer; empty at end of file | [The standard library](../rationale/the-standard-library.md) |
 | `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, or `io::FileWriter::over(f, buf)`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](../rationale/the-standard-library.md) |
 
@@ -56,4 +58,4 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | `atomic_load_explicit(&n, memory_order_acquire)` | `thread::load(&n, thread::ACQUIRE)`, with `import std::thread;` | [Threads](../rationale/threads.md) |
 | `srand(time(NULL))`, then `rand() % n` | `random::Rng rng, random::Error e = random::Rng::from_entropy();`, then `rng.below(n)`, with no modulo bias, with `import std::random;` | [The standard library](../rationale/the-standard-library.md) |
 | `rand() / (RAND_MAX + 1.0)` | `rng.fraction()`, a `double` in [0, 1) | [The standard library](../rationale/the-standard-library.md) |
-| reading `/dev/urandom`, or a `getrandom` loop | `random::Error e = random::fill_entropy(buf, sizeof buf);` | [The standard library](../rationale/the-standard-library.md) |
+| reading `/dev/urandom`, or a `getrandom` loop | `random::Error e = random::fill_entropy(buf);` | [The standard library](../rationale/the-standard-library.md) |
