@@ -43,9 +43,31 @@ export c "dirent.h";
 A directory stream: an open directory and the place reached in its entries. `opendir` or `fdopendir` gives one,
 `readdir` reads it, and `closedir` frees it. glibc leaves it incomplete, so a program holds only pointers to it.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+import std::posix::dirent;
+
+DIR *here = dirent::opendir(".");
+assert(here != nullptr);
+int entries = 0;
+errno = 0;
+
+while (dirent::readdir(here) != nullptr) {    // each call moves the stream on by one entry
+    entries++;
+}
+
+assert(errno == 0);    // null at the end leaves errno alone, and a failure sets it
+io::printf("%d entries, with . and .. where the file system lists them\n", entries);
+dirent::closedir(here);    // frees the stream and closes its descriptor
+```
+
 See: POSIX `<dirent.h>`.
 
-[lib/std/posix/dirent.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L41)
+[lib/std/posix/dirent.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L62)
 
 ## <a id="ino64_t"></a>`ino64_t`
 
@@ -61,7 +83,7 @@ what another C library declares.
 
 See: glibc's `dirent.h`.
 
-[lib/std/posix/dirent.cove:52](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L52)
+[lib/std/posix/dirent.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L73)
 
 ## <a id="struct-dirent"></a>`struct dirent`
 
@@ -72,9 +94,31 @@ See: glibc's `dirent.h`.
 One entry of a directory, as `readdir` gives it: a name and the serial number of the file it names. The entry lives
 in the stream's memory: a later `readdir` or `closedir` of the same stream may overwrite it, so copy what you keep.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+import std::posix::dirent;
+
+DIR *here = dirent::opendir(".");
+assert(here != nullptr);
+char *first = nullptr;
+const struct dirent *entry = dirent::readdir(here);
+
+if (entry != nullptr) {
+    first = string::strdup(entry.d_name);    // copied: the entry goes with the stream
+}
+
+dirent::closedir(here);
+assert(first != nullptr);
+stdlib::free(first);
+```
+
 See: POSIX `<dirent.h>`.
 
-[lib/std/posix/dirent.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L60)
+[lib/std/posix/dirent.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L102)
 
 ## <a id="struct-dirent.d_ino"></a>`struct dirent.d_ino`
 
@@ -84,7 +128,7 @@ See: POSIX `<dirent.h>`.
 
 The serial number of the file that the entry names. See: POSIX `<dirent.h>`.
 
-[lib/std/posix/dirent.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L62)
+[lib/std/posix/dirent.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L104)
 
 ## <a id="struct-dirent.d_name"></a>`struct dirent.d_name`
 
@@ -97,7 +141,7 @@ gives the entries `.` and `..`.
 
 See: POSIX `<dirent.h>`.
 
-[lib/std/posix/dirent.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L70)
+[lib/std/posix/dirent.cove:112](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L112)
 
 ## <a id="struct-dirent.d_off"></a>`struct dirent.d_off`
 
@@ -110,7 +154,7 @@ bytes: treat it as opaque.
 
 See: Linux `readdir(3)`.
 
-[lib/std/posix/dirent.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L78)
+[lib/std/posix/dirent.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L120)
 
 ## <a id="struct-dirent.d_reclen"></a>`struct dirent.d_reclen`
 
@@ -122,7 +166,7 @@ The length in bytes of this record in the stream's buffer, which may differ from
 
 See: Linux `readdir(3)`.
 
-[lib/std/posix/dirent.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L85)
+[lib/std/posix/dirent.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L127)
 
 ## <a id="struct-dirent.d_type"></a>`struct dirent.d_type`
 
@@ -135,7 +179,7 @@ cannot tell gives `DT_UNKNOWN`, which a program must handle by asking `fstatat`.
 
 See: Linux `readdir(3)`.
 
-[lib/std/posix/dirent.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L93)
+[lib/std/posix/dirent.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L135)
 
 ## <a id="d_fileno"></a>`d_fileno`
 
@@ -147,7 +191,7 @@ BSD's name for `struct dirent`'s `d_ino`, the file's serial number: a macro that
 
 See: glibc's `bits/dirent.h`.
 
-[lib/std/posix/dirent.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L100)
+[lib/std/posix/dirent.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L142)
 
 ## <a id="struct-dirent64"></a>`struct dirent64`
 
@@ -158,12 +202,34 @@ See: glibc's `bits/dirent.h`.
 One entry of a directory, as `readdir64` gives it: the members of `struct dirent`, with a 64-bit serial number and
 offset on every target. On a 64-bit target the two structures hold the same.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::dirent;
+
+DIR *here = dirent::opendir(".");
+assert(here != nullptr);
+
+if (here != nullptr) {
+    const struct dirent64 *entry = dirent::readdir64(here);
+
+    if (entry != nullptr) {
+        // On one file system, two names with the same number are the same file.
+        io::printf("%s is file number %llu\n", entry.d_name, (unsigned long long)entry.d_ino);
+    }
+
+    dirent::closedir(here);
+}
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
 `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
 
 See: Linux `readdir(3)`.
 
-[lib/std/posix/dirent.cove:111](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L111)
+[lib/std/posix/dirent.cove:174](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L174)
 
 ## <a id="struct-dirent64.d_ino-struct-dirent64.d_name-struct-dirent64.d_off-struct-dirent64.d_reclen-struct-dirent64.d_type"></a>`struct dirent64.d_ino, struct dirent64.d_name, struct dirent64.d_off, struct dirent64.d_reclen, struct dirent64.d_type`
 
@@ -180,7 +246,7 @@ Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LAR
 
 See: Linux `readdir(3)`.
 
-[lib/std/posix/dirent.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L122)
+[lib/std/posix/dirent.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L185)
 
 ## <a id="alphasort"></a>`alphasort`
 
@@ -237,7 +303,7 @@ if (made == 0) {
 
 See: POSIX `alphasort`.
 
-[lib/std/posix/dirent.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L172)
+[lib/std/posix/dirent.cove:235](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L235)
 
 ## <a id="closedir"></a>`closedir`
 
@@ -279,7 +345,7 @@ assert(flags == -1 && errno == EBADF);    // the stream's descriptor is closed w
 
 See: POSIX `closedir`.
 
-[lib/std/posix/dirent.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L206)
+[lib/std/posix/dirent.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L269)
 
 ## <a id="dirfd"></a>`dirfd`
 
@@ -328,7 +394,7 @@ if (made == 0) {
 
 See: POSIX `dirfd`.
 
-[lib/std/posix/dirent.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L247)
+[lib/std/posix/dirent.cove:310](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L310)
 
 ## <a id="fdopendir"></a>`fdopendir`
 
@@ -371,7 +437,7 @@ assert(closed == 0);
 
 See: POSIX `fdopendir`.
 
-[lib/std/posix/dirent.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L282)
+[lib/std/posix/dirent.cove:345](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L345)
 
 ## <a id="opendir"></a>`opendir`
 
@@ -410,7 +476,7 @@ dirent::closedir(here);
 
 See: POSIX `opendir`.
 
-[lib/std/posix/dirent.cove:313](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L313)
+[lib/std/posix/dirent.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L376)
 
 ## <a id="readdir"></a>`readdir`
 
@@ -467,7 +533,7 @@ if (made == 0) {
 
 See: POSIX `readdir`.
 
-[lib/std/posix/dirent.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L362)
+[lib/std/posix/dirent.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L425)
 
 ## <a id="readdir_r"></a>`readdir_r`
 
@@ -517,7 +583,7 @@ dirent::closedir(here);
 
 See: POSIX `readdir_r`.
 
-[lib/std/posix/dirent.cove:404](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L404)
+[lib/std/posix/dirent.cove:467](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L467)
 
 ## <a id="rewinddir"></a>`rewinddir`
 
@@ -569,7 +635,7 @@ if (made == 0) {
 
 See: POSIX `rewinddir`.
 
-[lib/std/posix/dirent.cove:449](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L449)
+[lib/std/posix/dirent.cove:512](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L512)
 
 ## <a id="scandir"></a>`scandir`
 
@@ -639,7 +705,7 @@ int main() {
 
 See: POSIX `scandir`.
 
-[lib/std/posix/dirent.cove:511](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L511)
+[lib/std/posix/dirent.cove:574](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L574)
 
 ## <a id="seekdir"></a>`seekdir`
 
@@ -680,7 +746,7 @@ dirent::closedir(here);
 
 See: POSIX `seekdir`.
 
-[lib/std/posix/dirent.cove:545](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L545)
+[lib/std/posix/dirent.cove:608](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L608)
 
 ## <a id="telldir"></a>`telldir`
 
@@ -732,7 +798,7 @@ dirent::closedir(here);
 
 See: POSIX `telldir`.
 
-[lib/std/posix/dirent.cove:589](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L589)
+[lib/std/posix/dirent.cove:652](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L652)
 
 ## <a id="IFTODT-DTTOIF"></a>`IFTODT, DTTOIF`
 
@@ -786,7 +852,7 @@ dirent::closedir(here);
 
 See: glibc's `dirent.h`.
 
-[lib/std/posix/dirent.cove:635](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L635)
+[lib/std/posix/dirent.cove:698](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L698)
 
 ## <a id="getdirentries"></a>`getdirentries`
 
@@ -834,7 +900,7 @@ unistd::close(here);
 
 See: Linux `getdirentries(3)`.
 
-[lib/std/posix/dirent.cove:675](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L675)
+[lib/std/posix/dirent.cove:738](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L738)
 
 ## <a id="getdents64"></a>`getdents64`
 
@@ -889,7 +955,7 @@ what another C library declares.
 
 See: Linux `getdents64(2)`.
 
-[lib/std/posix/dirent.cove:722](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L722)
+[lib/std/posix/dirent.cove:785](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L785)
 
 ## <a id="scandirat"></a>`scandirat`
 
@@ -953,7 +1019,7 @@ what another C library declares.
 
 See: Linux `scandirat(3)`.
 
-[lib/std/posix/dirent.cove:778](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L778)
+[lib/std/posix/dirent.cove:841](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L841)
 
 ## <a id="versionsort"></a>`versionsort`
 
@@ -1014,7 +1080,7 @@ what another C library declares.
 
 See: Linux `versionsort(3)`.
 
-[lib/std/posix/dirent.cove:831](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L831)
+[lib/std/posix/dirent.cove:894](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L894)
 
 ## <a id="readdir64-readdir64_r-getdirentries64"></a>`readdir64, readdir64_r, getdirentries64`
 
@@ -1071,7 +1137,7 @@ Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LAR
 
 See: Linux `readdir(3)`.
 
-[lib/std/posix/dirent.cove:880](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L880)
+[lib/std/posix/dirent.cove:943](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L943)
 
 ## <a id="alphasort64-scandir64-scandirat64-versionsort64"></a>`alphasort64, scandir64, scandirat64, versionsort64`
 
@@ -1134,7 +1200,7 @@ tell what another C library declares.
 
 See: Linux `scandir(3)`.
 
-[lib/std/posix/dirent.cove:935](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L935)
+[lib/std/posix/dirent.cove:998](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L998)
 
 ## <a id="DT_BLK-DT_CHR-DT_DIR-DT_FIFO-DT_LNK-DT_REG-DT_SOCK-DT_UNKNOWN"></a>`DT_BLK, DT_CHR, DT_DIR, DT_FIFO, DT_LNK, DT_REG, DT_SOCK, DT_UNKNOWN`
 
@@ -1162,7 +1228,7 @@ The file types of `struct dirent`'s `d_type`.
 
 See: POSIX `<dirent.h>`.
 
-[lib/std/posix/dirent.cove:958](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L958)
+[lib/std/posix/dirent.cove:1021](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L1021)
 
 ## <a id="DT_WHT"></a>`DT_WHT`
 
@@ -1174,7 +1240,7 @@ A file type of `d_type` from BSD: a whiteout, which hides a file of a lower laye
 
 See: glibc's `dirent.h`.
 
-[lib/std/posix/dirent.cove:965](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L965)
+[lib/std/posix/dirent.cove:1028](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L1028)
 
 ## <a id="MAXNAMLEN"></a>`MAXNAMLEN`
 
@@ -1186,4 +1252,4 @@ BSD's name for `NAME_MAX`, the longest name of a directory entry in bytes.
 
 See: glibc's `dirent.h`.
 
-[lib/std/posix/dirent.cove:972](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L972)
+[lib/std/posix/dirent.cove:1035](https://github.com/jimka/covelang/blob/main/lib/std/posix/dirent.cove#L1035)

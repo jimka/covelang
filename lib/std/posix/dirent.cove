@@ -36,6 +36,27 @@ export c "dirent.h";
  * A directory stream: an open directory and the place reached in its entries. `opendir` or `fdopendir` gives one,
  * `readdir` reads it, and `closedir` frees it. glibc leaves it incomplete, so a program holds only pointers to it.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::libc::io;
+ * import std::posix::dirent;
+ *
+ * DIR *here = dirent::opendir(".");
+ * assert(here != nullptr);
+ * int entries = 0;
+ * errno = 0;
+ *
+ * while (dirent::readdir(here) != nullptr) {    // each call moves the stream on by one entry
+ *     entries++;
+ * }
+ *
+ * assert(errno == 0);    // null at the end leaves errno alone, and a failure sets it
+ * io::printf("%d entries, with . and .. where the file system lists them\n", entries);
+ * dirent::closedir(here);    // frees the stream and closes its descriptor
+ * ```
+ *
  * See: POSIX `<dirent.h>`.
  */
 [[doc(DIR)]];
@@ -54,6 +75,27 @@ export c "dirent.h";
 /**
  * One entry of a directory, as `readdir` gives it: a name and the serial number of the file it names. The entry lives
  * in the stream's memory: a later `readdir` or `closedir` of the same stream may overwrite it, so copy what you keep.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::string;
+ * import std::posix::dirent;
+ *
+ * DIR *here = dirent::opendir(".");
+ * assert(here != nullptr);
+ * char *first = nullptr;
+ * const struct dirent *entry = dirent::readdir(here);
+ *
+ * if (entry != nullptr) {
+ *     first = string::strdup(entry.d_name);    // copied: the entry goes with the stream
+ * }
+ *
+ * dirent::closedir(here);
+ * assert(first != nullptr);
+ * stdlib::free(first);
+ * ```
  *
  * See: POSIX `<dirent.h>`.
  */
@@ -102,6 +144,27 @@ export c "dirent.h";
 /**
  * One entry of a directory, as `readdir64` gives it: the members of `struct dirent`, with a 64-bit serial number and
  * offset on every target. On a 64-bit target the two structures hold the same.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::dirent;
+ *
+ * DIR *here = dirent::opendir(".");
+ * assert(here != nullptr);
+ *
+ * if (here != nullptr) {
+ *     const struct dirent64 *entry = dirent::readdir64(here);
+ *
+ *     if (entry != nullptr) {
+ *         // On one file system, two names with the same number are the same file.
+ *         io::printf("%s is file number %llu\n", entry.d_name, (unsigned long long)entry.d_ino);
+ *     }
+ *
+ *     dirent::closedir(here);
+ * }
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
  * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.

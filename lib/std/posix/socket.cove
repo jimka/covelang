@@ -40,6 +40,49 @@ export c "sys/socket.h";
  * items of a buffer with `CMSG_FIRSTHDR` and `CMSG_NXTHDR`, and size them with `CMSG_SPACE` and `CMSG_LEN`, never with
  * `sizeof`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int pair[2] = { -1, -1 };
+ * int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+ * assert(made == 0);
+ * char byte = 'x';    // a Unix stream socket needs at least one byte beside the item
+ * struct iovec part = { .iov_base = &byte, .iov_len = 1 };
+ * alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int))] = {};
+ * struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1, .msg_control = control };
+ * message.msg_controllen = sizeof(control);
+ *
+ * struct cmsghdr *item = CMSG_FIRSTHDR(&message);
+ * item.cmsg_level = SOL_SOCKET;
+ * item.cmsg_type = SCM_RIGHTS;              // the data is descriptors, for the receiver to use as its own
+ * item.cmsg_len = CMSG_LEN(sizeof(int));    // the header and the data
+ * string::memcpy(CMSG_DATA(item), &pair[0], sizeof(int));
+ * ssize_t sent = socket::sendmsg(pair[0], &message, MSG_NOSIGNAL);
+ * assert(sent == 1);
+ *
+ * if (sent == 1) {
+ *     int received = -1;
+ *     ssize_t got = socket::recvmsg(pair[1], &message, MSG_CMSG_CLOEXEC);
+ *     item = got == 1 ? CMSG_FIRSTHDR(&message) : nullptr;    // CMSG_NXTHDR gives any further item
+ *
+ *     if (item != nullptr && item.cmsg_level == SOL_SOCKET && item.cmsg_type == SCM_RIGHTS) {
+ *         string::memcpy(&received, CMSG_DATA(item), sizeof(int));
+ *     }
+ *
+ *     socket::send(received, "y", 1, MSG_NOSIGNAL);
+ *     ssize_t back = socket::recv(pair[1], &byte, 1, MSG_DONTWAIT);
+ *     assert(received != pair[0] && back == 1 && byte == 'y');    // a new descriptor, of the same socket
+ *     unistd::close(received);
+ * }
+ *
+ * unistd::close(pair[0]);
+ * unistd::close(pair[1]);
+ * ```
+ *
  * See: POSIX `<sys/socket.h>`.
  */
 [[doc(struct cmsghdr)]];
@@ -61,6 +104,37 @@ export c "sys/socket.h";
  * `sys/socket.h` defines it in every build, and so does `sys/uio.h`. Under `-D_GNU_SOURCE`, `fcntl.h` defines it too,
  * and `sys/mman.h` declares the tag for `process_madvise`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int pair[2] = { -1, -1 };
+ * int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+ * assert(made == 0);
+ *
+ * char head[] = "size=5;";
+ * char body[] = "hello";
+ * struct iovec parts[] = {
+ *     { .iov_base = head, .iov_len = sizeof(head) - 1 },    // without the null byte
+ *     { .iov_base = body, .iov_len = sizeof(body) - 1 },
+ * };
+ * struct msghdr message = { .msg_iov = parts, .msg_iovlen = 2 };
+ * ssize_t sent = socket::sendmsg(pair[0], &message, MSG_NOSIGNAL);    // both in one call, without joining them first
+ * assert(sent == 12);
+ *
+ * if (sent == 12) {
+ *     char text[32] = "";
+ *     socket::recv(pair[1], text, sizeof(text) - 1, 0);
+ *     assert(string::strcmp(text, "size=5;hello") == 0);
+ * }
+ *
+ * unistd::close(pair[0]);
+ * unistd::close(pair[1]);
+ * ```
+ *
  * See: POSIX `<sys/uio.h>`.
  */
 [[doc(struct iovec)]];
@@ -80,6 +154,24 @@ export c "sys/socket.h";
  * What the option `SO_LINGER` reads and sets: whether `close` on a connected socket waits for the data still queued to
  * go out, and for how long.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET, SOCK_STREAM, 0);
+ * struct linger wait = { .l_onoff = 1, .l_linger = 5 };    // close waits for unsent data, for 5 seconds at most
+ * int set = socket::setsockopt(fd, SOL_SOCKET, SO_LINGER, &wait, sizeof(wait));
+ * assert(set == 0);
+ *
+ * struct linger now = {};
+ * socklen_t length = sizeof(now);
+ * socket::getsockopt(fd, SOL_SOCKET, SO_LINGER, &now, &length);
+ * assert(now.l_onoff != 0 && now.l_linger == 5);
+ * unistd::close(fd);    // returns at once here, as nothing was sent
+ * ```
+ *
  * See: POSIX `<sys/socket.h>`.
  */
 [[doc(struct linger)]];
@@ -97,6 +189,30 @@ export c "sys/socket.h";
 /**
  * A message as `sendmsg` sends it and `recvmsg` receives it: an optional peer address, the bytes as an array of
  * buffers, ancillary data and, after a receive, flags. Zero it with `{}` and fill in only what the call needs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int pair[2] = { -1, -1 };
+ * int made = socket::socketpair(AF_UNIX, SOCK_DGRAM, 0, pair);
+ * ssize_t sent = socket::send(pair[0], "warm and dry", 12, MSG_NOSIGNAL);
+ * assert(made == 0 && sent == 12);
+ *
+ * if (sent == 12) {
+ *     char text[4];
+ *     struct iovec part = { .iov_base = text, .iov_len = sizeof(text) };
+ *     struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1 };    // no address and no ancillary data wanted
+ *     ssize_t got = socket::recvmsg(pair[1], &message, 0);
+ *     assert(got == 4);
+ *     assert((message.msg_flags & MSG_TRUNC) != 0);    // set by the call: the rest of the datagram is lost
+ * }
+ *
+ * unistd::close(pair[0]);
+ * unistd::close(pair[1]);
+ * ```
  *
  * See: POSIX `<sys/socket.h>`.
  */
@@ -160,6 +276,27 @@ export c "sys/socket.h";
  * family, such as `struct sockaddr_in` or `struct sockaddr_un`, and passes its address cast to `struct sockaddr *`,
  * with its size.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct sockaddr_in local = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+ * struct sockaddr *address = (struct sockaddr *)&local;    // the type that bind takes for every family
+ *
+ * int fd = socket::socket(AF_INET, SOCK_STREAM, 0);
+ * int bound = socket::bind(fd, address, sizeof(local));    // the size of the real structure, not of struct sockaddr
+ * assert(bound == 0);
+ *
+ * socklen_t length = sizeof(local);
+ * int named = socket::getsockname(fd, address, &length);
+ * assert(named == 0 && address.sa_family == AF_INET);    // the one member that means the same in every family
+ * assert(local.sin_port != 0);                           // filled in through the cast
+ * unistd::close(fd);
+ * ```
+ *
  * See: POSIX `<sys/socket.h>`.
  */
 [[doc(struct sockaddr)]];
@@ -179,6 +316,33 @@ export c "sys/socket.h";
  * supports. Declare one to receive an address of a family not known in advance, as from `accept` or `recvfrom`, then
  * read `ss_family` and cast it to the family's own structure.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET, SOCK_STREAM, 0);    // stands for a socket that the program was given
+ * struct sockaddr_in loopback = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+ * int bound = socket::bind(fd, (struct sockaddr *)&loopback, sizeof(loopback));
+ * assert(bound == 0);
+ *
+ * struct sockaddr_storage local = {};
+ * socklen_t length = sizeof(local);    // room for any family
+ * socket::getsockname(fd, (struct sockaddr *)&local, &length);
+ * int port = 0;
+ *
+ * if (local.ss_family == AF_INET) {
+ *     port = in::ntohs(((struct sockaddr_in *)&local).sin_port);
+ * } else if (local.ss_family == AF_INET6) {
+ *     port = in::ntohs(((struct sockaddr_in6 *)&local).sin6_port);
+ * }
+ *
+ * assert(port != 0);
+ * unistd::close(fd);
+ * ```
+ *
  * See: POSIX `<sys/socket.h>`.
  */
 [[doc(struct sockaddr_storage)]];
@@ -187,6 +351,33 @@ export c "sys/socket.h";
 
 /**
  * One message of `sendmmsg` or `recvmmsg`: a `struct msghdr` and the number of bytes the call moved for it.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int pair[2] = { -1, -1 };
+ * int made = socket::socketpair(AF_UNIX, SOCK_DGRAM, 0, pair);
+ * assert(made == 0);
+ *
+ * char load[] = "load=3";
+ * char heat[] = "heat=41";
+ * struct iovec first = { .iov_base = load, .iov_len = sizeof(load) - 1 };
+ * struct iovec second = { .iov_base = heat, .iov_len = sizeof(heat) - 1 };
+ * struct mmsghdr messages[] = {
+ *     { .msg_hdr = { .msg_iov = &first, .msg_iovlen = 1 } },    // a datagram each
+ *     { .msg_hdr = { .msg_iov = &second, .msg_iovlen = 1 } },
+ * };
+ *
+ * int sent = socket::sendmmsg(pair[0], messages, 2, MSG_NOSIGNAL);    // how many went out, which may be fewer
+ * assert(sent == 2);
+ * assert(messages[0].msg_len == 6 && messages[1].msg_len == 7);    // the bytes sent of each
+ *
+ * unistd::close(pair[0]);
+ * unistd::close(pair[1]);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -213,6 +404,23 @@ export c "sys/socket.h";
  * The socket address of 4.3BSD, with an `unsigned short` family and 14 bytes of address, as the old `talk` protocol
  * still sends it on the network. New code uses `struct sockaddr`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::in;
+ * import std::posix::socket;
+ *
+ * struct sockaddr_in address = { .sin_family = AF_INET, .sin_port = in::htons(518) };    // the ntalk service's port
+ * address.sin_addr.s_addr = in::htonl(INADDR_LOOPBACK);
+ * struct osockaddr old = { .sa_family = in::htons(AF_INET) };    // talk sends the family in network byte order
+ * string::memcpy(old.sa_data, &address.sin_port, sizeof(address.sin_port));    // then the port, then the address
+ * string::memcpy(old.sa_data + 2, &address.sin_addr, sizeof(address.sin_addr));
+ *
+ * assert(old.sa_data[0] == 2 && old.sa_data[1] == 6);      // the port: 518 is 2 * 256 + 6
+ * assert(old.sa_data[2] == 127 && old.sa_data[5] == 1);    // 127.0.0.1
+ * ```
+ *
  * See: glibc's `bits/types/struct_osockaddr.h`.
  */
 [[doc(struct osockaddr)]];
@@ -233,6 +441,32 @@ export c "sys/socket.h";
  * `sys/socket.h` names them only as pointer members of the transparent union its functions take, so they stay
  * incomplete until their own header is included.
  *
+ * Example:
+ * ```cove
+ * import c "sys/un.h";
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * char directory[] = "/tmp/chat-XXXXXX";
+ * bool made = stdlib::mkdtemp(directory) != nullptr;
+ * assert(made);
+ *
+ * if (made) {
+ *     struct sockaddr_un address = { .sun_family = AF_UNIX };    // sun_path has room for 107 bytes and a null byte
+ *     io::snprintf(address.sun_path, sizeof(address.sun_path), "%s/socket", directory);
+ *     int fd = socket::socket(AF_UNIX, SOCK_STREAM, 0);
+ *     int bound = socket::bind(fd, (struct sockaddr *)&address, sizeof(address));    // makes the file sun_path
+ *     assert(bound == 0);
+ *
+ *     unistd::close(fd);    // leaves the file
+ *     unistd::unlink(address.sun_path);
+ *     unistd::rmdir(directory);
+ * }
+ * ```
+ *
  * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
  * tell what another C library declares.
  *
@@ -244,6 +478,25 @@ export c "sys/socket.h";
 /**
  * A process's credentials, as a Unix domain socket carries them: the item of an `SCM_CREDENTIALS` message, or the
  * value of the option `SO_PEERCRED`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int pair[2] = { -1, -1 };
+ * int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+ * struct ucred peer = {};
+ * socklen_t length = sizeof(peer);
+ * int asked = socket::getsockopt(pair[0], SOL_SOCKET, SO_PEERCRED, &peer, &length);
+ * assert(made == 0 && asked == 0);
+ * assert(peer.pid == unistd::getpid());     // the peer is this process: it made the pair
+ * assert(peer.uid == unistd::geteuid());    // the kernel wrote it, so a server may decide by it whom to serve
+ *
+ * unistd::close(pair[0]);
+ * unistd::close(pair[1]);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.

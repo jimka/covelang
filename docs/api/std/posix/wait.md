@@ -53,9 +53,32 @@ The resource usage of a child, which `wait3` and `wait4` fill in. `sys/wait.h` o
 parameters; `sys/resource.h` defines it with its members: POSIX's `ru_utime` and `ru_stime`, and Linux's own, such as
 `ru_maxrss`.
 
+Example:
+
+```cove
+import c "sys/resource.h";
+import std::libc::assert;
+import std::libc::io;
+import std::posix::unistd;
+import std::posix::wait;
+
+pid_t child = unistd::fork();
+
+if (child == 0) {
+    unistd::_exit(0);    // the work to measure goes here
+}
+
+if (child > 0) {
+    struct rusage used = {};
+    pid_t ended = wait::wait4(child, nullptr, 0, &used);
+    assert(ended == child);
+    io::printf("%lld.%06ld s in user mode\n", (long long)used.ru_utime.tv_sec, (long)used.ru_utime.tv_usec);
+}
+```
+
 See: POSIX `<sys/resource.h>`.
 
-[lib/std/posix/wait.cove:46](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L46)
+[lib/std/posix/wait.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L68)
 
 ## <a id="wait"></a>`wait`
 
@@ -102,7 +125,7 @@ if (child > 0) {
 
 See: POSIX `wait`.
 
-[lib/std/posix/wait.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L85)
+[lib/std/posix/wait.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L107)
 
 ## <a id="waitid"></a>`waitid`
 
@@ -159,7 +182,7 @@ if (child > 0) {
 
 See: POSIX `waitid`.
 
-[lib/std/posix/wait.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L134)
+[lib/std/posix/wait.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L156)
 
 ## <a id="waitpid"></a>`waitpid`
 
@@ -214,7 +237,7 @@ if (child > 0) {    // never signal the -1 of a failed fork: it means every proc
 
 See: POSIX `waitpid`.
 
-[lib/std/posix/wait.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L181)
+[lib/std/posix/wait.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L203)
 
 ## <a id="WIFEXITED-WEXITSTATUS-WIFSIGNALED-WTERMSIG-WCOREDUMP-WIFSTOPPED-WSTOPSIG-WIFCONTINUED"></a>`WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WCOREDUMP, WIFSTOPPED, WSTOPSIG, WIFCONTINUED`
 
@@ -271,7 +294,7 @@ assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
 
 See: POSIX `<sys/wait.h>`.
 
-[lib/std/posix/wait.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L230)
+[lib/std/posix/wait.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L252)
 
 ## <a id="wait3"></a>`wait3`
 
@@ -320,7 +343,7 @@ if (child > 0) {
 
 See: Linux `wait3(2)`.
 
-[lib/std/posix/wait.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L271)
+[lib/std/posix/wait.cove:293](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L293)
 
 ## <a id="wait4"></a>`wait4`
 
@@ -370,7 +393,7 @@ if (child > 0) {
 
 See: Linux `wait4(2)`.
 
-[lib/std/posix/wait.cove:313](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L313)
+[lib/std/posix/wait.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L335)
 
 ## <a id="W_EXITCODE-W_STOPCODE"></a>`W_EXITCODE, W_STOPCODE`
 
@@ -416,7 +439,7 @@ assert(WIFSTOPPED(stopped) && WSTOPSIG(stopped) == SIGSTOP);
 
 See: glibc's `sys/wait.h`.
 
-[lib/std/posix/wait.cove:351](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L351)
+[lib/std/posix/wait.cove:373](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L373)
 
 ## <a id="P_ALL-P_PID-P_PGID"></a>`P_ALL, P_PID, P_PGID`
 
@@ -434,7 +457,7 @@ The values of `waitid`'s `idtype`, which say what its `id` names.
 
 See: POSIX `<sys/wait.h>`.
 
-[lib/std/posix/wait.cove:364](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L364)
+[lib/std/posix/wait.cove:386](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L386)
 
 ## <a id="WNOHANG-WUNTRACED-WCONTINUED-WEXITED-WSTOPPED-WNOWAIT"></a>`WNOHANG, WUNTRACED, WCONTINUED, WEXITED, WSTOPPED, WNOWAIT`
 
@@ -458,7 +481,7 @@ The flags of `waitpid` and `waitid`. Join them with `|`.
 
 See: POSIX `<sys/wait.h>`.
 
-[lib/std/posix/wait.cove:383](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L383)
+[lib/std/posix/wait.cove:405](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L405)
 
 ## <a id="P_PIDFD"></a>`P_PIDFD`
 
@@ -471,7 +494,7 @@ waits for the child it names.
 
 See: Linux `waitid(2)`.
 
-[lib/std/posix/wait.cove:391](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L391)
+[lib/std/posix/wait.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L413)
 
 ## <a id="WAIT_ANY-WAIT_MYPGRP"></a>`WAIT_ANY, WAIT_MYPGRP`
 
@@ -487,7 +510,7 @@ Names for two values of `waitpid`'s and `wait4`'s `pid`.
 
 See: glibc's `sys/wait.h`.
 
-[lib/std/posix/wait.cove:402](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L402)
+[lib/std/posix/wait.cove:424](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L424)
 
 ## <a id="WCOREFLAG"></a>`WCOREFLAG`
 
@@ -500,4 +523,4 @@ ended.
 
 See: glibc's `sys/wait.h`.
 
-[lib/std/posix/wait.cove:410](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L410)
+[lib/std/posix/wait.cove:432](https://github.com/jimka/covelang/blob/main/lib/std/posix/wait.cove#L432)

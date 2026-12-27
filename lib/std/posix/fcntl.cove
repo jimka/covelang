@@ -30,6 +30,29 @@ export c "fcntl.h";
  * `F_OFD_` forms. A lock is advisory: it stops only other locks, not reads or writes. The order of the members and any
  * others are the C library's.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * char path[] = "/tmp/ledger-XXXXXX";
+ * int fd = stdlib::mkstemp(path);
+ * assert(fd >= 0);
+ *
+ * if (fd >= 0) {
+ *     struct flock record = { .l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 100, .l_len = 50 };
+ *     int locked = fcntl::fcntl(fd, F_SETLKW, &record);    // waits while another process has a lock on these bytes
+ *     assert(locked == 0);                                 // bytes 100 to 149 are this process's to change
+ *
+ *     record.l_type = F_UNLCK;
+ *     fcntl::fcntl(fd, F_SETLK, &record);    // as closing any descriptor of the file would do
+ *     unistd::close(fd);
+ *     unistd::unlink(path);
+ * }
+ * ```
+ *
  * See: POSIX `<fcntl.h>`.
  */
 [[doc(struct flock)]];
@@ -66,6 +89,33 @@ export c "fcntl.h";
  * A byte range and a lock on it, as `struct flock` holds them, with 64-bit offsets on every target, for `fcntl64` and
  * the commands `F_GETLK64`, `F_SETLK64` and `F_SETLKW64`. On a 64-bit target it holds the same as `struct flock`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::libc::stdlib;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * char path[] = "/tmp/ledger-XXXXXX";
+ * int first = stdlib::mkstemp(path);
+ * assert(first >= 0);
+ *
+ * if (first >= 0) {
+ *     int second = fcntl::open64(path, O_RDWR);
+ *     struct flock64 whole = { .l_type = F_WRLCK, .l_whence = SEEK_SET };    // l_len 0 reaches to the file's end
+ *     int locked = fcntl::fcntl64(first, F_OFD_SETLK, &whole);    // a lock of this open file, not of the process
+ *     assert(locked == 0);
+ *
+ *     locked = fcntl::fcntl64(second, F_OFD_SETLK, &whole);    // so another open of the file is shut out, here too
+ *     assert(locked == -1 && (errno == EAGAIN || errno == EACCES));
+ *
+ *     unistd::close(second);
+ *     unistd::close(first);
+ *     unistd::unlink(path);
+ * }
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
  * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
  *
@@ -88,6 +138,26 @@ export c "fcntl.h";
 /**
  * The owner of a descriptor's signals, for `fcntl`'s `F_GETOWN_EX` and `F_SETOWN_EX`: a kind of ID and the ID. Unlike
  * the `int` of `F_GETOWN`, it tells a process group from a process without a negative number.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * int ends[2] = { -1, -1 };
+ * int made = unistd::pipe(ends);
+ * struct f_owner_ex owner = { .type = F_OWNER_PID, .pid = unistd::getpid() };    // or F_OWNER_TID, for one thread
+ * int set = fcntl::fcntl(ends[0], F_SETOWN_EX, &owner);    // who gets SIGIO, once O_ASYNC is set
+ * assert(made == 0 && set == 0);
+ *
+ * struct f_owner_ex now = {};
+ * fcntl::fcntl(ends[0], F_GETOWN_EX, &now);
+ * assert(now.type == F_OWNER_PID && now.pid == owner.pid);
+ *
+ * unistd::close(ends[0]);
+ * unistd::close(ends[1]);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -121,6 +191,27 @@ export c "fcntl.h";
  * A handle of a file, which `name_to_handle_at` gives and `open_by_handle_at` opens again. The handle stays valid while
  * the file exists, across processes and restarts of the program. Its `f_handle` is a flexible array: allocate
  * `sizeof(struct file_handle) + MAX_HANDLE_SZ` bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::posix::fcntl;
+ *
+ * struct file_handle *handle = stdlib::malloc(sizeof(struct file_handle) + MAX_HANDLE_SZ);
+ * assert(handle != nullptr);
+ * handle.handle_bytes = MAX_HANDLE_SZ;    // the room in f_handle, which the call replaces with what it used
+ * int mount = 0;
+ *
+ * if (fcntl::name_to_handle_at(AT_FDCWD, ".", handle, &mount, 0) == 0) {
+ *     io::printf("%u bytes name this directory on mount %d\n", handle.handle_bytes, mount);
+ * } else {
+ *     io::perror("name_to_handle_at");    // as on a file system that has no handles
+ * }
+ *
+ * stdlib::free(handle);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.

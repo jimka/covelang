@@ -59,9 +59,24 @@ The status of a file, as `stat`, `lstat`, `fstat` and `fstatat` fill it in: its 
 size and its times. The zero `struct stat`, `{}`, describes no file; a call writes every member that POSIX names. The
 order of the members and any padding between them are the C library's.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::stat;
+
+struct stat info = {};
+int failed = stat::stat(".", &info);
+assert(failed == 0);
+
+assert(S_ISDIR(info.st_mode));    // st_mode holds the type of the file and its permissions
+io::printf("permissions %o, owner %u\n", info.st_mode & ALLPERMS, info.st_uid);
+```
+
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:52](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L52)
+[lib/std/posix/stat.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L66)
 
 ## <a id="struct-stat.st_dev"></a>`struct stat.st_dev`
 
@@ -71,7 +86,7 @@ See: POSIX `<sys/stat.h>`.
 
 The ID of the device that holds the file. See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L54)
+[lib/std/posix/stat.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L68)
 
 ## <a id="struct-stat.st_ino"></a>`struct stat.st_ino`
 
@@ -81,7 +96,7 @@ The ID of the device that holds the file. See: POSIX `<sys/stat.h>`.
 
 The file's serial number, unique within its device. See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:56](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L56)
+[lib/std/posix/stat.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L70)
 
 ## <a id="struct-stat.st_mode"></a>`struct stat.st_mode`
 
@@ -94,7 +109,7 @@ the permission, set-ID and sticky bits.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L64)
+[lib/std/posix/stat.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L78)
 
 ## <a id="struct-stat.st_nlink"></a>`struct stat.st_nlink`
 
@@ -104,7 +119,7 @@ See: POSIX `<sys/stat.h>`.
 
 How many hard links name the file. See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L66)
+[lib/std/posix/stat.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L80)
 
 ## <a id="struct-stat.st_uid"></a>`struct stat.st_uid`
 
@@ -114,7 +129,7 @@ How many hard links name the file. See: POSIX `<sys/stat.h>`.
 
 The user ID that owns the file. See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L68)
+[lib/std/posix/stat.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L82)
 
 ## <a id="struct-stat.st_gid"></a>`struct stat.st_gid`
 
@@ -124,7 +139,7 @@ The user ID that owns the file. See: POSIX `<sys/stat.h>`.
 
 The ID of the group that the file belongs to. See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L70)
+[lib/std/posix/stat.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L84)
 
 ## <a id="struct-stat.st_rdev"></a>`struct stat.st_rdev`
 
@@ -136,7 +151,7 @@ The device ID that a character or block special file stands for. For other types
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L77)
+[lib/std/posix/stat.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L91)
 
 ## <a id="struct-stat.st_size"></a>`struct stat.st_size`
 
@@ -149,7 +164,7 @@ POSIX leaves the value unspecified.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L85)
+[lib/std/posix/stat.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L99)
 
 ## <a id="struct-stat.st_blksize"></a>`struct stat.st_blksize`
 
@@ -162,7 +177,7 @@ size, aligned to it, avoid partial blocks.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L93)
+[lib/std/posix/stat.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L107)
 
 ## <a id="struct-stat.st_blocks"></a>`struct stat.st_blocks`
 
@@ -175,7 +190,7 @@ bytes, which `S_BLKSIZE` names, whatever `st_blksize` says. A file with holes ma
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L101)
+[lib/std/posix/stat.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L115)
 
 ## <a id="struct-stat.st_atim-struct-stat.st_mtim-struct-stat.st_ctim"></a>`struct stat.st_atim, struct stat.st_mtim, struct stat.st_ctim`
 
@@ -195,7 +210,7 @@ The file system decides how precise each time is, and may skip updates of `st_at
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:116](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L116)
+[lib/std/posix/stat.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L130)
 
 ## <a id="struct-stat.st_atime-st_atime-struct-stat.st_atimensec"></a>`struct stat.st_atime, st_atime, struct stat.st_atimensec`
 
@@ -209,7 +224,7 @@ and `st_atimensec` beside it holding the nanoseconds. Cove cannot tell what anot
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:125](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L125)
+[lib/std/posix/stat.cove:139](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L139)
 
 ## <a id="struct-stat.st_mtime-st_mtime-struct-stat.st_mtimensec"></a>`struct stat.st_mtime, st_mtime, struct stat.st_mtimensec`
 
@@ -224,7 +239,7 @@ declares.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L135)
+[lib/std/posix/stat.cove:149](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L149)
 
 ## <a id="struct-stat.st_ctime-st_ctime-struct-stat.st_ctimensec"></a>`struct stat.st_ctime, st_ctime, struct stat.st_ctimensec`
 
@@ -239,7 +254,7 @@ declares.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L145)
+[lib/std/posix/stat.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L159)
 
 ## <a id="struct-stat64"></a>`struct stat64`
 
@@ -250,12 +265,30 @@ See: POSIX `<sys/stat.h>`.
 The status of a file as `stat64` and its siblings fill it in: the same members as `struct stat`, with a 64-bit
 serial number, size and block count on every target. On a 64-bit target the two structures describe a file alike.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::stat;
+
+FILE *file = io::tmpfile();
+assert(file != nullptr);
+io::fputs("total 42\n", file);
+io::fflush(file);    // or the bytes are still in the stream's buffer, and not in the file
+
+struct stat64 info = {};
+int failed = stat::fstat64(io::fileno(file), &info);
+assert(failed == 0 && info.st_size == 9);
+io::fclose(file);
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
 `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
 
 See: Linux `stat(2)`.
 
-[lib/std/posix/stat.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L156)
+[lib/std/posix/stat.cove:187](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L187)
 
 ## <a id="struct-stat64.st_dev-struct-stat64.st_ino-struct-stat64.st_mode-struct-stat64.st_nlink-struct-stat64.st_uid-struct-stat64.st_gid-struct-stat64.st_rdev-struct-stat64.st_size-struct-stat64.st_blksize-struct-stat64.st_blocks-struct-stat64.st_atim-struct-stat64.st_mtim-struct-stat64.st_ctim-struct-stat64.st_atime-struct-stat64.st_atimensec-struct-stat64.st_mtime-struct-stat64.st_mtimensec-struct-stat64.st_ctime-struct-stat64.st_ctimensec"></a>`struct stat64.st_dev, struct stat64.st_ino, struct stat64.st_mode, struct stat64.st_nlink, struct stat64.st_uid, struct stat64.st_gid, struct stat64.st_rdev, struct stat64.st_size, struct stat64.st_blksize, struct stat64.st_blocks, struct stat64.st_atim, struct stat64.st_mtim, struct stat64.st_ctim, struct stat64.st_atime, struct stat64.st_atimensec, struct stat64.st_mtime, struct stat64.st_mtimensec, struct stat64.st_ctime, struct stat64.st_ctimensec`
 
@@ -275,7 +308,7 @@ Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LAR
 
 See: Linux `stat(2)`.
 
-[lib/std/posix/stat.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L167)
+[lib/std/posix/stat.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L198)
 
 ## <a id="chmod"></a>`chmod`
 
@@ -319,7 +352,7 @@ unistd::unlink(path);
 
 See: POSIX `chmod`.
 
-[lib/std/posix/stat.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L207)
+[lib/std/posix/stat.cove:238](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L238)
 
 ## <a id="fchmod"></a>`fchmod`
 
@@ -366,7 +399,7 @@ unistd::unlink(path);
 
 See: POSIX `fchmod`.
 
-[lib/std/posix/stat.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L246)
+[lib/std/posix/stat.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L277)
 
 ## <a id="fchmodat"></a>`fchmodat`
 
@@ -421,7 +454,7 @@ if (made == 0) {
 
 See: POSIX `fchmodat`.
 
-[lib/std/posix/stat.cove:293](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L293)
+[lib/std/posix/stat.cove:324](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L324)
 
 ## <a id="fstat"></a>`fstat`
 
@@ -472,7 +505,7 @@ unistd::unlink(path);
 
 See: POSIX `fstat`.
 
-[lib/std/posix/stat.cove:336](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L336)
+[lib/std/posix/stat.cove:367](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L367)
 
 ## <a id="fstatat"></a>`fstatat`
 
@@ -523,7 +556,7 @@ if (made == 0) {
 
 See: POSIX `fstatat`.
 
-[lib/std/posix/stat.cove:379](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L379)
+[lib/std/posix/stat.cove:410](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L410)
 
 ## <a id="futimens"></a>`futimens`
 
@@ -576,7 +609,7 @@ unistd::unlink(path);
 
 See: POSIX `futimens`.
 
-[lib/std/posix/stat.cove:424](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L424)
+[lib/std/posix/stat.cove:455](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L455)
 
 ## <a id="lstat"></a>`lstat`
 
@@ -623,7 +656,7 @@ if (linked == 0) {
 
 See: POSIX `lstat`.
 
-[lib/std/posix/stat.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L463)
+[lib/std/posix/stat.cove:494](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L494)
 
 ## <a id="mkdir"></a>`mkdir`
 
@@ -667,7 +700,7 @@ if (made == 0) {
 
 See: POSIX `mkdir`.
 
-[lib/std/posix/stat.cove:499](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L499)
+[lib/std/posix/stat.cove:530](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L530)
 
 ## <a id="mkdirat"></a>`mkdirat`
 
@@ -718,7 +751,7 @@ if (made == 0) {
 
 See: POSIX `mkdirat`.
 
-[lib/std/posix/stat.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L542)
+[lib/std/posix/stat.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L573)
 
 ## <a id="mkfifo"></a>`mkfifo`
 
@@ -770,7 +803,7 @@ if (made == 0) {
 
 See: POSIX `mkfifo`.
 
-[lib/std/posix/stat.cove:586](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L586)
+[lib/std/posix/stat.cove:617](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L617)
 
 ## <a id="mkfifoat"></a>`mkfifoat`
 
@@ -820,7 +853,7 @@ if (made == 0) {
 
 See: POSIX `mkfifoat`.
 
-[lib/std/posix/stat.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L628)
+[lib/std/posix/stat.cove:659](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L659)
 
 ## <a id="mknod"></a>`mknod`
 
@@ -867,7 +900,7 @@ if (made == 0) {
 
 See: POSIX `mknod`.
 
-[lib/std/posix/stat.cove:667](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L667)
+[lib/std/posix/stat.cove:698](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L698)
 
 ## <a id="mknodat"></a>`mknodat`
 
@@ -918,7 +951,7 @@ if (made == 0) {
 
 See: POSIX `mknodat`.
 
-[lib/std/posix/stat.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L710)
+[lib/std/posix/stat.cove:741](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L741)
 
 ## <a id="stat"></a>`stat`
 
@@ -967,7 +1000,7 @@ assert(found == -1 && errno == ENOENT);
 
 See: POSIX `stat`.
 
-[lib/std/posix/stat.cove:751](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L751)
+[lib/std/posix/stat.cove:782](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L782)
 
 ## <a id="umask"></a>`umask`
 
@@ -1014,7 +1047,7 @@ if (fd >= 0) {
 
 See: POSIX `umask`.
 
-[lib/std/posix/stat.cove:790](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L790)
+[lib/std/posix/stat.cove:821](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L821)
 
 ## <a id="utimensat"></a>`utimensat`
 
@@ -1069,7 +1102,7 @@ unistd::unlink(backup);
 
 See: POSIX `utimensat`.
 
-[lib/std/posix/stat.cove:837](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L837)
+[lib/std/posix/stat.cove:868](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L868)
 
 ## <a id="getumask"></a>`getumask`
 
@@ -1092,7 +1125,7 @@ what another C library declares.
 
 See: Linux `getumask(3)`.
 
-[lib/std/posix/stat.cove:854](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L854)
+[lib/std/posix/stat.cove:885](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L885)
 
 ## <a id="lchmod"></a>`lchmod`
 
@@ -1144,7 +1177,7 @@ unistd::unlink(path);
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:898](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L898)
+[lib/std/posix/stat.cove:929](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L929)
 
 ## <a id="stat64-fstat64-lstat64-fstatat64"></a>`stat64, fstat64, lstat64, fstatat64`
 
@@ -1196,7 +1229,7 @@ Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LAR
 
 See: Linux `stat(2)`.
 
-[lib/std/posix/stat.cove:942](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L942)
+[lib/std/posix/stat.cove:973](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L973)
 
 ## <a id="statx"></a>`statx`
 
@@ -1254,7 +1287,7 @@ what another C library declares.
 
 See: Linux `statx(2)`.
 
-[lib/std/posix/stat.cove:992](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L992)
+[lib/std/posix/stat.cove:1023](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1023)
 
 ## <a id="S_IFMT-S_IFBLK-S_IFCHR-S_IFIFO-S_IFREG-S_IFDIR-S_IFLNK-S_IFSOCK"></a>`S_IFMT, S_IFBLK, S_IFCHR, S_IFIFO, S_IFREG, S_IFDIR, S_IFLNK, S_IFSOCK`
 
@@ -1283,7 +1316,7 @@ type, exactly one of the `S_IF` values other than `S_IFMT`.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1016](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1016)
+[lib/std/posix/stat.cove:1047](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1047)
 
 ## <a id="S_IRWXU-S_IRUSR-S_IWUSR-S_IXUSR-S_IRWXG-S_IRGRP-S_IWGRP-S_IXGRP-S_IRWXO-S_IROTH-S_IWOTH-S_IXOTH"></a>`S_IRWXU, S_IRUSR, S_IWUSR, S_IXUSR, S_IRWXG, S_IRGRP, S_IWGRP, S_IXGRP, S_IRWXO, S_IROTH, S_IWOTH, S_IXOTH`
 
@@ -1309,7 +1342,7 @@ On a directory, execute means search: the right to reach the files it holds.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1037](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1037)
+[lib/std/posix/stat.cove:1068](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1068)
 
 ## <a id="S_ISBLK-S_ISCHR-S_ISDIR-S_ISFIFO-S_ISREG-S_ISLNK-S_ISSOCK"></a>`S_ISBLK, S_ISCHR, S_ISDIR, S_ISFIFO, S_ISREG, S_ISLNK, S_ISSOCK`
 
@@ -1347,7 +1380,7 @@ assert(!S_ISREG(info.st_mode) && !S_ISLNK(info.st_mode));    // a file has one t
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1067](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1067)
+[lib/std/posix/stat.cove:1098](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1098)
 
 ## <a id="S_ISUID-S_ISGID-S_ISVTX"></a>`S_ISUID, S_ISGID, S_ISVTX`
 
@@ -1367,7 +1400,7 @@ remove or rename a file there.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1082](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1082)
+[lib/std/posix/stat.cove:1113](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1113)
 
 ## <a id="S_TYPEISMQ-S_TYPEISSEM-S_TYPEISSHM"></a>`S_TYPEISMQ, S_TYPEISSEM, S_TYPEISSHM`
 
@@ -1404,7 +1437,7 @@ assert(found == 0 && !special);
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1111](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1111)
+[lib/std/posix/stat.cove:1142](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1142)
 
 ## <a id="UTIME_NOW-UTIME_OMIT"></a>`UTIME_NOW, UTIME_OMIT`
 
@@ -1420,7 +1453,7 @@ Values for the `tv_nsec` member of a time given to `futimens` or `utimensat`, in
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1122](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1122)
+[lib/std/posix/stat.cove:1153](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1153)
 
 ## <a id="ACCESSPERMS-ALLPERMS-DEFFILEMODE"></a>`ACCESSPERMS, ALLPERMS, DEFFILEMODE`
 
@@ -1438,7 +1471,7 @@ Masks of permission bits that glibc names, from BSD.
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:1135](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1135)
+[lib/std/posix/stat.cove:1166](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1166)
 
 ## <a id="S_BLKSIZE"></a>`S_BLKSIZE`
 
@@ -1450,7 +1483,7 @@ The size in bytes of the block that `st_blocks` counts. Multiply `st_blocks` by 
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:1142](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1142)
+[lib/std/posix/stat.cove:1173](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1173)
 
 ## <a id="S_IREAD-S_IWRITE-S_IEXEC"></a>`S_IREAD, S_IWRITE, S_IEXEC`
 
@@ -1463,4 +1496,4 @@ Older names, from BSD, for the owner's permission bits: `S_IREAD` is `S_IRUSR`, 
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:1150](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1150)
+[lib/std/posix/stat.cove:1181](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1181)

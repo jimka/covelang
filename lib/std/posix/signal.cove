@@ -31,21 +31,289 @@ export c "signal.h";
  *
  * `pthread_t`: a thread's ID.
  *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ *
+ * static void *square(void *number) {
+ *     int *n = number;
+ *     *n *= *n;
+ *
+ *     return n;
+ * }
+ *
+ * int main() {
+ *     int n = 12;    // the thread works on it, so it must live until the join
+ *     pthread_t worker;
+ *     void *result = nullptr;
+ *
+ *     if (pthread_create(&worker, nullptr, square, &n) == 0) {
+ *         pthread_join(worker, &result);    // waits for the thread's end, and frees what the system keeps of it
+ *     }
+ *
+ *     assert(result == &n && n == 144);
+ * }
+ * ```
+ *
  * `pthread_attr_t`: the attributes of a thread to create, and `union pthread_attr_t` the union it names.
+ *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ *
+ * static void *work(void *) {
+ *     return nullptr;
+ * }
+ *
+ * int main() {
+ *     pthread_attr_t small;
+ *     pthread_attr_init(&small);
+ *     int failed = pthread_attr_setstacksize(&small, 256 * 1024);    // for many threads that each need little
+ *     assert(failed == 0);
+ *
+ *     pthread_t worker;
+ *     failed = pthread_create(&worker, &small, work, nullptr);
+ *     assert(failed == 0);
+ *     pthread_attr_destroy(&small);    // the thread that it made goes on without it
+ *
+ *     if (failed == 0) {
+ *         pthread_join(worker, nullptr);
+ *     }
+ * }
+ * ```
  *
  * `pthread_mutex_t` and `pthread_mutexattr_t`: a mutex and its attributes.
  *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ *
+ * pthread_mutexattr_t recursive;
+ * pthread_mutexattr_init(&recursive);
+ * pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE);
+ *
+ * pthread_mutex_t lock;    // with = PTHREAD_MUTEX_INITIALIZER, it has the default attributes and needs no init
+ * int failed = pthread_mutex_init(&lock, &recursive);
+ * assert(failed == 0);
+ * pthread_mutexattr_destroy(&recursive);
+ *
+ * pthread_mutex_lock(&lock);
+ * failed = pthread_mutex_lock(&lock);    // the thread that holds a recursive mutex may lock it again
+ * assert(failed == 0);
+ * pthread_mutex_unlock(&lock);
+ * pthread_mutex_unlock(&lock);    // as often as it was locked; only now may another thread have it
+ * pthread_mutex_destroy(&lock);
+ * ```
+ *
  * `pthread_cond_t` and `pthread_condattr_t`: a condition variable and its attributes.
+ *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ * import std::libc::time;
+ *
+ * static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+ * static pthread_cond_t filled;
+ * static int jobs = 0;
+ *
+ * static void *produce(void *) {
+ *     pthread_mutex_lock(&lock);
+ *     jobs++;
+ *     pthread_cond_signal(&filled);
+ *     pthread_mutex_unlock(&lock);
+ *
+ *     return nullptr;
+ * }
+ *
+ * int main() {
+ *     pthread_condattr_t steady;
+ *     pthread_condattr_init(&steady);
+ *     pthread_condattr_setclock(&steady, CLOCK_MONOTONIC);    // the clock that nobody sets measures the deadline
+ *     pthread_cond_init(&filled, &steady);
+ *     pthread_condattr_destroy(&steady);
+ *
+ *     pthread_t producer;
+ *
+ *     if (pthread_create(&producer, nullptr, produce, nullptr) == 0) {
+ *         struct timespec until;
+ *         clock_gettime(CLOCK_MONOTONIC, &until);
+ *         until.tv_sec += 10;
+ *         int failed = 0;
+ *         pthread_mutex_lock(&lock);
+ *
+ *         while (jobs == 0 && failed == 0) {                              // a wait may end without a signal
+ *             failed = pthread_cond_timedwait(&filled, &lock, &until);    // unlocks lock while it waits
+ *         }
+ *
+ *         pthread_mutex_unlock(&lock);
+ *         assert(failed == 0);    // the job came before the deadline
+ *         pthread_join(producer, nullptr);
+ *     }
+ *
+ *     assert(jobs == 1);
+ *     pthread_cond_destroy(&filled);
+ * }
+ * ```
  *
  * `pthread_rwlock_t` and `pthread_rwlockattr_t`: a read-write lock and its attributes.
  *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ * import std::libc::errno;
+ *
+ * pthread_rwlock_t lock;
+ * int failed = pthread_rwlock_init(&lock, nullptr);    // a pthread_rwlockattr_t here could let processes share it
+ * assert(failed == 0);
+ *
+ * pthread_rwlock_rdlock(&lock);
+ * failed = pthread_rwlock_tryrdlock(&lock);    // stands for another reader: they do not shut each other out
+ * assert(failed == 0);
+ * failed = pthread_rwlock_trywrlock(&lock);
+ * assert(failed == EBUSY);    // a writer needs the lock alone
+ *
+ * pthread_rwlock_unlock(&lock);    // once for each time it was locked
+ * pthread_rwlock_unlock(&lock);
+ * pthread_rwlock_destroy(&lock);
+ * ```
+ *
  * `pthread_barrier_t` and `pthread_barrierattr_t`: a barrier and its attributes.
+ *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ *
+ * static pthread_barrier_t loaded;
+ * static int table = 0;
+ *
+ * static void *load(void *) {
+ *     table = 42;
+ *     pthread_barrier_wait(&loaded);    // the table is ready
+ *
+ *     return nullptr;
+ * }
+ *
+ * int main() {
+ *     // Two threads meet here. A pthread_barrierattr_t in place of nullptr could let processes share the barrier.
+ *     pthread_barrier_init(&loaded, nullptr, 2);
+ *     pthread_t worker;
+ *
+ *     if (pthread_create(&worker, nullptr, load, nullptr) == 0) {
+ *         pthread_barrier_wait(&loaded);    // returns once both threads have called it
+ *         assert(table == 42);
+ *         pthread_join(worker, nullptr);
+ *     }
+ *
+ *     pthread_barrier_destroy(&loaded);
+ * }
+ * ```
  *
  * `pthread_spinlock_t`: a spin lock.
  *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ *
+ * static pthread_spinlock_t lock;
+ * static int count = 0;
+ *
+ * static void *add(void *) {
+ *     for (int i = 0; i < 1000; i++) {
+ *         pthread_spin_lock(&lock);    // waits by trying over and over: a mutex suits most programs better
+ *         count++;
+ *         pthread_spin_unlock(&lock);
+ *     }
+ *
+ *     return nullptr;
+ * }
+ *
+ * int main() {
+ *     int failed = pthread_spin_init(&lock, PTHREAD_PROCESS_PRIVATE);
+ *     assert(failed == 0);
+ *     pthread_t worker;
+ *
+ *     if (pthread_create(&worker, nullptr, add, nullptr) == 0) {
+ *         (void)add(nullptr);    // this thread adds too; the result means nothing here
+ *         pthread_join(worker, nullptr);
+ *     }
+ *
+ *     assert(count == 2000);    // no addition is lost; without the lock, some could be
+ *     pthread_spin_destroy(&lock);
+ * }
+ * ```
+ *
  * `pthread_key_t`: a key of thread-specific data.
  *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ *
+ * static pthread_key_t scratch;
+ * static int freed = 0;
+ *
+ * static void release(void *buffer) {
+ *     stdlib::free(buffer);
+ *     freed++;
+ * }
+ *
+ * static void *work(void *) {
+ *     pthread_setspecific(scratch, stdlib::malloc(64));    // seen by this thread only
+ *     assert(pthread_getspecific(scratch) != nullptr);     // how any function that the thread calls gets it
+ *
+ *     return nullptr;
+ * }
+ *
+ * int main() {
+ *     int failed = pthread_key_create(&scratch, release);    // release gets each thread's value when the thread ends
+ *     assert(failed == 0);
+ *
+ *     if (failed == 0) {    // otherwise scratch is still 0, which may be the key of other code
+ *         pthread_t worker;
+ *
+ *         if (pthread_create(&worker, nullptr, work, nullptr) == 0) {
+ *             pthread_join(worker, nullptr);
+ *         }
+ *
+ *         assert(freed == 1);
+ *         assert(pthread_getspecific(scratch) == nullptr);    // the main thread has set no value
+ *         pthread_key_delete(scratch);
+ *     }
+ * }
+ * ```
+ *
  * `pthread_once_t`: the state of a function that `pthread_once` runs once.
+ *
+ * Example:
+ * ```cove
+ * import c "pthread.h";
+ * import std::libc::assert;
+ *
+ * static pthread_once_t once = PTHREAD_ONCE_INIT;
+ * static int built = 0;
+ *
+ * static void build_table() {
+ *     built++;
+ * }
+ *
+ * static void look_up() {
+ *     pthread_once(&once, build_table);    // the first call builds the table; other threads wait until it is done
+ * }
+ *
+ * int main() {
+ *     look_up();
+ *     look_up();
+ *     assert(built == 1);
+ * }
+ * ```
  *
  * See: POSIX `<sys/types.h>`.
  */
@@ -59,6 +327,34 @@ export c "signal.h";
  * object `volatile sig_atomic_t`, the one kind of object a handler may portably set. `SIG_ATOMIC_MIN` and
  * `SIG_ATOMIC_MAX` give its range.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t stopping = 0;    // volatile, or the loop may never look at it again
+ *
+ * static void on_int(int) {
+ *     stopping = 1;    // all that the handler does: the loop ends the work
+ * }
+ *
+ * int main() {
+ *     signal::sig_t before = signal::signal(SIGINT, on_int);
+ *     int done = 0;
+ *
+ *     while (done < 10 && !stopping) {
+ *         done++;
+ *
+ *         if (done == 3) {
+ *             signal::raise(SIGINT);    // stands for the user's Ctrl-C
+ *         }
+ *     }
+ *
+ *     assert(done == 3);
+ *     signal::signal(SIGINT, before);
+ * }
+ * ```
+ *
  * See: C23 7.14; POSIX `<signal.h>`.
  */
 [[doc(sig_atomic_t)]];
@@ -67,6 +363,32 @@ export c "signal.h";
  * What the system tells a handler about a signal. A handler installed with `SA_SIGINFO` gets a pointer to one, and
  * `sigwaitinfo`, `sigtimedwait` and `waitid` fill one in. `si_signo`, `si_errno` and `si_code` always hold their
  * values. The other members, such as `si_pid` and `si_addr`, hold one only for the signals and codes that set them.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ *
+ * signal::sigset_t jobs;
+ * signal::sigset_t before;
+ * signal::sigemptyset(&jobs);
+ * signal::sigaddset(&jobs, SIGRTMIN);
+ * signal::sigprocmask(SIG_BLOCK, &jobs, &before);    // blocked, the signal waits for sigwaitinfo
+ *
+ * union sigval none = {};
+ * int queued = signal::sigqueue(unistd::getpid(), SIGRTMIN, none);    // to itself, as another process would
+ * assert(queued == 0);
+ *
+ * if (queued == 0) {
+ *     signal::siginfo_t info = {};
+ *     signal::sigwaitinfo(&jobs, &info);
+ *     assert(info.si_signo == SIGRTMIN && info.si_code == SI_QUEUE);    // sent by sigqueue, which sets the IDs below
+ *     assert(info.si_pid == unistd::getpid() && info.si_uid == unistd::getuid());
+ * }
+ *
+ * signal::sigprocmask(SIG_SETMASK, &before, nullptr);
+ * ```
  *
  * See: POSIX `<signal.h>`.
  */
@@ -131,6 +453,25 @@ export c "signal.h";
 /**
  * A set of signals, as `sigprocmask` and `pselect` take one. `sigemptyset`, `sigaddset` and their kin change it.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t interrupts;
+ * signal::sigemptyset(&interrupts);    // always first: a new sigset_t holds anything
+ * signal::sigaddset(&interrupts, SIGINT);
+ * signal::sigset_t before;
+ * signal::sigprocmask(SIG_BLOCK, &interrupts, &before);    // adds these to what is blocked already
+ *
+ * signal::sigset_t now;
+ * signal::sigprocmask(SIG_BLOCK, nullptr, &now);
+ * assert(signal::sigismember(&now, SIGINT) == 1);    // work that Ctrl-C must not cut short goes here
+ *
+ * int restored = signal::sigprocmask(SIG_SETMASK, &before, nullptr);    // SIG_UNBLOCK would also undo an earlier block
+ * assert(restored == 0);
+ * ```
+ *
  * See: POSIX `<signal.h>`.
  */
 [[doc(sigset_t)]];
@@ -138,6 +479,26 @@ export c "signal.h";
 /**
  * Describes an alternate stack for signal handlers, as `sigaltstack` takes and reports one. A handler runs on it when
  * its action has `SA_ONSTACK`, which keeps a handler working after the normal stack overflows.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::signal;
+ *
+ * signal::stack_t spare = { .ss_sp = stdlib::malloc(64 * 1024), .ss_size = 64 * 1024 };
+ * signal::stack_t before = {};
+ * assert(spare.ss_sp != nullptr);
+ * int set = signal::sigaltstack(&spare, &before);    // for this thread's handlers that have SA_ONSTACK
+ * assert(set == 0);
+ *
+ * signal::stack_t now = {};
+ * signal::sigaltstack(nullptr, &now);
+ * assert(now.ss_sp == spare.ss_sp && now.ss_size == spare.ss_size);
+ *
+ * signal::sigaltstack(&before, nullptr);    // before the memory is freed
+ * stdlib::free(spare.ss_sp);
+ * ```
  *
  * See: POSIX `<signal.h>`.
  */
@@ -159,6 +520,19 @@ export c "signal.h";
  * The type of a pointer to a signal handler: a function that takes the signal's number and returns nothing. `signal`
  * takes and returns one, and `SIG_DFL`, `SIG_IGN` and `SIG_ERR` are values of it. It is glibc's name, from BSD.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * signal::sig_t before = signal::signal(SIGPIPE, SIG_IGN);    // a write to a closed pipe now fails with EPIPE instead
+ * assert(before != SIG_ERR);
+ * // the writes go here
+ *
+ * signal::sig_t mine = signal::signal(SIGPIPE, before);    // whatever handler or disposition there was
+ * assert(mine == SIG_IGN);
+ * ```
+ *
  * See: Linux `signal(2)`.
  */
 [[doc(sig_t)]];
@@ -166,6 +540,22 @@ export c "signal.h";
 /**
  * Another name for `struct sigevent`, which says how a timer, an asynchronous I/O request or a message queue notifies
  * the program. It is glibc's name, not POSIX's.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ * import std::posix::signal;
+ *
+ * signal::sigevent_t quiet = { .sigev_notify = SIGEV_NONE };    // expires silently; a null pointer would mean SIGALRM
+ * timer_t timer;
+ * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &timer);
+ * assert(failed == 0);
+ *
+ * if (failed == 0) {
+ *     timer_delete(timer);
+ * }
+ * ```
  *
  * See: Linux `sigevent(3type)`.
  */
@@ -175,6 +565,26 @@ export c "signal.h";
  * Another name for `union sigval`, the value that a queued signal or a notification carries. It is glibc's name, not
  * POSIX's.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static void on_expiry(signal::sigval_t value) {
+ *     atomic int *expiries = value.sival_ptr;    // the member that main set
+ *     (*expiries)++;
+ * }
+ *
+ * int main() {
+ *     atomic int expiries = 0;    // atomic, as a timer calls on_expiry in a thread of its own
+ *     struct sigevent notice = { .sigev_notify = SIGEV_THREAD, .sigev_value.sival_ptr = &expiries };
+ *     notice.sigev_notify_function = on_expiry;
+ *
+ *     notice.sigev_notify_function(notice.sigev_value);    // as a timer made with notice does
+ *     assert(expiries == 1);
+ * }
+ * ```
+ *
  * See: Linux `sigevent(3type)`.
  */
 [[doc(sigval_t)]];
@@ -182,6 +592,27 @@ export c "signal.h";
 /**
  * The type of a pointer to a signal handler, the same type as `sig_t`: a function that takes the signal's number and
  * returns nothing. It is GNU's name for the type that POSIX spells out in `signal`'s declaration.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t reports = 0;
+ *
+ * static void on_usr1(int) {
+ *     reports++;
+ * }
+ *
+ * int main() {
+ *     signal::sighandler_t before = signal::signal(SIGUSR1, on_usr1);
+ *     signal::raise(SIGUSR1);
+ *     assert(reports == 1);
+ *
+ *     signal::sighandler_t mine = signal::signal(SIGUSR1, before);
+ *     assert(mine == on_usr1);
+ * }
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -274,6 +705,30 @@ export c "signal.h";
  * What to do when a signal arrives, as `sigaction` takes and reports it: the handler or disposition in `sa_handler` or
  * `sa_sigaction`, the signals to block while the handler runs in `sa_mask`, and the options in `sa_flags`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * static volatile signal::sig_atomic_t reports = 0;
+ *
+ * static void on_usr1(int) {
+ *     reports++;
+ * }
+ *
+ * int main() {
+ *     struct sigaction action = { .sa_handler = on_usr1, .sa_flags = SA_RESTART };    // interrupted calls go on
+ *     signal::sigemptyset(&action.sa_mask);    // blocks no other signal while the handler runs
+ *     struct sigaction before = {};
+ *     int set = signal::sigaction(SIGUSR1, &action, &before);
+ *     assert(set == 0);
+ *
+ *     signal::raise(SIGUSR1);
+ *     assert(reports == 1);
+ *     signal::sigaction(SIGUSR1, &before, nullptr);
+ * }
+ * ```
+ *
  * See: POSIX `<signal.h>`.
  */
 [[doc(struct sigaction)]];
@@ -317,6 +772,37 @@ export c "signal.h";
  * How a timer from `timer_create`, an asynchronous I/O request or a message queue notifies the program: by a signal,
  * by a new thread or not at all.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ * import std::posix::signal;
+ *
+ * signal::sigset_t only;
+ * signal::sigset_t before;
+ * signal::sigemptyset(&only);
+ * signal::sigaddset(&only, SIGRTMIN);
+ * signal::sigprocmask(SIG_BLOCK, &only, &before);
+ *
+ * struct sigevent notice = { .sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGRTMIN };
+ * notice.sigev_value.sival_int = 7;    // comes with the signal: which of several timers it is, say
+ * timer_t timer;
+ * int failed = timer_create(CLOCK_MONOTONIC, &notice, &timer);
+ * assert(failed == 0);
+ *
+ * if (failed == 0) {
+ *     struct itimerspec soon = { .it_value.tv_nsec = 1'000'000 };    // once, in a millisecond
+ *     timer_settime(timer, 0, &soon, nullptr);
+ *     struct timespec limit = { .tv_sec = 5 };    // never waits for ever
+ *     signal::siginfo_t info = {};
+ *     int got = signal::sigtimedwait(&only, &info, &limit);
+ *     assert(got == SIGRTMIN && info.si_value.sival_int == 7);
+ *     timer_delete(timer);
+ * }
+ *
+ * signal::sigprocmask(SIG_SETMASK, &before, nullptr);
+ * ```
+ *
  * See: POSIX `<signal.h>`.
  */
 [[doc(struct sigevent)]];
@@ -353,6 +839,31 @@ export c "signal.h";
  * A value that travels with a queued signal or a notification: an `int` or a pointer, sharing one place. The sender
  * picks which member to set, and the receiver reads the same one.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ *
+ * signal::sigset_t only;
+ * signal::sigset_t before;
+ * signal::sigemptyset(&only);
+ * signal::sigaddset(&only, SIGRTMIN);
+ * signal::sigprocmask(SIG_BLOCK, &only, &before);    // blocked, the signal waits for sigwaitinfo
+ *
+ * union sigval job = { .sival_int = 7 };    // a number, as a pointer would mean nothing in another process
+ * int queued = signal::sigqueue(unistd::getpid(), SIGRTMIN, job);
+ * assert(queued == 0);
+ *
+ * if (queued == 0) {
+ *     signal::siginfo_t info = {};
+ *     int got = signal::sigwaitinfo(&only, &info);
+ *     assert(got == SIGRTMIN && info.si_value.sival_int == 7);    // the member that the sender set
+ * }
+ *
+ * signal::sigprocmask(SIG_SETMASK, &before, nullptr);
+ * ```
+ *
  * See: POSIX `<signal.h>`.
  */
 [[doc(union sigval)]];
@@ -364,6 +875,17 @@ export c "signal.h";
 /**
  * Describes an alternate signal stack for `sigstack`, BSD's older form of `stack_t`. It records no size. glibc keeps
  * it for old code; new code uses `stack_t` and `sigaltstack`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::signal;
+ *
+ * struct sigstack old = { .ss_onstack = 1 };
+ * int read = signal::sigstack(nullptr, &old);    // only reads; to set a stack, use sigaltstack, which takes its size
+ * assert(read == 0);
+ * assert(old.ss_onstack == 0);    // this code does not run on an alternate stack
+ * ```
  *
  * See: Linux `sigaltstack(2)`.
  */

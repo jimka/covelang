@@ -38,6 +38,40 @@ export c "spawn.h";
  * `posix_spawn_file_actions_init` first, fill it with the `posix_spawn_file_actions_add` functions, and free it with
  * `posix_spawn_file_actions_destroy`. Its members are the C library's.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::spawn;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * int ends[2] = { -1, -1 };
+ * int made = unistd::pipe(ends);
+ * posix_spawn_file_actions_t actions;
+ * int failed = spawn::posix_spawn_file_actions_init(&actions);
+ * assert(made == 0 && failed == 0);
+ * defer spawn::posix_spawn_file_actions_destroy(&actions);
+ * spawn::posix_spawn_file_actions_addclose(&actions, ends[0]);      // in the child, first: it does not read
+ * spawn::posix_spawn_file_actions_adddup2(&actions, ends[1], 1);    // then: its standard output is the pipe
+ *
+ * char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "echo ready" }, nullptr };
+ * char *env[] = { nullptr };
+ * pid_t child = 0;
+ * failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
+ * unistd::close(ends[1]);    // the child has its own; while this one is open, a read never sees the end
+ * assert(failed == 0);
+ *
+ * if (failed == 0) {
+ *     char line[16] = "";
+ *     unistd::read(ends[0], line, sizeof(line) - 1);
+ *     assert(string::strcmp(line, "ready\n") == 0);
+ *     wait::waitpid(child, nullptr, 0);
+ * }
+ *
+ * unistd::close(ends[0]);
+ * ```
+ *
  * See: POSIX `<spawn.h>`.
  */
 [[doc(posix_spawn_file_actions_t)]];
@@ -47,6 +81,32 @@ export c "spawn.h";
  * signal mask, and its scheduling policy and parameters. A flag of `posix_spawnattr_setflags` makes each attribute
  * apply. Treat it as opaque: give it to `posix_spawnattr_init` first, set it with the `posix_spawnattr_set` functions,
  * and free it with `posix_spawnattr_destroy`. Its members are the C library's.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::spawn;
+ * import std::posix::wait;
+ *
+ * posix_spawnattr_t attributes;
+ * int failed = spawn::posix_spawnattr_init(&attributes);
+ * assert(failed == 0);
+ * defer spawn::posix_spawnattr_destroy(&attributes);
+ * spawn::posix_spawnattr_setpgroup(&attributes, 0);    // a new group, which the terminal's Ctrl-C does not reach
+ * spawn::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);    // without the flag, the group has no effect
+ *
+ * char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "kill -s 0 -- -$$" }, nullptr };
+ * char *env[] = { nullptr };
+ * pid_t child = 0;
+ * failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, &attributes, args, env);
+ * assert(failed == 0);
+ *
+ * if (failed == 0) {
+ *     int status = -1;
+ *     wait::waitpid(child, &status, 0);
+ *     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);    // signal 0 only asks: the shell leads a group
+ * }
+ * ```
  *
  * See: POSIX `<spawn.h>`.
  */
