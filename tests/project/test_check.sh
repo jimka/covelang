@@ -223,6 +223,16 @@ timeout 40 "$COVE" check table.cove
 } >levels.cove
 fails "levels.cove:2:5: error: 'A' is not a declared type" timeout 40 "$COVE" check levels.cove
 
+# So does a constant that a copy's `static_assert` reads through a chain of constants that each name the last one twice.
+{
+    printf 'constexpr int A0 = 1;\n'
+    for i in $(seq 40); do
+        printf 'constexpr int A%d = A%d - A%d + 1;\n' "$i" $((i - 1)) $((i - 1))
+    done
+    printf 'int f<T>() {\n    static_assert(A40 == 2);\n    return A40;\n}\n\nint main() {\n    return f<int>();\n}\n'
+} >chain.cove
+fails "it fails a 'static_assert'" timeout 40 "$COVE" check chain.cove
+
 # Under a limit on address space, cove leaves out the 256 MB that its heap reserves for huge pages, which would leave
 # libclang without memory. MEMORY_CAP_KB is empty for a sanitized cove, which needs terabytes of address space.
 if [ -n "${MEMORY_CAP_KB:-}" ]; then

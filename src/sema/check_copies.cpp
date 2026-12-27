@@ -93,6 +93,7 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
     if (need.assertion != nullptr) {
         const Expr *message = need.assertion->assert_message;
         Enter copy(*this, {.module = spelling_module(need.loc), .copy_args = &substitution});
+        _copy_object_values.clear();
         ConstantValue value = constant_value(need.assertion->assert_cond);
 
         return value.state != ConstantValue::State::Known || value.value != 0

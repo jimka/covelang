@@ -697,13 +697,13 @@ const Decl *Checker::constexpr_object(const NamePath &path) {
  * The value of the `constexpr` object `object`, its initializer's converted to its type (spec 7.13), evaluated once; None
  * for one of no integer type, and while its own initializer is being evaluated. It is kept by whether an array's length
  * is computed, which decides what a macro's use gives (called_constant). A copy's `static_assert`, where `sizeof` may be
- * 0, keeps nothing.
+ * 0, keeps its own.
  */
 ConstantValue Checker::object_value(const Decl &object) {
     std::pair asked{&object, _at.length_of != nullptr};
-    auto kept = _object_values.find(asked);
+    auto &values = _at.copy_args != nullptr ? _copy_object_values : _object_values;
 
-    if (_at.copy_args == nullptr && kept != _object_values.end()) {
+    if (auto kept = values.find(asked); kept != values.end()) {
         return kept->second;
     }
 
@@ -728,9 +728,7 @@ ConstantValue Checker::object_value(const Decl &object) {
         value = fit(value.value, type, integer_type_of(type));
     }
 
-    if (_at.copy_args == nullptr) {
-        _object_values.emplace(asked, value);
-    }
+    values.emplace(asked, value);
 
     return value;
 }

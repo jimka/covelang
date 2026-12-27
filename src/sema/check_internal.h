@@ -1032,6 +1032,9 @@ private:
      */
     std::map<std::pair<const Decl *, bool>, ConstantValue> _object_values;
 
+    /** The same in the copy whose `static_assert` broken_need judges, where `sizeof` may be 0. */
+    std::map<std::pair<const Decl *, bool>, ConstantValue> _copy_object_values;
+
     /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
     std::unordered_set<const Decl *> _constants_in_progress;
 
