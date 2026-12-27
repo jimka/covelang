@@ -608,6 +608,91 @@ static void bench_find(const char *name, Str needle) {
     (void)text.slice(0, 9);
 }
 
+[[test]] void set_len_past_the_inline_bytes_aborts_in_every_build() {
+    String s = {};
+
+    test::expect_abort("string_test.cove:615: 23 is above the capacity of the String, 22");
+    s.set_len(23);
+}
+
+[[test]] void set_len_past_the_block_aborts_in_every_build() {
+    String s = {};
+    defer s.free();
+    test::succeeded(s.reserve(40));
+
+    test::expect_abort("string_test.cove:624: 41 is above the capacity of the String, 40");
+    s.set_len(41);
+}
+
+[[test]] void an_inlined_set_len_aborts_at_the_call() {
+    String s = {};
+
+    test::expect_abort("string_test.cove:631: 23 is above the capacity of the String, 22");
+    [[inline]] s.set_len(23);
+}
+
+[[test]] void set_len_reaches_the_capacity() {
+    String s = {};
+    defer s.free();
+    memset(s.data_mut(), 'x', 22);
+    s.set_len(22);
+    test::equal_c_text(s.data(), "xxxxxxxxxxxxxxxxxxxxxx");
+
+    test::succeeded(s.reserve(40));
+    memset(s.data_mut(), 'y', 40);
+    s.set_len(40);
+    test::equal<size_t>(s.len(), 40);
+    test::equal_c_text(s.data(), "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy");
+}
+
+[[test]] void commit_past_the_room_aborts_in_every_build() {
+    char local[16];
+    Builder b = Builder::over_slice(local);
+
+    // One of the 16 bytes is the terminator's.
+    test::expect_abort("string_test.cove:654: 16 is above the room of the Builder, 15");
+    b.commit(16);
+}
+
+[[test]] void commit_past_the_room_after_the_text_aborts() {
+    char local[16];
+    Builder b = Builder::over_slice(local);
+    b.append("0123456789");
+
+    test::expect_abort("string_test.cove:663: 6 is above the room of the Builder, 5");
+    b.commit(6);
+}
+
+[[test]] void commit_without_a_block_aborts() {
+    Builder b = {};
+
+    test::expect_abort("string_test.cove:670: 1 is above the room of the Builder, 0");
+    b.commit(1);
+}
+
+[[test]] void commit_of_a_length_that_wraps_aborts() {
+    char local[16];
+    Builder b = Builder::over_slice(local);
+    b.append("a");
+
+    test::expect_abort("string_test.cove:679: 18446744073709551615 is above the room of the Builder, 14");
+    b.commit(SIZE_MAX);
+}
+
+[[test]] void commit_reaches_the_end_of_the_room() {
+    char local[16];
+    memset(local, 'x', sizeof(local));
+    Builder b = Builder::over_slice(local);
+    b.commit(15);
+    test::equal<size_t>(b.len(), 15);
+    test::equal_c_text(b.data(), "xxxxxxxxxxxxxxx");
+    test::equal<char>(local[15], '\0');
+
+    Builder empty = {};
+    empty.commit(0);
+    test::equal<size_t>(empty.len(), 0);
+}
+
 [[test]] void a_string_moves_to_the_heap_past_its_inline_bytes() {
     String s = {};
     test::equal<size_t>(sizeof(String), 32);

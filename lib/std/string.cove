@@ -30,7 +30,9 @@
 import std::libc::stddef { size_t };
 import std::libc::assert;
 import std::error { Error };
+import std::libc::io { fprintf, stderr };
 import std::libc::stdint;
+import std::libc::stdlib { abort };
 import std::libc::string;
 import std::mem { Allocator };
 import std::ops;
@@ -851,6 +853,24 @@ impl ops::Eq for Str {
     }
 }
 
+/**
+ * Reports a length above the room there is for it, and aborts: the failure of `String::set_len` and `Builder::commit`.
+ *
+ * Parameters:
+ * - `n`: the length given.
+ * - `room`: the largest that fits.
+ * - `of`: what `room` measures, for the message: `"capacity of the String"`, `"room of the Builder"`.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * C's `fprintf` to `stderr`, then C's `abort`, whose costs the C library and the kernel decide.
+ */
+[[noreturn, gnu::cold]] void _room_failed(size_t n, size_t room, const char *of, const char *file, int line) {
+    fprintf(stderr, "%s:%d: %zu is above the %s, %zu\n", file, line, n, of, room);
+    abort();
+}
+
 impl String {
     /**
      * An empty string that allocates from an allocator.
@@ -1113,13 +1133,13 @@ impl String {
     }
 
     /**
-     * Sets the length and writes the terminator; nothing is checked.
+     * Sets the length and writes the terminator, checked in every build.
      *
      * Parameters:
-     * - `len`: the new length, which must not exceed `capacity()`.
+     * - `len`: the new length, at most `capacity()`; one above it prints the line of the call and aborts.
      *
      * Cost:
-     * Two tests of bit 0 of the allocator field and two stores.
+     * A read of the capacity, a compare, two tests of bit 0 of the allocator field and two stores.
      *
      * Example:
      * ```cove
@@ -1140,6 +1160,25 @@ impl String {
      * ```
      */
     inline void set_len(size_t len) {
+        self._set_len(len, "", 0);
+    }
+
+    /**
+     * `set_len`, with the place of the call, which Cove passes for `s.set_len(len)`.
+     *
+     * Parameters:
+     * - `len`: the new length, at most `capacity()`.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Cost:
+     * What `set_len` costs; a length above the capacity adds what `_room_failed` costs.
+     */
+    inline void _set_len(size_t len, const char *file, int line) {
+        if (len > self.capacity()) {
+            _room_failed(len, self.capacity(), "capacity of the String", file, line);
+        }
+
         self.data_mut()[len] = '\0';
 
         if (__builtin_expect((self._alloc & 1) != 0, 0)) {
@@ -2323,13 +2362,15 @@ impl Builder {
     }
 
     /**
-     * Adds to the text the bytes written at `spare`'s room.
+     * Adds to the text the bytes written at `spare`'s room. The check knows the room, not what `spare` was asked for or
+     * what was written, so a count that is too large but fits adds bytes that nobody wrote.
      *
      * Parameters:
-     * - `n`: the bytes written, at most what `spare` was asked for.
+     * - `n`: the bytes written, at most what `spare` was asked for; more than the room after the text prints the line
+     *   of the call and aborts, in every build.
      *
      * Cost:
-     * An add.
+     * A subtract, a compare and an add.
      *
      * Example:
      * ```cove
@@ -2354,7 +2395,25 @@ impl Builder {
      * ```
      */
     inline void commit(size_t n) {
-        assert(n <= self._cap - self._len);    // within the room; debug builds only
+        self._commit(n, "", 0);
+    }
+
+    /**
+     * `commit`, with the place of the call, which Cove passes for `b.commit(n)`.
+     *
+     * Parameters:
+     * - `n`: the bytes written, at most the room after the text.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Cost:
+     * What `commit` costs; more bytes than the room add what `_room_failed` costs.
+     */
+    inline void _commit(size_t n, const char *file, int line) {
+        if (n > self._cap - self._len) {
+            _room_failed(n, self._cap - self._len, "room of the Builder", file, line);
+        }
+
         self._len += n;
     }
 

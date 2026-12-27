@@ -1214,7 +1214,8 @@ static void append_c_text(Builder *b, const char *s, int precision) {
 
 impl Builder {
     // With room for any number, the text is written in place; near the end, the exact text is appended instead, so
-    // that a fixed buffer fills to its last byte.
+    // that a fixed buffer fills to its last byte. All four add the length without `commit`, whose check would keep
+    // `append_int` from being inlined: the room holds `BUFFER_SIZE` bytes, and a number takes fewer.
 
     /**
      * Appends `format_int`'s text of a number, as `Builder::append` does. Once a failure is kept it appends nothing,
@@ -1257,7 +1258,7 @@ impl Builder {
         char *out = self.spare(BUFFER_SIZE);
 
         if (out != nullptr) {
-            self.commit(format_int(out, value));
+            self._len += format_int(out, value);
         }
     }
 
@@ -1302,7 +1303,7 @@ impl Builder {
         char *out = self.spare(BUFFER_SIZE);
 
         if (out != nullptr) {
-            self.commit(format_uint(out, value));
+            self._len += format_uint(out, value);
         }
     }
 
@@ -1346,7 +1347,7 @@ impl Builder {
         char *out = self.spare(BUFFER_SIZE);
 
         if (out != nullptr) {
-            self.commit(format_double(out, value));
+            self._len += format_double(out, value);
         }
     }
 
@@ -1392,7 +1393,7 @@ impl Builder {
         char *out = self.spare(BUFFER_SIZE);
 
         if (out != nullptr) {
-            self.commit(format_float(out, value));
+            self._len += format_float(out, value);
         }
     }
 
