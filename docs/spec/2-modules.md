@@ -314,4 +314,21 @@ tag-keyword:    'struct' | 'union' | 'enum'
 
 The comment documents each name at every place a C file of the program declares it, in each program that loads the documenting module. Hover shows the header's declaration, then the comment, as Markdown. The comment is looked up by the place and the name in its name space of C (C23 6.2.3), a member's within its struct or union and a tag's apart from other names, so of the names one place declares, as `sin` and `sinf32` in glibc's `math.h`, only those a statement names show it, and a member, a tag and a function of one name that one macro call declares each show their own comment. Two different declarations of one macro, typedef or tag name in one program share the comment.
 
+A comment for several names can hold paragraphs about one or some of them. A paragraph belongs to names when it starts with one or more code spans, separated by `,`, `and` or line ends, then a `:`, and at least one of the spans names an entry of the statement. A span names an entry by the whole entry, `struct iovec.iov_len`, or by its last name alone, `iov_len`. Every other paragraph is common: it holds for all the names.
+
+- An entry with a paragraph of its own shows the comment without the paragraphs that belong only to other entries.
+- An entry without one shows the whole comment.
+- An `Example:` or `Example (not run):` section and a fenced code block belong to what the paragraph above them belongs to. A line that starts with three or more backticks, with no backtick after them, or with three or more `~` opens a fence, as in Markdown; one with no fewer of the same marks and nothing after them closes it. The indentation of either does not matter. A blank line inside ends nothing.
+- The API reference shows the whole comment.
+
+| Paragraph, under `[[doc(EPERM, ENOENT, struct s.len)]];` | Belongs to |
+|---|---|
+| `` `ENOENT`: no file has that path. `` | `ENOENT` |
+| `` `EPERM` and `ENOENT`: two codes. `` | `EPERM` and `ENOENT` |
+| `` `len`: the length. `` | `struct s.len` |
+| `` `_SIZE`: the size of the cache. `` | all: `_SIZE` is no entry |
+| `` `ENOENT` is Linux's. `` | all: no `:` follows the span |
+| `` - `ENOENT`: a list item `` | all: it starts with `-` |
+| `See: POSIX.1-2024, errno.h.` | all |
+
 The comment follows the layouts of [the code conventions](../conventions.md#c-names): the layout of a function where a function or function-like macro is among the entries, else a type's prose; both end with a `See:` reference.
