@@ -160,7 +160,7 @@ literal or a `String`, and `String`'s `compare_key` orders against a `Str` by wo
   lowering stays (plan `string-return-copy`).
 - `std::string` has no `import c` line of its own: its headers come through `std::libc::<topic>` modules, as for
   [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem`, `std::list`, whose growth function
-  `reserve` calls, `std::slice`, for `Builder::over_slice`, and its leaf `std::string::search`. On x86-64 that leaf
+  `reserve` calls, `std::slice`, for `Builder::over`, and its leaf `std::string::search`. On x86-64 that leaf
   imports `nmmintrin.h`, for `find_any`'s `pshufb` and `pcmpestri`, which vector types cannot write; libclang reads it
   for every program that imports `std::string`, so a first `cove check` of a file importing only `std::string` takes
   0.59 s with the release `cove` instead of 0.31, and 2.9 s instead of 2.0 with the debug one; once the header cache
@@ -194,8 +194,8 @@ that has no memory, it is a fixed buffer that never allocates:
 | Builder | Text of 10 bytes | Text of 300 bytes, appended 10 bytes at a time |
 | --- | --- | --- |
 | `Builder::make()` | one `malloc` of 56 bytes | capacity 55, 119, 247, 503: one `malloc` and three `realloc`s |
-| `Builder::over(local, 256)` | in `local`, no allocation | at 260 bytes, a `malloc` of 520 bytes and a copy of the 250 in `local` |
-| `Builder::over(local, 256, &mem::failing)` | in `local` | the append that passes 255 bytes fails with `OUT_OF_MEMORY`, the text before it kept |
+| `Builder::over(local)`, with `char local[256];` | in `local`, no allocation | at 260 bytes, a `malloc` of 520 bytes and a copy of the 250 in `local` |
+| `Builder::over(local, &mem::failing)`, with the same `local` | in `local` | the append that passes 255 bytes fails with `OUT_OF_MEMORY`, the text before it kept |
 
 How a failure is kept, on `Builder b = Builder::make(&mem::failing);`, whose first growth fails:
 
@@ -296,7 +296,7 @@ clang 18 and glibc 2.39.
   the reset.
 - **Views into one buffer.** Strings that do not change once made can be `Str` views into one buffer, such as a
   file read whole: two thirds of the memory of a `String` each, with no block per string.
-- **A builder over a stack array.** `Builder::over(local, sizeof(local))` allocates nothing until the text
+- **A builder over a stack array.** `Builder::over(local)` allocates nothing until the text
   outgrows `local`, and `finish()` copies a short text into an inline `String`: a fresh builder per diagnostic line
   over a 256-byte array took 9.21 ns, against 31.34 ns starting from the heap, in plan `std-string-builder`'s
   measurements (2026-12-06, Ryzen 9 7900).

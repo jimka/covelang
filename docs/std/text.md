@@ -112,7 +112,7 @@ if (ok && simdutf::to_utf16_length(text) <= 64) {
 [The `std::text::simdutf` reference](../api/std/text/simdutf.md) gives each name and function with what it costs.
 
 - The room `out` needs: `to_utf16_length(text)` code units for `to_utf16`, `count(text)` code points for `to_utf32`,
-  `from_utf16_length(units, n)` bytes for `from_utf16`, `4 * n` bytes for `from_utf32` (simdutf does not promise its
+  `from_utf16_length(units)` bytes for `from_utf16`, `4 * units.len` bytes for `from_utf32` (simdutf does not promise its
   length of UTF-32 as UTF-8 as a bound for invalid input, and no code point takes more than 4 bytes),
   `to_base64_length(data.len, alphabet)` for `to_base64` and `from_base64_length(text)` for `from_base64`.
 - A function given an empty `Str` or `Utf8` returns its empty result, `0` or a `Utf8` of length 0 that is valid,

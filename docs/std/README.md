@@ -114,8 +114,7 @@ public declaration of each module, with its signature, its doc comment and its c
   it.
 - Typed arrays: a function that takes or gives an array of `T` uses [`Slice<T>`](slice.md), or `Slice<const T>`
   when it only reads; bytes stay `const void *` and a size, and text stays `Str`. `std::sort`'s functions also keep a
-  pointer and a length, for C arrays, and so do the simdutf binding's UTF-16 and UTF-32 functions, after simdutf's C
-  API.
+  pointer and a length, for C arrays.
 - Empty views: a `Str` or `Utf8` of length 0 may have a null `data`, as a zero-initialized one (`{}`) has, and every
   std function that takes one accepts it ([std::string](string.md)).
 - Paths: a function that takes a path takes a `Str` and copies it with a null byte into an `io::PathBuffer` on its

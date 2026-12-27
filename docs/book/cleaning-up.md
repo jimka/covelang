@@ -13,7 +13,7 @@ import std::text::ascii;
     char buffer[200];
 
     io::write_line(question);
-    Str line, Error e = stdin.read_line_slice(buffer);
+    Str line, Error e = stdin.read_line(buffer);
 
     if (e.failed()) {
         return (String){}, e;

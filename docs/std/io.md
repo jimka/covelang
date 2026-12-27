@@ -132,9 +132,10 @@ length known. A C string does not convert by itself: write `io::write_line(strin
 error at the argument, `cannot convert 'char *' to 'struct Str'`, with a note naming `to_str()`. A `Str` holds its
 length, so `io::write("a\0b")` writes all 3 bytes.
 
-`read_line(buffer, size)` reads a line, as `fgets` does, into `buffer`, an array of `size` bytes, and returns it as a
-`Str` that views `buffer`: at most `size - 1` bytes, up to and including a newline. A line read is never empty, so an
-empty `Str` is the end of the file, or an error, which the `Error` tells apart. A line longer than the buffer comes
+`read_line(buffer)` reads a line, as `fgets` does, into `buffer`, a `Slice<char>`, and returns it as a `Str` that views
+`buffer`: at most `buffer.len - 1` bytes, up to and including a newline. An array converts to the slice, so
+`char line[256];` is passed as `line`; a pointer and a size are `(Slice<char>){ p, n }`. A line read is never empty, so
+an empty `Str` is the end of the file, or an error, which the `Error` tells apart. A line longer than the buffer comes
 in pieces, the last ending in the newline:
 
 | File holds | `buffer` | Results of successive calls |
@@ -144,7 +145,7 @@ in pieces, the last ending in the newline:
 | `"a\0b\n"` | 16 bytes | `"a"`: the `Str` ends at the null byte; `""` |
 
 `fgets` does not say how many bytes it read, so a null byte inside a line ends the `Str`; data that may hold one is
-read with `read_bytes`. `size` must be at least 2, which debug builds assert, since `fgets` reads nothing with a
+read with `read_bytes`. The length must be at least 2, which debug builds assert, since `fgets` reads nothing with a
 smaller one and that would look like the end. `fgets` takes an `int`, so with a buffer larger than `INT_MAX` a call
 reads at most `INT_MAX - 1` bytes.
 
@@ -156,7 +157,7 @@ int main() {
     char line[256];
 
     while (true) {
-        io::Str got, io::Error e = stdin.read_line(line, sizeof line);
+        io::Str got, io::Error e = stdin.read_line(line);
 
         if (got.len == 0) {
             return e.failed();

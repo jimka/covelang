@@ -126,7 +126,7 @@ int main() {
     char buffer[200];
 
     while (true) {
-        Str line, Error read_error = stdin.read_line_slice(buffer);
+        Str line, Error read_error = stdin.read_line(buffer);
 
         if (read_error.failed() || line.len == 0) {
             return 0;

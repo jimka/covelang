@@ -15,7 +15,7 @@ int main() {
     char buffer[64];
 
     io::write_line("How old are you?");
-    Str line, Error read_error = stdin.read_line_slice(buffer);
+    Str line, Error read_error = stdin.read_line(buffer);
 
     if (read_error.failed()) {
         stderr.printf("Cannot read: %s\n", error::message(read_error));
@@ -58,16 +58,16 @@ Two things about the imports. After `import std::text::ascii;` you write only th
 
 ## Reading a line
 
-`stdin` is what the user types. It comes with `std::io`, but needs no `io::` in front. `read_line_slice` reads one line of it, and needs a place to put the text. `char buffer[64];` makes an array with room for 64 bytes. It gets no value first, because `read_line_slice` fills it.
+`stdin` is what the user types. It comes with `std::io`, but needs no `io::` in front. `read_line` reads one line of it, and needs a place to put the text. `char buffer[64];` makes an array with room for 64 bytes. It gets no value first, because `read_line` fills it.
 
-The function takes a slice, as its name says, and Cove makes one of the array. A slice is a view and not a copy, so the text ends up in `buffer` itself. The slice also knows its length, so the function never puts in more than fits. A longer line comes in pieces, one for each call.
+The function takes a slice, and Cove makes one of the array. A slice is a view and not a copy, so the text ends up in `buffer` itself. The slice also knows its length, so the function never puts in more than fits. A longer line comes in pieces, one for each call.
 
 ## Two results
 
-Reading can fail, so `read_line_slice` has two results: the line, and an `Error` that says how it went. You take them apart by giving each a type and a name:
+Reading can fail, so `read_line` has two results: the line, and an `Error` that says how it went. You take them apart by giving each a type and a name:
 
 ```cove
-Str line, Error read_error = stdin.read_line_slice(buffer);
+Str line, Error read_error = stdin.read_line(buffer);
 ```
 
 `read_error.failed()` is true when something went wrong, and `error::message(read_error)` is a text that says what. That text is of the older kind, so `%s` prints it.

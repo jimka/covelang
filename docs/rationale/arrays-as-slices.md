@@ -54,7 +54,7 @@ int main(void) {
 | `static Slice<int> part = keep[1:3];` | `static struct std__slice__Slice__int sums__part = { (sums__keep) + (1), (3) - (1) };` |
 | `Slice<int> mid = counts[1:n];` | `struct std__slice__Slice__int mid = std__slice__Slice___slice__int(&(struct std__slice__Slice__int){ counts, 4 }, 1, n, "sums.cove", 30);` |
 
-std keeps its functions that take a pointer and a length. Beside each one that takes a typed array the caller owns, std adds a version that takes a slice. The new version is a `Slice` method, `a[:].heapsort(compare)`, or has the function's name with `_slice`, `f.read_line_slice(line)`. So no existing call changes.
+Some std functions that fill or read a typed array of the caller's take a slice alone: `read_line`, `Builder::over`, and simdutf's `from_utf16`, `from_utf16_length` and `from_utf32`. An array brings its length, as in `f.read_line(line)`. A caller with a pointer writes the slice with its length, `f.read_line((Slice<char>){ p, n })`. Other functions exist in both forms. std::sort's functions take a pointer and a length, beside methods of `Slice` that call them, as in `a[:].heapsort(compare)`. `FileWriter::make` takes a pointer and a size, and `FileWriter::over` takes a slice.
 
 **Why.** A slice exists to prevent one mistake: an array's length written by hand beside it. Such a length is written as in `{ counts, sizeof(counts) / sizeof(counts[0]) }`, or kept as a count that drifts from the array. The compiler can count it where the slice is made. `*s.at(i)` was the checked form, and it was longer to write than the unchecked `s.data[i]`, so code took the unchecked one. `s[i]` makes the checked form the short one.
 

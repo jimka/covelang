@@ -80,7 +80,7 @@ int count_lines(io::Str path) {
     int count = 0;
 
     while (true) {
-        io::Str got, io::Error error = file.read_line(line, sizeof line);
+        io::Str got, io::Error error = file.read_line(line);
 
         if (error.failed()) {
             return -1;
