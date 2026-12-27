@@ -249,6 +249,18 @@ std::string escaped_field(const std::string &text) {
     return field;
 }
 
+std::string unescaped_field(std::string_view field) {
+    std::string text(field.substr(0, field.find('\\')));  // most fields have none
+
+    for (size_t at = text.size(); at < field.size(); ++at) {
+        bool escape = field[at] == '\\' && at + 1 < field.size();
+        char c = field[at += escape ? 1 : 0];
+        text += escape && c == 'n' ? '\n' : escape && c == 't' ? '\t' : c;
+    }
+
+    return text;
+}
+
 std::string fix_fields(const std::string &title, const std::vector<Edit> &edits) {
     std::string line = escaped_field(title);
 

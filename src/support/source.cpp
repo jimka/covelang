@@ -6,11 +6,17 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <sstream>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <unordered_map>
 #include <utility>
 
@@ -62,6 +68,26 @@ bool too_large(const std::string &path) {
     uintmax_t size = std::filesystem::file_size(path, ec);
 
     return !ec && size >= std::numeric_limits<uint32_t>::max();
+}
+
+/** Write `text` in place of what `path` holds, if anything; false with errno set when not all of it is written. */
+bool write_whole(const std::string &path, const std::string &text) {
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+    out.close();  // the last of `text` is written here, so only now is it known whether all of it was
+
+    return !out.fail();
+}
+
+/** Note that `path` now holds `text`, or report `why` it cannot be written; whether `why` is empty. */
+bool end_write(const std::string &path, const std::string &text, const std::string &why) {
+    if (why.empty()) {
+        g_digests[digest_key(path)] = text_digest(text);
+    } else {
+        error_general("cannot write '" + path + "': " + why);
+    }
+
+    return why.empty();
 }
 
 } // namespace
@@ -239,25 +265,65 @@ std::unique_ptr<SourceFile> make_source(const std::string &path, std::string tex
 }
 
 bool write_file(const std::string &path, const std::string &text) {
-    g_digests[digest_key(path)] = text_digest(text);
-
     // An unchanged file is left alone, so it keeps its timestamp and the tools that compare times see no edit.
     std::string existing;
+    bool written = (read_file(path, existing) && existing == text) || write_whole(path, text);
 
-    if (read_file(path, existing) && existing == text) {
-        return true;
+    return end_write(path, text, written ? "" : std::strerror(errno));
+}
+
+bool replace_file(const std::string &path, const std::string &text) {
+    std::string temporary = path + "." + std::to_string(getpid()) + std::string(TEMP_SUFFIX);
+    struct stat old{};
+    struct stat made{};
+    bool existed = stat(path.c_str(), &old) == 0;
+
+    if (existed) {
+        // Made before it holds any text, so that nobody reads the text of a private file meanwhile.
+        close(open(temporary.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR));
     }
 
-    std::ofstream out(path, std::ios::binary);
-    out << text;
+    bool replaced = write_whole(temporary, text);
 
-    if (!out) {
-        error_general("cannot write '" + path + "'");
+    if (replaced && existed && stat(temporary.c_str(), &made) == 0) {
+        // Only root may give a file to its owner, as in a container, and others only to a group of theirs.
+        if (made.st_uid != old.st_uid || made.st_gid != old.st_gid) {
+            (void)!chown(temporary.c_str(), static_cast<uid_t>(-1), old.st_gid);
+            (void)!chown(temporary.c_str(), old.st_uid, static_cast<gid_t>(-1));
+        }
 
-        return false;
+        replaced = made.st_mode == old.st_mode || chmod(temporary.c_str(), old.st_mode) == 0;
     }
 
-    return true;
+    replaced = replaced && rename(temporary.c_str(), path.c_str()) == 0;
+    int failed = errno;
+
+    if (!replaced) {
+        unlink(temporary.c_str());
+        errno = failed;
+    }
+
+    return replaced;
+}
+
+bool write_source(const std::string &path, const std::string &text) {
+    std::error_code missing;
+    std::filesystem::path file = std::filesystem::canonical(path, missing);  // what a symbolic link leads to
+    file = missing ? std::filesystem::path(path) : file;
+    std::error_code unknown;
+    std::string why;
+
+    if (std::filesystem::is_symlink(file, unknown)) {
+        why = missing.message();  // the link leads to no file
+    } else if (!missing && access(file.c_str(), W_OK) != 0) {
+        why = std::strerror(errno);
+    } else if (access((file.parent_path() / ".").c_str(), W_OK) != 0) {
+        why = "its directory takes no new file: " + std::string(std::strerror(errno));
+    } else if (!replace_file(file, text)) {
+        why = std::strerror(errno);
+    }
+
+    return end_write(path, text, why);
 }
 
 std::string cache_home() {

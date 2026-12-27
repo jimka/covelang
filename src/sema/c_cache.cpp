@@ -9,7 +9,6 @@
 #include <concepts>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <link.h>
 #include <ranges>
 #include <span>
@@ -39,10 +38,10 @@ public:
         _at = std::min(_at + 1, _text.size());
     }
 
-    /** The rest of the line, without its newline, which it steps over, as `std::getline` does. */
+    /** The text that escaped_field wrote as the rest of the line, whose newline it steps over. */
     std::string line() {
         size_t end = std::min(_text.find('\n', _at), _text.size());
-        std::string text(_text.substr(_at, end - _at));
+        std::string text = unescaped_field(_text.substr(_at, end - _at));
         _at = std::min(end + 1, _text.size());
 
         return text;
@@ -102,9 +101,6 @@ constexpr std::string_view ANSWERS_SUFFIX = ".answers";
 
 /** The ending of a cache file that keeps what libclang said of a target (kept_for_target). */
 constexpr std::string_view TARGET_SUFFIX = ".target";
-
-/** The ending of a cache file being written, which a rename then puts in its place (write_cache_file). */
-constexpr std::string_view TEMP_SUFFIX = ".tmp";
 
 /** The running cove, which reader_identity reads where the linker wrote it no build ID. */
 constexpr const char *SELF_EXE = "/proc/self/exe";
@@ -224,36 +220,10 @@ void from_word(const std::string &word, TextRange &range) {
     range = parts.size() != 4 ? TextRange{} : TextRange{part(0), part(1), part(2), part(3)};
 }
 
-/** `pastes`, CName::pastes, as the header cache writes it: each operand as its length, `:` and its text; `-` for none. */
-std::string to_word(const std::vector<std::pair<std::string, std::string>> &pastes) {
-    std::string word;
-
-    for (const auto &[left, right] : pastes) {
-        word += std::to_string(left.size()) + ":" + left + std::to_string(right.size()) + ":" + right;
-    }
-
-    return word.empty() ? "-" : word;
-}
-
-void from_word(const std::string &word, std::vector<std::pair<std::string, std::string>> &pastes) {
-    std::vector<std::string> operands;
-
-    for (size_t at = 0; word != "-" && at < word.size();) {
-        size_t colon = word.find(':', at);
-        size_t size = std::stoul(word.substr(at, colon - at));
-        operands.push_back(word.substr(colon + 1, size));
-        at = colon + 1 + size;
-    }
-
-    for (size_t i = 0; i + 1 < operands.size(); i += 2) {
-        pastes.emplace_back(operands[i], operands[i + 1]);
-    }
-}
-
 /**
  * Writes a cache record as its function below lists its fields, for FieldReader to read back by the same list: words
- * with a space after each (to_word), a type or tag by its number, and lines of their own for texts that may hold
- * spaces.
+ * with a space after each (to_word), a type or tag by its number, and lines of their own for texts that may hold any
+ * character, which escaped_field keeps on one line; every other line of the cache that ends in such a text does so too.
  */
 struct FieldWriter {
     std::ostream &out;
@@ -265,7 +235,7 @@ struct FieldWriter {
     template <typename T> std::string word(const T &field) const { return to_word(field); }
 
     template <typename... T> void operator()(const T &...fields) const { ((out << word(fields) << ' '), ...); }
-    void line(const std::string &text) const { out << text << '\n'; }
+    void line(const std::string &text) const { out << escaped_field(text) << '\n'; }
 
     template <typename T, typename F> void list(const std::vector<T> &items, const F &fields) const {
         (*this)(items.size());
@@ -323,9 +293,13 @@ struct FieldReader {
 /** The fields of a cache record, in order, to `io`, a FieldWriter or FieldReader: of the C name `c`, `name`. */
 void name_fields(const auto &io, auto &c, auto &name) {
     io(c.type, c.must_use, c.function_like, c.names_type, c.parenthesized, c.params, c.variadic, c.system, c.kind,
-       c.addressable, c.command_line, c.shape_unknown, c.uses, c.references, c.pastes, c.internal, c.effects,
+       c.addressable, c.command_line, c.shape_unknown, c.uses, c.references, c.internal, c.effects,
        c.hold, c.order, c.tokens, c.constant, c.enum_type, name, c.first_line, c.last_line,
        c.type_place.line, c.type_place.col, c.line, c.col, c.doc);
+    io.list(c.pastes, [&](auto &paste) {
+        io.line(paste.first);
+        io.line(paste.second);
+    });
     io.line(c.file);
     io.line(c.type_place.file);
     io.line(c.definition);
@@ -747,7 +721,7 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
     const std::string &text = untold ? type->reason : type->spelling;
     out << ' ' << static_cast<int>(type->lanes) << ' ' << static_cast<int>(type->ext) << ' ' << type->bits << ' '
         << (type->length ? std::to_string(*type->length) : type->untold_length ? "?" : "-") << ' ' << (untold ? 2 : static_cast<int>(type->scalar))
-        << (text.empty() ? "" : " ") << text << '\n';
+        << (text.empty() ? "" : " ") << escaped_field(text) << '\n';
     size_t index = ids.size();
     ids.emplace(type, index);
 
@@ -791,7 +765,7 @@ void HeaderReader::save_cache() {
         out << head.str() << "looks " << record.looks.size() << ' ' << record.found << '\n';
 
         for (const auto &[dir, name] : record.looks) {
-            out << dir << '\n' << name << '\n';
+            out << escaped_field(dir) << '\n' << escaped_field(name) << '\n';
         }
 
         keep_file(cache_path(key, SECTION_SUFFIX), out.str() + context_section(context, record));
@@ -799,17 +773,9 @@ void HeaderReader::save_cache() {
 }
 
 void write_cache_file(const std::string &path, const std::string &text) {
-    std::string temporary = path + "." + std::to_string(getpid()) + std::string(TEMP_SUFFIX);
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-    std::ofstream out(temporary, std::ios::binary);
-    out << text_digest(text) << text;
-    out.close();
-    std::filesystem::rename(temporary, path, ec);  // a file cut short fails its digest line, so no reader takes it
-
-    if (ec) {
-        std::filesystem::remove(temporary, ec);
-    }
+    replace_file(path, text_digest(text) + text);
 }
 
 /**
@@ -856,7 +822,7 @@ std::string HeaderReader::part_text(const CDeclarations &names,
     std::unordered_map<const TagInfo *, size_t> tag_ids{{nullptr, 0}};
     auto tag_number = [&](const TagInfo *tag) {
         auto [id, is_new] = tag_ids.try_emplace(tag, tag_ids.size());
-        head << (is_new ? "key " + tag_keys.at(tag) + "\n" : "");
+        head << (is_new ? "key " + escaped_field(tag_keys.at(tag)) + "\n" : "");
 
         return std::to_string(id->second);
     };
@@ -899,7 +865,7 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
     head << "files " << record.files.size() << '\n';
 
     for (const auto &[file, digest] : record.files) {
-        head << digest << ' ' << file << '\n';
+        head << digest << ' ' << escaped_field(file) << '\n';
     }
 
     head << "parts " << context.parts.size() << '\n';
@@ -936,7 +902,7 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
     }
 
     for (const std::string &file : context.files) {
-        body << "cfile " << file << '\n';
+        body << "cfile " << escaped_field(file) << '\n';
     }
 
     for (size_t line = 0; line < context.relies.size(); ++line) {
@@ -947,7 +913,7 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
 
     for (size_t line = 0; line < context.unreadable.size(); ++line) {
         if (!context.unreadable[line].empty()) {
-            body << "cunreadable " << line << ' ' << context.unreadable[line] << '\n';
+            body << "cunreadable " << line << ' ' << escaped_field(context.unreadable[line]) << '\n';
         }
     }
 
@@ -956,7 +922,7 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
     }
 
     if (record.asserts) {
-        body << "assert_file " << _program.c_assert_file << '\n';
+        body << "assert_file " << escaped_field(_program.c_assert_file) << '\n';
     }
 
     return head.str() + body.str();

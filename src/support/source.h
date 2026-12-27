@@ -140,11 +140,29 @@ const std::string *unsaved_text(const std::string &path);
 bool source_exists(const std::string &path);
 
 /**
- * Write `text` to a file, replacing its contents. A file that already holds `text` is left untouched.
+ * Write `text` to a file that cove can write again, replacing its contents, which a failure loses. A file that already
+ * holds `text` is left untouched.
  *
- * @returns false after reporting "cannot write '<path>'" if the file cannot be written.
+ * @returns false after reporting "cannot write '<path>'" and why if the file cannot be written.
  */
 bool write_file(const std::string &path, const std::string &text);
+
+/**
+ * Write `text` to a file of the user's, as write_file but by replace_file, so that a failure leaves what it held. A
+ * symbolic link stays one; a file that may not be written, or whose directory takes no new file, is an error.
+ */
+bool write_source(const std::string &path, const std::string &text);
+
+/** The ending of a file being written, which a rename then puts in its place (replace_file). */
+inline constexpr std::string_view TEMP_SUFFIX = ".tmp";
+
+/**
+ * Write `text` to a file of this process's own beside `path`, then rename it to `path`, so that no reader sees half of
+ * it and a failure leaves `path` as it was; a file that was there gives the new one its mode, and where it may its owner.
+ *
+ * @returns false, with errno set, if the file cannot be written.
+ */
+bool replace_file(const std::string &path, const std::string &text);
 
 /**
  * The cache home of the XDG base directory rules: `$XDG_CACHE_HOME`, else `$HOME/.cache`, each only if absolute; ""

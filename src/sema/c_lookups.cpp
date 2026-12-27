@@ -207,7 +207,7 @@ std::string HeaderReader::lookups() const {
     looks.erase({"", ""});  // an import of a module's
 
     for (const std::string &dir : _include_dirs) {
-        text += "\t" + dir;
+        text += "\t" + escaped_field(dir);
     }
 
     for (std::string_view dir : SYSTEM_DIRS) {
@@ -215,7 +215,7 @@ std::string HeaderReader::lookups() const {
     }
 
     for (const auto &[dir, name] : looks) {
-        text += "\t" + dir + "\t" + name;
+        text += "\t" + escaped_field(dir) + "\t" + escaped_field(name);
     }
 
     return text;
@@ -242,7 +242,7 @@ std::string HeaderReader::found(const std::string &lookups) {
     std::vector<std::string> parts;
 
     for (const auto &part : std::views::split(lookups, '\t')) {
-        parts.emplace_back(part.begin(), part.end());
+        parts.push_back(unescaped_field({part.begin(), part.end()}));
     }
 
     auto looks_at = parts.begin() + 1 + std::atoi(parts[0].c_str());

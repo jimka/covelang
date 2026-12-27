@@ -736,9 +736,10 @@ bool format_program(const Program &program, const FormatRequest &request) {
             ok = false;
         } else if (printed) {
             std::cout << *text;
+        } else if (*text != module->file->text && !request.check && !write_source(module->file->path, *text)) {
+            ok = false;
         } else if (*text != module->file->text) {
             changed.push_back(module->file->path);
-            ok = (request.check || write_file(module->file->path, *text)) && ok;
         }
     }
 
