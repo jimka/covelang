@@ -19,6 +19,8 @@ The appends are std's faster path. `string::Writer` is a context and a table of 
 
 **Cost.** A `Builder` is 40 bytes on 64-bit targets. An append is a compare and a `memcpy`, and a number append a compare and the number's formatting. `printf` is a scan of its format, with one call of `vsnprintf` for a conversion it does not write, and two when the text does not fit. A program that imports `std::string` holds `Builder`'s growth function, and a write through a `Writer` is an indirect call.
 
+`commit` is a compare and an add: every build checks the count against the room, since one too large would make later calls read and write outside the block. The number appends add to the length without `commit`. They have already tested that the room holds the longest number, and with the check clang no longer inlines `append_int`, which made a line of eight appends take about a quarter longer in plan `string-length-checks`'s measurements (2026-12-27, Ryzen 9 7900).
+
 **Not chosen.**
 
 - A format-string engine of std's own for every conversion, or `{}` placeholders: it would reimplement C's `printf`, floats in `%f`, `%e` and `%g` included, which `std::fmt` does not write. `Builder::printf` writes the conversions of diagnostics and generated code itself, and hands the rest to `vsnprintf`.

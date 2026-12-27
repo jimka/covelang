@@ -141,7 +141,7 @@ It prints:
 total: -42 of 7, done
 ```
 
-A number is formatted straight into the builder's room, through `spare` and `commit`, while the room holds
+A number is formatted straight into the builder's room, through `spare`, while the room holds
 `BUFFER_SIZE` bytes; nearer the end of the room, its exact text is appended, so that a fixed buffer
 (`Builder::over(buffer, size, &mem::failing)`) fills to its last byte. `Writer` has no `printf`: a formatted write
 through a writer would need a buffer of the text's size, whose failure would belong to no sink. Format into a

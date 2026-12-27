@@ -115,6 +115,7 @@ literal or a `String`, and `String`'s `compare_key` orders against a `Str` by wo
   end views of the bytes past the new length. A view passed to `append` may point into the string only within its bytes
   in use, and only when the append needs no growth: call `s.reserve(2 * s.len())` first, and once that succeeds
   `s.append(s)` cannot grow.
+- `set_len` with a length above `capacity()` prints the line of the call and aborts, in every build.
 - `std::string` and `std::libc::string` both bind `string`, so a file that needs both writes
   `import std::libc::string as cstring;`.
 - The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2), and
@@ -217,7 +218,9 @@ How a failure is kept, on `Builder b = Builder::make(&mem::failing);`, whose fir
   `reserve` can ensure, as for `String`.
 - A builder has one owner: a copy of the struct shares its block. The buffer of `over` must outlive the builder, and
   `free()` never gives it back. `free()` and `finish()` leave a builder made `over` a buffer as `make(alloc)` would.
-- `spare(n)` and `commit(n)` let code write straight into the builder: `std::fmt` formats numbers there.
+- `spare(n)` and `commit(n)` let code write straight into the builder: `std::fmt` formats numbers there. A `commit` of
+  more than the room after the text prints the line of the call and aborts, in every build. It cannot tell bytes that
+  nobody wrote, so commit only what was written.
 - The fields are private by convention, as `String`'s are: the text's pointer, its length and the capacity, then the
   allocator with bit 0 set while the pointer is the allocator's block, then the first failure. Both types mark the
   allocator's block with bit 0, and both free the capacity plus 1 bytes with alignment 1. So `finish()` stores the
