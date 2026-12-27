@@ -68,8 +68,8 @@ import std::string::search::portable;
 Str needle = "the quiz";
 size_t i1, size_t i2 = portable::rare_pair(needle.data, needle.len);
 
-assert(needle.data[i1] == 'q');    // rarer in typical text than any other letter here
-assert(needle.data[i2] == 'z');
+assert(needle[i1] == 'q');    // rarer in typical text than any other letter here
+assert(needle[i2] == 'z');
 ```
 
 See: follows memchr's `Pair::with_ranker`.
@@ -246,7 +246,7 @@ import std::string::search::portable;
 Str module = "std::text::utf8";
 Str separator = "::";
 size_t at = portable::rfind_pair(module.data, module.len, separator.data, separator.len, 0, 1);
-Str name = at == SIZE_MAX ? module : module.slice(at + separator.len, module.len);
+Str name = at == SIZE_MAX ? module : module[at + separator.len:];
 
 assert(name == "utf8");    // after the last of the two separators
 ```
@@ -290,7 +290,7 @@ import std::string::search::portable;
 Str text = "Tom & Jerry <tj@example.org>";
 Str special = "&<>\"";    // what a program escapes in HTML text
 size_t at = portable::find_any(text.data, text.len, special.data, special.len);
-Str plain = at == SIZE_MAX ? text : text.slice(0, at);    // these bytes can be copied as they are
+Str plain = at == SIZE_MAX ? text : text[:at];    // these bytes can be copied as they are
 
 assert(plain == "Tom ");
 ```

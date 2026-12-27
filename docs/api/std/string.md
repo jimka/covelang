@@ -315,7 +315,7 @@ import std::libc::assert;
 import std::string { Str };
 
 Str command = "quit now";
-Str word = command.slice(0, 4);
+Str word = command[:4];
 
 assert(word.equals("quit"));
 assert(word == "quit");             // the operator asks the same
@@ -567,7 +567,7 @@ import std::string { Str };
 
 Str address = "[::1]:8080";
 size_t bracket = address.find_byte(']');    // the end of an IPv6 address in a URL
-Str host = bracket == string::NOT_FOUND ? address : address.slice(1, bracket);
+Str host = bracket == string::NOT_FOUND ? address : address[1:bracket];
 
 assert(host == "::1");
 assert(address.find_byte('/') == string::NOT_FOUND);
@@ -603,7 +603,7 @@ import std::string { Str };
 
 Str place = "C:/work/main.cove:42";
 size_t colon = place.rfind_byte(':');    // the first colon belongs to the drive
-Str line = colon == string::NOT_FOUND ? place : place.slice(colon + 1, place.len);
+Str line = colon == string::NOT_FOUND ? place : place[colon + 1:];
 
 assert(line == "42");
 assert(place.find_byte(':') == 1);
@@ -644,9 +644,9 @@ import std::string { Str };
 
 Str page = "<h1>Prices</h1><p>From 5 euro</p>";
 size_t open = page.find("<p>");
-Str text = open == string::NOT_FOUND ? page : page.slice(open + 3, page.len);    // 3: the bytes of "<p>"
+Str text = open == string::NOT_FOUND ? page : page[open + 3:];    // 3: the bytes of "<p>"
 size_t close = text.find("</p>");
-text = close == string::NOT_FOUND ? text : text.slice(0, close);
+text = close == string::NOT_FOUND ? text : text[:close];
 
 assert(text == "From 5 euro");
 ```
@@ -683,7 +683,7 @@ import std::string { Str };
 
 Str log = "start\nerror: disk full\nretry\nerror: timed out\n";
 size_t at = log.rfind("error: ");    // the newest entry is the last
-Str newest = at == string::NOT_FOUND ? log : log.slice(at, log.len);
+Str newest = at == string::NOT_FOUND ? log : log[at:];
 
 assert(newest == "error: timed out\n");
 assert(at > log.find("error: "));
@@ -724,7 +724,7 @@ import std::string { Str };
 
 Str url = "example.org?page=2#top";
 size_t end = url.find_any("/?#");    // the host ends at the first of the three, whichever it is
-Str host = end == string::NOT_FOUND ? url : url.slice(0, end);
+Str host = end == string::NOT_FOUND ? url : url[:end];
 
 assert(host == "example.org");
 ```
@@ -1284,7 +1284,7 @@ String safe = {};    // the name with each `/`, which no file name can hold, rep
 defer safe.free();
 
 for (size_t i = 0; i < name.len; i++) {
-    string::Error e = safe.append_byte(name.data[i] == '/' ? '_' : name.data[i]);
+    string::Error e = safe.append_byte(name[i] == '/' ? '_' : name[i]);
     assert(!e.failed());
 }
 
@@ -1875,11 +1875,11 @@ void write_quoted(Writer out, Str text) {
     out.write_byte('"');
 
     for (size_t i = 0; i < text.len; i++) {
-        if (text.data[i] == '"') {
+        if (text[i] == '"') {
             out.write_byte('\\');
         }
 
-        out.write_byte(text.data[i]);
+        out.write_byte(text[i]);
     }
 
     out.write_byte('"');
@@ -2349,8 +2349,8 @@ Builder text = {};
 defer text.free();
 
 for (size_t i = 0; i < sizeof(digest); i++) {
-    text.append_byte(hex.data[digest[i] >> 4]);    // 4 bits a digit
-    text.append_byte(hex.data[digest[i] & 15]);
+    text.append_byte(hex[digest[i] >> 4]);    // 4 bits a digit
+    text.append_byte(hex[digest[i] & 15]);
 }
 
 assert(!text.error().failed());
@@ -2473,7 +2473,7 @@ char *room = received.spare(512);
 size_t got = 0;
 
 for (; room != nullptr && got < message.len; got++) {
-    room[got] = message.data[got];
+    room[got] = message[got];
 }
 
 assert(received.len() == 0);    // not text yet

@@ -363,7 +363,7 @@ import std::posix::unistd { access, R_OK };
 
 io::Str text = "/dev/null, and more";
 io::PathBuffer buffer;    // on this function's stack
-const char *path, io::Error e = io::to_c_path(text.slice(0, 9), &buffer);
+const char *path, io::Error e = io::to_c_path(text[:9], &buffer);
 
 assert(!e.failed());
 assert(access(path, R_OK) == 0);
@@ -1589,8 +1589,8 @@ assert(!e.failed());
 defer (void)file.close();    // which removes it
 
 io::Str path = "/usr/share/doc";
-file.write(path.slice(0, 4));    // a view needs no null byte after it
-file.write("/bin");              // on the same line: write adds no newline
+file.write(path[:4]);    // a view needs no null byte after it
+file.write("/bin");      // on the same line: write adds no newline
 
 file.rewind();
 char line[32];

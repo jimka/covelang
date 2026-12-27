@@ -181,7 +181,7 @@ import std::text::utf8::scan::portable;
 
 Str text = "temperature: 21 °C";
 size_t known = portable::valid_prefix(text);
-_, bool ok = utf8::validate(text.slice(known, text.len));    // only the rest is left to decode
+_, bool ok = utf8::validate(text[known:]);    // only the rest is left to decode
 assert(ok);
 
 assert(portable::valid_prefix("all of it ASCII") == 15);
