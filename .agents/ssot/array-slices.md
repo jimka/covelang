@@ -1,6 +1,6 @@
 # Arrays as slices
 
-`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str`, a `List` and a `SmallList`, and `[i]` alone on a `SegmentedList` and a `Deque`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which added slice versions beside them; five functions and std::sort's nine take a slice alone since 2026-12-27.
+`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str`, a `List` and a `SmallList`, and `[i]` alone on a `SegmentedList` and a `Deque`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which added slice versions beside them; five functions, std::sort's nine and the seven that fill a buffer with bytes take a slice alone since 2026-12-27.
 
 ## Decisions
 
@@ -34,6 +34,7 @@ A `p[i]` with `p` a pointer to one list (user decisions, 2026-12-27):
 - The list guide and The Book of Cove teach passing a slice, `f(list[:])`.
 - One version, taking a slice (user decision, 2026-12-27), replacing "Add, don't replace" for these functions: `File::read_line`, `Builder::over`, `from_utf16`, `from_utf16_length` and `from_utf32` take a `Slice`, and their `_slice` versions are removed. Code that calls the old forms stops compiling, which the user accepted.
 - Bytes to write, send or hash are a `Str` (user decision, 2026-12-27, answering `research/std-slice-parameters.md`'s groups 2 and 5): the functions of the table in plan `bytes-as-str` take a `Str`, `WriterFunctions::write` too, `bytes_of` gives an array's bytes, and `File::write_bytes` is removed.
+- Buffers to fill are slices (user decision, 2026-12-27, approving group 3 of `research/std-slice-parameters.md`): `read_bytes`, `read_some` and `receive_from` take a `Slice<char>`, and `read_exact`, `Rng::fill` and `fill_entropy` a `Slice<T>`.
 
 ## Plan choices
 
@@ -60,7 +61,7 @@ From plan `language-slices-subslicing` (implemented 2026-12-10), not the user's 
 
 From plan `std-slice-apis` (implemented 2026-12-10), not the user's and open to change:
 
-- A public std function gets a slice version when its pointer and length are a typed array the caller owns; none when they are the bytes of any object (`const void *` or `void *`, since there is no slice of `void` and a `Slice<const unsigned char>` would need a cast at every call), the size of an allocation, a table entry or trait method that programs implement and only std calls, or a call that generated C makes or an internal kernel of a leaf module. Since plan `bytes-as-str`, outgoing bytes and the writer's table take a `Str` (Decisions).
+- A public std function gets a slice version when its pointer and length are a typed array the caller owns; none when they are the bytes of any object (`const void *` or `void *`, since there is no slice of `void` and a `Slice<const unsigned char>` would need a cast at every call), the size of an allocation, a table entry or trait method that programs implement and only std calls, or a call that generated C makes or an internal kernel of a leaf module. Since plan `bytes-as-str`, outgoing bytes and the writer's table take a `Str` (Decisions). Since plan `read-buffer-slices`, buffers to fill are slices too (Decisions).
 - A version is a method on `Slice` named as the function where the slice is what the function works on and its module already gives `Slice` methods (std::sort's five), else the function's name with `_slice`, which no function has since 2026-12-27 (Decisions). Each is an `inline` call of the function with the slice; the modules import `Slice` without passing it on.
 
 From plan `str-indexing` (2026-12-27), not the user's and open to change:
@@ -123,6 +124,14 @@ From plan `bytes-as-str` (2026-12-27), not the user's and open to change:
 - The parameter is `text` where the bytes go to a stream and `bytes` in `send_to` and the hashes.
 - The internal kernels of the hashes keep a pointer and a size.
 - No alias is left for the old forms. The compiler's notes for them are unchanged, and the guide of `std::io` says where they mislead.
+
+From plan `read-buffer-slices` (2026-12-28), not the user's and open to change:
+
+- `room_of` in `std::string` gives the memory of any array as a `Slice<char>`, the pair of `bytes_of`. It casts nothing, so that a slice of `const` elements is an error and is not written to. A `read_bytes` that took a slice of any type was not chosen: its result counts bytes, so `buffer[:n]` would be a wrong part.
+- `read_exact`, `fill` and `fill_entropy` return no count of bytes, so they take elements of any type. No bound on `T` says that any bytes are a value of it; the doc comments do.
+- `read_exact` reads by bytes, so an end inside an element is `END_OF_FILE`, as before.
+- The generic `fill` and `fill_entropy` are `inline` calls of `_fill_bytes` and `_fill_entropy_bytes`, so their code exists once.
+- No alias is left for the old forms, and the compiler has no note of its own for them.
 
 ## Known gaps
 
