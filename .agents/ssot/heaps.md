@@ -19,7 +19,7 @@ Plan choices of `plans/implemented/std-binary-heap.md` (2026-12-08), not the use
 - No decrease-key, which would cost every user a table of places; searches push again and skip stale entries. No replace-top: 1.02 and 0.99 times the time of `pop` then `push` on 1,000 and 100,000 pairs.
 - No SIMD and no target files: a vector minimum of the children was slower than the scalar tournament in every case measured at `-march=x86-64-v3` (SSE4.1 over 4 children 21.8 ns a pop and push on 1,000 keys and AVX2 over 8 children 23.0, against 18.4 scalar; 31.2 and 42.4 against 27.0 on 100,000).
 - `peek()`, `as_slice()` and `iter()` are const and read-only (`const T *`, `Slice<const T>` in heap order), with no `_mut` twin and no `iter_mut()`, since a write could break the order ([Element access](element-access.md), [Iteration](iteration.md)).
-- `push_last` and `pop_to_last` check a non-empty slice with a debug `assert` only, as `List::at` checks its index.
+- `push_last` and `pop_to_last` check a non-empty slice with a debug `assert` only.
 - `std::heap` passes on `size_t`, `Error`, `List` and `Slice`.
 - `bench/compare/source/heap_test.cove` compares push then pop of 100,000 ints and of 32-byte records, and a hold of 1,000 and of 100,000 pairs (each pop's key raised and pushed back, ten times the size), with `std::priority_queue`, Rust's `BinaryHeap` and Zig's `PriorityQueue`; the parity target is std at or below the fastest contender on every work ([Benchmarks](benchmarks.md)), which the run of 2026-12-10 at commit 4794612f met in every row of both flag sets: in the release profile Rust's `BinaryHeap`, the fastest contender, took 1.05 to 1.53 times std's time, `priority_queue` and `PriorityQueue` 1.57 to 2.34 times.
 
