@@ -60,7 +60,7 @@ public:
     bool names_generic(std::string_view module, std::string_view name) const override;
     bool declares(std::string_view module, std::string_view name) const override;
     const CName *function_macro(std::string_view module, std::string_view name) const override;
-    std::vector<MacroRole> macro_roles(std::string_view name, const std::string &shape) const override;
+    std::vector<MacroRole> macro_roles(std::string_view name, const std::vector<std::string> &pieces) const override;
     const MacroAnswer *macro_call(std::string_view module, std::string_view name, const std::string &text,
                                   const MacroPieces &pieces, const LocalIsType &local_is_type) const override;
     bool macro_declares_at_file_scope(std::string_view module, std::string_view name,

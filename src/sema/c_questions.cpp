@@ -97,7 +97,7 @@ std::string marker_structs(size_t pieces) {
 
 /**
  * The role probes of a call of `probe.callee` (spec 2.4): three functions, one per line, that call it as a statement
- * with a marker per piece that has tokens, and none for an empty piece, the markers being undeclared in the first,
+ * with the marker, macro or nothing that each piece is, the markers being undeclared in the first,
  * values of their marker structs in the second and those structs' typedefs in the third, then three that initialize
  * with the call, as only there C reads a brace list with designators (read_roles).
  */
@@ -106,10 +106,10 @@ std::string role_probes(const RoleProbe &probe) {
     std::string values;
     std::string types;
 
-    for (size_t i = 0; i < probe.shape.size(); i++) {
-        std::string marker = probe.shape[i] == 'a' ? argument_marker(i) : "";
+    for (size_t i = 0; i < probe.pieces.size(); i++) {
+        std::string marker = probe.pieces[i] == RoleProbe::MARKED ? argument_marker(i) : "";
         std::string of = "struct " + std::string(MARKER_STRUCT) + std::to_string(i) + " " + marker + "; ";
-        call += (i > 0 ? ", " : "") + marker;
+        call += (i > 0 ? ", " : "") + (marker.empty() ? probe.pieces[i] : marker);
         values += marker.empty() ? "" : "extern " + of;
         types += marker.empty() ? "" : "typedef " + of;
     }
@@ -133,14 +133,15 @@ std::string role_probes(const RoleProbe &probe) {
  * of its diagnostic in libclang 20, the version Cove links. A marker that is undeclared where C looks it up as an
  * ordinary identifier is a type (`unknown type name`) or a value (`use of undeclared identifier`, `call to undeclared
  * function`, or as a typedef `unexpected type name`); one that a marker struct lacks as a member is a member of that
- * argument; any other is not looked up. A call with a syntax error in each view as a statement may hide a marker, so
- * there a piece not looked up has its role in the call as an initializer, perhaps (MacroRole::perhaps). A callee
- * libclang does not know gives Unknown roles.
+ * argument; any other is not looked up. A call with a syntax error in both views with declared markers as a statement
+ * may hide a marker, so there a piece not looked up has its role in the call as an initializer, perhaps
+ * (MacroRole::perhaps), and is perhaps looked up where that has one too. A callee libclang does not know gives Unknown
+ * roles.
  */
 std::vector<MacroRole> read_roles(CXTranslationUnit unit, std::string_view file, const RoleProbe &probe) {
-    std::vector<MacroRole> none(probe.shape.size(), MacroRole{MacroRole::Other});
+    std::vector<MacroRole> none(probe.pieces.size(), MacroRole{MacroRole::Other});
     std::array<std::vector<MacroRole>, 2> roles{none, none};  // as a statement, as an initializer
-    std::set<unsigned> rejected;                              // the statement's views with a syntax error
+    std::array<std::set<unsigned>, 2> rejected;               // the views of each with a syntax error
     bool unknown = false;
 
     // clang_getNumDiagnostics builds the diagnostics again on each call when they hold notes, so it is called once.
@@ -161,8 +162,8 @@ std::vector<MacroRole> read_roles(CXTranslationUnit unit, std::string_view file,
             continue;
         }
 
-        if (form == 0 && text.starts_with("expected ")) {
-            rejected.insert(view);
+        if (text.starts_with("expected ")) {
+            rejected.at(form).insert(view);
         }
 
         std::string kind = text.substr(0, open);
@@ -171,7 +172,7 @@ std::vector<MacroRole> read_roles(CXTranslationUnit unit, std::string_view file,
             view == 0 && (kind == "use of undeclared identifier " || kind == "call to undeclared function ");
         unknown = unknown || (undeclared && quoted == probe.callee);
 
-        for (size_t i = 0; i < probe.shape.size(); i++) {
+        for (size_t i = 0; i < probe.pieces.size(); i++) {
             size_t base = text.find(MARKER_STRUCT, close);
             MacroRole &role = roles.at(form)[i];
 
@@ -191,9 +192,13 @@ std::vector<MacroRole> read_roles(CXTranslationUnit unit, std::string_view file,
         }
     }
 
-    for (size_t i = 0; i < probe.shape.size(); i++) {
-        bool hidden = rejected.size() == ROLE_VIEWS && roles[0][i].kind == MacroRole::Other;
+    // In the first view, an undeclared marker may end the parse of the expression without an error of syntax.
+    auto lost = [&](size_t form) { return rejected.at(form).contains(1) && rejected.at(form).contains(2); };
+
+    for (size_t i = 0; i < probe.pieces.size(); i++) {
+        bool hidden = lost(0) && roles[0][i].kind == MacroRole::Other;
         roles[0][i] = unknown ? MacroRole{MacroRole::Unknown} : roles[hidden ? 1 : 0][i];
+        roles[0][i].perhaps = roles[0][i].perhaps || (hidden && lost(1) && roles[0][i].kind == MacroRole::Other);
     }
 
     return roles[0];
@@ -501,9 +506,8 @@ void read_use(CXCursor function, CQuestion::Kind kind, MacroAnswer &answer) {
 std::string question_digest(const CQuestion &question) {
     const auto &[kind, text, tags, call, untold_lengths, warnings, lasting] = question;
     std::ostringstream parts;
-    parts << static_cast<int>(kind) << untold_lengths << static_cast<int>(warnings) << lasting << call.callee << ' '
-          << call.shape << '\n'
-          << text;
+    parts << static_cast<int>(kind) << untold_lengths << static_cast<int>(warnings) << lasting << call.callee << '\n'
+          << text;  // which has the call's pieces
 
     return text_digest(parts.str());
 }
@@ -967,7 +971,7 @@ CQuestion probe_question(CQuestion::Kind kind, const std::string &body, const st
 }
 
 const std::vector<MacroRole> &CReader::macro_roles(const Module &module, const RoleProbe &probe) {
-    std::string text = marker_structs(probe.shape.size()) + role_probes(probe);
+    std::string text = marker_structs(probe.pieces.size()) + role_probes(probe);
 
     return ask(module, {.kind = CQuestion::Kind::Roles, .text = text, .call = probe}).roles;
 }

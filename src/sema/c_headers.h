@@ -586,10 +586,12 @@ struct MacroAnswer {
     std::vector<std::string> stand_ins;
 };
 
-/** A call of `callee` with marker arguments whose pieces `shape` gives, `a` for one with tokens, `e` an empty one. */
+/** A call of `callee` with, for each argument, MARKED, a marker in its place, the name of a macro, or "" for none. */
 struct RoleProbe {
+    static constexpr const char *MARKED = "@";
+
     std::string callee;
-    std::string shape;
+    std::vector<std::string> pieces;
 };
 
 /** The warnings a question wants: none; FALLS_OFF and ENUM_TOO_LARGE; or what is an error in Cove alone, STRICTER. */

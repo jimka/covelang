@@ -43,6 +43,12 @@ struct NameMeaning {
 NameMeaning meaning(const Module &module, std::string_view m, const std::string &name);
 
 /**
+ * The macro that `text`, a macro call's argument as written, is the name of, `STR` or `m::STR`, where the call passes on
+ * a function-like one by it, that macro or one an object-like macro without a `(` reaches; null for any other text.
+ */
+const CName *passed_macro(const Module &module, const std::string &text);
+
+/**
  * What `m::name` means in `module`, where `m` names `target` (spec 2.5): target's own declaration, static or not,
  * alone; else the non-static declarations at the shallowest depth of target's re-exports that has any, each once; a
  * re-export with a list is searched only for the names it lists (spec 2.2); else the C name target passes on, as

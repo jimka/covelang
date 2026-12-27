@@ -896,15 +896,37 @@ const CName *ModuleTypeOracle::function_macro(std::string_view module, std::stri
     return macro != nullptr && macro->function_like ? macro : nullptr;
 }
 
-std::vector<MacroRole> ModuleTypeOracle::macro_roles(std::string_view name, const std::string &shape) const {
-    if (shape.empty()) {  // a call of a macro without parameters has no piece
+std::vector<MacroRole> ModuleTypeOracle::macro_roles(std::string_view name,
+                                                     const std::vector<std::string> &pieces) const {
+    if (pieces.empty()) {  // a call of a macro without parameters
         return {};
     }
 
-    // A question libclang could not parse gives no roles: Cove cannot tell how the call uses its arguments.
-    const std::vector<MacroRole> &roles = _reader.macro_roles(_module, {std::string(name), shape});
+    RoleProbe marked{std::string(name), {}};
+    RoleProbe passing = marked;  // with each macro the call passes on
 
-    return roles.size() == shape.size() ? roles : std::vector<MacroRole>(shape.size(), MacroRole{MacroRole::Unknown});
+    for (const std::string &piece : pieces) {
+        const CName *macro = passed_macro(_module, piece);
+        marked.pieces.emplace_back(piece.empty() ? "" : RoleProbe::MARKED);
+        passing.pieces.push_back(macro != nullptr ? piece.substr(piece.find_last_of(": ") + 1) : marked.pieces.back());
+    }
+
+    std::vector<MacroRole> roles = _reader.macro_roles(_module, marked);
+    const auto &decided = passing.pieces != marked.pieces ? _reader.macro_roles(_module, passing) : roles;
+
+    // A question libclang could not parse gives no roles: Cove cannot tell how the call uses its arguments.
+    if (roles.size() != pieces.size() || decided.size() != pieces.size()) {
+        return std::vector<MacroRole>(pieces.size(), MacroRole{MacroRole::Unknown});
+    }
+
+    for (size_t i = 0; i < pieces.size(); i++) {
+        // Where a syntax error may hide the marker behind the passed macro, as `b` in `(t)a + (b)`, the first answer.
+        bool hidden = decided[i].kind == MacroRole::Other && decided[i].perhaps;
+        roles[i] = passing.pieces[i] == RoleProbe::MARKED && !hidden ? decided[i] : roles[i];
+        roles[i].perhaps = roles[i].perhaps && roles[i].kind != MacroRole::Other;
+    }
+
+    return roles;
 }
 
 /**
@@ -931,9 +953,9 @@ const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::st
         }
     };
 
-    std::string shape;
-    std::ranges::for_each(pieces, [&](const auto &piece) { shape += piece.first.empty() ? 'e' : 'a'; });
-    std::vector<MacroRole> roles = macro_roles(name, shape);
+    std::vector<std::string> texts;
+    std::ranges::transform(pieces, std::back_inserter(texts), [](const auto &piece) { return piece.first; });
+    std::vector<MacroRole> roles = macro_roles(name, texts);
     std::string call = std::string(name) + "(";
     std::string written = call;
 
@@ -955,7 +977,7 @@ const MacroAnswer *ModuleTypeOracle::macro_call(std::string_view module, std::st
             tag = word == "struct" || word == "union" || word == "enum" ? std::string(word) + " " : "";
         }
 
-        bool known = roles[i].kind == MacroRole::Value && shape[i] == 'a';
+        bool known = roles[i].kind == MacroRole::Value && !texts[i].empty();
         bool type = roles[i].kind == MacroRole::Type || (known && pieces[i].second);
         std::string unknown_type = "__typeof__((" + uses + "__cove_struct__))";
         bool cove = pieces[i].second && pieces[i].first.find_first_of("<:") != std::string::npos;  // `List<int>`
