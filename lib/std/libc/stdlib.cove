@@ -2419,8 +2419,6 @@ export c "stdlib.h";
  * Older types that glibc's `sys/types.h` keeps for BSD programs. POSIX does not define them; use the types of
  * `stdint.h` and `stddef.h`.
  *
- * `caddr_t`: a `char *`, a core address.
- *
  * `daddr_t`: a disk address.
  *
  * `quad_t` and `u_quad_t`: a 64-bit integer, signed and unsigned.
@@ -2435,8 +2433,16 @@ export c "stdlib.h";
  *
  * See: glibc's sys/types.h.
  */
-[[doc(caddr_t, daddr_t, quad_t, u_quad_t, register_t, u_char, u_short, u_int, u_long, ushort, uint, ulong, u_int8_t,
-      u_int16_t, u_int32_t, u_int64_t), optional]];
+[[doc(daddr_t, quad_t, u_quad_t, register_t, u_char, u_short, u_int, u_long, ushort, uint, ulong, u_int8_t, u_int16_t,
+      u_int32_t, u_int64_t), optional]];
+
+/**
+ * A `char *`, a core address: an older type that glibc's `sys/types.h` keeps for BSD programs. POSIX does not define
+ * it.
+ *
+ * See: glibc's sys/types.h.
+ */
+[[doc(caddr_t), optional]];
 
 /**
  * A time as seconds and microseconds, as `select` takes a timeout and `gettimeofday` gives the time.

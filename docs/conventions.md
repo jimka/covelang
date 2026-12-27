@@ -618,7 +618,8 @@ A module that imports a C header documents the names it brings with a doc statem
 - The statement of a struct or a union has an `Example:`. So have those of a variable, of an `errno` code
   that programs handle on their own, as `EINTR`, and of a typedef, unless it is a plain number type: an integer, a
   floating type or an enumeration that a program only stores, compares and computes with. `nullptr_t`, `caddr_t`, a
-  member and any other constant have none.
+  member and any other constant have none. The check asks for each of these except a code's, and except that of a
+  typedef of a number type that programs use in another way, as `sig_atomic_t`.
 - Every statement's comment ends with a `See:` reference, as its last paragraph or its last sentence: the C23 clause,
   the POSIX page or the header.
 - Mark a statement `optional` only for names that some target or C library may lack, as
@@ -816,14 +817,15 @@ The check finds a missing example, one in the wrong place or form, and one that 
 cannot tell:
 
 - whether an example shows the usual way to use the name;
-- whether a typedef, or a C variable or `errno` code, should have an example and has none;
+- whether a typedef of Cove, an `errno` code or a C typedef of a number type, as `sig_atomic_t`, should have an example
+  and has none;
 - whether the example needs each of its imports;
 - a leak of a block that the program can still reach, or of a `String` short enough to need no block;
 - whether a comment in an example is true. The author and the reviewer read each one against the
   [three things it may say](#examples-and-markdown).
 
 `make test` builds the examples of the C names that only `-D_GNU_SOURCE` declares with that flag, apart from the
-others. `NO_EXAMPLE` in `tools/docs/gen_api.py` lists the names that can have no example, each with the reason.
+others. `NO_EXAMPLE` in `tools/docs/gen_api.py` lists the names that can or should have no example, each with the reason.
 
 `python3 tools/docs/gen_api.py --doc-format build/release/cove [MODULE ...]` checks the doc-comment layouts of a few
 modules alone: a module's functions, its module doc comment, its traits, structs, unions, enums and variables, their

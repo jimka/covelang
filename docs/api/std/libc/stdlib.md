@@ -3030,17 +3030,15 @@ See: POSIX.1-2024, sys/types.h.
 
 [lib/std/libc/stdlib.cove:2416](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2416)
 
-## <a id="caddr_t-daddr_t-quad_t-u_quad_t-register_t-u_char-u_short-u_int-u_long-ushort-uint-ulong-u_int8_t-u_int16_t-u_int32_t-u_int64_t"></a>`caddr_t, daddr_t, quad_t, u_quad_t, register_t, u_char, u_short, u_int, u_long, ushort, uint, ulong, u_int8_t, u_int16_t, u_int32_t, u_int64_t`
+## <a id="daddr_t-quad_t-u_quad_t-register_t-u_char-u_short-u_int-u_long-ushort-uint-ulong-u_int8_t-u_int16_t-u_int32_t-u_int64_t"></a>`daddr_t, quad_t, u_quad_t, register_t, u_char, u_short, u_int, u_long, ushort, uint, ulong, u_int8_t, u_int16_t, u_int32_t, u_int64_t`
 
 ```cove
-[[doc(caddr_t, daddr_t, quad_t, u_quad_t, register_t, u_char, u_short, u_int, u_long, ushort, uint, ulong, u_int8_t,
-      u_int16_t, u_int32_t, u_int64_t), optional]];
+[[doc(daddr_t, quad_t, u_quad_t, register_t, u_char, u_short, u_int, u_long, ushort, uint, ulong, u_int8_t, u_int16_t,
+      u_int32_t, u_int64_t), optional]];
 ```
 
 Older types that glibc's `sys/types.h` keeps for BSD programs. POSIX does not define them; use the types of
 `stdint.h` and `stddef.h`.
-
-`caddr_t`: a `char *`, a core address.
 
 `daddr_t`: a disk address.
 
@@ -3056,7 +3054,20 @@ Older types that glibc's `sys/types.h` keeps for BSD programs. POSIX does not de
 
 See: glibc's sys/types.h.
 
-[lib/std/libc/stdlib.cove:2438](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2438)
+[lib/std/libc/stdlib.cove:2436](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2436)
+
+## <a id="caddr_t"></a>`caddr_t`
+
+```cove
+[[doc(caddr_t), optional]];
+```
+
+A `char *`, a core address: an older type that glibc's `sys/types.h` keeps for BSD programs. POSIX does not define
+it.
+
+See: glibc's sys/types.h.
+
+[lib/std/libc/stdlib.cove:2445](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2445)
 
 ## <a id="struct-timeval"></a>`struct timeval`
 
@@ -3087,7 +3098,7 @@ assert(waited >= 20'000'000);
 
 See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:2464](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2464)
+[lib/std/libc/stdlib.cove:2470](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2470)
 
 ## <a id="struct-timeval.tv_sec"></a>`struct timeval.tv_sec`
 
@@ -3097,7 +3108,7 @@ See: POSIX.1-2024, sys/select.h.
 
 The whole seconds. See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:2466](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2466)
+[lib/std/libc/stdlib.cove:2472](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2472)
 
 ## <a id="struct-timeval.tv_usec"></a>`struct timeval.tv_usec`
 
@@ -3107,7 +3118,7 @@ The whole seconds. See: POSIX.1-2024, sys/select.h.
 
 The microseconds, 0 to 999,999. See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:2468](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2468)
+[lib/std/libc/stdlib.cove:2474](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2474)
 
 ## <a id="fd_set"></a>`fd_set`
 
@@ -3148,7 +3159,7 @@ unistd::close(pair[1]);
 
 See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:2503](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2503)
+[lib/std/libc/stdlib.cove:2509](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2509)
 
 ## <a id="fd_mask-NFDBITS"></a>`fd_mask, NFDBITS`
 
@@ -3165,7 +3176,7 @@ words.
 
 See: glibc's sys/select.h.
 
-[lib/std/libc/stdlib.cove:2515](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2515)
+[lib/std/libc/stdlib.cove:2521](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2521)
 
 ## <a id="FD_SETSIZE"></a>`FD_SETSIZE`
 
@@ -3178,7 +3189,7 @@ One more than the largest descriptor an `fd_set` holds. A descriptor of `FD_SETS
 
 See: POSIX.1-2024, sys/select.h.
 
-[lib/std/libc/stdlib.cove:2523](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2523)
+[lib/std/libc/stdlib.cove:2529](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2529)
 
 ## <a id="FD_ZERO-FD_SET-FD_CLR-FD_ISSET"></a>`FD_ZERO, FD_SET, FD_CLR, FD_ISSET`
 
@@ -3218,7 +3229,7 @@ assert(!FD_ISSET(4, &waiting) && FD_ISSET(7, &waiting));
 
 See: POSIX.1-2024, FD_CLR.
 
-[lib/std/libc/stdlib.cove:2555](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2555)
+[lib/std/libc/stdlib.cove:2561](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2561)
 
 ## <a id="select-pselect"></a>`select, pselect`
 
@@ -3270,7 +3281,7 @@ unistd::close(ends[1]);
 
 See: POSIX.1-2024, select.
 
-[lib/std/libc/stdlib.cove:2599](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2599)
+[lib/std/libc/stdlib.cove:2605](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2605)
 
 ## <a id="BYTE_ORDER-LITTLE_ENDIAN-BIG_ENDIAN-PDP_ENDIAN"></a>`BYTE_ORDER, LITTLE_ENDIAN, BIG_ENDIAN, PDP_ENDIAN`
 
@@ -3290,7 +3301,7 @@ The byte orders, for preprocessor tests such as `#if BYTE_ORDER == LITTLE_ENDIAN
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:2614](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2614)
+[lib/std/libc/stdlib.cove:2620](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2620)
 
 ## <a id="htobe16-htobe32-htobe64-htole16-htole32-htole64"></a>`htobe16, htobe32, htobe64, htole16, htole32, htole64`
 
@@ -3328,7 +3339,7 @@ assert(packet[2] == 1 && packet[3] == 2);    // 258 is 1 * 256 + 2, on any proce
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:2644](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2644)
+[lib/std/libc/stdlib.cove:2650](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2650)
 
 ## <a id="be16toh-be32toh-be64toh-le16toh-le32toh-le64toh"></a>`be16toh, be32toh, be64toh, le16toh, le32toh, le64toh`
 
@@ -3367,4 +3378,4 @@ assert(version == 1);
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:2675](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2675)
+[lib/std/libc/stdlib.cove:2681](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2681)
