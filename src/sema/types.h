@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -416,11 +417,17 @@ const SemType *slice_element(const SemType *type);
 /** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
 bool is_std_str(const SemType *type);
 
-/** Whose methods `[i]` and `[a:b]` on a type call (spec 7.14): none's, a view's or a container's. */
-enum class StdSubscript : uint8_t { None, View, Container };
+/** One of std's types whose `[i]` is a call of its `at` or `at_mut` (spec 7.14), and how its subscripts work. */
+struct StdSubscripts {
+    std::string_view module;
+    std::string_view name;
+    bool owns;    // it owns its elements, which its own `const` makes const: `[i]` calls `at_mut` on one not const
+    bool parts;   // its elements lie side by side, so it has `[a:b]`
+    bool inside;  // its elements may be in the object itself, so their addresses are addresses in the object
+};
 
-/** View for std's `Slice<T>` and `Str`, Container for its `List<T>`, which owns its elements; else None. */
-StdSubscript std_subscript(const SemType *type);
+/** The row of `type`, with any qualifiers; null for a type without std's subscripts, and for null. */
+const StdSubscripts *std_subscripts(const SemType *type);
 
 /**
  * True if `element` is the element type `from` with qualifiers added or none, `_Atomic` the same in both, as C23

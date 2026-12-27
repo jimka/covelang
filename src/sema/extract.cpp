@@ -695,7 +695,8 @@ template <typename F> void for_addresses(const Expr *e, bool passed, bool in_pla
     bool call = e->kind == ExprKind::Call;
     const Expr *receiver = call && e->receiver != ReceiverKind::None ? e->lhs->lhs : e->lhs;
     // A call that a slice's, a `Str`'s or a `List`'s `s[i]` or `s[a:b]` is made into, whose `self` std does not keep.
-    bool subscript = call && e->lhs->made && std_subscript(receiver->sem) != StdSubscript::None;
+    const StdSubscripts *own = call && e->lhs->made ? std_subscripts(receiver->sem) : nullptr;
+    bool subscript = own != nullptr && !own->inside;
     bool part = e->kind == ExprKind::Member || e->kind == ExprKind::Assign || e->kind == ExprKind::Unary ||
                 (e->kind == ExprKind::Index && e->op != ":");
     std::vector<std::pair<const Expr *, Edge>> parts = operands(e);

@@ -79,7 +79,8 @@ bool has_slice_branch(const Expr *expr) {
 
 /** The method that a subscript of `type` calls: `name`, or its `_mut` twin on a container that is not const. */
 std::string subscript_method(const SemType *type, const std::string &name) {
-    bool writable = std_subscript(type) == StdSubscript::Container && (type->quals & QUAL_CONST) == 0;
+    const StdSubscripts *own = std_subscripts(type);
+    bool writable = own != nullptr && own->owns && (type->quals & QUAL_CONST) == 0;
 
     return writable ? name + "_mut" : name;
 }
@@ -2334,15 +2335,16 @@ Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
  */
 const SemType *Checker::sub_slice_type(Expr *expr) {
     const SemType *object = check_expr(expr->lhs);
+    const StdSubscripts *own = std_subscripts(object);
 
     // A container's part is its slice's. Out of scope, the error below names the import.
-    if (std_subscript(object) == StdSubscript::Container && impl_in_scope(*_at.module, *object->tag->sym->module)) {
+    if (own != nullptr && own->owns && own->parts && impl_in_scope(*_at.module, *object->tag->sym->module)) {
         make_view(expr->lhs, nullptr, subscript_method(object, "as_slice"), "", expr->loc);
         object = expr->lhs->sem;
     }
 
     bool array = object->kind == SemKind::Array;
-    bool takes = array || std_subscript(object) != StdSubscript::None;
+    bool takes = array || (own != nullptr && own->parts);
     const SemType *element = array ? object->base : nullptr;
     std::string home = takes && !array ? object->tag->sym->module->name : "std::slice";
     auto methods =
@@ -2452,7 +2454,7 @@ const SemType *Checker::index_type(Expr *expr) {
 
     // `s[i]` is `*s.at(i)`, or `*s.at_mut(i)` on a `List` that is not const, made `s.at(i)[0]` so that the node stays a
     // subscript (spec 7.14).
-    if (std_subscript(lhs) != StdSubscript::None) {
+    if (std_subscripts(lhs) != nullptr) {
         const Module &home = *lhs->tag->sym->module;
 
         if (!impl_in_scope(*_at.module, home)) {
