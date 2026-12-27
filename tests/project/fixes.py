@@ -46,6 +46,10 @@ Slice<int> slice(int *at) {
     return (Slice<int>){ at, 1 };
 }
 
+Str text() {
+    return "o";
+}
+
 impl AsStr for O {
     Str as_str() const {
         return "o";

@@ -103,8 +103,9 @@ which the C compiler inlines.
   `Slice<const T>`, and their `as_slice_mut()` as a `Slice<T>`, as their `data()` and `data_mut()` give the elements
   ([the rules](README.md#rules-for-every-module)). So a function that only reads takes `v.as_slice()` with no
   `as_const()`, as it takes an array, and `std::list` and `std::mem::arena` pass `Slice` on.
-- `Str` stays std's view of bytes, and functions that take untyped bytes (`hash::rapidhash`, `crc32::update`,
+- `Str` stays std's view of bytes, with the same `s[i]`, `x[a:b]`, `at`, `slice` and `slice_from`, checked as a slice's
+  are ([std::string](string.md)). Functions that take untyped bytes (`hash::rapidhash`, `crc32::update`,
   `std::io`'s reads and writes) keep `const void *` and a size; a `Slice` is for a typed array.
 - `std::slice` imports `std::libc::io` and `std::libc::stdlib`, and has a C file of its own for the functions that
   report an index past the end and bounds out of range, which every check of `at`, `slice`, `slice_from`, `s[i]` and
-  `x[a:b]` calls.
+  `x[a:b]` calls, a `Str`'s too.

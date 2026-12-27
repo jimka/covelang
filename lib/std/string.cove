@@ -225,7 +225,7 @@ impl Str {
      * import std::string { Str };
      *
      * Str command = "quit now";
-     * Str word = command.slice(0, 4);
+     * Str word = command[:4];
      *
      * assert(word.equals("quit"));
      * assert(word == "quit");             // the operator asks the same
@@ -275,17 +275,71 @@ impl Str {
     }
 
     /**
-     * The bytes from `start` up to `end`. Nothing is checked.
+     * The address of a byte, checked in every build. `s[i]` is `*s.at(i)`. Cove prints each call as a call of a twin
+     * that also takes the call's file and line.
      *
      * Parameters:
-     * - `start`: the index of the first byte; needs `start <= end`.
-     * - `end`: the index after the last byte; needs `end <= len`.
+     * - `i`: the byte's index; an index past the end prints the index, the length and the line of the call, and aborts.
      *
      * Returns:
-     * - `Str`: a view of those bytes.
+     * - `const char *`: the byte's address.
      *
      * Cost:
-     * An add and a subtract.
+     * An add and a compare, which clang removes in a loop up to `len`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str unit = "10 km";
+     * const char *letter = unit.at(3);    // the address; unit[3] is the byte itself
+     *
+     * assert(*letter == 'k');
+     * assert(letter == unit.data + 3);
+     * ```
+     */
+    inline const char *at(size_t i) const {
+        return self._at(i, "", 0);
+    }
+
+    /**
+     * `at`, with the place of the call, which Cove passes for `s.at(i)` and `s[i]`.
+     *
+     * Parameters:
+     * - `i`: the byte's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `const char *`: the byte's address.
+     *
+     * Cost:
+     * A compare and an add; an index past the end adds what `slice::_index_failed` costs.
+     */
+    inline const char *_at(size_t i, const char *file, int line) const {
+        if (i >= self.len) {
+            slice::_index_failed(i, self.len, "a Str", file, line);
+        }
+
+        return &self.data[i];
+    }
+
+    /**
+     * Part of the bytes, checked in every build: bounds that cross or pass the end print them, the length and the line
+     * of the call, and abort. `s[a:b]` is `s.slice(a, b)`; Cove prints each call as a call of a twin that also takes
+     * the call's file and line.
+     *
+     * Parameters:
+     * - `start`: the index of the first byte.
+     * - `end`: the index after the last byte.
+     *
+     * Returns:
+     * - `Str`: a view of the bytes from `start` up to `end`.
+     *
+     * Cost:
+     * An add, a subtract and a select that clang folds into the add, and two compares that clang removes when it can
+     * prove the bounds.
      *
      * Example:
      * ```cove
@@ -293,7 +347,7 @@ impl Str {
      * import std::string { Str };
      *
      * Str stamp = "2026-12-24T18:30:00Z";
-     * Str date = stamp.slice(0, 10);
+     * Str date = stamp.slice(0, 10);    // or stamp[0:10]
      * Str time = stamp.slice(11, 19);
      *
      * assert(date == "2026-12-24");
@@ -301,8 +355,78 @@ impl Str {
      * ```
      */
     inline Str slice(size_t start, size_t end) const {
+        return self._slice(start, end, "", 0);
+    }
+
+    /**
+     * The bytes from an index to the end, checked as `slice` is: `s[a:]` is `s.slice_from(a)`.
+     *
+     * Parameters:
+     * - `start`: the index of the first byte.
+     *
+     * Returns:
+     * - `Str`: a view of the bytes from `start` to the end.
+     *
+     * Cost:
+     * As much as `slice`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::string { Str };
+     *
+     * Str option = "--verbose";
+     * Str name = option.slice_from(2);    // or option[2:]
+     *
+     * assert(name == "verbose");
+     * assert(option.slice_from(option.len) == "");    // from the end on, there is nothing
+     * ```
+     */
+    inline Str slice_from(size_t start) const {
+        return self._slice(start, self.len, "", 0);
+    }
+
+    /**
+     * `slice`, with the place of the call, which Cove passes for `s.slice(a, b)` and `s[a:b]`.
+     *
+     * Parameters:
+     * - `start`: the index of the first byte.
+     * - `end`: the index after the last byte.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `Str`: a view of the bytes from `start` up to `end`.
+     *
+     * Cost:
+     * Two compares, a subtract, and an add with a select that clang folds into the add; bounds that cross or pass the
+     * end add what `slice::_range_failed` costs.
+     */
+    inline Str _slice(size_t start, size_t end, const char *file, int line) const {
+        if (start > end || end > self.len) {
+            slice::_range_failed(start, end, self.len, "a Str", file, line);
+        }
+
         // start is 0 when data is null; clang folds the select into the add.
         return (Str){ start == 0 ? self.data : self.data + start, end - start };
+    }
+
+    /**
+     * `slice_from`, with the place of the call, which Cove passes for `s.slice_from(a)` and `s[a:]`.
+     *
+     * Parameters:
+     * - `start`: the index of the first byte.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `Str`: a view of the bytes from `start` to the end.
+     *
+     * Cost:
+     * What `_slice` costs.
+     */
+    inline Str _slice_from(size_t start, const char *file, int line) const {
+        return self._slice(start, self.len, file, line);
     }
 
     /**
@@ -384,7 +508,7 @@ impl Str {
      *
      * Str address = "[::1]:8080";
      * size_t bracket = address.find_byte(']');    // the end of an IPv6 address in a URL
-     * Str host = bracket == string::NOT_FOUND ? address : address.slice(1, bracket);
+     * Str host = bracket == string::NOT_FOUND ? address : address[1:bracket];
      *
      * assert(host == "::1");
      * assert(address.find_byte('/') == string::NOT_FOUND);
@@ -416,7 +540,7 @@ impl Str {
      *
      * Str place = "C:/work/main.cove:42";
      * size_t colon = place.rfind_byte(':');    // the first colon belongs to the drive
-     * Str line = colon == string::NOT_FOUND ? place : place.slice(colon + 1, place.len);
+     * Str line = colon == string::NOT_FOUND ? place : place[colon + 1:];
      *
      * assert(line == "42");
      * assert(place.find_byte(':') == 1);
@@ -453,9 +577,9 @@ impl Str {
      *
      * Str page = "<h1>Prices</h1><p>From 5 euro</p>";
      * size_t open = page.find("<p>");
-     * Str text = open == string::NOT_FOUND ? page : page.slice(open + 3, page.len);    // 3: the bytes of "<p>"
+     * Str text = open == string::NOT_FOUND ? page : page[open + 3:];    // 3: the bytes of "<p>"
      * size_t close = text.find("</p>");
-     * text = close == string::NOT_FOUND ? text : text.slice(0, close);
+     * text = close == string::NOT_FOUND ? text : text[:close];
      *
      * assert(text == "From 5 euro");
      * ```
@@ -537,7 +661,7 @@ impl Str {
      *
      * Str log = "start\nerror: disk full\nretry\nerror: timed out\n";
      * size_t at = log.rfind("error: ");    // the newest entry is the last
-     * Str newest = at == string::NOT_FOUND ? log : log.slice(at, log.len);
+     * Str newest = at == string::NOT_FOUND ? log : log[at:];
      *
      * assert(newest == "error: timed out\n");
      * assert(at > log.find("error: "));
@@ -619,7 +743,7 @@ impl Str {
      *
      * Str url = "example.org?page=2#top";
      * size_t end = url.find_any("/?#");    // the host ends at the first of the three, whichever it is
-     * Str host = end == string::NOT_FOUND ? url : url.slice(0, end);
+     * Str host = end == string::NOT_FOUND ? url : url[:end];
      *
      * assert(host == "example.org");
      * ```
@@ -1153,7 +1277,7 @@ impl String {
      * defer safe.free();
      *
      * for (size_t i = 0; i < name.len; i++) {
-     *     string::Error e = safe.append_byte(name.data[i] == '/' ? '_' : name.data[i]);
+     *     string::Error e = safe.append_byte(name[i] == '/' ? '_' : name[i]);
      *     assert(!e.failed());
      * }
      *
@@ -1626,11 +1750,11 @@ impl Writer {
      *     out.write_byte('"');
      *
      *     for (size_t i = 0; i < text.len; i++) {
-     *         if (text.data[i] == '"') {
+     *         if (text[i] == '"') {
      *             out.write_byte('\\');
      *         }
      *
-     *         out.write_byte(text.data[i]);
+     *         out.write_byte(text[i]);
      *     }
      *
      *     out.write_byte('"');
@@ -2070,8 +2194,8 @@ impl Builder {
      * defer text.free();
      *
      * for (size_t i = 0; i < sizeof(digest); i++) {
-     *     text.append_byte(hex.data[digest[i] >> 4]);    // 4 bits a digit
-     *     text.append_byte(hex.data[digest[i] & 15]);
+     *     text.append_byte(hex[digest[i] >> 4]);    // 4 bits a digit
+     *     text.append_byte(hex[digest[i] & 15]);
      * }
      *
      * assert(!text.error().failed());
@@ -2221,7 +2345,7 @@ impl Builder {
      * size_t got = 0;
      *
      * for (; room != nullptr && got < message.len; got++) {
-     *     room[got] = message.data[got];
+     *     room[got] = message[got];
      * }
      *
      * assert(received.len() == 0);    // not text yet

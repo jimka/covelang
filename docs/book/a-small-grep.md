@@ -38,7 +38,7 @@ struct Search {
 
 static bool contains_ignore_case(Str line, Str pattern) {
     for (size_t start = 0; start + pattern.len <= line.len; start++) {
-        if (ascii::equals_ignore_case(line.slice(start, start + pattern.len), pattern)) {
+        if (ascii::equals_ignore_case(line[start:start + pattern.len], pattern)) {
             return true;
         }
     }

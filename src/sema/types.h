@@ -413,6 +413,12 @@ bool same_type(const SemType *a, const SemType *b);
 /** The element type `T` of std::slice's `Slice<T>`, with any qualifiers; null for any other type (spec 7.14). */
 const SemType *slice_element(const SemType *type);
 
+/** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
+bool is_std_str(const SemType *type);
+
+/** True for a view whose `[i]` and `[a:b]` are calls of its own methods, std's `Slice<T>` or `Str` (spec 7.14). */
+bool is_std_view(const SemType *type);
+
 /**
  * True if `element` is the element type `from` with qualifiers added or none, `_Atomic` the same in both, as C23
  * 6.5.17.2 converts pointers: an atomic type is no qualified version of its type (C23 6.2.5) and may differ in size.

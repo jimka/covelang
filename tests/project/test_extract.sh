@@ -815,6 +815,11 @@ int addresses() {
         (void)(one + (int)view.len + (int)rest.len);
     }
     {
+        size_t skip = 1;
+        Str word = "word"; char letter = word[0]; Str end = word[skip:];
+        (void)(letter + (int)word.len + (int)end.len);
+    }
+    {
         struct P o = { "a", 1 }; const char *part = o.name;
         o.x = part[0];
     }
@@ -941,7 +946,7 @@ refused arr 'typedef int Word; int arr' 'is an array, which no function returns'
 refused arr2 'int arr2[2]' 'is an array, which no function returns'
 prints "refuse|'s' is an array sized by its initializer; write its size first." results 'char s[] = "hi"' $'\n'
 
-# No result can hold the address; a call gets it; a slice's subscript and sub-slice are no calls of the user's.
+# No result can hold the address; a call gets it; a slice's or a `Str`'s subscript and part are no calls of the user's.
 prints '+        int w = helper();
 +static int helper() {' results 'int x3 = 1;' $'\n'
 prints "+        const char *found = helper();
@@ -949,6 +954,8 @@ prints "+        const char *found = helper();
 message|The new function returns copies. If a call in it keeps the address of 'b', that address is invalid once the function returns." results 'char b[4]' $'\n'
 prints '+        Slice<int> view, int one, Slice<int> rest = helper(&a3);
 +static (Slice<int>, int, Slice<int>) helper(int (*a3)[3]) {' results 'Slice<int> view' $'\n'
+prints '+        Str word, char letter, Str end = helper(skip);
++static (Str, char, Str) helper(size_t skip) {' results 'Str word' $'\n'
 # An object of a block inside the statements ends there before the extraction too.
 prints '+        List<const int *> none = helper();
 +static List<const int *> helper() {' results 'List<const int *> none' $'\n'

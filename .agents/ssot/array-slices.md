@@ -1,6 +1,6 @@
 # Arrays as slices
 
-`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which adds slice versions beside them and replaces none.
+`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which adds slice versions beside them and replaces none.
 
 ## Decisions
 
@@ -19,6 +19,8 @@ Language-level slices (user decisions, 2026-12-10, on `research/language-slices.
 - Add, don't replace (user decision, 2026-12-10, answering plan `std-slice-apis`' first draft): every existing pointer-and-length function of std stays as it is. The slice versions are added beside them, under new names, or as methods where one already fits, such as std::sort's `s.sort()` and `s.search(k)` on `Slice`; the names follow the naming convention, and nothing that compiles today breaks. The rationale's "not chosen" entry for `sort::sort` taking a `Slice` stays.
 - `FileWriter::make`'s slice version is `FileWriter::over` (user decision, 2026-12-10, answering that plan's second draft), an exception to the `_slice` rule below, since `make_slice` reads as if it made a slice.
 - Answers of 2026-12-11 to the review of the slices stack (user decisions): a `Slice<T>` or an array converts to a slice of `T` with any qualifiers added, `const`, `volatile` or `restrict` where valid, never `_Atomic`, as C23 6.5.17.2 converts `T *`, widening `Slice<T>` or `Slice<const T>`, `_Atomic` aside, so `common_slice` and the conversion agree; a destructured value is a place a `Slice<T>` converts, read through the same union; an `[[exact]]` parameter takes no slice conversion, an array or a `Slice<T>` for an exact `Slice<const T>` being an error, while a string literal still converts to `Str` there, as `std::test`'s `equal_text` needs; a `void` target does not end a slice `?:`'s wait; the `?:`s that wait are settled at the end of each statement, which is where a `?:` meets its target, before the statements inside it, and after each top-level group outside function bodies, front to back, so their errors print in line order; `_Atomic` is no qualifier a slice conversion adds, so an atomic element beside a plain one gives a `?:` the first slice's type without the other's `_Atomic`, and the other branch its conversion error (2026-12-11, on the second and third review rounds).
+
+- `s[i]` and `s[a:b]` work on a `Str` with bounds checks (user decision, 2026-12-27).
 
 ## Plan choices
 
@@ -47,6 +49,15 @@ From plan `std-slice-apis` (implemented 2026-12-10), not the user's and open to 
 
 - A public std function gets a slice version when its pointer and length are a typed array the caller owns; none when they are the bytes of any object (`const void *` or `void *`, since there is no slice of `void` and a `Slice<const unsigned char>` would need a cast at every call), the size of an allocation, a table entry or trait method that programs implement and only std calls, or a call that generated C makes or an internal kernel of a leaf module.
 - A version is a method on `Slice` named as the function where the slice is what the function works on and its module already gives `Slice` methods (std::sort's five), else the function's name with `_slice` (`read_line_slice`, `Builder::over_slice`, `from_utf16_length_slice`, `from_utf16_slice`, `from_utf32_slice`). Each is an `inline` call of the function with the slice's `data` and `len`; the modules import `Slice` without passing it on.
+
+From plan `str-indexing` (2026-12-27), not the user's and open to change:
+
+- A `Str` takes the slice's path: `is_std_view` says which types' subscripts are calls of std's methods, `Slice<T>` and `Str`, and `index_type`, `sub_slice_type`, `placed_twin` and extract's `for_addresses` ask it. `slice_element` stays `Slice`'s alone, as it answers what converts to a slice, and an array never converts to a `Str`.
+- `Str::slice`, `slice_from` and `s[a:b]` are one operation, with no unchecked sibling method (that `slice` is checked in every build is a user decision, [Strings](strings.md)); `(Str){ s.data + a, b - a }` is the unchecked form. No work measured in std's callers got more than 10% slower (`docs/rationale/arrays-as-slices.md`), so they keep calling `slice`.
+- `Str` shares std::slice's `_index_failed` and `_range_failed`, whose parameter `of` is `"a slice"` or `"a Str"`. `placed_twin` finds a twin by the receiver's type and only among the methods of that type's own module.
+- The compile-time errors say `an index` and `a bound` for every type, not a word per type.
+- A type that composes a `Str`, such as `Utf8`, has its methods but no `[]`; that `String` has none is a user decision ([Strings](strings.md)). Constant bounds on a `Str` are checked when the program runs.
+- `(c ? s : "lit")[0:2]` is 7.7's error, as `(c ? s : "lit")[0]` is: such a `?:` has no type until a `Str` target converts it.
 
 ## Known gaps
 

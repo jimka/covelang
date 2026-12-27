@@ -90,7 +90,7 @@ The program must do the same as before, so Cove looks at what runs between the d
 | `int x = p.x; f(x, next());` | refused: `next()` may run first and change `p.x` |
 | `int x = next(); if (n) { r = x; }` | refused: `next()` would not always run |
 
-Cove does not look into the functions called, nor compare pointers. Every call counts as changing memory, also `xs.len()` and an operator of a trait, and so does an index or a range of a slice, whose check can end the program. Every store through a pointer counts as changing whatever the initializer reads.
+Cove does not look into the functions called, nor compare pointers. Every call counts as changing memory, also `xs.len()` and an operator of a trait, and so does an index or a range of a slice or a `Str`, whose check can end the program. Every store through a pointer counts as changing whatever the initializer reads.
 
 Each use keeps the variable's type and value. Where the initializer has another type, a cast to the declared one goes before it, and parentheses go around it where the use needs them:
 

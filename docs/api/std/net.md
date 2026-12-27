@@ -941,7 +941,7 @@ net::Str left = "GET / HTTP/1.0\r\n\r\n";
 
 while (left.len > 0 && !e.failed()) {
     size_t n, net::Error sent = client.write_some(left.data, left.len);
-    left = left.slice(n, left.len);    // what the socket had no room for
+    left = left[n:];    // what the socket had no room for
 
     if (sent.code == EAGAIN) {
         io::PollEntry entries[] = { { .fd = client.fd, .asked = io::WRITABLE } };

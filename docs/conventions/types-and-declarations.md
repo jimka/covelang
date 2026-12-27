@@ -25,6 +25,8 @@
     - `int` also for an index that the code needs as an `int`, and write no cast to make it a `size_t`. The variable is
       stored or passed as an `int`, as in `squares[i] = i * i`; or it can be negative; or its limit is an `int` that
       other code gives, such as `argc` or the result of `scandir`.
+- Write `s[i]` and `s[a:b]` on a `Slice` or a `Str`, whose index and bounds are checked in every build. Write `s.data[i]`
+  only where the index is proven and a measurement shows the check; a loop up to `s.len` pays nothing for it.
 - Count a `size_t` down with `for (size_t i = n; i-- > 0;)`, whose body sees `n - 1` first and 0 last. `i >= 0` is
   always true of a `size_t`, so a loop with that condition never ends.
 - A method that only reads its receiver is `const`

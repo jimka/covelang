@@ -58,11 +58,11 @@ import std::text::ascii;
 Str version = "20-rc1";
 size_t end = 0;
 
-while (end < version.len && ascii::is_digit(version.data[end])) {
+while (end < version.len && ascii::is_digit(version[end])) {
     end++;
 }
 
-assert(version.slice(0, end) == "20");
+assert(version[:end] == "20");
 ```
 
 [lib/std/text/ascii.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L59)
@@ -98,7 +98,7 @@ Str type_name = "FileReader";
 int words = 0;
 
 for (size_t i = 0; i < type_name.len; i++) {
-    words += ascii::is_upper(type_name.data[i]) ? 1 : 0;    // each word of a CamelCase name starts with one
+    words += ascii::is_upper(type_name[i]) ? 1 : 0;    // each word of a CamelCase name starts with one
 }
 
 assert(words == 2);
@@ -134,8 +134,8 @@ import std::text::ascii;
 
 Str variable = "path_len";
 
-assert(ascii::is_lower(variable.data[0]));     // as a snake_case name starts
-assert(!ascii::is_lower(variable.data[4]));    // `_` has no case
+assert(ascii::is_lower(variable[0]));     // as a snake_case name starts
+assert(!ascii::is_lower(variable[4]));    // `_` has no case
 ```
 
 [lib/std/text/ascii.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L120)
@@ -167,7 +167,7 @@ import std::string { Str };
 import std::text::ascii;
 
 Str path = "c:\\temp";
-bool drive = path.len >= 2 && ascii::is_alpha(path.data[0]) && path.data[1] == ':';
+bool drive = path.len >= 2 && ascii::is_alpha(path[0]) && path[1] == ':';
 assert(drive);
 
 assert(ascii::is_alpha('C'));     // either case
@@ -206,11 +206,11 @@ import std::text::ascii;
 Str code = "x2 = x1";
 size_t end = 0;
 
-while (end < code.len && (ascii::is_alnum(code.data[end]) || code.data[end] == '_')) {
+while (end < code.len && (ascii::is_alnum(code[end]) || code[end] == '_')) {
     end++;    // a name in most languages: letters, digits and `_`
 }
 
-assert(code.slice(0, end) == "x2");
+assert(code[:end] == "x2");
 ```
 
 [lib/std/text/ascii.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L183)
@@ -246,7 +246,7 @@ Str commit = "b93ff83e";
 bool valid = commit.len >= 7;    // the shortest this program takes for a commit
 
 for (size_t i = 0; i < commit.len; i++) {
-    valid = valid && ascii::is_hex_digit(commit.data[i]);
+    valid = valid && ascii::is_hex_digit(commit[i]);
 }
 
 assert(valid);
@@ -286,8 +286,8 @@ Str text = "one\ttwo \n three";
 int words = 0;
 
 for (size_t i = 0; i < text.len; i++) {
-    bool starts = i == 0 || ascii::is_space(text.data[i - 1]);
-    words += starts && !ascii::is_space(text.data[i]) ? 1 : 0;
+    bool starts = i == 0 || ascii::is_space(text[i - 1]);
+    words += starts && !ascii::is_space(text[i]) ? 1 : 0;
 }
 
 assert(words == 3);
@@ -327,7 +327,7 @@ String variable = {};    // the environment variable that stands for the option
 defer variable.free();
 
 for (size_t i = 0; i < option.len; i++) {
-    char c = option.data[i];
+    char c = option[i];
     string::Error e = variable.append_byte(c == '-' ? '_' : ascii::to_upper(c));
     assert(!e.failed());
 }

@@ -265,7 +265,7 @@ for (Str rest = text; rest.len > 0;) {
         points++;
     }
 
-    rest = rest.slice(n, rest.len);
+    rest = rest[n:];
 }
 
 assert(points == 3 && invalid == 1);

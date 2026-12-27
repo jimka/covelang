@@ -79,10 +79,6 @@ bool has_slice_branch(const Expr *expr) {
 
 } // namespace
 
-bool is_std_str(const SemType *type) {
-    return type != nullptr && type->kind == SemKind::Tag && is_std(type->tag->sym, "std::string", "Str");
-}
-
 bool converts_to_str(const Expr *expr) {
     if (expr != nullptr && expr->kind == ExprKind::Paren) {
         return converts_to_str(expr->lhs);
@@ -2269,19 +2265,19 @@ bool Checker::convert_to_float_param(Expr *a, Expr *b, const Loc &loc) {
 }
 
 /**
- * Report `position`, checked, as a slice's index or bound, as `what` names it, unless it is an integer and no negative
- * constant, which would convert to a `size_t` past the end (spec 7.14).
+ * Report `position`, checked, as the index or bound of an array, a slice or a `Str`, as `what` names it, unless it is
+ * an integer and no negative constant, which would convert to a `size_t` past the end (spec 7.14).
  */
 void Checker::check_slice_position(const Expr *position, const std::string &what) {
     const SemType *type = _types.decayed(position->sem);
     ConstantValue constant = constant_value(position);
 
     if (!is_unknown(type) && !is_integer(type)) {
-        error(position->loc, "a slice's " + what + " must be an integer, but this one has type '" +
-                                 describe_type(type) + "' (spec 7.14)");
+        error(position->loc,
+              what + " must be an integer, but this one has type '" + describe_type(type) + "' (spec 7.14)");
     } else if (constant.state == ConstantValue::State::Known && constant.value < 0) {
-        error(position->loc, "a slice's " + what + " cannot be negative, but this one is " +
-                                 decimal_text(constant.value) + " (spec 7.14)");
+        error(position->loc,
+              what + " cannot be negative, but this one is " + decimal_text(constant.value) + " (spec 7.14)");
     }
 }
 
@@ -2312,7 +2308,7 @@ bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
 }
 
 /**
- * A new node of `kind` at `loc` in the module's own AST, marked `Expr::made`, such as the `s.at(i)` a slice's `s[i]` is
+ * A new node of `kind` at `loc` in the module's own AST, marked `Expr::made`, such as the `s.at(i)` a view's `s[i]` is
  * made into (spec 7.14) and the `x.as_str()` a value of a string type becomes as a comparison's operand or an argument
  * (view_as_str, spec 7.7, 8.8).
  */
@@ -2324,16 +2320,19 @@ Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
 }
 
 /**
- * The type of `x[a:b]`, a bound left out or not (spec 7.14), on an array or a slice, with std::slice in scope: on an
- * array of known length with constant bounds, checked here, the node, converted from the array (`converted_from`);
- * else the call `x.slice(a, b)` or `x.slice_from(a)`, on the array converted first, a missing start being 0.
+ * The type of `x[a:b]`, a bound left out or not (spec 7.14), on an array, with std::slice in scope, or on a slice or a
+ * `Str`, with its own module: on an array of known length with constant bounds, checked here, the node, converted from
+ * the array (`converted_from`); else the call `x.slice(a, b)` or `x.slice_from(a)`, on the array converted first, a
+ * missing start being 0.
  */
 const SemType *Checker::sub_slice_type(Expr *expr) {
     const SemType *object = check_expr(expr->lhs);
     bool array = object->kind == SemKind::Array;
-    const SemType *element = array ? object->base : slice_element(object);
-    auto slices =
-        std::ranges::find_if(_program.modules, [](const auto &module) { return module->name == "std::slice"; });
+    bool takes = array || is_std_view(object);
+    const SemType *element = array ? object->base : nullptr;
+    std::string home = takes && !array ? object->tag->sym->module->name : "std::slice";
+    auto methods =
+        std::ranges::find_if(_program.modules, [&](const auto &module) { return module->name == home; });
 
     if (expr->rhs == nullptr) {
         expr->rhs = made_expr(ExprKind::IntLiteral, expr->loc);
@@ -2342,7 +2341,7 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
 
     for (Expr *position : {expr->rhs, expr->cond}) {
         if (check_expr(position) != nullptr) {
-            check_slice_position(position, "bound");
+            check_slice_position(position, "a bound");
         }
     }
 
@@ -2352,22 +2351,23 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
 
     std::string unusable = array ? unusable_type_argument(element, true) : "";
 
-    if (element == nullptr || !unusable.empty() || slices == _program.modules.end() ||
-        !impl_in_scope(*_at.module, **slices)) {
-        error(expr->loc,
-              element == nullptr  ? "'[a:b]' takes an array or a slice, not '" + describe_type(object) + "' (spec 7.14)"
-              : !unusable.empty() ? "'[a:b]' would make a slice of '" + describe_type(element) +
-                                        "', which cannot be a type argument: " + unusable + " (spec 8.3)"
-                                  : "'[a:b]' needs 'import std::slice;' (spec 7.14)");
+    if (!takes || !unusable.empty() || methods == _program.modules.end() || !impl_in_scope(*_at.module, **methods)) {
+        error(expr->loc, !takes ? "'[a:b]' takes an array, a slice or a 'Str', not '" + describe_type(object) +
+                                      "' (spec 7.14)"
+                         : !unusable.empty() ? "'[a:b]' would make a slice of '" + describe_type(element) +
+                                                   "', which cannot be a type argument: " + unusable + " (spec 8.3)"
+                                             : "'[a:b]' needs 'import " + home + ";' (spec 7.14)");
 
-        if (element != nullptr && unusable.empty()) {
-            offer_import(*_at.module, "std::slice");
+        if (takes && unusable.empty()) {
+            offer_import(*_at.module, home);
         }
 
         return _types.unknown();
     }
 
-    const SemType *slice = _types.tag_type(_types.instance_tag(*(*slices)->scope.find_own("Slice"), {element}));
+    const SemType *view =
+        array ? _types.tag_type(_types.instance_tag(*(*methods)->scope.find_own("Slice"), {element}))
+              : _types.without_quals(object);
 
     if (array && object->length.has_value() && converts_to_slice(expr->lhs, element)) {
         std::optional<bool> within = constant_bounds_within(expr, *object->length);
@@ -2375,11 +2375,11 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
         if (within.has_value()) {
             expr->rare.set(&ExprDetails::converted_from, *within ? object : nullptr);
 
-            return *within ? slice : _types.unknown();
+            return *within ? view : _types.unknown();
         }
     }
 
-    convert_value(expr->lhs, slice, expr->lhs->loc);  // an array; a slice is one already
+    convert_value(expr->lhs, view, expr->lhs->loc);  // an array, or a `?:` with one; a view is one already
 
     if (array && strip_parens(expr->lhs)->rare->converted_from == nullptr) {
         return _types.unknown();  // refused, with convert_value's error and note
@@ -2420,8 +2420,8 @@ std::optional<bool> Checker::constant_bounds_within(const Expr *expr, uint64_t l
 }
 
 /**
- * The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array, or of a slice's `s[i]`, which becomes
- * `s.at(i)[0]` where std::slice's impls are in scope (spec 7.14).
+ * The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array, or of a slice's or `Str`'s `s[i]`,
+ * which becomes `s.at(i)[0]` where the impls of the type's own module are in scope (spec 7.14).
  */
 const SemType *Checker::index_type(Expr *expr) {
     if (expr->op == ":") {
@@ -2435,16 +2435,18 @@ const SemType *Checker::index_type(Expr *expr) {
         return _types.unknown();
     }
 
-    // `s[i]` on a slice is `*s.at(i)`, made `s.at(i)[0]` so that the node stays a subscript (spec 7.14).
-    if (slice_element(lhs) != nullptr) {
-        if (!impl_in_scope(*_at.module, *_types.without_quals(lhs)->tag->sym->module)) {
-            error(expr->loc, "'[]' on '" + describe_type(lhs) + "' needs 'import std::slice;' (spec 7.14)");
-            offer_import(*_at.module, "std::slice");
+    // `s[i]` on a slice or a `Str` is `*s.at(i)`, made `s.at(i)[0]` so that the node stays a subscript (spec 7.14).
+    if (is_std_view(lhs)) {
+        const Module &home = *lhs->tag->sym->module;
+
+        if (!impl_in_scope(*_at.module, home)) {
+            error(expr->loc, "'[]' on '" + describe_type(lhs) + "' needs 'import " + home.name + ";' (spec 7.14)");
+            offer_import(*_at.module, home.name);
 
             return _types.unknown();
         }
 
-        check_slice_position(expr->rhs, "index");
+        check_slice_position(expr->rhs, "an index");
 
         Expr *member = made_expr(ExprKind::Member, expr->loc);
         member->op = ".";

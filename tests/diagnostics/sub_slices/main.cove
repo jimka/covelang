@@ -3,7 +3,7 @@
 // member designator, a sub-slice as an lvalue, and sub-slices of a local array, or a pointer into one, returned.
 import c "stddef.h";
 import std::slice { Slice };
-import std::string { Str };
+import std::string { String };
 
 struct S {
     int a[4];
@@ -15,7 +15,7 @@ struct Made {
 
 Made make(void);
 
-void bounds(int *ip, Slice<int> *ps, Str text, double d) {
+void bounds(int *ip, Slice<int> *ps, String text, double d) {
     int a[4] = {};
 
     (void)a[2:9];

@@ -1011,8 +1011,9 @@ const Symbol *called_function(const Expr &call) {
 }
 
 const Symbol *placed_twin(const Callee &callee) {
-    if (callee.kind != Callee::Kind::Method || callee.sym->module == nullptr ||
-        callee.sym->module->name != "std::slice") {
+    const SemType *type = callee.receiver_type;
+
+    if (callee.kind != Callee::Kind::Method || !is_std_view(type) || callee.sym->module != type->tag->sym->module) {
         return nullptr;
     }
 

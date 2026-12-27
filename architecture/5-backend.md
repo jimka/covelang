@@ -78,7 +78,7 @@ Copies `<C name>__inline__` (an exported `inline` function's) and `<C name>__alw
 - an array converted to a slice as `{ a, 4 }`, and a sub-slice with constant bounds as `{ (x) + (a), (b) - (a) }`, a missing end the length, which is the C array's own by `sizeof` where `SemType::length` is not known, in the same two forms, inside a call that may be a macro's, whose arguments `call_text` prints with `Instances::in_macro_argument` set, a compound literal in parentheses, never the braces alone (`literal_or_braces`, `one_macro_argument`), as is a swizzle's compound literal and a list with a spread item, so the preprocessor splits each argument where the Cove text does, a compound literal as an `auto` object's initializer (`declarator_entry_text`),
 - and a `Slice<T>` converted to a `Slice<const T>` as a read of a union of the two (`converted_slice_text`, which `expr_text` and `initializer_text` call on a converted expression's `unconverted_text`).
 
-A call of a method `m` of std::slice's impls whose impl has a twin `_m` prints as a call of the twin with the call's file and line last (`placed_twin` in `call_text`), so `at`, from `s[i]` or written, checks the index, and `slice` and `slice_from`, from `x[a:b]` or written, the bounds, with its Cove place in every build.
+A call of a method `m` on a std view (`is_std_view`: a `Slice<T>` or a `Str`), declared in the view's own module by an impl with a twin `_m`, prints as a call of the twin with the call's file and line last (`placed_twin` in `call_text`), so `at`, from `s[i]` or written, checks the index, and `slice` and `slice_from`, from `x[a:b]` or written, the bounds, with its Cove place in every build.
 
 ## Names in a macro call's arguments
 

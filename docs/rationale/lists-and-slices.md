@@ -29,7 +29,7 @@ std's extend takes 0.91 to 1.10 times `Vec`'s time across the page's builds ([Li
 
 A `SegmentedList` is 56 bytes on 64-bit targets. Its `at` is a count of leading zeros, a load of the shelf's address and the element's load. Growth allocates a shelf and copies nothing but the table of shelf pointers.
 
-A `Slice` is 16 bytes on 64-bit targets, and `std::slice` has no C file. `at` and `slice` add a compare in debug builds only, and each module holds a copy of each method it uses per instance.
+A `Slice` is 16 bytes on 64-bit targets. `s[i]`, `at`, `x[a:b]` and `slice` check their bounds in every build. An index costs one compare, which clang removes in a loop up to `len`, and a range costs two. `std::slice`'s C file holds only the two functions that report a wrong index or range. Each module holds a copy of each method it uses per instance.
 
 **Not chosen.**
 

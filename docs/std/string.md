@@ -88,6 +88,12 @@ literal or a `String`, and `String`'s `compare_key` orders against a `Str` by wo
   a failed `remove` returns. Every function and method of std that takes a `Str` accepts it as the empty view, equal
   to `""`. Each one tests a length before it passes `data` to `memcmp`, `memchr` or `memcpy`, which need non-null
   pointers even for 0 bytes.
+- `s[i]` is byte `i` of a `Str`, and `s[a:b]` the bytes from `a` up to `b`, either bound left out or not, as on a
+  [`Slice`](slice.md) ([spec 7.14](../spec/7-14-arrays-as-slices.md)). They and the methods they call, `at`, `slice` and
+  `slice_from`, check the index or the bounds in every build. A wrong one prints a line such as
+  `main.cove:12: index 6 is past the end of a Str of length 6` and aborts. `s.data[i]` is not checked. The bytes are
+  read-only.
+- A `String` has no `[]`. Take its view once before a loop, `Str text = name.as_str();`, and index that.
 - Every method of `Str`, and `len()`, `capacity()`, `data()` and `as_str()` of `String`, is const (spec 3.1), so it
   works on a `const Str` or a `const String`. `data_mut()` is not, since it returns a `char *` through which the bytes
   can change, nor are the methods that change the `String` ([the rules](README.md#rules-for-every-module)).

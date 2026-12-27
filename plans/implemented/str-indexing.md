@@ -375,3 +375,15 @@ An index past the end in `[i]` and a wrong range in each form of `[a:b]` abort w
     `net.cove` (addresses), `fs.cove`, `text/ascii.cove` (`trim`), `text/utf8.cove` (`validate`) and the two UTF-8 scan
     target files. The hot ones are `cut`, `trim`, `validate`, `next_component` and the parsing of integers, and
     `[^measured]` covers each.
+
+---
+
+## Implementation Notes
+
+- **`(c ? s : "other")[a:b]` is an error, not a part.** `## Expected Behaviour` wanted the part of either branch, on the premise that `convert_value` converts a `?:` with a literal branch. It cannot: until a `Str` target meets such a `?:`, `branches_type` gives it no type, so `sub_slice_type` does not see a `Str`, where `common_slice` types a slice's `?:` at once. A rule for this one place would be a special case, so `[a:b]` gives spec 7.7's error as `[i]` does, which says to declare a `Str` with the literal. A `?:` with a `Str` in both branches works with both subscripts. `tests/diagnostics/str_subscripts` and `tests/run/str_subscripts` hold the cases.
+- **Two more examples changed.** Lines 97 and 98 of `string/search/portable.cove` took a `Str`'s byte with `.data[i]` too, which step 12 did not list.
+- **The generated names in the spec's table end in `__inline__`,** `std__string__Str___at__inline__`, as those of every exported inline function do (spec 7.5); the plan's table left it out.
+- **The timings** of `## Verification` are in `docs/rationale/arrays-as-slices.md`. No work is more than 10% slower, so no caller is a candidate for the brace list.
+- **`make api-docs` and the website's build** ran with the main checkout's `build/simdutf` and `build/docs-venv`, which a new worktree lacks.
+- **The look in VS Code by hand (`## Verification`, step 5) was not done.** `project/test_vscode`, `project/test_index` and `project/test_index_imports` pass, which check the index that completion and hover read and the quick fix's edits.
+- **Pages beyond `## Documentation Impact` changed.** The audit found statements elsewhere that named only a slice's subscripts: `docs/editors/checking-and-navigation.md` (Call hierarchy), `docs/editors/refactoring.md`, `docs/build/projects.md`, `architecture/4-type-checker-constants-and-c-names.md` and four notes of `.agents/ssot/`. Every round found more of them, since no list says where a rule is restated; a search of all documents for the subscripts, `std::slice` and "every build" settled it.
