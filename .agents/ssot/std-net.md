@@ -20,7 +20,7 @@ Plan choices of `plans/implemented/std-net.md` (2026-12-23), not the user's and 
 - One text form, `127.0.0.1:8080`, `[::1]:443`, `[fe80::1%2]:80`, read by `Address::parse` through `inet_pton` and written by `format` into `ADDRESS_BUFFER_SIZE` bytes; no host names, no interface names; every failure `INVALID_ADDRESS`.
 - `resolve(host, port, out)` calls `getaddrinfo` once with `SOCK_STREAM`, `AF_UNSPEC` and no service, copies each address into `out` in order and returns the count, which may exceed `out.len`; the host is copied into `char[NI_MAXHOST]` on its stack: `INVALID_ADDRESS` at 1,025 bytes, `NULL_BYTE` for a null byte.
 - `getaddrinfo`'s codes are domain `RESOLVE` (3) ([Errors](errors.md)); `EAI_SYSTEM` becomes errno's `Error`.
-- `TcpStream::write_bytes` sends with `MSG_NOSIGNAL` and hides the promoted `write(2)` one; since plan std-net-poll it is a loop over `TcpStream::write_some`.
+- `TcpStream::write` (`write_bytes` until plan `bytes-as-str`) sends with `MSG_NOSIGNAL` and hides the promoted `write(2)` one; since plan std-net-poll it is a loop over `TcpStream::write_some`.
 - Sockets are made with `SOCK_CLOEXEC`, and `accept` uses `accept4(…, SOCK_CLOEXEC)`.
 - `accept`, `send_to`, `receive_from`, `read_some` and the write loop repeat a call after `EINTR`; `connect` waits for an interrupted handshake to end (since plan std-net-poll).
 - `TcpListener::bind` sets `SO_REUSEADDR` and listens with `SOMAXCONN`; `UdpSocket::bind` sets no option.
@@ -31,11 +31,12 @@ Plan choices of `plans/implemented/std-net-poll.md` (2026-12-23), not the user's
 - `TcpStream::connect(address, bool nonblocking = false)` and `TcpListener::accept(bool nonblocking = false)` take `nonblocking`, which sets `SOCK_NONBLOCK` on the socket and on each accepted connection with no extra call; `TcpListener::bind` and `UdpSocket::bind` take none, and those sockets use `io::Fd::set_nonblocking`.
 - A non-blocking `connect`'s `EINPROGRESS` is success; `finish_connect()` reads `SO_ERROR`, then calls `getpeername`, so a handshake not yet finished, or a socket that never connected, is `ENOTCONN` rather than a false success. Linux may report a refusal as `POLLERR` alone, before `POLLOUT` (22 of 3,441 runs under QEMU, 2026-12-25), so a caller reads the result after any poll answer.
 - The blocking `connect` finishes a handshake a signal interrupted: `poll` for `POLLOUT` with no timeout, repeated after `EINTR`, then `finish_connect`; on failure the socket is closed.
-- `TcpStream::write_some` makes one `send` with `MSG_NOSIGNAL`, repeated after `EINTR`, and is must-use; `write_bytes` loops over it, so `MSG_NOSIGNAL` appears once.
+- `TcpStream::write_some` makes one `send` with `MSG_NOSIGNAL`, repeated after `EINTR`, and is must-use; `write` loops over it, so `MSG_NOSIGNAL` appears once.
 - `net.cove` imports `std::posix::poll`, for the wait of the interrupted `connect`, and passes it on to no importer; `io::poll` is not re-exported, so a program imports `std::io` for it.
 
 ## Known gaps
 
 - `IPV6_V6ONLY` is the system's default, so a listener on `[::]` accepts IPv4 peers as `::ffff:a.b.c.d` on Linux.
+- Under QEMU's user mode, `UdpSocket::send_to` of a `Str` whose `data` is null fails with `EFAULT`, where Linux sends an empty datagram; `""` sends one on both. `net_test`'s `an_empty_send_is_an_empty_datagram` asks C's `sendto` which it is.
 - `resolve` blocks for as long as the name servers take, with no timeout of its own.
 - An interface name after `%` is not parsed by `Address::parse`; `resolve` reads one.

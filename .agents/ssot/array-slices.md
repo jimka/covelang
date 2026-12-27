@@ -33,6 +33,7 @@ A `p[i]` with `p` a pointer to one list (user decisions, 2026-12-27):
 - The silent case is a known gap (below).
 - The list guide and The Book of Cove teach passing a slice, `f(list[:])`.
 - One version, taking a slice (user decision, 2026-12-27), replacing "Add, don't replace" for these functions: `File::read_line`, `Builder::over`, `from_utf16`, `from_utf16_length` and `from_utf32` take a `Slice`, and their `_slice` versions are removed. Code that calls the old forms stops compiling, which the user accepted.
+- Bytes to write, send or hash are a `Str` (user decision, 2026-12-27, answering `research/std-slice-parameters.md`'s groups 2 and 5): the functions of the table in plan `bytes-as-str` take a `Str`, `WriterFunctions::write` too, `bytes_of` gives an array's bytes, and `File::write_bytes` is removed.
 
 ## Plan choices
 
@@ -59,7 +60,7 @@ From plan `language-slices-subslicing` (implemented 2026-12-10), not the user's 
 
 From plan `std-slice-apis` (implemented 2026-12-10), not the user's and open to change:
 
-- A public std function gets a slice version when its pointer and length are a typed array the caller owns; none when they are the bytes of any object (`const void *` or `void *`, since there is no slice of `void` and a `Slice<const unsigned char>` would need a cast at every call), the size of an allocation, a table entry or trait method that programs implement and only std calls, or a call that generated C makes or an internal kernel of a leaf module.
+- A public std function gets a slice version when its pointer and length are a typed array the caller owns; none when they are the bytes of any object (`const void *` or `void *`, since there is no slice of `void` and a `Slice<const unsigned char>` would need a cast at every call), the size of an allocation, a table entry or trait method that programs implement and only std calls, or a call that generated C makes or an internal kernel of a leaf module. Since plan `bytes-as-str`, outgoing bytes and the writer's table take a `Str` (Decisions).
 - A version is a method on `Slice` named as the function where the slice is what the function works on and its module already gives `Slice` methods (std::sort's five), else the function's name with `_slice`, which no function has since 2026-12-27 (Decisions). Each is an `inline` call of the function with the slice; the modules import `Slice` without passing it on.
 
 From plan `str-indexing` (2026-12-27), not the user's and open to change:
@@ -114,6 +115,14 @@ From plan `std-slice-parameters` (2026-12-27), not the user's and open to change
 - `FileWriter::make` and `FileWriter::over` both stay, since `make` also takes no buffer, `(file, nullptr, 0)`.
 - The checks and their build modes are unchanged: `read_line` asserts a length of at least 2 in debug builds, and `Builder::over` with a length of 0 is `make(alloc)`.
 - The old call `Builder::over(local, sizeof local)` is an error in `cove check`, as an integer is no allocator. `Builder::over(local, 0)` compiles: `0` is a null pointer constant, so the builder fills `local` and then allocates from the heap.
+
+From plan `bytes-as-str` (2026-12-27), not the user's and open to change:
+
+- `Fd` and `TcpStream` name the method that writes every byte `write`, as `File` does.
+- `bytes_of` is in `std::string`, unchecked, with no helper for one object: `bytes_of((Slice<const T>){ &x, 1 })`.
+- The parameter is `text` where the bytes go to a stream and `bytes` in `send_to` and the hashes.
+- The internal kernels of the hashes keep a pointer and a size.
+- No alias is left for the old forms. The compiler's notes for them are unchanged, and the guide of `std::io` says where they mislead.
 
 ## Known gaps
 
