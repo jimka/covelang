@@ -385,12 +385,15 @@ bool probe_only(CXCursor cursor);
 /**
  * True if evaluating the expression under `cursor` may do more than give its value, an `item` line's `effect`: a call,
  * an assignment, `++`, `--`, `va_arg`, an atomic operation or a read of a volatile object, a name's, a member's, an
- * element's or a dereference's, not `addressed`, past parentheses and `.`. C evaluates no operand of `alignof`,
- * nor one of `sizeof` but a variable-length array's, which alone makes it no integer constant, nor a `_Generic`'s
- * controlling expression (C23 6.5.2.1, 6.5.4.4), which are left out, as are a value question's own probes (probe_only);
- * a `_Generic`'s associations all count, as libclang's cursors do not say which it selects.
+ * element's or a dereference's, but where only its address is taken, past parentheses and `.`; or a jump out of a
+ * statement expression: a `return`, a `goto` to no label of the expression's own, or a computed `goto`, whose label is
+ * not known. A `break` or `continue` that leaves it is an error in a question, which holds no loop, so it has no
+ * answer. C evaluates no operand of `alignof`, nor one of `sizeof` but a variable-length array's, which alone makes it
+ * no integer constant, nor a `_Generic`'s controlling expression (C23 6.5.2.1, 6.5.4.4), which are left out, as are a
+ * value question's own probes (probe_only); a `_Generic`'s associations all count, as libclang's cursors do not say
+ * which it selects.
  */
-bool has_effects(CXCursor cursor, bool addressed = false);
+bool has_effects(CXCursor cursor);
 
 /**
  * The files of the macro `definition` and of the definitions its replacement list reaches through CName::uses, at any

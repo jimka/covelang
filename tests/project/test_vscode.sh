@@ -291,6 +291,29 @@ assert.deepStrictEqual(fixActions[0].edit.replaced.map(({ at, text }) => [at, te
     [[0, 0, 0, 0], 'import b;\n'], [[2, 11, 2, 12], 'y']]);
 assert.deepStrictEqual(fixesFor(fixedDocument(`${fixedText} `), null, { diagnostics: [unfixed, once] }), []);
 
+// The kinds of rows about no file, whose lines stand in the program's section.
+const programKinds = new Set(['importable', 'header', 'paused']);
+// indexFrom ROWS: the index of handwritten rows, a line each: a kind, its section's file unless the kind is one of
+// programKinds, then the line's fields, a file's number as `@<path>`. No section has a digest, so each is read anew.
+const indexFrom = rows => {
+    const sections = new Map();
+
+    for (const [kind, ...fields] of rows.split('\n').filter(Boolean).map(row => row.split('\t'))) {
+        const file = programKinds.has(kind) ? '' : fields.shift();
+        const { files, lines } = sections.get(file) ?? sections.set(file, { files: ['', file], lines: [] }).get(file);
+        lines.push([kind, ...fields.map(field => {
+            const other = field.startsWith('@') && field.slice(1);
+            return !other ? field : files.includes(other) ? files.indexOf(other) : files.push(other) - 1;
+        })].join('\t'));
+    }
+
+    return `index\t2\n${[...sections].map(([file, { files, lines }]) => [`section\t${file}`,
+        ...files.slice(2).map(each => `path\t${each}`), ...lines, ''].join('\n')).join('')}`;
+};
+// rowsOf INDEX: the rows of an index cove printed (tools/docs/cove_index.py), each with its files as paths.
+const rowsOf = index => childProcess.execFileSync('python3', [`${process.env.EXT}/../../tools/docs/cove_index.py`],
+    { input: index, maxBuffer: 1 << 28 }).toString().split('\n');
+
 // An index's `rewrite` lines are offered where the cursor touches their bytes, and none once the document has changed.
 {
     const { rewritesFor } = require(`${process.env.EXT}/fixes.js`);
@@ -300,8 +323,8 @@ assert.deepStrictEqual(fixesFor(fixedDocument(`${fixedText} `), null, { diagnost
         .reduce((sum, line) => sum + line.length + 1, at.character) });
     const key = keyOf(checkTarget(fixedFile));
     const held = indexes.get(key);
-    indexes.set(key, parseIndex(proj, 'use\tsource/main.cove\t3\t12\t1\tvariable\t\t0\t0\t\t\t\n' +
-        'rewrite\tsource/main.cove\t23\t29\tAdd\\t30\\t30\\ta\\\\n\\\\tb\n', new Map([[fixedFile, fixedText]])));
+    indexes.set(key, parseIndex(proj, indexFrom('use\tsource/main.cove\t3\t12\t1\tvariable\n' +
+        'rewrite\tsource/main.cove\t23\t29\tAdd\\t30\\t30\\ta\\\\n\\\\tb\n'), new Map([[fixedFile, fixedText]])));
     const at = (line, character) => new vscode.Range(line, character, line, character);
     const titles = (text, range) => rewritesFor(document(text), range).map(a => [a.title, a.kind, a.edit.replaced
         .map(({ at, text }) => [at, text])]);
@@ -332,7 +355,7 @@ const early = (async () => {
     fs.writeFileSync(`${lib}/source/twice_test.cove`, 'import std::test;\n\n[[test]] void doubles() {\n    test::check(true);\n}\n');
     await save(`${lib}/source/twice.cove`);
     assert.strictEqual(warnings.length, 1);
-    assert.match(indexed[2], /^top\tsource\/twice_test\.cove\t3\t15\t7\tfunction\t/m);
+    assert.match(rowsOf(indexed[2]).join('\n'), /^top\tsource\/twice_test\.cove\t3\t15\t7\tfunction\t/m);
     fs.rmSync(`${lib}/source/twice_test.cove`);
     await save(`${lib}/source/twice.cove`);
     assert.strictEqual(warnings.length, 2);
@@ -346,11 +369,25 @@ const early = (async () => {
     vscode.workspace.textDocuments = [];
     assert.deepStrictEqual(warnings.slice(2), [`cove check --tests --index: ${covePath} rejects this command line, so ` +
         'it is older than this extension; set cove.path to a cove built from the same checkout']);
+
+    // An index of another format answers nothing: a warning says which of the two is older, once for one after another.
+    covePath = `${process.cwd()}/other-cove`;
+    const answered = indexed.length;
+    warnings.length = 0;
+
+    for (const first of ['use\tsource/twice.cove', 'index\t1', 'index\t999', 'index\t999']) {
+        fs.writeFileSync(covePath, `#!/bin/sh\nprintf '${first}\\nsection\\t\\t1\\n'\n`, { mode: 0o755 });
+        await save(`${lib}/source/twice.cove`);
+    }
+
+    assert.deepStrictEqual(warnings, ['older', 'newer'].map(age => `cove check: ${covePath} is ${age} than this ` +
+        'extension, which cannot read its index; install both from the same checkout (setting cove.path)'));
+    assert.strictEqual(indexed.length, answered);
     covePath = process.env.COVE;
 
     // A project's program and its test build share the project's slot, so a check of one may hold it when a file of
     // the other opens, or a save of the other may replace it: each still gets its index without a save of its own.
-    const { registerIndex } = require(`${process.env.EXT}/index.js`);
+    const { registerIndex, parseIndex, indexes } = require(`${process.env.EXT}/index.js`);
     const both = [1, 2].map(n => `${process.cwd()}/both${n}`);
     vscode.workspace.textDocuments = [document(`${both[0]}/source/main.cove`), document(`${both[0]}/source/main_test.cove`)];
     let index = registerIndex({ subscriptions: [] });
@@ -368,6 +405,49 @@ const early = (async () => {
     assert.deepStrictEqual(spawned.slice(-3), ['check --index --unsaved', 'check --tests --index --unsaved',
         'check --index --unsaved']);
     assert.ok(index.has(checkTarget(`${both[1]}/source/main.cove`)));
+
+    // Another check's index of the same directory keeps the parsed sections of the files whose digest is the same, all
+    // but the edited one's, and answers as one read anew.
+    const kept = index.indexOf(checkTarget(`${both[1]}/source/main.cove`));
+    const main = `${both[1]}/source/main.cove`;
+    fs.appendFileSync(main, '\nstruct Late {\n    int late;\n};\n\nint late(struct Late l) {\n    return l.late;\n}\n');
+    index.update(checkTarget(main), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+        { cwd: both[1], encoding: 'utf8', maxBuffer: indexBytes, stdio: ['ignore', 'pipe', 'ignore'] }));
+    const next = index.indexOf(checkTarget(main));
+    const anew = [...next.sections].filter(([file, section]) => section !== kept.sections.get(file)).map(([file]) => file);
+    assert.ok(next !== kept && next.sections.size > 1);
+    assert.deepStrictEqual(anew, [main]);
+    assert.ok(next.get(main).records.some(record => record.line === next.get(main).lines.indexOf('    return l.late;')));
+
+    // A header that two others include by different paths has a section of each spelling, both of which its file holds.
+    const spelled = `${process.cwd()}/spelled`;
+    fs.mkdirSync(`${spelled}/sub`, { recursive: true });
+    fs.writeFileSync(`${spelled}/shape.h`, '#pragma once\n/** Two. */\nstruct pair { int a; };\n/** An area. */\nint area(int a);\n');
+    fs.writeFileSync(`${spelled}/sub/wrap.h`, '#include "../shape.h"\nint wrapped(struct pair *p);\n');
+    fs.writeFileSync(`${spelled}/x.cove`, 'import c "sub/wrap.h";\n\nint x(struct pair *p) {\n    return wrapped(p) + (*p).a;\n}\n');
+    fs.writeFileSync(`${spelled}/y.cove`, 'import c "shape.h";\n\nint y() {\n    struct pair p = {1};\n\n    return area(p.a);\n}\n');
+    fs.writeFileSync(`${spelled}/main.cove`, 'import x;\nimport y;\n\nint main() {\n    return x::x(nullptr) + y::y();\n}\n');
+    const twice = parseIndex(spelled, childProcess.execFileSync(process.env.COVE, ['check', '--index', 'main.cove'],
+        { cwd: spelled, encoding: 'utf8', maxBuffer: indexBytes, stdio: ['ignore', 'pipe', 'ignore'] }));
+    // `struct pair` at 3:8 and `area` at 5:5, as placeKey counts them.
+    assert.deepStrictEqual([['2\n7', 'struct pair'], ['4\n4', 'area']].map(([at, key]) => [twice.cdecls.has(
+        `${spelled}/shape.h\n${at}`), twice.docs.has(`${spelled}/shape.h\n${at}\t${key}`)]), [[true, true], [true, true]]);
+    // Each parse's `struct pair` is a type of its own, whose member stands once, so that no call is ambiguous.
+    assert.deepStrictEqual([['x', 3, 28], ['y', 5, 17]].map(([name, line, character]) => {
+        const dot = twice.dots.get(`${spelled}/${name}.cove`).find(d => d.line === line && d.character === character);
+        return twice.members.get(dot.type).map(m => m.name);
+    }), [['a'], ['a']]);
+    // An edit can change how cove names a header whose lines stay the same: its held section is not taken then.
+    const named = ['', 'import c "sub/wrap.h";\n'].map(line => {
+        fs.writeFileSync(`${spelled}/one.cove`, `${line}import c "shape.h";\n\nint main() {\n    struct pair p = {1};\n\n` +
+            '    return p.a;\n}\n');
+        const read = parseIndex(spelled, childProcess.execFileSync(process.env.COVE, ['check', '--index', 'one.cove'],
+            { cwd: spelled, encoding: 'utf8', maxBuffer: indexBytes, stdio: ['ignore', 'pipe', 'ignore'] }));
+        indexes.set('one', read);
+        return read.members.get(read.dots.get(`${spelled}/one.cove`)[0].type)?.map(m => m.name);
+    });
+    indexes.delete('one');
+    assert.deepStrictEqual(named, [['a'], ['a']]);
 
     // A check that prints no index, as after a syntax error at file scope, still ends its target's checks on open.
     const broken = `${process.cwd()}/broken/source/main.cove`;
@@ -643,35 +723,34 @@ const early = (async () => {
 });
 
 const { parseIndex, lineMapping, declarationOf, docOf, entryOf, placeKey } = require(`${process.env.EXT}/index.js`);
-const index = parseIndex(proj, 'decl\tsource/main.cove\t2\t9\t2\tvariable\tsource/main.cove\t2\t9\t\t\t\n' +
-    'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\tread\t\nshorter\tline\n');
+const index = parseIndex(proj, indexFrom('decl\tsource/main.cove\t2\t9\t1\tvariable\t@source/main.cove\t2\t9\t\t\t\n' +
+    'use\tsource/main.cove\t2\t14/13\t1\tvariable\t\t\t\t\tread\nunknown\tsource/main.cove\n'));
 const records = index.get(`${proj}/source/main.cove`).records;
 assert.deepStrictEqual(records.map(r => [r.role, r.line, r.start, r.end, r.kind]), [['decl', 1, 8, 9, 'variable'], ['use', 1, 12, 13, 'variable']]);
 assert.deepStrictEqual(records[0].target, { file: `${proj}/source/main.cove`, line: 1, character: 8 });
 assert.strictEqual(records[1].target, null);
 // A function's `top` line has its type as its detail, and an impl function's its impl as its container, the twelfth
-// field; a use of a value its access, the eleventh. A line with another count of fields than its kind's is not read.
-const top = 'top\tsource/main.cove\t1\t5\t3\tmethod\tsource/main.cove\t1\t5\tint (const struct P *)\t';
-const call = 'use\tsource/main.cove\t1\t5\t3\tfunction\tsource/main.cove\t1\t5\tint (int)\tcall\t';
-const [plain, held, called] = [`${top}\t`, `${top}\tP`, call].map(line => parseIndex(proj, line)
+// field; a use of a value its access, the eleventh.
+const top = 'top\tsource/main.cove\t1\t5\t3\tmethod\t@source/main.cove\t1\t5\tint (const struct P *)\t';
+const call = 'use\tsource/main.cove\t1\t5\t3\tfunction\t@source/main.cove\t1\t5\tint (int)\tcall\t';
+const [plain, held, called] = [`${top}\t`, `${top}\tP`, call].map(line => parseIndex(proj, indexFrom(line))
     .get(`${proj}/source/main.cove`).records[0]);
 assert.deepStrictEqual([held.detail, held.container, plain.container, called.access], ['int (const struct P *)', 'P',
     '', 'call']);
-assert.strictEqual(parseIndex(proj, top).size, 0);
-// With the text the check read, columns come from that text, which the entry keeps as its lines; a partial line names
+// A column in UTF-16 units stands after the one in bytes; the entry's lines are those of the text the check read; a partial line names
 // a function whose body did not parse, by the place of its name; a header line a file the headers' reading read.
 const checkedText = 'int main() {\n    int \u00e9\u00e9 = x;\n}\n';
-const fromText = parseIndex(proj, 'use\tsource/main.cove\t2\t14\t1\tvariable\t\t0\t0\t\t\t\npartial\tsource/main.cove\t1\t5\n' +
-    'header\tsource/calc.h\n', new Map([[`${proj}/source/main.cove`, checkedText]]));
+const fromText = parseIndex(proj, indexFrom('use\tsource/main.cove\t2\t14/12\t1\tvariable\npartial\tsource/main.cove\t1\t5\n' +
+    'header\tsource/calc.h\n'), new Map([[`${proj}/source/main.cove`, checkedText]]));
 const textEntry = fromText.get(`${proj}/source/main.cove`);
 assert.deepStrictEqual([textEntry.records[0].start, textEntry.lines], [11, checkedText.split('\n')]);
 assert.deepStrictEqual([...fromText.partial], [[`${proj}/source/main.cove`,
     [{ file: `${proj}/source/main.cove`, line: 0, character: 4, name: 'main', container: '' }]]]);
 assert.deepStrictEqual([...fromText.headers], [`${proj}/source/calc.h`]);
-assert.strictEqual(index.partial.size, 0);
+assert.deepStrictEqual([...index.partial], []);
 // A skip line gives its file a run of lines the build skips, counted from 0, and rename offers each whole word on such
 // a line as an edit to confirm, as on a preprocessor line.
-const skipIndex = parseIndex(proj, 'skip\tsource/main.cove\t3\t4\n');
+const skipIndex = parseIndex(proj, indexFrom('skip\tsource/main.cove\t3\t4\n'));
 assert.deepStrictEqual(skipIndex.skips.get(`${proj}/source/main.cove`), [{ first: 2, last: 3 }]);
 const skipLines = ['int old = 1;', '#ifdef NEVER', 'old(1);', '#endif', 'old(2);'];
 const { preprocessorWords } = require(`${process.env.EXT}/rename.js`);
@@ -688,14 +767,14 @@ fs.writeFileSync(keptFile, 'S');
 const keptDocument = { languageId: 'cove', uri: { fsPath: keptFile }, getText: () => 'S' };
 const keptEntry = () => entryOf(keptDocument);
 const keptKind = () => keptEntry().entry.records[0].kind;
-const keptLine = kind => `top\tkept.cove\t1\t1\t1\t${kind}\tkept.cove\t1\t1\t\t\t\n`;
-keptStore.update(checkTarget(keptFile), `${keptLine('struct')}partial\tkept.cove\t1\t1\n`);
+const keptLine = (kind, more = '') => indexFrom(`top\tkept.cove\t1\t1\t1\t${kind}\t@kept.cove\t1\t1\n${more}`);
+keptStore.update(checkTarget(keptFile), keptLine('struct', 'partial\tkept.cove\t1\t1\n'));
 assert.ok(keptKind() === 'struct' && keptStore.has(checkTarget(keptFile)) && keptEntry().index.kept.earlier === false);
 keptStore.update(checkTarget(keptFile), keptLine('function'));
 keptStore.outdate(keptFile);
 assert.deepStrictEqual(keptStore.staleTargets(), [checkTarget(keptFile)]);
 vscode.window.activeTextEditor = { document: keptDocument };
-keptStore.update(checkTarget(keptFile), `${keptLine('variable')}partial\tkept.cove\t1\t1\n`);
+keptStore.update(checkTarget(keptFile), keptLine('variable', 'partial\tkept.cove\t1\t1\n'));
 assert.ok(keptKind() === 'function' && keptStore.has(checkTarget(keptFile)));
 assert.deepStrictEqual([keptEntry().index.kept, keptStore.staleTargets()],
     [{ bodies: [{ file: keptFile, line: 0, character: 0, name: 'S', container: '' }], stopped: false, earlier: true },
@@ -709,7 +788,7 @@ assert.deepStrictEqual([keptEntry().index.kept.stopped, keptItem.tooltip.startsW
     'name resolution')], [true, true]);
 assert.match(hoverer.provideHover(keptDocument, { line: 0, character: 0 }).contents.value,
     /\*From an earlier check: the last check stopped before name resolution\.\*$/);
-keptStore.update(checkTarget(keptFile), `${keptLine('struct')}header\t/usr/include/x.h\n`);
+keptStore.update(checkTarget(keptFile), keptLine('struct', 'header\t/usr/include/x.h\n'));
 assert.deepStrictEqual([keptEntry().index.kept, keptItem.shown], [undefined, false]);
 // A build's first check that stops has no earlier index: the item says the index is incomplete, not earlier.
 const firstFile = `${proj}/other/first.cove`;
@@ -725,8 +804,8 @@ assert.deepStrictEqual([keptItem.text, keptStore.indexOf(checkTarget(firstFile))
 const pairFile = `${proj}/other/pair.cove`;
 fs.writeFileSync(pairFile, 'A\nB');
 const pairDocument = { languageId: 'cove', uri: { fsPath: pairFile }, getText: () => 'A\nB' };
-const pairLines = (...left) => 'top\tpair.cove\t1\t1\t1\tfunction\tpair.cove\t1\t1\t\t\t\n' +
-    left.map(line => `partial\tpair.cove\t${line}\t1\n`).join('');
+const pairLines = (...left) => indexFrom('top\tpair.cove\t1\t1\t1\tfunction\t@pair.cove\t1\t1\t\t\t\n' +
+    left.map(line => `partial\tpair.cove\t${line}\t1\n`).join(''));
 const pairHover = () => hoverer.provideHover(pairDocument, { line: 0, character: 0 }).contents.value;
 const pairState = () => [keptItem.text, keptItem.tooltip, /\*From an earlier check.*\*$|$/.exec(pairHover())[0]];
 vscode.window.activeTextEditor = { document: pairDocument };
@@ -746,8 +825,8 @@ assert.deepStrictEqual(pairState(), ['$(warning) Cove: incomplete index', "pair.
 // record at their place.
 const implsFile = `${proj}/other/impls.cove`;
 fs.writeFileSync(implsFile, 'make\nmake');
-const implLines = (...left) => [1, 2].map(line => `top\timpls.cove\t${line}\t1\t4\tfunction\timpls.cove\t${line}\t1\t` +
-    `\t\t${line === 1 ? 'A' : 'B'}\n`).join('') + left.map(line => `partial\timpls.cove\t${line}\t1\n`).join('');
+const implLines = (...left) => indexFrom([1, 2].map(line => `top\timpls.cove\t${line}\t1\t4\tfunction\t@impls.cove\t${line}\t1\t` +
+    `\t\t${line === 1 ? 'A' : 'B'}\n`).join('') + left.map(line => `partial\timpls.cove\t${line}\t1\n`).join(''));
 keptStore.update(checkTarget(implsFile), implLines(1));
 keptStore.update(checkTarget(implsFile), implLines(2));
 assert.deepStrictEqual([keptStore.indexOf(checkTarget(implsFile)).kept.earlier,
@@ -907,25 +986,25 @@ fs.writeFileSync(`${proj}/source/use.cove`, 'import shapes;\n\nvoid f(const Circ
 // After `.`, the members of the type the dot line at the operator gives, in rank order: a method only of an impl in the
 // file's scope, unless no scope decides it, as for a bound's; a `_` member only in its own file; none where no dot line
 // is.
-const shapes = parseIndex(proj, [
-    'use\tsource/use.cove\t1\t8\t6\tnamespace\tsource/shapes.cove\t1\t1\t\t\t',
-    'decl\tsource/use.cove\t3\t22\t1\tparameter\tsource/use.cove\t3\t22\tconst struct Circle *\t\t',
-    'top\tsource/shapes.cove\t1\t8\t4\tstruct\tsource/shapes.cove\t1\t8\t\t\t',
-    'top\tsource/shapes.cove\t5\t12\t6\tvariable\tsource/shapes.cove\t5\t12\t\t\t',
-    'dot\tsource/use.cove\t4\t6\t3',
-    'member\t3\tbase\tcomposed\tsource/shapes.cove\t12\t18\tstruct Base\t1\t0\t\t1\t',
-    'member\t3\tr\tproperty\tsource/shapes.cove\t13\t9\tint\t1\t0\t\t1\t',
-    'member\t3\t_secret\tproperty\tsource/shapes.cove\t14\t9\tint\t1\t0\t\t1\t',
-    'member\t3\tarea\tmethod\tsource/hidden.cove\t8\t9\tint (const T *)\t2\t0\t\t1\t',
-    'member\t3\thidden\tmethod\tsource/hidden.cove\t4\t9\tint (const struct Base *)\t2\t1\t\t1\t',
-    'member\t3\tid\tproperty\tsource/shapes.cove\t2\t9\tint\t2\t0\t\t1\t',
-    'member\t3\tident\tmethod\tsource/shapes.cove\t9\t9\tint (const struct Base *)\t2\t1\t\t1\t',
-    'member\t3\tpassed\tmethod\tsource/passed.cove\t4\t9\tint (const struct Base *)\t2\t1\t\t1\t',
-    'member\t3\tr\tproperty\tsource/shapes.cove\t20\t9\tlong\t2\t0\t\t1\t',
-    'scope\tsource/use.cove\tsource/use.cove',
-    'scope\tsource/use.cove\tsource/shapes.cove',
-    'scope\tsource/use.cove\tsource/passed.cove',
-].join('\n'));
+const shapes = parseIndex(proj, indexFrom([
+    'use\tsource/use.cove\t1\t8\t6\tnamespace\t@source/shapes.cove\t1\t1\t\t\t',
+    'decl\tsource/use.cove\t3\t22\t1\tparameter\t@source/use.cove\t3\t22\tconst struct Circle *\t\t',
+    'top\tsource/shapes.cove\t1\t8\t4\tstruct\t@source/shapes.cove\t1\t8\t\t\t',
+    'top\tsource/shapes.cove\t5\t12\t6\tvariable\t@source/shapes.cove\t5\t12\t\t\t',
+    'dot\tsource/use.cove\t4\t6\t@source/shapes.cove\tconst struct Circle *',
+    'member\tsource/shapes.cove\tconst struct Circle *\tbase\tcomposed\t@source/shapes.cove\t12\t18\tstruct Base\t1\t0\t\t1\t',
+    'member\tsource/shapes.cove\tconst struct Circle *\tr\tproperty\t@source/shapes.cove\t13\t9\tint\t1\t0\t\t1\t',
+    'member\tsource/shapes.cove\tconst struct Circle *\t_secret\tproperty\t@source/shapes.cove\t14\t9\tint\t1\t0\t\t1\t',
+    'member\tsource/shapes.cove\tconst struct Circle *\tarea\tmethod\t@source/hidden.cove\t8\t9\tint (const T *)\t2\t0\t\t1\t',
+    'member\tsource/shapes.cove\tconst struct Circle *\thidden\tmethod\t@source/hidden.cove\t4\t9\tint (const struct Base *)\t2\t1\t\t1\t',
+    'member\tsource/shapes.cove\tconst struct Circle *\tid\tproperty\t@source/shapes.cove\t2\t9\tint\t2\t0\t\t1\t',
+    'member\tsource/shapes.cove\tconst struct Circle *\tident\tmethod\t@source/shapes.cove\t9\t9\tint (const struct Base *)\t2\t1\t\t1\t',
+    'member\tsource/shapes.cove\tconst struct Circle *\tpassed\tmethod\t@source/passed.cove\t4\t9\tint (const struct Base *)\t2\t1\t\t1\t',
+    'member\tsource/shapes.cove\tconst struct Circle *\tr\tproperty\t@source/shapes.cove\t20\t9\tlong\t2\t0\t\t1\t',
+    'scope\tsource/use.cove\t@source/use.cove',
+    'scope\tsource/use.cove\t@source/shapes.cove',
+    'scope\tsource/use.cove\t@source/passed.cove',
+].join('\n')));
 const file = `${proj}/source/use.cove`;
 const use = shapes.get(file);
 const typed = (text, character = text.length) => {
@@ -940,27 +1019,27 @@ const shapesMembers = membersAt({ index: shapes, entry: use, mapping: lineMappin
     { line: 3, character: 6 }, '    c.');
 assert.deepStrictEqual([shapesMembers.get('r').type, shapesMembers.get('r').rank], ['int', 1]);
 fs.writeFileSync(`${proj}/source/app.cove`, 'import lib;\n');
-const libs = parseIndex(proj, [
-    'use\tsource/app.cove\t1\t8\t3\tnamespace\tsource/lib.cove\t1\t1\t\t\t',
-    'binding\tsource/app.cove\tlib\tsource/lib.cove',
-    'binding\tsource/app.cove\taliased\tsource/lib.cove',
-    'passes\tsource/lib.cove\tsource/whole.cove',
-    'passes\tsource/whole.cove\tsource/deeper.cove',
-    'export\tsource/deeper.cove\tdeep_c\tfunction\tsource/deep.h\t1\t5\t0',
-    'export\tsource/deeper.cove\tdeeper_fn\tfunction\tsource/deeper.cove\t3\t5\t0',
-    'export\tsource/lib.cove\tLIB_LIMIT\tmacro\tsource/lib.h\t4\t9\t0',
-    'export\tsource/lib.cove\t__listed\tfunction\tsource/lib.h\t3\t5\t0',
-    'export\tsource/lib.cove\thelper\tfunction\tsource/lib.cove\t10\t12\t1',
-    'export\tsource/lib.cove\tkept\tfunction\tsource/part.cove\t1\t5\t0',
-    'export\tsource/lib.cove\town\tfunction\tsource/lib.cove\t6\t5\t0',
-    'export\tsource/lib.cove\t_helper\tfunction\tsource/lib.cove\t14\t5\t0',
+const libs = parseIndex(proj, indexFrom([
+    'use\tsource/app.cove\t1\t8\t3\tnamespace\t@source/lib.cove\t1\t1\t\t\t',
+    'binding\tsource/app.cove\tlib\t@source/lib.cove',
+    'binding\tsource/app.cove\taliased\t@source/lib.cove',
+    'passes\tsource/lib.cove\t@source/whole.cove',
+    'passes\tsource/whole.cove\t@source/deeper.cove',
+    'export\tsource/deeper.cove\tdeep_c\tfunction\t@source/deep.h\t1\t5\t0',
+    'export\tsource/deeper.cove\tdeeper_fn\tfunction\t@source/deeper.cove\t3\t5\t0',
+    'export\tsource/lib.cove\tLIB_LIMIT\tmacro\t@source/lib.h\t4\t9\t0',
+    'export\tsource/lib.cove\t__listed\tfunction\t@source/lib.h\t3\t5\t0',
+    'export\tsource/lib.cove\thelper\tfunction\t@source/lib.cove\t10\t12\t1',
+    'export\tsource/lib.cove\tkept\tfunction\t@source/part.cove\t1\t5\t0',
+    'export\tsource/lib.cove\town\tfunction\t@source/lib.cove\t6\t5\t0',
+    'export\tsource/lib.cove\t_helper\tfunction\t@source/lib.cove\t14\t5\t0',
     'export\tsource/lib.cove\twhole_helper\tnone\t\t0\t0\t0',
-    'export\tsource/part.cove\tdropped\tfunction\tsource/part.cove\t5\t5\t0',
-    'export\tsource/whole.cove\twhole_fn\tfunction\tsource/whole.cove\t3\t5\t0',
-    'export\tsource/whole.cove\twhole_helper\tfunction\tsource/whole.cove\t7\t12\t1',
+    'export\tsource/part.cove\tdropped\tfunction\t@source/part.cove\t5\t5\t0',
+    'export\tsource/whole.cove\twhole_fn\tfunction\t@source/whole.cove\t3\t5\t0',
+    'export\tsource/whole.cove\twhole_helper\tfunction\t@source/whole.cove\t7\t12\t1',
     // C declarations, which cove marks so
-    'cdecl\tsource/deep.h\t1\t5', 'cdecl\tsource/lib.h\t4\t9', 'cdecl\tsource/lib.h\t3\t5',
-].join('\n'));
+    'place\tsource/deep.h\t1\t5\tc', 'place\tsource/lib.h\t4\t9\tc', 'place\tsource/lib.h\t3\t5\tc',
+].join('\n')));
 const app = `${proj}/source/app.cove`;
 const inApp = { index: libs, entry: libs.get(app), mapping: lineMapping(libs.get(app).lines, libs.get(app).lines) };
 const reached = ['LIB_LIMIT', '__listed', 'deep_c', 'deeper_fn', 'kept', 'own', 'whole_fn'];
@@ -971,13 +1050,13 @@ assert.deepStrictEqual([...moduleNames(inApp, app, 'aliased').keys()].sort(), re
 const ranks = new Map([...moduleNames(inApp, app, 'lib').values()].map(e => [e.name, e.rank]));
 assert.deepStrictEqual(Object.fromEntries(ranks), { own: 0, whole_fn: 1, deeper_fn: 2, kept: 3, LIB_LIMIT: 4,
     __listed: 4, deep_c: 4 });
-libs.tests.add(app);
+libs.sections.get(app).tests = new Set(['']);
 assert.deepStrictEqual([...moduleNames(inApp, app, 'lib').keys()].sort(), [...reached, 'helper'].sort());
 assert.strictEqual(moduleNames(inApp, app, 'other').size, 0);
 // A C name a module exposes stays in its importers' scope when its export line names a Cove declaration instead.
-const shadowed = parseIndex(proj, ['use\tsource/app.cove\t1\t8\t3\tnamespace\tsource/lib.cove\t1\t1\t\t\t',
-    'binding\tsource/app.cove\tlib\tsource/lib.cove', 'export\tsource/lib.cove\tcount\tfunction\tsource/lib.cove\t3\t5\t0',
-    'cname\tsource/lib.cove\tcount\tfunction\tsource/lib.h\t1\t5', 'cdecl\tsource/lib.h\t1\t5'].join('\n'));
+const shadowed = parseIndex(proj, indexFrom(['use\tsource/app.cove\t1\t8\t3\tnamespace\t@source/lib.cove\t1\t1\t\t\t',
+    'binding\tsource/app.cove\tlib\t@source/lib.cove', 'export\tsource/lib.cove\tcount\tfunction\t@source/lib.cove\t3\t5\t0',
+    'cname\tsource/lib.cove\tcount\tfunction\t@source/lib.h\t1\t5', 'place\tsource/lib.h\t1\t5\tc'].join('\n')));
 const inShadowed = { index: shadowed, entry: shadowed.get(app), mapping: lineMapping(['import lib;'], ['import lib;']) };
 assert.strictEqual(scopeNames(inShadowed, app, { line: 1, character: 0 }).get('count')?.file, `${proj}/source/lib.h`);
 // Against a real index of the text as typed, the receiver as the check gives it: a call's struct result, `?.`, an
@@ -1211,13 +1290,13 @@ fs.writeFileSync(`${hand}/box.cove`, 'struct Box {\n    int v;\n}\n\nunion Word 
 const handFile = `${hand}/hand.cove`;
 const handLines = ['void g() {', '    Box::', '    struct ', '    union ', '#if 0', '    x', '#endif', '}', ''];
 fs.writeFileSync(handFile, handLines.join('\n'));
-require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(handFile), [
-    'top\thand.cove\t1\t6\t1\tfunction\thand.cove\t1\t6\tvoid (void)\t\t',
-    'use\thand.cove\t2\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
-    'tag\thand.cove\tstruct\tBox\tbox.cove\t1\t8', 'tag\thand.cove\tstruct\ttm\t/usr/include/time.h\t7\t8',
-    'tag\thand.cove\tunion\tWord\tbox.cove\t5\t7',
-    'static\thand.cove\t2\t5\tmake\tbox.cove\t9\t16\tstruct Box (void)\t1',
-    'scope\thand.cove\thand.cove', 'scope\thand.cove\tbox.cove', 'skip\thand.cove\t6\t6'].join('\n'));
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(handFile), indexFrom([
+    'top\thand.cove\t1\t6\t1\tfunction\t@hand.cove\t1\t6\tvoid (void)\t\t',
+    'use\thand.cove\t2\t5\t3\tstruct\t@box.cove\t1\t8\t\t\t',
+    'tag\thand.cove\tstruct\tBox\t@box.cove\t1\t8', 'tag\thand.cove\tstruct\ttm\t@/usr/include/time.h\t7\t8',
+    'tag\thand.cove\tunion\tWord\t@box.cove\t5\t7',
+    'static\thand.cove\t2\t5\tmake\t@box.cove\t9\t16\tstruct Box (void)\t1',
+    'scope\thand.cove\t@hand.cove', 'scope\thand.cove\t@box.cove', 'skip\thand.cove\t6\t6'].join('\n')));
 const handDocument = { uri: { fsPath: handFile }, getText: () => handLines.join('\n'), lineAt: n => ({ text: handLines[n] }) };
 const handLabels = (line, character) => completer.provideCompletionItems(handDocument, { line, character })
     ?.map(i => i.label);
@@ -1229,18 +1308,18 @@ assert.deepStrictEqual([handLabels(1, 9), handLabels(2, 11), handLabels(3, 10), 
 const ppFile = `${hand}/pp.cove`;
 const ppLines = ['void h() {', '    Box<long>::', '    Box<char>::', '    Box<char> b = Box<char>::', '}', ''];
 fs.writeFileSync(ppFile, ppLines.join('\n'));
-require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(ppFile), [
-    'top\tpp.cove\t1\t6\t1\tfunction\tpp.cove\t1\t6\tvoid (void)\t\t',
-    'use\tpp.cove\t2\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
-    'use\tpp.cove\t3\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
-    'use\tpp.cove\t4\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
-    'use\tpp.cove\t4\t19\t3\tstruct\tbox.cove\t1\t8\t\t\t',
-    'static\tpp.cove\t2\t5\tmake\tbox.cove\t9\t16\tstruct Box<T> (T)\t1',
-    'static\tpp.cove\t3\t5\tmake\tbox.cove\t20\t16\tstruct Box<char> (char)\t1',
-    'static\tpp.cove\t3\t5\twith\tbox.cove\t12\t16\tstruct Box<T> (T)\t1',
-    'static\tpp.cove\t4\t19\tmake\tbox.cove\t20\t16\tstruct Box<char> (char)\t1',
-    'static\tpp.cove\t4\t19\twith\tbox.cove\t12\t16\tstruct Box<T> (T)\t1',
-    'scope\tpp.cove\tpp.cove', 'scope\tpp.cove\tbox.cove'].join('\n'));
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(ppFile), indexFrom([
+    'top\tpp.cove\t1\t6\t1\tfunction\t@pp.cove\t1\t6\tvoid (void)\t\t',
+    'use\tpp.cove\t2\t5\t3\tstruct\t@box.cove\t1\t8\t\t\t',
+    'use\tpp.cove\t3\t5\t3\tstruct\t@box.cove\t1\t8\t\t\t',
+    'use\tpp.cove\t4\t5\t3\tstruct\t@box.cove\t1\t8\t\t\t',
+    'use\tpp.cove\t4\t19\t3\tstruct\t@box.cove\t1\t8\t\t\t',
+    'static\tpp.cove\t2\t5\tmake\t@box.cove\t9\t16\tstruct Box<T> (T)\t1',
+    'static\tpp.cove\t3\t5\tmake\t@box.cove\t20\t16\tstruct Box<char> (char)\t1',
+    'static\tpp.cove\t3\t5\twith\t@box.cove\t12\t16\tstruct Box<T> (T)\t1',
+    'static\tpp.cove\t4\t19\tmake\t@box.cove\t20\t16\tstruct Box<char> (char)\t1',
+    'static\tpp.cove\t4\t19\twith\t@box.cove\t12\t16\tstruct Box<T> (T)\t1',
+    'scope\tpp.cove\t@pp.cove', 'scope\tpp.cove\t@box.cove'].join('\n')));
 const ppDocument = { uri: { fsPath: ppFile }, getText: () => ppLines.join('\n'), lineAt: n => ({ text: ppLines[n] }) };
 const ppLabels = line => completer.provideCompletionItems(ppDocument, { line, character: ppLines[line].length })
     ?.map(i => i.label).sort();
@@ -1548,14 +1627,14 @@ const impSaved = ['import geo;', 'import std::io as out;', ''];
 fs.writeFileSync(impFile, impSaved.join('\n'));
 fs.writeFileSync(`${imp}/source/helper.cove`, impSaved.join('\n'));
 // The program build's index holds main.cove, the test build's helper.cove, which only a test file imports.
-const impIndex = held => [`use|source/${held}|1|8|3|namespace|source/geo.cove|1|1|||`,
-    `importstmt|source/${held}|1|1|1|8|1|11|1|11|0|0|0|0|1|11|geo|geo`,
-    `importstmt|source/${held}|2|1|2|8|2|15|2|22|0|0|0|0|2|22|std::io|out`,
+const impIndex = held => indexFrom([`use|source/${held}|1|8|3|namespace|@source/geo.cove|1|1|||`,
+    `importstmt|source/${held}|1|1|1|8|1|11|1|11|||||1|11|geo|geo`,
+    `importstmt|source/${held}|2|1|2|8|2|15|2|22|||||2|22|std::io|out`,
     'importable|source/geo.cove|geo|0', 'importable|source/geo_test.cove|geo_test|1',
     'importable|source/main.cove|main|0', 'importable|source/net/http.cove|net::http|0',
     'importable|/sys/std/io.cove|std::io|0', 'importable|/sys/std/libc.cove|std::libc|0',
     'importable|/sys/std/libc/math.cove|std::libc::math|0', 'importable|/sys/std/posix/signal.cove|std::posix::signal|0',
-].join('\n').replaceAll('|', '\t');
+].join('\n').replaceAll('|', '\t'));
 const impStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 impStore.update(checkTarget(impFile), impIndex('main.cove'));
 impStore.update(checkTarget(`${imp}/source/main_test.cove`), impIndex('helper.cove'));
@@ -1581,15 +1660,15 @@ fs.mkdirSync(exl, { recursive: true });
 const exlFile = `${exl}/hub.cove`;
 const exlLines = ['import geo { Point, z as w };', 'import c "own.h";', '', ''];
 fs.writeFileSync(exlFile, exlLines.join('\n'));
-require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(exlFile), [
-    'use|hub.cove|1|8|3|namespace|geo.cove|1|1|||', 'binding|hub.cove|geo|geo.cove',
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(exlFile), indexFrom([
+    'use|hub.cove|1|8|3|namespace|@geo.cove|1|1|||', 'binding|hub.cove|geo|@geo.cove',
     'importstmt|hub.cove|1|1|1|8|1|11|1|11|1|12|1|29|1|30|geo|geo',
     'importentry|hub.cove|1|1|1|14|1|19|Point', 'importentry|hub.cove|1|1|1|21|1|27|z',
-    'import|hub.cove|Point|struct|geo.cove|1|8|0', 'import|hub.cove|w|variable|geo.cove|3|5|0',
-    'cprivate|hub.cove|own_fn|function|own.h|1|5', 'cprivate|hub.cove|OWN_MAX|macro|own.h|2|9',
-    'export|geo.cove|Point|struct|geo.cove|1|8|0', 'export|geo.cove|area|function|geo.cove|5|5|0',
-    'use|user.cove|1|8|3|namespace|hub.cove|1|1|||', 'binding|user.cove|hub|hub.cove',
-].join('\n').replaceAll('|', '\t'));
+    'import|hub.cove|Point|struct|@geo.cove|1|8|0', 'import|hub.cove|w|variable|@geo.cove|3|5|0',
+    'cprivate|hub.cove|own_fn|function|@own.h|1|5', 'cprivate|hub.cove|OWN_MAX|macro|@own.h|2|9',
+    'export|geo.cove|Point|struct|@geo.cove|1|8|0', 'export|geo.cove|area|function|@geo.cove|5|5|0',
+    'use|user.cove|1|8|3|namespace|@hub.cove|1|1|||', 'binding|user.cove|hub|@hub.cove',
+].join('\n').replaceAll('|', '\t')));
 fs.writeFileSync(`${exl}/user.cove`, 'import hub;\n\n');
 const exlItems = typed => {
     const lines = [...exlLines.slice(0, 2), typed, ''];
@@ -1637,9 +1716,9 @@ const looseTests = `${process.cwd()}/loose-tests`;
 fs.mkdirSync(looseTests, { recursive: true });
 const looseStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 looseStore.update(checkTarget(`${looseTests}/x_test.cove`),
-    'importable\tx_test.cove\tx_test\t0\nimportable\ty_test.cove\ty_test\t0');
+    indexFrom('importable\tx_test.cove\tx_test\nimportable\ty_test.cove\ty_test'));
 assert.deepStrictEqual(kinds(impItems('import ', `${looseTests}/x_test.cove`)), ['y_test Module']);
-looseStore.update(checkTarget(`${looseTests}/w_test.cove`), 'importable\ty_test.cove\ty_test\t1');
+looseStore.update(checkTarget(`${looseTests}/w_test.cove`), indexFrom('importable\ty_test.cove\ty_test\t1'));
 assert.deepStrictEqual(kinds(impItems('import ', `${looseTests}/w_test.cove`)), []);
 // A run of lines the build skips is a faded hint that says so, none while a line of it is edited since the check.
 const { skippedIn } = require(`${process.env.EXT}/skipped.js`);
@@ -1651,7 +1730,7 @@ const longFile = `${hand}/long.cove`;
 const longLines = ['#if 0', 'a', 'b', 'c', '#endif', ''];
 fs.writeFileSync(longFile, longLines.join('\n'));
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(longFile),
-    'top\tlong.cove\t5\t1\t1\tvariable\tlong.cove\t5\t1\t\t\t\nskip\tlong.cove\t2\t4');
+    indexFrom('top\tlong.cove\t5\t1\t1\tvariable\t@long.cove\t5\t1\t\t\t\nskip\tlong.cove\t2\t4'));
 const longDocument = lines => ({ uri: { fsPath: longFile }, getText: () => lines.join('\n') });
 assert.deepStrictEqual([skippedIn(longDocument(longLines)).length,
     skippedIn(longDocument(longLines.map((text, n) => (n === 2 ? 'B' : text)))).length,
@@ -1871,9 +1950,9 @@ assert.deepStrictEqual(['long', 'unsigned', 'signed', 'Id', 'Own', 'size_t', 'u8
     limited(numItems.get(name))), ['`long`', '', '', '`unsigned int`', '`short`', '`unsigned long`', '`unsigned char`', '']);
 assert.ok(numItems.get('long').endsWith(`\n\n${numWords.get('long')}`));
 // One place read as two number types has no line, however many modules read it.
-const numbers = 'number\tx.h\t1\t1\tt\t';
 assert.deepStrictEqual([['int', 'int'], ['int', 'long'], ['int', 'long', 'int']].map(types =>
-    [...parseIndex(num, types.map(type => numbers + type).join('\n')).numbers.values()]), [['int'], [null], [null]]);
+    [...parseIndex(num, indexFrom(types.map(type => `number\tx.h\t1\t1\t${type}\tt`).join('\n'))).numbers
+        .values()]), [['int'], [null], [null]]);
 // Hover and completion show, against a real index: on a module name `module <name>` and its module doc comment; on a
 // function of a trait impl its own doc comment, if any, then its trait function's after a line naming it; on a struct
 // or an enum its doc comment, then its members, each with its comment, an enumerator with its value, an internal one
@@ -2405,7 +2484,7 @@ for (const [marked, item] of [
 }
 assert.ok(itemHover('@Self twin').includes('`Self`') && !itemHover('@Self twin').includes('From `'));
 // In a method of std's `List<T>` the item comes from the struct, its own of `impl<T> List<T>` being none.
-const listFile = /^span\t(\S*\/std\/list\.cove)\t/m.exec(itemsIndex)[1];
+const listFile = /^span\t(\S*\/std\/list\.cove)\t/m.exec(rowsOf(itemsIndex).join('\n'))[1];
 const listText = fs.readFileSync(listFile, 'utf8');
 const listItem = itemOf(itemHover('struct List<@T>', listText, listFile));
 assert.ok(listItem.startsWith('`T`: an element, whose size must not be 0.'), listItem);
@@ -2559,15 +2638,15 @@ const callsPoint = completer.provideCompletionItems(lanesDocument(callsFile, cal
     .find(i => i.label === 'Point');
 assert.strictEqual(completer.resolveCompletionItem(callsPoint).documentation.value,
     lanesHover(callsFile, callsMain, 8, 'Point').split('```').at(-1).trim());
-const callsLines = callsText.split('\n');
-const typedefPlace = '\tsource/shapes.cove\t4\t18';
-assert.ok(callsLines.includes(`unreached\tsource/main.cove\tsource/shapes.cove\t45\t11${typedefPlace}`), callsText);
-assert.ok(callsLines.includes(`unreached\tsource/shapes.cove\tsource/shapes.cove\t67\t14${typedefPlace}`), callsText);
-assert.ok(!callsLines.some(l => /^unreached\t[^\t]*\tsource\/shapes\.cove\t(29\t11|39\t11)\t/.test(l)), callsText);
+const callsLines = rowsOf(callsText);
+const typedefPlace = 'unreached\tsource/shapes.cove\t4\t18\t';
+assert.ok(callsLines.includes(`${typedefPlace}source/main.cove\tsource/shapes.cove\t45\t11`), callsText);
+assert.ok(callsLines.includes(`${typedefPlace}source/shapes.cove\tsource/shapes.cove\t67\t14`), callsText);
+assert.ok(!callsLines.some(l => /^unreached\t.*\tsource\/shapes\.cove\t(29\t11|39\t11)$/.test(l)), callsText);
 // Only a typedef of a module's top level, whose hover lists the calls, has `unreached` lines: none for `Box<int>`'s
 // own spelling, whose `measure` of `impl Measure` the inherent one hides (docs/build/editor-index.md).
-const ownTypedefs = [typedefPlace, '\tsource/main.cove\t6\t18'];
-assert.ok(callsLines.filter(l => l.startsWith('unreached\t')).every(l => ownTypedefs.some(p => l.endsWith(p))),
+const ownTypedefs = [typedefPlace, 'unreached\tsource/main.cove\t6\t18\t'];
+assert.ok(callsLines.filter(l => l.startsWith('unreached\t')).every(l => ownTypedefs.some(p => l.startsWith(p))),
     callsText);
 // A typedef's impls are those that apply to its type: the `alias` lines of `impl<T: ops::Ord> Box<T>` at `PBox`, whose
 // `P` does not meet the bound, end in `0`, so the hover leaves the impl out (spec 8.7).
@@ -2605,16 +2684,17 @@ fs.writeFileSync(`${nav}/source/main.cove`, ['import geo { Point, Square, twice 
     '    int all = total(&p) + twice<Square>(&s);\n\n    all = all - 43;\n\n    return all;\n}\n'].join('\n'));
 const navIndex = args => childProcess.execFileSync(process.env.COVE, args,
     { maxBuffer: indexBytes, cwd: nav }).toString();
-const navText = navIndex(['check', '--index']).split('\n');
+const navText = navIndex(['check', '--index']);
+const navRows = rowsOf(navText);
 for (const line of ['impl\tsource/geo.cove\t14\t6\t\t0\t0\tsource/geo.cove\t1\t8',
     'impl\tsource/geo.cove\t20\t15\tsource/geo.cove\t10\t7\tsource/geo.cove\t1\t8',
     'impl\tsource/geo.cove\t26\t15\tsource/geo.cove\t10\t7\tsource/geo.cove\t6\t8',
     'type\tsource/main.cove\t3\t24\tsource/geo.cove\t1\t8', 'type\tsource/main.cove\t9\t12\tsource/geo.cove\t6\t8']) {
-    assert.ok(navText.includes(line), line);
+    assert.ok(navRows.includes(line), line);
 }
-assert.ok(!navText.some(line => line.startsWith('type\tsource/main.cove\t10\t9\t'))); // `int all`
+assert.ok(!navRows.some(line => line.startsWith('type\tsource/main.cove\t10\t9\t'))); // `int all`
 const navStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
-navStore.update(checkTarget(`${nav}/source/main.cove`), navText.join('\n'));
+navStore.update(checkTarget(`${nav}/source/main.cove`), navText);
 require(`${process.env.EXT}/navigation.js`).registerNavigation({ subscriptions: [] });
 const navAt = (name, line, column) => {
     const fsPath = path.normalize(`${nav}/source/${name}.cove`);
@@ -3110,7 +3190,7 @@ const topicLines = new Map();
 const topicLine = (file, line) => (topicLines.get(file) ??
     topicLines.set(file, fs.readFileSync(file, 'utf8').split('\n')).get(file))[line - 1];
 const checkLabels = (index, files, imports, macroCalls, locals, flags = []) => {
-    const shapes = new Map(index.text.split('\n').map(line => line.split('\t')).filter(f => f[0] === 'cdocentry')
+    const shapes = new Map(rowsOf(index.text).map(line => line.split('\t')).filter(f => f[0] === 'cdocentry')
         .map(f => [topicLine(f[1], f[2]).substr(f[3] - 1, f[4]),
             { module: index.modules.get(path.resolve(libcProbe, f[1])), parameters: f[5], results: f[6] }]));
     const statements = file => fs.readFileSync(file, 'utf8')
@@ -3397,10 +3477,10 @@ for (const [used, after] of [['one', 'import util { one };'], ['uno', 'import ut
 }
 fs.writeFileSync(unusedFile, unusedLines.join('\n'));
 // The unused lines of an index: places per file, and the error count of a check that judged none as `paused`.
-const unusedIndex = parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\t2\t6\nunused\t2\n');
+const unusedIndex = parseIndex(proj, indexFrom('unused\tsource/main.cove\t2\t1\ttwo\t2\t6\npaused\t2\n'));
 assert.deepStrictEqual(unusedIndex.unused.get(`${proj}/source/main.cove`), [{ line: 1, character: 0, name: 'two',
     entry: { line: 1, character: 5 } }]);
-assert.deepStrictEqual([unusedIndex.paused, parseIndex(proj, 'unused\tsource/main.cove\t2\t1\ttwo\t2\t6\n').paused], [2, 0]);
+assert.deepStrictEqual([unusedIndex.paused, index.paused], [2, 0]);
 // After a check, the open file's findings are faded hints with a quick fix each, and "Remove all unused imports"
 // removes the three; after a check with an error none show and the status bar says so, with the count; after a check
 // that printed no index, which keeps the earlier one, none show and index.js's item says why instead; a file without
@@ -3411,8 +3491,9 @@ registerUnusedImports({ subscriptions: [] }, unusedStore);
 const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'cove', getText: () => unusedLines.join('\n') };
 vscode.workspace.textDocuments = [unusedDoc];
 vscode.window.activeTextEditor = { document: unusedDoc };
-const unusedCheck = lines => unusedStore.update(checkTarget(unusedFile), `${unusedBase}\n${lines}`);
-unusedCheck('unused\tsource/main.cove\t2\t1\ttwo\t2\t20\nunused\tsource/main.cove\t6\t1\t\t0\t0\n' +
+const unusedCheck = lines => unusedStore.update(checkTarget(unusedFile),
+    unusedBase + indexFrom(lines).replace(/^.*\n/, ''));
+unusedCheck('unused\tsource/main.cove\t2\t1\ttwo\t2\t20\nunused\tsource/main.cove\t6\t1\n' +
     'unused\tsource/main.cove\t7\t1\t*\t7\t15\n');
 const hints = shown.get(unusedFile);
 assert.deepStrictEqual(hints.map(d => [d.severity, d.tags, d.source]), Array(3).fill([3, [1], 'cove']));
@@ -3425,10 +3506,10 @@ assert.strictEqual(applied(unusedLines.join('\n'), spansOf(fixes[0].edit)).split
 assert.deepStrictEqual(applied(unusedLines.join('\n'), spansOf(fixes[1].edit)).split('\n').slice(0, 7), ['import shapes;',
     'import util { one };', 'import ext;', 'import std::libc::io;', 'import std::libc::stdlib as cstd;', 'import text;',
     'import c "calc.h";']);
-unusedCheck('unused\t1\n');
+unusedCheck('paused\t1\n');
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, statusItem.text], [[], true,
     '$(eye-closed) Unused imports paused: 1 error']);
-unusedCheck('unused\tsource/main.cove\t6\t1\t\t0\t0\n');
+unusedCheck('unused\tsource/main.cove\t6\t1\n');
 assert.deepStrictEqual([shown.get(unusedFile).length, statusItem.shown], [1, false]);
 unusedStore.update(checkTarget(unusedFile), '');
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, unusedIndexItem.shown], [[], false, true]);

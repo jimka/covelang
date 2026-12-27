@@ -82,7 +82,7 @@ void hello() {
     printf("hello from greet\n");
 }
 COVE
-"$COVE" check --index | grep -qx $'skip\tsource/net/greet.cove\t4\t5'
+index_rows --index | grep -qx 'skip|source/net/greet.cove|4|5'
 
 # libclang's answers about macro calls are kept: a second check gives the same diagnostics and rewrites no cache.
 printf 'struct vec_int { int n; };\n#define VEC(T) struct vec_##T\n#define DECLARE_INIT(name, v) int name = (v)\n' \
@@ -109,7 +109,7 @@ COVE
 )
 
 # A macro that names a type is a name the index records, to its definition.
-"$COVE" check --index 2>/dev/null | grep -q $'^use\tsource/main.cove\t4\t5\t3\t'
+index_rows --index 2>/dev/null | grep -q '^use|source/main.cove|4|5|3|'
 
 # A function body's '#pragma' decides no line, so the '#if' question leaves it out, which at file scope clang would
 # reject, as a loop hint or, under -fopenmp, an OpenMP directive.
@@ -175,10 +175,10 @@ rm source/one.cove source/two.cove source/three.cove
 printf 'int main() {\n    return 0;\n}\n' >source/main.cove
 printf '#if __has_include("later.h")\nint later_only() {\n    return 1;\n}\n#endif\n' >source/listed.cove
 names() {
-    "$COVE" check --names source/main.cove --cflag -I --cflag inc
+    index_rows --names source/main.cove --cflag -I --cflag inc
 }
 names >names.txt
-grep -q $'^module\tsource/listed.cove' names.txt
+grep -q '^module|source/listed.cove' names.txt
 lacks -q 'later_only' names.txt
 : >inc/later.h
 names >names.txt

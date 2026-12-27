@@ -237,7 +237,7 @@ CELLS
 ran=$("$COVE" run)
 "$COVE" emit >/dev/null
 emitted=$(cat build/debug/c/*.c | sed 's/^ *//')
-index=$("$COVE" check --index source/main.cove | tr '\t' '|')
+index=$(index_rows --index source/main.cove)
 checked=$("$COVE" check errors.cove 2>&1 >/dev/null || true)
 
 while read -r row column kind text; do

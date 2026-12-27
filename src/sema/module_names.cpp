@@ -223,19 +223,15 @@ const std::string &ModuleNames::lines() {
         _lines += out.str();
     }
 
-    for (std::string_view line : split(_lines, "\n")) {
-        if (line.starts_with("export\t") || line.starts_with("module\t") || line.starts_with("unread\t")) {
-            Fields f = split(line, "\t");
-
-            if (f[0] == "export") {
-                _exports.emplace(f[2], f);
-            } else if (f[0] == "module") {
-                _names.emplace(f[1], f[2]);
-            } else {
-                _unread.push_back(f);
-            }
+    each_index_line(_lines, [this](const IndexLine &line) {
+        if (line[0] == "export") {
+            _exports.emplace(line[1], std::pair{line.files[1], line[2]});
+        } else if (line[0] == "module") {
+            _names.emplace(line.files[1], line[1]);
+        } else if (line[0] == "unread") {
+            _unread.push_back(line.fields);
         }
-    }
+    });
 
     return _lines;
 }
@@ -245,10 +241,10 @@ std::vector<std::string> ModuleNames::declaring(const std::string &name, NameUse
     std::vector<std::pair<size_t, std::string>> found;  // each with its number of segments, by which they sort
     auto [first, last] = _exports.equal_range(name);
 
-    for (const Fields &exported : std::ranges::subrange(first, last) | std::views::values) {
-        std::string module(_names.at(exported[1]));
+    for (const auto &[file, kind] : std::ranges::subrange(first, last) | std::views::values) {
+        std::string module(_names.at(file));
 
-        if (fits(use, exported[3]) && (in_test_file || !_modules.at(module).test_file)) {
+        if (fits(use, kind) && (in_test_file || !_modules.at(module).test_file)) {
             found.emplace_back(split(module, "::").size(), module);
         }
     }
@@ -299,7 +295,8 @@ bool ModuleNames::write(const std::string &file, std::ostream &out) {
         return false;
     }
 
-    out << lines();
+    const std::string &listed = lines();  // before any output, which a reading's child process would print again
+    out << INDEX_START << '\n' << listed << "section\n";
 
     for (const auto &[path, name] : std::map(_names.begin(), _names.end())) {
         std::optional<NameReach> reach = reach_name(**asking, std::string(name), "*");
@@ -565,9 +562,10 @@ std::string ModuleNames::stamp(std::string_view kind, const std::string &subject
     return std::string(kind) + '\t' + state + '\t' + subject;
 }
 
-/** The `unread` line of `module`, which may declare `names` and cannot be read because of `why`. */
+/** The `unread` line of `module`, which may declare `names` and cannot be read for `why`, in the program's section. */
 std::string ModuleNames::unread_line(const std::string &module, const std::string &names, const std::string &why) const {
-    return "unread\t" + module + '\t' + _modules.at(module).file + '\t' + names + '\t' + escaped_field(why) + '\n';
+    return "section\nunread\t" + module + '\t' + _modules.at(module).file + '\t' + names + '\t' + escaped_field(why) +
+           '\n';
 }
 
 } // namespace cove

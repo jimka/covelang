@@ -29,5 +29,5 @@ for header in "$tests"/{run,diagnostics,errors}/*/*.h; do
     dirname "$header"
 done | sort -u >programs
 xargs -P 2 -I{} bash -ec 'twice {}' <programs
-[ "$(cat ./*.asked | grep -c '^cdecl')" -gt 1000 ]
-if grep -lE 'cove-c-headers\.c|__cove_type_|^type[[:space:]]+0[[:space:]]' ./*.cached >&2; then exit 1; fi
+[ "$(cat ./*.asked | grep -cP '^place\t\d+\t[^\t]+\tc')" -gt 1000 ]
+if grep -lP 'cove-c-headers\.c|__cove_type_|^place\t\t' ./*.cached >&2; then exit 1; fi

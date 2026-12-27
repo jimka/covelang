@@ -97,7 +97,7 @@ private:
     bool _read = false;
 
     /** The `export` lines by name, the `unread` lines in order, and each module's name by its file. */
-    std::unordered_multimap<std::string_view, Fields> _exports;
+    std::unordered_multimap<std::string_view, std::pair<std::string_view, std::string_view>> _exports;
     std::vector<Fields> _unread;
     std::unordered_map<std::string_view, std::string_view> _names;
 

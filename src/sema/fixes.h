@@ -102,7 +102,10 @@ void offer_function(const Program &program, const Module &module, const Ident &c
 void offer_impl(const Program &program, const Module &module, const Loc &loc, const SemType *type, const Symbol &trait,
                 const std::vector<const SemType *> &trait_args);
 
-/** Write `module`'s `rewrite` lines (docs/build/editor-index.md): edits an editor offers where no error stands. */
+/**
+ * Write `module`'s `rewrite` lines, those of its section (docs/build/editor-index.md): edits an editor offers where no
+ * error stands.
+ */
 void write_rewrites(const Program &program, const Module &module, std::ostream &out);
 
 } // namespace cove

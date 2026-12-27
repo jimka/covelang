@@ -20,15 +20,15 @@ unsaved() {
     printf '%s source/calc.h\n' "$(wc -c <calc.buffer)"
     cat calc.buffer
 }
-out=$("$COVE" check --index --unsaved < <(unsaved) 2>&1 >index.txt)
+out=$(index_rows --index --unsaved < <(unsaved) 2>&1 >index.txt)
 [ -z "$out" ]
-grep -q $'^use\tsource/main.cove\t4\t12\t6\tfunction\tsource/calc.h\t2\t5\t' index.txt
-grep -qx $'header\tsource/calc.h' index.txt
+grep -q '^use|source/main.cove|4|12|6|function|source/calc.h|2|5|' index.txt
+grep -qx 'header|source/calc.h' index.txt
 [ "$(grep '^header' index.txt)" == "$(grep '^header' index.txt | sort -u)" ]
 fails "source/main.cove:4:12: error: 'thrice' is not declared" "$COVE" check
-"$COVE" check --index --unsaved < <(unsaved) >index.txt
+index_rows --index --unsaved < <(unsaved) >index.txt
 # A cache hit lists the same headers.
-[ "$(grep '^header' index.txt)" == "$("$COVE" check --index --unsaved < <(unsaved) | grep '^header')" ]
+[ "$(grep '^header' index.txt)" == "$(index_rows --index --unsaved < <(unsaved) | grep '^header')" ]
 
 # libclang, which reads the unsaved text, answers about a name no header declares and about the '#if' lines too, and a
 # later check of the saved files takes none of those answers.

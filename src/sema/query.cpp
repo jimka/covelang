@@ -20,6 +20,7 @@
 #include <tuple>
 #include <vector>
 
+#include "sema/index.h"
 #include "support/diag.h"
 #include "support/source.h"
 
@@ -34,18 +35,10 @@ namespace {
 
 namespace fs = std::filesystem;
 
-/**
- * The fields of each kind of index line a query reads (docs/build/editor-index.md, The editor index): a record's
- * twelve, ending in its access and container; a `block`'s and an `implements`' seven; a `span`'s nine, ending in two
- * columns; an `impl`'s ten, ending in its type's declaration; an `alias`'s nine, ending in the impl as a typedef spells
- * it and whether it applies to the typedef's type; a `cdoc`'s eleven; a `doc`'s nine, ending in a C declaration's key; a
- * `designates`' eight, a macro's use, the function it designates there and its name; a `made`'s nine, a call no name spells; a `partial`'s,
- * a `callable`'s and a `cdecl`'s four; a `scope`'s, a `module`'s and a `spelling`'s three; a `header`'s two.
- */
-const std::map<std::string_view, size_t> FIELDS = {
-    {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
-    {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 9},   {"cdoc", 11}, {"cdecl", 4},   {"module", 3},
-    {"header", 2},  {"designates", 8}, {"alias", 9}, {"spelling", 3}, {"made", 9}};
+/** The kinds of index line a query reads (docs/build/editor-index.md, The editor index). */
+const std::set<std::string_view> KINDS = {"top",     "decl",  "use",   "block",  "implements", "impl",   "alias",
+                                          "partial", "place", "scope", "module", "made",       "header", "doc",
+                                          "cdoc",    "spelling"};
 
 /**
  * The source lines `show` prints of one declaration: about one screen, which keeps an answer under about 1,000 tokens;
@@ -137,18 +130,6 @@ bool parse_number(std::string_view text, uint32_t &value) {
     return !text.empty() && ec == std::errc() && end == text.data() + text.size();
 }
 
-/** Put the fields of `line`, which its tabs separate, in `fields`. */
-void split_fields(std::string_view line, std::vector<std::string_view> &fields) {
-    fields.clear();
-
-    for (size_t tab = line.find('\t'); tab != std::string_view::npos; tab = line.find('\t')) {
-        fields.push_back(line.substr(0, tab));
-        line.remove_prefix(tab + 1);
-    }
-
-    fields.push_back(line);
-}
-
 /** `text` without the blanks at its ends. */
 std::string_view trimmed(std::string_view text) {
     size_t first = text.find_first_not_of(" \t");
@@ -156,13 +137,26 @@ std::string_view trimmed(std::string_view text) {
     return first == std::string_view::npos ? "" : text.substr(first, text.find_last_not_of(" \t") - first + 1);
 }
 
-/** The place in fields `i` to `i + 2` of an index line. */
-Place place_of(const std::vector<std::string_view> &fields, size_t i) {
-    Place place{fields[i], 0, 0};
-    parse_number(fields[i + 1], place.line);
-    parse_number(fields[i + 2], place.col);
+/** The place in the file `file` whose line and column fields `i` and `i + 1` of an index line hold. */
+Place place_in(std::string_view file, const IndexLine &line, size_t i) {
+    Place place{file, 0, 0};
+    parse_number(line[i], place.line);
+    parse_number(line[i + 1], place.col);
 
     return place;
+}
+
+/** The place in fields `i` to `i + 2` of an index line, the first a file's number. */
+Place place_of(const IndexLine &line, size_t i) {
+    return place_in(line.file(i), line, i + 1);
+}
+
+/** The range in fields `i` to `i + 3` of an index line. */
+TextRange range_of(const IndexLine &line, size_t i) {
+    Place from = place_in("", line, i);
+    Place to = place_in("", line, i + 2);
+
+    return {from.line, from.col, to.line, to.col};
 }
 
 /** A place as an answer line starts with it, `file:line:col`. */
@@ -173,87 +167,77 @@ std::string format(const Place &place) {
 /** The kinds of `block` line that are a function's definition, from its name to its `}`. */
 const std::set<std::string_view> FUNCTION_BLOCKS = {"function", "method", "impl"};
 
-/** Read the lines of `text` that a query uses (docs/build/editor-index.md, The editor index) into `index`. */
-void read_index(std::string_view text, Index &index) {
-    std::vector<std::string_view> f;
+/** Add what `line`, of an index, says to `index`, if a query uses its kind. */
+void read_line(const IndexLine &line, Index &index) {
+    std::string_view kind = line[0];
+    Place at = place_in(line.files[1], line, 1);  // of a kind that starts with a place
 
-    // Each line ends in a line end.
-    for (size_t end = text.find('\n'); end != std::string_view::npos; end = text.find('\n')) {
-        split_fields(text.substr(0, end), f);
-        text.remove_prefix(end + 1);
-        std::string_view head = f[0];
-        auto kind = FIELDS.find(head);
+    if (kind == "top" || kind == "decl" || kind == "use") {
+        Record record{kind, at, 0, line[4], place_of(line, 5), line[10], line[9]};
+        parse_number(line[3], record.length);
 
-        if (kind == FIELDS.end() || kind->second != f.size()) {
-            continue;
+        if (index.at.emplace(at, index.records.size()).second) {
+            index.records.push_back(std::move(record));
+        }
+    } else if (kind == "place") {
+        std::string_view marks = line[3];
+        Span span;
+
+        if (parse_number(line[7], span.first)) {
+            parse_number(line[9], span.signature);
+            parse_number(line[11], span.last);
+            index.spans.insert_or_assign(at, span);
         }
 
-        if (head == "top" || head == "decl" || head == "use") {
-            Record record{f[0], place_of(f, 1), 0, f[5], place_of(f, 6), f[11], f[10]};
-            parse_number(f[4], record.length);
-
-            if (index.at.emplace(record.at, index.records.size()).second) {
-                index.records.push_back(std::move(record));
-            }
-        } else if (head == "block" && FUNCTION_BLOCKS.contains(f[6])) {
-            Block block{place_of(f, 1), {f[1], 0, 0}};
-            parse_number(f[4], block.to.line);
-            parse_number(f[5], block.to.col);
-            index.functions.push_back(block);
-        } else if (head == "implements") {
-            index.implements.emplace(place_of(f, 1), place_of(f, 4));
-        } else if (head == "impl") {
-            index.impls.emplace(place_of(f, 1), place_of(f, 4));
-        } else if (head == "alias") {
-            index.aliases.emplace(place_of(f, 1), Alias{place_of(f, 4), f[7], f[8] == "1"});
-        } else if (head == "span") {
-            Span &span = index.spans[place_of(f, 1)];
-            parse_number(f[4], span.first);
-            parse_number(f[5], span.signature);
-            parse_number(f[6], span.last);
-        } else if (head == "partial") {
-            index.partial.insert(place_of(f, 1));
-        } else if (head == "callable") {
-            index.callable.insert(place_of(f, 1));
-        } else if (head == "designates") {
-            Place function = place_of(f, 4);
-            auto length = static_cast<uint32_t>(f[7].size());
-            index.designates.emplace(place_of(f, 1),
-                                     Record{"decl", function, length, "function", function, "", "", nullptr, f[7]});
-        } else if (head == "made") {
-            Record &call =
-                index.made.emplace_back(Record{"use", place_of(f, 1), 0, "method", place_of(f, 5), "", "made"});
-            parse_number(f[4], call.length);
-        } else if (head == "scope") {
-            index.modules.insert(f[1]);
-        } else if (head == "module") {
-            index.module_names.emplace(f[1], f[2]);
-        } else if (head == "header") {
-            index.headers.insert(f[1]);
-        } else if (head == "spelling") {
-            index.spellings.emplace(f[1], f[2]);
-        } else if (head == "cdecl") {
-            index.cdecls.insert(place_of(f, 1));
-        } else if (head == "cdoc") {
-            auto &[file, doc] = index.cdocs.try_emplace({place_of(f, 1), f[4]}, f[5], TextRange{}).first->second;
-            parse_number(f[6], doc.line);
-            parse_number(f[7], doc.col);
-            parse_number(f[8], doc.end_line);
-            parse_number(f[9], doc.end_col);
-        } else if (head == "doc") {
-            TextRange &doc = index.docs[{place_of(f, 1), f[8]}];
-            parse_number(f[4], doc.line);
-            parse_number(f[5], doc.col);
-            parse_number(f[6], doc.end_line);
-            parse_number(f[7], doc.end_col);
+        if (marks.find('c') != std::string_view::npos) {
+            index.cdecls.insert(at);
         }
+
+        if (marks.find('f') != std::string_view::npos) {
+            index.callable.insert(at);
+        }
+
+        if (!line[18].empty()) {
+            Place function = place_of(line, 15);
+            auto length = static_cast<uint32_t>(line[18].size());
+            index.designates.emplace(
+                at, Record{"decl", function, length, "function", function, "", "", nullptr, line[18]});
+        }
+    } else if (kind == "block" && FUNCTION_BLOCKS.contains(line[5])) {
+        index.functions.push_back({at, place_in(at.file, line, 3)});
+    } else if (kind == "implements") {
+        index.implements.emplace(at, place_of(line, 3));
+    } else if (kind == "impl") {
+        index.impls.emplace(at, place_of(line, 3));
+    } else if (kind == "alias") {
+        Place typedef_at = at.line != 0 ? at : Place{};  // none for a type its own name spells
+        index.aliases.emplace(place_of(line, 3), Alias{typedef_at, line[6], line[7] == "1"});
+    } else if (kind == "partial") {
+        index.partial.insert(at);
+    } else if (kind == "made") {
+        Record &call = index.made.emplace_back(Record{"use", at, 0, "method", place_of(line, 4), "", "made"});
+        parse_number(line[3], call.length);
+    } else if (kind == "scope") {
+        index.modules.insert(line.files[1]);
+    } else if (kind == "module") {
+        index.module_names.emplace(line.files[1], line[1]);
+    } else if (kind == "header") {
+        index.headers.insert(line[1]);
+    } else if (kind == "spelling") {
+        index.spellings.emplace(line[1], line[2]);
+    } else if (kind == "doc") {
+        index.docs.insert_or_assign({at, line[7]}, range_of(line, 3));
+    } else if (kind == "cdoc") {
+        index.cdocs.try_emplace({at, line[3]}, line.file(4), range_of(line, 5));
     }
 }
 
 /** What a query reads of `texts`, the builds' indexes. */
 Index read_indexes(const std::vector<std::string_view> &texts) {
     Index index;
-    std::ranges::for_each(texts, [&index](std::string_view text) { read_index(text, index); });
+    std::ranges::for_each(texts, [&index](std::string_view text) {
+        each_index_line(text, [&index](const IndexLine &line) { read_line(line, index); });
+    });
     std::ranges::sort(index.made, {}, [](const Record &r) { return std::tie(r.at, r.target); });
 
     return index;
@@ -1167,7 +1151,7 @@ private:
 } // namespace
 
 bool query_reads(std::string_view kind) {
-    return FIELDS.contains(kind);
+    return KINDS.contains(kind);
 }
 
 bool answer_query(const Query &query, const std::vector<std::string_view> &indexes, std::ostream &out) {

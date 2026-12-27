@@ -558,11 +558,10 @@ std::vector<Edit> missing_cases(const Program &program, const Module &module, co
     return text.empty() ? std::vector<Edit>{} : writer.edits;
 }
 
-/** Write a `rewrite` line of `module`, offered from byte `begin` to `end`. */
-void write_rewrite(const Module &module, uint32_t begin, uint32_t end, const std::string &title,
-                   const std::vector<Edit> &edits, std::ostream &out) {
-    out << "rewrite\t" << module.file->path << '\t' << begin << '\t' << end << '\t'
-        << escaped_field(fix_fields(title, edits)) << '\n';
+/** Write a `rewrite` line, offered from byte `begin` to `end`. */
+void write_rewrite(uint32_t begin, uint32_t end, const std::string &title, const std::vector<Edit> &edits,
+                   std::ostream &out) {
+    out << "rewrite\t" << begin << '\t' << end << '\t' << escaped_field(fix_fields(title, edits)) << '\n';
 }
 
 /**
@@ -689,7 +688,7 @@ void write_doc_rewrite(const Module &module, const DeclGroup &group, std::ostrea
     std::string text = doc_comment_layout(module, decl, type_params, indent);
 
     if (!text.empty()) {
-        write_rewrite(module, name->loc.offset, end_of(*name), "Add a doc comment",
+        write_rewrite(name->loc.offset, end_of(*name), "Add a doc comment",
                       {{.at = loc_at(*module.file, start), .text = text}}, out);
     }
 }
@@ -1070,7 +1069,7 @@ void write_rewrites(const Program &program, const Module &module, std::ostream &
         std::vector<Edit> edits = over ? missing_cases(program, module, stmt, locals) : std::vector<Edit>{};
 
         if (!edits.empty()) {
-            write_rewrite(module, stmt.loc.offset, stmt.body->loc.offset, "Add the missing cases", edits, out);
+            write_rewrite(stmt.loc.offset, stmt.body->loc.offset, "Add the missing cases", edits, out);
         }
     }
 }

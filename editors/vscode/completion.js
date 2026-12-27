@@ -541,7 +541,7 @@ function membersAt(found, file, position, before) {
 
     const scope = found.index.scopes.get(file) ?? [];
     const offered = m => (!m.scoped || scope.includes(m.file)) && !(m.name.startsWith('_') && m.file !== file) &&
-        !found.index.shadowed.has(`${file}\n${dot.type}\n${m.path}\n${placeKey(m)}`);
+        !found.index.shadowed.has(`${dot.type}\n${file}\n${m.path}\n${placeKey(m)}`);
     const result = byName(found.index, (dot ? found.index.members.get(dot.type) ?? [] : []).filter(offered));
 
     return result.size ? result : null;

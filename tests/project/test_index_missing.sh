@@ -14,6 +14,7 @@ import re
 import subprocess
 
 import gen_api
+from cove_index import rows
 from fixes import (
     BODY, COLOR_FILE, COVE, CREATE, CREATE_METHOD, IMPORT_COLOR, NO, NO_METHOD, STRUCT, UNESCAPED, apply,
     formatted, row, write, written)
@@ -95,9 +96,9 @@ def rewrites(text, wanted=CASES, name=None):
     assert not run.stderr, run.stderr
     found = []
 
-    for line in run.stdout.splitlines():
-        if line.startswith("rewrite\tmain.cove\t"):
-            _, start, end, change = line.split("\t")[1:]
+    for kind, file, *line in rows(run.stdout):
+        if (kind, file) == ("rewrite", "main.cove"):
+            start, end, change = line
             title, *edit = map(unescaped, unescaped(change).split("\t"))
             place = text.encode()[int(start):int(end)].decode()
             assert title in (CASES, DOC), line
@@ -215,7 +216,7 @@ write("tested/source/a_test.cove", "import std::bench;\nimport std::test;\n\n[[t
       "[[bench]] void runs(bench::Bench *b) {\n    b.run(1);\n}\n\nstatic int helps() {\n    return 1;\n}\n")
 run = subprocess.run([COVE, "check", "--tests", "--index"], capture_output=True, text=True, cwd="tested")
 # Its helper alone has a line, and std, outside the source root, none.
-offered = [line.split("\t")[1] for line in run.stdout.splitlines() if line.startswith("rewrite\t")]
+offered = [line[1] for line in rows(run.stdout) if line[0] == "rewrite"]
 assert offered == ["source/a_test.cove"], (offered, run.stderr)
 
 # The layout is the one the API reference's generator checks, once it has its texts and a cost.

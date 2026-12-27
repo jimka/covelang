@@ -548,6 +548,9 @@ std::vector<std::string_view> c_keys(const Module &module, bool own) {
         each_line_key(*module.c_context, module.c_file_lines.size() + COMMAND_LINE, add);
     }
 
+    std::ranges::sort(keys);
+    keys.erase(std::ranges::unique(keys).begin(), keys.end());
+
     return keys;
 }
 

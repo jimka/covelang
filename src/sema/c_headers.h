@@ -326,7 +326,7 @@ bool owns(const Module &module, const std::string &key);
 /** Whether `import`'s module passes `key` on, through `line`'s header if given, any for a `__` name (spec 2.2, 2.4). */
 bool gives(const Import &import, const std::string &key, const CHeaderLine *line = nullptr);
 
-/** The keys `module` sees, or with `own` those its own headers bring; one may come twice. */
+/** The keys `module` sees, or with `own` those its own headers bring, sorted, each once. */
 std::vector<std::string_view> c_keys(const Module &module, bool own);
 
 /**

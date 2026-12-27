@@ -417,7 +417,7 @@ made.cove:16:11: in main: o.len + q.size + box.b.bytes[0].id +' q refs len made.
 prints 'made.cove:17:11: in main: f.count + f.count_max;' q refs count made.cove
 prints 'made.cove:12:5: in main: FIELD(count) f = {};' q refs FIELD made.cove
 # The type of a member is found at its use, as one place may declare several, and no line names the in-memory C file.
-index=$("$COVE" check --index made.cove | tr '\t' '|')
+index=$(index_rows --index made.cove)
 grep -qxF 'type|made.cove|16|32|./made.h|1|8' <<<"$index"
 if grep -E '^type\|(\./made\.h)?\||cove-c-headers' <<<"$index" >&2; then exit 1; fi
 # A member that an object-like macro replaces, as glibc's `st_mtime`, is a use of the macro: show and refs, at that use
@@ -679,10 +679,10 @@ prints 'types/geometry.cove:20:6: impl Mat4f' q impls Mat4f types/main.cove
 prints 'types/geometry.cove:32:6: impl size_t' q impls uint64_t types/main.cove
 prints 'types/geometry.cove:38:1: impl char *' q impls Text types/main.cove
 prints 'types/main.cove:5:5: function main: calls on line 9' q callers Vec3f::sum types/main.cove
-out=$("$COVE" check --index types/main.cove | tr '\t' '|')
-grep -qxF 'alias|types/geometry.cove|8|1|types/linear.cove|1|18|Vec3f|1' <<<"$out"
-grep -qxF 'alias|types/geometry.cove|9|11|types/linear.cove|1|18|Vec3f|1' <<<"$out"
-grep -qxF 'alias|types/geometry.cove|15|17|types/linear.cove|1|18|Vec3f::Zero|1' <<<"$out"
+out=$(index_rows --index types/main.cove)
+grep -qxF 'alias|types/linear.cove|1|18|types/geometry.cove|8|1|Vec3f|1' <<<"$out"
+grep -qxF 'alias|types/linear.cove|1|18|types/geometry.cove|9|11|Vec3f|1' <<<"$out"
+grep -qxF 'alias|types/linear.cove|1|18|types/geometry.cove|15|17|Vec3f::Zero|1' <<<"$out"
 
 # A typedef of a struct, Cove's or a header's, names its impls too, and a typedef of a generic struct's instance
 # names the impls method lookup searches for it: the instance's own, then those of its generic's that they do not

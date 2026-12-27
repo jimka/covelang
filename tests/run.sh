@@ -96,6 +96,7 @@ COVE=$(realpath "$1")
 # before the cd.
 CACHE_AUDIT=${CACHE_AUDIT:+$(realpath -m "$CACHE_AUDIT")}
 cd "$(dirname "$0")/.."
+ROOT=$PWD
 # The Python tools that checks run write no __pycache__ into the inputs a key hashes.
 export PYTHONDONTWRITEBYTECODE=1
 
@@ -876,7 +877,7 @@ check_api_posix_gnu() {
 # Whether each example of the project in the working directory uses its word: `words` names an example's file and its
 # word's key on a line, and the project's index has a `word` line for each use. Prints the lines of those that do not.
 word_uses() {
-    "$COVE" check --index --tests >index &&
+    "$COVE" check --index --tests | python3 "$ROOT/tools/docs/cove_index.py" >index &&
         awk -F'\t' 'NR == FNR { if ($1 == "word") used[$2 "\t" $6]; next } !($0 in used)' index words >unused &&
         { ! grep . unused || ! echo "the examples named above do not use their word"; }
 }

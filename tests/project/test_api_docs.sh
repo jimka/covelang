@@ -14,7 +14,7 @@ fi
 # tools/docs/gen_api.py takes its root from its own path, so a copy of it documents the root's own small lib/.
 root=$PWD/api
 mkdir -p "$root/tools/docs" "$root/lib/std"
-cp "$repo/tools/docs/gen_api.py" "$root/tools/docs/"
+cp "$repo/tools/docs/"{gen_api,cove_index}.py "$root/tools/docs/"
 # The fixture's declarations have no examples, which its cases are not about.
 sed -i 's/ if required and not blocks else/ if False else/' "$root/tools/docs/gen_api.py"
 grep -qF ' if False else' "$root/tools/docs/gen_api.py"
@@ -738,7 +738,7 @@ sed 's/^PROJECT_EXAMPLES: int = .*/PROJECT_EXAMPLES: int = 1/' "$root/tools/docs
 # With the rule on again, each public function, struct, enum and variable, and each doc statement of a function or a
 # function-like macro, needs an example: not a trait impl's function, a static or `_` name, a typedef, a field, an
 # enumerator, or a doc statement of anything else.
-cp "$repo/tools/docs/gen_api.py" "$root/tools/docs/"
+cp "$repo/tools/docs/"{gen_api,cove_index}.py "$root/tools/docs/"
 out=$("${gen[@]}" --doc-format "$COVE" std::bind std::geo) && false
 needed='twice log_to thrice, log_more SQ Point sum scaled diff twice Box area scale Way Shape Turn Crate size surface to to first'
 [ "$(sed -E 's/^[^ ]* (.*): no Example: section$/\1/' <<<"$out" | tr '\n' ' ')" = "$needed " ] ||

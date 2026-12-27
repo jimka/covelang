@@ -19,17 +19,8 @@ const KINDS = ['namespace', 'struct', 'enum', 'type', 'typeParameter', 'interfac
 const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Interface', function: 'Function',
     method: 'Method', variable: 'Variable', enumMember: 'EnumMember' };
 
-/**
- * The fields of each kind of index line (docs/build/editor-index.md, The editor index), by its first field: a record's
- * twelve, role, file, line, column, length, kind, target file, line and column, detail, access and container; a line of
- * another count is not read; `unused` has two, the error count of a check that judged no import, or seven.
- */
-const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, scope: 3, passes: 3, test: 2,
-    keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
-    type: 7, untyped: 5, tag: 7, cname: 7, cprivate: 7, static: 10, unused: 7, importstmt: 18, exportstmt: 11, importentry: 9,
-    exported: 5, doc: 9, cdoc: 11, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
-    argument: 9, call: 7, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9,
-    reach: 5, rewrite: 5, typeparam: 10, number: 6, limits: 3 };
+/** The kinds of the lines that hold a record. */
+const ROLES = new Set(['top', 'decl', 'use']);
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^\s*(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -490,10 +481,11 @@ function semanticTokens(document, legend) {
 }
 
 /**
- * Read an index: the records of each Cove file, with places in VS Code's UTF-16 units from 0, converted from cove's
- * byte columns from 1 through each file's lines as the check read them; a record's `access` says how a use uses its
- * value, its `container` is an impl function's impl, a field's struct or union or a trait function's trait, and for
- * a use of a C member the name of its struct or union, as a `cdoc` line names it.
+ * Read an index (docs/build/editor-index.md, The editor index), section by section: one whose digest an index of the
+ * store has is that index's, so that after an edit only what changed is read. A record has its places in VS Code's
+ * UTF-16 units from 0; its `access` says how a use uses its value, its `container` is an impl function's impl, a
+ * field's struct or union or a trait function's trait, and for a use of a C member the name of its struct or union, as
+ * a `cdoc` line names it.
  *
  * @param cwd - the directory relative paths start from.
  * @param text - the index cove printed.
@@ -501,247 +493,311 @@ function semanticTokens(document, legend) {
  * @returns a Map from each Cove file to `{ lines, records, words, made }`, `words` its keywords, attribute names,
  * import line words and uses of clang builtins, `{ line, start, end, key }`, `made` the calls the checker makes where
  * no name is written, as records with the called function's `name`, which references and the call hierarchy read, with
- * properties: `members`, a Map from each type
- * number to its members in rank order, `{ name, kind, file, line, character, type, rank, scoped, container,
- * applies, path }`, `container` a C member's struct or union, as for a record, `applies` whether `x.name` can call it,
- * `path` the composed fields that reach its struct, as `a.c`, '' for the type's own; `dots`, from a file to its `.`, `->` and `?.` with the number of their receiver's type, `{ line, character,
- * type }`; `spans`, from a
- * declaration's placeKey to its lines and its first token's character, `{ first, signature, last, start }`; `types`,
- * from a declaration's placeKey to its type's declaration's place; `untyped`, from a use's placeKey to why
- * Cove cannot tell its macro call's type; `tags`, from a file to the tags it can name, `{ keyword, name, file, line, character }`; `cnames`, from a module's file to the C names a
- * Cove declaration's export line shadows, read as export lines are; `cprivates`, from a module's file to the C names
- * its own headers make visible to it that it does not pass on, read so too; `statics`, from the placeKey of `T` in
- * `T::` to the static functions `T::f` reaches from the place's module, or each candidate of an ambiguous call, read as
- * export lines are, with `applies` as for members; `scopes`, from each module's file to the files
- * of the modules whose impls it can call; `exports`, from a module's file to its export lines, `{ name, kind, file,
- * line, character, isStatic }`; `passes`, from a module's file to the files of the modules whose exports it inherits;
- * `tests`, the Set of test files; `imports`, from a file to the names its imports bind, read as export lines are;
- * `bindings`, from a file to its module names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their
- * start, `{ line, start, endLine, end, kind }`; `keywords`, the keywords; `implements`, pairs of an impl function's
- * place and its trait function's, each `{ file, line, character }` as a record's target; `impls`, each impl's head as
- * such a place, with its trait's and its type's declaration's places or null as `trait` and `type`; `partial`, from a
- * file to the place, `name` and `container` (its impl, else '') of each function whose body did not parse; `headers`,
- * the Set of files the checks' header reading read; `unused`, from a file to the places of its unused imports, `{ line,
- * character, name, entry }`, name '' for a whole import and '*' for its `{ * }`, `entry` the place of the entry named or
- * null; `paused`, the error count of a check that
- * judged no import, else 0; `skips`, from a file to the runs of lines the build skips, `{ first, last }` from 0;
- * `statements`, from a file to its import statements, `{ start, pathStart, pathEnd, headEnd, open, close, end, path,
- * binding, entries }`, its places `{ line, character }` or null for none, `entries` its list's `{ start, end, name }`;
- * `exportStatements`, from a file to its export lines, `{ start, end, pathStart, pathEnd, path }`, placed so too;
- * `exporteds`, from a declaration's placeKey to its `[[export]]` C name; `docs`, from a declaration's placeKey, a C
- * one's with its key (docRangeOf), to its doc comment's range, `{ line, character, endLine, end }`; `cdocs`, from a C declaration's place and key (cdocOf) to
- * its doc comment's range with its `file` and a function's `prototype`; `cdecls`, the C declarations' placeKeys;
- * `modules`, from a module's file to its name; `lists`, from the placeKey of a callee's or a declared function's name
- * to its list, `{ open, close, receiver, comment, items }`, its brackets' places, whether its first item is a receiver
- * and whether a `//` comment is inside, and its items in order, `{ start, end, effect, name }`, `name` a parameter's
- * name's place or null; `parameters`, from the placeKey of a parameter's name to the place of its function's name and
- * its number in that list from 0, `{ list, number }`; `typeParameters`, from the placeKey of a type parameter to the
- * declarations whose doc comments describe it, its own first, `{ owner, name }`, the places of the declaration's name
- * and of its own type parameter there; `qualifiers`, the placeKeys of the segments before `::`;
- * `callables`, the placeKeys of the values that can be called by their type; `designates`, from the placeKey of an
- * object-like macro's use to the function its value designates there, `{ use, target, name }`, the use's place and the
- * function's place and name;
- * `macroCalls`, from the placeKey of a macro's name at a call to the call's type, '' for one Cove cannot tell;
- * `importable`, each module an import could name, `{ file, name, test }`, sorted by name, `test` for a test file of the
- * source root; `values`, from an enum's placeKey to its enumerators in order, each a place with its `value` in decimal,
- * or `-` and the `reason` Cove cannot tell it; `named`, from the placeKey of a named argument's `.` not finished to the
- * parameters it may name, in order, `{ name, type, file, line, character }`, the place its name's; `calls`, from a file
- * to its calls whose parameters Cove can tell, each the place of the called name, which `lists` has, with `passes`, the
- * number of the parameter each argument gives or null, and for a callee no Cove function declares `signature` and
- * `ranges`, each parameter's `[start, end]` in it; `wordDocs`, from a word's key to its text; `aliases`, from the
- * placeKey of a typedef to the places of the heads and functions of the impls that name its type through it and
- * apply to it (the last field of their `alias` lines);
- * `unreached`, the Set of the keys `<module file>\n<function's placeKey>\n<typedef's placeKey>` of the impl functions
- * that the module can call but that its call through the typedef does not reach; `shadowed`, the Set of the keys
- * `<module file>\n<type number>\n<path>\n<method's placeKey>` of the methods of a type's members, by their path, that
- * the module can call but that its call `x.name()` does not reach; `limits`, from a number type to its size and limits;
- * `numbers`, from `<placeKey>\t<C name>` to the number type of the keyword or the typedef there, the C name '' for
- * Cove's own, or null where two modules read it as different types.
+ * properties, a Joined for each Map or Set: `members`, from each type, as `dots` name it, to its members in rank order,
+ * `{ name, kind, file, line, character, type, rank, scoped, container, applies, path }`, `container` a C member's
+ * struct or union, as for a record, `applies` whether `x.name` can call it, `path` the composed fields that reach its
+ * struct, as `a.c`, '' for the type's own; `dots`, from a file to its `.`, `->` and `?.` with their receiver's type,
+ * `<file>\n<file as cove names it>\n<name>`, `{ line, character, type }`; `spans`, from a declaration's
+ * placeKey to its lines and its first token's character, `{ first, signature, last, start }`; `types`, from a
+ * declaration's placeKey, or the use's of a macro or a C member, to its type's declaration's place; `untyped`, from a
+ * use's placeKey to why Cove cannot tell its macro call's type; `tags`, from a
+ * file to the tags it can name, `{ keyword, name, file, line, character }`; `cnames`, from a module's file to the C
+ * names a Cove declaration's export line shadows, read as export lines are; `cprivates`, from a module's file to the C
+ * names its own headers make visible to it that it does not pass on, read so too; `statics`, from the placeKey of `T`
+ * in `T::` to the static functions `T::f` reaches from the place's module, or each candidate of an ambiguous call, read
+ * as export lines are, with `applies` as for members; `scopes`, from each module's file to the files of the modules
+ * whose impls it can call; `exports`, from a module's file to its export lines, `{ name, kind, file, line, character,
+ * isStatic }`; `passes`, from a module's file to the files of the modules whose exports it inherits; `tests`, the Set
+ * of test files; `imports`, from a file to the names its imports bind, read as export lines are; `bindings`, from a
+ * file to its module names, `{ name, file }`; `blocks`, from a file to its blocks, sorted by their start, `{ line,
+ * start, endLine, end, kind }`; `keywords`, the keywords; `implements`, pairs of an impl function's place and its trait
+ * function's, each `{ file, line, character }` as a record's target; `impls`, each impl's head as such a place, with
+ * its trait's and its type's declaration's places or null as `trait` and `type`; `partial`, from a file to the place,
+ * `name` and `container` (its impl, else '') of each function whose body did not parse; `headers`, the Set of files the
+ * checks' header reading read; `unused`, from a file to the places of its unused imports, `{ line, character, name,
+ * entry }`, name '' for a whole import and '*' for its `{ * }`, `entry` the place of the entry named or null; `paused`,
+ * the error count of a check that judged no import, else 0; `skips`, from a file to the runs of lines the build skips,
+ * `{ first, last }` from 0; `statements`, from a file to its import statements, `{ start, pathStart, pathEnd, headEnd,
+ * open, close, end, path, binding, entries }`, its places `{ line, character }` or null for none, `entries` its list's
+ * `{ start, end, name }`; `exportStatements`, from a file to its export lines, `{ start, end, pathStart, pathEnd, path
+ * }`, placed so too; `exporteds`, from a declaration's placeKey to its `[[export]]` C name; `docs`, from a
+ * declaration's placeKey, a C one's with its key (docRangeOf), to its doc comment's range, `{ line, character, endLine,
+ * end }`; `cdocs`, from a C declaration's place and key (cdocOf) to its doc comment's range with its `file` and a
+ * function's `prototype`;
+ * `cdecls`, the C declarations' placeKeys; `modules`, from a module's file to its name; `lists`, from the placeKey of a
+ * callee's or a declared function's name to its list, `{ open, close, receiver, comment, items }`, its brackets'
+ * places, whether its first item is a receiver and whether a `//` comment is inside, and its items in order, `{ start,
+ * end, effect, name }`, `name` a parameter's name's place or null; `parameters`, from the placeKey of a parameter's
+ * name to the place of its function's name and its number in that list from 0, `{ list, number }`; `typeParameters`,
+ * from the placeKey of a type parameter to the declarations whose doc comments describe it, its own first, `{ owner,
+ * name }`, the places of the declaration's name and of its own type parameter there; `qualifiers`, the placeKeys of the
+ * segments before `::`; `callables`, the placeKeys of the values that can be called by their type; `designates`, from
+ * the placeKey of an object-like macro's use to the function its value designates there, `{ use, target, name }`, the
+ * use's place and the function's place and name; `macroCalls`, from the placeKey of a macro's name at a call to the
+ * call's type, '' for one Cove cannot tell; `importable`, each module an import could name, `{ file, name, test }`,
+ * sorted by name, `test` for a test file of the source root; `values`, from an enum's placeKey to its enumerators in
+ * order, each a place with its `value` in decimal, or `-` and the `reason` Cove cannot tell it; `named`, from the
+ * placeKey of a named argument's `.` not finished to the parameters it may name, in order, `{ name, type, file, line,
+ * character }`, the place its name's; `calls`, from a file to its calls whose parameters Cove can tell, each the place
+ * of the called name, which `lists` has, with `passes`, the number of the parameter each argument gives or null, and
+ * for a callee no Cove function declares `signature` and `ranges`, each parameter's `[start, end]` in it; `wordDocs`,
+ * from a word's key to its text; `aliases`, from the placeKey of a typedef to the places of the heads and functions of
+ * the impls that name its type through it and apply to it (the last field of their `alias` lines); `unreached`, the Set
+ * of the keys `<typedef's placeKey>\n<module file>\n<function's placeKey>` of the impl functions that the module can
+ * call but that its call through the typedef does not reach; `shadowed`, the Set of the keys `<type>\n<module
+ * file>\n<path>\n<method's placeKey>` of the methods of a type's members, by their path, that the module can call but
+ * that its call `x.name()` does not reach; `limits`, from a number type to its size and limits; `numbers`, from
+ * `<placeKey>\t<C name>` to the number type of the keyword or the typedef there, the C name '' for Cove's own, or null
+ * where two modules read it as different types.
  */
 function parseIndex(cwd, text, texts = new Map()) {
-    const paths = new Map();
-    const fileOf = name => paths.get(name) ?? paths.set(name, path.resolve(cwd, name)).get(name);
+    const held = [...indexes.values()].filter(index => index.cwd === cwd);
     const linesOf = linesRead(texts);
-    const unitsOf = (written, bytes) => Buffer.from(written).subarray(0, bytes).toString().length;
-    const columnOf = (file, line, bytes) => unitsOf(linesOf(file)[line] ?? '', bytes);
-    const placeOf = (name, line, column) => ({ file: fileOf(name), line: line - 1,
-        character: columnOf(fileOf(name), line - 1, column - 1) });
-    const placeAt = (f, i) => (f[i] ? placeOf(f[i], f[i + 1], f[i + 2]) : null);
-    // A place in a line's own file, `{ line, character }`.
-    const spot = (name, line, column) => ({ line: line - 1, character: columnOf(fileOf(name), line - 1, column - 1) });
-    const files = new Map();
-    const entryFor = file => files.get(file) ?? files.set(file, { lines: linesOf(file), records: [], words: [],
-        made: [] }).get(file);
-    const [members, scopes, exports, passes, tests, imports, bindings] = [new Map(), new Map(), new Map(), new Map(),
-        new Set(), new Map(), new Map()];
-    const [blocks, keywords, links, partial, impls, unused, skips] = [new Map(), [], [], new Map(), [], new Map(),
-        new Map()];
-    const [headers, dots, spans, types, untyped, tags, cnames, cprivates, statics] = [new Set(), new Map(),
-        new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map()];
-    const [statements, exportStatements, entries, exporteds, docs, cdecls, modules, lists, items, qualifiers,
-        callables] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(),
-        new Set(), new Set()];
-    const importable = [];
-    const [unreached, shadowed] = [new Set(), new Set()];
-    const [values, named, cdocs, wordDocs, designates, macroCalls, aliases] = [new Map(), new Map(), new Map(),
-        new Map(), new Map(), new Map(), new Map()];
-    const [reaches, rewrites, parameters, typeParameters] = [new Map(), new Map(), new Map(), new Map()];
-    const [calls, limits, numbers] = [new Map(), new Map(), new Map()];
-    let paused = 0;
-    const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
-    const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
-    const lines = {
-        member: f => add(members, f[1], { ...declared(f, 2), type: f[7], rank: Number(f[8]), scoped: f[9] === '1',
-            container: f[10], applies: f[11] === '1', path: f[12] }),
-        export: f => add(exports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
-        import: f => add(imports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
-        cname: f => add(cnames, fileOf(f[1]), declared(f, 2)),
-        cprivate: f => add(cprivates, fileOf(f[1]), declared(f, 2)),
-        static: f => add(statics, placeKey(placeAt(f, 1)), { name: f[4], kind: 'function', ...placeAt(f, 5),
-            type: f[8], applies: f[9] === '1' }),
-        scope: f => add(scopes, fileOf(f[1]), fileOf(f[2])),
-        passes: f => add(passes, fileOf(f[1]), fileOf(f[2])),
-        test: f => tests.add(fileOf(f[1])),
-        keyword: f => keywords.push(f[1]),
-        header: f => headers.add(fileOf(f[1])),
-        partial: f => {
-            const place = placeAt(f, 1);
-            add(partial, place.file, { ...place, name: /^\w*/.exec(linesOf(place.file)[place.line]?.slice(
-                place.character) ?? '')[0] });
-        },
-        unused: f => {
-            const { file, line, character } = placeAt(f, 1);
-            add(unused, file, { line, character, name: f[4], entry: f[5] === '0' ? null : spot(f[1], f[5], f[6]) });
-        },
-        rewrite: f => add(rewrites, fileOf(f[1]), { from: Number(f[2]), to: Number(f[3]),
-            ...parseFix(unescaped(f[4])) }),
-        skip: f => add(skips, fileOf(f[1]), { first: f[2] - 1, last: f[3] - 1 }),
-        binding: f => add(bindings, fileOf(f[1]), { name: f[2], file: fileOf(f[3]) }),
+    // Each section's file -> its digest and texts: several for one that `--names` prints in parts, or that cove names in
+    // two ways, as a header read through two others.
+    const parts = new Map();
+
+    for (const part of text.split('\nsection').slice(1)) {
+        const [, name = '', digest = ''] = part.slice(0, part.indexOf('\n')).split('\t');
+        const file = name && path.resolve(cwd, name);
+        const before = parts.get(file);
+        // Together they have a digest if each has one, which a part of `--names` may not.
+        parts.set(file, before ? { digest: before.digest && digest && `${before.digest} ${digest}`,
+            texts: [...before.texts, part] } : { digest, texts: [part] });
+    }
+
+    const sections = new Map([...parts].map(([file, { digest, texts: written }]) => {
+        const same = digest && held.map(index => index.sections.get(file)).find(section => section?.digest === digest);
+
+        return [file, same || parseSection(cwd, file, digest, written, linesOf)];
+    }));
+    const all = [...sections.values()];
+    const files = new Map(all.filter(section => section.entry).map(section => [section.file, section.entry]));
+    const program = sections.get('') ?? parseSection(cwd, '', '', [], linesOf);
+
+    for (const kind of JOINED) {
+        files[kind] = new Joined(sections, kind);
+    }
+
+    return Object.assign(files, { cwd, sections, implements: all.flatMap(section => section.implements),
+        impls: all.flatMap(section => section.impls), keywords: program.keywords, importable: program.importable,
+        headers: program.headers, wordDocs: program.wordDocs, limits: program.limits, reaches: program.reaches,
+        paused: program.paused });
+}
+
+/** The Maps and Sets of an index's sections that a Joined reads as one, by their name in an index (parseIndex). */
+const JOINED = ['members', 'scopes', 'exports', 'passes', 'tests', 'imports', 'bindings', 'blocks', 'partial', 'unused',
+    'skips', 'dots', 'spans', 'types', 'untyped', 'tags', 'cnames', 'cprivates', 'statics', 'statements',
+    'exportStatements', 'exporteds', 'docs', 'cdecls', 'modules', 'lists', 'qualifiers', 'callables', 'values', 'named',
+    'cdocs', 'designates', 'macroCalls', 'aliases', 'unreached', 'shadowed', 'rewrites', 'parameters', 'typeParameters',
+    'calls', 'numbers'];
+
+/**
+ * A Map or a Set over an index's sections, read by a key that starts with a file, alone or before a newline: each
+ * section holds its part under the rest of the key, '' for the file alone.
+ */
+class Joined {
+    constructor(sections, kind) {
+        Object.assign(this, { sections, kind });
+    }
+
+    /**
+     * The answer of `method`, `get` or `has`, for `key`, if any; undefined where its section holds none of the kind.
+     */
+    ask(method, key = '') {
+        const end = key.indexOf('\n');
+        const part = this.sections.get(end < 0 ? key : key.slice(0, end))?.[this.kind];
+
+        return part?.[method](end < 0 ? '' : key.slice(end + 1));
+    }
+
+    get(key) {
+        return this.ask('get', key);
+    }
+
+    has(key) {
+        return this.ask('has', key) ?? false;
+    }
+
+    values() {
+        return [...this].map(([, value]) => value);
+    }
+
+    /** Each key and its value, a Set's key twice, section by section. */
+    *[Symbol.iterator]() {
+        for (const [file, section] of this.sections) {
+            for (const [rest, value] of section[this.kind]?.entries() ?? []) {
+                yield [rest ? `${file}\n${rest}` : file, value];
+            }
+        }
+    }
+}
+
+/**
+ * Read the section of `file`, '' for the program's, from its `written` texts: `entry`, the file's lines, records, words
+ * and calls made (parseIndex), undefined for a file without any, and the section's part of each Map and Set of JOINED
+ * it has something in, under the rest of a Joined's key, and of parseIndex's other properties.
+ *
+ * @param linesOf - gives a file's lines as the check read them.
+ */
+function parseSection(cwd, file, digest, written, linesOf) {
+    const section = { file, digest, implements: [], impls: [], keywords: [], importable: [], headers: new Set(),
+        wordDocs: new Map(), limits: new Map(), reaches: new Map(), paused: 0 };
+    const entry = { lines: [], records: [], words: [], made: [] };
+    const [entries, items] = [new Map(), new Map()];
+    let paths = []; // by number: none, the section's own file, then those of its `path` lines
+    let names = []; // the same as cove names them
+    // Two parses that name a header differently give two types, so a type's key holds both the file and its name.
+    const typeKey = (number, type) => `${paths[number]}\n${names[number]}\n${type}`;
+    // A column as VS Code counts it: after a `/` where cove's count of bytes differs.
+    const units = field => Number(field.slice(field.indexOf('/') + 1));
+    const spot = (f, i) => (f[i] ? { line: f[i] - 1, character: units(f[i + 1] || '1') - 1 } : null);
+    const here = f => ({ file, ...spot(f, 1) });
+    const placeAt = (f, i) => (f[i] ? { file: paths[f[i]], ...spot(f, i + 1) } : null);
+    const own = place => `${place.line}\n${place.character}`;
+    const range = f => ({ line: f[1] - 1, start: units(f[2]) - 1, end: units(f[2]) - 1 + Number(f[3]) });
+    const push = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
+    const set = (kind, key, value) => (section[kind] ??= new Map()).set(key, value);
+    const add = (kind, key, value) => push(section[kind] ??= new Map(), key, value);
+    const note = (kind, key) => (section[kind] ??= new Set()).add(key);
+    const declared = f => ({ name: f[1], kind: f[2], ...(placeAt(f, 3) ?? { file: '', line: -1 }) });
+    const reading = {
+        member: f => add('members', `${names[1]}\n${f[1]}`, { name: f[2], kind: f[3],
+            ...(placeAt(f, 4) ?? { file: '', line: -1 }), type: f[7] ?? '', rank: Number(f[8]), scoped: f[9] === '1',
+            container: f[10] ?? '', applies: f[11] === '1', path: f[12] ?? '' }),
+        shadowed: f => note('shadowed', `${names[1]}\n${f[1]}\n${paths[f[2]]}\n${f[3]}\n${placeKey(placeAt(f, 4))}`),
+        export: f => add('exports', '', { ...declared(f), isStatic: f[6] === '1' }),
+        import: f => add('imports', '', { ...declared(f), isStatic: f[6] === '1' }),
+        cname: f => add('cnames', '', declared(f)),
+        cprivate: f => add('cprivates', '', declared(f)),
+        static: f => add('statics', own(here(f)), { name: f[3], kind: 'function', ...placeAt(f, 4), type: f[7],
+            applies: f[8] === '1' }),
+        scope: f => add('scopes', '', paths[f[1]]),
+        passes: f => add('passes', '', paths[f[1]]),
+        test: () => note('tests', ''),
+        module: f => set('modules', '', f[1]),
+        binding: f => add('bindings', '', { name: f[1], file: paths[f[2]] }),
+        tag: f => add('tags', '', { keyword: f[1], name: f[2], ...placeAt(f, 3) }),
+        partial: f => add('partial', '', here(f)),
+        unused: f => add('unused', '', { ...spot(f, 1), name: f[3] ?? '', entry: spot(f, 4) }),
+        rewrite: f => add('rewrites', '', { from: Number(f[1]), to: Number(f[2]), ...parseFix(unescaped(f[3])) }),
+        skip: f => add('skips', '', { first: f[1] - 1, last: f[2] - 1 }),
         block: f => {
-            const [file, line, endLine] = [fileOf(f[1]), f[2] - 1, f[4] - 1];
-            add(blocks, file, { line, start: columnOf(file, line, f[3] - 1), endLine,
-                end: columnOf(file, endLine, f[5] - 1), kind: f[6] });
+            const [from, to] = [spot(f, 1), spot(f, 3)];
+            add('blocks', '', { line: from.line, start: from.character, endLine: to.line, end: to.character,
+                kind: f[5] });
         },
-        implements: f => links.push([placeAt(f, 1), placeAt(f, 4)]),
-        alias: f => f[4] && f[8] === '1' && add(aliases, placeKey(placeAt(f, 4)), placeAt(f, 1)),
-        unreached: f => unreached.add(`${fileOf(f[1])}\n${placeKey(placeAt(f, 2))}\n${placeKey(placeAt(f, 5))}`),
-        shadowed: f => shadowed.add(`${fileOf(f[1])}\n${f[2]}\n${f[3]}\n${placeKey(placeAt(f, 4))}`),
-        impl: f => impls.push({ ...placeAt(f, 1), trait: placeAt(f, 4), type: placeAt(f, 7) }),
-        dot: f => {
-            const { file, ...at } = placeAt(f, 1);
-            add(dots, file, { ...at, type: f[4] });
+        implements: f => section.implements.push([here(f), placeAt(f, 3)]),
+        impl: f => section.impls.push({ ...here(f), trait: placeAt(f, 3), type: placeAt(f, 6) }),
+        alias: f => f[1] && f[7] === '1' && add('aliases', own(here(f)), placeAt(f, 3)),
+        unreached: f => note('unreached', `${own(here(f))}\n${paths[f[3]]}\n${placeKey(placeAt(f, 4))}`),
+        dot: f => add('dots', '', { ...spot(f, 1), type: typeKey(f[3] || 0, f[4]) }),
+        argument: f => add('named', own(here(f)), { name: f[3], type: f[4] ?? '', ...placeAt(f, 5) }),
+        call: f => {
+            const signature = f[4] ?? '';
+            const unitsOf = bytes => Buffer.from(signature).subarray(0, bytes).toString().length;
+            add('calls', '', { ...here(f), signature,
+                passes: f[3].split(',').map(number => (number === '-' ? null : Number(number))),
+                ranges: (f[5] ?? '').split(',').filter(Boolean).map(each => each.split('-').map(unitsOf)) });
         },
-        argument: f => add(named, placeKey(placeAt(f, 1)), { name: f[4], type: f[5], ...placeAt(f, 6) }),
-        call: f => add(calls, fileOf(f[1]), { ...placeAt(f, 1), signature: f[5],
-            passes: f[4].split(',').map(number => (number === '-' ? null : Number(number))),
-            ranges: f[6].split(',').filter(Boolean).map(range => range.split('-').map(at => unitsOf(f[5], at))) }),
-        span: f => spans.set(placeKey(placeAt(f, 1)), { first: f[4] - 1, signature: f[5] - 1, last: f[6] - 1,
-            start: columnOf(fileOf(f[1]), f[4] - 1, Math.max(f[7] - 1, 0)) }),
-        value: f => f[4] && add(values, placeKey(placeAt(f, 4)), { ...placeAt(f, 1), value: f[7], reason: f[8] }),
-        type: f => types.set(placeKey(placeAt(f, 1)), placeAt(f, 4)),
-        untyped: f => untyped.set(placeKey(placeAt(f, 1)), f[4]),
-        tag: f => add(tags, fileOf(f[1]), { keyword: f[2], name: f[3], ...placeAt(f, 4) }),
-        importable: f => importable.push({ file: fileOf(f[1]), name: f[2], test: f[3] === '1' }),
-        importstmt: f => {
-            const at = i => (f[i] === '0' ? null : spot(f[1], f[i], f[i + 1]));
-            add(statements, fileOf(f[1]), { key: placeKey(placeAt(f, 1)), start: at(2), pathStart: at(4),
-                pathEnd: at(6), headEnd: at(8), open: at(10), close: at(12), end: at(14), path: f[16],
-                binding: f[17] });
+        value: f => f[3] && add('values', own(spot(f, 4)), { ...here(f), value: f[6], reason: f[7] ?? '' }),
+        importstmt: f => add('statements', '', { key: own(here(f)), start: spot(f, 1), pathStart: spot(f, 3),
+            pathEnd: spot(f, 5), headEnd: spot(f, 7), open: spot(f, 9), close: spot(f, 11), end: spot(f, 13),
+            path: f[15] ?? '', binding: f[16] ?? '' }),
+        exportstmt: f => add('exportStatements', '', { start: spot(f, 1), end: spot(f, 3), pathStart: spot(f, 5),
+            pathEnd: spot(f, 7), path: f[9] ?? '' }),
+        importentry: f => push(entries, own(here(f)), { start: spot(f, 3), end: spot(f, 5), name: f[7] }),
+        place: f => {
+            const [key, marks] = [own(here(f)), f[3] ?? ''];
+            marks.includes('c') && note('cdecls', key);
+            marks.includes('f') && note('callables', key);
+            marks.includes('q') && note('qualifiers', key);
+            marks.includes('m') && set('macroCalls', key, f[13] ?? '');
+            f[4] && set('types', key, placeAt(f, 4));
+            f[7] && set('spans', key, { first: f[7] - 1, signature: f[9] - 1, last: f[11] - 1,
+                start: spot(f, 7).character });
+            f[12] && set('exporteds', key, f[12]);
+            f[14] && set('untyped', key, f[14]);
+            f[18] && set('designates', key, { use: here(f), target: placeAt(f, 15), name: f[18] });
         },
-        exportstmt: f => {
-            const at = i => (f[i] === '0' ? null : spot(f[1], f[i], f[i + 1]));
-            add(exportStatements, fileOf(f[1]), { start: at(2), end: at(4), pathStart: at(6), pathEnd: at(8),
-                path: f[10] });
-        },
-        importentry: f => add(entries, placeKey(placeAt(f, 1)), { start: spot(f[1], f[4], f[5]),
-            end: spot(f[1], f[6], f[7]), name: f[8] }),
-        exported: f => exporteds.set(placeKey(placeAt(f, 1)), f[4]),
         doc: f => {
-            const [from, to] = [placeOf(f[1], f[4], f[5]), placeOf(f[1], f[6], f[7])];
-            docs.set(placeKey(placeAt(f, 1)) + (f[8] && `\t${f[8]}`), { line: from.line, character: from.character, endLine: to.line,
+            const to = spot(f, 5);
+            set('docs', own(here(f)) + (f[7] ? `\t${f[7]}` : ''), { ...spot(f, 3), endLine: to.line,
                 end: to.character });
         },
-        cdoc: f => {
-            const [from, to] = [placeOf(f[5], f[6], f[7]), placeOf(f[5], f[8], f[9])];
-            cdocs.set(`${placeKey(placeAt(f, 1))}\t${f[4]}`, { ...from, endLine: to.line, end: to.character,
-                prototype: f[10] });
-        },
-        cdecl: f => cdecls.add(placeKey(placeAt(f, 1))),
-        module: f => modules.set(fileOf(f[1]), f[2]),
-        reach: f => reaches.set(fileOf(f[1]), { qualifier: f[2], offset: Number(f[3]), text: unescaped(f[4]) }),
-        list: f => lists.set(placeKey(placeAt(f, 1)), { open: spot(f[1], f[4], f[5]), close: spot(f[1], f[6], f[7]),
-            receiver: f[8] === '1', comment: f[9] === '1' }),
-        item: f => {
-            const [list, number] = [placeAt(f, 1), Number(f[4])];
-            const name = f[10] === '0' ? null : placeOf(f[1], f[10], f[11]);
-            add(items, placeKey(list), { number, start: spot(f[1], f[5], f[6]), end: spot(f[1], f[7], f[8]),
-                effect: f[9], name });
-
-            if (name) {
-                parameters.set(placeKey(name), { list, number });
-            }
-        },
-        typeparam: f => add(typeParameters, placeKey(placeAt(f, 1)), { owner: placeAt(f, 4), name: placeAt(f, 7) }),
-        qualifier: f => qualifiers.add(placeKey(placeAt(f, 1))),
-        callable: f => callables.add(placeKey(placeAt(f, 1))),
-        designates: f => designates.set(placeKey(placeAt(f, 1)), { use: placeAt(f, 1), target: placeAt(f, 4),
-            name: f[7] }),
-        macrocall: f => macroCalls.set(placeKey(placeAt(f, 1)), f[4]),
-        limits: f => limits.set(f[1], f[2]),
         number: f => {
-            const key = `${placeKey(placeAt(f, 1))}\t${f[4]}`;
-            numbers.set(key, !numbers.has(key) || numbers.get(key) === f[5] ? f[5] : null);
+            const key = `${own(here(f))}\t${f[4] ?? ''}`;
+            const known = section.numbers?.get(key);
+            set('numbers', key, known === undefined || known === f[3] ? f[3] : null);
         },
-        word: f => {
-            const [file, line, column] = [fileOf(f[1]), f[2] - 1, f[3] - 1];
-            entryFor(file).words.push({ line, start: columnOf(file, line, column),
-                end: columnOf(file, line, column + Number(f[4])), key: f[5] });
+        cdoc: f => {
+            const to = spot(f, 7);
+            set('cdocs', `${own(here(f))}\t${f[3]}`, { file: paths[f[4]], ...spot(f, 5), endLine: to.line,
+                end: to.character, prototype: f[9] ?? '' });
         },
-        worddoc: f => wordDocs.set(f[1], wordDocs.has(f[1]) ? `${wordDocs.get(f[1])}\n${f[2]}` : f[2]),
-        made: f => {
-            const [file, line, column] = [fileOf(f[1]), f[2] - 1, f[3] - 1];
-            entryFor(file).made.push({ role: 'use', line, start: columnOf(file, line, column),
-                end: columnOf(file, line, column + Number(f[4])), kind: 'method', target: placeAt(f, 5), name: f[8],
-                access: 'call', made: true });
+        list: f => set('lists', own(here(f)), { open: spot(f, 3), close: spot(f, 5), receiver: f[7] === '1',
+            comment: f[8] === '1' }),
+        item: f => {
+            const [list, number, at] = [here(f), Number(f[3]), spot(f, 9)];
+            push(items, own(list), { number, start: spot(f, 4), end: spot(f, 6), effect: f[8] ?? '',
+                name: at && { file, ...at } });
+            at && set('parameters', own(at), { list, number });
         },
+        typeparam: f => add('typeParameters', own(here(f)), { owner: placeAt(f, 3), name: placeAt(f, 6) }),
+        word: f => entry.words.push({ ...range(f), key: f[4] }),
+        made: f => entry.made.push({ role: 'use', ...range(f), kind: 'method', target: placeAt(f, 4), name: f[7],
+            access: 'call', made: true }),
+        header: f => section.headers.add(path.resolve(cwd, f[1])),
+        importable: f => section.importable.push({ file: path.resolve(cwd, f[1]), name: f[2], test: f[3] === '1' }),
+        reach: f => section.reaches.set(path.resolve(cwd, f[1]), { qualifier: f[2], offset: Number(f[3]),
+            text: unescaped(f[4] ?? '') }),
+        keyword: f => section.keywords.push(f[1]),
+        limits: f => section.limits.set(f[1], f[2]),
+        paused: f => (section.paused = Number(f[1])),
+        worddoc: f => section.wordDocs.set(f[1], [...section.wordDocs.has(f[1]) ? [section.wordDocs.get(f[1])] : [],
+            f[2] ?? ''].join('\n')),
     };
 
-    for (const f of text.split('\n').map(row => row.split('\t'))) {
-        if (f.length === 2 && f[0] === 'unused') {
-            paused = Number(f[1]);
-        } else if (FIELDS[f[0]] === f.length && lines[f[0]]) {
-            lines[f[0]](f);
-        } else if (FIELDS[f[0]] === f.length) {
-            const file = fileOf(f[1]);
-            const [line, column, length] = [f[2] - 1, f[3] - 1, Number(f[4])];
+    for (const part of written) {
+        paths = ['', file];
+        names = ['', part.slice(1, part.indexOf('\n')).split('\t')[0]];
 
-            entryFor(file).records.push({ role: f[0], line, start: columnOf(file, line, column),
-                end: columnOf(file, line, column + length), kind: f[5], target: placeAt(f, 6), detail: f[9],
-                access: f[10], container: f[11] });
+        // A copy, as V8 keeps the whole index alive for a part of it that a record holds.
+        for (const f of Buffer.from(part).toString().split('\n').slice(1).map(row => row.split('\t'))) {
+            if (ROLES.has(f[0])) {
+                entry.records.push({ role: f[0], ...range(f), kind: f[4], target: placeAt(f, 5), detail: f[8] ?? '',
+                    access: f[9] ?? '', container: f[10] ?? '' });
+            } else if (f[0] === 'path') {
+                paths.push(path.resolve(cwd, f[1]));
+                names.push(f[1]);
+            } else {
+                reading[f[0]]?.(f);
+            }
         }
     }
 
-    blocks.forEach(list => list.sort((a, b) => a.line - b.line || a.start - b.start));
-    typeParameters.forEach((list, key) => list.sort((a, b) =>
-        (placeKey(b.name) === key) - (placeKey(a.name) === key)));
-    values.forEach(list => list.sort((a, b) => a.line - b.line || a.character - b.character));
-    lists.forEach((list, key) => (list.items = (items.get(key) ?? []).sort((a, b) => a.number - b.number)));
-    statements.forEach(list => list.sort((a, b) => a.start.line - b.start.line || a.start.character - b.start.character)
-        .forEach(statement => (statement.entries = (entries.get(statement.key) ?? []).sort((a, b) =>
-            a.start.line - b.start.line || a.start.character - b.start.character))));
+    if (entry.records.length || entry.words.length || entry.made.length) {
+        entry.lines = linesOf(file);
+        section.entry = entry;
+    }
 
-    // A body's impl, which tells two impls' functions of one name apart: the container of the `top` record at its name.
-    for (const body of [...partial.values()].flat()) {
-        body.container = files.get(body.file)?.records.find(r => r.role === 'top' && r.line === body.line &&
+    const byStart = (a, b) => a.start.line - b.start.line || a.start.character - b.start.character;
+    section.blocks?.get('').sort((a, b) => a.line - b.line || a.start - b.start);
+    section.typeParameters?.forEach((list, key) => list.sort((a, b) =>
+        (placeKey(b.name) === `${file}\n${key}`) - (placeKey(a.name) === `${file}\n${key}`)));
+    section.values?.forEach(list => list.sort((a, b) => a.line - b.line || a.character - b.character));
+    section.lists?.forEach((list, key) => (list.items = (items.get(key) ?? []).sort((a, b) => a.number - b.number)));
+    section.statements?.get('').sort(byStart)
+        .forEach(statement => (statement.entries = (entries.get(statement.key) ?? []).sort(byStart)));
+
+    // A body's name, and its impl, which tells two impls' functions of one name apart: that of the `top` record there.
+    for (const body of section.partial?.get('') ?? []) {
+        body.name = /^\w*/.exec(linesOf(file)[body.line]?.slice(body.character) ?? '')[0];
+        body.container = entry.records.find(r => r.role === 'top' && r.line === body.line &&
             r.start === body.character)?.container ?? '';
     }
-    Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
-        implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, tags,
-        cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
-        importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached, shadowed, reaches,
-        rewrites, parameters, typeParameters, calls, limits, numbers });
 
-    return files;
+    return section;
 }
 
 /**
@@ -1141,7 +1197,7 @@ function typedefLists(index, place, linesOf, file) {
         const impl = index.impls.find(i => placeKey(i) === placeKey(at));
         head = impl ? at : head;
         trait = impl ? impl.trait && nameBefore(index, file, impl.trait) : trait;
-        const reached = !index.unreached.has(`${file}\n${placeKey(at)}\n${placeKey(place)}`);
+        const reached = !index.unreached.has(`${placeKey(place)}\n${file}\n${placeKey(at)}`);
         const call = record?.kind === 'method' ? (reached ? `.${called}` : trait && `${trait}::${called}(p)`)
             : name && (reached ? `${name}::${called}` : trait && `${name}::${trait}::${called}`);
 
