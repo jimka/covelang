@@ -114,9 +114,15 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
   `Error`) and leaves the container as it was; `reserve` also fails above `PTRDIFF_MAX` bytes, and a `SmallList`'s above
   `UINT32_MAX` elements. Since `push` doubles, a full container fails to `push` from half that limit on: a full
   `SmallList` with 2^31 or more elements.
-- `at(i)` and `at_mut(i)` check `i < len()` with `assert` in debug builds only: `NDEBUG`, which a project's release
-  build defines by default ([building programs](../build/projects.md#coveproject)), removes it. `v.data()[i]` checks nothing.
-  `insert`, `remove` and `swap_remove` check their index the same way.
+- `list[i]` is element `i` of a `List`, to read or to change, and `list[a:b]` is a slice of the elements from `a` up to
+  `b` ([spec 7.14](../spec/7-14-arrays-as-slices.md)). Both check in every build, and so do `at(i)` and `at_mut(i)`. A
+  wrong index prints a line such as `main.cove:12: index 9 is past the end of a List of length 3`, then aborts. Wrong
+  bounds print `main.cove:12: range 2:9 is not within a slice of length 3`. `list.data()[i]` checks nothing.
+- `list[:]` is the whole list as a slice, for a function that takes one: `sum(list[:])`. Through a pointer to a list,
+  write `(*list)[i]`, as `[]` does not auto-deref.
+- A `SmallList` has no `[]`. Its `at(i)` and `at_mut(i)`, and `insert`, `remove` and `swap_remove` of both containers,
+  check their index with `assert` in debug builds only: `NDEBUG`, which a project's release build defines by default
+  ([building programs](../build/projects.md#coveproject)), removes it.
 - `extend` takes a `Slice<const T>`: `v.extend(w.as_slice())` appends another list,
   `v.extend((Slice<const int>){ a, n })` an array. The slice may be the container's own elements in use: on growth
   `extend` finds it again in the new block.
@@ -124,7 +130,10 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
 - A container has one owner. Copying the struct copies the block pointer, so only one copy may grow or be freed.
   `free()` leaves it empty and reusable, and a second `free()` does nothing.
 - `data()`, `at(i)`, `as_slice()`, `iter()` and `last()`, and their `_mut` twins, are valid until the container grows,
-  is freed or, for an inline `SmallList`, is moved, since its elements are inside the struct.
+  is freed or, for an inline `SmallList`, is moved, since its elements are inside the struct. The slice `list[a:b]` and
+  the address `&list[i]` are valid as long. Cove does not check that.
+- In `list[0] = f(&list)`, C may take the element's address before it calls `f`. When `f` can grow the list, store its
+  result first: `int x = f(&list);`, then `list[0] = x;`.
 - The allocator must outlive the container. From an arena, a list that is the arena's latest allocation grows in
   place; any allocation after it makes the next growth copy, and the old block stays until the arena is reset or
   released. `free()` gives the block back to an arena only while it is the arena's latest allocation. Since `push`
@@ -141,7 +150,8 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
   [`Heap`](heap.md) too.
 - `len()`, `capacity()`, `data()`, `as_slice()`, `at(i)` and `last()` are const in both containers, so they work on a
   `const` container, and give read-only pointers; `data_mut()`, `as_slice_mut()`, `at_mut(i)` and `last_mut()` give
-  writable ones and need a container that is not `const` ([the rules](README.md#rules-for-every-module)).
+  writable ones and need a container that is not `const` ([the rules](README.md#rules-for-every-module)). `list[i]` and
+  `list[a:b]` follow the list's `const`: on a `const` one, the elements are read-only.
 - `std::list` has no `import c` line.
 
 ```cove
@@ -321,9 +331,9 @@ local list's fields in registers through a loop of pushes.
   `List`, which copies on growth, and 1.45 to 1.74 times as fast as into `std::deque`. A million `uint32_t` push at
   one of two levels per process, about 0.2 or 0.4 ms ([the page's limits](../performance/limits.md)): as fast as into
   a `List` where both read the same level, and 1.2 times as fast where the `List`'s read 0.25 ms. Random reads by `at`
-  take 2.1 to 2.6 times `List::at`'s time, and are 1.2 to 1.3 times as fast as `std::deque`'s `operator[]` at default
-  flags. Two lists pushed in turns into one arena range from 1.18 times as fast as two `List`s to 1.24
-  times their time (`Ratio` 0.807 to 1.18 over the page's eight runs), and the same build moved by up to 31% between
+  take 2.1 to 2.6 times the time of a `List`'s `data()[i]`, and are 1.2 to 1.3 times as fast as `std::deque`'s
+  `operator[]` at default flags. Two lists pushed in turns into one arena range from 1.18 times as fast as two `List`s
+  to 1.24 times their time (`Ratio` 0.807 to 1.18 over the page's eight runs), and the same build moved by up to 31% between
   its two runs, so the run shows no rule for either flag set or compiler.
 - `SegmentedList` has no target files: each of its operations touches one element, and the loop over the elements is
   yours. The C compiler vectorizes a loop over `iter()`: summing a million `uint32_t` takes the time a loop over a

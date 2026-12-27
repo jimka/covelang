@@ -1,6 +1,6 @@
 # Arrays as slices
 
-An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted. A `Slice<T>` becomes a `Slice<const T>` there. On a slice, `s[i]` reads element `i`, with its index checked in every build. On a `Str`, std's view of a text, `s[i]` reads byte `i` and `s[a:b]` gives a part, checked in the same way. Rules: [spec 7.14](../spec/7-14-arrays-as-slices.md).
+An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted. A `Slice<T>` becomes a `Slice<const T>` there. On a slice, `s[i]` reads element `i`, with its index checked in every build. On a `Str`, std's view of a text, `s[i]` reads byte `i` and `s[a:b]` gives a part, checked in the same way. On a `List`, `list[i]` is element `i` to read or to change, and `list[a:b]` is a slice of a part. Rules: [spec 7.14](../spec/7-14-arrays-as-slices.md).
 
 ```cove
 // sums.cove
@@ -64,6 +64,8 @@ The bounds of a sub-range, `f(a + i, j - i)`, are the second place where a hand-
 
 `Str` has the same forms for the same reason: what a reader writes first, `word[0]` and `word[0:3]`, should work and be checked. `Str::slice` checked nothing before. It now does, as `s[a:b]` is `s.slice(a, b)`, and `s[i]` trusts the length that `slice` gave. Where the bounds are proven and a measurement shows the check, `(Str){ s.data + a, b - a }` is the unchecked form.
 
+A `List` has them too, since `list[0]` is what a reader writes first there as well. A `List` owns its elements, where a slice only views them. So the list's own `const` decides whether `list[i]` can be written: it calls `at` on a `const` list and `at_mut` on any other. That is C's rule for an array, whose elements are `const` when the array is. `list[a:b]` is a part of the list's slice, so `list[:]` passes a list to a function that takes a slice. `List::at` checked in debug builds only before. It now checks in every build, as `list[i]` is `*list.at_mut(i)`.
+
 **Cost.** None for the conversions: the length is a constant, and the `const` conversion is a union read that compiles to nothing. The index check costs this much, as measured in `research/language-slices.md`, section 4:
 
 | Code | Cost of the index check |
@@ -88,6 +90,21 @@ On a `Str`, a loop up to `s.len` over `s[i]` takes as long as one over `s.data[i
 
 Where the checked form is faster, the compiler laid the code out differently; the check itself gains nothing. A walk that shortens its text by a few bytes a step pays about 0.1 ns a step.
 
+On a `List`, `list[i]` was timed against the unchecked `list.data()[i]` in a program built in the release profile, on the same machine with clang 20.1. Each time is the best of up to 20,000 rounds, pinned to a core. The ranges cover fourteen runs of three builds, while other programs ran:
+
+| Work | `list.data()[i]` | `list[i]` |
+| --- | --- | --- |
+| sum of 4,096 `uint32_t`, up to `len()` | 118 to 215 ns | 118 to 215 ns |
+| random reads by indices, in the L1 cache, each | 0.20 to 0.21 ns | 0.21 to 0.40 ns |
+| random reads over 64 MiB, each | 5.0 to 5.5 ns | 4.5 to 5.2 ns |
+| 64 × 64 matrix product, `m[row * 64 + column]` | 15.9 to 16.7 µs | 31.9 to 33.5 µs |
+| the same product over row slices, `m[row * 64:(row + 1) * 64]` | 15.5 to 15.8 µs | 15.5 to 15.8 µs |
+| insertion sort of 256 `uint32_t` by swaps | 4.8 to 5.7 µs | 4.8 to 5.9 µs |
+| `push` of the sum of the last two, 4,094 times | 3.6 to 3.8 µs | 3.5 to 3.7 µs |
+| binary search in 4,096, per key | 7.4 to 8.5 ns | 7.4 to 8.4 ns |
+
+In each run, the sum took the same time both ways within 1 ns. The spread is between builds, which place the loop differently. The matrix product takes twice as long, because clang does not vectorize an inner loop with a check in it. A slice of the row, taken once before that loop, gives the vector code back.
+
 **Not chosen.**
 
 - New type syntax, `T[]`, `[]T` or `T a[..]`: `Slice<T>` already is the type. And C readers read `T[]` as an array parameter, which is a pointer.
@@ -99,5 +116,7 @@ Where the checked form is faster, the compiler laid the code out differently; th
 - An inclusive end, as C3 has: with an exclusive one, `x[a:b]` holds `b - a` elements and `x[:n]` the first `n`.
 - `slice` checked under `asserts` only: a sub-slice longer than its array would make every later `s[i]` check trust a wrong length.
 - An unchecked `Str::slice` beside a checked `s[a:b]`: the two would differ on a `Str` and agree on a `Slice`, and a view with a wrong length made by one would pass the other's check.
+- `at` or `at_mut` for `list[i]` by how the element is used: the qualifiers of the list's type answer it exactly, where the use may be a pointer passed on. Reading through `at_mut` compiles to the same code as through `at`.
+- An unchecked `List::at` beside a checked `list[i]`: two forms of one operation would differ only in what a mistake does. `list.data()[i]` says that nothing is checked.
 - `[]` on a `String`: it is an error that names the type. Index `s.as_str()`, taken once before a loop.
 - `x[a:b] = s` copying elements, as Python's slice assignment: a sub-slice is a new slice, as in Go, so it is no lvalue, and a copy stays a call.
