@@ -749,7 +749,7 @@ bool Parser::at_type_name_start(size_t ahead) const {
         return contains(TYPE_START_KEYWORDS, tok.text) || at_self_type(ahead);
     }
 
-    return (path_names_type(ahead) && !at_generic_head(ahead)) || at_macro_type(ahead);
+    return (path_names_type(ahead) && !at_args_then_scope(ahead + path_length(ahead))) || at_macro_type(ahead);
 }
 
 /**
@@ -842,9 +842,14 @@ bool Parser::at_macro_type(size_t ahead) const {
  */
 bool Parser::at_generic_head(size_t ahead) const {
     bool self = at("Self", ahead);
-    size_t args = ahead + (self ? 1 : path_length(ahead));
-    bool generic = self || path_names_type(ahead) || at_generic_name(ahead);
-    size_t end = generic && at("<", args) ? angle_list_end(args) : 0;
+
+    return at_args_then_scope(ahead + (self ? 1 : path_length(ahead))) &&
+           (self || path_names_type(ahead) || at_generic_name(ahead));
+}
+
+/** True at a `<…>` that `::` follows, as after the name of a generic head (at_generic_head). */
+bool Parser::at_args_then_scope(size_t ahead) const {
+    size_t end = at("<", ahead) ? angle_list_end(ahead) : 0;
 
     return end != 0 && at("::", end);
 }
@@ -892,7 +897,7 @@ bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
     }
 
     if (path_names_type(i)) {
-        return !at_generic_head(i);
+        return !at_args_then_scope(after);
     }
 
     if (at_macro_type(i)) {

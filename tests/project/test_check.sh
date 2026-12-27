@@ -213,6 +213,16 @@ fails "'--tests' needs a project; a single file has no test files" "$COVE" check
 } >table.cove
 timeout 40 "$COVE" check table.cove
 
+# So does a generic that nothing declares, nested in its own type arguments, whose time doubled with each level.
+{
+    printf 'int main(void) {\n    '
+    printf 'A<%.0s' $(seq 60)
+    printf int
+    printf ' >%.0s' $(seq 60)
+    printf ' x;\n    return 0;\n}\n'
+} >levels.cove
+fails "levels.cove:2:5: error: 'A' is not a declared type" timeout 40 "$COVE" check levels.cove
+
 # Under a limit on address space, cove leaves out the 256 MB that its heap reserves for huge pages, which would leave
 # libclang without memory. MEMORY_CAP_KB is empty for a sanitized cove, which needs terabytes of address space.
 if [ -n "${MEMORY_CAP_KB:-}" ]; then
