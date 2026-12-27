@@ -35,6 +35,26 @@ fails "source/main.cove:6:48: error: '[a:b]' needs 'import std::slice;' (spec 7.
 sed -i '1a import std::slice;' source/main.cove
 "$COVE" build
 
+# `s[i]` and `s[a:b]` on a `Str` are calls of std::string's methods, so there the import to add is std::string.
+cat >source/text.cove <<'COVE'
+import std::string { Str };
+
+Str get(void) { return "banana"; }
+COVE
+cat >source/main.cove <<'COVE'
+import text;
+
+int main(void) {
+    char first = text::get()[0];
+
+    return first + (int)text::get()[0:1].len;
+}
+COVE
+fails "source/main.cove:4:29: error: '[]' on 'struct Str' needs 'import std::string;' (spec 7.14)" "$COVE" build
+fails "source/main.cove:6:36: error: '[a:b]' needs 'import std::string;' (spec 7.14)" "$COVE" build
+sed -i '1a import std::string;' source/main.cove
+"$COVE" build
+
 # A `void` function's `return` is no target for a `?:` with a slice branch, so the `?:` converts as it does with no
 # target (spec 7.14) and the C compiler's error is the one for the value returned, not one about the branches.
 cat >source/main.cove <<'COVE'

@@ -1,0 +1,33 @@
+variable b n 3
+const i
+call c 1
+address 1
+sizeof 1
+macro 196 1
+[a:b]: an
+[:b]: ba
+[a:]: nana
+[:]: banana
+[len:]: 
+const: iw
+unset [:]: 
+unset [0:0]: 
+call: he
+field: em
+field through a pointer: on
+element: lum
+a slice of texts: fig
+chain: l
+null chain: banana
+part of a part: na
+one branch: ba
+other branch: ki
+generic: anan
+pointer: plum
+calls 2
+unset 1 1
+field l l p
+chain l -
+part n b
+generic b 4
+literal a

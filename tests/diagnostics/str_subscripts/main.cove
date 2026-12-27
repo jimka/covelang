@@ -1,0 +1,27 @@
+// `s[i]` and `s[a:b]` on a `Str` that are errors (spec 7.14): writes to its bytes, which are const, an index or bound
+// that is no integer or is negative, a part as an lvalue, and a `Str *` and a `String`, which have no parts.
+import std::string { Str, String };
+
+void writes(Str s) {
+    s[0] = 'x';
+    s[0]++;
+    char *p = &s[0];
+    const char *q = &s[0];
+}
+
+void positions(Str s, double d) {
+    (void)s[1.5];
+    (void)s[d];
+    (void)s[-1];
+    (void)s[-1:];
+    (void)s[0:1.5];
+}
+
+void parts(Str s, Str *sp, const String *own, bool c) {
+    s[0:1] = s;
+    (void)&s[0:1];
+    (void)sp[0:1];
+    (void)(*own)[0:1];
+    (void)(c ? s : "other")[0];
+    (void)(c ? s : "other")[0:2];
+}

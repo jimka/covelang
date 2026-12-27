@@ -3665,6 +3665,13 @@ int main() {
 
     return strings(&name) + slices() + money();
 }
+
+int views(Str s) {
+    Str part = s[1:2];
+    Str rest = s[1:];
+
+    return s[0] + (int)part.len + (int)rest.len;
+}
 COVE
 out=$(cd made && index_rows --index made.cove)
 [ "$(grep '^made|made.cove|' <<<"$out" | sed -E 's#\|[^|]*/std/([a-z_/]+)\.cove\|[0-9]+\|[0-9]+\|#|std/\1|#' | LC_ALL=C sort)" == \
@@ -3677,6 +3684,9 @@ made|made.cove|34|17|1|std/ops|key
 made|made.cove|56|13|1|std/slice|at
 made|made.cove|53|24|1|std/slice|slice
 made|made.cove|54|24|1|std/slice|slice_from
+made|made.cove|76|13|1|std/string|at
+made|made.cove|73|17|1|std/string|slice
+made|made.cove|74|17|1|std/string|slice_from
 made|made.cove|61|17|1|made.cove|24|11|add
 made|made.cove|63|15|2|made.cove|12|10|equals
 made|made.cove|63|26|1|made.cove|18|9|compare
@@ -3684,6 +3694,7 @@ made|made.cove|38|15|2|std/ops|equals
 INDEX
 )" ]
 lacks -q '^use|made.cove|56|13|' <<<"$out"
+lacks -q '^use|made.cove|76|13|' <<<"$out"
 
 # Number types, for hover (docs/build/editor-index.md, Number types): a `number` line at each keyword of a number
 # type, with the whole type however its keywords are ordered, and at each typedef of one, at file scope or in a

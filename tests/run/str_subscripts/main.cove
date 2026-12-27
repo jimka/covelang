@@ -1,0 +1,105 @@
+// `s[i]` and `s[a:b]` on a `Str` (spec 7.14), on each kind of value: variables, call results, fields, elements, `?.`
+// chains, parts of parts, a `?:`, a generic body, `sizeof` and a C macro's argument.
+import c "byte.h";
+import std::io;
+import std::slice { Slice };
+import std::string { Str };
+import std::types { size_t };
+
+struct Entry {
+    Str key;
+    int value;
+}
+
+static int calls = 0;
+
+/** A text whose uses are counted. */
+Str name() {
+    calls++;
+
+    return "cherry";
+}
+
+/** The text without its first and last byte, its first byte and a number that no other copy shares. */
+(Str, char, size_t) inner<T>(Str text) {
+    return text[1:text.len - 1], text[0], sizeof(T);
+}
+
+/** The bytes equal to `wanted`, by an index up to the length. */
+int count(Str text, char wanted) {
+    int found = 0;
+
+    for (size_t i = 0; i < text.len; i++) {
+        found += text[i] == wanted;
+    }
+
+    return found;
+}
+
+int main() {
+    Str s = "banana";
+    const Str fixed = "kiwi";
+    Str unset = {};
+    size_t i = 2;
+    size_t past = 9;
+
+    io::printf("variable %c %c %d\n", s[0], s[i], count(s, 'a'));
+    io::printf("const %c\n", fixed[3]);
+    io::printf("call %c %d\n", name()[0], calls);
+    io::printf("address %d\n", &s[i] == s.data + 2);
+    io::printf("sizeof %zu\n", sizeof s[past]);
+    io::printf("macro %d %zu\n", TWICE(s[0]), LEN_OF(s[1:i]));
+
+    Str called = name()[1:3];
+    int after_call = calls;
+    Str names[2] = { "fig", "plum" };
+    Entry entry = { .key = "lemon", .value = 1 };
+    Entry *p = &entry;
+    Entry *none = nullptr;
+    bool yes = i == 2;
+    Str core, char first, size_t size = inner<int>(s);
+    Str *sp = names;
+    Slice<Str> some = names[0:1];
+
+    struct {
+        const char *of;
+        Str part;
+        Str wanted;
+    } parts[] = {
+        { "[a:b]", s[1:3], "an" },
+        { "[:b]", s[:i], "ba" },
+        { "[a:]", s[i:], "nana" },
+        { "[:]", s[:], "banana" },
+        { "[len:]", s[s.len:], "" },
+        { "const", fixed[1:3], "iw" },
+        { "unset [:]", unset[:], "" },
+        { "unset [0:0]", unset[0:0], "" },
+        { "call", called, "he" },
+        { "field", entry.key[1:3], "em" },
+        { "field through a pointer", p.key[3:], "on" },
+        { "element", names[1][1:], "lum" },
+        { "a slice of texts", some[0], "fig" },
+        { "chain", p?.key[0:1] ?? s, "l" },
+        { "null chain", none?.key[0:1] ?? s, "banana" },
+        { "part of a part", s[1:5][1:3], "na" },
+        { "one branch", (yes ? s : fixed)[0:2], "ba" },
+        { "other branch", (yes ? fixed : s)[0:2], "ki" },
+        { "generic", core, "anan" },
+        { "pointer", sp[1], "plum" },    // C's subscript: the second `Str`
+    };
+
+    for (size_t at = 0; at < sizeof parts / sizeof parts[0]; at++) {
+        bool same = parts[at].part == parts[at].wanted;
+        io::printf("%s: %.*s%s\n", parts[at].of, (int)parts[at].part.len, parts[at].part.data, same ? "" : " WRONG");
+    }
+
+    io::printf("calls %d\n", after_call);
+    io::printf("unset %d %d\n", unset[:].data == nullptr, unset[0:0].data == nullptr);
+    io::printf("field %c %c %c\n", entry.key[0], p.key[0], names[1][0]);
+    io::printf("chain %c %c\n", p?.key[0] ?? '-', none?.key[0] ?? '-');
+    io::printf("part %c %c\n", s[1:5][1], (yes ? s : fixed)[0]);
+    io::printf("generic %c %zu\n", first, size);
+    io::printf("literal %c\n", "abc"[0]);    // C's subscript of an array
+
+    return 0;
+}

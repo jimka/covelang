@@ -1407,7 +1407,7 @@ pkg-config --libs b" ]
 cd ..
 rm -r ordered
 
-# The calls Cove makes where no name is written, an operator of std::ops, a slice's `s[i]` or `x[a:b]`, a string
+# The calls Cove makes where no name is written, an operator of std::ops, a view's `s[i]` or `x[a:b]`, a string
 # type's view or a lookup's key form: callers and callees count them as calls, on a line of their own after the spelled
 # uses, by place, worded so that a reader opening the line does not look for the name; one on a `T` or a `K` calls
 # through the trait; refs lists them after the names as written, saying so before the line. Each row is a subject, a
@@ -1483,6 +1483,13 @@ int main() {
 
     return strings(&name) + slices() + money();
 }
+
+int views(Str s) {
+    Str part = s[1:2];
+    Str rest = s[1:];
+
+    return s[0] + (int)part.len + (int)rest.len;
+}
 COVE
 w='where no name is written (an operator, a subscript or a conversion)'
 made_rows=(
@@ -1494,6 +1501,7 @@ made.cove:41:5: function strings: calls on line 45 $w"
     "Slice::at|callers|made.cove:50:5: function slices: calls on line 56 $w"
     "Slice::slice|callers|made.cove:50:5: function slices: calls on line 53 $w"
     "Slice::slice_from|callers|made.cove:50:5: function slices: calls on line 54 $w"
+    "Str::at|callers|made.cove:72:5: function views: calls on line 76 $w"
     "Money::Add::add|callers|made.cove:59:5: function money: calls on line 61 $w"
     "Money::Ord::compare|callers|made.cove:59:5: function money: calls on line 63 $w"
     "Money::Eq::equals|callers|made.cove:59:5: function money: calls on line 63
@@ -1513,6 +1521,10 @@ made.cove:59:5: function money: calls on line 63 $w"
   std/slice: method Slice::slice: calls on line 53 $w
   std/slice: method Slice::slice_from: calls on line 54 $w
   std/slice: method Slice::at: calls on line 56 $w"
+    "views|callees|made.cove:72:5: function views: int views(Str s)
+  std/string: method Str::slice: calls on line 73 $w
+  std/string: method Str::slice_from: calls on line 74 $w
+  std/string: method Str::at: calls on line 76 $w"
     "money|callees|made.cove:59:5: function money: int money()
   made.cove:12:10: method Money::Eq::equals: bool equals(const Money *other) const
   made.cove:37:5: function same: int same<T: ops::Eq>(const T *a, const T *b)

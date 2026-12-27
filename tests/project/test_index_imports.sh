@@ -67,6 +67,10 @@ row("import std::string { String as Text, };\nimport again;\n" + USE_STR + "\nvo
 row("int main() {\n    int a[3] = { 1, 2, 3 };\n\n    return a[0:2][1];\n}\n", "'[a:b]' needs", "Import 'std::slice'")
 row("import own;\n\nint main() {\n    int a = 1;\n\n    return own::slice(&a)[0];\n}\n",
     "'[]' on 'struct Slice<int>' needs", "Import 'std::slice'", leaves=["imported but never used"])
+row("import own;\n\nint main() {\n    return own::text()[0];\n}\n", "'[]' on 'struct Str' needs", "Import 'std::string'",
+    leaves=["imported but never used"])
+row("import own;\n\nint main() {\n    return (int)own::text()[0:1].len;\n}\n", "'[a:b]' needs", "Import 'std::string'",
+    leaves=["imported but never used"])
 
 # Braces put around the items, whose comments and line breaks stay.
 BRACES = "struct Q {\n    P a;\n    P b;\n}\n\nstruct P {\n    int x;\n    int y;\n}\n\nint main() {\n" \

@@ -552,11 +552,59 @@ static void bench_find(const char *name, Str needle) {
     (void)s.slice_from(7);
 }
 
+[[test]] void an_index_past_the_end_aborts_in_every_build() {
+    Str s = "banana";
+    size_t n = s.len;
+
+    test::expect_abort("string_test.cove:560: index 6 is past the end of a Str of length 6");
+    (void)s[n];
+}
+
+[[test]] void a_part_past_the_end_aborts_in_every_build() {
+    Str s = "banana";
+    size_t n = s.len;
+
+    test::expect_abort("string_test.cove:568: range 1:7 is not within a Str of length 6");
+    (void)s[1:n + 1];
+}
+
+[[test]] void a_head_past_the_end_aborts_in_every_build() {
+    Str s = "banana";
+    size_t n = s.len;
+
+    test::expect_abort("string_test.cove:576: range 0:9 is not within a Str of length 6");
+    (void)s[:n + 3];
+}
+
+[[test]] void a_rest_past_the_end_aborts_in_every_build() {
+    Str s = "banana";
+    size_t n = s.len;
+
+    test::expect_abort("string_test.cove:584: range 7:6 is not within a Str of length 6");
+    (void)s[n + 1:];
+}
+
+[[test]] void a_part_with_crossed_bounds_aborts_in_every_build() {
+    Str s = "banana";
+    size_t n = s.len;
+
+    test::expect_abort("string_test.cove:592: range 3:2 is not within a Str of length 6");
+    (void)s[3:n - 4];
+}
+
+[[test]] void an_unset_view_has_no_byte() {
+    Str unset = {};
+
+    test::equal<size_t>(unset[:].len, 0);
+    test::expect_abort("string_test.cove:600: index 0 is past the end of a Str of length 0");
+    (void)unset[0];
+}
+
 [[test]] void a_composed_view_aborts_at_the_call() {
     Utf8 text, bool ok = utf8::validate("banana");
     test::check(ok);
 
-    test::expect_abort("string_test.cove:560: range 0:9 is not within a Str of length 6");
+    test::expect_abort("string_test.cove:608: range 0:9 is not within a Str of length 6");
     (void)text.slice(0, 9);
 }
 
