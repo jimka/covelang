@@ -1,0 +1,1 @@
+c.cove:9:39: error: 'struct node *' does not satisfy the bound 'Id' of type parameter 'T' of 'id_of' (spec 8.7)

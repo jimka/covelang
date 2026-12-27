@@ -25,35 +25,33 @@ constexpr std::array OPERATORS{
     OperatorTrait{"*", "Mul", "mul", "", "", false},         OperatorTrait{"/", "Div", "div", "", "", false},
 };
 
-/**
- * The symbol of `type`'s own impls: a struct's tag symbol, else its entry in type_symbols; null if none, as for a
- * type impls are not for. Qualifiers are ignored.
- */
+/** The symbol of `type`'s own impls: a struct's tag symbol, else its entry in type_symbols; null if none. */
 const Symbol *own_symbol(const ImplTable &table, const SemType *type) {
     if (type->kind == SemKind::Tag && type->tag->type_args.empty()) {
         return type->tag->sym;
     }
 
-    // Impls are for structs, built-in, vector and matrix types and pointers to them (spec 3.8); mangled_type would
-    // spell an array, the type of nullptr or an unknown type as `int`; and no impl names a type nesting deeper than
-    // type_symbols_nesting, whose mangled form may double with each level.
-    const SemType *inner = type;
-
-    while (inner->kind == SemKind::Pointer) {
-        inner = inner->base;
-    }
-
-    if ((inner->kind != SemKind::Tag && inner->kind != SemKind::Builtin && inner->kind != SemKind::Vector &&
-         inner->kind != SemKind::Matrix) ||
-        type->nesting > table.type_symbols_nesting) {
-        return nullptr;
-    }
-
-    SemType unqualified = *type;
-    unqualified.quals = 0;
-    auto found = table.type_symbols.find(mangled_type(&unqualified));
+    auto found = table.type_symbols.find(type->unqualified);
 
     return found == table.type_symbols.end() ? nullptr : &found->second;
+}
+
+/** True if `type` holds a C tag that a C file only declares and the program defines more than once (spec 2.4). */
+bool defined_twice(const SemType *type) {
+    return (type->kind == SemKind::Tag && type->tag->c_definitions.size() > 1) ||
+           std::ranges::any_of(type_parts(type), defined_twice);
+}
+
+/**
+ * The symbol of the type of ImplTable::c_types that is `type` by another C file's declaration or definition of its tag
+ * (same_type); null for none, or where `type` only declares the tag and may be one of two definitions.
+ */
+const Symbol *twin_symbol(const ImplTable &table, const SemType *type) {
+    auto twin = std::ranges::find_if(table.c_types, [type](const auto &entry) {
+        return entry.first != type->unqualified && same_type(entry.first, type);
+    });
+
+    return twin == table.c_types.end() || defined_twice(type) ? nullptr : twin->second;
 }
 
 /** The lane of the vector `type` or the element of the matrix `type`; null for any other type. */
@@ -62,23 +60,18 @@ const SemType *lane_type(const SemType *type) {
 }
 
 /**
- * The symbol whose impls also apply to `type`, after its own (spec 3.4, 8.6): an instance's generic, a `float` or
- * `double` vector or matrix type's family, or, for a C struct a C file defines, that of the struct of its kind and
- * name another C file only declares (C23 6.2.7); null for none. A family's own type has an unbounded lane, so no
- * family shares with itself.
+ * The symbol whose impls also apply to `type`, after its own (spec 3.4, 8.6): an instance's generic or a `float` or
+ * `double` vector or matrix type's family; null for none. A family's own type has an unbounded lane, so no family
+ * shares with itself.
  */
 const Symbol *shared_symbol(const ImplTable &table, const SemType *type) {
-    const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
-    bool c_definition = tag != nullptr && tag->def == nullptr && !tag->c_declared_only && tag->type_args.empty();
-    auto declared = c_definition ? table.declared_c_structs.find(tag->name()) : table.declared_c_structs.end();
     const SemType *lane = lane_type(type);
     auto family = lane != nullptr && is_float_or_double(lane) ? table.families.find(family_key(type))
                                                               : table.families.end();
 
-    return tag != nullptr && !tag->type_args.empty()     ? tag->sym
-           : declared != table.declared_c_structs.end() ? declared->second
-           : family != table.families.end()             ? &family->second.symbol
-                                                        : nullptr;
+    return type->kind == SemKind::Tag && !type->tag->type_args.empty() ? type->tag->sym
+           : family != table.families.end()                            ? &family->second.symbol
+                                                                       : nullptr;
 }
 
 /** The entry of `owner`, which may be null; null if it has no impls. */
@@ -88,15 +81,9 @@ const TypeFunctions *owned(const ImplTable &table, const Symbol *owner) {
     return found != table.by_owner.end() ? &found->second : nullptr;
 }
 
-/**
- * The entry of the generic or family of `impl`'s type, whose functions `impl`'s may hide (spec 8.6); or null. A C
- * struct's declared twin hides nothing: C counts the two as one type.
- */
+/** The entry of the generic or family of `impl`'s type, whose functions `impl`'s may hide (spec 8.6); or null. */
 const TypeFunctions *shared_of(const ImplTable &table, const ImplInfo &impl) {
-    const TypeFunctions *own = owned(table, impl.type);
-    bool hides = own != nullptr && own->shared != nullptr && (own->shared->is_generic() || is_family(*own->shared));
-
-    return hides ? owned(table, own->shared) : nullptr;
+    return impl.type->type != nullptr ? owned(table, shared_symbol(table, impl.type->type)) : nullptr;
 }
 
 /** The function named `name` in `functions`, or null. */
@@ -205,15 +192,22 @@ std::vector<Symbol *> TypeFunctions::every_function() const {
     return all;
 }
 
-/**
- * A shared symbol, a generic or a C tag's declaration, never has a shared symbol of its own, so the loop reads only
- * entries it does not change, in any order.
- */
 void add_shared_functions(ImplTable &table, TypeTable &types) {
-    for (auto &[owner, functions] : table.by_owner) {
-        functions.shared = shared_symbol(table, owner_type(types, *owner));
+    std::vector<std::pair<TypeFunctions *, TypeFunctions>> twins;  // each with its twin's own functions, copied first
 
-        if (const TypeFunctions *shared = owned(table, functions.shared)) {
+    for (auto &[owner, functions] : table.by_owner) {
+        if (const TypeFunctions *twin = owned(table, twin_symbol(table, owner_type(types, *owner)))) {
+            twins.emplace_back(&functions, *twin);
+        }
+    }
+
+    for (auto &[functions, twin] : twins) {
+        add_unhidden(*functions, twin);
+    }
+
+    // A generic or a family has no twin and no shared symbol, so the loop reads only entries it does not change.
+    for (auto &[owner, functions] : table.by_owner) {
+        if (const TypeFunctions *shared = owned(table, shared_symbol(table, owner_type(types, *owner)))) {
             add_unhidden(functions, *shared);
         }
     }
@@ -221,11 +215,13 @@ void add_shared_functions(ImplTable &table, TypeTable &types) {
 
 const TypeFunctions &functions_of(const ImplTable &table, const SemType *type) {
     static const TypeFunctions none;
-    const TypeFunctions *own = type != nullptr ? owned(table, own_symbol(table, type)) : nullptr;
-    bool shared_only = type != nullptr && own == nullptr;
-    const TypeFunctions *shared = shared_only ? owned(table, shared_symbol(table, type)) : nullptr;
+    const TypeFunctions *found = type != nullptr ? owned(table, own_symbol(table, type)) : nullptr;
 
-    return own != nullptr ? *own : shared != nullptr ? *shared : none;
+    for (auto *symbol : {twin_symbol, shared_symbol}) {
+        found = found == nullptr && type != nullptr ? owned(table, symbol(table, type)) : found;
+    }
+
+    return found != nullptr ? *found : none;
 }
 
 Symbol *trait_function(const ImplTable &table, const SemType *type, const Symbol &trait, const std::string &name) {
@@ -596,7 +592,7 @@ std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTabl
 
 bool same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b) {
     return std::ranges::equal(a, b, [](const SemType *x, const SemType *y) {
-        return x == y || is_unknown(x) || is_unknown(y);
+        return is_unknown(x) || is_unknown(y) || (x->quals == y->quals && same_type(x, y));
     });
 }
 
@@ -750,11 +746,7 @@ const TraitFunctions *find_operator_functions(const TypeFunctions &functions, st
 }
 
 const TraitFunctions *find_as_str_functions(const TypeFunctions &functions) {
-    auto is_as_str = [](const TraitFunctions &entry) {
-        const Symbol &trait = *entry.impl->trait;
-
-        return trait.name == "AsStr" && trait.module != nullptr && trait.module->name == "std::string";
-    };
+    auto is_as_str = [](const TraitFunctions &entry) { return is_std(entry.impl->trait, "std::string", "AsStr"); };
     auto found = std::ranges::find_if(functions.traits, is_as_str);
 
     return found != functions.traits.end() ? &*found : nullptr;

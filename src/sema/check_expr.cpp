@@ -98,9 +98,7 @@ bool has_slice_branch(const Expr *expr) {
 } // namespace
 
 bool is_std_str(const SemType *type) {
-    const Symbol *sym = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
-
-    return sym != nullptr && sym->name == "Str" && sym->module != nullptr && sym->module->name == "std::string";
+    return type != nullptr && type->kind == SemKind::Tag && is_std(type->tag->sym, "std::string", "Str");
 }
 
 bool converts_to_str(const Expr *expr) {
@@ -461,7 +459,7 @@ bool other_instance_pointers(const SemType *to, const SemType *from) {
         from = from->base;
     }
 
-    bool tags = to->kind == SemKind::Tag && from->kind == SemKind::Tag && to->tag != from->tag;
+    bool tags = to->kind == SemKind::Tag && from->kind == SemKind::Tag && !same_type(to, from);
 
     return tags && !to->tag->type_args.empty() && to->tag->sym == from->tag->sym;
 }
@@ -2683,7 +2681,7 @@ const TagInfo *incomplete_held(const SemType *type, bool whole) {
         return whole && undefined_c_tag(*type->tag) ? type->tag : nullptr;
     }
 
-    for (const SemType *part : type->kind == SemKind::Results ? type->results : type_parts(type)) {
+    for (const SemType *part : type_parts(type)) {
         if (const TagInfo *held = incomplete_held(part, holds)) {
             return held;
         }

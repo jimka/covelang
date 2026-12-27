@@ -78,10 +78,10 @@ struct TraitFunctions {
 };
 
 /**
- * The impl functions a type has (spec 2.4, 3.4, 8.6): its own impls', then those of its shared symbol, an instance's
- * generic, a vector or matrix type's family or a C tag's declaration in another C file, that its own do not hide,
- * function by function: an inherent function of the same name and kind, or a function of the same name of an own impl
- * of the same trait. Read through functions_of.
+ * The impl functions a type has (spec 2.4, 3.4, 8.6): its own impls', then those of the same type by another C file's
+ * declaration or definition of its tag, then those of an instance's generic or a vector or matrix type's family, that
+ * the ones before do not hide, function by function: an inherent function of the same name and kind, or a function of
+ * the same name of an impl of the same trait. Read through functions_of.
  */
 struct TypeFunctions {
     /** Every impl that contributes a trait entry or a function, its own first. */
@@ -95,9 +95,6 @@ struct TypeFunctions {
 
     /** One entry per trait implemented, its own impls' first, each holding the shared entry's unhidden functions. */
     std::vector<TraitFunctions> traits;
-
-    /** The symbol whose functions follow the own impls', or null (add_shared_functions). */
-    const Symbol *shared = nullptr;
 
     /** The entry of `trait`, or null if the type does not implement it. */
     const TraitFunctions *implemented(const Symbol &trait) const;
@@ -135,15 +132,15 @@ struct ImplTable {
 
     /**
      * The symbol of each type an impl names that has no tag symbol of its own, such as the instance of `impl
-     * Stack<int>`, by its mangled_type (spec 8.6). An unordered_map never moves its values.
+     * Stack<int>`, by its unqualified type (spec 8.6). An unordered_map never moves its values.
      */
-    std::unordered_map<std::string, Symbol> type_symbols;
+    std::unordered_map<const SemType *, Symbol> type_symbols;
 
-    /** The deepest nesting of a type type_symbols has a symbol for; own_symbol mangles no deeper type. */
-    size_t type_symbols_nesting = 0;
-
-    /** The symbol of each C struct an impl names that a C file only declares, by TagInfo::name (c_struct_symbol). */
-    std::unordered_map<std::string, const Symbol *> declared_c_structs;
+    /**
+     * Each type an impl names that is or holds a tag no Cove module defines, with its symbol: another C file may
+     * declare or define the tag, so that C counts two such types as one (same_type, spec 2.4).
+     */
+    std::vector<std::pair<const SemType *, const Symbol *>> c_types;
 
     /** Each family an impl is on, by family_key (spec 8.6). An unordered_map never moves its values. */
     std::unordered_map<std::string, Family> families;
@@ -185,16 +182,16 @@ struct ImplTable {
 };
 
 /**
- * Give each entry of by_owner the functions of its shared symbol that it does not hide: an instance's generic's, a
- * `float` or `double` vector or matrix type's family's, or, for a C struct a C file defines, those of the struct of
- * its kind and name another C file only declares, which C counts as one type with it across translation units (C23
- * 6.2.7). Once, after every impl is collected.
+ * Give each entry of by_owner, after its own functions, those it does not hide of the same type by another C file's
+ * declaration or definition of its tag, which C counts as one type with it (C23 6.2.7, spec 2.4), then those of an
+ * instance's generic or a `float` or `double` vector or matrix type's family. Once, after every impl is collected.
  */
 void add_shared_functions(ImplTable &table, TypeTable &types);
 
 /**
- * The impl functions `type` has, qualifiers ignored: its own symbol's entry when it has impls, else its shared
- * symbol's; an empty table for null or a type without impls.
+ * The impl functions `type` has, qualifiers ignored: its own symbol's entry when it has impls, else that of the same
+ * type by another C file's declaration or definition of its tag (C23 6.2.7), else its shared symbol's; an empty table
+ * for null or a type without impls.
  */
 const TypeFunctions &functions_of(const ImplTable &table, const SemType *type);
 

@@ -623,14 +623,13 @@ std::string c_string(std::string_view text) {
 std::string check_site_text(const Expr *expr, std::string call) {
     const SemType *type = expr->sem;
     const Symbol *result = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
-    const Module *lib = result != nullptr ? result->module : nullptr;
+    const Module *lib = is_std(result, "std::test", "Outcome") ? result->module : nullptr;
     const Expr *callee = strip_parens(expr->lhs);
     const Symbol *function = callee->kind == ExprKind::Name ? callee->name.sym : nullptr;
     const Loc &loc = expr->lhs->loc;
     bool is_report = function != nullptr && function->module == lib && function->name == "report";
 
-    if (lib == nullptr || lib->name != "std::test" || result->name != "Outcome" || is_report ||
-        loc.file == lib->file.get()) {
+    if (lib == nullptr || is_report || loc.file == lib->file.get()) {
         return call;
     }
 

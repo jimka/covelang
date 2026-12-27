@@ -153,78 +153,6 @@ std::string describe_function(const SemType *type, const WithModule &with_module
     return out + ")";
 }
 
-bool function_types_match(const SemType *a, const SemType *b);
-bool results_types_match(const SemType *a, const SemType *b);
-
-/** Trait-signature equality; `top_level` ignores the type's own qualifiers, as C does for parameters and results. */
-bool trait_types_match(const SemType *a, const SemType *b, bool top_level) {
-    if (a->kind == SemKind::Unknown || b->kind == SemKind::Unknown) {
-        return true;
-    }
-
-    if (a->kind != b->kind || (!top_level && a->quals != b->quals)) {
-        return false;
-    }
-
-    switch (a->kind) {
-    case SemKind::Unknown:
-    case SemKind::Nullptr:
-        return true;
-    case SemKind::Builtin:
-        return a->builtin == b->builtin && a->bits == b->bits;
-    case SemKind::Pointer:
-    case SemKind::Array:
-        return trait_types_match(a->base, b->base, false);
-    case SemKind::Function:
-        return function_types_match(a, b);
-    case SemKind::Tag:
-        return a->tag == b->tag;
-    case SemKind::Results:
-        return results_types_match(a, b);
-    case SemKind::Param:
-        return a->param == b->param;
-    case SemKind::Vector:
-    case SemKind::Matrix:
-        return a->lanes == b->lanes && trait_types_match(a->base, b->base, false);
-    }
-
-    return false;
-}
-
-/** Variadic-ness, parameter count, result and each parameter, each compared ignoring its top-level qualifiers. */
-bool function_types_match(const SemType *a, const SemType *b) {
-    if (a->variadic != b->variadic || a->params.size() != b->params.size()) {
-        return false;
-    }
-
-    if (!trait_types_match(a->base, b->base, true)) {
-        return false;
-    }
-
-    for (size_t i = 0; i < a->params.size(); i++) {
-        if (!trait_types_match(a->params[i], b->params[i], true)) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-/** The same number of elements, each compared ignoring its top-level qualifiers (spec 6.2). */
-bool results_types_match(const SemType *a, const SemType *b) {
-    if (a->results.size() != b->results.size()) {
-        return false;
-    }
-
-    for (size_t i = 0; i < a->results.size(); i++) {
-        if (!trait_types_match(a->results[i], b->results[i], true)) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
 } // namespace
 
 bool is_unsigned_builtin(BuiltinKind kind) {
@@ -459,30 +387,73 @@ std::optional<uint64_t> integer_literal_value(const std::string &written) {
     return parsed ? std::optional<uint64_t>(value) : std::nullopt;
 }
 
+size_t TypeTable::Structure::operator()(const SemType *type) const {
+    constexpr size_t GOLDEN_RATIO = 0x9E3779B97F4A7C15U;  // 2^64 over the golden ratio, which spreads a product's bits
+    constexpr int HALF = 32;
+    size_t hash = static_cast<size_t>(type->kind) << 8 | type->quals;
+    auto add = [&hash](size_t part) {
+        hash = (hash ^ part) * GOLDEN_RATIO;
+        hash ^= hash >> HALF;
+    };
+    auto add_type = [&add](const SemType *part) { add(std::hash<const SemType *>{}(part)); };
+
+    add(static_cast<size_t>(type->builtin) << HALF | type->bits);
+    add(type->length.value_or(0) << 8 | type->lanes);
+    add(std::hash<const void *>{}(type->tag) ^ std::hash<const void *>{}(type->param));
+    add_type(type->base);
+    std::ranges::for_each(type->params, add_type);
+    std::ranges::for_each(type->results, add_type);
+
+    if (type->kind == SemKind::Unknown) {
+        add(std::hash<std::string>{}(type->spelling) ^ std::hash<std::string>{}(type->reason));
+    }
+
+    return hash;
+}
+
+bool TypeTable::Structure::operator()(const SemType *a, const SemType *b) const {
+    auto fields = [](const SemType *type) {
+        return std::tie(type->kind, type->quals, type->builtin, type->base, type->tag, type->param, type->lanes,
+                        type->bits, type->variadic, type->length, type->untold_length, type->scalar, type->reported,
+                        type->params, type->results, type->spelling, type->reason);
+    };
+
+    return fields(a) == fields(b);
+}
+
 /** Store a type in the arena, once per structure, so equal types are the same pointer (instances are keyed by it). */
 const SemType *TypeTable::make(SemType type) {
     type.quals = type.kind == SemKind::Array ? type.base->quals : type.quals;  // C23 6.7.4.1: as its element's
 
-    auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
-                               type.results, type.param, type.lanes, type.bits, type.spelling, type.scalar,
-                               type.reason, type.reported, type.length, type.untold_length);
-    const SemType *&made = _interned[key];
-
-    if (made == nullptr) {
-        uint32_t deepest = 0;
-
-        for (const SemType *part : type_parts(&type)) {
-            deepest = std::max(deepest, part->nesting);
-        }
-
-        bool adds_level = type.kind == SemKind::Pointer || type.kind == SemKind::Function ||
-                          (type.kind == SemKind::Tag && !type.tag->type_args.empty());
-        type.nesting = deepest + (adds_level ? 1 : 0);
-        _types.push_back(std::move(type));
-        made = &_types.back();
+    if (auto found = _interned.find(&type); found != _interned.end()) {
+        return *found;
     }
 
-    return made;
+    bool instance = type.kind == SemKind::Tag && !type.tag->type_args.empty();
+    type.nesting = 0;
+    type.c_tag = type.kind == SemKind::Tag && type.tag->def == nullptr;
+    type.declared_tag = type.kind == SemKind::Tag && type.tag->c_declared_only;
+
+    for (const SemType *part : type_parts(&type)) {
+        type.nesting = std::max(type.nesting, part->nesting);
+        type.c_tag |= part->c_tag;
+        type.declared_tag |= part->declared_tag;
+    }
+
+    type.nesting += type.kind == SemKind::Pointer || type.kind == SemKind::Function || instance ? 1 : 0;
+    SemType &made = _types.emplace_back(std::move(type));
+    _interned.insert(&made);
+    made.unqualified = &made;
+
+    if (made.kind == SemKind::Array) {
+        made.unqualified = array_of(made.base->unqualified, made.length, made.untold_length);
+    } else if (made.quals != 0) {
+        SemType unqualified = made;
+        unqualified.quals = 0;
+        made.unqualified = make(std::move(unqualified));
+    }
+
+    return &made;
 }
 
 /** Store a new TagInfo in the arena, named in messages as `struct name`, or `struct <anonymous>` if `name` is empty. */
@@ -499,10 +470,14 @@ TagInfo &TypeTable::make_tag(TagKind kind, const std::string &name, const TagDec
 
 /** The unknown type of `spelling`, made on first use, whose reason names the C type. */
 const SemType *TypeTable::unknown(const std::string &spelling, bool scalar) {
+    if (spelling.empty()) {
+        return _silent;
+    }
+
     SemType type;
     type.spelling = spelling;
-    type.scalar = scalar && !spelling.empty();
-    type.reason = spelling.empty() ? "" : "the C type '" + spelling + "' is one Cove does not model";
+    type.scalar = scalar;
+    type.reason = "the C type '" + spelling + "' is one Cove does not model";
 
     return make(std::move(type));
 }
@@ -581,41 +556,23 @@ const SemType *TypeTable::with_quals(const SemType *type, uint8_t quals) {
     return make(std::move(copy));
 }
 
-/** `type` without top-level qualifiers, an array's being its element's (C23 6.7.4.1). */
-const SemType *TypeTable::without_quals(const SemType *type) {
-    if (type->quals == 0) {
-        return type;
-    }
-
-    if (type->kind == SemKind::Array) {
-        return array_of(without_quals(type->base), type->length, type->untold_length);
-    }
-
-    SemType copy = *type;
-    copy.quals = 0;
-
-    return make(std::move(copy));
-}
-
-const SemType *TypeTable::derived(SemKind kind, const SemType *base, std::optional<uint64_t> length) {
+const SemType *TypeTable::derived(SemKind kind, const SemType *base, std::optional<uint64_t> length, bool untold) {
     SemType type;
     type.kind = kind;
     type.base = base;
     type.length = length;
+    type.untold_length = untold && !length.has_value();
 
     return make(std::move(type));
 }
 
 /** A pointer to `pointee`. */
 const SemType *TypeTable::pointer_to(const SemType *pointee) {
-    return derived(SemKind::Pointer, pointee);
+    return derived(SemKind::Pointer, pointee, std::nullopt, false);
 }
 
 const SemType *TypeTable::array_of(const SemType *element, std::optional<uint64_t> length, bool untold) {
-    SemType type = *derived(SemKind::Array, element, length);
-    type.untold_length = untold && !length.has_value();
-
-    return make(std::move(type));
+    return derived(SemKind::Array, element, length, untold);
 }
 
 /**
@@ -761,29 +718,29 @@ const SemType *TypeTable::substitute(const SemType *type, const Substitution &su
         return bound == substitution.end() ? type : with_quals(bound->second, type->quals);
     }
 
-    // Types are interned by structure, so a copy with its parts substituted is the type they make.
+    return with_parts(type, [&](const SemType *part) { return substitute(part, substitution); });
+}
+
+const SemType *TypeTable::with_parts(const SemType *type, const std::function<const SemType *(const SemType *)> &part) {
+    bool instance = type->kind == SemKind::Tag && !type->tag->type_args.empty();
+    auto replace = [&part](std::vector<const SemType *> &types) { std::ranges::transform(types, types.begin(), part); };
+
+    if (type->base == nullptr && type->params.empty() && type->results.empty() && !instance) {
+        return type;
+    }
+
     SemType copy = *type;
-    copy.base = type->base != nullptr ? substitute(type->base, substitution) : nullptr;
-
-    for (const SemType *&param : copy.params) {
-        param = substitute(param, substitution);
-    }
-
-    for (const SemType *&element : copy.results) {
-        element = substitute(element, substitution);
-    }
+    copy.base = type->base != nullptr ? part(type->base) : nullptr;
+    replace(copy.params);
+    replace(copy.results);
 
     if (type->kind == SemKind::Function) {
         return function(copy.base, std::move(copy.params), copy.variadic);
     }
 
-    if (type->kind == SemKind::Tag && !type->tag->type_args.empty()) {
-        std::vector<const SemType *> args;
-
-        for (const SemType *arg : type->tag->type_args) {
-            args.push_back(substitute(arg, substitution));
-        }
-
+    if (instance) {
+        std::vector<const SemType *> args = type->tag->type_args;
+        replace(args);
         copy.tag = &instance_tag(*type->tag->sym, std::move(args));
     }
 
@@ -1200,9 +1157,10 @@ const Symbol *endless_generic_of(TypeTable &types, const std::vector<GenericCopy
     return chain.back().generic;
 }
 
-/** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type) {
-    std::vector<const SemType *> parts = type->kind == SemKind::Tag ? type->tag->type_args : type->params;
+    std::vector<const SemType *> parts = type->kind == SemKind::Tag       ? type->tag->type_args
+                                         : type->kind == SemKind::Results ? type->results
+                                                                          : type->params;
 
     if (type->base != nullptr) {
         parts.push_back(type->base);
@@ -1253,20 +1211,11 @@ TagInfo *composable_struct(const SemType *type) {
     return defined && type->quals == 0 ? type->tag : nullptr;
 }
 
-bool matches_trait_type(const SemType *trait, const SemType *impl) {
-    return trait_types_match(trait, impl, true);
-}
-
-bool results_match(const SemType *a, const SemType *b) {
-    return trait_types_match(a, b, true);
-}
-
 const SemType *slice_element(const SemType *type) {
     const TagInfo *tag = type != nullptr && type->kind == SemKind::Tag ? type->tag : nullptr;
-    const Symbol *sym = tag != nullptr ? tag->sym : nullptr;
-    bool slice = sym != nullptr && sym->name == "Slice" && sym->module != nullptr && sym->module->name == "std::slice";
+    bool slice = tag != nullptr && tag->type_args.size() == 1 && is_std(tag->sym, "std::slice", "Slice");
 
-    return slice && tag->type_args.size() == 1 ? tag->type_args[0] : nullptr;
+    return slice ? tag->type_args[0] : nullptr;
 }
 
 bool adds_qualifiers(const SemType *from, const SemType *element) {
@@ -1274,42 +1223,34 @@ bool adds_qualifiers(const SemType *from, const SemType *element) {
            (element->quals & from->quals) == from->quals && ((element->quals ^ from->quals) & QUAL_ATOMIC) == 0;
 }
 
-/** Structural type equality ignoring top-level qualifiers; unknown equals nothing. */
-bool same_type(const SemType *a, const SemType *b) {
-    if (a->kind != b->kind || a->kind == SemKind::Unknown) {
-        return false;
-    }
-
-    // Return type lists are compared with results_match.
-    if (a->kind == SemKind::Results) {
-        return false;
-    }
-
-    if (a->kind == SemKind::Builtin) {
-        return a->builtin == b->builtin && a->bits == b->bits;
-    }
-
-    if (a->kind == SemKind::Tag) {
-        return a->tag == b->tag;
-    }
-
-    if (a->kind == SemKind::Param) {
-        return a->param == b->param;
-    }
-
-    // Only vectors have lanes; pointers and arrays have 0.
-    return a->kind == SemKind::Nullptr || (a->lanes == b->lanes && same_type(a->base, b->base));
-}
-
 namespace {
 
-/** compatible, top-level qualifiers compared only when `quals`, as parameters' are not; same_c_type when `exact`. */
-Compatibility compatible_as(const SemType *a, const SemType *b, bool quals, bool exact = false) {
-    if (a == b) {
+/** What compatible_as asks of two types. */
+enum class Rule : uint8_t {
+    Compatible,  // C's compatibility (C23 6.2.7)
+    Signature,   // the same, but an enum is compatible only with itself (spec 3.3)
+    Same,        // one C type: as Signature, and arrays of one length
+    Exact        // as Signature, without qualifiers below the top level and functions' parameters (spec 7.13)
+};
+
+/**
+ * True if C counts `a` and `b` as one tag: the same one, two instances of one generic for the same types, or a tag one
+ * C file only declares and one of its kind and C name, not a block's, that another defines (C23 6.2.7, spec 2.4).
+ */
+bool one_tag(const TagInfo &a, const TagInfo &b) {
+    bool instances = !a.type_args.empty() && a.sym == b.sym && same_arguments(a.type_args, b.type_args);
+    bool declared = a.c_declared_only != b.c_declared_only && a.kind == b.kind && !is_block_tag(a) && !is_block_tag(b);
+
+    return &a == &b || instances || (declared && c_tag_spelling(a) == c_tag_spelling(b));
+}
+
+/** How `a` and `b` compare by `rule`, their own qualifiers only when `quals`, as a parameter's do not count. */
+Compatibility compatible_as(const SemType *a, const SemType *b, bool quals, Rule rule) {
+    bool same_quals = !quals || a->quals == b->quals;
+
+    if (a->unqualified == b->unqualified && same_quals) {
         return Compatibility::Yes;
     }
-
-    bool same_quals = !quals || a->quals == b->quals;
 
     // A spelled unknown type is a canonical C type Cove does not model, so it is only itself.
     if (a->kind == SemKind::Unknown || b->kind == SemKind::Unknown) {
@@ -1321,7 +1262,7 @@ Compatibility compatible_as(const SemType *a, const SemType *b, bool quals, bool
 
     // An enum is compatible with its underlying type (C23 6.7.3.3), at any pointer level.
     for (auto [one, other] : {std::pair{a, b}, std::pair{b, a}}) {
-        if (!exact && is_enum(one) && other->kind == SemKind::Builtin && same_quals) {
+        if (rule == Rule::Compatible && is_enum(one) && other->kind == SemKind::Builtin && same_quals) {
             const SemType *underlying = one->tag->underlying;
 
             return !is_integer(underlying)         ? Compatibility::Unknown
@@ -1330,37 +1271,57 @@ Compatibility compatible_as(const SemType *a, const SemType *b, bool quals, bool
         }
     }
 
-    if (a->kind != b->kind || !same_quals || a->variadic != b->variadic || a->lanes != b->lanes ||
-        a->params.size() != b->params.size() || (a->length && b->length && a->length != b->length)) {
+    bool deep = rule != Rule::Exact;
+
+    if (a->kind != b->kind || !same_quals || a->lanes != b->lanes || a->results.size() != b->results.size() ||
+        (deep && (a->variadic != b->variadic || a->params.size() != b->params.size())) ||
+        (a->length && b->length && a->length != b->length)) {
         return Compatibility::No;
     }
 
-    if (a->kind != SemKind::Pointer && a->kind != SemKind::Array && a->kind != SemKind::Function &&
-        a->kind != SemKind::Vector && a->kind != SemKind::Matrix) {
-        return same_type(a, b) ? Compatibility::Yes : Compatibility::No;
+    // Any other type without parts is only itself.
+    if (a->base == nullptr && a->kind != SemKind::Results) {
+        return a->kind == SemKind::Tag && one_tag(*a->tag, *b->tag) ? Compatibility::Yes : Compatibility::No;
     }
 
-    Compatibility result = compatible_as(a->base, b->base, true, exact);
+    Compatibility result = a->base != nullptr ? compatible_as(a->base, b->base, deep, rule) : Compatibility::Yes;
 
-    for (size_t i = 0; i < a->params.size(); i++) {
-        result = std::min(result, compatible_as(a->params[i], b->params[i], false, exact));
+    for (auto parts : {&SemType::params, &SemType::results}) {
+        for (size_t i = 0; deep && i < (a->*parts).size(); i++) {
+            result = std::min(result, compatible_as((a->*parts)[i], (b->*parts)[i], false, rule));
+        }
     }
 
     // One C type has one length: `[]` is not `[3]`, and a length Cove does not compute may be either.
-    bool untold = exact && (a->untold_length || b->untold_length);
+    bool untold = rule == Rule::Same && (a->untold_length || b->untold_length);
 
     return untold ? std::min(result, Compatibility::Unknown)
-                  : (exact && a->length != b->length ? Compatibility::No : result);
+                  : (rule == Rule::Same && a->length != b->length ? Compatibility::No : result);
 }
 
 } // namespace
 
+bool same_type(const SemType *a, const SemType *b) {
+    bool declared = a->declared_tag || b->declared_tag;  // which another C file may define (one_tag)
+
+    return !is_unknown(a) && (a->unqualified == b->unqualified ||
+                              (declared && compatible_as(a, b, false, Rule::Same) == Compatibility::Yes));
+}
+
 Compatibility compatible(const SemType *a, const SemType *b) {
-    return compatible_as(a, b, true);
+    return compatible_as(a, b, true, Rule::Compatible);
 }
 
 Compatibility same_c_type(const SemType *a, const SemType *b) {
-    return compatible_as(a, b, true, true);
+    return compatible_as(a, b, true, Rule::Same);
+}
+
+bool matches_trait_type(const SemType *trait, const SemType *impl) {
+    return compatible_as(trait, impl, false, Rule::Signature) != Compatibility::No;
+}
+
+bool matches_exactly(const SemType *value, const SemType *param) {
+    return compatible_as(value, param, false, Rule::Exact) == Compatibility::Yes;
 }
 
 int stored_lanes(int lanes) {
@@ -1588,9 +1549,9 @@ std::string part_form(const SemType *type) {
 std::string mangled_type(const SemType *type) {
     std::string words = qualifier_words(type->quals);
 
-    // Only collection and impl lookup meet a type parameter, which no type symbol's key may match (spec 8.6).
+    // The lane of a family, whose functions' C names hold it (spec 8.6).
     if (type->kind == SemKind::Param) {
-        return "<" + type->param->name.name + ">";
+        return type->param->name.name;
     }
 
     if (type->kind == SemKind::Pointer) {

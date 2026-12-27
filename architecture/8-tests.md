@@ -38,7 +38,7 @@ The driver (`test_project` in `src/main.cpp`) locks `build/<profile>-test.lock` 
 
 Mocks (spec 7.9):
 
-- `check_mock` in `src/sema/tests.cpp` checks `std::test::mock` and `unmock`, recognized by `mock_function`, compares a fake's type with its target's by `matches_trait_type` (a one-result fake may be a pointer to a function; one of unknown type is left to the printed `_Generic`), and records the targets in `Program::mocks`, a C name that `[[export]]` gives a Cove function resolved to it (`exported_function`);
+- `check_mock` in `src/sema/tests.cpp` checks `std::test::mock` and `unmock`, recognized by `mock_function`, compares a fake's type with its target's by `compatible` (a one-result fake may be a pointer to a function; one of unknown type is left to the printed `_Generic`), and records the targets in `Program::mocks`, a C name that `[[export]]` gives a Cove function resolved to it (`exported_function`);
 - the resolver's `_names_target` lets their first argument name a method;
 - `src/backend/mocks.cpp` prints the hooks: `hook_prologue` at the start of each definition of a mocked Cove function, `use_text` at each use of a mocked C name or binding, a block-scope declaration of a function counting as the C name, `attributes_text` reporting a mocked C function as a `cleanup` argument, `mock_text` for the calls, and an adapter for several results;
 - the hooks are declared in `cove_types.h` and defined in `cove-test-main.c`.

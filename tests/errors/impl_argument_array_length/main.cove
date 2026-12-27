@@ -1,0 +1,12 @@
+// A pointer to an array is no pointer to its element, whose `Box` alone has an impl (spec 8.6).
+typedef double Three[3];
+
+struct Box<T> {
+    T value;
+}
+
+impl Box<int *> {
+    static int one() { return 1; }
+}
+
+int main(void) { return Box<int *>::one() + Box<Three *>::one(); }

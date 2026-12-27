@@ -72,7 +72,7 @@ void match_type_args(TypeTable &types, const SemType *param, const SemType *arg,
         if (found == nullptr || is_unknown(type)) {
             found = type;
             inferred.by[i] = by;
-        } else if (found != type && !is_unknown(found) && inferred.clash == SIZE_MAX) {
+        } else if (!same_arguments({found}, {type}) && inferred.clash == SIZE_MAX) {
             inferred.clash = i;
             inferred.clash_by = by;
             inferred.clash_type = type;

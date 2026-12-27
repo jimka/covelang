@@ -1,0 +1,60 @@
+// Two types are one only when each part is: qualifiers below the top level, a function's parameters, an array's length
+// and a block's own struct count, where a slice is made (spec 7.14), an impl gives its trait's signature (3.3), an
+// impl's method is found (3.4) and an [[exact]] parameter takes a value (7.13).
+import std::slice { Slice };
+import c "p.h";
+
+typedef int (*FromInt)(int);
+typedef int (*FromText)(const char *);
+
+struct S {
+    int x;
+}
+
+trait Sum {
+    int sum(int (*rows)[4]);
+    int first(int (*rows)[]);
+    int call(int (*f)(int *));
+}
+
+impl Sum for S {
+    int sum(int (*rows)[2]) { return rows[1][0]; }
+    int first(int (*rows)[4]) { return rows[0][0]; }  // C's compatible type: `[]` fits every length
+    int call(int (*f)(const int *)) { return 0; }
+}
+
+impl struct P * {
+    int get() const { return (*self).x; }
+}
+
+int length(const char *text) { return text[0]; }
+
+int call(Slice<FromInt> calls) { return calls[0](7); }
+
+void store(Slice<const char *> out) { out[0] = "read only"; }
+
+size_t count(Slice<char *const> texts) { return texts.len; }
+
+int rows([[exact]] int (*pairs)[2]) { return pairs[0][0]; }
+
+int any_rows([[exact]] int (*rows)[]) { return (*rows)[0]; }
+
+int main(void) {
+    FromText lengths[2] = { length, length };
+    char text[4] = "abc";
+    char *table[1] = { text };
+    int grid[2][4] = { { 1, 2, 3, 4 }, { 5, 6, 7, 8 } };
+    struct P p = { 7 };
+    int sum = call(lengths);
+
+    store(table);
+    sum += (int)count(table) + any_rows(grid) + rows(grid) + (&p).get();
+
+    {
+        struct P { double y; };
+        struct P local = { 1.5 };
+        sum += (&local).get();
+    }
+
+    return sum;
+}

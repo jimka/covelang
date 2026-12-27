@@ -584,7 +584,7 @@ const SemType *Checker::view(const SemType *type) {
 }
 
 const SemType *Checker::view_in(const Module *module, const SemType *type) {
-    if (module == nullptr || type == nullptr) {
+    if (module == nullptr || type == nullptr || !type->c_tag) {
         return type;
     }
 
@@ -602,25 +602,11 @@ const SemType *Checker::view_in(const Module *module, const SemType *type) {
         _program.c_tag_owners[module].insert(cove.owner->module);
     }
 
-    bool instance = tag != nullptr && !tag->type_args.empty();
-    // A list's elements, an instance's arguments, else a function's parameters, then any base.
-    std::vector<const SemType *> parts;
+    auto view_part = [&](const SemType *part) { return view_in(module, part); };
 
-    for (const SemType *part : type->kind == SemKind::Results ? type->results : type_parts(type)) {
-        parts.push_back(view_in(module, part));
-    }
-
-    const SemType *base = type->base != nullptr ? parts.back() : nullptr;
-    std::vector<const SemType *> params(parts.begin(), parts.begin() + static_cast<ptrdiff_t>(type->params.size()));
-    const SemType *viewed = definition != nullptr            ? _types.tag_type(*definition)
-                            : instance                       ? _types.tag_type(_types.instance_tag(*tag->sym, parts))
-                            : type->kind == SemKind::Pointer  ? _types.pointer_to(base)
-                            : type->kind == SemKind::Array    ? _types.array_of(base, type->length, type->untold_length)
-                            : type->kind == SemKind::Function ? _types.function(base, params, type->variadic)
-                            : type->kind == SemKind::Results  ? _types.results(parts)
-                                                              : _types.without_quals(type);
-
-    return _views[{module, type}] = _types.with_quals(viewed, type->quals);
+    return _views[{module, type}] = definition != nullptr
+                                        ? _types.with_quals(_types.tag_type(*definition), type->quals)
+                                        : _types.with_parts(type, view_part);
 }
 
 const Module *Checker::spelling_module(const Loc &loc) const {

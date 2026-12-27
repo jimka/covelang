@@ -1,0 +1,5 @@
+// A module whose C file only declares struct foo and that does not import b: a bound finds b's impl on a pointer to it.
+import c "fwd.h";
+import shapes;
+
+int show(struct foo *p) { return shapes::show(&p); }

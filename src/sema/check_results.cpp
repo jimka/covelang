@@ -121,7 +121,7 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
         const SemType *type = check_expr_allowing(stmt->expr, call);
 
         if (type->kind == SemKind::Results) {
-            if (!results_match(results, type)) {
+            if (!matches_trait_type(results, type)) {
                 Ident callee = callee_ident(call);
                 error(callee.loc, "'" + _at.function->name.name + "' returns '" + describe_type(results) + "', but " +
                                       call_description(callee) + " returns '" + describe_type(type) + "' (spec 6.2)");

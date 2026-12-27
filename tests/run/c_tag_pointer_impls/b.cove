@@ -1,0 +1,38 @@
+// The module whose C file defines struct foo.
+import c "full.h";
+import std::slice { Slice };
+import a;
+import shapes;
+
+static struct foo made = { 7 };
+
+impl struct foo * {
+    int two() const { return (*self).x; }
+    int both() const { return 20; }
+}
+
+impl shapes::Shown for struct foo * {
+    int shown() const { return (*self).x + 1; }
+}
+
+struct foo *make() { return &made; }
+
+int use_b(struct foo *p) { return p.one() + p.two() + p.both() + p.name_id(); }
+
+int kind(struct foo *p) {
+    shapes::Box<struct foo *> box = { p };
+
+    return box.kind() * 100 + box.size();
+}
+
+int sum(Slice<struct foo *> all) {
+    int total = 0;
+
+    for (size_t i = 0; i < all.len; i++) {
+        total += all[i]->x;
+    }
+
+    return total;
+}
+
+int read(struct foo *p) { return p->x; }

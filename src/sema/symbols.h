@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -129,6 +130,9 @@ struct Symbol {
     /** A file-scope `constexpr` object that its import cycle's types header defines (place_constants, spec 7.4). */
     bool is_types_header_constant() const;
 };
+
+/** True if `sym`, null for none, is the declaration `name` of std's `module`, one the compiler knows, as `Str` is. */
+bool is_std(const Symbol *sym, std::string_view module, std::string_view name);
 
 /** The file-scope `constexpr` object `group` declares, or null (spec 7.4). */
 Symbol *defined_constant(const DeclGroup &group);

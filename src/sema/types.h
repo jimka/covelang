@@ -10,8 +10,8 @@
 #include <map>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -58,7 +58,12 @@ struct SemType {
     bool reported = false;
     std::optional<uint64_t> length;          // Array: its element count, where Cove computes it; none for `[]`
     bool untold_length = false;              // Array: a length Cove does not compute, unlike `[]`: written or completed
-    uint32_t nesting = 0;  // levels of pointers, function types and instances (nests_too_deep), set by TypeTable::make
+
+    // Set by TypeTable::make from the fields above.
+    const SemType *unqualified = nullptr;  // the type without top-level qualifiers, itself where it has none
+    uint32_t nesting = 0;                  // levels of pointers, function types and instances (nests_too_deep)
+    bool c_tag = false;                    // it is or holds, at any depth, a tag no Cove module defines
+    bool declared_tag = false;             // … a tag a C file declares but does not define (TagInfo::c_declared_only)
 };
 
 /** True for a type the frontend cannot see into: null or the unknown type. */
@@ -173,7 +178,7 @@ public:
     const SemType *with_quals(const SemType *type, uint8_t quals);
 
     /** `type` without any top-level qualifiers. */
-    const SemType *without_quals(const SemType *type);
+    static const SemType *without_quals(const SemType *type) { return type->unqualified; }
 
     const SemType *pointer_to(const SemType *pointee);
     /** An array of `element`, of `length` elements where it is known, else `untold` (SemType::untold_length). */
@@ -237,6 +242,9 @@ public:
     /** The instance of the generic struct `generic` for `args`: one tag per list of arguments (spec 8.5). */
     TagInfo &instance_tag(const Symbol &generic, std::vector<const SemType *> args);
 
+    /** `type` with each of its direct parts (type_parts) replaced by what `part` gives for it. */
+    const SemType *with_parts(const SemType *type, const std::function<const SemType *(const SemType *)> &part);
+
     /** `type` with each parameter in `substitution` replaced by its argument; instances are made for new arguments. */
     const SemType *substitute(const SemType *type, const Substitution &substitution);
 
@@ -263,10 +271,16 @@ public:
     const SemType *common_arithmetic(const SemType *a, const SemType *b);
 
 private:
+    /** Hashes and compares types by the fields that tell them apart, which make's derived ones do not. */
+    struct Structure {
+        size_t operator()(const SemType *type) const;
+        bool operator()(const SemType *a, const SemType *b) const;
+    };
+
     const SemType *make(SemType type);
 
-    /** The pointer or array type (`kind`) over `base`, an array of `length` elements where it is known. */
-    const SemType *derived(SemKind kind, const SemType *base, std::optional<uint64_t> length = std::nullopt);
+    /** The pointer or array type (`kind`) over `base`, an array's length as array_of's. */
+    const SemType *derived(SemKind kind, const SemType *base, std::optional<uint64_t> length, bool untold);
     TagInfo &make_tag(TagKind kind, const std::string &name, const TagDecl *def);
 
     std::deque<SemType> _types;
@@ -274,11 +288,8 @@ private:
     std::deque<Field> _fields;  // keep_field's, in place
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
-    std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
-                        std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t, std::string, bool,
-                        std::string, bool, std::optional<uint64_t>, bool>,
-             const SemType *>
-        _interned;
+    std::unordered_set<const SemType *, Structure, Structure> _interned;  // each of `_types`
+    const SemType *_silent = make({});  // the unknown type an error leaves; after what `make` fills
     std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
     std::unordered_map<const Symbol *, TagInfo *> _symbol_tags;
     std::unordered_map<const TagDecl *, TagInfo *> _definition_tags;
@@ -339,7 +350,7 @@ using RepeatStep =
  */
 const Symbol *endless_generic_of(TypeTable &types, const std::vector<GenericCopy> &chain, const RepeatStep &step);
 
-/** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
+/** The types `type` is made of: an instance's arguments, a list's results or a function's parameters, then any base. */
 std::vector<const SemType *> type_parts(const SemType *type);
 
 /** True if `type` holds a type parameter anywhere. */
@@ -377,7 +388,11 @@ TagInfo *composable_struct(const SemType *type);
  */
 const SemType *integer_type_of(const SemType *type);
 
-bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing
+/**
+ * True if `a` and `b` are one type apart from their top-level qualifiers: one interned type, or two that differ only in
+ * a tag that one C file declares and another defines (C23 6.2.7, spec 2.4). An unknown type equals nothing.
+ */
+bool same_type(const SemType *a, const SemType *b);
 
 /** The element type `T` of std::slice's `Slice<T>`, with any qualifiers; null for any other type (spec 7.14). */
 const SemType *slice_element(const SemType *type);
@@ -405,6 +420,18 @@ Compatibility compatible(const SemType *a, const SemType *b);
  * without its enum and array-length allowances; Unknown where Cove cannot tell a part, an uncomputed length included.
  */
 Compatibility same_c_type(const SemType *a, const SemType *b);
+
+/**
+ * True if `impl`, a function type or a return type list, matches `trait`, whose `Self` is already substituted (spec
+ * 3.3, 6.2): compatible, but an enum only with itself; an unknown matches anything.
+ */
+bool matches_trait_type(const SemType *trait, const SemType *impl);
+
+/**
+ * True if a value of type `value` has the type of an `[[exact]]` parameter of type `param` (spec 7.13): one type apart
+ * from qualifiers at any level and functions' parameters, which the C compiler checks; arrays of unknown length match.
+ */
+bool matches_exactly(const SemType *value, const SemType *param);
 
 /**
  * True if a vector may have `lanes` lanes of `lane` (spec 7.11): a lane lane_bytes knows, 3 or a power of two lanes,
@@ -542,18 +569,5 @@ bool is_block_tag(const TagInfo &tag);
  * with `lengths` none; an unknown type its C spelling (SemType::spelling).
  */
 std::string c_declaration(const SemType *type, const std::string &name, bool lengths = false);
-
-/**
- * Type equality for trait signatures (spec 3.3), with the trait's `Self` already substituted: structural, with
- * qualifiers compared below the top level of each parameter and the return type, parameter lists and variadic-ness
- * compared, and unknown equal to anything.
- */
-bool matches_trait_type(const SemType *trait, const SemType *impl);
-
-/**
- * Equality of two return type lists (spec 6.2): the same length, each element compared as trait signatures compare a
- * result, ignoring top-level qualifiers, with unknown equal to anything.
- */
-bool results_match(const SemType *a, const SemType *b);
 
 } // namespace cove

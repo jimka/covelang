@@ -1,0 +1,19 @@
+// A generic struct and a trait both other modules use.
+struct Box<T> {
+    T value;
+}
+
+impl<T> Box<T> {
+    int kind() const { return 1; }
+    int size() const { return (int)sizeof(T); }
+}
+
+trait Named {
+    int name_id() const;
+}
+
+trait Shown {
+    int shown() const;
+}
+
+int show<T: Shown>(const T *value) { return value.shown(); }

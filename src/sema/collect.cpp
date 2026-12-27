@@ -71,6 +71,10 @@ bool Symbol::is_types_header_constant() const {
     return is_constexpr_object() && object_use.name.empty();
 }
 
+bool is_std(const Symbol *sym, std::string_view module, std::string_view name) {
+    return sym != nullptr && sym->name == name && sym->module != nullptr && sym->module->name == module;
+}
+
 Symbol *defined_constant(const DeclGroup &group) {
     Symbol *sym = group.decl != nullptr ? group.decl->sym : nullptr;
 

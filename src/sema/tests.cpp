@@ -333,9 +333,8 @@ bool is_bench(const Symbol &sym) {
 const Symbol *mock_function(const Expr &expr) {
     const Expr *callee = expr.lhs != nullptr ? strip_parens(expr.lhs) : nullptr;
     const Symbol *sym = callee != nullptr && callee->kind == ExprKind::Name ? callee->name.sym : nullptr;
-    bool in_std_test = sym != nullptr && sym->module != nullptr && sym->module->name == "std::test";
 
-    return in_std_test && (sym->name == "mock" || sym->name == "unmock") ? sym : nullptr;
+    return is_std(sym, "std::test", "mock") || is_std(sym, "std::test", "unmock") ? sym : nullptr;
 }
 
 void check_mock(Program &program, const Module &module, const Expr &call, const Decl *caller) {
@@ -375,7 +374,8 @@ void check_mock(Program &program, const Module &module, const Expr &call, const 
     if (mocks && type->kind == SemKind::Function && type->base->kind == SemKind::Results) {
         const Expr *fake = call.args[1];
 
-        if (fake->kind != ExprKind::Name || fake->name.sym == nullptr || !matches_trait_type(type, fake->sem)) {
+        if (fake->kind != ExprKind::Name || fake->name.sym == nullptr ||
+            compatible(type, fake->sem) == Compatibility::No) {
             error(fake->loc, "the fake of a function with several results must be the name of a function of type '" +
                                  describe_type(type) + "' (spec 7.9)");
         }
@@ -384,7 +384,7 @@ void check_mock(Program &program, const Module &module, const Expr &call, const 
         // (mock_text).
         const SemType *fake = call.args[1]->sem;
         const SemType *called = fake->kind == SemKind::Pointer ? fake->base : fake;
-        bool fits = called->kind == SemKind::Function && matches_trait_type(type, called);
+        bool fits = called->kind == SemKind::Function && compatible(type, called) != Compatibility::No;
 
         if (fake->kind != SemKind::Unknown && !fits) {
             error(call.args[1]->loc, "the fake must have the type of '" + target.spelling() + "', '" +

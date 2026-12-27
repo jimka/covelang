@@ -36,10 +36,7 @@ Symbol &c_struct_symbol(Program &program, TagInfo &tag, const Loc &loc) {
         sym.c_name = tag.name();
         sym.loc = loc;
         program.types.attach_symbol(tag, sym);
-    }
-
-    if (is_new && tag.c_declared_only) {
-        program.impls.declared_c_structs.emplace(tag.name(), &sym);
+        program.impls.c_types.emplace_back(program.types.tag_type(tag), &sym);
     }
 
     return sym;
@@ -51,9 +48,8 @@ Symbol &c_struct_symbol(Program &program, TagInfo &tag, const Loc &loc) {
  * spelled as C spells it.
  */
 Symbol &type_symbol(Program &program, const SemType *type, const Loc &loc) {
-    auto [entry, is_new] = program.impls.type_symbols.try_emplace(mangled_type(type));
+    auto [entry, is_new] = program.impls.type_symbols.try_emplace(type);
     Symbol &sym = entry->second;
-    program.impls.type_symbols_nesting = std::max<size_t>(program.impls.type_symbols_nesting, type->nesting);
 
     if (is_new) {
         sym.kind = SymbolKind::Tag;
@@ -61,11 +57,10 @@ Symbol &type_symbol(Program &program, const SemType *type, const Loc &loc) {
         sym.c_name = c_type_spelling(type);
         sym.loc = loc;
         sym.type = type;
-    } else if (sym.type != type) {
-        // Only a type named like part of a mangled form gives two types one form (spec 8.5).
-        error(loc, "'" + describe_type(type) + "' has the C name form '" + entry->first + "' of '" + sym.name +
-                       "', so their impls' functions would share C names (spec 8.5)");
-        note(sym.loc, "'" + sym.name + "' gets it in this impl");
+    }
+
+    if (is_new && type->c_tag) {
+        program.impls.c_types.emplace_back(type, &sym);
     }
 
     return sym;
@@ -362,28 +357,16 @@ bool check_orphan_rule(const Module &module, const ImplDecl &impl, const Symbol 
 }
 
 /**
- * Spec 3.3: report a second impl of the same trait for the same type, a C struct's of its declared-only twin or, for
- * that twin, of any C struct of its kind and name included, as C counts them one type (C23 6.2.7).
+ * Spec 3.3: report a second impl of the same trait for the same type, which another C file's declaration or definition
+ * of its tag also names (same_type, C23 6.2.7).
  */
-bool implements_already(const ImplTable &table, const ImplDecl &impl, const Symbol &type, const Symbol &trait) {
-    // Collection has not added shared functions yet, so an entry holds its symbol's own impls.
-    auto own_impl = [&](const Symbol &owner) -> const ImplInfo * {
-        auto found = table.by_owner.find(&owner);
-        const TraitFunctions *entry = found != table.by_owner.end() ? found->second.implemented(trait) : nullptr;
+bool implements_already(Program &program, const ImplDecl &impl, const Symbol &type, const Symbol &trait) {
+    const SemType *own = owner_type(program.types, type);
+    auto previous = std::ranges::find_if(program.impls.all, [&](const ImplInfo &other) {
+        return other.trait == &trait && same_type(owner_type(program.types, *other.type), own);
+    });
 
-        return entry != nullptr ? entry->impl : nullptr;
-    };
-    const ImplInfo *previous = own_impl(type);
-    auto declared = type.is_c_struct() ? table.declared_c_structs.find(type.name) : table.declared_c_structs.end();
-    const Symbol *twin_of = declared != table.declared_c_structs.end() ? declared->second : nullptr;
-
-    for (const auto &[tag, twin] : table.c_structs) {
-        bool twins = twin_of == &type || twin_of == &twin;
-        bool pair = twin_of != nullptr && &twin != &type && twin.name == type.name && twins;
-        previous = previous == nullptr && pair ? own_impl(twin) : previous;
-    }
-
-    if (previous == nullptr) {
+    if (previous == program.impls.all.end()) {
         return false;
     }
 
@@ -410,8 +393,6 @@ std::string impl_function_c_name(const ImplInfo &info, const Decl &decl) {
 
     const SemType *own = info.type->type;
     std::string type = own != nullptr ? mangled_type(own) : info.decl->target.segments.back().name;
-    std::erase(type, '<');  // a family's `<T>_x3` is `T_x3`
-    std::erase(type, '>');
     std::string name = (info.type->is_c_struct() ? info.module->mangle_prefix + "__" + type : symbol_path(*info.type)) +
                        "__";
 
@@ -519,7 +500,8 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
         return;
     }
 
-    if (trait != nullptr && (!check_orphan_rule(module, impl, *type, *trait) || implements_already(table, impl, *type, *trait))) {
+    if (trait != nullptr && (!check_orphan_rule(module, impl, *type, *trait) ||
+                             implements_already(program, impl, *type, *trait))) {
         return;
     }
 

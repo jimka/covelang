@@ -1,0 +1,7 @@
+// struct node has two definitions, so the declaration's impl of Tag applies to both, while the impl of Id on one of them
+// does not apply to the declaration, which may mean the other (spec 2.4).
+import a;
+import b;
+import c;
+
+int main() { return a::first() + b::second(); }
