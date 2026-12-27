@@ -24,7 +24,7 @@ void show_in(Str path, io::Mode mode) {
     char line[16];
 
     while (true) {
-        Str got, _ = file.read_line(line, sizeof line);
+        Str got, _ = file.read_line(line);
 
         if (got.len == 0) {
             break;
@@ -56,7 +56,7 @@ void update(Str path, io::Mode mode, Str text) {
     char line[16];
 
     while (true) {
-        Str got, _ = file.read_line(line, sizeof line);
+        Str got, _ = file.read_line(line);
 
         if (got.len == 0) {
             break;

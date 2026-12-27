@@ -1750,7 +1750,7 @@ impl Writer {
      * import std::string { Builder, Writer };
      *
      * char local[8];
-     * Builder text = Builder::over_slice(local, &mem::failing);    // room for 7 bytes and a terminator
+     * Builder text = Builder::over(local, &mem::failing);    // room for 7 bytes and a terminator
      * defer text.free();
      * Writer out = text.writer();
      *
@@ -1890,8 +1890,7 @@ impl Builder {
      * `OUT_OF_MEMORY`.
      *
      * Parameters:
-     * - `buffer`: the bytes to fill first; the buffer is never freed.
-     * - `size`: the bytes at `buffer`; a size of 0 is `make(alloc)`.
+     * - `buffer`: the bytes to fill first, never freed; a buffer of length 0 is `make(alloc)`.
      * - `alloc`: the allocator once the buffer is full, null, its default, meaning `mem::heap`.
      *
      * Returns:
@@ -1902,45 +1901,11 @@ impl Builder {
      *
      * Example:
      * ```cove
-     * import std::types { size_t };
-     * import std::libc::assert;
-     * import std::string { Builder };
-     *
-     * // Builds a line in the free part of a buffer that already holds a header.
-     * char packet[64] = "LOG ";
-     * size_t used = 4;
-     * Builder line = Builder::over(packet + used, sizeof(packet) - used);
-     * defer line.free();
-     *
-     * line.append("disk full");
-     * assert(!line.error().failed());
-     * assert(line.as_str().data == packet + used);    // it fit, so the buffer holds it
-     * ```
-     */
-    static inline Self over(char *buffer, size_t size, const Allocator *alloc = nullptr) {
-        return size == 0 ? Self::make(alloc) : (Self){ buffer, 0, size - 1, (uintptr_t)alloc, (Error){} };
-    }
-
-    /**
-     * `over` the caller's array, its length the size: `Builder::over_slice(local, alloc)`.
-     *
-     * Parameters:
-     * - `buffer`: the caller's array, filled first.
-     * - `alloc`: the allocator once the array is full, null by default, as for `over`.
-     *
-     * Returns:
-     * - `Self`: the empty builder.
-     *
-     * Cost:
-     * As much as `over`.
-     *
-     * Example:
-     * ```cove
      * import std::libc::assert;
      * import std::string { Builder };
      *
      * char local[16];
-     * Builder text = Builder::over_slice(local);    // the array's length goes with it
+     * Builder text = Builder::over(local);    // the array's length goes with it
      * defer text.free();
      *
      * text.append("short");
@@ -1952,8 +1917,9 @@ impl Builder {
      * assert(text.as_str() == "short, then longer than the array");
      * ```
      */
-    static inline Self over_slice(Slice<char> buffer, const Allocator *alloc = nullptr) {
-        return Self::over(buffer.data, buffer.len, alloc);
+    static inline Self over(Slice<char> buffer, const Allocator *alloc = nullptr) {
+        return buffer.len == 0 ? Self::make(alloc)
+                               : (Self){ buffer.data, 0, buffer.len - 1, (uintptr_t)alloc, (Error){} };
     }
 
     /**
@@ -2005,7 +1971,7 @@ impl Builder {
      * import std::string { Builder };
      *
      * char local[16];
-     * Builder tag = Builder::over_slice(local);
+     * Builder tag = Builder::over(local);
      * defer tag.free();
      * assert(tag.capacity() == 15);    // one byte is kept for the terminator
      *
@@ -2100,7 +2066,7 @@ impl Builder {
      * import std::string { Builder };
      *
      * char local[12];
-     * Builder id = Builder::over_slice(local, &mem::failing);    // must fit in the array
+     * Builder id = Builder::over(local, &mem::failing);    // must fit in the array
      * defer id.free();
      *
      * id.append("user-");
@@ -2467,7 +2433,7 @@ impl Builder {
      * import std::string { Builder };
      *
      * char local[8];
-     * Builder cell = Builder::over_slice(local, &mem::failing);
+     * Builder cell = Builder::over(local, &mem::failing);
      * defer cell.free();
      *
      * cell.append("far too long for the cell");

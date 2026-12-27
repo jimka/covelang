@@ -1830,7 +1830,7 @@ import std::mem;
 import std::string { Builder, Writer };
 
 char local[8];
-Builder text = Builder::over_slice(local, &mem::failing);    // room for 7 bytes and a terminator
+Builder text = Builder::over(local, &mem::failing);    // room for 7 bytes and a terminator
 defer text.free();
 Writer out = text.writer();
 
@@ -1973,7 +1973,7 @@ assert(text.len() == 0);
 ### <a id="Builder.over"></a>`Builder::over`
 
 ```cove
-static inline Self over(char *buffer, size_t size, const Allocator *alloc = nullptr)
+static inline Self over(Slice<char> buffer, const Allocator *alloc = nullptr)
 ```
 
 An empty builder over a caller's buffer, which it fills before it allocates. One byte of the buffer is kept for
@@ -1982,8 +1982,7 @@ the terminator. With `&mem::failing`, it is a fixed buffer: the append that does
 
 Parameters:
 
-- `buffer`: the bytes to fill first; the buffer is never freed.
-- `size`: the bytes at `buffer`; a size of 0 is `make(alloc)`.
+- `buffer`: the bytes to fill first, never freed; a buffer of length 0 is `make(alloc)`.
 - `alloc`: the allocator once the buffer is full, null, its default, meaning [`mem::heap`](mem.md#heap).
 
 Returns:
@@ -1996,51 +1995,11 @@ A 40-byte store.
 Example:
 
 ```cove
-import std::types { size_t };
-import std::libc::assert;
-import std::string { Builder };
-
-// Builds a line in the free part of a buffer that already holds a header.
-char packet[64] = "LOG ";
-size_t used = 4;
-Builder line = Builder::over(packet + used, sizeof(packet) - used);
-defer line.free();
-
-line.append("disk full");
-assert(!line.error().failed());
-assert(line.as_str().data == packet + used);    // it fit, so the buffer holds it
-```
-
-[lib/std/string.cove:1920](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1920)
-
-### <a id="Builder.over_slice"></a>`Builder::over_slice`
-
-```cove
-static inline Self over_slice(Slice<char> buffer, const Allocator *alloc = nullptr)
-```
-
-[`over`](#Builder.over) the caller's array, its length the size: `Builder::over_slice(local, alloc)`.
-
-Parameters:
-
-- `buffer`: the caller's array, filled first.
-- `alloc`: the allocator once the array is full, null by default, as for [`over`](#Builder.over).
-
-Returns:
-
-- `Self`: the empty builder.
-
-Cost:  
-As much as [`over`](#Builder.over).
-
-Example:
-
-```cove
 import std::libc::assert;
 import std::string { Builder };
 
 char local[16];
-Builder text = Builder::over_slice(local);    // the array's length goes with it
+Builder text = Builder::over(local);    // the array's length goes with it
 defer text.free();
 
 text.append("short");
@@ -2052,7 +2011,7 @@ assert(text.as_str().data != local);
 assert(text.as_str() == "short, then longer than the array");
 ```
 
-[lib/std/string.cove:1955](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1955)
+[lib/std/string.cove:1920](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1920)
 
 ### <a id="Builder.len"></a>`Builder::len`
 
@@ -2091,7 +2050,7 @@ assert(!header.error().failed());
 assert(header.as_str() == "id, name, price");
 ```
 
-[lib/std/string.cove:1989](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1989)
+[lib/std/string.cove:1955](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1955)
 
 ### <a id="Builder.capacity"></a>`Builder::capacity`
 
@@ -2115,7 +2074,7 @@ import std::libc::assert;
 import std::string { Builder };
 
 char local[16];
-Builder tag = Builder::over_slice(local);
+Builder tag = Builder::over(local);
 defer tag.free();
 assert(tag.capacity() == 15);    // one byte is kept for the terminator
 
@@ -2124,7 +2083,7 @@ assert(tag.len() == tag.capacity());
 assert(tag.as_str().data == local);    // full, and not yet grown
 ```
 
-[lib/std/string.cove:2017](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2017)
+[lib/std/string.cove:1983](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1983)
 
 ### <a id="Builder.as_str"></a>`Builder::as_str`
 
@@ -2160,7 +2119,7 @@ assert(!query.error().failed());
 assert(query.as_str() == "lang=cove&page=2&size=20");
 ```
 
-[lib/std/string.cove:2048](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2048)
+[lib/std/string.cove:2014](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2014)
 
 ### <a id="Builder.data"></a>`Builder::data`
 
@@ -2194,7 +2153,7 @@ assert(!name.error().failed());
 assert(strlen(name.data()) == 10);    // terminated for a C function, such as fopen
 ```
 
-[lib/std/string.cove:2077](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2077)
+[lib/std/string.cove:2043](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2043)
 
 ### <a id="Builder.error"></a>`Builder::error`
 
@@ -2219,7 +2178,7 @@ import std::mem;
 import std::string { Builder };
 
 char local[12];
-Builder id = Builder::over_slice(local, &mem::failing);    // must fit in the array
+Builder id = Builder::over(local, &mem::failing);    // must fit in the array
 defer id.free();
 
 id.append("user-");
@@ -2234,7 +2193,7 @@ assert(!id.error().failed());
 assert(id.as_str() == "user-?");
 ```
 
-[lib/std/string.cove:2118](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2118)
+[lib/std/string.cove:2084](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2084)
 
 ### <a id="Builder.fail"></a>`Builder::fail`
 
@@ -2282,7 +2241,7 @@ int main() {
 }
 ```
 
-[lib/std/string.cove:2161](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2161)
+[lib/std/string.cove:2127](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2127)
 
 ### <a id="Builder.append"></a>`Builder::append`
 
@@ -2319,7 +2278,7 @@ assert(!sql.error().failed());
 assert(sql.as_str() == "SELECT name FROM users WHERE id = ?");
 ```
 
-[lib/std/string.cove:2195](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2195)
+[lib/std/string.cove:2161](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2161)
 
 ### <a id="Builder.append_byte"></a>`Builder::append_byte`
 
@@ -2357,7 +2316,7 @@ assert(!text.error().failed());
 assert(text.as_str() == "dead07");
 ```
 
-[lib/std/string.cove:2244](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2244)
+[lib/std/string.cove:2210](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2210)
 
 ### <a id="Builder.reserve"></a>`Builder::reserve`
 
@@ -2397,7 +2356,7 @@ assert(!dots.error().failed() && dots.len() == 1000);
 assert(dots.as_str().data == block);    // it never grew, so the text never moved
 ```
 
-[lib/std/string.cove:2291](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2291)
+[lib/std/string.cove:2257](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2257)
 
 ### <a id="Builder.spare"></a>`Builder::spare`
 
@@ -2441,7 +2400,7 @@ assert(!line.error().failed());
 assert(line.as_str() == "opened 09:05");
 ```
 
-[lib/std/string.cove:2354](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2354)
+[lib/std/string.cove:2320](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2320)
 
 ### <a id="Builder.commit"></a>`Builder::commit`
 
@@ -2483,7 +2442,7 @@ received.commit(got);           // 5 of the 512
 assert(!received.error().failed() && received.as_str() == "hello");
 ```
 
-[lib/std/string.cove:2397](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2397)
+[lib/std/string.cove:2363](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2363)
 
 ### <a id="Builder.clear"></a>`Builder::clear`
 
@@ -2504,7 +2463,7 @@ import std::mem;
 import std::string { Builder };
 
 char local[8];
-Builder cell = Builder::over_slice(local, &mem::failing);
+Builder cell = Builder::over(local, &mem::failing);
 defer cell.free();
 
 cell.append("far too long for the cell");
@@ -2516,7 +2475,7 @@ assert(!cell.error().failed());
 assert(cell.as_str() == "n/a");
 ```
 
-[lib/std/string.cove:2482](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2482)
+[lib/std/string.cove:2448](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2448)
 
 ### <a id="Builder.free"></a>`Builder::free`
 
@@ -2547,7 +2506,7 @@ assert(fits);
 assert(draft.len() == 0);    // empty, and ready for another text
 ```
 
-[lib/std/string.cove:2510](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2510)
+[lib/std/string.cove:2476](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2476)
 
 ### <a id="Builder.finish"></a>`Builder::finish`
 
@@ -2592,7 +2551,7 @@ int main() {
 }
 ```
 
-[lib/std/string.cove:2556](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2556)
+[lib/std/string.cove:2522](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2522)
 
 ### <a id="Builder.writer"></a>`Builder::writer`
 
@@ -2628,4 +2587,4 @@ assert(!report.error().failed());
 assert(report.as_str() == "items: 3\n");
 ```
 
-[lib/std/string.cove:2612](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2612)
+[lib/std/string.cove:2578](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2578)

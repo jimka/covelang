@@ -1010,7 +1010,7 @@ void expect_abort(Str text) {
  *     }
  *
  *     char line[64];
- *     test::Str first, test::Error read = status.read_line_slice(line);
+ *     test::Str first, test::Error read = status.read_line(line);
  *     test::Error closed = status.close();
  *     test::check(!read.failed() && !closed.failed());
  *     test::check(first.starts_with("Name:"));

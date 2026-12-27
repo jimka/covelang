@@ -370,7 +370,7 @@ impl FileWriter {
      * file.rewind();
      *
      * char line[16];
-     * io::Str first, io::Error read = file.read_line_slice(line);
+     * io::Str first, io::Error read = file.read_line(line);
      * assert(!direct.error().failed() && !read.failed());
      * assert(first == "starting\n");    // there without a flush()
      * ```
@@ -411,7 +411,7 @@ impl FileWriter {
      *
      * file.rewind();
      * char line[16];
-     * io::Str header, io::Error read = file.read_line_slice(line);
+     * io::Str header, io::Error read = file.read_line(line);
      * assert(!read.failed());
      * assert(header == "name,age\n");
      * ```
@@ -457,7 +457,7 @@ impl FileWriter {
      *
      * file.rewind();
      * char line[16];
-     * io::Str text, io::Error read = file.read_line_slice(line);
+     * io::Str text, io::Error read = file.read_line(line);
      * assert(!read.failed());
      * assert(text == "id=42");
      * ```
@@ -508,7 +508,7 @@ impl FileWriter {
      *
      * file.rewind();
      * char line[32];
-     * io::Str row, io::Error read = file.read_line_slice(line);
+     * io::Str row, io::Error read = file.read_line(line);
      * assert(!read.failed());
      * assert(row == "ada,36");
      * ```
@@ -590,7 +590,7 @@ impl FileWriter {
      *
      * file.rewind();
      * char line[32];
-     * io::Str text, io::Error read = file.read_line_slice(line);
+     * io::Str text, io::Error read = file.read_line(line);
      * assert(!read.failed());
      * assert(text == "total: 12");
      * ```
@@ -632,7 +632,7 @@ impl FileWriter {
      *
      *     file.rewind();
      *     char line[32];
-     *     io::Str text, io::Error read = file.read_line_slice(line);
+     *     io::Str text, io::Error read = file.read_line(line);
      *     assert(!read.failed());
      *     assert(text == "Hello, Ada");
      * }
@@ -1285,7 +1285,7 @@ enum : short {
  * io::File *settings, io::Error opened = io::open_file(path, io::READ);
  * assert(!opened.failed());
  * char line[80];
- * io::Str first, io::Error read = settings.read_line_slice(line);
+ * io::Str first, io::Error read = settings.read_line(line);
  * closed = settings.close();
  * assert(!read.failed() && !closed.failed());
  * assert(first == "theme=dark\n");
@@ -1454,7 +1454,7 @@ impl File {
      *
      * report.rewind();
      * char line[32];
-     * io::Str text, io::Error read = report.read_line_slice(line);
+     * io::Str text, io::Error read = report.read_line(line);
      * assert(!read.failed());
      * assert(text == "battery: 80%");
      * ```
@@ -1492,7 +1492,7 @@ impl File {
      *
      * file.rewind();
      * char line[32];
-     * io::Str text, io::Error read = file.read_line_slice(line);
+     * io::Str text, io::Error read = file.read_line(line);
      * assert(!read.failed());
      * assert(text == "/usr/bin");
      * ```
@@ -1529,8 +1529,8 @@ impl File {
      *
      * list.rewind();
      * char line[32];
-     * _, io::Error read = list.read_line_slice(line);
-     * io::Str second, io::Error read_too = list.read_line_slice(line);
+     * _, io::Error read = list.read_line(line);
+     * io::Str second, io::Error read_too = list.read_line(line);
      * assert(!read.failed() && !read_too.failed());
      * assert(second == "bread\n");    // each on a line of its own
      * ```
@@ -1567,7 +1567,7 @@ impl File {
      *
      * bar.rewind();
      * char line[16];
-     * io::Str text, io::Error read = bar.read_line_slice(line);
+     * io::Str text, io::Error read = bar.read_line(line);
      * assert(!read.failed());
      * assert(text == "###..");
      * ```
@@ -1664,9 +1664,9 @@ impl File {
      * an empty `Str` is the end.
      *
      * Parameters:
-     * - `buffer`: an array of `size` bytes, which takes at most `size - 1` of them, then the null byte.
-     * - `size`: the array's size, at least 2, which debug builds assert; above `INT_MAX`, a call reads at most
-     *   `INT_MAX - 1` bytes, since `fgets` takes an `int`.
+     * - `buffer`: where the line goes, at most `buffer.len - 1` bytes of it, then the null byte. Its length is at
+     *   least 2, which debug builds assert; above `INT_MAX`, a call reads at most `INT_MAX - 1` bytes, since `fgets`
+     *   takes an `int`.
      *
      * Returns:
      * - `Str`: the line, a view of `buffer`, or an empty `Str` at end of file or on a read error. The view ends at the
@@ -1682,75 +1682,42 @@ impl File {
      * import std::io;
      * import std::libc::assert;
      * import std::libc::stdlib { malloc, free };
+     * import std::slice { Slice };
      *
      * io::File *file, io::Error e = io::temp_file();
      * assert(!e.failed());
      * defer (void)file.close();    // which removes it
-     * file.write("GET /index.html HTTP/1.1\n");
+     * file.write("GET /index.html HTTP/1.1\nHost: covelang.org\n");
      * file.rewind();
+     *
+     * char line[80];
+     * io::Str request, io::Error read = file.read_line(line);    // the array brings its length
+     * assert(!read.failed());
+     * assert(request.starts_with("GET ") && request.ends_with("\n"));
+     * assert(request.data == line);    // a view: the next line read into `line` replaces it
      *
      * size_t size = 4096;    // a size known only at run time, such as from a setting
      * char *buffer = malloc(size);
      * assert(buffer != nullptr);
      * defer free(buffer);
      *
-     * io::Str request, io::Error read = file.read_line(buffer, size);
-     * assert(!read.failed());
-     * assert(request.starts_with("GET ") && request.ends_with("\n"));
-     * assert(request.data == buffer);    // a view: the next line read into buffer replaces it
+     * io::Str host, _ = file.read_line((Slice<char>){ buffer, size });    // a pointer has no length of its own
+     * assert(host == "Host: covelang.org\n");
+     *
+     * request, read = file.read_line(line);
+     * assert(request.len == 0 && !read.failed());    // the end of the file
      * ```
      */
-    inline (Str, Error) read_line(char *buffer, size_t size) {
-        assert(size >= 2);    // fgets reads nothing with 1 or 0, which would look like the end
+    inline (Str, Error) read_line(Slice<char> buffer) {
+        assert(buffer.len >= 2);    // fgets reads nothing with 1 or 0, which would look like the end
 
-        char *line = fgets(buffer, size > INT_MAX ? INT_MAX : (int)size, self);
+        char *line = fgets(buffer.data, buffer.len > INT_MAX ? INT_MAX : (int)buffer.len, self);
 
         if (line == nullptr) {
             return (Str){}, ferror(self) ? error::from_errno() : (Error){};
         }
 
         return (Str){ line, strlen(line) }, (Error){};
-    }
-
-    /**
-     * `read_line` into the caller's array: `f.read_line_slice(line)`.
-     *
-     * Parameters:
-     * - `buffer`: the caller's array, its length the size.
-     *
-     * Returns:
-     * - `Str`: the line, as `read_line` gives it.
-     * - `Error`: as `read_line` gives it.
-     *
-     * Cost:
-     * What `read_line` costs.
-     *
-     * Example:
-     * ```cove
-     * import std::io;
-     * import std::libc::assert;
-     *
-     * io::File *file, io::Error e = io::temp_file();
-     * assert(!e.failed());
-     * defer (void)file.close();    // which removes it
-     * file.write("first\n\nlast");
-     * file.rewind();
-     *
-     * int lines = 0;
-     * char buffer[80];
-     * io::Str line, io::Error read = file.read_line_slice(buffer);
-     *
-     * while (line.len != 0) {    // the empty second line is "\n", so only the end is empty
-     *     lines++;
-     *     line, read = file.read_line_slice(buffer);
-     * }
-     *
-     * assert(!read.failed());
-     * assert(lines == 3);
-     * ```
-     */
-    inline (Str, Error) read_line_slice(Slice<char> buffer) {
-        return self.read_line(buffer.data, buffer.len);
     }
 
     /**
@@ -1896,7 +1863,7 @@ impl File {
      *
      * io::Error moved = file.seek(body, io::FROM_START);
      * char line[32];
-     * io::Str first, io::Error read = file.read_line_slice(line);
+     * io::Str first, io::Error read = file.read_line(line);
      * assert(!moved.failed() && !read.failed());
      * assert(first == "buy milk\n");
      * ```

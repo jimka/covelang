@@ -541,24 +541,24 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
 [[test]] void printf_stops_at_the_piece_that_does_not_fit() {
     // A fixed buffer of 15 bytes and the terminator: the literal and the first number fit, the second number does not.
     char local[16];
-    Builder b = Builder::over(local, sizeof(local), &mem::failing);
+    Builder b = Builder::over(local, &mem::failing);
     b.printf("line %d: %d", 12, 123456789);
     test::check(b.error().is(OUT_OF_MEMORY, STD));
     test::equal_text(b.as_str(), "line 12: ");
 
     // Every byte of a literal that does not fit is left out, and so is a vsnprintf tail.
-    Builder c = Builder::over(local, sizeof(local), &mem::failing);
+    Builder c = Builder::over(local, &mem::failing);
     c.printf("%d and then a long literal", 1);
     test::check(c.error().is(OUT_OF_MEMORY, STD));
     test::equal_text(c.as_str(), "1");
 
-    Builder d = Builder::over(local, sizeof(local), &mem::failing);
+    Builder d = Builder::over(local, &mem::failing);
     d.printf("%s %20d", "ab", 1);
     test::check(d.error().is(OUT_OF_MEMORY, STD));
     test::equal_text(d.as_str(), "ab ");
 
     // A full buffer takes a piece of no bytes, from printf or from vsnprintf.
-    Builder z = Builder::over(local, sizeof(local), &mem::failing);
+    Builder z = Builder::over(local, &mem::failing);
     z.append("012345678901234");
     z.printf("%s%.0s", "", "x");
     test::succeeded(z.error());
@@ -567,14 +567,14 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
     // A literal longer than printf's 64-byte step is left out too, in a buffer with room for a step but not for the
     // literal.
     char wide[100];
-    Builder f = Builder::over(wide, sizeof(wide), &mem::failing);
+    Builder f = Builder::over(wide, &mem::failing);
     f.printf("%s0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789",
              "x");
     test::check(f.error().is(OUT_OF_MEMORY, STD));
     test::equal_text(f.as_str(), "x");
 
     // What fits to the last byte is no failure.
-    Builder e = Builder::over(local, sizeof(local), &mem::failing);
+    Builder e = Builder::over(local, &mem::failing);
     e.printf("%d%s%x", 1234567, "abcd", 0xabcdu);
     test::succeeded(e.error());
     test::equal_c_text(e.data(), "1234567abcdabcd");
@@ -606,7 +606,7 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
 
     // In a fixed buffer, a number fits to the buffer's last byte.
     char local[4];
-    Builder fixed = Builder::over(local, sizeof(local), &mem::failing);
+    Builder fixed = Builder::over(local, &mem::failing);
     fixed.append_int(-42);
     test::succeeded(fixed.error());
     test::equal_c_text(fixed.data(), "-42");

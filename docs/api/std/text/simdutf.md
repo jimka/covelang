@@ -304,7 +304,7 @@ assert(points[4] == 0x1F600);    // `😀` in one element, so points[i] is the c
 ## <a id="from_utf16_length"></a>`from_utf16_length`
 
 ```cove
-inline size_t from_utf16_length(const uint16_t *units, size_t n)
+inline size_t from_utf16_length(Slice<const uint16_t> units)
 ```
 
 Measures UTF-16 code units as UTF-8.
@@ -312,7 +312,6 @@ Measures UTF-16 code units as UTF-8.
 Parameters:
 
 - `units`: the code units.
-- `n`: the number of code units at `units`.
 
 Returns:
 
@@ -329,8 +328,8 @@ import std::libc::assert;
 import std::string { String };
 import std::text::simdutf;
 
-const uint16_t units[] = { 0x4E16, 0x754C };    // "世界", as another program's API returned it
-size_t room = simdutf::from_utf16_length(units, 2);
+const uint16_t units[] = { 0x4E16, 0x754C };        // "世界", as another program's API returned it
+size_t room = simdutf::from_utf16_length(units);    // the array brings its length
 assert(room == 6);
 
 String text = {};
@@ -339,19 +338,19 @@ simdutf::Error e = text.reserve(room);
 
 if (!e.failed()) {    // else there is no room to write to
     simdutf::Utf8 written = {};
-    written, e = simdutf::from_utf16(units, 2, text.data_mut());
+    written, e = simdutf::from_utf16(units, text.data_mut());
     text.set_len(written.len);
 }
 
 assert(!e.failed() && text == "世界");
 ```
 
-[lib/std/text/simdutf.cove:274](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L274)
+[lib/std/text/simdutf.cove:273](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L273)
 
 ## <a id="from_utf16"></a>`from_utf16`
 
 ```cove
-inline (Utf8, Error) from_utf16(const uint16_t *units, size_t n, char *out)
+inline (Utf8, Error) from_utf16(Slice<const uint16_t> units, char *out)
 ```
 
 Writes UTF-16 code units, in the target's byte order, as UTF-8.
@@ -359,8 +358,7 @@ Writes UTF-16 code units, in the target's byte order, as UTF-8.
 Parameters:
 
 - `units`: the code units.
-- `n`: the number of code units at `units`.
-- `out`: where the bytes go; it has room for `from_utf16_length(units, n)`.
+- `out`: where the bytes go; it has room for `from_utf16_length(units)`.
 
 Returns:
 
@@ -376,23 +374,24 @@ Example:
 import std::types { uint16_t };
 import std::error;
 import std::libc::assert;
+import std::slice;
 import std::text::simdutf;
 
 const uint16_t units[] = { 'H', 'i', ' ', 0xD83D, 0xDE00 };
 char bytes[5 * 3];    // no unit takes more than 3 bytes, and a surrogate pair takes 4
-simdutf::Utf8 text, simdutf::Error e = simdutf::from_utf16(units, 5, bytes);
+simdutf::Utf8 text, simdutf::Error e = simdutf::from_utf16(units, bytes);
 assert(!e.failed() && text == "Hi 😀");
 
-_, e = simdutf::from_utf16(units, 4, bytes);    // cut inside the surrogate pair
+_, e = simdutf::from_utf16(units[:4], bytes);    // cut inside the surrogate pair
 assert(e.is(error::INVALID_ENCODING, error::STD));
 ```
 
-[lib/std/text/simdutf.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L309)
+[lib/std/text/simdutf.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L308)
 
 ## <a id="from_utf32"></a>`from_utf32`
 
 ```cove
-inline (Utf8, Error) from_utf32(const uint32_t *units, size_t n, char *out)
+inline (Utf8, Error) from_utf32(Slice<const uint32_t> units, char *out)
 ```
 
 Writes code points as UTF-8.
@@ -400,8 +399,7 @@ Writes code points as UTF-8.
 Parameters:
 
 - `units`: the code points.
-- `n`: the number of code points at `units`.
-- `out`: where the bytes go; it has room for `4 * n` bytes.
+- `out`: where the bytes go; it has room for `4 * units.len` bytes.
 
 Returns:
 
@@ -421,126 +419,15 @@ import std::text::simdutf;
 
 const uint32_t points[] = { 0x20AC, '5' };
 char bytes[4 * 2];    // 4 bytes for each code point
-simdutf::Utf8 price, simdutf::Error e = simdutf::from_utf32(points, 2, bytes);
+simdutf::Utf8 price, simdutf::Error e = simdutf::from_utf32(points, bytes);
 assert(!e.failed() && price == "€5");
 
-const uint32_t half = 0xD83D;    // a surrogate is no code point
-_, e = simdutf::from_utf32(&half, 1, bytes);
+const uint32_t half[] = { 0xD83D };    // a surrogate is no code point
+_, e = simdutf::from_utf32(half, bytes);
 assert(e.is(error::INVALID_ENCODING, error::STD));
 ```
 
-[lib/std/text/simdutf.cove:351](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L351)
-
-## <a id="from_utf16_length_slice"></a>`from_utf16_length_slice`
-
-```cove
-inline size_t from_utf16_length_slice(Slice<const uint16_t> units)
-```
-
-[`from_utf16_length`](#from_utf16_length) of a slice of code units.
-
-Parameters:
-
-- `units`: the code units. An array converts to the [`Slice`](../slice.md#Slice) it takes.
-
-Returns:
-
-- `size_t`: room enough in bytes for [`from_utf16`](#from_utf16) of the units, as [`from_utf16_length`](#from_utf16_length) gives it.
-
-Cost:  
-As much as [`from_utf16_length`](#from_utf16_length).
-
-Example:
-
-```cove
-import std::types { size_t, uint16_t };
-import std::libc::assert;
-import std::text::simdutf;
-
-const uint16_t word[] = { 0x00E5, 0x00E4, 0x00F6 };      // "åäö"
-size_t room = simdutf::from_utf16_length_slice(word);    // the array brings its length
-
-assert(room == 6);
-```
-
-[lib/std/text/simdutf.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L387)
-
-## <a id="from_utf16_slice"></a>`from_utf16_slice`
-
-```cove
-inline (Utf8, Error) from_utf16_slice(Slice<const uint16_t> units, char *out)
-```
-
-[`from_utf16`](#from_utf16) of a slice of code units.
-
-Parameters:
-
-- `units`: the code units. An array converts to the [`Slice`](../slice.md#Slice) it takes.
-- `out`: where the bytes go; it has room for `from_utf16_length_slice(units)`.
-
-Returns:
-
-- [`Utf8`](utf8.md#Utf8): the text written, at `out`, as [`from_utf16`](#from_utf16) gives it.
-- [`Error`](../error.md#Error): `INVALID_ENCODING` for input that is not well formed, as [`from_utf16`](#from_utf16) gives it.
-
-Cost:  
-As much as [`from_utf16`](#from_utf16).
-
-Example:
-
-```cove
-import std::types { uint16_t };
-import std::libc::assert;
-import std::slice;
-import std::text::simdutf;
-
-const uint16_t record[] = { 'n', 0x00F6, 'd', 0, 0, 0 };    // a field of 6 units, filled with zeros
-char bytes[3 * 3];                                          // no unit takes more than 3 bytes
-simdutf::Utf8 word, simdutf::Error e = simdutf::from_utf16_slice(record[0:3], bytes);
-
-assert(!e.failed());
-assert(word == "nöd");
-```
-
-[lib/std/text/simdutf.cove:420](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L420)
-
-## <a id="from_utf32_slice"></a>`from_utf32_slice`
-
-```cove
-inline (Utf8, Error) from_utf32_slice(Slice<const uint32_t> units, char *out)
-```
-
-[`from_utf32`](#from_utf32) of a slice of code points.
-
-Parameters:
-
-- `units`: the code points. An array converts to the [`Slice`](../slice.md#Slice) it takes.
-- `out`: where the bytes go; it has room for `4 * units.len` bytes.
-
-Returns:
-
-- [`Utf8`](utf8.md#Utf8): the text written, at `out`, as [`from_utf32`](#from_utf32) gives it.
-- [`Error`](../error.md#Error): `INVALID_ENCODING` for a surrogate or a value above U+10FFFF, as [`from_utf32`](#from_utf32) gives it.
-
-Cost:  
-As much as [`from_utf32`](#from_utf32).
-
-Example:
-
-```cove
-import std::types { uint32_t };
-import std::libc::assert;
-import std::text::simdutf;
-
-const uint32_t suits[] = { 0x2660, 0x2665, 0x2666, 0x2663 };
-char bytes[sizeof(suits)];    // a code point's 4 bytes are also the most UTF-8 needs for it
-simdutf::Utf8 text, simdutf::Error e = simdutf::from_utf32_slice(suits, bytes);
-
-assert(!e.failed());
-assert(text == "♠♥♦♣");
-```
-
-[lib/std/text/simdutf.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L452)
+[lib/std/text/simdutf.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L349)
 
 ## <a id="to_base64_length"></a>`to_base64_length`
 
@@ -573,7 +460,7 @@ assert(simdutf::to_base64_length(16, simdutf::BASE64) == 24);    // two of them 
 assert(simdutf::to_base64_length(16, simdutf::BASE64_URL) == 22);
 ```
 
-[lib/std/text/simdutf.cove:479](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L479)
+[lib/std/text/simdutf.cove:384](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L384)
 
 ## <a id="to_base64"></a>`to_base64`
 
@@ -611,7 +498,7 @@ Str encoded = { text, fits ? simdutf::to_base64(login, text, simdutf::BASE64) : 
 assert(encoded == "em/DqzpoZW1saWc=");    // for an `Authorization: Basic` header
 ```
 
-[lib/std/text/simdutf.cove:511](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L511)
+[lib/std/text/simdutf.cove:416](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L416)
 
 ## <a id="from_base64_length"></a>`from_base64_length`
 
@@ -657,7 +544,7 @@ assert(!e.failed() && word.len() <= room);
 assert(word == "Smörgås");
 ```
 
-[lib/std/text/simdutf.cove:551](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L551)
+[lib/std/text/simdutf.cove:456](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L456)
 
 ## <a id="from_base64"></a>`from_base64`
 
@@ -708,4 +595,4 @@ _, e = simdutf::from_base64("-_8", bytes, simdutf::BASE64);    // the URL alphab
 assert(e.is(error::INVALID_BASE64, error::STD));
 ```
 
-[lib/std/text/simdutf.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L596)
+[lib/std/text/simdutf.cove:501](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L501)
