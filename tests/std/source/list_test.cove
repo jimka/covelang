@@ -1034,31 +1034,72 @@ static List<int> zero_to_three() {
 }
 
 [[test]] void insert_checks_its_index() {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
-    }
-
     List<int> v = zero_to_three();
-    test::expect_abort("i <= self._len");
-    (void)v.insert(v.len() + 1, 0);
+    defer v.free();
+    test::expect_abort("list_test.cove:1040: index 5 is past the end of a List of length 4");
+    (void)v.insert(5, 0);
 }
 
 [[test]] void remove_checks_its_index() {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
-    }
-
     List<int> v = zero_to_three();
-    test::expect_abort("i < self._len");
-    v.remove(v.len());
+    defer v.free();
+    test::expect_abort("list_test.cove:1047: index 4 is past the end of a List of length 4");
+    v.remove(4);
 }
 
 [[test]] void swap_remove_checks_its_index() {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
-    }
-
     List<int> v = zero_to_three();
-    test::expect_abort("i < self._len");
-    v.swap_remove(v.len());
+    defer v.free();
+    test::expect_abort("list_test.cove:1054: index 4 is past the end of a List of length 4");
+    v.swap_remove(4);
+}
+
+[[test]] void remove_checks_its_index_in_an_empty_list() {
+    List<int> v = {};
+    test::expect_abort("list_test.cove:1060: index 0 is past the end of a List of length 0");
+    v.remove(0);
+}
+
+[[test]] void swap_remove_checks_its_index_in_an_empty_list() {
+    List<int> v = {};
+    test::expect_abort("list_test.cove:1066: index 0 is past the end of a List of length 0");
+    v.swap_remove(0);
+}
+
+[[test]] void insert_and_the_removals_take_the_last_index() {
+    List<int> v = zero_to_three();
+    defer v.free();
+
+    test::succeeded(v.insert(4, 9));    // at len(): appends
+    test::equal<int>(v.remove(4), 9);
+    test::equal<int>(v.swap_remove(3), 3);
+    const int left[] = { 0, 1, 2 };
+    test::check(holds(v.as_slice(), left, 3));
+}
+
+// The growth would fail: a check made after it would return OUT_OF_MEMORY instead of ending the program.
+[[test]] void insert_checks_its_index_before_it_grows() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    List<int> v = List<int>::make(&counted);
+    defer v.free();
+    test::succeeded(v.resize(4, 1));
+    test::equal<size_t>(v.capacity(), 4);
+
+    counter.failing = true;
+    test::expect_abort("list_test.cove:1091: index 5 is past the end of a List of length 4");
+    (void)v.insert(5, 0);
+}
+
+/** A struct with a `List`'s methods by composition (spec 5). */
+struct Shelf {
+    compose List<int> books;
+    int width;
+}
+
+[[test]] void a_composed_lists_insert_checks_its_index() {
+    Shelf shelf = {};
+    defer shelf.free();
+    test::expect_abort("list_test.cove:1104: index 9 is past the end of a List of length 0");
+    (void)shelf.insert(9, 1);
 }

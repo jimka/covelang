@@ -795,14 +795,14 @@ impl<T> List<T> {
      * Inserts an element, moving the elements from its index on up by one, growing as `grow_for` does when full.
      *
      * Parameters:
-     * - `i`: the index to insert before, at most `len()`, which appends; only debug builds check it.
+     * - `i`: the index to insert before, at most `len()`, which appends; one past `len()` aborts, as for `at`.
      * - `x`: the element to insert.
      *
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
      * Cost:
-     * A compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, `grow_for`.
+     * Two compares, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, `grow_for`.
      *
      * Example:
      * ```cove
@@ -821,7 +821,28 @@ impl<T> List<T> {
      * ```
      */
     Error insert(size_t i, T x) {
-        assert(i <= self._len);    // debug builds only
+        return self._insert(i, x, "", 0);
+    }
+
+    /**
+     * `insert`, with the place of the call, which Cove passes for `list.insert(i, x)`.
+     *
+     * Parameters:
+     * - `i`: the index to insert before.
+     * - `x`: the element to insert.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `Error`: the failure to grow, with the list unchanged.
+     *
+     * Cost:
+     * What `insert` costs; an index past the end adds what `slice::_index_failed` costs.
+     */
+    Error _insert(size_t i, T x, const char *file, int line) {
+        if (i > self._len) {
+            slice::_index_failed(i, self._len, "a List", file, line);
+        }
 
         if (self._len == self._cap) {
             Error e = self.grow_for(self._len + 1);
@@ -884,13 +905,13 @@ impl<T> List<T> {
      * Removes an element, moving the elements after it down by one.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; one past the end aborts, as for `at`.
      *
      * Returns:
      * - `T`: the element removed.
      *
      * Cost:
-     * A read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
+     * A compare, a read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
      *
      * Example:
      * ```cove
@@ -909,7 +930,27 @@ impl<T> List<T> {
      * ```
      */
     [[discardable]] T remove(size_t i) {
-        assert(i < self._len);    // debug builds only
+        return self._remove(i, "", 0);
+    }
+
+    /**
+     * `remove`, with the place of the call, which Cove passes for `list.remove(i)`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `T`: the element removed.
+     *
+     * Cost:
+     * What `remove` costs; an index past the end adds what `slice::_index_failed` costs.
+     */
+    T _remove(size_t i, const char *file, int line) {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a List", file, line);
+        }
 
         T x = self._data[i];
         self._len--;
@@ -922,13 +963,13 @@ impl<T> List<T> {
      * Removes an element, moving the last element into its place, so the order changes.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; one past the end aborts, as for `at`.
      *
      * Returns:
      * - `T`: the element removed.
      *
      * Cost:
-     * A read, a decrement and a copy of one element.
+     * A compare, a read, a decrement and a copy of one element.
      *
      * Example:
      * ```cove
@@ -947,7 +988,27 @@ impl<T> List<T> {
      * ```
      */
     [[discardable]] T swap_remove(size_t i) {
-        assert(i < self._len);    // debug builds only
+        return self._swap_remove(i, "", 0);
+    }
+
+    /**
+     * `swap_remove`, with the place of the call, which Cove passes for `list.swap_remove(i)`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `T`: the element removed.
+     *
+     * Cost:
+     * What `swap_remove` costs; an index past the end adds what `slice::_index_failed` costs.
+     */
+    T _swap_remove(size_t i, const char *file, int line) {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a List", file, line);
+        }
 
         T x = self._data[i];
         self._len--;
