@@ -320,3 +320,23 @@ Go to implementation on `two` gives the same places as its definition. In the ro
 [^callers]: Reproduced with the prototype that keeps header lines and leaves the comparison as it was.
     Without header lines it cannot happen. The function that a `designates` line names is always a declaration in a header (`function_line` in `src/sema/index.cpp` takes it from the module's C file), also when a Cove function with `[[export("real")]]` defines it. A macro whose value names a function that only Cove declares gets no such line, since libclang does not know the name.
     A header place is never null today, so `?? target` is never taken, and both sides are old line numbers.
+
+---
+
+## Implementation Notes
+
+- **A hash of the text in place of the change time.** The plan told whether a header is still the one the check read by its inode's change time and the check's start (`isKnown`, `started`). The first review showed the clock to be a stand-in that fails both ways: a symbolic link set to another file during a check left a wrong line, a file written in the check's own millisecond counted as changed, and the clock of this machine steps back by 2 s at times.
+  cove knows the text it read. So each `section` line now ends in a hash of it, 32-bit FNV-1a, which the extension computes too. The plan had weighed only the `std::hash` digest for this. The hash also covers a header that is gone. cove writes none where the header changed while cove itself read it (`note_read`). `started` is not needed.
+  *Rule:* a section is kept, and a header has lines, exactly if the hash of the bytes the extension read is the one of its `section` line. Only `parseSection` decides it, and every reader goes through `linesIn`.
+- **One rule for comparing a target.** Go to Implementation lost the impls of a C type once the line that declares it was edited, a regression the first review found, as header places had no "no place now" before. `comparing` now holds the rule that `recordsOf` and `incoming` each had, and `implementation` asks it too. That also mends two older faults: a Cove type on an edited line lost its impls, and the impls of a typedef were looked up in another index at the old line, where another typedef may stand.
+  *Rule:* a target with a place now compares by that place in every index, and one without by its old place in its own index alone.
+- **A `\r` alone ends a line** of a file on disk (`linesOf` of `check.js`), as it does for libclang and VS Code. The second review found that such a header, unedited but open, gave a line too far down, since its lines were split at `\n` only.
+- **A `..` after a symbolic link** is not followed: the extension takes the path without the link's name, as before. The third review found that such a header's text then never has the section's hash. Following the link took about 30 lines and a second condition for keeping a section, so it was taken out again for so rare a case (decided by the coordinator of the work, 2026-12-27). Hover says that it cannot tell, and the gap is in `.agents/ssot/editor-index.md`.
+  A header of the project's own at the same path loses its lines too. Giving the merged section the lines of the part whose hash fits was tried: the other header's declarations then show this header's lines.
+- **Hover's words for a header without lines** hold for each reason: it changed, it is gone, or it is another file. They no longer say that the next check will know.
+- **The size** is over the plan's budget, because of what the reviews found: `src/` grows by 19 lines in place of 6, and `editors/` by 55 in place of 35.
+- **A place of a file that is gone and unknown** is at column 0. `locationOf` compared two missing lines as equal and kept the old column.
+- **The digest's test rewords the comment to one of the same length.** With another length, the `doc` line's end column changes the digest already, so the plan's `A twosome` and `Twice as much.` did not fail without the change.
+- **More headers than planned had no section:** 46 of std's 331, not 3. `FileTexts` reads 43 of them once more, as it reads every header with a section, for the columns and now for the hash. So `Section::write` needs no `file_digest`. `cove check --tests --index` in `tests/std` takes as long as before, 0.45 s of processor time.
+- **What the extension's reading costs** on that index: 6 to 7 ms once for the hashes beside the plan's figures, and nothing when no section changed. The lines of the 260 files of `--names` are now read with the index, not when an item is shown, about 12 ms.
+- **`tests/gaps/editor-index.txt`** reads the line after a header's `header` line now.
