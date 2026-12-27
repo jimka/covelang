@@ -62,6 +62,21 @@ validation:
 
 nav:
   - Home: index.md
+  - The Book of Cove:
+      - book.md
+      - First steps:
+          - book/hello-cove.md
+          - book/a-first-project.md
+          - book/variables-and-numbers.md
+          - book/functions.md
+          - book/making-choices.md
+          - book/repeating.md
+          - book/arrays-and-slices.md
+          - book/text.md
+          - book/reading-input.md
+          - book/a-guessing-game.md
+      - Larger programs:
+          - book/a-small-grep.md
   - A Tour of Cove:
       - tour.md
       - tour/modules.md

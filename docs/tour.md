@@ -1,6 +1,6 @@
 # A Tour of Cove
 
-This guide walks through Cove by building a small program, one feature at a time. It assumes you know C. For exact rules and edge cases, see the [Cove Language Specification](spec.md); this guide shows how the pieces feel in use.
+This guide walks through Cove by building a small program, one feature at a time. It assumes you know C. If you don't, start with [The Book of Cove](book.md). For exact rules and edge cases, see the [Cove Language Specification](spec.md); this guide shows how the pieces feel in use.
 
 Cove is a fixed list of C23 with a handful of additions: modules, methods and traits, automatic dereferencing with `.`, struct composition, multiple return values, must-use return values, and generic functions and structs. Everything compiles to plain C function calls and field accesses, with no runtime and no hidden costs. If you can picture the C a construct turns into, you understand it.
 
