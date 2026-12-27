@@ -94,7 +94,7 @@ works '2 1' 'Pool<Empty> p = {}; Handle<Empty> a, _ = p.add(x); Handle<Empty> b,
 works '5 2' 'Empty xs[5]; Slice<Empty> s = xs; size_t n = 0; auto walk = s.iter();
     while (walk.next() != nullptr) { n++; }
     io::printf("%zu %zu\n", n, s[1:3].len);'
-works 'ordered' 'Empty xs[500]; Slice<Empty> s = xs; sort::sort<Empty>(xs, 500); heap::heapify<Empty>(s);
+works 'ordered' 'Empty xs[500]; Slice<Empty> s = xs; sort::sort<Empty>(xs); heap::heapify<Empty>(s);
     Rng rng = Rng::make(1); rng.shuffle<Empty>(s); io::printf("ordered\n");'
 
 # A header's struct: read from the header, then from the header cache.

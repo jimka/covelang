@@ -14,8 +14,8 @@ import std::sort;
 
 bool finds_seven() {
     int values[] = { 9, 7, 3 };
-    sort::sort<int>(values, 3);
-    size_t at, bool found = sort::search<int>(values, 3, 7);
+    sort::sort(values);
+    size_t at, bool found = sort::search(values, 7);
 
     return found && at == 1;
 }
@@ -36,7 +36,7 @@ The names it passes on from other modules: [`Error`](error.md#Error).
 ## <a id="heapsort"></a>`heapsort`
 
 ```cove
-void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
+void heapsort<T>(Slice<T> items, inline int (*compare)(const T *, const T *))
 ```
 
 Sorts elements ascending by `compare`, as [`sort_with`](#sort_with) does; [`sort_with`](#sort_with) falls back on it, and is faster on average.
@@ -47,8 +47,7 @@ Type parameters:
 
 Parameters:
 
-- `data`: the elements.
-- `n`: the elements at `data`.
+- `items`: the elements, `n` of them.
 - `compare`: the order, negative when its first element orders before its second; `less<T>` sorts by `<`.
 
 Cost:  
@@ -64,19 +63,19 @@ import std::sort;
 int waits[] = { 40, 5, 90, 15, 60 };
 
 // Without recursion or allocation, for a thread with a small stack.
-sort::heapsort<int>(waits, 5, sort::less<int>);
+sort::heapsort(waits, sort::less<int>);
 
 for (size_t i = 1; i < 5; i++) {
     assert(waits[i - 1] <= waits[i]);
 }
 ```
 
-[lib/std/sort.cove:157](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L157)
+[lib/std/sort.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L156)
 
 ## <a id="small_sort"></a>`small_sort`
 
 ```cove
-void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
+void small_sort<T>(Slice<T> items, inline int (*compare)(const T *, const T *))
 ```
 
 Sorts elements ascending by `compare`, as [`sort_with`](#sort_with) does: up to 32 elements by sorting networks, insertion and a
@@ -90,8 +89,7 @@ sorted by insertion.
 
 Parameters:
 
-- `data`: the elements.
-- `n`: the elements at `data`.
+- `items`: the elements, `n` of them.
 - `compare`: the order, negative when its first element orders before its second; `less<T>` sorts by `<`.
 
 Cost:  
@@ -108,17 +106,17 @@ import std::sort;
 
 // The step that sort takes for up to 32 elements, for a program that never has more.
 int hand[] = { 11, 3, 8, 13, 2 };
-sort::small_sort<int>(hand, 5, sort::less<int>);
+sort::small_sort(hand, sort::less<int>);
 
 assert(hand[0] == 2 && hand[1] == 3 && hand[2] == 8 && hand[3] == 11 && hand[4] == 13);
 ```
 
-[lib/std/sort.cove:536](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L536)
+[lib/std/sort.cove:534](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L534)
 
 ## <a id="sort_with"></a>`sort_with`
 
 ```cove
-void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
+void sort_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *))
 ```
 
 Sorts elements ascending by a comparator; [`sort`](#sort)'s rules otherwise. Each function `compare` names gets its own copy,
@@ -130,8 +128,7 @@ Type parameters:
 
 Parameters:
 
-- `data`: the elements; may be null when `n` is 0.
-- `n`: the elements at `data`.
+- `items`: the elements, `n` of them.
 - `compare`: the order, negative when its first element orders before its second.
 
 Cost:  
@@ -154,13 +151,13 @@ int fastest_first(const Runner *a, const Runner *b) {
 
 int main() {
     Runner race[] = { { 'A', 312 }, { 'B', 287 }, { 'C', 299 } };
-    sort::sort_with<Runner>(race, 3, fastest_first);    // Runner itself needs no order
+    sort::sort_with(race, fastest_first);    // Runner itself needs no order
 
     assert(race[0].initial == 'B' && race[1].initial == 'C' && race[2].initial == 'A');
 }
 ```
 
-[lib/std/sort.cove:645](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L645)
+[lib/std/sort.cove:642](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L642)
 
 ## <a id="less"></a>`less`
 
@@ -198,21 +195,21 @@ assert(sort::less<int>(&a, &b) == -1);
 assert(sort::less<int>(&b, &a) == 0);    // greater gives 0, as equal does: enough to sort by, not to search by
 
 int depths[] = { b, a };
-sort::sort_with<int>(depths, 2, sort::less<int>);    // what sort::sort does
+sort::sort_with(depths, sort::less<int>);    // what sort::sort does
 assert(depths[0] == 3);
 ```
 
-[lib/std/sort.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L701)
+[lib/std/sort.cove:698](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L698)
 
 ## <a id="sort"></a>`sort`
 
 ```cove
-void sort<T: ops::Ord>(T *data, size_t n)
+void sort<T: ops::Ord>(Slice<T> items)
 ```
 
 Sorts elements ascending by `<`. Unstable: equal elements may change order, the same way for the same input. An order
 that is not total (a NaN, an [`ops::Ord`](ops.md#Ord) impl whose `<` contradicts itself) gives an unspecified order, never an
-access outside the `n` elements.
+access outside the elements.
 
 Type parameters:
 
@@ -220,8 +217,7 @@ Type parameters:
 
 Parameters:
 
-- `data`: the elements; may be null when `n` is 0.
-- `n`: the elements at `data`.
+- `items`: the elements, `n` of them.
 
 Cost:  
 Nothing for `n` below 2. Else a run check of at most `n - 1` comparisons, which ends the sort when the input is one
@@ -235,24 +231,22 @@ of 32 elements, at most 4,096 bytes.
 Example:
 
 ```cove
-import std::types { size_t };
 import std::libc::assert;
 import std::sort;
 import std::string { Str };
 
 Str names[] = { "Di", "Ada", "Cy", "Bob" };
-size_t n = sizeof names / sizeof names[0];
-sort::sort<Str>(names, n);    // the whole array, by <
+sort::sort(names);    // the whole array, by <
 
 assert(names[0] == "Ada" && names[1] == "Bob" && names[2] == "Cy" && names[3] == "Di");
 ```
 
-[lib/std/sort.cove:740](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L740)
+[lib/std/sort.cove:734](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L734)
 
 ## <a id="search"></a>`search`
 
 ```cove
-(size_t, bool) search<T: ops::Ord>(const T *data, size_t n, T key)
+(size_t, bool) search<T: ops::Ord>(Slice<const T> items, T key)
 ```
 
 Finds where a key belongs among sorted elements.
@@ -263,8 +257,7 @@ Type parameters:
 
 Parameters:
 
-- `data`: the elements, sorted by `<`.
-- `n`: the elements at `data`.
+- `items`: the elements, `n` of them, sorted by `<`.
 - `key`: the value to find.
 
 Returns:
@@ -286,22 +279,22 @@ import std::sort;
 const int limits[] = { 10, 50, 200 };    // the weight, in grams, up to which each postage holds
 const int postage[] = { 1, 2, 5 };
 
-size_t i, bool exact = sort::search<int>(limits, 3, 35);
+size_t i, bool exact = sort::search(limits, 35);
 assert(!exact && postage[i] == 2);    // not found, but i is the first limit that is not less
 
-i, exact = sort::search<int>(limits, 3, 200);
+i, exact = sort::search(limits, 200);
 assert(exact && postage[i] == 5);
 
-i, _ = sort::search<int>(limits, 3, 900);
+i, _ = sort::search(limits, 900);
 assert(i == 3);    // heavier than every limit
 ```
 
-[lib/std/sort.cove:782](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L782)
+[lib/std/sort.cove:775](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L775)
 
 ## <a id="search_with"></a>`search_with`
 
 ```cove
-(size_t, bool) search_with<T, K>(const T *data, size_t n, K key, inline int (*compare)(const T *, const K *))
+(size_t, bool) search_with<T, K>(Slice<const T> items, K key, inline int (*compare)(const T *, const K *))
 ```
 
 Finds where a key belongs among elements sorted by a comparator, which may order elements by a part of them, as `key`
@@ -314,8 +307,7 @@ Type parameters:
 
 Parameters:
 
-- `data`: the elements, sorted by `compare`.
-- `n`: the elements at `data`.
+- `items`: the elements, `n` of them, sorted by `compare`.
 - `key`: the key to find.
 - `compare`: negative, 0 or positive as an element orders before, with or after a key.
 
@@ -347,17 +339,17 @@ int main() {
     const User users[] = { { 3, "Ada" }, { 8, "Bob" }, { 20, "Cy" } };    // sorted by id
 
     // The key is an id: no User has to be made for the search.
-    size_t i, bool found = sort::search_with<User, int>(users, 3, 8, by_id);
+    size_t i, bool found = sort::search_with(users, 8, by_id);
     assert(found && users[i].name[0] == 'B');
 }
 ```
 
-[lib/std/sort.cove:846](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L846)
+[lib/std/sort.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L838)
 
 ## <a id="sort_stable_with"></a>`sort_stable_with`
 
 ```cove
-Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
+Error sort_stable_with<T>(Slice<T> items, const Allocator *alloc = nullptr,
                           inline int (*compare)(const T *, const T *))
 ```
 
@@ -372,8 +364,7 @@ Type parameters:
 
 Parameters:
 
-- `data`: the elements; may be null when `n` is 0.
-- `n`: the elements at `data`.
+- `items`: the elements, `n` of them.
 - `alloc`: the allocator of the scratch's block, null, its default, meaning [`mem::heap`](mem.md#heap); left out by naming
 `compare`, as in `.compare = by_name`.
 - `compare`: the order, negative when its first element orders before its second.
@@ -407,7 +398,7 @@ int by_sender(const Mail *a, const Mail *b) {
 
 int main() {
     Mail inbox[] = { { 1, 'B' }, { 2, 'A' }, { 3, 'B' }, { 4, 'A' } };    // by day
-    sort::Error e = sort::sort_stable_with<Mail>(inbox, 4, .compare = by_sender);
+    sort::Error e = sort::sort_stable_with(inbox, .compare = by_sender);
     assert(!e.failed());
 
     assert(inbox[0].day == 2 && inbox[1].day == 4);    // A's, still by day
@@ -415,12 +406,12 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1484](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1484)
+[lib/std/sort.cove:1475](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1475)
 
 ## <a id="sort_stable"></a>`sort_stable`
 
 ```cove
-Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullptr)
+Error sort_stable<T: ops::Ord>(Slice<T> items, const Allocator *alloc = nullptr)
 ```
 
 Sorts elements ascending by `<`, keeping equal elements in their input order: [`sort_stable_with`](#sort_stable_with) by `less<T>`, with
@@ -432,8 +423,7 @@ Type parameters:
 
 Parameters:
 
-- `data`: the elements; may be null when `n` is 0.
-- `n`: the elements at `data`.
+- `items`: the elements, `n` of them.
 - `alloc`: the allocator of the scratch's block, null, its default, meaning [`mem::heap`](mem.md#heap).
 
 Returns:
@@ -463,7 +453,7 @@ impl ops::Ord for Task {
 
 int main() {
     Task tasks[] = { { 2, 'a' }, { 1, 'b' }, { 2, 'c' }, { 1, 'd' } };
-    sort::Error e = sort::sort_stable<Task>(tasks, 4);
+    sort::Error e = sort::sort_stable(tasks);
     assert(!e.failed());
 
     // Tasks of one priority stay in the order they were added, which sort::sort does not promise.
@@ -472,13 +462,12 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1541](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1541)
+[lib/std/sort.cove:1531](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1531)
 
 ## <a id="sort_stable_scratch"></a>`sort_stable_scratch`
 
 ```cove
-void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
-                            inline int (*compare)(const T *, const T *))
+void sort_stable_scratch<T>(Slice<T> items, Slice<T> scratch, inline int (*compare)(const T *, const T *))
 ```
 
 Sorts as [`sort_stable_with`](#sort_stable_with) does, through the caller's scratch. It cannot fail.
@@ -489,11 +478,9 @@ Type parameters:
 
 Parameters:
 
-- `data`: the elements; may be null when `n` is 0.
-- `n`: the elements at `data`.
-- `scratch`: the scratch, which must not overlap `data`; may be null when `n` is 0.
-- `scratch_n`: the elements `scratch` holds, at least `n - n / 2` and 48; fewer, for 8 elements or more, prints the
-line of the call and aborts. Up to `n` is faster.
+- `items`: the elements, `n` of them.
+- `scratch`: the scratch, which must not overlap `items` and holds at least `n - n / 2` and 48 elements; fewer, for
+8 elements or more, prints the line of the call and aborts. Up to `n` is faster.
 - `compare`: the order, negative when its first element orders before its second.
 
 Cost:  
@@ -517,17 +504,17 @@ int main() {
         samples[i] = 59 - i;
     }
 
-    sort::sort_stable_scratch<int>(samples, 60, scratch, 60, by_tens);    // cannot fail, so it returns nothing
-    assert(samples[0] == 9 && samples[9] == 0);    // equal by their tens, so still in descending order
+    sort::sort_stable_scratch(samples, scratch, by_tens);    // cannot fail, so it returns nothing
+    assert(samples[0] == 9 && samples[9] == 0);              // equal by their tens, so still in descending order
     assert(samples[10] == 19 && samples[59] == 50);
 }
 ```
 
-[lib/std/sort.cove:1585](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1585)
+[lib/std/sort.cove:1573](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1573)
 
 ## <a id="impl-T-ops.Ord-Slice-T"></a>`impl<T: ops::Ord> Slice<T>`
 
-[lib/std/sort.cove:1627](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1627)
+[lib/std/sort.cove:1612](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1612)
 
 ### <a id="Slice.sort"></a>`Slice::sort`
 
@@ -558,7 +545,7 @@ assert(hand[0] == 9 && hand[1] == 7);
 assert(hand[2] == 2 && hand[3] == 4 && hand[4] == 6);
 ```
 
-[lib/std/sort.cove:1651](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1651)
+[lib/std/sort.cove:1636](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1636)
 
 ### <a id="Slice.search"></a>`Slice::search`
 
@@ -604,7 +591,7 @@ if (!found) {
 assert(sorted[2] == 30 && sorted[3] == 40);
 ```
 
-[lib/std/sort.cove:1691](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1691)
+[lib/std/sort.cove:1676](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1676)
 
 ### <a id="Slice.sort_stable"></a>`Slice::sort_stable`
 
@@ -655,11 +642,11 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1736](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1736)
+[lib/std/sort.cove:1721](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1721)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/sort.cove:1741](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1741)
+[lib/std/sort.cove:1726](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1726)
 
 ### <a id="Slice.sort_stable_with"></a>`Slice::sort_stable_with`
 
@@ -710,7 +697,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1782](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1782)
+[lib/std/sort.cove:1767](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1767)
 
 ### <a id="Slice.sort_with"></a>`Slice::sort_with`
 
@@ -747,7 +734,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1815](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1815)
+[lib/std/sort.cove:1800](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1800)
 
 ### <a id="Slice.search_with"></a>`Slice::search_with`
 
@@ -795,7 +782,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1856](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1856)
+[lib/std/sort.cove:1841](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1841)
 
 ### <a id="Slice.sort_stable_scratch"></a>`Slice::sort_stable_scratch`
 
@@ -841,7 +828,7 @@ int main() {
 }
 ```
 
-[lib/std/sort.cove:1897](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1897)
+[lib/std/sort.cove:1882](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1882)
 
 ### <a id="Slice.heapsort"></a>`Slice::heapsort`
 
@@ -872,7 +859,7 @@ all.heapsort(sort::less<double>);    // O(n log n) comparisons whatever the orde
 assert(all[0] == 3.25 && all[1] == 5.5 && all[2] == 8.0 && all[3] == 12.5);
 ```
 
-[lib/std/sort.cove:1940](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1940)
+[lib/std/sort.cove:1925](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1925)
 
 ### <a id="Slice.small_sort"></a>`Slice::small_sort`
 
@@ -903,4 +890,4 @@ window.small_sort(sort::less<int>);
 assert(window[1] == 7);    // their median, as a filter takes it
 ```
 
-[lib/std/sort.cove:1966](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1966)
+[lib/std/sort.cove:1951](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1951)

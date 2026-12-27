@@ -9,6 +9,7 @@ source "$(dirname "$0")/lib.sh"
 # std's tests and tests/run cannot tell: their -Wpedantic rejects every empty struct.
 cat >nothing.cove <<'COVE'
 import std::io;
+import std::slice;
 import std::sort;
 
 struct Nothing {}
@@ -23,8 +24,8 @@ int main() {
     size_t lengths[] = { 0, 1, 7, 8, 48, 80, 5000 };
 
     for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
-        sort::Error e = sort::sort_stable_with<Nothing>(nothing, lengths[i], .compare = by_nothing);
-        sort::sort_stable_scratch<Nothing>(nothing, lengths[i], scratch, 5000, by_nothing);
+        sort::Error e = sort::sort_stable_with<Nothing>(nothing[:lengths[i]], .compare = by_nothing);
+        sort::sort_stable_scratch<Nothing>(nothing[:lengths[i]], scratch, by_nothing);
         io::printf("%zu: %s\n", lengths[i], e.failed() ? "failed" : "sorted");
     }
 

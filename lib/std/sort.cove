@@ -14,8 +14,8 @@
  *
  * bool finds_seven() {
  *     int values[] = { 9, 7, 3 };
- *     sort::sort<int>(values, 3);
- *     size_t at, bool found = sort::search<int>(values, 3, 7);
+ *     sort::sort(values);
+ *     size_t at, bool found = sort::search(values, 7);
  *
  *     return found && at == 1;
  * }
@@ -131,8 +131,7 @@ inline void _swap<T>(T *a, T *b) {
  * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
- * - `data`: the elements.
- * - `n`: the elements at `data`.
+ * - `items`: the elements, `n` of them.
  * - `compare`: the order, negative when its first element orders before its second; `less<T>` sorts by `<`.
  *
  * Cost:
@@ -147,31 +146,31 @@ inline void _swap<T>(T *a, T *b) {
  * int waits[] = { 40, 5, 90, 15, 60 };
  *
  * // Without recursion or allocation, for a thread with a small stack.
- * sort::heapsort<int>(waits, 5, sort::less<int>);
+ * sort::heapsort(waits, sort::less<int>);
  *
  * for (size_t i = 1; i < 5; i++) {
  *     assert(waits[i - 1] <= waits[i]);
  * }
  * ```
  */
-void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
+void heapsort<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     // Rust's form: the first n / 2 steps build the max-heap, each later one moves its top behind the heap.
-    for (size_t i = n + n / 2; i-- > 0;) {
-        size_t node = i >= n ? i - n : 0;
-        size_t len = i >= n ? n : i;
+    for (size_t i = items.len + items.len / 2; i-- > 0;) {
+        size_t node = i >= items.len ? i - items.len : 0;
+        size_t len = i >= items.len ? items.len : i;
 
-        if (i < n) {
-            _swap<T>(&data[0], &data[i]);
+        if (i < items.len) {
+            _swap<T>(&items.data[0], &items.data[i]);
         }
 
         for (size_t child = 2 * node + 1; child < len; child = 2 * node + 1) {
-            child += child + 1 < len && compare(&data[child], &data[child + 1]) < 0;
+            child += child + 1 < len && compare(&items.data[child], &items.data[child + 1]) < 0;
 
-            if (!(compare(&data[node], &data[child]) < 0)) {
+            if (!(compare(&items.data[node], &items.data[child]) < 0)) {
                 break;
             }
 
-            _swap<T>(&data[node], &data[child]);
+            _swap<T>(&items.data[node], &items.data[child]);
             node = child;
         }
     }
@@ -511,8 +510,7 @@ inline bool _bidirectional_merge<T>(const T *src, T *dst, size_t n, inline int (
  *   sorted by insertion.
  *
  * Parameters:
- * - `data`: the elements.
- * - `n`: the elements at `data`.
+ * - `items`: the elements, `n` of them.
  * - `compare`: the order, negative when its first element orders before its second; `less<T>` sorts by `<`.
  *
  * Cost:
@@ -528,27 +526,27 @@ inline bool _bidirectional_merge<T>(const T *src, T *dst, size_t n, inline int (
  *
  * // The step that sort takes for up to 32 elements, for a program that never has more.
  * int hand[] = { 11, 3, 8, 13, 2 };
- * sort::small_sort<int>(hand, 5, sort::less<int>);
+ * sort::small_sort(hand, sort::less<int>);
  *
  * assert(hand[0] == 2 && hand[1] == 3 && hand[2] == 8 && hand[3] == 11 && hand[4] == 13);
  * ```
  */
-void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
-    if (n > SMALL_SORT || sizeof(T) > SMALL_SORT_STACK / SMALL_SORT) {
-        _insertion_sort<T>(data, n, 1, compare);
+void small_sort<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
+    if (items.len > SMALL_SORT || sizeof(T) > SMALL_SORT_STACK / SMALL_SORT) {
+        _insertion_sort<T>(items.data, items.len, 1, compare);
 
         return;
     }
 
     // From 18 elements, ipnsort's point for merging, each half is sorted on its own and the halves are merged; below,
     // the whole range at once.
-    bool halves = n >= 18;
-    size_t half = n / 2;
-    _presort<T>(data, halves ? half : n, compare);
+    bool halves = items.len >= 18;
+    size_t half = items.len / 2;
+    _presort<T>(items.data, halves ? half : items.len, compare);
 
     if (halves) {
-        _presort<T>(data + half, n - half, compare);
-        _merge_halves<T>(data, n, compare);
+        _presort<T>(items.data + half, items.len - half, compare);
+        _merge_halves<T>(items.data, items.len, compare);
     }
 }
 
@@ -575,7 +573,7 @@ void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *
 void _quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline int (*compare)(const T *, const T *)) {
     while (n > SMALL_SORT) {
         if (limit == 0) {
-            heapsort<T>(data, n, compare);
+            heapsort<T>((Slice<T>){ data, n }, compare);
 
             return;
         }
@@ -602,7 +600,7 @@ void _quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline in
         n -= k + 1;
     }
 
-    small_sort<T>(data, n, compare);
+    small_sort<T>((Slice<T>){ data, n }, compare);
 }
 
 /**
@@ -613,8 +611,7 @@ void _quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline in
  * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
- * - `data`: the elements; may be null when `n` is 0.
- * - `n`: the elements at `data`.
+ * - `items`: the elements, `n` of them.
  * - `compare`: the order, negative when its first element orders before its second.
  *
  * Cost:
@@ -636,23 +633,23 @@ void _quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline in
  *
  * int main() {
  *     Runner race[] = { { 'A', 312 }, { 'B', 287 }, { 'C', 299 } };
- *     sort::sort_with<Runner>(race, 3, fastest_first);    // Runner itself needs no order
+ *     sort::sort_with(race, fastest_first);    // Runner itself needs no order
  *
  *     assert(race[0].initial == 'B' && race[1].initial == 'C' && race[2].initial == 'A');
  * }
  * ```
  */
-void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
-    if (n < 2) {
+void sort_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
+    if (items.len < 2) {
         return;
     }
 
     // An input that is one run, non-descending or strictly descending, costs n - 1 comparisons and no partition.
-    size_t run, bool descending = _find_run<T>(data, n, compare);
+    size_t run, bool descending = _find_run<T>(items.data, items.len, compare);
 
-    if (run == n) {
-        for (size_t i = 0; descending && i < n / 2; i++) {
-            _swap<T>(&data[i], &data[n - 1 - i]);
+    if (run == items.len) {
+        for (size_t i = 0; descending && i < items.len / 2; i++) {
+            _swap<T>(&items.data[i], &items.data[items.len - 1 - i]);
         }
 
         return;
@@ -660,11 +657,11 @@ void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)
 
     size_t limit = 0;    // ipnsort's depth limit, 2 * floor(log2(n)) levels, before heapsort takes over
 
-    for (size_t m = n; m > 1; m /= 2) {
+    for (size_t m = items.len; m > 1; m /= 2) {
         limit += 2;
     }
 
-    _quicksort<T>(data, n, nullptr, limit, compare);
+    _quicksort<T>(items.data, items.len, nullptr, limit, compare);
 }
 
 /**
@@ -694,7 +691,7 @@ void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)
  * assert(sort::less<int>(&b, &a) == 0);    // greater gives 0, as equal does: enough to sort by, not to search by
  *
  * int depths[] = { b, a };
- * sort::sort_with<int>(depths, 2, sort::less<int>);    // what sort::sort does
+ * sort::sort_with(depths, sort::less<int>);    // what sort::sort does
  * assert(depths[0] == 3);
  * ```
  */
@@ -705,14 +702,13 @@ inline int less<T: ops::Ord>(const T *a, const T *b) {
 /**
  * Sorts elements ascending by `<`. Unstable: equal elements may change order, the same way for the same input. An order
  * that is not total (a NaN, an `ops::Ord` impl whose `<` contradicts itself) gives an unspecified order, never an
- * access outside the `n` elements.
+ * access outside the elements.
  *
  * Type parameters:
  * - `T`: an element, ordered by its `<`.
  *
  * Parameters:
- * - `data`: the elements; may be null when `n` is 0.
- * - `n`: the elements at `data`.
+ * - `items`: the elements, `n` of them.
  *
  * Cost:
  * Nothing for `n` below 2. Else a run check of at most `n - 1` comparisons, which ends the sort when the input is one
@@ -725,20 +721,18 @@ inline int less<T: ops::Ord>(const T *a, const T *b) {
  *
  * Example:
  * ```cove
- * import std::types { size_t };
  * import std::libc::assert;
  * import std::sort;
  * import std::string { Str };
  *
  * Str names[] = { "Di", "Ada", "Cy", "Bob" };
- * size_t n = sizeof names / sizeof names[0];
- * sort::sort<Str>(names, n);    // the whole array, by <
+ * sort::sort(names);    // the whole array, by <
  *
  * assert(names[0] == "Ada" && names[1] == "Bob" && names[2] == "Cy" && names[3] == "Di");
  * ```
  */
-void sort<T: ops::Ord>(T *data, size_t n) {
-    sort_with<T>(data, n, less<T>);
+void sort<T: ops::Ord>(Slice<T> items) {
+    sort_with<T>(items, less<T>);
 }
 
 /**
@@ -748,8 +742,7 @@ void sort<T: ops::Ord>(T *data, size_t n) {
  * - `T`: an element, and the key to find, ordered by its `<`.
  *
  * Parameters:
- * - `data`: the elements, sorted by `<`.
- * - `n`: the elements at `data`.
+ * - `items`: the elements, `n` of them, sorted by `<`.
  * - `key`: the value to find.
  *
  * Returns:
@@ -769,18 +762,18 @@ void sort<T: ops::Ord>(T *data, size_t n) {
  * const int limits[] = { 10, 50, 200 };    // the weight, in grams, up to which each postage holds
  * const int postage[] = { 1, 2, 5 };
  *
- * size_t i, bool exact = sort::search<int>(limits, 3, 35);
+ * size_t i, bool exact = sort::search(limits, 35);
  * assert(!exact && postage[i] == 2);    // not found, but i is the first limit that is not less
  *
- * i, exact = sort::search<int>(limits, 3, 200);
+ * i, exact = sort::search(limits, 200);
  * assert(exact && postage[i] == 5);
  *
- * i, _ = sort::search<int>(limits, 3, 900);
+ * i, _ = sort::search(limits, 900);
  * assert(i == 3);    // heavier than every limit
  * ```
  */
-(size_t, bool) search<T: ops::Ord>(const T *data, size_t n, T key) {
-    if (n == 0) {
+(size_t, bool) search<T: ops::Ord>(Slice<const T> items, T key) {
+    if (items.len == 0) {
         return 0, false;
     }
 
@@ -788,14 +781,14 @@ void sort<T: ops::Ord>(T *data, size_t n) {
 
     // The answer lies in [base, base + len]; each step halves len with a select, which __builtin_unpredictable keeps
     // from becoming a branch, so the loop branches only on its length.
-    for (size_t len = n; len > 1; len -= len / 2) {
+    for (size_t len = items.len; len > 1; len -= len / 2) {
         size_t half = len / 2;
-        base = __builtin_unpredictable(data[base + half] < key) ? base + half : base;
+        base = __builtin_unpredictable(items.data[base + half] < key) ? base + half : base;
     }
 
-    base += data[base] < key;
+    base += items.data[base] < key;
 
-    return base, base < n && !(key < data[base]);
+    return base, base < items.len && !(key < items.data[base]);
 }
 
 /**
@@ -807,8 +800,7 @@ void sort<T: ops::Ord>(T *data, size_t n) {
  * - `K`: the key, such as the field that the elements are sorted by, or a whole element.
  *
  * Parameters:
- * - `data`: the elements, sorted by `compare`.
- * - `n`: the elements at `data`.
+ * - `items`: the elements, `n` of them, sorted by `compare`.
  * - `key`: the key to find.
  * - `compare`: negative, 0 or positive as an element orders before, with or after a key.
  *
@@ -838,27 +830,27 @@ void sort<T: ops::Ord>(T *data, size_t n) {
  *     const User users[] = { { 3, "Ada" }, { 8, "Bob" }, { 20, "Cy" } };    // sorted by id
  *
  *     // The key is an id: no User has to be made for the search.
- *     size_t i, bool found = sort::search_with<User, int>(users, 3, 8, by_id);
+ *     size_t i, bool found = sort::search_with(users, 8, by_id);
  *     assert(found && users[i].name[0] == 'B');
  * }
  * ```
  */
-(size_t, bool) search_with<T, K>(const T *data, size_t n, K key, inline int (*compare)(const T *, const K *)) {
-    if (n == 0) {
+(size_t, bool) search_with<T, K>(Slice<const T> items, K key, inline int (*compare)(const T *, const K *)) {
+    if (items.len == 0) {
         return 0, false;
     }
 
     size_t base = 0;
 
     // As in search: each step halves len with a select, so the loop branches only on its length.
-    for (size_t len = n; len > 1; len -= len / 2) {
+    for (size_t len = items.len; len > 1; len -= len / 2) {
         size_t half = len / 2;
-        base = __builtin_unpredictable(compare(&data[base + half], &key) < 0) ? base + half : base;
+        base = __builtin_unpredictable(compare(&items.data[base + half], &key) < 0) ? base + half : base;
     }
 
-    base += compare(&data[base], &key) < 0;
+    base += compare(&items.data[base], &key) < 0;
 
-    return base, base < n && compare(&data[base], &key) == 0;
+    return base, base < items.len && compare(&items.data[base], &key) == 0;
 }
 
 /**
@@ -1440,8 +1432,7 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
- * - `data`: the elements; may be null when `n` is 0.
- * - `n`: the elements at `data`.
+ * - `items`: the elements, `n` of them.
  * - `alloc`: the allocator of the scratch's block, null, its default, meaning `mem::heap`; left out by naming
  *   `compare`, as in `.compare = by_name`.
  * - `compare`: the order, negative when its first element orders before its second.
@@ -1473,7 +1464,7 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  *
  * int main() {
  *     Mail inbox[] = { { 1, 'B' }, { 2, 'A' }, { 3, 'B' }, { 4, 'A' } };    // by day
- *     sort::Error e = sort::sort_stable_with<Mail>(inbox, 4, .compare = by_sender);
+ *     sort::Error e = sort::sort_stable_with(inbox, .compare = by_sender);
  *     assert(!e.failed());
  *
  *     assert(inbox[0].day == 2 && inbox[1].day == 4);    // A's, still by day
@@ -1481,15 +1472,15 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  * }
  * ```
  */
-Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
+Error sort_stable_with<T>(Slice<T> items, const Allocator *alloc = nullptr,
                           inline int (*compare)(const T *, const T *)) {
-    if (n < STABLE_INSERTION) {
-        _insertion_sort<T>(data, n, 1, compare);
+    if (items.len < STABLE_INSERTION) {
+        _insertion_sort<T>(items.data, items.len, 1, compare);
 
         return (Error){};
     }
 
-    return _sort_stable_buffered<T>(data, n, alloc, compare);
+    return _sort_stable_buffered<T>(items.data, items.len, alloc, compare);
 }
 
 /**
@@ -1500,8 +1491,7 @@ Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
  * - `T`: an element, ordered by its `<`.
  *
  * Parameters:
- * - `data`: the elements; may be null when `n` is 0.
- * - `n`: the elements at `data`.
+ * - `items`: the elements, `n` of them.
  * - `alloc`: the allocator of the scratch's block, null, its default, meaning `mem::heap`.
  *
  * Returns:
@@ -1529,7 +1519,7 @@ Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
  *
  * int main() {
  *     Task tasks[] = { { 2, 'a' }, { 1, 'b' }, { 2, 'c' }, { 1, 'd' } };
- *     sort::Error e = sort::sort_stable<Task>(tasks, 4);
+ *     sort::Error e = sort::sort_stable(tasks);
  *     assert(!e.failed());
  *
  *     // Tasks of one priority stay in the order they were added, which sort::sort does not promise.
@@ -1538,8 +1528,8 @@ Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
  * }
  * ```
  */
-Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullptr) {
-    return sort_stable_with<T>(data, n, alloc, less<T>);
+Error sort_stable<T: ops::Ord>(Slice<T> items, const Allocator *alloc = nullptr) {
+    return sort_stable_with<T>(items, alloc, less<T>);
 }
 
 /**
@@ -1549,11 +1539,9 @@ Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullp
  * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
- * - `data`: the elements; may be null when `n` is 0.
- * - `n`: the elements at `data`.
- * - `scratch`: the scratch, which must not overlap `data`; may be null when `n` is 0.
- * - `scratch_n`: the elements `scratch` holds, at least `n - n / 2` and 48; fewer, for 8 elements or more, prints the
- *   line of the call and aborts. Up to `n` is faster.
+ * - `items`: the elements, `n` of them.
+ * - `scratch`: the scratch, which must not overlap `items` and holds at least `n - n / 2` and 48 elements; fewer, for
+ *   8 elements or more, prints the line of the call and aborts. Up to `n` is faster.
  * - `compare`: the order, negative when its first element orders before its second.
  *
  * Cost:
@@ -1576,15 +1564,14 @@ Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullp
  *         samples[i] = 59 - i;
  *     }
  *
- *     sort::sort_stable_scratch<int>(samples, 60, scratch, 60, by_tens);    // cannot fail, so it returns nothing
- *     assert(samples[0] == 9 && samples[9] == 0);    // equal by their tens, so still in descending order
+ *     sort::sort_stable_scratch(samples, scratch, by_tens);    // cannot fail, so it returns nothing
+ *     assert(samples[0] == 9 && samples[9] == 0);              // equal by their tens, so still in descending order
  *     assert(samples[10] == 19 && samples[59] == 50);
  * }
  * ```
  */
-void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
-                            inline int (*compare)(const T *, const T *)) {
-    _sort_stable_scratch<T>(data, n, scratch, scratch_n, compare, "", 0);
+void sort_stable_scratch<T>(Slice<T> items, Slice<T> scratch, inline int (*compare)(const T *, const T *)) {
+    _sort_stable_scratch<T>(items, scratch, compare, "", 0);
 }
 
 /**
@@ -1594,10 +1581,8 @@ void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
  * - `T`: an element, ordered by `compare`.
  *
  * Parameters:
- * - `data`: the elements.
- * - `n`: the elements at `data`.
- * - `scratch`: the scratch, which must not overlap `data`.
- * - `scratch_n`: the elements `scratch` holds.
+ * - `items`: the elements, `n` of them.
+ * - `scratch`: the scratch, which must not overlap `items`.
  * - `compare`: the order, negative when its first element orders before its second.
  * - `file`: the file of the call.
  * - `line`: the line of the call.
@@ -1605,21 +1590,21 @@ void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
  * Cost:
  * What `sort_stable_scratch` costs; a scratch too short adds what `slice::_short_failed` costs.
  */
-void _sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
-                             inline int (*compare)(const T *, const T *), const char *file, int line) {
-    if (n < STABLE_INSERTION) {
-        _insertion_sort<T>(data, n, 1, compare);
+void _sort_stable_scratch<T>(Slice<T> items, Slice<T> scratch, inline int (*compare)(const T *, const T *),
+                             const char *file, int line) {
+    if (items.len < STABLE_INSERTION) {
+        _insertion_sort<T>(items.data, items.len, 1, compare);
 
         return;
     }
 
-    size_t least = n - n / 2 > STABLE_SCRATCH ? n - n / 2 : STABLE_SCRATCH;
+    size_t least = items.len - items.len / 2 > STABLE_SCRATCH ? items.len - items.len / 2 : STABLE_SCRATCH;
 
-    if (scratch_n < least) {
-        slice::_short_failed(scratch_n, least, "the scratch", file, line);
+    if (scratch.len < least) {
+        slice::_short_failed(scratch.len, least, "the scratch", file, line);
     }
 
-    _driftsort<T>(data, n, scratch, scratch_n, n <= 2 * SMALL_SORT, compare);
+    _driftsort<T>(items.data, items.len, scratch.data, scratch.len, items.len <= 2 * SMALL_SORT, compare);
 }
 
 // Slice<T>'s sorts and search, through the functions above; `import std::sort;` brings them.
@@ -1649,7 +1634,7 @@ impl<T: ops::Ord> Slice<T> {
      * ```
      */
     inline void sort() const {
-        sort<T>(self.data, self.len);
+        sort<T>(*self);
     }
 
     /**
@@ -1689,7 +1674,7 @@ impl<T: ops::Ord> Slice<T> {
      * ```
      */
     inline (size_t, bool) search(T key) const {
-        return search<T>(self.data, self.len, key);
+        return search<T>(*self, key);
     }
 
     /**
@@ -1734,7 +1719,7 @@ impl<T: ops::Ord> Slice<T> {
      * ```
      */
     inline Error sort_stable(const Allocator *alloc = nullptr) const {
-        return sort_stable<T>(self.data, self.len, alloc);
+        return sort_stable<T>(*self, alloc);
     }
 }
 
@@ -1781,7 +1766,7 @@ impl<T> Slice<T> {
      */
     inline Error sort_stable_with(const Allocator *alloc = nullptr,
                                   inline int (*compare)(const T *, const T *)) const {
-        return sort_stable_with<T>(self.data, self.len, alloc, compare);
+        return sort_stable_with<T>(*self, alloc, compare);
     }
 
     /**
@@ -1813,7 +1798,7 @@ impl<T> Slice<T> {
      * ```
      */
     inline void sort_with(inline int (*compare)(const T *, const T *)) const {
-        sort_with<T>(self.data, self.len, compare);
+        sort_with<T>(*self, compare);
     }
 
     /**
@@ -1854,7 +1839,7 @@ impl<T> Slice<T> {
      * ```
      */
     inline (size_t, bool) search_with<K>(K key, inline int (*compare)(const T *, const K *)) const {
-        return search_with<T, K>(self.data, self.len, key, compare);
+        return search_with<T, K>(*self, key, compare);
     }
 
     /**
@@ -1912,7 +1897,7 @@ impl<T> Slice<T> {
      */
     inline void _sort_stable_scratch(Slice<T> scratch, inline int (*compare)(const T *, const T *), const char *file,
                                      int line) const {
-        _sort_stable_scratch<T>(self.data, self.len, scratch.data, scratch.len, compare, file, line);
+        _sort_stable_scratch<T>(*self, scratch, compare, file, line);
     }
 
     /**
@@ -1938,7 +1923,7 @@ impl<T> Slice<T> {
      * ```
      */
     inline void heapsort(inline int (*compare)(const T *, const T *)) const {
-        heapsort<T>(self.data, self.len, compare);
+        heapsort<T>(*self, compare);
     }
 
     /**
@@ -1964,6 +1949,6 @@ impl<T> Slice<T> {
      * ```
      */
     inline void small_sort(inline int (*compare)(const T *, const T *)) const {
-        small_sort<T>(self.data, self.len, compare);
+        small_sort<T>(*self, compare);
     }
 }

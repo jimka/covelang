@@ -894,7 +894,7 @@ impl<T: ops::Ord> Heap<T> {
      * ```
      */
     Slice<const T> sort() {
-        sort::sort<T>(self._items.data_mut(), self._items.len());
+        sort::sort<T>(self._items.as_slice_mut());
 
         return self._items.as_slice();
     }

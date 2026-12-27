@@ -54,7 +54,7 @@ static void prepare() {
     }
 
     memcpy(expected, input, sizeof(expected));
-    sort::sort<int>(expected, LARGE);
+    sort::sort<int>(expected);
 }
 
 /** A record of 32 bytes ordered by key, whose payload is made from its key so a pop can check they travelled together. */
@@ -258,7 +258,7 @@ static int never_called([[maybe_unused]] const int *a, [[maybe_unused]] const in
             heap::pop_to_last<int>((Slice<int>){ a, m });
         }
 
-        sort::sort<int>(sorted, n);
+        sort::sort<int>(sorted[:n]);
 
         for (size_t i = 0; i < n; i++) {
             test::checkf(a[i] == sorted[n - 1 - i], "length %zu, element %zu", n, i);
@@ -293,7 +293,7 @@ static int never_called([[maybe_unused]] const int *a, [[maybe_unused]] const in
             heap::pop_to_last_with<int>((Slice<int>){ a, m }, descending);
         }
 
-        sort::sort<int>(sorted, n);
+        sort::sort<int>(sorted[:n]);
 
         for (size_t i = 0; i < n; i++) {
             test::checkf(a[i] == sorted[i], "length %zu, element %zu", n, i);
