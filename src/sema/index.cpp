@@ -128,28 +128,35 @@ struct Facts {
     std::string designated;
 };
 
-/**
- * The texts of the files the index names, of those that hold other than ASCII, where a column counts otherwise in
- * bytes than in UTF-16 units.
- */
+/** What the index needs of a file's text. */
+struct FileText {
+    const SourceFile *units = nullptr;  // the text, if it holds other than ASCII, where bytes and UTF-16 units differ
+    std::string hash;                   // text_hash of the text this run read; "" where that is not known
+};
+
+/** The FileText of each file the index names. */
 class FileTexts {
 public:
-    /** @param counts_units - whether columns are written in units too; else there is no text. */
-    FileTexts(const Program &program, bool counts_units) : _counts_units(counts_units) {
+    /** @param for_editor - whether the index is for an editor, which reads the texts too; else each is empty. */
+    FileTexts(const Program &program, bool for_editor) : _for_editor(for_editor) {
         for (const auto &module : program.modules) {
-            _texts[module->file->path] = counts_units ? other_than_ascii(module->file.get()) : nullptr;
+            _texts[module->file->path] = for_editor ? told(*module->file) : FileText{};
         }
     }
 
-    /** The text of `path`, a module's or a header's, read here, if it holds other than ASCII; else null. */
-    const SourceFile *text_of(std::string_view path) {
+    /** That of `path`, a module's or a header's, read again here: the hash is of the text libclang read (note_read). */
+    const FileText &text_of(std::string_view path) {
         auto [found, added] = _texts.try_emplace(path);
+        std::string name(path);
 
-        if (added && _counts_units) {
-            std::unique_ptr<SourceFile> read = load_source(std::string(path));
-            found->second = other_than_ascii(read.get());
+        if (std::unique_ptr<SourceFile> read = added && _for_editor ? load_source(name) : nullptr) {
+            found->second = told(*read);
 
-            if (found->second != nullptr) {
+            if (!note_read(name, read->text)) {
+                found->second.hash.clear();
+            }
+
+            if (found->second.units != nullptr) {
                 _read.push_back(std::move(read));
             }
         }
@@ -158,22 +165,34 @@ public:
     }
 
 private:
-    /** `file` if a byte of it is not ASCII; else null, as for no file. */
-    static const SourceFile *other_than_ascii(const SourceFile *file) {
-        auto beyond = [](unsigned char c) { return c >= 0x80; };
+    /** 32-bit FNV-1a of `text`, in decimal, which the extension computes as well (textHash of check.js). */
+    static std::string text_hash(std::string_view text) {
+        uint32_t hash = 0x811C9DC5;  // the offset basis and the prime of FNV-1a's definition (RFC 9923)
 
-        return file != nullptr && std::ranges::any_of(file->text, beyond) ? file : nullptr;
+        for (char byte : text) {
+            hash = (hash ^ static_cast<unsigned char>(byte)) * 0x01000193;
+        }
+
+        return std::to_string(hash);
     }
 
-    bool _counts_units;
-    std::unordered_map<std::string_view, const SourceFile *> _texts;
+    /** The FileText of `file`. */
+    static FileText told(const SourceFile &file) {
+        auto beyond = [](unsigned char c) { return c >= 0x80; };
+
+        return {std::ranges::any_of(file.text, beyond) ? &file : nullptr, text_hash(file.text)};
+    }
+
+    bool _for_editor;
+    std::unordered_map<std::string_view, FileText> _texts;
     std::vector<std::unique_ptr<SourceFile>> _read;
 };
 
 /** The lines of the index about one file, or about none, and the other files they name (write_index). */
 class Section {
 public:
-    Section(std::string_view path, FileTexts &texts) : _path(path), _texts(&texts), _own{1, texts.text_of(path)} {}
+    Section(std::string_view path, FileTexts &texts) : _path(path), _texts(&texts), _hash(texts.text_of(path).hash),
+        _own{1, texts.text_of(path).units} {}
 
     /** The facts of the place at `line` and `col`, which write gives a line. */
     Facts &facts(uint32_t line, uint32_t col) { return _facts[{line, col}]; }
@@ -195,10 +214,9 @@ public:
 
     /**
      * Write the section and drop its lines: its `section` line with the digest of its path, of all that follows and of
-     * `source`, the text of its file where that is a module's, then its `path` lines and its lines; nothing if it has
-     * none.
+     * its file's text, and that text's hash (FileText), then its `path` lines and its lines; nothing if it has none.
      */
-    void write(std::ostream &out, std::string_view source) {
+    void write(std::ostream &out) {
         for (const auto &[at, facts] : _facts) {
             std::string marks = std::string(facts.in_c ? "c" : "") + (facts.callable ? "f" : "") +
                                 (facts.qualifier ? "q" : "") + (facts.macro_call ? "m" : "");
@@ -215,7 +233,7 @@ public:
         std::string paths;
         std::ranges::for_each(_named, [&paths](std::string_view file) { paths.append("path\t").append(file) += '\n'; });
         std::string start = "section\t" + std::string(_path) + '\t';
-        out << start << text_digest(start + paths + text_digest(_lines) + text_digest(source)) << '\n'
+        out << start << text_digest(start + paths + text_digest(_lines) + _hash) << '\t' << _hash << '\n'
             << paths << _lines;
         _facts.clear();
         _lines = {};
@@ -288,7 +306,7 @@ private:
 
         if (added) {
             _named.push_back(path);
-            found->second = {_named.size() + 1, _texts->text_of(path)};
+            found->second = {_named.size() + 1, _texts->text_of(path).units};
         }
 
         return found->second;
@@ -296,6 +314,7 @@ private:
 
     std::string_view _path;
     FileTexts *_texts;
+    std::string _hash;  // its file's text's
     std::string _lines;
     std::map<std::pair<uint32_t, uint32_t>, Facts> _facts;
     File _own;
@@ -705,13 +724,13 @@ public:
     void write(std::ostream &out, const Module *only = nullptr) {
         for (const auto &module : _program.modules) {
             if (only == nullptr || only == module.get()) {
-                section(module->file->path).write(out, module->file->text);
+                section(module->file->path).write(out);
             }
         }
 
         for (Section &section : _sections | std::views::values) {
             if (only == nullptr) {
-                section.write(out, "");
+                section.write(out);
             }
         }
     }
@@ -3366,7 +3385,7 @@ void write_index(Program &program, const std::vector<std::string> &cflags, std::
     }
 
     for (const std::string &header : headers) {
-        indexer.keep("header", "", header);
+        indexer.keep("header", header);
     }
 
     if (program.index_for_query) {

@@ -3815,7 +3815,9 @@ K make(int k) {
     return (K){.k = k};
 }
 COVE
+echo '/* Declares nothing. */' >sections/none.h
 cat >sections/c.h <<'C'
+#include "none.h"
 /** A pair. */
 struct pair {
     int first; /**< The first one. */
@@ -3836,23 +3838,53 @@ sections_of() { (cd sections && "$COVE" check --index main.cove 2>/dev/null); }
 # changed BEFORE: the files whose section is another in the index now, which the next call compares with.
 changed() { comm -13 <(grep '^section' <<<"$1" | sort) <(sections_of | grep '^section' | sort) | cut -f2; }
 printed=$(sections_of)
-[ "$(head -1 <<<"$printed")" == $'index\t3' ]
+[ "$(head -1 <<<"$printed")" == $'index\t4' ]
 [ "$(sections_of)" == "$printed" ]
 prints '' changed "$printed"
+# A header the check read has a section, also when the index states nothing of it.
+grep -A1 $'^section\t./none.h\t' <<<"$printed" | grep -qx header
 sed -i 's|^    return two|    struct pair p = {.first = 0};\n    typeof(p.first) z = p.first;\n&|' sections/main.cove
 prints $'./c.h\nmain.cove' changed "$printed"
 printed=$(sections_of)
 sed -i 's|één|èén|' sections/main.cove
 prints main.cove changed "$printed"
+# A header's digest covers its text, so that a reader keeps no other text of it.
+printed=$(sections_of)
+sed -i 's|A pair|A trio|' sections/c.h
+prints ./c.h changed "$printed"
+# A section line ends in the hash of its file's text, 32-bit FNV-1a, here as another program computed it; in none for a
+# header that is another text each time it is read, as a pipe gives, so that a reader does not take the last one for what
+# libclang read.
+mkdir changing
+printf 'import c "p.h";\n\nint main() {\n    return two;\n}\n' >changing/main.cove
+header_section() { (cd changing && timeout 60 "$COVE" check --index main.cove 2>/dev/null) | grep $'^section\t./p.h\t'; }
+printf '#define two 2\n' >changing/p.h
+[ "$(header_section | cut -f4)" == 3232653893 ]
+rm changing/p.h
+mkfifo changing/p.h
+(
+    trap '' PIPE # a reader that only opens the pipe does not end the writer
+
+    for ((n = 0; ; n++)); do
+        printf '#define two 2 // %d\n' $n 2>/dev/null >changing/p.h
+        sleep 0.05 # so that the reader has met the end of this text before the next
+    done
+) &
+writer=$!
+trap 'kill $writer' EXIT # also when the check fails
+line=$(header_section)
+kill $writer
+trap - EXIT
+[[ $line =~ ^section$'\t'./p.h$'\t'[0-9]+$'\t'$ ]]
 # A column is in bytes, with its count in UTF-16 units where that is another.
 sections_of | grep -qxF $'decl\t6\t18/17\t3\tvariable\t1\t6\t18/17\tint'
 sections_of | grep -qxF $'dot\t6\t27/26\t2\tstruct K'
 # A C struct's member that only a `.` could name is a C declaration as a used one is, with its doc comment.
 sed -i 's|^    typeof.*|    p.;|; s|\.first = 0||' sections/main.cove
 out=$(cd sections && index_rows --index main.cove 2>/dev/null) || true
-grep -qx 'member|.*|first|property|.*c.h|3|9|int|.*' <<<"$out"
-grep -qx 'cdecl|.*c.h|3|9' <<<"$out"
-grep -qx 'doc|.*c.h|3|9|3|16|3|38|struct pair.first' <<<"$out"
+grep -qx 'member|.*|first|property|.*c.h|4|9|int|.*' <<<"$out"
+grep -qx 'cdecl|.*c.h|4|9' <<<"$out"
+grep -qx 'doc|.*c.h|4|9|4|16|4|38|struct pair.first' <<<"$out"
 
 # The index is one build's: the debug profile's flags, or with --release the release profile's.
 cat >number/cove.project <<'TOML'

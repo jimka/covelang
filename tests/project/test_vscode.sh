@@ -292,7 +292,7 @@ assert.deepStrictEqual(fixActions[0].edit.replaced.map(({ at, text }) => [at, te
 assert.deepStrictEqual(fixesFor(fixedDocument(`${fixedText} `), null, { diagnostics: [unfixed, once] }), []);
 
 // The kinds of rows about no file, whose lines stand in the program's section.
-const programKinds = new Set(['importable', 'header', 'paused']);
+const programKinds = new Set(['importable', 'paused']);
 // indexFrom ROWS: the index of handwritten rows, a line each: a kind, its section's file unless the kind is one of
 // programKinds, then the line's fields, a file's number as `@<path>`. No section has a digest, so each is read anew.
 const indexFrom = rows => {
@@ -307,7 +307,7 @@ const indexFrom = rows => {
         })].join('\t'));
     }
 
-    return `index\t3\n${[...sections].map(([file, { files, lines }]) => [`section\t${file}`,
+    return `index\t4\n${[...sections].map(([file, { files, lines }]) => [`section\t${file}`,
         ...files.slice(2).map(each => `path\t${each}`), ...lines, ''].join('\n')).join('')}`;
 };
 // rowsOf INDEX: the rows of an index cove printed (tools/docs/cove_index.py), each with its files as paths.
@@ -670,6 +670,25 @@ const early = (async () => {
     index.update = update;
     assert.ok(updated.includes('check --index') && updated.includes('check --tests --index'), updated.join(', '));
 
+    // A header replaced while a check runs, after cove read it, by a link to an older file, whose times tell nothing:
+    // the text there is not the one the check read, so definition gives the header's first line, not the line of
+    // another declaration, until the next check.
+    vscode.workspace.textDocuments = [];
+    covePath = `${process.cwd()}/changing-cove`;
+    fs.writeFileSync(`${held}/older.inc`, 'int above(void);\nint twice(int);\n');
+    fs.writeFileSync(covePath, `#!/bin/sh\n"${process.env.COVE}" "$@"\n` +
+        `ln -sf ../older.inc "${held}/source/cfg.inc"\n`, { mode: 0o755 });
+    index = registerIndex({ subscriptions: [] });
+    const changingChecks = registerCheckOnSave({ subscriptions: [] }, index);
+    const heldText = fs.readFileSync(`${held}/source/main.cove`, 'utf8');
+    const twiceAt = () => definer.provideDefinition(document(`${held}/source/main.cove`, heldText),
+        { line: 3, character: 11 }).range.at;
+    await changingChecks.checkNow(heldTarget);
+    assert.deepStrictEqual(twiceAt(), [0, 0, 0, 0]);
+    covePath = process.env.COVE;
+    await changingChecks.checkNow(heldTarget);
+    assert.deepStrictEqual(twiceAt(), [1, 4, 1, 4]);
+
     // Each file shows the diagnostics of every build's last check, each once: the test build's error in a file both
     // builds hold stays after the program's check, which does not report it, and the error both report shows once.
     const merged = `${process.cwd()}/merged`;
@@ -901,6 +920,179 @@ for (let round = 0; round < 20000; round++) {
     assert.deepStrictEqual(at(text.replace('int add(int a) {\n    return a;\n}\n', ''), 3, 12), [2, 0, 2, 0]);
     vscode.workspace.textDocuments = [];
     fs.rmSync(file);
+}
+// A place in a C header follows the edits made since the check read the header, as one in a Cove file does. A row per
+// edit: the definition of `two`, which its implementation is too, the type definition of `p`, the item of `half`, the
+// hover on `two` and the callers of `two` and of `half`, whom `via`, which only calls `two` through `M`, never calls.
+// A declaration on an edited line is shown as the check read it.
+{
+    const dir = `${process.cwd()}/edited`;
+    const file = `${dir}/main.cove`;
+    const header = `${dir}/m.h`;
+    const written = '/* A point. */\ntypedef struct { int x; } point_t;\n\n/* Doubles. */\nint two(int x);\n' +
+        'int half(int x);\n#define M two\n';
+    const text = 'import c "m.h";\n\nint use(point_t p) {\n    return two(p.x) + half(0);\n}\n\nint via() {\n' +
+        '    return M(1);\n}\n\nint main() {\n    return use((point_t){ 0 }) - via();\n}\n';
+    const store = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    const { registerNavigation } = require(`${process.env.EXT}/navigation.js`);
+    const { registerCompletion } = require(`${process.env.EXT}/completion.js`);
+    const { registerParameterHints } = require(`${process.env.EXT}/hints.js`);
+    [registerNavigation, registerCompletion, registerParameterHints].forEach(add => add({ subscriptions: [] }));
+    const document = { languageId: 'cove', uri: { scheme: 'file', fsPath: file }, getText: () => text,
+        lineAt: n => ({ text: text.split('\n')[n] }) };
+    vscode.workspace.textDocuments = [document];
+    fs.mkdirSync(dir);
+    fs.writeFileSync(header, written);
+    fs.writeFileSync(file, text);
+    const check = () => childProcess.execFileSync(process.env.COVE, ['check', '--index', 'main.cove'],
+        { maxBuffer: indexBytes, cwd: dir }).toString();
+    const [two, half, point] = [[3, 12], [3, 23], [2, 16]].map(([line, character]) => ({ line, character }));
+    const start = ({ range }) => range.at.slice(0, 2).join(':');
+    const defined = () => start(definer.provideDefinition(document, two));
+    const callers = at => {
+        const item = navigators.calls.prepareCallHierarchy(document, at);
+        const calls = navigators.calls.provideCallHierarchyIncomingCalls(item);
+        return [item.name, start(item), calls.map(({ from, fromRanges }) => `${from.name}@${fromRanges.map(({ at }) =>
+            at.slice(0, 2).join(':'))}`).sort().join(' ')].join(' ');
+    };
+    const hovered = () => {
+        const { value, plain } = hoverer.provideHover(document, two).contents;
+        return [value.split('```')[1].slice(2, -1), ...plain ?? []].join(' | ');
+    };
+    const shown = () => [defined(), start(navigators.typeDefinition.provideTypeDefinition(document, point)), hovered(),
+        callers(two), callers(half)];
+    const doubles = 'int two(int x); | Doubles.';
+    const kept = check();
+    store.update(checkTarget(file), kept);
+
+    for (const [edit, now, ...expected] of [
+        ['none', written, '4:4', '1:26', '4:4', '5:4'],
+        ['lines above', `#include <stddef.h>\n\n${written}`, '6:4', '3:26', '6:4', '7:4'],
+        ['its line edited', written.replace('int two(int x)', 'long two(long x)'), '4:0', '1:26', '4:0', '5:4'],
+        ['its line deleted', written.replace('int two(int x);\n', ''), '4:0', '1:26', '4:0', '4:4'],
+        ['the file emptied', '', '0:0', '0:0', '0:0', '0:0'],
+        ['the file deleted', null, '0:0', '0:0', '0:0', '0:0'],
+    ]) {
+        now === null ? fs.rmSync(header) : fs.writeFileSync(header, now);
+        const [definition, type, item, other] = expected;
+        assert.deepStrictEqual(shown(), [definition, type, doubles, `two ${item} use@3:11 via@7:11`,
+            `half ${other} use@3:22`], edit);
+        assert.deepStrictEqual(navigators.implementation.provideImplementation(document, two).map(start), [definition],
+            edit);
+        assert.strictEqual(referencer.provideReferences(document, two, { includeDeclaration: true }).length, 1, edit);
+    }
+
+    // The section of a file whose text is not the one the check read, by the hash cove gives of that, as a file gone or
+    // written since, has no digest, so the next index's is read again. A header's has no lines either: definition
+    // gives the file's first line, hover and completion's details say that they cannot tell, and a hint keeps the
+    // signature.
+    const unknown = "/* cannot tell: the text the check read may not be the one in the declaration's file */";
+    const completed = () => completer.provideCompletionItems(document, { line: 3, character: 13 })
+        .find(i => i.label === 'two').detail;
+    const hinted = () => hinter.provideSignatureHelp(document, { line: 3, character: 15 }, {},
+        { triggerKind: vscode.SignatureHelpTriggerKind.TriggerCharacter }).signatures[0].label;
+    const update = (...texts) => store.update(checkTarget(file), kept, ...texts);
+    const forget = () => store.update(checkTarget(file), indexFrom(''));
+    forget();
+    update();
+    assert.deepStrictEqual([defined(), hovered()], ['0:0', unknown]); // the header is still gone
+    fs.writeFileSync(header, written);
+    update();
+    assert.deepStrictEqual([defined(), hovered()], ['4:4', doubles]);
+    forget();
+    fs.writeFileSync(header, '#pragma once\n' + written);
+    fs.writeFileSync(file, `\n${text}`);
+    update();
+    fs.writeFileSync(file, text);
+    update();
+    assert.deepStrictEqual([defined(), hovered(), callers(two), completed(), hinted()],
+        ['0:0', unknown, 'two 0:0 use@3:11 via@7:11', unknown, 'int two(int)']);
+    fs.writeFileSync(header, written);
+    update();
+    assert.deepStrictEqual([defined(), hovered(), completed()], ['4:4', doubles, 'int two(int x);']);
+    fs.writeFileSync(header, '#pragma once\n' + written);
+    update(); // the section kept by its digest keeps its lines
+    assert.deepStrictEqual([defined(), hovered()], ['5:4', doubles]);
+
+    // A comment reworded, no line moved: the section's digest covers the header's text, so the next check's is read.
+    fs.writeFileSync(header, written.replace('Doubles', 'Twice x'));
+    store.update(checkTarget(file), check());
+    assert.strictEqual(hovered(), 'int two(int x); | Twice x.');
+
+    // A `\r` alone ends a line for libclang and for VS Code, which gives an open document one kind of line end.
+    fs.writeFileSync(header, `/* A.\r */\r\n${written}`);
+    store.update(checkTarget(file), check());
+    vscode.workspace.textDocuments = [document, { languageId: 'c', uri: { scheme: 'file', fsPath: header },
+        getText: () => `/* A.\r\n */\r\n${written.replace(/\n/g, '\r\n')}` }];
+    assert.deepStrictEqual([defined(), hovered()], ['6:4', doubles]);
+    vscode.workspace.textDocuments = [document];
+
+    // A header with unsaved edits has the lines of the text cove was sent, whatever the file on disk holds.
+    fs.writeFileSync(header, `\n\n\n${written}`);
+    forget();
+    update(new Map([[header, written]]));
+    assert.deepStrictEqual([defined(), hovered()], ['7:4', doubles]);
+    vscode.workspace.textDocuments = [];
+    forget();
+    fs.rmSync(dir, { recursive: true });
+}
+// A header that cove names by a `..` after a symbolic link is another file than the path without the link's name, here
+// the project's own header of that name: hover says that it cannot tell for both, never with the other's lines.
+{
+    const dir = `${process.cwd()}/links`;
+    const store = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    const text = 'import c "m.h";\nimport c "inc/n.h";\n\nint main() {\n    return two(1) + four(1);\n}\n';
+    const file = `${dir}/p/main.cove`;
+    const document = { languageId: 'cove', uri: { scheme: 'file', fsPath: file }, getText: () => text,
+        lineAt: n => ({ text: text.split('\n')[n] }) };
+    ['p', 'ext/inc'].forEach(name => fs.mkdirSync(`${dir}/${name}`, { recursive: true }));
+    fs.symlinkSync('../ext/inc', `${dir}/p/inc`);
+    fs.writeFileSync(file, text);
+    fs.writeFileSync(`${dir}/p/m.h`, '#pragma once\nint two(int x);\n');
+    fs.writeFileSync(`${dir}/ext/m.h`, '\n\nint four(int x);\n');
+    fs.writeFileSync(`${dir}/ext/inc/n.h`, '#include "../m.h"\n');
+    store.update(checkTarget(file), childProcess.execFileSync(process.env.COVE, ['check', '--index', 'main.cove'],
+        { maxBuffer: indexBytes, cwd: `${dir}/p`, stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+    vscode.workspace.textDocuments = [document];
+    const unknown = "\n```c\n/* cannot tell: the text the check read may not be the one in the declaration's file */\n```\n";
+    assert.deepStrictEqual([11, 20].map(character => [
+        hoverer.provideHover(document, { line: 4, character }).contents.value,
+        definer.provideDefinition(document, { line: 4, character }).range.at.slice(0, 2)]),
+    [[unknown, [0, 0]], [unknown, [0, 0]]]);
+    vscode.workspace.textDocuments = [];
+    store.update(checkTarget(file), indexFrom(''));
+    fs.rmSync(dir, { recursive: true });
+}
+// Go to Implementation gives the impls on a C type, by its tag and by a typedef, also after an edit of the line that
+// declares either; and none of another typedef that a later check of another program found where this one was.
+{
+    const dir = `${process.cwd()}/impls`;
+    const store = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    require(`${process.env.EXT}/navigation.js`).registerNavigation({ subscriptions: [] });
+    const program = tag => `import c "p.h";\n\nimpl struct ${tag} {\n    int get() const {\n        return self.x;\n    }\n}\n\n` +
+        `int main() {\n    struct ${tag} p = { 0 };\n    ${tag}_t *q = &p;\n\n    return q.get();\n}\n`;
+    const written = 'struct point { int x; };\nstruct other { int x; };\ntypedef struct point point_t;\n';
+    const check = name => store.update(checkTarget(`${dir}/${name}.cove`), childProcess.execFileSync(process.env.COVE,
+        ['check', '--index', `${name}.cove`], { maxBuffer: indexBytes, cwd: dir }).toString());
+    const document = { uri: { fsPath: `${dir}/point.cove` }, getText: () => program('point') };
+    const found = (line, character) => navigators.implementation.provideImplementation(document, { line, character })
+        .map(({ uri, range }) => `${path.basename(uri.fsPath)}:${range.at.slice(0, 2).join(':')}`);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(`${dir}/p.h`, written);
+    ['point', 'other'].forEach(tag => fs.writeFileSync(`${dir}/${tag}.cove`, program(tag)));
+    check('point');
+
+    for (const edited of [written, written.replace('point { int x;', 'point { int x; int y;'),
+        written.replace('typedef struct point', 'typedef const struct point'),
+        written.replace('typedef', 'typedef struct other other_t;\ntypedef')]) {
+        fs.writeFileSync(`${dir}/p.h`, edited);
+        assert.deepStrictEqual([found(9, 11), found(10, 4)], [['point.cove:2:12'], ['point.cove:2:12']], edited);
+    }
+
+    check('other');
+    assert.deepStrictEqual(found(10, 4), ['point.cove:2:12']);
+    ['point', 'other'].forEach(tag => store.update(checkTarget(`${dir}/${tag}.cove`), indexFrom('')));
+    fs.rmSync(dir, { recursive: true });
 }
 assert.strictEqual(declarationOf(['    struct Point {'], 0), 'struct Point');
 // A doc comment at the range a `doc` line gives (cove's rule, which test_index.sh pins), its lines without markers and

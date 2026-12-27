@@ -16,9 +16,9 @@
 
 const path = require('path');
 const vscode = require('vscode');
-const { checkTarget, checkWith, keyOf, readLines, targetsOf } = require('./check');
+const { checkTarget, checkWith, keyOf, targetsOf } = require('./check');
 const { entryOf, declarationOf, docRangeOf, docTextOf, spanOf, placeKey, ready, indexes, parseIndex, exportsOf,
-    reachedFrom, ownNames, declaredAt, limitsText, limitsOf } = require('./index');
+    reachedFrom, ownNames, declaredAt, limitsText, limitsOf, linesIn } = require('./index');
 const { importsOf } = require('./module');
 
 /** VS Code's item kind for each kind a member or a module's declaration has. */
@@ -178,16 +178,13 @@ function scopeWord(found, document, position) {
 /**
  * The items of `names`, a Map of members by name, each with its declaration's lines as `index` gives them and the text
  * hover shows for it (docTextOf), a number type's after its size and limits (limitsOf), a module's at its file's start,
- * its module doc comment, a keyword's, `self`'s and `Self`'s its text, the lines of a file the index does not
- * hold read from disk.
+ * its module doc comment, a keyword's, `self`'s and `Self`'s its text.
  *
  * @param space - what `item` inserts after a type or a spaced keyword.
  * @param file - the document's file, whose scope decides the impls hover's text lists.
  */
 function itemsFrom(index, names, space, file) {
-    const texts = new Map();
-    const read = path => texts.get(path) ?? texts.set(path, readLines(path)).get(path);
-    const linesOf = path => index.get(path)?.lines ?? read(path);
+    const linesOf = path => linesIn(index, path);
 
     const span = m => (m.file && m.character !== undefined ? spanOf(index, m) : { first: m.line,
         signature: m.line });

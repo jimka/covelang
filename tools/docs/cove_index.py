@@ -15,7 +15,7 @@ import sys
 from collections.abc import Callable, Iterator
 
 # The first line of the format this reads.
-START = "index\t3"
+START = "index\t4"
 
 # The fields of each kind of line after the kind, one letter each: `t` a text, `f` a file's number, `n` a number or a
 # column, `0` where it is left out, `b` a flag, `1` or `0`. A kind in WHOLE is about no file.
@@ -30,10 +30,10 @@ KINDS = {
     "unreached": "nnffnn", "static": "nntfnntb", "typeparam": "nnfnnfnn", "value": "nnfnntt", "number": "nntt",
     "doc": "nnnnnnt", "cdoc": "nntfnnnntt", "cdocentry": "nnntttt", "call": "nnttt", "list": "nnnnnnbb",
     "item": "nnnnnnntnn", "skip": "nn",
-    "rewrite": "nnt", "header": "t", "importable": "ttb", "spelling": "tt", "paused": "n", "limits": "tt",
+    "rewrite": "nnt", "header": "", "importable": "ttb", "spelling": "tt", "paused": "n", "limits": "tt",
     "keyword": "t", "worddoc": "tt", "reach": "ttnt", "unread": "tttt",
 }
-WHOLE = {"header", "importable", "spelling", "paused", "limits", "keyword", "worddoc", "reach", "unread"}
+WHOLE = {"importable", "spelling", "paused", "limits", "keyword", "worddoc", "reach", "unread"}
 
 # The facts of a `place` line after its line and column: each with its fields, and the letter of its mark, if a mark in
 # the line's third field says it.

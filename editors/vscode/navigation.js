@@ -14,7 +14,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { targetsOf } = require('./check');
 const { indexes, OUTLINE, recordAt, locationOf, related, currentPlaces, placeKey, recordsOf, namedBy,
-    ready, lineMapping } = require('./index');
+    ready, lineMapping, linesIn, comparing } = require('./index');
 
 /** The kinds of block that are a function's definition, from its name to its `}`. */
 const FUNCTION_BLOCKS = new Set(['function', 'method', 'impl']);
@@ -126,23 +126,27 @@ function implementation(document, position) {
     const found = recordAt(document, position);
     const target = found?.record.target;
     const now = currentPlaces();
-    const place = target && now(found.index, target);
 
-    if (!place) {
-        return target ? [locationOf(found.index, target.file, target.line, target.character)] : null;
+    if (!target) {
+        return null;
     }
 
-    const key = placeKey(place);
-    const keyOf = (index, at) => (at && now(index, at) ? placeKey(now(index, at)) : null);
+    const { place, key, keyIn } = comparing(found.index, target, now);
     // A typedef's impls are those of the struct, union or enum it names, as an impl line's `type` gives it.
     const named = found.record.kind === 'type' ? found.index.types.get(placeKey(target)) ?? target : target;
-    const type = keyOf(found.index, named);
+    const type = comparing(found.index, named, now);
     const heads = [...indexes.values()].flatMap(index => {
-        const through = new Set((index.aliases.get(placeKey(target)) ?? []).map(placeKey));
+        const through = new Set(index.aliases.values().flat().filter(impl => keyIn(index, impl.typedef) === key)
+            .map(placeKey));
 
-        return index.impls.filter(impl => keyOf(index, impl.trait) === key || through.has(placeKey(impl)) ||
-            (type && keyOf(index, impl.type) === type)).map(impl => keyOf(index, impl)).filter(Boolean);
+        return index.impls.filter(impl => keyIn(index, impl.trait) === key || through.has(placeKey(impl)) ||
+            type.keyIn(index, impl.type) === type.key).map(impl => now(index, impl)).filter(Boolean).map(placeKey);
     });
+
+    if (!place && !heads.length) {
+        return [locationOf(found.index, target.file, target.line, target.character)];
+    }
+
     const group = [...related(key, now)]; // the trait's function first
     const body = definitionOf(key, now);
     const defined = body && placeKey(now(body.index, { file: body.file, line: body.block.line,
@@ -252,14 +256,14 @@ function called(index, file, r) {
  */
 function incoming(item) {
     const now = currentPlaces();
-    const here = now(item.index, item.target);
-    const trait = here && [...related(placeKey(here), now)][0]; // the trait's function, else the item's own
+    const { place: here, key, searched, keyIn } = comparing(item.index, item.target, now);
+    const trait = here && [...related(key, now)][0]; // the trait's function, else the item's own
     const calls = new Map(); // caller and how -> its item and the calls' ranges
     const throughMacros = new Map(); // the placeKey of each use of a macro that designates the function -> the use
 
-    for (const index of here ? indexes.values() : []) {
+    for (const index of searched) {
         for (const { use, target } of index.designates.values()) {
-            const at = placeKey(now(index, target) ?? target) === placeKey(here) && now(index, use);
+            const at = keyIn(index, target) === key && now(index, use);
             const spelled = r => r.line === use.line && r.start === use.character;
             const record = at && index.get(use.file)?.records.find(spelled);
             const range = record && new vscode.Range(at.line, record.start, at.line, record.end);
@@ -278,7 +282,7 @@ function incoming(item) {
         const block = used && index.blocks.get(file)?.find(holding);
         const caller = block && index.get(file).records.find(t => t.role === 'top' && startsAt(block, t));
         const to = now(index, record.target);
-        const viaTrait = record.access === 'call' && to && placeKey(to) !== placeKey(here) && placeKey(to) === trait;
+        const viaTrait = record.access === 'call' && to && placeKey(to) !== key && placeKey(to) === trait;
         const how = viaTrait ? `calls through trait '${traitOf(index, record.target)}', which may call another impl`
             : record.made ? MADE : UNFOLLOWED[record.access] ?? '';
 
@@ -348,8 +352,8 @@ function outgoing(item) {
 /** Add a call's range under its item, by its target, else its file, and `how`, what its detail says, to the calls. */
 function grouped(calls, now, item, range, how = '') {
     const { index, target } = item;
-    const linesIn = each => each.get(target.file)?.lines ?? [];
-    const placeIn = each => ({ ...target, line: lineMapping(linesIn(index), linesIn(each)).toCurrent(target.line) });
+    const linesOf = each => linesIn(each, target.file);
+    const placeIn = each => ({ ...target, line: lineMapping(linesOf(index), linesOf(each)).toCurrent(target.line) });
     const place = target ? now(index, target) : { file: item.uri.fsPath };
     // An edited target can share the place it shows: it goes by its place in the first index whose text has its line,
     // or in its own, which a later check may have replaced since the item was made.

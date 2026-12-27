@@ -7,9 +7,9 @@
 'use strict';
 
 const vscode = require('vscode');
-const { readLines } = require('./check');
 const { before } = require('./completion');
-const { cdocOf, docTextOf, documentedSignature, entryOf, isExact, placeKey, ready, spanOf } = require('./index');
+const { cdocOf, docTextOf, documentedSignature, entryOf, isExact, linesIn, placeKey, ready,
+    spanOf } = require('./index');
 
 /**
  * Register the parameter hints, which a typed `(` or `,` opens and VS Code asks for again at each key while they show:
@@ -47,7 +47,7 @@ function hintAt(document, position) {
         return null;
     }
 
-    const linesOf = path => index.get(path)?.lines ?? readLines(path);
+    const linesOf = path => linesIn(index, path);
     const signature = call.signature ? typedSignature(index, call, entry, record, linesOf)
         : declaredSignature(index, record.target, linesOf, file);
     const at = call.items.findIndex(({ end }) => !before(end, position));
