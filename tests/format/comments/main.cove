@@ -32,3 +32,27 @@ int h(int v) {
         return 2;
     }
 }
+
+// a comment before the first token of a line moves with that line
+int leads(int x) {
+    if (x == 2)
+        x = 3;
+    /* a */ else x = 2;
+    if (x == 2)
+        x = 3;
+    /* b */
+    /* c */ else if (x) x = 2;
+    do
+        x--;
+    /* w */ while (x > 0);
+    x = 1
+        /* p */ + 2;
+      /* q */ x = 1
+          + 2;
+    if (x == 2) {
+        x = 3;
+    }
+    /* e */ else { x = 2; }
+    return x
+    /* r */ + 1;
+}
