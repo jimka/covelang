@@ -9,7 +9,7 @@
 
 const path = require('path');
 const vscode = require('vscode');
-const { checkTarget, keyOf, linesRead, readLines, targetsOf, unescaped, parseFix } = require('./check');
+const { checkTarget, keyOf, textsRead, textHash, readLines, targetsOf, unescaped, parseFix } = require('./check');
 
 /** The index's kinds, which are VS Code's semantic token types, in the order of the legend. */
 const KINDS = ['namespace', 'struct', 'enum', 'type', 'typeParameter', 'interface', 'function', 'method', 'variable',
@@ -241,9 +241,8 @@ function wordAt(document, position) {
  * it that the file still has: at `start` while that line has the same text up to the end of the name there, else at 0.
  */
 function locationOf(index, file, line, start, end = start) {
-    const saved = index.get(file)?.lines;
-    const current = saved ? currentLines(file) : [];
-    const { toCurrent } = saved ? lineMapping(saved, current) : { toCurrent: same => same };
+    const [saved, current] = [linesIn(index, file), currentLines(file)];
+    const { toCurrent } = lineMapping(saved, current);
     let kept = line;
 
     while (kept >= 0 && toCurrent(kept) < 0) {
@@ -252,7 +251,7 @@ function locationOf(index, file, line, start, end = start) {
 
     const now = toCurrent(kept) + (kept < line ? 1 : 0); // the file's first line when none before it is kept
     const named = text => text?.slice(0, start) + /^\w*/.exec(text?.slice(start) ?? '')[0];
-    const column = kept === line || named(current[now]) === named(saved[line]) ? start : 0;
+    const column = kept === line || (current[now] && named(current[now]) === named(saved[line])) ? start : 0;
     const range = new vscode.Range(now, column, now, kept === line ? end : column);
 
     return new vscode.Location(vscode.Uri.file(file), range);
@@ -282,9 +281,8 @@ function references(document, position, context) {
 
 /**
  * Every record of every index whose target is in the group of `target`, a target of `index`, each place once: both
- * builds of a project, and a library's uses in each project that imports it. Places compare and show as they are in
- * the files now (currentPlaces), since a stale index read a file before its last save. A target on a line edited since
- * its index read the file compares as that index has it, within that index alone, with no group.
+ * builds of a project, and a library's uses in each project that imports it. Places compare by `comparing` and show as
+ * they are in the files now, since a stale index read a file before its last save.
  *
  * @param now - currentPlaces' function.
  * @param options - `narrow`, whether to keep only the target and its trait's function, leaving out the trait's other
@@ -294,19 +292,17 @@ function references(document, position, context) {
  * @returns `{ index, file, record, location }` for each record, `location` where it is now.
  */
 function recordsOf(index, target, now, { narrow = false, only = null, made = false, named = null } = {}) {
-    const place = now(index, target);
-    const key = placeKey(place ?? target);
+    const { place, key, searched, keyIn } = comparing(index, target, now);
     const group = place ? [...related(key, now)] : [key];
     const keys = new Set(narrow && group[0] !== key ? [key, group[0]] : group);
     const other = (each, entry, r) => named && each.cdecls.has(placeKey(r.target)) &&
         cKeys(namedBy(entry, r))[0] !== cKeys(named)[0];
     const places = new Map(); // place key -> its record, so that a file two indexes hold gives each record once
 
-    for (const each of place ? indexes.values() : [index]) {
+    for (const each of searched) {
         for (const [file, entry] of only ? [[only, each.get(only)]].filter(([, held]) => held) : each) {
             for (const record of made ? [...entry.records, ...entry.made] : entry.records) {
-                const to = record.target && (place ? now(each, record.target) : record.target);
-                const matched = to && keys.has(placeKey(to)) && !other(each, entry, record);
+                const matched = keys.has(keyIn(each, record.target)) && !other(each, entry, record);
                 const at = matched ? now(each, { file, line: record.line, character: record.start }) : null;
 
                 if (at) {
@@ -318,6 +314,25 @@ function recordsOf(index, target, now, { narrow = false, only = null, made = fal
     }
 
     return [...places.values()];
+}
+
+/**
+ * How the places of indexes compare with `target` of `index`: as they are in the files now, in every index, or for a
+ * target on a line edited since its index read the file as that index has them, within it alone.
+ *
+ * @param now - currentPlaces' function.
+ * @returns `place`, the target's now, or null, `key`, its placeKey, `searched`, the indexes that compare, and
+ * `keyIn(index, place)`, the key of a place of an index, null for no place and for one that does not compare.
+ */
+function comparing(index, target, now) {
+    const place = now(index, target);
+    const keyIn = (each, at) => {
+        const to = at && (place ? now(each, at) : each === index && at);
+
+        return to ? placeKey(to) : null;
+    };
+
+    return { place, key: placeKey(place ?? target), searched: place ? [...indexes.values()] : [index], keyIn };
 }
 
 /** A record of a file's entry with its `name`, as the file writes it. */
@@ -341,16 +356,21 @@ function currentPlaces() {
     const mappings = new Map(); // an index's lines of a file -> their mapping to the file now
 
     return (index, place) => {
-        const lines = index.get(place.file)?.lines;
+        const lines = linesIn(index, place.file);
 
-        if (lines && !mappings.has(lines)) {
+        if (!mappings.has(lines)) {
             mappings.set(lines, lineMapping(lines, currentLines(place.file)));
         }
 
-        const line = lines ? mappings.get(lines).toCurrent(place.line) : place.line;
+        const line = mappings.get(lines).toCurrent(place.line);
 
         return line < 0 ? null : { ...place, line };
     };
+}
+
+/** The lines of a file, a C header too, as the check of `index` read them; none where that cannot be told. */
+function linesIn(index, file) {
+    return index.sections.get(file)?.lines ?? [];
 }
 
 /** A file's lines as they are now: an open document's text, else the file as saved. */
@@ -404,7 +424,7 @@ function hoverAt(document, position) {
     const inCove = found.index.scopes.has(target?.file);
     const here = { file: document.uri.fsPath, line: record.line, character: record.start };
     const why = found.index.untyped.get(placeKey(here));
-    const linesOf = file => found.index.get(file)?.lines ?? readLines(file);
+    const linesOf = file => linesIn(found.index, file);
     const name = found.entry.lines[record.line].slice(record.start, record.end);
     const cdoc = target && cdocOf(found.index, target, { ...record, name });
     let doc = '';
@@ -568,17 +588,17 @@ function semanticTokens(document, legend) {
  * of the called name, which `lists` has, with `passes`, the number of the parameter each argument gives or null, and
  * for a callee no Cove function declares `signature` and `ranges`, each parameter's `[start, end]` in it; `wordDocs`,
  * from a word's key to its text; `aliases`, from the placeKey of a typedef to the places of the heads and functions of
- * the impls that name its type through it and apply to it (the last field of their `alias` lines); `unreached`, the Set
- * of the keys `<typedef's placeKey>\n<module file>\n<function's placeKey>` of the impl functions that the module can
- * call but that its call through the typedef does not reach; `shadowed`, the Set of the keys `<type>\n<module
- * file>\n<path>\n<method's placeKey>` of the methods of a type's members, by their path, that the module can call but
- * that its call `x.name()` does not reach; `limits`, from a number type to its size and limits; `numbers`, from
- * `<placeKey>\t<C name>` to the number type of the keyword or the typedef there, the C name '' for Cove's own, or null
- * where two modules read it as different types.
+ * the impls that name its type through it and apply to it (the last field of their `alias` lines), each with the
+ * typedef's place as `typedef`; `unreached`, the Set of the keys `<typedef's placeKey>\n<module file>\n<function's
+ * placeKey>` of the impl functions that the module can call but that its call through the typedef does not reach;
+ * `shadowed`, the Set of the keys `<type>\n<module file>\n<path>\n<method's placeKey>` of the methods of a type's
+ * members, by their path, that the module can call but that its call `x.name()` does not reach; `limits`, from a number
+ * type to its size and limits; `numbers`, from `<placeKey>\t<C name>` to the number type of the keyword or the typedef
+ * there, the C name '' for Cove's own, or null where two modules read it as different types.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const held = [...indexes.values()].filter(index => index.cwd === cwd);
-    const linesOf = linesRead(texts);
+    const textOf = textsRead(texts);
     // Each section's file -> its digest and texts: several for one that `--names` prints in parts, or that cove names in
     // two ways, as a header read through two others.
     const parts = new Map();
@@ -595,11 +615,11 @@ function parseIndex(cwd, text, texts = new Map()) {
     const sections = new Map([...parts].map(([file, { digest, texts: written }]) => {
         const same = digest && held.map(index => index.sections.get(file)).find(section => section?.digest === digest);
 
-        return [file, same || parseSection(cwd, file, digest, written, linesOf)];
+        return [file, same || parseSection(cwd, file, digest, written, textOf)];
     }));
     const all = [...sections.values()];
     const files = new Map(all.filter(section => section.entry).map(section => [section.file, section.entry]));
-    const program = sections.get('') ?? parseSection(cwd, '', '', [], linesOf);
+    const program = sections.get('') ?? parseSection(cwd, '', '', [], textOf);
 
     for (const kind of JOINED) {
         files[kind] = new Joined(sections, kind);
@@ -607,8 +627,8 @@ function parseIndex(cwd, text, texts = new Map()) {
 
     return Object.assign(files, { cwd, sections, implements: all.flatMap(section => section.implements),
         impls: all.flatMap(section => section.impls), keywords: program.keywords, importable: program.importable,
-        headers: program.headers, wordDocs: program.wordDocs, limits: program.limits, reaches: program.reaches,
-        paused: program.paused });
+        headers: new Set(all.filter(section => section.isHeader).map(section => section.file)),
+        wordDocs: program.wordDocs, limits: program.limits, reaches: program.reaches, paused: program.paused });
 }
 
 /** The Maps and Sets of an index's sections that a Joined reads as one, by their name in an index (parseIndex). */
@@ -662,12 +682,17 @@ class Joined {
 /**
  * Read the section of `file`, '' for the program's, from its `written` texts: `entry`, the file's lines, records, words
  * and calls made (parseIndex), undefined for a file without any, and the section's part of each Map and Set of JOINED
- * it has something in, under the rest of a Joined's key, and of parseIndex's other properties.
+ * it has something in, under the rest of a Joined's key, and of parseIndex's other properties; `lines`, the file's for
+ * linesIn, none for a header whose text is not the one the check read, and `isHeader`, true for a C header.
  *
- * @param linesOf - gives a file's lines as the check read them.
+ * @param textOf - textsRead's answer for the check.
  */
-function parseSection(cwd, file, digest, written, linesOf) {
-    const section = { file, digest, implements: [], impls: [], keywords: [], importable: [], headers: new Set(),
+function parseSection(cwd, file, digest, written, textOf) {
+    const { bytes, lines } = file ? textOf(file) : { bytes: [], lines: [] };
+    // Whether they are those the check read, by the hash in each part's `section` line, which cove made of its text.
+    const known = !file || written.every(part => part.slice(0, part.indexOf('\n')).endsWith(`\t${textHash(bytes)}`));
+    // Without a digest no later index takes the section, and with it lines that may not be those the check read.
+    const section = { file, digest: known ? digest : '', implements: [], impls: [], keywords: [], importable: [],
         wordDocs: new Map(), limits: new Map(), reaches: new Map(), paused: 0 };
     const entry = { lines: [], records: [], words: [], made: [] };
     const [entries, items] = [new Map(), new Map()];
@@ -717,7 +742,7 @@ function parseSection(cwd, file, digest, written, linesOf) {
         },
         implements: f => section.implements.push([here(f), placeAt(f, 3)]),
         impl: f => section.impls.push({ ...here(f), trait: placeAt(f, 3), type: placeAt(f, 6) }),
-        alias: f => f[1] && f[7] === '1' && add('aliases', own(here(f)), placeAt(f, 3)),
+        alias: f => f[1] && f[7] === '1' && add('aliases', own(here(f)), { ...placeAt(f, 3), typedef: here(f) }),
         unreached: f => note('unreached', `${own(here(f))}\n${paths[f[3]]}\n${placeKey(placeAt(f, 4))}`),
         dot: f => add('dots', '', { ...spot(f, 1), type: typeKey(f[3] || 0, f[4]) }),
         argument: f => add('named', own(here(f)), { name: f[3], type: f[4] ?? '', ...placeAt(f, 5) }),
@@ -779,7 +804,7 @@ function parseSection(cwd, file, digest, written, linesOf) {
         word: f => entry.words.push({ ...range(f), key: f[4] }),
         made: f => entry.made.push({ role: 'use', ...range(f), kind: 'method', target: placeAt(f, 4), name: f[7],
             access: 'call', made: true }),
-        header: f => section.headers.add(path.resolve(cwd, f[1])),
+        header: () => (section.isHeader = true),
         importable: f => section.importable.push({ file: path.resolve(cwd, f[1]), name: f[2], test: f[3] === '1' }),
         reach: f => section.reaches.set(path.resolve(cwd, f[1]), { qualifier: f[2], offset: Number(f[3]),
             text: unescaped(f[4] ?? '') }),
@@ -809,9 +834,11 @@ function parseSection(cwd, file, digest, written, linesOf) {
     }
 
     if (entry.records.length || entry.words.length || entry.made.length) {
-        entry.lines = linesOf(file);
+        entry.lines = lines;
         section.entry = entry;
     }
+
+    section.lines = section.entry || known ? lines : [];
 
     const byStart = (a, b) => a.start.line - b.start.line || a.start.character - b.start.character;
     section.blocks?.get('').sort((a, b) => a.line - b.line || a.start - b.start);
@@ -824,7 +851,7 @@ function parseSection(cwd, file, digest, written, linesOf) {
 
     // A body's name, and its impl, which tells two impls' functions of one name apart: that of the `top` record there.
     for (const body of section.partial?.get('') ?? []) {
-        body.name = /^\w*/.exec(linesOf(file)[body.line]?.slice(body.character) ?? '')[0];
+        body.name = /^\w*/.exec(lines[body.line]?.slice(body.character) ?? '')[0];
         body.container = entry.records.find(r => r.role === 'top' && r.line === body.line &&
             r.start === body.character)?.container ?? '';
     }
@@ -922,9 +949,13 @@ function spanOf(index, target) {
 /**
  * A declaration's lines as hover shows them, from line `first` to `last`, up to MAX_DECLARATION_LINES; each without
  * the first line's indentation, the last cut where `doc`, its doc comment's range (parseIndex's `docs`), starts on it
- * and without a `{` at its end. Comments inside the lines are shown as written.
+ * and without a `{` at its end. Comments inside the lines are shown as written. For no lines (linesIn), it says so.
  */
 function declarationOf(lines, first, last = first, doc = undefined) {
+    if (lines.length === 0) {
+        return "/* cannot tell: the text the check read may not be the one in the declaration's file */";
+    }
+
     const indent = /^\s*/.exec(lines[first] ?? '')[0].length;
     const shown = lines.slice(first, Math.min(last, first + MAX_DECLARATION_LINES - 1) + 1)
         .map((code, n) => (doc?.line === first + n ? code.slice(0, doc.character) : code))
@@ -942,7 +973,7 @@ function declarationOf(lines, first, last = first, doc = undefined) {
  * next. A doc statement's lines for other names (`hidden` of its `cdocs`) are left out.
  */
 function commentLines(lines, doc) {
-    if (!doc) {
+    if (!doc || lines.length === 0) { // no lines where they cannot be told (linesIn)
         return [];
     }
 
@@ -1299,6 +1330,6 @@ function typedefLists(index, place, linesOf, file) {
 }
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, docTextOf, spanOf, entryOf, related,
-    currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact,
+    currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact, linesIn,
     exportsOf, reachedFrom, ownNames, declaredAt, commentLines, cdocOf, docRangeOf, namedBy, documentedSignature,
-    limitsText, limitsOf };
+    limitsText, limitsOf, comparing };

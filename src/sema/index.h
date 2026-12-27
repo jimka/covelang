@@ -15,7 +15,7 @@
 namespace cove {
 
 /** The first line of an index: its kind and the number of the format, which readers of another refuse. */
-inline constexpr std::string_view INDEX_START = "index\t3";
+inline constexpr std::string_view INDEX_START = "index\t4";
 
 /** A line of an index as each_index_line gives it. */
 struct IndexLine {
@@ -37,10 +37,10 @@ void each_index_line(std::string_view text, const std::function<void(const Index
 
 /**
  * Write the editor index of `cove check --index` (docs/build/editor-index.md, The editor index): a section per file the
- * program's modules and the C headers' declarations they name are in, with the facts about that file, and one of what
- * is about no file. The text of a section is the same as long as its facts are. With Program::index_entry_only, only
- * the section of the entry is written. The program is not const because an instance's fields are built and types are
- * made on first use.
+ * program's modules are in and per C header read for them, with the facts about that file, and one of what is about no
+ * file. The text of a section is the same as long as its facts and its file's text are. With Program::index_entry_only,
+ * only the section of the entry is written. The program is not const because an instance's fields are built and types
+ * are made on first use.
  *
  * @param cflags - the C compiler's flags, for the number types' limits.
  * @param unused - the unused imports, an `unused` line each; null when the check had errors, so that no import was

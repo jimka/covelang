@@ -22,7 +22,7 @@ const DIAGNOSTIC = /^(?:fix\t(.*)|([^\s:][^:]*):(\d+):(\d+): (error|warning|note
 const ESCAPES = { '\\\\': '\\', '\\n': '\n', '\\t': '\t' };
 
 /** The version of the index's format this extension reads (docs/build/editor-index.md), which its first line names. */
-const INDEX_VERSION = 3;
+const INDEX_VERSION = 4;
 
 /** cove's severities as VS Code's. */
 const SEVERITIES = {
@@ -408,12 +408,12 @@ function formatError(cove, text) {
  */
 function parseDiagnostics(cwd, text, texts = new Map()) {
     const found = new Map();
-    const linesOf = linesRead(texts);
+    const textOf = textsRead(texts);
     let last = null; // the last error or warning, whose fixes follow it and its notes, and its file
 
     for (const [, fix, name, row, column, severity, message] of text.matchAll(DIAGNOSTIC)) {
         if (fix !== undefined) {
-            last.diagnostic.text ??= linesOf(last.file).join('\n');
+            last.diagnostic.text ??= textOf(last.file).lines.join('\n');
             (last.diagnostic.fixes ??= []).push(parseFix(fix));
 
             continue;
@@ -422,7 +422,7 @@ function parseDiagnostics(cwd, text, texts = new Map()) {
         const file = path.resolve(cwd, name);
 
         const line = Number(row) - 1;
-        const lineText = linesOf(file)[line] ?? '';
+        const lineText = textOf(file).lines[line] ?? '';
         const start = Buffer.from(lineText).subarray(0, Number(column) - 1).toString().length;
         const word = /^\w+/.exec(lineText.slice(start));
         const range = new vscode.Range(line, start, line, start + (word ? word[0].length : 1));
@@ -457,18 +457,23 @@ function parseFix(line) {
     return { title, edits };
 }
 
-/**
- * The lines of a file as saved, or none when it cannot be read.
- *
- * @param file - an absolute path.
- * @returns the file's lines, without their line ends.
- */
-function readLines(file) {
+/** A file's bytes as saved, none when it cannot be read. */
+function readBytes(file) {
     try {
-        return fs.readFileSync(file, 'utf8').split('\n');
+        return fs.readFileSync(file);
     } catch {
-        return [];
+        return Buffer.alloc(0);
     }
+}
+
+/** The lines of a file's bytes: a `\r` alone ends one too, as for libclang and VS Code, and one before `\n` stays. */
+function linesOf(bytes) {
+    return bytes.toString().split(/\n|\r(?!\n)/);
+}
+
+/** The lines of the file at an absolute path as saved; an empty one when it cannot be read. */
+function readLines(file) {
+    return linesOf(readBytes(file));
 }
 
 /** A file's path without symbolic links; as it is when the file is not on disk. */
@@ -481,16 +486,34 @@ function realPath(file) {
 }
 
 /**
- * How a check that was sent `texts` read files: a function giving a file's lines. Cove finds a text by its file's real
- * path, whatever path the editor sent and whatever path cove names the file by, as std's through build/lib.
+ * How a check that was sent `texts` read files: a function giving a file's `bytes`, read once, and `lines`. Cove finds a
+ * text by its file's real path, whatever path the editor sent and whatever path cove names the file by, as std's
+ * through build/lib.
  */
-function linesRead(texts) {
-    const sent = new Map([...texts].map(([file, text]) => [realPath(file), text]));
+function textsRead(texts) {
+    const sent = new Map([...texts].map(([file, text]) => [realPath(file), Buffer.from(text)]));
     const read = new Map();
 
-    return file => read.get(file) ??
-        read.set(file, sent.get(realPath(file))?.split('\n') ?? readLines(file)).get(file);
+    return file => {
+        if (!read.has(file)) {
+            const bytes = sent.get(realPath(file)) ?? readBytes(file);
+            read.set(file, { bytes, lines: linesOf(bytes) });
+        }
+
+        return read.get(file);
+    };
+}
+
+/** The hash a `section` line gives of its file's text: FNV-1a in 32 bits, as text_hash of src/sema/index.cpp. */
+function textHash(bytes) {
+    let hash = 0x811c9dc5;
+
+    for (let n = 0; n < bytes.length; n++) {
+        hash = Math.imul(hash ^ bytes[n], 0x01000193);
+    }
+
+    return String(hash >>> 0);
 }
 
 module.exports = { registerCheckOnSave, checkTarget, targetsOf, keyOf, parseDiagnostics, readLines, checkWith,
-    checksAllowed, realPath, linesRead, CHECK_DELAY_MS, unescaped, parseFix };
+    checksAllowed, realPath, textsRead, textHash, CHECK_DELAY_MS, unescaped, parseFix };

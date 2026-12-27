@@ -7,10 +7,34 @@ import c "latin.h";
 int main() {
     return after - 1;
 }
-$ printf 'enum { /* \xa9 */ after = 1 };\n' >latin.h; cove check --index main.cove | grep -aA1 latin.h | tail -1 | cut -f1-3
+$ printf 'enum { /* \xa9 */ after = 1 };\n' >latin.h; cove check --index main.cove | grep -aA2 latin.h | tail -1 | cut -f1-3
 place	1	16/15
-$ printf 'enum { /* \xc3\xa9 */ after = 1 };\n' >latin.h; cove check --index main.cove | grep -aA1 latin.h | tail -1 | cut -f1-3
+$ printf 'enum { /* \xc3\xa9 */ after = 1 };\n' >latin.h; cove check --index main.cove | grep -aA2 latin.h | tail -1 | cut -f1-3
 place	1	17/16
+
+== doc-comments-with-crlf
+-- main.cove
+import c "m.h";
+
+int main() {
+    return above(1) + line(1) + after(1);
+}
+$ printf '/* A. */\nint above(int);\n// B.\nint line(int);\nint after(int); /* C. */\n' >m.h; cove check --index main.cove | grep -P '^doc\t' | cut -f8
+above
+line
+after
+$ sed -i 's/$/\r/' m.h; cove check --index main.cove | sed -n '/^doc\t/p'
+
+== doc-comment-after-a-byte-order-mark
+-- main.cove
+import c "m.h";
+
+int main() {
+    return above(1);
+}
+$ printf '\n/* A. */\nint above(int);\n' >m.h; cove check --index main.cove | grep -P '^doc\t' | cut -f8
+above
+$ printf '\xef\xbb\xbf/* A. */\nint above(int);\n' >m.h; cove check --index main.cove | sed -n '/^doc\t/p'
 
 == type-parameter-inside-an-argument
 -- main.cove

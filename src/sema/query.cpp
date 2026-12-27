@@ -234,7 +234,7 @@ void read_line(const IndexLine &line, Index &index) {
     } else if (kind == "module") {
         index.module_names.emplace(line.files[1], line[1]);
     } else if (kind == "header") {
-        index.headers.insert(line[1]);
+        index.headers.insert(line.files[1]);
     } else if (kind == "spelling") {
         index.spellings.emplace(line[1], line[2]);
     } else if (kind == "doc") {
