@@ -19,7 +19,9 @@ if command -v git >/dev/null; then
     test ! -e outer/inner/.git
 fi
 
-(cd demo && prints "hello cove" "$COVE" run)
+# The program it writes is Cove's own: no warning, and in cove fmt's layout.
+(cd demo && prints "Hello, Cove" "$COVE" run && "$COVE" check -Werror && "$COVE" fmt --check)
+grep -qx 'import std::io;' demo/source/main.cove
 fails "cove.project already exists in 'demo'" "$COVE" init demo
 fails "'my app' cannot be a project name" "$COVE" init "my app"
 

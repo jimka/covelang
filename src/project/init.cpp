@@ -18,10 +18,11 @@ namespace cove {
 
 namespace {
 
-constexpr const char *MAIN_TEMPLATE = R"(import c "stdio.h";
+constexpr const char *MAIN_TEMPLATE = R"(import std::io;
 
 int main() {
-    printf("hello cove\n");
+    io::write_line("Hello, Cove");
+
     return 0;
 }
 )";

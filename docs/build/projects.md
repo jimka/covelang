@@ -7,7 +7,7 @@ $ cove init hello
 created project 'hello'
 $ cd hello
 $ cove run
-hello cove
+Hello, Cove
 ```
 
 `cove init [DIR]` creates a project in `DIR`, or in the current directory without one. The project's name is the directory's name. It writes `cove.project` and `source/main.cove`, adds `/build/` to `.gitignore`, and runs `git init` unless the directory is already inside a git repository or git is not installed. It never overwrites an existing `cove.project` or `source/main.cove`.
