@@ -23,6 +23,13 @@ Each fix goes where the fact is first known.
 
 One commit per finding: the failing test first, then the fix.
 
+## Implementation Notes
+
+- **B4** has a sibling, fixed in a commit of its own: a tag's `[[export]]` name was lost where `struct X;` or `typedef struct X X;` came before the definition.
+- **B5**: the name in its own initializer is reported where it is read (`used_name_type`), not in `decl_type`, which the questions to libclang about a macro also ask about a local that only shares a member's name. A name in an argument of a macro's expansion is never judged (`Expr::in_expansion`): the expansion may declare it, as `({ int i = 0; … })` does.
+- **B6** reads the tokens of `c_tokens`, which removes a scanner instead of adding a rule to it.
+- **Budget:** the branch adds more than 80 lines, as F2 and F3 change lines in place; its net growth is far below 80.
+
 ## Verification
 
 - Targeted tests per commit; generated C, diagnostics and index of `tests/run`, `tests/diagnostics` and `tests/errors` compared with c263577d's compiler.
