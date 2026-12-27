@@ -1809,8 +1809,8 @@ assert(wide.x == 0.5 && wide.y == 2);
     {WordKind::Builtin, "__builtin_cpu_supports",
      "`__builtin_cpu_supports(\"avx2\")` tells whether the CPU the program runs on has a feature, so that code can "
      "pick a faster path at run time.\n"
-     "Feature names depend on the target. On AArch64, `+` joins several, as in `\"sve2+bf16\"`. clang warns about a "
-     "name it does not know.\n"
+     "Feature names depend on the target. On AArch64, `+` joins several, as in `\"sve2+bf16\"`, and the program does "
+     "not link with GCC 13's libgcc, which lacks the word it reads. clang warns about a name it does not know.\n"
      "Parameters:\n"
      "- `features`: a string literal naming the feature.\n"
      "Returns:\n"
