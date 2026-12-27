@@ -45,8 +45,8 @@ WideInt value_of_width(WideInt low, WideInt high) {
     return low < 0 ? -(WideInt{1} << (width / 2 - 1)) - 1 : WideInt{1} << (width / 2);
 }
 
-/** The C that asks for the underlying type of an enum with `def`'s attributes and one enumerator, `value`. */
-std::string enum_question(const TagDecl &def, WideInt value) {
+/** The question for the underlying type of an enum with `def`'s attributes and one enumerator, `value`. */
+CQuestion enum_question(const TagDecl &def, WideInt value) {
     std::string attrs = attributes_text(def.attrs);
 
     // `underlying` is a value of the enum's underlying type: a pointer to an enum is compatible only with a pointer to
@@ -60,8 +60,12 @@ std::string enum_question(const TagDecl &def, WideInt value) {
         underlying += ", " + type + " *: (" + type + ")0";
     }
 
-    return "typedef enum " + attrs + (attrs.empty() ? "{" : " {") + " __cove_e__ = " + c_integer_text(value) +
-           " } __cove_enum__;\nvoid __cove_value__(void) { __typeof__(" + underlying + ")) *__cove_result__; }\n";
+    CQuestion question = probe_question(CQuestion::Kind::Value, result_probe(underlying + ")"), "void",
+                                        "typedef enum " + attrs + (attrs.empty() ? "{" : " {") + " __cove_e__ = " +
+                                            c_integer_text(value) + " } __cove_enum__;\n");
+    question.warnings = true;
+
+    return question;
 }
 
 /** The unknown underlying type of the enum `name`, for libclang's `problem` with its question. */
@@ -609,13 +613,12 @@ const MacroAnswer *Checker::constant_answer(const Expr *use, const NamePath &pat
 
     if (question.blocking == nullptr) {
         answer = &_program.c_reader->ask(
-            *_at.module, question.in_function("__cove_value__", "void",
-                                           "    { __typeof__(" + text + ") *__cove_result__; }\n    { __typeof__(char[" +
-                                               text + " ? 1 : 1]) *__cove_constant__; }\n    { " +
+            *_at.module, question.in_function(CQuestion::Kind::Value,
+                                           "    " + result_probe(text) + "\n    { __typeof__(char[" + text +
+                                               " ? 1 : 1]) *__cove_constant__; }\n    { " +
                                                computed_length_type("!~" + text) + " *__cove_fixed__; }\n" +
                                                refused_names() + "    {\n" + question.locals +
-                                               "    __auto_type __cove_integer__ = " + text + "; }\n"),
-            question.tags);
+                                               "    __auto_type __cove_integer__ = " + text + "; }\n"));
     }
 
     return answer;
@@ -960,13 +963,14 @@ EnumeratorValue Checker::written_value(const Enumerator &enumerator) {
     std::string text = written_constant(enumerator.value, question);
     std::string name = lower_tag(enumerator.owner)->tag->name();
 
-    // One line for the first probes, so that an error in the value drops them (HeaderReader::read_answer).
+    // One line for the first probes, so that an error in the value drops them (UnitReader::read_answer).
     std::string body = "    { enum { __cove_e__ = " + text + " }; __typeof__(char[__cove_e__ ? 1 : 1]) " +
-                       "*__cove_constant__; __auto_type __cove_integer__ = +__cove_e__; }\n    { __typeof__(" + text +
-                       ") *__cove_result__; }\n" + refused_names() + "    {\n" + question.locals +
+                       "*__cove_constant__; __auto_type __cove_integer__ = +__cove_e__; }\n    " +
+                       result_probe(text) + "\n" + refused_names() + "    {\n" + question.locals +
                        "    constexpr __auto_type __cove_fixed__ = " + text + "; }\n";
-    const MacroAnswer &answer = _program.c_reader->ask(
-        *_at.module, question.in_function("__cove_value__", "void", body), question.tags, nullptr, true);
+    CQuestion asked = question.in_function(CQuestion::Kind::Value, body);
+    asked.warnings = true;
+    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, asked);
     made.in_c = question.blocking == nullptr && answer.constant == true ? answer.integer : std::nullopt;
     std::string unwritten = question.subject + question.unwritten + ", which Cove does not write in a question";
     question.block(made.in_c.has_value() || question.unwritten.empty() ? nullptr : _types.untold(unwritten));
@@ -1106,8 +1110,8 @@ void Checker::decide_enum(TagInfo &tag) {
     }
 
     if (type == nullptr) {
-        std::string text = enum_question(decl, value_of_width(low, high));
-        const MacroAnswer &answer = _program.c_reader->ask(*_at.module, text, {}, nullptr, true);
+        const MacroAnswer &answer =
+            _program.c_reader->ask(*_at.module, enum_question(decl, value_of_width(low, high)));
         bool told = answer.problem.empty() && answer.value != nullptr;  // an error's recovery is no answer
         type = told ? answer.value : untold_underlying(_types, tag.name(), answer.problem);
     }

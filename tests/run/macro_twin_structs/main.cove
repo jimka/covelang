@@ -1,0 +1,15 @@
+// Two structs without a tag that one macro call makes are two types, in a header and in a call of the program's own.
+import c "stdio.h";
+import c "twins.h";
+
+struct Own { TWINS t; }
+
+int main(void) {
+    struct held held = { .t.x.a = 1, .t.y.b[2] = 2 };
+    Own own = { .t.x.a = 3, .t.y.b[2] = 4 };
+    KINDS kinds = {};
+    printf("%d %d %d %d\n", held.t.x.a, held.t.y.b[2], own.t.x.a, own.t.y.b[2]);
+    printf("%zu %zu\n", sizeof(own.t.y.b), sizeof(kinds.high));
+
+    return 0;
+}

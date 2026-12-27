@@ -226,7 +226,7 @@ struct CHolder {
 
 /**
  * What one parse of a module's C file gave (HeaderReader::parse). Each file it read is a part, and so is what a header
- * line has only when its header is read alone (HeaderReader::give_alone_names). A macro is in its part's `macros` where
+ * line has only when its header is read alone (UnitReader::give_alone_names). A macro is in its part's `macros` where
  * C reads that definition or one with the same tokens after the headers, else in `replaced`.
  */
 struct Context {
@@ -403,9 +403,6 @@ inline constexpr const char *UNPARSED_FLAGS = "libclang cannot parse C with the 
 /** clang 20's text of `-Wenum-too-large`, which a warnings question's answer holds as its problem (CReader::ask). */
 inline constexpr std::string_view ENUM_TOO_LARGE = "enumeration values exceed range of largest integer";
 
-/** Marks a question that writes something otherwise than the program has it, as a layout: its lengths are untold. */
-inline constexpr std::string_view UNTOLD_LAYOUT = "/* untold layout */ ";
-
 /** The C that declares `__cove_any__`, whose value clang takes as one of unknown type, keeping its statement. */
 inline constexpr std::string_view UNTOLD_VALUE = "struct __cove_untold__ __cove_any__;";
 
@@ -419,8 +416,9 @@ std::string undeclared_name(const std::string &text);
 inline constexpr std::string_view INCLUDE_HEADER = "include the header <";
 
 /**
- * What any answer of libclang depends on besides its input: libclang's version and the build of cove, by its
- * executable's build ID, or its digest where the linker wrote it none.
+ * What any answer of libclang depends on besides its input: the library's path, size and time, which tell one libclang
+ * from another without loading it, and the build of cove, by its executable's build ID, or its digest where the linker
+ * wrote it none. Empty when either cannot be read.
  */
 std::string reader_identity();
 
@@ -570,6 +568,43 @@ struct RoleProbe {
 };
 
 /**
+ * A question to libclang: C that stands after a module's C file, with all that its answer depends on besides that file,
+ * which the caches keep the answer by (question_digest).
+ */
+struct CQuestion {
+    /** What the C asks, which says where its probes stand and what of its MacroAnswer is read. */
+    enum class Kind : uint8_t {
+        Check,         // whether C takes it: `problem` and `note`, which every kind reads
+        Value,         // of a value: the probes in `__cove_value__`
+        Statement,     // of a call as a statement in a block of `__cove_stmt__`
+        Names,         // what a call declares (ModuleTypeOracle::macro_call)
+        FileScope,     // `<call>;`: declares_at_file_scope
+        Roles,         // `roles`, of a call of `call`
+        Expansions,    // `expansions`
+        Returns,       // `falls_off`
+        Conditionals,  // `kept`
+    };
+
+    Kind kind = Kind::Check;
+    std::string text{};
+    std::vector<TagInfo *> tags{};  // the Cove structs, unions and enums the text defines or declares, in its order,
+                                    // which the answer's types use in place of a C tag of their C name
+    RoleProbe call{};
+    bool untold_lengths = false;    // it writes something otherwise than the program has it, as a layout
+    bool warnings = false;          // clang's warnings FALLS_OFF and ENUM_TOO_LARGE are wanted
+    bool lasting = true;            // later runs may read its answer, which rests on no file but the C file's
+};
+
+/** The probe that gives a Value or Statement question's `value`, the type `type` spells. */
+inline std::string result_probe(const std::string &type) {
+    return "{ __typeof__(" + type + ") *__cove_result__; }";
+}
+
+/** The question of kind `kind`, Value or Statement, whose probes are `body`, in a function taking `parameters`. */
+CQuestion probe_question(CQuestion::Kind kind, const std::string &body, const std::string &parameters = "void",
+                         const std::string &head = "");
+
+/**
  * libclang's view of every module's C file for one check: the headers (read), then the questions the parser and the
  * checker ask about macro calls (ask), whose answers the header cache keeps beside what it read (spec 2.4).
  */
@@ -600,16 +635,10 @@ public:
     bool read();
 
     /**
-     * Parse `module`'s C file, the command line, the headers and the prelude, with `snippet` after it, once per
-     * distinct C file and snippet in this run and in the cache, and read its probes.
-     *
-     * @param cove_tags - the Cove structs, unions and enums the snippet defines or declares, in its order, which the
-     * answer's types use in place of a C tag of their C name.
-     * @param warnings - parse with WARNING_FLAGS in place of -w, so that the problem holds clang's warning that an
-     * enum's values exceed every integer type.
+     * Parse `module`'s C file, the command line, the headers and the prelude, with `question` after it, once per
+     * distinct C file and question in this run and in the cache, and read its probes.
      */
-    const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
-                           const RoleProbe *probe = nullptr, bool warnings = false);
+    const MacroAnswer &ask(const Module &module, const CQuestion &question);
 
     /**
      * libclang's answer whether `module`'s C file knows `name` (spec 2.4): an identifier that no macro names is used in
@@ -679,6 +708,9 @@ public:
 
     /** Keep `text` under `key` beside the shared header cache's sections, for read_kept; nothing if that is off. */
     void keep(const std::string &key, const std::string &text);
+
+    /** Free the parses kept for the next question, once few or none come: one asked after this parses its C file anew. */
+    void free_parses();
 
     /**
      * Write the answers file of each C file about which this run asked a new question, beside the shared header cache's

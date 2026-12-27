@@ -17,8 +17,8 @@
 const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, checkWith, keyOf, readLines, targetsOf } = require('./check');
-const { entryOf, declarationOf, docTextOf, spanOf, placeKey, ready, indexes, parseIndex, exportsOf, reachedFrom,
-    ownNames, declaredAt, limitsText, limitsOf } = require('./index');
+const { entryOf, declarationOf, docRangeOf, docTextOf, spanOf, placeKey, ready, indexes, parseIndex, exportsOf,
+    reachedFrom, ownNames, declaredAt, limitsText, limitsOf } = require('./index');
 const { importsOf } = require('./module');
 
 /** VS Code's item kind for each kind a member or a module's declaration has. */
@@ -192,7 +192,7 @@ function itemsFrom(index, names, space, file) {
     const span = m => (m.file && m.character !== undefined ? spanOf(index, m) : { first: m.line,
         signature: m.line });
 
-    const doc = m => (m.file && m.character !== undefined ? index.docs.get(placeKey(m)) : undefined);
+    const doc = m => (m.file && m.character !== undefined ? docRangeOf(index, m, m) : undefined);
 
     // A module item names its module's file as its type.
     const documented = m => (m.kind === 'namespace' || m.kind === 'module' ? m.type && { file: m.type, line: 0,

@@ -32,7 +32,7 @@ The question writes each type with the layout it has in the generated C:
 
 - `written_declarator` writes a declaration by the source's `Type`, not only by its checked type: a C typedef by its name, as only the name has the alignment that its attributes give, and an array's length as a number or by `written_count`;
 - `written_members` writes a Cove struct's members from its definition, with their attributes, `alignas`, bit widths, unnamed bit-fields and anonymous members, a generic's type parameters replaced; `Decl::sem`, set by `collect_fields`, is each member's checked type;
-- what they cannot write so clears `MacroQuestion::exact`, and a question not `written_exactly` is marked `UNTOLD_LAYOUT` in its text, by which the header reader leaves the lengths of the answer's arrays untold (`HeaderReader::ask`, `_untold_lengths`);
+- what they cannot write so clears `MacroQuestion::exact`, and a question not `written_exactly` says so (`CQuestion::untold_lengths`), by which the header reader leaves the lengths of the answer's arrays untold (`UnitReader::_untold_lengths`);
 - `MacroQuestion::told_exactly` also refuses an answer with an error before the probes, after which clang goes on with another layout, and one to a question that asks `__builtin_constant_p` (`NamePath::asks_constant`) and holds a stand-in, which has no initializer.
 
 What C does not have as written (`own_form`: a swizzle, a sub-slice, `??`, `?.`, a call of a Cove function, which an index of a slice is too once checked, a conversion to a slice or `Str`, an operator trait's operator, `==` and `!=` on vectors, an operator on a matrix) is a stand-in of its checked type, and so is a member access of an operand whose type a type parameter decides, where only its type is needed, under a `sizeof` Cove reads (`MacroQuestion::unevaluated`) or with an operand that keeps it from being constant (`runtime_operand`).
@@ -55,7 +55,7 @@ Every type `_decl_types`, `_enum_values` and an expression's `sem` hold was comp
 - two pointers by C's compatibility of their pointees (the free `compatible`, C23 6.2.7, `Compatibility` ordered so the least wins),
 - and an error for two incompatible pointers or a pointer beside anything else.
 
-A value question's snippet (`value_snippet`) adds the line `__typeof__(nullptr) __cove_null__ = (text);`, which `read_answer` reads into `MacroAnswer::null_pointer`, and `macro_call_type` into `Expr::null_pointer`.
+A value question's snippet (`value_question`) adds the line `__typeof__(nullptr) __cove_null__ = (text);`, which `read_answer` reads into `MacroAnswer::null_pointer`, and `macro_call_type` into `Expr::null_pointer`.
 
 ## `[[exact]]`, defaults and `inline` on parameters
 
@@ -124,7 +124,7 @@ The producers that cannot tell give their reason:
 - `check_conversion` for a value converted to or from a structure or union;
 - `check_exact_argument` gives the reason in its error, and `unusable_type_argument` in its own.
 
-A string literal of unprefixed literals alone has C23's type, `char[]`; any other, with a `u`, `U` or `L` prefix or a name piece, has the type libclang gives its C text, asked the same way at the literal's line (`Checker::string_literal_type`, `value_snippet`, which `macro_call_type` shares), each name piece an object-like macro or a name nothing binds, with no error where a piece binds nothing (spec 2.4).
+A string literal of unprefixed literals alone has C23's type, `char[]`; any other, with a `u`, `U` or `L` prefix or a name piece, has the type libclang gives its C text, asked the same way at the literal's line (`Checker::string_literal_type`, `value_question`, which `macro_call_type` shares), each name piece an object-like macro or a name nothing binds, with no error where a piece binds nothing (spec 2.4).
 
 ## Clashes between Cove and C declarations
 

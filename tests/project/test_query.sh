@@ -360,6 +360,66 @@ prints 'lens.cove:9:12: in main: struct other o = { 2 };' q refs lens.cove:9:12 
 prints './lens.h:2:1: property struct sized.len: LENS
 ./lens.h:2:1: property struct other.len: LENS
 ./lens.h:2:1: function len: LENS' q def len lens.cove
+# A struct that a macro call makes, and its members, are declared where the macro's replacement list names them, the inner
+# macro's when macros nest; one whose name is an argument of the call, at the macro's name, whose doc comment is not its
+# own. Each struct's member is a subject of its own, apart from the macro.
+cat >made.h <<'HEADER'
+struct part { int id; };
+
+/** A buffer of `n` bytes. */
+#define BUFFER(n) struct { int len; struct part bytes[n]; }
+#define PAIR(A, B) struct { A first; B second; }
+#define OUTER(n) BUFFER(n)
+/** A struct `name`. */
+#define TAGGED(name) struct name { int size; }
+/** A struct with a member `name`, and `name##_max`. */
+#define FIELD(name) struct { int name; int name##_max; }
+HEADER
+cat >made.cove <<'COVE'
+import c "made.h";
+
+struct Box { BUFFER(8) b; }
+struct Both { PAIR(BUFFER(4), int) p; }
+
+int main() {
+    Box box = {};
+    Both both = {};
+    OUTER(3) o = {};
+    TAGGED(Point);
+    struct Point q = {};
+    FIELD(count) f = {};
+
+    return box.b.len + both.p.second +
+        both.p.first.len +
+        o.len + q.size + box.b.bytes[0].id +
+        f.count + f.count_max;
+}
+COVE
+buffer='./made.h:4:32: property struct <anonymous>.len: #define BUFFER(n) struct { int len; struct part bytes[n]; }'
+prints "$buffer" q def made.cove:14:18 made.cove
+prints "$buffer" q def made.cove:15:22 made.cove
+prints "$buffer" q def made.cove:16:11 made.cove
+prints "$buffer
+    4 | #define BUFFER(n) struct { int len; struct part bytes[n]; }" q show len made.cove
+prints './made.h:4:9: macro BUFFER: #define BUFFER(n) struct { int len; struct part bytes[n]; }
+    3 | /** A buffer of `n` bytes. */
+    4 | #define BUFFER(n) struct { int len; struct part bytes[n]; }' q show BUFFER made.cove
+prints './made.h:5:40: property struct <anonymous>.second: #define PAIR(A, B) struct { A first; B second; }' \
+    q def second made.cove
+prints './made.h:8:40: property struct Point.size: #define TAGGED(name) struct name { int size; }' q def size made.cove
+field='#define FIELD(name) struct { int name; int name##_max; }'
+prints "./made.h:10:9: property struct <anonymous>.count: $field
+   10 | $field" q show count made.cove
+prints "./made.h:10:9: property struct <anonymous>.count_max: $field" q def count_max made.cove
+prints 'made.cove:14:18: in main: return box.b.len + both.p.second +
+made.cove:15:22: in main: both.p.first.len +
+made.cove:16:11: in main: o.len + q.size + box.b.bytes[0].id +' q refs len made.cove
+prints 'made.cove:17:11: in main: f.count + f.count_max;' q refs count made.cove
+prints 'made.cove:12:5: in main: FIELD(count) f = {};' q refs FIELD made.cove
+# The type of a member is found at its use, as one place may declare several, and no line names the in-memory C file.
+index=$("$COVE" check --index made.cove | tr '\t' '|')
+grep -qxF 'type|made.cove|16|32|./made.h|1|8' <<<"$index"
+if grep -E '^type\|(\./made\.h)?\||cove-c-headers' <<<"$index" >&2; then exit 1; fi
 # A member that an object-like macro replaces, as glibc's `st_mtime`, is a use of the macro: show and refs, at that use
 # or by its name, answer for the macro, with the text its doc statement gives the bare name (spec 2.8).
 printf 'struct when { struct { long sec; } at; };\n#define stamp at.sec\n' >mm.h

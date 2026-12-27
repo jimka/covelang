@@ -27,7 +27,7 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
 const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, cname: 7, cprivate: 7, static: 10, unused: 7, importstmt: 18, exportstmt: 11, importentry: 9,
-    exported: 5, doc: 8, cdoc: 11, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
+    exported: 5, doc: 9, cdoc: 11, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
     argument: 9, call: 7, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7, made: 9,
     reach: 5, rewrite: 5, typeparam: 10, number: 6, limits: 3 };
 
@@ -266,7 +266,8 @@ function references(document, position, context) {
         const found = recordAt(document, position);
         const shown = r => context.includeDeclaration || r.role === 'use';
 
-        return found?.record.target ? recordsOf(found.index, found.record.target, currentPlaces(), { made: true })
+        return found?.record.target ? recordsOf(found.index, found.record.target, currentPlaces(),
+            { made: true, named: namedBy(found.entry, found.record) })
             .filter(m => shown(m.record)).map(m => m.location) : [];
     });
 }
@@ -279,22 +280,25 @@ function references(document, position, context) {
  *
  * @param now - currentPlaces' function.
  * @param options - `narrow`, whether to keep only the target and its trait's function, leaving out the trait's other
- * impls, `only`, a file whose records alone are wanted, and `made`, whether to read each file's calls made where no
- * name is written after its records.
+ * impls, `only`, a file whose records alone are wanted, `made`, whether to read each file's calls made where no
+ * name is written after its records, and `named`, the record whose name alone is wanted of what a C declaration's place
+ * declares (cKeys), as one macro call can declare several.
  * @returns `{ index, file, record, location }` for each record, `location` where it is now.
  */
-function recordsOf(index, target, now, { narrow = false, only = null, made = false } = {}) {
+function recordsOf(index, target, now, { narrow = false, only = null, made = false, named = null } = {}) {
     const place = now(index, target);
     const key = placeKey(place ?? target);
     const group = place ? [...related(key, now)] : [key];
     const keys = new Set(narrow && group[0] !== key ? [key, group[0]] : group);
+    const other = (each, entry, r) => named && each.cdecls.has(placeKey(r.target)) &&
+        cKeys(namedBy(entry, r))[0] !== cKeys(named)[0];
     const places = new Map(); // place key -> its record, so that a file two indexes hold gives each record once
 
     for (const each of place ? indexes.values() : [index]) {
         for (const [file, entry] of only ? [[only, each.get(only)]].filter(([, held]) => held) : each) {
             for (const record of made ? [...entry.records, ...entry.made] : entry.records) {
                 const to = record.target && (place ? now(each, record.target) : record.target);
-                const matched = to && keys.has(placeKey(to));
+                const matched = to && keys.has(placeKey(to)) && !other(each, entry, record);
                 const at = matched ? now(each, { file, line: record.line, character: record.start }) : null;
 
                 if (at) {
@@ -306,6 +310,11 @@ function recordsOf(index, target, now, { narrow = false, only = null, made = fal
     }
 
     return [...places.values()];
+}
+
+/** A record of a file's entry with its `name`, as the file writes it. */
+function namedBy(entry, record) {
+    return { ...record, name: entry.lines[record.line].slice(record.start, record.end) };
 }
 
 /** A place as a key, from a target or anything with its `file`, `line` and `character`. */
@@ -394,7 +403,7 @@ function hoverAt(document, position) {
 
     if (target) {
         const { first, signature } = spanOf(found.index, target);
-        const range = found.index.docs.get(placeKey(target));
+        const range = docRangeOf(found.index, target, { ...record, name });
         const documented = documentedSignature(cdoc, linesOf);
         text.appendCodeblock(record.kind === 'namespace' ? `module ${found.index.modules.get(target.file)}`
             : documented ? `${documented.label};`
@@ -519,8 +528,8 @@ function semanticTokens(document, legend) {
  * `statements`, from a file to its import statements, `{ start, pathStart, pathEnd, headEnd, open, close, end, path,
  * binding, entries }`, its places `{ line, character }` or null for none, `entries` its list's `{ start, end, name }`;
  * `exportStatements`, from a file to its export lines, `{ start, end, pathStart, pathEnd, path }`, placed so too;
- * `exporteds`, from a declaration's placeKey to its `[[export]]` C name; `docs`, from a declaration's placeKey to its
- * doc comment's range, `{ line, character, endLine, end }`; `cdocs`, from a C declaration's place and key (cdocOf) to
+ * `exporteds`, from a declaration's placeKey to its `[[export]]` C name; `docs`, from a declaration's placeKey, a C
+ * one's with its key (docRangeOf), to its doc comment's range, `{ line, character, endLine, end }`; `cdocs`, from a C declaration's place and key (cdocOf) to
  * its doc comment's range with its `file` and a function's `prototype`; `cdecls`, the C declarations' placeKeys;
  * `modules`, from a module's file to its name; `lists`, from the placeKey of a callee's or a declared function's name
  * to its list, `{ open, close, receiver, comment, items }`, its brackets' places, whether its first item is a receiver
@@ -649,7 +658,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         exported: f => exporteds.set(placeKey(placeAt(f, 1)), f[4]),
         doc: f => {
             const [from, to] = [placeOf(f[1], f[4], f[5]), placeOf(f[1], f[6], f[7])];
-            docs.set(placeKey(placeAt(f, 1)), { line: from.line, character: from.character, endLine: to.line,
+            docs.set(placeKey(placeAt(f, 1)) + (f[8] && `\t${f[8]}`), { line: from.line, character: from.character, endLine: to.line,
                 end: to.character });
         },
         cdoc: f => {
@@ -875,15 +884,28 @@ function nameBefore(index, file, place) {
 }
 
 /**
- * The `cdoc` line of the C declaration at `place` that documents what a record or an item names (spec 2.8), by its
- * key, its name in its name space of C (C23 6.2.3): a member after its struct's or union's name, its `container`, a
- * tag after its keyword, any other name as it is; undefined for none.
+ * The keys that may tell what a record or an item of a C declaration names from what else its place declares, its name
+ * in its name space of C (C23 6.2.3): a member after its struct's or union's name, its `container`, a tag after its
+ * keyword, any other name as it is.
  */
-function cdocOf(index, place, { name, kind, container }) {
-    const keys = kind === 'property' ? [`${container}.${name}`]
+function cKeys({ name, kind, container }) {
+    return kind === 'property' ? [`${container}.${name}`]
         : kind === 'struct' ? [`struct ${name}`, `union ${name}`] : kind === 'enum' ? [`enum ${name}`] : [name];
+}
 
-    return keys.map(key => index.cdocs.get(`${placeKey(place)}\t${key}`)).find(Boolean);
+/** The entry of `named`, a record or an item, at its place `place` in `map`, by its cKeys; undefined for none. */
+function cEntry(map, place, named) {
+    return cKeys(named).map(key => map.get(`${placeKey(place)}\t${key}`)).find(Boolean);
+}
+
+/** The `cdoc` line of the C declaration at `place` that documents what `named` names (spec 2.8); undefined for none. */
+function cdocOf(index, place, named) {
+    return cEntry(index.cdocs, place, named);
+}
+
+/** The range of the doc comment of the declaration `named` at `place`, its `doc` line's; undefined for none. */
+function docRangeOf(index, place, named) {
+    return index.docs.get(placeKey(place)) ?? cEntry(index.docs, place, named);
 }
 
 /**
@@ -937,7 +959,9 @@ function docsAt(index, place, named) {
     const rangeAt = at => at && index.docs.has(placeKey(at)) && { file: at.file, ...index.docs.get(placeKey(at)) };
     const items = index.parameters.has(placeKey(place)) || index.typeParameters.has(placeKey(place));
 
-    return items ? [] : [cdocOf(index, place, named) ?? rangeAt(place), rangeAt(traitOf(index, place))].filter(Boolean);
+    const own = cdocOf(index, place, named) ?? docRangeOf(index, place, named);
+
+    return items ? [] : [own && { file: place.file, ...own }, rangeAt(traitOf(index, place))].filter(Boolean);
 }
 
 /**
@@ -956,7 +980,8 @@ function docsAt(index, place, named) {
  */
 function docTextOf(index, place, linesOf, named, file) {
     const cdoc = cdocOf(index, place, named);
-    const own = cdoc ? docOf(linesOf(cdoc.file), cdoc) : docOf(linesOf(place.file), index.docs.get(placeKey(place)));
+    const own = cdoc ? docOf(linesOf(cdoc.file), cdoc)
+        : docOf(linesOf(place.file), docRangeOf(index, place, named));
     const parameter = index.parameters.get(placeKey(place));
     const of = parameter?.list ?? place;
     const trait = traitOf(index, of);
@@ -1134,4 +1159,5 @@ function typedefLists(index, place, linesOf, file) {
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, docTextOf, spanOf, entryOf, related,
     currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact,
-    exportsOf, reachedFrom, ownNames, declaredAt, commentLines, cdocOf, documentedSignature, limitsText, limitsOf };
+    exportsOf, reachedFrom, ownNames, declaredAt, commentLines, cdocOf, docRangeOf, namedBy, documentedSignature,
+    limitsText, limitsOf };

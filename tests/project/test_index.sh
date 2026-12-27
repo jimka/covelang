@@ -112,7 +112,7 @@ cdecl|source/calc.h|1|5
 cdecl|source/calc.h|2|9
 cprivate|source/main.cove|LIMIT|macro|source/calc.h|2|9
 cprivate|source/main.cove|twice|function|source/calc.h|1|5
-doc|source/geo.cove|2|8|1|1|1|29
+doc|source/geo.cove|2|8|1|1|1|29|
 export|source/geo.cove|Area|interface|source/geo.cove|7|7|0
 export|source/geo.cove|Point|struct|source/geo.cove|2|8|0
 export|source/main.cove|main|function|source/main.cove|4|5|0
@@ -1536,12 +1536,12 @@ facts_lines=(
     'importstmt|source/main.cove|2|11|2|18|2|19|2|19|0|0|0|0|2|19|b|b'
     'importstmt|source/main.cove|3|1|0|0|0|0|0|0|0|0|0|0|3|18||'
     'exported|source/main.cove|17|35|area'
-    'doc|source/main.cove|8|5|6|1|7|10'
-    'doc|source/main.cove|9|5|9|16|9|27'
-    'doc|source/main.cove|10|5|10|8|10|15'
-    'doc|source/calc.h|2|5|2|19|2|31'
-    'doc|source/calc.h|5|8|4|1|4|15'
-    'doc|source/calc.h|6|9|6|13|6|22'
+    'doc|source/main.cove|8|5|6|1|7|10|'
+    'doc|source/main.cove|9|5|9|16|9|27|'
+    'doc|source/main.cove|10|5|10|8|10|15|'
+    'doc|source/calc.h|2|5|2|19|2|31|twice'
+    'doc|source/calc.h|5|8|4|1|4|15|struct node'
+    'doc|source/calc.h|6|9|6|13|6|22|struct node.id'
     'cdecl|source/calc.h|2|5'
     'cdecl|source/calc.h|5|8'
     'cdecl|source/calc.h|6|9'
@@ -1873,7 +1873,7 @@ diff - <(sed -n 's/source\/main.cove|//g; s/^typeparam|//p' <<<"$out" | awk -F'|
 39|6|39|1
 43|6|43|1
 LINES
-[ "$(grep '^doc|' <<<"$out")" = 'doc|source/main.cove|26|12|25|1|25|24' ]
+[ "$(grep '^doc|' <<<"$out")" = 'doc|source/main.cove|26|12|25|1|25|24|' ]
 
 # A module doc comment, keyed at its file's line 1, column 1: the first `/**` comment alone on its lines before the
 # file's first import, export line or declaration, after the license header and before `//` notes; none in a file of
@@ -1899,8 +1899,8 @@ COVE
 printf '// notes: no module doc comment.\nimport tally;\n\nint note = 0;\n' >moddoc/source/notes.cove
 printf '/** Counts of byte values. */\nstruct Tally {\n    int n;\n}\n\nint count = 0;\n' >moddoc/source/tally.cove
 out=$(cd moddoc && index)
-grep -qxF 'doc|source/main.cove|1|1|4|1|6|4' <<<"$out"
-grep -qxF 'doc|source/tally.cove|2|8|1|1|1|30' <<<"$out"
+grep -qxF 'doc|source/main.cove|1|1|4|1|6|4|' <<<"$out"
+grep -qxF 'doc|source/tally.cove|2|8|1|1|1|30|' <<<"$out"
 [[ $out != *'doc|source/notes.cove|1|1|'* && $out != *'doc|source/tally.cove|1|1|'* ]]
 
 # A value line per Cove enumerator: its place, its enum's, and its value (spec 7.13), a C macro's as the headers give
@@ -1998,9 +1998,9 @@ for field in '4|13|6|property|source/main.cove|4|13|int||Shape' '6|17|4|property
     '10|13|1|property|source/main.cove|10|13|int||' '15|9|1|property|source/main.cove|15|9|int||Duo'; do
     grep -qxF "decl|source/main.cove|$field" <<<"$out"
 done
-grep -qxF 'doc|source/main.cove|18|6|18|26|18|40' <<<"$out"
+grep -qxF 'doc|source/main.cove|18|6|18|26|18|40|' <<<"$out"
 [[ $out != *'doc|source/main.cove|18|12|'* && $out != *'doc|source/main.cove|18|16|'* ]]
-grep -qxF 'doc|source/main.cove|21|34|20|1|20|15' <<<"$out"
+grep -qxF 'doc|source/main.cove|21|34|20|1|20|15|' <<<"$out"
 [[ $out != *'doc|source/main.cove|21|22|'* && $out != *'doc|source/main.cove|21|29|'* ]]
 
 # Importable lines: each module an import could name in the build, by module search (spec 2.6, 2.7), sorted by module
@@ -3015,7 +3015,7 @@ while read -r line; do
     grep -qxF "$line" <<<"$out" || { echo "missing: $line" >&2; false; }
 done <<'INDEX'
 span|source/main.cove|4|7|4|4|4|1|31
-doc|source/main.cove|4|7|3|1|3|16
+doc|source/main.cove|4|7|3|1|3|16|
 cdocentry|source/main.cove|4|7|5|1|1
 cdocentry|source/main.cove|4|14|6|1...|1
 cdocentry|source/main.cove|4|22|5|0|0
@@ -3023,13 +3023,13 @@ use|source/main.cove|4|7|5|function|source/dt.h|1|5|||
 use|source/main.cove|4|14|6|function|source/dt.h|2|5|||
 use|source/main.cove|4|22|5|function|source/dt.h|3|6|||
 span|source/main.cove|6|7|6|6|6|1|20
-doc|source/main.cove|6|7|6|22|6|32
+doc|source/main.cove|6|7|6|22|6|32|
 cdocentry|source/main.cove|6|7|2|1|-
 cdocentry|source/main.cove|6|11|5|-|-
 use|source/main.cove|6|7|2|macro|source/dt.h|6|9|||
 use|source/main.cove|6|11|5|macro|source/dt.h|7|9|||
 span|source/main.cove|9|7|9|9|9|1|46
-doc|source/main.cove|9|7|8|1|8|30
+doc|source/main.cove|9|7|8|1|8|30|
 cdocentry|source/main.cove|9|7|11|-|-
 cdocentry|source/main.cove|9|20|13|-|-
 cdocentry|source/main.cove|9|35|7|-|-
@@ -3037,7 +3037,7 @@ use|source/main.cove|9|14|4|struct|source/dt.h|4|8|||
 use|source/main.cove|9|32|1|property|source/dt.h|4|26|||struct pair
 use|source/main.cove|9|41|1|property|source/dt.h|5|23|||box_t
 span|source/main.cove|12|7|12|12|12|1|53
-doc|source/main.cove|12|7|11|1|11|31
+doc|source/main.cove|12|7|11|1|11|31|
 cdocentry|source/main.cove|12|7|8|?|?
 cdocentry|source/main.cove|12|17|13|?|?
 cdocentry|source/main.cove|12|32|7|?|?

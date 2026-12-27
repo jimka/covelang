@@ -942,7 +942,7 @@ private:
 
         for (std::string_view key : c_keys(*_module, false)) {
             if (const TagInfo *tag = is_tag_key(key) ? c_meaning(*_module, std::string(key)).tag_info : nullptr) {
-                add(tag->kind, without_keyword(tag->name()), c_place_target(tag->c_place));
+                add(tag->kind, without_keyword(tag->name()), c_tag_target(*tag));
             }
         }
     }
@@ -1035,10 +1035,10 @@ private:
                 keep("cdocentry", entry.loc, length, c_doc_shape(entry));
 
                 if (entry.field != nullptr) {
-                    record("use", entry.member, "property", c_place_target(entry.field->c_place), "", entry.tag->name());
+                    record("use", entry.member, "property", field_target(*entry.field), "", entry.tag->name());
                 } else if (!entry.keyword.empty() && entry.member.name.empty() && entry.tag != nullptr) {
                     const char *kind = entry.tag->kind == TagKind::Enum ? "enum" : "struct";
-                    record("use", entry.name, kind, c_place_target(entry.tag->c_place));
+                    record("use", entry.name, kind, c_tag_target(*entry.tag));
                 } else if (entry.keyword.empty() && entry.member.name.empty() && entry.c_name != nullptr) {
                     const CName &c = *entry.c_name;
                     record("use", entry.name, c_kind(c, c.kind == CKind::Typedef), c_target(c, entry.name.name));
@@ -1601,10 +1601,10 @@ private:
              value != nullptr ? "" : std::get<std::string>(found->second));
     }
 
-    /** Keep a `doc` line for the declaration at `to`, with its doc comment's range, unless it has none. */
-    void doc_line(const Target &to, const TextRange &doc) {
+    /** Keep a `doc` line for the declaration at `to`, a C one's with its key, unless it has no doc comment. */
+    void doc_line(const Target &to, const TextRange &doc, const std::string &c_key = "") {
         if (doc.line != 0) {
-            keep("doc", to, doc.line, doc.col, doc.end_line, doc.end_col);
+            keep("doc", to, doc.line, doc.col, doc.end_line, doc.end_col, c_key);
         }
     }
 
@@ -1971,7 +1971,7 @@ private:
 
             if (c_tag != nullptr) {
                 const char *kind = tag.kind == TagKind::Enum ? "enum" : "struct";
-                record("use", name.segments[0], kind, c_place_target(c_tag->c_place));
+                record("use", name.segments[0], kind, c_tag_target(*c_tag));
             }
 
             path(name, nullptr, true);
@@ -2025,12 +2025,17 @@ private:
 
     /** Where a field is declared: in a Cove struct, else in a C header (c_place_target). */
     Target field_target(const Field &field) {
-        return field.loc.file != nullptr ? target_of(field.loc) : c_place_target(field.c_place);
+        std::string key = field.is_macro ? field.name : owner_of(field) + "." + field.name;
+
+        return field.loc.file != nullptr ? target_of(field.loc) : c_place_target(field.c_place, key);
     }
+
+    /** Where a C tag is declared (c_place_target). */
+    Target c_tag_target(const TagInfo &tag) { return c_place_target(tag.c_place, tag.name()); }
 
     /**
      * Where a struct, union or enum is declared: a Cove tag's name, the generic's for an instance, a block-scope
-     * definition's name, else the header's place for a C tag (c_place_target); NO_TARGET for none.
+     * definition's name, else the header's place for a C tag (c_tag_target); NO_TARGET for none.
      */
     Target tag_target(const TagInfo &tag) {
         if (tag.sym != nullptr && tag.sym->module != nullptr) {
@@ -2038,13 +2043,13 @@ private:
         }
 
         return tag.def != nullptr && tag.def->has_name() ? target_of(tag.def->name.segments.back().loc)
-                                                         : c_place_target(tag.c_place);
+                                                         : c_tag_target(tag);
     }
 
     /**
      * A member or designator, to the field the checker found, if it found one, a macro's use for a member a macro
-     * replaces, as C's tools have it; for a C member, a `type` line from its place to its type's declaration, as for any
-     * C declaration a record names.
+     * replaces, as C's tools have it; for a C member, a `type` line from the use to its type's declaration, as one macro
+     * call or definition may declare several members at one place.
      */
     void field(const Ident &name, const Field *found) {
         record("use", name, found != nullptr && found->is_macro ? "macro" : "property",
@@ -2056,7 +2061,7 @@ private:
         }
 
         if (found != nullptr && found->loc.file == nullptr && !found->c_type_place.file.empty()) {
-            keep("type", found->c_place, found->c_type_place);
+            keep("type", name.loc, found->c_type_place);
         }
     }
 
@@ -2499,7 +2504,7 @@ private:
             return to;
         }
 
-        c_place_lines(to, c.doc);
+        c_place_lines(to, c.doc, name);
 
         if (c.first_line != 0) {
             keep("span", to, c.first_line, c.last_line, c.last_line, Spot{});  // Cove keeps no columns of these
@@ -2528,16 +2533,16 @@ private:
     }
 
     /**
-     * The place of a C declaration as a target, its lines kept the first time (c_place_lines); NO_TARGET for one
+     * The place of the C declaration `key` (c_place_lines) as a target, its lines kept the first time; NO_TARGET for one
      * without a file.
      */
-    Target c_place_target(const CPlace &place) {
+    Target c_place_target(const CPlace &place, const std::string &key) {
         if (place.file.empty()) {
             return NO_TARGET;
         }
 
         if (_c_written.insert(&place).second) {
-            c_place_lines(target_of(place), place.doc);
+            c_place_lines(target_of(place), place.doc, key);
         }
 
         return target_of(place);
@@ -2545,11 +2550,12 @@ private:
 
     /**
      * Keep the `cdecl` line at `to`, which tells a reader that a C declaration is there, and the `doc` line of its doc
-     * comment, the header reader's (CPlace::doc).
+     * comment, the header reader's (CPlace::doc), with its `key`, as a `cdoc` line has it: a member's, `struct tm.tm_year`,
+     * a tag's, `struct tm`, or the name.
      */
-    void c_place_lines(const Target &to, const TextRange &doc) {
+    void c_place_lines(const Target &to, const TextRange &doc, const std::string &key) {
         keep("cdecl", to);
-        doc_line(to, doc);
+        doc_line(to, doc, key);
     }
 
     /**

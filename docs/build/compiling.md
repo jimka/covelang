@@ -183,11 +183,13 @@ Reading the headers named by `import c` is the slowest part of `cove` itself. li
 
 A header has a part for each meaning it has in some C file. A header that declares `W` as `long` after `#define WIDE` and as `int` without it has two. The parts, sections and answers of all of std's tests hold about 12 MB.
 
-It also holds a `<digest>.names` file, of about 2 MB with std, for each set of modules whose names Cove looked for an undeclared name in ([Names](editor-index.md#names)). Each project and each directory of single files has its own when its modules or C flags differ.
+It also holds a `<digest>.names` file, of about 2 MB with std, for each set of modules whose names Cove looked for an undeclared name in ([Names](editor-index.md#names)). Each project and each directory of single files has its own when its modules or C flags differ. A `<digest>.target` file per set of C flags holds the target and the limits of its number types.
+
+Cove loads libclang when it first asks it something, so a command whose every answer the cache holds runs without it.
 
 A later command reads a module's C file from its section instead of from the headers when all of these are unchanged:
 
-- the `cove` executable and libclang's version;
+- the `cove` executable, and the path, size and time of libclang's library file;
 - the flags given to libclang, which are the C compiler's but the `-I` ones and any that starts with `-g`, so `debug_info` does not count: `-D_DEFAULT_SOURCE`, `-Wno-psabi`, the six `-fno-builtin-…`, `-flto=auto` when the profile's `lto` is on, `-DNDEBUG` when its `asserts` is off, the `cflags` of `[build]` and of the profile, each package's compile flags and each `--cflag`;
 - the value of `C_INCLUDE_PATH`, whose directories, as `-isystem` ones, make the headers found there system headers, whose errors clang drops;
 - the module's list of headers, its imports' and its own, in order, and whether it reads them with strict or transitive visibility;
