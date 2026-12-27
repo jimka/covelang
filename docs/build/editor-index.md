@@ -173,7 +173,7 @@ An `implements` line, seven fields, links each function of a trait impl to the t
 implements|source/geo.cove|18|9|source/geo.cove|8|9
 ```
 
-A `value` line, nine fields, gives the value of each enumerator of a Cove enum (spec 7.13), as the compiler computes it: `value`, the enumerator's place, the place of its enum's name, an empty file and `0` and `0` for an anonymous enum, then its value in decimal and an empty field, or `-` and why Cove cannot tell it, as for the enum's type. A value set from a C name is the one the build's headers give. libclang tells a value Cove does not evaluate, such as `BYTES` below; one it cannot tell for the program, as the `sizeof` of a Cove struct, is `-`. An editor lists an enum's values on hover from these lines. For an `enum Shade` on lines 3 to 7, with `DARK`, `LIGHT = SEEK_END` and `BYTES = sizeof(int)` one a line:
+A `value` line, nine fields, gives the value of each enumerator of a Cove enum (spec 7.13), as the compiler computes it: `value`, the enumerator's place, the place of its enum's name, an empty file and `0` and `0` for an anonymous enum, then its value in decimal and an empty field, or `-` and why Cove cannot tell it, as for the enum's type. A value set from a C name is the one the build's headers give. libclang tells a value Cove does not evaluate, such as `BYTES` below; one it cannot tell for the program, as the `sizeof` of a struct with a `typeof(x)` member, is `-` (spec 7.13). An editor lists an enum's values on hover from these lines. For an `enum Shade` on lines 3 to 7, with `DARK`, `LIGHT = SEEK_END` and `BYTES = sizeof(int)` one a line:
 
 ```text
 value|source/main.cove|4|5|source/main.cove|3|6|0|

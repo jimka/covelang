@@ -1,0 +1,17 @@
+import c "stddef.h";
+import c "layouts.h";
+
+enum Shared { LENGTH = 3 }
+
+// Read by a module that includes the header too, and by one that does not (far.cove).
+struct Remote {
+    char c;
+    size_t n;
+    over_int wide;
+}
+
+struct [[gnu::packed]] Tight {
+    char c;
+    size_t n;
+    int bits : WIDTH;
+}

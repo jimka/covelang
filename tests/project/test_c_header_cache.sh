@@ -572,3 +572,24 @@ for run in read cached; do
     [[ $stderr == *"operand has type 'struct __va_list_tag[1]'"* ]]
     sections >/dev/null
 done
+
+# So does an array whose length only the C compiler knows: `buf`'s alignment is part of no type (spec 7.13).
+mkdir untold
+printf '#define LIKE(x) __typeof__(x)\n' >untold/like.h
+cat >untold/main.cove <<'COVE'
+import std::io;
+import std::slice;
+import c "like.h";
+int main() {
+    alignas(32) int buf[4] = {};
+    LIKE(buf) copy = {};
+    slice::Slice<int> all = copy;
+    io::printf("%zu %zu %d\n", all.len, copy[1:].len, buf[0]);
+    return 0;
+}
+COVE
+
+for run in read cached; do
+    out=$("$COVE" run untold/main.cove)
+    [[ $out == "4 3 0" ]]
+done

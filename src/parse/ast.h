@@ -226,6 +226,9 @@ struct NamePath {
     /** Resolution: for a macro (expansion_locals), one its expansion reaches, or itself, holds a `#`. */
     bool stringizes = false;
 
+    /** Resolution: the name, or for a macro one its expansion reaches, is `__builtin_constant_p`. */
+    bool asks_constant = false;
+
     /** Resolution: `sym` was found by its C symbol, an `[[export]]` name (spec 2.4 rule 4). */
     bool by_c_name = false;
 

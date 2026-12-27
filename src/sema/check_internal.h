@@ -129,6 +129,9 @@ bool converts_to_slice(const Expr *expr, const SemType *element);
 /** True if `expr`, checked, is an lvalue by C's rules (C23 6.3.2.1). */
 bool is_lvalue(const Expr *expr);
 
+/** True if `decl`, or without one `param`, has no attribute C sees and no `alignas`, so that its type says all of it. */
+bool is_plain(const Decl *decl, const Param *param);
+
 /** The type of the object `.m` or `->m` reads its member of, after auto-deref (spec 4.1). */
 const SemType *member_object(const Expr *member);
 
@@ -155,11 +158,12 @@ struct MacroQuestion {
     size_t stand_in_count = 0;
     std::string locals;              // the stand-ins of the locals an expansion names, first in the function's body
     std::string subject;             // what a constant is written for, `the value of 'N'`; empty in other questions
-    std::unordered_map<const Decl *, std::string> constants;  // each `constexpr` object's value, or name in `locals`
+    std::unordered_map<const void *, std::string> objects;  // by Decl or Param, its value or its name in `locals`
     bool unevaluated = false;        // what is being written is an operand of `sizeof`
     std::string unwritten;           // what it holds whose value C may need but a stand-in lacks; empty for none
     bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
-    bool exact = true;               // all it writes for Cove's part is as the program has it, but for its tags
+    bool exact = true;               // all it writes for Cove's part is as the program has it
+    bool asks_constant = false;      // it asks `__builtin_constant_p`, whose answer an initializer decides
     bool declaring = false;          // about a call that declares names, whose unknown arguments are `__cove_any__`
     const SemType *blocking = nullptr;  // the unknown or generic type of what the question cannot write
 
@@ -168,9 +172,16 @@ struct MacroQuestion {
         blocking = blocking != nullptr ? blocking : why;
     }
 
-    /** True when its C means what the program's does: no Cove tag, whose alignment it leaves out, and nothing inexact. */
-    bool told_exactly() const {
-        return exact && tags.empty();
+    /** True when it writes nothing inexact, and no `__builtin_constant_p` that may read a stand-in's initializer. */
+    bool written_exactly() const {
+        return exact && !(asks_constant && stand_in_count > 0);
+    }
+
+    /** True when its C means what the program's does: written_exactly, and no error before the probes in `answer`. */
+    bool told_exactly(const MacroAnswer &answer) const {
+        auto head = std::ranges::count(in_function("", "", ""), '\n') - 1;  // less the function's `}`
+
+        return written_exactly() && std::ranges::none_of(answer.errors, [&](const auto &error) { return error.line <= head; });
     }
 
     /** Add the typedef `line` of a stand-in for `type`, beside the tags it needs, so that it names no other of their name. */
@@ -187,10 +198,12 @@ struct MacroQuestion {
     /**
      * The question's C: its file-scope tags and the stand-ins of them, whose types are there no references of the
      * expansion's (MacroAnswer), then the function `name` taking `parameters`, in it a block's tags and their
-     * stand-ins, which hide a header's tags of their names there as in the program, its locals, and `body`.
+     * stand-ins, which hide a header's tags of their names there as in the program, its locals, and `body`; marked
+     * UNTOLD_LAYOUT unless written_exactly.
      */
     std::string in_function(const std::string &name, const std::string &parameters, const std::string &body) const {
-        return declarations + definitions + stand_ins + "void " + name + "(" + parameters + ") {\n" +
+        return std::string(written_exactly() ? "" : UNTOLD_LAYOUT) + declarations + definitions + stand_ins + "void " +
+               name + "(" + parameters + ") {\n" +
                block_declarations + block_definitions + locals + body + "}\n";
     }
 
@@ -639,6 +652,8 @@ private:
     const SemType *used_name_type(Expr *expr);
     void add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question);
     void add_value_tags(const SemType *type, MacroQuestion &question);
+    std::string written_attributes(const Attributes &attrs, const Loc &loc, MacroQuestion &question);
+    std::string written_members(const TagDecl &def, const Substitution &arguments, MacroQuestion &question);
 
     /**
      * Warn at `loc` that Cove cannot tell `type`, an unknown type with a reason, so `use`, and why (spec 2.4); nothing
@@ -755,11 +770,13 @@ private:
     std::string written_initializer(const Initializer &init, MacroQuestion &question);
     std::string written_object(const Decl &object, MacroQuestion &question);
     std::string written_call(const Expr *call, MacroQuestion &question);
-    std::string written_stand_in(const SemType *type, MacroQuestion &question);
+    std::string written_stand_in(const SemType *type, MacroQuestion &question, const Type *written = nullptr);
     const SemType *declared_type(const NamePath &path);
-    std::string written_type(const SemType *type, const std::string &name, MacroQuestion &question);
+    std::string written_type(const SemType *type, const std::string &name, MacroQuestion &question,
+                             const Type *written = nullptr);
     std::string written_type(Type *type, MacroQuestion &question);
-    std::string written_object_type(const Decl &object, MacroQuestion &question);
+    std::string written_declarator(const Type *type, const SemType *sem, const std::string &name, MacroQuestion &question);
+    std::string written_count(Expr *count, MacroQuestion &question);
 
     // check_type.cpp
     const SemType *lower_type(Type *type);

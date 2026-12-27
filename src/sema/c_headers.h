@@ -403,6 +403,9 @@ inline constexpr const char *UNPARSED_FLAGS = "libclang cannot parse C with the 
 /** clang 20's text of `-Wenum-too-large`, which a warnings question's answer holds as its problem (CReader::ask). */
 inline constexpr std::string_view ENUM_TOO_LARGE = "enumeration values exceed range of largest integer";
 
+/** Marks a question that writes something otherwise than the program has it, as a layout: its lengths are untold. */
+inline constexpr std::string_view UNTOLD_LAYOUT = "/* untold layout */ ";
+
 /** The C that declares `__cove_any__`, whose value clang takes as one of unknown type, keeping its statement. */
 inline constexpr std::string_view UNTOLD_VALUE = "struct __cove_untold__ __cove_any__;";
 

@@ -20,8 +20,18 @@ namespace cove {
  */
 std::string value_snippet(const std::string &text, const MacroQuestion &question, const std::string &parameters) {
     return question.in_function("__cove_value__", parameters,
-                                "    __typeof__((" + text + ")) *__cove_result__;\n    __typeof__(&(" + text +
+                                // A bit-field has no typeof, so its type is a comma's; the next line's wins elsewhere.
+                                "    __typeof__((0, (" + text + "))) *__cove_result__;\n" +
+                                    "    { __typeof__((" + text + ")) *__cove_result__; }\n    __typeof__(&(" + text +
                                     ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text + ");\n");
+}
+
+bool is_plain(const Decl *decl, const Param *param) {
+    auto none = [](const Attributes &attrs) { return attributes_text(attrs).empty(); };
+
+    return decl == nullptr ? param != nullptr && none(param->attrs)
+                           : none(decl->attrs) && none(decl->group->attrs) && decl->group->align_type == nullptr &&
+                                 decl->group->align_expr == nullptr;
 }
 
 bool needs_block_tag(const SemType *type) {
@@ -35,9 +45,9 @@ bool needs_block_tag(const SemType *type) {
 /**
  * Add to `question` the Cove structs, unions and enums `type` holds, by value when `by_value`, else through a pointer:
  * each declared once, and each struct or union held by value defined after those its own fields hold by value, as C
- * needs a complete type there; a struct, union or enum without a name that a file-scope typedef declares, as itself or
- * through pointers, by the tag the generated C gives it, the typedef's C name (c_tag_spelling), with that typedef where
- * C spells the type by it; any other without a name, which C cannot declare, defined wherever it is held, under its C
+ * needs a complete type there, with the program's layout, or inexact (written_members); a struct, union or enum without
+ * a name that a file-scope typedef declares, as itself or through pointers, by the tag the generated C gives it, the
+ * typedef's C name (c_tag_spelling), with that typedef where C spells the type by it; any other without a name, which C cannot declare, defined wherever it is held, under its C
  * spelling (TagInfo::c_spelling), an enum with its underlying type and one enumerator; an enum whose underlying type
  * Cove cannot tell is not written, and blocks the question; a C tag is the module's headers' own. A tag of a block, or
  * made of one (needs_block_tag), is written apart, for the function (MacroQuestion::in_function), and one whose name
@@ -60,6 +70,8 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
     std::string own = c_tag_spelling(*tag);  // `struct main__Pair` where the type is spelled `main__Pair`
     bool unnamed = is_unnamed(*tag);
     bool in_block = needs_block_tag(_types.tag_type(*tag));
+    std::string attrs = tag->def != nullptr ? written_attributes(tag->def->attrs, tag->def->loc, question) : "";
+    std::string head = std::string(tag_keyword(tag->kind)) + " " + attrs + (unnamed ? "" : without_keyword(own));
 
     if (std::ranges::find(question.tags, tag) == question.tags.end()) {
         bool taken = std::ranges::find(question.tags, own, [](TagInfo *other) { return c_tag_spelling(*other); }) !=
@@ -78,9 +90,9 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
         std::string enumerator = " { __cove_enumerator_" + std::to_string(question.tags.size()) + " } ";
         std::string typedef_line = own != spelling ? "typedef " + own + " " + spelling + ";\n" : "";
         std::string &declarations = in_block ? question.block_declarations : question.declarations;
-        declarations += unnamed ? "" : own + (tag->kind == TagKind::Enum ? fixed : "") + ";\n" + typedef_line;
+        declarations += unnamed ? "" : (tag->kind == TagKind::Enum ? head + fixed : own) + ";\n" + typedef_line;
         question.definitions += unnamed && tag->kind == TagKind::Enum && !fixed.empty()
-                                    ? "typedef enum" + fixed + enumerator + spelling + ";\n"
+                                    ? "typedef " + head + fixed + enumerator + spelling + ";\n"
                                     : "";
     }
 
@@ -91,17 +103,70 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
     }
 
     question.defined.push_back(tag);
-    std::string members;
+    const TagDecl *def = tag->def;  // null for a macro type's struct, whose layout only its fields give here
+    question.exact &= def != nullptr;
+    std::string members =
+        def != nullptr ? written_members(*def, bind_type_params(def->type_params, tag->type_args), question) : "";
 
-    for (const Field &field : *fields) {
+    for (const Field &field : def == nullptr ? *fields : std::vector<Field>{}) {
         add_cove_tags(field.type, true, question);
         members += "    " + c_declaration(field.type, field.name) + ";\n";
     }
 
     std::string &definitions =
         needs_block_tag(_types.tag_type(*tag)) ? question.block_definitions : question.definitions;
-    definitions += unnamed ? "typedef " + std::string(tag_keyword(tag->kind)) + " {\n" + members + "} " + spelling + ";\n"
-                           : own + " {\n" + members + "};\n";
+    definitions += (unnamed ? "typedef " : "") + head + " {\n" + members + "} " + (unnamed ? spelling : "") + ";\n";
+}
+
+/** The C of `attrs`, written at `loc`; inexact in another module's C where an argument may be a macro there. */
+std::string Checker::written_attributes(const Attributes &attrs, const Loc &loc, MacroQuestion &question) {
+    auto numbers = [](const Attribute &attr) {
+        return join_path(attr.args, "").find_first_not_of("0123456789") == std::string::npos;
+    };
+    question.exact &= std::ranges::all_of(attrs, numbers) || spelling_module(loc) == _at.module;
+    std::string text = attributes_text(attrs);
+
+    return text.empty() ? "" : text + " ";
+}
+
+/**
+ * The C of the members of `def`, a struct or union, in order, with the layout the generated C gives them: their
+ * attributes, alignment and bit widths, and `arguments` in place of its type parameters.
+ */
+std::string Checker::written_members(const TagDecl &def, const Substitution &arguments, MacroQuestion &question) {
+    std::string text;
+    auto packs = [](const DeclGroup &group) { return group.directive.find("pack") != std::string::npos; };
+
+    // Where a `#pragma pack` of a function body reaches is not told.
+    question.exact &= !def.in_body || std::ranges::none_of(spelling_module(def.loc)->ast.all<DeclGroup>(), packs);
+
+    for (const DeclGroup *group : def.members) {
+        const Decl *decl = group->decl;
+        question.exact &= group->kind != GroupKind::Directive;
+        Type *aligned = group->align_type;
+        std::string align = aligned == nullptr ? written_count(group->align_expr, question)
+                                               : written_type(_types.substitute(lower_type(aligned), arguments), "",
+                                                              question, aligned);
+        text += "    " + written_attributes(group->attrs, group->loc, question);
+        text += align.empty() ? "" : "alignas(" + align + ") ";
+
+        if (is_anonymous_member(*group)) {
+            const TagDecl &inner = *group->base->tag;
+            text += std::string(tag_keyword(inner.kind)) + " " + written_attributes(inner.attrs, inner.loc, question) +
+                    "{\n" + written_members(inner, arguments, question) + "}";
+        } else if (decl != nullptr) {
+            const SemType *type = _types.substitute(decl->sem, arguments);
+            question.exact &= type_param_in(type) == nullptr;  // that of the generic function `def` stands in
+            add_cove_tags(type, true, question);
+            std::string name = decl->name.name + " " + written_attributes(decl->attrs, group->loc, question);
+            text += written_declarator(decl->type, type, name, question);
+            text += decl->bit_width != nullptr ? " : " + written_count(decl->bit_width, question) : "";
+        }
+
+        text += ";\n";
+    }
+
+    return text;
 }
 
 /**
@@ -402,10 +467,7 @@ const SemType *Checker::macro_type(Type *type) {
     type_call_names(declared, *type->rare->macro_answer, answer, question, question.subject);
     type->rare.edit().macro_answer = declared.empty() ? &answer : type->rare->macro_answer;
 
-    bool untold_length = answer.problem.empty() && answer.value->kind == SemKind::Array && !question.tags.empty();
-
-    return untold_length                  ? _types.array_of(answer.value->base, std::nullopt, true)
-           : answer.problem.empty()       ? answer.value
+    return answer.problem.empty()         ? answer.value
            : question.blocking != nullptr ? question.blocking
                                           : _types.untold("libclang reports \"" + answer.problem + "\" for " +
                                                           question.subject);
@@ -426,6 +488,8 @@ const SemType *Checker::local_type(const LocalRef &local) {
  * needs a block's tag, so that the others' are written knowing whether one may hide a header's.
  */
 void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &question) {
+    question.asks_constant |= path.asks_constant;
+
     for (bool of_block : {true, false}) {
         for (const auto &[name, local] : path.rare->expansion_locals) {
             const SemType *type = local_type(local);
@@ -440,7 +504,7 @@ void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &ques
 /**
  * Add to `question` the stand-in declaration of `local`, named `name`, that the expansion of `path` names, of its Cove
  * type, a `typedef` for a local typedef, and its Cove tags, all a tag needs; in a constant question a `constexpr` object
- * with its value (written_constant), the one kind that leaves the question exact, when an integer. A local with no
+ * with its value (written_constant), when an integer, else the question is inexact. A local with no
  * stand-in blocks the question, and is declared so that each use of it is an error, which leaves an expansion without a
  * value exactly where C reads the local, not a member of its name: a block-scope enumerator, a type parameter, or a
  * local whose type is or holds one Cove cannot tell or depends on a type parameter.
@@ -474,20 +538,24 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
                      (local.c_name != nullptr && local.c_name->kind == CKind::Typedef);
     bool constant = local.decl != nullptr && (local.decl->group->storage & STORAGE_CONSTEXPR) != 0;
     question.for_constant = question.for_constant || constant;  // its stand-in is no named constant
-    std::string declaration = std::string(type_name ? "typedef " : "") + c_declaration(type, name);
+    const Type *written = local.decl != nullptr ? local.decl->type : local.param != nullptr ? local.param->type : nullptr;
+    auto declared = [&](const std::string &as) {
+        return written != nullptr ? written_declarator(written, type, as, question) : c_declaration(type, as);
+    };
+    std::string declaration = (type_name ? "typedef " : "") + declared(name);
 
     // A header's tag is named before the function, where no block's tag of its name hides it.
     if (!question.block_declarations.empty() && !needs_block_tag(type) && !constant) {
         std::string stand_in = "__cove_local_" + name;
-        question.add_stand_in(type, "typedef " + c_declaration(type, stand_in) + ";\n");
+        question.add_stand_in(type, "typedef " + declared(stand_in) + ";\n");
         declaration = (type_name ? "typedef " : "") + stand_in + " " + name;
     }
 
-    question.exact &= constant && is_integer(type);
+    question.exact &= is_plain(local.decl, local.param) && (!constant || is_integer(type));
     question.stand_in_count++;  // the declaration below
 
     if (constant && type->kind != SemKind::Array && !question.subject.empty()) {
-        std::string typed = is_integer(type) ? written_object_type(*local.decl, question) + " " + name : declaration;
+        std::string typed = is_integer(type) ? written_type(_types.without_quals(type), name, question, written) : declaration;
         declaration = "constexpr " + typed + " = " + written_object(*local.decl, question);
     }
 
@@ -499,8 +567,7 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
  * libclang's answer whether C takes `value`, a macro's name or its call, as the initializer of an object of `target`,
  * with C's error (spec 2.4): `value` is set where it does. Null where no question is needed or can be asked: a value
  * with a type, but for the `void` C reads `({})` as, a type that is no aggregate, depends on a type parameter or is an
- * array of a length Cove does not know, and a use whose arguments, locals or target Cove cannot declare to libclang,
- * as a Cove struct with an anonymous member, whose fields a question declares flat (add_cove_tags).
+ * array of a length Cove does not know, and a use whose arguments, locals or target Cove cannot declare to libclang.
  */
 const MacroAnswer *Checker::initializer_answer(const Expr *value, const SemType *target) {
     const NamePath &path = (value->kind == ExprKind::Call ? value->lhs : value)->name;
@@ -515,14 +582,9 @@ const MacroAnswer *Checker::initializer_answer(const Expr *value, const SemType 
     MacroQuestion question;
     std::string text = macro_use_text(value, question);
     declare_expansion_locals(path, question);
-    MacroQuestion filled;  // the target alone: only its fields are what the braces of an expansion fill
     add_cove_tags(target, true, question);
-    add_cove_tags(target, true, filled);
-    bool flat = std::ranges::any_of(filled.defined, [&](TagInfo *tag) {
-        return std::ranges::any_of(*fields_of(*tag), [](const Field &field) { return field.anonymous != nullptr; });
-    });
 
-    if (question.blocking != nullptr || flat) {
+    if (question.blocking != nullptr) {
         return nullptr;
     }
 

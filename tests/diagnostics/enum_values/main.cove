@@ -1,5 +1,6 @@
 // The values of enumerators (spec 7.4, 7.13): Cove evaluates each, or checks it and asks libclang for that one value,
 // from which the enum's type and its constants' follow.
+import std::slice;
 import c "values.h";
 
 struct Packet { char data[64]; int n; }
@@ -179,7 +180,11 @@ static void chains() {
     (void)by_double;
 }
 
-// A value only libclang tells is the enumerator's, unless it reaches a Cove struct or C leaves it undefined.
+// A value only libclang tells is the enumerator's, unless it reaches a type whose layout Cove cannot write or C
+// leaves it undefined.
+// What 'typeof' gives may be a typedef with an alignment of its own.
+struct Hidden { typeof(pk.n) n; }
+
 enum Space { SPACE = sizeof(int) }
 
 static int with_default(int a = SPACE) {
@@ -187,21 +192,28 @@ static int with_default(int a = SPACE) {
 }
 
 static void told() {
-    enum Told { WORD = sizeof(int), AFTER, PICK = sizeof(int) == 4 ? 7 : 8, ROW = sizeof(long) * 40 };
-    enum Untold { PAIR = sizeof(struct Pair), OVER = (int)sizeof(int) + 2147483647 };
+    enum Told { PAIR = sizeof(struct Pair), WORD = sizeof(int), AFTER, PICK = sizeof(int) == 4 ? 7 : 8, ROW = sizeof(long) * 40 };
+    enum Untold { HIDDEN = sizeof(struct Hidden), OVER = (int)sizeof(int) + 2147483647 };
     enum Narrow : unsigned char { WIDE = sizeof(long) * 40 };  // error: 320
+    enum Lane { LANE = sizeof(struct Pair) };
     float<4> v = {};
+    char buffer[LANE] = {};
+    take_long(PAIR);
     take_long(WORD);
+    take_long(LANE);
     take_long(AFTER);
     take_long(PICK);
     take_long((char)WORD);
     take_bool(ROW);  // error: the constant 320
-    take_int(PAIR);
+    take_int(HIDDEN);
     take_int(OVER);
-    take_long(PAIR);      // error: cannot tell
+    take_long(HIDDEN);    // error: cannot tell
     take_long(OVER);      // error: cannot tell
     take_bool(ID(OVER));  // error: an int, whose value Cove does not name
     (void)v[WORD];        // error: past the last lane
+    (void)v[LANE];        // error: past the last lane
+    slice::Slice<char> part = buffer[1:LANE + 1];  // error: past the end
+    (void)part;
     (void)with_default();
 }
 

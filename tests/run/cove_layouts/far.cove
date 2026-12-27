@@ -1,0 +1,8 @@
+import std::io;
+import other;
+
+enum Far { REMOTE = sizeof(struct other::Remote), TIGHT = sizeof(struct other::Tight) }
+
+void print_far() {
+    io::printf("far %zu %zu\n", sizeof(struct other::Remote) - REMOTE, sizeof(struct other::Tight) - TIGHT);
+}

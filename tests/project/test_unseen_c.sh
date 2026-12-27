@@ -121,7 +121,8 @@ printf '    for (int i = 0; i < 4; i++) {\n        s += i;\n    }\n    return s 
 
 # The C compiler judges a length a header macro gives where `cove check` cannot (spec 7.1): one that is no constant there
 # is an error of the build, whatever is written around the macro, and never a variable-length array or a wrong length.
-# The deferred copy at `return` stands where the locals hide the header's names, and C divides by 0 for the packed struct.
+# The deferred copy at `return` stands where the locals hide the header's names. That the last length divides by 0 is told
+# by the packed struct's layout, so `cove check` reports it itself.
 cat >rooms.h <<'H'
 static const int k = 5;
 #define K k
@@ -151,7 +152,13 @@ int main() {
 COVE
 
     fails "rooms.cove:7:" "$COVE" build rooms.cove
-    [[ $stderr == *"fields must have a constant size"* ]]
+
+    if [[ $room == DIVIDED* ]]; then
+        [[ $stderr == *"'DIVIDED(Packed)' keeps this array's length from being a constant"* ]]
+        fails "rooms.cove:7:" "$COVE" check rooms.cove
+    else
+        [[ $stderr == *"fields must have a constant size"* ]]
+    fi
 done
 
 # A file that a module's own directive tests for is looked for in every run, so making or deleting it, without cleaning,

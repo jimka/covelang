@@ -19,7 +19,7 @@ main.cove:123:19: error: '.x' needs a struct or union, but the operand has type 
 main.cove:124:19: error: '.x' needs a struct or union, but the operand has type 'enum <anonymous>' (spec 4.1)
 main.cove:126:22: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)
 main.cove:127:19: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)
-main.cove:129:14: error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
+main.cove:129:14: error: argument 1 of 'take_int' is the constant 3000000000, which its [[exact]] parameter of type 'int' does not hold exactly on every 64-bit target (spec 7.13)
 main.cove:130:20: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)
 main.cove:131:19: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)
 main.cove:132:20: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)

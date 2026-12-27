@@ -1888,9 +1888,10 @@ private:
      * Record on `path`, a use of an object-like macro or a call's function-like one, each local and parameter its
      * expansion names here: each identifier of its replacement list, and of those of the macros in effect here that it
      * reaches, that names one (NameDetails::expansion_locals), and whether one of them holds a `#`
-     * (NamePath::stringizes). A local spelled like a macro is an error, so a name is one or the other.
-     * One that pastes an argument may name any of note_hiding_locals. For a call that names a type, the names of its
-     * `arguments` count too, and Cove's exported objects and types.
+     * (NamePath::stringizes) or is `__builtin_constant_p` (NamePath::asks_constant). A local spelled like a macro is
+     * an error, so a name is one or the other. One that pastes an argument may name any of
+     * note_hiding_locals. For a call that names a type, the names of its `arguments` count too, and Cove's exported
+     * objects and types.
      */
     void note_expansion_locals(NamePath &path, std::string_view arguments = {}) {
         const CName *macro = path.c_decl;
@@ -1943,6 +1944,8 @@ private:
                 }
             }
         }
+
+        path.asks_constant = seen.contains("__builtin_constant_p");
 
         if (pastes) {
             note_hiding_locals(path, true);
