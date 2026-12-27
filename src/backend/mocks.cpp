@@ -65,15 +65,12 @@ std::string use_text(const NamePath &path) {
 }
 
 std::string hook_prologue(const Decl &function) {
-    Instances &instances = active_instances();
-    const Symbol *sym = function.sym;
-
-    if (!instances.mocks.functions.contains(sym)) {
+    if (!function.is_mocked) {
         return "";
     }
 
     // An always-inline copy tests its ordinary copy's hook.
-    std::string name = ordinary_copy_name(*sym);
+    std::string name = ordinary_copy_name(*function.sym);
     std::string hook = hook_name(name);
     std::string callee = "((typeof(" + name + ") *)" + hook + ")";
 

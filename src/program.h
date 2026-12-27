@@ -306,13 +306,10 @@ struct DocumentedC {
     const CDocEntry *entry = nullptr;
 };
 
-/** What the tests of a test build mock (spec 7.9), and the hooks the printed C uses. */
+/** What the tests of a test build mock beside Decl::is_mocked (spec 7.9), and the hooks the printed C uses. */
 struct Mocks {
     /** Mocks have hooks: cove test without --release, set by the driver. */
     bool hooks = false;
-
-    /** The mocked Cove functions with a body, whose definitions test their hooks. */
-    std::unordered_set<const Symbol *> functions;
 
     /** The C names of the mocked C functions and bindings, whose uses in Cove code test their hooks. */
     std::unordered_set<std::string> c_functions;

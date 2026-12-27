@@ -728,7 +728,7 @@ private:
 
         if (copy == nullptr) {
             // An always-inline copy or one for functions tests its ordinary copy's hook, by that copy's type (spec 7.9).
-            bool other = (always || !functions.empty()) && _program.mocks.functions.contains(copied.function);
+            bool other = (always || !functions.empty()) && copied.function->decl->is_mocked;
             copy = &_copies.found.emplace_back(FunctionCopy{copied.function, copied.args, "", always,
                                                             std::move(functions),
                                                             other ? copy_of(copied, {}, false) : nullptr});
@@ -1014,7 +1014,7 @@ const Symbol *placed_twin(const Callee &callee) {
     const SemType *type = callee.receiver_type;
 
     if (callee.kind != Callee::Kind::Method || std_subscripts(type) == nullptr ||
-        callee.sym->module != type->tag->sym->module) {
+        callee.sym->module != type->tag->sym->module || callee.sym->decl->is_mocked) {
         return nullptr;
     }
 
