@@ -56,6 +56,7 @@
 #                          its docstrings' examples (python3 -m doctest)
 #   tools/tests/cache_audit.py  with python3, must pass its docstrings' examples (python3 -m doctest)
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
+#   docs/book/*.md  also followed as a reader would: its files saved, its ```console commands run, their output compared
 #   mkdocs.yml   `mkdocs build --strict` must succeed, a SKIP line instead without MKDOCS (make test sets it once
 #                `make docs` has run)
 #
@@ -368,8 +369,8 @@ report_skip() {
 }
 
 # Prints "<line> <path>" per whole file of a Markdown document: a ```cove block starting `// <path>.cove`.
-# Writes the block, without the indentation of its fence, to $work/block<line>. Prints "<line> -" for an opening fence
-# without a known language. $1 is the document.
+# Writes the block, without the indentation of its fence, to $work/block<line>, and each line of a ```console block,
+# after "<line> ", to $work/console. Prints "<line> -" for an opening fence without a known language. $1 is the document.
 extract_whole_files() {
     awk -v tmp="$work" '
         !fence && match($0, /^ *```/) {
@@ -390,6 +391,7 @@ extract_whole_files() {
                 file = tmp "/block" start
             }
             if (path != "") print line > file
+            if (lang == "console") print NR " " line > (tmp "/console")
         }
     ' "$1"
 }
@@ -748,6 +750,43 @@ check_doc() {
             report_failure "$name"
         fi
     done <"$work/blocks"
+}
+
+# What a page of the book, $1, shows is what a reader who follows it gets. From its first line to its last, each whole
+# file is saved, into source/ inside a project, and each command of a ```console block runs; the commands with their
+# output must be the blocks' lines. A test's time may differ. A block that is not to be run is a ```text one.
+check_transcript() {
+    local doc=$1 line step times='s/\([0-9]+ ms\)$/(time)/'
+
+    mkdir "$work/reader"
+    : >"$work/console"
+
+    # A file, not a process substitution, so a failing awk fails the run.
+    if ! extract_whole_files "$doc" >"$work/blocks" 2>"$work/stderr"; then
+        report_failure "$check"
+        return
+    fi
+
+    (
+        cove() { "$COVE" "$@"; }
+        cd "$work/reader" || exit
+
+        while read -r line step; do
+            if [[ $step == '$ '* ]]; then
+                echo "$step"
+                eval "${step#??}" </dev/null
+            else
+                [ ! -f cove.project ] || step=source/$step
+                cp "$work/block$line" "$step"
+            fi
+        done < <(grep '^[0-9]* \$ ' "$work/console" | sort -n "$work/blocks" -)
+    ) >"$work/actual" 2>&1
+
+    if diff <(sed -E "s/^[0-9]+ //; $times" "$work/console") <(sed -E "$times" "$work/actual") >"$work/stderr"; then
+        report_pass "$check"
+    else
+        report_failure "$check"
+    fi
 }
 
 # The profile converter (docs/profiling.md) on a recorded `perf script` text, so it needs no perf; started with python3
@@ -1319,6 +1358,7 @@ for doc in README.md docs/*.md docs/*/*.md; do
     # The tour's pages build one program, whose geo.cove the page Modules shows.
     [[ $doc == docs/tour/* && $doc != docs/tour/modules.md ]] && base=docs/tour/modules.md
     start_check "$class" "$doc" "$doc $base lib" check_doc "$doc" $base
+    [[ $doc != docs/book/* ]] || start_check light "$doc:console" "$doc lib" check_transcript "$doc"
 done
 
 # gen_api.py's doctests look up the guide pages in docs/, and prose_check.py's documents are README.md and docs/.
