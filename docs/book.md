@@ -40,9 +40,19 @@ The book is being written. Chapters with a link are ready; the others are planne
 9. [Reading input](book/reading-input.md)
 10. [A guessing game](book/a-guessing-game.md)
 
-### Part 2: Data and memory (not written yet)
+### Part 2: Data and memory
 
-Structs and methods, pointers, memory and `defer`, strings that grow, and lists. You will build a to-do list.
+1. [Structs](book/structs.md)
+2. [Methods](book/methods.md)
+3. [Pointers](book/pointers.md)
+4. [Null pointers](book/null-pointers.md)
+5. [Memory](book/memory.md)
+6. [Cleaning up with defer](book/cleaning-up.md)
+7. [Text that grows](book/text-that-grows.md)
+8. [Lists](book/lists.md)
+9. [Freeing it all at once](book/freeing-all-at-once.md)
+10. [Finding memory mistakes](book/finding-memory-mistakes.md)
+11. [A to-do list](book/a-to-do-list.md)
 
 ### Part 3: Larger programs (partly written)
 

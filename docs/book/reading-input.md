@@ -58,7 +58,7 @@ Two things about the imports. After `import std::text::ascii;` you write only th
 
 ## Reading a line
 
-`stdin` is what the user types. It comes with `std::io`, but needs no `io::` in front. `read_line` reads one line of it, and needs a place to put the text. `char buffer[64];` makes an array with room for 64 bytes. It gets no value first, because `read_line` fills it.
+`stdin` is what the user types. It comes with `std::io`, but needs no `io::` in front. `read_line` reads one line of it, and needs a place to put the text. `char buffer[64];` makes an array with room for 64 bytes. It gets no value first, because `read_line` fills it. That works because an array isn't copied when you pass it: the function gets the place where the array is.
 
 `sizeof buffer` is the array's size in bytes. It tells `read_line` how much fits. A longer line comes in pieces, one for each call.
 

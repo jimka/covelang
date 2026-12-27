@@ -65,14 +65,14 @@ To keep the fraction, make one side a `double` first. That is what `(double)minu
 
 `long long` is another 64-bit type, the one that `%lld` expects. For an `int64_t` called `big`, pass `(long long)big`.
 
-`\n` ends the line, and `%%` prints a percent sign. If a letter and its value don't match, Cove warns you when it builds the program. The warning may call the function `std__io__printf`, which is its name in the translated program.
+`\n` ends the line, and `%%` prints a percent sign. If a letter and its value don't match, Cove warns you when it builds the program. The warning may call the function `std__io__printf`. Cove translates your program to another language, C, on the way to machine code, and that is its name there.
 
 ## What happens underneath
 
 A **bit** is the smallest piece of memory, a 0 or a 1. An `int` is 32 bits, and an `int64_t` is 64. The processor works on them directly, which makes them fast. It also leaves three things for you to watch:
 
 - **Give every variable a value when you make it.** `int minutes;` alone is allowed, but the variable then holds whatever was in that memory before.
-- **Stay within the type's range.** Cove does not check that a sum fits. If a number may pass two billion, use `int64_t`.
+- **Stay within the type's range.** Cove does not check that a sum fits, and one that doesn't can give a wrong number. If a number may pass two billion, use `int64_t`.
 - **Take care when you convert to a smaller type.** `int whole = 7.9;` gives 7, with a warning. Putting a large `int64_t` into an `int` gives a wrong number, and no warning.
 
 The build can warn about the first of these too. Write `cove run --cflag -Wall trip.cove`, with the file's name last, or put `-Wall` in your project as [A first project](a-first-project.md) shows.

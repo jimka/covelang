@@ -116,7 +116,7 @@ A **random number** comes up by chance, like the roll of a die. `random::Rng` is
 
 Making the source can fail, so there is an `Error` to look at, as when you read a line.
 
-`rng.below(HIGHEST)` gives a number from 0 to 99. Adding 1 makes that 1 to 100. Its type is one for whole numbers that are never negative, and the cast turns it into the `int64_t` that the guesses have.
+`rng.below(HIGHEST)` gives a number from 0 to 99. Adding 1 makes that 1 to 100. Its type is one for whole numbers that are never negative, and the cast turns it into the `int64_t` that the guesses have. A cast before a call converts the result of the whole call.
 
 `HIGHEST` is a constant outside every function, so all of them can use it. To make the game harder, you change one line.
 
@@ -150,6 +150,6 @@ The program needs little memory: the 64 bytes of `buffer`, a few numbers, and th
 
 [std::random](../std/random.md) says more about random numbers, and when not to use them.
 
-Parts 2 and 3 are not finished yet. The next chapter that is ready builds a larger program, and explains what it needs on the way.
+That is the end of Part 1. Part 2 is about data that belongs together, and data that grows.
 
-Next: [A small grep](a-small-grep.md)
+Next: [Structs](structs.md)
