@@ -350,13 +350,7 @@ bool is_value(const Expr *expr) {
            expr->kind != StringLiteral && expr->kind != MacroTokens && (expr->kind != Unary || expr->op != "*");
 }
 
-namespace {
-
-/**
- * The end of an error about a comparison, how to cast its operand `value` to the pointer type `type` as the source
- * writes it, `source`, none where it cannot.
- */
-std::string cast_advice(const Expr *value, const std::optional<std::string> &source) {
+std::string cast_example(const Expr *value, const std::optional<std::string> &source) {
     const Expr *bare = strip_parens(value);
     bool literal = bare->kind == ExprKind::IntLiteral || bare->kind == ExprKind::CharLiteral;
     bool named = bare->kind == ExprKind::Name && bare->name.type_args.empty() && bare->name.rare->head_type_args.empty();
@@ -368,8 +362,10 @@ std::string cast_advice(const Expr *value, const std::optional<std::string> &sou
 
     text = literal || (named && !uses_macro(bare)) ? text : "(" + text + ")";
 
-    return "; cast one first" + (source ? ", as in '(" + *source + ")" + text + "'" : "");
+    return source ? ", as in '(" + *source + ")" + text + "'" : "";
 }
+
+namespace {
 
 /**
  * Report the operands of `op`, of the types `left` and `right`, null for none, that `rules` does not take, leaving out
@@ -606,7 +602,7 @@ const SemType *Checker::operands_type(OperatorForm form, const std::string &op, 
             auto source = [&](const SemType *type) { return source_type(_program, *_at.module, type); };
             bool alike = describe_type(a) == describe_type(b) && source(a) && source(b);  // of two modules
             advice = (alike ? ", which are '" + *source(a) + "' and '" + *source(b) + "'" : "") +
-                     cast_advice(cast_left ? left : right, source(cast_left ? b : a));
+                     "; cast one first" + cast_example(cast_left ? left : right, source(cast_left ? b : a));
         }
 
         report_operands(rules, op, a, b, loc, advice);

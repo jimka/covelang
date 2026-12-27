@@ -189,7 +189,7 @@ bool is_aggregate(const SemType *type) {
  * braces and without brace elision: a value of its type, a string literal for a `Str` (spec 7.7), what converts to a
  * slice, or a `?:` for a slice, which convert_to_item converts branch by branch (7.14), or for an array a string
  * literal of its element type, or of a character type for an array of one (C23 6.7.11p15, p21), or a macro C takes as
- * the object's initializer, as one that expands to a brace list (initializer_answer).
+ * the object's initializer, as one that expands to a brace list or to such a literal (initializer_answer).
  */
 bool Checker::fills_whole(const SemType *aggregate, Expr *value) {
     const SemType *element = slice_element(aggregate);
@@ -197,7 +197,10 @@ bool Checker::fills_whole(const SemType *aggregate, Expr *value) {
     bool slice = element != nullptr &&
                  (converts_to_slice(value, element) || strip_parens(value)->kind == ExprKind::Conditional);
 
-    const MacroAnswer *macro = initializer_answer(value, aggregate);
+    // A string literal is an array of integers, for which C takes no other array.
+    bool text = aggregate->kind == SemKind::Array && is_integer(aggregate->base) &&
+                aggregate->base->builtin != BuiltinKind::Bool;
+    const MacroAnswer *macro = initializer_answer(value, aggregate, text);
 
     if ((is_std_str(aggregate) ? converts_to_str(value) : slice) || (macro != nullptr && macro->value != nullptr)) {
         return true;
@@ -211,11 +214,27 @@ bool Checker::fills_whole(const SemType *aggregate, Expr *value) {
     }
 
     const Expr *literal = strip_parens(value);
-    const SemType *type = literal->kind == ExprKind::StringLiteral ? literal->sem : nullptr;
+    bool untold = macro == nullptr && text && uses_macro(literal);
+    const SemType *type = literal->kind == ExprKind::StringLiteral || untold ? literal->sem : nullptr;
     bool array = type != nullptr && type->kind == SemKind::Array;
     bool characters = array && is_character(type->base) && is_character(aggregate->base);
 
     return array && (same_type(type->base, aggregate->base) || characters);
+}
+
+/**
+ * The first item of `list`, for an array `target`, where it initializes that whole as without the braces, as in
+ * `{ "abc" }` (C23 6.7.11p15), more items being past its end, or may, of an untold type; else null.
+ */
+Expr *Checker::whole_item(const Initializer &list, const SemType *target) {
+    bool positional = target != nullptr && target->kind == SemKind::Array && !list.items.empty() &&
+                      list.items[0].designators.empty();
+    Expr *item = positional ? list.items[0].value->expr : nullptr;
+    bool text = item != nullptr && (strip_parens(item)->kind == ExprKind::StringLiteral || uses_macro(item));
+    bool only = text && (list.items.size() == 1 || is_character(target->base));
+    bool untold = only && !target->length.has_value() && is_integer(target->base) && is_unknown(check_expr(item));
+
+    return untold || (text && check_expr(item)->kind == SemKind::Array && fills_whole(target, item)) ? item : nullptr;
 }
 
 /**
@@ -537,7 +556,8 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target, c
         return;
     }
 
-    InitCursor cursor = start_cursor(target, instance);
+    bool whole = whole_item(list, target) != nullptr;
+    InitCursor cursor = start_cursor(whole ? nullptr : target, instance);
     std::vector<DesignatedFields> designated;
 
     for (size_t index = 0; index < list.items.size(); index++) {
@@ -550,7 +570,7 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target, c
         const SemType *type = nullptr;
 
         if (item.designators.empty()) {
-            type = positional_type(cursor, list, index);
+            type = whole && index == 0 ? target : positional_type(cursor, list, index);
         } else {
             DesignatedFields resolved;
             type = designated_type(item, target, resolved);

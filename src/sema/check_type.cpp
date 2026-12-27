@@ -498,20 +498,19 @@ const SemType *Checker::lower_tag(const TagDecl *tag) {
 
 /**
  * `type`, or for an array of no length that `init` completes, the array of the length it gives (C23 6.7.11p23): a
- * string's, for an integer element, else one past the last element a brace list fills, each item one, as Cove rejects
- * brace elision (spec 5.5); untold when a designator's index is, or an item continues inside an element. A length that
- * is written, but that Cove does not compute, stays untold.
+ * string's, also in braces (whole_item), else one past the last element a brace list fills, each item one, as Cove
+ * rejects brace elision (spec 5.5); untold when a designator's index is, or an item continues inside an element. A
+ * length that is written, but that Cove does not compute, stays untold.
  */
 const SemType *Checker::completed_array(const SemType *type, const Initializer *init) {
     if (type->kind != SemKind::Array || type->length.has_value() || type->untold_length || init == nullptr) {
         return type;
     }
 
-    bool braced = init->is_list && init->items.size() == 1 && init->items[0].designators.empty();
-    const Initializer *whole = braced && is_integer(type->base) ? init->items[0].value : init;
+    Expr *whole = init->is_list ? whole_item(*init, type) : init->expr;
 
-    if (!whole->is_list && whole->expr->kind == ExprKind::StringLiteral && is_integer(type->base)) {
-        return _types.with_quals(_types.array_of(type->base, check_expr(whole->expr)->length, true), type->quals);
+    if (whole != nullptr && (init->is_list || whole->kind == ExprKind::StringLiteral)) {
+        return _types.with_quals(_types.array_of(type->base, check_expr(whole)->length, true), type->quals);
     }
 
     std::optional<uint64_t> length = init->is_list ? std::optional<uint64_t>(0) : std::nullopt;
@@ -590,9 +589,9 @@ const SemType *Checker::decl_type(const Decl *decl) {
 
     bool constant = (decl->group->storage & STORAGE_CONSTEXPR) != 0;  // implicitly const (C23 6.7.2)
     Scoped header(_at.in_header, initializer_header(*decl->group));
-    result = _types.with_quals(completed_array(result, decl->init), constant ? QUAL_CONST : 0);
+    result = _decl_types[decl] = _types.with_quals(result, constant ? QUAL_CONST : 0);  // which its initializer reads
+    result = _decl_types[decl] = completed_array(result, decl->init);
     _decls_in_progress.erase(decl);
-    _decl_types[decl] = result;
 
     return view_in(asking, result);
 }

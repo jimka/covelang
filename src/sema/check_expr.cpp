@@ -545,14 +545,16 @@ bool other_instance_pointers(const SemType *to, const SemType *from) {
  * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec 8.4's and
  * 7.11's rules, spec 7.17's matrix rule (shape_rule), leaving a conversion a type parameter decides to each copy (spec
  * 8.4), a pointer to an instance of a generic struct only to one to that instance (spec 7.1), and any pointer only to
- * one whose pointee has the qualifiers of its own, `atomic` aside (spec 7.1), then C23 6.5.17.2's,
- * where a structure or union converts only to and from a compatible one, with a note naming `to_str()` for a C string
- * and `as_str()` for a string type meeting `Str`, and for an argument (`argument`) at a header's transparent union,
- * also a value that converts to one of its members' types (spec 7.1); a type Cove cannot tell gives the value's
- * reason, and a `void` target is the C compiler's. True if it reported spec 8.4's error or C23 6.5.17.2's, which spells
- * an array as itself for a slice target, since an array to a slice does not decay.
+ * one whose pointee has the qualifiers of its own, `atomic` aside (spec 7.1), a pointer and a number not to each other,
+ * but a null pointer constant (`written`, the value's expression, null for none) to a pointer and a pointer to a
+ * `bool`, then C23 6.5.17.2's, where a structure or union converts only to and from a compatible one, with a note
+ * naming `to_str()` for a C string and `as_str()` for a string type meeting `Str`, and for an argument (`argument`) at
+ * a header's transparent union, also a value that converts to one of its members' types (spec 7.1); a type Cove cannot
+ * tell gives the value's reason, and a `void` target is the C compiler's. True if it reported spec 8.4's error or C23
+ * 6.5.17.2's, which spells an array as itself for a slice target, since an array to a slice does not decay.
  */
-bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument) {
+bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument,
+                               const Expr *written) {
     bool refused = check_type_parameter_conversion(target, value, loc);
     const SemType *to = _types.without_quals(target);
     const SemType *from = _types.without_quals(_types.decayed(value));
@@ -603,8 +605,33 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     // C may group an assignment beside a macro otherwise, as it may an operator (check_operands.cpp).
     bool assigned = _at.checking != nullptr && _at.checking->expr->kind == ExprKind::Assign;
 
-    if (compatibility != Compatibility::No || (assigned && as_c_reads() != nullptr)) {
+    // A pointer beside a number, `f(n)` with an `int *` parameter: only a null pointer constant converts to a pointer,
+    // and a pointer only to a `bool`.
+    auto address = [](const SemType *type) { return is_pointer(type) || type->kind == SemKind::Nullptr; };
+    bool to_bool = to->kind == SemKind::Builtin && to->builtin == BuiltinKind::Bool;
+    bool null = address(to) && is_integer(from) && written != nullptr && null_pointer_constant(written) != false;
+    bool apart = !param && ((address(to) && is_arithmetic(from) && !null) ||
+                            (address(from) && is_arithmetic(to) && !to_bool));
+
+    if ((!apart && compatibility != Compatibility::No) || (assigned && as_c_reads() != nullptr)) {
         return refused;
+    }
+
+    if (apart) {
+        bool cast = is_pointer(to) && is_integer(from) && written != nullptr;
+        error(loc, "cannot convert '" + describe_type(from) + "' to '" + describe_type(target) + "': " +
+                       (address(to) ? "only a pointer or a null pointer constant converts to a pointer without a cast"
+                                    : "a pointer converts to no number but a 'bool' without a cast") +
+                       (cast ? cast_example(written, source_type(_program, *_at.module, to)) : "") + " (C23 6.5.17.2)");
+        const Expr *bare = cast ? strip_parens(written) : nullptr;
+
+        // `f(n)` for an `int *` parameter usually means `&n`, which a cast of the value is not.
+        if (bare != nullptr && bare->kind == ExprKind::Name && !uses_macro(bare) && !is_value(bare) &&
+            _types.with_quals(bare->sem, to->base->quals & ~QUAL_ATOMIC) == to->base) {
+            note(loc, "the address of '" + bare->name.spelling() + "' is '&" + bare->name.spelling() + "'");
+        }
+
+        return true;
     }
 
     const SemType *spelled = slice_element(to) != nullptr ? value : _types.decayed(value);
@@ -645,7 +672,7 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
  */
 bool Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument) {
     convert_to_item(value, target);
-    bool refused = check_conversion(target, value->sem, loc, argument);
+    bool refused = check_conversion(target, value->sem, loc, argument, value);
 
     if (refused && slice_element(target) != nullptr) {
         note_slice_refusal(strip_parens(value), slice_element(target), loc);

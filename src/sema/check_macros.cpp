@@ -630,21 +630,26 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
 /**
  * libclang's answer whether C takes `value`, a macro's name or its call, as the initializer of an object of `target`,
  * with C's error (spec 2.4): `value` is set where it does. Null where no question is needed or can be asked: a value
- * with a type, but for the `void` C reads `({})` as, a type that is no aggregate, depends on a type parameter or is an
- * array of a length Cove does not know, and a use whose arguments, locals or target Cove cannot declare to libclang.
+ * with a type, but for the `void` C reads `({})` as; a type that is no aggregate, depends on a type parameter or is an
+ * array of a length Cove does not know; and a use whose arguments, locals or target Cove cannot declare to libclang.
+ * With `string`, also whether C takes an expression of an array's type with a macro in it, as it takes a string
+ * literal, for an array of any length: asked about as the program writes it (written_constant).
  */
-const MacroAnswer *Checker::initializer_answer(Expr *value, const SemType *target) {
+const MacroAnswer *Checker::initializer_answer(Expr *value, const SemType *target, bool string) {
     const NamePath &path = (value->kind == ExprKind::Call ? value->lhs : value)->name;
-    bool macro = path.to.c_name() != nullptr && path.to.c_name()->kind == CKind::Macro;
-    bool untyped = is_void(value->sem) || (is_unknown(value->sem) && !value->sem->reason.empty());
-    bool sized = target->kind != SemKind::Array || target->length.has_value();
+    bool arrays = string && value->sem->kind == SemKind::Array && target->kind == SemKind::Array;
+    bool macro = arrays ? uses_macro(value) : path.to.c_name() != nullptr && path.to.c_name()->kind == CKind::Macro;
+    bool untyped = arrays || is_void(value->sem) || (is_unknown(value->sem) && !value->sem->reason.empty());
+    bool sized = arrays || target->kind != SemKind::Array || target->length.has_value();
 
     if (!macro || !untyped || !is_aggregate(target) || !sized || type_param_in(target) != nullptr) {
         return nullptr;
     }
 
     MacroQuestion question;
-    std::string text = macro_use_text(value, question);
+    question.standing = arrays;
+    question.locals = arrays ? "    " + std::string(UNTOLD_VALUE) + "\n" : "";
+    std::string text = arrays ? written_constant(value, question) : macro_use_text(value, question);
     declare_expansion_locals(path, question, value);
     add_cove_tags(target, true, question);
 
@@ -652,7 +657,8 @@ const MacroAnswer *Checker::initializer_answer(Expr *value, const SemType *targe
         return nullptr;
     }
 
-    std::string object = "    " + c_declaration(target, "__cove_object__") + " = " + text + ";\n";
+    const SemType *declared = arrays ? _types.array_of(target->base) : target;
+    std::string object = "    " + c_declaration(declared, "__cove_object__") + " = " + text + ";\n";
     const MacroAnswer &answer =
         _program.c_reader->ask(*_at.module, question.in_function(CQuestion::Kind::Value, object));
 

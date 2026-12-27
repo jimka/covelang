@@ -10,3 +10,16 @@ Names 1 2 3
 Box 1 2 3 4
 zero 0 0
 whole 2 2
+strings abc 4 abc abc de
+macros 1.2 4 c 4
+written 1.2 1.2 abc N a
+written 1.2 1.2 N a
+lengths 4 4 4 4 4
+lengths 2 2 4
+slice 1.2
+own name 1
+body value a T
+body lengths 6 6 int 4
+body value a T
+body lengths 6 6 other 6
+members 1.2 1 1.2 2

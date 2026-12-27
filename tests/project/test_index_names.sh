@@ -13,7 +13,7 @@ from fixes import BODY, CREATE, FROM, IO_IMPORT, NO, NO_STR, NO_TYPE, STRUCT, ch
 # Names nothing imports: the modules that declare them, by the number of segments, then by path (docs/build/
 # editor-index.md, Names).
 UNUSED_IMPORT = "imported but never used"
-row(BODY % '(void)open_file("a", "r");', NO % "open_file", FROM % ("open_file", "std::io"),
+row(BODY % '(void)open_file("a", 0);', NO % "open_file", FROM % ("open_file", "std::io"),
     expect={FROM % ("open_file", "std::io"): "import std::io { open_file };\n\nint main() {\n    (void)open_file("},
     leaves=["'open_file'", "argument"])
 row(BODY % "spawn();", NO % "spawn", FROM % ("spawn", "std::os"), FROM % ("spawn", "std::thread"), CREATE % "spawn",

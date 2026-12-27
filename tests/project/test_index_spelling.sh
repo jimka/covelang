@@ -150,7 +150,7 @@ for text, message, name, options in [
         ("int run(int (*handler)(int x)) {\n    return hander(1);\n}\n\n" + BODY % ";", NO % "hander", "handler",
          {"create": [CREATE % "hander"]}),
         # Beside a module that declares the written name.
-        (BODY % "int state = 1;\n\n    return stat;", NO % "stat", "state",
+        (BODY % "int state = 1;\n\n    (void)stat;", NO % "stat", "state",
          {"others": [FROM % ("stat", "std::posix::stat")]})]:
     spelled(text, message, name, **options)
 

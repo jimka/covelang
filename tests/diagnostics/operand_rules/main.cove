@@ -214,7 +214,7 @@ void asked(int *p, double d, struct bits b, Slice<int> all, float<4> v) {
     switch (USED(d)) { default: break; }
 }
 
-// C's error in what an operand encloses is not the operator's, so only the C compiler reports it.
+// An error in what an operand encloses is that conversion's, not the operator's.
 void enclosed(int *p) {
     (void)(AT(whole(p) * p));
     (void)(AT((p = 5)[0] * p));
