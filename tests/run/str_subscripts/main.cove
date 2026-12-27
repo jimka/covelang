@@ -36,6 +36,17 @@ int count(Str text, char wanted) {
     return found;
 }
 
+/** Outside std, `_doubled` is no twin of `doubled` (spec 7.4): a call of `doubled` calls `doubled`. */
+int doubled(int x) {
+    return 2 * x;
+}
+
+int _doubled(int x, const char *file, int line) {
+    (void)file;
+
+    return x + line;
+}
+
 int main() {
     Str s = "banana";
     const Str fixed = "kiwi";
@@ -104,6 +115,7 @@ int main() {
     io::printf("part %c %c\n", s[1:5][1], (yes ? s : fixed)[0]);
     io::printf("generic %c %zu\n", first, size);
     io::printf("literal %c\n", "abc"[0]);    // C's subscript of an array
+    io::printf("no twin %d %d\n", doubled(4), _doubled(4, "", 1));
 
     return 0;
 }

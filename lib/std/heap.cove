@@ -29,7 +29,6 @@ import std::error { Error };
 import std::mem { Allocator };
 import std::list { List };
 import std::slice { Slice };
-import std::libc::assert;
 import std::ops;
 import std::sort;
 
@@ -227,13 +226,13 @@ void heapify<T: ops::Ord>(Slice<T> items) {
  * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
- * - `items`: the heap and the element after it; must not be empty, which debug builds assert.
+ * - `items`: the heap and the element after it; an empty slice prints the line of the call and aborts.
  * - `compare`: negative when its first element orders before its second.
  *
  * Cost:
- * O(log n): a compare and a move per level that the last element rises, one more compare where it stops below the
- * root, and a store; each compare a call of `compare`, whose cost the caller's function decides; debug builds add a
- * compare.
+ * O(log n): a compare of the length, a compare and a move per level that the last element rises, one more compare
+ * where it stops below the root, and a store. Each compare of elements is a call of `compare`, whose cost the caller's
+ * function decides.
  *
  * Example:
  * ```cove
@@ -260,7 +259,30 @@ void heapify<T: ops::Ord>(Slice<T> items) {
  * ```
  */
 void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
-    assert(items.len > 0);    // debug builds only
+    _push_last_with<T>(items, compare, "", 0);
+}
+
+/**
+ * `push_last_with`, with the place of the call, which Cove passes for `heap::push_last_with<T>(items, compare)`.
+ *
+ * Type parameters:
+ * - `T`: an element, ordered by `compare`.
+ *
+ * Parameters:
+ * - `items`: the heap and the element after it.
+ * - `compare`: negative when its first element orders before its second.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * What `push_last_with` costs; an empty slice adds what `slice::_short_failed` costs.
+ */
+void _push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *), const char *file,
+                        int line) {
+    if (items.len == 0) {
+        slice::_short_failed(0, 1, "the heap's slice", file, line);
+    }
+
     _sift_up<T>(items.data, 0, items.len - 1, items.data[items.len - 1], compare);
 }
 
@@ -271,7 +293,7 @@ void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T 
  * - `T`: an element, ordered by its `<`.
  *
  * Parameters:
- * - `items`: the heap and the element after it; must not be empty, which debug builds assert.
+ * - `items`: the heap and the element after it; an empty slice prints the line of the call and aborts.
  *
  * Cost:
  * O(log n): what `push_last_with` costs by `sort::less`.
@@ -297,7 +319,25 @@ void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T 
  * ```
  */
 void push_last<T: ops::Ord>(Slice<T> items) {
-    push_last_with<T>(items, sort::less<T>);
+    _push_last<T>(items, "", 0);
+}
+
+/**
+ * `push_last`, with the place of the call, which Cove passes for `heap::push_last<T>(items)`.
+ *
+ * Type parameters:
+ * - `T`: an element, ordered by its `<`.
+ *
+ * Parameters:
+ * - `items`: the heap and the element after it.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * What `push_last` costs; an empty slice adds what `slice::_short_failed` costs.
+ */
+void _push_last<T: ops::Ord>(Slice<T> items, const char *file, int line) {
+    _push_last_with<T>(items, sort::less<T>, file, line);
 }
 
 /**
@@ -308,14 +348,14 @@ void push_last<T: ops::Ord>(Slice<T> items) {
  * - `T`: an element; `compare` gives its order, so it needs no `ops::Ord` impl.
  *
  * Parameters:
- * - `items`: the heap; must not be empty, which debug builds assert.
+ * - `items`: the heap; an empty slice prints the line of the call and aborts.
  * - `compare`: negative when its first element orders before its second.
  *
  * Cost:
- * O(log n): two loads, a sift-down of the last element from the root and a store. The sift-down costs, per level down
- * to a leaf, at most three compares of the children and a move, then a compare and a move per level that the element
- * rises back, one more compare where it stops below where it started, and a store of the element. Each compare is a
- * call of `compare`, whose cost the caller's function decides; debug builds add a compare.
+ * O(log n): a compare of the length, two loads, a sift-down of the last element from the root and a store. The
+ * sift-down costs, per level down to a leaf, at most three compares of the children and a move, then a compare and a
+ * move per level that the element rises back, one more compare where it stops below where it started, and a store of
+ * the element. Each compare of elements is a call of `compare`, whose cost the caller's function decides.
  *
  * Example:
  * ```cove
@@ -342,7 +382,30 @@ void push_last<T: ops::Ord>(Slice<T> items) {
  * ```
  */
 void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
-    assert(items.len > 0);    // debug builds only
+    _pop_to_last_with<T>(items, compare, "", 0);
+}
+
+/**
+ * `pop_to_last_with`, with the place of the call, which Cove passes for `heap::pop_to_last_with<T>(items, compare)`.
+ *
+ * Type parameters:
+ * - `T`: an element, ordered by `compare`.
+ *
+ * Parameters:
+ * - `items`: the heap.
+ * - `compare`: negative when its first element orders before its second.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * What `pop_to_last_with` costs; an empty slice adds what `slice::_short_failed` costs.
+ */
+void _pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *), const char *file,
+                          int line) {
+    if (items.len == 0) {
+        slice::_short_failed(0, 1, "the heap's slice", file, line);
+    }
+
     T least = items.data[0];
     _sift_down<T>(items.data, items.len - 1, 0, items.data[items.len - 1], compare);
     items.data[items.len - 1] = least;
@@ -355,7 +418,7 @@ void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const 
  * - `T`: an element, ordered by its `<`.
  *
  * Parameters:
- * - `items`: the heap; must not be empty, which debug builds assert.
+ * - `items`: the heap; an empty slice prints the line of the call and aborts.
  *
  * Cost:
  * O(log n): what `pop_to_last_with` costs by `sort::less`.
@@ -380,7 +443,25 @@ void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const 
  * ```
  */
 void pop_to_last<T: ops::Ord>(Slice<T> items) {
-    pop_to_last_with<T>(items, sort::less<T>);
+    _pop_to_last<T>(items, "", 0);
+}
+
+/**
+ * `pop_to_last`, with the place of the call, which Cove passes for `heap::pop_to_last<T>(items)`.
+ *
+ * Type parameters:
+ * - `T`: an element, ordered by its `<`.
+ *
+ * Parameters:
+ * - `items`: the heap.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * What `pop_to_last` costs; an empty slice adds what `slice::_short_failed` costs.
+ */
+void _pop_to_last<T: ops::Ord>(Slice<T> items, const char *file, int line) {
+    _pop_to_last_with<T>(items, sort::less<T>, file, line);
 }
 
 /**

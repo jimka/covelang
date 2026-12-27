@@ -524,40 +524,63 @@ static int never_called([[maybe_unused]] const int *a, [[maybe_unused]] const in
     test::equal<int>(one[0], 3);
 }
 
-[[test]] void push_last_checks_its_slice() {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
-    }
+[[test]] void the_heap_steps_take_one_element() {
+    int one[] = { 3 };
+    heap::push_last<int>(one);
+    heap::pop_to_last<int>(one);
+    heap::push_last_with<int>(one, never_called);
+    heap::pop_to_last_with<int>(one, never_called);
+    test::equal<int>(one[0], 3);
+}
 
-    test::expect_abort("items.len > 0");
+[[test]] void push_last_checks_its_slice() {
+    test::expect_abort("heap_test.cove:538: the heap's slice has length 0 and needs at least 1");
     heap::push_last<int>((Slice<int>){});
 }
 
 [[test]] void pop_to_last_checks_its_slice() {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
-    }
-
-    test::expect_abort("items.len > 0");
+    test::expect_abort("heap_test.cove:543: the heap's slice has length 0 and needs at least 1");
     heap::pop_to_last<int>((Slice<int>){});
 }
 
 [[test]] void push_last_with_checks_its_slice() {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
-    }
-
-    test::expect_abort("items.len > 0");
+    test::expect_abort("heap_test.cove:548: the heap's slice has length 0 and needs at least 1");
     heap::push_last_with<int>((Slice<int>){}, descending);
 }
 
 [[test]] void pop_to_last_with_checks_its_slice() {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
-    }
-
-    test::expect_abort("items.len > 0");
+    test::expect_abort("heap_test.cove:553: the heap's slice has length 0 and needs at least 1");
     heap::pop_to_last_with<int>((Slice<int>){}, descending);
+}
+
+[[test]] void a_step_over_lines_with_named_arguments_names_its_line() {
+    Slice<int> none = {};
+    test::expect_abort("heap_test.cove:559: the heap's slice has length 0 and needs at least 1");
+    heap::push_last_with<int>(
+        .items = none,
+        .compare = descending);
+}
+
+/** Adds the last element in a generic function, whose copies name its line. */
+static void add_last<T: ops::Ord>(Slice<T> items) {
+    heap::push_last<T>(items);
+}
+
+[[test]] void a_step_in_a_generic_function_names_the_line_there() {
+    test::expect_abort("heap_test.cove:566: the heap's slice has length 0 and needs at least 1");
+    add_last<int>((Slice<int>){});
+}
+
+[[test]] void an_inline_step_names_its_line() {
+    Slice<int> none = {};
+    test::expect_abort("heap_test.cove:577: the heap's slice has length 0 and needs at least 1");
+    [[inline]] heap::push_last<int>(none);
+}
+
+[[test]] void a_step_through_a_pointer_names_no_line() {
+    void (*step)(Slice<int>) = heap::push_last<int>;
+    test::expect_abort(":0: the heap's slice has length 0 and needs at least 1");
+    step((Slice<int>){});
 }
 
 [[test]] void an_importer_of_std_heap_alone_gets_its_types() {

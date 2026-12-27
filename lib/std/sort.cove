@@ -23,7 +23,6 @@
  *
  * See: [the std::sort guide](https://covelang.org/std/sort/), [std::sort](https://covelang.org/api/std/sort/).
  */
-import std::libc::assert;
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint8_t, uint64_t };
 import std::libc::string { memcpy };
@@ -1553,8 +1552,8 @@ Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullp
  * - `data`: the elements; may be null when `n` is 0.
  * - `n`: the elements at `data`.
  * - `scratch`: the scratch, which must not overlap `data`; may be null when `n` is 0.
- * - `scratch_n`: the elements `scratch` holds, at least `n - n / 2` and 48, checked only in debug builds; up to `n` is
- *   faster.
+ * - `scratch_n`: the elements `scratch` holds, at least `n - n / 2` and 48; fewer, for 8 elements or more, prints the
+ *   line of the call and aborts. Up to `n` is faster.
  * - `compare`: the order, negative when its first element orders before its second.
  *
  * Cost:
@@ -1585,13 +1584,41 @@ Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullp
  */
 void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
                             inline int (*compare)(const T *, const T *)) {
+    _sort_stable_scratch<T>(data, n, scratch, scratch_n, compare, "", 0);
+}
+
+/**
+ * `sort_stable_scratch`, with the place of the call, which Cove passes for a call of it.
+ *
+ * Type parameters:
+ * - `T`: an element, ordered by `compare`.
+ *
+ * Parameters:
+ * - `data`: the elements.
+ * - `n`: the elements at `data`.
+ * - `scratch`: the scratch, which must not overlap `data`.
+ * - `scratch_n`: the elements `scratch` holds.
+ * - `compare`: the order, negative when its first element orders before its second.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * What `sort_stable_scratch` costs; a scratch too short adds what `slice::_short_failed` costs.
+ */
+void _sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
+                             inline int (*compare)(const T *, const T *), const char *file, int line) {
     if (n < STABLE_INSERTION) {
         _insertion_sort<T>(data, n, 1, compare);
 
         return;
     }
 
-    assert(scratch_n >= n - n / 2 && scratch_n >= STABLE_SCRATCH);    // debug builds only
+    size_t least = n - n / 2 > STABLE_SCRATCH ? n - n / 2 : STABLE_SCRATCH;
+
+    if (scratch_n < least) {
+        slice::_short_failed(scratch_n, least, "the scratch", file, line);
+    }
+
     _driftsort<T>(data, n, scratch, scratch_n, n <= 2 * SMALL_SORT, compare);
 }
 
@@ -1834,8 +1861,8 @@ impl<T> Slice<T> {
      * Sorts as `sort::sort_stable_scratch` does, through the caller's scratch.
      *
      * Parameters:
-     * - `scratch`: the scratch, which must not overlap the elements and holds at least `len - len / 2` and 48 elements,
-     *   the size checked only in debug builds.
+     * - `scratch`: the scratch, which must not overlap the elements and holds at least `len - len / 2` and 48 elements;
+     *   fewer, for 8 elements or more, prints the line of the call and aborts.
      * - `compare`: the order, negative when its first element orders before its second.
      *
      * Cost:
@@ -1868,7 +1895,24 @@ impl<T> Slice<T> {
      * ```
      */
     inline void sort_stable_scratch(Slice<T> scratch, inline int (*compare)(const T *, const T *)) const {
-        sort_stable_scratch<T>(self.data, self.len, scratch.data, scratch.len, compare);
+        self._sort_stable_scratch(scratch, compare, "", 0);
+    }
+
+    /**
+     * `sort_stable_scratch`, with the place of the call, which Cove passes for a call of it.
+     *
+     * Parameters:
+     * - `scratch`: the scratch, which must not overlap the elements.
+     * - `compare`: the order, negative when its first element orders before its second.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Cost:
+     * An inline call of `sort::_sort_stable_scratch`.
+     */
+    inline void _sort_stable_scratch(Slice<T> scratch, inline int (*compare)(const T *, const T *), const char *file,
+                                     int line) const {
+        _sort_stable_scratch<T>(self.data, self.len, scratch.data, scratch.len, compare, file, line);
     }
 
     /**

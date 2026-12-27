@@ -1011,16 +1011,30 @@ const Symbol *called_function(const Expr &call) {
 }
 
 const Symbol *placed_twin(const Callee &callee) {
-    const SemType *type = callee.receiver_type;
+    const Symbol *written = callee.function();
 
-    if (callee.kind != Callee::Kind::Method || std_subscripts(type) == nullptr ||
-        callee.sym->module != type->tag->sym->module || callee.sym->decl->is_mocked) {
+    if (written == nullptr || !written->module->name.starts_with("std::") || written->decl->is_mocked) {
         return nullptr;
     }
 
-    auto twin = callee.sym->impl->defined.find("_" + callee.sym->name);
+    std::string name = "_" + written->name;
+    const Symbol *twin = nullptr;
 
-    return twin != callee.sym->impl->defined.end() ? twin->second : nullptr;
+    if (written->impl == nullptr) {
+        twin = written->module->scope.find_own(name);
+    } else if (auto found = written->impl->defined.find(name); found != written->impl->defined.end()) {
+        twin = found->second;
+    }
+
+    if (twin == nullptr || twin->kind != SymbolKind::Function) {
+        return nullptr;
+    }
+
+    const std::vector<Param> &params = twin->decl->type->params;
+    size_t own = written->decl->type->params.size();
+    bool placed = params.size() == own + 2 && params[own].name.name == "file" && params[own + 1].name.name == "line";
+
+    return placed ? twin : nullptr;
 }
 
 std::string spelled_args(const std::vector<const SemType *> &args) {
