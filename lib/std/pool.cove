@@ -31,6 +31,7 @@ import std::error { Error };
 import std::mem { Allocator, Index };
 import std::ops;
 import std::list { List };
+import std::libc::assert;
 
 // Importers get size_t, pool::uint32_t, the default type of index, and pool::Error, the result of add, with its
 // methods.
@@ -304,7 +305,9 @@ impl<T, I: Index> Pool<T, I> {
      * ```
      */
     const T *at(Handle<T, I> h) const {
-        return &self._slots.at(h._id.as_size() - 1)._item;
+        assert(h._id.as_size() - 1 < self._slots.len());    // debug builds only
+
+        return &self._slots.data()[h._id.as_size() - 1]._item;
     }
 
     /**
@@ -336,7 +339,9 @@ impl<T, I: Index> Pool<T, I> {
      * ```
      */
     T *at_mut(Handle<T, I> h) {
-        return &self._slots.at_mut(h._id.as_size() - 1)._item;
+        assert(h._id.as_size() - 1 < self._slots.len());    // debug builds only
+
+        return &self._slots.data_mut()[h._id.as_size() - 1]._item;
     }
 
     /**
@@ -426,7 +431,9 @@ impl<T, I: Index> Pool<T, I> {
      * ```
      */
     void remove(Handle<T, I> h) {
-        self._slots.at_mut(h._id.as_size() - 1)._next = self._free;
+        assert(h._id.as_size() - 1 < self._slots.len());    // debug builds only
+
+        self._slots.data_mut()[h._id.as_size() - 1]._next = self._free;
         self._free = h._id;
         self._len.set_size(self._len.as_size() - 1);
     }

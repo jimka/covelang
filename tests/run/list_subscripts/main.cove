@@ -1,0 +1,152 @@
+// `list[i]` and `list[a:b]` on a `List` (spec 7.14), on each kind of value: variables, const lists, pointers, fields,
+// call results, `?.` chains, lists of structs and of lists, a generic body, `sizeof` and a C macro's argument.
+import c "item.h";
+import std::io;
+import std::list { List };
+import std::slice { Slice };
+import std::types { size_t };
+
+struct Point {
+    int x;
+    int y;
+}
+
+struct Box {
+    List<int> items;
+}
+
+impl Box {
+    /** The first item and the items after it, read through a const `self`. */
+    (int, Slice<const int>) split() const {
+        return self.items[0], self.items[1:];
+    }
+
+    /** Doubles the first item. */
+    void double_first() {
+        self.items[0] *= 2;
+    }
+}
+
+static int calls = 0;
+
+/** `list` itself, which shares its block; its uses are counted. */
+List<int> shared(const List<int> *list) {
+    calls++;
+
+    return *list;
+}
+
+/** The sum of a slice, which `list[:]` passes a list as. */
+int sum(Slice<const int> items) {
+    int total = 0;
+
+    for (size_t i = 0; i < items.len; i++) {
+        total += items[i];
+    }
+
+    return total;
+}
+
+/** Swaps the first and last items, and gives the items between them. */
+Slice<T> swap_ends<T>(List<T> *l) {
+    size_t last = l.len() - 1;
+    T first = (*l)[0];
+    (*l)[0] = (*l)[last];
+    (*l)[last] = first;
+
+    return (*l)[1:last];
+}
+
+/** Prints a part's length and its items. */
+void show(const char *of, Slice<const int> part) {
+    io::printf("%s: %zu:", of, part.len);
+
+    for (size_t i = 0; i < part.len; i++) {
+        io::printf(" %d", part[i]);
+    }
+
+    io::printf("\n");
+}
+
+int main() {
+    const int digits[] = { 3, 1, 4 };
+    List<int> list = {};
+    defer list.free();
+    List<int> empty = {};
+    bool failed = list.extend(digits).failed();
+    const List<int> fixed = list;
+    const List<int> *cp = &list;
+    List<int> *lp = &list;
+    size_t i = 2;
+    size_t past = 9;
+
+    io::printf("read %d %d %d %d %d\n", list[0], list[i], fixed[1], (*cp)[1], (*lp)[2]);
+    list[0] = 5;
+    list[1] += 6;
+    list[i]++;
+    (*lp)[2] *= 2;
+    *&list[0] += 1;
+    show("written", list[:]);
+    io::printf("address %d %d\n", &list[i] == list.data() + 2, &fixed[1] == list.data() + 1);
+    io::printf("sizeof %zu\n", sizeof list[past]);
+    io::printf("macro %d %zu\n", TWICE(list[0]), LEN_OF(list[1:i]));
+    io::printf("pointer %d\n", &lp[0] == lp);    // C's subscript: the `List` itself
+
+    show("[a:b]", list[1:3]);
+    show("[:b]", list[:i]);
+    show("[a:]", list[i:]);
+    show("[len:]", list[list.len():]);
+    show("const", fixed[1:3]);
+    show("pointer to const", (*cp)[:1]);
+    show("pointer", (*lp)[1:2]);
+    show("empty [:]", empty[:]);
+    show("empty [0:0]", empty[0:0]);
+    show("part of a part", list[1:][1:]);
+    Slice<int> part = list[1:];
+    part[0] = 8;
+    Slice<const int> read_only = fixed[1:];
+    io::printf("through a part %d %d, sum %d\n", list[1], read_only[0], sum(list[:]));
+
+    int called = shared(&list)[1];
+    int after_index = calls;
+    show("call", shared(&list)[1:]);
+    io::printf("called %d, %d then %d calls\n", called, after_index, calls);
+
+    Box box = { list };
+    Box *b = &box;
+    Box *none = nullptr;
+    box.items[0] = 7;
+    b.items[1]--;
+    box.double_first();
+    int first, Slice<const int> others = box.split();
+    io::printf("field %d %d %d\n", box.items[0], b.items[1], first);
+    show("field", b.items[:2]);
+    show("const field", others);
+    io::printf("chain %d %d\n", b?.items[0] ?? -1, none?.items[0] ?? -1);
+    show("chain", b?.items[0:1] ?? list[:]);
+    show("null chain", none?.items[0:1] ?? list[:]);
+
+    List<Point> points = {};
+    defer points.free();
+    failed = failed || points.push((Point){ 1, 2 }).failed() || points.push((Point){ 3, 4 }).failed();
+    points[1].y = 5;
+    io::printf("points %d %d %zu\n", points[1].x, points[1].y, points[1:].len);
+
+    List<List<int>> rows = {};
+    defer rows.free();
+    failed = failed || rows.push(empty).failed() || rows.push(list).failed();
+    rows[1][0] = 9;
+    io::printf("rows %d %d\n", rows[1][0], list[0]);
+    show("rows", rows[1][0:1]);
+
+    List<const char *> names = {};
+    defer names.free();
+    failed = failed || names.push("fig").failed();
+    names[0] = "plum";
+    io::printf("names %s\n", names[0]);
+
+    show("generic", swap_ends(&list));
+    show("swapped", list[:]);
+
+    return failed;
+}

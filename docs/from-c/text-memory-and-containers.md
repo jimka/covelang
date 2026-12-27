@@ -37,7 +37,8 @@ Each table shows how C handles text, memory and collections, beside the Cove for
 | In C | In Cove | Why |
 | --- | --- | --- |
 | `int *items; size_t n, cap;` grown with `realloc` | `List<int>` with `push`, `import std::list;` | [The standard library](../rationale/the-standard-library.md) |
-| `void show(const struct vec *v)`, which can still write `v->items[i]` | `void show(const List<int> *v)` with `*v.at(i)`: read-only; `*v.at_mut(i) = x` needs a `List<int> *` | [The standard library](../rationale/the-standard-library.md) |
+| `void show(const struct vec *v)`, which can still write `v->items[i]` | `void show(const List<int> *v)` with `(*v)[i]`: read-only; `(*v)[i] = x` needs a `List<int> *` | [The standard library](../rationale/the-standard-library.md) |
+| `v.items[i]`, which nothing checks | `v[i]` on a `List`, checked in every build; `v.data()[i]` where the index is proven | [Arrays as slices](../rationale/arrays-as-slices.md) |
 | `memmove(&a[i + 1], &a[i], (n - i) * sizeof a[0]); a[i] = x; n++;` after growing | `v.insert(i, x)` on a `List`, and `v.remove(i)` for the reverse | [The standard library](../rationale/the-standard-library.md) |
 | `memcpy(&a[n], src, k * sizeof a[0]); n += k;` after growing | `v.extend((Slice<const int>){ src, k })` | [The standard library](../rationale/the-standard-library.md) |
 | `void f(const int *a, size_t n)` | `void f(Slice<const int> a)`, called as `f(arr)` or `f(v.as_slice())`, with `a[i]` checked, `import std::slice;` | [Arrays as slices](../rationale/arrays-as-slices.md) |

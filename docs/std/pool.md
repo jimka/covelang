@@ -142,7 +142,7 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
   `bool` may be invalid, and a pointer or a handle garbage. Keep a removed handle out of your structure, as you would a
   freed pointer.
 - `at(h)`, `at_mut(h)` and `remove(h)` check that `h` is in range with a debug `assert` only (the message names
-  `List`'s `at` in `std::list`, or `at_mut` for `at_mut` and `remove`); `NDEBUG`, which a project's release build defines by default
+  `at`, `at_mut` or `remove` in `std::pool`); `NDEBUG`, which a project's release build defines by default
   ([building programs](../build/projects.md#coveproject)), removes it. In a release build the null handle, and any handle out of
   range (one from another pool or from before `free()` can be), reads or writes outside the slots, as an index out of
   range does.

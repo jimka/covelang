@@ -71,6 +71,10 @@ row("import own;\n\nint main() {\n    return own::text()[0];\n}\n", "'[]' on 'st
     leaves=["imported but never used"])
 row("import own;\n\nint main() {\n    return (int)own::text()[0:1].len;\n}\n", "'[a:b]' needs", "Import 'std::string'",
     leaves=["imported but never used"])
+row("import own;\n\nint main() {\n    return own::numbers()[0];\n}\n", "'[]' on 'struct List<int>' needs",
+    "Import 'std::list'", leaves=["imported but never used"])
+row("import own;\n\nint main() {\n    return (int)own::numbers()[0:1].len;\n}\n", "'[a:b]' needs",
+    "Import 'std::list'", leaves=["imported but never used"])
 
 # Braces put around the items, whose comments and line breaks stay.
 BRACES = "struct Q {\n    P a;\n    P b;\n}\n\nstruct P {\n    int x;\n    int y;\n}\n\nint main() {\n" \

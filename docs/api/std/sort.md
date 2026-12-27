@@ -553,9 +553,9 @@ defer hand.free();
 list::Error e = hand.extend(cards);
 assert(!e.failed());
 
-hand.as_slice_mut()[2:].sort();    // a part of the list: the first two cards stay
-assert(*hand.at(0) == 9 && *hand.at(1) == 7);
-assert(*hand.at(2) == 2 && *hand.at(3) == 4 && *hand.at(4) == 6);
+hand[2:].sort();    // a part of the list: the first two cards stay
+assert(hand[0] == 9 && hand[1] == 7);
+assert(hand[2] == 2 && hand[3] == 4 && hand[4] == 6);
 ```
 
 [lib/std/sort.cove:1624](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1624)
@@ -601,7 +601,7 @@ if (!found) {
     assert(!e.failed());
 }
 
-assert(*sorted.at(2) == 30 && *sorted.at(3) == 40);
+assert(sorted[2] == 30 && sorted[3] == 40);
 ```
 
 [lib/std/sort.cove:1664](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1664)

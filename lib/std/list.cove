@@ -19,7 +19,7 @@
  *         return -1;
  *     }
  *
- *     return *squares.at(1);
+ *     return squares[1];
  * }
  * ```
  *
@@ -178,7 +178,8 @@ struct Cap32 {
 /**
  * A growable array of `T` from an allocator. A zero-initialized `List` is empty and allocates from `mem::heap`. A
  * `List` has one owner, since a copy shares its block. It holds the elements, a length, a capacity and an allocator,
- * 32 bytes on 64-bit targets; its fields are private.
+ * 32 bytes on 64-bit targets; its fields are private. `list[i]` is an element and `list[a:b]` a slice of a part of it,
+ * both checked in every build, and read-only on a `const` list.
  *
  * Type parameters:
  * - `T`: an element, whose size must not be 0. It is stored by value. A call that reserves room, or adds, removes or
@@ -201,7 +202,7 @@ struct Cap32 {
  *     }
  * }
  *
- * assert(warm.len() == 2 && *warm.at(1) == 25);
+ * assert(warm.len() == 2 && warm[1] == 25);
  * ```
  */
 struct List<T> {
@@ -241,7 +242,7 @@ impl<T> List<T> {
      * e = ids.push(7);
      *
      * assert(!e.failed());
-     * assert(*ids.at(0) == 7);
+     * assert(ids[0] == 7);
      * ```
      */
     static Self make(const Allocator *alloc = nullptr) {
@@ -361,7 +362,7 @@ impl<T> List<T> {
      * assert(!e.failed());
      *
      * memset(pixels.data_mut(), 0xff, pixels.len());    // C fills the elements in place
-     * assert(*pixels.at(0) == 0xff && *pixels.at(63) == 0xff);
+     * assert(pixels[0] == 0xff && pixels[63] == 0xff);
      * ```
      */
     T *data_mut() {
@@ -421,7 +422,7 @@ impl<T> List<T> {
      * assert(!e.failed());
      *
      * times.as_slice_mut().sort();    // sorts the list's own elements
-     * assert(*times.at(0) == 12 && *times.at(2) == 31);
+     * assert(times[0] == 12 && times[2] == 31);
      * ```
      */
     Slice<T> as_slice_mut() {
@@ -488,7 +489,7 @@ impl<T> List<T> {
      *     *p *= 2;
      * }
      *
-     * assert(*prices.at(0) == 200 && *prices.at(1) == 500);
+     * assert(prices[0] == 200 && prices[1] == 500);
      * ```
      */
     Slice<T> iter_mut() {
@@ -496,20 +497,21 @@ impl<T> List<T> {
     }
 
     /**
-     * The address of an element, read-only.
+     * The address of an element, read-only, checked in every build. `list[i]` on a `const` list is `*list.at(i)`. Cove
+     * prints each call as a call of a twin that also takes the call's file and line.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; an index past the end prints the index, the length and the line of the call, and
+     *   aborts.
      *
      * Returns:
-     * - `const T *`: the element's address.
+     * - `const T *`: the element's address; valid as `data()` is.
      *
      * Cost:
-     * As much as `data()` and an add; debug builds add a compare.
+     * An add and a compare, which clang removes in a loop up to `len()`.
      *
      * Example:
      * ```cove
-     * import std::types { size_t };
      * import std::libc::assert;
      * import std::list { List };
      *
@@ -519,27 +521,45 @@ impl<T> List<T> {
      * list::Error e = open.extend(days);
      * assert(!e.failed());
      *
-     * size_t today = 1;
+     * const char *const *second = open.at(1);    // the address; open[1] is the element itself
      *
-     * if (today < open.len()) {    // the caller's test: a release build does not check the index
-     *     assert(*open.at(today) == days[1]);
-     * }
+     * assert(*second == days[1]);
      * ```
      */
-    const T *at(size_t i) const {
-        assert(i < self._len);    // debug builds only
+    inline const T *at(size_t i) const {
+        return self._at(i, "", 0);
+    }
+
+    /**
+     * `at`, with the place of the call, which Cove passes for `list.at(i)` and, on a `const` list, `list[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `const T *`: the element's address.
+     *
+     * Cost:
+     * A compare and an add; an index past the end adds what `slice::_index_failed` costs.
+     */
+    inline const T *_at(size_t i, const char *file, int line) const {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a List", file, line);
+        }
 
         return &self._data[i];
     }
 
     /**
-     * The address of an element, writable.
+     * The address of an element, writable, checked as `at` is. `list[i]` is `*list.at_mut(i)`.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; one past the end aborts, as for `at`.
      *
      * Returns:
-     * - `T *`: the element's address.
+     * - `T *`: the element's address; valid as `data()` is.
      *
      * Cost:
      * As much as `at()`.
@@ -554,12 +574,34 @@ impl<T> List<T> {
      * list::Error e = stock.resize(3, 10);
      * assert(!e.failed());
      *
-     * *stock.at_mut(2) -= 4;
-     * assert(*stock.at(2) == 6);
+     * int *third = stock.at_mut(2);    // the address; stock[2] is the element itself
+     *
+     * *third -= 4;
+     * assert(stock[2] == 6);
      * ```
      */
-    T *at_mut(size_t i) {
-        assert(i < self._len);    // debug builds only
+    inline T *at_mut(size_t i) {
+        return self._at_mut(i, "", 0);
+    }
+
+    /**
+     * `at_mut`, with the place of the call, which Cove passes for `list.at_mut(i)` and `list[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `T *`: the element's address.
+     *
+     * Cost:
+     * What `_at` costs.
+     */
+    inline T *_at_mut(size_t i, const char *file, int line) {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a List", file, line);
+        }
 
         return &self._data[i];
     }
@@ -677,7 +719,7 @@ impl<T> List<T> {
      *     assert(!e.failed());
      * }
      *
-     * assert(bits.len() == 3 && *bits.at(0) == 0 && *bits.at(1) == 1 && *bits.at(2) == 1);
+     * assert(bits.len() == 3 && bits[0] == 0 && bits[1] == 1 && bits[2] == 1);
      * ```
      */
     inline Error push(T x) {
@@ -720,7 +762,7 @@ impl<T> List<T> {
      *
      * e = hours.extend(hours.as_slice());    // the list's own elements will do too
      * assert(!e.failed());
-     * assert(hours.len() == 4 && *hours.at(2) == 8 && *hours.at(3) == 9);
+     * assert(hours.len() == 4 && hours[2] == 8 && hours[3] == 9);
      * ```
      */
     inline Error extend(Slice<const T> items) {
@@ -775,7 +817,7 @@ impl<T> List<T> {
      *
      * e = marks.insert(2, 30);    // before 40, which moves up
      * assert(!e.failed());
-     * assert(*marks.at(2) == 30 && *marks.at(3) == 40);
+     * assert(marks[2] == 30 && marks[3] == 40);
      * ```
      */
     Error insert(size_t i, T x) {
@@ -863,7 +905,7 @@ impl<T> List<T> {
      *
      * const char *left = queue.remove(1);
      * assert(left == waiting[1]);
-     * assert(*queue.at(1) == waiting[2] && *queue.at(2) == waiting[3]);    // Cy and Di keep their order
+     * assert(queue[1] == waiting[2] && queue[2] == waiting[3]);    // Cy and Di keep their order
      * ```
      */
     [[discardable]] T remove(size_t i) {
@@ -901,7 +943,7 @@ impl<T> List<T> {
      *
      * int health = alive.swap_remove(1);
      * assert(health == 0);
-     * assert(alive.len() == 3 && *alive.at(1) == 90);    // the last one took the gap
+     * assert(alive.len() == 3 && alive[1] == 90);    // the last one took the gap
      * ```
      */
     [[discardable]] T swap_remove(size_t i) {
@@ -976,7 +1018,7 @@ impl<T> List<T> {
      *     }
      * }
      *
-     * assert(runs.len() == 2 && *runs.at(0) == 3 && *runs.at(1) == 1);
+     * assert(runs.len() == 2 && runs[0] == 3 && runs[1] == 1);
      * ```
      */
     T *last_mut() {
@@ -1039,10 +1081,10 @@ impl<T> List<T> {
      * list::Error e = votes.resize(4, 0);    // a counter for each of four candidates
      * assert(!e.failed());
      *
-     * *votes.at_mut(2) += 1;
+     * votes[2] += 1;
      * e = votes.resize(6, -1);    // the first four keep their counts
      * assert(!e.failed());
-     * assert(*votes.at(2) == 1 && *votes.at(5) == -1);
+     * assert(votes[2] == 1 && votes[5] == -1);
      * ```
      */
     Error resize(size_t n, T value) {

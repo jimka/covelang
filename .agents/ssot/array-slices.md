@@ -1,6 +1,6 @@
 # Arrays as slices
 
-`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which adds slice versions beside them and replaces none.
+`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str` and a `List`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which adds slice versions beside them and replaces none.
 
 ## Decisions
 
@@ -8,7 +8,7 @@ Language-level slices (user decisions, 2026-12-10, on `research/language-slices.
 
 - The type stays `std::slice`'s `Slice<T>`, which the compiler knows as a language item, as it knows `Str` for string literals (spec 7.7); no new type syntax (`T[]`, `[]T`, `T a[..]`).
 - An array of known length converts to a `Slice<T>` or `Slice<const T>` where a slice is the target, in 7.7's places, its length counted by the C compiler; a `Slice<T>` converts to a `Slice<const T>` there too.
-- `s[i]` on a slice value is element `i`, its index checked in every build, release included, with a failure path of its own that prints the index, the length and the Cove line and aborts, since `cove_assert__` is compiled out under `NDEBUG` (user decision, 2026-12-10, replacing the report's recommendation of a check under `asserts`: "it might be the expected behaviour"). `Slice::at` checks in every build too, since `s[i]` is defined through it; `List::at` keeps its debug `assert` until `List` gets `[]`. No profile key turns the check off; one can come later if a real program needs it. `s.data[i]` stays the unchecked form for an index already proven, which std's hot code uses. `[]` does not auto-deref. Measured in the report's section 4: no cost in loops up to `s.len`, about 4–5% in a binary search, about 55% in a gather by data-dependent indices.
+- `s[i]` on a slice value is element `i`, its index checked in every build, release included, with a failure path of its own that prints the index, the length and the Cove line and aborts, since `cove_assert__` is compiled out under `NDEBUG` (user decision, 2026-12-10, replacing the report's recommendation of a check under `asserts`: "it might be the expected behaviour"). `Slice::at` checks in every build too, since `s[i]` is defined through it; `List::at` kept its debug `assert` until `List` got `[]`, on 2026-12-27 (below). No profile key turns the check off; one can come later if a real program needs it. `s.data[i]` stays the unchecked form for an index already proven, which std's hot code uses. `[]` does not auto-deref. Measured in the report's section 4: no cost in loops up to `s.len`, about 4–5% in a binary search, about 55% in a gather by data-dependent indices.
 - Sub-slicing syntax `x[a:b]` with an exclusive end and optional bounds (`x[:b]`, `x[a:]`, `x[:]`), on arrays and slices.
 - A string literal does not convert to a `Slice<const char>`; literals convert to `Str` only.
 - Timing: after Completing tier 1, before the compiler port, so the port is written with these forms. The same work reviews std's pointer-and-length APIs (57 pairs in 12 files on 2026-12-09) for where taking a slice would give std an edge or clean up code.
@@ -21,6 +21,7 @@ Language-level slices (user decisions, 2026-12-10, on `research/language-slices.
 - Answers of 2026-12-11 to the review of the slices stack (user decisions): a `Slice<T>` or an array converts to a slice of `T` with any qualifiers added, `const`, `volatile` or `restrict` where valid, never `_Atomic`, as C23 6.5.17.2 converts `T *`, widening `Slice<T>` or `Slice<const T>`, `_Atomic` aside, so `common_slice` and the conversion agree; a destructured value is a place a `Slice<T>` converts, read through the same union; an `[[exact]]` parameter takes no slice conversion, an array or a `Slice<T>` for an exact `Slice<const T>` being an error, while a string literal still converts to `Str` there, as `std::test`'s `equal_text` needs; a `void` target does not end a slice `?:`'s wait; the `?:`s that wait are settled at the end of each statement, which is where a `?:` meets its target, before the statements inside it, and after each top-level group outside function bodies, front to back, so their errors print in line order; `_Atomic` is no qualifier a slice conversion adds, so an atomic element beside a plain one gives a `?:` the first slice's type without the other's `_Atomic`, and the other branch its conversion error (2026-12-11, on the second and third review rounds).
 
 - `s[i]` and `s[a:b]` work on a `Str` with bounds checks (user decision, 2026-12-27).
+- `list[i]` works on a `List` and is checked in every build, with an error that names the caller's line, before Part 2 of The Book of Cove is written (user decision, 2026-12-27). So `List::at`'s debug `assert` ended, as decided on 2026-12-10.
 
 ## Plan choices
 
@@ -52,14 +53,24 @@ From plan `std-slice-apis` (implemented 2026-12-10), not the user's and open to 
 
 From plan `str-indexing` (2026-12-27), not the user's and open to change:
 
-- A `Str` takes the slice's path: `is_std_view` says which types' subscripts are calls of std's methods, `Slice<T>` and `Str`, and `index_type`, `sub_slice_type`, `placed_twin` and extract's `for_addresses` ask it. `slice_element` stays `Slice`'s alone, as it answers what converts to a slice, and an array never converts to a `Str`.
+- A `Str` takes the slice's path: one function, now `std_subscript`, says which types' subscripts are calls of std's methods, and `index_type`, `sub_slice_type`, `placed_twin` and extract's `for_addresses` ask it. `slice_element` stays `Slice`'s alone, as it answers what converts to a slice, and an array never converts to a `Str`.
 - `Str::slice`, `slice_from` and `s[a:b]` are one operation, with no unchecked sibling method (that `slice` is checked in every build is a user decision, [Strings](strings.md)); `(Str){ s.data + a, b - a }` is the unchecked form. No work measured in std's callers got more than 10% slower (`docs/rationale/arrays-as-slices.md`), so they keep calling `slice`.
-- `Str` shares std::slice's `_index_failed` and `_range_failed`, whose parameter `of` is `"a slice"` or `"a Str"`. `placed_twin` finds a twin by the receiver's type and only among the methods of that type's own module.
+- `Str` shares std::slice's `_index_failed` and `_range_failed`, whose parameter `of` is `"a slice"` or `"a Str"`, and since plan `list-indexing` `"a List"`. `placed_twin` finds a twin by the receiver's type and only among the methods of that type's own module.
 - The compile-time errors say `an index` and `a bound` for every type, not a word per type.
 - A type that composes a `Str`, such as `Utf8`, has its methods but no `[]`; that `String` has none is a user decision ([Strings](strings.md)). Constant bounds on a `Str` are checked when the program runs.
 - `(c ? s : "lit")[0:2]` is 7.7's error, as `(c ? s : "lit")[0]` is: such a `?:` has no type until a `Str` target converts it.
+
+From plan `list-indexing` (2026-12-27), not the user's and open to change:
+
+- A `List` takes the same path as a container, not a view: `std_subscript` answers `None`, `View` or `Container`. A type is named there, in one line, rather than found by its twin `_at` in std, which would let a private name of the library switch a language feature on.
+- The list's own `const` decides between `at_mut` and `at` (`subscript_method`), as an array's does in C, not how the element is used.
+- `list[a:b]` works too. It is `list.as_slice_mut()[a:b]`, or `as_slice()` on a `const` list, so `List` has no `slice` method and the message for wrong bounds speaks of a slice. `list[:]` passes a list where a slice is wanted; a `List` does not convert to one.
+- `List::at` and `at_mut` are the same operation as `list[i]`, through the twins `_at` and `_at_mut`. `data()[i]` is the unchecked form. The measured cost is in `docs/rationale/arrays-as-slices.md`: nothing in a loop up to `len()`, about twice the time where a check stays in an inner loop that clang would vectorize.
+- `Pool` has an `assert` of its own, so its access stays checked in debug builds only ([Pools](pools.md)).
+- `SmallList`, `SegmentedList`, `Deque`, `Pool`, `Map` and `String` have no `[]`. `SmallList::at`, and `insert`, `remove` and `swap_remove` of both lists, keep their debug `assert`.
 
 ## Known gaps
 
 - An assignment of a slice of a local array to an object that outlives the array is not reported, as C's pointers are not; only `return` is (`gap:slice-outlives-its-array`).
 - `constexpr int k = sizeof(1 ? a : b);` with a `Slice<int>` and a `Slice<const int>` passes `cove check` and fails in clang (`gap:sizeof-of-converted-slices`), and so does such a `?:` in a file-scope array's designator (`gap:designator-of-converted-slices`), as the conversion to `Slice<const int>` prints a compound literal, whose initializer C wants constant at file scope (plan `checker-context`).
+- `constexpr int k = sizeof(list[0:1]);` with a `List` at file scope passes `cove check` and fails in clang in the same way (`gap:sizeof-of-a-lists-part`), as a list's part is taken from the slice that `as_slice_mut()` returns, which prints as a compound literal; so does a part of a slice's part, `sizeof(s[0:1][0:1])`.

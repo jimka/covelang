@@ -34,7 +34,8 @@ impl P {
     }
 }
 """,
-    "own.cove": """import std::slice { Slice };
+    "own.cove": """import std::list { List };
+import std::slice { Slice };
 import std::string { AsStr, Str };
 import tr;
 
@@ -48,6 +49,10 @@ Slice<int> slice(int *at) {
 
 Str text() {
     return "o";
+}
+
+List<int> numbers() {
+    return (List<int>){};
 }
 
 impl AsStr for O {

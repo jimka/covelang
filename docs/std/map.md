@@ -77,7 +77,7 @@ Error print_sorted(const Map<Str, int> *counts) {
     sort::sort<Str>(words.data_mut(), words.len());
 
     for (size_t i = 0; i < words.len(); i++) {
-        Str word = *words.at(i);
+        Str word = words[i];
         io::printf("%.*s %d\n", (int)word.len, word.data, *counts.get(word));
     }
 

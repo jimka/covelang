@@ -393,3 +393,12 @@ Before finishing, search all documents for `is_std_view`, `` or a `Str` `` and `
     1.05 ns through the checked one. The user's decision on pools stands on its own, so the numbers only
     confirm that `Pool` should not take the new check unasked. No benchmark in `bench/` covers `Pool`; the ones in
     `tests/std/source/pool_test.cove` do. In `bench/`, only `segmented_test.cove` calls `List::at` in a timed loop.
+
+## Implementation Notes
+
+- **The timings** of `## Verification` are in `docs/rationale/arrays-as-slices.md`. They were taken with a load of 4 to 8 on the machine, so small differences mean nothing. The sum up to `len()` takes the same time both ways. Random reads by indices took 0.21 ns in two builds and 0.40 ns in a third, where the plan had 0.22 to 0.26. The insertion sort was up to 15% faster on either side, by build: the code's place decides, not the check.
+- **`Pool`'s release code** keeps its instructions and their number, compared with the start point's compiler and `lib/`. In `at`, `at_mut` and `remove`, the load of the slots' pointer and the copy of the handle, which do not depend on each other, trade places and registers. A walk by handle, `Heap`'s `push` and `pop`, and `sort` of an `int` list compile to the same instructions, byte for byte apart from addresses.
+- **The two copies of `made.cove`** import `std::list { List, Slice }` in place of `std::slice { Slice }`, so that no line number of the rows before moved.
+- **`test_std_list.sh`** writes its program through a function, `past_the_end`, where the loop held one message for both containers.
+- **Pages beyond `## Documentation Impact` changed:** `architecture/4-type-checker-constants-and-c-names.md`, `docs/build/projects.md` where it lists the checks of every build, and the doc comments of `List` itself and of std::slice's `_index_failed`.
+- **The look in VS Code by hand (`## Verification`, step 6) was not done.** `project/test_index` and `project/test_index_imports` check the index that completion and hover read, and the quick fix's edit.

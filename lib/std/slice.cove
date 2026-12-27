@@ -67,12 +67,13 @@ struct Slice<T> {
 }
 
 /**
- * Reports an index past the end of a view, and aborts: the failure of `s[i]` and `at`, on a `Slice` or a `Str`.
+ * Reports an index past the end of a view or a list, and aborts: the failure of `s[i]` and `at`, on a `Slice` or a
+ * `Str`, and of `list[i]`, `at` and `at_mut` on a `List`.
  *
  * Parameters:
  * - `i`: the index.
- * - `len`: the view's length.
- * - `of`: what the length is of, `"a slice"` or `"a Str"`.
+ * - `len`: the view's or the list's length.
+ * - `of`: what the length is of, `"a slice"`, `"a Str"` or `"a List"`.
  * - `file`: the file of the call.
  * - `line`: the line of the call.
  *

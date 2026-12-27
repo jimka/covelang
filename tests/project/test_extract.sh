@@ -820,6 +820,10 @@ int addresses() {
         (void)(letter + (int)word.len + (int)end.len);
     }
     {
+        List<int> held = {}; int lead = held[0]; Slice<int> tail = held[1:];
+        (void)(lead + (int)held.len() + (int)tail.len);
+    }
+    {
         struct P o = { "a", 1 }; const char *part = o.name;
         o.x = part[0];
     }
@@ -946,7 +950,8 @@ refused arr 'typedef int Word; int arr' 'is an array, which no function returns'
 refused arr2 'int arr2[2]' 'is an array, which no function returns'
 prints "refuse|'s' is an array sized by its initializer; write its size first." results 'char s[] = "hi"' $'\n'
 
-# No result can hold the address; a call gets it; a slice's or a `Str`'s subscript and part are no calls of the user's.
+# No result can hold the address; a call gets it; a slice's, a `Str`'s or a `List`'s subscript and part are no
+# calls of the user's.
 prints '+        int w = helper();
 +static int helper() {' results 'int x3 = 1;' $'\n'
 prints "+        const char *found = helper();
@@ -956,9 +961,36 @@ prints '+        Slice<int> view, int one, Slice<int> rest = helper(&a3);
 +static (Slice<int>, int, Slice<int>) helper(int (*a3)[3]) {' results 'Slice<int> view' $'\n'
 prints '+        Str word, char letter, Str end = helper(skip);
 +static (Str, char, Str) helper(size_t skip) {' results 'Str word' $'\n'
+prints '+        List<int> held, int lead, Slice<int> tail = helper();
++static (List<int>, int, Slice<int>) helper() {' results 'List<int> held' $'\n'
 # An object of a block inside the statements ends there before the extraction too.
 prints '+        List<const int *> none = helper();
 +static List<const int *> helper() {' results 'List<const int *> none' $'\n'
+
+# A `List` declared before the selection comes in through a pointer, whose own subscript would be C's.
+cat >../results/item.cove <<'COVE'
+import std::list { List };
+
+int main() {
+    List<int> list = {};
+    list[0] = 1; int first = list[0];
+    return first + (int)list.len();
+}
+COVE
+item() {
+    local from
+    from=$(grep -bo -F 'list[0] = 1;' ../results/item.cove | head -1 | cut -d: -f1)
+    "$COVE" check --extract "function:$from:$((from + 33)):../results/item.cove" ../results/item.cove |
+        python3 "$edited" ../results/item.cove
+}
+prints '-    list[0] = 1; int first = list[0];
++    int first = helper(&list);
++static int helper(List<int> *list) {
++    (*list)[0] = 1; int first = (*list)[0];
++    return first;
++}
++
+rename|helper(&list);' item
 
 # The whole answer when a declaration stays before the call.
 cat >../results/kept.cove <<'COVE'

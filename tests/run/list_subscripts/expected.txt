@@ -1,0 +1,31 @@
+read 3 4 1 1 4
+written: 3: 6 7 10
+address 1 1
+sizeof 4
+macro 12 1
+pointer 1
+[a:b]: 2: 7 10
+[:b]: 2: 6 7
+[a:]: 1: 10
+[len:]: 0:
+const: 2: 7 10
+pointer to const: 1: 6
+pointer: 1: 7
+empty [:]: 0:
+empty [0:0]: 0:
+part of a part: 1: 10
+through a part 8 8, sum 24
+call: 2: 8 10
+called 8, 1 then 2 calls
+field 14 7 14
+field: 2: 14 7
+const field: 2: 7 10
+chain 14 -1
+chain: 1: 14
+null chain: 3: 14 7 10
+points 3 5 1
+rows 9 9
+rows: 1: 9
+names plum
+generic: 1: 7
+swapped: 3: 10 7 9

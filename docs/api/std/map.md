@@ -641,7 +641,7 @@ for (const Entry<int, bool> *r = walk.next(); r != nullptr; r = walk.next()) {
 }
 
 years.as_slice_mut().sort();
-assert(*years.at(0) == 1972 && *years.at(1) == 1995);
+assert(years[0] == 1972 && years[1] == 1995);
 ```
 
 [lib/std/map.cove:1002](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L1002)

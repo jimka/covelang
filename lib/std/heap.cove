@@ -293,7 +293,7 @@ void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T 
  *     heap::push_last<int>(alarms.as_slice_mut());    // the new element joins the heap before it
  * }
  *
- * assert(*alarms.at(0) == 630);
+ * assert(alarms[0] == 630);
  * ```
  */
 void push_last<T: ops::Ord>(Slice<T> items) {
@@ -376,7 +376,7 @@ void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const 
  * heap::pop_to_last<int>(waiting.as_slice_mut());
  * int next, bool any = waiting.pop();    // takes it off the end
  * assert(any && next == 12);
- * assert(*waiting.at(0) == 25);    // the rest is a heap still
+ * assert(waiting[0] == 25);    // the rest is a heap still
  * ```
  */
 void pop_to_last<T: ops::Ord>(Slice<T> items) {
@@ -619,7 +619,7 @@ impl<T: ops::Ord> Heap<T> {
      * defer saved.free();
      * e = saved.extend(live.as_slice());    // a copy that is a heap too, as it keeps the order
      * assert(!e.failed());
-     * assert(saved.len() == 2 && *saved.at(0) == 3);
+     * assert(saved.len() == 2 && saved[0] == 3);
      * ```
      */
     Slice<const T> as_slice() const {

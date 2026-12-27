@@ -9,7 +9,7 @@
 | 400 million pushes, in C | a growth function that took values: 0.32 s | one that took the list's address: 0.98 s | the research report `goose-performance` |
 | 2 million small adjacency lists | `SmallList`, in that report's prototype without an allocator pointer: 3.5 times faster, in 1.5 times less memory | a `List` on the heap per list | the same |
 | two `SegmentedList`s pushed in turns into one arena | from 1.18 times as fast to 1.24 times the time | two `List`s | [How std compares](../performance.md), over the page's eight runs, the same build moving by up to 31% between its two runs |
-| random reads by `at` | 2.1 to 2.6 times the time | `List::at` | the same, at default flags |
+| random reads by `at` | 2.1 to 2.6 times the time | `List`'s `data()[i]` | the same, at default flags |
 | random reads by `at` | 1.2 to 1.3 times as fast | `std::deque` | the same, at default flags |
 
 The lists shift with `memmove` and append with `memcpy`, as libstdc++'s `std::vector` and Rust's `Vec` do for elements that copy as bytes. All three call glibc's functions, which pick AVX2 or AVX-512 code at run time, so std has no SIMD code of its own there.
@@ -27,6 +27,8 @@ std's extend takes 0.91 to 1.10 times `Vec`'s time across the page's builds ([Li
 
 **Cost.** A `List` is 32 bytes on 64-bit targets, and a `SmallList` carries its inline storage, used or not. A program that imports `std::list` holds its growth function, and each module holds a copy of each method it uses per instance. A `SmallList` tests whether it is inline on each element access. `insert` and `remove` move every element after the index with one `memmove`. `swap_remove`, `last` and `truncate` touch at most two elements, and `extend` is one `memcpy`.
 
+`list[i]`, `at` and `at_mut` of a `List` check the index in every build, which costs one compare ([what that takes](arrays-as-slices.md)). A `SmallList`, a `SegmentedList` and the methods that insert or remove check theirs in debug builds only.
+
 A `SegmentedList` is 56 bytes on 64-bit targets. Its `at` is a count of leading zeros, a load of the shelf's address and the element's load. Growth allocates a shelf and copies nothing but the table of shelf pointers.
 
 A `Slice` is 16 bytes on 64-bit targets. `s[i]`, `at`, `x[a:b]` and `slice` check their bounds in every build. An index costs one compare, which clang removes in a loop up to `len`, and a range costs two. `std::slice`'s C file holds only the two functions that report a wrong index or range. Each module holds a copy of each method it uses per instance.
@@ -37,8 +39,7 @@ A `Slice` is 16 bytes on 64-bit targets. `s[i]`, `at`, `x[a:b]` and `slice` chec
 - One inline capacity for every small list: with 4 inline, the same lists built only 1.76 times faster than lists on the heap in the same report. So the capacity is the caller's choice.
 - Integer generic parameters for `SmallList<int, 8>`: deferred (spec 8). A capacity type gives one implementation for every capacity today.
 - `Vec<T>` and `std::vec`, Rust's names for the growable array: `std::types` names its vector types `Vec4f`, `Vec16u8` and the like, so `Vec<T>` read as one of them.
-- Bounds checks on every element access of a container: `List`'s `at(i)` checks in debug builds only. A slice's `s[i]` and `at(i)` check in every build ([Arrays as slices](arrays-as-slices.md)).
-- `remove(i)` returning `(T, bool)`, as `pop` does: an index out of range is a mistake in the caller, a precondition as for `at(i)`. Every call would test a flag that is true whenever the caller's code is correct.
+- `remove(i)` returning `(T, bool)`, as `pop` does: an index out of range is a mistake in the caller, a precondition. Every call would test a flag that is true whenever the caller's code is correct.
 - Exact growth for `extend` and `resize`: adding in batches would reallocate on every call and cost quadratic time. `reserve(n)` stays exact for a caller who knows the total.
 - An `extend` that forbids its own elements, as `String::append` does when it grows: the growth path of `extend` finds them again in the new block with a subtraction and a compare, so the rule goes away instead.
 - An inline copy loop for short shifts: clang turns it into the same `memmove` call.
