@@ -29,11 +29,12 @@ DIR/2, DIR/3 and so on, and those of doc statements whose every name the default
 These three read the files of the host's index, and name on stderr each target file of another architecture that they
 do not read. --word-examples writes a project like DIR from the examples of keywords, import line words, attributes and
 builtins, which `cove check --index` prints from src/lex/words.h, and a file DIR/words with a line `<file><TAB><key>`
-for each, the word that its file must use.
+for each, the word that its file must use, but for an example with lines of another architecture than the host's.
 """
 
 import functools
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -900,6 +901,19 @@ def word_examples(cove: str) -> dict[str, tuple[list[str], bool]]:
         raise GenError("\n".join(faults))
 
     return {key: (code, runs) for key, text in joined.items() for _, code, runs in examples(text)}
+
+
+def for_other_architecture(code: list[str]) -> bool:
+    """
+    Return whether an example has lines that only a build for another architecture than the host's keeps, so that its
+    word may stand in none of the lines that are kept here.
+
+    Examples:
+        On AArch64, `["#if defined(__x86_64__)", ...]` gives True.
+    """
+    guards = re.findall(r"^#if defined\(__(x86_64|aarch64)__\)", "\n".join(code), flags=re.MULTILINE)
+
+    return any(guard != platform.machine() for guard in guards)
 
 
 def write_project(out: Path, blocks: list[tuple[str, bool, list[str], bool]], cflags: str = "") -> list[str]:
@@ -1843,7 +1857,8 @@ def main(argv: list[str]) -> int:
             found = word_examples(cove)
             files = write_project(Path(args[1]), [(f"{key} in src/lex/words.h", runs, *example_module(code, False))
                                                   for key, (code, runs) in found.items()])
-            Path(args[1], "words").write_text("".join(sorted(f"{file}\t{key}\n" for file, key in zip(files, found))))
+            Path(args[1], "words").write_text("".join(sorted(f"{file}\t{key}\n" for file, key in zip(files, found)
+                                                             if not for_other_architecture(found[key][0]))))
 
             return 0
 
