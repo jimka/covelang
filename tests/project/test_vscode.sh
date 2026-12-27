@@ -844,6 +844,64 @@ vscode.window.activeTextEditor = undefined;
 const moved = lineMapping(['a', 'b', 'c', 'd'], ['a', 'x', 'y', 'c', 'd']);
 assert.deepStrictEqual([0, 1, 2, 3].map(moved.toCurrent), [0, -1, 3, 4]);
 assert.deepStrictEqual([0, 1, 2, 3, 4].map(moved.toSaved), [0, -1, -1, 2, 3]);
+// Edits in several places: the lines between them stay related, a repeated line only by a related line next to it.
+for (const [before, now, lines] of [
+    ['a b c d e', 'a B c D e', '0 - 2 - 4'],                     // two edited lines
+    ['a b c d e', 'x a b y y c d', '1 2 5 6 -'],                 // insertions above and between, a deletion below
+    ['f } g } h }', 'F } g } H }', '- 1 2 3 - 5'],               // each `}` follows its neighbour
+    ['a } b } c', 'A } B } C', '- - - - -'],                     // `}` between edited lines: cannot tell which
+    ['a b c d', 'c d a b', '- - 0 1'],                           // of two parts that changed places, one
+    ['a x b c y d', 'a X c b Y d', '0 - - 2 - 5'],               // of two lines that did between edits, one
+    ['a\r } b\r }\r c', 'a } b } c', '0 1 2 3 4'],                 // mixed line ends, which VS Code makes one kind
+    ['a b', '', '- -'], ['', 'a b', ''],
+]) {
+    const [saved, current] = [before, now].map(text => text.split(' ').filter(Boolean));
+    const { toCurrent } = lineMapping(saved, current);
+    assert.strictEqual(saved.map((_, n) => (toCurrent(n) < 0 ? '-' : toCurrent(n))).join(' '), lines, `${before} | ${now}`);
+}
+// For any two texts, related lines are equal, related both ways and in one order. Every run draws the same texts.
+let drawn = 1;
+const draw = below => (drawn = (drawn * 48271) % 2147483647) % below; // the minimal standard generator
+for (let round = 0; round < 20000; round++) {
+    const [saved, current] = [0, 1].map(() => Array.from({ length: draw(12) }, () => 'abcdefgh}'[draw(9)]));
+    const { toCurrent, toSaved } = lineMapping(saved, current);
+    const related = saved.map((_, n) => [n, toCurrent(n)]).filter(([, at]) => at >= 0);
+    assert.ok(related.every(([n, at], i) => saved[n] === current[at] && toSaved(at) === n &&
+        (i === 0 || related[i - 1][1] < at)), `${saved.join(' ')} | ${current.join(' ')}`);
+    assert.strictEqual(current.filter((_, at) => toSaved(at) >= 0).length, related.length);
+}
+// While an earlier index is kept, definition gives the line a declaration between two edits is on now, and for one
+// edited itself where the edited lines start: at its column while that line has the same text up to and with its name,
+// else at the line's start, as where it is another declaration's, and at the file's first line when no line above it is
+// left.
+{
+    const file = `${proj}/other/between.cove`;
+    const text = ['int first() {', '}', 'int add(int a) {', '    return a;', '}', 'int last() {', '    return add(1);', '}']
+        .join('\n');
+    const store = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    fs.writeFileSync(file, text);
+    store.update(checkTarget(file), indexFrom('use\tbetween.cove\t4\t12\t1\tparameter\t@between.cove\t3\t13\n' +
+        'use\tbetween.cove\t7\t12\t3\tfunction\t@between.cove\t3\t5\n'));
+    store.update(checkTarget(file), '');
+    const at = (now, line, character) => {
+        const document = { languageId: 'cove', uri: { fsPath: file }, getText: () => now };
+        vscode.workspace.textDocuments = [document];
+        return definer.provideDefinition(document, { line, character })?.range.at;
+    };
+    const edited = text.replace('first() {', 'first() {\n    int x;\n    int y;').replace('last() {', 'last() {\n    int = ;');
+    assert.deepStrictEqual(at(edited, 9, 12), [4, 4, 4, 4]);
+    assert.deepStrictEqual(at(edited, 5, 12), [4, 12, 4, 12]);
+    assert.deepStrictEqual(at(edited.replace('add(int a)', 'add(int b, int a)'), 9, 12), [4, 4, 4, 4]);
+    assert.deepStrictEqual(at(edited.replace('int add(int a)', 'static int add(int a)'), 9, 12), [4, 0, 4, 0]);
+    assert.deepStrictEqual(at(text.replace('int first() {\n}\nint add(int a)', '\nint add(int b, int a)'), 5, 12),
+        [0, 0, 0, 0]);
+    // The line there declares another name: one written above `add`, one that starts with its name, the one below it.
+    assert.deepStrictEqual(at(edited.replace('int add(int a)', 'int sub();\nint add(int b)'), 10, 12), [4, 0, 4, 0]);
+    assert.deepStrictEqual(at(edited.replace('int add(int a)', 'int adder(int a)'), 9, 12), [4, 0, 4, 0]);
+    assert.deepStrictEqual(at(text.replace('int add(int a) {\n    return a;\n}\n', ''), 3, 12), [2, 0, 2, 0]);
+    vscode.workspace.textDocuments = [];
+    fs.rmSync(file);
+}
 assert.strictEqual(declarationOf(['    struct Point {'], 0), 'struct Point');
 // A doc comment at the range a `doc` line gives (cove's rule, which test_index.sh pins), its lines without markers and
 // indentation; a declaration's last line is cut where its doc comment starts, and comments inside it stay as written.
@@ -2865,6 +2923,59 @@ vscode.workspace.textDocuments = [{ uri: { fsPath: navGeo }, getText: () => edit
 assert.deepStrictEqual(implementations('main', 4, 14), ['geo 15:9']);
 assert.deepStrictEqual(lit('main', 4, 14), ['4:14 Read']);
 assert.deepStrictEqual(symbols('sum').filter(s => s.startsWith('sum ')), []);
+// Two callees whose lines one edit changed, `sum` and `area`, stay two items, though both show where that edit starts.
+const editedRun = fs.readFileSync(navGeo, 'utf8').split('\n').map((text, n) => (n >= 14 && n <= 20 ? `${text} //` : text));
+vscode.workspace.textDocuments = [{ uri: { fsPath: navGeo }, getText: () => editedRun.join('\n') }];
+assert.deepStrictEqual(callees('main', 3, 5), ['area geo 15:1 [4:24]', 'sum geo 15:9 [4:14]']);
+editedRun[14] = '    long sum() const {';
+assert.deepStrictEqual(callees('main', 3, 5), ['area geo 15:1 [4:24]', 'sum geo 15:1 [4:14]']);
+vscode.workspace.textDocuments = [];
+// Two callers whose lines were edited since the checks of two indexes, which read each on the same line number, `low` in
+// the test build's and `high`, inserted since, in the program's, stay two items.
+const twoDir = `${process.cwd()}/two_reads`;
+fs.mkdirSync(`${twoDir}/source`, { recursive: true });
+fs.writeFileSync(`${twoDir}/cove.project`, '[project]\nname = "two"\n');
+fs.writeFileSync(`${twoDir}/source/main.cove`, 'import geo;\n\nint main() {\n    return geo::one();\n}\n');
+fs.writeFileSync(`${twoDir}/source/geo_test.cove`, 'import geo;\n\n[[test]] void ones() {\n    (void)geo::one();\n}\n');
+const twoFile = `${twoDir}/source/geo.cove`;
+const one = 'int one() {\n    return 1;\n}\n\n';
+const low = 'int low() {\n    return one();\n}\n';
+const high = 'int high() {\n    return one() + 1;\n}\n\n';
+const twoStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const checkTwo = (text, name, ...options) => {
+    fs.writeFileSync(twoFile, text);
+    twoStore.update(checkTarget(`${twoDir}/source/${name}.cove`), childProcess.execFileSync(process.env.COVE,
+        ['check', ...options, '--index'], { maxBuffer: indexBytes, cwd: twoDir }).toString());
+};
+checkTwo(one + low, 'main'); // first, as of a use that both hold the later index's is shown
+checkTwo(one + low, 'geo_test', '--tests');
+checkTwo(one + high + low, 'main');
+const twoCallers = text => {
+    const document = { languageId: 'cove', uri: { fsPath: twoFile }, getText: () => text };
+    vscode.workspace.textDocuments = [document];
+    return navigators.calls.provideCallHierarchyIncomingCalls(navigators.calls.prepareCallHierarchy(document,
+        { line: 0, character: 4 })).filter(c => c.from.uri.fsPath === twoFile)
+        .map(c => `${c.from.name} ${c.fromRanges.map(range => range.start.line + 1).sort()}`).sort();
+};
+const retyped = text => text.replace(/int (?=low|high)/g, 'long ');
+assert.deepStrictEqual(twoCallers(retyped(one + high + low)), ['high 6', 'low 10']);
+// One caller, whose two calls the two indexes hold one each of, stays one item, also on another line in each text.
+const twice = low.replace('{\n', '{\n    int n = one();\n');
+checkTwo(one + twice, 'main');
+assert.deepStrictEqual(twoCallers(retyped(one + twice)), ['low 6,7']);
+checkTwo(one + high + twice, 'main');
+assert.deepStrictEqual(twoCallers(retyped(one + high + twice)), ['high 6', 'low 10,11']);
+// An item of an open call hierarchy keeps its index, which later checks replace: its callers are those of that index,
+// also when the lines of its function and of a caller were edited before those checks.
+vscode.workspace.textDocuments = [];
+checkTwo(one + low, 'main');
+const opened = navigators.calls.prepareCallHierarchy({ languageId: 'cove', uri: { fsPath: twoFile },
+    getText: () => one + low }, { line: 0, character: 4 });
+const longer = (one + low).replaceAll('int ', 'long ');
+checkTwo(longer, 'main');
+checkTwo(longer, 'geo_test', '--tests');
+assert.deepStrictEqual(navigators.calls.provideCallHierarchyIncomingCalls(opened)
+    .filter(c => c.from.uri.fsPath === twoFile).map(c => `${c.from.name} ${c.fromRanges.map(range => range.start.line + 1)}`), ['low 6']);
 vscode.workspace.textDocuments = [];
 // What the call hierarchy cannot follow, against a real index of one file: a function's address taken in a body and at
 // file scope, its name passed to a macro whose expansion C rejects, each an item that says so, the file's for the one
@@ -5813,7 +5924,8 @@ int main() {
         for (const [now, shown] of [
             [twinsText, { LEFT: [[0, 0], [1, 2]], RIGHT: [[0, 1], [1, 2]], TOP: [[0, 2], [1, 3]] }],
             [inserted(1, '', ''), { LEFT: [[0, 0], [1, 2]], RIGHT: [[0, 1], [1, 2]], TOP: [[0, 2], [1, 3]] }],
-            [twinsText.map(words('LEFT')).map(words('TOP')), { LEFT: [], RIGHT: [], TOP: [[1, 3]] }],
+            [twinsText.map(words('LEFT')).map(words('TOP')),
+                { LEFT: [[0, 0], [1, 2]], RIGHT: [[0, 1], [1, 2]], TOP: [[0, 2], [1, 3]] }],
             [inserted(3, ...example('same').map(line => ` * ${line}`.trimEnd())),
                 { LEFT: [[0, 1], [1, 3]], RIGHT: [[0, 2], [1, 3]], TOP: [[0, 3], [1, 4]] }],
             [twinsText.with(own, ' * int next = same + 1;'), { LEFT: [[1, 2]], TOP: [[0, 2], [1, 3]] }],
@@ -5888,7 +6000,7 @@ int main() {
         const pair = `${first} *\n${second}`;
 
         for (const [now, links, above = ''] of [[pair, 2, '\n'], [`${first} *\n${pair}`, 2], [`${pair} *\n${second}`, 2],
-            [`${second} *\n${first}`, 0], [pair.replace('int d = c', 'int d = c + 1'), 1], [first, 1]]) {
+            [`${second} *\n${first}`, 1], [pair.replace('int d = c', 'int d = c + 1'), 1], [first, 1]]) {
             const edited = open(shapes, `${above}${shapesText.replace(pair, now)}`);
             vscode.workspace.textDocuments = [edited];
             change({ document: edited, contentChanges: [{}] });

@@ -14,7 +14,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { targetsOf } = require('./check');
 const { indexes, OUTLINE, recordAt, locationOf, related, currentPlaces, placeKey, recordsOf, namedBy,
-    ready } = require('./index');
+    ready, lineMapping } = require('./index');
 
 /** The kinds of block that are a function's definition, from its name to its `}`. */
 const FUNCTION_BLOCKS = new Set(['function', 'method', 'impl']);
@@ -254,7 +254,7 @@ function incoming(item) {
     const now = currentPlaces();
     const here = now(item.index, item.target);
     const trait = here && [...related(placeKey(here), now)][0]; // the trait's function, else the item's own
-    const calls = new Map(); // caller's place and how -> its item and the calls' ranges
+    const calls = new Map(); // caller and how -> its item and the calls' ranges
     const throughMacros = new Map(); // the placeKey of each use of a macro that designates the function -> the use
 
     for (const index of here ? indexes.values() : []) {
@@ -283,9 +283,9 @@ function incoming(item) {
             : record.made ? MADE : UNFOLLOWED[record.access] ?? '';
 
         if (used && caller?.target) {
-            grouped(calls, itemOf(index, file, caller, undefined, how || caller.detail), location.range, how);
+            grouped(calls, now, itemOf(index, file, caller, undefined, how || caller.detail), location.range, how);
         } else if (used && !block) {
-            grouped(calls, fileItem(file, `file scope${how ? `: ${how}` : ''}`), location.range, how);
+            grouped(calls, now, fileItem(file, `file scope${how ? `: ${how}` : ''}`), location.range, how);
         }
     }
 
@@ -319,7 +319,7 @@ function outgoing(item) {
     const now = currentPlaces();
     const target = now(item.index, item.target);
     const body = target ? definitionOf(placeKey(target), now) : null;
-    const calls = new Map(); // callee's place -> its item and the calls' ranges
+    const calls = new Map(); // callee and how -> its item and the calls' ranges
     const callable = r => CALLABLE.has(r.kind) || body.index.callables.has(placeKey(r.target));
     const passed = r => ['address', 'macro', 'read'].includes(r.access) && callable(r);
     const inside = r => r.role === 'use' && r.target && (r.access === 'call' || passed(r)) && holds(body.block, r);
@@ -338,17 +338,24 @@ function outgoing(item) {
         if (at && shown) {
             const range = new vscode.Range(at.line, r.start, at.line, r.end);
             const how = r.made ? 'made' : r.access === 'call' ? '' : r.access;
-            grouped(calls, itemOf(body.index, body.file, r, ...shown), range, how);
+            grouped(calls, now, itemOf(body.index, body.file, r, ...shown), range, how);
         }
     }
 
     return [...calls.values()].map(({ item: to, ranges }) => new vscode.CallHierarchyOutgoingCall(to, ranges));
 }
 
-/** Add a call's range under its item, by the item's place and `how`, its detail when it says so, to a Map of calls. */
-function grouped(calls, item, range, how = '') {
-    const { line, character } = item.selectionRange.start;
-    const key = `${placeKey({ file: item.uri.fsPath, line, character })}\n${how}`;
+/** Add a call's range under its item, by its target, else its file, and `how`, what its detail says, to the calls. */
+function grouped(calls, now, item, range, how = '') {
+    const { index, target } = item;
+    const linesIn = each => each.get(target.file)?.lines ?? [];
+    const placeIn = each => ({ ...target, line: lineMapping(linesIn(index), linesIn(each)).toCurrent(target.line) });
+    const place = target ? now(index, target) : { file: item.uri.fsPath };
+    // An edited target can share the place it shows: it goes by its place in the first index whose text has its line,
+    // or in its own, which a later check may have replaced since the item was made.
+    const places = place ? [place] : [...[...indexes.values()].map(placeIn), target];
+    const first = place ? 0 : places.findIndex(({ line }) => line >= 0);
+    const key = `${place ? '' : first}\n${placeKey(places[first])}\n${how}`;
 
     (calls.get(key) ?? calls.set(key, { item, ranges: [] }).get(key)).ranges.push(range);
 }

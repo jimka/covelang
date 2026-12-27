@@ -135,6 +135,16 @@ The user decided (2026-12-25) that hover shows a number type's size and limits o
 - A header place that two modules read as different number types shows no line.
 - The line stands before the doc comment or the keyword's text, and in completion's details too. A keyword there has the type it names alone, so `long` has a line and `unsigned` none.
 
+## Plan choices of exact-line-mapping
+
+Not the user's; open to change (`plans/implemented/exact-line-mapping.md`, 2026-12-27):
+
+- `lineMapping` relates the text a check read to the document by a patience diff: the equal lines at both ends, then the lines written once in both ranges between, then the ranges around those, up to 3 times deep. More levels change almost nothing, and without a limit two texts can be built that take 0.4 s.
+- A repeated line, such as a `}`, is related only next to a related line, or as the only one of its kind in a small range. Of two parts that changed places, one has no counterpart until the next check.
+- VS Code's change events are not used: a file that changes on disk needs a diff anyway, and a diff sees that a line an undo restored is the saved one.
+- A place on a line edited since the check is where the edited lines start (`locationOf`), at its column only while that line has the same text up to the end of the name, and never the old line number. Several targets can share that place, so the call hierarchy tells its items apart by their targets, and two indexes' targets on edited lines by `lineMapping` between the texts the two read (`grouped`).
+- A `\r` that ends a line does not count, since VS Code gives a document one line end where its file mixes them.
+
 ## The format of the index
 
 User decisions, 2026-12-26 (`plans/implemented/index-format.md`), beside the earlier ones, no language server and no lasting process:
@@ -165,6 +175,8 @@ Its form is the plan's choice, not the user's, and open to change (`plans/implem
 
 ## Known gaps
 
+- The call hierarchy can show one caller as two items, each with some of its calls, while two indexes, as the program's and the test build's, read different texts of its file and the caller's line differs in the two or was edited (plan `exact-line-mapping`).
+- A place in a C header edited since the check keeps its old line number, since the index holds the lines of Cove files only. After a declaration is inserted above it, go to definition goes to the wrong line and the hover shows the text there, until the next complete check (plan `exact-line-mapping`; whether to close it is an open question for the user).
 - The extension can keep old lines of a file whose text changes between cove's reading and its own and later returns to what cove read: the held section's digest fits again (plan `index-format`).
 - The count in UTF-16 units of a column is wrong after bytes that are not UTF-8, as in a Latin-1 header, whose lone bytes VS Code shows as one character each (`gap:column-after-latin-1`; plan `index-format`).
 - Size and limits on hover (plan `type-limits-hover`): none for a struct, a union, a pointer, a vector, a matrix, a complex type, an enum or `bitint(N)`; none for a type keyword in an attribute's arguments, as in `[[gnu::aligned(alignof(long))]]`, which Cove does not parse; none in completion for a typedef that is not imported yet, whose list comes from `--names`, until it is imported. The line is of the one build that answers, so it does not say that another profile's flags differ.

@@ -31,6 +31,12 @@ const MARKERS = /^\s*(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
  */
 const MAX_DECLARATION_LINES = 8;
 
+/**
+ * How many times lineMapping divides a range of lines. After 20 random edits of a file of std, more levels changed 1
+ * mapping in 400, one level alone a third; the limit keeps its time a small multiple of any two texts' length.
+ */
+const MAX_RANGE_DEPTH = 3;
+
 /** The index of each check target, by `keyOf`: each Cove file's lines as read and its records. */
 const indexes = new Map();
 
@@ -230,15 +236,26 @@ function wordAt(document, position) {
 }
 
 /**
- * A place of an index as a Location in the file as it is now (currentLines): a line outside those edited since the
- * index read the file, in an unsaved document or by a later save, follows the edits.
+ * A place of an index as a Location in the file as it is now (currentLines), its line following the edits made since
+ * the index read the file. A place on a line edited since is where the edited lines start, below the last line before
+ * it that the file still has: at `start` while that line has the same text up to the end of the name there, else at 0.
  */
 function locationOf(index, file, line, start, end = start) {
-    const entry = index.get(file);
-    const moved = entry ? lineMapping(entry.lines, currentLines(file)).toCurrent(line) : line;
-    const now = moved < 0 ? line : moved;
+    const saved = index.get(file)?.lines;
+    const current = saved ? currentLines(file) : [];
+    const { toCurrent } = saved ? lineMapping(saved, current) : { toCurrent: same => same };
+    let kept = line;
 
-    return new vscode.Location(vscode.Uri.file(file), new vscode.Range(now, start, now, end));
+    while (kept >= 0 && toCurrent(kept) < 0) {
+        kept--;
+    }
+
+    const now = toCurrent(kept) + (kept < line ? 1 : 0); // the file's first line when none before it is kept
+    const named = text => text?.slice(0, start) + /^\w*/.exec(text?.slice(start) ?? '')[0];
+    const column = kept === line || named(current[now]) === named(saved[line]) ? start : 0;
+    const range = new vscode.Range(now, column, now, kept === line ? end : column);
+
+    return new vscode.Location(vscode.Uri.file(file), range);
 }
 
 /** The target of the record at the position. */
@@ -816,30 +833,82 @@ function parseSection(cwd, file, digest, written, linesOf) {
 }
 
 /**
- * Relate the text a check read to a document's lines now: the lines before the first changed line and after the last
- * one keep their records, and the lines between have none until the next index.
+ * Relate the text a check read to a document's lines now, so that edits in several places leave the lines between them
+ * their records: the equal lines at the start and at the end, then each line written once in both ranges between
+ * (writtenOnce), and the ranges around those in the same way. An edited line has none until the next index, nor has a
+ * line repeated in its range, such as a `}`, that no related line leads to. A `\r` that ends a line does not count: VS
+ * Code gives a document one line end, also where its file mixes them.
  *
- * @returns `toCurrent` and `toSaved`, which give -1 for a line between.
+ * @returns `toCurrent` and `toSaved`, which give -1 for such a line; the lines they relate have the same text and come
+ * in the same order in both.
  */
 function lineMapping(saved, current) {
-    let head = 0;
-    let tail = 0;
+    const bare = line => (line.endsWith('\r') ? line.slice(0, -1) : line);
+    const [before, after] = [saved, current].map(lines => lines.map(bare));
+    const now = new Int32Array(saved.length).fill(-1); // each saved line's line in the document
+    const then = new Int32Array(current.length).fill(-1); // each line of the document's saved line
 
-    while (head < saved.length && head < current.length && saved[head] === current[head]) {
-        head++;
-    }
+    // Relates the saved lines from `from` up to `end` to the document's from `to` up to `toEnd`.
+    const relate = (from, to, end, toEnd, depth) => {
+        for (; from < end && to < toEnd && before[from] === after[to]; from++, to++) {
+            [now[from], then[to]] = [to, from];
+        }
 
-    while (tail < saved.length - head && tail < current.length - head &&
-        saved[saved.length - 1 - tail] === current[current.length - 1 - tail]) {
-        tail++;
-    }
+        for (; from < end && to < toEnd && before[end - 1] === after[toEnd - 1]; end--, toEnd--) {
+            [now[end - 1], then[toEnd - 1]] = [toEnd - 1, end - 1];
+        }
 
-    const shift = current.length - saved.length;
+        const pairs = depth < MAX_RANGE_DEPTH ? writtenOnce(before.slice(from, end), after.slice(to, toEnd)) : [];
 
-    return {
-        toCurrent: line => (line < head ? line : line >= saved.length - tail ? line + shift : -1),
-        toSaved: line => (line < head ? line : line >= current.length - tail ? line - shift : -1),
+        // Each range after the first starts with its pair, which the first loop relates with the equal lines below it.
+        for (const [n, [line, at]] of pairs.length ? [[0, 0], ...pairs].entries() : []) {
+            const [next, nextAt] = pairs[n] ?? [end - from, toEnd - to];
+            relate(from + line, to + at, from + next, to + nextAt, depth + 1);
+        }
     };
+
+    relate(0, 0, saved.length, current.length, 0);
+
+    return { toCurrent: line => now[line] ?? -1, toSaved: line => then[line] ?? -1 };
+}
+
+/**
+ * The lines written once in each of two texts, as pairs of their line numbers, without those that moved past others:
+ * the most pairs whose numbers rise in both (patience diff).
+ */
+function writtenOnce(saved, current) {
+    const numbers = lines => {
+        const found = new Map(); // a line -> its number, -1 for one written twice
+        lines.forEach((line, n) => found.set(line, found.has(line) ? -1 : n));
+
+        return found;
+    };
+
+    const places = numbers(current);
+    const last = []; // by length less one, the last pair of the run of rising pairs that long that ends first
+
+    for (const [text, line] of numbers(saved)) {
+        const at = places.get(text) ?? -1;
+
+        if (line >= 0 && at >= 0) {
+            let [length, longest] = [0, last.length]; // of the longest run this pair can follow, by halving
+
+            while (length < longest) {
+                const middle = (length + longest) >> 1;
+                [length, longest] = last[middle].at < at ? [middle + 1, longest] : [length, middle];
+            }
+
+            last[length] = { line, at, before: last[length - 1] };
+        }
+    }
+
+    const pairs = [];
+
+    for (let pair = last.at(-1); pair; pair = pair.before) {
+        pairs.push([pair.line, pair.at]);
+    }
+
+    return pairs.reverse();
 }
 
 /**
