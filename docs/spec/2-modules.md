@@ -331,4 +331,4 @@ A comment for several names can hold paragraphs about one or some of them. A par
 | `` - `ENOENT`: a list item `` | all: it starts with `-` |
 | `See: POSIX.1-2024, errno.h.` | all |
 
-The comment follows the layouts of [the code conventions](../conventions.md#c-names): the layout of a function where a function or function-like macro is among the entries, else a type's prose; both end with a `See:` reference.
+The comment follows the layouts of [the code conventions](../conventions/c-names.md): the layout of a function where a function or function-like macro is among the entries, else a type's prose; both end with a `See:` reference.
