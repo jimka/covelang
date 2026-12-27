@@ -224,14 +224,14 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
                    arg->kind == ExprKind::CharLiteral || arg->kind == ExprKind::StringLiteral ||
                    arg->kind == ExprKind::BoolLiteral || arg->kind == ExprKind::NullptrLiteral;
     const NamePath *name = arg->kind == ExprKind::Name ? &arg->name : nullptr;
-    bool c_name = name != nullptr && name->sym == nullptr && name->local == LocalRef{} &&
+    bool c_name = name != nullptr && name->to.sym() == nullptr && !name->to.is_local() &&
                   name->rare->expansion_locals.empty() &&
-                  (name->c_decl == nullptr || std::ranges::none_of(_at.module->c_locals, [&](const CName &local) {
-                       return &local == name->c_decl;
+                  (name->to.c_name() == nullptr || std::ranges::none_of(_at.module->c_locals, [&](const CName &local) {
+                       return &local == name->to.c_name();
                    }));
 
-    bool own = question.declaring && name != nullptr && name->c_decl != nullptr &&  // what this call declares
-               name->c_decl->line == _at.statement->loc.line && name->c_decl->col == _at.statement->loc.col;
+    bool own = question.declaring && name != nullptr && name->to.c_name() != nullptr &&  // what this call declares
+               name->to.c_name()->line == _at.statement->loc.line && name->to.c_name()->col == _at.statement->loc.col;
 
     if (kept_as_written(arg) || literal || c_name || own) {
         return arg->rare->macro_arg_text;
@@ -246,8 +246,8 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
         return !question.declaring ? "0" : arg->kind == ExprKind::TypeArg ? "__typeof__(__cove_any__)" : "__cove_any__";
     }
 
-    if (question.declaring && name != nullptr && name->local != LocalRef{}) {
-        declare_expansion_local(*name, name->segments.back().name, name->local, question);
+    if (question.declaring && name != nullptr && name->to.is_local()) {
+        declare_expansion_local(*name, name->segments.back().name, name->to, question);
 
         return arg->rare->macro_arg_text;  // the expansion may paste it too, as in `int *l##_guard = &(l)`
     }
@@ -496,13 +496,13 @@ const SemType *Checker::macro_type(Type *type) {
 }
 
 /** The type of `local`, which a macro's expansion names; null for a block-scope enumerator. */
-const SemType *Checker::local_type(const LocalRef &local) {
-    return local.decl != nullptr         ? decl_type(local.decl)
-           : local.tag != nullptr        ? lower_tag(local.tag)
-           : local.param != nullptr      ? param_type(*local.param)
-           : local.c_name != nullptr     ? local.c_name->type
-           : local.type_param != nullptr ? _types.type_param(*local.type_param)
-                                         : nullptr;
+const SemType *Checker::local_type(const Binding &local) {
+    return local.decl() != nullptr         ? decl_type(local.decl())
+           : local.tag() != nullptr        ? lower_tag(local.tag())
+           : local.param() != nullptr      ? param_type(*local.param())
+           : local.c_name() != nullptr     ? local.c_name()->type
+           : local.type_param() != nullptr ? _types.type_param(*local.type_param())
+                                           : nullptr;
 }
 
 /**
@@ -512,11 +512,11 @@ const SemType *Checker::local_type(const LocalRef &local) {
  */
 void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &question, const Expr *call) {
     question.asks_constant |= path.asks_constant;
-    std::vector<std::pair<std::string, LocalRef>> locals = path.rare->expansion_locals;
+    std::vector<std::pair<std::string, Binding>> locals = path.rare->expansion_locals;
 
     for (const Expr *arg : call != nullptr ? call->args : std::vector<Expr *>{}) {
         for (const auto &named : kept_as_written(arg) ? arg->name.rare->expansion_locals : decltype(locals){}) {
-            bool own = named.second == LocalRef{} || std::ranges::find(locals, named) != locals.end();
+            bool own = named.second == Binding{} || std::ranges::find(locals, named) != locals.end();
             locals.insert(locals.end(), own ? 0 : 1, named);
         }
     }
@@ -540,7 +540,7 @@ void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &ques
  * value exactly where C reads the local, not a member of its name: a block-scope enumerator, a type parameter, or a
  * local whose type is or holds one Cove cannot tell or depends on a type parameter.
  */
-void Checker::declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,
+void Checker::declare_expansion_local(const NamePath &path, const std::string &name, const Binding &local,
                                       MacroQuestion &question) {
     std::string names = "the expansion of '" + path.segments.back().name + "' names '" + name + "', ";
     const SemType *type = local_type(local);
@@ -556,20 +556,20 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
         untold = std::exchange(question.blocking, earlier);  // an enum its type holds, which no question can write
     }
 
-    if (untold != nullptr || local.tag != nullptr) {
+    if (untold != nullptr || local.tag() != nullptr) {
         question.block(untold);
-        question.locals += untold == nullptr      ? ""
-                           : local.tag != nullptr ? "    struct __attribute__((__unavailable__)) " + name + ";\n"
-                                                  : "    int " + name + " __attribute__((__unavailable__));\n";
+        question.locals += untold == nullptr        ? ""
+                           : local.tag() != nullptr ? "    struct __attribute__((__unavailable__)) " + name + ";\n"
+                                                    : "    int " + name + " __attribute__((__unavailable__));\n";
 
         return;
     }
 
-    bool type_name = (local.decl != nullptr && (local.decl->group->storage & STORAGE_TYPEDEF) != 0) ||
-                     (local.c_name != nullptr && local.c_name->kind == CKind::Typedef);
-    bool constant = local.decl != nullptr && (local.decl->group->storage & STORAGE_CONSTEXPR) != 0;
+    bool type_name = (local.decl() != nullptr && (local.decl()->group->storage & STORAGE_TYPEDEF) != 0) ||
+                     (local.c_name() != nullptr && local.c_name()->kind == CKind::Typedef);
+    bool constant = local.decl() != nullptr && (local.decl()->group->storage & STORAGE_CONSTEXPR) != 0;
     question.for_constant = question.for_constant || constant;  // its stand-in is no named constant
-    const Type *written = local.decl != nullptr ? local.decl->type : local.param != nullptr ? local.param->type : nullptr;
+    const Type *written = local.written_type();
     auto declared = [&](const std::string &as) {
         return written != nullptr ? written_declarator(written, type, as, question) : c_declaration(type, as);
     };
@@ -582,12 +582,12 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
         declaration = (type_name ? "typedef " : "") + stand_in + " " + name;
     }
 
-    question.exact &= is_plain(local.decl, local.param) && (!constant || is_integer(type));
+    question.exact &= is_plain(local.decl(), local.param()) && (!constant || is_integer(type));
     question.stand_in_count++;  // the declaration below
 
     if (constant && type->kind != SemKind::Array && !question.subject.empty()) {
         std::string typed = is_integer(type) ? written_type(_types.without_quals(type), name, question, written) : declaration;
-        declaration = "constexpr " + typed + " = " + written_object(*local.decl, question);
+        declaration = "constexpr " + typed + " = " + written_object(*local.decl(), question);
     }
 
     std::string line = "    " + declaration + ";\n";
@@ -602,7 +602,7 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
  */
 const MacroAnswer *Checker::initializer_answer(Expr *value, const SemType *target) {
     const NamePath &path = (value->kind == ExprKind::Call ? value->lhs : value)->name;
-    bool macro = path.sym == nullptr && path.c_decl != nullptr && path.c_decl->kind == CKind::Macro;
+    bool macro = path.to.c_name() != nullptr && path.to.c_name()->kind == CKind::Macro;
     bool untyped = is_void(value->sem) || (is_unknown(value->sem) && !value->sem->reason.empty());
     bool sized = target->kind != SemKind::Array || target->length.has_value();
 
@@ -646,13 +646,13 @@ const SemType *Checker::string_literal_type(Expr *literal) {
     for (Expr *piece : literal->args) {
         check_expr(piece);
         const NamePath &name = piece->name;
-        const CName *c = name.c_decl;
+        const CName *c = name.to.c_name();
 
         if (piece->kind == ExprKind::StringLiteral) {
             c23 = c23 && piece->text.starts_with('"');
         } else if (c != nullptr && c->names_type) {
             return _types.unknown();
-        } else if (name.sym != nullptr || name.local != LocalRef{} || piece->rare->in_function != nullptr ||
+        } else if (name.to.sym() != nullptr || name.to.is_local() || piece->rare->in_function != nullptr ||
                    (c != nullptr && (c->kind != CKind::Macro || c->function_like))) {
             error(piece->loc, "'" + name.spelling() + "' cannot join the string literal next to it: only a macro " +
                                   "that expands to a string literal can (spec 2.4)");
@@ -686,7 +686,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
  * @returns false after reporting a wrong number of arguments, which the C preprocessor stops at.
  */
 bool Checker::check_macro_call(Expr *call) {
-    const CName *macro = call->lhs->kind == ExprKind::Name ? call->lhs->name.c_decl : nullptr;
+    const CName *macro = call->called->callee.c_name;
     size_t given = 0;
 
     for (const Expr *arg : call->args) {

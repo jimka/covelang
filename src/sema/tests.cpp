@@ -270,7 +270,7 @@ const Symbol *exported_function(const Program &program, const std::string &name)
  * C function returns is asked of clang (CReader::returns), which reads every attribute and macro that says so.
  */
 std::string c_mock_refusal(const Program &program, const Module &module, const NamePath &target) {
-    const CName *c = target.c_decl;
+    const CName *c = target.to.c_name();
 
     // Optimization makes macros of some C functions, which matters only where a hook would replace their uses.
     if (program.mocks.hooks && program.c_macros.contains(target.spelling())) {
@@ -332,7 +332,7 @@ bool is_bench(const Symbol &sym) {
 
 const Symbol *mock_function(const Expr &expr) {
     const Expr *callee = expr.lhs != nullptr ? strip_parens(expr.lhs) : nullptr;
-    const Symbol *sym = callee != nullptr && callee->kind == ExprKind::Name ? callee->name.sym : nullptr;
+    const Symbol *sym = callee != nullptr && callee->kind == ExprKind::Name ? callee->name.to.sym() : nullptr;
 
     return is_std(sym, "std::test", "mock") || is_std(sym, "std::test", "unmock") ? sym : nullptr;
 }
@@ -355,11 +355,11 @@ void check_mock(Program &program, const Module &module, const Expr &call, const 
 
     const NamePath &target = call.args[0]->name;
 
-    if (target.sym != nullptr && target.sym->kind == SymbolKind::Trait) {
+    if (target.to.sym() != nullptr && target.to.sym()->kind == SymbolKind::Trait) {
         return;  // name_type reported `Tr::m` when it typed the argument (spec 3.4)
     }
 
-    const Symbol *sym = target.sym != nullptr ? target.sym : exported_function(program, target.spelling());
+    const Symbol *sym = target.to.sym() != nullptr ? target.to.sym() : exported_function(program, target.spelling());
 
     if (std::string why = mock_refusal(program, module, target, sym, caller); !why.empty()) {
         error(target.loc(), "cannot mock '" + target.spelling() + "': " + why +
@@ -374,7 +374,7 @@ void check_mock(Program &program, const Module &module, const Expr &call, const 
     if (mocks && type->kind == SemKind::Function && type->base->kind == SemKind::Results) {
         const Expr *fake = call.args[1];
 
-        if (fake->kind != ExprKind::Name || fake->name.sym == nullptr ||
+        if (fake->kind != ExprKind::Name || fake->name.to.sym() == nullptr ||
             compatible(type, fake->sem) == Compatibility::No) {
             error(fake->loc, "the fake of a function with several results must be the name of a function of type '" +
                                  describe_type(type) + "' (spec 7.9)");

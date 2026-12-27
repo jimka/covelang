@@ -17,6 +17,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "support/source.h"
@@ -62,7 +63,7 @@ struct TypeParam {
     Ident name;
 
     /**
-     * The traits after `:`, joined by `+`, each with its type arguments (spec 8.7); resolution fills each `sym`, the
+     * The traits after `:`, joined by `+`, each with its type arguments (spec 8.7); resolution binds each, the
      * checker's lower_trait_arguments each `type_arg_types`.
      */
     std::vector<NamePath> bounds;
@@ -80,32 +81,57 @@ struct TypeParam {
     const Symbol *key_trait = nullptr;
 };
 
-/**
- * Resolution: the block-scope declaration a name refers to. At most one pointer is set; all are null for
- * module-level names (see NamePath::sym) and for names from C.
- */
-struct LocalRef {
-    Decl *decl = nullptr;              // block-scope variable or typedef
-    Param *param = nullptr;            // function parameter
-    TagDecl *tag = nullptr;            // block-scope struct, union or enum definition
-    Enumerator *enumerator = nullptr;  // constant of a block-scope enum
-    const TypeParam *type_param = nullptr;  // a type parameter of the enclosing generic declaration (spec 8)
-    const CName *c_name = nullptr;     // a name other than a tag that a macro call declares (spec 2.4)
+/** Resolution: the one declaration a name is bound to, of whichever kind; each accessor is null for another kind. */
+class Binding {
+public:
+    Binding() = default;
 
-    /** Equal when both name the same declaration; `LocalRef{}` names none. */
-    bool operator==(const LocalRef &) const = default;
+    /** Bound to `declaration`, or for null to nothing. */
+    template <typename Declaration> Binding(Declaration *declaration) {
+        if (declaration != nullptr) {
+            _to = declaration;
+        }
+    }
+
+    Symbol *sym() const { return get<Symbol>(); }                // a module-level symbol
+    Decl *decl() const { return get<Decl>(); }                   // a block-scope variable or typedef
+    Param *param() const { return get<Param>(); }                // a function parameter
+    TagDecl *tag() const { return get<TagDecl>(); }              // a block-scope struct, union or enum definition
+    Enumerator *enumerator() const { return get<Enumerator>(); }  // a constant of a block-scope enum
+    const TypeParam *type_param() const { return get<const TypeParam>(); }  // one of the enclosing generic (spec 8)
+    TagInfo *c_tag() const { return get<TagInfo>(); }  // for `struct X`, the C tag its module's C file means (spec 2.4)
+
+    /** A C header's declaration or macro, or a name other than a tag that a macro call declares (spec 2.4, 2.5). */
+    const CName *c_name() const { return get<const CName>(); }
+
+    /** True for a declaration of Cove's in a function, a type parameter included. */
+    bool is_local() const {
+        return decl() != nullptr || param() != nullptr || tag() != nullptr || enumerator() != nullptr ||
+               type_param() != nullptr;
+    }
+
+    /** The written type of the variable, typedef, function or parameter of a function it names; null for another. */
+    const Type *written_type() const;
+
+    /** Equal when both are bound to the same declaration, or to none. */
+    bool operator==(const Binding &) const = default;
+
+private:
+    template <typename Declaration> Declaration *get() const {
+        Declaration *const *declaration = std::get_if<Declaration *>(&_to);
+
+        return declaration != nullptr ? *declaration : nullptr;
+    }
+
+    std::variant<std::monostate, Symbol *, Decl *, Param *, TagDecl *, Enumerator *, const TypeParam *, const CName *,
+                 TagInfo *>
+        _to;
 };
 
 /** Resolution: what a segment before a name's last names, in `T::f`, `T::Tr::f` and `Tr::m` (spec 3.4). */
 struct Qualifier {
-    /** A struct, typedef, generic or trait, as the segment names it. */
-    Symbol *sym = nullptr;
-
-    /** A type of a block around the name, a typedef or a tag (spec 3.4). */
-    LocalRef local{};
-
-    /** A C typedef, of a struct or any other type an impl can be on (spec 3.4, 3.7). */
-    const CName *c_typedef = nullptr;
+    /** A struct, typedef, generic or trait, a type of a block around the name, or a C typedef (spec 3.4, 3.7). */
+    Binding to{};
 
     /** The type `T` names in `T::f` (resolve's qualifier_type), whose functions it reaches (functions_of). */
     const SemType *type = nullptr;
@@ -162,7 +188,7 @@ struct NameDetails {
      * variable and a tag, which C keeps apart (C23 6.2.3). For a macro's argument kept as its tokens, each name of them
      * that Cove binds, with its local if it is one (Checker::misread). For a macro type, also Cove's exports.
      */
-    std::vector<std::pair<std::string, LocalRef>> expansion_locals;
+    std::vector<std::pair<std::string, Binding>> expansion_locals;
 
     /**
      * Resolution: for `Self` and `Self::` in an impl, the impl, whose head names the declaration `Self` stands for, for
@@ -196,17 +222,8 @@ struct NameDetails {
 struct NamePath {
     std::vector<Ident> segments;
 
-    /** Resolution: the module-level symbol this names, or null for locals and names from C. */
-    Symbol *sym = nullptr;
-
-    /** Resolution: the block-scope declaration this names, if it names one. */
-    LocalRef local;
-
-    /** Resolution: the C header declaration or macro this names, if no module or local declares it (spec 2.4, 2.5). */
-    const CName *c_decl = nullptr;
-
-    /** Resolution: for `struct X` that no Cove declaration gives, the C tag its module's C file means (spec 2.4). */
-    TagInfo *c_tag = nullptr;
+    /** Resolution: a local's, a module's, or else a C declaration (spec 2.4, 2.5); nothing in error. */
+    Binding to;
 
     /** Resolution: what an import binds the first segment to (spec 2.5); null for none, as for a C name alone. */
     const ImportBinding *import = nullptr;
@@ -229,7 +246,7 @@ struct NamePath {
     /** Resolution: the name, or for a macro one its expansion reaches, is `__builtin_constant_p`. */
     bool asks_constant = false;
 
-    /** Resolution: `sym` was found by its C symbol, an `[[export]]` name (spec 2.4 rule 4). */
+    /** Resolution: a symbol found by its C name: an `[[export]]` name, or a tag the generated C defines (spec 2.4). */
     bool by_c_name = false;
 
     /**
@@ -707,7 +724,8 @@ struct ImplDecl {
 
     /**
      * The struct the functions attach to, possibly qualified, with the type arguments of a generic impl's head or of
-     * one instance (spec 8.6). Collection fills `sym`.
+     * one instance (spec 8.6). Collection binds it to the symbol it names as written, the typedef in `impl Vec2T` and
+     * the generic in `impl Stack<int>`; resolution a C name or tag.
      */
     NamePath target;
 
@@ -717,15 +735,12 @@ struct ImplDecl {
     /** An impl on a built-in or pointer type written as a type name, `int` or `const char *`; else null (spec 3.8). */
     Type *type = nullptr;
 
-    /**
-     * Collection: the module-level symbol the head's name names as written, the typedef in `impl Vec2T` and the generic
-     * in `impl Stack<int>`, which `target.sym` does not keep; null for a C name or tag and a written type.
-     */
-    Symbol *head = nullptr;
+    /** Collection: the symbol of the type the functions attach to, which a head reaches also by a typedef (spec 3). */
+    Symbol *type_sym = nullptr;
 
     /**
      * The trait implemented, possibly qualified, with its type arguments (spec 3.3); empty for an inherent impl.
-     * Collection fills `sym`; the checker's lower_trait_arguments fills `type_arg_types`.
+     * Collection binds it; the checker's lower_trait_arguments fills `type_arg_types`.
      */
     NamePath trait;
 
@@ -913,6 +928,42 @@ struct ArgName {
     size_t position = 0;  // Type checking: with `param`, its place among the parameters after `self`, from 0
 };
 
+/**
+ * What a call, or an operator with a struct or `T` operand, calls (CallDetails::callee). The type checker writes it
+ * once, where it finds the callee; everything after it reads it here, never from the call's `lhs`.
+ */
+struct Callee {
+    enum class Kind : uint8_t {
+        None,      // a value of Cove's, as a pointer; C's own operator; or nothing, in error or never checked
+        Function,  // the function a name is bound to, in parentheses too: `f(x)`, `m::f(x)`, `T::f(x)`
+        Method,    // an impl's function on its receiver: `x.m()`, `Tr::m(p)`, an operator on a struct (spec 3.4, 8.8)
+        Bound,     // a bound's on a `T`, for which each copy finds a function (bound_callee, spec 8.7, 8.8)
+        C,         // what a name C gives stands for, a variable's value too, or a name nothing declares (spec 2.4)
+    };
+
+    Kind kind = Kind::None;
+    const Symbol *sym = nullptr;     // Function, Method: the function; Bound: the trait
+    const CName *c_name = nullptr;   // C: its declaration or macro; null for a name no header declares
+
+    /** Function, Method, Bound: the one whose parameter names, defaults and `[[exact]]` apply (declaration_of). */
+    const Decl *declaration = nullptr;
+
+    /**
+     * Method, Bound: the receiver's type, whose impl has the function: a struct, an instance, with the type parameters
+     * of the enclosing generic still in it (spec 8.6), or the `T`.
+     */
+    const SemType *receiver_type = nullptr;
+
+    /** The Cove function it calls; null where a copy or C finds it, or a pointer holds it. */
+    const Symbol *function() const { return kind == Kind::Function || kind == Kind::Method ? sym : nullptr; }
+
+    /** True if it calls a function of an impl on its receiver: a type's, or in each copy a bound's. */
+    bool has_receiver() const { return kind == Kind::Method || kind == Kind::Bound; }
+
+    /** Method, Bound: the trait that declares the function; null for an inherent impl's. */
+    const Symbol *trait() const;
+};
+
 /** What a call has, or an operator that calls an impl's function (Expr::called). */
 struct CallDetails {
     /** Parser: a call's `)`, and the `,` between each two arguments, unless a macro's are split as C splits them. */
@@ -926,23 +977,7 @@ struct CallDetails {
      */
     std::vector<const Param *> filled;
 
-    /**
-     * Type checking: the impl's function that a call `x.m()` or `Tr::m(p)`, or an operator with a struct operand (spec
-     * 8.8), calls; null for a bound's (bound_trait) and for `f()` and `T::f()`, whose name is bound to the function.
-     */
-    const Symbol *method = nullptr;
-
-    /**
-     * Type checking: for a call of a generic impl's method, the receiver's instance, with the type parameters of the
-     * enclosing generic still in it (spec 8.6); for a struct's operator, the struct; with `bound_trait`, the `T`.
-     */
-    const SemType *receiver_type = nullptr;
-
-    /**
-     * Type checking: for a bound's method called on a `T`, or an operator trait's operator on two `T`, the trait, whose
-     * function each copy finds (bound_callee, spec 8.7, 8.8); never set with `method`.
-     */
-    const Symbol *bound_trait = nullptr;
+    Callee callee;  // Type checking
 };
 
 /** What a Member has (Expr::access). */
@@ -1119,7 +1154,7 @@ struct Expr {
 };
 
 // A run on std's tests makes 110,000 expressions, so each byte more costs it 110 KB.
-static_assert(sizeof(Expr) <= 384 && sizeof(Type) <= 360);
+static_assert(sizeof(Expr) <= 328 && sizeof(Type) <= 304);
 
 /** The expression a `.` and `[]` chain starts with, as a member designator's does: `b` in `b`, `base.x`, `a[1].y`. */
 inline const Expr *designator_head(const Expr *expr) {

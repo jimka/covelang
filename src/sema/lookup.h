@@ -61,20 +61,17 @@ Symbol *exported_c_symbol(const Module &module, const Module &target, const std:
 /** The one the generated C declares by the C symbol `name` for `module`, its own or an import's, or null. */
 Symbol *exported_c_symbol(const Module &module, const std::string &name, bool typedefs = false);
 
-/** A Cove type the generated C defines under a C tag (spec 2.4): its tag, and the symbol whose C name the tag is. */
-struct PrintedTag {
-    TagInfo *tag = nullptr;
-    Symbol *owner = nullptr;
-};
-
 /**
  * The Cove type that `module`'s generated C defines under the C tag `kind name` where `module`'s C file has no
- * definition of it (spec 2.4, 3.6, 7.4): a tag symbol of
- * `kind`, not generic, whose own or `[[export]]` C name is `name`, or a typedef whose C name is `name` and that names a
- * tag of `kind` without a name (TagDecl::typedef_sym), declared in a module `module`'s imports reach at any depth,
- * whose import cycles' types headers its generated C includes (Program::includes_types_of); else empty.
+ * definition of it (spec 2.4, 3.6, 7.4): a tag symbol of `kind`, not generic, whose own or `[[export]]` C name is
+ * `name`, or a typedef whose C name is `name` and that names a tag of `kind` without a name (TagDecl::typedef_sym),
+ * declared in a module `module`'s imports reach at any depth, whose import cycles' types headers its generated C
+ * includes (Program::includes_types_of); else null.
  */
-PrintedTag printed_c_tag(const Module &module, TypeTable &types, TagKind kind, const std::string &name);
+Symbol *printed_c_tag(const Module &module, TagKind kind, const std::string &name);
+
+/** The tag of `printed`, a type printed_c_tag gave: its own, or the one its typedef names; null for null. */
+TagInfo *printed_tag(TypeTable &types, const Symbol *printed);
 
 /** `module` and every module its imports reach, at any depth, each once, the nearest first. */
 std::vector<const Module *> reached_modules(const Module &module);
@@ -144,7 +141,7 @@ struct HeadProblem {
 const SemType *impl_head_type(const Module &module, const Type &type, TypeTable &types,
                               HeadProblem *problem = nullptr);
 
-/** impl_head_type for a named type, with its type arguments; `path.sym`, if set, is what it names. */
+/** impl_head_type for a named type, with its type arguments; what it is bound to, if anything, is what it names. */
 const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTable &types,
                               HeadProblem *problem = nullptr);
 

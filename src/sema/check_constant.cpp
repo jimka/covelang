@@ -321,19 +321,14 @@ std::optional<std::string_view> character_body(const std::string &text) {
     return std::string_view(text).substr(open + 1, text.size() - open - 2);
 }
 
-/** True if `expr` calls a C function or function-like macro: its callee is a name no Cove declaration or local binds. */
-bool calls_c(const Expr *expr) {
-    return expr->kind == ExprKind::Call && expr->lhs->kind == ExprKind::Name && expr->lhs->name.sym == nullptr &&
-           expr->lhs->name.local == LocalRef{};
-}
-
 /** What `expr` is, for a message, where C does not have it as written, by its form or what checking it found; or "". */
 std::string own_form(const Expr *expr) {
     ExprKind kind = expr->kind;
-    bool call = kind == ExprKind::Call && !calls_c(expr);
+    bool call = kind == ExprKind::Call && expr->called->callee.kind != Callee::Kind::C;
     SemKind left = expr->lhs != nullptr && expr->lhs->sem != nullptr ? expr->lhs->sem->kind : SemKind::Unknown;
     SemKind right = expr->rhs != nullptr && expr->rhs->sem != nullptr ? expr->rhs->sem->kind : SemKind::Unknown;
-    bool own = calls_impl(*expr) || expr->rare->converted_from != nullptr || expr->rare->str_literal != nullptr ||
+    bool own = expr->called->callee.has_receiver() || expr->rare->converted_from != nullptr ||
+               expr->rare->str_literal != nullptr ||
                ((left == SemKind::Vector || right == SemKind::Vector) && (expr->op == "==" || expr->op == "!=")) ||
                ((left == SemKind::Matrix || right == SemKind::Matrix) && kind != ExprKind::SizeofExpr) || expr->swizzle;
 
@@ -443,16 +438,16 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
         }
     }
 
-    const Expr *callee = use != nullptr && use->kind == ExprKind::Call ? use->lhs : nullptr;
+    const Expr *callee = use != nullptr && use->kind == ExprKind::Call ? strip_parens(use->lhs) : nullptr;
     const Expr *named = callee != nullptr ? callee : use;
     const NamePath *path = named != nullptr && named->kind == ExprKind::Name ? &named->name : nullptr;
-    const Symbol *sym = path != nullptr ? path->sym : nullptr;
-    const CName *c = path != nullptr && sym == nullptr ? path->c_decl : nullptr;
+    const Symbol *sym = path != nullptr ? path->to.sym() : nullptr;
+    const CName *c = path != nullptr ? path->to.c_name() : nullptr;
     const Decl *decl = sym != nullptr && sym->kind == SymbolKind::Variable ? sym->decl
-                       : path != nullptr                                   ? path->local.decl
+                       : path != nullptr                                   ? path->to.decl()
                                                                            : nullptr;
     bool by_name = callee == nullptr && path != nullptr;
-    bool enumerator = by_name && ((sym != nullptr && sym->enumerator != nullptr) || path->local.enumerator != nullptr);
+    bool enumerator = by_name && ((sym != nullptr && sym->enumerator != nullptr) || path->to.enumerator() != nullptr);
     bool constexpr_object = by_name && decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0;
     bool valued = by_name && c != nullptr && c->kind == CKind::Constant;
 
@@ -461,7 +456,7 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
     }
 
     // A macro or its call, a name only the C compiler knows, as `__builtin_…`, or a header's variable.
-    bool given = path != nullptr && sym == nullptr && path->local == LocalRef{};
+    bool given = path != nullptr && sym == nullptr && !path->to.is_local();
 
     if (!given || (callee != nullptr && c != nullptr && c->kind == CKind::Function)) {
         return use;
@@ -481,8 +476,12 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
 
     if (!name.empty() && name.find("__") == std::string::npos &&
         exported_c_symbol(*_at.module, name, true) == nullptr) {
-        error(use->loc, "'" + path->segments.back().name + "' names '" + name + "', which the generated C does " +
-                            "not declare: a macro reads C names, not Cove's (spec 2.4)");
+        bool unexpanded = c_meaning(*_at.module, name).macro.name != nullptr;
+        error(use->loc, "'" + path->segments.back().name + "' names '" + name + "', which " +
+                            (unexpanded ? "is only a function-like macro here, and C leaves it a name, which nothing "
+                                          "declares (spec 2.4)"
+                                        : "the generated C does not declare: a macro reads C names, not Cove's "
+                                          "(spec 2.4)"));
 
         return nullptr;
     }
@@ -571,7 +570,7 @@ ConstantValue Checker::constant_value(const Expr *expr) {
     }
 
     if (expr->kind == ExprKind::Name) {
-        bool macro = expr->name.c_decl != nullptr && expr->name.c_decl->kind == CKind::Macro;
+        bool macro = expr->name.to.c_name() != nullptr && expr->name.to.c_name()->kind == CKind::Macro;
 
         return _at.length_of != nullptr && macro ? called_constant(expr) : named_constant(expr->name);
     }
@@ -632,14 +631,20 @@ const MacroAnswer *Checker::constant_answer(const Expr *use, const NamePath &pat
  */
 ConstantValue Checker::called_constant(const Expr *use) {
     bool named = use->kind == ExprKind::Name;
-    const CName *c = named ? use->name.c_decl : calls_c(use) ? use->lhs->name.c_decl : nullptr;
 
-    if (!named && (!calls_c(use) || (c != nullptr && !c->function_like))) {
+    if (use->kind == ExprKind::Call) {
+        check_expr(const_cast<Expr *>(use));  // which finds what it calls
+    }
+
+    const Callee &called = use->called->callee;
+    const CName *c = named ? use->name.to.c_name() : called.c_name;
+
+    if (!named && (called.kind != Callee::Kind::C || (c != nullptr && !c->function_like))) {
         return {};
     }
 
     MacroQuestion question;
-    const MacroAnswer *answer = constant_answer(use, named ? use->name : use->lhs->name, question);
+    const MacroAnswer *answer = constant_answer(use, named ? use->name : strip_parens(use->lhs)->name, question);
     const SemType *type = answer != nullptr && answer->value != nullptr ? _types.without_quals(answer->value) : nullptr;
     bool exact = type != nullptr && is_integer(type) && question.told_exactly(*answer);
 
@@ -663,9 +668,10 @@ ConstantValue Checker::prefixed_constant(const std::string &text) {
 
 /** The `constexpr` object `path` names, else null (spec 7.13). */
 const Decl *Checker::constexpr_object(const NamePath &path) {
-    const Decl *decl = path.sym != nullptr && path.sym->kind == SymbolKind::Variable
-                           ? (path.sym->definition != nullptr ? path.sym->definition : path.sym->decl)
-                           : path.local.decl;
+    const Symbol *sym = path.to.sym();
+    const Decl *decl = sym == nullptr || sym->kind != SymbolKind::Variable ? path.to.decl()
+                       : sym->definition != nullptr                        ? sym->definition
+                                                                           : sym->decl;
     bool constant = decl != nullptr && decl->group != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0 &&
                     decl->init != nullptr;
 
@@ -719,7 +725,7 @@ ConstantValue Checker::object_value(const Decl &object) {
  * that libclang gave; None for anything else.
  */
 ConstantValue Checker::named_constant(const NamePath &path) {
-    const Enumerator *enumerator = path.sym != nullptr ? path.sym->enumerator : path.local.enumerator;
+    const Enumerator *enumerator = path.to.sym() != nullptr ? path.to.sym()->enumerator : path.to.enumerator();
 
     if (enumerator != nullptr) {
         return enumerator_value(*enumerator);
@@ -730,7 +736,7 @@ ConstantValue Checker::named_constant(const NamePath &path) {
     }
 
     // A macro whose expansion names a local is typed with it where it is used (expansion_type), as its value is.
-    const CName *c = path.rare->expansion_locals.empty() ? path.c_decl : nullptr;
+    const CName *c = path.rare->expansion_locals.empty() ? path.to.c_name() : nullptr;
 
     return c != nullptr && c->constant.has_value() ? known(*c->constant, _types.without_quals(c_value_type(path)))
                                                    : ConstantValue{};
@@ -1004,7 +1010,7 @@ const SemType *Checker::enumerator_type(const Enumerator &enumerator) {
  * (CName::type, spec 7.4), as the headers give any other.
  */
 const SemType *Checker::c_value_type(const NamePath &path) {
-    return view_in(spelling_module(path.loc()), path.c_decl->type);
+    return view_in(spelling_module(path.loc()), path.to.c_name()->type);
 }
 
 /**
@@ -1216,7 +1222,7 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
  * address and size are the program's, or, where only its type is needed, a stand-in.
  */
 std::string Checker::written_name(const NamePath &path, MacroQuestion &question) {
-    if (const Enumerator *enumerator = path.sym != nullptr ? path.sym->enumerator : path.local.enumerator) {
+    if (const Enumerator *enumerator = path.to.sym() != nullptr ? path.to.sym()->enumerator : path.to.enumerator()) {
         const EnumeratorValue *value = built_value(*enumerator);
         bool valued = value != nullptr && value->in_c.has_value();
         const SemType *type = value != nullptr && !valued ? value->type : enumerator_type(*enumerator);
@@ -1226,7 +1232,7 @@ std::string Checker::written_name(const NamePath &path, MacroQuestion &question)
                c_integer_text(valued ? *value->in_c : 0) + ")";
     }
 
-    if (path.sym == nullptr && path.local == LocalRef{}) {
+    if (path.to.sym() == nullptr && !path.to.is_local()) {
         declare_expansion_locals(path, question);
         question.exact &= spelling_module(path.loc()) == _at.module;  // else its macro may be another one
 
@@ -1238,8 +1244,8 @@ std::string Checker::written_name(const NamePath &path, MacroQuestion &question)
     }
 
     const SemType *type = declared_type(path);
-    const Decl *decl = path.sym != nullptr ? path.sym->decl : path.local.decl;
-    const Param *param = path.local.param;
+    const Decl *decl = path.to.sym() != nullptr ? path.to.sym()->decl : path.to.decl();
+    const Param *param = path.to.param();
     const Type *written = decl != nullptr ? decl->type : param != nullptr ? param->type : nullptr;
 
     if (question.unevaluated || written == nullptr) {
@@ -1323,13 +1329,14 @@ std::string Checker::written_stand_in(const SemType *type, MacroQuestion &questi
 
 /** The declared type of the Cove variable, function or parameter `path` names; unknown for any other name. */
 const SemType *Checker::declared_type(const NamePath &path) {
-    const Decl *decl = path.sym != nullptr ? (path.sym->definition != nullptr ? path.sym->definition : path.sym->decl)
-                                           : path.local.decl;
+    const Symbol *sym = path.to.sym();
+    const Decl *decl = sym == nullptr               ? path.to.decl()
+                       : sym->definition != nullptr ? sym->definition
+                                                    : sym->decl;
 
-    return decl != nullptr                ? decl_type(decl)
-           : path.local.param != nullptr  ? param_type(*path.local.param)
-           : path.local.c_name != nullptr ? path.local.c_name->type
-                                          : _types.unknown();  // resolution reported it
+    return decl != nullptr              ? decl_type(decl)
+           : path.to.param() != nullptr ? param_type(*path.to.param())
+                                        : _types.unknown();  // resolution reported it
 }
 
 /**
@@ -1337,9 +1344,11 @@ const SemType *Checker::declared_type(const NamePath &path) {
  * after the locals its expansion names.
  */
 std::string Checker::written_call(const Expr *call, MacroQuestion &question) {
-    std::string text = call->lhs->name.segments.back().name + "(";
-    question.exact &= !call->lhs->name.stringizes;  // a `#` reads the program's own text of an argument
-    declare_expansion_locals(call->lhs->name, question);
+    const NamePath &callee = strip_parens(call->lhs)->name;
+    const std::string &name = callee.segments.back().name;
+    std::string text = (call->lhs->kind == ExprKind::Paren ? "(" + name + ")" : name) + "(";  // `(M)(x)` calls no macro
+    question.exact &= !callee.stringizes;  // a `#` reads the program's own text of an argument
+    declare_expansion_locals(callee, question);
 
     // By index, so that an empty first argument keeps its comma.
     for (size_t i = 0; i < call->args.size(); i++) {
@@ -1387,7 +1396,7 @@ std::string Checker::written_type(Type *type, MacroQuestion &question) {
 std::string Checker::written_declarator(const Type *type, const SemType *sem, const std::string &name,
                                         MacroQuestion &question) {
     const NamePath &path = type->name;
-    const Decl *alias = path.sym != nullptr ? path.sym->decl : path.local.decl;
+    const Decl *alias = path.to.sym() != nullptr ? path.to.sym()->decl : path.to.decl();
     std::string quals = qualifiers_text(sem->quals, Spelling::C);  // those of the Cove typedefs it is named by too
     question.exact &= type->attrs.empty();
 
@@ -1408,9 +1417,9 @@ std::string Checker::written_declarator(const Type *type, const SemType *sem, co
         return written_declarator(alias->type, sem, name, question);
     }
 
-    bool named = type->kind == TypeKind::Named && alias == nullptr && path.local.c_name == nullptr;
+    bool named = type->kind == TypeKind::Named && alias == nullptr;
 
-    if (named && path.c_decl != nullptr && path.sym == nullptr && type->rare->lanes.name.empty()) {
+    if (named && path.to.c_name() != nullptr && type->rare->lanes.name.empty()) {
         return quals + path.segments.back().name + " " + name;
     }
 

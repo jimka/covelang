@@ -638,7 +638,7 @@ private:
      * `module`'s C reads: its C file's, else the Cove type its generated C defines under the tag's name
      * (printed_c_tag), as C has it in its translation unit, at any depth, an instance's arguments included. A C
      * name's type is read so in the module that spells it (name_type, lower_named), whichever module's check lowers
-     * it first, as resolution binds `struct X` in it (NamePath::c_tag).
+     * it first, as resolution binds `struct X` in it (Binding::c_tag).
      */
     const SemType *view_in(const Module *module, const SemType *type);
 
@@ -676,9 +676,9 @@ private:
     const SemType *macro_type(Type *type);
     void type_call_names(const std::vector<CName *> &names, const MacroAnswer &call, const MacroAnswer &answer,
                          const MacroQuestion &question, const std::string &what);
-    const SemType *local_type(const LocalRef &local);
+    const SemType *local_type(const Binding &local);
     void declare_expansion_locals(const NamePath &path, MacroQuestion &question, const Expr *call = nullptr);
-    void declare_expansion_local(const NamePath &path, const std::string &name, const LocalRef &local,
+    void declare_expansion_local(const NamePath &path, const std::string &name, const Binding &local,
                                  MacroQuestion &question);
     const SemType *prefixed_character_type(const std::string &text);
     ConstantValue prefixed_constant(const std::string &text);

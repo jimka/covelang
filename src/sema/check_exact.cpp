@@ -146,15 +146,15 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, const 
     // A constant of the parameter's own kind: `nullptr`, a character constant, an enumerator of its enum.
     const NamePath &name = leaf->name;
     const Enumerator *enumerator = leaf->kind != ExprKind::Name ? nullptr
-                                   : name.sym != nullptr        ? name.sym->enumerator
-                                                                : name.local.enumerator;
+                                   : name.to.sym() != nullptr   ? name.to.sym()->enumerator
+                                                                : name.to.enumerator();
     bool character = leaf->kind == ExprKind::CharLiteral && single_character(leaf->text).has_value();
 
     if ((leaf->kind == ExprKind::NullptrLiteral && to->kind == SemKind::Pointer) ||
         (character && to->kind == SemKind::Builtin && to->builtin == BuiltinKind::Char) ||
         (enumerator != nullptr && same_type(lower_tag(enumerator->owner), to)) ||
-        (leaf->kind == ExprKind::Name && name.c_decl != nullptr && name.c_decl->enum_type != nullptr &&
-         same_type(name.c_decl->enum_type, to))) {
+        (leaf->kind == ExprKind::Name && name.to.c_name() != nullptr && name.to.c_name()->enum_type != nullptr &&
+         same_type(name.to.c_name()->enum_type, to))) {
         return;
     }
 
@@ -239,7 +239,7 @@ void Checker::check_exact_branches(const Expr *leaf, const SemType *param, const
  * references, as an enum's whose values clang truncates (spec 7.4); else null.
  */
 const SemType *Checker::untold_constant_type(const Expr *name) {
-    const CName *c = name->name.c_decl;
+    const CName *c = name->name.to.c_name();
     const Module *module = spelling_module(name->name.loc());
     std::vector<const SemType *> types{name->sem};
 

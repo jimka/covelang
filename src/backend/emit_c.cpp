@@ -84,7 +84,7 @@ int ahead_depth(const Symbol &sym) {
             return held->tag->kind != TagKind::Enum ? static_cast<int>(chain.size()) - 1 : -1;
         }
 
-        at = held->kind == TypeKind::Named && held->name.type_arg_types.empty() ? held->name.sym : nullptr;
+        at = held->kind == TypeKind::Named && held->name.type_arg_types.empty() ? held->name.to.sym() : nullptr;
     }
 
     // A struct or union named by its tag; `sym` itself a tag leaves `chain` empty, so -1.
@@ -372,7 +372,7 @@ private:
             collect_expr_deps(type->bitint_width, deps);
             break;
         case TypeKind::Named:
-            add_named_dep(type->name.sym, through_pointer, deps);
+            add_named_dep(type->name.to.sym(), through_pointer, deps);
             note_instance(type->name, through_pointer);
             break;
         case TypeKind::Tag:
@@ -413,7 +413,7 @@ private:
 
     /** Register the instance of a generic struct that `path` names, and need it complete unless behind a pointer. */
     void note_instance(const NamePath &path, bool through_pointer) {
-        if (path.type_arg_types.empty() || path.sym->kind != SymbolKind::Tag) {
+        if (path.type_arg_types.empty() || path.to.sym()->kind != SymbolKind::Tag) {
             return;
         }
 
@@ -452,7 +452,7 @@ private:
 
     void collect_tag_deps(const TagDecl *tag, bool through_pointer, std::vector<const Symbol *> &deps) {
         if (!tag->has_body) {
-            add_named_dep(tag->name.sym, through_pointer, deps);
+            add_named_dep(tag->name.to.sym(), through_pointer, deps);
 
             return;
         }
@@ -506,17 +506,15 @@ private:
 
         bool outer = std::exchange(_in_expression, true);
 
-        if (expr->name.sym != nullptr) {
-            report_use(*expr->name.sym, expr->loc, expr->name.spelling());
-            deps.push_back(expr->name.sym);
+        if (expr->name.to.sym() != nullptr) {
+            report_use(*expr->name.to.sym(), expr->loc, expr->name.spelling());
+            deps.push_back(expr->name.to.sym());
         }
 
-        if (expr->called->method != nullptr) {
+        if (expr->called->callee.kind == Callee::Kind::Method) {
             Ident callee = callee_ident(expr);
-            report_use(*expr->called->method, callee.loc, callee.name);
-        }
-
-        if (expr->called->bound_trait != nullptr) {
+            report_use(*expr->called->callee.sym, callee.loc, callee.name);
+        } else if (expr->called->callee.kind == Callee::Kind::Bound) {
             report_bound_call(*expr);
         }
 

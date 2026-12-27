@@ -12,7 +12,7 @@
 
 // The type checker's part of impl blocks and traits (spec 3): trait conformance and method/field clashes, checked
 // before function bodies, and calls of impl functions through `x.m()` and `Tr::m(p)`, recorded on the call for the
-// emitter (CallDetails::method, Expr::receiver).
+// emitter (CallDetails::callee, Expr::receiver).
 
 namespace cove {
 
@@ -23,13 +23,14 @@ bool names_variable(const Expr *expr) {
         return false;
     }
 
-    if (name.local.decl != nullptr) {
-        return (name.local.decl->group->storage & STORAGE_TYPEDEF) == 0;
+    if (name.to.decl() != nullptr) {
+        return (name.to.decl()->group->storage & STORAGE_TYPEDEF) == 0;
     }
 
-    const CName *c = name.sym == nullptr ? name.c_decl : nullptr;
+    const Symbol *sym = name.to.sym();
+    const CName *c = name.to.c_name();
 
-    return name.local.param != nullptr || (name.sym != nullptr && name.sym->kind == SymbolKind::Variable) ||
+    return name.to.param() != nullptr || (sym != nullptr && sym->kind == SymbolKind::Variable) ||
            (c != nullptr && c->kind == CKind::Variable);
 }
 
@@ -54,7 +55,7 @@ bool is_lvalue(const Expr *expr) {
     }
 
     if (expr->kind == ExprKind::Name) {
-        const CName *c = expr->name.sym == nullptr ? expr->name.c_decl : nullptr;
+        const CName *c = expr->name.to.c_name();
 
         bool addressable =
             expr->name.rare->expansion_locals.empty() ? c != nullptr && c->addressable : expr->addressable;
@@ -187,7 +188,7 @@ void Checker::check_decided_parameters(const ImplInfo &impl) {
     const std::vector<TypeParam> &params = impl.decl->type_params;
     std::vector<const SemType *> args = decided_arguments(_impls, _types, impl, impl_type(_types, *impl.decl));
     bool unresolved = std::ranges::any_of(params, [](const TypeParam &param) {
-        return std::ranges::any_of(param.bounds, [](const NamePath &bound) { return bound.sym == nullptr; });
+        return std::ranges::any_of(param.bounds, [](const NamePath &bound) { return bound.to.sym() == nullptr; });
     });
 
     for (size_t i = 0; !unresolved && i < args.size(); i++) {
@@ -441,8 +442,9 @@ bool Checker::same_bounds(const Decl &declared, const Decl &defined, const Subst
     return std::ranges::equal(declared.type_params, defined.type_params, [&](const TypeParam &a, const TypeParam &b) {
         return a.bounds.size() == b.bounds.size() && std::ranges::all_of(a.bounds, [&](const NamePath &x) {
                    return std::ranges::any_of(b.bounds, [&](const NamePath &y) {
-                       return x.sym == y.sym && same_arguments(_types.substitute_all(x.type_arg_types, trait),
-                                                               _types.substitute_all(y.type_arg_types, own));
+                       return x.to.sym() == y.to.sym() &&
+                              same_arguments(_types.substitute_all(x.type_arg_types, trait),
+                                             _types.substitute_all(y.type_arg_types, own));
                    });
                });
     });
@@ -450,8 +452,9 @@ bool Checker::same_bounds(const Decl &declared, const Decl &defined, const Subst
 
 /**
  * The type of `x.m(args)` or `x->m(args)`: a method call, or a call through a field (spec 3.4); a call made with its
- * `method` set calls that function. `member` is the callee without its parentheses, which go around a method's name, as
- * `(x.m)(args)` prints the impl function's C name, and stay around a field, where they keep a macro from expanding.
+ * callee set (make_view) calls that function. `member` is the callee without its parentheses, which go around a
+ * method's name, as `(x.m)(args)` prints the impl function's C name, and stay around a field, where they keep a macro
+ * from expanding.
  */
 const SemType *Checker::member_call_type(Expr *call, Expr *member) {
     check_unread(member->lhs);
@@ -462,7 +465,7 @@ const SemType *Checker::member_call_type(Expr *call, Expr *member) {
     }
 
     // A call made bound to its function, a comparison's view (spec 8.8), looks up no name.
-    const Symbol *made = call->called->method;
+    const Symbol *made = call->called->callee.function();
     MemberLookup found = made == nullptr ? find_member(member, true, member == call->lhs)
                                          : MemberLookup{.outcome = MemberLookup::Outcome::Method,
                                                         .function = made,
@@ -534,7 +537,10 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, con
         return _types.unknown();
     }
 
-    call->called.edit().method = &function;
+    call->called.edit().callee = {.kind = Callee::Kind::Method,
+                                  .sym = &function,
+                                  .declaration = declaration_of(&function),
+                                  .receiver_type = owner};
     note_impl_call(member->access->member, &function);
     call->receiver = receiver_kind(member);
     check_const_receiver(receiver_quals(member), *function.decl, function.impl, function.impl->trait,
@@ -546,13 +552,12 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, con
 /**
  * The type of impl function `function` in `call` (spec 8.6, 8.7): its declared type, with a generic impl's parameters
  * bound to the arguments of the instance `receiver` and its own to those written in `written`, whose count is checked
- * at `loc`, or else inferred from the call's arguments (spec 8.3), each checked against its bounds, and the instance
- * recorded as the call's receiver_type. Null after an error.
+ * at `loc`, or else inferred from the call's arguments (spec 8.3), each checked against its bounds. Null after an
+ * error.
  */
 const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const Loc &loc, const Symbol &function,
                                           const SemType *receiver) {
     const SemType *type = decl_type(function.decl);
-    bool generic_impl = function.impl_type_params() != nullptr;
     std::optional<std::vector<const SemType *>> decided = impl_arguments(_impls, _types, *function.impl, receiver);
 
     if (!decided.has_value()) {
@@ -580,7 +585,6 @@ const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const L
 
     args.insert(args.end(), written.type_arg_types.begin(), written.type_arg_types.end());
     check_function_bounds(function, args, loc);
-    call->called.edit().receiver_type = generic_impl ? receiver : nullptr;
 
     return _types.substitute(type, bind_function_type_args(function, args));
 }
@@ -617,7 +621,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     Expr *member = call->lhs;
     const auto &[name, loc] = member->access->member;
     const NamePath &bound = *found.bound;
-    const Symbol &trait = *bound.sym;
+    const Symbol &trait = *bound.to.sym();
     const OperatorTrait *row = find_operator_trait(trait);
     member->sem = _types.unknown();
 
@@ -674,15 +678,15 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     check_bounds(own, member->name.type_arg_types, loc, trait.name + "::" + name, outer);
     outer.merge(bind_type_params(own, member->name.type_arg_types));
     member->sem = _types.substitute(decl_type(found.declared), outer);
-    call->called.edit().bound_trait = &trait;
-    call->called.edit().receiver_type = self;
+    call->called.edit().callee = {
+        .kind = Callee::Kind::Bound, .sym = &trait, .declaration = found.declared, .receiver_type = self};
     call->receiver = receiver_kind(member);
-    note_copy_use(CopyUse{nullptr, &trait, name, call->called->receiver_type, member->name.type_arg_types, loc});
+    note_copy_use(CopyUse{nullptr, &trait, name, self, member->name.type_arg_types, loc});
 
     // Ord's compare or Key's compare_key: a copy for a type with C's ops::Ord reads both values once (spec 8.8).
     if (three_way) {
-        hold_temporary(call, VALUE_TEMPORARY, call->called->receiver_type);
-        hold_temporary(call, ADDRESS_TEMPORARY, call->called->receiver_type);
+        hold_temporary(call, VALUE_TEMPORARY, self);
+        hold_temporary(call, ADDRESS_TEMPORARY, self);
     }
 
     note_self_pointers(call, *found.declared, found.bound_type, trait);
@@ -695,7 +699,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
 /** The type of `Tr::m(p, args)`: method `m` of `Tr`'s impl for the type `p` points to (spec 3.4). */
 const SemType *Checker::trait_call_type(Expr *call) {
     Expr *callee = call->lhs;
-    const Symbol &trait = *callee->name.sym;
+    const Symbol &trait = *callee->name.to.sym();
     callee->sem = _types.unknown();
 
     for (Expr *arg : call->args) {
@@ -772,7 +776,10 @@ const SemType *Checker::trait_call_type(Expr *call) {
     }
 
     callee->sem = type;
-    call->called.edit().method = &function;
+    call->called.edit().callee = {.kind = Callee::Kind::Method,
+                                  .sym = &function,
+                                  .declaration = declaration_of(&function),
+                                  .receiver_type = self};
     note_impl_call(Ident{callee->name.spelling(), callee->loc}, &function);
     check_const_receiver(receiver->base->quals, *function.decl, function.impl, &trait, first->loc);
 
@@ -817,10 +824,10 @@ const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &e
     }
 
     for (const NamePath &bound : param.bounds) {
-        const OperatorTrait *row = bound.sym != nullptr ? find_operator_trait(*bound.sym) : nullptr;
+        const OperatorTrait *row = bound.to.sym() != nullptr ? find_operator_trait(*bound.to.sym()) : nullptr;
 
         if (row != nullptr && row->trait == entry.trait) {
-            return record_operator(expr, entry, *bound.sym, lhs, nullptr);
+            return record_operator(expr, entry, *bound.to.sym(), lhs, nullptr);
         }
     }
 
@@ -902,11 +909,11 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
                                         const SemType *type, const Symbol *function) {
     auto addressable = [](const Expr *e) { return is_lvalue(e) && (e->sem->quals & ~QUAL_CONST) == 0; };
-    CallDetails &called = expr->called.edit();
-    called.method = function;
-    called.bound_trait = function == nullptr ? &trait : nullptr;
-    called.receiver_type = type;
     std::string method(entry.method);
+    expr->called.edit().callee = {.kind = function != nullptr ? Callee::Kind::Method : Callee::Kind::Bound,
+                                  .sym = function != nullptr ? function : &trait,
+                                  .declaration = find_trait_function(*trait.trait_def, method),
+                                  .receiver_type = type};
     note_impl_call(Ident{trait.name + "::" + method, expr->loc}, function);
     note_copy_use(CopyUse{nullptr, &trait, method, type, {}, expr->loc});
     expr->receiver = addressable(expr->lhs) ? ReceiverKind::Address : ReceiverKind::Temporary;

@@ -26,7 +26,7 @@ struct Program;
 /** What a C name is, by the cursor libclang declares it with. */
 enum class CKind : uint8_t { Typedef, Function, Variable, Constant, Macro };
 
-/** A name a C header declares or defines as a macro, as name resolution binds it (NamePath::c_decl). */
+/** A name a C header declares or defines as a macro, as name resolution binds it (Binding::c_name). */
 struct CName {
     /** The type a typedef denotes, or the type of a function, variable, enumeration constant or macro. */
     const SemType *type = nullptr;

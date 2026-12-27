@@ -559,7 +559,7 @@ void Checker::warn_if_discarded(const Expr *expr, const Loc *cast_at) {
         warn_if_discarded(expr->rhs);
     } else if (expr->kind == ExprKind::Call) {
         warn_unused_result(expr, cast_at);
-    } else if (expr->kind == ExprKind::Binary && calls_impl(*expr)) {
+    } else if (expr->kind == ExprKind::Binary && expr->called->callee.has_receiver()) {
         warn_unused_operator(expr);
     }
 }
@@ -569,7 +569,9 @@ void Checker::warn_if_discarded(const Expr *expr, const Loc *cast_at) {
  * a call of that function: unless it is `[[discardable]]`, which only a struct's impl can tell (spec 6.1, 8.8).
  */
 void Checker::warn_unused_operator(const Expr *expr) {
-    if (expr->called->method == nullptr || !is_discardable(*expr->called->method)) {
+    const Symbol *function = expr->called->callee.function();
+
+    if (function == nullptr || !is_discardable(*function)) {
         warning(expr->loc, "result of '" + expr->op + "' is unused; cast it to (void) to discard it (spec 6)");
     }
 }
@@ -579,14 +581,12 @@ void Checker::warn_unused_operator(const Expr *expr) {
  * one, or a C function its header marks must-use (spec 6.1, 8.7); with the fix that casts it at `cast_at`, unless null.
  */
 void Checker::warn_unused_result(const Expr *call, const Loc *cast_at) {
-    const Symbol *function = called_function(*call);
-    const Expr *callee_expr = strip_parens(call->lhs);
-    const CName *c_function = callee_expr->kind == ExprKind::Name ? callee_expr->name.c_decl : nullptr;
-
-    bool bound_call = call->called->bound_trait != nullptr && !is_void(call->sem);
+    const Callee &called = call->called->callee;
+    const Symbol *function = called.function();
+    bool bound_call = called.kind == Callee::Kind::Bound && !is_void(call->sem);
 
     // A C function is must-use only if its header marks it so (spec 6.1); a bound's method always is (spec 8.7).
-    if (function == nullptr && !bound_call && (c_function == nullptr || !c_function->must_use)) {
+    if (function == nullptr && !bound_call && (called.c_name == nullptr || !called.c_name->must_use)) {
         return;
     }
 
@@ -608,18 +608,6 @@ void Checker::warn_unused_result(const Expr *call, const Loc *cast_at) {
     if (cast_at != nullptr) {
         offer(*_at.module, "Cast to (void)", {{.at = *cast_at, .text = "(void)"}});
     }
-}
-
-const Symbol *called_function(const Expr &expr) {
-    if (expr.called->method != nullptr || expr.kind != ExprKind::Call) {
-        return expr.called->method;
-    }
-
-    const Expr *callee = strip_parens(expr.lhs);
-    bool names_function = callee->kind == ExprKind::Name && callee->name.sym != nullptr &&
-                          callee->name.sym->kind == SymbolKind::Function;
-
-    return names_function ? callee->name.sym : nullptr;
 }
 
 const Decl *declaration_of(const Symbol *function) {

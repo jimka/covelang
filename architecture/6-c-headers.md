@@ -74,7 +74,7 @@ Names starting with `__` are left out, unless one of the module's `import c` lin
 
 A module's `ModuleTypeOracle`, in both passes, reads a name as a type when what `meaning` gives for it is a Cove type, or the C name its C file reads there names one (`CMeaning::used`, `CName::is_type`: a typedef, or a macro naming one, which hides a typedef; a function-like macro only before `(`), also one the module does not see, as its generated C includes that file. `NameMeaning::c_type` falls back the same way for an unqualified impl head.
 
-Name resolution binds a name that no module or local declares to the declaration or macro a visible header gives it (`NamePath::c_decl`); a macro hides a declaration of its name, as a type name too, where `lower_named` gives a macro that does not name a type the unknown type. The header cache keeps `params` and `variadic` on each `macro` line; `m::name` reaches a declaration or macro m exports when m declares no `name`, and drops `m::`, so it prints as C spells it.
+Name resolution binds a name that no module or local declares to the declaration or macro a visible header gives it (`Binding::c_name`); a macro hides a declaration of its name, as a type name too, where `lower_named` gives a macro that does not name a type the unknown type. The header cache keeps `params` and `variadic` on each `macro` line; `m::name` reaches a declaration or macro m exports when m declares no `name`, and drops `m::`, so it prints as C spells it.
 
 ## Header lines that rely on other lines
 
@@ -132,7 +132,7 @@ A tag has one TagInfo per definition (`tag_of`, `_tags` by USR and place):
 - one the table lacks gets `TagInfo::type`, a type Cove cannot tell, which `tag_type` returns;
 - a parse that only declares a tag gets one `declared_c_tag` per USR, `TagInfo::c_declared_only`, whose `c_definitions` lists every definition of its kind and name read (`_definitions`).
 
-`c_tag_in(module, kind, name)` gives the TagInfo a module's C file means, which resolution binds to `struct X` (`check_c_tag`, `NamePath::c_tag`, read by `lower_tag`) and which `struct_reference_type`, the impl heads and the index look up first.
+`c_tag_in(module, kind, name)` gives the TagInfo a module's C file means, which resolution binds to `struct X` (`check_c_tag`, `Binding::c_tag`, read by `lower_tag`) and which `struct_reference_type`, the impl heads and the index look up first.
 
 ## Header enums
 

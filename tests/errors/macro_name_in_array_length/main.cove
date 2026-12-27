@@ -1,0 +1,9 @@
+// `)` follows the macro's name, so C leaves it a name, which nothing declares (spec 2.4), as the error of an array's
+// length says too.
+import c "only.h";
+
+int main(void) {
+    char length[ID((ONLY)(3))];
+
+    return (int)sizeof(length);
+}

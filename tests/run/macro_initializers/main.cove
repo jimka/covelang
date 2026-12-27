@@ -265,6 +265,15 @@ static int sliced(int n) {
     return 0;
 }
 
+// A name in parentheses is the same callee, so a call of a builtin is as constant as without them (spec 3.4).
+enum { TWO_BITS = (__builtin_popcount)(3) };
+
+void parenthesized(void) {
+    char bits[(__builtin_popcount)(7)];
+    char enumerator[TWO_BITS];
+    io::printf("%zu %zu\n", sizeof(bits), sizeof(enumerator));
+}
+
 int main(void) {
     Buf buf = { { 1, 2, 3 }, 3 };
     lengths(3, &buf);
@@ -281,6 +290,7 @@ int main(void) {
     counted();
     (void)sliced(1);
     (void)sliced(0);
+    parenthesized();
     io::printf("%d %d %d\n", sum(file_pt), file_in.b, file_guard.held);
 
     return 0;

@@ -368,15 +368,6 @@ BoundCallee bound_callee(const ImplTable &table, TypeTable &types, const SemType
                          const std::string &method, const std::vector<const SemType *> &args,
                          const Substitution &substitution);
 
-/** The Cove function `expr`, a call or an operator, calls; null for a bound's, a C function, a macro or a pointer. */
-const Symbol *called_function(const Expr &expr);
-
-/** True for a call or an operator that calls an impl's function: one the checker found, or a bound's (spec 8.7). */
-bool calls_impl(const Expr &expr);
-
-/** The name of the function `expr` calls, for which calls_impl is true. */
-std::string impl_method_name(const Expr &expr);
-
 /** The callee as diagnostics show it: `m` of `x.m()`, the name of `f()` as written, `Add::add` for `+`, or no name. */
 Ident callee_ident(const Expr *call);
 

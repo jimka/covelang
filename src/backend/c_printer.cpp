@@ -100,14 +100,15 @@ std::string converted_slice_text(const Expr *expr, const std::string &object, bo
 }
 
 /** The twin `_m` of `method`, a method `m` of std::slice's own impls, which takes the call's file and line last. */
-const Symbol *placed_twin(const Symbol *method) {
-    if (method == nullptr || method->module == nullptr || method->module->name != "std::slice") {
+const Symbol *placed_twin(const Callee &callee) {
+    if (callee.kind != Callee::Kind::Method || callee.sym->module == nullptr ||
+        callee.sym->module->name != "std::slice") {
         return nullptr;
     }
 
-    auto twin = method->impl->defined.find("_" + method->name);
+    auto twin = callee.sym->impl->defined.find("_" + callee.sym->name);
 
-    return twin != method->impl->defined.end() ? twin->second : nullptr;
+    return twin != callee.sym->impl->defined.end() ? twin->second : nullptr;
 }
 
 std::string params_text(const Type *function) {
@@ -532,7 +533,7 @@ std::string leaf_text(const Expr *leaf, const std::string &spelling) {
     Expansion *expansion = leaf != instances.printing_callee ? instances.expansion : nullptr;
     bool name = leaf->kind == ExprKind::Name;
     bool asked = expansion != nullptr && expansion->module != nullptr &&
-                 (!name || leaf->name.printing_settles || leaf->name.local != LocalRef{});
+                 (!name || leaf->name.printing_settles || leaf->name.to.is_local());
     const CName *macro = asked ? c_meaning(*expansion->module, spelling).macro.name : nullptr;
 
     if (macro == nullptr || !macro->function_like) {
@@ -566,8 +567,7 @@ std::string member_text(const Expr *expr) {
 
 /** The `self` argument of a method call (spec 3.4 step 6, 4.1 rule 4), or empty if the call has none. */
 std::string receiver_text(const Expr *call) {
-    // The type checker records a receiver only together with the method or bound it belongs to.
-    if (call->receiver == ReceiverKind::None || !calls_impl(*call)) {
+    if (call->receiver == ReceiverKind::None) {
         return "";
     }
 
@@ -591,12 +591,8 @@ std::string receiver_text(const Expr *call) {
         // A one-element array compound literal copies the value and decays to a pointer to the copy, which lives
         // until the end of the enclosing block (spec 7.4). A promoted method copies only the composed field. A
         // generic impl's method or a bound's copies the receiver's type, substituted in a copy (spec 8.6, 8.7).
-        const Symbol *type = call->called->method != nullptr ? call->called->method->impl->type : nullptr;
-        std::string spelled = type == nullptr || call->called->receiver_type != nullptr
-                                  ? active_instances().spelled_type(call->called->receiver_type)
-                                  : std::string(type->is_c_struct() ? "" : "struct ") + type->c_name;
-
-        return "(" + spelled + "[1]){ " + object + suffix + " }";
+        return "(" + active_instances().spelled_type(call->called->callee.receiver_type) + "[1]){ " + object + suffix +
+               " }";
     }
 
     return "";
@@ -624,8 +620,7 @@ std::string check_site_text(const Expr *expr, std::string call) {
     const SemType *type = expr->sem;
     const Symbol *result = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
     const Module *lib = is_std(result, "std::test", "Outcome") ? result->module : nullptr;
-    const Expr *callee = strip_parens(expr->lhs);
-    const Symbol *function = callee->kind == ExprKind::Name ? callee->name.sym : nullptr;
+    const Symbol *function = expr->called->callee.function();
     const Loc &loc = expr->lhs->loc;
     bool is_report = function != nullptr && function->module == lib && function->name == "report";
 
@@ -668,8 +663,7 @@ bool expands_as_macro(const Expr *call, const std::string &callee) {
     };
     auto start = std::find_if_not(spelled.rbegin(), spelled.rend(), in_name).base();
     const NamePath &name = call->lhs->name;
-    bool unbound = call->lhs->kind == ExprKind::Name && name.sym == nullptr && name.local == LocalRef{} &&
-                   name.c_decl == nullptr;
+    bool unbound = call->lhs->kind == ExprKind::Name && name.to == Binding{};
 
     return unbound || active_instances().c_macros.contains(std::string(start, spelled.end()));
 }
@@ -682,7 +676,7 @@ std::string three_way_text(const Expr *call) {
     std::string a = temporary_name(call, VALUE_TEMPORARY);
     std::string b = temporary_name(call, ADDRESS_TEMPORARY);
     // T, qualifiers kept.
-    std::string type = c_type_spelling(active_instances().substituted(call->called->receiver_type));
+    std::string type = c_type_spelling(active_instances().substituted(call->called->callee.receiver_type));
 
     return "((" + a + " = *(" + receiver_text(call) + ")), (" + b + " = *(const typeof(" + type + ") *){ " +
            expr_text(call->args.front()) + " }), " + a + " < " + b + " ? -1 : " + a + " > " + b + ")";
@@ -694,9 +688,9 @@ std::string call_body_text(const Expr *expr) {
         return mock_text(*expr, mock->name == "mock");
     }
 
-    const Symbol *twin = placed_twin(expr->called->method);
+    const Symbol *twin = placed_twin(expr->called->callee);
     std::string receiver = receiver_text(expr);
-    CalledName called = active_instances().called_name(*expr, twin != nullptr ? twin : called_function(*expr),
+    CalledName called = active_instances().called_name(*expr, twin != nullptr ? twin : expr->called->callee.function(),
                                                        receiver.empty() ? 0 : 1);
 
     // Key's key on an own key is the value; a compare on a type with no impl compares as C does (spec 8.8).
@@ -829,7 +823,7 @@ std::string binary_text(const Expr *expr) {
         return vector_equality_text(expr);
     }
 
-    CalledName called = active_instances().called_name(*expr, expr->called->method, 0);
+    CalledName called = active_instances().called_name(*expr, expr->called->callee.function(), 0);
 
     // C's own operator, which calls nothing, or a bound's on a type that satisfies its trait as C does.
     if (called.name.empty()) {
@@ -838,9 +832,10 @@ std::string binary_text(const Expr *expr) {
 
     const OperatorTrait *entry = find_operator(expr->op);
 
-    return std::string(entry->before) + called.name + "(" +
-           operand_text(expr->lhs, expr->receiver, expr->called->receiver_type) + ", " +
-           operand_text(expr->rhs, expr->rhs_receiver, expr->called->receiver_type) + ")" + std::string(entry->after);
+    const SemType *receiver_type = expr->called->callee.receiver_type;
+
+    return std::string(entry->before) + called.name + "(" + operand_text(expr->lhs, expr->receiver, receiver_type) +
+           ", " + operand_text(expr->rhs, expr->rhs_receiver, receiver_type) + ")" + std::string(entry->after);
 }
 
 /**
@@ -947,15 +942,15 @@ Attributes va_variant_attributes(Attributes attrs) {
 } // namespace
 
 std::string name_text(const NamePath &path, bool as_type) {
-    if (path.local.type_param != nullptr) {
-        return active_instances().type_parameter_text(*path.local.type_param);
+    if (path.to.type_param() != nullptr) {
+        return active_instances().type_parameter_text(*path.to.type_param());
     }
 
     if (!path.type_arg_types.empty() || !path.rare->head_type_arg_types.empty()) {
         return active_instances().name_text(path, as_type);
     }
 
-    const Symbol *sym = path.sym;
+    const Symbol *sym = path.to.sym();
     bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
 
     // `Self` of an impl on a type with no tag symbol, a family's member in a copy (spec 3.8, 8.6), registering an
@@ -970,8 +965,8 @@ std::string name_text(const NamePath &path, bool as_type) {
         return std::string(tag_keyword(sym->tag_kind)) + " " + name;
     }
 
-    if (as_type && sym == nullptr && path.local.tag != nullptr) {
-        return std::string(tag_keyword(path.local.tag->kind)) + " " + name;
+    if (as_type && sym == nullptr && path.to.tag() != nullptr) {
+        return std::string(tag_keyword(path.to.tag()->kind)) + " " + name;
     }
 
     return name;
@@ -1056,7 +1051,7 @@ std::string base_type_text(const Type *base, int indent) {
 
     if (!base->rare->columns.name.empty()) {
         // A matrix of `T` elements takes its element from the copy's argument (spec 7.17, 8.4).
-        const TypeParam *param = base->kind == TypeKind::Named ? base->name.local.type_param : nullptr;
+        const TypeParam *param = base->kind == TypeKind::Named ? base->name.to.type_param() : nullptr;
         BuiltinKind element = param != nullptr ? active_instances().type_argument(*param)->builtin : base->builtin;
 
         return quals + matrix_spelling(element, decimal_count(base->rare->columns.name),
@@ -1203,7 +1198,7 @@ std::string function_base_text(const Decl &function) {
 
     // In a copy, a result `T` whose argument is qualified (`const Point`) would have a qualified return type, which C
     // ignores and warns about (C23 6.7.7.4); typeof_unqual drops the qualifiers.
-    const TypeParam *param = base->kind == TypeKind::Named ? base->name.local.type_param : nullptr;
+    const TypeParam *param = base->kind == TypeKind::Named ? base->name.to.type_param() : nullptr;
     const SemType *argument = param != nullptr ? active_instances().type_argument(*param) : nullptr;
 
     if (function.type->base == base && argument != nullptr && argument->quals != 0) {

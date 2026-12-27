@@ -1,0 +1,1 @@
+'Own::origin' cannot be resolved: the type before '::' cannot be told: Cove has not read the call that declares 'Own' (spec 3.4)

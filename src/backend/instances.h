@@ -155,7 +155,7 @@ public:
     std::vector<std::string> called_functions(const Symbol *callee, const Expr &call, size_t skipped);
 
     /**
-     * The C name `call`, a call or an operator, calls in the copy being printed: that of `function`, called_function's
+     * The C name `call`, a call or an operator, calls in the copy being printed: that of `function`, the callee's
      * or its placed_twin, or of what a bound's method or operator calls there; a copy's is registered. `skipped` is 1
      * when `self` goes before the written arguments, else 0.
      */

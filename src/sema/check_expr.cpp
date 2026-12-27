@@ -61,17 +61,16 @@ constexpr std::array<std::string_view, 1> FUNCTION_NAMES = {"__func__"};
  */
 bool names_cove_function(const Program &program, const Expr &expr) {
     if (expr.kind == ExprKind::Call) {
-        const NamePath &callee = expr.lhs->name;
-        const CName *macro = expr.lhs->kind == ExprKind::Name && callee.sym == nullptr ? callee.c_decl : nullptr;
+        const CName *macro = expr.called->callee.c_name;
         bool standard = macro != nullptr && macro->kind == CKind::Macro && macro->system &&
                         macro->file == program.c_assert_file;
         bool evaluated = expr.args.size() == 1 && expr.args[0]->kind != ExprKind::MacroTokens;
 
-        return standard && callee.segments.back().name == "assert" && evaluated;
+        return standard && callee_ident(&expr).name == "assert" && evaluated;
     }
 
     const NamePath &name = expr.name;
-    bool undeclared = name.sym == nullptr && name.local == LocalRef{} && name.c_decl == nullptr;
+    bool undeclared = name.to == Binding{};
 
     return expr.kind == ExprKind::Name && undeclared && name.segments.size() == 1 &&
            std::ranges::find(FUNCTION_NAMES, name.segments[0].name) != FUNCTION_NAMES.end();
@@ -82,10 +81,10 @@ bool names_cove_function(const Program &program, const Expr &expr) {
  * declared `extern` without an initializer; every other declaration of a variable was checked as an object.
  */
 bool declared_only_object(const NamePath &path) {
-    const Decl *decl = path.local.decl != nullptr                                      ? path.local.decl
-                       : path.sym != nullptr && path.sym->kind == SymbolKind::Variable ? path.sym->decl
-                                                                                       : nullptr;
-    bool c_variable = path.sym == nullptr && path.c_decl != nullptr && path.c_decl->kind == CKind::Variable;
+    const Symbol *sym = path.to.sym();
+    const CName *c = path.to.c_name();
+    const Decl *decl = sym != nullptr && sym->kind == SymbolKind::Variable ? sym->decl : path.to.decl();
+    bool c_variable = c != nullptr && c->kind == CKind::Variable;
 
     return c_variable || (decl != nullptr && (decl->group->storage & STORAGE_EXTERN) != 0 && decl->init == nullptr);
 }
@@ -222,8 +221,9 @@ const SemType *Checker::check_typeof(Expr *expr) {
 const SemType *Checker::compute_type(Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
-        return expr->name.rare->expansion_locals.empty() || expr->name.c_decl->function_like ? used_name_type(expr)
-                                                                                             : expansion_type(expr);
+        return expr->name.rare->expansion_locals.empty() || expr->name.to.c_name()->function_like
+                   ? used_name_type(expr)
+                   : expansion_type(expr);
     case ExprKind::IntLiteral:
         return integer_literal_type(expr->text);
     case ExprKind::FloatLiteral:
@@ -954,7 +954,7 @@ const SemType *Checker::sizeof_type(Expr *expr) {
  * (Decl::unseen_paste): Cove cannot tell which names it forms, which the copy's guards would cover (spec 8.5).
  */
 void Checker::warn_unseen_paste(const NamePath &path) {
-    const Symbol &function = *path.sym;
+    const Symbol &function = *path.to.sym();
     const Decl *body = function.definition;
     bool copied = function.is_generic() || (function.is_exported_inline() && function.module != _at.module);
 
@@ -985,16 +985,16 @@ bool Checker::holds_undeclared(const Expr *expr) {
 const SemType *Checker::name_type(NamePath &path) {
     note_static_use(path);
 
-    if (path.sym != nullptr) {
-        switch (path.sym->kind) {
+    if (const Symbol *sym = path.to.sym()) {
+        switch (sym->kind) {
         case SymbolKind::Variable:
-            return decl_type(path.sym->definition != nullptr ? path.sym->definition : path.sym->decl);
+            return decl_type(sym->definition != nullptr ? sym->definition : sym->decl);
         case SymbolKind::Function:
             warn_unseen_paste(path);
 
-            return path.sym->is_generic() ? generic_function_type(path) : decl_type(path.sym->decl);
+            return sym->is_generic() ? generic_function_type(path) : decl_type(sym->decl);
         case SymbolKind::EnumConstant:
-            return enumerator_type(*path.sym->enumerator);
+            return enumerator_type(*sym->enumerator);
         case SymbolKind::Typedef:
         case SymbolKind::Tag:
             return _types.unknown();
@@ -1006,16 +1006,16 @@ const SemType *Checker::name_type(NamePath &path) {
         }
     }
 
-    if (path.local.decl != nullptr) {
-        return decl_type(path.local.decl);
+    if (path.to.decl() != nullptr) {
+        return decl_type(path.to.decl());
     }
 
-    if (path.local.param != nullptr) {
-        return param_type(*path.local.param);
+    if (path.to.param() != nullptr) {
+        return param_type(*path.to.param());
     }
 
-    if (path.local.enumerator != nullptr) {
-        return enumerator_type(*path.local.enumerator);
+    if (path.to.enumerator() != nullptr) {
+        return enumerator_type(*path.to.enumerator());
     }
 
     return c_name_type(path);
@@ -1027,7 +1027,7 @@ const SemType *Checker::name_type(NamePath &path) {
  * the index's effects.
  */
 const SemType *Checker::used_name_type(Expr *expr) {
-    const CName *c = expr->name.c_decl;
+    const CName *c = expr->name.to.c_name();
     bool asked = c != nullptr && c->kind == CKind::Macro && !c->function_like && !c->names_type && is_unknown(c->type);
     const SemType *type = name_type(expr->name);
 
@@ -1048,7 +1048,7 @@ const SemType *Checker::used_name_type(Expr *expr) {
  * or that error reported a problem.
  */
 const SemType *Checker::c_name_type(const NamePath &path) {
-    const CName *c = path.c_decl;
+    const CName *c = path.to.c_name();
     const std::string &name = path.segments.back().name;
 
     if (c != nullptr) {
@@ -1104,11 +1104,12 @@ const Expr *Checker::call_of(const NamePath &path) const {
  * inferred from the call's arguments (spec 8.3).
  */
 const SemType *Checker::generic_function_type(NamePath &path) {
+    const Symbol &function = *path.to.sym();
     const Expr *call = call_of(path);
     check_type_args(path.rare->head_type_args);
     check_type_args(path.type_args);
     // A generic struct's defaults fill the arguments before `::`; a family impl's one comes from its type (spec 8.6).
-    const Symbol *owner = path.sym->impl != nullptr ? path.sym->impl->type : nullptr;
+    const Symbol *owner = function.impl != nullptr ? function.impl->type : nullptr;
     const Symbol *head = owner != nullptr && owner->is_generic() ? owner : nullptr;
     std::vector<const SemType *> heads = path.rare->head_type_arg_types;
     bool heads_usable = lower_type_args(path.rare->head_type_args, heads) &&
@@ -1120,10 +1121,10 @@ const SemType *Checker::generic_function_type(NamePath &path) {
     if (heads_usable && head != nullptr && heads.size() == head->type_params()->size()) {
         const SemType *instance = owner_instance(_types, *head, heads);
         std::optional<std::vector<const SemType *>> decided =
-            impl_arguments(_impls, _types, *path.sym->impl, instance);
+            impl_arguments(_impls, _types, *function.impl, instance);
 
         if (!decided.has_value()) {
-            report_undecided_parameter(*path.sym->impl, instance, path.loc(), impl_function_spelling(*path.sym));
+            report_undecided_parameter(*function.impl, instance, path.loc(), impl_function_spelling(function));
 
             return _types.unknown();
         }
@@ -1132,14 +1133,13 @@ const SemType *Checker::generic_function_type(NamePath &path) {
         path.rare.set(&NameDetails::head_type_arg_types, heads);
     }
 
-    if (!path.type_args.empty() || path.sym->type_params() == nullptr) {
+    if (!path.type_args.empty() || function.type_params() == nullptr) {
         own_usable = lower_type_args(path.type_args, path.type_arg_types) &&
-                     fill_type_defaults(*path.sym, path.type_arg_types, _types);
+                     fill_type_defaults(function, path.type_arg_types, _types);
     } else if (heads_usable && call != nullptr) {
         // Inferred for a callee; any other use without the list stays unknown, as resolution reported it.
-        const SemType *function = _types.substitute(decl_type(path.sym->decl),
-                                                    bind_function_type_args(*path.sym, heads));
-        own_usable = infer_type_args(*call, function, *path.sym->type_params(), *declaration_of(path.sym),
+        const SemType *open = _types.substitute(decl_type(function.decl), bind_function_type_args(function, heads));
+        own_usable = infer_type_args(*call, open, *function.type_params(), *declaration_of(&function),
                                      path.type_arg_types);
     }
 
@@ -1148,9 +1148,9 @@ const SemType *Checker::generic_function_type(NamePath &path) {
     }
 
     heads.insert(heads.end(), path.type_arg_types.begin(), path.type_arg_types.end());
-    check_function_bounds(*path.sym, heads, path.loc());
+    check_function_bounds(function, heads, path.loc());
 
-    return _types.substitute(decl_type(path.sym->decl), bind_function_type_args(*path.sym, heads));
+    return _types.substitute(decl_type(function.decl), bind_function_type_args(function, heads));
 }
 
 /**
@@ -1740,10 +1740,7 @@ const SemType *Checker::pointer_branches_type(const SemType *a, const SemType *b
  */
 std::optional<bool> Checker::null_pointer_constant(const Expr *expr) {
     expr = strip_parens(expr);
-    const Expr *callee = expr->kind == ExprKind::Call ? expr->lhs : expr;
-    const CName *c = callee->kind == ExprKind::Name && callee->name.sym == nullptr && callee->name.local == LocalRef{}
-                         ? callee->name.c_decl
-                         : nullptr;
+    const CName *c = expr->kind == ExprKind::Call ? expr->called->callee.c_name : expr->name.to.c_name();
 
     if (expr->sem->kind == SemKind::Nullptr || expr->null_pointer == NullAnswer::Yes) {
         return true;
@@ -1785,10 +1782,12 @@ bool Checker::runtime_operand(const Expr *expr) {
     }
 
     const NamePath &name = expr->name;
-    const Decl *decl = name.sym != nullptr && name.sym->kind == SymbolKind::Variable ? name.sym->decl : name.local.decl;
+    const Symbol *sym = name.to.sym();
+    const CName *c = name.to.c_name();
+    const Decl *decl = sym != nullptr && sym->kind == SymbolKind::Variable ? sym->decl : name.to.decl();
     bool object = expr->kind == ExprKind::Name &&
-                  (name.local.param != nullptr || (decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) == 0) ||
-                   (name.c_decl != nullptr && name.c_decl->kind == CKind::Variable));
+                  (name.to.param() != nullptr || (decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) == 0) ||
+                   (c != nullptr && c->kind == CKind::Variable));
     bool side_effect = expr->kind == ExprKind::Call || expr->kind == ExprKind::Assign || expr->kind == ExprKind::Comma ||
                        expr->kind == ExprKind::PostIncDec ||
                        (expr->kind == ExprKind::Unary && (expr->op == "++" || expr->op == "--"));
@@ -1907,20 +1906,39 @@ const SemType *Checker::comma_type(Expr *expr) {
 }
 
 /**
+ * What a call of `lhs`, no method's or trait's name, calls, by what its name is bound to: for a function-like macro in
+ * parentheses, which C does not expand before `)`, the declaration it hides (spec 2.4).
+ */
+static Callee named_callee(const Expr &lhs) {
+    const Expr &named = *strip_parens(&lhs);
+    const NamePath &name = named.name;
+    const Symbol *sym = name.to.sym();
+    const CName *c = name.to.c_name();
+    bool hides = c != nullptr && c->function_like && &named != &lhs;
+
+    if (named.kind != ExprKind::Name || name.to.is_local() || (sym != nullptr && sym->kind != SymbolKind::Function)) {
+        return {};
+    }
+
+    return sym == nullptr ? Callee{.kind = Callee::Kind::C, .c_name = hides ? name.rare->c_hidden : c}
+                          : Callee{.kind = Callee::Kind::Function, .sym = sym, .declaration = declaration_of(sym)};
+}
+
+/**
  * The return type of a call: a method call, `Tr::m(p)`, or a call through a function or pointer to function, whose name
  * may stand in parentheses.
  */
 const SemType *Checker::call_type(Expr *expr) {
-    const Expr *callee = expr->lhs;
-
     Expr *named = strip_parens(expr->lhs);
 
     if (named->kind == ExprKind::Member) {
         return member_call_type(expr, named);
     }
 
+    const Symbol *sym = named->kind == ExprKind::Name ? named->name.to.sym() : nullptr;
+
     // `(Tr::m)(p)` is `Tr::m(p)`, which prints the impl function's C name: its parentheses go (spec 3.4).
-    if (named->kind == ExprKind::Name && named->name.sym != nullptr && named->name.sym->kind == SymbolKind::Trait) {
+    if (sym != nullptr && sym->kind == SymbolKind::Trait) {
         expr->lhs = named;
 
         return trait_call_type(expr);
@@ -1934,12 +1952,13 @@ const SemType *Checker::call_type(Expr *expr) {
         callee_type = check_expr(expr->lhs);
     }
 
-    const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
+    const Callee &callee = expr->called.edit().callee = named_callee(*expr->lhs);
+    const CName *macro = callee.c_name;
 
     // A local or parameter prints as written, so a function-like macro of the module's C file replaces its call, which
     // the parser read as the macro's: its arguments are checked by their roles, and it calls no local (spec 2.4).
-    const Ident *local = callee->kind == ExprKind::Name && callee->name.local != LocalRef{} ? &callee->name.segments[0]
-                                                                                           : nullptr;
+    const Ident *local = expr->lhs->kind == ExprKind::Name && named->name.to.is_local() ? &named->name.segments[0]
+                                                                                        : nullptr;
     const CName *replacing = local != nullptr ? c_meaning(*_at.module, local->name).expands(true) : nullptr;
     bool replaced = replacing != nullptr && replacing->function_like;
 
@@ -1989,7 +2008,7 @@ const SemType *Checker::call_type(Expr *expr) {
         return macro_call_type(expr, is_statement(expr));
     }
 
-    check_call_arguments(expr, callee_type, 0, declaration_of(called_function(*expr)));
+    check_call_arguments(expr, callee_type, 0, callee.declaration);
 
     return function_result(callee_type);
 }
@@ -2014,7 +2033,7 @@ void Checker::check_forwarding(Expr *call) {
         return;
     }
 
-    const Symbol *callee = called_function(*call);
+    const Symbol *callee = call->called->callee.function();
 
     if (callee != nullptr && callee->definition != nullptr && callee->definition->has_va_param()) {
         return;
@@ -2149,8 +2168,12 @@ bool Checker::make_view(Expr *&value, const TraitFunctions *found, const std::st
     member->access.edit().member = Ident{method, place};
     value = made_expr(ExprKind::Call, member->lhs->loc);
     value->lhs = member;
+
     // Which no inherent or other trait's hides.
-    value->called.edit().method = found != nullptr ? found->find(method) : nullptr;
+    if (const Symbol *function = found != nullptr ? found->find(method) : nullptr) {
+        value->called.edit().callee = {.kind = Callee::Kind::Method, .sym = function};
+    }
+
     check_expr(value);
 
     return true;
@@ -2746,7 +2769,7 @@ std::string Checker::other_kind_tag(const TagInfo &tag) {
         bool other = kind != tag.kind && _at.module != nullptr;
 
         if (other && (c_tag_in(*_at.module, kind, name) != nullptr ||
-                      printed_c_tag(*_at.module, _types, kind, name).tag)) {
+                      printed_c_tag(*_at.module, kind, name) != nullptr)) {
             return c_tag_key(kind, name);
         }
     }
@@ -2898,7 +2921,7 @@ const SemType *Checker::member_type(Expr *expr) {
     }
 
     if (found.outcome == MemberLookup::Outcome::Bound) {
-        error(loc, "'" + name + "' is a method of trait '" + found.bound->sym->name +
+        error(loc, "'" + name + "' is a method of trait '" + found.bound->to.sym()->name +
                        "'; call it, as in 'x." + name + "()' (spec 3.4)");
     }
 

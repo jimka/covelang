@@ -138,9 +138,11 @@ void suggest_name(const Module &module, const NameFinding &finding) {
 
         if (auto near = finding.near.find(meant); near != finding.near.end()) {
             const auto &[local, ref] = *near;
-            const SemType *type = ref.decl != nullptr ? ref.decl->sem : ref.param != nullptr ? ref.param->sem : nullptr;
+            const SemType *type = ref.decl() != nullptr    ? ref.decl()->sem
+                                  : ref.param() != nullptr ? ref.param()->sem
+                                                           : nullptr;
 
-            return ref != LocalRef{} && (!called || is_callable(type));
+            return ref != Binding{} && (!called || is_callable(type));
         }
 
         return (!called && std::ranges::find(keywords, meant) != keywords.end()) ||
@@ -260,8 +262,8 @@ void report_finding(const Program &program, const Module &module, const NameFind
 
     switch (finding.problem) {
     case NameProblem::WrongKind:
-        if (path.c_decl != nullptr && c_meaning(module, key).replaced_name(finding.as_type, finding.called)) {
-            error(path.loc(), macro_collision_message("'" + key + "'", *path.c_decl, false));
+        if (path.to.c_name() != nullptr && c_meaning(module, key).replaced_name(finding.as_type, finding.called)) {
+            error(path.loc(), macro_collision_message("'" + key + "'", *path.to.c_name(), false));
             break;
         }
 
@@ -324,12 +326,13 @@ void report_finding(const Program &program, const Module &module, const NameFind
 void report_untold(const Program &program, const Module &module, const NameFinding &finding) {
     const NamePath &callee = *finding.callee;
     const std::string &name = callee.segments.back().name;
-    auto answer = callee.c_decl == nullptr ? c_name_answer(program, module, callee) : std::nullopt;
+    auto answer = callee.to.c_name() == nullptr ? c_name_answer(program, module, callee) : std::nullopt;
     bool known = answer == CAnswer::Known || answer == CAnswer::Builtin;
-    std::string why = callee.c_decl != nullptr ? "does not expand '" + name + "' after this module's C file"
-                                               : "does not know '" + name + "', which only the C compiler declares";
+    std::string why = callee.to.c_name() != nullptr ? "does not expand '" + name + "' after this module's C file"
+                                                    : "does not know '" + name +
+                                                          "', which only the C compiler declares";
 
-    if (callee.c_decl != nullptr || known) {
+    if (callee.to.c_name() != nullptr || known) {
         const std::string &argument = finding.path->segments.back().name;
         warning(finding.path->loc(), "Cove cannot tell how '" + name + "' uses '" + argument + "': libclang, through " +
                                          "which Cove reads C, " + why + ", so '" + argument + "' is left to the C " +
@@ -371,7 +374,7 @@ void settle_expansion(const Program &program, const Module &module, Expr &leaf, 
     // nothing of it, as C calls the name either way.
     if (!member && path.printing_settles) {
         if ((added & Bare) != 0) {
-            path.c_decl = path.rare->c_hidden;
+            path.to = path.rare->c_hidden;
         }
 
         if ((added & Bare) != 0 && path.rare->c_hidden == nullptr) {

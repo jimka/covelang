@@ -203,7 +203,7 @@ static bool decide_by_bound(const ImplTable &table, TypeTable &types, const std:
     // An unknown decided type, an earlier error's or one Cove cannot tell, gives its unknown.
     std::optional<std::vector<const SemType *>> implemented =
         is_unknown(args[j]) ? std::optional(std::vector(bound.type_arg_types.size(), args[j]))
-                            : implemented_arguments(table, types, args[j], *bound.sym);
+                            : implemented_arguments(table, types, args[j], *bound.to.sym());
     std::string cut = std::exchange(table.cut_off, std::move(before));
     // A scratch inference, so a bound only fills what is open and its clashes are never recorded.
     InferredTypeArgs found{params, std::vector<const SemType *>(params.size()),
@@ -225,7 +225,7 @@ static bool decide_by_bound(const ImplTable &table, TypeTable &types, const std:
         if (found.types[i] == nullptr || deep) {
             if (why != nullptr && (*why)[i].empty() && (deep || std::ranges::any_of(bound.type_arg_types, names))) {
                 (*why)[i] = deep ? "an impl's parameter '" + params[i].name.name + "', which trait '" +
-                                       bound.sym->name + "' decides, would nest more than " +
+                                       bound.to.sym()->name + "' decides, would nest more than " +
                                        std::to_string(MAX_TYPE_ARGUMENT_DEPTH) + " levels deep"
                                  : cut;
             }
@@ -237,7 +237,7 @@ static bool decide_by_bound(const ImplTable &table, TypeTable &types, const std:
         filled = true;
 
         if (via != nullptr) {
-            (*via)[i] = {j, bound.sym};
+            (*via)[i] = {j, bound.to.sym()};
         }
     }
 
@@ -260,7 +260,7 @@ void decide_by_bounds(const ImplTable &table, TypeTable &types, const std::vecto
 
             for (const NamePath &bound : params[j].bounds) {
                 // Once nothing is left open, no impl is asked.
-                if (bound.sym != nullptr && std::ranges::find(args, nullptr) != args.end()) {
+                if (bound.to.sym() != nullptr && std::ranges::find(args, nullptr) != args.end()) {
                     changed |= decide_by_bound(table, types, params, args, j, bound, via, why);
                 }
             }
@@ -292,25 +292,27 @@ std::string undecided_by_bounds(const ImplTable &table, TypeTable &types, const 
         const SemType *decided = args[j];
 
         for (const NamePath &bound : params[j].bounds) {
-            if (decided == nullptr || bound.sym == nullptr || std::ranges::none_of(bound.type_arg_types, holds_open)) {
+            const Symbol *trait = bound.to.sym();
+
+            if (decided == nullptr || trait == nullptr || std::ranges::none_of(bound.type_arg_types, holds_open)) {
                 continue;
             }
 
             std::string before = std::exchange(table.cut_off, "");
             std::optional<std::vector<const SemType *>> implemented =
-                implemented_arguments(table, types, decided, *bound.sym);
+                implemented_arguments(table, types, decided, *trait);
             std::string cut = std::exchange(table.cut_off, std::move(before));
             std::string type = "'" + describe_type(decided) + "', the type of '" + params[j].name.name + "', ";
 
-            const TraitFunctions *impl = functions_of(table, decided).implemented(*bound.sym);
+            const TraitFunctions *impl = functions_of(table, decided).implemented(*trait);
 
             return implemented.has_value()
-                       ? type + "implements '" + bound.sym->name + spelled_args(*implemented) +
-                             "', which does not match '" + bound.sym->name + spelled_args(bound.type_arg_types) + "'"
+                       ? type + "implements '" + trait->name + spelled_args(*implemented) +
+                             "', which does not match '" + trait->name + spelled_args(bound.type_arg_types) + "'"
                    : !cut.empty()                    ? cut
-                   : decided->kind == SemKind::Param ? type + "has no bound naming trait '" + bound.sym->name + "'"
-                   : impl != nullptr ? type + "has an impl of trait '" + bound.sym->name + "' that does not apply to it"
-                                     : type + "does not implement trait '" + bound.sym->name + "'";
+                   : decided->kind == SemKind::Param ? type + "has no bound naming trait '" + trait->name + "'"
+                   : impl != nullptr ? type + "has an impl of trait '" + trait->name + "' that does not apply to it"
+                                     : type + "does not implement trait '" + trait->name + "'";
         }
     }
 

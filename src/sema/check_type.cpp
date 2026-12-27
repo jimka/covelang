@@ -142,33 +142,33 @@ const SemType *Checker::lower_bit_int(const Type &base) {
 
 /** Lower a typedef or tag used as a type name; unknown if it names nothing the frontend can see, Cove or C header. */
 const SemType *Checker::lower_named(NamePath &path) {
-    if (path.local.type_param != nullptr) {
-        return _types.type_param(*path.local.type_param);
+    if (path.to.type_param() != nullptr) {
+        return _types.type_param(*path.to.type_param());
     }
 
-    if (path.sym != nullptr) {
-        switch (path.sym->kind) {
+    if (path.to.sym() != nullptr) {
+        switch (path.to.sym()->kind) {
         case SymbolKind::Typedef:
-            return path.sym->decl != nullptr ? decl_type(path.sym->decl) : _types.unknown();
+            return path.to.sym()->decl != nullptr ? decl_type(path.to.sym()->decl) : _types.unknown();
         case SymbolKind::Tag:
-            if (path.sym->is_generic()) {
+            if (path.to.sym()->is_generic()) {
                 bool lowered = !path.type_arg_types.empty();
                 std::vector<const SemType *> args = type_arguments(path);
 
                 // Bounds are checked once per name; an impl head's at the head, not at `Self` in the impl (spec 8.7).
                 if (!lowered && !args.empty() && path.segments[0].name != "Self") {
-                    check_bounds(*path.sym->type_params(), args, path.loc(), path.sym->name);
+                    check_bounds(*path.to.sym()->type_params(), args, path.loc(), path.to.sym()->name);
                 }
 
-                return args.empty() ? _types.unknown() : _types.tag_type(_types.instance_tag(*path.sym, args));
+                return args.empty() ? _types.unknown() : _types.tag_type(_types.instance_tag(*path.to.sym(), args));
             }
 
             // `Self` is the type its impl is on: a built-in or pointer type (spec 3.8), a family's member (spec 8.6).
             return path.rare->self_impl != nullptr ? impl_type(_types, *path.rare->self_impl)
-                                                   : owner_type(_types, *path.sym);
+                                                   : owner_type(_types, *path.to.sym());
         case SymbolKind::Trait:
             // `Self` in a trait's declarations, a type parameter of the trait (spec 3.3, 8.7).
-            return _types.type_param(path.sym->trait_def->self_param);
+            return _types.type_param(path.to.sym()->trait_def->self_param);
         case SymbolKind::Function:
         case SymbolKind::Variable:
         case SymbolKind::EnumConstant:
@@ -176,23 +176,24 @@ const SemType *Checker::lower_named(NamePath &path) {
         }
     }
 
-    if (path.local.decl != nullptr) {
-        return decl_type(path.local.decl);
+    if (path.to.decl() != nullptr) {
+        return decl_type(path.to.decl());
     }
 
-    if (path.local.tag != nullptr) {
-        return _types.tag_type(_types.tag_for_definition(*path.local.tag));
+    if (path.to.tag() != nullptr) {
+        return _types.tag_type(_types.tag_for_definition(*path.to.tag()));
     }
 
     // A macro whose expansion is not a type, `VEC` or `ALIGNED`, names one Cove cannot see; a builtin is a function,
     // which report_names reports as not a type (spec 2.4).
-    bool typed = path.c_decl != nullptr && (path.c_decl->kind != CKind::Macro || path.c_decl->names_type);
+    const CName *c = path.to.c_name();
+    bool typed = c != nullptr && (c->kind != CKind::Macro || c->names_type);
 
     if (typed) {
-        return view_in(spelling_module(path.loc()), path.c_decl->type);
+        return view_in(spelling_module(path.loc()), c->type);
     }
 
-    return path.c_decl != nullptr || c_name_answer(_program, *_at.module, path) == CAnswer::Builtin
+    return c != nullptr || c_name_answer(_program, *_at.module, path) == CAnswer::Builtin
                ? _types.unknown()
                : c_name_type(path);
 }
@@ -203,7 +204,7 @@ const SemType *Checker::lower_named(NamePath &path) {
  */
 std::vector<const SemType *> Checker::type_arguments(NamePath &path) {
     bool usable = lower_type_args(path.type_args, path.type_arg_types) &&
-                  fill_type_defaults(*path.sym, path.type_arg_types, _types);
+                  fill_type_defaults(*path.to.sym(), path.type_arg_types, _types);
 
     return usable ? path.type_arg_types : std::vector<const SemType *>{};
 }
@@ -246,19 +247,19 @@ void Checker::lower_trait_arguments() {
 
 /** Lower `trait`'s arguments once, then check them against its parameters' bounds, `Self` being `self` (spec 3.3). */
 void Checker::lower_trait_list(NamePath &trait, const SemType *self) {
-    if (trait.sym == nullptr) {
+    if (trait.to.sym() == nullptr) {
         return;
     }
 
-    const TraitDecl &decl = *trait.sym->trait_def;
+    const TraitDecl &decl = *trait.to.sym()->trait_def;
     lower_type_args(trait.type_args, trait.type_arg_types);
-    check_bounds(decl.type_params, trait.type_arg_types, trait.loc(), trait.sym->name,
+    check_bounds(decl.type_params, trait.type_arg_types, trait.loc(), trait.to.sym()->name,
                  bind_trait_params(decl, self, trait.type_arg_types));
 }
 
 /** Mark the parameter of `params` that `bound`, if a `Key` bound, names as its form (TypeParam::key_trait, spec 7.7). */
 void Checker::mark_key_form(const NamePath &bound, std::vector<TypeParam> &params) {
-    const SemType *form = bound.sym != nullptr && is_key_trait(*bound.sym) && !bound.type_arg_types.empty()
+    const SemType *form = bound.to.sym() != nullptr && is_key_trait(*bound.to.sym()) && !bound.type_arg_types.empty()
                               ? bound.type_arg_types.front()
                               : nullptr;
     auto named = form != nullptr && form->kind == SemKind::Param
@@ -266,7 +267,7 @@ void Checker::mark_key_form(const NamePath &bound, std::vector<TypeParam> &param
                      : params.end();
 
     if (named != params.end()) {
-        named->key_trait = bound.sym;
+        named->key_trait = bound.to.sym();
     }
 }
 
@@ -299,25 +300,25 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
     for (size_t i = 0; i < params.size() && i < args.size(); i++) {
         for (const NamePath &bound : params[i].bounds) {
             std::vector<const SemType *> required = _types.substitute_all(bound.type_arg_types, binding);
+            const Symbol *trait = bound.to.sym();
             _impls.cut_off.clear();
 
-            if (bound.sym == nullptr ||
-                satisfies(_impls, _types, args[i], *bound.sym, required, module_bound_impls())) {
+            if (trait == nullptr || satisfies(_impls, _types, args[i], *trait, required, module_bound_impls())) {
                 continue;
             }
 
             std::optional<std::vector<const SemType *>> implemented =
-                implemented_arguments(_impls, _types, args[i], *bound.sym);
+                implemented_arguments(_impls, _types, args[i], *trait);
             bool other = implemented.has_value() && !same_arguments(*implemented, required);
-            error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + bound.sym->name +
+            error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + trait->name +
                            spelled_args(required) + "' of type parameter '" + params[i].name.name + "' of '" +
                            generic + "'" +
-                           (other ? ": it implements '" + bound.sym->name + spelled_args(*implemented) + "'" : "") +
-                           (is_float_trait(*bound.sym) ? ": only 'float' and 'double', unqualified, satisfy it" : "") +
+                           (other ? ": it implements '" + trait->name + spelled_args(*implemented) + "'" : "") +
+                           (is_float_trait(*trait) ? ": only 'float' and 'double', unqualified, satisfy it" : "") +
                            (_impls.cut_off.empty() ? "" : ": " + _impls.cut_off) + " (spec 8.7)");
 
-            if (_impls.cut_off.empty() && functions_of(_impls, args[i]).implemented(*bound.sym) == nullptr) {
-                offer_impl(_program, *_at.module, loc, args[i], *bound.sym, required);
+            if (_impls.cut_off.empty() && functions_of(_impls, args[i]).implemented(*trait) == nullptr) {
+                offer_impl(_program, *_at.module, loc, args[i], *trait, required);
             }
         }
     }
@@ -369,7 +370,7 @@ MemberLookup Checker::bound_member(const Ident &member, const SemType *target) {
         const Decl *declared = bound_function(bound, member.name);
 
         if (declared != nullptr) {
-            traits += (traits.empty() ? "" : ", ") + bound.sym->name;
+            traits += (traits.empty() ? "" : ", ") + bound.to.sym()->name;
             bool first = found.outcome == MemberLookup::Outcome::Incomplete;
             found = MemberLookup{.outcome = first ? MemberLookup::Outcome::Bound : MemberLookup::Outcome::Ambiguous,
                                  .bound = &bound, .declared = declared, .bound_type = target};
@@ -469,25 +470,25 @@ std::string Checker::unusable_type_argument(const SemType *type, bool top_level)
 const SemType *Checker::lower_tag(const TagDecl *tag) {
     // A Cove type written by its C name (printed_c_tag), a typedef's tag included.
     if (tag->name.by_c_name) {
-        return _types.tag_type(*tag->name.c_tag);
+        return _types.tag_type(*printed_tag(_types, tag->name.to.sym()));
     }
 
-    if (tag->name.sym != nullptr) {
-        return _types.tag_type(_types.tag_for_symbol(*tag->name.sym));
+    if (tag->name.to.sym() != nullptr) {
+        return _types.tag_type(_types.tag_for_symbol(*tag->name.to.sym()));
     }
 
-    if (const TagDecl *local = tag->name.local.tag) {
+    if (const TagDecl *local = tag->name.to.tag()) {
         const TagDecl *def = local->completed_by != nullptr ? local->completed_by : local;
 
-        return def->name.c_decl != nullptr ? def->name.c_decl->type  // a macro call's (Module::c_local_tags)
-                                           : _types.tag_type(_types.tag_for_definition(*def));
+        return def->name.to.c_name() != nullptr ? def->name.to.c_name()->type  // a macro call's (Module::c_local_tags)
+                                                : _types.tag_type(_types.tag_for_definition(*def));
     }
 
     if (tag->has_body) {
         return _types.tag_type(_types.tag_for_definition(*tag));
     }
 
-    TagInfo *c_tag = tag->name.c_tag;
+    TagInfo *c_tag = tag->name.to.c_tag();
 
     return _types.tag_type(c_tag != nullptr ? *c_tag : _types.c_tag(tag->kind, tag->name.spelling()));
 }
@@ -595,11 +596,13 @@ const SemType *Checker::view_in(const Module *module, const SemType *type) {
     TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
     bool undefined = tag != nullptr && undefined_c_tag(*tag);
     std::string name = undefined ? without_keyword(tag->name()) : "";
-    PrintedTag cove = undefined ? printed_c_tag(*module, _types, tag->kind, name) : PrintedTag{};
-    TagInfo *definition = cove.tag != nullptr ? cove.tag : undefined ? c_tag_in(*module, tag->kind, name) : nullptr;
+    const Symbol *cove = undefined ? printed_c_tag(*module, tag->kind, name) : nullptr;
+    TagInfo *definition = cove != nullptr ? printed_tag(_types, cove)
+                          : undefined     ? c_tag_in(*module, tag->kind, name)
+                                          : nullptr;
 
-    if (cove.tag != nullptr) {
-        _program.c_tag_owners[module].insert(cove.owner->module);
+    if (cove != nullptr) {
+        _program.c_tag_owners[module].insert(cove->module);
     }
 
     auto view_part = [&](const SemType *part) { return view_in(module, part); };

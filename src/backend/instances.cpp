@@ -240,7 +240,7 @@ bool Instances::register_instance(TagInfo &instance) {
 }
 
 TagInfo &Instances::struct_instance(const NamePath &path) {
-    return _types.instance_tag(*path.sym, substituted(path.type_arg_types));
+    return _types.instance_tag(*path.to.sym(), substituted(path.type_arg_types));
 }
 
 void Instances::note_struct_types(const SemType *type) {
@@ -254,7 +254,7 @@ void Instances::note_struct_types(const SemType *type) {
 }
 
 std::string Instances::name_text(const NamePath &path, bool as_type) {
-    if (path.sym->kind == SymbolKind::Tag) {
+    if (path.to.sym()->kind == SymbolKind::Tag) {
         TagInfo &instance = struct_instance(path);
         register_instance(instance);
         std::string name = struct_name(instance);
@@ -266,7 +266,7 @@ std::string Instances::name_text(const NamePath &path, bool as_type) {
     std::vector<const SemType *> own = substituted(path.type_arg_types);
     args.insert(args.end(), own.begin(), own.end());
 
-    return copy_name(*path.sym, std::move(args), nullptr, {});
+    return copy_name(*path.to.sym(), std::move(args), nullptr, {});
 }
 
 CalledName Instances::called_name(const Expr &call, const Symbol *function, size_t skipped) {
@@ -274,9 +274,11 @@ CalledName Instances::called_name(const Expr &call, const Symbol *function, size
     // An operator's `lhs` is an operand, not a callee, so an operator has no type arguments.
     const NamePath &name = call.kind == ExprKind::Call ? strip_parens(call.lhs)->name : none;
 
-    if (call.called->bound_trait != nullptr) {
-        auto [how, copied] = bound_callee(_impls, _types, call.called->receiver_type, *call.called->bound_trait,
-                                          impl_method_name(call), name.type_arg_types, _substitution);
+    const Callee &callee = call.called->callee;
+
+    if (callee.kind == Callee::Kind::Bound) {
+        auto [how, copied] = bound_callee(_impls, _types, callee.receiver_type, *callee.sym,
+                                          callee.declaration->name.name, name.type_arg_types, _substitution);
 
         return {how, how == BoundCallee::How::Function ? copy_name(*copied.function, copied.args, nullptr, {}) : ""};
     }
@@ -285,7 +287,7 @@ CalledName Instances::called_name(const Expr &call, const Symbol *function, size
         return {.name = function != nullptr ? va_variant_name(*function) : ""};
     }
 
-    bool by_name = call.kind == ExprKind::Call && call.called->method == nullptr;    // `f()` or `T::f()`
+    bool by_name = callee.kind == Callee::Kind::Function;
     std::vector<std::string> functions = called_functions(function, call, skipped);
 
     if (call.kind == ExprKind::Call && !function->is_generic()) {
@@ -301,7 +303,7 @@ CalledName Instances::called_name(const Expr &call, const Symbol *function, size
     // Checking reported every use whose receiver does not decide the impl's parameters (spec 8.6).
     std::vector<const SemType *> args =
         substituted(by_name ? name.rare->head_type_arg_types
-                            : impl_arguments(_impls, _types, *function->impl, call.called->receiver_type).value());
+                            : impl_arguments(_impls, _types, *function->impl, callee.receiver_type).value());
     std::vector<const SemType *> own = substituted(name.type_arg_types);
     args.insert(args.end(), own.begin(), own.end());
 
@@ -344,23 +346,22 @@ std::string Instances::function_named(const Expr *arg) {
     const NamePath &name = named->name;
 
     // A parameter of the copy being printed: the function its argument named, which only a copy for functions has.
-    if (name.local.param != nullptr && !_printed_copy.functions.empty()) {
+    if (name.to.param() != nullptr && !_printed_copy.functions.empty()) {
         const std::vector<Param> &params = _printed_copy.generic->definition->type->params;
-        auto at = std::ranges::find(params, name.local.param, [](const Param &param) { return &param; });
+        auto at = std::ranges::find(params, name.to.param(), [](const Param &param) { return &param; });
 
         return _printed_copy.functions[static_cast<size_t>(at - params.begin())];
     }
 
-    if (name.sym != nullptr && name.sym->kind == SymbolKind::Function) {
+    if (name.to.sym() != nullptr && name.to.sym()->kind == SymbolKind::Function) {
         bool copy = !name.type_arg_types.empty() || !name.rare->head_type_arg_types.empty();
 
-        return copy ? name_text(name, false) : name.sym->c_name;
+        return copy ? name_text(name, false) : name.to.sym()->c_name;
     }
 
-    bool c_function = name.sym == nullptr && name.local == LocalRef{} && name.c_decl != nullptr &&
-                      name.c_decl->kind == CKind::Function;
+    const CName *c = name.to.c_name();
 
-    return c_function ? name.segments.back().name : "";
+    return c != nullptr && c->kind == CKind::Function ? name.segments.back().name : "";
 }
 
 /**
