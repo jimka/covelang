@@ -100,7 +100,7 @@ the number of elements at [`data`](#Slice.data)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/slice.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L130)
+[lib/std/slice.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L132)
 
 ### <a id="Slice.at"></a>`Slice::at`
 
@@ -137,7 +137,7 @@ int *third = shelves.at(2);    // the address; shelves[2] is the element itself
 assert(shelves[2] == 6 && stock[2] == 6);
 ```
 
-[lib/std/slice.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L158)
+[lib/std/slice.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L160)
 
 ### <a id="Slice.slice"></a>`Slice::slice`
 
@@ -179,7 +179,7 @@ assert(shown.len == 3);
 assert(shown[0] == 6 && shown[2] == 4);
 ```
 
-[lib/std/slice.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L216)
+[lib/std/slice.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L218)
 
 ### <a id="Slice.slice_from"></a>`Slice::slice_from`
 
@@ -216,7 +216,7 @@ assert(text[0] == 'h');
 assert(all.slice_from(all.len).len == 0);    // from the end on, there is nothing
 ```
 
-[lib/std/slice.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L247)
+[lib/std/slice.cove:249](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L249)
 
 ### <a id="Slice.as_const"></a>`Slice::as_const`
 
@@ -247,7 +247,7 @@ mixer[0] = 4;
 assert(meter.len == 2 && meter[0] == 4);    // the same elements, not a copy of them
 ```
 
-[lib/std/slice.cove:316](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L316)
+[lib/std/slice.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L318)
 
 ### <a id="Slice.iter"></a>`Slice::iter`
 
@@ -283,7 +283,7 @@ assert(total == 183);
 assert(all.len == 3 && walk.len == 0);    // the walk is used up, and the slice is whole
 ```
 
-[lib/std/slice.cove:347](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L347)
+[lib/std/slice.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L349)
 
 ### <a id="Slice.next"></a>`Slice::next`
 
@@ -315,4 +315,4 @@ assert(*command == arguments[0]);
 assert(rest.len == 2 && rest[0] == arguments[1]);    // what the command gets
 ```
 
-[lib/std/slice.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L374)
+[lib/std/slice.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L376)

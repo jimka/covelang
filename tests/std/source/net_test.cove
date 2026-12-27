@@ -800,3 +800,10 @@ static void drain([[maybe_unused]] int signal_number) {
     test::equal<size_t>(drained_size, sizeof(block));
     test::check(memcmp(drained, block, sizeof(block)) == 0);
 }
+
+[[test]] void format_into_a_buffer_one_byte_short_names_the_line() {
+    net::Address a = address_of("127.0.0.1:80");
+    char text[net::ADDRESS_BUFFER_SIZE - 1];
+    test::expect_abort("net_test.cove:808: the buffer has length 64 and needs at least 65");
+    (void)a.format(text);
+}

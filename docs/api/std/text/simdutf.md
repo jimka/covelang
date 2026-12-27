@@ -29,10 +29,10 @@ The public declarations of [lib/std/text/simdutf.cove](https://github.com/jimka/
 It passes on:
 
 ```cove
-export { Utf8, REPLACEMENT, decode, encode, Str, size_t, uint16_t, uint32_t, Error };
+export { Utf8, REPLACEMENT, ENCODE_BUFFER_SIZE, decode, encode, Str, size_t, uint16_t, uint32_t, Error };
 ```
 
-The names it passes on from other modules: [`Error`](../error.md#Error), [`REPLACEMENT`](utf8.md#REPLACEMENT), [`Str`](../string.md#Str), [`Utf8`](utf8.md#Utf8), [`decode`](utf8.md#decode), [`encode`](utf8.md#encode).
+The names it passes on from other modules: [`ENCODE_BUFFER_SIZE`](utf8.md#ENCODE_BUFFER_SIZE), [`Error`](../error.md#Error), [`REPLACEMENT`](utf8.md#REPLACEMENT), [`Str`](../string.md#Str), [`Utf8`](utf8.md#Utf8), [`decode`](utf8.md#decode), [`encode`](utf8.md#encode).
 
 ## <a id="Base64"></a>`Base64`
 

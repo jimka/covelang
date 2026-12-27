@@ -30,6 +30,7 @@ import std::libc::errno;    // errno and EINTR
 import std::libc::assert;
 import std::error { Error };
 import std::string { Str };
+import std::slice { Slice };
 
 // Importers get size_t, int32_t, time::Error and Str, the types the calendar functions take and return.
 export { size_t, int32_t, Error, Str };
@@ -708,14 +709,14 @@ impl DateTime {
      * it.
      *
      * Parameters:
-     * - `out`: where the text goes; it must have room for `BUFFER_SIZE` bytes.
+     * - `out`: where the text goes, at least `BUFFER_SIZE` bytes; fewer print the line of the call and abort.
      *
      * Returns:
      * - `size_t`: the length of the text, at most 38, without the null.
      *
      * Cost:
      * Per digit, a division by 10, done as a multiply, and a store; at most nine compares for the fraction's trailing
-     * zeros; no allocation, locale or libc call.
+     * zeros; a compare of the length of `out`; no allocation, locale or libc call.
      *
      * Example:
      * ```cove
@@ -731,8 +732,32 @@ impl DateTime {
      * assert(stamp == "2024-07-01T08:00:00.5+02:00");
      * ```
      */
-    size_t format(char *out) const {
+    size_t format(Slice<char> out) const {
+        return self._format(out, "", 0);
+    }
+
+    /**
+     * `format`, with the place of the call, which Cove passes for `d.format(out)`.
+     *
+     * Parameters:
+     * - `buffer`: where the text goes, at least `BUFFER_SIZE` bytes.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `size_t`: the length of the text, at most 38, without the null.
+     *
+     * Cost:
+     * What `format` costs; a shorter `buffer` adds what `slice::_short_failed` costs.
+     */
+    size_t _format(Slice<char> buffer, const char *file, int line) const {
         assert(is_valid(self));    // debug builds only
+
+        if (buffer.len < BUFFER_SIZE) {
+            slice::_short_failed(buffer.len, BUFFER_SIZE, "the buffer", file, line);
+        }
+
+        char *out = buffer.data;
         write_digits(out, (uint32_t)self.year, 4);
         out[4] = '-';
         write_digits(out + 5, (uint32_t)self.month, 2);

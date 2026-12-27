@@ -379,14 +379,14 @@ impl Address {
      * an IPv6 address with scope 2. `Address::parse` reads the text back into the same address.
      *
      * Parameters:
-     * - `out`: where the text goes; it must have room for `ADDRESS_BUFFER_SIZE` bytes.
+     * - `out`: where the text goes, at least `ADDRESS_BUFFER_SIZE` bytes; fewer print the line of the call and abort.
      *
      * Returns:
      * - `size_t`: the length of the text, without the null byte.
      *
      * Cost:
      * `inet_ntop`, whose cost the C library decides, a `strlen`, and one `fmt::format_uint` for the port and one for
-     * a nonzero scope.
+     * a nonzero scope; before them, a compare of the length of `out`.
      *
      * Example:
      * ```cove
@@ -405,10 +405,32 @@ impl Address {
      *
      * The family must be `IPV4` or `IPV6`, which debug builds assert; without asserts, `{}` writes `0.0.0.0:0`.
      */
-    size_t format(char *out) const {
+    size_t format(Slice<char> out) const {
+        return self._format(out, "", 0);
+    }
+
+    /**
+     * `format`, with the place of the call, which Cove passes for `a.format(out)`.
+     *
+     * Parameters:
+     * - `out`: where the text goes, at least `ADDRESS_BUFFER_SIZE` bytes.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `size_t`: the length of the text, without the null byte.
+     *
+     * Cost:
+     * What `format` costs; a shorter `out` adds what `slice::_short_failed` costs.
+     */
+    size_t _format(Slice<char> out, const char *file, int line) const {
         assert(self._family == AF_INET || self._family == AF_INET6);
 
-        char *at = out;
+        if (out.len < ADDRESS_BUFFER_SIZE) {
+            slice::_short_failed(out.len, ADDRESS_BUFFER_SIZE, "the buffer", file, line);
+        }
+
+        char *at = out.data;
 
         if (self._family == AF_INET6) {
             *at++ = '[';
@@ -429,7 +451,7 @@ impl Address {
         *at++ = ':';
         at = write_number(at, self.port());
 
-        return (size_t)(at - out);
+        return (size_t)(at - out.data);
     }
 
     /**
