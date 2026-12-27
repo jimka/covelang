@@ -2363,7 +2363,7 @@ export c "stdlib.h";
  *
  * `u_char`, `u_short`, `u_int` and `u_long`: `unsigned char`, `unsigned short`, `unsigned int` and `unsigned long`.
  *
- * `ushort`, `uint` and `ulong`: the same, from System V.
+ * `ushort`, `uint` and `ulong`: System V's names of `unsigned short`, `unsigned int` and `unsigned long`.
  *
  * `u_int8_t`, `u_int16_t`, `u_int32_t` and `u_int64_t`: `uint8_t` to `uint64_t`.
  *
@@ -2488,12 +2488,15 @@ export c "stdlib.h";
 [[doc(select, pselect), optional]];
 
 /**
- * The byte orders, for preprocessor tests such as `#if BYTE_ORDER == LITTLE_ENDIAN`. `BYTE_ORDER` equals the one of the
- * target. `PDP_ENDIAN`, an order of old machines, is glibc's.
+ * The byte orders, for preprocessor tests such as `#if BYTE_ORDER == LITTLE_ENDIAN`.
+ *
+ * `BYTE_ORDER`: the target's order, equal to `LITTLE_ENDIAN` or `BIG_ENDIAN`.
  *
  * `LITTLE_ENDIAN`: the least significant byte first.
  *
  * `BIG_ENDIAN`: the most significant byte first.
+ *
+ * `PDP_ENDIAN`: an order of old machines; glibc's, not POSIX's.
  *
  * See: POSIX.1-2024, endian.h.
  */

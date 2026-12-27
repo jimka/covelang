@@ -1524,13 +1524,14 @@ Masks and shifts that give a mapping's huge page size and its type in `mmap`'s `
 `MAP_HUGE_SHIFT`: the shift of the field that holds log2 of the huge page size for `MAP_HUGETLB`.
 Write `(n << MAP_HUGE_SHIFT)` for pages of 2 to the power `n` bytes.
 
-`MAP_HUGE_MASK`: the mask of that field, after the shift.
+`MAP_HUGE_MASK`: the mask of the field that holds log2 of the huge page size, once `>> MAP_HUGE_SHIFT` moved it to
+the low bits.
 
 `MAP_TYPE`: the mask of the bits that hold `MAP_SHARED`, `MAP_PRIVATE` or `MAP_SHARED_VALIDATE`.
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1287)
+[lib/std/posix/mman.cove:1288](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1288)
 
 ## <a id="MAP_32BIT-MAP_ABOVE4G"></a>`MAP_32BIT, MAP_ABOVE4G`
 
@@ -1548,7 +1549,7 @@ glibc 2.39 declares them on x86-64 only. Cove cannot tell what another C library
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:1300](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1300)
+[lib/std/posix/mman.cove:1301](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1301)
 
 ## <a id="MCL_ONFAULT"></a>`MCL_ONFAULT`
 
@@ -1561,7 +1562,7 @@ touched, rather than all at once.
 
 See: Linux `mlockall(2)`.
 
-[lib/std/posix/mman.cove:1308](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1308)
+[lib/std/posix/mman.cove:1309](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1309)
 
 ## <a id="MFD_CLOEXEC-MFD_ALLOW_SEALING-MFD_HUGETLB-MFD_NOEXEC_SEAL-MFD_EXEC"></a>`MFD_CLOEXEC, MFD_ALLOW_SEALING, MFD_HUGETLB, MFD_NOEXEC_SEAL, MFD_EXEC`
 
@@ -1586,7 +1587,7 @@ tell what another C library declares.
 
 See: Linux `memfd_create(2)`.
 
-[lib/std/posix/mman.cove:1328](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1328)
+[lib/std/posix/mman.cove:1329](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1329)
 
 ## <a id="MLOCK_ONFAULT"></a>`MLOCK_ONFAULT`
 
@@ -1601,7 +1602,7 @@ what another C library declares.
 
 See: Linux `mlock2(2)`.
 
-[lib/std/posix/mman.cove:1338](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1338)
+[lib/std/posix/mman.cove:1339](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1339)
 
 ## <a id="MREMAP_MAYMOVE-MREMAP_FIXED-MREMAP_DONTUNMAP"></a>`MREMAP_MAYMOVE, MREMAP_FIXED, MREMAP_DONTUNMAP`
 
@@ -1622,7 +1623,7 @@ tell what another C library declares.
 
 See: Linux `mremap(2)`.
 
-[lib/std/posix/mman.cove:1354](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1354)
+[lib/std/posix/mman.cove:1355](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1355)
 
 ## <a id="PKEY_DISABLE_ACCESS-PKEY_DISABLE_WRITE"></a>`PKEY_DISABLE_ACCESS, PKEY_DISABLE_WRITE`
 
@@ -1641,7 +1642,7 @@ tell what another C library declares.
 
 See: Linux `pkey_alloc(2)`.
 
-[lib/std/posix/mman.cove:1368](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1368)
+[lib/std/posix/mman.cove:1369](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1369)
 
 ## <a id="PROT_GROWSDOWN-PROT_GROWSUP"></a>`PROT_GROWSDOWN, PROT_GROWSUP`
 
@@ -1658,7 +1659,7 @@ at most one.
 
 See: Linux `mprotect(2)`.
 
-[lib/std/posix/mman.cove:1380](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1380)
+[lib/std/posix/mman.cove:1381](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1381)
 
 ## <a id="PROT_BTI-PROT_MTE"></a>`PROT_BTI, PROT_MTE`
 
@@ -1677,7 +1678,7 @@ glibc 2.39 declares them on AArch64 only. Cove cannot tell what another C librar
 
 See: Linux `mprotect(2)`.
 
-[lib/std/posix/mman.cove:1394](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1394)
+[lib/std/posix/mman.cove:1395](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1395)
 
 ## <a id="SHADOW_STACK_SET_TOKEN"></a>`SHADOW_STACK_SET_TOKEN`
 
@@ -1692,4 +1693,4 @@ glibc 2.39 declares it on x86-64 only. Cove cannot tell what another C library d
 
 See: glibc's `bits/mman.h`.
 
-[lib/std/posix/mman.cove:1404](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1404)
+[lib/std/posix/mman.cove:1405](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L1405)

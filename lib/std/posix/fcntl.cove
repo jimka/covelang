@@ -947,7 +947,7 @@ export c "fcntl.h";
  * `F_DUPFD`: returns a new descriptor of the same open file description, the lowest one not open that is at least the
  * `int` third argument. Its `FD_CLOEXEC` is clear.
  *
- * `F_DUPFD_CLOEXEC`: the same, with `FD_CLOEXEC` set on the new descriptor.
+ * `F_DUPFD_CLOEXEC`: as `F_DUPFD`, with `FD_CLOEXEC` set on the new descriptor.
  *
  * `F_GETFD`: returns the descriptor flags; on Linux, `FD_CLOEXEC` or 0.
  *
@@ -964,12 +964,13 @@ export c "fcntl.h";
  * `F_SETLK`: sets or removes the lock that the `struct flock *` describes. It fails at once, with `EACCES` or `EAGAIN`,
  * when another process holds a conflicting lock.
  *
- * `F_SETLKW`: the same, but waits for a conflicting lock to go; a signal ends the wait with `EINTR`.
+ * `F_SETLKW`: as `F_SETLK`, but waits for a conflicting lock to go; a signal ends the wait with `EINTR`.
  *
  * `F_GETOWN`: returns the process that gets `SIGURG`, and on Linux `SIGIO`, for the descriptor: a process ID, or a
  * process group ID as a negative number.
  *
- * `F_SETOWN`: sets that process or process group from the `int` third argument, negative for a group.
+ * `F_SETOWN`: sets the process that gets `SIGURG`, and on Linux `SIGIO`, for the descriptor, from the `int` third
+ * argument: a process ID, or a process group ID as a negative number.
  *
  * The locks of `F_SETLK` and `F_SETLKW` belong to the process: closing any descriptor of the file releases them all,
  * and a child of `fork` does not get them.
@@ -1000,7 +1001,7 @@ export c "fcntl.h";
  *
  * `O_WRONLY`: the descriptor allows writes only.
  *
- * `O_RDWR`: the descriptor allows both.
+ * `O_RDWR`: the descriptor allows reads and writes.
  *
  * `O_ACCMODE`: not a mode but the mask of the bits that hold one.
  *
@@ -1037,15 +1038,17 @@ export c "fcntl.h";
  *
  * `O_APPEND`: each write goes to the end of the file, whatever the offset was.
  *
- * `O_DSYNC`: each write returns once its data, and the metadata needed to read it back, is on the device.
+ * `O_DSYNC`: each write returns once its data, and the metadata needed to read it back, is on the device. Linux's
+ * `F_SETFL` ignores it.
  *
  * `O_NONBLOCK`: a read or write that would wait fails with `EAGAIN` instead; an open of a FIFO does not wait for the
  * other end.
  *
  * `O_RSYNC`: each read waits for writes of the same data to reach the device, as `O_SYNC` or `O_DSYNC` would. glibc
- * gives it the value of `O_SYNC`.
+ * gives it the value of `O_SYNC`, which Linux's `F_SETFL` ignores.
  *
- * `O_SYNC`: each write returns once its data and all of the file's metadata are on the device.
+ * `O_SYNC`: each write returns once its data and all of the file's metadata are on the device. Linux's
+ * `F_SETFL` ignores it.
  *
  * See: POSIX `<fcntl.h>`.
  */
@@ -1082,7 +1085,7 @@ export c "fcntl.h";
  *
  * `F_GETOWN_EX`: writes the owner of the descriptor's signals into the `struct f_owner_ex *` third argument.
  *
- * `F_SETOWN_EX`: sets the owner from the `struct f_owner_ex *` third argument.
+ * `F_SETOWN_EX`: sets the owner of the descriptor's signals from the `struct f_owner_ex *` third argument.
  *
  * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
  * tell what another C library declares.
@@ -1111,7 +1114,7 @@ export c "fcntl.h";
  * `O_ASYNC`: the owner that `F_SETOWN` set gets `SIGIO` when the descriptor becomes ready for reading or writing.
  * Linux takes it only from `F_SETFL`, and only for terminals, pseudoterminals, sockets, pipes and FIFOs.
  *
- * `O_FSYNC`: the same as `O_SYNC`.
+ * `O_FSYNC`: the same as `O_SYNC`. Linux's `F_SETFL` ignores it.
  *
  * `O_NDELAY`: the same as `O_NONBLOCK`.
  *
@@ -1187,11 +1190,11 @@ export c "fcntl.h";
  * `AT_STATX_SYNC_TYPE`: the mask of the bits of `statx`'s flags that say how to treat a remote file system's
  * attributes.
  *
- * `AT_STATX_SYNC_AS_STAT`: `statx` treats them as `stat` would; the default.
+ * `AT_STATX_SYNC_AS_STAT`: `statx` treats a remote file system's attributes as `stat` would; the default.
  *
- * `AT_STATX_FORCE_SYNC`: `statx` first fetches the attributes from the server.
+ * `AT_STATX_FORCE_SYNC`: `statx` first fetches the attributes from the remote file system's server.
  *
- * `AT_STATX_DONT_SYNC`: `statx` gives the attributes it has cached, without asking the server.
+ * `AT_STATX_DONT_SYNC`: `statx` gives the attributes it has cached, without asking the remote file system's server.
  *
  * `AT_RECURSIVE`: `open_tree` and `mount_setattr` act on the whole tree of mounts below the path.
  *
@@ -1247,7 +1250,7 @@ export c "fcntl.h";
  *
  * `F_SETSIG`: sets the signal that tells of readiness, instead of `SIGIO`; 0 restores `SIGIO`.
  *
- * `F_GETSIG`: returns that signal, or 0 for `SIGIO`.
+ * `F_GETSIG`: returns the signal that tells of readiness, as `F_SETSIG` set it, or 0 for `SIGIO`.
  *
  * `F_ADD_SEALS`: adds the `F_SEAL_` seals of the `int` third argument to a file that allows sealing, such as one from
  * `memfd_create` with `MFD_ALLOW_SEALING`.
@@ -1262,7 +1265,8 @@ export c "fcntl.h";
  * `F_GET_FILE_RW_HINT`: as `F_GET_RW_HINT`, for the open file description. Linux 5.18 removed it, and it fails with
  * `EINVAL`.
  *
- * `F_SET_FILE_RW_HINT`: as `F_SET_RW_HINT`, for the open file description; removed with `F_GET_FILE_RW_HINT`.
+ * `F_SET_FILE_RW_HINT`: as `F_SET_RW_HINT`, for the open file description. Linux 5.18 removed it, and it fails with
+ * `EINVAL`.
  *
  * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
  * tell what another C library declares.
@@ -1411,9 +1415,11 @@ export c "fcntl.h";
  *
  * `SYNC_FILE_RANGE_WRITE`: start writing the range's changed pages that no write is under way for.
  *
- * `SYNC_FILE_RANGE_WAIT_AFTER`: then wait for the range's writes to finish.
+ * `SYNC_FILE_RANGE_WAIT_AFTER`: wait for the range's writes to finish, after starting any that `SYNC_FILE_RANGE_WRITE`
+ * asks for.
  *
- * `SYNC_FILE_RANGE_WRITE_AND_WAIT`: the three together.
+ * `SYNC_FILE_RANGE_WRITE_AND_WAIT`: `SYNC_FILE_RANGE_WAIT_BEFORE`, `SYNC_FILE_RANGE_WRITE` and
+ * `SYNC_FILE_RANGE_WAIT_AFTER` joined.
  *
  * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
  * tell what another C library declares.

@@ -940,8 +940,8 @@ The time until the next expiry; zero for a stopped timer. See: POSIX.1-2024, tim
       CLOCK_TAI), optional]];
 ```
 
-The clocks that `clock_gettime`, `clock_nanosleep` and `timer_create` take, each a `clockid_t` constant. POSIX
-defines the first four; the others are Linux's.
+The clocks that `clock_gettime` takes, each a `clockid_t` constant. `clock_nanosleep` and `timer_create` take them
+too, unless a clock's text says otherwise. POSIX defines each, unless its text says that it is Linux's.
 
 `CLOCK_REALTIME`: the time of day, as seconds since the Epoch. Setting the system time moves it, also backwards.
 
@@ -950,21 +950,24 @@ it stops while the system is suspended.
 
 `CLOCK_PROCESS_CPUTIME_ID`: the processor time of the calling process.
 
-`CLOCK_THREAD_CPUTIME_ID`: the processor time of the calling thread.
+`CLOCK_THREAD_CPUTIME_ID`: the processor time of the calling thread. `clock_nanosleep` does not take it.
 
-`CLOCK_MONOTONIC_RAW`: as `CLOCK_MONOTONIC`, without the adjustments of NTP to its rate.
+`CLOCK_MONOTONIC_RAW`: as `CLOCK_MONOTONIC`, without the adjustments of NTP to its rate. `clock_nanosleep` and
+`timer_create` do not take it. Linux's, not POSIX's.
 
-`CLOCK_REALTIME_COARSE` and `CLOCK_MONOTONIC_COARSE`: as their plain clocks, faster to read and coarser.
+`CLOCK_REALTIME_COARSE` and `CLOCK_MONOTONIC_COARSE`: as `CLOCK_REALTIME` and `CLOCK_MONOTONIC`, faster to read
+and coarser. `clock_nanosleep` and `timer_create` do not take them. Linux's, not POSIX's.
 
-`CLOCK_BOOTTIME`: as `CLOCK_MONOTONIC`, counting the time the system was suspended too.
+`CLOCK_BOOTTIME`: as `CLOCK_MONOTONIC`, counting the time the system was suspended too. Linux's, not POSIX's.
 
-`CLOCK_REALTIME_ALARM` and `CLOCK_BOOTTIME_ALARM`: as their plain clocks, for timers that wake a suspended system.
+`CLOCK_REALTIME_ALARM` and `CLOCK_BOOTTIME_ALARM`: as `CLOCK_REALTIME` and `CLOCK_BOOTTIME`, for timers that wake
+a suspended system. Linux's, not POSIX's.
 
-`CLOCK_TAI`: International Atomic Time, which counts leap seconds.
+`CLOCK_TAI`: International Atomic Time, which counts leap seconds. Linux's, not POSIX's.
 
 See: POSIX.1-2024, time.h; Linux's clock_gettime.
 
-[lib/std/libc/time.cove:691](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L691)
+[lib/std/libc/time.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L694)
 
 ## <a id="TIMER_ABSTIME"></a>`TIMER_ABSTIME`
 
@@ -977,7 +980,7 @@ from now.
 
 See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L701)
+[lib/std/libc/time.cove:704](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L704)
 
 ## <a id="clockid_t"></a>`clockid_t`
 
@@ -987,7 +990,7 @@ See: POSIX.1-2024, time.h.
 
 The type of a clock's ID, as `CLOCK_MONOTONIC`. See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/time.cove:703](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L703)
+[lib/std/libc/time.cove:706](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L706)
 
 ## <a id="timer_t"></a>`timer_t`
 
@@ -997,7 +1000,7 @@ The type of a clock's ID, as `CLOCK_MONOTONIC`. See: POSIX.1-2024, sys/types.h.
 
 The type of a timer's ID, as `timer_create` gives it. See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/time.cove:705](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L705)
+[lib/std/libc/time.cove:708](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L708)
 
 ## <a id="clock_gettime"></a>`clock_gettime`
 
@@ -1040,7 +1043,7 @@ assert(nanoseconds >= 0);
 
 See: POSIX.1-2024, clock_gettime.
 
-[lib/std/libc/time.cove:740](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L740)
+[lib/std/libc/time.cove:743](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L743)
 
 ## <a id="clock_getres"></a>`clock_getres`
 
@@ -1081,7 +1084,7 @@ assert(failed == 0);
 
 See: POSIX.1-2024, clock_getres.
 
-[lib/std/libc/time.cove:773](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L773)
+[lib/std/libc/time.cove:776](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L776)
 
 ## <a id="clock_settime"></a>`clock_settime`
 
@@ -1119,7 +1122,7 @@ if (clock_settime(CLOCK_REALTIME, &now) != 0) {
 
 See: POSIX.1-2024, clock_settime.
 
-[lib/std/libc/time.cove:803](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L803)
+[lib/std/libc/time.cove:806](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L806)
 
 ## <a id="clock_getcpuclockid"></a>`clock_getcpuclockid`
 
@@ -1173,7 +1176,7 @@ assert(error == 0 && failed == 0 && used.tv_sec == 0);
 
 See: POSIX.1-2024, clock_getcpuclockid.
 
-[lib/std/libc/time.cove:849](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L849)
+[lib/std/libc/time.cove:852](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L852)
 
 ## <a id="clock_nanosleep"></a>`clock_nanosleep`
 
@@ -1222,7 +1225,7 @@ for (int tick = 0; tick < 3; tick++) {
 
 See: POSIX.1-2024, clock_nanosleep.
 
-[lib/std/libc/time.cove:890](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L890)
+[lib/std/libc/time.cove:893](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L893)
 
 ## <a id="nanosleep"></a>`nanosleep`
 
@@ -1263,7 +1266,7 @@ assert(result == 0);
 
 See: POSIX.1-2024, nanosleep.
 
-[lib/std/libc/time.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L923)
+[lib/std/libc/time.cove:926](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L926)
 
 ## <a id="timer_create"></a>`timer_create`
 
@@ -1311,7 +1314,7 @@ timer_delete(deadline);
 
 See: POSIX.1-2024, timer_create.
 
-[lib/std/libc/time.cove:963](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L963)
+[lib/std/libc/time.cove:966](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L966)
 
 ## <a id="timer_delete"></a>`timer_delete`
 
@@ -1352,7 +1355,7 @@ assert(failed == 0);
 
 See: POSIX.1-2024, timer_delete.
 
-[lib/std/libc/time.cove:996](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L996)
+[lib/std/libc/time.cove:999](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L999)
 
 ## <a id="timer_settime"></a>`timer_settime`
 
@@ -1400,7 +1403,7 @@ timer_delete(idle);
 
 See: POSIX.1-2024, timer_settime.
 
-[lib/std/libc/time.cove:1036](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1036)
+[lib/std/libc/time.cove:1039](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1039)
 
 ## <a id="timer_gettime"></a>`timer_gettime`
 
@@ -1446,7 +1449,7 @@ timer_delete(lap);
 
 See: POSIX.1-2024, timer_gettime.
 
-[lib/std/libc/time.cove:1074](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1074)
+[lib/std/libc/time.cove:1077](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1077)
 
 ## <a id="timer_getoverrun"></a>`timer_getoverrun`
 
@@ -1497,7 +1500,7 @@ timer_delete(pulse);
 
 See: POSIX.1-2024, timer_getoverrun.
 
-[lib/std/libc/time.cove:1117](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1117)
+[lib/std/libc/time.cove:1120](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1120)
 
 ## <a id="tzset"></a>`tzset`
 
@@ -1529,7 +1532,7 @@ assert(daylight != 0);
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1143)
+[lib/std/libc/time.cove:1146](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1146)
 
 ## <a id="tzname"></a>`tzname`
 
@@ -1542,7 +1545,7 @@ saving time.
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1151](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1151)
+[lib/std/libc/time.cove:1154](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1154)
 
 ## <a id="timezone"></a>`timezone`
 
@@ -1554,7 +1557,7 @@ The offset of the time zone's standard time from UTC, in seconds west of it, as 
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1158](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1158)
+[lib/std/libc/time.cove:1161](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1161)
 
 ## <a id="daylight"></a>`daylight`
 
@@ -1567,7 +1570,7 @@ is in effect now.
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1166](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1166)
+[lib/std/libc/time.cove:1169](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1169)
 
 ## <a id="dysize"></a>`dysize`
 
@@ -1602,4 +1605,4 @@ assert(leap == 366 && plain == 365 && century == 365);
 
 See: glibc's time.h.
 
-[lib/std/libc/time.cove:1193](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1193)
+[lib/std/libc/time.cove:1196](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1196)

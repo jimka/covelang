@@ -235,7 +235,7 @@ export c "signal.h";
  *
  * `si_lower`: for `SEGV_BNDERR`, the lowest address of the bounds that the access broke.
  *
- * `si_upper`: for `SEGV_BNDERR`, the highest address of those bounds.
+ * `si_upper`: for `SEGV_BNDERR`, the highest address of the bounds that the access broke.
  *
  * `si_pkey`: for `SEGV_PKUERR`, the protection key of the page the access was refused on.
  *
@@ -263,7 +263,8 @@ export c "signal.h";
  *
  * `si_syscall`: the number of the system call that was refused.
  *
- * `si_arch`: the architecture of that system call, as an `AUDIT_ARCH_` value of the kernel's `linux/audit.h`.
+ * `si_arch`: the architecture of the system call that was refused, as an `AUDIT_ARCH_` value of the kernel's
+ * `linux/audit.h`.
  *
  * See: Linux `sigaction(2)`.
  */
@@ -2403,7 +2404,7 @@ export c "signal.h";
 /**
  * The values of `si_code` that name who sent a signal, for any signal.
  *
- * `SI_USER`: `kill` or `raise` sent it.
+ * `SI_USER`: `kill` sent it.
  *
  * `SI_QUEUE`: `sigqueue` sent it.
  *
@@ -2606,7 +2607,7 @@ export c "signal.h";
  *
  * `SI_KERNEL`: the kernel sent it.
  *
- * `SI_TKILL`: `tgkill` or `tkill` sent it to one thread.
+ * `SI_TKILL`: `tgkill` or `tkill` sent it to one thread, as glibc's `raise` and `pthread_kill` do.
  *
  * `SI_SIGIO`: a queued `SIGIO` was sent.
  *

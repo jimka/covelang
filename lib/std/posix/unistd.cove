@@ -4909,13 +4909,16 @@ export c "unistd.h";
  * `long`, pointers and `off_t` all have 32 bits.
  *
  * `_CS_POSIX_V7_ILP32_OFFBIG_CFLAGS`, `_CS_POSIX_V7_ILP32_OFFBIG_LDFLAGS` and `_CS_POSIX_V7_ILP32_OFFBIG_LIBS`: the
- * same for the environment where `int`, `long` and pointers have 32 bits, and `off_t` at least 64.
+ * C compiler's options, the linker's options and the libraries that build a program for the environment where `int`,
+ * `long` and pointers have 32 bits, and `off_t` at least 64.
  *
- * `_CS_POSIX_V7_LP64_OFF64_CFLAGS`, `_CS_POSIX_V7_LP64_OFF64_LDFLAGS` and `_CS_POSIX_V7_LP64_OFF64_LIBS`: the same
- * for the environment where `int` has 32 bits, and `long`, pointers and `off_t` have 64.
+ * `_CS_POSIX_V7_LP64_OFF64_CFLAGS`, `_CS_POSIX_V7_LP64_OFF64_LDFLAGS` and `_CS_POSIX_V7_LP64_OFF64_LIBS`: the C
+ * compiler's options, the linker's options and the libraries that build a program for the environment where `int` has
+ * 32 bits, and `long`, pointers and `off_t` have 64.
  *
  * `_CS_POSIX_V7_LPBIG_OFFBIG_CFLAGS`, `_CS_POSIX_V7_LPBIG_OFFBIG_LDFLAGS` and `_CS_POSIX_V7_LPBIG_OFFBIG_LIBS`: the
- * same for the environment where `int` has 32 bits, and `long`, pointers and `off_t` at least 64.
+ * C compiler's options, the linker's options and the libraries that build a program for the environment where `int` has
+ * 32 bits, and `long`, pointers and `off_t` at least 64.
  *
  * `_CS_POSIX_V7_WIDTH_RESTRICTED_ENVS`: the names of the environments, one per line, in which `size_t`, `ssize_t`,
  * `pid_t` and POSIX's other such types are no wider than `long`. Each name suits `getconf -v`.
@@ -4987,7 +4990,7 @@ export c "unistd.h";
  * an option: -1 means not supported, 0 means `sysconf` tells at run time, and a positive value means always
  * supported. The definition above gives the value.
  *
- * `_POSIX2_C_BIND`: the C language bindings of these utilities.
+ * `_POSIX2_C_BIND`: the C language bindings of POSIX's utilities.
  *
  * `_POSIX2_C_DEV`: the C development utilities, such as `c17`.
  *
@@ -5183,7 +5186,7 @@ export c "unistd.h";
  *
  * `_POSIX_VERSION`: the edition of POSIX.1, the system interfaces, as a `long` constant of its year and month.
  *
- * `_POSIX2_VERSION`: the edition of POSIX's shell and utilities, in the same form.
+ * `_POSIX2_VERSION`: the edition of POSIX's shell and utilities, as a `long` constant of its year and month.
  *
  * `_XOPEN_VERSION`: the issue of the X/Open System Interfaces, as an `int` constant.
  *
@@ -5196,9 +5199,8 @@ export c "unistd.h";
 [[doc(_POSIX_VERSION, _POSIX2_VERSION, _XOPEN_VERSION)]];
 
 /**
- * The values of `sysconf`'s `name` that POSIX defines. A limit's name asks for the running system's value of that
- * limit; one without a bound gives -1 and leaves `errno` unchanged. An option's name asks whether the option is
- * supported: -1 for no, a positive value for yes.
+ * The values of `sysconf`'s `name` that POSIX defines for limits and other numbers of the system. Each asks for the
+ * running system's value; a limit without a bound gives -1 and leaves `errno` unchanged.
  *
  * `_SC_AIO_LISTIO_MAX`: the most requests that one `lio_listio` call takes.
  *
@@ -5243,7 +5245,7 @@ export c "unistd.h";
  *
  * `_SC_NPROCESSORS_CONF`: the processors that the system has configured.
  *
- * `_SC_NPROCESSORS_ONLN`: the processors that are online now, which may be fewer.
+ * `_SC_NPROCESSORS_ONLN`: the processors that are online now, which may be fewer than the system has configured.
  *
  * `_SC_OPEN_MAX`: one more than the largest descriptor that the process may open.
  *
@@ -5280,9 +5282,23 @@ export c "unistd.h";
  *
  * `_SC_TZNAME_MAX`: the bytes of the longest name of a time zone, such as `CET`.
  *
- * The options' names ask for the option macro of the same name, with `_POSIX_` in place of `_SC_`, `_POSIX2_` in
- * place of `_SC_2_`, and `_XOPEN_` in place of `_SC_XOPEN_`. `_SC_THREADS` asks for `_POSIX_THREADS`, for example.
- * `_SC_VERSION`, `_SC_2_VERSION` and `_SC_XOPEN_VERSION` give the editions, as `_POSIX_VERSION` and its kin do.
+ * See: POSIX `sysconf`.
+ */
+[[doc(_SC_AIO_LISTIO_MAX, _SC_AIO_MAX, _SC_AIO_PRIO_DELTA_MAX, _SC_ARG_MAX, _SC_ATEXIT_MAX, _SC_BC_BASE_MAX,
+    _SC_BC_DIM_MAX, _SC_BC_SCALE_MAX, _SC_BC_STRING_MAX, _SC_CHILD_MAX, _SC_CLK_TCK, _SC_COLL_WEIGHTS_MAX,
+    _SC_DELAYTIMER_MAX, _SC_EXPR_NEST_MAX, _SC_GETGR_R_SIZE_MAX, _SC_GETPW_R_SIZE_MAX, _SC_HOST_NAME_MAX, _SC_IOV_MAX,
+    _SC_LINE_MAX, _SC_LOGIN_NAME_MAX, _SC_MQ_OPEN_MAX, _SC_MQ_PRIO_MAX, _SC_NGROUPS_MAX, _SC_NPROCESSORS_CONF,
+    _SC_NPROCESSORS_ONLN, _SC_OPEN_MAX, _SC_PAGESIZE, _SC_PAGE_SIZE, _SC_RE_DUP_MAX, _SC_RTSIG_MAX, _SC_SEM_NSEMS_MAX,
+    _SC_SEM_VALUE_MAX, _SC_SIGQUEUE_MAX, _SC_SS_REPL_MAX, _SC_STREAM_MAX, _SC_SYMLOOP_MAX,
+    _SC_THREAD_DESTRUCTOR_ITERATIONS, _SC_THREAD_KEYS_MAX, _SC_THREAD_STACK_MIN, _SC_THREAD_THREADS_MAX, _SC_TIMER_MAX,
+    _SC_TTY_NAME_MAX, _SC_TZNAME_MAX)]];
+
+/**
+ * The values of `sysconf`'s `name` that POSIX defines for options. Each asks whether the option is supported, unless
+ * its text says otherwise: -1 for no, a positive value for yes.
+ *
+ * Each asks for the option macro of the same name, with `_POSIX_` in place of `_SC_`, `_POSIX2_` in place of `_SC_2_`,
+ * and `_XOPEN_` in place of `_SC_XOPEN_`. `_SC_THREADS` asks for `_POSIX_THREADS`, for example.
  *
  * `_SC_ADVISORY_INFO`, `_SC_FSYNC`, `_SC_IPV6`, `_SC_JOB_CONTROL`, `_SC_MAPPED_FILES`, `_SC_MEMLOCK`,
  * `_SC_MEMLOCK_RANGE`, `_SC_MEMORY_PROTECTION`, `_SC_RAW_SOCKETS`, `_SC_REGEXP`, `_SC_SAVED_IDS`, `_SC_SHELL`,
@@ -5293,35 +5309,37 @@ export c "unistd.h";
  * `_SC_SHARED_MEMORY_OBJECTS`, `_SC_SPORADIC_SERVER`, `_SC_SYNCHRONIZED_IO`, `_SC_TIMEOUTS` and `_SC_TIMERS`: the
  * realtime options.
  *
- * `_SC_BARRIERS`, `_SC_READER_WRITER_LOCKS`, `_SC_SPIN_LOCKS`, `_SC_THREADS` and the `_SC_THREAD_` names other than
- * the four limits above: the options of threads.
+ * `_SC_BARRIERS`, `_SC_READER_WRITER_LOCKS`, `_SC_SPIN_LOCKS`, `_SC_THREADS`, `_SC_THREAD_ATTR_STACKADDR`,
+ * `_SC_THREAD_ATTR_STACKSIZE`, `_SC_THREAD_CPUTIME`, `_SC_THREAD_PRIORITY_SCHEDULING`, `_SC_THREAD_PRIO_INHERIT`,
+ * `_SC_THREAD_PRIO_PROTECT`, `_SC_THREAD_PROCESS_SHARED`, `_SC_THREAD_ROBUST_PRIO_INHERIT`,
+ * `_SC_THREAD_ROBUST_PRIO_PROTECT`, `_SC_THREAD_SAFE_FUNCTIONS` and `_SC_THREAD_SPORADIC_SERVER`: the options of
+ * threads.
  *
  * `_SC_2_C_BIND`, `_SC_2_C_DEV`, `_SC_2_CHAR_TERM`, `_SC_2_LOCALEDEF` and `_SC_2_SW_DEV`: the options of POSIX's
- * utilities. `_SC_2_FORT_RUN` asks for the FORTRAN runtime utilities, and `_SC_2_UPE` for the user portability
- * utilities, such as `vi`; glibc defines no macro for these two.
+ * utilities.
  *
- * `_SC_XOPEN_ENH_I18N`, `_SC_XOPEN_REALTIME`, `_SC_XOPEN_REALTIME_THREADS`, `_SC_XOPEN_SHM` and `_SC_XOPEN_UNIX`:
- * the X/Open options. `_SC_XOPEN_CRYPT` asks for the encryption functions, such as `crypt`; glibc defines no macro
- * for it.
+ * `_SC_2_FORT_RUN`: the FORTRAN runtime utilities; glibc defines no macro for this option.
  *
- * `_SC_V7_ILP32_OFF32`, `_SC_V7_ILP32_OFFBIG`, `_SC_V7_LP64_OFF64` and `_SC_V7_LPBIG_OFFBIG`: whether the system
- * offers each programming environment, as `_POSIX_V7_ILP32_OFF32` and its kin say.
+ * `_SC_2_UPE`: the user portability utilities, such as `vi`; glibc defines no macro for this option.
+ *
+ * `_SC_XOPEN_ENH_I18N`, `_SC_XOPEN_REALTIME`, `_SC_XOPEN_REALTIME_THREADS`, `_SC_XOPEN_SHM` and `_SC_XOPEN_UNIX`: the
+ * X/Open options.
+ *
+ * `_SC_XOPEN_CRYPT`: the encryption functions, such as `crypt`; glibc defines no macro for this option.
+ *
+ * `_SC_VERSION`, `_SC_2_VERSION` and `_SC_XOPEN_VERSION`: not an option but the edition of the standard that the system
+ * follows, as `_POSIX_VERSION`, `_POSIX2_VERSION` and `_XOPEN_VERSION` give it.
+ *
+ * `_SC_V7_ILP32_OFF32`, `_SC_V7_ILP32_OFFBIG`, `_SC_V7_LP64_OFF64` and `_SC_V7_LPBIG_OFFBIG`: whether the system offers
+ * each programming environment, as `_POSIX_V7_ILP32_OFF32` and its kin say.
  *
  * See: POSIX `sysconf`.
  */
-[[doc(_SC_AIO_LISTIO_MAX, _SC_AIO_MAX, _SC_AIO_PRIO_DELTA_MAX, _SC_ARG_MAX, _SC_ATEXIT_MAX, _SC_BC_BASE_MAX,
-    _SC_BC_DIM_MAX, _SC_BC_SCALE_MAX, _SC_BC_STRING_MAX, _SC_CHILD_MAX, _SC_CLK_TCK, _SC_COLL_WEIGHTS_MAX,
-    _SC_DELAYTIMER_MAX, _SC_EXPR_NEST_MAX, _SC_GETGR_R_SIZE_MAX, _SC_GETPW_R_SIZE_MAX, _SC_HOST_NAME_MAX, _SC_IOV_MAX,
-    _SC_LINE_MAX, _SC_LOGIN_NAME_MAX, _SC_MQ_OPEN_MAX, _SC_MQ_PRIO_MAX, _SC_NGROUPS_MAX, _SC_NPROCESSORS_CONF,
-    _SC_NPROCESSORS_ONLN, _SC_OPEN_MAX, _SC_PAGESIZE, _SC_PAGE_SIZE, _SC_RE_DUP_MAX, _SC_RTSIG_MAX, _SC_SEM_NSEMS_MAX,
-    _SC_SEM_VALUE_MAX, _SC_SIGQUEUE_MAX, _SC_SS_REPL_MAX, _SC_STREAM_MAX, _SC_SYMLOOP_MAX,
-    _SC_THREAD_DESTRUCTOR_ITERATIONS, _SC_THREAD_KEYS_MAX, _SC_THREAD_STACK_MIN, _SC_THREAD_THREADS_MAX,
-    _SC_TIMER_MAX, _SC_TTY_NAME_MAX, _SC_TZNAME_MAX, _SC_ADVISORY_INFO, _SC_FSYNC, _SC_IPV6, _SC_JOB_CONTROL,
-    _SC_MAPPED_FILES, _SC_MEMLOCK, _SC_MEMLOCK_RANGE, _SC_MEMORY_PROTECTION, _SC_RAW_SOCKETS, _SC_REGEXP,
-    _SC_SAVED_IDS, _SC_SHELL, _SC_SPAWN, _SC_TYPED_MEMORY_OBJECTS, _SC_ASYNCHRONOUS_IO, _SC_CLOCK_SELECTION,
-    _SC_CPUTIME, _SC_MESSAGE_PASSING, _SC_MONOTONIC_CLOCK, _SC_PRIORITIZED_IO, _SC_PRIORITY_SCHEDULING,
-    _SC_REALTIME_SIGNALS, _SC_SEMAPHORES, _SC_SHARED_MEMORY_OBJECTS, _SC_SPORADIC_SERVER, _SC_SYNCHRONIZED_IO,
-    _SC_TIMEOUTS, _SC_TIMERS, _SC_BARRIERS, _SC_READER_WRITER_LOCKS, _SC_SPIN_LOCKS, _SC_THREADS,
+[[doc(_SC_ADVISORY_INFO, _SC_FSYNC, _SC_IPV6, _SC_JOB_CONTROL, _SC_MAPPED_FILES, _SC_MEMLOCK, _SC_MEMLOCK_RANGE,
+    _SC_MEMORY_PROTECTION, _SC_RAW_SOCKETS, _SC_REGEXP, _SC_SAVED_IDS, _SC_SHELL, _SC_SPAWN, _SC_TYPED_MEMORY_OBJECTS,
+    _SC_ASYNCHRONOUS_IO, _SC_CLOCK_SELECTION, _SC_CPUTIME, _SC_MESSAGE_PASSING, _SC_MONOTONIC_CLOCK, _SC_PRIORITIZED_IO,
+    _SC_PRIORITY_SCHEDULING, _SC_REALTIME_SIGNALS, _SC_SEMAPHORES, _SC_SHARED_MEMORY_OBJECTS, _SC_SPORADIC_SERVER,
+    _SC_SYNCHRONIZED_IO, _SC_TIMEOUTS, _SC_TIMERS, _SC_BARRIERS, _SC_READER_WRITER_LOCKS, _SC_SPIN_LOCKS, _SC_THREADS,
     _SC_THREAD_ATTR_STACKADDR, _SC_THREAD_ATTR_STACKSIZE, _SC_THREAD_CPUTIME, _SC_THREAD_PRIORITY_SCHEDULING,
     _SC_THREAD_PRIO_INHERIT, _SC_THREAD_PRIO_PROTECT, _SC_THREAD_PROCESS_SHARED, _SC_THREAD_ROBUST_PRIO_INHERIT,
     _SC_THREAD_ROBUST_PRIO_PROTECT, _SC_THREAD_SAFE_FUNCTIONS, _SC_THREAD_SPORADIC_SERVER, _SC_2_C_BIND, _SC_2_C_DEV,
@@ -5336,7 +5354,7 @@ export c "unistd.h";
  *
  * `_XOPEN_REALTIME`: the X/Open realtime option group, which gathers the realtime options of processes.
  *
- * `_XOPEN_REALTIME_THREADS`: the X/Open realtime threads option group, which gathers those of threads.
+ * `_XOPEN_REALTIME_THREADS`: the X/Open realtime threads option group, which gathers the realtime options of threads.
  *
  * `_XOPEN_SHM`: System V's shared memory, by `shmget` and its kin.
  *
@@ -5376,10 +5394,11 @@ export c "unistd.h";
  * `_CS_LFS_CFLAGS`, `_CS_LFS_LDFLAGS` and `_CS_LFS_LIBS`: the C compiler's options, the linker's options and the
  * libraries that give a program a 64-bit `off_t` through the usual names, such as `lseek`.
  *
- * `_CS_LFS64_CFLAGS`, `_CS_LFS64_LDFLAGS` and `_CS_LFS64_LIBS`: the same for a program that calls the `64` names,
- * such as `lseek64`.
+ * `_CS_LFS64_CFLAGS`, `_CS_LFS64_LDFLAGS` and `_CS_LFS64_LIBS`: the C compiler's options, the linker's options and
+ * the libraries for a program that calls the `64` names, such as `lseek64`.
  *
- * `_CS_LFS_LINTFLAGS` and `_CS_LFS64_LINTFLAGS`: the options of the `lint` checker for the two kinds of program.
+ * `_CS_LFS_LINTFLAGS` and `_CS_LFS64_LINTFLAGS`: the options of the `lint` checker for a program that
+ * gets a 64-bit `off_t` through the usual names, and for one that calls the `64` names.
  *
  * See: glibc's `bits/confname.h`.
  */
@@ -5415,15 +5434,15 @@ export c "unistd.h";
     _CS_XBS5_LPBIG_OFFBIG_LINTFLAGS)]];
 
 /**
- * Values of `confstr`'s `name` that list programming environments, under glibc's names.
+ * Values of `confstr`'s `name` for programming environments, under glibc's names.
  *
  * `_CS_V7_WIDTH_RESTRICTED_ENVS`: the same as `_CS_POSIX_V7_WIDTH_RESTRICTED_ENVS`.
  *
- * `_CS_V6_WIDTH_RESTRICTED_ENVS` and `_CS_POSIX_V6_WIDTH_RESTRICTED_ENVS`: the same list, for the environments of
- * POSIX.1-2001.
+ * `_CS_V6_WIDTH_RESTRICTED_ENVS` and `_CS_POSIX_V6_WIDTH_RESTRICTED_ENVS`: as
+ * `_CS_POSIX_V7_WIDTH_RESTRICTED_ENVS`, for the environments of POSIX.1-2001.
  *
- * `_CS_V5_WIDTH_RESTRICTED_ENVS` and `_CS_POSIX_V5_WIDTH_RESTRICTED_ENVS`: the same list, for X/Open's environments
- * of 1998.
+ * `_CS_V5_WIDTH_RESTRICTED_ENVS` and `_CS_POSIX_V5_WIDTH_RESTRICTED_ENVS`: as
+ * `_CS_POSIX_V7_WIDTH_RESTRICTED_ENVS`, for X/Open's environments of 1998.
  *
  * `_CS_V6_ENV`: the environment variables that give POSIX.1-2001's conforming environment, as `_CS_V7_ENV` does for
  * POSIX.1-2008.
@@ -5439,7 +5458,8 @@ export c "unistd.h";
  *
  * `_LFS_LARGEFILE`: the usual functions, such as `lseek`, handle such files where `off_t` is 64 bits wide.
  *
- * `_LFS_ASYNCHRONOUS_IO`: the same for asynchronous input and output, such as `aio_read`.
+ * `_LFS_ASYNCHRONOUS_IO`: the usual functions of asynchronous input and output, such as `aio_read`, handle such files
+ * where `off_t` is 64 bits wide.
  *
  * `_LFS64_LARGEFILE`: the `64` functions and types, such as `lseek64` and `off64_t`, exist. `_LARGEFILE64_SOURCE` or
  * `_GNU_SOURCE` declares them.
@@ -5563,7 +5583,7 @@ export c "unistd.h";
  *
  * `_SC_MINSIGSTKSZ`: the smallest stack on which the kernel can start a signal handler.
  *
- * `_SC_SIGSTKSZ`: a size that suits a usual signal handler, larger than the smallest.
+ * `_SC_SIGSTKSZ`: a size that suits a usual signal handler, larger than that of `_SC_MINSIGSTKSZ`.
  *
  * See: glibc's `bits/confname.h`.
  */
@@ -5571,12 +5591,16 @@ export c "unistd.h";
 
 /**
  * Values of `sysconf`'s `name` that ask for a constant of `limits.h`, glibc's own. Each gives the value of the
- * constant whose name is the rest after `_SC_`: `_SC_INT_MAX` gives `INT_MAX`, for example.
+ * constant whose name is the rest after `_SC_`, unless its text says otherwise: `_SC_INT_MAX` gives `INT_MAX`, for
+ * example.
  *
  * `_SC_CHAR_BIT`, `_SC_CHAR_MAX`, `_SC_CHAR_MIN`, `_SC_SCHAR_MAX`, `_SC_SCHAR_MIN`, `_SC_UCHAR_MAX`, `_SC_SHRT_MAX`,
- * `_SC_SHRT_MIN`, `_SC_USHRT_MAX`, `_SC_INT_MAX`, `_SC_INT_MIN`, `_SC_UINT_MAX`, `_SC_LONG_BIT`, `_SC_ULONG_MAX`,
- * `_SC_WORD_BIT`, `_SC_SSIZE_MAX` and `_SC_MB_LEN_MAX`: the limits of C's types. `LONG_BIT` and `WORD_BIT` are the
- * widths of `long` and `int`.
+ * `_SC_SHRT_MIN`, `_SC_USHRT_MAX`, `_SC_INT_MAX`, `_SC_INT_MIN`, `_SC_UINT_MAX`, `_SC_LONG_BIT`, `_SC_WORD_BIT`
+ * and `_SC_MB_LEN_MAX`: the limits of C's types. `LONG_BIT` and `WORD_BIT` are the widths of `long` and `int`.
+ *
+ * `_SC_ULONG_MAX`: `ULONG_MAX` does not fit in `sysconf`'s `long`, so 64-bit glibc gives -1.
+ *
+ * `_SC_SSIZE_MAX`: glibc 2.39 gives 32767, the least value that POSIX allows for `SSIZE_MAX`, not `SSIZE_MAX`.
  *
  * `_SC_NZERO`: the nice value that a process starts with, `NZERO`.
  *
@@ -5609,7 +5633,8 @@ export c "unistd.h";
 
 /**
  * Values of `sysconf`'s `name` for options of older editions of POSIX and X/Open, which POSIX.1-2024 does not
- * define. Each asks whether the option is supported: -1 for no, a positive value for yes.
+ * define. Each asks whether the option is supported, unless its text says otherwise: -1 for no, a positive value for
+ * yes.
  *
  * `_SC_2_C_VERSION`: the edition of POSIX.2's C language bindings, as `_POSIX2_C_VERSION` gives it.
  *
@@ -5622,10 +5647,13 @@ export c "unistd.h";
  * `_POSIX_TRACE` and its kin say.
  *
  * `_SC_TRACE_EVENT_NAME_MAX`, `_SC_TRACE_NAME_MAX`, `_SC_TRACE_SYS_MAX` and `_SC_TRACE_USER_EVENT_MAX`: the limits of
- * those trace functions: the bytes of an event's name and of a trace's name, and the most system and user events.
+ * the trace functions: the bytes of an event's name and of a trace's name, and the most system and user events.
  *
- * `_SC_XOPEN_LEGACY`, `_SC_XOPEN_XCU_VERSION`, `_SC_XOPEN_XPG2`, `_SC_XOPEN_XPG3` and `_SC_XOPEN_XPG4`: the X/Open
- * markers of the same names with `_XOPEN_` in place of `_SC_XOPEN_`.
+ * `_SC_XOPEN_LEGACY`, `_SC_XOPEN_XPG2`, `_SC_XOPEN_XPG3` and `_SC_XOPEN_XPG4`: the X/Open markers of the same names
+ * with `_XOPEN_` in place of `_SC_XOPEN_`.
+ *
+ * `_SC_XOPEN_XCU_VERSION`: not an option but the issue of X/Open's commands and utilities, as `_XOPEN_XCU_VERSION`
+ * gives it.
  *
  * `_SC_XOPEN_STREAMS` and `_SC_STREAMS`: the STREAMS interfaces, such as `putmsg`.
  *
@@ -5644,7 +5672,8 @@ export c "unistd.h";
 
 /**
  * Values of `sysconf`'s `name` for groups of interfaces from POSIX's work on subsets and profiles, glibc's own.
- * POSIX.1-2024 defines none of them. Each asks whether its group is supported: -1 for no, a positive value for yes.
+ * POSIX.1-2024 defines none of them. Each asks whether its group is supported. glibc 2.39 answers -1, for
+ * no, to each, also where it has the group's functions.
  *
  * `_SC_BASE`: the base group, which the others build on.
  *
@@ -5669,7 +5698,7 @@ export c "unistd.h";
  *
  * `_SC_PIPE`: pipes.
  *
- * `_SC_REGEX_VERSION`: the regular expressions of that group.
+ * `_SC_REGEX_VERSION`: regular expressions.
  *
  * `_SC_SIGNALS`: signals.
  *
@@ -5708,8 +5737,8 @@ export c "unistd.h";
     _SC_PII_OSI, _SC_PII_OSI_COTS, _SC_PII_OSI_CLTS, _SC_PII_OSI_M)]];
 
 /**
- * Values of `sysconf`'s `name` that ask whether `poll` and `select` exist, glibc's own: -1 for no, a positive value
- * for yes.
+ * Values of `sysconf`'s `name` that ask whether `poll` and `select` exist, glibc's own. glibc 2.39 answers -1, for
+ * no, to both, though it has both functions.
  *
  * `_SC_POLL`: `poll`.
  *

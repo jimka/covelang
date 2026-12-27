@@ -1972,7 +1972,7 @@ The values of `shutdown`'s `how`.
 
 `SHUT_WR`: end sending; the peer then reads the end of the stream.
 
-`SHUT_RDWR`: end both.
+`SHUT_RDWR`: end receiving and sending.
 
 See: POSIX `<sys/socket.h>`.
 

@@ -2980,7 +2980,7 @@ Older types that glibc's `sys/types.h` keeps for BSD programs. POSIX does not de
 
 `u_char`, `u_short`, `u_int` and `u_long`: `unsigned char`, `unsigned short`, `unsigned int` and `unsigned long`.
 
-`ushort`, `uint` and `ulong`: the same, from System V.
+`ushort`, `uint` and `ulong`: System V's names of `unsigned short`, `unsigned int` and `unsigned long`.
 
 `u_int8_t`, `u_int16_t`, `u_int32_t` and `u_int64_t`: `uint8_t` to `uint64_t`.
 
@@ -3161,16 +3161,19 @@ See: POSIX.1-2024, select.
 [[doc(BYTE_ORDER, LITTLE_ENDIAN, BIG_ENDIAN, PDP_ENDIAN), optional]];
 ```
 
-The byte orders, for preprocessor tests such as `#if BYTE_ORDER == LITTLE_ENDIAN`. `BYTE_ORDER` equals the one of the
-target. `PDP_ENDIAN`, an order of old machines, is glibc's.
+The byte orders, for preprocessor tests such as `#if BYTE_ORDER == LITTLE_ENDIAN`.
+
+`BYTE_ORDER`: the target's order, equal to `LITTLE_ENDIAN` or `BIG_ENDIAN`.
 
 `LITTLE_ENDIAN`: the least significant byte first.
 
 `BIG_ENDIAN`: the most significant byte first.
 
+`PDP_ENDIAN`: an order of old machines; glibc's, not POSIX's.
+
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:2500](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2500)
+[lib/std/libc/stdlib.cove:2503](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2503)
 
 ## <a id="htobe16-htobe32-htobe64-htole16-htole32-htole64"></a>`htobe16, htobe32, htobe64, htole16, htole32, htole64`
 
@@ -3208,7 +3211,7 @@ assert(packet[2] == 1 && packet[3] == 2);    // 258 is 1 * 256 + 2, on any proce
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:2530](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2530)
+[lib/std/libc/stdlib.cove:2533](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2533)
 
 ## <a id="be16toh-be32toh-be64toh-le16toh-le32toh-le64toh"></a>`be16toh, be32toh, be64toh, le16toh, le32toh, le64toh`
 
@@ -3247,4 +3250,4 @@ assert(version == 1);
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:2561](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2561)
+[lib/std/libc/stdlib.cove:2564](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2564)

@@ -67,8 +67,8 @@ See: C23 7.5.
 ```
 
 Error codes for files, paths and file systems, which calls such as `open`, `rename` and `write` store in `errno`.
-Each is a positive `int` constant; the definition above shows the target's value. `ENOTBLK` is Linux's; POSIX defines
-the others.
+Each is a positive `int` constant; the definition above shows the target's value. POSIX defines each, unless its
+text says that it is Linux's.
 
 `EACCES`: permission is denied, by a file's mode or by a directory on the path.
 
@@ -100,7 +100,7 @@ the others.
 
 `ENOSPC`: the device has no room left.
 
-`ENOTBLK`: the call needs a block device, and the file is not one.
+`ENOTBLK`: the call needs a block device, and the file is not one. Linux's, not POSIX's.
 
 `ENOTDIR`: a component of the path that must be a directory is not one.
 
@@ -132,7 +132,7 @@ See: POSIX.1-2024, errno.h; Linux's asm-generic/errno-base.h.
 ```
 
 Error codes for processes, calls and resources. Each is a positive `int` constant; the definition above shows the
-target's value. `ERESTART` is Linux's; POSIX defines the others.
+target's value. POSIX defines each, unless its text says that it is Linux's.
 
 `E2BIG`: the arguments and environment given to an `exec` function are too long together.
 
@@ -168,7 +168,7 @@ terminal.
 
 `EPIPE`: a write to a pipe or socket that no process reads any more.
 
-`ERESTART`: the kernel's code for a call that should be restarted after a signal.
+`ERESTART`: the kernel's code for a call that should be restarted after a signal. Linux's, not POSIX's.
 
 `ESRCH`: no process or thread has that ID.
 
@@ -185,11 +185,12 @@ See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 ```
 
 Error codes for locks and robust mutexes. Each is a positive `int` constant; the definition above shows the target's
-value. `EDEADLOCK` is Linux's; POSIX defines the others.
+value. POSIX defines each, unless its text says that it is Linux's.
 
 `EDEADLK`: taking the lock would deadlock, as a thread locking a mutex it holds already.
 
-`EDEADLOCK`: another name for a deadlock. On Linux it has the same value as `EDEADLK`.
+`EDEADLOCK`: another name for a deadlock. On Linux it has the same value as `EDEADLK`. Linux's, not
+POSIX's.
 
 `ENOLCK`: the system has no lock left to give.
 
@@ -201,7 +202,7 @@ consistent after its owner died.
 
 See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L177)
+[lib/std/libc/errno.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L178)
 
 ## <a id="EBADMSG-EIDRM-EMULTIHOP-ENODATA-ENOLINK-ENOMSG-ENOSR-ENOSTR-EPROTO-ESTRPIPE-ETIME"></a>`EBADMSG, EIDRM, EMULTIHOP, ENODATA, ENOLINK, ENOMSG, ENOSR, ENOSTR, EPROTO, ESTRPIPE, ETIME`
 
@@ -210,8 +211,7 @@ See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 ```
 
 Error codes for messages, message queues and STREAMS. Each is a positive `int` constant; the definition above shows
-the target's value. POSIX defines `EBADMSG`, `EIDRM`, `EMULTIHOP`, `ENOLINK`, `ENOMSG` and `EPROTO`; the others are
-Linux's.
+the target's value. POSIX defines each, unless its text says that it is Linux's.
 
 `EBADMSG`: a message is malformed.
 
@@ -220,21 +220,21 @@ Linux's.
 `EMULTIHOP`: the path would cross several remote machines, which the protocol does not allow.
 
 `ENODATA`: no message is available on the STREAM head's read queue; Linux also uses it for an extended attribute that
-does not exist.
+does not exist. Linux's; POSIX.1-2024 does not define it.
 
 `ENOLINK`: the link to a remote machine is gone.
 
 `ENOMSG`: no message of the type asked is in the queue.
 
-`ENOSR`: no STREAMS resources are left.
+`ENOSR`: no STREAMS resources are left. Linux's; POSIX.1-2024 does not define it.
 
-`ENOSTR`: the descriptor is not a STREAM.
+`ENOSTR`: the descriptor is not a STREAM. Linux's; POSIX.1-2024 does not define it.
 
 `EPROTO`: a protocol error.
 
-`ESTRPIPE`: a STREAMS pipe error.
+`ESTRPIPE`: a STREAMS pipe error. Linux's, not POSIX's.
 
-`ETIME`: a STREAMS timer expired.
+`ETIME`: a STREAMS timer expired. Linux's; POSIX.1-2024 does not define it.
 
 See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 
@@ -250,7 +250,7 @@ See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 ```
 
 Error codes for sockets and networks. Each is a positive `int` constant; the definition above shows the target's
-value. `EHOSTDOWN`, `EPFNOSUPPORT`, `ESHUTDOWN` and `ETOOMANYREFS` are Linux's; POSIX defines the others.
+value. POSIX defines each, unless its text says that it is Linux's.
 
 `EADDRINUSE`: the address is in use already, as a port another socket is bound to.
 
@@ -268,7 +268,7 @@ value. `EHOSTDOWN`, `EPFNOSUPPORT`, `ESHUTDOWN` and `ETOOMANYREFS` are Linux's; 
 
 `EDESTADDRREQ`: the socket has no destination address, and the call needs one.
 
-`EHOSTDOWN`: the host is down.
+`EHOSTDOWN`: the host is down. Linux's, not POSIX's.
 
 `EHOSTUNREACH`: no route leads to the host.
 
@@ -292,23 +292,24 @@ value. `EHOSTDOWN`, `EPFNOSUPPORT`, `ESHUTDOWN` and `ETOOMANYREFS` are Linux's; 
 
 `ENOTSOCK`: the descriptor is not a socket.
 
-`EPFNOSUPPORT`: the protocol family is not supported.
+`EPFNOSUPPORT`: the protocol family is not supported. Linux's, not POSIX's.
 
 `EPROTONOSUPPORT`: the protocol is not supported.
 
 `EPROTOTYPE`: the protocol does not fit the socket's type.
 
-`ESHUTDOWN`: the socket was shut down for sending.
+`ESHUTDOWN`: the socket was shut down for sending. Linux's, not POSIX's.
 
 `ESOCKTNOSUPPORT`: the socket type is not supported.
 
 `ETIMEDOUT`: the connection, or another operation, timed out.
 
-`ETOOMANYREFS`: too many references to a kernel object, such as descriptors in flight over a Unix socket.
+`ETOOMANYREFS`: too many references to a kernel object, such as descriptors in flight over a Unix socket. Linux's,
+not POSIX's.
 
 See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L271)
+[lib/std/libc/errno.cove:272](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L272)
 
 ## <a id="EHWPOISON-EISNAM-EKEYEXPIRED-EKEYREJECTED-EKEYREVOKED-EMEDIUMTYPE-ENAVAIL-ENOKEY-ENOMEDIUM-ENOTNAM-EREMOTEIO-ERFKILL-EUCLEAN"></a>`EHWPOISON, EISNAM, EKEYEXPIRED, EKEYREJECTED, EKEYREVOKED, EMEDIUMTYPE, ENAVAIL, ENOKEY, ENOMEDIUM, ENOTNAM, EREMOTEIO, ERFKILL, EUCLEAN`
 
@@ -348,7 +349,7 @@ definition above shows the target's value.
 
 See: Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L308)
+[lib/std/libc/errno.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L309)
 
 ## <a id="ELIBACC-ELIBBAD-ELIBEXEC-ELIBMAX-ELIBSCN"></a>`ELIBACC, ELIBBAD, ELIBEXEC, ELIBMAX, ELIBSCN`
 
@@ -371,7 +372,7 @@ definition above shows the target's value.
 
 See: Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:327](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L327)
+[lib/std/libc/errno.cove:328](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L328)
 
 ## <a id="EADV-EBADE-EBADFD-EBADR-EBADRQC-EBADSLT-EBFONT-ECHRNG-ECOMM-EDOTDOT-EL2HLT-EL2NSYNC-EL3HLT-EL3RST-ELNRNG-ENOANO-ENOCSI-ENONET-ENOPKG-ENOTUNIQ-EREMCHG-EREMOTE-ESRMNT-EUNATCH-EUSERS-EXFULL"></a>`EADV, EBADE, EBADFD, EBADR, EBADRQC, EBADSLT, EBFONT, ECHRNG, ECOMM, EDOTDOT, EL2HLT, EL2NSYNC, EL3HLT, EL3RST, ELNRNG, ENOANO, ENOCSI, ENONET, ENOPKG, ENOTUNIQ, EREMCHG, EREMOTE, ESRMNT, EUNATCH, EUSERS, EXFULL`
 
@@ -437,4 +438,4 @@ a positive `int` constant; the definition above shows the target's value.
 
 See: Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L387)
+[lib/std/libc/errno.cove:388](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L388)

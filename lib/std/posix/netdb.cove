@@ -227,11 +227,11 @@ export c "netdb.h";
  *
  * `ar_name`: the host, as `getaddrinfo`'s `nodename`.
  *
- * `ar_service`: the service, as its `servname`.
+ * `ar_service`: the service, as `getaddrinfo`'s `servname`.
  *
- * `ar_request`: the hints, as its `hints`, or null.
+ * `ar_request`: the hints, as `getaddrinfo`'s `hints`, or null.
  *
- * `ar_result`: where the list goes once the request is done, as its `res`; free it with `freeaddrinfo`.
+ * `ar_result`: where the list goes once the request is done, as `getaddrinfo`'s `res`; free it with `freeaddrinfo`.
  *
  * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
  * tell what another C library declares.
@@ -2895,12 +2895,12 @@ export c "netdb.h";
 
 /**
  * The codes of `h_errno`, which `gethostbyname`, `gethostbyaddr` and their kin set on failure, and which `herror` and
- * `hstrerror` describe. POSIX.1-2008 removed `HOST_NOT_FOUND`, `NO_DATA`, `NO_RECOVERY` and `TRY_AGAIN` with those
- * functions; the others are glibc's.
+ * `hstrerror` describe. POSIX had each, unless its text says that it is glibc's, until POSIX.1-2008 removed them with
+ * `gethostbyname` and `gethostbyaddr`.
  *
  * `HOST_NOT_FOUND`: no such host is known.
  *
- * `NO_ADDRESS`: another name for `NO_DATA`.
+ * `NO_ADDRESS`: another name for `NO_DATA`; glibc's, not POSIX's.
  *
  * `NO_DATA`: the name is valid, but has no address of the kind asked for.
  *
@@ -2908,9 +2908,9 @@ export c "netdb.h";
  *
  * `TRY_AGAIN`: a name server failed for now, as when it did not answer; a later try may work.
  *
- * `NETDB_INTERNAL`: an internal or system failure; `errno` holds its cause.
+ * `NETDB_INTERNAL`: an internal or system failure; `errno` holds its cause. glibc's, not POSIX's.
  *
- * `NETDB_SUCCESS`: no failure.
+ * `NETDB_SUCCESS`: no failure; glibc's, not POSIX's.
  *
  * See: Linux `gethostbyname(3)`.
  */
