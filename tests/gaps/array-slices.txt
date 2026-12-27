@@ -98,3 +98,22 @@ $ cove check main.cove
 $ cove build main.cove
 main.cove:5:...: error: initializer element is not a compile-time constant
 [1]
+
+== container-pointer-subscript
+-- main.cove
+import std::io;
+import std::list { List };
+import std::string { Str };
+
+int main() {
+    List<Str> names = {};
+    defer names.free();
+    (void)names.push("Anna");
+    List<Str> *p = &names;
+    io::printf("%zu %zu\n", p[0].len(), (*p)[0].len);
+
+    return 0;
+}
+$ cove check main.cove
+$ cove run main.cove
+1 4

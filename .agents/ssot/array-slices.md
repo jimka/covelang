@@ -24,6 +24,14 @@ Language-level slices (user decisions, 2026-12-10, on `research/language-slices.
 - `list[i]` works on a `List` and is checked in every build, with an error that names the caller's line, before Part 2 of The Book of Cove is written (user decision, 2026-12-27). So `List::at`'s debug `assert` ended, as decided on 2026-12-10.
 - `SmallList`, `SegmentedList` and `Deque` have `[i]`, checked in every build with their `at` and `at_mut`; and `insert`, `remove` and `swap_remove` check their index in every build, release included (user decisions, 2026-12-27). The user accepted what the check costs `Deque`'s random reads, expected to go from 0.46 to about 0.54 ns, behind a C ring buffer (0.46) and Zig's `Deque` (0.50). Making the containers that are behind their contenders faster is work of its own, later.
 
+A `p[i]` with `p` a pointer to one list (user decisions, 2026-12-27):
+
+- There is no warning on `p[i]`: Cove cannot tell a pointer to one list from a pointer to an array of lists, and right code uses it.
+- The errors that the mistake causes get a note that shows `(*p)[i]`, and a quick fix where it really solves the error.
+- The message about `p[i].len` no longer advises to call `len()` where the element has a member of that name, as the call counts the list.
+- The silent case is a known gap (below).
+- The list guide and The Book of Cove teach passing a slice, `f(list[:])`.
+
 ## Plan choices
 
 From plan `language-slices` (implemented 2026-12-10), not the user's and open to change:
@@ -79,8 +87,20 @@ From plan `container-indexing` (2026-12-27), not the user's and open to change:
 - `Deque` and `SegmentedList` have no unchecked read by index; `data()[i]` stays that of the two lists. The measured costs are in `docs/rationale/arrays-as-slices.md`.
 - `Pool`, `Map` and `String` have no `[]`: a handle and a key are no positions, and `String` is the user's decision ([Strings](strings.md)).
 
+From plan `pointer-subscript-notes` (2026-12-27), not the user's and open to change:
+
+- The note comes after a conversion or a missing member only where the element would convert or has that member, and after an operator, a condition, a cast or a `?:` always. It states what `p[i]` is and names the element's type.
+- It covers the types of `std_subscripts`. A parameter written as an array, `List<int> a[]`, gets none, nor does a `p` with a `?.` in it, `i[p]`, or a subscript over several lines. For a subscript over several lines or after a `?.`, the message about `p[i].len` still drops its advice to call `len()`; for `i[p].len` it keeps it.
+- Some errors that the element would solve have no note: a swizzle of an element, `vs[i].x`; an element that converts by qualifiers added to a slice, to `void *` or to `bool`; and `p[i] ?? x` and `p[i]?.x`. `element_member` and `element_converts` judge the common cases only.
+- The fix comes only for a container, as a `Str *` or `Slice<T> *` is often an array of them; not where a macro is in `p`, the member's field is `const` in the element and the member is on the left of an assignment, `++` or `--`, through any `.`, `->`, `*` or `[]`, a method that is not const is called on a `const` element, the member is a method of a type parameter's bound, whose call Cove does not judge there, or the container's module is not imported.
+- A fix for a member can uncover a second error: wrong arguments of the method, a bound of its impl that the element does not satisfy, a field of a `const` element that a destructuring writes, a method that is not const called on such a field, `p[i].items.push(3)`, its address or array taken as a pointer to what is not `const`, or a write through a field that points to `const`.
+- `element_member` judges only the type of the member itself, not of what the expression around it writes, so some writes that `(*p)[i]` would solve get the note without the fix: through a pointer field of a `const` element, `p[i].next->value = 3` and `*p[i].ptr = 3`, and to a field of a struct that also has a `const` one, `p[i].cell.x = 3`. Following the type outward would take an estimated 15 to 25 code lines.
+- A static function of a bound counts as a method of the element, so `p[i].capacity` with a `T: Cap` whose `capacity` is static gets the note and no advice to call the list's `capacity()`.
+- An operator gets no fix where an operand is a vector, a matrix or of a type parameter, whose further rules `operands_type` does not judge.
+
 ## Known gaps
 
+- With a `List<Str> *names`, some uses of `names[i]` take a whole list without a message (`gap:container-pointer-subscript`): `names[i].len()`, `names[i][j]`, `names[i] = names[j]`, `&names[i]` and an argument for a `List<Str>` parameter. Cove cannot tell a pointer to one list from one to an array of lists, and the user decided against a warning.
 - An assignment of a slice of a local array to an object that outlives the array is not reported, as C's pointers are not; only `return` is (`gap:slice-outlives-its-array`).
 - A returned part of a local `SmallList` is not reported, `return small[0:1];`, nor is `return small.as_slice();`, although the elements end with the list while they are inline (`gap:slice-outlives-its-small-list`). Whether they are inline is known only when the program runs.
 - `constexpr int k = sizeof(1 ? a : b);` with a `Slice<int>` and a `Slice<const int>` passes `cove check` and fails in clang (`gap:sizeof-of-converted-slices`), and so does such a `?:` in a file-scope array's designator (`gap:designator-of-converted-slices`), as the conversion to `Slice<const int>` prints a compound literal, whose initializer C wants constant at file scope (plan `checker-context`).
