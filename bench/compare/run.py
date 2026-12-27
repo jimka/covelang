@@ -224,8 +224,8 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
 
 def o3_project() -> pathlib.Path:
     """
-    A copy of the project whose release profile compiles and links at -O3, with LTO still on: a --cflag reaches only
-    the compile, and the link-time optimization runs at the level the link command gives, LLVM's default 2 without one.
+    A copy of the project whose release profile compiles and links at -O3, with LTO still on: the link needs the
+    level too, as the link-time optimization runs at the level the link command gives, LLVM's default 2 without one.
 
     Returns:
         The copy's directory, build/o3, its sources fresh from source/.

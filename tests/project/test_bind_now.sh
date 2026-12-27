@@ -25,6 +25,10 @@ grep -q -- ' -Wl,-z,now -lm$' build/debug/obj/command
 "$COVE" build source/main.cove -o lazy --cflag -Wl,-z,lazy 2>/dev/null
 [ "$(bind_now lazy)" -eq 0 ]
 
+# So does a project's.
+"$COVE" build --cflag -Wl,-z,lazy 2>/dev/null
+[ "$(bind_now build/debug/app)" -eq 0 ]
+
 # [build]'s ldflags come after the flag as well, so -Wl,-z,lazy there restores lazy binding.
 printf '[build]\nldflags = ["-Wl,-z,lazy"]\n' >>cove.project
 prints "hello from greet" "$COVE" run

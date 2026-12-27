@@ -312,7 +312,7 @@ constexpr auto OPTIONS = std::to_array<Option>({
      "single file: executable to write (default: the file's name without .cove)"},
     {"--cflag", "FLAG", "deps emit check build run test query fmt", OptionMode::Any, "",
      [](Options &opts, const std::string &flag) { opts.cflags.push_back(flag); },
-     "extra C compiler flag; repeatable"},
+     "extra C compiler flag, for each compile and the link; repeatable"},
     {"--c-visibility", "V", "emit check build run test query fmt", OptionMode::Any, "", set_visibility,
      "what a source module's C header makes visible: strict (default) or transitive (spec 2.4)"},
     {"--warn-c-names", "", "emit check build run test query", OptionMode::Any, "", set_flag<&Options::warn_c_names>,
@@ -594,10 +594,9 @@ bool add_package_flags(const cove::LinkItem &package, cove::CcCommand &cmd) {
     return flags.why.empty();
 }
 
-/** The settings of a single file, which has no cove.project; its --cflags reach the link too, as -L must. */
-cove::Project file_project(const Options &opts) {
+/** The settings of a single file, which has no cove.project. */
+cove::Project file_project() {
     cove::Project project;
-    project.ldflags = opts.cflags;
     project.debug = {};
 
     return project;
@@ -626,7 +625,7 @@ std::vector<std::string> user_cflags(const Options &opts, const cove::Project &p
  * -gno-column-info` goes before the package and user flags of the compile command, and the link compresses the debug
  * sections; with `lto`, `-flto=auto` goes before them in both commands; without `asserts`, `-DNDEBUG` as well, in the
  * compile command only. Every link starts with -Wl,-z,now, after -flto=auto and the compression flag and before the
- * user's link flags: [build]'s and the profile's ldflags, a single file's being its --cflags (file_project).
+ * user's link flags: [build]'s ldflags, the profile's, then each --cflag, as -L and -fsanitize=… must reach the link.
  * @param c_dir - the generated C's directory, searched for its headers.
  * @param program - the loaded program: each of its module_dirs is searched for C headers, and its link_items() are
  * linked before the project's libs, a package by its link flags, and a package's compile flags go before the user's.
@@ -646,6 +645,7 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 
     cmd.ldflags.insert(cmd.ldflags.end(), project.ldflags.begin(), project.ldflags.end());
     cmd.ldflags.insert(cmd.ldflags.end(), profile.ldflags.begin(), profile.ldflags.end());
+    cmd.ldflags.insert(cmd.ldflags.end(), opts.cflags.begin(), opts.cflags.end());
 
     for (const std::string &dir : program.module_dirs) {
         cmd.cflags.insert(cmd.cflags.end(), {"-I", dir});
@@ -1849,7 +1849,7 @@ int run_command(std::vector<std::string> args) {
         return run_project(opts);
     }
 
-    cove::Project project = file_project(opts);
+    cove::Project project = file_project();
 
     return opts.command == "query" ? run_query(opts, project, fs::current_path()) : run_program(opts, project, {});
 }

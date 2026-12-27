@@ -27,7 +27,7 @@ Every command's compiler is `CLANG`, the `COVE_CLANG` the Makefile fixes from `l
 
 ## The C compiler's command
 
-`make_cc_command` passes `-D_DEFAULT_SOURCE` (`DEFAULT_SOURCE_FLAG`, spec 2.4) `-Wno-psabi` (spec 7.11) and `MINMAX_NUM_FLAGS`, which keep clang 20 from its wrong code for `fmaximum_num` and `fminimum_num`, after `-std=c2x`, before every other flag. Every link command starts with `-Wl,-z,now` (`BIND_NOW_FLAG`), after `-flto=auto` and the compression flag and before the user's link flags, which are `[build]`'s and the profile's `ldflags`, or for a single file the `--cflag`s (`file_project`).
+`make_cc_command` passes `-D_DEFAULT_SOURCE` (`DEFAULT_SOURCE_FLAG`, spec 2.4) `-Wno-psabi` (spec 7.11) and `MINMAX_NUM_FLAGS`, which keep clang 20 from its wrong code for `fmaximum_num` and `fminimum_num`, after `-std=c2x`, before every other flag. Every link command starts with `-Wl,-z,now` (`BIND_NOW_FLAG`), after `-flto=auto` and the compression flag and before the user's link flags, which are `[build]`'s `ldflags`, the profile's, then the `--cflag`s, in a project and for a single file alike.
 
 A project command changes to the project directory first, so every path is relative to it; the C compiler call is a `CcCommand` run by `compile_incrementally` (a project or a single file, whose objects go to `obj/` beside its C) in `src/backend/cc.cpp`, where `cove::pkg_config` runs `$PKG_CONFIG` with every requirement of the package after `--`.
 
@@ -45,7 +45,7 @@ A project command changes to the project directory first, so every path is relat
 - it takes the `CcCommand`, whose flags go to libclang;
 - it saves libclang's answers on every return (`CReader::save`).
 
-`run_program` is every command but `init`, `clean` and `query`, on a project or a single file, for which `file_project` gives a `Project` of its `--cflag`s:
+`run_program` is every command but `init`, `clean` and `query`, on a project or a single file, for which `file_project` gives a `Project` of default settings with an empty debug profile:
 
 - `generate_program`, the front end, which calls `choose_target` before `load`, then `generate_c`, and for a test build `check_unloaded_files`, and moves what later steps read into a `BuildOutput` (the C compiler's command, the C files, the debugger's names, the `[[cpu]]` copies, the names of the selected tests);
 - `write_watch_list`, for a run `--watch` started;
@@ -60,7 +60,7 @@ Without a compile, `run_program` keeps its `Program` until exit (`g_kept_program
 
 ## `cove run` on a file
 
-`cove run` on a file gives every argument after the file to the program (`parse_options`), builds in `run_build_dir` (`<cache home>/cove/run/<digest>/`, with `c/`, `obj/` and `bin/`, locked with `lock_build`, all chosen by `choose_run_target`, pruned above `CACHE_LIMIT` by `count_run_growth` and `prune_run_dirs`) with `compile_incrementally`, the `--cflag`s also first in the link flags, else (no cache home, a `noexec` mount, no `flock`) in `make_temp_build_dir`, and replaces cove with the program (`exec_script`) through `exec_program` (`src/backend/cc.cpp`, `fexecve`, again with the descriptor left open when the kernel refuses a closed one to an interpreter, `ENOENT` after that naming the program's loader or interpreter), `argv[0]` being the file's path; `cove build` refuses an executable that is the source file.
+`cove run` on a file gives every argument after the file to the program (`parse_options`), builds in `run_build_dir` (`<cache home>/cove/run/<digest>/`, with `c/`, `obj/` and `bin/`, locked with `lock_build`, all chosen by `choose_run_target`, pruned above `CACHE_LIMIT` by `count_run_growth` and `prune_run_dirs`) with `compile_incrementally`, else (no cache home, a `noexec` mount, no `flock`) in `make_temp_build_dir`, and replaces cove with the program (`exec_script`) through `exec_program` (`src/backend/cc.cpp`, `fexecve`, again with the descriptor left open when the kernel refuses a closed one to an interpreter, `ENOENT` after that naming the program's loader or interpreter), `argv[0]` being the file's path; `cove build` refuses an executable that is the source file.
 
 ## `--watch`
 

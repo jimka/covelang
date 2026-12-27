@@ -282,6 +282,15 @@ All are covered by `test_sanitizers.sh`, `test_link.sh`, `test_bind_now.sh`, and
 
 ---
 
+## Implementation Notes
+
+- **What clang says of a flag only one command uses.** Step 5's paragraph said that clang ignores compile options at the link, which _Potential Challenges_ contradicts: it warns about `-Wa,…`, `-mllvm …` and `-x c`. `docs/build/compiling.md` says so, and names `cflags` as the place for them. It also says that `--cflag -ffast-math` now changes how a project's program treats subnormal numbers, as clang links start-up code for it; the plan had not seen this.
+- **Texts the plan missed.** `bench/compare/run.py` and `.agents/ssot/benchmarks.md` gave a `--cflag` that stops at the compile as the reason for the `-O3` copy of the benchmarks. They now give the reason that still holds; the copy stays. `docs/build/projects.md` names the `--cflag`s in the place of a package's link flags.
+- **Another architecture for one run.** The sentence about `--cflag --target=…` comes after the command it adds to, not before.
+- **Tests.** `test_sanitizers.sh` also checks that the report names the `.cove` line. `tests/` grew by 72 lines, not 65: the plan's own step texts add up to 71.
+
+---
+
 ## Notes
 
 [^history]: The difference was never a decision. The single file's `--cflag`s went to the linker first, since `-L` had no other way in. Plan `release-no-plt` moved them into `make_cc_command` and kept the two modes as they were, and `file_project` came later. No entry in `.agents/ssot/` asks for a project's `--cflag` to stay out of the link. Several implemented plans (`std-ubsan-tests`, `cross-arch-std-tests`, `std-math-faster-forms`) only note it as something to work around.

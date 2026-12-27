@@ -163,7 +163,7 @@ type with `+` and `-`; `fetch_and`, `fetch_or` and `fetch_xor` take an integer t
 ## Finding data races
 
 ThreadSanitizer finds data races: two threads touching one object, at least one writing, with nothing ordering them.
-Build with it in both `cflags` and `ldflags`:
+Build with `--cflag -fsanitize=thread`, or put it in both `cflags` and `ldflags` to use it in every build:
 
 ```toml
 [build]

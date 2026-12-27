@@ -34,3 +34,8 @@ prints "a is 3" "$COVE" run --cflag -Lclib source/main.cove
 
 deps=$("$COVE" deps)
 [[ $deps == *$'\n    import c "ab.h" link "a", "b"'* ]]
+
+# In a project too, a --cflag reaches the link, after cove.project's own link flags.
+sed -i 's/^ldflags = .*/ldflags = ["-Lother"]/' cove.project
+prints "a is 3" "$COVE" run --cflag -Lclib
+grep -qE -- ' -Lother -Lclib -la -lb -lc -lm$' build/debug/obj/command

@@ -80,12 +80,12 @@ $ gdb --args build/debug-test/score score_test::clamps_high_scores
   own, or run with `-j 1`.
 - A second `cove test` in the same profile waits until the first ends, and says so
   ([Builds at once](compiling.md#builds-at-once)).
-- A sanitizer goes in both `cflags` and `ldflags`, such as `cflags = ["-fsanitize=undefined"]`. `cove test` runs each
-  test with `UBSAN_OPTIONS` set to `halt_on_error=1`, followed by `:` and the user's own `UBSAN_OPTIONS` when set, so
-  UBSan's first report ends the test with exit status 1, which fails it, and no `-fno-sanitize-recover` is needed. A
-  later option wins, so the user's own `halt_on_error=0` lets the test go on. UBSan's minimal runtime
-  (`-fsanitize-minimal-runtime`) reads no options and only prints. ThreadSanitizer reads no such option from
-  `cove test`: a race's report lets the test go on, and its exit status 66 at the end fails the test.
+- A sanitizer needs one option, `cove test --cflag -fsanitize=undefined`, or an entry in both `cflags` and `ldflags` of
+  `cove.project`. `cove test` runs each test with `UBSAN_OPTIONS` set to `halt_on_error=1`, followed by `:` and the
+  user's own `UBSAN_OPTIONS` when set, so UBSan's first report ends the test with exit status 1, which fails it, and no
+  `-fno-sanitize-recover` is needed. A later option wins, so the user's own `halt_on_error=0` lets the test go on.
+  UBSan's minimal runtime (`-fsanitize-minimal-runtime`) reads no options and only prints. ThreadSanitizer reads no such
+  option from `cove test`: a race's report lets the test go on, and its exit status 66 at the end fails the test.
 - Under `--release` there are no mocks: a test that calls `test::mock` or `test::unmock` is reported as `skip`, and the
   rest test the code that ships ([std::test](../std/test.md#mocks)).
 - A file whose name, or the name of a directory it is in under `source/`, starts with `.` is not a test file, so an

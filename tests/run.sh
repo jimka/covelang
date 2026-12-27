@@ -430,8 +430,8 @@ probe_cross_target() {
 
 # For std-tsan: builds and runs an empty program with ThreadSanitizer. TSan needs a memory layout that some kernels and
 # containers refuse, which is the machine's, not std's, so where the program fails to run, a SKIP line quotes TSan's
-# first line; the sanitizer runtime itself is required, as for std-ubsan, so a failure to build it is a FAIL. A single
-# file's --cflag reaches the link. Returns false when it reported.
+# first line; the sanitizer runtime itself is required, as for std-ubsan, so a failure to build it is a FAIL. Returns
+# false when it reported.
 probe_tsan() {
     printf 'int main(void) {\n    return 0;\n}\n' >"$work/empty.cove"
     if ! "$COVE" build --cflag -fsanitize=thread "$work/empty.cove" -d "$work/empty-c" -o "$work/empty" \
@@ -471,8 +471,8 @@ check_std_run() {
     copy_project tests/std "$work/$copy"
     case $copy in
         # std-ubsan compiles and links every module, std's included, with UndefinedBehaviorSanitizer, so that its first
-        # report fails the test (docs/build/testing.md, Testing); the flags go in cove.project, as a project's --cflag
-        # does not reach the link.
+        # report fails the test (docs/build/testing.md, Testing); the flags go in cove.project, where a
+        # project that always builds with them puts them.
         std-ubsan)
             printf '\n[build]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' \
                 >>"$work/$copy/cove.project"
