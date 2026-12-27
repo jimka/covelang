@@ -317,6 +317,7 @@ private:
 
         if (joins) {
             append(piece, " ");
+            _lines.back().columns.back().second = _lines.back().col;  // a later line aligned with it follows the `}`
         } else if (_lines.empty() || _force_line || piece.line > _prev->end_line) {
             add_blank_line(piece, closes);
             uint32_t col = line_col(piece, closes);
