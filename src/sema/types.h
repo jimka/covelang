@@ -419,7 +419,7 @@ bool is_std_str(const SemType *type);
 /** Whose methods `[i]` and `[a:b]` on a type call (spec 7.14): none's, a view's or a container's. */
 enum class StdSubscript : uint8_t { None, View, Container };
 
-/** View for std's `Slice<T>` and `Str`; else None. */
+/** View for std's `Slice<T>` and `Str`, Container for its `List<T>`, which owns its elements; else None. */
 StdSubscript std_subscript(const SemType *type);
 
 /**

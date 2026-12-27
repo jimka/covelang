@@ -212,28 +212,56 @@ static bool points_into(const void *p, const void *object, size_t size) {
     v.free();
 }
 
+/** A list of 3, 1 and 4 in a block for more, since the length counts and not the capacity. */
+static List<int> three_digits() {
+    const int digits[] = { 3, 1, 4 };
+    List<int> list = {};
+    test::succeeded(list.reserve(8));
+    test::succeeded(list.extend(digits));
+
+    return list;
+}
+
+[[test]] void at_and_at_mut_give_an_elements_address() {
+    List<int> list = three_digits();
+    defer list.free();
+
+    test::equal<int>(*list.at(2), 4);
+    *list.at_mut(2) = 5;
+    test::equal<int>(*list.at(2), 5);
+    test::check(list.at(1) == list.data() + 1 && list.at_mut(1) == list.data() + 1);
+}
+
 [[test]] void at_checks_its_index() {
-    List<int> v = {};
-    test::succeeded(v.reserve(8));
-
-    if (test::debug_checks()) {
-        test::expect_abort("i < self._len");
-    }
-
-    (void)v.at(v.len());
-    v.free();
+    List<int> list = three_digits();
+    defer list.free();
+    test::expect_abort("list_test.cove:239: index 3 is past the end of a List of length 3");
+    (void)list.at(3);
 }
 
 [[test]] void at_mut_checks_its_index() {
-    List<int> v = {};
-    test::succeeded(v.reserve(8));
+    List<int> list = three_digits();
+    defer list.free();
+    test::expect_abort("list_test.cove:246: index 3 is past the end of a List of length 3");
+    (void)list.at_mut(3);
+}
 
-    if (test::debug_checks()) {
-        test::expect_abort("at_mut: assertion failed: i < self._len");
-    }
+[[test]] void at_checks_its_index_in_an_empty_list() {
+    List<int> list = {};
+    test::expect_abort("list_test.cove:252: index 0 is past the end of a List of length 0");
+    (void)list.at(0);
+}
 
-    (void)v.at_mut(v.len());
-    v.free();
+[[test]] void at_mut_checks_its_index_in_an_empty_list() {
+    List<int> list = {};
+    test::expect_abort("list_test.cove:258: index 0 is past the end of a List of length 0");
+    (void)list.at_mut(0);
+}
+
+[[test]] void at_checks_the_last_index_of_an_empty_list() {
+    List<int> list = {};
+    test::expect_abort("list_test.cove:264: index 18446744073709551615 is past the end of a List of length 0");
+    (void)list.at(list.len() - 1);
 }
 
 // The plain accessors are const and read-only, their _mut twins writable (docs/std/README.md).

@@ -4,14 +4,14 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# at(0) of an empty List with room is past its length: only std's assert stops it.
+# at(0) of an empty SmallList with room is past its length: only std's assert stops it.
 cat >source/main.cove <<'COVE'
 import net::greet;
-import std::list { List };
+import std::list { SmallList, Cap8 };
 import c "stdio.h" pkg "fake";
 
 int main() {
-    List<int> v = {};
+    SmallList<int, Cap8> v = {};
 
     if (v.reserve(8).failed()) {
         return 1;
@@ -31,7 +31,7 @@ cflags = ["-DFAKE"]
 cflags = ["-Wall"]
 TOML
 
-past_end=$(at_fails "impl<T> List<")
+past_end=$(at_fails "impl<T, C> SmallList<")
 
 # Release has no asserts; debug keeps them.
 prints "hello from greet" "$COVE" run --release

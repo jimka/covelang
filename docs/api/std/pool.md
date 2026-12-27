@@ -78,11 +78,11 @@ int main() {
 
 Impls: [`impl<T, I: Index> Handle<T, I>`](#impl-T-I-Index-Handle-T-I), [`impl<T, I: Index> ops::Eq for Handle<T, I>`](#impl-T-I-Index-ops.Eq-for-Handle-T-I).
 
-[lib/std/pool.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L73)
+[lib/std/pool.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L74)
 
 ## <a id="impl-T-I-Index-Handle-T-I"></a>`impl<T, I: Index> Handle<T, I>`
 
-[lib/std/pool.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L77)
+[lib/std/pool.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L78)
 
 ### <a id="Handle.is_null"></a>`Handle::is_null`
 
@@ -118,7 +118,7 @@ assert(!e.failed());
 assert(!best.is_null());
 ```
 
-[lib/std/pool.cove:105](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L105)
+[lib/std/pool.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L106)
 
 ### <a id="Handle.index"></a>`Handle::index`
 
@@ -154,11 +154,11 @@ visited[rome.index()] = true;
 assert(visited[1] && !visited[oslo.index()]);
 ```
 
-[lib/std/pool.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L136)
+[lib/std/pool.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L137)
 
 ## <a id="impl-T-I-Index-ops.Eq-for-Handle-T-I"></a>`impl<T, I: Index> ops::Eq for Handle<T, I>`
 
-[lib/std/pool.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L144)
+[lib/std/pool.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L145)
 
 ### <a id="Handle.Eq.equals"></a>`Handle::Eq::equals`
 
@@ -204,7 +204,7 @@ assert(typed.equals(&stored));    // the bytes are compared, not the addresses
 assert(typed == stored);          // calls equals
 ```
 
-[lib/std/pool.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L151)
+[lib/std/pool.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L152)
 
 ## <a id="Pool"></a>`Pool`
 
@@ -243,11 +243,11 @@ assert(prices.len() == 1 && *prices.at(cake) == 4.5);
 
 Impls: [`impl<T, I: Index> Pool<T, I>`](#impl-T-I-Index-Pool-T-I).
 
-[lib/std/pool.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L198)
+[lib/std/pool.cove:199](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L199)
 
 ## <a id="impl-T-I-Index-Pool-T-I"></a>`impl<T, I: Index> Pool<T, I>`
 
-[lib/std/pool.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L204)
+[lib/std/pool.cove:205](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L205)
 
 ### <a id="Pool.make"></a>`Pool::make`
 
@@ -289,7 +289,7 @@ assert(!e2.failed());
 assert(*scores.at(ada) == 90);
 ```
 
-[lib/std/pool.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L237)
+[lib/std/pool.cove:238](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L238)
 
 ### <a id="Pool.len"></a>`Pool::len`
 
@@ -326,7 +326,7 @@ tasks.remove(first);
 assert(tasks.len() == 1);    // the items in use, not the slots
 ```
 
-[lib/std/pool.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L269)
+[lib/std/pool.cove:270](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L270)
 
 ### <a id="Pool.at"></a>`Pool::at`
 
@@ -369,7 +369,7 @@ for (int i = 0; i < 100; i++) {
 assert(*scores.at(ada) == 90);
 ```
 
-[lib/std/pool.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L306)
+[lib/std/pool.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L307)
 
 ### <a id="Pool.at_mut"></a>`Pool::at_mut`
 
@@ -407,7 +407,7 @@ assert(!e.failed());
 assert(*scores.at(ada) == 95);
 ```
 
-[lib/std/pool.cove:338](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L338)
+[lib/std/pool.cove:341](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L341)
 
 ### <a id="Pool.add"></a>`Pool::add`
 
@@ -447,7 +447,7 @@ assert(!e.failed());
 assert(*scores.at(ada) == 90);
 ```
 
-[lib/std/pool.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L372)
+[lib/std/pool.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L377)
 
 ### <a id="Pool.remove"></a>`Pool::remove`
 
@@ -483,7 +483,7 @@ assert(!e2.failed());
 assert(bob == ada && *scores.at(ada) == 70);    // so the stale handle names Bob's score
 ```
 
-[lib/std/pool.cove:428](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L428)
+[lib/std/pool.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L433)
 
 ### <a id="Pool.free"></a>`Pool::free`
 
@@ -515,4 +515,4 @@ assert(!e.failed());
 scores.free();
 ```
 
-[lib/std/pool.cove:458](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L458)
+[lib/std/pool.cove:465](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L465)

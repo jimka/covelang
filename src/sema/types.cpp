@@ -1246,7 +1246,13 @@ bool is_std_str(const SemType *type) {
 }
 
 StdSubscript std_subscript(const SemType *type) {
-    return is_std_str(type) || slice_element(type) != nullptr ? StdSubscript::View : StdSubscript::None;
+    if (is_std_str(type) || slice_element(type) != nullptr) {
+        return StdSubscript::View;
+    }
+
+    bool list = type != nullptr && type->kind == SemKind::Tag && is_std(type->tag->sym, "std::list", "List");
+
+    return list ? StdSubscript::Container : StdSubscript::None;
 }
 
 bool adds_qualifiers(const SemType *from, const SemType *element) {

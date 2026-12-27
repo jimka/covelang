@@ -496,20 +496,21 @@ impl<T> List<T> {
     }
 
     /**
-     * The address of an element, read-only.
+     * The address of an element, read-only, checked in every build. `list[i]` on a `const` list is `*list.at(i)`. Cove
+     * prints each call as a call of a twin that also takes the call's file and line.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; an index past the end prints the index, the length and the line of the call, and
+     *   aborts.
      *
      * Returns:
-     * - `const T *`: the element's address.
+     * - `const T *`: the element's address; valid as `data()` is.
      *
      * Cost:
-     * As much as `data()` and an add; debug builds add a compare.
+     * An add and a compare, which clang removes in a loop up to `len()`.
      *
      * Example:
      * ```cove
-     * import std::types { size_t };
      * import std::libc::assert;
      * import std::list { List };
      *
@@ -519,27 +520,45 @@ impl<T> List<T> {
      * list::Error e = open.extend(days);
      * assert(!e.failed());
      *
-     * size_t today = 1;
+     * const char *const *second = open.at(1);    // the address; open[1] is the element itself
      *
-     * if (today < open.len()) {    // the caller's test: a release build does not check the index
-     *     assert(*open.at(today) == days[1]);
-     * }
+     * assert(*second == days[1]);
      * ```
      */
-    const T *at(size_t i) const {
-        assert(i < self._len);    // debug builds only
+    inline const T *at(size_t i) const {
+        return self._at(i, "", 0);
+    }
+
+    /**
+     * `at`, with the place of the call, which Cove passes for `list.at(i)` and, on a `const` list, `list[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `const T *`: the element's address.
+     *
+     * Cost:
+     * A compare and an add; an index past the end adds what `slice::_index_failed` costs.
+     */
+    inline const T *_at(size_t i, const char *file, int line) const {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a List", file, line);
+        }
 
         return &self._data[i];
     }
 
     /**
-     * The address of an element, writable.
+     * The address of an element, writable, checked as `at` is. `list[i]` is `*list.at_mut(i)`.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; one past the end aborts, as for `at`.
      *
      * Returns:
-     * - `T *`: the element's address.
+     * - `T *`: the element's address; valid as `data()` is.
      *
      * Cost:
      * As much as `at()`.
@@ -554,12 +573,34 @@ impl<T> List<T> {
      * list::Error e = stock.resize(3, 10);
      * assert(!e.failed());
      *
-     * *stock.at_mut(2) -= 4;
+     * int *third = stock.at_mut(2);    // the address; stock[2] is the element itself
+     *
+     * *third -= 4;
      * assert(*stock.at(2) == 6);
      * ```
      */
-    T *at_mut(size_t i) {
-        assert(i < self._len);    // debug builds only
+    inline T *at_mut(size_t i) {
+        return self._at_mut(i, "", 0);
+    }
+
+    /**
+     * `at_mut`, with the place of the call, which Cove passes for `list.at_mut(i)` and `list[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `T *`: the element's address.
+     *
+     * Cost:
+     * What `_at` costs.
+     */
+    inline T *_at_mut(size_t i, const char *file, int line) {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a List", file, line);
+        }
 
         return &self._data[i];
     }
