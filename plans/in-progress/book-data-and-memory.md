@@ -1188,3 +1188,14 @@ Commits: pointers with chapters 1 and 2; null pointers to defer; growing text to
 [^leaks]: The option alone looks for pointers in the stack's memory too, where an old copy of a freed variable's pointer hides the leak. The setting ignores the stack. It can then report memory that `main` still holds when a program ends by calling `exit`. No program of Part 2 does, so the page leaves that to the link.
 
 [^width]: Worked out from the stylesheet of the built site, not measured in a browser. The content column is 61 − 2 × 12.1 − 2 × 1.2 = 34.4 rem, or 688 px at 20 px per rem. The code's padding takes 32 px of it. A character of Roboto Mono at 13.6 px is about 8.16 px wide, which gives 80.
+
+## Implementation Notes
+
+- **Two chapters pass their cap:** Pointers has 809 words of 800 and Memory 613 of 600. Both additions answer the two readers. The eleven chapters have 5,264 words of 5,950.
+- **The sample chapter changed in five places** after the readings: an array passes its place without a `&`, the result type of `best_score`, where the `*` stands, why `self` looked like the value itself, and "makes the pointer lead to some other place".
+- **The diagram of Text that grows has a longer text.** The plan's `Ada, Grace, Katherine` is 21 bytes, which a `String` keeps inside itself, so by the book's own rule nothing would move or be freed.
+- **The leak command does not find every leak.** The plan says that it was found in every trial. In the to-do list, `LSAN_OPTIONS=use_stacks=0` missed the one text that a list of one task leaked when the input ended without `quit`, and one of two or three. With `:use_registers=0` added to the setting, it found the one text, and both of two. The page says that the command finds more, though not always all, and the exercise asks for three tasks.
+- **Six pages of Part 1 changed by a few words** beyond the plan's table, where a reader who knows only Python had to guess: Reading input, Variables and numbers, Making choices, Arrays and slices, Text and A guessing game. A small grep also says that `static` means something else outside an `impl`. The changed pages together are shorter than before.
+- **Lists says that `remove(i)` is checked only in the debug build.** The plan let "a list checks each position" stand for it too, but only square brackets are checked in every build (`lib/std/list.cove`).
+- **The book says which build a mistake was tried in.** The plan's table speaks of the debug build. In the release build, `contacts.cove` without its test ended without a message instead of a segmentation fault, and with AddressSanitizer added it printed wrong values and no report. Every mistake in the table was run again in both builds, with and without the option; the pages now say what holds for the debug build only.
+- **The warning about a pointer to a list is four sentences instead of one,** as both readers stumbled on the short form.
