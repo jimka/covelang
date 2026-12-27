@@ -1,0 +1,60 @@
+// What an `[[inline]]` statement calls in a copy must be inlinable there (spec 7.5): each error names the copy.
+import std::ops;
+
+struct Counted {
+    int x;
+}
+
+impl ops::Ord for Counted {
+    int compare(const Counted *other) const {
+        static int calls;
+        calls++;
+
+        return self.x - other.x + calls;
+    }
+}
+
+bool less<T: ops::Ord>(T a, T b) {
+    [[inline]] return a < b;
+}
+
+struct Ring {
+    int x;
+}
+
+impl ops::Ord for Ring {
+    int compare(const Ring *other) const {
+        [[inline]] bool below = other.x > 0 && less(*self, *other);
+
+        return below ? -1 : 1;
+    }
+}
+
+struct Box<T> {
+    T value;
+}
+
+impl<T> Box<T> {
+    void set(T x) {
+        self.value = x;
+    }
+
+    void reset(T x) {
+        [[inline]] self.set(x);
+    }
+}
+
+impl Box<char> {
+    [[cpu("avx2")]] void set(char x) {
+        self.value = x;
+    }
+}
+
+int main() {
+    Counted a = { 1 };
+    Ring r = { 2 };
+    Box<char> box = {};
+    box.reset('x');
+
+    return less(a, a) + less(r, r) + less(1, 2);
+}

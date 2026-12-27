@@ -2832,7 +2832,7 @@ lacks -q 'Pair<struct Pair' <<<"$out"
 fails "instantiating 'G' $endless" capped timeout 20 "$COVE" build deep/field.cove
 [ "$status" -eq 1 ]
 # An instance only a copy names is named where the generated C defines it, so cove query finds its impl's function;
-# where printing reports an error, the C is not generated, and only the instances the other lines spell are named.
+# beside an error too, except for an instance that leads to one without end.
 cat >deep/copied.cove <<'COVE'
 struct Box<T> {
     T v;
@@ -2864,10 +2864,11 @@ fails "instantiating 'G' $endless" capped timeout 20 "$COVE" check --index deep/
 [ "$status" -eq 1 ]
 out=$(COVE=capped_cove index_rows --index deep/copied_field.cove 2>/dev/null) || true
 grep -q '^spelling|struct G<int>|' <<<"$out"
-lacks -q '^spelling|struct Box<int>|' <<<"$out"
+# The instances that do end are named beside such an error.
+grep -q '^spelling|struct Box<int>|' <<<"$out"
 # A subject such a check names nothing for is an error, and the note that the check found errors still follows.
 status=0
-answer=$(capped timeout 20 "$COVE" query def 'Box<int>::get' deep/copied_field.cove 2>/dev/null) || status=$?
+answer=$(capped timeout 20 "$COVE" query def 'Box<long>::get' deep/copied_field.cove 2>/dev/null) || status=$?
 [ "$status" -eq 1 ]
 grep -q "^note: 'cove check deep/copied_field.cove' found 1 error, shown on stderr, so answers may be incomplete$" \
     <<<"$answer"

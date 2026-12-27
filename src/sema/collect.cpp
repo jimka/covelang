@@ -657,7 +657,7 @@ void bind_imports(Module &module) {
  * Whole-program check that no two symbols print the same C name (spec 3.6), tags apart from other names, a function's
  * results struct (spec 7.4) a tag of its own, and so is a typedef's C name where the generated C gives it to a tag
  * without a name: identifiers cannot contain `__`, but leading or trailing underscores can still join into the same
- * string, and [[export]] names can collide. The backend claims copies and instances.
+ * string, and [[export]] names can collide. Those of copies and instances are claimed by find_copies.
  */
 void claim_symbol_names(Program &program) {
     for (const Symbol *sym : printed_symbols(program)) {

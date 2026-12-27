@@ -59,4 +59,7 @@ const Symbol *mock_function(const Expr &expr);
  */
 void check_mock(Program &program, const Module &module, const Expr &call, const Decl *caller);
 
+/** Whether `path`, an expression's name, is of a C function or a binding a test mocks, in code that follows it (7.9). */
+bool is_mocked_c_function(const Mocks &mocks, const NamePath &path);
+
 } // namespace cove

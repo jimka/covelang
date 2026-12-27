@@ -1055,7 +1055,7 @@ struct Expr {
     /** Type checking: for an operator that calls an impl's function, how its right operand is passed, as `receiver`. */
     ReceiverKind rhs_receiver = ReceiverKind::None;
 
-    /** Type checking: a call or operator of an `[[inline]]` statement, which calls the always-inline copy (spec 7.5). */
+    /** Type checking: a call or operator of an `[[inline]]` statement, which calls always-inline copies (spec 7.5). */
     bool always_inline = false;
 
     /** Parser: a call whose last argument is written `...e`, forwarding e to the va_list variant (spec 7.6). */

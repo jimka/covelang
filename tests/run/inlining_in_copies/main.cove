@@ -1,0 +1,101 @@
+// An `[[inline]]` statement forces what each copy calls (spec 7.5): a bound's impl function, by its name or an operator,
+// and a function of an impl on one instance in a generic impl's place. The containers of std force no function of a key's
+// impls, so those may use what an always-inline copy cannot, a static of their module.
+import std::hash;
+import std::io;
+import std::ops;
+import std::set;
+import sums;
+
+struct P {
+    int x;
+}
+
+impl ops::Ord for P {
+    int compare(const P *other) const {
+        return self.x - other.x;
+    }
+}
+
+trait Area {
+    int area() const;
+}
+
+struct Box<T> {
+    T value;
+}
+
+impl Area for P {
+    int area() const {
+        return self.x * self.x;
+    }
+}
+
+impl<T: Area> Area for Box<T> {
+    int area() const {
+        [[inline]] return self.value.area() + 1;
+    }
+}
+
+impl<T> Box<T> {
+    int size() const {
+        return (int)sizeof(T);
+    }
+
+    int twice() const {
+        [[inline]] return self.size() * 2;
+    }
+}
+
+impl Box<char> {
+    int size() const {
+        return 100;
+    }
+}
+
+bool less<T: ops::Ord>(T a, T b) {
+    [[inline]] return a < b;
+}
+
+int area_of<T: Area>(const T *t) {
+    [[inline]] int area = t.area();
+
+    return area;
+}
+
+static uint64_t mixed(int x) {
+    return (uint64_t)x * 31;
+}
+
+impl ops::Eq for P {
+    bool equals(const P *other) const {
+        return self.x == other.x;
+    }
+}
+
+impl hash::Hash for P {
+    uint64_t hash(uint64_t seed) const {
+        return seed ^ mixed(self.x);
+    }
+}
+
+int main() {
+    P a = { 1 };
+    P b = { 2 };
+    Box<P> box = { { 3 } };
+    Box<Box<P>> nested = { { { 4 } } };
+    Box<char> chars = {};
+    Box<int> ints = {};
+    io::printf("%d %d %d\n", less(a, b), less(b, a), less(1, 2));
+    io::printf("%d %d %d\n", area_of(&a), area_of(&box), area_of(&nested));
+    [[inline]] int own = chars.size();
+    io::printf("%d %d %d\n", chars.twice(), ints.twice(), own);
+
+    io::printf("%ld %d\n", sums::total((sums::Sum<long>){ 4 }), sums::total((sums::Sum<int>){ 4 }));
+    set::Set<P> points = {};
+    defer points.free();
+    (void)points.insert(a);
+    io::printf("%d %d\n", points.contains(a), points.contains(b));
+
+    return 0;
+}

@@ -844,6 +844,10 @@ case_fails "'atoi' is mocked by a test, and a static initializer cannot follow a
 case_fails "'atoi' is mocked by a test, and a static initializer cannot follow a mock" \
     'import c "stdlib.h";\nint f() {\n    static int (*const parse)(const char *) = atoi;\n    return parse("1");\n}\n' \
     'static int g([[maybe_unused]] const char *s) { return 9; }\n[[test]] void t() { test::mock(atoi, g); }\n'
+# Beside another error, too.
+case_fails "'atoi' is mocked by a test, and a static initializer cannot follow a mock" \
+    'import c "stdlib.h";\nstatic int (*const parse)(const char *) = atoi;\nint f() { int n = 1; return n.missing + parse("1"); }\n' \
+    'static int g([[maybe_unused]] const char *s) { return 9; }\n[[test]] void t() { test::mock(atoi, g); }\n'
 case_fails "'S' has no method or static function named 'nothing'" 'struct S { int v; }\nimpl S { int get() { return 1; } }\n' \
     '[[test]] void t() { test::unmock(lib::S::nothing); }\n'
 case_fails "which is static in its module" 'static int one() { return 1; }\ninline int f() { return one(); }\n' \

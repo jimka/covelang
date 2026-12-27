@@ -21,6 +21,8 @@
 #include "modules/imports.h"
 #include "parse/ast.h"
 #include "sema/c_headers.h"
+#include "sema/copies.h"
+#include "sema/definition_order.h"
 #include "sema/impls.h"
 #include "sema/symbols.h"
 #include "sema/types.h"
@@ -236,6 +238,10 @@ struct Module {
     Ast ast;
     ModuleScope scope;
 
+    /** The declarations its header and its `.c` start with, in the order C needs, set by order_definitions. */
+    std::vector<OrderedDeclaration> header_declarations;
+    std::vector<OrderedDeclaration> source_declarations;
+
     /**
      * The keys of the C names and tags it passes on, each with the headers it comes through: those of its own headers
      * its `export c` lines and export lists name, and what the import lines its export lines name pass on, which
@@ -409,8 +415,14 @@ struct Program : BuildSettings {
      */
     std::unordered_set<std::string_view> c_identifiers;
 
-    /** The C names the generated C defines at file scope: filled by claim_symbol_names and the backend (spec 3.6). */
+    /** The C names the generated C defines at file scope: filled by claim_symbol_names and find_copies (spec 3.6). */
     PrintedNames printed_names;
+
+    /** The copies of generic functions and the instances of generic structs the C holds (spec 8.5), set by check_types. */
+    Copies copies;
+
+    /** What the types headers define, in the order C needs, set by order_definitions. */
+    std::vector<TypeDefinition> type_definitions;
 
     /**
      * The diagnostics that wait for place_constants (spec 7.4), each with its constant: name resolution's warnings of a
@@ -491,12 +503,6 @@ struct Program : BuildSettings {
      * (docs/editors.md).
      */
     std::vector<std::array<std::string, 4>> debug_names;
-
-    /**
-     * The instances the generated C defines, as emit_program registered them (spec 8.5); empty where errors stopped the
-     * C. The index names these and the instances its other lines spell (Indexer::typedef_names).
-     */
-    std::vector<const TagInfo *> instances;
 
     /**
      * Print `[[gnu::used]]` on each copy of a `[[cpu]]` function and record each set's copy in cpu_copies, so the

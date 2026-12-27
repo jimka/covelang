@@ -1,0 +1,16 @@
+// A generic struct that grows through a type its member only measures: each instance names the next in an array's length,
+// and each name would double, so the error comes before any name is spelled (spec 8.5).
+struct Pair<A, B> {
+    A first;
+    B second;
+}
+
+struct Grow<T> {
+    char bytes[sizeof(Grow<Pair<T, T>> *)];
+}
+
+int main() {
+    Grow<int> g = {};
+
+    return g.bytes[0];
+}

@@ -7,7 +7,7 @@
 #
 #   tests/run/<name>/     a program; `cove run` on main.cove must print expected.txt
 #   tests/errors/<name>/  an invalid program; `cove emit` on main.cove, under MEMORY_CAP_KB, must fail, not by a signal, with the text in `expect` on stderr
-#   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error, never by a signal
+#   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error, never by a signal; `cove check` must print the same
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
 #   tests/format/<name>/  `cove fmt` must turn main.cove into expected.cove, printing exactly the diagnostic lines of an
 #                         optional expected.txt, and `cove fmt --check expected.cove` must succeed and print nothing
@@ -600,8 +600,8 @@ check_error() {
     fi
 }
 
-# A program of tests/diagnostics: `cove emit` must print exactly the diagnostic lines of its expected.txt. $1 is its
-# directory.
+# A program of tests/diagnostics: `cove emit` must print exactly the diagnostic lines of its expected.txt, and
+# `cove check` the same. $1 is its directory.
 check_diagnostic() {
     local dir=$1 flags status actual should_fail
     flags=$(cat "$dir/flags" 2>/dev/null)
@@ -613,11 +613,16 @@ check_diagnostic() {
     should_fail=0
     grep -q ': error: ' "$dir/expected.txt" && should_fail=1
 
+    # `cove check` prints no C, so what printing finds is found another way (settle_macro_calls).
+    "$COVE" check "$dir/main.cove" $flags >/dev/null 2>"$work/checked"
+
     if [ "$actual" == "$(cat "$dir/expected.txt")" ] && [ $((status != 0)) -eq $should_fail ] &&
-        [ $status -lt $FIRST_SIGNAL_STATUS ]; then
+        [ $status -lt $FIRST_SIGNAL_STATUS ] && cmp -s "$work/stderr" "$work/checked"; then
         report_pass "$check"
     else
+        diff "$work/checked" "$work/stderr" >"$work/difference"
         diff <(echo "$actual") "$dir/expected.txt" >>"$work/stderr"
+        sed 's/^/cove check: /' "$work/difference" >>"$work/stderr"
         report_failure "$check"
     fi
 }

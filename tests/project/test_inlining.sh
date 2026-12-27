@@ -67,3 +67,10 @@ test "$(grep -c 'calc__calc__Cell__char__count_size__short__always_inline__(self
 grep -q 'int first = calc__picked__int__always_inline__(5, 6, true);' $c/main.c
 sed -n '/calc__Cell__made__int(.*) {/,/^}/p' $c/main.c | grep -q 'return calc__Cell__make__int__always_inline__(value);'
 test "$(grep -c 'calc__Cell__calc__Puts__puts_of__int__always_inline__(&other)' $c/main.c)" = 2
+
+# What a copy calls through a bound or an impl on one instance is forced there too (spec 7.5); the run test's modules.
+run=$(dirname "$0")/../run/inlining_in_copies
+"$COVE" emit "$run/main.cove" -d copies
+grep -q 'return (main__P__std__ops__Ord__compare__always_inline__(&a, &b) < 0);' copies/main.c
+grep -q 'return main__main__Box__char__size__always_inline__(self) \* 2;' copies/main.c
+grep -q '^    return main__Box__main__Area__area__main__P__always_inline__(&self->value) + 1;' copies/main.c

@@ -354,7 +354,6 @@ void Checker::check_function_bounds(const Symbol &function, const std::vector<co
     }
 
     check_bounds(function.decl->type_params, {own, args.end()}, loc, name, binding);
-    note_copy_use(CopyUse{&function, nullptr, {}, nullptr, args, loc});
 }
 
 /**

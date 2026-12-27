@@ -8,7 +8,7 @@ A name is declared once per module: `collect_decl` reports a second file-scope d
 
 ## C names and their clashes
 
-`claim_symbol_names` records each symbol's C name, a typedef's as a tag too where the generated C gives it to a tag without a name (`TagDecl::typedef_sym`, which `collect_decl` sets for a typedef that declares the tag as itself or through pointers), and the results struct `<C name>__ret` of a function with several results, in `Program::printed_names` (`PrintedNames::claim`, in `src/sema/symbols.h`, tags apart from other names, as C keeps them) and reports a second owner of one name (spec 3.6); the backend claims each new copy and instance into the same table ([stage 5](5-backend.md)), and `printed_symbols` lists the symbols by module and source order for it and for the checker's `check_c_names`.
+`claim_symbol_names` records each symbol's C name, a typedef's as a tag too where the generated C gives it to a tag without a name (`TagDecl::typedef_sym`, which `collect_decl` sets for a typedef that declares the tag as itself or through pointers), and the results struct `<C name>__ret` of a function with several results, in `Program::printed_names` (`PrintedNames::claim`, in `src/sema/symbols.h`, tags apart from other names, as C keeps them) and reports a second owner of one name (spec 3.6); `find_copies` claims each copy and instance into the same table ([stage 4](4-type-checker-generics-and-vectors.md)), and `printed_symbols` lists the symbols by module and source order for it and for the checker's `check_c_names`.
 
 ## Name resolution
 

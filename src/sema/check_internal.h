@@ -21,6 +21,7 @@
 
 #include "program.h"
 #include "sema/check.h"
+#include "sema/copies.h"
 #include "sema/types.h"
 #include "support/diag.h"
 
@@ -329,9 +330,6 @@ bool is_anonymous_member(const DeclGroup &group);
 /** `path`'s field names joined with `.`, as in `outer.base`. */
 std::string dotted_path(const std::vector<const Field *> &path);
 
-/** `args` as a type argument list, `<const int, long>`, or empty when there are none. */
-std::string spelled_args(const std::vector<const SemType *> &args);
-
 /**
  * Why parameter `open` of `params` stays undecided by the bounds of those `args` decides (spec 8.3, 8.6): the first
  * bound of a decided parameter whose arguments hold it names the decided type and what it implements the trait with,
@@ -389,31 +387,6 @@ struct CopyNeed {
     const SemType *value = nullptr;
     bool members = false;
     const DeclGroup *assertion = nullptr;
-};
-
-/**
- * A use a copy of a body makes (spec 8.5): the generic function `function` with `args`, its impl's then its own, or,
- * with `trait`, the function `method` of `trait`'s impl for `receiver`, with its own `args` (spec 8.7, 8.8).
- */
-struct CopyUse {
-    const Symbol *function = nullptr;
-    const Symbol *trait = nullptr;
-    std::string method;
-    const SemType *receiver = nullptr;
-    std::vector<const SemType *> args;
-    Loc loc;
-};
-
-/** The copies a walk of copies has met, each a generic and its arguments (Checker::check_copies_of). */
-using CopySet = std::set<std::pair<const Symbol *, std::vector<const SemType *>>>;
-
-/** The copies a depth-first walk of copies has entered from its root, each with the use that made it (endless_copy). */
-using CopyChain = std::vector<std::pair<const CopyUse *, CopySet::const_iterator>>;
-
-/** What a function body needs of the arguments of its copies, and the uses it makes that hold a type parameter. */
-struct CopyFacts {
-    std::vector<CopyNeed> needs;
-    std::vector<CopyUse> uses;
 };
 
 /** A scope that jumps leave (spec 7.12): a block with the `defer`s passed so far, a loop, a switch or a deferred statement. */
@@ -474,9 +447,10 @@ public:
 
     /** Check every call of an `[[inline]]` statement, once every body is checked, and mark the copies (spec 7.5). */
     void check_inline_calls();
+    void check_named_inline_calls();
 
-    /** Check each use whose type arguments are concrete against the copies it makes, once every body is (spec 8.4). */
-    void check_copy_needs();
+    /** List the program's copies, each checked against what its body needs of its arguments (find_copies, spec 8.4). */
+    void list_copies();
 
     /** Check each Cove declaration's C name against the C of every module, once every type is known (spec 3.6). */
     void check_c_names();
@@ -898,12 +872,7 @@ private:
     // check_copies.cpp: what generic bodies need of their type arguments (spec 8.4)
     void note_assigned(const SemType *target, const Loc &loc);
     void note_copy_need(const TypeParam &param, const SemType *target, const Loc &loc);
-    void note_copy_use(CopyUse use);
     void note_self_pointers(const Expr *call, const Decl &declared, const SemType *bound_type, const Symbol &trait);
-    void check_copies_of(const CopyUse &root);
-    const Symbol *endless_copy(const CopyUse &use, const Substitution &substitution, CopySet &seen, CopyChain &chain,
-                               bool &breaks);
-    std::optional<CopiedFunction> copied_by(const CopyUse &use, const Substitution &substitution);
     std::string broken_need(const CopyNeed &need, const Substitution &substitution);
     bool has_size_zero(const SemType *type, size_t depth = 0);
     bool has_unnamed_bits(const TagDecl &def);
@@ -944,14 +913,14 @@ private:
      */
     std::unordered_map<const Expr *, std::string> _fitting_constants;
 
-    /** What each function body, by its declaration, needs of its copies' arguments and its CopyFacts::uses (8.4). */
-    std::unordered_map<const Decl *, CopyFacts> _copy_facts;
+    /** What each function body, by its declaration, needs of its copies' arguments (spec 8.4). */
+    std::unordered_map<const Decl *, std::vector<CopyNeed>> _copy_needs;
 
-    /** The uses whose type arguments hold no type parameter, in the order checked (check_copy_needs). */
-    std::vector<CopyUse> _copy_roots;
-
-    /** The calls of `[[inline]]` statements, in the order checked. */
+    /** The calls of `[[inline]]` statements that name what they call, in the order checked. */
     std::vector<InlineCall> _inline_calls;
+
+    /** How many calls and operators of `[[inline]]` statements call a Cove function, a bound's among them. */
+    size_t _forced_calls = 0;
 
     /** The type of each prefix of a character constant in each module, as libclang gives it (prefixed_character_type). */
     std::map<std::pair<const Module *, std::string>, const SemType *> _prefixed_types;

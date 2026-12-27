@@ -49,6 +49,7 @@ main.cove:123:14: error: a branch of this '?:' is the pointer 'struct T *' and t
 main.cove:125:14: error: a branch of this '?:' is the pointer 'struct T *' and the other has type 'int', which is no null pointer constant (C23 6.5.16)
 main.cove:127:29: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: whether a branch of this '?:' is a null pointer constant decides its type, and Cove cannot tell whether that branch is an integer constant expression of value 0 (spec 2.4)
 main.cove:139:24: error: cannot infer type parameter 'A' of 'pick': argument 1 gives '_Float16', which cannot be a type argument: Cove cannot tell it: the C type '_Float16' is one Cove does not model; write the type arguments after its name, as in 'pick<int, int>(…)' (spec 8.3)
+main.cove:10:21: error: 'counted' is a variable, which a type definition cannot name: the types header defines types before any function or variable is declared (spec 7.4)
 main.cove:22:11: error: 'lenght' is not declared (spec 2.4)
 main.cove:137:9: error: 'undeclared_type' is not a declared type (spec 2.4)
 main.cove:138:13: error: 'undeclared_value' is not declared (spec 2.4)

@@ -503,4 +503,20 @@ bool report_unloaded_marks(const Program &scan, const std::vector<std::string> &
     return ok;
 }
 
+bool is_mocked_c_function(const Mocks &mocks, const NamePath &path) {
+    if (mocks.c_functions.empty() || path.loc().file == mocks.unmocked) {
+        return false;
+    }
+
+    const Symbol *sym = path.to.sym();
+    const Decl *local = path.to.decl();
+    bool binding = sym != nullptr && sym->kind == SymbolKind::Function && sym->definition == nullptr;
+    // A block-scope declaration of a function, `int atoi(const char *);`, names the external function (C23 6.2.2).
+    bool local_function = local != nullptr && local->type->kind == TypeKind::Function;
+    bool from_c = sym == nullptr && (local == nullptr || local_function) && path.to.param() == nullptr &&
+                  path.to.enumerator() == nullptr;
+
+    return (binding || from_c) && mocks.c_functions.contains(sym != nullptr ? sym->c_name : path.spelling());
+}
+
 } // namespace cove

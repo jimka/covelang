@@ -6,19 +6,17 @@
 
 #include <array>
 #include <map>
-#include <set>
 #include <string>
-#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include "sema/impls.h"
+#include "sema/copies.h"
 #include "sema/types.h"
 
-// The copies of generic declarations the backend prints (spec 8.5). Copies are found while the C is printed: printing a
-// name with type arguments substitutes the arguments of the copy being printed and registers the result.
+// What printing C keeps as it goes, and the copies of generics it prints (spec 8.5). Program::copies holds them all: a call
+// or a name with type arguments is looked up by the copy being printed, which each file lists once it names it.
 
 namespace cove {
 
@@ -26,28 +24,6 @@ struct CpuCopy;
 struct Mocks;
 struct Module;
 struct Program;
-class PrintedNames;
-
-/**
- * One copy of a generic function: the function, its type arguments, the C name of the copy, whether it is the
- * always-inline copy that `[[inline]]` calls call (spec 7.5), and the functions its `inline` parameters receive (spec
- * 8.5).
- */
-struct FunctionCopy {
-    const Symbol *generic = nullptr;
-    std::vector<const SemType *> args;
-    std::string c_name;
-    bool always_inline = false;
-
-    /**
-     * Per parameter of the copied function: the C name of the function its argument names, for an `inline` one; empty
-     * when no argument names one, so the copy is the shared one.
-     */
-    std::vector<std::string> functions;
-
-    /** The copy's name without `__fn__` parts or the always-inline suffix, which a mock's hook goes by (spec 7.9). */
-    std::string ordinary;
-};
 
 /** A name or member an expansion call prints as its place (expansion_leaf), and the spelling it stands for. */
 struct ExpansionLeaf {
@@ -73,13 +49,10 @@ struct CalledName {
     std::string name;
 };
 
-/** The registry of the function copies of the module being printed and the struct instances of the program. */
+/** What the printer is in and has printed: the copy being printed, and the copies and instances each file names. */
 class Instances {
 public:
-    /** @param printed - the program's printed C names, which each new copy and instance claims (spec 3.6). */
-    Instances(TypeTable &types, const ImplTable &impls, Mocks &mocks, const std::unordered_set<std::string> &c_macros,
-              PrintedNames &printed)
-        : mocks(mocks), c_macros(c_macros), _types(types), _impls(impls), _printed(printed) {}
+    explicit Instances(Program &program);
 
     /** The program's mocks, with the hooks printing uses (spec 7.9). */
     Mocks &mocks;
@@ -93,14 +66,11 @@ public:
     /** How many of functions() have their prototypes printed (copy_prototypes); cleared by start_module. */
     size_t declared_functions = 0;
 
-    /** While true, a static initializer prints, which cannot test a hook (spec 7.9). */
-    bool in_static_initializer = false;
-
     /** While true, a macro's argument prints, which the preprocessor ends at a comma outside parentheses (C23 6.10.5). */
     bool in_macro_argument = false;
 
-    /** The program printed, set by emit_program, whose C reader asks the expansion questions. */
-    const Program *program = nullptr;
+    /** The program printed. */
+    const Program &program;
 
     /** The outermost expansion call being printed (call_text); null outside one. */
     Expansion *expansion = nullptr;
@@ -141,28 +111,21 @@ public:
 
     /**
      * The C name for `path`, a name written with type arguments: `struct <name>` for a generic struct (the bare name
-     * unless `as_type`), the copy's name for a generic function. Registers what it names.
+     * unless `as_type`), noted for the file, and for a generic function the name of what it names (callee_name).
      */
     std::string name_text(const NamePath &path, bool as_type);
 
-    /**
-     * Per parameter of `callee`, the C name of the function its argument in `call` names, argument `i` meeting
-     * parameter `skipped + call.argument_position(i)`, after `self` (spec 7.16): for an `inline` parameter, an
-     * argument that is, without parentheses and one `&`, the name of a function, of a copy, or of an `inline` parameter
-     * of the copy being printed that received one (spec 8.5); empty for any other parameter or argument, and none at
-     * all unless `callee` is a generic function with `inline` parameters.
-     */
-    std::vector<std::string> called_functions(const Symbol *callee, const Expr &call, size_t skipped);
+    /** The C name `call`, a call or an operator, calls in the copy being printed (called_function, callee_name). */
+    CalledName called_name(const Expr &call);
 
     /**
-     * The C name `call`, a call or an operator, calls in the copy being printed: that of `function`, the callee's
-     * or its placed_twin, or of what a bound's method or operator calls there; a copy's is registered. `skipped` is 1
-     * when `self` goes before the written arguments, else 0.
+     * What Copies::callee holds for `at`, an operator, a call or a name at `loc`, in the copy or instance being printed.
+     * An internal error when it holds nothing, as find_copies lists each such place that C spells.
      */
-    CalledName called_name(const Expr &call, const Symbol *function, size_t skipped);
+    const CopyCallee &callee(const void *at, const Loc &loc);
 
-    /** The function copy being printed; one with no generic and empty names outside one. */
-    const FunctionCopy &printed_copy() const;
+    /** The function copy being printed; null outside one. */
+    const FunctionCopy *printed_copy() const;
 
     /** `type` with the arguments of the copy or instance being printed put in. */
     const SemType *substituted(const SemType *type);
@@ -172,24 +135,20 @@ public:
 
     /**
      * `type` after substitution and without its own qualifiers, as a copy spells the temporary that copies a receiver or
-     * an operand (c_type_spelling), which must be modifiable; registers the instances in it.
+     * an operand (c_type_spelling), which must be modifiable; notes the instances in it for the file.
      */
     std::string spelled_type(const SemType *type);
 
     /** Whether `type`, after substitution, is an integer or enum type that C's integer promotions change (C23 6.3.1.1). */
     bool promotes(const SemType *type);
 
-    /** The instance `path` names, with the arguments of the copy or instance being printed put in; not registered. */
+    /** The instance `path` names, with the arguments of the copy or instance being printed put in. */
     TagInfo &struct_instance(const NamePath &path);
 
-    /**
-     * Register `instance` unless its arguments nest too deeply, which is reported (spec 8.5).
-     *
-     * @returns true if it is registered, so the types header defines it.
-     */
-    bool register_instance(TagInfo &instance);
+    /** Note `instance` for the file (file_structs); an internal error unless Copies::defined holds it. */
+    void note_instance(TagInfo &instance);
 
-    /** Register every struct instance `type` contains, behind a pointer or not. */
+    /** Note every instance `type` contains, behind a pointer or not. */
     void note_struct_types(const SemType *type);
 
     /** The C spelling of a type parameter of the copy or instance being printed: its argument. */
@@ -201,11 +160,8 @@ public:
     /** The C name of an instance's struct tag: the generic's C name and each argument's mangled form (spec 8.5). */
     static std::string struct_name(const TagInfo &instance);
 
-    /** This module's function copies in the order found; printing a copy may append more. */
-    const std::vector<FunctionCopy> &functions() const;
-
-    /** The program's struct instances in the order found; printing or ordering one may append more. */
-    const std::vector<TagInfo *> &structs() const;
+    /** The function copies this module's C names, in the order printing meets them; printing one may append more. */
+    const std::vector<const FunctionCopy *> &functions() const;
 
     /**
      * The modules of the hiding functions this module's copies call, and of the impl functions its operators and bound
@@ -216,8 +172,12 @@ public:
     /** Binds type parameters to their arguments while a copy or an instance prints. */
     class Scope {
     public:
-        /** Binds `substitution` and, for a function copy, the `copy` (printed_copy) until the scope ends. */
-        Scope(Instances &instances, Substitution substitution, FunctionCopy copy = {});
+        /** The arguments of the function copy `copy`, which is printed_copy until the scope ends; none for null. */
+        Scope(Instances &instances, const FunctionCopy *copy);
+
+        /** The arguments of `instance`. */
+        Scope(Instances &instances, const TagInfo &instance);
+
         ~Scope();
         Scope(const Scope &) = delete;
         Scope &operator=(const Scope &) = delete;
@@ -225,51 +185,34 @@ public:
     private:
         Instances &_instances;
         Substitution _saved;
-        FunctionCopy _saved_copy;
+        const FunctionCopy *_saved_copy;
+        const TagInfo *_saved_instance;
     };
 
 private:
-    std::vector<const SemType *> substituted(const std::vector<const SemType *> &types);
-    std::string copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call,
-                          std::vector<std::string> functions);
-    std::string function_named(const Expr *arg);
-    void claim_copy(const Symbol &generic, const std::vector<const SemType *> &args, const std::string &name);
-    bool fits(const std::vector<const SemType *> &args, const Symbol &generic) const;
-    std::vector<const SemType *> followed_types(const SemType *type);
-    const Symbol *endless_generic(const SemType *type, size_t index);
-    const Symbol *endless_named();
+    std::string callee_name(const CopyCallee &callee, bool always_inline);
+    void note_copy(const FunctionCopy &copy);
 
     TypeTable &_types;
-    const ImplTable &_impls;
-    PrintedNames &_printed;
 
     /** The type arguments of the copy or instance being printed; empty for module code. */
     Substitution _substitution;
-    /** The function copy being printed; one with no generic for module code and instances. */
-    FunctionCopy _printed_copy;
 
-    std::vector<FunctionCopy> _functions;
-    std::set<std::tuple<const Symbol *, std::vector<const SemType *>, std::vector<std::string>, bool>> _function_keys;
-    std::vector<TagInfo *> _structs;
+    /** The function copy and the instance being printed, null outside one. */
+    const FunctionCopy *_printed_copy = nullptr;
+    const TagInfo *_printed_instance = nullptr;
+
+    /** The copies noted since start_module, in order and as a set. */
+    std::vector<const FunctionCopy *> _functions;
+    std::unordered_set<const FunctionCopy *> _function_seen;
     std::vector<const Module *> _impl_modules;
-    /**
-     * Each instance met, and whether it was registered: one that nests too deeply, or reaches through its fields one
-     * that does (endless_generic), is reported once and left out.
-     */
-    std::unordered_map<const TagInfo *, bool> _registered;
-    /** The types endless_generic found to end, as their instances nest little enough; others are walked again. */
-    std::unordered_set<const SemType *> _ends;
-    /** The types the walk from the instance endless_generic was asked about has met; met again, each ends there. */
-    std::unordered_set<const SemType *> _endless_walked;
-    /** The types endless_generic is in, from the instance it was asked about, each with its followed_types index. */
-    std::vector<std::pair<const SemType *, size_t>> _endless_path;
 
-    /** The registered instances spelled since start_file, in the order first spelled, and as a set. */
+    /** The instances noted since start_file, in order and as a set. */
     std::vector<TagInfo *> _file_structs;
     std::unordered_set<const TagInfo *> _file_seen;
 };
 
-/** The registry the printer reaches: it is a set of free functions with no context parameter. Null outside emission. */
+/** The printer's state, as it is a set of free functions with no context parameter. Null outside emission. */
 void set_active_instances(Instances *instances);
 Instances &active_instances();
 

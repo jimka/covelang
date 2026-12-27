@@ -681,7 +681,6 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     call->called.edit().callee = {
         .kind = Callee::Kind::Bound, .sym = &trait, .declaration = found.declared, .receiver_type = self};
     call->receiver = receiver_kind(member);
-    note_copy_use(CopyUse{nullptr, &trait, name, self, member->name.type_arg_types, loc});
 
     // Ord's compare or Key's compare_key: a copy for a type with C's ops::Ord reads both values once (spec 8.8).
     if (three_way) {
@@ -915,7 +914,6 @@ const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, 
                                   .declaration = find_trait_function(*trait.trait_def, method),
                                   .receiver_type = type};
     note_impl_call(Ident{trait.name + "::" + method, expr->loc}, function);
-    note_copy_use(CopyUse{nullptr, &trait, method, type, {}, expr->loc});
     expr->receiver = addressable(expr->lhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
     expr->rhs_receiver = addressable(expr->rhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
 

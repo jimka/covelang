@@ -99,18 +99,6 @@ std::string converted_slice_text(const Expr *expr, const std::string &object, bo
     return literal_or_braces(slice, value, whole_initializer);
 }
 
-/** The twin `_m` of `method`, a method `m` of std::slice's own impls, which takes the call's file and line last. */
-const Symbol *placed_twin(const Callee &callee) {
-    if (callee.kind != Callee::Kind::Method || callee.sym->module == nullptr ||
-        callee.sym->module->name != "std::slice") {
-        return nullptr;
-    }
-
-    auto twin = callee.sym->impl->defined.find("_" + callee.sym->name);
-
-    return twin != callee.sym->impl->defined.end() ? twin->second : nullptr;
-}
-
 std::string params_text(const Type *function) {
     std::string out;
 
@@ -690,8 +678,7 @@ std::string call_body_text(const Expr *expr) {
 
     const Symbol *twin = placed_twin(expr->called->callee);
     std::string receiver = receiver_text(expr);
-    CalledName called = active_instances().called_name(*expr, twin != nullptr ? twin : expr->called->callee.function(),
-                                                       receiver.empty() ? 0 : 1);
+    CalledName called = active_instances().called_name(*expr);
 
     // Key's key on an own key is the value; a compare on a type with no impl compares as C does (spec 8.8).
     if (called.how != BoundCallee::How::Function) {
@@ -735,7 +722,7 @@ std::string call_body_text(const Expr *expr) {
  * clang takes `__LINE__` from in a macro call's expansion.
  */
 std::string settled_text(std::string text, const Expansion &expansion, const Loc &at) {
-    const Program &program = *active_instances().program;
+    const Program &program = active_instances().program;
     std::vector<std::string> names;
 
     for (const ExpansionLeaf &leaf : expansion.leaves) {
@@ -776,8 +763,8 @@ std::string call_text(const Expr *expr) {
     }
 
     auto owns = [&](const std::unique_ptr<Module> &module) { return module->file.get() == expr->loc.file; };
-    auto owner = std::ranges::find_if(instances.program->modules, owns);
-    Expansion expansion{.module = owner != instances.program->modules.end() ? owner->get() : nullptr, .leaves = {}};
+    auto owner = std::ranges::find_if(instances.program.modules, owns);
+    Expansion expansion{.module = owner != instances.program.modules.end() ? owner->get() : nullptr, .leaves = {}};
     instances.expansion = &expansion;
     std::string text = call_body_text(expr);
     instances.expansion = nullptr;
@@ -823,7 +810,7 @@ std::string binary_text(const Expr *expr) {
         return vector_equality_text(expr);
     }
 
-    CalledName called = active_instances().called_name(*expr, expr->called->callee.function(), 0);
+    CalledName called = active_instances().called_name(*expr);
 
     // C's own operator, which calls nothing, or a bound's on a type that satisfies its trait as C does.
     if (called.name.empty()) {
@@ -909,14 +896,9 @@ std::string declarator_entry_text(const Decl *decl) {
     }
 
     if (decl->init != nullptr) {
-        // A file-scope, static or constexpr object's value is fixed before a test runs (spec 7.9).
-        active_instances().in_static_initializer =
-            decl->sym != nullptr || (decl->group->storage & (STORAGE_STATIC | STORAGE_CONSTEXPR)) != 0;
-
         // An `auto` object's value prints with its type: C infers none from a brace list (C23 6.7.10).
         bool inferred = decl->type->kind == TypeKind::Inferred && !decl->init->is_list;
         out += " = " + (inferred ? expr_text(decl->init->expr) : initializer_text(decl->init));
-        active_instances().in_static_initializer = false;
     }
 
     return out;
@@ -953,7 +935,7 @@ std::string name_text(const NamePath &path, bool as_type) {
     const Symbol *sym = path.to.sym();
     bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
 
-    // `Self` of an impl on a type with no tag symbol, a family's member in a copy (spec 3.8, 8.6), registering an
+    // `Self` of an impl on a type with no tag symbol, a family's member in a copy (spec 3.8, 8.6), noting an
     // instance it points to, which the types header must define.
     if (path.rare->self_impl != nullptr && sym != nullptr && sym->type != nullptr) {
         return active_instances().spelled_type(active_instances().copy_impl_type(*path.rare->self_impl));
@@ -1125,7 +1107,7 @@ std::string results_struct_type(const Decl &function) {
     // A copy of a generic function returns a struct of its own, named after the copy (spec 8.5).
     bool copy = function.sym != nullptr && function.sym->is_generic();
 
-    return "struct " + (copy ? active_instances().printed_copy().c_name : decl_name(function)) + "__ret";
+    return "struct " + (copy ? active_instances().printed_copy()->c_name : decl_name(function)) + "__ret";
 }
 
 std::string results_struct_definition(const Decl &function) {

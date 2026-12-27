@@ -1,0 +1,32 @@
+// Clashes of the C names of instances, copies and a copy's results struct are reported beside other errors (spec 3.6),
+// one of them an instance without end (spec 8.5).
+import c "tags.h";
+
+struct Box<T> {
+    T v;
+}
+
+struct Grow<T> {
+    Grow<Box<T>> *next;
+}
+
+int size_of<T>(const T *t) {
+    return (int)sizeof(*t);
+}
+
+(int, bool) measure<T>(const T *t) {
+    return sizeof(*t), t != nullptr;
+}
+
+int main() {
+    Box<int *> a = {};
+    Box<struct int_ptr> b = {};
+    Grow<int> *grow = nullptr;
+    int *p = nullptr;
+    struct int_ptr q = {};
+    int sum = size_of(&p) + size_of(&q);
+    int n, _ = measure(&p);
+    int m, _ = measure(&q);
+
+    return sum + n + m + (grow == nullptr) + a.missing + b.v.x;
+}
