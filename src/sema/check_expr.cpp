@@ -434,16 +434,17 @@ ShapeRule Checker::shape_rule(const SemType *target, const SemType *value) {
  * Report converting `value` to `target` when either is a type parameter or a vector of its lanes and they differ (spec
  * 8.4), or when shape_rule finds two vectors of different lane counts or types (spec 7.11), and record what a `T *` converted
  * to another pointer type needs of T's argument. check_conversion calls it for every conversion as if by assignment,
- * and `?:` and [[exact]] arguments call it directly.
+ * and `?:` and [[exact]] arguments call it directly. True if it reported spec 8.4's error.
  */
-void Checker::check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc) {
+bool Checker::check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc) {
     auto by_param = [](const SemType *t) {
         return t->kind == SemKind::Param || (t->kind == SemKind::Vector && t->base->kind == SemKind::Param);
     };
     ShapeRule rule = shape_rule(target, value);
     bool involved = (by_param(target) || by_param(value)) && rule != ShapeRule::Vector && rule != ShapeRule::Lanes;
+    bool refused = involved && !is_unknown(target) && !is_unknown(value) && !same_type(target, value);
 
-    if (involved && !is_unknown(target) && !is_unknown(value) && !same_type(target, value)) {
+    if (refused) {
         std::string cast = ", as in '(" + describe_type(_types.without_quals(target)) + ")x'";
         std::string hint = is_float_param(target) && is_arithmetic(value)
                                ? "; a number literal becomes a '" + describe_type(_types.without_quals(target)) +
@@ -474,6 +475,8 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': a vector " +
                        "converts only to a vector of its lane type; " + lanes_advice(value, target) + " (spec 7.11)");
     }
+
+    return refused;
 }
 
 bool Checker::same_lanes(const SemType *a, const SemType *b) {
@@ -546,12 +549,11 @@ bool other_instance_pointers(const SemType *to, const SemType *from) {
  * where a structure or union converts only to and from a compatible one, with a note naming `to_str()` for a C string
  * and `as_str()` for a string type meeting `Str`, and for an argument (`argument`) at a header's transparent union,
  * also a value that converts to one of its members' types (spec 7.1); a type Cove cannot tell gives the value's
- * reason, and a `void` target is the C compiler's. True if it reported C23 6.5.17.2's error, which spells an array as
- * itself for a slice target, since an array to a slice does not decay.
+ * reason, and a `void` target is the C compiler's. True if it reported spec 8.4's error or C23 6.5.17.2's, which spells
+ * an array as itself for a slice target, since an array to a slice does not decay.
  */
 bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument) {
-    check_type_parameter_conversion(target, value, loc);
-
+    bool refused = check_type_parameter_conversion(target, value, loc);
     const SemType *to = _types.without_quals(target);
     const SemType *from = _types.without_quals(_types.decayed(value));
     bool param = to->kind == SemKind::Param || from->kind == SemKind::Param;  // spec 8.4's error, reported above
@@ -602,7 +604,7 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     bool assigned = _at.checking != nullptr && _at.checking->expr->kind == ExprKind::Assign;
 
     if (compatibility != Compatibility::No || (assigned && as_c_reads() != nullptr)) {
-        return false;
+        return refused;
     }
 
     const SemType *spelled = slice_element(to) != nullptr ? value : _types.decayed(value);
@@ -638,8 +640,8 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
 /**
  * Convert `value` to `target` (convert_to_item) and check the conversion (check_conversion), an error at `loc`, with a
- * note saying why the value is no slice where the target is one (spec 7.14); `argument` for an argument of a call. True
- * after C23 6.5.17.2's error, as check_conversion.
+ * note saying why the value is no slice where the target is one, and one that shows the element where that converts
+ * (note_element, spec 7.14); `argument` for an argument of a call. True after an error, as check_conversion.
  */
 bool Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument) {
     convert_to_item(value, target);
@@ -649,7 +651,108 @@ bool Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, 
         note_slice_refusal(strip_parens(value), slice_element(target), loc);
     }
 
+    bool meant = refused && element_converts(pointed_element(value), target);
+    note_element(value, loc, meant ? std::optional(true) : std::nullopt);
+
     return refused;
+}
+
+/**
+ * The type of `(*p)[i]` when `value`, checked, is `p[i]` or `p[a:b]` with `p` a pointer to a type of std_subscripts,
+ * else null (spec 7.14): also where a parameter `p` is written as an array, or the type has no `[a:b]` written.
+ */
+const SemType *Checker::pointed_element(const Expr *value) {
+    const Expr *e = value != nullptr ? strip_parens(value) : nullptr;
+    bool written = e != nullptr && e->kind == ExprKind::Index && !e->made && !e->lhs->made;
+    const SemType *type = written && is_pointer(e->lhs->sem) ? e->lhs->sem->base : nullptr;
+    const StdSubscripts *own = std_subscripts(type);
+    const Param *param = own != nullptr ? strip_parens(e->lhs)->name.to.param() : nullptr;
+    bool array = param != nullptr && param->type->kind == TypeKind::Array;
+
+    if (own == nullptr || (e->op == ":" && !own->parts) || array) {
+        return nullptr;
+    }
+
+    return is_std_str(type) ? _types.with_quals(_types.builtin(BuiltinKind::Char), QUAL_CONST)
+                            : _types.with_quals(type->tag->type_args[0], own->owns ? type->quals & QUAL_CONST : 0);
+}
+
+/**
+ * After an error at `loc` that `value` causes, a note that shows its pointed_element, if it has one and `fits` is not
+ * none, as for an element that would not do either. There is none where `p[i]` spans lines, which a note cannot show,
+ * or a `?.` in `p` may give a null pointer, which `*p` would read through. The fix that writes the element comes where
+ * that solves the error (`fits`), the type owns its elements, as a pointer to a view is often one to an array of them,
+ * and has its module in scope, and the pointer's text has no macro.
+ */
+void Checker::note_element(const Expr *value, const Loc &loc, std::optional<bool> fits) {
+    const Expr *e = strip_parens(value);
+    const SemType *element = pointed_element(value);
+    bool shown = element != nullptr && fits && e->loc.file->text.find('\n', e->begin) >= e->end;
+
+    for (const Expr *part = shown ? e : nullptr; part != nullptr; part = part->lhs) {
+        shown = shown && !part->null_safe;
+    }
+
+    if (!shown) {
+        return;
+    }
+
+    const SemType *type = e->lhs->sem->base;
+    const SourceFile &file = *e->loc.file;
+    std::string pointer = file.text.substr(e->lhs->begin, e->lhs->end - e->lhs->begin);
+    std::string position = file.text.substr(e->lhs->end, e->end - e->lhs->end);
+    std::string meant = "'(*" + pointer + ")" + position + "'";
+    std::string says = e->op == ":" ? "; a part of the '" + describe_type(type) + "' it points to is " + meant
+                                    : ", so '" + pointer + position + "' is a whole '" + describe_type(type) +
+                                          "', as in C; an element of the one '" + pointer + "' points to is " + meant +
+                                          ", of type '" + describe_type(element) + "'";
+    note(loc, "'" + pointer + "' is a pointer" + says + " (spec 7.14)");
+    bool offered = *fits && std_subscripts(type)->owns && impl_in_scope(*_at.module, *type->tag->sym->module);
+
+    if (offered && !uses_macro(e->lhs)) {
+        offer(*_at.module, "Write " + meant,
+              {{loc_at(file, e->lhs->begin), 0, "(*"}, {loc_at(file, e->lhs->end), 0, ")"}});
+    }
+}
+
+/** Whether a value of type `from`, decayed, converts to `to` as if by assignment; one is a pointed_element or null. */
+bool Checker::element_converts(const SemType *from, const SemType *to) {
+    return from != nullptr && to != nullptr &&
+           (same_type(from, to) ||
+            (is_arithmetic(from) && is_arithmetic(to) && !holds_param(from) && !holds_param(to)) ||
+            (is_pointer(from) && is_pointer(to) && adds_qualifiers(from->base, to->base)));
+}
+
+/**
+ * Whether `(*p)[i]` in place of the `p[i]` that `member` looks into solves the error that it has no such member to
+ * read, write or, if `called`, call; none where the element has no member of that name either. For a method that a
+ * bound of a type parameter declares it is false, a note without a fix, as its call is not judged here.
+ */
+std::optional<bool> Checker::element_member(const Expr *member, bool called) {
+    Expr read = *member;  // member_target counts pointer levels in it
+    const SemType *element = pointed_element(member->lhs);
+    const SemType *object = element != nullptr ? member_target(&read, element) : nullptr;
+    MemberLookup found = object == nullptr   ? MemberLookup{}
+                         : is_record(object) ? lookup_member(*object->tag, read.access->member, called)
+                                             : lookup_impl_member(object, read.access->member.name);
+    using enum MemberLookup::Outcome;
+    auto declares = [&](const NamePath &bound) { return bound_function(bound, read.access->member.name) != nullptr; };
+    bool bound = object != nullptr && object->kind == SemKind::Param &&
+                 std::ranges::any_of(object->param->bounds, declares);
+    bool dot = read.op == ".";
+    bool written = false;  // what it is part of, as in `p[i].row[0] = 3`
+
+    for (const Checking *in = _at.checking, *by = in->outer; by && by->expr->lhs == in->expr; in = by, by = by->outer) {
+        written = written || by->expr->kind == ExprKind::Assign || by->expr->op == "++" || by->expr->op == "--";
+    }
+
+    bool solves = found.outcome == Field ? (!called || is_callable(found.field->type)) && (dot || found.path.empty()) &&
+                                               (!written ||
+                                                modifiable(_types.with_quals(found.field->type, object->quals)))
+                                         : found.outcome == Method && called && dot && found.function->decl->has_self &&
+                                               (found.function->decl->const_self || (object->quals & QUAL_CONST) == 0);
+
+    return !bound && (found.outcome == NotFound || found.outcome == Incomplete) ? std::nullopt : std::optional(solves);
 }
 
 /** Note at `loc` why `value`, checked, is no slice of `element` (spec 7.14). */
@@ -985,7 +1088,11 @@ const SemType *Checker::assign_type(Expr *expr) {
             check_type_parameter_conversion(target, value, expr->loc);
         }
     } else {
-        convert_value(expr->rhs, target, expr->loc);
+        const SemType *element = pointed_element(expr->lhs);
+
+        if (convert_value(expr->rhs, target, expr->loc) && element_converts(_types.decayed(expr->rhs->sem), element)) {
+            note_element(expr->lhs, expr->loc, modifiable(element));
+        }
     }
 
     if (!failed && op != "=" && target->kind == SemKind::Vector) {
@@ -1731,6 +1838,8 @@ const SemType *Checker::refuse_branches(const Expr *a, const Expr *b, const Loc 
     }
 
     error(loc, problem);
+    note_element(a, loc, element_converts(pointed_element(a), b->sem));
+    note_element(b, loc, element_converts(pointed_element(b), a->sem));
 
     return _types.unknown();
 }
@@ -2374,6 +2483,7 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
                          : !unusable.empty() ? "'[a:b]' would make a slice of '" + describe_type(element) +
                                                    "', which cannot be a type argument: " + unusable + " (spec 8.3)"
                                              : "'[a:b]' needs 'import " + home + ";' (spec 7.14)");
+        note_element(expr, expr->loc, true);
 
         if (takes && unusable.empty()) {
             offer_import(*_at.module, home);
@@ -2529,6 +2639,7 @@ void Checker::reject_arrow(const Expr *member, const SemType *object) {
     if (as_c_reads() == nullptr) {
         error(loc, "'->" + name + "' needs a pointer to a struct or union, but the operand has type '" +
                        describe_type(object) + "' (C23 6.5.3.4)");
+        note_element(member->lhs, loc, element_member(member, false));
     }
 }
 
@@ -2989,6 +3100,10 @@ void Checker::report_member_lookup(const Ident &member, const SemType *target, c
     if (found.outcome == MemberLookup::Outcome::NotFound) {
         report_missing_member(*_at.module, member, record, found);
 
+        if (access != nullptr) {
+            note_element(access->lhs, member.loc, element_member(access, use == NameUse::Callee));
+        }
+
         if (found.function == nullptr) {
             suggest_member(member, target, use);
             offer_function(_program, *_at.module, member, target);
@@ -3038,8 +3153,10 @@ const SemType *Checker::member_type(Expr *expr) {
 
     if (found.outcome == MemberLookup::Outcome::Method) {
         const Symbol &function = *found.function;
-        error(loc, "'" + function.name + "' is a method of '" + impl_type_spelling(*function.impl->type) +
-                       "'; call it, as in 'x." + function.name + "()' (spec 3.4)");
+        std::optional<bool> fits = element_member(expr, false);  // calling it would be wrong where the element has one
+        error(loc, "'" + function.name + "' is a method of '" + impl_type_spelling(*function.impl->type) + "'" +
+                       (fits ? "" : "; call it, as in 'x." + function.name + "()'") + " (spec 3.4)");
+        note_element(expr->lhs, loc, fits);
     }
 
     if (found.outcome == MemberLookup::Outcome::Bound) {
@@ -3155,6 +3272,7 @@ void Checker::check_record_cast(const Expr *cast, const SemType *operand, const 
                              "': a cast converts a scalar to a scalar type, anything to 'void', or, as a GNU "
                              "extension clang accepts, a value of one of a union's member types to the union (C23 "
                              "6.5.5)");
+        note_element(cast->lhs, cast->loc, !to_struct && element_converts(pointed_element(cast->lhs), to));
     }
 }
 

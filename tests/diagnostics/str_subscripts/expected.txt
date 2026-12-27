@@ -9,6 +9,7 @@ main.cove:17:15: error: a bound must be an integer, but this one has type 'doubl
 main.cove:21:12: error: '=' cannot write to a value (C23 6.5.17.1)
 main.cove:22:11: error: '&' does not take a value, which has no address (C23 6.5.4.2)
 main.cove:23:13: error: '[a:b]' takes an array, a slice, a 'Str', a 'List' or a 'SmallList', not 'struct Str *' (spec 7.14)
+main.cove:23:13: note: 'sp' is a pointer; a part of the 'struct Str' it points to is '(*sp)[0:1]' (spec 7.14)
 main.cove:24:17: error: '[a:b]' takes an array, a slice, a 'Str', a 'List' or a 'SmallList', not 'const struct String' (spec 7.14)
 main.cove:25:14: error: a string literal beside a 'Str' in '?:' converts to 'Str' only where the '?:' is converted to 'Str', as an initializer, argument, return value or right operand of '='; convert it there, or declare a 'Str' with the literal and use that (spec 7.7)
 main.cove:26:14: error: a string literal beside a 'Str' in '?:' converts to 'Str' only where the '?:' is converted to 'Str', as an initializer, argument, return value or right operand of '='; convert it there, or declare a 'Str' with the literal and use that (spec 7.7)

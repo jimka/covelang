@@ -881,6 +881,7 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
 
         error(expr->loc, "'" + std::string(entry.op) + "' on '" + describe_type(type) + "' needs an impl of '" +
                              std::string(entry.trait) + "' from std::ops that applies to it (spec 8.8)");
+        note_operands(OperatorForm::Binary, std::string(entry.op), expr->lhs, expr->rhs, expr->loc);
 
         return _types.unknown();
     }
@@ -895,6 +896,11 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
                                 std::string(entry.method) + "' of its impl of '" + std::string(entry.trait) +
                                 "' from std::ops, which takes two '" + describe_type(type) + "' values" + view +
                                 " (spec 8.8)");
+
+            // Where its element converts, convert_value has noted it.
+            if (!element_converts(pointed_element(operand), type)) {
+                note_operands(OperatorForm::Binary, std::string(entry.op), expr->lhs, expr->rhs, expr->loc);
+            }
 
             return _types.unknown();
         }
