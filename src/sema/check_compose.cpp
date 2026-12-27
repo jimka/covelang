@@ -204,7 +204,10 @@ bool Checker::fills_whole(const SemType *aggregate, Expr *value) {
     }
 
     if (aggregate->kind != SemKind::Array) {
-        return same_type(value->sem, aggregate);
+        // A vector of as many lanes converts, or is that conversion's error (spec 7.11).
+        bool vector = aggregate->kind == SemKind::Vector && value->sem->kind == SemKind::Vector;
+
+        return same_type(value->sem, aggregate) || (vector && value->sem->lanes == aggregate->lanes);
     }
 
     const Expr *literal = strip_parens(value);
@@ -598,6 +601,13 @@ void Checker::check_vector_list(Initializer &list, const SemType *target) {
 
         if (spreads) {
             check_type_parameter_conversion(target->base, value->sem->base, value->loc);
+
+            if (!same_lanes(target->base, value->sem->base)) {
+                const SemType *lanes = _types.vector(_types.without_quals(target->base), value->sem->lanes);
+                error(value->loc, "'" + describe_type(value->sem) + "' gives no lanes of '" + describe_type(target) +
+                                      "', which are of another type; " + lanes_advice(value->sem, lanes) +
+                                      " (spec 7.11)");
+            }
         } else if (!item.value->is_list) {
             convert_value(value, target->base, value->loc);
         }

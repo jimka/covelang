@@ -247,3 +247,90 @@ void expanded(struct bits b) {
 float constants(float<4> v) {
     return v[PLUS(-TOTAL)] + v[PLUS(-TOTAL) + 3] + v[PLUS(sizeof TOTAL)];
 }
+
+// The branches of `?:` stay as strict beside a macro as without one, where clang only warns (C23 6.5.16).
+void branches(int *p, struct pair c, int i, float *f) {
+    (void)(p ? 5 : c);
+    (void)USED(i ? p : 1);
+    (void)USED(i ? p : f);
+    (void)VALUE(i ? p : 1);
+    (void)VALUE((p ? 5 : c));
+    (void)(i ? p : AT(f));
+    (void)(2 * ROW == 1 ? shared : f);
+}
+
+// What clang does not compile though C23 has it, a real number of a type Cove does not model, and a size, which is 0
+// only without elements or members.
+void rarer(int *p, Slice<int> all) {
+    shared += 1;
+    shared = shared + 1;
+    USED(shared -= 1);
+    half % 2;
+    p[half];
+    *(half + 1.0);
+    (void)(half * 2 < 1 && !half);
+    nullptr == sizeof(all);
+    nullptr == sizeof(int[0]);
+    p ? p : sizeof(int);
+}
+
+T pass<T>(T v) {
+    return v;
+}
+
+// An error in an operand beside a macro is the only one, also where its type is asked for afterwards.
+void broken(struct pair c) {
+    auto lost = missing * TOTAL;
+    auto none = -c * TOTAL;
+    auto wrong = c.missing + TOTAL;
+    pass(lost);
+    pass(none);
+    lost.m();
+    wrong.m();
+}
+
+// A pointer compares with a pointer or a null pointer constant, stricter than clang, which warns (user, 2026-12-26).
+void addresses(int *p, const char *text, void *any, int i, int (*call)(void), enum side side) {
+    (void)(p == 3);
+    (void)(3 != p);
+    (void)(p < i);
+    (void)(i >= p);
+    (void)(text == 'a' - 'a' + 1);
+    (void)(call == i);
+    (void)(any != RIGHT);
+    (void)(p == side);
+    (void)(p == TOTAL);
+    (void)(p == ONE);
+    (void)USED(p == 3);
+    (void)ADDED(p == 3);
+    (void)VALUE((p == 3));
+
+    if (p == i) {}
+}
+
+// Two pointers compare when C takes their pointees as compatible, qualifiers aside, stricter than clang too.
+void apart(int *p, float *f, const char *text, unsigned char *bytes, void *any, int **deep, atomic int *shared_int) {
+    int (*four)[4] = nullptr;
+    int (*five)[5] = nullptr;
+    int (*call)(void) = nullptr;
+    int (*other)(int) = nullptr;
+    Base *base = nullptr;
+    Shape *shape = nullptr;
+    struct pair *c = nullptr;
+    (void)(p == f);
+    (void)(f != p);
+    (void)(p < f);
+    (void)(bytes == text);
+    (void)(p == shared_int);
+    (void)(p == deep);
+    (void)(four == five);
+    (void)(call != other);
+    (void)(p == call);
+    (void)(base == shape);
+    (void)(c >= base);
+    (void)(any < p);
+    (void)(p >= any);
+    (void)(&p[1] == &f[1]);
+    (void)USED(p == f);
+    (void)ADDED(p == f);
+}

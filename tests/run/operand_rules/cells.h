@@ -10,6 +10,7 @@ typedef int mask4 __attribute__((ext_vector_type(4)));
 #define FLAG(c) (c).flag
 #define CURRENT (*current_cell())
 #define ZERO 0
+#define EMPTY_POINTER ((void *)0)
 #define AT(x) x[0]
 #define TARGET(x) *x
 #define VALUE(x) x->value

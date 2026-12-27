@@ -15,3 +15,4 @@ int side(void);
 #define HALF(x) ((x) * 0.5)
 #define COVE_NAME cove_name
 #define WIRE_ROOM(n) ((n) * sizeof(wire_word))
+#define ID(x) (x)

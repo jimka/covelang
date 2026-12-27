@@ -1,0 +1,22 @@
+main.cove:21:33: error: '==' takes two numbers, two pointers to compatible types, or a pointer and a 'void *' or null pointer, not 'T *' and 'int'; cast one first (C23 6.5.10)
+main.cove:26:11: error: 'main::eq<long>' cannot be copied: it applies '==' to 'long *' and 'int *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:8:37: note: 'main::eq<long>' applies '==' here
+main.cove:29:11: error: 'main::less<long>' cannot be copied: it applies '<' to 'const int *' and 'long *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:9:45: note: 'main::less<long>' applies '<' here
+main.cove:31:11: error: 'main::apart<long>' cannot be copied: it applies '-' to 'long *' and 'int *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:10:40: note: 'main::apart<long>' applies '-' here
+main.cove:34:11: error: 'main::two<long, float>' cannot be copied: it applies '!=' to 'long *' and 'float *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:12:39: note: 'main::two<long, float>' applies '!=' here
+main.cove:36:11: error: 'main::boxes<long>' cannot be copied: it applies '==' to 'struct Box<long> *' and 'struct Box<int> *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:13:50: note: 'main::boxes<long>' applies '==' here
+main.cove:38:11: error: 'main::deep<long>' cannot be copied: it applies '==' to 'long * *' and 'int * *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:14:41: note: 'main::deep<long>' applies '==' here
+main.cove:42:11: error: 'main::lanes<double>' cannot be copied: it applies '==' to 'double<4> *' and 'float<4> *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:15:60: note: 'main::lanes<double>' applies '==' here
+main.cove:44:11: error: 'main::ordered<long>' cannot be copied: it applies '<' to 'long *' and 'void *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:17:43: note: 'main::ordered<long>' applies '<' here
+main.cove:46:11: error: 'main::kept<long>' cannot be copied: it applies '==' to 'long *' and 'int *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:18:44: note: 'main::kept<long>' applies '==' here
+main.cove:49:11: error: 'main::outer<long>' cannot be copied: it applies '==' to 'long *' and 'int *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:22:38: note: through 'main::eq<long>', used here
+main.cove:8:37: note: 'main::eq<long>' applies '==' here

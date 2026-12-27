@@ -17,7 +17,7 @@ void *libclang_function(const char *name) {
     void *function = library != nullptr ? dlsym(library, name) : nullptr;
 
     if (function == nullptr) {
-        DiagnosticReport shown;  // on stderr, as cove query's check would hold it back and end without sending it
+        DiagnosticReport shown;  // on stderr, whatever report around it is dropped as cove ends here (send_check)
         error_general("cannot load libclang, which reads C headers for cove: " + std::string(dlerror()));
         std::exit(1);
     }

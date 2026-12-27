@@ -64,7 +64,7 @@ bool vectors__same(vectors__Vec4 a, vectors__Vec4 b) {
 
 **Why.** Game math wants `a + b` on 2, 3 and 4 lanes, and SIMD code wants it on 16 or 32. Since clang already compiles the `vector_size` extension to SSE, AVX or NEON, Cove types that extension rather than wrapping a library. A swizzle, as a compound literal of lane reads, compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit.
 
-`==` gives one `bool` because `if (pos == target)` is what game code means. The ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower.
+`==` gives one `bool` because `if (pos == target)` is what game code means. The ordering comparisons keep SIMD's masks. Two vectors of different lane types take a cast or a conversion, because C would read the integers' bits as floats. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower.
 
 The lane count follows the type, so a vector needs no typedef. It reads like the generic types beside it (`Stack<int>`, `Pair<float<2>>`). And `<` followed by a number was free after a type: no type argument starts with a number, and no C expression puts a type before `<`.
 

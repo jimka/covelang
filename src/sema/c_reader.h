@@ -93,6 +93,7 @@ struct MacroProbes {
     const SemType *type_name = nullptr;  // the type its expansion names, when it is a type (spec 2.4)
     std::vector<std::string> references; // what its value or type probe references (CName::references)
     bool effects = false;                // its value probe's expansion may do more than give its value (has_effects)
+    char hold = POSTFIX_HOLD;            // its value probe's (hold_of)
 };
 
 /** A macro definition of a C file, in the order its preprocessing record lists them (read_macros). */
@@ -397,6 +398,12 @@ bool probe_only(CXCursor cursor);
  */
 bool has_effects(CXCursor cursor);
 
+/** How tightly the operator `cursor` holds its operands, an expression that is none as a postfix operator. */
+char operator_hold(CXCursor cursor);
+
+/** How loose the expression is that `probe`, a variable's declaration, writes in its first `parens` parentheses. */
+char hold_of(CXCursor probe, int parens);
+
 /**
  * The files of the macro `definition` and of the definitions its replacement list reaches through CName::uses, at any
  * depth, of each name in `definitions`.
@@ -502,14 +509,14 @@ private:
     struct QuestionUnit {
         Unit unit{};
         std::string key{};      // its context's key
-        bool warnings = false;  // it was parsed with WARNING_FLAGS
+        CWarnings warnings{};   // it was parsed for
     };
 
     bool needs_headers(const CQuestion &question, const std::string &digest);
     std::vector<CHeaderLine> context(const Module &module, std::string &key) const;
     std::string context_source(const std::vector<CHeaderLine> &lines) const;
     CXTranslationUnit question_unit(QuestionUnit &kept, const std::string &key, const std::string &source,
-                                    bool warnings, bool preamble);
+                                    CWarnings warnings, bool preamble);
     std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
                         const std::vector<MetTag> &tags);
     MacroAnswer decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags,

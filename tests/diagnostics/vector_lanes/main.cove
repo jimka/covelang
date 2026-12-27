@@ -1,0 +1,81 @@
+import c "lanes.h";
+import std::ops;
+
+// Two vectors with lanes of different types (spec 7.11): an error in an operator and in an implicit conversion, where C
+// reads the bits of one as the other's.
+
+struct Point { float<4> at; }
+
+float<4> narrowed(int<4> n) {
+    return n;
+}
+
+T kept<T: ops::Float>(T<4> v, T<4> *p) {
+    double<4> *wide = p;
+
+    return v[0] + (T)(*wide)[0];
+}
+
+void conversions(int<4> n, unsigned<4> u, float<4> f, long<4> l, double<2> d) {
+    float<4> a = n;
+    int<4> b = u;
+    unsigned<4> c = n;
+    long<2> e = d;
+    float<4> *p = &n;
+    Point point = { .at = n };
+    float<4> many[2] = { f, n };
+    a = u;
+    point.at = n;
+    f.xy = n.zw;
+    (void)doubled(n);
+    (void)taken(n);
+    (void)narrowed(u);
+    float<8> joined = { f, n };
+    auto made = (float<4>){ n.xy, 1, 2 };
+    long<4> longer = n;
+    l = longer;
+    (void)many;
+    (void)joined;
+    (void)made;
+    (void)a, (void)b, (void)c, (void)e, (void)p;
+}
+
+// A conversion of the lanes has the type it names.
+void converted(int<4> n, float<4> f) {
+    auto whole = __builtin_convertvector(f, int<4>);
+    (void)(f + whole);
+    (void)(f + __builtin_convertvector(f, int<4>));
+    float<4> same = __builtin_convertvector(f, int<4>);
+    float<4> many[2] = { f, __builtin_convertvector(n, float<4>) };
+    (void)same, (void)many;
+}
+
+// `char` is signed here, by a flag.
+void letters(char<16> c, signed char<16> s, unsigned char<16> u) {
+    char<16> mask = c < c;
+    c = s;
+    s = c + s;
+    c = u;
+    (void)(u == c);
+    (void)mask;
+}
+
+void operators(int<4> n, unsigned<4> u, float<4> f, int i) {
+    (void)(f + n);
+    (void)(n * u);
+    (void)(f < n);
+    (void)(n == u);
+    (void)(u & (f < f));
+    f += n;
+    n |= u;
+    f.xy *= n.xy;
+    (void)(i ? f : n);
+    (void)SAME(f + n);
+    (void)(ITEM(f + n));
+}
+
+float copies() {
+    float<4> v = {};
+
+    return kept<float>(v, &v);
+}

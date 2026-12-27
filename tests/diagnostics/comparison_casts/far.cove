@@ -1,0 +1,3 @@
+import deep;
+
+deep::Deep *hidden(void) { return nullptr; }

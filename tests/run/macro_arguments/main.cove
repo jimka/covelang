@@ -1,0 +1,124 @@
+// A macro that takes its argument apart: `AS_CHAR(a + 1)` is `(char)a + 1`, an `int`, and Cove gives it C's type and
+// value wherever the type decides something (spec 2.4, 7.1).
+import c "macros.h";
+import std::io;
+import std::libc::assert;
+
+T same<T>(T x) {
+    return x;
+}
+
+impl int {
+    const char *name() const {
+        return "int";
+    }
+}
+
+impl char {
+    const char *name() const {
+        return "char";
+    }
+}
+
+struct Counter {
+    int n;
+}
+
+struct Box<T> {
+    T item;
+    int n;
+    int m;
+}
+
+impl<T> Box<T> {
+    int above() const {
+        return same(AS_CHAR(self.n + 1));
+    }
+
+    int both() const {
+        return same(AS_CHAR(self.n + self.m + (int)sizeof(T)));
+    }
+
+    int kept() const {
+        return same(AS_CHAR((self.n + 1))) + same(KEEP(self.n + 1));
+    }
+}
+
+impl Counter {
+    int above() const {
+        return same(AS_CHAR(self.n + 1));
+    }
+}
+
+int inside<T>(T *p, int a) {
+    (void)p;
+
+    return same(AS_CHAR(a + 1));
+}
+
+int main() {
+    int a = 127;
+    int c_says = AS_CHAR(a + 1);
+    int cove_says = same(AS_CHAR(a + 1));
+    io::printf("%d %d %d %d\n", c_says, cove_says, same(THROUGH(a + 1)), same(KEEP(AS_CHAR(a + 1))));
+
+    // One that holds together, or that the macro keeps whole, is read as before.
+    io::printf("%d %d %d\n", same(AS_CHAR((a + 1))), same(CHAR_OF(a + 1)), same(AS_CHAR(-a)));
+
+    auto t = AS_CHAR(a + 1);
+    auto u = AS_CHAR((a + 1));
+    io::printf("%s %s %s\n", t.name(), u.name(), (AS_CHAR(a + 1)).name());
+
+    // The enclosing macro is a statement, or takes the call as part of an operand.
+    assert(same(AS_CHAR(a + 1)) == 128);
+    assert(same(AS_CHAR(a + 1) + 1) == 129);
+    io::printf("%d %d\n", same(ALONE(a + 1) * 2), same(NEGATIVE(a + 200)));
+
+    int *p = data;
+    struct Num one = { 1 };
+    struct Num two = { 2 };
+    io::printf("%d %d\n", same(AT(a + base)), same(VALUE((a > 0 ? one : two))));
+    AT(ALONE(p)) = 11;
+    int *pointers[2] = { p, p + 1 };
+    int **pp = pointers;
+    AT(*pp) = 12;
+    io::printf("%d %d\n", data[0], same(TWICE(a - 1)));
+    io::printf("%zu %zu\n", same(SIZE(a)), same(SIZE(a + 1)));
+    int stepped = same(STEPPED(a + 1));
+    io::printf("%d %d %d\n", stepped, counter, (Counter){ 127 }.above());
+    io::printf("%d\n", inside<int>(p, a));
+    const Box<short> box = { 1, 127, 1 };
+    io::printf("%d %d %d\n", box.above(), box.both(), box.kept());
+
+    // `??` has its operands alone, and an operator that binds looser than the argument's takes it whole.
+    Counter *none = nullptr;
+    long big = 0x100000000;
+    io::printf("%ld %ld\n", (long)same(none?.n ?? AS_INT(a + big)), (long)same(none?.n ?? (char)LONG_SUM));
+    io::printf("%d %d\n", same(MORE(a * 2)), same(IS_128(a + 1)));
+    int lanes[AS_CHAR(1 + 1)] = { 1, 2 };
+    io::printf("%zu\n", sizeof(lanes) / sizeof(lanes[0]));
+
+    // A macro's use in the argument is as loose as what it expands to, at any depth, and an argument that is all a macro
+    // expands to is as loose as it is.
+    long l = 1;
+    int n = 5;
+    io::printf("%g %zu\n", same(LONG_OF(TIMES(l, 2.5))), sizeof(LONG_OF(TIMES(l, 2.5))));
+    io::printf("%d %d %d\n", same(AS_CHAR(DOUBLE(a))), same(AS_CHAR(PLUS(NSUM))), same(AS_CHAR(ALONE(NSUM))));
+    io::printf("%d %g\n", same(AS_CHAR(NEGATIVE(DOUBLE(a)))), same(AS_INT(PLUS(TIMES(2, 0.5)))));
+    io::printf("%d %g\n", same(!ALONE(PLUS(0.5) > a)), same(TIMES(2, CHOOSE(a, 1, 2.5))));
+    io::printf("%d %d %d\n", same(AS_CHAR(KEEP(DOUBLE(a)))), same(AS_CHAR(NEGATIVE(a))), same(PLUS(DOUBLE(a))));
+    // So is one that C rejects with its argument whole, as `-data`, and one that another macro names.
+    io::printf("%d %d\n", same(AT(NEGATIVE(data))), same((char)ALONE(DOUBLE)(a)));
+    // A comma in an argument makes several of it for the next macro, and GNU's `x ?: y` is an operator as others are.
+    char c = 'c';
+    io::printf("%zu %zu\n", sizeof(same(FIRST(LISTED))), sizeof(same(AND_MORE(n ? c, l : c))));
+    int many[OTHERWISE(3, 0) + 1] = {};
+    io::printf("%d %zu\n", same(AS_CHAR(OTHERWISE(a + 1, 5))), sizeof(same((char)OTHERWISE(l, 5))) + sizeof(many));
+    counter = 0;
+    int last = (n > 0 ? 7 : PAIR);
+    int first = 0;
+    first = PAIR;
+    io::printf("%d %d %d\n", last, first, same((n > 0 ? 7l : PAIR)));
+
+    return 0;
+}

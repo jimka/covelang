@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 
 # C's rules for operands (spec 7.1): every operator over every pair of a header's operands, one of each kind of type,
 # as a line of Cove and the same line of C. `cove check` must report the lines the C compiler rejects and no others,
-# but for the differences `known` lists.
+# but for the differences `known` lists and what `STRICTER` names, errors in Cove, and give an expression around a macro that does not hold together clang's type.
 
 if ! command -v python3 >/dev/null; then
     echo "python3 is not installed: the operand rules are not compared with clang's" >&2
@@ -23,6 +23,8 @@ cat >operands/ops.h <<'C'
 enum E { EA, EB };
 struct Open;
 struct S { int a; int bits : 3; };
+struct None {};
+extern struct None empty;
 struct K { const int a; int b; };
 typedef float V4f __attribute__((vector_size(16)));
 typedef int V4i __attribute__((vector_size(16)));
@@ -77,12 +79,16 @@ extern V4f vf; extern V4i vi; extern const V4f cvf; extern X4f xf; extern X4i xi
 #define LITERAL (struct S){ 1, 2 }
 #define SAME p == p
 #define STEP p++
+#define SUM 1 + 2
+#define NEGATED -1
+#define WHOLE (1 + 2)
+#define BOTH i | 2
 C
 cat >operands/table.py <<'PY'
 import re, subprocess, sys
 
 OPERANDS = """b i u e w d z h vol ai ad p cp vp op sp pp fp ap aq kp arr carr fn none() st cs sk vf vi cvf xf xi ci (*p) (*cp)
-    (*vp) up pa ep lp sizeof(i) st.a st.bits csp->a sk.a sk.b carr[1] vf[1] cvf[1] fn() 0 1 2.5 nullptr NULL NIL "text" EA MZERO MI (i)""".split()
+    (*vp) up pa ep lp sizeof(i) sizeof(empty) st.a st.bits csp->a sk.a sk.b carr[1] vf[1] cvf[1] fn() 0 1 2.5 nullptr NULL NIL "text" EA MZERO MI (i)""".split()
 SINGLE = ["ID(i)", "ID(p)", "ID(ci)", "ID(st)"]  # a macro's call, which Cove asks libclang about, takes no second operand
 MACROS = """ALONE AT FIELD STAR NOT NEGATIVE CAST VOID TIMES LESS GROUP EQUAL ADD MOD ASSIGN EITHER ELSE THEN PICK CALL SIZE
     TWICE SCALE SHADOW ID DROPS BETWEEN INDEXES ITEMS HIDES DECLARES ALONE(AT) ALONE(STAR)""".split()
@@ -105,6 +111,7 @@ CASTS = ["int", "double", "int *", "_Bool", "void", "enum E", "int (*)(void)", "
          "nullptr_t"]
 COVE = {"_Bool": "bool", "double _Complex": "complex double", "_BitInt(37)": "bitint(37)"}
 VECTORS = {"vf", "vi", "cvf", "xf", "xi"}
+UNLIKE_LANES = VECTORS | {"d", "ad", "h", "2.5", "vf[1]", "cvf[1]"}  # real numbers, and vectors of two lane types
 
 # Each case: the operator, its operands, and the expression in C.
 cases = []
@@ -128,8 +135,8 @@ cases += [("macro", [macro], outer.replace("%s", inner.replace("%s", macro))) fo
           if not (outer.startswith("sizeof") and inner.startswith("("))]  # `sizeof (char)SAME` does not parse
 
 
-def known(operator, operands, text, by_cove):
-    """Why Cove's verdict on this case may differ from clang's: `by_cove` for an error only Cove reports; else ''."""
+def known(operator, operands, text, by_cove, message):
+    """Why Cove's verdict on this case may differ from clang's, `message`: `by_cove` for an error only Cove reports; else ''."""
     vectors = VECTORS.intersection(re.findall(r"\w+", text))
 
     if operator == "whole":
@@ -138,26 +145,28 @@ def known(operator, operands, text, by_cove):
     if operator == "macro":
         return "" if by_cove else "clang's error is in another operator than Cove's, which a macro takes apart"
 
+    if by_cove and set(operands) == {"xf", "xi"}:
+        return "clang takes two vectors of 'ext_vector_type' with different lanes under every flag"
+
     if by_cove:
         # clang orders a complex number and a vector's lanes.
         return "complex lanes" if vectors and "z" in operands and operator[0] in "<>" else ""
 
-    if "h" in operands:
-        return "Cove cannot tell a _Float16's type"
-
-    if vectors and (len(operands) == 2 or operator in ("!", "?:", "cast", "bare")):
-        return "whether a number converts to a lane, and what clang's ext_vector_type takes, are the C compiler's"
+    if vectors and (operator == "cast" or text[:4] in ("(cha", "(dou") or
+                    (len(operands) == 2 and (not VECTORS.issuperset(operands) if operator not in ("&&", "||")
+                                            else UNLIKE_LANES.issuperset(operands)))):
+        return "whether a number converts to a lane is the C compiler's"
 
     if operator == "[]" and operands[0] in ("MZERO", "MI"):
         return "clang's error is in the brackets, not at the operator, which only matters beside a macro"
 
-    if "nullptr" in operands and ("ci" in operands or "carr[1]" in operands):
+    if "NULL" in operands and message.startswith("comparison of distinct"):
+        return "a null pointer constant is ordered against any pointer, as '0' is"
+
+    if {"ci", "carr[1]"}.intersection(operands) and ("nullptr" in operands or re.match(STRICTER, message)):
         return "whether a header declares a 'const' object 'constexpr' is the C compiler's"
 
-    if "sizeof(i)" in operands and "nullptr" in operands:
-        return "whether a constant expression without a value Cove computes is 0 is the C compiler's"
-
-    return "clang calculates on no atomic pointer" if operands[0] == "aq" and operator in ("+=", "-=") else ""
+    return ""
 
 
 def errors(command, name):
@@ -170,6 +179,45 @@ def errors(command, name):
 
     assert run.returncode == 1 and found, run.stderr[:2000]
     return found
+
+
+def types_unlike():
+    """How many expressions around a macro, valid C, have another type to Cove than to clang (taken_apart)."""
+    places = AROUND[:-1] + ["(%s) + 1", "-%s", "%s * 2.5", "1 | %s", "arr[%s]", "%s == 1 ? p : 0"]
+    assert AROUND[-1] == "%s->a"  # whose own error is the one this looks for
+    texts = [outer.replace("%s", inner.replace("%s", macro)) for macro in OBJECTS + ["SUM", "NEGATED", "WHOLE", "BOTH"]
+             for inner in places for outer in ["%s", "(%s)", "(char)%s", "2 * %s", "%s + 1", "fn2(1, %s)"]]
+    LEFT_OUT = ["FIELD"]  # whose own error is the one this looks for
+    # The call of a macro that may take its argument apart, alone, beside an operator and as another macro's argument.
+    texts += [outer.replace("%s", f"{macro}({x})") for macro in MACROS if macro not in LEFT_OUT for x in ARGUMENTS + ["i + 1", "(i + 1)", "i ? i : 2.5"]
+              if not (macro.startswith("ALONE(") and x == "p++")  # whose type Cove says it cannot tell
+              for outer in ["%s", "ID(%s)", "(char)%s", "%s + 1", "%s[0]", "fn2(1, %s)"]]
+    # A macro's use as the argument of another, which is as loose as what it expands to.
+    NESTED = "ALONE AT STAR NEGATIVE CAST NOT TIMES LESS EQUAL ADD PICK TWICE SIZE ID".split()
+    texts += [outer.replace("%s", f"{one}({two})") for one in NESTED
+              for two in [f"{macro}({x})" for macro in NESTED for x in ["i", "p", "d + 1", "SUM"]] + OBJECTS + ["NEGATED", "BOTH"]
+              for outer in ["%s", "%s * 2.5", "ALONE(%s)", "ID(%s)"]]
+
+    with open("types.c", "w") as c, open("types.cove", "w") as own:
+        c.write('#include "ops.h"\nvoid types(void) {\n' + "".join(f"{{ __typeof__(({x})) a; a.none; }}\n" for x in texts) + "}\n")
+        own.write('import c "ops.h";\nvoid types(void) {\n' + "".join(f"{{ auto a = {x}; a.none; }}\n" for x in texts) + "}\n")
+
+    theirs = errors(CLANG + ["types.c"], "types.c")
+    ours = errors([cove, "check", "types.cove"], "types.cove")
+    unlike = 0
+
+    for line, text in enumerate(texts, 3):
+        # An error clang has in the expression itself comes before the member's; Cove is stricter than it on `?:` and
+        # on comparisons of a pointer.
+        type_of = re.match(r"member reference base type (?:'typeof .*?' [(]aka )?'([^']*)'.*is not a", theirs[line])
+        given = re.match("'.none' needs a struct or union, but the operand has type '([^']*)'", ours.get(line, ""))
+        stricter = re.search("^a branch of this '[?]:'|cast one first", ours.get(line, ""))
+
+        if type_of and not stricter and (not given or given[1].replace("* *", "**") != type_of[1].replace("_Bool", "bool")):
+            unlike += 1
+            print(f"{text}: cove: {ours.get(line, 'no error')}; clang: {type_of[1]}")
+
+    return unlike
 
 
 with open("table.c", "w") as c, open("table.cove", "w") as cove:
@@ -188,10 +236,18 @@ with open("table.c", "w") as c, open("table.cove", "w") as cove:
     cove.write("}\n")
 
 clang, cove = sys.argv[1:]
-theirs = errors([clang, "-std=c23", "-fsyntax-only", "-w", "-ferror-limit=0", "-fno-caret-diagnostics", "table.c"], "table.c")
+CLANG = [clang, "-std=c23", "-fsyntax-only", "-w", "-ferror-limit=0", "-fno-caret-diagnostics"]
+theirs = errors(CLANG + ["table.c"], "table.c")
+
+# What clang only warns about, or takes without a word as two vectors of different lanes, and Cove refuses (user
+# decisions, 2026-12-26).
+warned = subprocess.run(CLANG[:3] + ["-Weverything", "-fno-lax-vector-conversions"] + CLANG[4:] + ["table.c"], capture_output=True, text=True).stderr
+STRICTER = "cannot convert between vector type|(?:ordered )?comparison between pointer and integer|comparison of distinct pointer types"
+theirs |= {int(line): text for line, text in re.findall(rf"^table.c:(\d+):\d+: (?:warning|error): ({STRICTER}.*)", warned, re.M)
+           if int(line) not in theirs}
 ours = errors([cove, "check", "table.cove"], "table.cove")
+wrong = types_unlike()
 refused = {text for number, (_, _, text) in enumerate(cases) if number + 4 in ours}
-wrong = 0
 
 for number, (operator, operands, text) in enumerate(cases):
     line = number + 4
@@ -202,7 +258,7 @@ for number, (operator, operands, text) in enumerate(cases):
         differ = (text in refused) != (operands[-1] in refused)
         operator = "whole"
 
-    if differ and not known(operator, operands, text, line in ours):
+    if differ and not known(operator, operands, text, line in ours, theirs.get(line, "")):
         wrong += 1
         print(f"{text}: cove: {ours.get(line, 'accepted')}; clang: {theirs.get(line, 'accepted')}")
 

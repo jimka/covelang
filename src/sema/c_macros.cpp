@@ -22,13 +22,13 @@ constexpr std::string_view CLANG_TYPE_PROBE_PREFIX = "__cove_clang_type_";
 /** Prefix of the variable read_macros declares for a macro the C file no longer defines: `__cove_gone_SIZE`. */
 constexpr std::string_view GONE_PROBE_PREFIX = "__cove_gone_";
 
-/** `clang_visitChildren`'s callback: store the type of the first parenthesized expression in the `CXType` in `type`. */
-CXChildVisitResult visit_paren(CXCursor cursor, CXCursor /*parent*/, CXClientData type) {
+/** `clang_visitChildren`'s callback: store the first parenthesized expression in the `CXCursor` in `paren`. */
+CXChildVisitResult visit_paren(CXCursor cursor, CXCursor /*parent*/, CXClientData paren) {
     if (clang_getCursorKind(cursor) != CXCursor_ParenExpr) {
         return CXChildVisit_Recurse;
     }
 
-    *static_cast<CXType *>(type) = clang_getCursorType(cursor);
+    *static_cast<CXCursor *>(paren) = cursor;
 
     return CXChildVisit_Break;
 }
@@ -288,6 +288,48 @@ std::optional<WideInt> probe_value(CXCursor probe) {
     return value;
 }
 
+char operator_hold(CXCursor cursor) {
+    CXCursorKind kind = clang_getCursorKind(cursor);
+    CXUnaryOperatorKind unary = clang_getCursorUnaryOperatorKind(cursor);
+
+    if (kind == CXCursor_BinaryOperator) {
+        std::string op = take(clang_getBinaryOperatorKindSpelling(clang_getCursorBinaryOperatorKind(cursor)));
+
+        return op == ","   ? COMMA_HOLD
+               : op == "=" ? ASSIGNMENT_HOLD
+                           : static_cast<char>(BINARY_HOLD + operator_precedence(op));
+    }
+
+    bool postfix = unary == CXUnaryOperator_PostInc || unary == CXUnaryOperator_PostDec;
+    bool prefix = kind == CXCursor_CStyleCastExpr || kind == CXCursor_UnaryExpr || kind == CXCursor_UnaryOperator;
+
+    // libclang has no kind for GNU's `x ?: y`, but only it has one operand twice, the condition and the value.
+    std::vector<CXCursor> parts = kind == CXCursor_UnexposedExpr ? children_of(cursor) : std::vector<CXCursor>{};
+    bool conditional = kind == CXCursor_ConditionalOperator ||
+                       (parts.size() > 1 && clang_equalCursors(parts[0], parts[1]) != 0);
+
+    return kind == CXCursor_CompoundAssignOperator ? ASSIGNMENT_HOLD
+           : conditional                           ? BINARY_HOLD
+           : prefix && !postfix                    ? PREFIX_HOLD
+                                                   : POSTFIX_HOLD;
+}
+
+char hold_of(CXCursor probe, int parens) {
+    for (int i = 0; i < parens; i++) {
+        clang_visitChildren(probe, visit_paren, &probe);
+    }
+
+    std::vector<CXCursor> inner = children_of(probe);
+
+    // Through C's implicit conversions.
+    while (inner.size() == 1 && clang_getCursorKind(inner[0]) == CXCursor_UnexposedExpr &&
+           operator_hold(inner[0]) == POSTFIX_HOLD) {
+        inner = children_of(inner[0]);
+    }
+
+    return inner.size() == 1 ? operator_hold(inner[0]) : POSTFIX_HOLD;
+}
+
 bool probe_only(CXCursor cursor) {
     std::string name = take(clang_getCursorSpelling(cursor));
 
@@ -453,6 +495,7 @@ void UnitReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
             found.constant = is_integer(type) ? probe_value(probe) : std::nullopt;
             found.references = references_of(probe);
             found.effects = has_effects(probe);
+            found.hold = hold_of(probe, 1);
         }
     }
 
@@ -582,13 +625,10 @@ std::vector<MacroDefinition> UnitReader::read_macros(const Index &index, const s
  * empty.
  */
 const SemType *UnitReader::expansion_type(CXCursor probe) {
-    CXType type{};  // CXType_Invalid until visit_paren finds the initializer
+    CXCursor initializer{};
+    bool found = clang_isInvalidDeclaration(probe) == 0 && clang_visitChildren(probe, visit_paren, &initializer) != 0;
 
-    if (clang_isInvalidDeclaration(probe) == 0) {
-        clang_visitChildren(probe, visit_paren, &type);
-    }
-
-    return type.kind != CXType_Invalid ? convert(type) : nullptr;
+    return found ? convert(clang_getCursorType(initializer)) : nullptr;
 }
 
 } // namespace cove

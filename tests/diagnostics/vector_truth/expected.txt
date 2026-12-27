@@ -1,0 +1,8 @@
+main.cove:11:11: error: '!' takes a number or a pointer, not 'float<4>' (C23 6.5.4.3, spec 7.11)
+main.cove:12:11: error: '!' takes a number or a pointer, not 'float<4>' (C23 6.5.4.3, spec 7.11)
+main.cove:13:14: error: '&&' takes two numbers or pointers, not 'float<4>' and 'float<4>' (C23 6.5.14, spec 7.11)
+main.cove:14:15: error: '||' takes two numbers or pointers, not 'int<4>' and 'int' (C23 6.5.15, spec 7.11)
+main.cove:15:12: error: '?:' takes a number or a pointer as its condition, not 'int<4>' (C23 6.5.16, spec 7.11)
+main.cove:16:12: error: '?:' takes a number or a pointer as its condition, not 'float<4>' (C23 6.5.16, spec 7.11)
+main.cove:17:15: error: '&&' takes two numbers or pointers, not 'int<4>' and 'int *' (C23 6.5.14, spec 7.11)
+main.cove:19:9: error: a condition takes a number or a pointer, not 'int<4>' (C23 6.8.5, 6.8.6, spec 7.11)

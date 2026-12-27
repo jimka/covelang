@@ -123,6 +123,23 @@ const SemType *type_param_in(const SemType *type) {
     return nullptr;
 }
 
+/** True if an operator around `at`'s expression, or a macro that has it as argument, may take a part of it. */
+static bool is_operand(const Checking &at) {
+    const Expr *outer = at.outer != nullptr ? at.outer->expr : nullptr;
+
+    // `a ?? b` is printed as `a ? a : b`, with `a` in a temporary, and `a?.b` reads one too.
+    if (outer == nullptr || outer->kind == ExprKind::Paren || outer->kind == ExprKind::Coalesce ||
+        outer->kind == ExprKind::Chain) {
+        return false;
+    }
+
+    bool argument = std::ranges::find(outer->args, at.expr) != outer->args.end();
+
+    return argument ? outer->kind == ExprKind::Call && is_expansion_call(*outer)
+                    : outer->lhs == at.expr || outer->cond == at.expr ||
+                          (outer->rhs == at.expr && outer->kind != ExprKind::Index);
+}
+
 /** Give `expr` its semantic type, memoized in `expr->sem`; null in, null out. */
 const SemType *Checker::check_expr(Expr *expr) {
     if (expr == nullptr) {
@@ -153,6 +170,24 @@ const SemType *Checker::check_expr(Expr *expr) {
     Scoped innermost(_at.checking, &checking);
     const SemType *type = compute_type(expr);
     using enum ExprKind;
+
+    // Where an operator takes a macro's expansion apart, C has the type of the whole that nothing around it takes apart,
+    // which an operator around this one asks about.
+    // A call that is a statement, reported as one, stays `void`.
+    bool valued = !after_error(type) && !(expr->kind == Call && is_void(type)) && !is_statement(expr);
+
+    if (valued && !is_operand(checking) && taken_apart(expr) != nullptr) {
+        const MacroAnswer *told = nullptr;
+        const SemType *read = as_c_reads(nullptr, "", &told);
+        type = read != nullptr ? read : _types.untold("a macro decides which operands C gives this operator");
+
+        // The call's own question had the argument whole, as `x[0]` has it for `*p`.
+        if (expr->kind == Call) {
+            expr->addressable = told != nullptr && told->addressable;
+            expr->null_pointer = told == nullptr || told->null_pointer ? NullAnswer::CannotTell : NullAnswer::No;
+        }
+    }
+
     // An operator's result is a value: it has no qualifiers, and an array is a pointer (C23 6.3.2.1).
     bool result = (expr->kind == Unary && expr->op != "*") || expr->kind == PostIncDec || expr->kind == Binary ||
                   expr->kind == Assign || expr->kind == Conditional || expr->kind == Comma || expr->kind == Cast ||
@@ -326,11 +361,12 @@ bool Checker::reject_type_parameter(const SemType *operand, const SemType *other
 
 /**
  * The shape rule converting `value` to `target` as if by assignment breaks. Vector: a vector converts only to a vector
- * of its lane count, also behind as many pointers as both types have (spec 7.11). Matrix: a matrix converts only to and
- * from its own type, also behind as many pointers and arrays as both types have, qualifiers aside, or behind more on
- * either side, as `int *` from `float<4,4> **` or `float<4,4> (*)[2]`, one level of pointer converting to and from
- * `void *` (spec 7.17). Undecided where a type parameter behind a pointer decides, which each copy judges again (spec
- * 8.4); None otherwise, also for a type Cove cannot tell and for a type parameter itself, which spec 8.4 judges.
+ * of its lane count, and Lanes: of its lane type (same_lanes), also behind as many pointers as both types have (spec
+ * 7.11). Matrix: a matrix converts only to and from its own type, also behind as many pointers and arrays as both types
+ * have, qualifiers aside, or behind more on either side, as `int *` from `float<4,4> **` or `float<4,4> (*)[2]`, one
+ * level of pointer converting to and from `void *` (spec 7.17). Undecided where a type parameter behind a pointer
+ * decides, which each copy judges again (spec 8.4); None otherwise, also for a type Cove cannot tell and for a type
+ * parameter itself, which spec 8.4 judges.
  */
 ShapeRule Checker::shape_rule(const SemType *target, const SemType *value) {
     const SemType *to = _types.without_quals(target);
@@ -355,9 +391,12 @@ ShapeRule Checker::shape_rule(const SemType *target, const SemType *value) {
     };
 
     bool exempt = (is_void(to) && depth <= 1) || (is_void(from) && depth == 1) || is_unknown(to) || is_unknown(from);
-    bool param = held(to)->kind == SemKind::Param || held(from)->kind == SemKind::Param;
+    auto by_param = [](const SemType *type) {
+        return type->kind == SemKind::Param || (type->kind == SemKind::Vector && type->base->kind == SemKind::Param);
+    };
+    bool param = by_param(held(to)) || by_param(held(from));
     bool matrix = held(to)->kind == SemKind::Matrix || held(from)->kind == SemKind::Matrix;
-    bool lanes = to->kind == SemKind::Vector && from->kind == SemKind::Vector && to->lanes != from->lanes && !arrays;
+    bool vectors = to->kind == SemKind::Vector && from->kind == SemKind::Vector && !arrays;
 
     if (exempt || to == from) {
         return ShapeRule::None;
@@ -367,8 +406,8 @@ ShapeRule Checker::shape_rule(const SemType *target, const SemType *value) {
         return ShapeRule::Matrix;
     }
 
-    if (lanes) {
-        return ShapeRule::Vector;
+    if (vectors && (to->lanes != from->lanes || !same_lanes(to->base, from->base))) {
+        return to->lanes != from->lanes ? ShapeRule::Vector : ShapeRule::Lanes;
     }
 
     return param && depth > 0 ? ShapeRule::Undecided : ShapeRule::None;
@@ -376,7 +415,7 @@ ShapeRule Checker::shape_rule(const SemType *target, const SemType *value) {
 
 /**
  * Report converting `value` to `target` when either is a type parameter or a vector of its lanes and they differ (spec
- * 8.4), or when shape_rule finds two vectors of different lane counts (spec 7.11), and record what a `T *` converted
+ * 8.4), or when shape_rule finds two vectors of different lane counts or types (spec 7.11), and record what a `T *` converted
  * to another pointer type needs of T's argument. check_conversion calls it for every conversion as if by assignment,
  * and `?:` and [[exact]] arguments call it directly.
  */
@@ -385,7 +424,7 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
         return t->kind == SemKind::Param || (t->kind == SemKind::Vector && t->base->kind == SemKind::Param);
     };
     ShapeRule rule = shape_rule(target, value);
-    bool involved = (by_param(target) || by_param(value)) && rule != ShapeRule::Vector;
+    bool involved = (by_param(target) || by_param(value)) && rule != ShapeRule::Vector && rule != ShapeRule::Lanes;
 
     if (involved && !is_unknown(target) && !is_unknown(value) && !same_type(target, value)) {
         std::string cast = ", as in '(" + describe_type(_types.without_quals(target)) + ")x'";
@@ -414,7 +453,52 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': a vector " +
                        "converts only to a vector of its lane count; spread it, as in '(Vec4){ v, 0 }', or swizzle " +
                        "it (spec 7.11)");
+    } else if (rule == ShapeRule::Lanes) {
+        error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': a vector " +
+                       "converts only to a vector of its lane type; " + lanes_advice(value, target) + " (spec 7.11)");
     }
+}
+
+bool Checker::same_lanes(const SemType *a, const SemType *b) {
+    a = _types.without_quals(a);
+    b = _types.without_quals(b);
+    bool params = a->kind == SemKind::Param || b->kind == SemKind::Param;
+
+    if (a == b || params || lane_bytes(a) != lane_bytes(b) || !is_integer(a) || !is_integer(b)) {
+        return a == b || params;
+    }
+
+    auto is_unsigned = [&](const SemType *lane) {
+        if (lane->builtin != BuiltinKind::Char) {
+            return is_unsigned_builtin(lane->builtin);
+        }
+
+        // Whether `char` is signed is the target's to say, or a flag's, as -funsigned-char. Signed, the comparison is
+        // 1 and the result a `void *`; unsigned, it is a null pointer constant, beside which the result is an `int *`.
+        const MacroAnswer &answer = _program.c_reader->ask(
+            *_at.module, probe_question(CQuestion::Kind::Value, result_probe("1 ? (void *)((char)-1 < 0) : (int *)1")));
+
+        return answer.value != nullptr && is_pointer(answer.value) && !is_void(answer.value->base);
+    };
+
+    return is_unsigned(a) == is_unsigned(b);
+}
+
+std::string Checker::lanes_advice(const SemType *value, const SemType *target) {
+    const SemType *from = _types.without_quals(value);
+    const SemType *to = _types.without_quals(target);
+    std::string type = describe_type(to);
+
+    if (to->kind != SemKind::Vector) {
+        return "a cast, as in '(" + type + ")p', reads the same bits";
+    }
+
+    bool sized = lane_bytes(from->base) == lane_bytes(to->base);
+    bool integers = is_integer(from->base) && is_integer(to->base);
+    std::string cast = "a cast, as in '(" + type + ")v', keeps the bits";
+    std::string convert = "'__builtin_convertvector(v, " + type + ")' converts each lane's value";
+
+    return !sized ? convert : integers ? cast : convert + ", and " + cast;
 }
 
 namespace {
@@ -950,10 +1034,14 @@ void Checker::warn_unseen_paste(const NamePath &path) {
                             "spelled so may reach the copy of '" + copy + "' (spec 8.5)");
 }
 
-/** True if `expr` holds a name nothing declares, which report_names reports as not declared (spec 2.4). */
-bool Checker::holds_undeclared(const Expr *expr) {
-    bool found = expr->kind == ExprKind::Name && c_name_answer(_program, *_at.module, expr->name) == CAnswer::Unknown;
-    for_children(*expr, [&](const Expr *child) { found = found || holds_undeclared(child); });
+/**
+ * True if `expr` holds a name nothing declares, `name` where that is not empty, which report_names reports as not
+ * declared (spec 2.4).
+ */
+bool Checker::holds_undeclared(const Expr *expr, const std::string &name) {
+    bool found = expr->kind == ExprKind::Name && (name.empty() || expr->name.segments.back().name == name) &&
+                 c_name_answer(_program, *_at.module, expr->name) == CAnswer::Unknown;
+    for_children(*expr, [&](const Expr *child) { found = found || holds_undeclared(child, name); });
 
     return found;
 }
@@ -1321,12 +1409,13 @@ const SemType *Checker::binary_type(Expr *expr) {
 /**
  * The type of a binary operator with a vector operand, `left` and `right` without qualifiers (spec 7.11): the vector's,
  * a scalar operand broadcast after converting to the lane type; for an ordering comparison the lane mask; for `==` and
- * `!=` a `bool`, the mask held in a temporary to reduce. Two vectors must have one lane count, also for a compound
- * assignment such as `+=`, and a vector of `T` lanes compares with no other operator, as no mask of `T` has a name.
+ * `!=` a `bool`, the mask held in a temporary to reduce. Two vectors must have one lane count and, but for a shift, one
+ * lane type (same_lanes), also for a compound assignment such as `+=`, and a vector of `T` lanes compares with no other
+ * operator, as no mask of `T` has a name.
  */
 const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, const SemType *right) {
     const std::string &op = expr->op;
-    const SemType *vector = left->kind == SemKind::Vector ? left : right;
+    const SemType *vector = left->kind == SemKind::Vector && !right->ext ? left : right;  // `ext` with one that is
     bool both = left->kind == SemKind::Vector && right->kind == SemKind::Vector;
     bool compares = op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
 
@@ -1341,10 +1430,22 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
         return _types.unknown();
     }
 
-    if (both) {
+    if (both && (holds_param(left) || holds_param(right))) {
         check_type_parameter_conversion(left, right, expr->loc);
-    } else {
-        convert_value(vector == left ? expr->rhs : expr->lhs, vector->base, expr->loc);
+    } else if (!both) {
+        convert_value(left->kind == SemKind::Vector ? expr->rhs : expr->lhs, vector->base, expr->loc);
+    }
+
+    // A shift's counts need lanes of the value's width, of either sign, which clang checks.
+    if (both && op.find("<<") != 0 && op.find(">>") != 0 && !same_lanes(left->base, right->base)) {
+        if (const SemType *read = as_c_reads(nullptr, "lanes")) {
+            return read;
+        }
+
+        error(expr->loc, "'" + op + "' needs vectors of one lane type, but has '" + describe_type(left) + "' and '" +
+                             describe_type(right) + "'; " + lanes_advice(right, left) + " (spec 7.11)");
+
+        return _types.unknown();
     }
 
     if (compares && vector->base->kind == SemKind::Param) {
@@ -1382,8 +1483,8 @@ const SemType *Checker::matrix_operator_type(Expr *expr, const SemType *left, co
     // Types are interned, so `==` compares them: a product's right column or vector has a lane per left column.
     const SemType *across = _types.vector(element, matrix->lanes);
     bool by_matrix = matrix == left && right->kind == SemKind::Matrix && right->base == across;
-    bool by_vector = matrix == left && right == across;
-    bool by_row = matrix == right && left == right->base;
+    bool by_vector = matrix == left && right->plain == across;
+    bool by_row = matrix == right && left->plain == right->base;
     const SemType *result = op == "*" && by_matrix                     ? _types.matrix(left->base, right->lanes)
                             : op == "*" && by_vector                   ? left->base
                             : op == "*" && by_row                      ? _types.vector(element, right->lanes)
@@ -1436,6 +1537,13 @@ const SemType *Checker::conditional_type(Expr *expr) {
     check_condition(expr->cond, "?:");
     check_expr(expr->lhs);
     check_expr(expr->rhs);
+
+    // clang picks lane by lane, and pairs branches that C's other `?:` does not (spec 7.11).
+    if (expr->cond->sem->kind == SemKind::Vector) {
+        return expr->lhs->sem->kind == SemKind::Vector && same_type(expr->lhs->sem, expr->rhs->sem)
+                   ? (expr->rhs->sem->ext ? expr->rhs->sem : expr->lhs->sem)
+                   : _types.untold("the condition of this '?:' is a vector, which picks its lanes one by one");
+    }
 
     bool slice = has_slice_branch(expr);
 
@@ -1503,7 +1611,7 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
     const SemType *a = _types.decayed(a_expr->sem);
     const SemType *b = _types.decayed(b_expr->sem);
 
-    if (!converted) {
+    if (!converted && (holds_param(a) || holds_param(b))) {
         check_type_parameter_conversion(a, b, loc);
     }
 
@@ -1518,7 +1626,9 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
     if (!is_pointer(a) && !is_pointer(b)) {
         const SemType *left = _types.without_quals(a);
         const SemType *right = _types.without_quals(b);
-        Compatibility compatibility = compatible(left, right);
+        bool alike = left->kind == SemKind::Vector && right->kind == SemKind::Vector && left->lanes == right->lanes &&
+                     same_lanes(left->base, right->base);  // `long` and `long long` lanes (spec 7.11)
+        Compatibility compatibility = alike ? Compatibility::Yes : compatible(left, right);
 
         if (compatibility == Compatibility::Unknown) {
             return _types.untold("whether '" + describe_type(left) + "' and '" + describe_type(right) + "' are " +
@@ -1527,11 +1637,12 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
 
         // A type parameter beside another type is the conversion error of spec 8.4, reported above.
         if (compatibility == Compatibility::No && left->kind != SemKind::Param && right->kind != SemKind::Param) {
-            error(loc, "the branches of this " + op + " have the types '" + describe_type(left) + "' and '" +
-                           describe_type(right) + "', which C23 6.5.16 does not allow together");
+            return refuse_branches(a_expr, b_expr, loc,
+                                   "the branches of this " + op + " have the types '" + describe_type(left) +
+                                       "' and '" + describe_type(right) + "', which C23 6.5.16 does not allow together");
         }
 
-        return compatibility == Compatibility::Yes ? left : _types.unknown();
+        return compatibility != Compatibility::Yes ? _types.unknown() : right->ext ? right : left;
     }
 
     // A string literal beside a `Str` converts where a `Str` is its target, which types the `?:` again then; where
@@ -1552,7 +1663,7 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
     std::optional<bool> b_null = null_pointer_constant(b_expr);
 
     if (is_pointer(a) && is_pointer(b) && a_null == false && b_null == false) {
-        return pointer_branches_type(a, b, loc, op);
+        return pointer_branches_type(a_expr, b_expr, loc, op);
     }
 
     // A pointer beside a null pointer constant has its type; beside a value Cove cannot tell as one, it cannot tell.
@@ -1567,8 +1678,27 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
 
     const SemType *pointer = is_pointer(a) ? a : b;
 
-    error(loc, "a branch of this " + op + " is the pointer '" + describe_type(pointer) + "' and the other has type '" +
-                   describe_type(pointer == a ? b : a) + "', which is no null pointer constant (C23 6.5.16)");
+    return refuse_branches(a_expr, b_expr, loc,
+                           "a branch of this " + op + " is the pointer '" + describe_type(pointer) +
+                               "' and the other has type '" + describe_type(pointer == a ? b : a) +
+                               "', which is no null pointer constant (C23 6.5.16)");
+}
+
+/**
+ * What C makes of the `?:` being checked, whose branches `a` and `b` do not go together as Cove reads them (as_c_reads);
+ * else the unknown type after the error `problem` at `loc`. A branch of type `void` is one however a macro groups it,
+ * and `??` and a `?:` typed again for its target are no operators C reads here.
+ */
+const SemType *Checker::refuse_branches(const Expr *a, const Expr *b, const Loc &loc, const std::string &problem) {
+    bool checking = _at.checking != nullptr && _at.checking->expr->kind == ExprKind::Conditional &&
+                    _at.checking->expr->lhs == a && !is_void(a->sem) && !is_void(b->sem);
+    const SemType *read = checking ? as_c_reads(nullptr, "branches") : nullptr;
+
+    if (read != nullptr) {
+        return read;
+    }
+
+    error(loc, problem);
 
     return _types.unknown();
 }
@@ -1599,13 +1729,15 @@ const SemType *Checker::common_slice(const SemType *a, const SemType *b) {
 }
 
 /**
- * The type of `?:` with the pointer branches `a` and `b` (C23 6.5.16): `void *` beside a pointer to `void`, else `a`
- * when the pointees are compatible, each pointing to both pointees' qualifiers. Pointers to incompatible types are an
- * error; where Cove cannot tell whether they are compatible, the type is a pointer to the pointee it cannot tell, or
- * one it cannot tell.
+ * The type of `?:` with the branches `a_expr` and `b_expr`, pointers after decay (C23 6.5.16): `void *` beside a
+ * pointer to `void`, else the first's when the pointees are compatible, each pointing to both pointees' qualifiers.
+ * Pointers to incompatible types are an error; where Cove cannot tell whether they are compatible, the type is a
+ * pointer to the pointee it cannot tell, or one it cannot tell.
  */
-const SemType *Checker::pointer_branches_type(const SemType *a, const SemType *b, const Loc &loc,
+const SemType *Checker::pointer_branches_type(const Expr *a_expr, const Expr *b_expr, const Loc &loc,
                                               const std::string &op) {
+    const SemType *a = _types.decayed(a_expr->sem);
+    const SemType *b = _types.decayed(b_expr->sem);
     auto quals = static_cast<uint8_t>(a->base->quals | b->base->quals);
 
     if (is_void(a->base) || is_void(b->base)) {
@@ -1617,10 +1749,9 @@ const SemType *Checker::pointer_branches_type(const SemType *a, const SemType *b
     Compatibility compatibility = compatible(left, right);
 
     if (compatibility == Compatibility::No) {
-        error(loc, "the branches of this " + op + " point to the incompatible types '" + describe_type(left) + "' and '" +
-                       describe_type(right) + "' (C23 6.5.16)");
-
-        return _types.unknown();
+        return refuse_branches(a_expr, b_expr, loc,
+                               "the branches of this " + op + " point to the incompatible types '" +
+                                   describe_type(left) + "' and '" + describe_type(right) + "' (C23 6.5.16)");
     }
 
     if (compatibility == Compatibility::Unknown && !is_unknown(left) && !is_unknown(right)) {
@@ -1655,6 +1786,15 @@ std::optional<bool> Checker::null_pointer_constant(const Expr *expr) {
         const MacroAnswer *answer = expr->kind == ExprKind::Name ? macro_value(expr->name) : nullptr;
 
         return answer != nullptr ? std::optional(answer->null_pointer) : std::nullopt;
+    }
+
+    // A size is an integer constant expression, 0 where has_size_zero says so.
+    const SemType *sized = expr->kind == ExprKind::SizeofExpr   ? expr->lhs->sem
+                           : expr->kind == ExprKind::SizeofType ? lower_type(expr->type)
+                                                                : nullptr;
+
+    if (sized != nullptr && !is_unknown(sized) && !holds_param(sized) && !sized->untold_length) {
+        return has_size_zero(sized);
     }
 
     const SemType *to = expr->kind == ExprKind::Cast ? lower_type(expr->type) : nullptr;
@@ -1911,6 +2051,12 @@ const SemType *Checker::call_type(Expr *expr) {
 
     if (macro != nullptr && macro->function_like) {
         return macro_call_type(expr, is_statement(expr));
+    }
+
+    // The builtin's result has the type its second argument names, which no declaration says (spec 7.11).
+    if (named->kind == ExprKind::Name && named->name.segments.back().name == "__builtin_convertvector" &&
+        args.size() == 2 && args[1]->kind == ExprKind::TypeArg) {
+        return lower_type(args[1]->type);
     }
 
     check_call_arguments(expr, callee_type, 0, callee.declaration);
@@ -2371,7 +2517,7 @@ MemberLookup Checker::find_member(Expr *member, bool called, bool expands) {
     const SemType *target = member_target(member, object);
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
-    if (target == nullptr && !is_unknown(object)) {
+    if (target == nullptr && (!is_unknown(object) || is_half(object))) {
         reject_arrow(member, object);
 
         return incomplete;
@@ -2998,10 +3144,10 @@ Compatibility Checker::judge_conversion(const SemType *target, const SemType *va
     ShapeRule rule = shape_rule(target, value);
     bool untold = is_unknown(from) && from->spelling.empty();  // a spelled C type, as _Float16, is the C compiler's
     undecided = undecided || rule == ShapeRule::Undecided;
-    Compatibility found = rule == ShapeRule::Matrix || rule == ShapeRule::Vector ? Compatibility::No
-                          : is_record(to) || is_record(from)                     ? compatible(to, from)
-                          : untold                                               ? Compatibility::Unknown
-                                                                                 : Compatibility::Yes;
+    Compatibility found = rule != ShapeRule::None && rule != ShapeRule::Undecided ? Compatibility::No
+                          : is_record(to) || is_record(from)                       ? compatible(to, from)
+                          : untold                                                 ? Compatibility::Unknown
+                                                                                   : Compatibility::Yes;
 
     if (!members) {
         return found;

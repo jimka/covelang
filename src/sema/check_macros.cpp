@@ -578,8 +578,10 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
     const SemType *untold = is_unknown(type) ? type : nullptr;
 
     if (type == nullptr || param != nullptr) {
-        untold = _types.untold(names + (param != nullptr ? "whose type depends on '" + param->param->name.name + "'"
-                                                         : "a block-scope enumerator Cove does not declare to libclang"));
+        std::string depends = param != nullptr ? " depends on '" + param->param->name.name + "'" : "";
+        untold = _types.untold(path.to.is_local() && param != nullptr ? question.subject + depends  // no expansion's
+                               : param != nullptr                     ? names + "whose type" + depends
+                               : names + "a block-scope enumerator Cove does not declare to libclang");
     } else if (untold == nullptr) {
         const SemType *earlier = std::exchange(question.blocking, nullptr);
         add_value_tags(type, question);

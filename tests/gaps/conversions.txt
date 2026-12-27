@@ -104,6 +104,7 @@ int main() {
 $ cove check main.cove
 main.cove:3:22: error: cannot convert 'const char *' to 'const char * *': the conversion discards a qualifier of the type pointed to (spec 7.1)
 main.cove:4:16: error: cannot convert 'const char *' to 'char * *': the conversion discards a qualifier of the type pointed to (spec 7.1)
+main.cove:5:14: error: '==' takes two numbers, two pointers to compatible types, or a pointer and a 'void *' or null pointer, not 'const char * *' and 'char * *'; cast one first, as in '(const char **)q' (C23 6.5.10)
 [1]
 
 == untold-structure-as-condition
@@ -136,22 +137,6 @@ int main() {
 $ cove check main.cove
 $ cove build main.cove
 main.cove:4:...: error: invalid operands to binary expression ('nullptr_t' and 'const int')
-[1]
-
-== generic-pointer-difference
--- main.cove
-long apart<T>(T *a, int *b) {
-    return a - b;
-}
-
-int main() {
-    double d = 1;
-    int n = 1;
-    return apart(&d, &n) == 0;
-}
-$ cove check main.cove
-$ cove build main.cove
-main.cove:2:...: error: 'double *' and 'int *' are not pointers to compatible types
 [1]
 
 == typeof-bit-field
@@ -220,19 +205,6 @@ $ cove build main.cove
 main.cove:6:...: error: invalid operands to binary expression ('int *' and 'int')
 ./id.h:1:...: note: expanded from macro 'ID'
 [1]
-
-== comparisons-clang-warns-about
--- main.cove
-int main() {
-    int n = 1;
-    int *p = &n;
-    long *q = nullptr;
-    return p == 3 || p == q;
-}
-$ cove check main.cove
-$ cove build main.cove
-main.cove:5:...: warning: comparison between pointer and integer ('int *' and 'int') [-Wpointer-integer-compare]
-main.cove:5:...: warning: comparison of distinct pointer types ('int *' and 'long *') [-Wcompare-distinct-pointer-types]
 
 == conditional-stricter-than-clang
 -- main.cove

@@ -404,7 +404,7 @@ MemberLookup Checker::bound_member(const Ident &member, const SemType *target) {
 bool Checker::lower_type_args(const std::vector<Type *> &written, std::vector<const SemType *> &out) {
     if (out.empty()) {
         for (Type *type : written) {
-            const SemType *arg = lower_type(type);
+            const SemType *arg = _types.type_argument(lower_type(type));
             std::string reason = unusable_type_argument(arg, true);
 
             if (!reason.empty()) {

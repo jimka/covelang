@@ -1,0 +1,3 @@
+main.cove:4:23: error: cannot convert 'signed char<16>' to 'char<16>': a vector converts only to a vector of its lane type; a cast, as in '(char<16>)v', keeps the bits (spec 7.11)
+main.cove:5:7: error: cannot convert 'signed char<16>' to 'char<16>': a vector converts only to a vector of its lane type; a cast, as in '(char<16>)v', keeps the bits (spec 7.11)
+main.cove:6:11: error: '+' needs vectors of one lane type, but has 'char<16>' and 'signed char<16>'; a cast, as in '(char<16>)v', keeps the bits (spec 7.11)

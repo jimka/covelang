@@ -9,6 +9,7 @@
 #include <climits>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <sstream>
 
 namespace cove {
@@ -45,6 +46,15 @@ constexpr unsigned ROLE_VIEWS = 3;
  * (CReader::returns), and an enum's values exceeding every integer type (Checker::decide_enum).
  */
 constexpr std::array<const char *, 3> WARNING_FLAGS = {"-Wno-everything", "-Wreturn-type", "-Wenum-too-large"};
+
+/** How clang 20's warnings start that are errors in Cove, where a question asks for them (Checker::as_c_reads). */
+constexpr std::array<std::string_view, 5> STRICTER = {
+    "comparison between pointer and integer", "ordered comparison between pointer and integer",
+    "comparison of distinct pointer types", "pointer/integer type mismatch in conditional expression",
+    "pointer type mismatch"};
+
+/** The flags that give the warnings STRICTER lists, and make two vectors of different lane types an error (spec 7.11). */
+constexpr std::array<const char *, 2> STRICTER_FLAGS = {"-Weverything", "-fno-lax-vector-conversions"};
 
 /** The text of clang 20's warning that control reaches the end of a function that returns a value (read_answer). */
 constexpr std::string_view FALLS_OFF = "non-void function does not return a value";
@@ -385,11 +395,42 @@ char stand_in_access(const std::vector<CXCursor> &path) {
 }
 
 /**
+ * How tightly what is above the stand-in at the end of `path` holds it in the expansion (MacroAnswer::holds): NO_HOLD
+ * where it encloses it, as parentheses, a call's argument or a declaration, and BARE_HOLD where that is only the
+ * probe's parentheses.
+ */
+char stand_in_hold(const std::vector<CXCursor> &path) {
+    auto place = [](CXCursor cursor) {
+        unsigned offset = 0;
+        clang_getExpansionLocation(clang_getCursorLocation(cursor), nullptr, nullptr, nullptr, &offset);
+
+        return offset;
+    };
+    auto kind = [&](size_t i) { return clang_getCursorKind(path[i]); };
+    size_t at = path.size() - 2;  // the stand-in's own parentheses
+
+    while (at > 1 && kind(at - 1) == CXCursor_UnexposedExpr && operator_hold(path[at - 1]) == POSTFIX_HOLD) {
+        at--;
+    }
+
+    CXCursorKind parent = kind(at - 1);
+    std::vector<CXCursor> children = children_of(path[at - 1]);
+    bool first = !children.empty() && clang_equalCursors(children.front(), path[at]) != 0;
+    // The question's text has the probe's parentheses before the call, whose tokens all have its place.
+    bool outermost = parent == CXCursor_ParenExpr && place(path[at - 1]) != place(path.back());
+    char hold = operator_hold(path[at - 1]);
+    bool holds = hold != POSTFIX_HOLD || parent == CXCursor_MemberRefExpr || parent == CXCursor_UnaryOperator ||
+                 (first && (parent == CXCursor_ArraySubscriptExpr || parent == CXCursor_CallExpr));
+
+    return outermost ? BARE_HOLD : parent == CXCursor_UnaryExpr ? POSTFIX_HOLD : holds ? hold : NO_HOLD;
+}
+
+/**
  * Fill `accesses` with how the expansion in `probe`, a question's `__cove_value__` or `__cove_stmt__`, uses each
  * stand-in (stand_in_access), the first of `w`, `c`, `a` and `r` for one it uses several times, the address and null
- * pointer probes left out (probe_only).
+ * pointer probes left out (probe_only), and `holds` with what takes it (stand_in_hold).
  */
-void read_accesses(CXCursor probe, std::string &accesses) {
+void read_accesses(CXCursor probe, std::string &accesses, std::string &holds) {
     std::vector<CXCursor> path{probe};
     constexpr std::string_view ORDER = "wcar?";  // the strongest first; `?` for one not met
     std::function<void()> visit = [&]() {
@@ -403,6 +444,8 @@ void read_accesses(CXCursor probe, std::string &accesses) {
             accesses.resize(std::max(accesses.size(), *n + 1), '?');
             char access = stand_in_access(path);
             accesses[*n] = ORDER.find(access) < ORDER.find(accesses[*n]) ? access : accesses[*n];
+            holds.resize(accesses.size(), NO_HOLD);
+            holds[*n] = std::max(holds[*n], stand_in_hold(path));
         }
 
         for (CXCursor child : n ? std::vector<CXCursor>{} : children) {
@@ -447,7 +490,7 @@ void read_expansions(MacroAnswer &answer) {
 void read_use(CXCursor function, CQuestion::Kind kind, MacroAnswer &answer) {
     if (kind == CQuestion::Kind::Value ? answer.value != nullptr
                                        : kind == CQuestion::Kind::Statement && answer.problem.empty()) {
-        read_accesses(function, answer.accesses);
+        read_accesses(function, answer.accesses, answer.holds);
         answer.effects = has_effects(function);
     }
 
@@ -458,7 +501,8 @@ void read_use(CXCursor function, CQuestion::Kind kind, MacroAnswer &answer) {
 std::string question_digest(const CQuestion &question) {
     const auto &[kind, text, tags, call, untold_lengths, warnings, lasting] = question;
     std::ostringstream parts;
-    parts << static_cast<int>(kind) << untold_lengths << warnings << lasting << call.callee << ' ' << call.shape << '\n'
+    parts << static_cast<int>(kind) << untold_lengths << static_cast<int>(warnings) << lasting << call.callee << ' '
+          << call.shape << '\n'
           << text;
 
     return text_digest(parts.str());
@@ -470,15 +514,18 @@ std::string question_digest(const CQuestion &question) {
  * The parse of a question's C, `source`, for the C file of `key`: that in `kept` again when it was of that C file and
  * `warnings`, else a new one, which takes its place; null when libclang cannot parse it. With `preamble`, the first
  * parse builds a precompiled preamble of its headers, which memory keeps for the next, while the in-memory C file
- * exists on disk (ask). With `warnings`, WARNING_FLAGS take the place of the `-w` the constructor appends last.
+ * exists on disk (ask). WARNING_FLAGS, or STRICTER_FLAGS, take the place of the `-w` the constructor
+ * appends last, by `warnings`.
  */
 CXTranslationUnit HeaderReader::question_unit(QuestionUnit &kept, const std::string &key, const std::string &source,
-                                              bool warnings, bool preamble) {
+                                              CWarnings warnings, bool preamble) {
     std::vector<const char *> args = _args;
 
-    if (warnings) {
+    if (warnings != CWarnings::None) {
+        std::span<const char *const> flags = STRICTER_FLAGS;
+        flags = warnings == CWarnings::Some ? WARNING_FLAGS : flags;
         args.pop_back();
-        args.insert(args.end(), WARNING_FLAGS.begin(), WARNING_FLAGS.end());
+        args.insert(args.end(), flags.begin(), flags.end());
     }
 
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
@@ -567,8 +614,8 @@ void UnitReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answer
  * Read the errors of the question's parse: libclang's first error in the question, or a fatal error in any file, after
  * which clang reads no more, as in a header the question includes (CReader::name_question), and the first note libclang
  * attaches to that error (MacroAnswer::note). The warning FALLS_OFF, matched by its fixed text as read_roles matches
- * libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, is a problem as an
- * error is.
+ * libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE and STRICTER, matched alike, are
+ * problems as an error is.
  */
 void UnitReader::read_errors(MacroAnswer &answer) {
     // clang_getNumDiagnostics builds the diagnostics again on each call when they hold notes, so it is called once.
@@ -592,7 +639,10 @@ void UnitReader::read_errors(MacroAnswer &answer) {
         CXDiagnosticSeverity severity = clang_getDiagnosticSeverity(diagnostic);
         bool fatal = severity == CXDiagnostic_Fatal;  // clang reads no more, also in a header the question includes
 
-        if ((own || fatal) && ((severity >= CXDiagnostic_Error && text != FALLS_OFF) || text == ENUM_TOO_LARGE)) {
+        bool wanted = text == ENUM_TOO_LARGE ||
+                      std::ranges::any_of(STRICTER, [&](std::string_view start) { return text.starts_with(start); });
+
+        if ((own || fatal) && ((severity >= CXDiagnostic_Error && text != FALLS_OFF) || wanted)) {
             CXDiagnosticSet notes = clang_getChildDiagnostics(diagnostic);  // clang's notes on the error
             CXDiagnostic note = answer.problem.empty() ? clang_getDiagnosticInSet(notes, 0) : nullptr;  // null for none
             answer.note = note != nullptr ? take(clang_getDiagnosticSpelling(note)) : answer.note;
@@ -639,6 +689,7 @@ void UnitReader::read_value(CXCursor function, MacroAnswer &answer) {
 
                 if (name == "__cove_result__") {
                     answer.value = convert(clang_getPointeeType(type));
+                    answer.hold = hold_of(decl, 2);  // the last one's, the first asking about a comma
                 } else if (name == "__cove_address__") {
                     answer.addressable = true;
                 } else if (name == "__cove_null__") {
@@ -979,7 +1030,7 @@ const MacroAnswer &CReader::returns(const Module &module, const std::string &nam
 
     return ask(module, {.kind = CQuestion::Kind::Returns,
                         .text = "int __cove_returns__(void) {\n    " + name + "(" + arguments + ");\n}\n",
-                        .warnings = true});
+                        .warnings = CWarnings::Some});
 }
 
 } // namespace cove

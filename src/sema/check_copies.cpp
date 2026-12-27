@@ -47,13 +47,35 @@ void Checker::note_self_pointers(const Expr *call, const Decl &declared, const S
     }
 }
 
+/**
+ * True if C evaluates the operator `around` starts with as Cove groups it, for each macro call that has it in an
+ * argument: the expansion uses the argument, and nothing takes it apart.
+ */
+static bool stands_in_expansions(const std::vector<const Expr *> &around) {
+    for (size_t i = 1; i < around.size(); i++) {
+        const Expr *call = around[i];
+        auto at = static_cast<size_t>(std::ranges::find(call->args, around[i - 1]) - call->args.begin());
+        const MacroAnswer *answer = call->rare->macro_answer;
+
+        if (call->kind == ExprKind::Call && at < call->args.size() && is_expansion_call(*call) &&
+            (answer == nullptr || at >= answer->accesses.size() || answer->accesses[at] == '?')) {
+            return false;
+        }
+    }
+
+    return std::ranges::none_of(around, taken_apart);
+}
+
 void Checker::list_copies() {
     find_copies(_program, [this](const Symbol &function, const Substitution &args) -> std::optional<BrokenNeed> {
         for (const CopyNeed &need : _copy_needs[function.definition]) {
             Enter body(*this, {.module = spelling_module(need.loc)});
 
             if (std::string broken = broken_need(need, args); !broken.empty()) {
-                std::string does = need.assertion != nullptr ? "asserts" : need.target == nullptr ? "assigns" : "converts";
+                std::string does = need.assertion != nullptr ? "asserts"
+                                   : need.target == nullptr  ? "assigns"
+                                   : need.op.empty()         ? "converts"
+                                                             : "applies '" + need.op + "'";
 
                 return BrokenNeed{need.loc, broken, does};
             }
@@ -79,6 +101,16 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
                          " (spec 8.4)";
     }
 
+    if (!need.op.empty()) {
+        const SemType *left = _types.substitute(need.target, substitution);
+        const SemType *right = _types.substitute(need.value, substitution);
+
+        return !pointers_apart(need.op, left, right) || !stands_in_expansions(need.around)
+                   ? ""
+                   : "applies '" + need.op + "' to '" + describe_type(left) + "' and '" + describe_type(right) +
+                         "', pointers to incompatible types; cast one first (spec 7.1)";
+    }
+
     if (need.value != nullptr) {
         const SemType *target = _types.substitute(need.target, substitution);
         const SemType *value = _types.substitute(need.value, substitution);
@@ -89,6 +121,7 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
         return judge_conversion(target, value, need.members, undecided) != Compatibility::No ? ""
                : rule == ShapeRule::Matrix ? types + MATRIX_CONVERSION_RULE
                : rule == ShapeRule::Vector ? types + "a vector converts only to a vector of its lane count (spec 7.11)"
+               : rule == ShapeRule::Lanes  ? types + "a vector converts only to a vector of its lane type (spec 7.11)"
                                            : types + TRANSPARENT_UNION_RULE;
     }
 

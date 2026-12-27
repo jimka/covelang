@@ -172,6 +172,7 @@ struct MacroQuestion {
     bool exact = true;               // all it writes for Cove's part is as the program has it
     bool asks_constant = false;      // it asks `__builtin_constant_p`, whose answer an initializer decides
     bool standing = false;           // what it asks about is written where it stands, as the program prints it
+    bool split = false;              // in it, what it writes is in the argument of a macro that takes that apart
     const Checking *checking = nullptr;  // the operator asked about, marked, and what holds it; for `standing`
     bool declaring = false;          // about a call that declares names, whose unknown arguments are `__cove_any__`
     const SemType *blocking = nullptr;  // the unknown or generic type of what the question cannot write
@@ -360,6 +361,25 @@ bool is_value(const Expr *expr);
 /** True if C expands a macro at `expr`, a name or a call of one, or at an operand of it (check_operands.cpp). */
 bool uses_macro(const Expr *expr);
 
+/** What `expr` is, for a message, where C does not have it as written, by its form or what checking it found; or "". */
+std::string own_form(const Expr *expr);
+
+/** How tightly the operator `expr` holds its operands, one that is none, a macro's use too, as POSTFIX_HOLD does. */
+char operator_hold(const Expr *expr);
+
+/**
+ * The use of a macro whose expansion `expr`, an operator checked with its operands, or an operator that an operand holds
+ * without parentheses takes apart, as `-SUM` does `1 + 2`; or the call of a macro whose own expansion does so to its
+ * argument, as `(char)x` to `a + 1`; null for none (check_operands.cpp).
+ */
+const Expr *taken_apart(const Expr *expr);
+
+/** True if no operator beside `expr`, checked, can take a macro's expansion in it apart (check_operands.cpp). */
+bool holds_together(const Expr *expr);
+
+/** True for the unknown type an error that was reported leaves (TypeTable::unknown). */
+bool after_error(const SemType *type);
+
 /** What stands before and after the operator that Checker::as_c_reads asks about, which no C text holds. */
 constexpr char OPERATOR_MARK = '\x02';
 
@@ -380,10 +400,10 @@ inline constexpr const char *MATRIX_CONVERSION_RULE = "a matrix converts only to
 inline constexpr const char *TRANSPARENT_UNION_RULE =
     "a transparent union parameter takes the union or a value that converts to one of its members' types, where a "
     "structure or union converts only to and from a compatible one, a matrix only to and from its own type and a "
-    "vector only to a vector of its lane count (C23 6.5.17.2, spec 7.1, 7.11, 7.17)";
+    "vector only to a vector of its lane count and type (C23 6.5.17.2, spec 7.1, 7.11, 7.17)";
 
-/** The shape rule a conversion breaks: none, one a type parameter decides (spec 8.4), spec 7.17's or spec 7.11's. */
-enum class ShapeRule : uint8_t { None, Undecided, Matrix, Vector };
+/** The shape rule a conversion breaks: none, one a type parameter decides (spec 8.4), spec 7.17's or spec 7.11's two. */
+enum class ShapeRule : uint8_t { None, Undecided, Matrix, Vector, Lanes };
 
 /** A call in an `[[inline]]` statement (spec 7.5), checked once every body has been. */
 struct InlineCall {
@@ -399,7 +419,9 @@ struct InlineCall {
  * impl's function (bound_callee). With `value`, and no `param`, that converting `value` to `target` as if by
  * assignment keeps spec 7.11's and 7.17's rules, with `members` for an argument at a header's transparent union
  * `target` by one of its members' types (Checker::judge_conversion). With `assertion`, and no `param`, that this
- * `static_assert` holds in the copy, as far as Cove can value its condition.
+ * `static_assert` holds in the copy, as far as Cove can value its condition. With `op`, a comparison or `-`, that the
+ * pointers `target` and `value` are ones it takes together (pointers_apart); `around` is its expression and those that
+ * hold it, innermost first, by which a macro may drop it or take it apart.
  */
 struct CopyNeed {
     const TypeParam *param = nullptr;
@@ -410,6 +432,8 @@ struct CopyNeed {
     const SemType *value = nullptr;
     bool members = false;
     const DeclGroup *assertion = nullptr;
+    std::string op{};
+    std::vector<const Expr *> around{};
 };
 
 /** A scope that jumps leave (spec 7.12): a block with the `defer`s passed so far, a loop, a switch or a deferred statement. */
@@ -593,10 +617,13 @@ private:
     // check_operands.cpp: C's rules for operands (C23 6.5, spec 7.1)
     const SemType *operands_type(OperatorForm form, const std::string &op, const Expr *left, const Expr *right,
                                  const Loc &loc);
+    bool pointers_apart(const std::string &op, const SemType *a, const SemType *b);
+    void note_pointers(const std::string &op, const SemType *a, const SemType *b, const Loc &loc);
     bool check_written(const Expr *target, const std::string &op, const std::string &clause, const Loc &loc);
     void check_scalar_cast(const Expr *cast, const SemType *operand, const SemType *type);
     bool reject_unaddressable(const Expr *operand, const std::string &op, const Loc &loc);
-    const SemType *as_c_reads(const Expr *operand = nullptr, const std::string &op = "");
+    const SemType *as_c_reads(const Expr *operand = nullptr, const std::string &op = "",
+                              const MacroAnswer **told = nullptr);
 
     // check_expr.cpp
     const SemType *check_expr(Expr *expr);    // memoized in expr->sem; null in, null out
@@ -616,7 +643,8 @@ private:
     bool end_slice_wait(Expr *expr, const SemType *target);
     void check_slice_position(const Expr *position, const std::string &what);
     const SemType *branches_type(Expr *a, Expr *b, const Loc &loc, const std::string &op);
-    const SemType *pointer_branches_type(const SemType *a, const SemType *b, const Loc &loc, const std::string &op);
+    const SemType *pointer_branches_type(const Expr *a_expr, const Expr *b_expr, const Loc &loc, const std::string &op);
+    const SemType *refuse_branches(const Expr *a, const Expr *b, const Loc &loc, const std::string &problem);
     const SemType *common_slice(const SemType *a, const SemType *b);
     std::optional<bool> null_pointer_constant(const Expr *expr);
     bool runtime_operand(const Expr *expr);
@@ -682,7 +710,7 @@ private:
     void note_unknown(const SemType *type, const std::string &use, const Loc &loc);
     const SemType *c_name_type(const NamePath &path);
     const Expr *call_of(const NamePath &path) const;
-    bool holds_undeclared(const Expr *expr);
+    bool holds_undeclared(const Expr *expr, const std::string &name = "");
     const SemType *expansion_type(Expr *expr);
     const SemType *macro_type(Type *type);
     void type_call_names(const std::vector<CName *> &names, const MacroAnswer &call, const MacroAnswer &answer,
@@ -716,6 +744,15 @@ private:
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
     ShapeRule shape_rule(const SemType *target, const SemType *value);
+
+    /**
+     * True if two vectors' lane types `a` and `b` hold the same values (spec 7.11), as `long` and `long long` do and, on a
+     * target whose `char` is signed, `char` and `signed char`; or one is a type parameter, which spec 8.4 judges.
+     */
+    bool same_lanes(const SemType *a, const SemType *b);
+
+    /** What to write where the vector or pointer type `value` meets `target`, of other lanes, ending an error (spec 7.11). */
+    std::string lanes_advice(const SemType *value, const SemType *target);
     void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
     bool check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument = false);
     bool convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument = false);
@@ -784,8 +821,10 @@ private:
     const Decl *constexpr_object(const NamePath &path);
     const MacroAnswer *constant_answer(const Expr *use, const NamePath &path, MacroQuestion &question);
     ConstantValue called_constant(const Expr *use);
+    ConstantValue asked_constant(const Expr *use, const NamePath &path);
     std::string written_constant(const Expr *expr, MacroQuestion &question);
     std::string written_form(const Expr *expr, MacroQuestion &question);
+    bool names_param(const Expr *expr);
     std::optional<std::string> standing_operand(const Expr *expr, MacroQuestion &question);
     bool names_c_local(const NamePath &name) const;
     std::string written_name(const NamePath &path, MacroQuestion &question);

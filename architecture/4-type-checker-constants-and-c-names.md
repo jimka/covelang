@@ -41,7 +41,8 @@ A `standing` question (`Checker::as_c_reads`) is asked while the operator is bei
 
 - a local keeps its name, declared by `declare_expansion_local`, as the macro may declare that name anew;
 - what is not checked yet, or has a type Cove cannot tell without a macro in it, is `__cove_any__`, a value of unknown type (`UNTOLD_VALUE`), about which clang reports nothing;
-- a form C does not have as written is its stand-in, `(0, …)` where it is a value (`is_value`); around the operator it is the operand that holds the operator, alone.
+- a form C does not have as written is its stand-in, `(0, …)` where it is a value (`is_value`); around the operator it is the operand that holds the operator, alone;
+- in a generic body, an operand of a known type with a type parameter in its parts, as `self.len` of a `Box<T>` or `sizeof(T)`, is its stand-in too (`names_param`), as C has no `self` to ask about, unless an operator beside it can take a macro in it apart (`holds_together`), as `self.len * SUM`, or it is an operator in an argument that a macro takes apart (`MacroQuestion::split`), which are written by their parts.
 
 Any other stand-in of such a form is noted in `MacroQuestion::unwritten`: none is constant to C either, but only C knows whether it evaluates it, so the note is the reason where libclang finds no constant. Such a reason, a type Cove cannot tell, or libclang's error is the `type` of a value without `in_c`, and the first one's gives `underlying`, after which `, so Cove cannot ask libclang …` follows for one Cove does not write, and `TypeTable::too_large_enum`'s type stands where clang warns that the values exceed every integer type.
 
@@ -80,7 +81,7 @@ It also reports a parameter written `inline` (`Param::is_inline`, which the pars
 
 A third probe, `__cove_fixed__`, asks whether clang knows the value of a use that is no constant, as one that reads a `const` object. Then, and wherever the question cannot be asked or is not exactly the program's (`MacroQuestion::told_exactly`), `length_operand` sets `Type::computed_length`, and `declarator_text` prints the whole length as the `sizeof` of `computed_length_type`'s struct, which the C compiler computes, or rejects where it is not constant.
 
-`called_constant` gives a value only where the question writes all it holds as the program has it (`MacroQuestion::told_exactly`); for an array's length (`Place::length_of`) it gives an object-like macro's value too. `length_operand` reports a macro whose expansion libclang finds to name what the question, asked exactly, does not declare.
+`called_constant`, through `asked_constant`, gives a value only where the question writes all it holds as the program has it (`MacroQuestion::told_exactly`); for an array's length (`Place::length_of`) it gives an object-like macro's value too. `length_operand` reports a macro whose expansion libclang finds to name what the question, asked exactly, does not declare.
 
 ## Member names and locals that a macro replaces
 

@@ -171,23 +171,6 @@ $ cove check main.cove
 main.cove:11:11: error: cannot infer type parameter 'T' of 'count': no argument decides it, and it has no default; write the type arguments after its name, as in 'count<int>(…)' (spec 8.3)
 [1]
 
-== pointer-to-a-vector-of-lanes
--- main.cove
-import std::ops { Float };
-
-float first<T: Float>(T<4> *p) {
-    float<4> *f = p;
-    return (*f)[0];
-}
-
-int main() {
-    double<4> v = { 1, 2, 3, 4 };
-    return first(&v) == 1;
-}
-$ cove check main.cove
-$ cove build main.cove
-main.cove:4:...: warning: incompatible pointer types initializing 'typeof(__attribute__((__vector_size__(4 * sizeof(float)))) float) *' with an expression of type 'typeof(__attribute__((__vector_size__(4 * sizeof(double)))) double) *' [-Wincompatible-pointer-types]
-
 == copies-of-a-comparator-share-a-name
 -- main.cove
 int up(int a, int b) {

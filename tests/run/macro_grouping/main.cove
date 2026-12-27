@@ -1,0 +1,159 @@
+// Macros whose expansions do not hold together: an operator beside one takes a part of it, as `-SUM` is `-1 + 2`, and
+// the constants and types Cove reads there are C's (spec 7.13).
+import c "macros.h";
+import std::io;
+import std::ops;
+
+enum Value {
+    A = -SUM,
+    B = -WHOLE,
+    C = 2 * ADDS(1, 2),
+    D = -ADDS(1, 2) * 2,
+    E = - NEGATED * 2
+}
+
+impl int {
+    const char *name() const {
+        return "int";
+    }
+
+    int twice() const {
+        return *self * 2;
+    }
+}
+
+impl char {
+    const char *name() const {
+        return "char";
+    }
+}
+
+impl struct Log {
+    int level_of() const {
+        return self.level;
+    }
+
+    struct Log *raise() {
+        self.level++;
+
+        return self;
+    }
+}
+
+impl float<4> {
+    float first() const {
+        return (*self).x;
+    }
+}
+
+impl ops::Mul for struct Num {
+    struct Num mul(const struct Num *other) const {
+        return (struct Num){ .v = self.v * other.v };
+    }
+}
+
+T same<T>(T v) {
+    return v;
+}
+
+struct Box<T> {
+    T v;
+    int len;
+}
+
+impl<T> Box<T> {
+    int limit() const {
+        return same(self.len + TIMEOUT);
+    }
+
+    int doubled() const {
+        auto product = self.len * TIMEOUT;
+
+        return product.twice();
+    }
+
+    unsigned long bytes() const {
+        return same(sizeof(T) * SUM);
+    }
+
+    unsigned long value_bytes() const {
+        return same(sizeof(self.v) * SUM);
+    }
+
+    int signed_bytes() const {
+        auto product = ((int)sizeof(T) + SUM) * SUM;
+
+        return product.twice();
+    }
+}
+
+struct Item<T> {
+    T v;
+    int len;
+}
+
+struct Items<T> {
+    Item<T> *at;
+    T few[6];
+    int len;
+}
+
+// An operand that holds a macro of its own, which no operator beside it can reach.
+impl<T> Items<T> {
+    int more() const {
+        auto more = self.at != NOTHING && self.len > SUM;
+
+        return same(more);
+    }
+
+    int chosen() const {
+        return same(self.at != NOTHING ? self.at[FIRST].len * SUM : FIRST);
+    }
+
+    unsigned long parts() const {
+        return same(sizeof(self.few) / sizeof(self.few[FIRST]) * SUM);
+    }
+
+    int largest() const {
+        return same(LARGER(self.at[FIRST].len, 4) * SUM);
+    }
+}
+
+// What the generated C has as a call or a list, no operator takes a part of, so its type is Cove's.
+void print_calls() {
+    auto level = LOG.level_of();
+    auto raised = CURRENT.raise().raise().level_of();
+    auto first = LANES.first();
+    auto picked = PICK(3, 2).twice();
+    auto swapped = LANES.yx;
+    struct Num two = { 2 };
+    auto product = two * NUM;
+    io::printf("%s %s %d %d\n", level.name(), raised.name(), level, raised);
+    io::printf("%g %d %g %d\n", same(first), picked, same(swapped)[0], same(product).v);
+}
+
+int main() {
+    int n = 5;
+    auto first = *NEXT;
+    auto cast = (char)SUM;
+    auto bits = (char)ADDS(300, 1);
+    auto whole = (char)WHOLE;
+    auto local = (char)AFTER;
+    auto same = *base;
+    float<4> v = { 1, 2, 3, 4 };
+    int items[-SUM + 3] = {};
+    float lane = v[2 * SUM - 1];
+    static_assert(-SUM == 1);
+    io::printf("%d %d %d %d %d\n", (int)A, (int)B, (int)C, (int)D, (int)E);
+    io::printf("%s %s %s %s %s\n", first.name(), cast.name(), bits.name(), whole.name(), local.name());
+    io::printf("%d %d %d %d %d %d\n", first, cast, bits, whole, local, same);
+    io::printf("%zu %d %g %zu\n", sizeof SUM, !SUM ? 1 : 2, lane, sizeof(items));
+    print_calls();
+    Item<int> item = { .v = 1, .len = 5 };
+    Items<int> list = { .at = &item, .len = 4 };
+    io::printf("%d %d %lu %d\n", list.more(), list.chosen(), list.parts(), list.largest());
+    Box<int> box = { .v = 3, .len = 2 };
+    io::printf("%d %d %lu %lu %d\n", box.limit(), box.doubled(), box.bytes(), box.value_bytes(), box.signed_bytes());
+
+    return 0;
+}

@@ -94,3 +94,12 @@ void names_cove(void) {
     char words[WIRE_ROOM(2)];  // `wire_word` is a C name of the generated C
     (void)room; (void)words;
 }
+
+// A name nothing declares has one error, where it is written, and a macro's own name still has its.
+void undeclared_lengths(void) {
+    char called[ID((nosuch)(3))];
+    char call[ID(nosuch_call(3))];
+    char named[ID(nosuch_name)];
+    char both[ID(COVE_NAME + nosuch_beside)];
+    (void)called; (void)call; (void)named; (void)both;
+}

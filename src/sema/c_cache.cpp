@@ -323,9 +323,9 @@ struct FieldReader {
 /** The fields of a cache record, in order, to `io`, a FieldWriter or FieldReader: of the C name `c`, `name`. */
 void name_fields(const auto &io, auto &c, auto &name) {
     io(c.type, c.must_use, c.function_like, c.names_type, c.parenthesized, c.params, c.variadic, c.system, c.kind,
-       c.addressable, c.command_line, c.shape_unknown, c.uses, c.references, c.pastes, c.internal, c.effects, c.order,
-       c.tokens, c.constant, c.enum_type, name, c.first_line, c.last_line, c.type_place.line, c.type_place.col, c.line,
-       c.col, c.doc);
+       c.addressable, c.command_line, c.shape_unknown, c.uses, c.references, c.pastes, c.internal, c.effects,
+       c.hold, c.order, c.tokens, c.constant, c.enum_type, name, c.first_line, c.last_line,
+       c.type_place.line, c.type_place.col, c.line, c.col, c.doc);
     io.line(c.file);
     io.line(c.type_place.file);
     io.line(c.definition);
@@ -352,9 +352,9 @@ void member_fields(const auto &io, auto &field) {
 /** Of the answer `answer`; the lines `#if` keeps are on a line of their own, first. */
 void answer_fields(const auto &io, auto &answer) {
     io.line(answer.kept);
-    io(answer.type, answer.value, answer.declares_at_file_scope, answer.addressable, answer.null_pointer,
-       answer.falls_off, answer.heads, answer.roles, answer.accesses, answer.effects, answer.constant, answer.integer,
-       answer.fixed, answer.references, answer.stand_ins);
+    io(answer.type, answer.value, answer.declares_at_file_scope, answer.addressable, answer.hold,
+       answer.null_pointer, answer.falls_off, answer.heads, answer.roles, answer.accesses, answer.holds, answer.effects,
+       answer.constant, answer.integer, answer.fixed, answer.references, answer.stand_ins);
     io.line(answer.problem);
     io.line(answer.note);
     io.list(answer.expansions, [&](auto &expansion) { io.line(expansion); });
@@ -675,6 +675,7 @@ const SemType *HeaderReader::read_type(Words &in, const std::function<TagInfo *(
     size_t base = 0;
     size_t count = 0;
     int lanes = 0;
+    int ext = 0;
     uint32_t bits = 0;
     in.read(kind, quals, builtin, variadic, tag, base, count);
     std::vector<const SemType *> params(count);
@@ -687,7 +688,7 @@ const SemType *HeaderReader::read_type(Words &in, const std::function<TagInfo *(
 
     std::string length;
     int scalar = 0;
-    in.read(lanes, bits, length, scalar);
+    in.read(lanes, ext, bits, length, scalar);
     std::string spelling;
     spelling = in.line();  // an unknown type's, after a space, which it may contain
 
@@ -702,7 +703,7 @@ const SemType *HeaderReader::read_type(Words &in, const std::function<TagInfo *(
                           : sem == SemKind::Function ? _types.function(types.at(base), std::move(params), variadic != 0)
                           : sem == SemKind::Tag      ? _types.tag_type(*tag_at(tag))
                           : sem == SemKind::Nullptr  ? _types.nullptr_type()
-                          : sem == SemKind::Vector   ? _types.vector(types.at(base), static_cast<uint8_t>(lanes))
+                          : sem == SemKind::Vector   ? _types.vector(types.at(base), static_cast<uint8_t>(lanes), ext != 0)
                           : scalar == 2              ? _types.untold(spelling.substr(1))
                                                      : _types.unknown(spelling.empty() ? "" : spelling.substr(1),
                                                                       scalar != 0);
@@ -713,9 +714,9 @@ const SemType *HeaderReader::read_type(Words &in, const std::function<TagInfo *(
 /**
  * The index of `type` in `ids`, numbered as they are written. On its first use, append to `out` the `type` lines of
  * its parts, then its own: kind, qualifiers, builtin, variadic flag, the field `tag` writes for its tag, base, the
- * number and indexes of its parameters, its lanes, its `_BitInt` width, an array's length, `-` for none or `?` for
- * one Cove cannot tell, whether an unknown type is a scalar, or 2 for one Cove cannot tell, and its spelling or that
- * reason, if any.
+ * number and indexes of its parameters, its lanes, whether it is `ext`, its `_BitInt` width, an array's length, `-` for
+ * none or `?` for one Cove cannot tell, whether an unknown type is a scalar, or 2 for one Cove cannot tell, and its
+ * spelling or that reason, if any.
  */
 size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
                                 std::unordered_map<const SemType *, size_t> &ids,
@@ -742,7 +743,7 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
 
     bool untold = type->kind == SemKind::Unknown && type->spelling.empty() && !type->reason.empty();
     const std::string &text = untold ? type->reason : type->spelling;
-    out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << ' '
+    out << ' ' << static_cast<int>(type->lanes) << ' ' << static_cast<int>(type->ext) << ' ' << type->bits << ' '
         << (type->length ? std::to_string(*type->length) : type->untold_length ? "?" : "-") << ' ' << (untold ? 2 : static_cast<int>(type->scalar))
         << (text.empty() ? "" : " ") << text << '\n';
     size_t index = ids.size();

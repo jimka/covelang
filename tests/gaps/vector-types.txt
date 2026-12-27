@@ -43,34 +43,16 @@ $ cove check main.cove
 main.cove:4:12: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: the C type '__attribute__((__vector_size__(4 * sizeof(_Float16)))) _Float16' is one Cove does not model (spec 2.4)
 main.cove:5:11: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: the C type '__attribute__((__vector_size__(32 * sizeof(float)))) float' is one Cove does not model (spec 2.4)
 
-== vectors-of-two-lane-types
+== size-of-a-vector-cast
 -- main.cove
-import std::io;
-
-int main() {
-    int<4> n = { 1, 2, 3, 4 };
-    float<4> x = { 1, 1, 1, 1 };
-    auto sum = x + n;
-    auto turned = n + x;
-    float<4> kept = n;
-    io::printf("%g %d %d\n", sum[1], (int)turned[0], kept[0] == 1);
-    return 0;
-}
--- sizes.cove
 int main() {
     int<4> n = {};
-    long<4> l = {};
     long k = (long)n;
-    int<4> m = l;
-    return k == 0 && m[0] == 0;
+    return k == 0;
 }
 $ cove check main.cove
-$ cove run main.cove
-1 1065353217 0
-$ cove check sizes.cove
-$ cove build sizes.cove
-sizes.cove:4:...: error: invalid conversion between vector type 'typeof(__attribute__((__vector_size__(4 * sizeof(int)))) int)' (vector of 4 'int' values) and integer type 'long' of different size
-sizes.cove:5:...: error: initializing 'typeof(__attribute__((__vector_size__(4 * sizeof(int)))) int)' (vector of 4 'int' values) with an expression of incompatible type 'typeof(__attribute__((__vector_size__(4 * sizeof(long)))) long)' (vector of 4 'long' values)
+$ cove build main.cove
+main.cove:3:...: error: invalid conversion between vector type 'typeof(__attribute__((__vector_size__(4 * sizeof(int)))) int)' (vector of 4 'int' values) and integer type 'long' of different size
 [1]
 
 == write-into-a-volatile-vector
@@ -100,7 +82,7 @@ int main() {
     return m[0] == 0;
 }
 $ cove check main.cove
-main.cove:4:16: error: '<' takes two real numbers or two pointers, not 'double complex' and 'double<2>' (C23 6.5.9, spec 7.11)
+main.cove:4:16: error: '<' takes two real numbers, or two pointers to compatible types, not 'double complex' and 'double<2>' (C23 6.5.9, spec 7.11)
 [1]
 
 == hidden-lane-of-a-three-lane-vector

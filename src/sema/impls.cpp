@@ -31,7 +31,7 @@ const Symbol *own_symbol(const ImplTable &table, const SemType *type) {
         return type->tag->sym;
     }
 
-    auto found = table.type_symbols.find(type->unqualified);
+    auto found = table.type_symbols.find(type->plain);
 
     return found == table.type_symbols.end() ? nullptr : &found->second;
 }

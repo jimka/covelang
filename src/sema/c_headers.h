@@ -26,6 +26,19 @@ struct Program;
 /** What a C name is, by the cursor libclang declares it with. */
 enum class CKind : uint8_t { Typedef, Function, Variable, Constant, Macro };
 
+/**
+ * How tightly an operator holds its operands, the loosest first. An expression is as loose as the operator at its top,
+ * and one that holds together, a literal, name, postfix expression or parenthesized group, as POSTFIX_HOLD; an operator
+ * around it takes it apart that holds it tighter, or as tightly below PREFIX_HOLD (Grouped).
+ */
+constexpr char NO_HOLD = '0';    // what encloses it, as parentheses do
+constexpr char BARE_HOLD = '1';  // nothing: a macro's argument that is all of its expansion
+constexpr char COMMA_HOLD = '2';
+constexpr char ASSIGNMENT_HOLD = '3';
+constexpr char BINARY_HOLD = '4';  // that of `?:` itself; a binary operator's precedence (operator_precedence) after it
+constexpr char PREFIX_HOLD = 'p';  // or a cast; `sizeof` holds as a postfix operator, but is as loose as this
+constexpr char POSTFIX_HOLD = 'q';
+
 /** A name a C header declares or defines as a macro, as name resolution binds it (Binding::c_name). */
 struct CName {
     /** The type a typedef denotes, or the type of a function, variable, enumeration constant or macro. */
@@ -39,6 +52,9 @@ struct CName {
 
     /** A macro whose expansion C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;
+
+    /** An object-like macro whose value probe has a type: how loose its expansion is (POSTFIX_HOLD). */
+    char hold = POSTFIX_HOLD;
 
     /** A macro a `-D` flag defines, which every module's C file reads before its headers (spec 2.4). */
     bool command_line = false;
@@ -479,6 +495,9 @@ struct MacroAnswer {
     /** `__typeof__(&(<call>)) *__cove_address__;` in `__cove_value__` is valid: C takes the call's address. */
     bool addressable = false;
 
+    /** How loose the expansion that gives `value` is, each argument taken as one that holds together (POSTFIX_HOLD). */
+    char hold = POSTFIX_HOLD;
+
     /**
      * `__typeof__(char[(<call>) ? 1 : 1]) *__cove_constant__;` in `__cove_value__`: whether the array's length is
      * constant, so that the call is an integer constant expression to C; nullopt where C rejects it.
@@ -548,6 +567,12 @@ struct MacroAnswer {
      */
     std::string accesses;
 
+    /**
+     * Numbered as `accesses`: how tightly the expansion holds an argument, the tightest of its uses, as PREFIX_HOLD in
+     * `(char)x` and NO_HOLD in `(x)` (stand_in_hold).
+     */
+    std::string holds;
+
     /** The returns question (CReader::returns): clang warns that control reaches the end of `__cove_returns__`. */
     bool falls_off = false;
 
@@ -566,6 +591,9 @@ struct RoleProbe {
     std::string callee;
     std::string shape;
 };
+
+/** The warnings a question wants: none; FALLS_OFF and ENUM_TOO_LARGE; or what is an error in Cove alone, STRICTER. */
+enum class CWarnings : uint8_t { None, Some, Stricter };
 
 /**
  * A question to libclang: C that stands after a module's C file, with all that its answer depends on besides that file,
@@ -591,7 +619,7 @@ struct CQuestion {
                                     // which the answer's types use in place of a C tag of their C name
     RoleProbe call{};
     bool untold_lengths = false;    // it writes something otherwise than the program has it, as a layout
-    bool warnings = false;          // clang's warnings FALLS_OFF and ENUM_TOO_LARGE are wanted
+    CWarnings warnings{};           // clang's that are wanted
     bool lasting = true;            // later runs may read its answer, which rests on no file but the C file's
 };
 

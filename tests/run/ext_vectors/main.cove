@@ -1,0 +1,95 @@
+// What only clang's `ext_vector_type` vectors take, `!`, `&&`, `||` and `?:` lane by lane, and what they share with the
+// vectors of `vector_size`: impls, instances, inference and pointers (spec 7.11).
+import c "lanes.h";
+import std::io;
+
+X4f give(void) {
+    return xf;
+}
+
+struct Box<T> {
+    T v;
+}
+
+struct Own {
+    X4f v;
+}
+
+T same<T>(T v) {
+    T w = v;
+
+    return w;
+}
+
+T second<T>(T, T w) {
+    return w;
+}
+
+impl float<4> {
+    float first() const {
+        return (*self).x;
+    }
+}
+
+impl float<4> * {
+    float second() const {
+        return (*self)[0].y;
+    }
+}
+
+trait Size {
+    int size() const;
+}
+
+impl Size for X4i {
+    int size() const {
+        return 16;
+    }
+}
+
+int measure<T: Size>(T v) {
+    return v.size();
+}
+
+int main() {
+    auto a = xf;
+    X4f b = xf;
+    float<4> c = xf;
+    bool eq = xf == c;
+    Own o = { .v = xf };
+    struct HX h = { .v = xf };
+    auto n1 = !a;
+    auto n2 = !b;
+    auto n3 = !o.v;
+    auto n4 = !h.v;
+    auto n5 = !give();
+    auto n6 = ID(!b);
+    Box<X4f> bx = { .v = b };
+    Box<float<4>> *pb = &bx;
+    (void)(same(xf) == same(c) && same<X4f>(c) == second(xf, c));
+    X4f *px = &c;
+    auto n7 = !*px;
+    auto n8 = !(c + xf);
+    auto n9 = !(xf + 1.0f);
+    auto m1 = xf && c;
+    auto m2 = 0 || xi;
+    auto m3 = xi ? c : c;
+    auto m4 = !(xf < c);
+    auto m5 = xi ? 1 : 2;
+    auto m6 = !(eq ? c : xf);
+    auto m7 = !(eq ? xf : c);
+    auto m8 = !(xi ? c : xf);
+    n1 = m4;
+    int<4> mask = !xf;
+    float k = b.first() + c.first() + px.second() + (&c).second() + xf.first();
+    auto s = b.xy;
+    int sz = measure(xi) + measure(mask) + xi.size() + mask.size();
+    io::printf("%d %d %d %d\n", n1[0], n2[1], m1[0], m2[0]);
+    io::printf("%d %d %d %d %d %d %d %d\n", n3[0], n4[0], n5[0], n6[0], n7[0], n8[0], n9[0], m4[1]);
+    io::printf("%d %d %d\n", m6[0], m7[1], m8[0]);
+    io::printf("%g %d %g %d %d %d\n", k, sz, m3[2], m5[0], mask[0], eq);
+    (void)pb;
+    (void)s;
+
+    return 0;
+}
