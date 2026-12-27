@@ -52,7 +52,7 @@ int main() {
         io::printf("%d:", v);
 
         for (size_t i = 0; i < out[v].len(); i++) {
-            io::printf(" %d", *out[v].at(i));
+            io::printf(" %d", out[v][i]);
         }
 
         io::printf("%s\n", out[v].capacity() > 4 ? " (spilled to the heap)" : "");
@@ -114,15 +114,15 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
   `Error`) and leaves the container as it was; `reserve` also fails above `PTRDIFF_MAX` bytes, and a `SmallList`'s above
   `UINT32_MAX` elements. Since `push` doubles, a full container fails to `push` from half that limit on: a full
   `SmallList` with 2^31 or more elements.
-- `list[i]` is element `i` of a `List`, to read or to change, and `list[a:b]` is a slice of the elements from `a` up to
-  `b` ([spec 7.14](../spec/7-14-arrays-as-slices.md)). Both check in every build, and so do `at(i)` and `at_mut(i)`. A
-  wrong index prints a line such as `main.cove:12: index 9 is past the end of a List of length 3`, then aborts. Wrong
-  bounds print `main.cove:12: range 2:9 is not within a slice of length 3`. `list.data()[i]` checks nothing.
-- `list[:]` is the whole list as a slice, for a function that takes one: `sum(list[:])`. Through a pointer to a list,
-  write `(*list)[i]`, as `[]` does not auto-deref.
-- A `SmallList` has no `[]`. Its `at(i)` and `at_mut(i)`, and `insert`, `remove` and `swap_remove` of both containers,
-  check their index with `assert` in debug builds only: `NDEBUG`, which a project's release build defines by default
-  ([building programs](../build/projects.md#coveproject)), removes it.
+- `list[i]` is element `i`, to read or to change, on each of the three containers
+  ([spec 7.14](../spec/7-14-arrays-as-slices.md)). A wrong index prints a line such as
+  `main.cove:12: index 9 is past the end of a List of length 3`, then aborts.
+- `list[a:b]` is a slice of the elements from `a` up to `b`, on a `List` and a `SmallList`. Wrong bounds print
+  `main.cove:12: range 2:9 is not within a slice of length 3`. `list[:]` is the whole list as a slice, for a function
+  that takes one: `sum(list[:])`. A `SegmentedList` has no `[a:b]`, as its elements lie in several shelves.
+- Every build checks these, and also `at(i)`, `at_mut(i)`, `insert`, `remove` and `swap_remove`. `insert` takes an index
+  up to `len()`, which appends. `list.data()[i]` on a `List` or a `SmallList` checks nothing.
+- Through a pointer to a list, write `(*list)[i]`, as `[]` does not auto-deref.
 - `extend` takes a `Slice<const T>`: `v.extend(w.as_slice())` appends another list,
   `v.extend((Slice<const int>){ a, n })` an array. The slice may be the container's own elements in use: on growth
   `extend` finds it again in the new block.
@@ -131,7 +131,8 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
   `free()` leaves it empty and reusable, and a second `free()` does nothing.
 - `data()`, `at(i)`, `as_slice()`, `iter()` and `last()`, and their `_mut` twins, are valid until the container grows,
   is freed or, for an inline `SmallList`, is moved, since its elements are inside the struct. The slice `list[a:b]` and
-  the address `&list[i]` are valid as long. Cove does not check that.
+  the address `&list[i]` are valid as long. So `return small[0:2];` of a local inline `SmallList` gives a slice of
+  elements that end with the list. Cove does not check that.
 - In `list[0] = f(&list)`, C may take the element's address before it calls `f`. When `f` can grow the list, store its
   result first: `int x = f(&list);`, then `list[0] = x;`.
 - The allocator must outlive the container. From an arena, a list that is the arena's latest allocation grows in

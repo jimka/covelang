@@ -89,7 +89,7 @@ Square brackets check the position, in the release build too. If you write `int6
 prices.cove:49: index 3 is past the end of a List of length 3
 ```
 
-`remove(i)` checks its position only in the debug build. In the release build, a wrong one can damage the program's memory, so test `i` first.
+`remove(i)` checks its position in the same way.
 
 ## Handing it to a function
 

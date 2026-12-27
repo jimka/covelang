@@ -12,8 +12,9 @@ module hides, such as `libc::remove` (spec 2.5).
 - The type names and their limits alone, with names for vector types: [`std::types`](types.md).
 - `assert` follows `NDEBUG` on the C compiler's command line: a project's release build defines it there by default
   (`asserts`, [building programs](../build/projects.md#coveproject)), and `--cflag -DNDEBUG` does for any build. A failed
-  `assert` in Cove code prints its place, the Cove function and the condition as written, then aborts: `v.at(0)` on an
-  empty `SmallList` prints `.../std/list.cove:247: at: assertion failed: i < self._len` ([spec 7.4](../spec/7-4-lowering.md)).
+  `assert` in Cove code prints its place, the Cove function and the condition as written, then aborts:
+  `assert(i < self.len);` in a method `at` prints `main.cove:9: at: assertion failed: i < self.len`
+  ([spec 7.4](../spec/7-4-lowering.md)).
 - Cove compiles with `-D_DEFAULT_SOURCE`, so with glibc these headers also declare POSIX's additions, such as
   `stdio.h`'s `fileno` and `time.h`'s `clock_gettime`
   ([the compile commands](../build/compiling.md#the-compile-commands)). GNU's own, such as `memrchr`, need

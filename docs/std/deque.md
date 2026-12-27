@@ -3,7 +3,7 @@
 [The standard library](README.md)
 
 `std::deque` is a double-ended queue. `Deque<T>` keeps its elements in one ring buffer whose capacity is a power of
-two, so pushing or popping at either end costs O(1) and moves nothing else, and `d.at(i)` is an add and a mask. It
+two, so pushing or popping at either end costs O(1) and moves nothing else, and `d[i]` is a compare, an add and a mask. It
 keeps a `const Allocator *` from [std::mem](mem.md), and a zero-initialized deque is empty and allocates from
 `mem::heap`. Pushes return an `Error` from [std::error](error.md) that the caller must use. `import std::deque;` gives
 these names as `deque::name`, and passes on `size_t`, `Error` and `Slice` ([std::slice](slice.md)), so
@@ -111,8 +111,12 @@ compiler's choice. The costs are the work of each method's body.
 
 - The capacity is 0 or a power of two, so that an index wraps with a mask, and `reserve(n)` rounds up to one: a deque
   may hold up to twice what was reserved. `reserve(n)` once gives a bounded queue with one allocation.
-- `at(i)` and `at_mut(i)` check `i < len()` with a debug `assert` only; `NDEBUG`, which a project's release build
-  defines by default ([building programs](../build/projects.md#coveproject)), removes it.
+- `d[i]` is element `i` counted from the front, to read or to change ([spec 7.14](../spec/7-14-arrays-as-slices.md)).
+  `d[i]`, `at(i)` and `at_mut(i)` check the index in every build: a wrong one prints a line such as
+  `main.cove:12: index 9 is past the end of a Deque of length 3`, then aborts. Through a pointer to a deque, write
+  `(*d)[i]`, as `[]` does not auto-deref.
+- A deque has no `d[a:b]`, as its elements may wrap around the end of the block, where no single slice holds them. Use
+  the two runs of `d.as_slices()`, or `d.make_contiguous()[a:b]`, which first moves the elements into one run.
 - The addresses `at`, the runs and the walks give point into the block: valid until the deque is changed, by a push,
   a pop, `reserve`, `make_contiguous` or `clear`, or freed.
 - A failed push or `reserve` returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the deque as it was.
