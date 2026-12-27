@@ -20,7 +20,7 @@ A vector minimum of the children, with SSE4.1 over 4 or AVX2 over 8, was slower 
 | the same | 0.72 ns | `std::deque`: 1.36 | the same |
 | 100,000 pushes at the back into an empty deque | 31346.89 ns | `VecDeque`: 46068.59 | the same, a figure that takes one of two levels from run to run ([Limits](../performance/limits.md)) |
 
-`d[i]` checks its index in every build, which a hand-written C ring buffer does not. The rest of a random read is the same instructions. A read from 100,000 `int`s takes 0.51 ns with the check and 0.40 without it, and a loop up to `len()` pays nothing ([the timings](arrays-as-slices.md)).
+`d[i]` checks its index in every build, which a hand-written C ring buffer does not. The rest of a random read is the same instructions. A read from 100,000 `int`s takes 0.51 ns with the check and 0.40 without it, and a loop up to `len()` pays nothing ([the timings](arrays-as-slices.md)). `at_unchecked(i)` leaves the compare out of release builds, for an index already proven ([Which form to use](arrays-as-slices.md#which-form-to-use)).
 
 **Cost.** A `Heap` is a `List`, 32 bytes on 64-bit targets. `push` and `pop` cost O(log₄ n) compares and moves, and allocate only as `List`'s `push` does. Each module that uses a heap of a type holds a copy of its methods.
 

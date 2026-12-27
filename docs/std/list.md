@@ -121,7 +121,16 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
   `main.cove:12: range 2:9 is not within a slice of length 3`. `list[:]` is the whole list as a slice, for a function
   that takes one: `sum(list[:])`. A `SegmentedList` has no `[a:b]`, as its elements lie in several shelves.
 - Every build checks these, and also `at(i)`, `at_mut(i)`, `insert`, `remove` and `swap_remove`. `insert` takes an index
-  up to `len()`, which appends. `list.data()[i]` on a `List` or a `SmallList` checks nothing.
+  up to `len()`, which appends.
+- `list.at_unchecked(i)` and `list.at_unchecked_mut(i)`, on each of the three, give an element's address as `at` and
+  `at_mut` do, but only debug builds check the index. In a release build, a wrong index reads or writes outside the
+  elements, or outside the program's memory. `list[i]` stays the usual form.
+    - Use `at_unchecked(i)` to reach one element by a proven index, where a measurement shows the check. Use `data()`,
+      which a `List` and a `SmallList` have, where the code needs the pointer itself, such as for a call to C. No
+      build checks the index in `list.data()[i]`.
+    - For work on whole rows, such as a matrix product, take a slice of each row once before the inner loop. On a
+      `List` that is about as fast as `at_unchecked`, and on a `SmallList` much faster
+      ([the timings](../rationale/arrays-as-slices.md#which-form-to-use)).
 - A function that only reads or changes the elements takes a slice, and a caller passes `list[:]`, as in `sum(list[:])`.
   A function that has to `push` takes a `List<T> *`. There the element is `(*list)[i]`, as `list[i]` is a whole list:
   `[]` does not auto-deref. Cove cannot warn of `list[i].len()`, which counts the list, not the element.
@@ -131,10 +140,10 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
 - A `SmallList` that has moved to the heap stays there after `truncate`, `remove` or `clear`, until `free()`.
 - A container has one owner. Copying the struct copies the block pointer, so only one copy may grow or be freed.
   `free()` leaves it empty and reusable, and a second `free()` does nothing.
-- `data()`, `at(i)`, `as_slice()`, `iter()` and `last()`, and their `_mut` twins, are valid until the container grows,
-  is freed or, for an inline `SmallList`, is moved, since its elements are inside the struct. The slice `list[a:b]` and
-  the address `&list[i]` are valid as long. So `return small[0:2];` of a local inline `SmallList` gives a slice of
-  elements that end with the list. Cove does not check that.
+- `data()`, `at(i)`, `at_unchecked(i)`, `as_slice()`, `iter()` and `last()`, and their `_mut` twins, are valid until the
+  container grows, is freed or, for an inline `SmallList`, is moved, since its elements are inside the struct. The slice
+  `list[a:b]` and the address `&list[i]` are valid as long. So `return small[0:2];` of a local inline `SmallList` gives
+  a slice of elements that end with the list. Cove does not check that.
 - In `list[0] = f(&list)`, C may take the element's address before it calls `f`. When `f` can grow the list, store its
   result first: `int x = f(&list);`, then `list[0] = x;`.
 - The allocator must outlive the container. From an arena, a list that is the arena's latest allocation grows in
@@ -151,10 +160,11 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
   is an error where the list would grow, as growth divides by the size, and in a `SegmentedList` also at `capacity`,
   `free`, `iter` and `iter_mut`. This holds for a [`Deque`](deque.md) and a
   [`Heap`](heap.md) too.
-- `len()`, `capacity()`, `data()`, `as_slice()`, `at(i)` and `last()` are const in both containers, so they work on a
-  `const` container, and give read-only pointers; `data_mut()`, `as_slice_mut()`, `at_mut(i)` and `last_mut()` give
-  writable ones and need a container that is not `const` ([the rules](README.md#rules-for-every-module)). `list[i]` and
-  `list[a:b]` follow the list's `const`: on a `const` one, the elements are read-only.
+- `len()`, `capacity()`, `data()`, `as_slice()`, `at(i)`, `at_unchecked(i)` and `last()` are const in both containers,
+  so they work on a `const` container, and give read-only pointers; `data_mut()`, `as_slice_mut()`, `at_mut(i)`,
+  `at_unchecked_mut(i)` and `last_mut()` give writable ones and need a container that is not `const` ([the
+  rules](README.md#rules-for-every-module)). `list[i]` and `list[a:b]` follow the list's `const`: on a `const` one, the
+  elements are read-only.
 - `std::list` has no `import c` line.
 
 ```cove
@@ -315,9 +325,10 @@ local list's fields in registers through a loop of pushes.
 
 [The reference](../api/std/list.md#SegmentedList) gives `SegmentedList`, its walk and each method with its cost.
 
-- The address `push` returns, and those `at`, `at_mut` and a walk give, stay valid until that element is popped or the
-  list is cleared or freed: growing adds a shelf and moves nothing. Copying the struct does not move the elements
-  either, since none are inside it; a list still has one owner, since a copy shares its shelves and its cursor.
+- The address `push` returns, and those `at`, `at_unchecked`, their `_mut` twins and a walk give, stay valid until that
+  element is popped or the list is cleared or freed: growing adds a shelf and moves nothing. Copying the struct does not
+  move the elements either, since none are inside it; a list still has one owner, since a copy shares its shelves and
+  its cursor.
 - A walk is valid until the next `push`, `pop`, `clear` or `free`: a push that adds a shelf can move the table the walk
   reads. The addresses it gave stay valid as their elements do.
 - A failed `push` returns null and `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the list as it was: when the

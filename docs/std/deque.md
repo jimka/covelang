@@ -104,8 +104,8 @@ allocating and returns it, so `d.make_contiguous().sort()` sorts a deque with [s
 [The `std::deque` reference](../api/std/deque.md) gives each name.
 
 The methods are generic, so each module that uses a deque of a type holds `static` copies of them (spec 8.5). The
-pushes, `reserve`, `at`, `at_mut`, the pops and the walks are written `inline`, a hint: what to inline is the C
-compiler's choice. The costs are the work of each method's body.
+pushes, `reserve`, `at`, `at_unchecked`, their `_mut` twins, the pops and the walks are written `inline`, a hint: what
+to inline is the C compiler's choice. The costs are the work of each method's body.
 
 [The reference](../api/std/deque.md#impl-T-Deque-T) gives each method with what it does and costs.
 
@@ -115,10 +115,18 @@ compiler's choice. The costs are the work of each method's body.
   `d[i]`, `at(i)` and `at_mut(i)` check the index in every build: a wrong one prints a line such as
   `main.cove:12: index 9 is past the end of a Deque of length 3`, then aborts. Through a pointer to a deque, write
   `(*d)[i]`, as `[]` does not auto-deref.
+- `d.at_unchecked(i)` and `d.at_unchecked_mut(i)` give the element's address as `at` and `at_mut` do, but only debug
+  builds check the index. In a release build, a wrong index wraps around the block, so it silently reads or
+  overwrites another element or an unused slot. On a deque without a block, it reads or writes outside the program's
+  memory. `d[i]` stays the usual form. Use these to reach one element by a proven index, where a measurement shows the
+  check. For work on a range, such as the rows of a matrix, take slices of the runs of `as_slices()` once
+  before the inner loop. On a deque that does not wrap, that is much faster
+  ([the timings](../rationale/arrays-as-slices.md#which-form-to-use)). Where the elements wrap, a row may lie in both
+  runs, and then no single slice holds it.
 - A deque has no `d[a:b]`, as its elements may wrap around the end of the block, where no single slice holds them. Use
   the two runs of `d.as_slices()`, or `d.make_contiguous()[a:b]`, which first moves the elements into one run.
-- The addresses `at`, the runs and the walks give point into the block: valid until the deque is changed, by a push,
-  a pop, `reserve`, `make_contiguous` or `clear`, or freed.
+- The addresses `at`, `at_unchecked`, the runs and the walks give point into the block: valid until the deque is
+  changed, by a push, a pop, `reserve`, `make_contiguous` or `clear`, or freed.
 - A failed push or `reserve` returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the deque as it was.
 - A walk goes one element at a time and switches runs inside its loop, so it stays scalar. Bulk work loops over the
   two runs of `as_slices()`, which compile to vector code: summing 100,000 ints took 0.33 ns an element through a walk
@@ -126,9 +134,9 @@ compiler's choice. The costs are the work of each method's body.
 - Elements of any alignment work, as in a `List`. A deque has one owner, as a `List` does: copying the struct copies
   the block pointer, so only one copy may change the deque or be freed. `free()` leaves the deque empty and reusable,
   and a second `free()` does nothing. The allocator must outlive the deque. The block never shrinks until `free()`.
-- `len()`, `capacity()`, `at(i)`, `runs()`, `as_slices()` and `iter()` may be called on a `const` value and give
-  read-only elements; their `_mut` twins, on a deque that is not `const`, give writable ones
-  ([the rules](README.md#rules-for-every-module)).
+- `len()`, `capacity()`, `at(i)`, `at_unchecked(i)`, `runs()`, `as_slices()` and `iter()` may be called on a `const`
+  value and give read-only elements; their `_mut` twins, on a deque that is not `const`, give writable ones ([the
+  rules](README.md#rules-for-every-module)).
 - `std::deque` has no `import c` line; it has a C file of its own, for its growth and `make_contiguous`'s rotation.
 
 [How std compares](../performance.md) measures `Deque` against a C ring buffer, C++'s `std::deque`, Rust's `VecDeque`
