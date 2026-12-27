@@ -222,6 +222,12 @@ bool source_exists(const std::string &path) {
     return std::filesystem::is_regular_file(path, ec) || unsaved_text(path) != nullptr;
 }
 
+std::string_view trimmed(std::string_view text) {
+    size_t first = text.find_first_not_of(" \t");
+
+    return first == std::string_view::npos ? "" : text.substr(first, text.find_last_not_of(" \t") - first + 1);
+}
+
 std::string_view SourceFile::line_text(uint32_t line) const {
     if (line == 0 || line > line_starts.size()) {
         return {};

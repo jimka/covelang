@@ -3113,46 +3113,227 @@ while read -r line; do
 done <<'INDEX'
 span|source/main.cove|4|7|4|1|4|31|4
 doc|source/main.cove|4|7|3|1|3|16|
-cdocentry|source/main.cove|4|7|5|1|1
-cdocentry|source/main.cove|4|14|6|1...|1
-cdocentry|source/main.cove|4|22|5|0|0
+cdocentry|source/main.cove|4|7|5|1|1|
+cdocentry|source/main.cove|4|14|6|1...|1|
+cdocentry|source/main.cove|4|22|5|0|0|
 use|source/main.cove|4|7|5|function|source/dt.h|1|5|||
 use|source/main.cove|4|14|6|function|source/dt.h|2|5|||
 use|source/main.cove|4|22|5|function|source/dt.h|3|6|||
 span|source/main.cove|6|7|6|1|6|20|6
 doc|source/main.cove|6|7|6|22|6|32|
-cdocentry|source/main.cove|6|7|2|1|-
-cdocentry|source/main.cove|6|11|5|-|-
+cdocentry|source/main.cove|6|7|2|1|-|
+cdocentry|source/main.cove|6|11|5|-|-|
 use|source/main.cove|6|7|2|macro|source/dt.h|6|9|||
 use|source/main.cove|6|11|5|macro|source/dt.h|7|9|||
 span|source/main.cove|9|7|9|1|9|46|9
 doc|source/main.cove|9|7|8|1|8|30|
-cdocentry|source/main.cove|9|7|11|-|-
-cdocentry|source/main.cove|9|20|13|-|-
-cdocentry|source/main.cove|9|35|7|-|-
+cdocentry|source/main.cove|9|7|11|-|-|
+cdocentry|source/main.cove|9|20|13|-|-|
+cdocentry|source/main.cove|9|35|7|-|-|
 use|source/main.cove|9|14|4|struct|source/dt.h|4|8|||
 use|source/main.cove|9|32|1|property|source/dt.h|4|26|||struct pair
 use|source/main.cove|9|41|1|property|source/dt.h|5|23|||box_t
 span|source/main.cove|12|7|12|1|12|53|12
 doc|source/main.cove|12|7|11|1|11|31|
-cdocentry|source/main.cove|12|7|8|?|?
-cdocentry|source/main.cove|12|17|13|?|?
-cdocentry|source/main.cove|12|32|7|?|?
+cdocentry|source/main.cove|12|7|8|?|?|
+cdocentry|source/main.cove|12|17|13|?|?|
+cdocentry|source/main.cove|12|32|7|?|?|
 INDEX
 cdocs=$(grep '^cdoc|' <<<"$out" | LC_ALL=C sort)
 [ "$cdocs" == "$(cat <<'INDEX'
-cdoc|source/dt.h|1|5|twice|source/main.cove|3|1|3|16|int twice({int @})
-cdoc|source/dt.h|2|5|log_to|source/main.cove|3|1|3|16|int log_to({const char *@}, {...})
-cdoc|source/dt.h|3|6|reset|source/main.cove|3|1|3|16|void reset(void)
-cdoc|source/dt.h|4|26|struct pair.b|source/main.cove|8|1|8|30|
-cdoc|source/dt.h|4|8|struct pair|source/main.cove|8|1|8|30|
-cdoc|source/dt.h|5|23|box_t.q|source/main.cove|8|1|8|30|
-cdoc|source/dt.h|6|9|SQ|source/main.cove|6|22|6|32|
-cdoc|source/dt.h|7|9|LIMIT|source/main.cove|6|22|6|32|
+cdoc|source/dt.h|1|5|twice|source/main.cove|3|1|3|16|int twice({int @})|
+cdoc|source/dt.h|2|5|log_to|source/main.cove|3|1|3|16|int log_to({const char *@}, {...})|
+cdoc|source/dt.h|3|6|reset|source/main.cove|3|1|3|16|void reset(void)|
+cdoc|source/dt.h|4|26|struct pair.b|source/main.cove|8|1|8|30||
+cdoc|source/dt.h|4|8|struct pair|source/main.cove|8|1|8|30||
+cdoc|source/dt.h|5|23|box_t.q|source/main.cove|8|1|8|30||
+cdoc|source/dt.h|6|9|SQ|source/main.cove|6|22|6|32||
+cdoc|source/dt.h|7|9|LIMIT|source/main.cove|6|22|6|32||
 INDEX
 )" ]
 # No record at the statements' entries that the build does not declare.
 [ -z "$(grep '^use|source/main.cove|12|' <<<"$out")" ]
+# A group's statement (spec 2.8): a cdoc line's last field is the lines of the comment that belong only to other names,
+# none for a name without a paragraph of its own, and a cdocentry line's last is `1` for a name with one. A paragraph
+# belongs to the names whose code spans, one or several, start it before a `:`, each by its key or its last name; any
+# other is for all, as a list item, a name without a `:`, and a paragraph on a name the statement lacks. An `Example:`
+# and a fence, blank lines and all, go with the paragraph above them. A fence is Markdown's: of backticks or tildes,
+# three or more, closed by as many or more.
+mkdir -p groups/source
+printf '[project]\nname = "groups"\n' >groups/cove.project
+{
+    printf '#define %s 1\n' A1 B1 C1 A2 B2 A3 B3 A4 B4 A5 B5 A6 B6 A7 B7 A8 B8 ONE A9 B9 AT BT AC BC
+    printf 'struct s { int len; };\nunion t { int n; };\n'
+} >groups/source/g.h
+cat >groups/source/main.cove <<'COVE'
+import c "g.h";
+
+/**
+ * Opening.
+ *
+ * `A1`: the first,
+ * on two lines.
+ *
+ * `B1`: the second.
+ *
+ * A note on `A1`.
+ *
+ * - `A1`: an item.
+ *
+ * `other`: no entry.
+ *
+ * `A1` is a name.
+ *
+ * See: g.h.
+ */
+[[doc(A1, B1, C1)]];
+
+/**
+ * `A2` and
+ * `B2`: both.
+ *
+ * `len`, `union t`: the members.
+ */
+[[doc(A2, B2, struct s.len, union t)]];
+
+/**
+ * `A3`: the first.
+ *
+ * Example:
+ * ```cove
+ * int a = A3;
+ *
+ * `B3`: no paragraph.
+ *
+ * Example:
+ * ```c
+ * ```
+ *
+ * `B3`: the second.
+ *
+ * Example (not run):
+ *
+ * ```cove
+ * int b = B3;
+ * ```
+ *
+ * See: g.h.
+ */
+[[doc(A3, B3)]];
+
+/**
+ * Opening.
+ *
+ * Example:
+ * ```cove
+ * int a = A4;
+ *
+ * int b = B4;
+ * ```
+ *
+ * `A4`: the first.
+ *
+ * `B4`: the second. */
+[[doc(A4, B4)]];
+
+/** `other`: no entry. */
+[[doc(A5, B5)]];
+
+// Opening.
+//
+// `A6`: the first.
+//
+// `B6`: the second.
+[[doc(A6, B6)]];
+
+/** `A7`: the first.
+ *
+ * * `B7`: an item, whose marker is no comment's.
+ *
+ * **`B7`**: no code span.
+ *
+ * `B7`: the second. */
+[[doc(A7, B7)]];
+
+/** The first line.
+
+    `A8`, `B8`: both, without a `*`.
+
+    `B8`: the second. */
+[[doc(A8, B8)]];
+
+/** `ONE`: a name alone. */
+[[doc(ONE)]];
+
+/** `B9`: a fence of four, which three do not close.
+ *
+ * `A9`: the first.
+ *
+ * ````text
+ * ```
+ *
+ * `B9`: code.
+ * ````
+ *
+ * See: g.h. */
+[[doc(A9, B9)]];
+
+/** `AT`: a fence of tildes.
+ *
+ * ~~~
+ * ```
+ *
+ * `BT`: code.
+ * ~~~~
+ *
+ * `BT`: the second. */
+[[doc(AT, BT)]];
+
+/** `AC`: a line of code.
+ *
+ * ```x``` is code, no fence.
+ *
+ * `BC`: the second. */
+[[doc(AC, BC)]];
+
+int main() {
+    return 0;
+}
+COVE
+out=$(cd groups && index)
+[ "$(grep '^cdoc|' <<<"$out" | cut -d'|' -f5,12 | LC_ALL=C sort)" == "$(cat <<'INDEX'
+A1|9-10
+A2|27-28
+A3|44-51
+A4|68-68
+A5|
+A6|78-78
+A7|87-87
+A8|94-94
+A9|100-101
+AC|128-128
+AT|121-121
+B1|6-8
+B2|27-28
+B3|32-43
+B4|66-67
+B5|
+B6|76-77
+B7|81-82
+B8|
+B9|102-109
+BC|124-125
+BT|113-120
+C1|
+ONE|
+struct s.len|24-26
+union t|24-26
+INDEX
+)" ]
+[ "$(grep '^cdocentry|' <<<"$out" | cut -d'|' -f3,4,8)" == "$(printf '%s\n' '21|7|1' '21|11|1' '21|15|' \
+    '29|7|1' '29|11|1' '29|15|1' '29|29|1' '54|7|1' '54|11|1' '69|7|1' '69|11|1' '72|7|' '72|11|' '79|7|1' \
+    '79|11|1' '88|7|1' '88|11|1' '95|7|1' '95|11|1' '98|7|1' \
+    '111|7|1' '111|11|1' '122|7|1' '122|11|1' '129|7|1' '129|11|1')" ]
 # One macro call declares two structs' `len` members, a function `len` and a tag at one place: each documented one
 # has a cdoc line of its own, its key in its name space of C (C23 6.2.3), a member's after its struct's name, which a
 # C member's use record carries as its container.
@@ -3174,10 +3355,10 @@ int main() {
 COVE
 out=$(cd cdoclens && index)
 [ "$(grep '^cdoc|' <<<"$out")" == "$(cat <<'INDEX'
-cdoc|source/lens.h|2|1|len|source/main.cove|5|30|5|42|int len({const struct sized *@})
-cdoc|source/lens.h|2|1|struct other.len|source/main.cove|4|29|4|47|
-cdoc|source/lens.h|2|1|struct sized|source/main.cove|5|30|5|42|
-cdoc|source/lens.h|2|1|struct sized.len|source/main.cove|3|29|3|41|
+cdoc|source/lens.h|2|1|len|source/main.cove|5|30|5|42|int len({const struct sized *@})|
+cdoc|source/lens.h|2|1|struct other.len|source/main.cove|4|29|4|47||
+cdoc|source/lens.h|2|1|struct sized|source/main.cove|5|30|5|42||
+cdoc|source/lens.h|2|1|struct sized.len|source/main.cove|3|29|3|41||
 INDEX
 )" ]
 # A prototype comes from the types as clang spells them, whatever declares the function: a declarator's name inside its
@@ -3250,7 +3431,7 @@ long seconds(struct when *w) {
 COVE
 out=$(cd mdocs && index)
 grep -qxF 'use|source/main.cove|6|14|5|macro|source/mm.h|2|9|long|read|' <<<"$out"
-grep -qxF 'cdoc|source/mm.h|2|9|stamp|source/main.cove|3|20|3|46|' <<<"$out"
+grep -qxF 'cdoc|source/mm.h|2|9|stamp|source/main.cove|3|20|3|46||' <<<"$out"
 
 # A use of an object-like macro whose value designates a function, a lone name in its replacement list, as `cb` and
 # `PAREN`, through another macro, as `CHAIN`, or a macro that names itself, as `same`, has a `designates` line to that

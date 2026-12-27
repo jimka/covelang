@@ -28,7 +28,8 @@ KINDS = {
     "exportstmt": "nnnnnnnnt", "unused": "nnnnttnnnnnnnn",
     "implements": "nnfnn", "impl": "nnfnnfnn", "alias": "nnfnntb",
     "unreached": "nnffnn", "static": "nntfnntb", "typeparam": "nnfnnfnn", "value": "nnfnntt", "number": "nntt",
-    "doc": "nnnnnnt", "cdoc": "nntfnnnnt", "cdocentry": "nnntt", "call": "nnttt", "list": "nnnnnnbb", "item": "nnnnnnntnn", "skip": "nn",
+    "doc": "nnnnnnt", "cdoc": "nntfnnnntt", "cdocentry": "nnnttt", "call": "nnttt", "list": "nnnnnnbb",
+    "item": "nnnnnnntnn", "skip": "nn",
     "rewrite": "nnt", "header": "t", "importable": "ttb", "spelling": "tt", "paused": "n", "limits": "tt",
     "keyword": "t", "worddoc": "tt", "reach": "ttnt", "unread": "tttt",
 }

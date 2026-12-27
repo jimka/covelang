@@ -21,6 +21,7 @@
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "lex/lexer.h"
 #include "lex/words.h"
@@ -427,6 +428,101 @@ std::string word_markdown(const Word &word, std::string_view note) {
     add_paragraphs(word.text.substr(see));
 
     return markdown;
+}
+
+/** The text of line `n` of `file`, one of the comment `doc`, without the marker it starts with and the blanks around. */
+std::string_view comment_line(const SourceFile &file, const TextRange &doc, uint32_t n) {
+    std::string_view text = trimmed(file.line_text(n).substr(n == doc.line ? doc.col - 1 : 0));
+    bool opens = text.starts_with("/*") || text.starts_with("//");
+    size_t marker = opens ? text.find_first_not_of(text[1], 1) : text.starts_with('*') ? 1 : 0;
+
+    return trimmed(text.substr(std::min(marker, text.size())));
+}
+
+/**
+ * The code spans that the paragraph at the start of `lines` starts with, separated by `,`, `and` and line ends, when a
+ * `:` follows them; else none.
+ */
+std::vector<std::string_view> leading_names(std::span<const std::string_view> lines) {
+    std::vector<std::string_view> names;
+
+    for (std::string_view line : lines | std::views::take_while([](auto line) { return !line.empty(); })) {
+        while (!line.empty()) {
+            if (line[0] == ' ' || line[0] == '\t' || line[0] == ',') {
+                line.remove_prefix(1);
+            } else if (line == "and" || line.starts_with("and ")) {
+                line.remove_prefix(3);  // `and`
+            } else if (size_t end = line.find('`', 1); line[0] == '`' && end != std::string_view::npos) {
+                names.push_back(line.substr(1, end - 1));
+                line.remove_prefix(end + 1);
+            } else {
+                return line[0] == ':' ? names : std::vector<std::string_view>{};
+            }
+        }
+    }
+
+    return {};
+}
+
+/**
+ * The marks `line` starts with where they may open or close a Markdown fence: three backticks or more with none after
+ * them, or three `~` or more; else empty.
+ */
+std::string_view fence_marks(std::string_view line) {
+    char mark = line.starts_with('~') ? '~' : '`';
+    size_t end = std::min(line.find_first_not_of(mark), line.size());
+    bool fences = end >= 3 && (mark == '~' || line.find(mark, end) == std::string_view::npos);
+
+    return line.substr(0, fences ? end : 0);
+}
+
+/**
+ * The lines of the comment of `statement` that belong only to other names than `entry`, one of its entries (spec 2.8),
+ * as the ranges `first-last` joined by `,`; nothing when no paragraph belongs to `entry`, which is shown all of them.
+ */
+std::optional<std::string> lines_of_others(const CDoc &statement, const CDocEntry &entry) {
+    std::vector<std::string_view> lines;
+
+    for (uint32_t n = statement.doc.line; n <= statement.doc.end_line; n++) {
+        lines.push_back(comment_line(*statement.loc.file, statement.doc, n));
+    }
+
+    std::string ranges;
+    bool own = false;     // a paragraph belongs to `entry`
+    bool others = false;  // the current one belongs only to others
+    bool starts = true;   // the line starts a paragraph
+    std::string_view fence;  // the marks that opened the fence the line is in, whose blank lines end no paragraph
+
+    for (size_t i = 0; i < lines.size(); i++) {
+        std::string_view line = lines[i];
+        std::string_view marks = fence_marks(line);
+
+        // An example and a fence go with the paragraph above them.
+        if (starts && fence.empty() && marks.empty() && !line.empty() && line != "Example:" &&
+            line != "Example (not run):") {
+            std::vector<std::string_view> names = leading_names(std::span(lines).subspan(i));
+            auto named = [&names](const CDocEntry &e) {
+                return std::ranges::any_of(names, [&e](auto name) { return name == e.last().name || name == e.key(); });
+            };
+            bool belongs = named(entry);
+            bool before = std::exchange(others, !belongs && std::ranges::any_of(statement.entries, named));
+            own = own || belongs;
+
+            if (others && !before) {
+                ranges.append(ranges.empty() ? "" : ",").append(std::to_string(statement.doc.line + i)) += '-';
+            } else if (before && !others) {
+                ranges += std::to_string(statement.doc.line + i - 1);
+            }
+        }
+
+        bool closes = marks == line && marks.starts_with(fence);
+        fence = fence.empty() ? marks : closes ? "" : fence;
+        starts = line.empty() || !marks.empty();
+    }
+
+    ranges += others ? std::to_string(statement.doc.end_line) : "";
+
+    return own ? std::optional(ranges) : std::nullopt;
 }
 
 class Indexer {
@@ -1286,7 +1382,8 @@ private:
     /**
      * Keep, for each doc statement of the module (spec 2.8), a `span` line from its first `[` to after its `;` and a
      * `doc` line of its comment, both at its first entry's place, which no record targets; and for each entry a
-     * `cdocentry` line, and a `use` record at its name, or its member's, to the C declaration the build has.
+     * `cdocentry` line, which ends with whether a paragraph belongs to it, and a `use` record at its name, or its
+     * member's, to the C declaration the build has.
      */
     void c_doc_statements() {
         for (const CDoc &statement : _module->ast.c_docs) {
@@ -1295,9 +1392,9 @@ private:
             doc_line(at, statement.doc);
 
             for (const CDocEntry &entry : statement.entries) {
-                const Ident &last = entry.member.name.empty() ? entry.name : entry.member;
+                const Ident &last = entry.last();
                 size_t length = last.loc.offset + last.name.size() - entry.loc.offset;
-                keep("cdocentry", entry.loc, length, c_doc_shape(entry));
+                keep("cdocentry", entry.loc, length, c_doc_shape(entry), lines_of_others(statement, entry).has_value());
 
                 if (entry.field != nullptr) {
                     record("use", entry.member, "property", field_target(*entry.field), "", entry.tag->name());
@@ -1313,7 +1410,7 @@ private:
     }
 
     /**
-     * A `cdocentry` line's last two fields: for a C function, its named parameters, with `...` after them for a
+     * A `cdocentry` line's parameters and results: for a C function, its named parameters, with `...` after them for a
      * variadic one, and its results, 0 or 1; for a function-like macro, its parameters so and `-`, as a call's type
      * depends on its arguments; `-` and `-` for anything else; `?` and `?` for an entry the build does not declare.
      */
@@ -3132,20 +3229,22 @@ private:
 /**
  * Keep in `indexer` a `cdoc` line for each documented C name, tag or member (spec 2.8) at each place a parse of a C
  * file of the program declares it, with its key (c_doc_key), which tells apart what one place declares, its doc
- * comment's place and, for a function, its prototype.
+ * comment's place, for a function its prototype, and the comment's lines that belong only to other names.
  */
 void c_doc_lines(const Program &program, Indexer &indexer) {
-    // The documented entries by the name or tag each starts from, each with its doc comment's start and end.
-    std::unordered_multimap<std::string, std::tuple<CDocEntry, Target, Target>> documented;
+    // The documented entries by the name or tag each starts from, each with its doc comment's start and end and the lines
+    // of it that belong only to other names.
+    std::unordered_multimap<std::string, std::tuple<CDocEntry, Target, Target, std::string>> documented;
 
     for (const DocumentedC &each : program.documented_c | std::views::values) {
         const TextRange &doc = each.statement->doc;
         std::string_view file = each.module->file->path;
         documented.emplace(each.entry->base(), std::tuple{*each.entry, Target{file, doc.line, doc.col},
-                                                          Target{file, doc.end_line, doc.end_col}});
+                                                          Target{file, doc.end_line, doc.end_col},
+                                                          lines_of_others(*each.statement, *each.entry).value_or("")});
     }
 
-    std::set<std::tuple<Target, std::string, Target, Target, std::string>> lines;
+    std::set<std::tuple<Target, std::string, Target, Target, std::string, std::string>> lines;
 
     for (const CDeclarations &c : program.c_parts | std::views::values) {
         // A name that is both a typedef and a macro, which hides it, comes twice, and `lines` keeps its line once.
@@ -3155,21 +3254,21 @@ void c_doc_lines(const Program &program, Indexer &indexer) {
             has.take(c, name);
             const CName *c_name = has.macro != nullptr ? has.macro : has.value != nullptr ? has.value : has.type;
 
-            for (auto &[entry, start, end] : std::ranges::subrange(first, last) | std::views::values) {
+            for (auto &[entry, start, end, others] : std::ranges::subrange(first, last) | std::views::values) {
                 find_c_doc_entry(c_name, has.tag != nullptr ? has.tag->tag : nullptr, entry);
                 std::optional<Target> place = documented_place(entry);
 
                 if (place && !place->file.empty()) {
                     bool function = entry.c_name != nullptr && entry.c_name->kind == CKind::Function;
                     lines.emplace(*place, c_doc_key(entry), start, end,
-                                  function ? entry.c_name->definition : "");
+                                  function ? entry.c_name->definition : "", others);
                 }
             }
         });
     }
 
-    for (const auto &[place, key, start, end, prototype] : lines) {
-        indexer.keep("cdoc", place, key, FileRange{start, {end.line, end.col}}, prototype);
+    for (const auto &[place, key, start, end, prototype, others] : lines) {
+        indexer.keep("cdoc", place, key, FileRange{start, {end.line, end.col}}, prototype, others);
     }
 }
 

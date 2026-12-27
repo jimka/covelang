@@ -1278,7 +1278,8 @@ export c "sys/mman.h";
  * `MAP_HUGE_SHIFT`: the shift of the field that holds log2 of the huge page size for `MAP_HUGETLB`.
  * Write `(n << MAP_HUGE_SHIFT)` for pages of 2 to the power `n` bytes.
  *
- * `MAP_HUGE_MASK`: the mask of that field, after the shift.
+ * `MAP_HUGE_MASK`: the mask of the field that holds log2 of the huge page size, once `>> MAP_HUGE_SHIFT` moved it to
+ * the low bits.
  *
  * `MAP_TYPE`: the mask of the bits that hold `MAP_SHARED`, `MAP_PRIVATE` or `MAP_SHARED_VALIDATE`.
  *

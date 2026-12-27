@@ -664,8 +664,8 @@ export c "time.h";
 [[doc(struct itimerspec.it_value), optional]];
 
 /**
- * The clocks that `clock_gettime`, `clock_nanosleep` and `timer_create` take, each a `clockid_t` constant. POSIX
- * defines the first four; the others are Linux's.
+ * The clocks that `clock_gettime` takes, each a `clockid_t` constant. `clock_nanosleep` and `timer_create` take them
+ * too, unless a clock's text says otherwise. POSIX defines each, unless its text says that it is Linux's.
  *
  * `CLOCK_REALTIME`: the time of day, as seconds since the Epoch. Setting the system time moves it, also backwards.
  *
@@ -674,17 +674,20 @@ export c "time.h";
  *
  * `CLOCK_PROCESS_CPUTIME_ID`: the processor time of the calling process.
  *
- * `CLOCK_THREAD_CPUTIME_ID`: the processor time of the calling thread.
+ * `CLOCK_THREAD_CPUTIME_ID`: the processor time of the calling thread. `clock_nanosleep` does not take it.
  *
- * `CLOCK_MONOTONIC_RAW`: as `CLOCK_MONOTONIC`, without the adjustments of NTP to its rate.
+ * `CLOCK_MONOTONIC_RAW`: as `CLOCK_MONOTONIC`, without the adjustments of NTP to its rate. `clock_nanosleep` and
+ * `timer_create` do not take it. Linux's, not POSIX's.
  *
- * `CLOCK_REALTIME_COARSE` and `CLOCK_MONOTONIC_COARSE`: as their plain clocks, faster to read and coarser.
+ * `CLOCK_REALTIME_COARSE` and `CLOCK_MONOTONIC_COARSE`: as `CLOCK_REALTIME` and `CLOCK_MONOTONIC`, faster to read
+ * and coarser. `clock_nanosleep` and `timer_create` do not take them. Linux's, not POSIX's.
  *
- * `CLOCK_BOOTTIME`: as `CLOCK_MONOTONIC`, counting the time the system was suspended too.
+ * `CLOCK_BOOTTIME`: as `CLOCK_MONOTONIC`, counting the time the system was suspended too. Linux's, not POSIX's.
  *
- * `CLOCK_REALTIME_ALARM` and `CLOCK_BOOTTIME_ALARM`: as their plain clocks, for timers that wake a suspended system.
+ * `CLOCK_REALTIME_ALARM` and `CLOCK_BOOTTIME_ALARM`: as `CLOCK_REALTIME` and `CLOCK_BOOTTIME`, for timers that wake
+ * a suspended system. Linux's, not POSIX's.
  *
- * `CLOCK_TAI`: International Atomic Time, which counts leap seconds.
+ * `CLOCK_TAI`: International Atomic Time, which counts leap seconds. Linux's, not POSIX's.
  *
  * See: POSIX.1-2024, time.h; Linux's clock_gettime.
  */

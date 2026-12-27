@@ -1262,8 +1262,10 @@ See: Linux `statx(2)`.
 [[doc(S_IFMT, S_IFBLK, S_IFCHR, S_IFIFO, S_IFREG, S_IFDIR, S_IFLNK, S_IFSOCK)]];
 ```
 
-The file type bits of a mode, as `st_mode` holds them and `mknod` takes them. `S_IFMT` is the mask of the type;
-`(mode & S_IFMT)` equals exactly one of the others.
+The file type bits of a mode, as `st_mode` holds them and `mknod` takes them. `(mode & S_IFMT)` gives the
+type, exactly one of the `S_IF` values other than `S_IFMT`.
+
+`S_IFMT`: the mask of the type bits.
 
 `S_IFBLK`: a block special file.
 
@@ -1281,7 +1283,7 @@ The file type bits of a mode, as `st_mode` holds them and `mknod` takes them. `S
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1014](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1014)
+[lib/std/posix/stat.cove:1016](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1016)
 
 ## <a id="S_IRWXU-S_IRUSR-S_IWUSR-S_IXUSR-S_IRWXG-S_IRGRP-S_IWGRP-S_IXGRP-S_IRWXO-S_IROTH-S_IWOTH-S_IXOTH"></a>`S_IRWXU, S_IRUSR, S_IWUSR, S_IXUSR, S_IRWXG, S_IRGRP, S_IWGRP, S_IXGRP, S_IRWXO, S_IROTH, S_IWOTH, S_IXOTH`
 
@@ -1291,15 +1293,15 @@ See: POSIX `<sys/stat.h>`.
 
 The permission bits of a mode, which `chmod`, `mkdir` and `open` take and `st_mode` holds. Join them with `|`.
 
-`S_IRWXU`: read, write and execute for the owner, the three that follow it joined.
+`S_IRWXU`: read, write and execute for the owner: `S_IRUSR | S_IWUSR | S_IXUSR`.
 
 `S_IRUSR`, `S_IWUSR` and `S_IXUSR`: read, write and execute for the owner.
 
-`S_IRWXG`: read, write and execute for the file's group, the three that follow it joined.
+`S_IRWXG`: read, write and execute for the file's group: `S_IRGRP | S_IWGRP | S_IXGRP`.
 
 `S_IRGRP`, `S_IWGRP` and `S_IXGRP`: read, write and execute for the file's group.
 
-`S_IRWXO`: read, write and execute for every other user, the three that follow it joined.
+`S_IRWXO`: read, write and execute for every other user: `S_IROTH | S_IWOTH | S_IXOTH`.
 
 `S_IROTH`, `S_IWOTH` and `S_IXOTH`: read, write and execute for every other user.
 
@@ -1307,7 +1309,7 @@ On a directory, execute means search: the right to reach the files it holds.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1035](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1035)
+[lib/std/posix/stat.cove:1037](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1037)
 
 ## <a id="S_ISBLK-S_ISCHR-S_ISDIR-S_ISFIFO-S_ISREG-S_ISLNK-S_ISSOCK"></a>`S_ISBLK, S_ISCHR, S_ISDIR, S_ISFIFO, S_ISREG, S_ISLNK, S_ISSOCK`
 
@@ -1345,7 +1347,7 @@ assert(!S_ISREG(info.st_mode) && !S_ISLNK(info.st_mode));    // a file has one t
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1065](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1065)
+[lib/std/posix/stat.cove:1067](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1067)
 
 ## <a id="S_ISUID-S_ISGID-S_ISVTX"></a>`S_ISUID, S_ISGID, S_ISVTX`
 
@@ -1357,15 +1359,15 @@ The set-ID and sticky bits of a mode, which `chmod` takes and `st_mode` holds be
 
 `S_ISUID`: on an executable file, the process that runs it takes the file's owner as its effective user ID.
 
-`S_ISGID`: on an executable file, the process takes the file's group as its effective group ID. On a directory under
-Linux, new files there take the directory's group.
+`S_ISGID`: on an executable file, the process that runs it takes the file's group as its effective group ID. On a
+directory under Linux, new files there take the directory's group.
 
 `S_ISVTX`: on a directory, the sticky bit: only a file's owner, the directory's owner or a privileged process may
 remove or rename a file there.
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1080](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1080)
+[lib/std/posix/stat.cove:1082](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1082)
 
 ## <a id="S_TYPEISMQ-S_TYPEISSEM-S_TYPEISSHM"></a>`S_TYPEISMQ, S_TYPEISSEM, S_TYPEISSHM`
 
@@ -1402,7 +1404,7 @@ assert(found == 0 && !special);
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1109](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1109)
+[lib/std/posix/stat.cove:1111](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1111)
 
 ## <a id="UTIME_NOW-UTIME_OMIT"></a>`UTIME_NOW, UTIME_OMIT`
 
@@ -1418,7 +1420,7 @@ Values for the `tv_nsec` member of a time given to `futimens` or `utimensat`, in
 
 See: POSIX `<sys/stat.h>`.
 
-[lib/std/posix/stat.cove:1120](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1120)
+[lib/std/posix/stat.cove:1122](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1122)
 
 ## <a id="ACCESSPERMS-ALLPERMS-DEFFILEMODE"></a>`ACCESSPERMS, ALLPERMS, DEFFILEMODE`
 
@@ -1430,13 +1432,13 @@ Masks of permission bits that glibc names, from BSD.
 
 `ACCESSPERMS`: read, write and execute for everyone: `S_IRWXU | S_IRWXG | S_IRWXO`.
 
-`ALLPERMS`: those, with the set-ID and sticky bits.
+`ALLPERMS`: `S_IRWXU | S_IRWXG | S_IRWXO` with the set-ID and sticky bits.
 
 `DEFFILEMODE`: read and write for everyone, the mode a new file usually asks for before the mask applies.
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:1133](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1133)
+[lib/std/posix/stat.cove:1135](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1135)
 
 ## <a id="S_BLKSIZE"></a>`S_BLKSIZE`
 
@@ -1448,7 +1450,7 @@ The size in bytes of the block that `st_blocks` counts. Multiply `st_blocks` by 
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:1140](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1140)
+[lib/std/posix/stat.cove:1142](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1142)
 
 ## <a id="S_IREAD-S_IWRITE-S_IEXEC"></a>`S_IREAD, S_IWRITE, S_IEXEC`
 
@@ -1461,4 +1463,4 @@ Older names, from BSD, for the owner's permission bits: `S_IREAD` is `S_IRUSR`, 
 
 See: glibc's `sys/stat.h`.
 
-[lib/std/posix/stat.cove:1148](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1148)
+[lib/std/posix/stat.cove:1150](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L1150)

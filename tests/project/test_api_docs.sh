@@ -592,6 +592,27 @@ faulted "lib/std/bind.cove:$((at + 1)): twice: Parameters: names x, y; the funct
 at=$(grep -n '^\[\[doc(LIMIT)' bind.cove | cut -d: -f1)
 faulted "lib/std/bind.cove:$at: LIMIT: the doc comment does not end with a See: reference" \
     '\[\[doc(LIMIT)\]\];  \/\/ Four. See: dt.h.' '[[doc(LIMIT)]];  \/\/ Four.'
+# A group's comment has a paragraph for every name or for none, in a build that declares some of the names or no one.
+for names in 'LIMIT, GONE' 'LOST, GONE'; do
+    for second in ' * See: dt.h.' ' * `GONE`: the second.'; do
+        printf '%s\n' '/**' ' * Two.' ' *' " * \`${names%,*}\`: the first." ' *' "$second" ' *' ' * See: dt.h.' ' */' \
+            "[[doc($names), optional]];" >group.cove
+        sed -i -e '/^\[\[doc(LIMIT)/{r group.cove' -e 'd}' "$root/lib/std/bind.cove"
+        out=$("${gen[@]}" --doc-format "$COVE" std::bind) || true
+        cp bind.cove "$root/lib/std/bind.cove"
+        fault="lib/std/bind.cove:$((at + 9)): $names: no paragraph of its own, unlike the other names: GONE"
+        [ "$out" = "$([[ $second == *GONE* ]] || echo "$fault")" ]
+    done
+done
+# So is a function's comment that is no block, whose layout is not read.
+at=$(grep -n '^export c "dt.h";' bind.cove | cut -d: -f1)
+sed -i -e '/^export c "dt.h";/,/^\[\[doc(twice)/{//!d}' \
+    -e 's|^\[\[doc(twice).*|[[doc(twice, GONE), optional]];  // `twice`: doubles. See: dt.h.|' "$root/lib/std/bind.cove"
+out=$("${gen[@]}" --doc-format "$COVE" std::bind) && false
+cp bind.cove "$root/lib/std/bind.cove"
+fault="lib/std/bind.cove:$((at + 1)): twice, GONE:"
+[ "$out" = "$fault a function's doc comment is a /** */ block
+$fault no paragraph of its own, unlike the other names: GONE" ]
 
 # --doc-format names each code span of a public doc comment that names an internal declaration of std, a static or a
 # `_` name, as the whole span, its path's last part or the type of `T::f`, at the span's line; not a method of that

@@ -297,3 +297,22 @@ Another branch splits `docs/conventions.md` into pages, so find sections by head
 [^counts]: Counted on `60297989`: 1,328 doc statements in `lib/`, 535 of them without a function's sections, naming 2,242 names. Of those, 271 document several names, 1,978 in all; types and members are among them. A name of such a group shows 29.5 lines on average today and 7.6 after. Today 976 names show more than 15 lines.
 
 [^reading]: Of the 1,198 name paragraphs below another paragraph, the 192 holding a word that can point elsewhere (`the same`, `those`, `both`, `such`, `others`, `that …`) were listed and read, as was the common text of every group. Common text that names entries and stays true alone is kept, as that of `stdin`, `MAP_SHARED`, `PROT_READ`, `LOCK_MAND` and `pid_t`.
+
+---
+
+## Implementation Notes
+
+- **A fence goes with the paragraph above it, labelled or not.** The plan names only `Example:` sections. Comments also put a blank line between the label and its fence, which would have made the fence common and left it without its label. The rule now covers every fenced block, so no state for the label is needed. A fence is Markdown's: three or more backticks or `~`, closed by no fewer of the same marks (`fence_marks`).
+- **`leading_names` reads lines without their markers and stops at a blank line.** The plan's version skipped `*` and `/` in the text, which took a list item `* `` `A`: … `` or a bold `` **`A`**: `` for a name's paragraph.
+- **A line directly below a closing fence starts a paragraph,** as in Markdown.
+- **The file is the statement's own (`Loc::file`),** so `lines_of_others` takes no file.
+- **The heading of `cove query show` names only the names that the same lines are for.** At a place that declares several names of a group, the old heading would have named one whose paragraph is left out.
+- **`tests/gaps/c-name-docs.txt` did not change:** its runner takes the blanks at a line's end off. `c-standard-library.txt` did, for `WNOHANG`'s new heading.
+- **More texts than step 6 lists:** in `time.cove`, the clocks said "POSIX defines the first four; the others are Linux's" and "as their plain clocks"; in `stat.cove`, `S_ISGID` leaned on `S_ISUID`; in `unistd.cove`, `_XOPEN_REALTIME_THREADS` leaned on `_XOPEN_REALTIME`. The audit found more of both kinds, paragraphs that leaned on a hidden one and common text false for some name, in `time.cove`, `fcntl.cove`, `in.cove`, `mman.cove`, `signal.cove`, `netdb.cove`, `stat.cove`, `unistd.cove` and `wait.cove`. It also found wrong facts there, now right: `raise` gives `SI_TKILL`, not `SI_USER`, `IPV6_RECVPATHMTU` reports a send that `IPV6_DONTFRAG` made fail, not each received packet, and glibc 2.39 answers -1 for `_SC_POLL`, `_SC_SELECT` and the profile groups though it has the functions.
+- **`ENODATA`, `ENOSR`, `ENOSTR` and `ETIME` say `Linux's; POSIX.1-2024 does not define it.`,** not `Linux's, not POSIX's.`: `errno(3)` gives them to the STREAMS option of POSIX.1-2001.
+- **The comparison of `--doc-dump` shows nothing here,** as it leaves out doc statements. The pages of `docs/api/` were compared with `prose_check.py --before` instead, without their source links. All that is gone is second mentions of names, `` `_SC_THREAD_` ``, and the heading and block of the statement that was split.
+- **`examples.js` did need a change,** against the plan: it took the examples of the file as it is now and paired them with the hover's by their text, so a hidden or an edited example gave its links, or its place, to another of equal text. It now takes the examples of the lines the check read, as the hover's text does, and links each one whose lines the file still has. The fence it looks for in the text starts with the comment's own opening line, and one left open has no links. Two examples swapped since the check have no links until the next one, where one had them before.
+- **The link to the whole comment follows edits** made since the check, through `locationOf`, as the hover's other places do.
+- **Index size:** 11,149,628 bytes before and 11,174,795 after, in this worktree's `tests/std`: 25 KB more, within the 40 KB expected. The plan's 11,105,540 was measured in another tree.
+- **Tests:** targeted checks only, and lint; the caller runs `make test` and `make test-checked` on the stack's tip.
+- **By hand, not done here:** opening the hovers and clicking the link in VS Code. `test_vscode.sh` checks the hover's text and the link's address.

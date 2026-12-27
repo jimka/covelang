@@ -603,6 +603,16 @@ A module that imports a C header documents the names it brings with a doc statem
   one member or more.
 - **A type, a tag, a member, a variable, a constant or an object-like macro** takes a type's prose: what it is, then
   its contract, in one `//` line or a `/** … */` block.
+- **A group** of names, each with a meaning of its own, as `errno`'s codes, takes one statement. It has a paragraph for
+  every name, `` `ENOENT`: no file or directory has that path. ``, or for none. An editor shows one name's paragraph
+  without the others ([spec 2.8](spec/2-modules.md#28-documenting-c-names)), so:
+    - The common text says only what holds for every name. A fact about one name stands in that name's paragraph.
+    - A name's paragraph can be read alone. It says `reads and writes`, not `both`, and names the other name it
+      compares itself with, not `the same`.
+    - A name's text is one paragraph. A list or a second paragraph below a blank line is common text, shown for every
+      name.
+    - An `Example:` for the whole group stands above the first name's paragraph. One for a single name stands below that
+      name's paragraph.
 - `Cost:` stands on its own line with its paragraph below it, as in any function's doc comment. `Example:` follows it
   in the statement of a function or a function-like macro. Any other statement may leave it out.
 - Every statement's comment ends with a `See:` reference, as its last paragraph or its last sentence: the C23 clause,
@@ -793,7 +803,7 @@ example and one labelled `Example (not run):` are compiled only. The examples th
 attributes and builtins (`src/lex/words.h`) have the same forms and get the same checks. Where node is installed, it
 also checks that every declaration of `lib/std` but a function of a trait impl has a doc comment. The API
 reference's generator accepts the sections' items and fenced `Example:` blocks. It stops at any fault of the layouts,
-and at a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no
+at the comment of a doc statement that has a paragraph for some of its names and none for others, and at a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no
 language or one that does not close, or a `<`, `>` or `*` outside a code span and a fence. It also names each code
 span of a public doc comment that names an internal declaration of std, a `static` one or a `_` name.
 

@@ -230,7 +230,7 @@ Read a status that `wait`, `waitpid` and `system` report. Each takes the status 
 
 `WIFSIGNALED`: nonzero when a signal that the child did not catch ended it.
 
-`WTERMSIG`: after `WIFSIGNALED`, the number of that signal.
+`WTERMSIG`: after `WIFSIGNALED`, the number of the signal that ended the child.
 
 `WCOREDUMP`: after `WIFSIGNALED`, nonzero when the system tried to write a core image of the child. Some systems set
 it only when a core image was written.

@@ -92,6 +92,15 @@ struct Block {
     Place to;
 };
 
+/** The comment of a doc statement as one name it documents is shown it (spec 2.8), from a `cdoc` line. */
+struct CDocText {
+    std::string_view file;
+    TextRange range;
+    std::string_view others;  // the lines that belong only to other names, `55-80,83-104`; empty for none
+
+    bool operator==(const CDocText &) const = default;
+};
+
 /** What a query reads of the indexes; a place that both builds' indexes hold keeps its first record. */
 struct Index {
     std::vector<Record> records;
@@ -116,11 +125,8 @@ struct Index {
     /** Each instance's spelling and its spelling with every module path (`spelling` lines). */
     std::set<std::pair<std::string_view, std::string_view>> spellings;
 
-    /**
-     * A C declaration's place and a name it declares -> the file and range of the comment of the doc statement that
-     * documents the name (spec 2.8).
-     */
-    std::map<std::pair<Place, std::string_view>, std::pair<std::string_view, TextRange>> cdocs;
+    /** A C declaration's place and a name it declares -> the comment that documents the name. */
+    std::map<std::pair<Place, std::string_view>, CDocText> cdocs;
 };
 
 /** Store `text` as a number in `value`; false, leaving it alone, unless `text` is all digits. */
@@ -130,11 +136,17 @@ bool parse_number(std::string_view text, uint32_t &value) {
     return !text.empty() && ec == std::errc() && end == text.data() + text.size();
 }
 
-/** `text` without the blanks at its ends. */
-std::string_view trimmed(std::string_view text) {
-    size_t first = text.find_first_not_of(" \t");
+/** Whether line `n` is in one of `ranges`, each `first-last` and joined by `,`, as a `cdoc` line ends with them. */
+bool in_ranges(std::string_view ranges, uint32_t n) {
+    return std::ranges::any_of(ranges | std::views::split(','), [n](const auto &part) {
+        std::string_view range(part.begin(), part.end());
+        size_t dash = range.find('-');
+        uint32_t first = 0;
+        uint32_t last = 0;
 
-    return first == std::string_view::npos ? "" : text.substr(first, text.find_last_not_of(" \t") - first + 1);
+        return parse_number(range.substr(0, dash), first) && parse_number(range.substr(dash + 1), last) &&
+               first <= n && n <= last;
+    });
 }
 
 /** The place in the file `file` whose line and column fields `i` and `i + 1` of an index line hold. */
@@ -228,7 +240,7 @@ void read_line(const IndexLine &line, Index &index) {
     } else if (kind == "doc") {
         index.docs.insert_or_assign({at, line[7]}, range_of(line, 3));
     } else if (kind == "cdoc") {
-        index.cdocs.try_emplace({at, line[3]}, line.file(4), range_of(line, 5));
+        index.cdocs.try_emplace({at, line[3]}, CDocText{line.file(4), range_of(line, 5), line[10]});
     }
 }
 
@@ -910,7 +922,8 @@ private:
 
     /**
      * For a C declaration found by a use, the comment of the doc statement that documents what the use names (spec
-     * 2.8): `Documented for `name`, … (place):` with each key it documents at the declaration's place, then its lines.
+     * 2.8): `Documented for `name`, … (place):` with each key at the declaration's place that the same lines are for,
+     * then its lines, but those that belong only to other names, which the heading says.
      */
     void c_docs(const Place &c_declaration, const Record *use) {
         std::vector<std::string> keys = use != nullptr ? c_doc_keys(*use) : std::vector<std::string>{};
@@ -923,15 +936,18 @@ private:
             std::string names;
 
             for (const auto &[other, same] : _index.cdocs) {
-                if (other.first == c_declaration && same.first == text.first && same.second.line == text.second.line) {
+                if (other.first == c_declaration && same == text) {
                     names.append(names.empty() ? "`" : ", `").append(other.second) += '`';
                 }
             }
 
-            _out << "Documented for " << names << " (" << text.first << ':' << text.second.line << "):\n";
+            _out << "Documented for " << names << " (" << text.file << ':' << text.range.line << ')'
+                 << (text.others.empty() ? ":\n" : ", without its other names' paragraphs:\n");
 
-            for (uint32_t n = text.second.line; n <= text.second.end_line; n++) {
-                _out << std::setw(5) << n << " | " << line(text.first, n) << '\n';
+            for (uint32_t n = text.range.line; n <= text.range.end_line; n++) {
+                if (!in_ranges(text.others, n)) {
+                    _out << std::setw(5) << n << " | " << line(text.file, n) << '\n';
+                }
             }
         }
     }

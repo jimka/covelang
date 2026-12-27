@@ -146,7 +146,8 @@ class FileData:
     bindings: dict[str, str] = field(default_factory=dict)
     implements: dict[tuple[int, int], Place] = field(default_factory=dict)  # an impl function's trait function
     values: dict[tuple[int, int], tuple[Place, str, str]] = field(default_factory=dict)  # enum, value or `-`, why
-    c_docs: dict[tuple[int, int], tuple[int, str, str]] = field(default_factory=dict)  # length, parameters, results
+    # A doc statement's entry: its length, parameters and results, and whether a paragraph belongs to it.
+    c_docs: dict[tuple[int, int], tuple[int, str, str, bool]] = field(default_factory=dict)
     aliases: dict[tuple[int, int], list[Place]] = field(default_factory=lambda: defaultdict(list))  # typedefs there
     type_params: list[tuple[Place, Place, Place]] = field(default_factory=list)  # itself, a doc's owner, the one it has
 
@@ -298,7 +299,7 @@ def parse_index(text: str, cwd: str) -> dict[str, FileData]:
         elif f[0] == "value":
             data.values[at] = (place(f, 4), f[7], f[8])
         elif f[0] == "cdocentry":
-            data.c_docs[at] = (int(f[4]), f[5], f[6])
+            data.c_docs[at] = (int(f[4]), f[5], f[6], f[7] == "1")
         elif f[0] == "typeparam":
             data.type_params.append((place(f, 1), place(f, 4), place(f, 7)))
         elif f[0] == "alias":
@@ -1584,19 +1585,24 @@ class Reference:
         or a function-like macro is among its entries, with its items counted, as a C header need not name them, else
         a type's prose layout (part_faults); and the text ends with a `See:` reference, its last paragraph or its last
         sentence. Where those entries differ in a section's count, the section is required if one needs it, and its
-        items are not counted. None where the build declares no entry, which a build that declares them checks.
+        items are not counted. None of those where the build declares no entry, which a build that declares them checks;
+        but in every build, a comment that has a paragraph for some entries lacks one for each of the others.
         """
-        shapes = [self.files[path].c_docs[place][1:] for place in places]
+        entries = self.files[path].c_docs
+        shapes = [entries[place][1:3] for place in places]
+        bare = [self.name_at((path, *place), entries[place][0]) for place in places if not entries[place][3]]
+        partial = [f"no paragraph of its own, unlike the other names: {', '.join(bare)}"] \
+            if 0 < len(bare) < len(places) else []
         functions = [shape for shape in shapes if shape[0] not in ("-", "?")]
         text, block = self.comment_at(path, at)
 
         if all(shape == ("?", "?") for shape in shapes):
-            return []
+            return partial
 
         if not functions:
             faults = part_faults(text, "type")
         elif not block:
-            return ["a function's doc comment is a /** */ block"]
+            return ["a function's doc comment is a /** */ block", *partial]
         else:
             # Per section, the item lists the entries want: a named item per parameter or result, `...` for C's.
             wanted = [[[None] * int(count.removesuffix("...")) + ["..."] * count.endswith("...")
@@ -1608,7 +1614,7 @@ class Reference:
         last = " ".join(paragraphs(text)[-1]) if text else "See:"
         see = last.startswith("See:") or last.rsplit(". ", 1)[-1].startswith("See:")
 
-        return faults + ([] if see else ["the doc comment does not end with a See: reference"])
+        return faults + partial + ([] if see else ["the doc comment does not end with a See: reference"])
 
     def doc_faults(self, names: list[str]) -> list[str]:
         """

@@ -320,6 +320,59 @@ Documented for `f`, `g` (decls.cove:3):
 [[ $(q show h decls.cove) == *'
 Documented for `h` (decls.cove:6):
     6 | /** Aitch. */' ]]
+# Of a group's comment, show leaves out the lines that belong only to other names, and its heading says so (spec 2.8).
+# At a place that declares several names, it names those that the same lines are for: `f` and `h`, not `g`.
+printf '#define A 1\n#define B 2\n#define C 3\n#define DECLS int f(int); int g(int); int h(int);\nDECLS\n' >group.h
+cat >group.cove <<'COVE'
+import c "group.h";
+
+/**
+ * Three.
+ *
+ * `A`: the first.
+ *
+ * `B`: the second.
+ *
+ * See: group.h.
+ */
+[[doc(A, B, C)]];
+
+/**
+ * `f`, `h`: two.
+ *
+ * `g`: one. */
+[[doc(f, g, h)]];
+
+int main() {
+    return A + B + C + f(0) + g(0) + h(0);
+}
+COVE
+prints './group.h:1:9: macro A: #define A 1
+    1 | #define A 1
+Documented for `A` (group.cove:3), without its other names'"'"' paragraphs:
+    3 | /**
+    4 |  * Three.
+    5 |  *
+    6 |  * `A`: the first.
+    7 |  *
+   10 |  * See: group.h.
+   11 |  */' q show A group.cove
+[[ $(q show C group.cove) == *'
+Documented for `C` (group.cove:3):
+    3 | /**
+    4 |  * Three.
+    5 |  *
+    6 |  * `A`: the first.
+    7 |  *
+    8 |  * `B`: the second.
+    9 |  *
+   10 |  * See: group.h.
+   11 |  */' ]]
+[[ $(q show h group.cove) == *'
+Documented for `f`, `h` (group.cove:14), without its other names'"'"' paragraphs:
+   14 | /**
+   15 |  * `f`, `h`: two.
+   16 |  *' ]]
 # Two structs' members and a function of one name that one macro call declares are each a subject of their own, with
 # the text that documents it, by its name space of C: a member by its struct's name (spec 2.8, C23 6.2.3).
 printf '#define LENS struct sized { int len; }; struct other { int len; }; int len(const struct sized *s);\nLENS\n' >lens.h

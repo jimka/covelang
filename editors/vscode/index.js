@@ -424,6 +424,12 @@ function hoverAt(document, position) {
 
     if (doc && (inCove || cdoc)) {
         text.appendMarkdown(`\n\n${doc}`);
+
+        if (cdoc?.hidden.length) {
+            const { uri: file, range: { start } } = locationOf(found.index, cdoc.file, cdoc.line, cdoc.character);
+            const uri = file.with({ fragment: `${start.line + 1},${start.character + 1}` });
+            text.appendMarkdown(`\n\n*[The whole comment](${uri}) documents other names too.*`);
+        }
     } else if (doc) {
         text.appendMarkdown('\n\n');
         text.appendText(doc);
@@ -525,8 +531,9 @@ function semanticTokens(document, legend) {
  * from a file to its export lines, `{ start, end, pathStart, pathEnd, path }`, placed so too; `exporteds`, from a
  * declaration's placeKey to its `[[export]]` C name; `docs`, from a declaration's placeKey, a C one's with its key
  * (docRangeOf), to its doc comment's range, `{ line, character, endLine, end }`; `cdocs`, from a C declaration's
- * place and key (cdocOf) to its doc comment's range with its `file` and a function's `prototype`; `cdecls`, the C
- * declarations' placeKeys; `modules`, from a module's file to its name; `lists`, from the placeKey of a
+ * place and key (cdocOf) to its doc comment's range with its `file`, a function's `prototype` and the lines that belong
+ * only to other names, `hidden`, each `[from, to]` from 0; `cdecls`, the C declarations' placeKeys;
+ * `modules`, from a module's file to its name; `lists`, from the placeKey of a
  * callee's or a declared function's name to its list, `{ open, close, receiver, comment, items }`, its brackets'
  * places, whether its first item is a receiver and whether a `//` comment is inside, and its items in order, `{ start,
  * end, effect, name }`, `name` a parameter's name's place or null; `parameters`, from the placeKey of a parameter's
@@ -740,7 +747,8 @@ function parseSection(cwd, file, digest, written, linesOf) {
         cdoc: f => {
             const to = spot(f, 7);
             set('cdocs', `${own(here(f))}\t${f[3]}`, { file: paths[f[4]], ...spot(f, 5), endLine: to.line,
-                end: to.character, prototype: f[9] ?? '' });
+                end: to.character, prototype: f[9] ?? '',
+                hidden: f[10] ? f[10].split(',').map(range => range.split('-').map(line => line - 1)) : [] });
         },
         list: f => set('lists', own(here(f)), { open: spot(f, 3), close: spot(f, 5), receiver: f[7] === '1',
             comment: f[8] === '1' }),
@@ -858,10 +866,11 @@ function declarationOf(lines, first, last = first, doc = undefined) {
 
 /**
  * The lines of a doc comment of `lines` at `doc`, its range (parseIndex's `docs`), none for no range: each its `text`,
- * without its marker and the space after it but with its indentation, and the `language` of the fence it is inside, ''
- * for a fence that names none, undefined outside one and on its own two lines: from a line starting with three
- * backticks to the next line of three alone, or to the end of its comment, a line starting with the closing marker, or
- * the next comment's start, so that in a range of several comments one left open does not reach the next.
+ * without its marker and the space after it but with its indentation, its `line` in `lines` and the `language` of the
+ * fence it is inside, '' for a fence that names none, undefined outside one and on its own two lines: from a line
+ * starting with three backticks to the next line of three alone, or to the end of its comment, a line starting with the
+ * closing marker, or the next comment's start, so that in a range of several comments one left open does not reach the
+ * next. A doc statement's lines for other names (`hidden` of its `cdocs`) are left out.
  */
 function commentLines(lines, doc) {
     if (!doc) {
@@ -873,7 +882,7 @@ function commentLines(lines, doc) {
     text[0] = text[0].slice(doc.character);
     let fence; // the language of the fence the line is in
 
-    return text.map(line => {
+    return text.map((line, n) => {
         fence = /^\s*(?:\/\*|\*+\/)/.test(line) ? undefined : fence;
 
         const bare = line.trimEnd().replace(MARKERS, '').trimEnd();
@@ -882,8 +891,8 @@ function commentLines(lines, doc) {
         const opened = fence === undefined ? /^```\s*(\S*)/.exec(trimmed)?.[1] : undefined;
         fence = language ?? opened;
 
-        return { text: bare, language };
-    });
+        return { text: bare, language, line: doc.line + n };
+    }).filter(({ line }) => !doc.hidden?.some(([from, to]) => from <= line && line <= to));
 }
 
 /**
