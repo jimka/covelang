@@ -10,7 +10,7 @@
 
 A vector minimum of the children, with SSE4.1 over 4 or AVX2 over 8, was slower than the selects in every case measured in plan `std-binary-heap`'s C prototype (2026-12-06, Ryzen 9 7900). So the module has no target files.
 
-`heapify_with`, `push_last_with` and `pop_to_last_with` take a comparator for the steps over a slice, each function passed getting its own copy as `sort_with`'s does. `heapify`, `push_last` and `pop_to_last` are those steps by `sort::less<T>`. They compiled to the same instructions as before in plan `std-heap-with`'s prototype (2026-12-08, clang 20, `-O2`).
+`heapify_with`, `push_last_with` and `pop_to_last_with` take a comparator for the steps over a slice, each function passed getting its own copy as `sort_with`'s does. `heapify`, `push_last` and `pop_to_last` are those steps by `sort::less<T>`. They compiled to the same instructions as before in plan `std-heap-with`'s prototype (2026-12-08, clang 20, `-O2`). `push_last` and `pop_to_last` check in every build that the slice is not empty, as they would otherwise read and write before it. That is a compare a call, about 0.5 ns for a pair of steps that takes 7.7 ns on 16 elements and 14.9 on 1,000 (plan `std-release-checks`, 2026-12-27, Ryzen 9 7900).
 
 `std::deque`'s `Deque<T>` keeps a double-ended queue in one ring buffer of power-of-two capacity, with a front index and a length, so an index wraps with a mask. Rust's `VecDeque` takes any capacity and wraps by a compare and subtract. `Deque<T>` grows by resizing the block and moving the shorter run, through a function that takes and returns values, as `List`'s does.
 

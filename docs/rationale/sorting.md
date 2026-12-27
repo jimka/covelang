@@ -38,7 +38,7 @@ Its prototype was faster than Rust's `sort` on 32-byte records (Rust's time 1.05
 - then a 4,096-byte stack buffer when that holds the scratch;
 - else one allocation and one free, through the caller's allocator or `mem::heap`.
 
-On one run, ascending or strictly descending, it makes `n - 1` comparisons. `sort::sort_stable_scratch` takes the caller's buffer and allocates nothing.
+On one run, ascending or strictly descending, it makes `n - 1` comparisons. `sort::sort_stable_scratch` takes the caller's buffer and allocates nothing. It checks the buffer's size in every build, as one too short would be written past its end; the compare did not show in the time of a sort of 8 or 20 elements (plan `std-release-checks`, 2026-12-27).
 
 **Not chosen.**
 

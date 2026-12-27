@@ -4,7 +4,7 @@
 
 `std::bitset` is a set of small integers. `BitSet` holds the integers from 0 to `size() - 1`, its range, one bit each in
 64-bit words, and its elements are those whose bit is set. `s.resize(n)` changes the range; `s.insert(i)`,
-`s.remove(i)`, `s.flip(i)` and `s.contains(i)` cost a load, a shift and a store, and `s.count()` counts the elements a
+`s.remove(i)`, `s.flip(i)` and `s.contains(i)` cost a compare, a load, a shift and a store or a test, and `s.count()` counts the elements a
 word at a time, or on x86-64 16 or 64 words a step with SIMD. A set keeps a `const Allocator *` from [std::mem](mem.md),
 and a zero-initialized set has size 0 and allocates from `mem::heap`. `resize` returns an `Error` from
 [std::error](error.md) that the caller must use. `import std::bitset;` gives these names as `bitset::name`, and passes
@@ -68,11 +68,12 @@ C compiler's choice. The costs are the work of each method's body.
 
 [The reference](../api/std/bitset.md#impl-BitSet) gives each method with what it does and costs.
 
-- An integer passed to `insert`, `remove`, `flip` or `contains` must be below `size()`, which a debug `assert` checks;
-  `NDEBUG`, which a project's release build defines by default ([building programs](../build/projects.md#coveproject)),
-  removes it, and a read or write past the range is then undefined. None of them grows the set: `resize` does.
-- `union_with`, `intersect_with`, `difference_with` and `is_subset` take a set of the same size, checked by a debug
-  `assert` only; `s.union_with(&s)` is allowed. `==` compares the sizes first, so sets of two sizes are unequal.
+- An integer passed to `insert`, `remove`, `flip` or `contains` must be below `size()`, which every build checks. One
+  that is not prints the line of the call, `main.cove:9: 100 is not below the size of the BitSet, 100`, and aborts.
+  None of them grows the set: `resize` does.
+- `union_with`, `intersect_with`, `difference_with` and `is_subset` take a set of the same size, which every build
+  checks too: `main.cove:9: the BitSets have different sizes, 100 and 20`. `s.union_with(&s)` is allowed. `==` compares
+  the sizes first, so sets of two sizes are unequal.
 - A walk holds a copy of the set's word pointer, so it is valid until the set is resized or freed. An insert or a
   removal during a walk may or may not be seen by it, since it holds the current word's remaining elements.
 - A failed `resize` returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the set as it was. The words

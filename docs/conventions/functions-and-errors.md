@@ -39,8 +39,10 @@
   one member only for the functions that member does better ([spec 8.6](../spec/8-generics.md#86-generic-impls)). Where
   neither element type's form can be generic code, the family function's body is the plainest correct form, commented
   as one no copy uses, and both types hide it.
-- Check what a caller can get wrong, and do not check what cannot happen. An `assert` states a precondition that debug
-  builds check.
+- Check what a caller can get wrong, and do not check what cannot happen. Where a wrong argument would make the function
+  read or write outside memory, check it in every build, and name the caller's line. An `assert` is for any other wrong
+  argument, one that gives a wrong result, and for what the module itself promises. A function that leaves a check of
+  memory to debug builds says so in its doc comment, with the reason.
 
 ## Errors and warnings
 

@@ -200,10 +200,10 @@ length, and each level of the heap is a group of up to 4 children, so `push` and
   after one compare, so a replace measured no faster.
 - `Reverse<T>` gives the greatest first: `Heap<heap::Reverse<int>>`, pushed as `h.push((heap::Reverse<int>){ x })`,
   and the popped value read as `r.value`. A heap of `Reverse<uint32_t>` measured as fast as one of `uint32_t`.
-- `push_last`, `pop_to_last` and their `_with` forms need a slice that is not empty, which only debug builds check
-  with an `assert`; `NDEBUG`, which a project's release build defines by default
-  ([building programs](../build/projects.md#coveproject)), removes it. `heapify` and `heapify_with` take any slice, an empty
-  one included. `Heap<T>`'s methods have no preconditions.
+- `push_last`, `pop_to_last` and their `_with` forms need a slice that is not empty, which every build checks. An
+  empty one prints the line of the call, `main.cove:9: the heap's slice has length 0 and needs at least 1`, and
+  aborts. `heapify` and `heapify_with` take any slice, an empty one included. `Heap<T>`'s methods have no
+  preconditions.
 - `Heap<T>` orders by `ops::Ord` only, through the type, so its order is the same at every call; a different order is
   a struct with its own `impl ops::Ord`, as `Reached` above, or `Reverse<T>`. The slice steps also take a comparator,
   as `deadlines.cove` does. The steps cannot check that every call over the same elements passes the same one; a
