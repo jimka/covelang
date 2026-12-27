@@ -428,7 +428,7 @@ struct Program : BuildSettings {
      * The diagnostics that wait for place_constants (spec 7.4), each with its constant: name resolution's warnings of a
      * constant's text, which hold in its types header, and the checker's errors, true, which hold where it is in place.
      */
-    std::vector<std::tuple<const Symbol *, Loc, std::string, bool>> placed_diagnostics;
+    std::vector<std::tuple<const Symbol *, bool, Diagnostic>> placed_diagnostics;
 
     /** In `macros`, the built-in and predefined macros, which every translation unit sees; set by CReader::read. */
     CDeclarations predefined_macros;
@@ -471,7 +471,7 @@ struct Program : BuildSettings {
      * `.m`, which emit_program reports unless printing finds C calls it (spec 2.4); a deque, as a member checked while
      * another's diagnostics are postponed is added.
      */
-    std::deque<std::pair<const Expr *, std::vector<PostponedDiagnostic>>> postponed_members;
+    std::deque<std::pair<const Expr *, std::vector<Diagnostic>>> postponed_members;
 
     /** Whether `cove check --index` wrote the program's index; set by generate_c. */
     bool indexed = false;

@@ -141,12 +141,12 @@ const SemType *Checker::check_expr(Expr *expr) {
     bool member = expr->in_expansion && expr->kind == ExprKind::Member;
     const CName *macro = member ? c_meaning(*_at.module, expr->access->member.name).macro.name : nullptr;
     bool postponed = macro != nullptr && macro->function_like;
-    Postponement outer;
+    std::optional<DiagnosticScope> scope;
 
     if (postponed) {
         check_unread(expr->lhs);
-        auto &[_, diagnostics] = _program.postponed_members.emplace_back(expr, std::vector<PostponedDiagnostic>{});
-        outer = postpone_diagnostics({.into = &diagnostics, .from = expr->loc, .to = expr->access->member.loc});
+        auto &[_, diagnostics] = _program.postponed_members.emplace_back(expr, std::vector<Diagnostic>{});
+        scope.emplace(diagnostics, expr->loc, expr->access->member.loc);
     }
 
     const Checking checking{expr, _at.checking};
@@ -159,9 +159,7 @@ const SemType *Checker::check_expr(Expr *expr) {
                   expr->kind == Coalesce || expr->kind == Chain;
     expr->sem = result ? _types.without_quals(_types.decayed(type)) : type;
 
-    if (postponed) {
-        postpone_diagnostics(outer);
-    }
+    scope.reset();
 
     // A value C reads needs its type complete (spec 2.4): `*p`, a call's result, an `extern` variable's. Reported, it
     // is unknown, so no use of it reports it again; a results list keeps its values for its destructuring or return.

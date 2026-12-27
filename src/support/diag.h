@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,46 +28,74 @@ void warning(const Loc &loc, const std::string &message);
  */
 void set_warnings_as_errors(bool enabled);
 
-/** Hold every diagnostic back while `quiet` is true, to be taken by take_held_diagnostics; errors are still counted. */
-void set_diagnostics_quiet(bool quiet);
+/** What a diagnostic is; a fix, and a note with a place, belong to the error or warning before them. */
+enum class Severity : uint8_t { Error, Warning, Note, Fix };
 
-/** The text of the diagnostics held back while quiet since the last call, which it forgets (cove query). */
-std::string take_held_diagnostics();
-
-/** An error, warning or note at a source location that postpone_diagnostics kept: `report(loc, message)` reports it. */
-struct PostponedDiagnostic {
-    void (*report)(const Loc &loc, const std::string &message);
+/** One diagnostic, as error and its like make it. */
+struct Diagnostic {
+    Severity severity = Severity::Error;
     Loc loc;
-    std::string message;
+    std::string message;  // a fix's is its line (fix)
+    std::string path{};   // the file, where Cove does not read it itself, as a C header; `loc` then holds no file
 
-    bool is_error() const { return report == static_cast<decltype(report)>(&error); }
+    /** An error's or warning's notes and fixes, in order, while a list holds it. */
+    std::vector<Diagnostic> notes{};
 };
 
-/** What postpone_diagnostics keeps: in `into`, unless null, each diagnostic of a file's text from `from` to `to`. */
-struct Postponement {
-    std::vector<PostponedDiagnostic> *into = nullptr;
-    Loc from;
-    Loc to;
+/** Report `diagnostic` with its notes, as error and its like do: to the scope that covers its place, or the report. */
+void report_diagnostic(Diagnostic diagnostic);
+
+/**
+ * While it lives, `list` takes each error and warning at a place of a file's text from `from` to `to`, with its notes
+ * and fixes, uncounted: for a check whose outcome is not known yet, or is only asked for. Its owner drops the list or
+ * reports it later (report_diagnostic). Of nested scopes that cover a place, the innermost takes it; what none covers,
+ * and what has no place in a file Cove reads, goes to the report.
+ */
+class DiagnosticScope {
+public:
+    DiagnosticScope(std::vector<Diagnostic> &list, const Loc &from, const Loc &to);
+    ~DiagnosticScope();
+    DiagnosticScope(const DiagnosticScope &) = delete;
+    DiagnosticScope &operator=(const DiagnosticScope &) = delete;
+
+    /** The list that takes a diagnostic at `loc`, this scope's or one's around it, or null for none. */
+    std::vector<Diagnostic> *list_at(const Loc &loc) const;
+
+private:
+    std::vector<Diagnostic> &_list;
+    Loc _from;
+    Loc _to;
+    DiagnosticScope *_outer;  // the scope in effect around this one, or null
 };
 
 /**
- * Keep each error and warning at a place `postponement` covers, with its notes, rather than report or count it, for a
- * check whose outcome a later stage decides, while that of another place is reported; the postponement before. Not
- * set_diagnostics_quiet's holding back, which keeps the text of every diagnostic, counted, for cove query.
+ * What diagnostics go to while it lives, in place of the report around it: it prints each as it comes, so that what
+ * goes to stderr is there if cove ends early, counts the errors, and leaves out what is repeated or in unfinished
+ * text. The settings and questions below are the innermost report's; a new one has no setting on and nothing counted.
+ * Each thread needs one.
  */
-Postponement postpone_diagnostics(const Postponement &postponement);
+class DiagnosticReport {
+public:
+    /** @param held - receives the diagnostics' text, which is then not printed on stderr, if not null. */
+    explicit DiagnosticReport(std::string *held = nullptr);
+    ~DiagnosticReport();
+    DiagnosticReport(const DiagnosticReport &) = delete;
+    DiagnosticReport &operator=(const DiagnosticReport &) = delete;
+
+    struct State;
+
+private:
+    std::unique_ptr<State> _state;
+};
 
 /**
  * Count later errors from `from` to `to` without printing them, nor warnings there: an error printed already says that
- * this text is not finished, and what a check finds wrong with it may be only what is missing. Nothing while
- * diagnostics are postponed, as that error is not printed then: the parser tries a reading it may drop.
+ * this text is not finished, and what a check finds wrong with it may be only what is missing. Nothing in a
+ * DiagnosticScope, as that error is not printed then: the parser tries a reading it may drop.
  */
 void mark_unfinished(const Loc &from, const Loc &to);
 
-/** Forget which errors were reported, so that a later check in this process counts its own (cove query). */
-void forget_reported_errors();
-
-/** Report a note that adds context to the previous diagnostic. */
+/** Report a note that adds context to the previous diagnostic, or, without a place, one that stands alone. */
 void note(const Loc &loc, const std::string &message);
 
 /** One edit of a fix: `length` bytes at `at` replaced by `text`; an insertion for length 0. */
@@ -89,7 +118,7 @@ std::string escaped_field(const std::string &text);
 std::string fix_fields(const std::string &title, const std::vector<Edit> &edits);
 
 /**
- * Give the last error or warning a fix, dropped or postponed with it, as a note is: a line `fix`, the title, then the
+ * Give the last error or warning a fix, dropped or kept with it, as a note is: a line `fix`, the title, then the
  * offsets of each edit's start and end and its text, separated by tabs (docs/build/editor-index.md, Fixes).
  */
 void fix(const std::string &title, const std::vector<Edit> &edits);
@@ -124,15 +153,15 @@ void forget_stopping_error();
 /**
  * The error that stopped the check, as `<path>:<line>:<col>: <message>` or, without a place, `<message>`: the first,
  * in the order they were counted, of the fatal, general and error_stopping errors and those stop_since took, since the
- * start or forget_stopping_error; empty for none. An error that stops nothing, as a name holding `__` in a declaration,
- * is never it.
+ * report's start or forget_stopping_error; empty for none. An error that stops nothing, as a name holding `__` in a
+ * declaration, is never it.
  */
-const std::string &stopping_error();
+std::string stopping_error();
 
 /** Number of errors reported so far. */
 int error_count();
 
-/** Number of errors reported so far that were printed or held back while quiet: without those in unfinished text. */
+/** Number of errors reported so far that were printed or held (DiagnosticReport): without those in unfinished text. */
 int shown_error_count();
 
 } // namespace cove

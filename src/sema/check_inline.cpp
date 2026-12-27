@@ -5,6 +5,7 @@
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "sema/check_internal.h"
 #include "support/diag.h"
@@ -193,7 +194,8 @@ void Checker::note_static_use(const NamePath &path) {
                            "the declaration of '" + _at.in_header->name.name + "' (spec 7.4)";
 
         if (waits) {
-            _program.placed_diagnostics.emplace_back(path.to.sym(), path.loc(), text, true);
+            Diagnostic late{Severity::Error, path.loc(), text};
+            _program.placed_diagnostics.emplace_back(path.to.sym(), true, std::move(late));
         } else {
             error(path.loc(), text);
         }

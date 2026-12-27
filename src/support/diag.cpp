@@ -5,7 +5,10 @@
 #include "support/diag.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -15,87 +18,75 @@
 
 namespace cove {
 
+/** What a report knows. */
+struct DiagnosticReport::State {
+    /** The report around it, or null, which is in effect again once it ends. */
+    State *outer = nullptr;
+
+    /** Where the text of its diagnostics goes; null for stderr. */
+    std::string *held = nullptr;
+
+    /** The innermost scope opened in it, or null. */
+    DiagnosticScope *scope = nullptr;
+
+    bool warnings_as_errors = false;
+
+    /** Whether fixes are printed (set_fixes). */
+    bool fixes = false;
+
+    /**
+     * The first line of each error with a place, and of each warning in a file Cove does not read: one that several
+     * lookups reach, such as a name a typedef lacks, or several loads or parses of one file, is reported once.
+     */
+    std::set<std::string> reported;
+
+    /** Each counted error, in order, as `<place><message>`. */
+    std::vector<std::string> errors;
+
+    /** How many of them were not shown, in unfinished text (mark_unfinished). */
+    size_t unshown = 0;
+
+    /** Where the stopping error is in `errors` (stopping_error), or NO_ERROR. */
+    size_t stopping = NO_ERROR;
+
+    /** Each text that is not finished (mark_unfinished): its file's path and the offsets it starts and ends at. */
+    std::vector<std::tuple<std::string, uint32_t, uint32_t>> unfinished;
+
+    /** The list that took the last error or warning, and takes its notes and fixes, or null. */
+    std::vector<Diagnostic> *taking = nullptr;
+
+    /** Whether the last error or warning was printed, and its notes and fixes are, where no list took it. */
+    bool shown = false;
+
+    /** `stopping` before an error stops the check: after every error, so that the first that does comes before it. */
+    static constexpr size_t NO_ERROR = SIZE_MAX;
+};
+
 namespace {
 
-int g_error_count = 0;
-
-/** How many of them were not shown, in unfinished text (mark_unfinished). */
-int g_unshown_count = 0;
-
-bool g_warnings_as_errors = false;
-
-/** Whether fixes are printed (set_fixes). */
-bool g_fixes = false;
-
-/** Whether diagnostics are held back instead of printed, while `cove query` runs its checks. */
-bool g_quiet = false;
-
-/** The text of the diagnostics held back while quiet, until take_held_diagnostics. */
-std::string g_held;
-
 /**
- * Each error reported, by its file's path, offset and message: one that several lookups reach, such as a name a typedef
- * lacks, or two loads of one file, as cove test's scan of the files it does not test makes, once.
+ * The innermost report. A global, as error and its like are called everywhere without one; a report puts the one
+ * around it back, and each thread has its own.
  */
-std::set<std::tuple<std::string, uint32_t, std::string>> g_reported;
+thread_local DiagnosticReport::State *g_report = nullptr;
 
-/**
- * Each warning and error reported at a path and line, by place and message, an error's with `error: ` before it: one
- * that several runs reach, once.
- */
-std::set<std::tuple<std::string, uint32_t, uint32_t, std::string>> g_reported_at_paths;
-
-/** Which errors and warnings, with their notes, are postponed (postpone_diagnostics). */
-Postponement g_postponed;
-
-/** Whether the last error or warning was postponed, so that its notes and fixes are too. */
-bool g_postponed_last = false;
-
-/** Each text that is not finished (mark_unfinished): its file's path and the offsets it starts and ends at. */
-std::vector<std::tuple<std::string, uint32_t, uint32_t>> g_unfinished;
-
-/** Whether the last diagnostic but a note was left out, repeated or in unfinished text; its notes and fixes are too. */
-bool g_repeated = false;
-
-/** The first error that stopped its stage (stopping_error), or empty. */
-std::string g_stopping;
-
-/** Each counted error, in order, as `<place><message>`, which stop_since takes the stopping error from. */
-std::vector<std::string> g_counted;
-
-/** Where the stopping error is, or would be, in g_counted, so that stop_since can take an earlier one. */
-size_t g_stopping_at = 0;
-
-/**
- * Keep the error at `place`, `<path>:<line>:<col>: ` or empty, as the stopping error, unless one is kept already; the
- * error about to be counted, as fatal and error_stopping report theirs after this.
- */
-void stop_at(const std::string &place, const std::string &message) {
-    if (g_stopping.empty() && g_postponed.into == nullptr) {  // a postponed error stops nothing yet
-        g_stopping = place + message;
-        g_stopping_at = g_counted.size();
+/** The place of `d` as it starts with it, `<path>:<line>:<col>: `, or empty for none. */
+std::string place_of(const Diagnostic &d) {
+    if (d.loc.file == nullptr && d.path.empty()) {
+        return "";
     }
+
+    const std::string &path = d.loc.file != nullptr ? d.loc.file->path : d.path;
+
+    return path + ":" + std::to_string(d.loc.line) + ":" + std::to_string(d.loc.col) + ": ";
 }
 
-/** Count an error at `place`, for stop_since. */
-void count_error(const std::string &place, const std::string &message) {
-    g_counted.push_back(place + message);
-    g_error_count++;
-}
+/** The first line of `d`, an error, warning or note: `<place>error: <message>`, `cove: ` for no place. */
+std::string first_line(const Diagnostic &d) {
+    constexpr std::array<std::string_view, 3> WORDS = {"error: ", "warning: ", "note: "};  // by Severity
+    std::string place = place_of(d);
 
-/** `loc`'s place as a diagnostic starts with it, `<path>:<line>:<col>: `, or empty for none. */
-std::string place_of(const Loc &loc) {
-    return loc.file == nullptr ? ""
-                               : loc.file->path + ":" + std::to_string(loc.line) + ":" + std::to_string(loc.col) + ": ";
-}
-
-/** Print `text` on stderr, or hold it back while quiet. */
-void emit(const std::string &text) {
-    if (g_quiet) {
-        g_held += text;
-    } else {
-        std::fputs(text.c_str(), stderr);
-    }
+    return (place.empty() ? "cove: " : place).append(WORDS.at(static_cast<size_t>(d.severity))) + d.message + "\n";
 }
 
 /**
@@ -117,164 +108,136 @@ std::string source_excerpt(const Loc &loc) {
            std::string(text) + "\n      | " + caret + "^\n";
 }
 
-void print_fix(const Loc &loc, const std::string &line);
+/** Print `d`, without its notes, where `report`'s text goes. */
+void print(const DiagnosticReport::State &report, const Diagnostic &d) {
+    std::string text = d.severity == Severity::Fix ? d.message + "\n" : first_line(d);
+    text += d.severity != Severity::Fix && d.loc.file != nullptr ? source_excerpt(d.loc) : "";
 
-/** Postpone what `report` gives, at a place g_postponed covers, or a note or fix of one postponed; true if so. */
-bool postponed(void (*report)(const Loc &, const std::string &), const Loc &loc, const std::string &message) {
-    const Loc &from = g_postponed.from;
-    bool covered = loc.file == from.file && loc.offset >= from.offset && loc.offset <= g_postponed.to.offset;
-    bool follows = report == &note || report == &print_fix;
-    g_postponed_last = g_postponed.into != nullptr && (follows ? g_postponed_last : covered);
-
-    if (g_postponed_last) {
-        g_postponed.into->push_back({.report = report, .loc = loc, .message = message});
-    }
-
-    return g_postponed_last;
-}
-
-/** Print the encoded `line` of a fix; PostponedDiagnostic::report for one that was postponed. */
-void print_fix(const Loc &loc, const std::string &line) {
-    if (!postponed(&print_fix, loc, line) && !g_repeated) {
-        emit(line);
+    if (report.held != nullptr) {
+        *report.held += text;
+    } else {
+        std::fputs(text.c_str(), stderr);
     }
 }
 
 /** Whether `loc` is in text that is not finished, whose diagnostics are not printed (mark_unfinished). */
-bool in_unfinished(const Loc &loc) {
-    return std::ranges::any_of(g_unfinished, [&](const auto &text) {
+bool in_unfinished(const DiagnosticReport::State &report, const Loc &loc) {
+    return std::ranges::any_of(report.unfinished, [&](const auto &text) {
         const auto &[path, from, to] = text;
 
         return loc.file != nullptr && loc.file->path == path && from <= loc.offset && loc.offset <= to;
     });
 }
 
-/** Print one diagnostic with an optional location and source excerpt. */
-void report(const char *severity, const Loc &loc, const std::string &message) {
-    if (loc.file == nullptr) {
-        emit(std::string("cove: ") + severity + ": " + message + "\n");
+/** Count `d` in `report` if it is an error, or a warning that `-Werror` makes one here; whether it is to be printed. */
+bool count(DiagnosticReport::State &report, Diagnostic &d) {
+    bool unfinished = in_unfinished(report, d.loc);
+    bool once = !d.path.empty() || (d.severity == Severity::Error && d.loc.file != nullptr);
 
-        return;
+    if (d.severity == Severity::Warning && unfinished) {
+        return false;
     }
 
-    emit(place_of(loc) + severity + ": " + message + "\n" + source_excerpt(loc));
+    if (d.severity == Severity::Warning && report.warnings_as_errors) {
+        d.severity = Severity::Error;
+        d.message += " [-Werror]";
+    }
+
+    if (once && !report.reported.insert(first_line(d)).second) {
+        return false;
+    }
+
+    if (d.severity == Severity::Error) {
+        report.errors.push_back(place_of(d) + d.message);
+        report.unshown += unfinished ? 1 : 0;
+    }
+
+    return !unfinished;
 }
 
 } // namespace
 
+void report_diagnostic(Diagnostic diagnostic) {
+    DiagnosticReport::State &report = *g_report;
+    bool follows = diagnostic.severity >= Severity::Note && diagnostic.loc.file != nullptr;
+
+    if (!follows) {
+        report.taking = report.scope != nullptr ? report.scope->list_at(diagnostic.loc) : nullptr;
+        report.shown = report.taking == nullptr && count(report, diagnostic);
+    }
+
+    if (report.taking != nullptr) {
+        (follows ? report.taking->back().notes : *report.taking).push_back(std::move(diagnostic));
+    } else if (report.shown) {
+        print(report, diagnostic);
+        std::ranges::for_each(diagnostic.notes, [&](const Diagnostic &each) { print(report, each); });
+    }
+}
+
+DiagnosticScope::DiagnosticScope(std::vector<Diagnostic> &list, const Loc &from, const Loc &to)
+    : _list(list), _from(from), _to(to), _outer(std::exchange(g_report->scope, this)) {}
+
+DiagnosticScope::~DiagnosticScope() {
+    g_report->scope = _outer;
+
+    if (g_report->taking == &_list) {
+        g_report->taking = nullptr;  // the list may end before the next diagnostic
+    }
+}
+
+std::vector<Diagnostic> *DiagnosticScope::list_at(const Loc &loc) const {
+    if (loc.file == _from.file && loc.offset >= _from.offset && loc.offset <= _to.offset) {
+        return &_list;
+    }
+
+    return _outer != nullptr ? _outer->list_at(loc) : nullptr;
+}
+
+DiagnosticReport::DiagnosticReport(std::string *held) : _state(std::make_unique<State>()) {
+    _state->outer = std::exchange(g_report, _state.get());
+    _state->held = held;
+}
+
+DiagnosticReport::~DiagnosticReport() {
+    g_report = _state->outer;
+}
+
 void error(const Loc &loc, const std::string &message) {
-    if (postponed(&error, loc, message)) {
-        return;
-    }
-
-    g_repeated = loc.file != nullptr && !g_reported.emplace(loc.file->path, loc.offset, message).second;
-
-    if (g_repeated) {
-        return;
-    }
-
-    count_error(place_of(loc), message);
-    g_repeated = in_unfinished(loc);
-
-    if (g_repeated) {
-        g_unshown_count++;
-    } else {
-        report("error", loc, message);
-    }
-}
-
-void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
-    g_repeated = !g_reported_at_paths.emplace(path, line, col, "error: " + message).second;
-
-    if (g_repeated) {
-        return;
-    }
-
-    std::string place = path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": ";
-
-    count_error(place, message);
-    emit(place + "error: " + message + "\n");
-}
-
-void warning(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
-    g_repeated = !g_reported_at_paths.emplace(path, line, col, message).second;
-
-    if (g_repeated) {
-        return;
-    }
-
-    std::string place = path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": ";
-
-    if (g_warnings_as_errors) {
-        count_error(place, message + " [-Werror]");
-    }
-
-    emit(place + (g_warnings_as_errors ? "error: " + message + " [-Werror]\n" : "warning: " + message + "\n"));
-}
-
-void set_warnings_as_errors(bool enabled) {
-    g_warnings_as_errors = enabled;
-}
-
-void set_diagnostics_quiet(bool quiet) {
-    g_quiet = quiet;
-}
-
-void forget_reported_errors() {
-    g_reported.clear();
-    g_unfinished.clear();
-    g_reported_at_paths.clear();
-}
-
-void mark_unfinished(const Loc &from, const Loc &to) {
-    if (g_postponed.into == nullptr) {
-        g_unfinished.emplace_back(from.file->path, from.offset, to.offset);
-    }
-}
-
-std::string take_held_diagnostics() {
-    return std::exchange(g_held, {});
-}
-
-Postponement postpone_diagnostics(const Postponement &postponement) {
-    return std::exchange(g_postponed, postponement);
+    report_diagnostic({Severity::Error, loc, message});
 }
 
 void warning(const Loc &loc, const std::string &message) {
-    if (postponed(&warning, loc, message)) {
-        return;
-    }
-
-    g_repeated = in_unfinished(loc);
-
-    if (g_repeated) {
-        return;
-    }
-
-    if (g_warnings_as_errors) {
-        count_error(place_of(loc), message + " [-Werror]");
-        report("error", loc, message + " [-Werror]");
-
-        return;
-    }
-
-    report("warning", loc, message);
+    report_diagnostic({Severity::Warning, loc, message});
 }
 
 void note(const Loc &loc, const std::string &message) {
-    if (postponed(&note, loc, message) || g_repeated) {
-        return;
-    }
+    report_diagnostic({Severity::Note, loc, message});
+}
 
-    report("note", loc, message);
+void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
+    report_diagnostic({Severity::Error, {.line = line, .col = col}, message, path});
+}
+
+void warning(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
+    report_diagnostic({Severity::Warning, {.line = line, .col = col}, message, path});
+}
+
+void set_warnings_as_errors(bool enabled) {
+    g_report->warnings_as_errors = enabled;
+}
+
+void mark_unfinished(const Loc &from, const Loc &to) {
+    if (g_report->scope == nullptr) {
+        g_report->unfinished.emplace_back(from.file->path, from.offset, to.offset);
+    }
 }
 
 void set_fixes(bool enabled) {
-    g_fixes = enabled;
+    g_report->fixes = enabled;
 }
 
 bool fixes_enabled() {
-    return g_fixes;
+    return g_report->fixes;
 }
 
 std::string escaped_field(const std::string &text) {
@@ -299,16 +262,13 @@ std::string fix_fields(const std::string &title, const std::vector<Edit> &edits)
 }
 
 void fix(const std::string &title, const std::vector<Edit> &edits) {
-    if (g_fixes && !edits.empty()) {
-        print_fix(edits.front().at, "fix\t" + fix_fields(title, edits) + '\n');
+    if (g_report->fixes && !edits.empty()) {
+        report_diagnostic({Severity::Fix, edits.front().at, "fix\t" + fix_fields(title, edits)});
     }
 }
 
 void error_general(const std::string &message) {
-    g_repeated = false;
-    stop_at("", message);
-    count_error("", message);
-    report("error", Loc{}, message);
+    error_stopping(Loc{}, message);
 }
 
 void fatal(const Loc &loc, const std::string &message) {
@@ -318,34 +278,39 @@ void fatal(const Loc &loc, const std::string &message) {
 }
 
 void error_stopping(const Loc &loc, const std::string &message) {
-    stop_at(place_of(loc), message);  // also when it repeats an error that stopped nothing, as report_missing's
     error(loc, message);
+
+    // Found by its text, as it may repeat an error that stopped nothing, as report_missing's.
+    if (g_report->taking == nullptr && g_report->stopping == DiagnosticReport::State::NO_ERROR) {
+        const std::vector<std::string> &errors = g_report->errors;
+        std::string text = place_of({Severity::Error, loc, message}) + message;
+        g_report->stopping = static_cast<size_t>(std::ranges::find(errors, text) - errors.begin());
+    }
 }
 
 void stop_since(int count) {
     auto at = static_cast<size_t>(count);
 
     // The stage's first error, also in place of a later one kept as it was reported, as a fatal error after it.
-    if (at < g_counted.size() && (g_stopping.empty() || at < g_stopping_at)) {
-        g_stopping = g_counted[at];
-        g_stopping_at = at;
+    if (at < g_report->errors.size()) {
+        g_report->stopping = std::min(g_report->stopping, at);
     }
 }
 
 void forget_stopping_error() {
-    g_stopping.clear();
+    g_report->stopping = DiagnosticReport::State::NO_ERROR;
 }
 
-const std::string &stopping_error() {
-    return g_stopping;
+std::string stopping_error() {
+    return g_report->stopping < g_report->errors.size() ? g_report->errors[g_report->stopping] : "";
 }
 
 int error_count() {
-    return g_error_count;
+    return static_cast<int>(g_report->errors.size());
 }
 
 int shown_error_count() {
-    return g_error_count - g_unshown_count;
+    return static_cast<int>(g_report->errors.size() - g_report->unshown);
 }
 
 } // namespace cove

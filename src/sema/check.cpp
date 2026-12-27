@@ -658,9 +658,9 @@ void Checker::place_constants() {
 
     _constants_placed = true;
 
-    for (const auto &[constant, loc, text, in_place] : _program.placed_diagnostics) {
+    for (const auto &[constant, in_place, diagnostic] : _program.placed_diagnostics) {
         if (constant->is_types_header_constant() != in_place) {
-            in_place ? error(loc, text) : warning(loc, text);
+            report_diagnostic(diagnostic);
         }
     }
 }

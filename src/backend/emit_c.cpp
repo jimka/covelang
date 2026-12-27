@@ -924,10 +924,8 @@ std::string emit_test_main(const Program &program) {
  */
 void report_postponed_members(const Program &program) {
     for (const auto &[member, diagnostics] : program.postponed_members) {
-        bool left = member->uses == 0 || (member->uses & Bare) != 0;
-
-        for (const PostponedDiagnostic &postponed : left ? diagnostics : std::vector<PostponedDiagnostic>{}) {
-            postponed.report(postponed.loc, postponed.message);
+        if (member->uses == 0 || (member->uses & Bare) != 0) {
+            std::ranges::for_each(diagnostics, report_diagnostic);
         }
     }
 }

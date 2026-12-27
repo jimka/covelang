@@ -591,25 +591,24 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
 bool Parser::parses_as(const std::vector<MacroPiece> &pieces, size_t j, MacroRole role) const {
     Parser trial(*this);
     trial._trial = true;
-    std::vector<PostponedDiagnostic> found;
-    Postponement outer = postpone_diagnostics({.into = &found, .from = peek().loc, .to = _tokens.back().loc});
+    std::vector<Diagnostic> found;
     Ast::NodeCounts nodes = _ast.node_counts();
     size_t words = _type_words.size();
     size_t attributes = _attribute_arguments.size();
 
     try {
+        DiagnosticScope scope(found, peek().loc, _tokens.back().loc);
         trial.parse_macro_argument(pieces[j], role);
     } catch (const FatalError &) {
         // Its error is in `found`.
     }
 
-    postpone_diagnostics(outer);
     _ast.drop_nodes_after(nodes);
     _type_words.resize(words);
     _attribute_arguments.resize(attributes);
 
     // The parser goes on past some errors, as a struct defined in a type name.
-    return std::ranges::none_of(found, &PostponedDiagnostic::is_error) &&
+    return std::ranges::find(found, Severity::Error, &Diagnostic::severity) == found.end() &&
            std::ranges::find(pieces, trial._pos, &MacroPiece::end) != pieces.end();
 }
 

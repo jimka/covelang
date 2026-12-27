@@ -4,7 +4,7 @@ An error with the same file, offset and message is reported once, its notes and 
 
 ## Decisions
 
-Diagnostics (user decision, 2026-11-22): an error with the same file, offset and message as an earlier one is printed and counted once, and the notes after it are dropped with it (`g_reported` in `src/support/diag.cpp`), so a name several lookups reach, such as one a typedef lacks, is reported once.
+Diagnostics (user decision, 2026-11-22): an error with the same file, offset and message as an earlier one is printed and counted once, and the notes after it are dropped with it (`State::reported` in `src/support/diag.cpp`), so a name several lookups reach, such as one a typedef lacks, is reported once.
 
 Quick fixes (user decision, 2026-12-24): the editor offers a fix for seven kinds of diagnostics: an unknown module in `m::name`, an undeclared name that an imported module declares, `x[a:b]` or `s[i]` without `std::slice`, missing braces, a trait impl's missing functions, an unused result, and an impl whose module the file does not import. Where several modules match an unknown one, all are listed and none is preferred.
 
@@ -15,6 +15,8 @@ Names that are not imported (user decisions, 2026-12-24): an undeclared name's e
 Spelling suggestions (user decision, 2026-12-24): the error for a name that does not exist asks whether a similar name was meant, with a fix that writes it. A name that cannot stand in the place is not suggested, though this took more code than the plan's limit (user decision, 2026-12-24): a variable for a called `m::lines(3)`, a function for the type or trait of `m` in `impl m::T`, `m::T::f`, `impl m::Tr for T` and `T: m::Tr`, and a file-scope variable in its own initializer.
 
 ## Plan choices
+
+From the diagnostic-records plan (`plans/implemented/diagnostic-records.md`, 2026-12-26), not the user's and open to change: a diagnostic is printed when it is reported, not collected and sorted at the end, so that an error that ends cove follows what was found before it and the C compiler's output keeps its place; the reporting functions take no report, so the innermost one is found through one `thread_local` pointer, which each report and scope sets back; and what name resolution could not place stays in `Module::name_findings`, as facts that the index and the checker read, not diagnostics.
 
 From the spelling-suggestions plan (`plans/implemented/spelling-suggestions.md`, 2026-12-24), not the user's and open to change; the first three are pending the user's review:
 
@@ -46,7 +48,7 @@ From the unimported-names plan (`plans/implemented/unimported-names.md`, 2026-12
 
 From the diagnostic-fixes plan (`plans/implemented/diagnostic-fixes.md`, 2026-12-24), not the user's and open to change:
 
-- Fixes are `fix` lines on stderr, after the diagnostic they belong to, and only for `cove check --index`, so that a check that stops before its index gives them too; each is the title and byte-offset edits, dropped or postponed with its diagnostic as a note is. The index's `hidden` lines, for the import of a C name that is not visible, became such a fix.
+- Fixes are `fix` lines on stderr, after the diagnostic they belong to, and only for `cove check --index`, so that a check that stops before its index gives them too; each is the title and byte-offset edits, dropped or kept with its diagnostic as a note is. The index's `hidden` lines, for the import of a C name that is not visible, became such a fix.
 - A fix is offered only if applying it removes its diagnostic, only in a module of the source root (`offer`), and by the editor only while the document is the text the check read.
 - An import goes above the file's last import, else above the first token or the comment directly on it. A file is never given a second import of a module, nor one whose name another import has taken (`reach_module`).
 - The modules offered for an unknown one are those whose path ends with the most segments of the written path; each import that declares an undeclared name has its own note and fixes.
