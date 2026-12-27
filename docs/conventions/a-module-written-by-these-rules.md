@@ -146,7 +146,7 @@ impl Tally {
      */
     void add(Str text) {
         for (size_t i = 0; i < text.len; i++) {
-            self.counts[text.data[i].classify()]++;
+            self.counts[text[i].classify()]++;
         }
 
         self.total += text.len;

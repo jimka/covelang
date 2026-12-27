@@ -13,6 +13,8 @@ Each table shows how C handles text, memory and collections, beside the Cove for
 | A function taking a pointer and a length it only reads, called as `f(s.data, s.len)` | `f(s)` for a `Str` parameter, with a `Str`, `String`, `Utf8` or literal `s` | [Strings and text](../rationale/strings-and-text.md) |
 | `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](../rationale/the-standard-library.md) |
 | `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](../rationale/the-standard-library.md) |
+| `p[i]` on a `char *`, which nothing checks | `s[i]` on a `Str`, checked in every build; `s.data[i]` where the index is proven | [Arrays as slices](../rationale/arrays-as-slices.md) |
+| `p + i` with a length kept beside it | `s[i:]` or `s[i:j]` on a `Str`, checked in every build | [Arrays as slices](../rationale/arrays-as-slices.md) |
 | `strdup(s)` | `String t, Error e = String::from(s.to_str());` | [The standard library](../rationale/the-standard-library.md) |
 | `strlen(p)` to view a C string | `p.to_str()` | [The standard library](../rationale/the-standard-library.md) |
 | `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](../rationale/the-standard-library.md) |

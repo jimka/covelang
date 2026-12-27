@@ -27,7 +27,7 @@ int main() {
     for (utf8::Str rest = text.bytes; rest.len > 0;) {
         uint32_t c, size_t n = utf8::decode(rest);
         letters += c < 0x80 && ascii::is_alpha((char)c);
-        rest = rest.slice(n, rest.len);
+        rest = rest[n:];
     }
 
     io::printf("%zu bytes, %zu code points, %zu ASCII letters\n", text.len, utf8::count(text), letters);
@@ -56,7 +56,8 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
   point order.
 - A `Utf8` passes as its bytes where a function declares a `Str` parameter, `ascii::trim(u)`
   ([spec 7.7](../spec/7-7-string-literals-as-str.md)).
-- `slice` gives a `Str`, since a slice at an arbitrary byte may not be valid UTF-8.
+- `slice` and `slice_from` give a `Str`, since a slice at an arbitrary byte may not be valid UTF-8. A `Utf8` has no `[]`:
+  `u.bytes[i]` is one byte of it, checked.
 - Valid means Unicode's well-formed byte sequences (Unicode 15.0, Table 3-7): no overlong forms, no surrogates,
   nothing above U+10FFFF. `decode` gives `(utf8::REPLACEMENT, 1)` for an invalid or truncated sequence, so a caller
   that skips one byte at a time sees each bad byte once, and `(utf8::REPLACEMENT, 0)` for an empty `s`, as Go's

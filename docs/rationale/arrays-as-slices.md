@@ -1,6 +1,6 @@
 # Arrays as slices
 
-An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted. A `Slice<T>` becomes a `Slice<const T>` there. On a slice, `s[i]` reads element `i`, with its index checked in every build. Rules: [spec 7.14](../spec/7-14-arrays-as-slices.md).
+An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted. A `Slice<T>` becomes a `Slice<const T>` there. On a slice, `s[i]` reads element `i`, with its index checked in every build. On a `Str`, std's view of a text, `s[i]` reads byte `i` and `s[a:b]` gives a part, checked in the same way. Rules: [spec 7.14](../spec/7-14-arrays-as-slices.md).
 
 ```cove
 // sums.cove
@@ -62,6 +62,8 @@ Every language with built-in slices turns an array into a slice without its leng
 
 The bounds of a sub-range, `f(a + i, j - i)`, are the second place where a hand-written length goes wrong. `x[:]` gives a slice where no target type is written, as with `auto` or a receiver. `slice` checks in every build, so that the check of `s[i]` can trust a slice's length. Unchecked, `s[0:9]` on four elements would make a slice whose `s[6]` passes its check and reads past the array.
 
+`Str` has the same forms for the same reason: what a reader writes first, `word[0]` and `word[0:3]`, should work and be checked. `Str::slice` checked nothing before. It now does, as `s[a:b]` is `s.slice(a, b)`, and `s[i]` trusts the length that `slice` gave. Where the bounds are proven and a measurement shows the check, `(Str){ s.data + a, b - a }` is the unchecked form.
+
 **Cost.** None for the conversions: the length is a constant, and the `const` conversion is a union read that compiles to nothing. The index check costs this much, as measured in `research/language-slices.md`, section 4:
 
 | Code | Cost of the index check |
@@ -71,6 +73,20 @@ The bounds of a sub-range, `f(a + i, j - i)`, are the second place where a hand-
 | A gather by data-dependent indices | about 55% |
 
 `s.data[i]` skips the check where the index is already proven. A sub-slice costs two compares and a cold call. Clang removes the compares and the call when it can prove the bounds. On an array with constant bounds, a sub-slice costs nothing at all.
+
+On a `Str`, a loop up to `s.len` over `s[i]` takes as long as one over `s.data[i]`. The check of `slice` is in std's own functions too, which call it. This is their time before and after, in a program built in the release profile on a Ryzen 9 7900 with clang 20.1:
+
+| Work | `slice` unchecked | `slice` checked |
+| --- | --- | --- |
+| `cut` at each space, per word | 3.68 ns | 3.68 ns |
+| `cut` at each comma and `ascii::trim`, per field | 4.62 ns | 3.74 ns |
+| `utf8::decode` and `rest.slice(n, rest.len)`, per 2-byte character | 1.09 ns | 1.19 ns |
+| `path::file_name`, `extension` and `parent`, per path | 8.3 ns | 8.3 ns |
+| `path::normalize`, per path | 10.5 ns | 8.8 ns |
+| `utf8::validate` of 60 kB of 2-byte characters | 2.45 µs | 2.45 µs |
+| `fmt::parse_int`, per number | 3.18 ns | 3.22 ns |
+
+Where the checked form is faster, the compiler laid the code out differently; the check itself gains nothing. A walk that shortens its text by a few bytes a step pays about 0.1 ns a step.
 
 **Not chosen.**
 
@@ -82,4 +98,6 @@ The bounds of a sub-range, `f(a + i, j - i)`, are the second place where a hand-
 - `x[a..b]` for sub-slices: the lexer reads `1..3` as one preprocessing number (`research/language-slices.md`, section 5.5).
 - An inclusive end, as C3 has: with an exclusive one, `x[a:b]` holds `b - a` elements and `x[:n]` the first `n`.
 - `slice` checked under `asserts` only: a sub-slice longer than its array would make every later `s[i]` check trust a wrong length.
+- An unchecked `Str::slice` beside a checked `s[a:b]`: the two would differ on a `Str` and agree on a `Slice`, and a view with a wrong length made by one would pass the other's check.
+- `[]` on a `String`: it is an error that names the type. Index `s.as_str()`, taken once before a loop.
 - `x[a:b] = s` copying elements, as Python's slice assignment: a sub-slice is a new slice, as in Go, so it is no lvalue, and a copy stays a call.

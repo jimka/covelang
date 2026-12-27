@@ -25,7 +25,7 @@ size_t count_vowels(Str text) {
     size_t count = 0;
 
     for (size_t i = 0; i < text.len; i++) {
-        if (is_vowel(text.data[i])) {
+        if (is_vowel(text[i])) {
             count++;
         }
     }
@@ -39,7 +39,7 @@ int main() {
     io::printf("%.*s has %zu bytes and %zu vowels\n", (int)word.len, word.data, word.len, count_vowels(word));
 
     if (word.starts_with("ban") && word != "band") {
-        io::write_line(word.slice(0, 3));
+        io::write_line(word[0:3]);
     }
 
     return 0;
@@ -62,29 +62,35 @@ A `switch` doesn't stop by itself at the next `case`. If the code of a case does
 
 ## A row of bytes
 
-A `Str` has two parts. `text.len` is the number of bytes, and `text.data[i]` is the byte at position `i`.
+`text.len` is the number of bytes in a text. `text[i]` is the byte at position `i`, counted from 0 as on a slice. `word[0:3]` is a view of a part of the text: the bytes from 0 up to but not including 3.
 
-`==` and `!=` compare two texts. Other questions are asked with a **method**, a function that you call with a `.` after a value and that works on that value:
+You can read the bytes of a `Str` but not change them, so `word[0] = 'x'` is an error.
 
-- `word.starts_with("ban")` is true when the text begins that way.
-- `word.slice(0, 3)` is a view of the bytes from 0 up to but not including 3.
+`==` and `!=` compare two texts. Other questions are asked with a **method**, a function that you call with a `.` after a value and that works on that value. `word.starts_with("ban")` is true when the text begins that way.
 
-A `Str` does less than you may expect. `word[0]` and `word[0:3]` are errors, so use `data` and `slice`. `+` doesn't join two texts; Part 2 will show how to build longer ones.
+`+` doesn't join two texts; Part 2 will show how to build longer ones.
 
 ## Printing a text
 
-`io::write_line` is the easy way to print a text alone. To print one among other values, use `%.*s` in `io::printf`. It takes two values: the length, as an `int`, and the bytes. That is why the program passes `(int)word.len, word.data`.
+`io::write_line` is the easy way to print a text alone. To print one among other values, use `%.*s` in `io::printf`. It takes two values: the length, as an `int`, and the place where the bytes are, which is `word.data`. That is why the program passes `(int)word.len, word.data`.
 
 You will also see `%s`. It is for an older kind of text, which marks its end with a zero byte instead of keeping its length. Some functions give you such a text. If you pass a `Str` to `%s`, Cove warns you. Take that warning seriously, as the program may print nonsense or crash.
 
 ## What happens underneath
 
-A `Str` holds the place of the first byte and the length. `word.slice(0, 3)` copies nothing: it is another view of the same bytes.
+A `Str` holds the place of the first byte and the length. `word[0:3]` copies nothing: it is another view of the same bytes.
 
-Two things are left to you:
+Text is stored as UTF-8, where a letter outside English takes more than one byte. `"å"` has a `len` of 2, so a position counts bytes, not letters.
 
-- **Stay inside the text.** Cove checks neither `text.data[i]` nor `slice`, so keep `i` below `text.len`. The start of a `slice` must not be past its end, and its end not past `text.len`.
-- **Count bytes, not letters.** Text is stored as UTF-8, where a letter outside English takes more than one byte. `"å"` has a `len` of 2.
+## Stay inside the text
+
+A text checks every position, as a slice does. Change `i < text.len` to `i <= text.len`, and the loop goes one step too far:
+
+```text
+vowels.cove:23: index 6 is past the end of a Str of length 6
+```
+
+The program stops there and names the line. `word[0:9]` stops it too, as the text has only 6 bytes. `text.data[i]` is not checked, so write `text[i]`.
 
 ## Exercises
 
