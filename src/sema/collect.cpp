@@ -221,6 +221,8 @@ private:
             report_redefinition(name, *sym);
 
             return sym;
+        } else if (std::string exported = export_name(tag->attrs, {}); !exported.empty()) {
+            sym->c_name = std::move(exported);  // the declaration before this one may lack it
         }
 
         if (is_definition) {
