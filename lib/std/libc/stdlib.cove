@@ -51,6 +51,18 @@ export c "stdlib.h";
  * The results of `div`, `ldiv` and `lldiv`: a quotient and a remainder, of `int`, `long` and `long long`. C23 leaves
  * the order of the two members to the implementation.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ *
+ * div_t boxes = div(100, 12);    // 100 bottles, 12 to a box
+ * assert(boxes.quot == 8 && boxes.rem == 4);
+ *
+ * lldiv_t uptime = lldiv(5'000'000'000, 3600);    // more seconds than an int holds, as hours and the rest
+ * assert(uptime.quot == 1'388'888 && uptime.rem == 3200);
+ * ```
+ *
  * See: C23 7.24.
  */
 [[doc(div_t, ldiv_t, lldiv_t)]];
@@ -1669,6 +1681,25 @@ export c "stdlib.h";
 /**
  * The state of glibc's `random_r` family. Zero it before `initstate_r`, which sets its members up.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdint;
+ * import std::libc::stdlib;
+ *
+ * struct random_data generator = {};    // zeroed, or initstate_r reads what lies there
+ * alignas(int32_t) char state[64];      // the generator's numbers, which must live as long as it does
+ * int failed = initstate_r(7, state, sizeof(state), &generator);
+ * assert(failed == 0);
+ *
+ * int32_t first = -1;
+ * int32_t again = -1;
+ * random_r(&generator, &first);
+ * srandom_r(7, &generator);    // the same seed starts the same sequence again
+ * random_r(&generator, &again);
+ * assert(first >= 0 && again == first);
+ * ```
+ *
  * See: glibc's stdlib.h.
  */
 [[doc(struct random_data), optional]];
@@ -1917,6 +1948,23 @@ export c "stdlib.h";
 
 /**
  * The state of glibc's `drand48_r` family; its members are the C library's own.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ *
+ * struct drand48_data generator;    // srand48_r sets all that drand48_r reads
+ * srand48_r(7, &generator);
+ * double first = -1;
+ * drand48_r(&generator, &first);
+ * assert(first >= 0 && first < 1);
+ *
+ * double again = -1;
+ * srand48_r(7, &generator);    // the same seed starts the same sequence again
+ * drand48_r(&generator, &again);
+ * assert(again == first);
+ * ```
  *
  * See: glibc's stdlib.h.
  */
@@ -2333,6 +2381,24 @@ export c "stdlib.h";
 /**
  * glibc's ID of a file system, as `statfs` gives it: a struct of two `int`s.
  *
+ * Example:
+ * ```cove
+ * import c "sys/statfs.h";
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::libc::string;
+ *
+ * struct statfs here = {};
+ * struct statfs root = {};
+ * int failed = statfs(".", &here) + statfs("/", &root);
+ * assert(failed == 0);
+ *
+ * fsid_t id = here.f_fsid;
+ * bool same = memcmp(&id, &root.f_fsid, sizeof(id)) == 0;                   // this struct has no ==
+ * printf("this directory and / have %s\n", same ? "one ID" : "two IDs");    // some file systems give only zeros
+ * ```
+ *
  * See: glibc's sys/types.h.
  */
 [[doc(fsid_t), optional]];
@@ -2375,6 +2441,24 @@ export c "stdlib.h";
 /**
  * A time as seconds and microseconds, as `select` takes a timeout and `gettimeofday` gives the time.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::time;
+ *
+ * struct timespec start = {};
+ * struct timespec end = {};
+ * clock_gettime(CLOCK_MONOTONIC, &start);
+ * struct timeval limit = { .tv_sec = 0, .tv_usec = 20'000 };    // 20 ms; a full second goes into tv_sec
+ * int ready = select(0, nullptr, nullptr, nullptr, &limit);     // no descriptors here, so it waits for the whole time
+ * clock_gettime(CLOCK_MONOTONIC, &end);
+ * assert(ready == 0);    // the time ran out; set limit again before the next call, as select may change it
+ *
+ * long long waited = (end.tv_sec - start.tv_sec) * 1'000'000'000LL + (end.tv_nsec - start.tv_nsec);
+ * assert(waited >= 20'000'000);
+ * ```
+ *
  * See: POSIX.1-2024, sys/select.h.
  */
 [[doc(struct timeval), optional]];
@@ -2386,6 +2470,33 @@ export c "stdlib.h";
 /**
  * A set of file descriptors for `select` and `pselect`, from 0 to `FD_SETSIZE - 1`. The `FD_` macros change and test
  * it.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int pair[2] = { -1, -1 };
+ * int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+ * assert(made == 0);
+ * unistd::write(pair[1], "x", 1);    // so pair[0] has a byte to read, and pair[1] has none
+ * int highest = pair[0] > pair[1] ? pair[0] : pair[1];
+ *
+ * if (made == 0 && highest < FD_SETSIZE) {    // FD_SET of a larger one writes outside the set
+ *     fd_set readable;    // set anew before each select, which takes out the descriptors that are not ready
+ *     FD_ZERO(&readable);
+ *     FD_SET(pair[0], &readable);
+ *     FD_SET(pair[1], &readable);
+ *     struct timeval limit = { .tv_sec = 1 };
+ *     int ready = select(highest + 1, &readable, nullptr, nullptr, &limit);
+ *     assert(ready == 1 && FD_ISSET(pair[0], &readable) && !FD_ISSET(pair[1], &readable));
+ * }
+ *
+ * unistd::close(pair[0]);
+ * unistd::close(pair[1]);
+ * ```
  *
  * See: POSIX.1-2024, sys/select.h.
  */

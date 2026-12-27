@@ -112,6 +112,15 @@ export c "inttypes.h";
  * The result of `imaxdiv`: a quotient and a remainder, both `intmax_t`. C23 leaves the order of the two members to the
  * implementation.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdint;
+ *
+ * imaxdiv_t length = imaxdiv(125, 60);            // 125 seconds, as minutes and what is left over
+ * assert(length.quot == 2 && length.rem == 5);    // by name, as the order of the members may differ
+ * ```
+ *
  * See: C23 7.8.
  */
 [[doc(imaxdiv_t)]];

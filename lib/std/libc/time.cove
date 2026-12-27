@@ -593,6 +593,23 @@ export c "time.h";
  * A broken-down time: a date and a time of day in fields, as `gmtime` and `localtime` fill it and `mktime` reads it.
  * The fields count from 0, except `tm_mday`, which counts from 1.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ *
+ * struct tm party = {
+ *     .tm_year = 2026 - 1900,    // counted from 1900
+ *     .tm_mon = 11,              // December: January is 0
+ *     .tm_mday = 24,
+ *     .tm_hour = 15,
+ * };
+ *
+ * time_t when = timegm(&party);    // the fields as UTC; mktime takes them as local time
+ * assert(when == 1'798'124'400);
+ * assert(party.tm_wday == 4);    // filled in by the call: Thursday, as Sunday is 0
+ * ```
+ *
  * See: C23 7.29.1; POSIX.1-2024, time.h.
  */
 [[doc(struct tm)]];
@@ -638,6 +655,30 @@ export c "time.h";
  * A time as whole seconds and nanoseconds: a calendar time from `timespec_get`, or a duration, as `nanosleep` takes
  * one.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::time;
+ *
+ * struct timespec start;
+ * struct timespec end;
+ * int failed = clock_gettime(CLOCK_MONOTONIC, &start);
+ * puts("the work to measure");
+ * failed |= clock_gettime(CLOCK_MONOTONIC, &end);
+ * assert(failed == 0);
+ *
+ * struct timespec took = { .tv_sec = end.tv_sec - start.tv_sec, .tv_nsec = end.tv_nsec - start.tv_nsec };
+ *
+ * if (took.tv_nsec < 0) {    // from 1.9 s to 2.1 s, say: borrow one of the seconds
+ *     took.tv_sec--;
+ *     took.tv_nsec += 1'000'000'000;
+ * }
+ *
+ * assert(took.tv_sec >= 0 && took.tv_nsec >= 0 && took.tv_nsec < 1'000'000'000);
+ * printf("%lld.%09ld s\n", (long long)took.tv_sec, took.tv_nsec);
+ * ```
+ *
  * See: C23 7.29.1.
  */
 [[doc(struct timespec)]];
@@ -648,6 +689,29 @@ export c "time.h";
 
 /**
  * A timer's setting: when it first expires and the period after that.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ * import std::posix::signal;
+ *
+ * struct sigevent quiet = { .sigev_notify = SIGEV_NONE };
+ * timer_t timer;
+ * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &timer);
+ * assert(failed == 0);
+ *
+ * if (failed == 0) {
+ *     struct itimerspec beat = { .it_value.tv_sec = 5, .it_interval.tv_sec = 60 };    // in 5 s, then every minute
+ *     timer_settime(timer, 0, &beat, nullptr);
+ *
+ *     struct itimerspec left = {};
+ *     timer_gettime(timer, &left);
+ *     assert(left.it_value.tv_sec <= 5);        // here, the time left until it next expires
+ *     assert(left.it_interval.tv_sec == 60);    // and the period, as it was set
+ *     timer_delete(timer);
+ * }
+ * ```
  *
  * See: POSIX.1-2024, time.h.
  */
@@ -705,7 +769,33 @@ export c "time.h";
 
 [[doc(clockid_t), optional]];    // The type of a clock's ID, as `CLOCK_MONOTONIC`. See: POSIX.1-2024, sys/types.h.
 
-[[doc(timer_t), optional]];    // The type of a timer's ID, as `timer_create` gives it. See: POSIX.1-2024, sys/types.h.
+/**
+ * The type of a timer's ID, as `timer_create` gives it.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ * import std::posix::signal;
+ *
+ * struct sigevent quiet = { .sigev_notify = SIGEV_NONE };    // sends nothing: the program asks for the time left
+ * timer_t deadline;
+ * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &deadline);
+ * assert(failed == 0);
+ *
+ * if (failed == 0) {
+ *     struct itimerspec setting = { .it_value.tv_sec = 30 };
+ *     timer_settime(deadline, 0, &setting, nullptr);
+ *     struct itimerspec left = {};
+ *     timer_gettime(deadline, &left);
+ *     assert(left.it_value.tv_sec > 0);    // the 30 seconds are not over
+ *     timer_delete(deadline);              // a process may have only so many timers
+ * }
+ * ```
+ *
+ * See: POSIX.1-2024, sys/types.h.
+ */
+[[doc(timer_t), optional]];
 
 /**
  * Reads a clock.
@@ -1149,12 +1239,44 @@ export c "time.h";
  * The abbreviations of the time zone, as `tzset` sets them: `tzname[0]` for standard time and `tzname[1]` for daylight
  * saving time.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::string;
+ * import std::libc::time;
+ *
+ * setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);    // central Europe; stands for the user's own setting
+ * tzset();
+ *
+ * time_t when = 1'719'835'200;    // 2024-07-01 12:00:00 UTC
+ * struct tm here;
+ * localtime_r(&when, &here);
+ * const char *zone = tzname[here.tm_isdst > 0];    // the name that was in use at that time
+ * assert(strcmp(zone, "CEST") == 0);
+ * ```
+ *
  * See: POSIX.1-2024, tzset.
  */
 [[doc(tzname), optional]];
 
 /**
  * The offset of the time zone's standard time from UTC, in seconds west of it, as `tzset` sets it.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::libc::time;
+ *
+ * setenv("TZ", "IST-5:30", 1);    // India; stands for the user's own setting
+ * tzset();
+ *
+ * long east = -timezone;    // timezone counts west of UTC, and most programs show the offset east of it
+ * printf("UTC%c%02ld:%02ld\n", east < 0 ? '-' : '+', labs(east) / 3600, labs(east) % 3600 / 60);    // UTC+05:30
+ * assert(east == 5 * 3600 + 30 * 60);
+ * ```
  *
  * See: POSIX.1-2024, tzset.
  */
@@ -1163,6 +1285,24 @@ export c "time.h";
 /**
  * Nonzero when the time zone has rules for daylight saving time, as `tzset` sets it; it does not say whether that time
  * is in effect now.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::libc::time;
+ *
+ * setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);    // central Europe; stands for the user's own setting
+ * tzset();
+ * printf("standard time is %s\n", tzname[0]);
+ *
+ * if (daylight != 0) {
+ *     printf("summer time is %s\n", tzname[1]);    // whether it is in effect, tm_isdst of localtime tells
+ * }
+ *
+ * assert(daylight != 0);    // the zone has a summer time, also when this runs in winter
+ * ```
  *
  * See: POSIX.1-2024, tzset.
  */

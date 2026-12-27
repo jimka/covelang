@@ -43,9 +43,35 @@ The type that walks the arguments a variadic function received in place of its `
 If that function reads it with `va_arg`, the caller may only pass it to `va_end` afterwards. A Cove function writes
 `...args` instead (spec 7.6).
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+import std::libc::varargs;
+
+static char text[64];
+
+[[gnu::format(printf, 1, 0)]] static void append(const char *format, va_list values) {
+    size_t used = strlen(text);
+    vsnprintf(text + used, sizeof(text) - used, format, values);
+}
+
+[[gnu::format(printf, 1, 2)]] static void note(const char *format, ...values) {
+    append(format, values);    // values is a started va_list, which Cove ends when note returns
+}
+
+int main() {
+    note("job %d ", 7);
+    note("took %d s", 3);
+    assert(strcmp(text, "job 7 took 3 s") == 0);
+}
+```
+
 See: C23 7.16.
 
-[lib/std/libc/varargs.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L41)
+[lib/std/libc/varargs.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L66)
 
 ## <a id="va_start"></a>`va_start`
 
@@ -93,7 +119,7 @@ int main() {
 
 See: C23 7.16.1.4.
 
-[lib/std/libc/varargs.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L82)
+[lib/std/libc/varargs.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L107)
 
 ## <a id="va_arg"></a>`va_arg`
 
@@ -142,7 +168,7 @@ int main() {
 
 See: C23 7.16.1.1.
 
-[lib/std/libc/varargs.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L123)
+[lib/std/libc/varargs.cove:148](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L148)
 
 ## <a id="va_end"></a>`va_end`
 
@@ -193,7 +219,7 @@ int main() {
 
 See: C23 7.16.1.3.
 
-[lib/std/libc/varargs.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L167)
+[lib/std/libc/varargs.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L192)
 
 ## <a id="va_copy"></a>`va_copy`
 
@@ -245,4 +271,4 @@ int main() {
 
 See: C23 7.16.1.2.
 
-[lib/std/libc/varargs.cove:212](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L212)
+[lib/std/libc/varargs.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L237)

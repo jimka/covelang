@@ -168,9 +168,19 @@ See: C23 7.22.1.5.
 The result of `imaxdiv`: a quotient and a remainder, both `intmax_t`. C23 leaves the order of the two members to the
 implementation.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdint;
+
+imaxdiv_t length = imaxdiv(125, 60);            // 125 seconds, as minutes and what is left over
+assert(length.quot == 2 && length.rem == 5);    // by name, as the order of the members may differ
+```
+
 See: C23 7.8.
 
-[lib/std/libc/stdint.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L117)
+[lib/std/libc/stdint.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L126)
 
 ## <a id="imaxdiv_t.quot"></a>`imaxdiv_t.quot`
 
@@ -180,7 +190,7 @@ See: C23 7.8.
 
 The quotient, rounded toward zero. See: C23 7.8.2.2.
 
-[lib/std/libc/stdint.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L119)
+[lib/std/libc/stdint.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L128)
 
 ## <a id="imaxdiv_t.rem"></a>`imaxdiv_t.rem`
 
@@ -190,7 +200,7 @@ The quotient, rounded toward zero. See: C23 7.8.2.2.
 
 The remainder, with the sign of the dividend. See: C23 7.8.2.2.
 
-[lib/std/libc/stdint.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L121)
+[lib/std/libc/stdint.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L130)
 
 ## <a id="INT8_MIN-INT8_MAX-INT8_WIDTH-INT16_MIN-INT16_MAX-INT16_WIDTH-INT32_MIN-INT32_MAX-INT32_WIDTH-INT64_MIN-INT64_MAX-INT64_WIDTH"></a>`INT8_MIN, INT8_MAX, INT8_WIDTH, INT16_MIN, INT16_MAX, INT16_WIDTH, INT32_MIN, INT32_MAX, INT32_WIDTH, INT64_MIN, INT64_MAX, INT64_WIDTH`
 
@@ -204,7 +214,7 @@ minus 1 and `INT8_WIDTH` 8, and likewise for 16, 32 and 64 bits.
 
 See: C23 7.22.2.1, 7.22.5.
 
-[lib/std/libc/stdint.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L129)
+[lib/std/libc/stdint.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L138)
 
 ## <a id="UINT8_MAX-UINT8_WIDTH-UINT16_MAX-UINT16_WIDTH-UINT32_MAX-UINT32_WIDTH-UINT64_MAX-UINT64_WIDTH"></a>`UINT8_MAX, UINT8_WIDTH, UINT16_MAX, UINT16_WIDTH, UINT32_MAX, UINT32_WIDTH, UINT64_MAX, UINT64_WIDTH`
 
@@ -217,7 +227,7 @@ and likewise for 16, 32 and 64 bits.
 
 See: C23 7.22.2.1, 7.22.5.
 
-[lib/std/libc/stdint.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L138)
+[lib/std/libc/stdint.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L147)
 
 ## <a id="INT_LEAST8_MIN-INT_LEAST8_MAX-INT_LEAST8_WIDTH-INT_LEAST16_MIN-INT_LEAST16_MAX-INT_LEAST16_WIDTH-INT_LEAST32_MIN-INT_LEAST32_MAX-INT_LEAST32_WIDTH-INT_LEAST64_MIN-INT_LEAST64_MAX-INT_LEAST64_WIDTH"></a>`INT_LEAST8_MIN, INT_LEAST8_MAX, INT_LEAST8_WIDTH, INT_LEAST16_MIN, INT_LEAST16_MAX, INT_LEAST16_WIDTH, INT_LEAST32_MIN, INT_LEAST32_MAX, INT_LEAST32_WIDTH, INT_LEAST64_MIN, INT_LEAST64_MAX, INT_LEAST64_WIDTH`
 
@@ -231,7 +241,7 @@ equal those of the exact-width types.
 
 See: C23 7.22.2.2, 7.22.5.
 
-[lib/std/libc/stdint.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L146)
+[lib/std/libc/stdint.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L155)
 
 ## <a id="UINT_LEAST8_MAX-UINT_LEAST8_WIDTH-UINT_LEAST16_MAX-UINT_LEAST16_WIDTH-UINT_LEAST32_MAX-UINT_LEAST32_WIDTH-UINT_LEAST64_MAX-UINT_LEAST64_WIDTH"></a>`UINT_LEAST8_MAX, UINT_LEAST8_WIDTH, UINT_LEAST16_MAX, UINT_LEAST16_WIDTH, UINT_LEAST32_MAX, UINT_LEAST32_WIDTH, UINT_LEAST64_MAX, UINT_LEAST64_WIDTH`
 
@@ -245,7 +255,7 @@ of the exact-width types.
 
 See: C23 7.22.2.2, 7.22.5.
 
-[lib/std/libc/stdint.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L155)
+[lib/std/libc/stdint.cove:164](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L164)
 
 ## <a id="INT_FAST8_MIN-INT_FAST8_MAX-INT_FAST8_WIDTH-INT_FAST16_MIN-INT_FAST16_MAX-INT_FAST16_WIDTH-INT_FAST32_MIN-INT_FAST32_MAX-INT_FAST32_WIDTH-INT_FAST64_MIN-INT_FAST64_MAX-INT_FAST64_WIDTH"></a>`INT_FAST8_MIN, INT_FAST8_MAX, INT_FAST8_WIDTH, INT_FAST16_MIN, INT_FAST16_MAX, INT_FAST16_WIDTH, INT_FAST32_MIN, INT_FAST32_MAX, INT_FAST32_WIDTH, INT_FAST64_MIN, INT_FAST64_MAX, INT_FAST64_WIDTH`
 
@@ -259,7 +269,7 @@ types the C library chose. With glibc on a 64-bit target `INT_FAST16_WIDTH` equa
 
 See: C23 7.22.2.3, 7.22.5.
 
-[lib/std/libc/stdint.cove:164](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L164)
+[lib/std/libc/stdint.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L173)
 
 ## <a id="UINT_FAST8_MAX-UINT_FAST8_WIDTH-UINT_FAST16_MAX-UINT_FAST16_WIDTH-UINT_FAST32_MAX-UINT_FAST32_WIDTH-UINT_FAST64_MAX-UINT_FAST64_WIDTH"></a>`UINT_FAST8_MAX, UINT_FAST8_WIDTH, UINT_FAST16_MAX, UINT_FAST16_WIDTH, UINT_FAST32_MAX, UINT_FAST32_WIDTH, UINT_FAST64_MAX, UINT_FAST64_WIDTH`
 
@@ -273,7 +283,7 @@ library chose. With glibc on a 64-bit target `UINT_FAST16_WIDTH` equals `ULONG_W
 
 See: C23 7.22.2.3, 7.22.5.
 
-[lib/std/libc/stdint.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L173)
+[lib/std/libc/stdint.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L182)
 
 ## <a id="INTPTR_MIN-INTPTR_MAX-INTPTR_WIDTH"></a>`INTPTR_MIN, INTPTR_MAX, INTPTR_WIDTH`
 
@@ -285,7 +295,7 @@ The range and width of `intptr_t`: its smallest value, its largest and its bits.
 
 See: C23 7.22.2.4, 7.22.5.
 
-[lib/std/libc/stdint.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L181)
+[lib/std/libc/stdint.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L190)
 
 ## <a id="UINTPTR_MAX-UINTPTR_WIDTH"></a>`UINTPTR_MAX, UINTPTR_WIDTH`
 
@@ -297,7 +307,7 @@ The range and width of `uintptr_t`: its largest value and its bits.
 
 See: C23 7.22.2.4, 7.22.5.
 
-[lib/std/libc/stdint.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L188)
+[lib/std/libc/stdint.cove:197](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L197)
 
 ## <a id="INTMAX_MIN-INTMAX_MAX-INTMAX_WIDTH"></a>`INTMAX_MIN, INTMAX_MAX, INTMAX_WIDTH`
 
@@ -309,7 +319,7 @@ The range and width of `intmax_t`: its smallest value, its largest and its bits.
 
 See: C23 7.22.2.5, 7.22.5.
 
-[lib/std/libc/stdint.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L195)
+[lib/std/libc/stdint.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L204)
 
 ## <a id="UINTMAX_MAX-UINTMAX_WIDTH"></a>`UINTMAX_MAX, UINTMAX_WIDTH`
 
@@ -321,7 +331,7 @@ The range and width of `uintmax_t`: its largest value and its bits.
 
 See: C23 7.22.2.5, 7.22.5.
 
-[lib/std/libc/stdint.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L202)
+[lib/std/libc/stdint.cove:211](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L211)
 
 ## <a id="PTRDIFF_MIN-PTRDIFF_MAX-PTRDIFF_WIDTH"></a>`PTRDIFF_MIN, PTRDIFF_MAX, PTRDIFF_WIDTH`
 
@@ -334,7 +344,7 @@ its bits.
 
 See: C23 7.22.3.1, 7.22.5.
 
-[lib/std/libc/stdint.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L210)
+[lib/std/libc/stdint.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L219)
 
 ## <a id="SIG_ATOMIC_MIN-SIG_ATOMIC_MAX-SIG_ATOMIC_WIDTH"></a>`SIG_ATOMIC_MIN, SIG_ATOMIC_MAX, SIG_ATOMIC_WIDTH`
 
@@ -347,7 +357,7 @@ bits. glibc makes it `int`.
 
 See: C23 7.22.3.2, 7.22.5.
 
-[lib/std/libc/stdint.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L218)
+[lib/std/libc/stdint.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L227)
 
 ## <a id="SIZE_MAX-SIZE_WIDTH"></a>`SIZE_MAX, SIZE_WIDTH`
 
@@ -359,7 +369,7 @@ The range and width of `size_t`: its largest value and its bits.
 
 See: C23 7.22.3.3, 7.22.5.
 
-[lib/std/libc/stdint.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L225)
+[lib/std/libc/stdint.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L234)
 
 ## <a id="WCHAR_MIN-WCHAR_MAX-WCHAR_WIDTH"></a>`WCHAR_MIN, WCHAR_MAX, WCHAR_WIDTH`
 
@@ -372,7 +382,7 @@ target's: `WCHAR_MIN` is 0 where it is unsigned.
 
 See: C23 7.22.3.4, 7.22.5.
 
-[lib/std/libc/stdint.cove:233](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L233)
+[lib/std/libc/stdint.cove:242](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L242)
 
 ## <a id="WINT_MIN-WINT_MAX-WINT_WIDTH"></a>`WINT_MIN, WINT_MAX, WINT_WIDTH`
 
@@ -385,7 +395,7 @@ bits. glibc makes it `unsigned int`, so `WINT_MIN` is 0.
 
 See: C23 7.22.3.5, 7.22.5.
 
-[lib/std/libc/stdint.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L241)
+[lib/std/libc/stdint.cove:250](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L250)
 
 ## <a id="INT8_C-INT16_C-INT32_C-INT64_C"></a>`INT8_C, INT16_C, INT32_C, INT64_C`
 
@@ -420,7 +430,7 @@ assert(limit / 1024 / 1024 / 1024 == 5);
 
 See: C23 7.22.4.1.
 
-[lib/std/libc/stdint.cove:268](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L268)
+[lib/std/libc/stdint.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L277)
 
 ## <a id="UINT8_C-UINT16_C-UINT32_C-UINT64_C"></a>`UINT8_C, UINT16_C, UINT32_C, UINT64_C`
 
@@ -460,7 +470,7 @@ assert(hash == UINT64_C(0xaf63dc4c8601ec8c));
 
 See: C23 7.22.4.1.
 
-[lib/std/libc/stdint.cove:300](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L300)
+[lib/std/libc/stdint.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L309)
 
 ## <a id="INTMAX_C"></a>`INTMAX_C`
 
@@ -496,7 +506,7 @@ assert(strcmp(text, "8000000000") == 0);
 
 See: C23 7.22.4.2.
 
-[lib/std/libc/stdint.cove:328](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L328)
+[lib/std/libc/stdint.cove:337](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L337)
 
 ## <a id="UINTMAX_C"></a>`UINTMAX_C`
 
@@ -530,7 +540,7 @@ assert((top_bit << 1) == 0);
 
 See: C23 7.22.4.2.
 
-[lib/std/libc/stdint.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L354)
+[lib/std/libc/stdint.cove:363](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L363)
 
 ## <a id="PRId8-PRId16-PRId32-PRId64-PRIdLEAST8-PRIdLEAST16-PRIdLEAST32-PRIdLEAST64-PRIdFAST8-PRIdFAST16-PRIdFAST32-PRIdFAST64-PRIdMAX-PRIdPTR"></a>`PRId8, PRId16, PRId32, PRId64, PRIdLEAST8, PRIdLEAST16, PRIdLEAST32, PRIdLEAST64, PRIdFAST8, PRIdFAST16, PRIdFAST32, PRIdFAST64, PRIdMAX, PRIdPTR`
 
@@ -546,7 +556,7 @@ exact-width types, `PRIdLEAST8` to `PRIdLEAST64` and `PRIdFAST8` to `PRIdFAST64`
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:364](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L364)
+[lib/std/libc/stdint.cove:373](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L373)
 
 ## <a id="PRIi8-PRIi16-PRIi32-PRIi64-PRIiLEAST8-PRIiLEAST16-PRIiLEAST32-PRIiLEAST64-PRIiFAST8-PRIiFAST16-PRIiFAST32-PRIiFAST64-PRIiMAX-PRIiPTR"></a>`PRIi8, PRIi16, PRIi32, PRIi64, PRIiLEAST8, PRIiLEAST16, PRIiLEAST32, PRIiLEAST64, PRIiFAST8, PRIiFAST16, PRIiFAST32, PRIiFAST64, PRIiMAX, PRIiPTR`
 
@@ -562,7 +572,7 @@ The `printf` conversions, as string literals, that print a signed type in decima
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:375](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L375)
+[lib/std/libc/stdint.cove:384](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L384)
 
 ## <a id="PRIo8-PRIo16-PRIo32-PRIo64-PRIoLEAST8-PRIoLEAST16-PRIoLEAST32-PRIoLEAST64-PRIoFAST8-PRIoFAST16-PRIoFAST32-PRIoFAST64-PRIoMAX-PRIoPTR"></a>`PRIo8, PRIo16, PRIo32, PRIo64, PRIoLEAST8, PRIoLEAST16, PRIoLEAST32, PRIoLEAST64, PRIoFAST8, PRIoFAST16, PRIoFAST32, PRIoFAST64, PRIoMAX, PRIoPTR`
 
@@ -578,7 +588,7 @@ target `PRIo64` is `"lo"`.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:386](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L386)
+[lib/std/libc/stdint.cove:395](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L395)
 
 ## <a id="PRIu8-PRIu16-PRIu32-PRIu64-PRIuLEAST8-PRIuLEAST16-PRIuLEAST32-PRIuLEAST64-PRIuFAST8-PRIuFAST16-PRIuFAST32-PRIuFAST64-PRIuMAX-PRIuPTR"></a>`PRIu8, PRIu16, PRIu32, PRIu64, PRIuLEAST8, PRIuLEAST16, PRIuLEAST32, PRIuLEAST64, PRIuFAST8, PRIuFAST16, PRIuFAST32, PRIuFAST64, PRIuMAX, PRIuPTR`
 
@@ -594,7 +604,7 @@ target `PRIu64` is `"lu"`.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:397](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L397)
+[lib/std/libc/stdint.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L406)
 
 ## <a id="PRIx8-PRIx16-PRIx32-PRIx64-PRIxLEAST8-PRIxLEAST16-PRIxLEAST32-PRIxLEAST64-PRIxFAST8-PRIxFAST16-PRIxFAST32-PRIxFAST64-PRIxMAX-PRIxPTR"></a>`PRIx8, PRIx16, PRIx32, PRIx64, PRIxLEAST8, PRIxLEAST16, PRIxLEAST32, PRIxLEAST64, PRIxFAST8, PRIxFAST16, PRIxFAST32, PRIxFAST64, PRIxMAX, PRIxPTR`
 
@@ -610,7 +620,7 @@ with glibc on a 64-bit target `PRIx64` is `"lx"`.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:408](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L408)
+[lib/std/libc/stdint.cove:417](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L417)
 
 ## <a id="PRIX8-PRIX16-PRIX32-PRIX64-PRIXLEAST8-PRIXLEAST16-PRIXLEAST32-PRIXLEAST64-PRIXFAST8-PRIXFAST16-PRIXFAST32-PRIXFAST64-PRIXMAX-PRIXPTR"></a>`PRIX8, PRIX16, PRIX32, PRIX64, PRIXLEAST8, PRIXLEAST16, PRIXLEAST32, PRIXLEAST64, PRIXFAST8, PRIXFAST16, PRIXFAST32, PRIXFAST64, PRIXMAX, PRIXPTR`
 
@@ -626,7 +636,7 @@ with glibc on a 64-bit target `PRIX64` is `"lX"`.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:419](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L419)
+[lib/std/libc/stdint.cove:428](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L428)
 
 ## <a id="PRIb8-PRIb16-PRIb32-PRIb64-PRIbLEAST8-PRIbLEAST16-PRIbLEAST32-PRIbLEAST64-PRIbFAST8-PRIbFAST16-PRIbFAST32-PRIbFAST64-PRIbMAX-PRIbPTR"></a>`PRIb8, PRIb16, PRIb32, PRIb64, PRIbLEAST8, PRIbLEAST16, PRIbLEAST32, PRIbLEAST64, PRIbFAST8, PRIbFAST16, PRIbFAST32, PRIbFAST64, PRIbMAX, PRIbPTR`
 
@@ -642,7 +652,7 @@ target `PRIb64` is `"lb"`.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L430)
+[lib/std/libc/stdint.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L439)
 
 ## <a id="PRIB8-PRIB16-PRIB32-PRIB64-PRIBLEAST8-PRIBLEAST16-PRIBLEAST32-PRIBLEAST64-PRIBFAST8-PRIBFAST16-PRIBFAST32-PRIBFAST64-PRIBMAX-PRIBPTR"></a>`PRIB8, PRIB16, PRIB32, PRIB64, PRIBLEAST8, PRIBLEAST16, PRIBLEAST32, PRIBLEAST64, PRIBFAST8, PRIBFAST16, PRIBFAST32, PRIBFAST64, PRIBMAX, PRIBPTR`
 
@@ -659,7 +669,7 @@ them.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:442](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L442)
+[lib/std/libc/stdint.cove:451](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L451)
 
 ## <a id="SCNd8-SCNd16-SCNd32-SCNd64-SCNdLEAST8-SCNdLEAST16-SCNdLEAST32-SCNdLEAST64-SCNdFAST8-SCNdFAST16-SCNdFAST32-SCNdFAST64-SCNdMAX-SCNdPTR"></a>`SCNd8, SCNd16, SCNd32, SCNd64, SCNdLEAST8, SCNdLEAST16, SCNdLEAST32, SCNdLEAST64, SCNdFAST8, SCNdFAST16, SCNdFAST32, SCNdFAST64, SCNdMAX, SCNdPTR`
 
@@ -675,7 +685,7 @@ exact-width types, `SCNdLEAST8` to `SCNdLEAST64` and `SCNdFAST8` to `SCNdFAST64`
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:453](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L453)
+[lib/std/libc/stdint.cove:462](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L462)
 
 ## <a id="SCNi8-SCNi16-SCNi32-SCNi64-SCNiLEAST8-SCNiLEAST16-SCNiLEAST32-SCNiLEAST64-SCNiFAST8-SCNiFAST16-SCNiFAST32-SCNiFAST64-SCNiMAX-SCNiPTR"></a>`SCNi8, SCNi16, SCNi32, SCNi64, SCNiLEAST8, SCNiLEAST16, SCNiLEAST32, SCNiLEAST64, SCNiFAST8, SCNiFAST16, SCNiFAST32, SCNiFAST64, SCNiMAX, SCNiPTR`
 
@@ -691,7 +701,7 @@ base 0 does. `SCNi8` to `SCNi64` serve the exact-width types, `SCNiLEAST8` to `S
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:464](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L464)
+[lib/std/libc/stdint.cove:473](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L473)
 
 ## <a id="SCNo8-SCNo16-SCNo32-SCNo64-SCNoLEAST8-SCNoLEAST16-SCNoLEAST32-SCNoLEAST64-SCNoFAST8-SCNoFAST16-SCNoFAST32-SCNoFAST64-SCNoMAX-SCNoPTR"></a>`SCNo8, SCNo16, SCNo32, SCNo64, SCNoLEAST8, SCNoLEAST16, SCNoLEAST32, SCNoLEAST64, SCNoFAST8, SCNoFAST16, SCNoFAST32, SCNoFAST64, SCNoMAX, SCNoPTR`
 
@@ -707,7 +717,7 @@ target `SCNo64` is `"lo"`.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:475](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L475)
+[lib/std/libc/stdint.cove:484](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L484)
 
 ## <a id="SCNu8-SCNu16-SCNu32-SCNu64-SCNuLEAST8-SCNuLEAST16-SCNuLEAST32-SCNuLEAST64-SCNuFAST8-SCNuFAST16-SCNuFAST32-SCNuFAST64-SCNuMAX-SCNuPTR"></a>`SCNu8, SCNu16, SCNu32, SCNu64, SCNuLEAST8, SCNuLEAST16, SCNuLEAST32, SCNuLEAST64, SCNuFAST8, SCNuFAST16, SCNuFAST32, SCNuFAST64, SCNuMAX, SCNuPTR`
 
@@ -723,7 +733,7 @@ target `SCNu64` is `"lu"`.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:486](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L486)
+[lib/std/libc/stdint.cove:495](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L495)
 
 ## <a id="SCNx8-SCNx16-SCNx32-SCNx64-SCNxLEAST8-SCNxLEAST16-SCNxLEAST32-SCNxLEAST64-SCNxFAST8-SCNxFAST16-SCNxFAST32-SCNxFAST64-SCNxMAX-SCNxPTR"></a>`SCNx8, SCNx16, SCNx32, SCNx64, SCNxLEAST8, SCNxLEAST16, SCNxLEAST32, SCNxLEAST64, SCNxFAST8, SCNxFAST16, SCNxFAST32, SCNxFAST64, SCNxMAX, SCNxPTR`
 
@@ -739,7 +749,7 @@ target `SCNx64` is `"lx"`.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:497](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L497)
+[lib/std/libc/stdint.cove:506](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L506)
 
 ## <a id="SCNb8-SCNb16-SCNb32-SCNb64-SCNbLEAST8-SCNbLEAST16-SCNbLEAST32-SCNbLEAST64-SCNbFAST8-SCNbFAST16-SCNbFAST32-SCNbFAST64-SCNbMAX-SCNbPTR"></a>`SCNb8, SCNb16, SCNb32, SCNb64, SCNbLEAST8, SCNbLEAST16, SCNbLEAST32, SCNbLEAST64, SCNbFAST8, SCNbFAST16, SCNbFAST32, SCNbFAST64, SCNbMAX, SCNbPTR`
 
@@ -755,7 +765,7 @@ target `SCNb64` is `"lb"`.
 
 See: C23 7.8.1.
 
-[lib/std/libc/stdint.cove:508](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L508)
+[lib/std/libc/stdint.cove:517](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L517)
 
 ## <a id="imaxabs"></a>`imaxabs`
 
@@ -791,7 +801,7 @@ assert(gap == 6000000000);
 
 See: C23 7.8.2.1.
 
-[lib/std/libc/stdint.cove:537](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L537)
+[lib/std/libc/stdint.cove:546](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L546)
 
 ## <a id="imaxdiv"></a>`imaxdiv`
 
@@ -827,7 +837,7 @@ assert(minutes.quot == -1 && minutes.rem == -30500);    // both parts keep the s
 
 See: C23 7.8.2.2.
 
-[lib/std/libc/stdint.cove:565](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L565)
+[lib/std/libc/stdint.cove:574](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L574)
 
 ## <a id="strtoimax-strtoumax"></a>`strtoimax, strtoumax`
 
@@ -869,7 +879,7 @@ assert(errno == ERANGE && huge == INTMAX_MIN);
 
 See: C23 7.8.2.3.
 
-[lib/std/libc/stdint.cove:599](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L599)
+[lib/std/libc/stdint.cove:608](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L608)
 
 ## <a id="wcstoimax-wcstoumax"></a>`wcstoimax, wcstoumax`
 
@@ -910,4 +920,4 @@ assert(unit == setting + 5);
 
 See: C23 7.8.2.4.
 
-[lib/std/libc/stdint.cove:632](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L632)
+[lib/std/libc/stdint.cove:641](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L641)

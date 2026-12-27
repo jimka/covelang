@@ -61,9 +61,30 @@ See: C23 7.21.
 An object type whose alignment is the greatest fundamental alignment, which covers every scalar type. `malloc`
 returns memory aligned for it, and `alignof(max_align_t)` gives that alignment.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stddef;
+import std::libc::stdint;
+import std::libc::stdlib;
+
+unsigned char *block = malloc(256);    // hands out pieces of one block, as an arena does
+assert(block != nullptr);
+size_t used = 5;    // the bytes taken so far
+
+size_t step = alignof(max_align_t);
+size_t start = (used + step - 1) / step * step;    // rounded up to where a value of any scalar type may lie
+double *ratio = (double *)(block + start);
+*ratio = 1.5;
+
+assert(start >= used && (uintptr_t)ratio % step == 0);
+free(block);
+```
+
 See: C23 7.21.
 
-[lib/std/libc/stddef.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L49)
+[lib/std/libc/stddef.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L69)
 
 ## <a id="nullptr_t"></a>`nullptr_t`
 
@@ -76,7 +97,7 @@ any pointer type and to `bool`.
 
 See: C23 7.21.2.
 
-[lib/std/libc/stddef.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L57)
+[lib/std/libc/stddef.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L77)
 
 ## <a id="wchar_t"></a>`wchar_t`
 
@@ -89,7 +110,7 @@ width and sign are the target's: `WCHAR_MIN` and `WCHAR_MAX` give its range.
 
 See: C23 7.21.
 
-[lib/std/libc/stddef.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L65)
+[lib/std/libc/stddef.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L85)
 
 ## <a id="NULL"></a>`NULL`
 
@@ -102,7 +123,7 @@ A null pointer constant. C23 leaves its spelling to the implementation, such as 
 
 See: C23 7.21.
 
-[lib/std/libc/stddef.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L73)
+[lib/std/libc/stddef.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L93)
 
 ## <a id="offsetof"></a>`offsetof`
 
@@ -150,7 +171,7 @@ int main() {
 
 See: C23 7.21.
 
-[lib/std/libc/stddef.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L113)
+[lib/std/libc/stddef.cove:133](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L133)
 
 ## <a id="unreachable"></a>`unreachable`
 
@@ -193,4 +214,4 @@ int main() {
 
 See: C23 7.21.1.
 
-[lib/std/libc/stddef.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L150)
+[lib/std/libc/stddef.cove:170](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L170)

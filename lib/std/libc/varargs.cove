@@ -36,6 +36,31 @@ export c "stdarg.h";
  * If that function reads it with `va_arg`, the caller may only pass it to `va_end` afterwards. A Cove function writes
  * `...args` instead (spec 7.6).
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ * import std::libc::varargs;
+ *
+ * static char text[64];
+ *
+ * [[gnu::format(printf, 1, 0)]] static void append(const char *format, va_list values) {
+ *     size_t used = strlen(text);
+ *     vsnprintf(text + used, sizeof(text) - used, format, values);
+ * }
+ *
+ * [[gnu::format(printf, 1, 2)]] static void note(const char *format, ...values) {
+ *     append(format, values);    // values is a started va_list, which Cove ends when note returns
+ * }
+ *
+ * int main() {
+ *     note("job %d ", 7);
+ *     note("took %d s", 3);
+ *     assert(strcmp(text, "job 7 took 3 s") == 0);
+ * }
+ * ```
+ *
  * See: C23 7.16.
  */
 [[doc(va_list)]];
