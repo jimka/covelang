@@ -1,0 +1,65 @@
+# Text, memory and containers
+
+Each table shows how C handles text, memory and collections, beside the Cove form. The last column links to the reasons.
+
+## Text and numbers
+
+| In C | In Cove | Why |
+| --- | --- | --- |
+| `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](../rationale/the-standard-library.md) |
+| `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](../rationale/the-standard-library.md) |
+| `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](../rationale/the-standard-library.md) |
+| `strcmp(s, "quit") == 0`, or a length test and `memcmp` | `s == "quit"` on a `Str` or `String`, which compares the lengths, then the bytes | [String literals as Str](../rationale/string-literals-as-str.md) |
+| A function taking a pointer and a length it only reads, called as `f(s.data, s.len)` | `f(s)` for a `Str` parameter, with a `Str`, `String`, `Utf8` or literal `s` | [Strings and text](../rationale/strings-and-text.md) |
+| `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](../rationale/the-standard-library.md) |
+| `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](../rationale/the-standard-library.md) |
+| `strdup(s)` | `String t, Error e = String::from(s.to_str());` | [The standard library](../rationale/the-standard-library.md) |
+| `strlen(p)` to view a C string | `p.to_str()` | [The standard library](../rationale/the-standard-library.md) |
+| `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](../rationale/the-standard-library.md) |
+| `snprintf(buf, sizeof buf, "%.17g", x)` | `fmt::format_double(buf, x)`, shortest and exact, into a `char buf[fmt::BUFFER_SIZE]`, with `import std::fmt;` | [The standard library](../rationale/the-standard-library.md) |
+| `strtod(s, &end)`, then tests of `errno` and `*end` | `double x, fmt::Error e = fmt::parse_double(text);`, exact and locale-free, with `import std::fmt;` | [The standard library](../rationale/the-standard-library.md) |
+| `simdutf_validate_utf8(p, n)` from simdutf's C API | `simdutf::Utf8 text, bool ok = simdutf::validate(s);`, a checked `Utf8` and the valid prefix, `import std::text::simdutf;` | [The standard library](../rationale/the-standard-library.md) |
+| A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](../rationale/string-literals-as-str.md) |
+
+## Errors and memory
+
+| In C | In Cove | Why |
+| --- | --- | --- |
+| `-1` and `errno`, or a result through a pointer and an error code | `int n, Error e = f(…);` and `e.failed()`, `import std::error;` | [The standard library](../rationale/the-standard-library.md) |
+| Many `malloc`ed nodes freed together, or an obstack | `Node *n = arena.make<Node>();` and `arena.reset(mark)`, `import std::mem::arena;` | [The standard library](../rationale/the-standard-library.md) |
+| `strdup` into an obstack, or `obstack_copy` | `Str copy = arena.copy_str(s);`, `import std::mem::arena;` | [The standard library](../rationale/the-standard-library.md) |
+| `uint32_t next;` as an offset into a bump-allocated block, so the block can be copied or mapped | `Ref<Node> next;` into an `Arena`, `arena.at(next)`, `arena.ref(p)`, `import std::mem::arena;` | [Pools](../rationale/pools.md) |
+
+## Lists and slices
+
+| In C | In Cove | Why |
+| --- | --- | --- |
+| `int *items; size_t n, cap;` grown with `realloc` | `List<int>` with `push`, `import std::list;` | [The standard library](../rationale/the-standard-library.md) |
+| `void show(const struct vec *v)`, which can still write `v->items[i]` | `void show(const List<int> *v)` with `*v.at(i)`: read-only; `*v.at_mut(i) = x` needs a `List<int> *` | [The standard library](../rationale/the-standard-library.md) |
+| `memmove(&a[i + 1], &a[i], (n - i) * sizeof a[0]); a[i] = x; n++;` after growing | `v.insert(i, x)` on a `List`, and `v.remove(i)` for the reverse | [The standard library](../rationale/the-standard-library.md) |
+| `memcpy(&a[n], src, k * sizeof a[0]); n += k;` after growing | `v.extend((Slice<const int>){ src, k })` | [The standard library](../rationale/the-standard-library.md) |
+| `void f(const int *a, size_t n)` | `void f(Slice<const int> a)`, called as `f(arr)` or `f(v.as_slice())`, with `a[i]` checked, `import std::slice;` | [Arrays as slices](../rationale/arrays-as-slices.md) |
+| `a[i]` past `n`, found by a sanitizer or not at all | `s[i]` on a `Slice`, checked in every build; `s.data[i]` where the index is proven | [Arrays as slices](../rationale/arrays-as-slices.md) |
+| `f(&a[i], n - i)` or `f(a + i, j - i)` | `f(a[i:])` or `f(a[i:j])`, checked in every build | [Arrays as slices](../rationale/arrays-as-slices.md) |
+| An array of pointers to separately `malloc`ed objects, so pointers to them stay valid | `SegmentedList<T>`, whose `push` returns the element's address, `import std::list;` | [The standard library](../rationale/the-standard-library.md) |
+
+## Other containers
+
+| In C | In Cove | Why |
+| --- | --- | --- |
+| `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](../rationale/the-standard-library.md) |
+| A hand-written binary heap over an array, with sift-up and sift-down | `Heap<Node>` with `push` and `pop`, `import std::heap;`, or `heap::push_last_with` and `heap::pop_to_last_with` by a comparator over your own array | [The standard library](../rationale/the-standard-library.md) |
+| `int *buf; size_t head, tail, mask;` grown with `realloc`, a ring buffer used as a queue | `Deque<int>` with `push_back` and `pop_front`, `import std::deque;` | [The standard library](../rationale/the-standard-library.md) |
+| `hsearch`, khash's `kh_put`, or a hand-written open-addressing table | `Map<Str, int>` with `m.insert(key)` and `m.get(key)`, `import std::map;` | [The standard library](../rationale/the-standard-library.md) |
+| A hand-written table whose keys are owned copies, `strdup`ed on insert, looked up by a `const char *` and a length so a parsed word needs no copy | `Map<String, int>` with `m.put(name, n)` and `m.get(view)`, `m.get(name)` or `m.get("word")`, each looked up by its `Str` form with no copy (`ops::Key`), `import std::map;` | [Maps and sets](../rationale/maps-and-sets.md) |
+| `tsearch` and `tfind`, BSD `tree.h`'s `RB_INSERT`, or a hand-written balanced tree | `OrderedMap<Str, int>` with `m.put(key, v)`, `m.get(key)` and `m.iter_from(key)`, `import std::ordered;` | [The standard library](../rationale/the-standard-library.md) |
+| khash's `for (k = kh_begin(h); k != kh_end(h); ++k) if (kh_exist(h, k))`, or glib's `GHashTableIter` | `auto it = m.iter(); for (const Entry<K, V> *e = it.next(); e != nullptr; e = it.next())` | [The standard library](../rationale/the-standard-library.md) |
+| `uint64_t bits[(n + 63) / 64]` with `bits[i / 64] \|= 1ull << (i % 64)` and a `__builtin_popcountll` loop | `BitSet` with `s.insert(i)`, `s.contains(i)` and `s.count()`, `import std::bitset;` | [The standard library](../rationale/the-standard-library.md) |
+
+## Sorting and hashing
+
+| In C | In Cove | Why |
+| --- | --- | --- |
+| `crc32(0, buf, len)` from zlib, or a hand-written FNV-1a loop | `crc32::update(0, buf, len)` with `import std::hash::crc32;`, or `hash::rapidhash(buf, len, 0)` with `import std::hash;` | [The standard library](../rationale/the-standard-library.md) |
+| `qsort(a, n, sizeof a[0], cmp)` and `bsearch` | `sort::sort<int>(a, n)`, or, on an array, `a[:].sort()`, or `v.as_slice_mut().sort()`, and `size_t i, bool found = sort::search<int>(a, n, key);`, or by a comparator, inlined in its own module or with link-time optimization, `sort::sort_with<Person>(a, n, by_age)` and `sort::search_with<Person, int>(a, n, 42, age_is)`, `import std::sort;` | [The standard library](../rationale/the-standard-library.md) |
+| `qsort` where equal elements must keep their order, which C does not promise and glibc's merge sort happens to give | `sort::Error e = sort::sort_stable<T>(a, n);`, `import std::sort;` | [The standard library](../rationale/the-standard-library.md) |

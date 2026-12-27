@@ -62,9 +62,47 @@ validation:
 
 nav:
   - Home: index.md
-  - A Tour of Cove: tour.md
-  - From C to Cove: from-c.md
-  - Code conventions: conventions.md
+  - A Tour of Cove:
+      - tour.md
+      - tour/modules.md
+      - tour/structs-and-methods.md
+      - tour/traits-and-extension-methods.md
+      - tour/composition.md
+      - tour/return-values.md
+      - tour/working-with-c.md
+      - tour/input-output-and-text.md
+      - tour/memory-containers-and-algorithms.md
+      - tour/inlining-vectors-and-math.md
+      - tour/generics.md
+      - tour/bounds-and-operators.md
+      - tour/putting-it-together.md
+      - tour/tests-and-benchmarks.md
+  - From C to Cove:
+      - from-c.md
+      - from-c/adopting-cove.md
+      - from-c/calling-c-from-cove.md
+      - from-c/calling-cove-from-c.md
+      - from-c/c-that-cove-rejects.md
+      - C patterns and their Cove form:
+          - from-c/modules-headers-and-macros.md
+          - from-c/files-processes-and-networking.md
+          - from-c/text-memory-and-containers.md
+          - from-c/types-and-functions.md
+          - from-c/tests-and-benchmarks.md
+      - from-c/inlining-where-it-pays.md
+  - Code conventions:
+      - conventions.md
+      - conventions/a-module-written-by-these-rules.md
+      - conventions/names-and-files.md
+      - conventions/formatting-and-comments.md
+      - conventions/doc-comments.md
+      - conventions/documenting-modules-and-types.md
+      - conventions/c-names.md
+      - conventions/examples-and-markdown.md
+      - conventions/types-and-declarations.md
+      - conventions/functions-and-errors.md
+      - conventions/tests-and-benchmarks.md
+      - conventions/libraries-and-documents.md
   - Design rationale:
       - rationale.md
       - Modules and export lines:

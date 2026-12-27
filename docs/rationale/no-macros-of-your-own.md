@@ -42,7 +42,7 @@ A configuration macro, as `_GNU_SOURCE`, must reach the headers before anything 
 
 A file's own macros were the one C feature that needed rules of Cove's own. Every question, the guards of copies and the editor had to follow which definition applied at which line. And a macro that spelled a Cove name never reached its mangled C name. Without them, a module's `.c` has one set of macros, the one its headers leave.
 
-**Cost.** A C file ported to Cove rewrites its macros, which the error lists, or keeps them in a header of its own. A file that has to keep macros in its code stays C ([From C to Cove](../from-c.md#adopting-cove-file-by-file)).
+**Cost.** A C file ported to Cove rewrites its macros, which the error lists, or keeps them in a header of its own. A file that has to keep macros in its code stays C ([From C to Cove](../from-c/adopting-cove.md#adopting-cove-file-by-file)).
 
 **Not chosen.**
 

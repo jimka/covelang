@@ -1,4 +1,4 @@
-// Tour section 5: a Body composed into two shapes, and a method that shadows a promoted one.
+// Tour, Composition: a Body composed into two shapes, and a method that shadows a promoted one.
 import std::io;
 
 struct Vec2 { float x; float y; }

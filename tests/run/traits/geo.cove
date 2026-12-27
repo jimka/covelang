@@ -1,4 +1,4 @@
-// Tour section 4: traits, a trait static function returning Self, and two shapes.
+// Tour, Traits and extension methods: traits, a trait static function returning Self, and two shapes.
 struct Vec2 { float x; float y; }
 
 impl Vec2 {

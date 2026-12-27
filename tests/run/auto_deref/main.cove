@@ -7,7 +7,7 @@ struct Holder { Node *head; Node nodes[2]; }
 
 typedef Node *NodePtr;
 
-// Tour section 3, "Dot works on pointers".
+// Tour, Structs and methods, "Dot works on pointers".
 int sum(Node *n) {
     int total = 0;
     for (; n; n = n.next)        // n->next

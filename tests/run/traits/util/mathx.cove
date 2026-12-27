@@ -1,4 +1,4 @@
-// Tour section 4: an extension method, visible only where this module is imported.
+// Tour, Traits and extension methods: an extension method, visible only where this module is imported.
 import geo { Vec2 };
 
 impl Vec2 {

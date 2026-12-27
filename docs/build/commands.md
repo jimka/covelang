@@ -163,7 +163,7 @@ A text may be a C header's too, which libclang then reads in place of the saved 
 
 ## Formatting
 
-`cove fmt` lays out Cove code by the Formatting rules of the [code conventions](../conventions.md#formatting). It keeps your line breaks and changes only the whitespace between tokens: the spaces inside a line, the indentation, runs of blank lines and the gap before an end-of-line comment. It also adds the braces that a one-statement body of `if`, `else`, `for`, `while` or `do` lacks, the one change that adds tokens:
+`cove fmt` lays out Cove code by the Formatting rules of the [code conventions](../conventions/formatting-and-comments.md#formatting). It keeps your line breaks and changes only the whitespace between tokens: the spaces inside a line, the indentation, runs of blank lines and the gap before an end-of-line comment. It also adds the braces that a one-statement body of `if`, `else`, `for`, `while` or `do` lacks, the one change that adds tokens:
 
 ```cove
 int sum(Point *ps,size_t n) {

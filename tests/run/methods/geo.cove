@@ -1,4 +1,4 @@
-// Tour sections 3 and 7: an inherent impl with static functions, methods, [[discardable]], [[export]] and Self.
+// Tour, Structs and methods; Working with C: an impl with static functions, methods, [[discardable]], [[export]], Self.
 import c "math.h";
 
 struct Vec2 { float x; float y; }

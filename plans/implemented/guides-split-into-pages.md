@@ -363,3 +363,14 @@ These need no change: `README.md`, `ROADMAP.md`, `WRITING.md`, `architecture/`, 
 [^check-doc]: Checked on the prototype with the changed `check_doc` and the release build: all 16 whole-file examples compiled, and without the second argument exactly the two named here failed. The flags of `STRICT_C` were not applied in that run. Two other ways were considered: removing the labels of the two examples, which would lose their check, and showing `geo.cove` again on both pages, which would add text the reader has seen.
 
 [^untouched]: `README.md` links the three main files without anchors. `tools/docs/prose_check.py` and `tests/run.sh` already read `docs/*/*.md`. `docs/api/` and `lib/` do not link the three documents. `src/lex/words.h` holds the text `docs/tour.md` only as a string in an example.
+
+---
+
+## Implementation Notes
+
+- **The tour's section numbers were cited after all.** The note on the numbers says that nothing cites them. A comment in 13 files of `tests/run/` did, such as `// Tour section 3: …`, and so did `NOTES.md`. They now name the page, `// Tour, Structs and methods: …`, each comment still on one line. Three were shortened to fit 120 columns. A search of every tracked file outside `plans/` and `research/` for section numbers found no others.
+- **Two links go elsewhere than step 5 of the script says.** The old section Doc comments also held the sections on types, C names and examples, which now have pages of their own. The link in `names-and-files.md` about the module doc comment leads to Modules, types and traits, and the one in `libraries-and-documents.md` about internal names to Examples and Markdown. Invariant: a link leads to the page that holds what its sentence speaks of. Every other old link to `#doc-comments` was read, and the page Doc comments answers it.
+- **Size of `tests/run.sh`.** It has 14 added and 3 removed lines, where the plan allowed 12 added. The code is the plan's; the rest is its comment and a blank line.
+- **The site check** is skipped by `make test` in the worktree, so the strict build was run by MkDocs's path, as the plan says.
+- **`tests/CLAUDE.md`** describes the document check, so its description now names the files a tour page starts with. The plan's file table leaves it out.
+- **Tests and benchmarks have a page of their own in each guide** (user, at the review of the branch). The tour has 13 pages, From C to Cove 10 and the conventions 11. The tour's Testing it became that page and holds Where next, as the last one. The pages it left are now Types and functions, and Functions and errors.

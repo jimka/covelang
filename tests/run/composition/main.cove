@@ -1,4 +1,4 @@
-// Tour section 5: promoted fields and methods, the explicit path, and shadowing without overriding.
+// Tour, Composition: promoted fields and methods, the explicit path, and shadowing without overriding.
 import geo { Vec2, Circle, Rect };
 import std::io;
 

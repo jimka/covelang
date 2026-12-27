@@ -121,7 +121,7 @@ Handle<Item, uint64_t> h, Error e = big.add(item);
 The methods of `Handle<T>` and `Pool<T>` are generic, so each module that uses them holds `static` copies (spec 8.5).
 `add` is written `inline`, a hint: what to inline is the C compiler's choice. `[[inline]]` before a statement that calls
 `p.add(x)` forces that one `add` and leaves the `push` inside it a hint; see
-[Inlining where it pays](../from-c.md#inlining-where-it-pays). The costs are the work of each method's body.
+[Inlining where it pays](../from-c/inlining-where-it-pays.md). The costs are the work of each method's body.
 
 [The `std::pool` reference](../api/std/pool.md) gives each name, and each method with what it does and costs.
 

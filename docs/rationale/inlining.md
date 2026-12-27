@@ -86,7 +86,7 @@ In a generic's body, only the type arguments decide what a bound's method or an 
 
 Forced calls can lead back to their caller: `ping` forcing `pong` and `pong` forcing `ping`. They would make copies without end, which gcc reports as "function not inlinable" and clang compiles as ordinary calls without a word. So Cove reports each call of the cycle.
 
-**Cost.** Each file that includes the header compiles the copies, a little compile time. At `-O0` each file that calls an `inline` function keeps its own copy. A forced generic call adds one copy per module and list of type arguments. Forced code can be larger and slower, so force only where it pays ([From C to Cove](../from-c.md#inlining-where-it-pays)).
+**Cost.** Each file that includes the header compiles the copies, a little compile time. At `-O0` each file that calls an `inline` function keeps its own copy. A forced generic call adds one copy per module and list of type arguments. Forced code can be larger and slower, so force only where it pays ([From C to Cove](../from-c/inlining-where-it-pays.md)).
 
 **Not chosen.**
 

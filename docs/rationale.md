@@ -79,10 +79,10 @@ Each feature's section is a page of its own, listed here by topic. The principle
 - **Every feature lowers to C you could write by hand.** Cove is sugar over C23, so a reader can open the generated C and see what a feature does. Nothing in it needs a Cove library at run time.
 - **No runtime and no hidden allocation.** A method call is a function call, a module is a name prefix, and several return values are a struct. Nothing is allocated, boxed or looked up behind your back.
 - **The same ABI and layout as C.** A Cove struct is a C struct, so C code can read it, and Cove code can use any C library through its header, without a wrapper or a binding generator.
-- **A fixed list of C.** A Cove file holds the C that spec 7.1 lists. Every other form is an error that names the form to write ([spec 7.1](spec/7-1-supported-c.md)), and [From C to Cove](from-c.md#c-that-cove-rejects) lists them.
+- **A fixed list of C.** A Cove file holds the C that spec 7.1 lists. Every other form is an error that names the form to write ([spec 7.1](spec/7-1-supported-c.md)), and [From C to Cove](from-c/c-that-cove-rejects.md) lists them.
 - **You pay only for what you use.** A feature you do not write costs nothing, in run time or in code size. A library module you do not import adds nothing to the build.
 
-Compiling to C, instead of to machine code, gives Cove three things. Any C compiler's optimizer works on the result, so the code is as fast as the C compiler makes it. `#line` directives point debuggers and compiler errors back at the `.cove` source. And there is no new toolchain to trust: clang builds the output, and your build system can too ([From C to Cove](from-c.md#adopting-cove-file-by-file)).
+Compiling to C, instead of to machine code, gives Cove three things. Any C compiler's optimizer works on the result, so the code is as fast as the C compiler makes it. `#line` directives point debuggers and compiler errors back at the `.cove` source. And there is no new toolchain to trust: clang builds the output, and your build system can too ([From C to Cove](from-c/adopting-cove.md#adopting-cove-file-by-file)).
 
 ## What Cove leaves out, for now
 

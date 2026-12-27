@@ -699,9 +699,17 @@ check_gaps() {
 
 # Every fence of a document, $1, names its language, and each whole file in it compiles. Whole files go in order into
 # one directory, $work/tree, so a later one imports an earlier one; a test file is checked in a project's test build,
-# one with main is built, any other is only emitted, all with -Werror.
+# one with main is built, any other is only emitted, all with -Werror. $2, if given, is another document, whose whole
+# files are put there first.
 check_doc() {
-    local doc=$1 tree="$work/tree" line path name file
+    local doc=$1 base=${2:-} tree="$work/tree" line path name file
+
+    if [ -n "$base" ]; then
+        extract_whole_files "$base" | while read -r line path; do
+            mkdir -p "$(dirname "$tree/$path")"
+            cp "$work/block$line" "$tree/$path"
+        done
+    fi
 
     # A file, not a process substitution, so a failing awk fails the run.
     if ! extract_whole_files "$doc" >"$work/blocks" 2>"$work/stderr"; then
@@ -1307,7 +1315,10 @@ done
 for doc in README.md docs/*.md docs/*/*.md; do
     class=light
     [[ $doc == docs/std/* ]] && class=wide
-    start_check "$class" "$doc" "$doc lib" check_doc "$doc"
+    base=
+    # The tour's pages build one program, whose geo.cove the page Modules shows.
+    [[ $doc == docs/tour/* && $doc != docs/tour/modules.md ]] && base=docs/tour/modules.md
+    start_check "$class" "$doc" "$doc $base lib" check_doc "$doc" $base
 done
 
 # gen_api.py's doctests look up the guide pages in docs/, and prose_check.py's documents are README.md and docs/.

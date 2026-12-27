@@ -76,7 +76,7 @@ public declaration of each module, with its signature, its doc comment and its c
 - Zero cost: a wrapper is its C call and a test of the C result, which turns a failure into an `Error`; it checks,
   locks or allocates nothing more, and you import only what you use. A wrapper that takes a path also copies it
   (Paths, below), the one thing it does beyond its C call.
-- Names: as [the naming rules](../conventions.md#names) give them. A C name keeps C's spelling (`FILE`, `size_t`),
+- Names: as [the naming rules](../conventions/names-and-files.md#names) give them. A C name keeps C's spelling (`FILE`, `size_t`),
   and a wrapper is named for what it does, not for the C call it makes.
 - Internal names: a name that programs are not meant to use is `static` where Cove allows it, and a constant is a
   `static constexpr` object, which copies may use (spec 7.5). Otherwise it starts with `_`: a function, method or
@@ -147,15 +147,15 @@ public declaration of each module, with its signature, its doc comment and its c
   `math.cove` instead ([spec 7.18](../spec/7-18-copies-per-instruction-set.md)).
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
-- Doc comments: every module opens with a [module doc comment](../conventions.md#modules-types-and-traits), and every
+- Doc comments: every module opens with a [module doc comment](../conventions/documenting-modules-and-types.md#modules-types-and-traits), and every
   declaration has one, module-level declarations, impl functions, trait functions, fields and enumerators, statics and
   `_` fields included, except a function of a trait impl that adds nothing to its trait function's, whose doc comment is
-  shown for it. They are written by [the doc-comment rules](../conventions.md#doc-comments), the function layout
+  shown for it. They are written by [the doc-comment rules](../conventions/doc-comments.md), the function layout
   included; `tests/project/test_vscode.sh` checks that each declaration has one. Every function, struct and trait that
   declares type parameters itself, internal ones too, has a `Type parameters:` section. A doc comment is Markdown, which the
   API reference and hover render: a code span that names a declaration links to it there. A function's cost is its
   `Cost:` section; any other declaration's cost ends its comment, as its own sentence. A public function, type or
-  variable has an [`Example:`](../conventions.md#examples-and-markdown), and so has each C function, variable,
+  variable has an [`Example:`](../conventions/examples-and-markdown.md), and so has each C function, variable,
   struct, union and typedef that is no plain number type of `std::libc` and `std::posix`, one for a family such as
   `sin`, `sinf` and `sinl`. `make test` compiles each and runs it unless its label is `Example (not run):`. Two
   functions that glibc declares but does not define have none, nor have `nullptr_t` and `caddr_t`, which programs do not

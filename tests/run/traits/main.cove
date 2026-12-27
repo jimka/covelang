@@ -1,4 +1,4 @@
-// Tour section 4: trait methods, qualified forms, inherent-over-trait preference and the orphan rule (spec 3.3-3.5).
+// Tour, Traits and extension methods: trait methods, qualified forms, inherent over trait, orphan rule (spec 3.3-3.5).
 import geo { Vec2, Circle, Rect, Measure, Default };
 import util::mathx;                               // brings in Vec2::dot
 import std::io;
