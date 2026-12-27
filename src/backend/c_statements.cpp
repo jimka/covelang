@@ -29,7 +29,13 @@ constexpr char MARK_END = '\x01';
 
 /** Where the next line mark or forward mark of `text` starts, or npos; both kinds have the same length. */
 size_t next_mark(std::string_view text) {
-    return std::min(text.find(MARK_START), text.find(FORWARD_MARK_START));
+    for (size_t at = text.find('\n'); at != std::string_view::npos; at = text.find('\n', at + 1)) {
+        if (text.substr(at).starts_with(MARK_START) || text.substr(at).starts_with(FORWARD_MARK_START)) {
+            return at;
+        }
+    }
+
+    return std::string_view::npos;
 }
 
 /** Escape a path for use inside a `#line` string. */

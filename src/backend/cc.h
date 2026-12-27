@@ -134,6 +134,16 @@ struct CcCommand {
 };
 
 /**
+ * Take an exclusive lock on the file `path`, creating it and its directory, and keep it until the descriptor is closed
+ * or cove ends, however it ends, or replaces itself with a program. While another process holds it, say so on stderr
+ * and wait.
+ *
+ * @param report - whether to say that it waits, or why it fails; `cove run` on a file builds elsewhere instead.
+ * @returns the descriptor, which children do not inherit, or -1 when the directory cannot be made or the file not locked.
+ */
+int lock_build(const std::string &path, bool report = true);
+
+/**
  * Compile each of `c_files` into `obj_dir/<stem>.o` when it is out of date, at most `jobs` at once (0: one per core),
  * then link `exe` if the commands changed, an object was compiled, `exe` is missing, or the objects differ from
  * those listed in `obj_dir/objects`.
@@ -147,11 +157,13 @@ struct CcCommand {
  * the files of each object that `obj_dir/objects` listed and this link did not use (`.o`, `.d`, `.sum`, `.log`) are
  * removed.
  *
+ * @param started - called once the first compiles have started, so that what it takes costs the build no time; not
+ * called when nothing is compiled.
  * @returns false after reporting "C compiler '<cc>' failed (<how it ended>)" if a compile or the link fails, or "could
  * not be started: <reason>" (start_failure), or a file that could not be created or written.
  */
 bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &obj_dir,
-                           const std::string &exe, int jobs);
+                           const std::string &exe, int jobs, const std::function<void()> &started);
 
 /**
  * The gain warning of `[[cpu]]` (spec 7.18): read `copies`, each set's copy and the flags' copy, from the linked

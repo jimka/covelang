@@ -12,12 +12,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <fcntl.h>
 #include <filesystem>
 #include <iostream>
 #include <map>
 #include <set>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <thread>
@@ -69,9 +67,6 @@ constexpr unsigned ALARM_GRACE = 5;
 
 /** The output a test may print, 1 MiB: far above what a test needs, and the runner reads all of it into memory. */
 constexpr std::uintmax_t OUTPUT_LIMIT = 1ULL << 20;
-
-/** Permissions of the lock file, rw-r--r-- before the umask, as for the other files cove creates. */
-constexpr mode_t LOCK_FILE_MODE = 0644;
 
 /** The counts of a run. */
 struct Totals {
@@ -397,28 +392,8 @@ bool find_test_files(const std::string &root, std::vector<std::string> &tests, s
     return true;
 }
 
-bool lock_build(const std::string &out, bool report) {
-    std::string path = out + ".lock";
-    std::error_code ignored;
-    fs::create_directories(fs::path(path).parent_path(), ignored);
-
-    // Never closed, so held until cove exits or replaces itself. Not inherited, so neither the program `cove run`
-    // replaces itself with nor a process a test leaves behind holds it.
-    int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, LOCK_FILE_MODE);
-
-    if (fd < 0 || flock(fd, LOCK_EX) != 0) {
-        if (report) {
-            error_general("cannot lock '" + path + "': " + std::strerror(errno));
-        }
-
-        return false;
-    }
-
-    return true;
-}
-
-std::vector<const Symbol *> select_tests(const Program &program, const std::string &filter, bool benches) {
-    std::vector<const Symbol *> selected;
+std::vector<std::string> select_tests(const Program &program, const std::string &filter, bool benches) {
+    std::vector<std::string> selected;
 
     for (const Symbol *test : program.tests) {
         if (is_bench(*test) != benches) {
@@ -428,18 +403,18 @@ std::vector<const Symbol *> select_tests(const Program &program, const std::stri
         std::string name = test_name(*test);
 
         if (name == filter) {
-            return {test};
+            return {name};
         }
 
         if (name.find(filter) != std::string::npos) {
-            selected.push_back(test);
+            selected.push_back(name);
         }
     }
 
     return selected;
 }
 
-bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests, int jobs, unsigned timeout,
+bool run_tests(const std::string &exe, const std::vector<std::string> &tests, int jobs, unsigned timeout,
                bool show_output) {
     size_t limit = jobs > 0 ? static_cast<size_t>(jobs) : std::max(1U, std::thread::hardware_concurrency());
     std::map<pid_t, RunningTest> running;
@@ -452,7 +427,7 @@ bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests,
     while (next < tests.size() || !running.empty()) {
         if (next < tests.size() && running.size() < limit) {
             std::string stem = exe + "." + std::to_string(next);
-            RunningTest test{.name = test_name(*tests[next]), .log = stem + ".log",
+            RunningTest test{.name = tests[next], .log = stem + ".log",
                              .start = std::chrono::steady_clock::now(), .killed = {}, .results = stem + ".results"};
             std::error_code ignored;
             fs::remove(test.results, ignored);  // one a killed run left behind would add its records

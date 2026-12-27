@@ -445,12 +445,17 @@ Token Lexer::lex_punct() {
     }
 
     for (std::string_view punct : PUNCTUATORS) {
+        // Most differ in the first character, which costs less to compare than a string.
+        if (punct[0] != rest[0]) {
+            continue;
+        }
+
         // `?.` before a digit is `?` and a number, so `c?.5:1` keeps its C meaning (spec 4.4).
         if (punct == "?." && rest.size() > 2 && is_digit(rest[2])) {
             continue;
         }
 
-        if (rest.substr(0, punct.size()) == punct) {
+        if (rest.starts_with(punct)) {
             advance(punct.size());
 
             return make(TokenKind::Punct, begin, loc);

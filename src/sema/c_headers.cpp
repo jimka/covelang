@@ -838,7 +838,6 @@ private:
     std::set<Look> looks_of(const std::vector<CHeaderLine> &lines, const ContextRecord &record) const;
     std::string found_digest(const std::set<Look> &looks, const std::vector<std::string> &dirs);
     bool load_context(const std::string &key, Context &out);
-    const std::string &current_digest(const std::string &path);
     std::string context_digest(const std::string &key, const ContextRecord &record) const;
     void read_entries(Words &in, Context &context, ContextRecord &record, CDeclarations &names);
     void read_tag_fields(Words &in, std::vector<Field> &out,
@@ -900,9 +899,9 @@ private:
     std::string _command_line;           // the lines the -D and -U flags amount to (command_line_source)
     unsigned _command_lines = 0;         // its number of lines, which come first in every in-memory file
     std::string _key;                    // the cache's key; empty when the cache is off (cache_key)
-    std::map<std::string, std::string> _files;  // every file a parse of this run read: the digest of what it read
+    std::set<std::string> _noted;            // every file a parse of this run read (note_contents)
     std::map<std::string, std::set<Look>> _looks{{"", {}}};  // by file: "" for none, _path for modules' directives
-    std::set<std::string> _unknown_lookups;  // files, as _looks' keys, whose lookups tested_names cannot tell
+    std::set<std::string> _unknown_lookups;  // files, as _looks' keys, whose lookups or text note_contents cannot tell
     std::unordered_map<std::string, bool> _exists;  // found_digest's, by path, once a run
     std::unordered_map<const Context *, ContextRecord> _records;  // each context's, parsed or read from its section
     ContextRecord *_record = nullptr;               // the context being parsed; null in a question
@@ -910,7 +909,6 @@ private:
     std::deque<CDeclarations> _drafts;              // each part of `_out` until seal, at the same index
     std::unordered_map<CXFile, CDeclarations *> _names_of;  // each file's draft; null for no file
     std::map<std::string, std::string> _unwritten;  // the texts of the parts parsed by this run, by digest
-    std::unordered_map<std::string, std::string> _current;  // current_digest's, by path
     std::vector<std::string> _assert_files;         // the files assert_file's parse read
     std::vector<std::pair<std::string, const std::string *>> _unsaved;  // name_unsaved_headers: names and texts
     Context *_out = nullptr;  // the C file being read
@@ -1791,23 +1789,23 @@ void visit_included_file(CXFile file, CXSourceLocation * /*stack*/, unsigned dep
 }
 
 /**
- * Add `file`, which `unit` read, to the files the cache lists, with the digest of the text libclang read, not of the
- * file as it is now, which may have been edited since, and the names it tests with `__has_include` to its
- * lookups; once a run per file.
+ * Note the text libclang read of `file`, which `unit` read, not the file as it is now, which may have been edited since
+ * (note_read), and add the names it tests with `__has_include` to its lookups; once a run per file.
  */
 void HeaderReader::note_contents(CXTranslationUnit unit, CXFile file) {
     std::string name = take(clang_getFileName(file));
 
-    if (_files.contains(name)) {
+    if (!_noted.insert(name).second) {
         return;
     }
 
     size_t size = 0;
     const char *text = clang_getFileContents(unit, file, &size);
     std::string_view contents = text == nullptr ? "" : std::string_view(text, size);
-    _files.emplace(name, text == nullptr ? "" : text_digest(contents));
+    bool first = text != nullptr && note_read(name, contents);
 
-    if (!tested_names(contents, directory_of(name), _looks[name])) {
+    // A file edited since the run first read it would give the cache one text's names under the other's digest.
+    if (!tested_names(contents, directory_of(name), _looks[name]) || !first) {
         _unknown_lookups.insert(name);
     }
 }
@@ -3531,11 +3529,11 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
 
         // Its section lists the files its parse read, and `<assert.h>`'s when it has a system header's assert.
         for (const std::string &read : out.files) {
-            _record->files.emplace(read, _files.at(read));
+            _record->files.emplace(read, file_digest(read));
         }
 
         for (const std::string &read : _record->asserts ? _assert_files : std::vector<std::string>{}) {
-            _record->files.emplace(read, _files.at(read));
+            _record->files.emplace(read, file_digest(read));
         }
 
         // A file whose lookups its text does not tell keeps the C file out of the cache (_unknown_lookups).
@@ -3624,22 +3622,6 @@ std::string HeaderReader::cache_key() const {
     return identity.empty() || !told ? "" : std::to_string(std::hash<std::string>{}(key));
 }
 
-/**
- * The digest a parse would read `path` with now: of its `--unsaved` text, else of the file; "" when it cannot be read.
- * Once a run per file, as many C files read the same headers.
- */
-const std::string &HeaderReader::current_digest(const std::string &path) {
-    auto [found, fresh] = _current.try_emplace(path);
-
-    if (fresh) {
-        const std::string *unsaved = unsaved_text(path);
-        std::string text;
-        found->second = unsaved != nullptr ? text_digest(*unsaved) : read_file(path, text) ? text_digest(text) : "";
-    }
-
-    return found->second;
-}
-
 /** The cache file of `key` under this run's key: a C file's section (save_cache), or what modules declare (keep). */
 std::string HeaderReader::cache_path(const std::string &key, std::string_view suffix) const {
     return _cache_dir + "/" + text_digest(_key + "\n" + key) + std::string(suffix);
@@ -3704,7 +3686,7 @@ bool HeaderReader::load_context(const std::string &key, Context &out) {
         in.skip();  // the space before the path, which may contain spaces
         std::string path = in.line();
 
-        if (current_digest(path) != digest) {
+        if (file_digest(path) != digest) {
             return false;
         }
 

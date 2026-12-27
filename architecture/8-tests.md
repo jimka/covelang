@@ -6,7 +6,7 @@
 - a walk that finds no test file is no error of `find_test_files`, and `load` reports it;
 - `source/main.cove` is not loaded, and no other command reads a test file.
 
-`Program::is_test_build()` is a non-empty `test_modules`, and `Module::is_test_module`, which `add_module` sets by `test_module`, marks a module of a project's source root whose name ends in `_test`: `run_loaded` sets `Program::project_build` for a project, and `check_unloaded_files` copies it into its scan with the other `BuildSettings`, so a single file has no test files.
+`Program::is_test_build()` is a non-empty `test_modules`, and `Module::is_test_module`, which `add_module` sets by `test_module`, marks a module of a project's source root whose name ends in `_test`: `generate_program` sets `Program::project_build` for a project, and `check_unloaded_files` copies it into its scan with the other `BuildSettings`, so a single file has no test files.
 
 ## `[[test]]` and `[[bench]]` marks
 
@@ -18,7 +18,7 @@ In a test build it fills `Program::tests` in source order and rejects three thin
 
 ## Marks in files that no module loaded
 
-The files of `Program::source_files` that no module loaded are judged by the driver after `generate_c` (`check_unloaded_files` in `test_project`, also for `cove check --tests`): `marked_unloaded_files` lexes each as written (`load_source`, `tokenize`, the files kept in `Program::scanned_files`; a lexer error fails the run) and returns those whose tokens hold a mark; only those are loaded with what they import into a program of their own (`load_files`), lexed, given a `CcCommand` of their own (`make_cc_command`) and decided by `CReader::decide_lines` with a `CReader` of their own in `<c dir>/unloaded/`, which first reads their headers when one has a preprocessor line, then `report_unloaded_marks` reports each mark among their kept tokens as `'<path>' is not a test file`; a load that fails is reported, then one error says Cove cannot tell whether their marks are compiled.
+The files of `Program::source_files` that no module loaded are judged by the driver after `generate_c` (`check_unloaded_files` in `generate_program`, also for `cove check --tests`): `marked_unloaded_files` lexes each as written (`load_source`, `tokenize`, the files kept in `Program::scanned_files`; a lexer error fails the run) and returns those whose tokens hold a mark; only those are loaded with what they import into a program of their own (`load_files`), lexed, given a `CcCommand` of their own (`make_cc_command`) and decided by `CReader::decide_lines` with a `CReader` of their own in `<c dir>/unloaded/`, which first reads their headers when one has a preprocessor line, then `report_unloaded_marks` reports each mark among their kept tokens as `'<path>' is not a test file`; a load that fails is reported, then one error says Cove cannot tell whether their marks are compiled.
 
 ## The program of a test build
 
@@ -26,7 +26,7 @@ The backend wraps each call whose result is `std::test`'s `Outcome`, whatever th
 
 ## Running the tests
 
-The driver (`test_project` in `src/main.cpp`) locks `build/<profile>-test.lock` with `flock` (`lock_build`), builds into `build/<profile>-test/` and runs each selected test (`select_tests`: an exact `module::name` alone, else every name containing `--filter`'s text) as `<exe> <name> --results <exe>.<n>.results --alarm <s>` with `start_process` (`src/backend/cc.cpp`), stdin at `/dev/null`; under the runner `std::test::run` sets the alarm of `--alarm`, `--timeout` plus 5 s or `--timeout` alone where the sum would wrap, and a soft `RLIMIT_CORE` of 0 (`leave_no_core`), and `expect_abort` marks the process not dumpable, so no `core_pattern` dumps an expected abort, while a test that expects none keeps its `/proc/self` files and a debugger's attach; stdout and stderr in one log file, `UBSAN_OPTIONS` starting with `halt_on_error=1` (`UBSAN_HALT`), polling with `waitpid(WNOHANG)` every 2 ms and killing with `SIGKILL` at the timeout or past 1 MiB of output (`run_tests`).
+The driver builds into `build/<profile>-test/`, whose lock it holds until the tests have ended ([stage 7](7-driver.md)), and runs each selected test (`select_tests`: an exact `module::name` alone, else every name containing `--filter`'s text) as `<exe> <name> --results <exe>.<n>.results --alarm <s>` with `start_process` (`src/backend/cc.cpp`), stdin at `/dev/null`; under the runner `std::test::run` sets the alarm of `--alarm`, `--timeout` plus 5 s or `--timeout` alone where the sum would wrap, and a soft `RLIMIT_CORE` of 0 (`leave_no_core`), and `expect_abort` marks the process not dumpable, so no `core_pattern` dumps an expected abort, while a test that expects none keeps its `/proc/self` files and a debugger's attach; stdout and stderr in one log file, `UBSAN_OPTIONS` starting with `halt_on_error=1` (`UBSAN_HALT`), polling with `waitpid(WNOHANG)` every 2 ms and killing with `SIGKILL` at the timeout or past 1 MiB of output (`run_tests`).
 
 ## The results file and the verdict
 

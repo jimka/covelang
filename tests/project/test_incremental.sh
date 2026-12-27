@@ -146,3 +146,39 @@ done
 test -z "$(rebuilt "$COVE" build "${headers[@]}")"
 test -s build/debug/obj/main.sum
 grep -qF 'a\ b/odd.h' build/debug/obj/main.d
+cd ..
+
+# A header saved while its program compiles is compiled by the next build, which reads what cove read, not what the
+# header holds by then. The compiler, not libclang, opens the FIFO `gate`, once it has read every header, and waits there
+# until the test opens it.
+# The header is found in the source root, by a flag with a leading `./`, and beside a single file, whose root is `.`.
+saved_while_compiling() {
+    local header=$1 exe=$2
+    shift 2
+    rm -rf build gate "$exe"
+    printf '#define NUMBER 1\n__asm__(".include \\"gate\\"");\n' >"$header"
+    mkfifo gate
+    "$COVE" build "$@" &
+    build=$!
+    exec 9>gate
+    sed -i 's/NUMBER 1/NUMBER 2/' "$header"
+    exec 9>&-
+    wait "$build"
+    rm gate
+    touch gate
+    prints 1 "./$exe"
+    test "$(rebuilt "$COVE" build "$@")" = main.o
+    prints 2 "./$exe"
+    test -z "$(rebuilt "$COVE" build "$@")"
+    rm "$header"
+}
+
+mkdir saved
+cd saved
+mkdir source include
+printf '[project]\nname = "saved"\n' >cove.project
+printf 'import c "n.h";\nimport c "stdio.h";\n\nint main() {\n    printf("%%d\\n", NUMBER);\n\n    return 0;\n}\n' >source/main.cove
+saved_while_compiling source/n.h build/debug/saved
+saved_while_compiling include/n.h build/debug/saved --cflag -I./include
+cp source/main.cove .
+saved_while_compiling n.h main main.cove -d build/debug
