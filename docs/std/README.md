@@ -113,8 +113,9 @@ public declaration of each module, with its signature, its doc comment and its c
   its own walk: `next(&entry)` writes each entry and returns true, then false, and `close()` gives a failure that ended
   it.
 - Typed arrays: a function that takes or gives an array of `T` uses [`Slice<T>`](slice.md), or `Slice<const T>`
-  when it only reads; bytes stay `const void *` and a size, and text stays `Str`. `std::sort`'s functions also keep a
-  pointer and a length, for C arrays.
+  when it only reads. An array converts to one where it is wanted, and a caller with a pointer writes
+  `(Slice<T>){ p, n }`. `FileWriter::make`, which can also be given no buffer, takes a pointer and a size, and
+  `FileWriter::over` the slice. Text is a `Str`. Bytes of any type are `const void *` and a size.
 - Empty views: a `Str` or `Utf8` of length 0 may have a null `data`, as a zero-initialized one (`{}`) has, and every
   std function that takes one accepts it ([std::string](string.md)).
 - Paths: a function that takes a path takes a `Str` and copies it with a null byte into an `io::PathBuffer` on its

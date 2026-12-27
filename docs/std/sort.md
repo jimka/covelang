@@ -13,14 +13,16 @@ compiler inlines it too where it sees its body: a function of the calling module
 by default in release builds. `sort::sort_stable` and `sort::sort_stable_with` are a stable sort after driftsort, the
 stable sort of Rust's standard library, which keeps equal elements in their input order; it needs a scratch buffer, from
 the stack when that holds it, else from an [`Allocator`](mem.md), so it returns an [`Error`](error.md).
-`sort::sort_stable_scratch` sorts through a buffer the caller gives and cannot fail. All take the elements as a pointer
-and a length, as `qsort` and `bsearch` do. `import std::sort;` gives `sort::sort`, `sort::sort_with`, `sort::search`,
-`sort::search_with`, `sort::sort_stable`, `sort::sort_stable_with`, `sort::sort_stable_scratch`, `sort::heapsort`,
-`sort::small_sort` and `sort::less`, and passes on `size_t` and `Error`. It also gives `s.sort()`, `s.search(key)`,
-`s.sort_stable()`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
-`s.search_with<K>(key, compare)`, `s.sort_stable_scratch(scratch, compare)`, `s.heapsort(compare)` and
-`s.small_sort(compare)` on a [`Slice<T>`](slice.md), with the type argument taken from the slice; an array reaches them
-through its slice `a[:]`, as in `a[:].sort()`, since a receiver does not convert.
+`sort::sort_stable_scratch` sorts through a buffer the caller gives and cannot fail. All take the elements as a
+[`Slice`](slice.md). An array converts to one, so `sort::sort(values)` needs no length; a `List` passes `list[:]`, and a
+caller with a pointer passes `(Slice<int>){ p, n }`. A module that writes `values[:n]` or `Slice` itself also has
+`import std::slice { Slice };`. `import std::sort;` gives `sort::sort`, `sort::sort_with`,
+`sort::search`, `sort::search_with`, `sort::sort_stable`, `sort::sort_stable_with`, `sort::sort_stable_scratch`,
+`sort::heapsort`, `sort::small_sort` and `sort::less`, and passes on `size_t` and `Error`. The same functions are
+methods of a slice, for a caller that already has a slice expression, as in `list[1:].sort()`: `s.sort()`,
+`s.search(key)`, `s.sort_stable()`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`, `s.search_with<K>(key,
+compare)`, `s.sort_stable_scratch(scratch, compare)`, `s.heapsort(compare)` and `s.small_sort(compare)`. An array
+reaches them through its slice `a[:]`, as in `a[:].sort()`, since a receiver does not convert.
 
 ```cove
 // words.cove
@@ -31,13 +33,13 @@ import std::string { Str };
 int main() {
     Str words[] = { "pear", "fig", "apple", "fig" };
     size_t n = sizeof(words) / sizeof(words[0]);
-    sort::sort<Str>(words, n);
+    sort::sort(words);
 
     for (size_t i = 0; i < n; i++) {
         io::printf("%.*s\n", (int)words[i].len, words[i].data);
     }
 
-    size_t at, bool found = sort::search<Str>(words, n, "fig");
+    size_t at, bool found = sort::search(words, "fig");
     io::printf("fig: %zu, %s\n", at, found ? "found" : "not found");
 
     return 0;
@@ -77,7 +79,7 @@ impl ops::Ord for Person {
 int main() {
     Person people[] = { { "Ada", 36 }, { "Bo", 25 }, { "Cy", 36 }, { "Di", 25 } };
     size_t n = sizeof(people) / sizeof(people[0]);
-    sort::Error e = sort::sort_stable<Person>(people, n);
+    sort::Error e = sort::sort_stable(people);
 
     if (e.failed()) {
         return 1;
@@ -144,10 +146,9 @@ static int age_is(const Person *p, const int *age) {
     return (p->age > *age) - (p->age < *age);
 }
 
-people.as_slice_mut().sort();    // people is a List<Person>; by name
-Slice<Person> all = people.as_slice_mut();
-sort::sort_with<Person>(all.data, all.len, by_age);
-size_t at, bool found = sort::search_with<Person, int>(all.data, all.len, 42, age_is);    // the first aged 42 or more
+people[:].sort();    // people is a List<Person>; by name
+sort::sort_with(people[:], by_age);
+size_t at, bool found = sort::search_with(people[:], 42, age_is);    // the first aged 42 or more
 ```
 
 `n` is the number of elements; a *comparison* is C's operator for a built-in `T`, else one direct call of `T`'s
@@ -165,11 +166,11 @@ compiler inlines where it sees its body.
 - `sort_stable` and `sort_stable_with` with `alloc` null or left out take their scratch from `mem::heap`. On
   `OUT_OF_MEMORY` the elements are as they were, as a container is after a failed growth. `sort_stable_with` takes
   `alloc` before `compare`, so a call leaves it out by naming `compare`:
-  `sort::sort_stable_with<Person>(people, n, .compare = by_name)` ([spec 7.16](../spec/7-16-named-arguments.md)).
-- `sort_stable_scratch` needs at least `n - n / 2` and 48 scratch elements, which must not overlap `data`; up to `n` is
-  faster. Every build checks the size, from 8 elements up, as fewer are sorted without the scratch. One too short prints
-  the line of the call, `main.cove:9: the scratch has length 10 and needs at least 50`, and aborts. The function never
-  allocates, so a caller that sorts often can keep one buffer, or take one from an `Arena`.
+  `sort::sort_stable_with(people, .compare = by_name)` ([spec 7.16](../spec/7-16-named-arguments.md)).
+- `sort_stable_scratch` needs at least `n - n / 2` and 48 scratch elements, which must not overlap the elements; up to
+  `n` is faster. Every build checks the size, from 8 elements up, as fewer are sorted without the scratch. One too short
+  prints the line of the call, `main.cove:9: the scratch has length 10 and needs at least 50`, and aborts. The function
+  never allocates, so a caller that sorts often can keep one buffer, or take one from an `Arena`.
 - The order is `<`: a `const char *` or any other object pointer sorts by address, not by the text it points to.
   Sort `Str` views (`p.to_str()`) to order C strings by their bytes; `String`s sort with `sort::sort<String>`.
 - A comparator is negative, 0 or positive as its first argument orders before, with or after its second, as `qsort`'s
@@ -185,7 +186,8 @@ compiler inlines where it sees its body.
 - `sort` and `sort_with` allocate nothing; at most `2 * floor(log2 n)` levels of partitioning, then `heapsort`.
 - Each element is moved about twice per partition pass, so for elements of more than about 100 bytes, sort pointers or
   indices and compare through them.
-- `data` may be null when `n` is 0, as in an empty `Slice` or a `List` that has not grown.
+- An empty slice, whose `data` may be null, is sorted as it is: `(Slice<int>){}` or the slice of a `List` that has not
+  grown.
 - `search` needs elements sorted by the same `<`, and `search_with` sorted by an order that `compare` agrees with;
   with several equal elements each gives the first.
 - The functions are generic, so each module that sorts a type holds `static` copies of them for it (spec 8.5).

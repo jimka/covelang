@@ -57,7 +57,7 @@ An argument can also name its parameter, which skips the defaults before it:
 
 ```cove
 indent(2, .tabs = true);   // indent(2, 8, true)
-sort::sort_stable_with<Person>(people, n, .compare = by_name);
+sort::sort_stable_with(people, .compare = by_name);
 ```
 
 Named arguments come after the positional ones, in the order the parameters are declared ([spec 7.16](../spec/7-16-named-arguments.md)).
