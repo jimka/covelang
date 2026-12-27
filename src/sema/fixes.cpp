@@ -540,7 +540,13 @@ std::vector<Edit> missing_cases(const Program &program, const Module &module, co
 
         auto name = enumerator.sym == nullptr ? enumerator.name.name : writer.name_of(*enumerator.sym);
 
-        if (value == nullptr || !name || locals.contains(*name)) {
+        // A function's enum hides the file scope's names from its block.
+        bool hidden = std::ranges::any_of(module.ast.all<TagDecl>(), [&](const TagDecl &tag) {
+            return name && tag.in_body && &tag != type->tag->def &&
+                   std::ranges::count(tag.enumerators, *name, [](const Enumerator &e) { return e.name.name; }) > 0;
+        });
+
+        if (value == nullptr || !name || hidden || locals.contains(*name)) {
             return {};  // a value Cove cannot tell, or a name that is not the enumerator's here
         }
 

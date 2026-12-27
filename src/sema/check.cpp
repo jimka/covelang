@@ -695,6 +695,7 @@ bool check_types(Program &program) {
     checker.decide_enums(true);
     program.types.decide_enum = nullptr;
     checker.list_copies();
+    checker.check_method_names();
     checker.check_inline_calls();
     order_definitions(program);
     checker.check_c_names();

@@ -125,7 +125,7 @@ private:
 std::vector<Token> tokenize(const SourceFile &file, uint32_t start_offset, LexRecords *records = nullptr);
 
 /** The word after `#` in a directive, its letters, digits and `_`, such as "ifdef" or "include_next". */
-std::string directive_name(std::string_view directive);
+std::string_view directive_name(std::string_view directive);
 
 /** True if the number token `text` is a floating constant: one with a `.` or an exponent. */
 bool is_floating_constant(std::string_view text);

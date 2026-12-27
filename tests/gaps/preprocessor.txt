@@ -1,27 +1,5 @@
 The known gaps of .agents/ssot/preprocessor.md (tests/CLAUDE.md, Known gaps).
 
-== file-test-that-a-paste-forms
--- cat.h
-#define CAT(a, b) a ## b
--- main.cove
-import c "cat.h";
-import std::io;
-
-int main() {
-#if CAT(__has_, include)("extra.h")
-    io::printf("extra\n");
-#else
-    io::printf("none\n");
-#endif
-    return 0;
-}
-$ XDG_CACHE_HOME=$PWD/cache cove run main.cove
-none
-$ touch extra.h; XDG_CACHE_HOME=$PWD/cache cove run main.cove
-none
-$ XDG_CACHE_HOME=$PWD/other cove run main.cove
-extra
-
 == file-macro-in-a-test
 -- main.cove
 import std::io;

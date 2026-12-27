@@ -1,30 +1,5 @@
 The known gaps of .agents/ssot/supported-c.md (tests/CLAUDE.md, Known gaps).
 
-== negative-macro-length
--- space.h
-#define SPACE(n) ((n) + 1)
-#define SIZE_CHECK(wrong) (1 - 2 * !!(wrong))
--- main.cove
-import c "space.h";
-
-struct Buffer {
-    char data[SPACE(-3)];
-}
-
-int main() {
-    char check[SIZE_CHECK(sizeof(Buffer) != 8)];
-    (void)check;
-    return 0;
-}
-$ cove check main.cove
-$ cove build main.cove
-In file included from cove-out/main.c:2:
-In file included from cove-out/main.cove.h:5:
-main.cove:4:...: error: 'data' declared as an array with a negative size
-./space.h:1:...: note: expanded from macro 'SPACE'
-main.cove:8:...: error: 'length' declared as an array with a negative size
-[1]
-
 == parenthesized-parameter-name
 -- main.cove
 int same(int (x)) {

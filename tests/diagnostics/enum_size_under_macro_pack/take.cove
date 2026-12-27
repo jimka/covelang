@@ -1,0 +1,3 @@
+void take([[exact]] unsigned n) {
+    (void)n;
+}

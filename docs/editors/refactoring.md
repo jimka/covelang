@@ -41,7 +41,7 @@ for (int i = 0; i < 3; i++) {
 }
 ```
 
-The variable is declared with `auto`, C23's inference, so it has the expression's own type, a typedef such as `size_t` included, and the value goes through no conversion. Only the selection is replaced, not other occurrences of the same text. Blanks around the selection do not count, but it must be one whole expression: `b * c` of `a + b * c` is one, `a + b` is not. An expression of a `for`'s first clause goes before the `for`, and one after a label, `case` or `default` stays after it, on a line of its own after the declaration.
+The variable is declared with `auto`, C23's inference, so it has the expression's own type, a typedef such as `size_t` included, and the value goes through no conversion. For a bit-field, which C's `auto` does not take, the value is written after a `+`, as `auto value = +f.on;`, which gives it the type it has in an expression, or for a `bool` one declared `bool`. Only the selection is replaced, not other occurrences of the same text. Blanks around the selection do not count, but it must be one whole expression: `b * c` of `a + b * c` is one, `a + b` is not. An expression of a `for`'s first clause goes before the `for`, and one after a label, `case` or `default` stays after it, on a line of its own after the declaration.
 
 The extension refuses, with a message saying why:
 

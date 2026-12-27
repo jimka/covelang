@@ -1,0 +1,32 @@
+import box { Box };
+import c "b.h";
+
+struct Holder {
+    struct s held;
+}
+
+impl Holder {
+    struct s get() const {
+        return self.held;
+    }
+}
+
+struct s two() {
+    struct s b = { 1.5, 2.5 };
+    return b;
+}
+
+Box<struct s> boxed() {
+    Box<struct s> b = { { 1.5, 2.5 } };
+    return b;
+}
+
+struct opaque *handle() {
+    return nullptr;
+}
+
+double sum() {
+    Box<struct s> b = boxed();
+    Holder h = { two() };
+    return b.v.a + h.get().b;
+}

@@ -1,0 +1,7 @@
+main.cove:49:14: error: 'get' names the C name 'vec_get', but the generated C would read the local 'vec_get' declared on line 48: rename the local (spec 2.5)
+main.cove:53:14: error: 'get' names the C name 'vec_get', but the generated C would read the local 'vec_get' declared on line 52: rename the local (spec 2.5)
+main.cove:57:21: error: 'get' names the C name 'vec_get', but the generated C would read the local 'vec_get' declared on line 57: rename the local (spec 2.5)
+main.cove:63:15: error: 'add' names the C name 'vec_add', but the generated C would read the local 'vec_add' declared on line 62: rename the local (spec 2.5)
+main.cove:68:12: error: 'count' names the C name 'vec_count', but the generated C would read the local 'vec_count' declared on line 67: rename the local (spec 2.5)
+main.cove:73:14: error: 'count' names the C name 'vec_count', but the generated C would read the local 'vec_count' declared on line 72: rename the local (spec 2.5)
+main.cove:79:9: error: 'vec_get' cannot be declared here: the defer on line 78 uses that name through 'get', and its copies at later exits would refer to this declaration (spec 7.12)

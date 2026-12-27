@@ -25,5 +25,5 @@ Not the user's; open to change (module-c-visibility, 2026-11-30, as no-cove-macr
 
 ## Known gaps
 
-- A file test that a `##` pastes together in a module's own directive, as `CAT(__has_, include)("x.h")` with a header's `CAT`, is not seen, as in a header (c-headers.md), so its answer is kept and a file made later is not noticed (`gap:file-test-that-a-paste-forms`); and `__FILE__` in a test names the question, not the module's file (`gap:file-macro-in-a-test`).
+- `__FILE__` in a test names the question, not the module's file (`gap:file-macro-in-a-test`).
 - In a file whose directives reach `__LINE__`, a conditional on the line directly after another has no line for the first one's marker, which then counts as not kept. No line stands between the two, so what Cove reads is exact, but the index's `skip` runs, which an editor greys out, may cover conditional lines beside or between skipped ones, or start a run of such lines alone (`gap:kept-line-in-a-skipped-run`).

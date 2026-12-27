@@ -1,0 +1,5 @@
+main.cove:7:14: warning: the type of 'two' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)
+main.cove:8:14: warning: the type of 'boxed' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)
+main.cove:10:16: warning: the type of 'get' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)
+main.cove:11:16: warning: the type of 'held' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)
+main.cove:18:20: warning: the type of 'v' has the 'struct s' of 'b.h:3', but this module's C reads the one of 'a.h:3' in its place: it holds only one of them (spec 2.4)

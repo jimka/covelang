@@ -2328,6 +2328,11 @@ private:
             path(name, nullptr, true);
         }
 
+        for (const NamePath &name : _module->dropped_names) {
+            _access.try_emplace(name.loc().offset, "macro");
+            path(name, nullptr, false);
+        }
+
         for (const Expr &expr : _module->ast.all<Expr>()) {
             // A name printing has not settled names the macro or the declaration it hides, which the index cannot tell
             // apart, unless the macro hides none (settle_expansion).

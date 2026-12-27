@@ -1,0 +1,2 @@
+main.cove:7:9: warning: Cove cannot tell whether the defer on line 6 uses the name 'kept' through 'SET', and its copies at later exits would then refer to this declaration: rename it (spec 7.12)
+main.cove:14:9: warning: Cove cannot tell whether the defer on line 13 uses the name 'kept' through 'THROUGH', and its copies at later exits would then refer to this declaration: rename it (spec 7.12)

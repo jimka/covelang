@@ -1638,3 +1638,32 @@ prints 'refuse|The expression is an argument of a C macro, which may evaluate it
 prints "refuse|The selection names 'i', declared by a macro." in_loops function 's += i;'
 in_loops function 's += step * 4;' | grep -Fqx '+static void helper(int *s, int step) {'
 prints "refuse|'limit' is an argument of a C macro on line 15." in_loops inline 'limit = ' 0
+
+# A bit-field, which `auto` does not take, becomes a variable of the type it promotes to; and a result
+# declared `atomic(int)` is returned as `int`.
+mkdir -p bits/source
+cd bits
+printf '[project]\nname = "bits"\n' >cove.project
+cat >source/main.cove <<'COVE'
+enum Color { RED, BLUE }
+
+struct Flags {
+    unsigned on : 3;
+    Color color : 2;
+}
+
+int main() {
+    const Flags f = { 5, RED };
+    atomic(int) n = 0;
+    n++;
+    return (f.on) - 5 + (int)f.color + n - 1;
+}
+COVE
+prints '+    auto value = +(f.on);
+-    return (f.on) - 5 + (int)f.color + n - 1;
++    return value - 5 + (int)f.color + n - 1;
+rename|value - 5 + (int)f.color + n - 1;' extract '(f.on)'
+sed -i 's/unsigned on : 3/bool on : 1/' source/main.cove
+extract '(f.on)' | grep -qxF '+    bool value = (f.on);'
+lift 'atomic(int) n = 0;' | grep -qxF '+static int helper() {'
+lift 'atomic(int) n = 0;' | grep -qxF '+    atomic(int) n = helper();'

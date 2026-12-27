@@ -141,16 +141,44 @@ std::string Checker::written_attributes(const Attributes &attrs, const Loc &loc,
     return text.empty() ? "" : text + " ";
 }
 
+namespace {
+
+/** Whether `module` writes a `#pragma pack` or a macro that can hold one, whose reach in a function body is not told. */
+bool packs(const Module &module) {
+    auto holds = [](const std::string &text) { return text.find("pack") != std::string::npos; };
+
+    if (std::ranges::any_of(module.ast.all<DeclGroup>(), holds, &DeclGroup::directive)) {
+        return true;
+    }
+
+    auto reach = [&](const std::string &written) {
+        std::string text = written;
+
+        for (const std::string &name : names_through(module, written)) {
+            const CName *macro = c_meaning(module, name).macro.name;
+            text += macro != nullptr ? macro->definition : "";
+        }
+
+        return text;
+    };
+    // An argument that becomes the pragma's text, as `PRAGMA(pack(1))` of `_Pragma(#x)`, may hold the word.
+    bool written = std::ranges::any_of(module.written_names, holds, reach);
+
+    return std::ranges::any_of(module.written_names, [&](const std::string &name) {
+        std::string text = reach(name);
+        return text.find("_Pragma") != text.npos && (holds(text) || (written && text.find("(#") != text.npos));
+    });
+}
+
+} // namespace
+
 /**
  * The C of the members of `def`, a struct or union, in order, with the layout the generated C gives them: their
  * attributes, alignment and bit widths, and `arguments` in place of its type parameters.
  */
 std::string Checker::written_members(const TagDecl &def, const Substitution &arguments, MacroQuestion &question) {
     std::string text;
-    auto packs = [](const DeclGroup &group) { return group.directive.find("pack") != std::string::npos; };
-
-    // Where a `#pragma pack` of a function body reaches is not told.
-    question.exact &= !def.in_body || std::ranges::none_of(spelling_module(def.loc)->ast.all<DeclGroup>(), packs);
+    question.exact &= !def.in_body || !packs(*spelling_module(def.loc));
 
     for (const DeclGroup *group : def.members) {
         const Decl *decl = group->decl;

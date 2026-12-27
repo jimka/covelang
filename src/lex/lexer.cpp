@@ -505,7 +505,7 @@ std::string_view word_at(std::string_view directive, size_t begin) {
  * conditional, `#error`, `#warning` and a `#pragma` other than `push_macro` and `pop_macro`.
  */
 std::string directive_error(std::string_view directive) {
-    std::string word = directive_name(directive);
+    std::string word(directive_name(directive));
     std::string_view next = word_at(directive, after_gap(directive, after_gap(directive, 1) + word.size()));
     std::string line = "'#" + word + "' cannot be used in a Cove file";
 
@@ -795,8 +795,8 @@ std::string unsupported_word_error(std::string_view word) {
     return "";
 }
 
-std::string directive_name(std::string_view directive) {
-    return std::string(word_at(directive, after_gap(directive, 1)));
+std::string_view directive_name(std::string_view directive) {
+    return word_at(directive, after_gap(directive, 1));
 }
 
 bool is_floating_constant(std::string_view text) {

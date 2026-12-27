@@ -50,7 +50,6 @@ From the small-review-fixes plan (`plans/implemented/small-review-fixes.md`, 202
 
 ## Known gaps
 
-- `cove check` says nothing of a macro's length that is negative, as `SPACE(-3)` or a size check in the style of `BUILD_BUG_ON_ZERO`; the build rejects it in clang's words, `'data' declared as an array with a negative size`, or `'length'` for a local, at the array's line (`gap:negative-macro-length`; plan c-macro-initializers).
 - A parenthesized parameter name, `void f(int (x))` with `x` no type, is not reported, as a parameter's parentheses may hold a function type's parameter (`gap:parenthesized-parameter-name`) (stopping rule: rare).
 - `#warning` is shown by the C compiler at the build only, not by `cove check` (`gap:warning-line-shown-by-a-build-only`).
 - A `#pragma` inside a function body is passed to C unchecked (`gap:pragma-in-a-body`).

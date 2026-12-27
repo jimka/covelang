@@ -186,28 +186,6 @@ refuse	Select a whole expression of a statement.
 $ bash x.sh variable '1 + 1' ']'
 refuse	Select a whole expression of a statement.
 
-== variable-of-a-bit-field
--- x.sh
-# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
-b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
-e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
-cove check --extract "$1:$b:$e:main.cove" main.cove
--- main.cove
-struct Flags {
-    unsigned on : 3;
-}
-
-int main() {
-    Flags f = { 5 };
-    return (int)f.on - 5;
-}
-$ bash x.sh variable 'f.on' ' - 5'
-fix	Extract variable	77	93	auto value = f.on;\n    return (int)value
-rename	112
-$ sed -i 's/return (int)f.on/auto on = f.on;\n    return (int)on/' main.cove; cove run main.cove
-main.cove:7:...: error: cannot pass bit-field as __auto_type initializer in C
-[1]
-
 == inline-null-pointer-constant
 -- x.sh
 # KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
@@ -294,22 +272,3 @@ int main() {
 }
 $ sed -i 's/B/A/' main.cove; cove check main.cove
 $ cove build main.cove
-
-== function-parenthesized-atomic-result
--- x.sh
-# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
-b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
-e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
-cove check --extract "$1:$b:$e:main.cove" main.cove
--- main.cove
-int main() {
-    atomic(int) n = 0;
-    n++;
-    return n - 1;
-}
-$ bash x.sh function 'atomic' 'n++'
-fix	Extract function	17	35	atomic(int) n = helper();	64	64	\n\nstatic (int) helper() {\n    atomic(int) n = 0;\n    return n;\n}
-rename	33
-$ sed -i '1i static (int) made() {\n    atomic(int) n = 0;\n    return n;\n}\n' main.cove; cove check main.cove
-main.cove:1:8: error: a return type list needs at least two types; write a single return type without parentheses (spec 6.2)
-[1]

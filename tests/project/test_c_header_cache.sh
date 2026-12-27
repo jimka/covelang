@@ -245,8 +245,8 @@ fails "incompatible integer to pointer conversion" env CPATH="$PWD/r/dir" "$COVE
 
 # A header is kept only where its text tells every file it makes clang look up besides its #include lines: each
 # __has_include a plain test of a name on an #if or #elif line, after no macro call, which the cache looks up from the
-# header's directory, and none of the words `??/`, embed, __has_embed, dependency and include_alias (docs/build/
-# compiling.md, The C header cache). The first two rows are such tests, once their `\` line breaks are removed, and
+# header's directory, and none of the words `??/`, embed, __has_embed, dependency and include_alias, nor a
+# part of a test's word that one `##` completes (docs/build/compiling.md, The C header cache). The first two rows are such tests, once their `\` line breaks are removed, and
 # the cache keeps their C file; any other row is read again by each run, a comment's words included, as is one whose
 # test follows a comment that continues an #if from the line before, a macro call through a comment or one whose name
 # holds a `$`, or names an absolute path, or follows a `defined` inside a call, or whose flags name a configuration
@@ -272,6 +272,8 @@ splits=(
     '#if __has_embed("extra.h")'
     '#embed "h.h" limit(0)\n#if __has_include("extra.h")'
     '#if __has_??/\ninclude("extra.h")'
+    '#define CAT(a, b) a ## b\n#if CAT(__has_, include)("extra.h")'
+    '#define TEST(b) _ ## b\n#if TEST(_has_include)("extra.h")'
     '#if HAS_WP'
     '#if HAS_DM'
 )

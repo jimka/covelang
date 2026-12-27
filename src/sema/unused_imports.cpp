@@ -351,15 +351,16 @@ private:
     }
 
     /**
-     * Mark each import reaching a module whose header line one of the module's own header lines relies on
-     * (Context::relies), as removing all of them drops a declaration or macro that line's header uses.
+     * Mark each import reaching a module whose header line one of the module's own header lines, also one that it
+     * shares with an import, relies on (Context::relies), as removing all of them drops a declaration or macro that
+     * line's header uses.
      */
     void relied_on() {
         const Context *context = _module.c_context;
         const std::vector<CHeaderLine> &lines = _module.c_file_lines;
 
         for (size_t l = 0; l < context->relies.size(); ++l) {
-            for (uint32_t relied : lines[l].module == &_module ? context->relies[l] : std::vector<uint32_t>{}) {
+            for (uint32_t relied : own_import(_module, lines[l]) != nullptr ? context->relies[l] : std::vector<uint32_t>{}) {
                 if (relied < lines.size() && lines[relied].module != &_module) {
                     reaching(*lines[relied].module);
                 }
@@ -369,24 +370,12 @@ private:
 
     /** Each identifier of the preprocessor line `text` after its directive's name (c_identifiers), to `mark`. */
     template <typename Mark> static void text_words(std::string_view text, Mark mark) {
-        std::string_view directive = directive_of(text);
+        std::string_view directive = directive_name(text);
         size_t after = static_cast<size_t>(directive.data() - text.data()) + directive.size();
 
         for (std::string_view name : c_identifiers(text.substr(after))) {
             mark(std::string(name));
         }
-    }
-
-    /** The name of the directive of the preprocessor line `text`, `pragma` in `#  pragma weak f`, within it. */
-    static std::string_view directive_of(std::string_view text) {
-        size_t start = std::min(text.find_first_not_of("# \t"), text.size());
-        size_t end = start;
-
-        while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) != 0 || text[end] == '_')) {
-            end++;
-        }
-
-        return text.substr(start, end - start);
     }
 
     /**
@@ -404,7 +393,7 @@ private:
         }
 
         for (const Token &token : _module.tokens) {
-            if (token.kind == TokenKind::Directive && directive_of(token.text) == "pragma") {
+            if (token.kind == TokenKind::Directive && directive_name(token.text) == "pragma") {
                 text_words(token.text, [this](const std::string &each) { c_text(each); });
             }
         }

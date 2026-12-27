@@ -36,6 +36,9 @@ void report_names(const Program &program);
  */
 void settle_expansion(const Program &program, const Module &module, Expr &leaf, uint8_t uses);
 
+/** Warn that `path`, or a name its macro reads, is another record in this module's C than `other`'s passes on (2.4). */
+void report_passed_other(const NamePath &path, const PassedOther &other);
+
 /**
  * The module that exposes the C name or tag `key` to its importers (spec 2.2): the first of the modules of `module`'s
  * C file's header lines whose exports hold it, else the first in build order whose do, so a module that imports
@@ -48,6 +51,9 @@ const Module *exposing_module(const Program &program, const Module &module, cons
  * as after a header's `#pragma pop_macro`, so `consequence`.
  */
 std::string unknown_shape_message(const std::string &name, const std::string &consequence);
+
+/** The error where C code printed for `written`, by its C name `name`, would read a local declared on `line` (spec 2.5). */
+std::string hidden_c_name_message(const std::string &written, const std::string &name, uint32_t line);
 
 /**
  * The error for a declaration of `name` that copies of the `defer` on `line` would see, which uses the name written, or

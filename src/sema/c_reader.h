@@ -259,8 +259,9 @@ std::string directory_of(const std::string &path);
  * are removed, the text tells them when:
  *
  * - it spells none of the words `__has_embed`, `embed`, `dependency` and `include_alias`, which `#embed` and the
- *   pragmas that look up files need, nor `??/`, a trigraph that joins lines before C23; the words count anywhere, in
- *   comments and strings too, which only costs a parse per run;
+ *   pragmas that look up files need, nor a part of `__has_include` or `__has_embed` that a `##` can complete in one
+ *   paste, nor `??/`, a trigraph that joins lines before C23; the words count anywhere, in comments and strings too,
+ *   which only costs a parse per run;
  * - each test is a plain one on an `#if` or `#elif` line, `__has_include("name")` or `(<name>)`, after no macro call,
  *   whose arguments clang would expand (a word followed by `(` or a comment), the name holding no `'`, `"`, `\`, `?`
  *   or comment's start, whose meaning C leaves to the implementation or which starts a trigraph, nor starting with
@@ -269,7 +270,7 @@ std::string directory_of(const std::string &path);
  * - before a test on its line, no comment ends, which can continue the directive of the line before, and no `$`, `\`,
  *   control or non-ASCII byte stands, which this scan does not read as clang does.
  *
- * A test or word that `##` pastes together, or a test in a call that a macro's expansion opens, is not seen (a gap in
+ * A test that several `##` paste together of shorter words, a pragma's word that one does, or a test in a call that a macro's expansion opens, is not seen (a gap in
  * .agents/ssot/c-headers.md).
  *
  * @returns false where the text does not tell what the file looks up.

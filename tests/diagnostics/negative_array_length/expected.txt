@@ -1,0 +1,7 @@
+main.cove:5:20: error: an array's length cannot be -2, a negative number (C23 6.7.7.3)
+main.cove:8:19: error: an array's length cannot be -4, a negative number (C23 6.7.7.3)
+main.cove:10:23: error: an array's length cannot be -8, a negative number (C23 6.7.7.3)
+main.cove:15:18: error: an array's length cannot be -1, a negative number (C23 6.7.7.3)
+main.cove:16:19: error: an array's length cannot be -2, a negative number (C23 6.7.7.3)
+main.cove:18:26: error: an array's length cannot be -1, a negative number (C23 6.7.7.3)
+main.cove:21:33: error: an array's length cannot be -2, a negative number (C23 6.7.7.3)

@@ -72,31 +72,35 @@ struct s { double a; double b; };
 struct Box<T> {
     T v;
 }
--- other.cove
+-- one.cove
+import box { Box };
+import c "a.h";
+
+int one() {
+    Box<struct s> b = { { 7 } };
+    return b.v.a;
+}
+-- two.cove
 import box { Box };
 import c "b.h";
 
-double other() {
+double two() {
     Box<struct s> b = { { 1.5, 2.5 } };
     return b.v.b;
 }
 -- main.cove
-import c "a.h";
-import box { Box };
-import other { other };
+import one { one };
+import two { two };
 import std::io;
 
 int main() {
-    Box<struct s> b = { { 1 } };
-    io::printf("%zu %g\n", sizeof(b), other());
+    io::printf("%d %g\n", one(), two());
     return 0;
 }
-$ cove check main.cove
+$ cove run main.cove
+7 2.5
 $ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^spelling\t.*box::'
 spelling	struct Box<struct s>	struct box::Box<struct s>
-$ cove run main.cove
-16 2.5
-
 == function-through-a-typedef
 -- main.cove
 typedef int Unary(int v);
@@ -255,20 +259,23 @@ span	main.cove	1	5	1	1	1	11	5
 == argument-the-expansion-drops
 -- drop.h
 #define FIRST(a, b) (a)
+#define OUTER(a, b) FIRST(a, b)
 -- main.cove
 import c "drop.h";
 
-int main() {
-    int kept = 0;
-    int dropped = 1;
-    return FIRST(kept, dropped);
+struct Point {
+    int x;
 }
-$ cove query refs main.cove:4:9 main.cove
-main.cove:6:18: in main: return FIRST(kept, dropped);
-$ cove query refs main.cove:5:9 main.cove
-(none)
-$ sed -i 's/kept, dropped/kept, gone/' main.cove; cove check main.cove
 
+int main() {
+    int inner = 1;
+    Point p = { 1 };
+    return FIRST(0, p.x) + OUTER(0, inner);
+}
+$ cove query refs Point::x main.cove
+(none)
+$ cove query refs main.cove:8:9 main.cove
+(none)
 == instances-without-spelling
 -- main.cove
 struct Box<T> {

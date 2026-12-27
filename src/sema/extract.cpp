@@ -310,8 +310,12 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
     const std::string &text = module.file->text;
     uint32_t at = before->loc.offset;
     std::string name = fresh_name(text, "value");
+    // C's `auto` takes no bit-field; `+` gives its value the type it has in an expression (C23 6.3.1.1).
+    const Expr *plain = strip_parens(found.expr);
+    bool bits = plain->kind == ExprKind::Member && plain->access->field != nullptr && plain->access->field->bit_field;
+    bool truth = bits && describe_type(plain->sem->unqualified) == "bool";
     std::string declaration =
-        "auto " + name + " = " + text.substr(begin, end - begin) + ";\n" + indentation(text, at);
+        (truth ? "bool " : "auto ") + name + (bits && !truth ? " = +" : " = ") + text.substr(begin, end - begin) + ";\n" + indentation(text, at);
 
     // One edit, as the declaration goes where the selection starts when that is the statement's start.
     out << "fix\t"
@@ -470,6 +474,8 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
     int name_depth = -1;  // an adjusted array parameter's name's depth, until the first `[` after it not deeper
     int dropping = -1;    // the depth of that `[`, or of what `alignas` or `[[inline]]` opens, until its end
     bool alignment = false;  // whether the token before is `alignas`
+    bool own_atomic = false;  // … an `atomic` left out
+    int wrapped = -1;        // the depth of the `(` of an own `atomic(…)` left out, until its `)`
     std::string_view attribute = returned ? "[[" : "[[inline]]";  // the start of an attribute left out
     const Type *type = local.ref.written_type();
     bool function = type != nullptr && type->kind == TypeKind::Function;
@@ -497,6 +503,11 @@ std::string parameter_text(const SourceFile &file, const Local &local, bool retu
         bool dropped = opens || alignment || dropping >= 0 || (qualifier && text.empty() && !pointee) ||
                        (returned && token.is("constexpr")) ||
                        (token.kind == TokenKind::Keyword && contains(STORAGE_WORDS, token.text));
+        bool opens_own = own_atomic && token.is("(");
+        bool closes_own = closing && wrapped >= 0 && depth == wrapped + 1;
+        wrapped = opens_own ? depth : closes_own ? -1 : wrapped;
+        dropped |= opens_own || closes_own;
+        own_atomic = dropped && token.is("atomic");
         dropping = opens ? depth : (dropping >= 0 && closing && depth == dropping + 1 ? -1 : dropping);
         name_depth = opens ? -1 : name_depth;
         angles += depth > 0 ? 0 : token.is("<") ? 1 : token.is(">") ? -1 : token.is(">>") ? -2 : 0;

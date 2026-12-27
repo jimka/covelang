@@ -1,0 +1,126 @@
+// A method called on its receiver prints by its [[export]] name, which a local in scope would capture (spec 2.5), also
+// for an operator, `Tr::m(p)` and a bound's method in a copy; a local out of scope, `extern` or in no call's way does not.
+import std::ops;
+
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    [[export("vec_get")]] int get() const {
+        return self.n;
+    }
+
+    [[export("vec_two")]] int two() const {
+        return self.get() + self.get();
+    }
+
+    [[export("vec_three")]] inline int three() const {
+        return self.n + 2;
+    }
+}
+
+impl ops::Add for Vec {
+    [[export("vec_add")]] Vec add(const Vec *other) const {
+        return (Vec){ self.n + other.n };
+    }
+}
+
+[[export("two_all")]] inline int two() {
+    return 2;
+}
+
+trait Counts {
+    int count() const;
+}
+
+impl Counts for Vec {
+    [[export("vec_count")]] int count() const {
+        return self.n;
+    }
+}
+
+int other(const Vec *v) {
+    return 7;
+}
+
+int called(Vec v) {
+    int (*vec_get)(const Vec *) = other;
+    return v.get() + (vec_get == nullptr);
+}
+
+int parameter(Vec v, int vec_get) {
+    return v.get() + vec_get;
+}
+
+int in_own_initializer(Vec v) {
+    int vec_get = v.get();
+    return vec_get;
+}
+
+int operators(Vec v) {
+    enum { vec_add = 1 };
+    return (v + v).n + vec_add;
+}
+
+int through_trait(Vec v) {
+    int vec_count = 0;
+    return Counts::count(&v) + vec_count;
+}
+
+int of_bound<T: Counts>(const T *t) {
+    int vec_count = 0;
+    return t.count() + vec_count;
+}
+
+int deferred(Vec v) {
+    int sum = 0;
+    defer sum += v.get();
+    int vec_get = 2;
+    return sum + vec_get;
+}
+
+int fine(Vec v) {
+    int sum = v.get();
+
+    {
+        int vec_get = 1;
+        sum += vec_get;
+        defer {
+            sum += v.two();
+            int vec_two = 1;
+            sum += vec_two;
+        }
+    }
+
+    for (int vec_get = 0; vec_get < 1; vec_get++) {
+        sum++;
+    }
+
+    do {    // a local of the body, or of a loop in it, is not in scope in the condition
+        int vec_get = 1;
+        sum += vec_get;
+
+        for (int vec_two = 0; vec_two < 1; vec_two++) {
+            sum++;
+        }
+
+        sum += v.two();
+    } while (v.get() > 5);
+
+    if (sum > 0) {
+        extern int vec_get(const Vec *v);
+        sum += v.get() + vec_get(&v);
+    }
+
+    int vec_three = 3;    // calls of `inline` functions call the header's copies, which have names of their own
+    int two_all = 2;
+    sum += v.three() + vec_three + two() + two_all;
+    return sum + v.get() + v.n;
+}
+
+int main() {
+    Vec v = { 1 };
+    int sum = called(v) + parameter(v, 1) + in_own_initializer(v) + operators(v) + through_trait(v) + of_bound(&v);
+    return sum + deferred(v) + fine(v);
+}

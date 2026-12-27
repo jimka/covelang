@@ -73,10 +73,10 @@ std::string exported_key(const Module &module, const std::string &text) {
 
 /**
  * The declarations outside the call that the expansion of `macro` names, by key, as libclang reads it: in `answer`, its
- * question about the use, or for none where the headers' parse typed the macro (CName::references). Empty where the
+ * question about the use, or for none where the headers' parse typed the macro (CName::references). None where the
  * call has an error other than Cove's own names, which may hide a declaration of the expansion's own.
  */
-std::vector<std::string> expansion_keys(const Module &module, const CName &macro, const MacroAnswer *answer) {
+std::optional<std::vector<std::string>> expansion_keys(const Module &module, const CName &macro, const MacroAnswer *answer) {
     if (answer == nullptr) {
         return macro.function_like ? std::vector<std::string>{} : macro.references;
     }
@@ -100,7 +100,7 @@ std::vector<std::string> expansion_keys(const Module &module, const CName &macro
                         error.text.ends_with("is unavailable"));
     }
 
-    return told ? keys : std::vector<std::string>{};
+    return told ? std::optional(keys) : std::nullopt;
 }
 
 } // namespace
@@ -279,7 +279,8 @@ static bool binds_own(const NamePath &path, const Expr *call, const std::string 
 
 /**
  * Report each declaration after a `defer` of a name that a macro in its deferred statement names outside itself, whose
- * copies would see it (spec 7.12), by what libclang told of the macro's use.
+ * copies would see it (spec 7.12), by what libclang told of the macro's use; warn where it told nothing and the macro
+ * spells the name.
  */
 void Checker::check_captures() {
     for (const auto &module : _program.modules) {
@@ -287,6 +288,7 @@ void Checker::check_captures() {
 
         for (const MacroDefer &defer : module->macro_defers) {
             std::map<std::pair<std::string, bool>, std::string> named;  // a name or tag, and the macro that names it
+            std::map<std::string, std::string> perhaps;  // a name that a macro spells whose expansion is untold
 
             for (const auto &[expr, type] : defer.later.empty() ? std::vector<ExpandedUse>{} : defer.uses) {
                 const NamePath &path = type != nullptr                  ? type->name
@@ -294,10 +296,17 @@ void Checker::check_captures() {
                                                                       : expr->name;
                 const MacroAnswer *answer = type != nullptr ? type->rare->macro_answer : expr->rare->macro_answer;
 
-                for (const std::string &key : expansion_keys(*module, *path.to.c_name(), answer)) {
+                const std::string &macro = path.segments.back().name;
+                auto keys = expansion_keys(*module, *path.to.c_name(), answer);
+
+                for (const std::string &key : keys.value_or(std::vector<std::string>{})) {
                     if (!key.starts_with(MACRO_KEY) && !binds_own(path, expr, key, defer.stmt->loc)) {
-                        named.try_emplace({key.substr(key.find(' ') + 1), is_tag_key(key)}, path.segments.back().name);
+                        named.try_emplace({key.substr(key.find(' ') + 1), is_tag_key(key)}, macro);
                     }
+                }
+
+                for (const std::string &name : keys ? std::set<std::string>{} : names_through(*module, macro)) {
+                    perhaps.try_emplace(name, macro);
                 }
             }
 
@@ -307,6 +316,12 @@ void Checker::check_captures() {
                 if (found != named.end() && reported.insert(name.loc.offset).second) {  // by the first defer
                     std::string through = " through '" + found->second + "'";
                     error(name.loc, capture_message(name.name, defer.stmt->loc.line, through));
+                } else if (auto may = perhaps.find(name.name);
+                           found == named.end() && may != perhaps.end() && reported.insert(name.loc.offset).second) {
+                    warning(name.loc, "Cove cannot tell whether the defer on line " +
+                                          std::to_string(defer.stmt->loc.line) + " uses the name '" + name.name +
+                                          "' through '" + may->second + "', and its copies at later exits would then " +
+                                          "refer to this declaration: rename it (spec 7.12)");
                 }
             }
         }

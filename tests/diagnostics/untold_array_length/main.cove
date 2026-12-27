@@ -1,0 +1,13 @@
+// A message spells an array's length that Cove does not compute as `[?]`, and one it knows as its number.
+struct S {
+    int a;
+}
+
+int main() {
+    int a[sizeof(S) * 2] = {};
+    int b[2] = {};
+    int (*p)[3] = &a;
+    S s = &a;
+    s = &b;
+    return p == &a;
+}

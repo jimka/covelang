@@ -1,0 +1,37 @@
+// A macro whose expansion libclang cannot read, as one that writes through a `T *`, may use a name that a later
+// declaration hides from the defer's copies, which gets a warning (spec 7.12); a name it does not spell gets none.
+import c "assign.h";
+
+void set<T>(T *to) {
+    defer SET(to);
+    int kept = 2;     // warning
+    int other = 3;
+    kept += other;
+}
+
+void set_through<T>(T *to) {
+    defer THROUGH(to);
+    int kept = 2;     // warning
+    kept++;
+}
+
+void own<T>(T *to) {
+    int kept = 1;
+    kept++;
+    defer SET(to);
+}
+
+void told<T>(T *to) {
+    defer OWN(to);
+    int kept = 2;
+    kept++;
+}
+
+int main() {
+    int n = 0;
+    set(&n);
+    set_through(&n);
+    own(&n);
+    told(&n);
+    return n - 5;
+}

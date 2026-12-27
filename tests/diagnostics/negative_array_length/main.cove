@@ -1,0 +1,30 @@
+// A negative length Cove computes, a macro's or written out, is an error at each array; 0 and positive ones are not.
+import c "space.h";
+
+struct Buffer {
+    char data[SPACE(-3)];
+}
+
+typedef char Name[NEG];
+
+void take(int xs[SPACE(-9)]) {
+    (void)xs;
+}
+
+int main() {
+    char literal[-1];
+    char summed[1 - 3];
+    char check[SIZE_CHECK(sizeof(int) != 4)];
+    char asked[SIZE_CHECK(1)];
+    char none[SPACE(-1)];
+    char one[SIZE_CHECK(0)];
+    int size = (int)sizeof(char[-2]);
+    (void)literal;
+    (void)summed;
+    (void)check;
+    (void)asked;
+    (void)none;
+    (void)one;
+
+    return size;
+}

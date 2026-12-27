@@ -32,28 +32,3 @@ int main() {
 $ cove check main.cove
 main.cove:7:10: error: cannot tell whether argument 1 of 'take' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
 [1]
-
-== pack-pragma-from-a-macro
--- pack.h
-#define PACKED _Pragma("pack(1)")
--- main.cove
-import c "pack.h";
-import std::io;
-
-void take([[exact]] unsigned n) {
-    io::printf("%u\n", n);
-}
-
-int main() {
-    PACKED;
-    struct Tight {
-        char c;
-        int n;
-    }
-    enum { SIZE = (int)sizeof(Tight) - 6 };
-    take(SIZE);
-    return 0;
-}
-$ cove check main.cove
-$ cove run main.cove
-4294967295

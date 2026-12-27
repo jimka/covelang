@@ -31,17 +31,17 @@
 // strings. Paths go to C through to_c_path, which copies one with a null byte into a PathBuffer. An Error (std::error)
 // is read from errno only when the C call failed. FileWriter drains its buffer with write(2) on the stream's
 // descriptor. Its functions are `inline`, all but the printfs, open_file, FileWriter's flush, _flush_and_write and
-// writer, Fd's four loops, set_nonblocking and poll, so their calls can be inlined (spec 7.5).
-import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, flockfile, funlockfile };
+// writer, temp_file, Fd's four loops, set_nonblocking and poll, so their calls can be inlined (spec 7.5).
+import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, fdopen, flockfile, funlockfile };
 import std::libc::assert;
 import std::libc::limits { INT_MAX };
 import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
 import std::error { Error };
 import std::libc::errno { ENAMETOOLONG, EINTR };
-import std::posix::unistd;    // read, write, close and ssize_t; io's write and Fd's close hide C's, so unistd::
+import std::posix::unistd;    // read, write, close, unlink and ssize_t; io's write and Fd's close hide C's, so unistd::
 import std::string { Str, Writer, WriterFunctions };
 import std::slice { Slice };
-import std::posix::fcntl;            // fcntl, F_GETFL, F_SETFL and O_NONBLOCK, for set_nonblocking
+import std::posix::fcntl;            // fcntl, F_GETFL, F_SETFL and O_NONBLOCK, for set_nonblocking, and O_CLOEXEC
 import std::posix::poll as cpoll;    // poll and struct pollfd; `as`, since io's poll would collide with the module
 import std::libc::stdint { int64_t };
 import std::libc::stddef { offsetof };    // for PollEntry's layout checks
@@ -1325,15 +1325,34 @@ enum : short {
 }
 
 /**
- * Opens a new temporary file in `"w+b"`, removed when it is closed, as `tmpfile` does. Unlike `open_file`'s, its
- * descriptor is not close-on-exec, as `tmpfile` takes no flag for it.
+ * The C library's `mkostemp`: makes and opens a new file named by a pattern whose last six bytes, `XXXXXX`, it
+ * replaces.
+ *
+ * Parameters:
+ * - `pattern`: the path, ending in `XXXXXX`, which it rewrites into the new file's name.
+ * - `flags`: `open` flags to add, such as `O_CLOEXEC`.
+ *
+ * Returns:
+ * - `int`: the new file's descriptor, open for reading and writing; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * C's `mkostemp`, whose cost the C library and the kernel decide.
+ *
+ * A GNU extension, which glibc and musl have and which `_DEFAULT_SOURCE` leaves hidden, so it is declared here, as
+ * `std::string::search::portable` declares `memrchr`.
+ */
+[[export("mkostemp")]] int _mkostemp(char *pattern, int flags);
+
+/**
+ * Opens a new temporary file in `"w+b"`, removed when it is closed, as `tmpfile` does, but close-on-exec, as
+ * `open_file`'s is. The file is in `/tmp`, without a name, readable and writable by its owner only.
  *
  * Returns:
  * - `File *`: the stream; null on failure.
  * - `Error`: errno's `Error`, or success.
  *
  * Cost:
- * C's `tmpfile`, whose cost the C library and the kernel decide.
+ * C's `mkostemp`, `unlink` and `fdopen`, whose cost the C library and the kernel decide.
  *
  * Example:
  * ```cove
@@ -1354,10 +1373,23 @@ enum : short {
  * assert(back[0] == 3 && back[2] == 2);
  * ```
  */
-inline (File *, Error) temp_file() {
-    File *file = tmpfile();
+(File *, Error) temp_file() {
+    char pattern[] = "/tmp/cove-XXXXXX";
+    int fd = _mkostemp(pattern, O_CLOEXEC);
 
-    return file, file == nullptr ? error::from_errno() : (Error){};
+    if (fd < 0) {
+        return nullptr, error::from_errno();
+    }
+
+    unistd::unlink(pattern);    // the open descriptor keeps the file
+    File *file = fdopen(fd, "w+b");
+    Error e = file == nullptr ? error::from_errno() : (Error){};
+
+    if (e.failed()) {
+        unistd::close(fd);
+    }
+
+    return file, e;
 }
 
 /**

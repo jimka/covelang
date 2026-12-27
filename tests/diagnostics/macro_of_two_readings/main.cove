@@ -1,0 +1,14 @@
+// A macro of another module's header that this module's C reads otherwise: `1 + 1` is not `2` beside an operator, and
+// `##` forms a name of the call's argument. Constants that are one operand in both files are the same macro.
+import low;
+import y;
+import std::io;
+import c "mine.h";    // own_init, which only this module has
+
+int main() {
+    io::printf("%d %d\n", y::TWO * 3, y::SUFFIX(count));
+    io::printf("%d %d %d %d\n", y::SUM * 3, y::MINUS * 3, y::CAST * 3, y::KIND(size));
+    io::printf("%zu\n", y::SIZE);
+
+    return y::in_y() + y::INIT(own);
+}

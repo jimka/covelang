@@ -76,29 +76,40 @@ $ cove build main.cove
 main.cove:16:...: warning: passing 'volatile struct main__Vec *' to parameter of type 'struct main__Vec *' discards qualifiers [-Wincompatible-pointer-types-discards-qualifiers]
 main.cove:10:...: note: passing argument to parameter 'self' here
 
-== const-anonymous-member
+== compose-in-a-const-anonymous-member
 -- main.cove
 struct Vec {
     int n;
 }
 
-impl Vec {
-    void grow() {
-        self.n++;
-    }
-}
-
 struct Holder {
     const struct {
-        Vec v;
+        compose Vec v;
     };
-    int other;
 }
 
 int main() {
-    Holder h = { { { 1 } }, 2 };
-    h.v.grow();
-    return 0;
+    Holder h = { { { 1 } } };
+    h.n = 2;
+    return h.n - 2;
+}
+$ cove check main.cove
+$ cove build main.cove
+
+== const-anonymous-member-of-a-header
+-- pair.h
+struct Pair {
+    const struct {
+        int first;
+    };
+};
+-- main.cove
+import c "pair.h";
+
+int main() {
+    struct Pair p = { { 1 } };
+    p.first = 2;
+    return p.first - 2;
 }
 $ cove check main.cove
 $ cove build main.cove

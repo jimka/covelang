@@ -86,6 +86,12 @@ struct MacroDefer {
     std::vector<std::pair<Ident, bool>> later{};
 };
 
+/** A local, `name`, that hides an exported method's C name from its place to the offset `end` (Program::exported_methods). */
+struct HidingLocal {
+    Ident name;
+    uint32_t end = UINT32_MAX;
+};
+
 /** One name resolution could not place, in source order within its module. */
 struct NameFinding {
     const NamePath *path = nullptr;  // null for MacroReplacesName, whose name is `local`
@@ -226,14 +232,20 @@ struct Module {
     /** The names name resolution could not place; report_names reports them. */
     std::vector<NameFinding> name_findings;
 
+    /** The names in arguments that a macro's expansion leaves out, bound, for the index (note_dropped_names). */
+    std::vector<NamePath> dropped_names;
+
     /** The variables and functions macro call statements declare (spec 2.4), which Binding::c_name points into. */
     std::deque<CName> c_locals;
 
     /** The tags that macro calls in its functions declare, each name bound to one of c_locals with the type (2.4). */
     std::deque<TagDecl> c_local_tags;
 
-    /** The deferred statements that use macros (Checker::check_captures), which BlockScope::macro_defers points into. */
+    /** The deferred statements that use macros (Checker::check_captures), all with exported_methods; stable places. */
     std::deque<MacroDefer> macro_defers;
+
+    /** Its locals that hide an exported method's C name, for Checker::check_method_names. */
+    std::deque<HidingLocal> hiding_locals;
 
     Ast ast;
     ModuleScope scope;
@@ -402,6 +414,9 @@ struct Program : BuildSettings {
 
     /** Every impl block, by struct type (spec 3); filled by declaration collection. */
     ImplTable impls;
+
+    /** The `[[export]]` names of impl functions (spec 3.6), which a local may hide at a call; filled by collection. */
+    std::unordered_set<std::string> exported_methods;
 
     /** The mocks of a test build (spec 7.9); empty in every other build. */
     Mocks mocks;

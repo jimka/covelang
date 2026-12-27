@@ -325,22 +325,6 @@ $ cove check main.cove
 main.cove:2:12: error: 'hidden_below' is not declared (spec 2.4)
 [1]
 
-== untold-array-length-message
--- main.cove
-struct S {
-    int a;
-}
-
-int main() {
-    int a[sizeof(S) * 2] = {};
-    int (*p)[3] = &a;
-    S s = &a;
-    return p == &a;
-}
-$ cove check main.cove
-main.cove:8:11: error: cannot convert 'int[] *' to 'struct S': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
-[1]
-
 == no-fix-for-unused-operator
 -- main.cove
 import std::ops { Add };
@@ -362,25 +346,6 @@ int main() {
 }
 $ cove check --index main.cove 2>&1 >/dev/null
 main.cove:15:7: warning: result of '+' is unused; cast it to (void) to discard it (spec 6)
-
-== added-case-after-local-enumerator
--- main.cove
-enum Color { RED, BLUE }
-
-int pick(Color c) {
-    enum { BLUE = 7 };
-    switch (c) {
-    case RED:
-        return 1;
-    }
-    return 0;
-}
-
-int main() {
-    return pick(RED) - 1;
-}
-$ cove check --index main.cove | grep -a 'Add the missing cases'
-rewrite	73	84	Add the missing cases\t118\t118\t    case BLUE:\\n        break;\\n
 
 == missing-name-fix-lines
 -- main.cove

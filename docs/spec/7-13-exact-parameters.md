@@ -32,7 +32,7 @@ Cove cannot tell the layout of these, since a header's typedef or macro may give
 - a struct or union with a member whose type is `typeof(…)`, a macro's, an `atomic` of a typedef, or a Cove typedef that has an attribute;
 - one with a member whose type or length depends on a type parameter of the function it is declared in, or whose length on one of its own, as `char b[sizeof(T)]`;
 - one of another module with an attribute's argument, a bit width, a length or an alignment that a macro gives, unless the macro is a constant;
-- one declared in a function, in a module that has a `#pragma pack`;
+- one declared in a function, in a module that has a `#pragma pack`, or uses a macro whose expansion can hold one, as `_Pragma("pack(1)")`;
 - a variable that a macro reads, when it has an attribute or an `alignas`, or its type is one of these, `auto` included, or it is a parameter written as an array. `sizeof(x)` written in Cove needs only the variable's size, and has a value, except where a length inside the variable's type, as the second of `int m[2][sizeof(struct Pair)]`, is an expression.
 
 Nor can it tell what `__builtin_constant_p` answers about a variable, which depends on the variable's initializer.

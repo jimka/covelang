@@ -156,10 +156,21 @@ void Checker::reject_inline_attribute(const DeclGroup &group) {
 
 /**
  * Mark `expr` where, in an `[[inline]]` statement, it is a call or an operator that calls a Cove function, or a bound's,
- * which calls one in a copy whose type argument has it in an impl; record it where it names the function.
+ * which calls one in a copy whose type argument has it in an impl; record it where it names the function. Record each
+ * call of a method for check_method_names too.
  */
 void Checker::note_call(Expr *expr) {
     const Callee &callee = expr->called->callee;
+
+    if (callee.has_receiver() && !_program.exported_methods.empty()) {
+        std::vector<const Stmt *> defers;
+
+        for (const JumpScope &scope : _jump_scopes) {
+            defers.insert(defers.end(), scope.stmt->kind == StmtKind::Defer ? 1 : 0, scope.stmt);
+        }
+
+        _method_calls.push_back({expr, _at.module, std::move(defers)});
+    }
 
     if (!_at.in_inline_statement || (callee.function() == nullptr && callee.kind != Callee::Kind::Bound)) {
         return;
