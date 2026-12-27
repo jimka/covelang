@@ -54,12 +54,12 @@ NameMeaning meaning_in(const Module &module, const Module &target, const std::st
  * The function or variable whose C symbol is `name` and which the generated C declares for `module` through the header
  * of `target` or of a module target re-exports, as the backend includes them (spec 2.4 rule 4, 3.6): not generic, whose
  * copies have names of their own (8.5), and not static unless `target` is `module`, whose C file declares its statics;
- * null if there is none. Its `[[export]]` name, or else its mangled name, which holds `__`.
+ * null if there is none. Its `[[export]]` name, or else its mangled name, which holds `__`. A typedef too with `typedefs`.
  */
-Symbol *exported_c_symbol(const Module &module, const Module &target, const std::string &name);
+Symbol *exported_c_symbol(const Module &module, const Module &target, const std::string &name, bool typedefs = false);
 
 /** The one the generated C declares by the C symbol `name` for `module`, its own or an import's, or null. */
-Symbol *exported_c_symbol(const Module &module, const std::string &name);
+Symbol *exported_c_symbol(const Module &module, const std::string &name, bool typedefs = false);
 
 /** A Cove type the generated C defines under a C tag (spec 2.4): its tag, and the symbol whose C name the tag is. */
 struct PrintedTag {

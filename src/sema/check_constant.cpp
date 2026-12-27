@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "sema/check_internal.h"
+#include "sema/lookup.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -466,17 +467,28 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
     const MacroAnswer *answer = constant_answer(e, *path, question);
 
     bool constant_use = answer != nullptr && answer->constant == true;
-    bool fixed = answer != nullptr && answer->fixed && c != nullptr && c->kind == CKind::Macro;
+    bool macro = c != nullptr && c->kind == CKind::Macro;
+    bool fixed = answer != nullptr && answer->fixed && macro;
     bool told = answer != nullptr && question.told_exactly(*answer);
     bool reads = told || question.stand_in_count > 0;
+
+    // A question declares no Cove function, variable or typedef, whose C name alone an expansion can mean.
+    std::string name = macro && told ? undeclared_name(answer->problem) : "";
+
+    if (!name.empty() && name.find("__") == std::string::npos &&
+        exported_c_symbol(*_at.module, name, true) == nullptr) {
+        error(use->loc, "'" + path->segments.back().name + "' names '" + name + "', which the generated C does " +
+                            "not declare: a macro reads C names, not Cove's (spec 2.4)");
+
+        return nullptr;
+    }
 
     // Of a use that reads no object, a size the question has wrong may be why, as in a division by zero.
     if (answer != nullptr && answer->constant == false && !fixed && reads) {
         return use;
     }
 
-    // A copy of a deferred statement may stand where a local hides a name of the expansion.
-    computed = computed || !constant_use || !told || _at.length_of->in_defer;
+    computed = computed || !constant_use || !told;
 
     return nullptr;
 }
@@ -613,14 +625,13 @@ const MacroAnswer *Checker::constant_answer(const Expr *use, const NamePath &pat
  * The value of `use` when it is a call of a function-like macro, or of a name no header declares, that libclang gives
  * one (constant_answer); None for any other expression, and wherever the question holds what it does not write as the
  * program has it (MacroQuestion::told_exactly). So too in an array's length for an object-like macro's name, whose
- * value may depend on its place, and, in a deferred statement, for any macro, as each copy has its own.
+ * value may depend on its place.
  */
 ConstantValue Checker::called_constant(const Expr *use) {
     bool named = use->kind == ExprKind::Name;
     const CName *c = named ? use->name.c_decl : calls_c(use) ? use->lhs->name.c_decl : nullptr;
 
-    if ((!named && (!calls_c(use) || (c != nullptr && !c->function_like))) ||
-        (_at.length_of != nullptr && _at.length_of->in_defer)) {
+    if (!named && (!calls_c(use) || (c != nullptr && !c->function_like))) {
         return {};
     }
 
@@ -661,11 +672,11 @@ const Decl *Checker::constexpr_object(const NamePath &path) {
 /**
  * The value of the `constexpr` object `object`, its initializer's converted to its type (spec 7.13), evaluated once; None
  * for one of no integer type, and while its own initializer is being evaluated. It is kept by whether an array's length
- * is computed and whether that array stands in a deferred statement, which decide what a macro's use gives
- * (called_constant). A copy's `static_assert`, where `sizeof` may be 0, keeps nothing.
+ * is computed, which decides what a macro's use gives (called_constant). A copy's `static_assert`, where `sizeof` may be
+ * 0, keeps nothing.
  */
 ConstantValue Checker::object_value(const Decl &object) {
-    std::tuple asked{&object, _at.length_of != nullptr, _at.length_of != nullptr && _at.length_of->in_defer};
+    std::pair asked{&object, _at.length_of != nullptr};
     auto kept = _object_values.find(asked);
 
     if (_at.copy_args == nullptr && kept != _object_values.end()) {

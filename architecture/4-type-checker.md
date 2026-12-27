@@ -21,7 +21,7 @@ Where the expression being checked stands, its module, function and statement an
 - `trait_call_type` checks the arguments of `Tr::m(p)` against the method's type with `p`'s `const` put on `self`, so `p` gets no second error for losing it;
 - trait conformance and method/field clashes are checked before function bodies, a swizzle counting as a field for a vector's inherent impls, a family's included (`check_field_clashes`).
 
-`call_type` also drops the parentheses around a trait function's name, so `(Tr::m)(p)` is `Tr::m(p)` from there on. Neither method resolution nor promotion happens in the parser.
+`call_type` and `member_call_type` also drop the parentheses around a trait function's or a method's name, so `(Tr::m)(p)` is `Tr::m(p)` and `(x.m)()` is `x.m()` from there on; those around a field stay, since they keep a function-like macro of its name from expanding. Neither method resolution nor promotion happens in the parser.
 
 ## Fields and composed structs
 
@@ -77,6 +77,8 @@ A call of a function with a return type list has type `SemKind::Results`. `src/s
 ## `defer` and jumps
 
 `src/sema/check_defer.cpp` (spec 7.12) keeps `Checker::_jump_scopes` (blocks with the `defer`s passed, loops, switches, deferred statements) from `check_stmt`, records in `Stmt::defers` what each jump and each block's `}` runs (none for a block ending in a jump), and `Stmt::function` on a `return` that runs any; `check_gotos` resolves each `goto` against its label's saved scopes after the body; it reports jumps into a defer's scope or out of a deferred statement, and labels and statics in one.
+
+`check_captures`, once every body is checked, reports the declarations after a `defer` that a macro in its statement would read instead (`Module::macro_defers`, [stage 3](3-declaration-collection.md)). What the expansion names outside itself is `MacroAnswer::references` and `stand_ins` of the answer the use already has (`ExprDetails::macro_answer`, `TypeDetails::macro_answer`), or `CName::references` where the headers' parse typed the macro, so it asks nothing; an exported Cove name, which no question declares, is told by libclang's error about it (`exported_key`), and any other error of the call leaves it untold (`expansion_keys`). A name that the deferred statement declares itself, by the place of its binding in `NameDetails::expansion_locals`, the call's or an argument's, is none (`binds_own`). An object-like macro that is a whole deferred statement and has no value is asked about as a statement (`keep_answer`), and a macro that is an initializer keeps `initializer_answer`'s answer.
 
 ## Null-safe access
 

@@ -119,47 +119,22 @@ printf '    for (int i = 0; i < 4; i++) {\n        s += i;\n    }\n    return s 
 "$COVE" check --cflag -fopenmp
 "$COVE" run
 
-# The C compiler judges a length a header macro gives where `cove check` cannot (spec 7.1): one that is no constant there
-# is an error of the build, whatever is written around the macro, and never a variable-length array or a wrong length.
-# The deferred copy at `return` stands where the locals hide the header's names. That the last length divides by 0 is told
-# by the packed struct's layout, so `cove check` reports it itself.
-cat >rooms.h <<'H'
-static const int k = 5;
-#define K k
-enum { kind = 5 };
-#define KIND kind
-#define DIVIDED(T) (8 / (sizeof(T) - 9) + k)
-H
-
-for room in 'K + 8' 'KIND + 8' 'DIVIDED(Packed) + 20'; do
-    cat >rooms.cove <<COVE
+# A length that a header macro gives by a packed struct's size, dividing by 0, is judged by the struct's own layout, in a
+# deferred statement as anywhere (spec 7.1).
+printf '#define DIVIDED(T) (8 / (sizeof(T) - 9))\n' >rooms.h
+cat >rooms.cove <<'COVE'
 import c "rooms.h";
 
 struct [[gnu::packed]] Packed { long a; char c; }
 
 int main() {
-    int x = 1;
-    defer { char room[$room]; (void)room; }
-
-    if (x) {
-        int k = 2;
-        int kind = 2;
-        return k - kind;
-    }
+    defer { char room[DIVIDED(Packed) + 20]; (void)room; }
 
     return 0;
 }
 COVE
-
-    fails "rooms.cove:7:" "$COVE" build rooms.cove
-
-    if [[ $room == DIVIDED* ]]; then
-        [[ $stderr == *"'DIVIDED(Packed)' keeps this array's length from being a constant"* ]]
-        fails "rooms.cove:7:" "$COVE" check rooms.cove
-    else
-        [[ $stderr == *"fields must have a constant size"* ]]
-    fi
-done
+fails "rooms.cove:6:" "$COVE" check rooms.cove
+[[ $stderr == *"'DIVIDED(Packed)' keeps this array's length from being a constant"* ]]
 
 # A file that a module's own directive tests for is looked for in every run, so making or deleting it, without cleaning,
 # decides the lines anew. Each row: the flags, the lines before main, the `#if`, the change, and what is printed before

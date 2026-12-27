@@ -241,7 +241,7 @@ std::string read_cpu_set(std::string_view arg, std::string &set) {
 } // namespace
 
 DeclGroup *Parser::parse_top_level_item() {
-    StatementStart start(_statement_start, _pos);
+    const Nested start(_statement_start, _pos);
     mark_item(_pos);
 
     if (peek().kind == TokenKind::Directive) {
@@ -840,7 +840,7 @@ void Parser::parse_impl_type(ImplDecl &impl) {
  * @param ctx - DeclContext::Impl or DeclContext::Trait, which also picks the error messages.
  */
 DeclGroup *Parser::parse_impl_or_trait_function(DeclContext ctx) {
-    StatementStart start(_statement_start, _pos);
+    const Nested start(_statement_start, _pos);
     bool in_impl = ctx == DeclContext::Impl;
     DeclGroup *group = parse_declaration(ctx, true);
 
@@ -971,6 +971,7 @@ void Parser::add_self_parameter(Decl *method) {
  * @param force_type_name - accept an unknown identifier as the type name if no type has been seen yet.
  */
 void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_type_name) {
+    const Nested level(_depth, _depth + 1);
     spec.loc = peek().loc;
     uint64_t specifiers = 0;
     std::vector<size_t> words;  // the keywords `specifiers` adds up, for Module::type_words
@@ -1517,7 +1518,9 @@ uint8_t Parser::parse_type_qualifiers() {
  * binds tighter: `(*a)[3]` is a pointer to an array.
  */
 Type *Parser::parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &out) {
-    while (at("*")) {
+    const Nested level(_depth, _depth + 1);
+
+    for (; at("*"); _depth++) {
         mark(_pos, TokenRole::Pointer);
         Type *pointer = _ast.make<Type>(TypeKind::Pointer, advance().loc);
         pointer->base = base;
@@ -1607,8 +1610,8 @@ Type *Parser::parse_declarator_suffix(Type *base) {
 }
 
 Type *Parser::parse_array_suffix(Type *base) {
+    const Nested level(_depth, _depth + 1);
     Type *array = _ast.make<Type>(TypeKind::Array, advance().loc);
-    array->in_defer = _in_defer;
 
     while (true) {
         if (accept("static")) {
@@ -1738,6 +1741,7 @@ Initializer *Parser::parse_initializer() {
 }
 
 Initializer *Parser::parse_initializer_list() {
+    const Nested level(_depth, _depth + 1);
     Initializer *init = _ast.make<Initializer>(expect("{", "").loc);
     init->is_list = true;
 

@@ -191,7 +191,7 @@ bool is_aggregate(const SemType *type) {
  * literal of its element type, or of a character type for an array of one (C23 6.7.11p15, p21), or a macro C takes as
  * the object's initializer, as one that expands to a brace list (initializer_answer).
  */
-bool Checker::fills_whole(const SemType *aggregate, const Expr *value) {
+bool Checker::fills_whole(const SemType *aggregate, Expr *value) {
     const SemType *element = slice_element(aggregate);
 
     bool slice = element != nullptr &&

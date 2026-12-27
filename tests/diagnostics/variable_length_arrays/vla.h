@@ -13,3 +13,5 @@ static const volatile int noisy = 5;
 int side(void);
 #define SIDE (side(), 5)
 #define HALF(x) ((x) * 0.5)
+#define COVE_NAME cove_name
+#define WIRE_ROOM(n) ((n) * sizeof(wire_word))

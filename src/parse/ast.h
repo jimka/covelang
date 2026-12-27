@@ -160,7 +160,7 @@ struct NameDetails {
      * parameter and block-scope tag its expansion names there, through the macros it reaches, by name, which the
      * checker declares to libclang in its questions about the use (spec 2.4); a name twice where it names both a
      * variable and a tag, which C keeps apart (C23 6.2.3). For a macro's argument kept as its tokens, each name of them
-     * that Cove binds, without its local (Checker::misread). For a macro type, also Cove's exports.
+     * that Cove binds, with its local if it is one (Checker::misread). For a macro type, also Cove's exports.
      */
     std::vector<std::pair<std::string, LocalRef>> expansion_locals;
 
@@ -465,8 +465,7 @@ struct Type {
     BuiltinKind builtin = BuiltinKind::Int;  // Builtin
     uint8_t array_quals = 0;                 // Array
     bool array_static = false;               // Array
-    bool in_defer = false;  // Array: written in a deferred statement, of which each exit runs a copy (spec 7.12)
-    bool variadic = false;  // Function
+    bool variadic = false;                   // Function
 
     /** Type checking: the C compiler judges the length (computed_length_type), as one a header macro gives (spec 7.1). */
     bool computed_length = false;

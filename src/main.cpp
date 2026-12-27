@@ -23,6 +23,7 @@
 #include <string_view>
 #include <sys/file.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
@@ -691,6 +692,23 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
 }
 
 /**
+ * Raise the soft limit of the stack, which Linux reads as the stack grows, so that every stage can recurse as deep as
+ * the parser lets a program nest (NESTING_LIMIT). Returns the limit before, for the caller to set again, as the programs
+ * cove starts inherit it.
+ */
+rlimit deepen_stack() {
+    // The room Linux keeps free below the stack; a sanitized build uses up to about 8 KB for a level.
+    constexpr rlim_t DEEP_STACK = 128UL << 20;
+    rlimit limit{};
+    getrlimit(RLIMIT_STACK, &limit);
+    rlimit deep = limit;
+    deep.rlim_cur = std::max(limit.rlim_cur, std::min(DEEP_STACK, limit.rlim_max));
+    setrlimit(RLIMIT_STACK, &deep);
+
+    return limit;
+}
+
+/**
  * Lex every module, read the C headers, drop the lines each module's `#if`s skip and parse its declarations, collect,
  * parse the file-scope expressions and the bodies, resolve and type-check every module, asking
  * libclang a Cove enum's underlying type when it is first needed, report the names resolution could not place, asking
@@ -709,6 +727,7 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
  */
 bool generate_c(cove::Program &program, const Options &opts, const cove::CcCommand &cmd, const std::string &c_dir,
                 std::vector<std::string> &c_files) {
+    const rlimit shallow = deepen_stack();
     bool check_only = opts.command == "check";  // go on past a body's syntax error, and write no C
     bool format = opts.command == "fmt";        // stop once the bodies are parsed
     bool ok = true;
@@ -723,6 +742,7 @@ bool generate_c(cove::Program &program, const Options &opts, const cove::CcComma
         program.module_names = nullptr;
 
         reader.save();
+        setrlimit(RLIMIT_STACK, &shallow);
 
         return result;
     };

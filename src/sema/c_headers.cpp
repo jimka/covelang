@@ -1338,15 +1338,15 @@ CXChildVisitResult visit_referencing(CXCursor cursor, CXCursor /*parent*/, CXCli
     CXCursorKind kind = clang_getCursorKind(cursor);
 
     if (kind == CXCursor_DeclRefExpr || kind == CXCursor_TypeRef) {
-        (*static_cast<std::function<void(CXCursor)> *>(found))(clang_getCursorReferenced(cursor));
+        (*static_cast<std::function<void(CXCursor)> *>(found))(cursor);
     }
 
     return CXChildVisit_Recurse;
 }
 
 /**
- * Call `found` with the declaration each DeclRefExpr and TypeRef under `root` references, at any depth
- * (clang_getCursorReferenced).
+ * Call `found` with each DeclRefExpr and TypeRef under `root`, at any depth, whose declaration is
+ * clang_getCursorReferenced's.
  */
 void visit_references(CXCursor root, std::function<void(CXCursor)> found) {
     clang_visitChildren(root, visit_referencing, &found);
@@ -1489,7 +1489,7 @@ void answer_fields(const auto &io, auto &answer) {
     io.line(answer.kept);
     io(answer.type, answer.value, answer.declares_at_file_scope, answer.addressable, answer.null_pointer,
        answer.falls_off, answer.heads, answer.roles, answer.accesses, answer.effects, answer.constant, answer.integer,
-       answer.fixed, answer.references);
+       answer.fixed, answer.references, answer.stand_ins);
     io.line(answer.problem);
     io.line(answer.note);
     io.list(answer.expansions, [&](auto &expansion) { io.line(expansion); });
@@ -1498,7 +1498,7 @@ void answer_fields(const auto &io, auto &answer) {
         io.line(error.text);
     });
     io.list(answer.declares, [&](auto &declared) {
-        io(declared.type, declared.kind, declared.scope, declared.constant, declared.args);
+        io(declared.type, declared.kind, declared.scope, declared.linked, declared.constant, declared.args);
         io.line(declared.name);
     });
 }
@@ -2511,7 +2511,8 @@ GuardedLines HeaderReader::read_reliance(const std::vector<CXCursor> &tops,
         const std::vector<size_t> &reaching = entry_lines.at(includes.entry_of(top));
 
         if (std::ranges::any_of(reaching, judged)) {
-            visit_references(top, [&](CXCursor declaration) {
+            visit_references(top, [&](CXCursor reference) {
+                CXCursor declaration = clang_getCursorReferenced(reference);
                 std::string key = reference_key(declaration);
                 rely(reaching, {file_of(declaration)}, key.empty() ? nullptr : &key);
             });
@@ -2658,7 +2659,8 @@ void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
     auto references_of = [own](CXCursor probe) {  // the declarations outside the C file itself, by key
         std::set<std::string> keys;
 
-        visit_references(probe, [&](CXCursor declaration) {
+        visit_references(probe, [&](CXCursor reference) {
+            CXCursor declaration = clang_getCursorReferenced(reference);
             CXFile file = nullptr;
             clang_getFileLocation(clang_getCursorLocation(declaration), &file, nullptr, nullptr, nullptr);
             std::string key = file != own ? reference_key(declaration) : "";
@@ -4417,6 +4419,14 @@ unsigned written_line(CXCursor cursor) {
     return line;
 }
 
+/** The offset of `cursor` in the question itself, as written_line. */
+unsigned written_offset(CXCursor cursor) {
+    unsigned offset = 0;
+    clang_getExpansionLocation(clang_getCursorLocation(cursor), nullptr, nullptr, nullptr, &offset);
+
+    return offset;
+}
+
 /** Add to `names` what is under `parent`; `scopes` are the block, inner blocks and loops around it (C23 6.2.1). */
 void read_block(CXCursor parent, const std::vector<CXCursor> &scopes, BlockNames &names) {
     for (CXCursor child : children_of(parent)) {
@@ -4466,18 +4476,32 @@ std::string argument_uses(CXCursor declared, std::vector<CXCursor> references, u
     return args;
 }
 
-/**
- * What a question's parse, of top level `tops`, references (MacroAnswer::references): the key of each declaration
- * outside the question's own C that its probes `__cove_type__`, `__cove_stmt__` and `__cove_value__` reference, and
- * `macro T` for each macro `T` its own C expands, sorted and each once.
- */
-std::vector<std::string> question_references(const std::vector<CXCursor> &tops) {
-    std::set<std::string> keys;
-    auto add = [&keys](std::string key) {
-        if (!key.empty()) {
-            keys.insert(std::move(key));
-        }
+/** Where in the question the call that `probe`, a function of it, asks about starts: past the stand-ins it declares. */
+unsigned call_start(CXCursor probe) {
+    std::vector<CXCursor> bodies = children_of(probe, CXCursor_CompoundStmt);
+    std::vector<CXCursor> statements;
+    clang_visitChildren(bodies.empty() ? probe : bodies.front(), visit_child, &statements);
+
+    auto asks = [](CXCursor statement) {
+        std::vector<CXCursor> declared = children_of(statement, CXCursor_VarDecl);
+        std::string name = declared.empty() ? "" : take(clang_getCursorSpelling(declared.front()));
+
+        return clang_getCursorKind(statement) == CXCursor_CompoundStmt || name == "__cove_result__" ||
+               name == "__cove_object__";
     };
+    auto first = std::ranges::find_if(statements, asks);
+
+    return first != statements.end() ? written_offset(*first) : UINT_MAX;
+}
+
+/**
+ * Read into `answer` what a question's parse, of top level `tops`, references: MacroAnswer::references and `stand_ins`,
+ * by its probes `__cove_type__`, `__cove_stmt__` and `__cove_value__`, and `macro T` for each macro `T` its own C
+ * expands.
+ */
+void read_references(const std::vector<CXCursor> &tops, MacroAnswer &answer) {
+    std::set<std::string> outside;
+    std::set<std::string> stand_ins;
 
     for (CXCursor probe : tops) {
         CXCursorKind kind = clang_getCursorKind(probe);
@@ -4488,17 +4512,29 @@ std::vector<std::string> question_references(const std::vector<CXCursor> &tops) 
             continue;
         }
 
-        visit_references(probe, [&](CXCursor declaration) {
-            add(presumed_file(declaration) != QUESTION_FILE ? reference_key(declaration) : "");
+        unsigned start = name == "__cove_type__" ? 0 : call_start(probe);
+
+        visit_references(probe, [&](CXCursor reference) {
+            CXCursor declaration = clang_getCursorReferenced(reference);
+            std::string key = written_offset(reference) >= start ? reference_key(declaration) : "";
+            bool own = presumed_file(declaration) == QUESTION_FILE;
+
+            if (!key.empty() && !own) {
+                outside.insert(std::move(key));
+            } else if (!key.empty() && written_offset(declaration) < start && !key.starts_with("__cove_")) {
+                stand_ins.insert(std::move(key));
+            }
         });
     }
 
     for (CXCursor expansion : of_kind(tops, CXCursor_MacroExpansion)) {
-        bool own = presumed_file(expansion) == QUESTION_FILE;
-        add(own ? std::string(MACRO_KEY) + take(clang_getCursorSpelling(expansion)) : "");
+        if (presumed_file(expansion) == QUESTION_FILE) {
+            outside.insert(std::string(MACRO_KEY) + take(clang_getCursorSpelling(expansion)));
+        }
     }
 
-    return {keys.begin(), keys.end()};
+    answer.references.assign(outside.begin(), outside.end());
+    answer.stand_ins.assign(stand_ins.begin(), stand_ins.end());
 }
 
 /** The stand-in number `n` of a cast to `__cove_arg_<n> *` (check_macros.cpp), or nullopt for another cursor. */
@@ -4633,6 +4669,7 @@ void HeaderReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answ
             continue;
         }
 
+        name.linked = clang_getCursorLinkage(cursor) > CXLinkage_NoLinkage;
         name.args = untyped ? argument_uses(cursor, names.references, written_line(block)) : "";
         auto known = std::find_if(next, answer.declares.end(), [&](const auto &told) { return told.name == name.name; });
         known = known == answer.declares.end() ? answer.declares.insert(next, name) : known;
@@ -4795,7 +4832,7 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const std::vector<
         answer.declares_at_file_scope = answer.declares_at_file_scope || own;
     }
 
-    answer.references = question_references(tops);
+    read_references(tops, answer);
 
     // Only from a probe C accepts: a value probe with a type, as its address and null pointer lines may be errors.
     for (CXCursor top : functions) {
@@ -5560,6 +5597,13 @@ void close_names(const Module &module, std::set<std::string> &names) {
             }
         }
     }
+}
+
+std::string undeclared_name(const std::string &text) {
+    constexpr std::string_view UNDECLARED = "use of undeclared identifier '";
+    size_t start = UNDECLARED.size();
+
+    return text.starts_with(UNDECLARED) ? text.substr(start, text.find('\'', start) - start) : "";
 }
 
 std::set<std::string> names_through(const Module &module, const std::string &name) {

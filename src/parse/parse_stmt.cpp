@@ -11,7 +11,7 @@ namespace cove {
 /** Parse a declaration, preprocessor line or statement inside a block. */
 Stmt *Parser::parse_block_item() {
     Loc loc = peek().loc;
-    StatementStart start(_statement_start, _pos);
+    const Nested start(_statement_start, _pos);
 
     if (peek().kind == TokenKind::Directive) {
         Stmt *stmt = _ast.make<Stmt>(StmtKind::Decl, loc);
@@ -181,7 +181,8 @@ void Parser::check_destructuring_element(const DeclGroup &element) const {
 }
 
 Stmt *Parser::parse_statement() {
-    StatementStart start(_statement_start, _pos);
+    const Nested level(_depth, _depth + 1);
+    const Nested start(_statement_start, _pos);
     mark_item(_pos);
     Attributes attrs = parse_attributes();
     Stmt *stmt = parse_unlabeled_statement();
@@ -269,9 +270,7 @@ Stmt *Parser::parse_defer() {
         fatal(peek().loc, "'defer' takes a statement, not a declaration (spec 7.12)");
     }
 
-    bool outer = std::exchange(_in_defer, true);
     stmt->body = parse_statement();
-    _in_defer = outer;
 
     return stmt;
 }

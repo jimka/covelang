@@ -450,10 +450,10 @@ bool Checker::same_bounds(const Decl &declared, const Decl &defined, const Subst
 
 /**
  * The type of `x.m(args)` or `x->m(args)`: a method call, or a call through a field (spec 3.4); a call made with its
- * `method` set calls that function.
+ * `method` set calls that function. `member` is the callee without its parentheses, which go around a method's name, as
+ * `(x.m)(args)` prints the impl function's C name, and stay around a field, where they keep a macro from expanding.
  */
-const SemType *Checker::member_call_type(Expr *call) {
-    Expr *member = call->lhs;
+const SemType *Checker::member_call_type(Expr *call, Expr *member) {
     check_unread(member->lhs);
 
     // Before the member, so that the fix that creates it knows their types.
@@ -463,7 +463,7 @@ const SemType *Checker::member_call_type(Expr *call) {
 
     // A call made bound to its function, a comparison's view (spec 8.8), looks up no name.
     const Symbol *made = call->called->method;
-    MemberLookup found = made == nullptr ? find_member(member, true)
+    MemberLookup found = made == nullptr ? find_member(member, true, member == call->lhs)
                                          : MemberLookup{.outcome = MemberLookup::Outcome::Method,
                                                         .function = made,
                                                         .owner = _types.without_quals(member->lhs->sem)};
@@ -477,6 +477,8 @@ const SemType *Checker::member_call_type(Expr *call) {
 
         return member->sem;
     }
+
+    call->lhs = method ? member : call->lhs;
 
     if (found.outcome == MemberLookup::Outcome::Bound) {
         return bound_method_call_type(call, found);
@@ -493,6 +495,11 @@ const SemType *Checker::member_call_type(Expr *call) {
     member->sem = found.outcome == MemberLookup::Outcome::Field ? field_type(member, *found.field)
                   : found.untold != nullptr                        ? found.untold
                                                                    : _types.unknown();
+
+    for (Expr *callee = call->lhs; callee != member; callee = callee->lhs) {
+        callee->sem = member->sem;
+    }
+
     check_call_arguments(call, member->sem, 0, {});
 
     return function_result(member->sem);

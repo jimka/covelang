@@ -13,6 +13,10 @@ struct Point {
     int y;
 };
 
+struct Filled {
+    unsigned long a;
+};
+
 enum Small:int {
     ONE,
 };
@@ -68,6 +72,12 @@ int main(void) {
     while(u<x) {
         u = u<<1;
     }
+    // The struct reads as no expression, so the argument stays as written; the trial of it leaves no mark.
+    struct Filled one = FILL((sizeof(struct {
+                 int k;
+                    int j;
+             })));
+    (void)one;
     (void)part;
     (void)e;
     (void)s;

@@ -57,22 +57,28 @@ enum class SelfScope : uint8_t {
 };
 
 /**
- * Sets `Parser::_statement_start` to the first token of a statement or declaration while it is parsed, and gives the
- * enclosing one's back after it, so that the brackets end_line_at_missing counts are always the innermost one's.
+ * Gives a member of the parser `value` while a part of the source is parsed, and the enclosing part's back after it:
+ * `_statement_start`, so that the brackets end_line_at_missing counts are always the innermost statement's, and `_depth`.
  */
-class StatementStart {
+class Nested {
 public:
-    StatementStart(size_t &start, size_t pos) : _start(&start), _enclosing(std::exchange(start, pos)) {}
-    ~StatementStart() { *_start = _enclosing; }
-    StatementStart(const StatementStart &) = delete;
-    StatementStart(StatementStart &&) = delete;
-    StatementStart &operator=(const StatementStart &) = delete;
-    StatementStart &operator=(StatementStart &&) = delete;
+    Nested(size_t &member, size_t value) : _member(&member), _enclosing(std::exchange(member, value)) {}
+    ~Nested() { *_member = _enclosing; }
+    Nested(const Nested &) = delete;
+    Nested(Nested &&) = delete;
+    Nested &operator=(const Nested &) = delete;
+    Nested &operator=(Nested &&) = delete;
 
 private:
-    size_t *_start;
+    size_t *_member;
     size_t _enclosing;
 };
+
+/**
+ * The most levels of syntax tree around a token (Parser::_depth, spec 7.1): beyond real code, and within what each stage
+ * can recurse on the stack `cove` asks for (deepen_stack).
+ */
+constexpr size_t NESTING_LIMIT = 10'000;
 
 /** Whether a declarator must, must not, or may declare a name. */
 enum class DeclaratorMode : uint8_t {
@@ -342,13 +348,16 @@ private:
 
     size_t _pos = 0;
 
+    /** The levels of the syntax tree around the cursor, a link of a chain, as `a + b + c`, counting as one. */
+    size_t _depth = 0;
+
     /** The cursor at the last error the parser reported and went on past (report_missing); none before the first. */
     size_t _missing_at = SIZE_MAX;
 
     /** How many calls' written arguments hold the cursor, where a missing operand does not stop the parser. */
     int _open_calls = 0;
 
-    /** The first token of the statement or declaration being parsed, innermost (StatementStart). */
+    /** The first token of the statement or declaration being parsed, innermost (Nested). */
     size_t _statement_start = 0;
 
     /** Where a line ends a statement whose name is not typed yet (end_line_at_missing); none when SIZE_MAX. */
@@ -374,9 +383,6 @@ private:
 
     /** True in the pass-2 parser of a function body, where `??` and `?.` are allowed (spec 4.4). */
     bool _in_body = false;
-
-    /** The cursor is in a deferred statement (Type::in_defer). */
-    bool _in_defer = false;
 
     /** This is parses_as's copy, in which no argument is tried again, so that nested calls are not tried 2^n times. */
     bool _trial = false;

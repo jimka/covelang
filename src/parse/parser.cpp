@@ -250,17 +250,18 @@ Parser::Parser(Module &module, const TypeOracle &oracle)
 
 /**
  * Give token `at` `role`, for cove fmt. An index past the tokens, which only the `;` of end_line_at_missing after an
- * error can be, is ignored: cove fmt formats nothing after an error.
+ * error can be, is ignored: cove fmt formats nothing after an error. A trial (parses_as) marks nothing, as the parse
+ * that is kept may read its tokens another way.
  */
 void Parser::mark(size_t at, TokenRole role) {
-    if (at < _marks.size()) {
+    if (at < _marks.size() && !_trial) {
         _marks[at].role = role;
     }
 }
 
 /** Mark token `at` as the first of a declaration, statement, member, enumerator or impl or trait item. */
 void Parser::mark_item(size_t at) {
-    if (at < _marks.size()) {
+    if (at < _marks.size() && !_trial) {
         _marks[at].item_start = true;
     }
 }
@@ -330,6 +331,11 @@ const Token &Parser::advance() {
         _line_end = SIZE_MAX;
 
         return _line_end_token;
+    }
+
+    if (_depth > NESTING_LIMIT) {
+        fail_here("this nests more than " + std::to_string(NESTING_LIMIT) + " levels deep, the most Cove takes: split " +
+                  "it, as over several variables or functions (spec 7.1)");
     }
 
     const Token &tok = _tokens[_pos];

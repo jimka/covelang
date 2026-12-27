@@ -68,6 +68,22 @@ enum class NameUse : uint8_t {
     Trait,   // an impl's trait, or a bound
 };
 
+/** A use of a macro: a name or a call, or a type. */
+struct ExpandedUse {
+    const Expr *expr = nullptr;
+    const Type *type = nullptr;
+};
+
+/**
+ * A deferred statement that uses macros (spec 7.12): `stmt`, the `defer`, its uses, and the names declared later that
+ * its copies see, a tag with `true`. Resolution records it, for Checker::check_captures.
+ */
+struct MacroDefer {
+    const Stmt *stmt = nullptr;
+    std::vector<ExpandedUse> uses{};
+    std::vector<std::pair<Ident, bool>> later{};
+};
+
 /** One name resolution could not place, in source order within its module. */
 struct NameFinding {
     const NamePath *path = nullptr;  // null for MacroReplacesName, whose name is `local`
@@ -213,6 +229,9 @@ struct Module {
 
     /** The tags that macro calls in its functions declare, whose `name.c_decl`, one of c_locals, has the type (2.4). */
     std::deque<TagDecl> c_local_tags;
+
+    /** The deferred statements that use macros (Checker::check_captures), which BlockScope::macro_defers points into. */
+    std::deque<MacroDefer> macro_defers;
 
     Ast ast;
     ModuleScope scope;

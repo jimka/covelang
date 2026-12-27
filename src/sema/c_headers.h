@@ -70,6 +70,9 @@ struct CName {
      */
     std::vector<std::string> uses{};
 
+    /** A name a macro call declares in a block, with linkage (C23 6.2.2): `extern`'s, the object of that name outside. */
+    bool linked = false;
+
     /** A function or variable with internal linkage: no other translation unit's declaration meets it (C23 6.2.2). */
     bool internal = false;
 
@@ -409,6 +412,9 @@ inline constexpr std::string_view UNTOLD_VALUE = "struct __cove_untold__ __cove_
 /** clang 20's error for a builtin used without a call, the problem of the C-name question for a builtin (spec 2.4). */
 inline constexpr const char *BUILTIN_NOT_CALLED = "builtin functions must be directly called";
 
+/** The name libclang's error `text` finds undeclared; empty for another error. */
+std::string undeclared_name(const std::string &text);
+
 /** How clang 20's note on an undeclared C library function starts, before the header it records (report_names). */
 inline constexpr std::string_view INCLUDE_HEADER = "include the header <";
 
@@ -444,6 +450,7 @@ struct MacroAnswer {
         const SemType *type = nullptr;  // told in a `__cove_stmt__`, as is `constant`
         CKind kind = CKind::Typedef;    // a tag's too
         Scope scope = Scope::Block;
+        bool linked = false;            // CName::linked
         std::optional<WideInt> constant{};
 
         /**
@@ -547,10 +554,13 @@ struct MacroAnswer {
     bool falls_off = false;
 
     /**
-     * The C declarations the probes reference outside the question's own C, by key (CName::references), and the
-     * macros its own text expands, each after MACRO_KEY, sorted, which unused imports reads.
+     * The C declarations the call references outside the question's own C, by key (CName::references), and the macros
+     * the question's own text expands, each after MACRO_KEY, sorted, which unused imports reads.
      */
     std::vector<std::string> references;
+
+    /** The question's own declarations before the call that it references, by key: the stand-ins of Cove's names. */
+    std::vector<std::string> stand_ins;
 };
 
 /** A call of `callee` with marker arguments whose pieces `shape` gives, `a` for one with tokens, `e` an empty one. */

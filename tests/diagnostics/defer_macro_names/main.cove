@@ -1,0 +1,243 @@
+// A deferred statement uses what its macros expand to (spec 7.12): declaring such a name while the defer is pending is
+// an error, as a copy's expansion would read it.
+import c "names.h";
+
+[[export("wire_word")]] typedef unsigned int WireWord;
+
+struct [[export("shape")]] Shape {
+    char bytes[32];
+}
+
+void constant() {
+    enum { kd = 7 };
+
+    {
+        defer { char room[LENGTH]; (void)room; }
+        constexpr int kd = 3;                    // error: 'kd'
+        (void)kd;
+    }
+}
+
+void through_another() {
+    enum { kd = 7 };
+    defer { char room[TWICE]; (void)room; }
+
+    {
+        constexpr int kd = 3;                    // error: 'kd'
+        (void)kd;
+    }
+}
+
+void c_names() {
+    defer LOG("done\n");
+    int log_file = 2;                            // error: 'log_file'
+    (void)log_file;
+}
+
+// What a macro's arguments name counts too, also where a string literal keeps them as written.
+void arguments(int id) {
+    defer NOTE("done %d\n", id);
+
+    if (id == 1) {
+        int log_file = 1;                        // error: 'log_file'
+        int id = 2;                              // error: 'id'
+        (void)(log_file + id);
+    }
+}
+
+void initializers() {
+    defer { struct link one = LINK(1); (void)one; }
+    int first_link = 1;                          // error: 'first_link'
+    (void)first_link;
+}
+
+void pasted() {
+    defer (void)SIZE_OF(wire);
+    typedef char wire_t;                         // error: 'wire_t'
+    wire_t text = 'a';
+    (void)text;
+}
+
+void tag() {
+    defer (void)PACKET_SIZE;
+
+    struct packet {                              // error: 'packet'
+        char only;
+    }
+}
+
+// A name the deferred statement declares hides no tag.
+void tag_beside_a_variable() {
+    defer { unsigned long packet = PACKET_SIZE; (void)packet; }
+
+    struct packet {                              // error: 'packet'
+        char only;
+    }
+}
+
+void exported() {
+    defer (void)(WORDS(1) + SHAPE_SIZE);
+    typedef char wire_word;                      // error: 'wire_word'
+
+    struct shape {                               // error: 'shape'
+        wire_word only;
+    }
+}
+
+void read_and_declared(int level) {
+    defer READOUT();
+
+    {
+        int level = 2;                           // error: 'level', which READOUT reads before it declares its own
+        (void)level;
+    }
+}
+
+void statements() {
+    defer TICK;
+    defer EACH_CELL(at) { (void)at; }
+    defer ERROR = 0;
+    int ticks = 1;                               // error: 'ticks', a static of the header
+    int cell_count = 1;                          // error: 'cell_count', which a loop's head reads
+    int error_place = 1;                         // error: 'error_place'
+    (void)(ticks + cell_count + error_place);
+}
+
+T generic<T>(T value) {
+    defer (void)(SMALLER(value, NEXT()) + AS_WIRE(value));
+    int ticks = 1;                               // error: 'ticks', through the inner call
+    int wire_t = 1;                              // error: 'wire_t'
+    (void)(ticks + wire_t);
+
+    return value;
+}
+
+// Accepted: a member's name, whatever else has it here, a variable of a tag's name, a name the deferred statement declares, and a name of an earlier block.
+void accepted(struct list *items) {
+    int len = 1;
+    (void)len;
+
+    {
+        defer RESET(items);
+        defer (void)PACKET_SIZE;
+        int len = 2;
+        int packet = 3;
+        (void)(len + packet);
+    }
+
+    defer (void)ITEM_LEN(items);
+
+    {
+        enum { kd = 7 };
+        defer { char room[LENGTH]; (void)room; }
+    }
+
+    constexpr int kd = 3;
+    char room[LENGTH];
+    (void)room;
+}
+
+// Accepted: a name that the expansion declares, though a C function or a local of an outer block has it.
+void own_names(struct list *items, int a, int b) {
+    int tmp = 0;
+    defer CLEAR_ALL(items, 1);
+    defer { SWAP(a, b); }
+    defer CLEAR_CELLS;
+    defer (void)TOTAL(cells);
+
+    for (int index = 0; index < 2; index++) {
+        int tmp = index;
+        (void)tmp;
+    }
+
+    (void)tmp;
+}
+
+// Accepted: what an expansion names as a member or a variable of its own, not what the same name is outside it.
+void inner_names(int a, int b, int *pair, int *other, struct list *items) {
+    int _a = 1;
+    int len = 1;
+    int inner = 1;
+    int swapped = 1;
+    int at = 1;
+    int ticks = 1;
+    int cells_taken = 1;
+    (void)(_a + len + inner + swapped + at + ticks + cells_taken);
+    defer SET_INDEX(items);
+    defer (void)TAKEN(items, cells);
+    defer (void)SMALLER(a, b);
+    defer (void)OFFSET(len);
+    defer (void)CONTAINER(&items->len, struct list, len);
+    defer SWAP_ALL;
+    defer EACH_CELL(at) { (void)at; }
+    defer { int ticks = a; (void)ticks; }
+
+    {
+        int _a = 2;
+        int len = 2;
+        int inner = 2;
+        int swapped = 2;
+        int at = 2;
+        int ticks = 2;
+        int list = 2;
+        int cells_taken = 2;
+        int index = 2;
+        (void)(_a + len + inner + swapped + at + ticks + list + cells_taken + index);
+    }
+}
+
+// Accepted: arguments that name a local of the deferred statement, or a member.
+void inner_arguments(struct list item) {
+    defer { int count = 2; REPEAT(at, count) { (void)at; } }
+    defer { int count = 2; HOLD(count); (void)count_ref; }
+    defer { int count = 2; NOTE("%d\n", count); }
+    defer NOTE("%d\n", item.len);
+    int count = 5;
+    int len = 6;
+    (void)(count + len);
+}
+
+// Accepted: a tag beside an ordinary name that the deferred statement uses, and the other way round.
+void tags_and_names() {
+    defer (void)ENTRY_SIZE;
+    defer (void)sizeof(struct packet);
+    int packet = 2;
+
+    struct entry {
+        char only;
+    }
+
+    (void)packet;
+}
+
+void up_to_a_range() {
+    defer (void)FILLED(0);
+
+    {
+        enum { LAST = 9 };                       // error: 'LAST'
+    }
+}
+
+int main() {
+    struct list items = { 2 };
+    constant();
+    through_another();
+    c_names();
+    pasted();
+    tag();
+    exported();
+    accepted(&items);
+    arguments(1);
+    initializers();
+    inner_arguments(items);
+    tag_beside_a_variable();
+    tags_and_names();
+    read_and_declared(1);
+    statements();
+    (void)generic<int>(1);
+    own_names(&items, 1, 2);
+    inner_names(1, 2, nullptr, nullptr, &items);
+    up_to_a_range();
+
+    return 0;
+}

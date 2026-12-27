@@ -25,3 +25,5 @@ __typeof__(ok) same = 1;
 _Atomic(int *) slot;
 double _Complex z;
 unsigned _BitInt(8) small;
+double __complex__ w;
+__typeof_unqual__(ok) plain = 1;

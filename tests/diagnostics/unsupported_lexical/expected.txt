@@ -25,3 +25,5 @@ main.cove:24:1: error: '__typeof__' is GCC's spelling, which Cove does not take:
 main.cove:25:1: error: '_Atomic' is C's spelling, which Cove does not take: write 'atomic' (spec 7.1)
 main.cove:26:8: error: '_Complex' is C's spelling, which Cove does not take: write 'complex' (spec 7.1)
 main.cove:27:10: error: '_BitInt' is C's spelling, which Cove does not take: write 'bitint' (spec 7.1)
+main.cove:28:8: error: '__complex__' is GCC's spelling, which Cove does not take: write 'complex' (spec 7.1)
+main.cove:29:1: error: '__typeof_unqual__' is GCC's spelling, which Cove does not take: write 'typeof_unqual' (spec 7.1)
