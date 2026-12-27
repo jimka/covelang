@@ -1020,6 +1020,10 @@ bool is_void(const SemType *type) {
     return type->kind == SemKind::Builtin && type->builtin == BuiltinKind::Void;
 }
 
+bool is_pointer(const SemType *type) {
+    return type->kind == SemKind::Pointer;
+}
+
 const SemType *integer_type_of(const SemType *type) {
     return is_enum(type) ? type->tag->underlying : type;
 }

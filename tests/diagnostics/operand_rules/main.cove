@@ -1,0 +1,249 @@
+import c "shapes.h";
+import std::ops;
+import std::slice { Slice };
+
+// C's rules for the operands of operators and for what an operator writes to (spec 7.1), in Cove's own types. The table
+// of tests/project/test_operand_rules.sh compares the verdicts on C's types with clang's.
+
+struct Base { int count; int flag : 3; float<4> lanes; float<4,4> matrix; }
+struct Shape { compose Base base; int items[3]; }
+struct Fixed { const int id; int size; }
+struct Holder { Fixed fixed[2]; }
+
+void nothing(void) {}
+Shape make() { return (Shape){}; }
+(int, int) two() { return 1, 2; }
+
+impl Base {
+    void read() const {
+        self->count = 1;
+        self.count++;
+        self.lanes.xy = self.lanes.zw;
+    }
+
+    void write() { self.count = 1; }
+}
+
+// A generic body: a `T *` is a pointer, `T<4>` has floating lanes; what a bound adds is spec 8.4's to say.
+long distance<T>(T *p, const T *from, int *ints, T v) {
+    *from = v;
+    p = p * 2;
+    p[1.5] = v;
+
+    return p - from + (p - ints);
+}
+
+T scale<T: ops::Float>(T a, T<4> v, T<4,4> m) {
+    v = v % v;
+    v = ~v;
+    v.x = a;
+    v[0] += a;
+    m = m * 2;
+
+    return a ? a : -a;
+}
+
+void vectors() {
+    float<4,4> m = {};
+    const float<4,4> fixed = {};
+    float<4> v = {};
+    const float<4> still = {};
+    int<4> lanes = {};
+    int i = 0;
+    0[m];
+    0[v];
+    m[v];
+    v % v;
+    v << 1;
+    ~v;
+    lanes % 2.5;
+    v + &i;
+    v++;
+    ~m;
+    v ? 1 : 2;
+    m[1][2] = 3;
+    m[1].xy = v.xy;
+    fixed[1][2] = 3;
+    fixed[1] = v;
+    fixed[1].xy = v.xy;
+    still.x = 1;
+    still.xy = v.xy;
+    still[0]++;
+    &v.x;
+    &m[1][2];
+    &m[1];
+}
+
+void slices(Slice<int> s, const Slice<int> fixed) {
+    int i = 0;
+    i[s];
+    s[i] = 1;
+    fixed[i] = 1;
+    fixed = s;
+    fixed.len = 2;
+    s ? 1 : 2;
+}
+
+void writes(const Shape *shape) {
+    int i = 0;
+    const int k = 1;
+    int items[4] = {};
+    Fixed a = {};
+    Fixed b = {};
+    Holder held = {};
+    k = 2;
+    k += 2;
+    --k;
+    i, k = two();
+    items[0], items = two();
+    items = items;
+    items++;
+    make = make;
+    a = b;
+    held = held;
+    held.fixed[1].size = 2;
+    held.fixed[1].id = 2;
+    shape.count = 1;
+    shape->items[0] = 1;
+    make().count = 1;
+    make().items[0] = 1;
+    i + 1 = 2;
+    ++(int)i;
+    (i ? i : k) = 3;
+    defer { k = 3; }
+}
+
+void operands(int *p, void *v, const char *text) {
+    int i = 0;
+    double d = 0;
+    Shape shape = {};
+    p * 2;
+    p + 1.5;
+    p + p;
+    p - text;
+    p += 1.5;
+    p -= p;
+    i += p;
+    d % 2;
+    d %= 2;
+    *i;
+    i[1];
+    i[i];
+    p[d];
+    "abc" + "def";
+    nullptr + 1;
+    nullptr == i;
+    nothing() + 1;
+    -nothing();
+    i->count;
+    p->count;
+    shape->count;
+    &make();
+    &5;
+    &shape.flag;
+    sizeof(shape.flag);
+    (double)p;
+    (int *)d;
+    (int)nullptr;
+    (int)nothing();
+
+    if (nothing()) {}
+    while (shape) {}
+    switch (d) { default: break; }
+
+    int (*untold)[] = nullptr;
+    atomic int *shared = nullptr;
+    untold + 1;
+    p - shared;
+    (typeof(nullptr))p;
+
+    // One error for one cause, and none for an operand whose type Cove cannot tell.
+    missing * 2 % p;
+    *i * 2.5;
+    __builtin_popcount(3) << 1;
+    __builtin_popcount(3) % d;
+
+    // A macro's argument is judged where C uses it.
+    (void)DROPPED(p * 2);
+    (void)USED(p * 2);
+    (void)(NEXT(p) * 2);
+    (void)(SPAN % 1.5);
+    (void)PLACED(p, p * 2);
+    (void)PLACED((p * 2), 1);
+    int (*unsized)[] = nullptr;
+    (void)BYTES((unsized + 1));
+    KEPT(i, p * 2);
+    (void)(OR(p * 2, 1));
+    RESULT(p * 2);
+    LITERAL % 2;
+    !LITERAL;
+}
+
+// The address of what a chain ends in (spec 4.4) follows the same rules.
+void chains(Shape *shape) {
+    &shape?.flag;
+    &shape?.lanes.x;
+    (void)&shape?.items;
+    (void)&shape?.count;
+    shape?.count = 1;
+}
+
+// A name declared from a `void` value is an error at the declaration, and its uses are none.
+int untyped() {
+    auto none = nothing();
+
+    return none + 1;
+}
+
+// Where a macro is about, C is asked: the error stands where C's is in the same operator, not where it is in another.
+void asked(int *p, double d, struct bits b, Slice<int> all, float<4> v) {
+    (void)(BOTH(2 * p, d % 2));
+    (void)(BOTH(p * p, d % 2));
+    (void)(BOTH(2 * p, 1) + d % 2);
+    (void)(AT(2 * p) * (p * 2));
+    (void)USED(all[0] * p);
+    (void)USED((p ?? p) * 2);
+    (void)USED(make() + p);
+    STORE(all.data * 2);
+    NAMED(made, p * 2);
+    NAMED(fine, 1);
+    (void)USED(fine * p);
+
+    if (USED(b)) {}
+
+    switch (USED(d)) { default: break; }
+}
+
+// C's error in what an operand encloses is not the operator's, so only the C compiler reports it.
+void enclosed(int *p) {
+    (void)(AT(whole(p) * p));
+    (void)(AT((p = 5)[0] * p));
+    (void)(AT(((struct pair){ .a = p }).a * p));
+    (void)(AT(whole(1) * p * p));
+    (void)(AT((')' + 1) * p) + AT(whole('(') * p * p));
+}
+
+// The other errors a macro may take back stand where C has them too.
+void taken(int *p, struct pair c, float<4> v, float<2> w) {
+    int i = 0;
+    (void)USED((int)c);
+    (void)USED(v + w);
+    STORE(i = c);
+    (void)(VALUE((int)c));
+}
+
+// What a macro expands to may be no object.
+void expanded(struct bits b) {
+    ZERO = 1;
+    ZERO++;
+    FLAG(b) = 1;
+    WIDE(b) = 1;
+    &ZERO;
+    &FLAG(b);
+    ZERO, FLAG(b) = two();
+}
+
+// A constant's question keeps the program's grouping: `-TOTAL` is `-1 + 2`, `sizeof TOTAL` is 6.
+float constants(float<4> v) {
+    return v[PLUS(-TOTAL)] + v[PLUS(-TOTAL) + 3] + v[PLUS(sizeof TOTAL)];
+}

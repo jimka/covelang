@@ -20,7 +20,7 @@ int main() {
     p ?? make();                // warns: the right operand of ?? is thrown away
     p = p ?? make();            // used
     n = p?.count;               // error: not a pointer
-    n = (p?.count) ?? 0;        // errors: parentheses end the chain
+    n = (p?.count) ?? 0;        // error: parentheses end the chain
     n = n ?? 1;                 // error: ?? needs a pointer
     n = node?.count ?? 0;       // error: ?. on a struct
     n = p?.close() ?? 0;        // error: no value

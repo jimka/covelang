@@ -20,18 +20,6 @@ namespace cove {
 
 namespace {
 
-/** The clause of C23 that gives the binary operator `op` its operand types (spec 7.1). */
-std::string_view binary_clause(std::string_view op) {
-    constexpr std::array<std::pair<std::string_view, std::string_view>, 18> CLAUSES = {{
-        {"*", "C23 6.5.6"},   {"/", "C23 6.5.6"},   {"%", "C23 6.5.6"},   {"+", "C23 6.5.7"},   {"-", "C23 6.5.7"},
-        {"<<", "C23 6.5.8"},  {">>", "C23 6.5.8"},  {"<", "C23 6.5.9"},   {"<=", "C23 6.5.9"},  {">", "C23 6.5.9"},
-        {">=", "C23 6.5.9"},  {"==", "C23 6.5.10"}, {"!=", "C23 6.5.10"}, {"&", "C23 6.5.11"},  {"^", "C23 6.5.12"},
-        {"|", "C23 6.5.13"},  {"&&", "C23 6.5.14"}, {"||", "C23 6.5.15"},
-    }};
-
-    return std::ranges::find(CLAUSES, op, &std::pair<std::string_view, std::string_view>::first)->second;
-}
-
 /** A callee as an argument diagnostic names it: `'f'` as written, or `the function` when it has no name, `(*fp)()`. */
 std::string callee_name(const Ident &callee) {
     return callee.name.empty() ? "the function" : "'" + callee.name + "'";
@@ -44,11 +32,6 @@ std::string lowercase(const std::string &text) {
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
     return out;
-}
-
-/** True for pointer types. */
-bool is_pointer(const SemType *type) {
-    return type->kind == SemKind::Pointer;
 }
 
 /** The predefined identifier of the enclosing function's name (C23 6.4.2.2); gcc's two are rejected (spec 7.1). */
@@ -166,6 +149,8 @@ const SemType *Checker::check_expr(Expr *expr) {
         outer = postpone_diagnostics({.into = &diagnostics, .from = expr->loc, .to = expr->access->member.loc});
     }
 
+    const Checking checking{expr, _at.checking};
+    Scoped innermost(_at.checking, &checking);
     const SemType *type = compute_type(expr);
     using enum ExprKind;
     // An operator's result is a value: it has no qualifiers, and an array is a pointer (C23 6.3.2.1).
@@ -278,17 +263,18 @@ const SemType *Checker::compute_type(Expr *expr) {
 const SemType *Checker::operand_type(Expr *expr) {
     const SemType *operand = check_expr(expr->lhs);
 
-    if (expr->kind == ExprKind::PostIncDec) {
-        reject_lane_group_operation(expr->lhs, expr->op);
+    if (expr->kind == ExprKind::Paren) {
+        return operand;
     }
 
-    bool rejected = expr->kind == ExprKind::PostIncDec &&
-                    (report_pointer_step(operand, expr->loc) ||
-                     reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'") ||
-                     reject_matrix_unary(operand, expr->op, expr->loc) ||
-                     reject_record_operand(expr->lhs, "the operand of '" + expr->op + "'", "C23 6.5.3.5"));
+    if (check_written(expr->lhs, expr->op, "C23 6.5.3.5", expr->loc) ||
+        reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'")) {
+        return _types.unknown();
+    }
 
-    return rejected ? _types.unknown() : operand;
+    const SemType *type = operands_type(OperatorForm::Postfix, expr->op, expr->lhs, nullptr, expr->loc);
+
+    return type != nullptr ? type : _types.unknown();
 }
 
 /**
@@ -334,23 +320,6 @@ bool Checker::reject_type_parameter(const SemType *operand, const SemType *other
     }
 
     return false;
-}
-
-/**
- * Report `operand`, which `what` names, when its type after decay is a structure or union, which `rule` forbids, or a
- * matrix, which C makes a structure (spec 7.17). True after an error.
- */
-bool Checker::reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule) {
-    const SemType *type = operand != nullptr ? _types.without_quals(_types.decayed(operand->sem)) : nullptr;
-
-    if (type == nullptr || (!is_record(type) && type->kind != SemKind::Matrix)) {
-        return false;
-    }
-
-    error(operand->loc, what + " cannot have the " + (is_record(type) ? "structure or union" : "matrix") + " type '" +
-                            describe_type(type) + "' (" + rule + ")");
-
-    return true;
 }
 
 /**
@@ -526,7 +495,10 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
         note_unknown(value, "only the C compiler checks its conversion to '" + describe_type(target) + "'", loc);
     }
 
-    if (compatibility != Compatibility::No) {
+    // C may group an assignment beside a macro otherwise, as it may an operator (check_operands.cpp).
+    bool assigned = _at.checking != nullptr && _at.checking->expr->kind == ExprKind::Assign;
+
+    if (compatibility != Compatibility::No || (assigned && as_c_reads() != nullptr)) {
         return false;
     }
 
@@ -887,7 +859,8 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
 const SemType *Checker::assign_type(Expr *expr) {
     const SemType *target = check_expr(expr->lhs);
     const SemType *value = check_expr(expr->rhs);
-    bool failed = (expr->op == "+=" || expr->op == "-=") && report_pointer_step(target, expr->loc);
+    // `=` converts its value; any other operator has rules for its operands.
+    bool failed = false;
 
     // A compound assignment is no matrix operator; the operator written out is (spec 7.17).
     if (expr->op != "=" && (target->kind == SemKind::Matrix || value->kind == SemKind::Matrix)) {
@@ -898,10 +871,9 @@ const SemType *Checker::assign_type(Expr *expr) {
     }
 
     if (expr->op != "=") {
-        failed |= reject_record_operand(expr->lhs, "an operand of '" + expr->op + "'", "C23 6.5.17.3");
-        failed |= reject_record_operand(expr->rhs, "an operand of '" + expr->op + "'", "C23 6.5.17.3");
         bool rejected = reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
-        failed |= rejected;
+        failed = rejected ||
+                 operands_type(OperatorForm::Compound, expr->op, expr->lhs, expr->rhs, expr->loc) == nullptr;
 
         // Only the value converts: a literal becomes a `T` target's type, and a `T` value takes a cast (spec 8.4).
         if (!rejected && is_float_param(target)) {
@@ -913,18 +885,17 @@ const SemType *Checker::assign_type(Expr *expr) {
         convert_value(expr->rhs, target, expr->loc);
     }
 
-    note_assigned(target, expr->loc);
-
-    if (expr->op != "=" && target->kind == SemKind::Vector) {
+    if (!failed && expr->op != "=" && target->kind == SemKind::Vector) {
         // `v += p` checks the lane counts as `v + p` does.
         vector_operator_type(expr, _types.without_quals(target), _types.without_quals(value));
     }
 
     // A write into a swizzle of several lanes stores into its lanes, unless its object is itself such a value (7.11).
     const Expr *written = strip_parens(expr->lhs);
-    bool several = lane_group_of(written) == written;
 
-    if (!reject_lane_group_operation(several ? written->lhs : written, expr->op) && several) {
+    if (check_written(expr->lhs, expr->op, "C23 6.5.17.1", expr->loc)) {
+        failed = true;
+    } else if (lane_group_of(written) == written) {
         swizzle_write(expr);
     }
 
@@ -944,6 +915,10 @@ const SemType *Checker::sizeof_type(Expr *expr) {
                                                                  : nullptr;
 
     report_incomplete(measured, expr->loc);
+
+    if (expr->kind == ExprKind::SizeofExpr) {
+        reject_unaddressable(expr->lhs, "sizeof", expr->loc);
+    }
 
     return expr->kind == ExprKind::TypeArg ? _types.unknown() : _types.builtin(BuiltinKind::UnsignedLong);
 }
@@ -1243,52 +1218,26 @@ const SemType *Checker::unary_type(Expr *expr) {
         return _types.unknown();
     }
 
-    if (op == "&" || op == "++" || op == "--") {
-        reject_lane_group_operation(expr->lhs, op);
+    if (op == "&" && !reject_lane_group_operation(expr->lhs, op) &&
+        reject_unaddressable(expr->lhs, op, expr->loc)) {
+        return _types.unknown();
     }
 
     if (op == "&") {
         return _types.pointer_to(expr->lhs->kind == ExprKind::Chain ? expr->lhs->lhs->sem : operand);  // spec 4.4
     }
 
-    if (reject_matrix_unary(operand, op, expr->loc)) {
+    if ((op == "++" || op == "--") && check_written(expr->lhs, op, "C23 6.5.4.1", expr->loc)) {
         return _types.unknown();
     }
 
-    if (operand->kind == SemKind::Matrix) {
+    const SemType *type = operands_type(OperatorForm::Prefix, op, expr->lhs, nullptr, expr->loc);
+
+    if (type != nullptr && operand->kind == SemKind::Matrix) {
         hold_matrix_operand(expr, expr->lhs, VALUE_TEMPORARY, nullptr);
-
-        return _types.without_quals(operand);
     }
 
-    // C defines no prefix operator but '&' on a structure or union (spec 7.1).
-    if (reject_record_operand(expr->lhs, "the operand of '" + op + "'",
-                              op == "++" || op == "--" ? "C23 6.5.4.1" : op == "*" ? "C23 6.5.4.2" : "C23 6.5.4.3")) {
-        return _types.unknown();
-    }
-
-    if (op == "*") {
-        if (operand->kind == SemKind::Pointer || operand->kind == SemKind::Array) {
-            return operand->base;
-        }
-
-        return operand->kind == SemKind::Function || is_unknown(operand) ? operand : _types.unknown();
-    }
-
-    if (op == "!") {
-        return _types.builtin(BuiltinKind::Int);
-    }
-
-    if (op == "++" || op == "--") {
-        return report_pointer_step(operand, expr->loc) ? _types.unknown() : operand;
-    }
-
-    // `-`, `+` and `~`, lane by lane on a vector (spec 7.11).
-    if (operand->kind == SemKind::Vector) {
-        return _types.without_quals(operand);
-    }
-
-    return is_arithmetic(operand) || is_unknown(operand) ? _types.promoted(operand) : _types.unknown();
+    return type != nullptr ? type : _types.unknown();
 }
 
 /**
@@ -1315,31 +1264,6 @@ bool Checker::reject_lane_group_operation(const Expr *operand, const std::string
     }
 
     return group != nullptr;
-}
-
-/** The type of `lhs + rhs` or `lhs - rhs`, with pointer arithmetic. */
-const SemType *Checker::additive_type(const std::string &op, const SemType *lhs, const SemType *rhs) {
-    const SemType *left = _types.decayed(lhs);
-    const SemType *right = _types.decayed(rhs);
-
-    if (op == "+") {
-        if (is_pointer(left) != is_pointer(right)) {
-            return is_pointer(left) ? left : right;
-        }
-
-        return _types.common_arithmetic(left, right);
-    }
-
-    // A pointer difference is a `long`, the `ptrdiff_t` of LP64, which every target Cove has (spec 2.7).
-    if (is_pointer(left) && is_pointer(right)) {
-        return _types.builtin(BuiltinKind::Long);
-    }
-
-    if (is_pointer(left) || is_pointer(right)) {
-        return is_pointer(left) && is_integer(right) ? left : _types.common_arithmetic(left, right);
-    }
-
-    return _types.common_arithmetic(left, right);
 }
 
 /**
@@ -1377,33 +1301,19 @@ const SemType *Checker::binary_type(Expr *expr) {
         return matrix_operator_type(expr, left, right);
     }
 
-    if ((left->kind == SemKind::Vector || right->kind == SemKind::Vector) && op != "&&" && op != "||") {
-        return vector_operator_type(expr, left, right);
+    bool lanes = (left->kind == SemKind::Vector || right->kind == SemKind::Vector) && op != "&&" && op != "||";
+
+    if (!lanes) {
+        convert_to_float_param(expr->lhs, expr->rhs, expr->loc);
     }
 
-    // C defines no binary operator on a structure or union (spec 7.1).
-    reject_record_operand(expr->lhs, "an operand of '" + op + "'", std::string(binary_clause(op)));
-    reject_record_operand(expr->rhs, "an operand of '" + op + "'", std::string(binary_clause(op)));
-    convert_to_float_param(expr->lhs, expr->rhs, expr->loc);
+    const SemType *type = operands_type(OperatorForm::Binary, op, expr->lhs, expr->rhs, expr->loc);
 
-    if (op == "+" || op == "-") {
-        bool stepped = report_pointer_step(is_pointer(_types.decayed(lhs)) ? lhs : rhs, expr->loc);
-
-        return stepped ? _types.unknown() : additive_type(op, lhs, rhs);
+    if (type == nullptr) {
+        return _types.unknown();
     }
 
-    if (op == "<<" || op == ">>") {
-        return is_integer(lhs) || is_unknown(lhs) ? _types.promoted(lhs) : _types.unknown();
-    }
-
-    bool is_arithmetic_operator = op == "*" || op == "/" || op == "%" || op == "&" || op == "^" || op == "|";
-
-    if (is_arithmetic_operator) {
-        return _types.common_arithmetic(lhs, rhs);
-    }
-
-    // Comparisons and logical operators.
-    return _types.builtin(BuiltinKind::Int);
+    return lanes ? vector_operator_type(expr, left, right) : type;
 }
 
 /**
@@ -1419,6 +1329,10 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
     bool compares = op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
 
     if (both && left->lanes != right->lanes) {
+        if (const SemType *read = as_c_reads()) {
+            return read;
+        }
+
         error(expr->loc, "'" + op + "' needs vectors of one lane count, but has '" + describe_type(left) + "' and '" +
                              describe_type(right) + "' (spec 7.11)");
 
@@ -1515,25 +1429,9 @@ void Checker::hold_matrix_operand(Expr *expr, const Expr *operand, VectorTempora
     }
 }
 
-/**
- * Report the unary or postfix operator `op` on `operand` at `loc` if `operand` is a matrix, which takes only `-` and `+`,
- * element by element, and `&` (spec 7.17); true if reported.
- */
-bool Checker::reject_matrix_unary(const SemType *operand, const std::string &op, Loc loc) {
-    if (operand->kind != SemKind::Matrix || op == "-" || op == "+") {
-        return false;
-    }
-
-    error(loc, "'" + op + "' does not take the matrix '" + describe_type(operand) +
-                   "'; a matrix takes the unary operators '-', '+' and '&' (spec 7.17)");
-
-    return true;
-}
-
 /** The type of `cond ? lhs : rhs`. */
 const SemType *Checker::conditional_type(Expr *expr) {
-    reject_type_parameter(check_expr(expr->cond), nullptr, expr->cond->loc, "a condition");
-    reject_record_operand(expr->cond, "the condition of '?:'", "C23 6.5.16");
+    check_condition(expr->cond, "?:");
     check_expr(expr->lhs);
     check_expr(expr->rhs);
 
@@ -1773,7 +1671,8 @@ std::optional<bool> Checker::null_pointer_constant(const Expr *expr) {
 
 /**
  * True if `expr` has an operand no integer constant expression may have outside `sizeof` and `alignof` (C23 6.6): a
- * call, an assignment, `++`, `--`, a comma, or an object that is no `constexpr` one.
+ * call, an assignment, `++`, `--`, a comma, or an object that is no `constexpr` one, which a header's `const` one may
+ * be.
  */
 bool Checker::runtime_operand(const Expr *expr) {
     if (expr == nullptr || expr->kind == ExprKind::SizeofExpr || expr->kind == ExprKind::SizeofType ||
@@ -1787,7 +1686,7 @@ bool Checker::runtime_operand(const Expr *expr) {
     const Decl *decl = sym != nullptr && sym->kind == SymbolKind::Variable ? sym->decl : name.to.decl();
     bool object = expr->kind == ExprKind::Name &&
                   (name.to.param() != nullptr || (decl != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) == 0) ||
-                   (c != nullptr && c->kind == CKind::Variable));
+                   (c != nullptr && c->kind == CKind::Variable && (expr->sem->quals & QUAL_CONST) == 0));
     bool side_effect = expr->kind == ExprKind::Call || expr->kind == ExprKind::Assign || expr->kind == ExprKind::Comma ||
                        expr->kind == ExprKind::PostIncDec ||
                        (expr->kind == ExprKind::Unary && (expr->op == "++" || expr->op == "--"));
@@ -1860,7 +1759,11 @@ const SemType *Checker::chain_type(Expr *chain) {
     if (!chain->any_chain_value && !is_pointer(decayed) && !is_unknown(decayed)) {
         error(chain->loc, "this '?.' chain gives '" + describe_type(value) + "', which is not a pointer; add "
                           "'\?\? value' after it for a default, or '&' before it for its address (spec 4.4)");
-    } else if (!chain->any_chain_value) {
+
+        return _types.unknown();
+    }
+
+    if (!chain->any_chain_value) {
         note_unknown(decayed, "the chain's value stands where only a pointer may", chain->loc);
     }
 
@@ -2356,22 +2259,6 @@ const SemType *Checker::index_type(Expr *expr) {
         return _types.unknown();
     }
 
-    // A vector's lane or a matrix's column; a constant past the last would read a 3-lane vector's hidden fourth lane,
-    // or past the matrix (spec 7.11, 7.17).
-    if (lhs->kind == SemKind::Vector || lhs->kind == SemKind::Matrix) {
-        bool matrix = lhs->kind == SemKind::Matrix;
-        std::string part = matrix ? "column" : "lane";
-        ConstantValue index = constant_value(expr->rhs);
-
-        if (index.state == ConstantValue::State::Known && index.value >= lhs->lanes) {
-            error(expr->rhs->loc, part + " " + std::to_string(static_cast<unsigned long long>(index.value)) +
-                                      " is past the last " + part + " of '" + describe_type(lhs) + "', which has " +
-                                      std::to_string(lhs->lanes) + (matrix ? " (spec 7.17)" : " (spec 7.11)"));
-        }
-
-        return _types.with_quals(lhs->base, lhs->quals);  // qualified as the vector or matrix it is part of
-    }
-
     // `s[i]` on a slice is `*s.at(i)`, made `s.at(i)[0]` so that the node stays a subscript (spec 7.14).
     if (slice_element(lhs) != nullptr) {
         if (!impl_in_scope(*_at.module, *_types.without_quals(lhs)->tag->sym->module)) {
@@ -2396,28 +2283,35 @@ const SemType *Checker::index_type(Expr *expr) {
         return index_type(expr);
     }
 
-    lhs = _types.decayed(lhs);
-    rhs = _types.decayed(rhs);
-    if (report_pointer_step(is_pointer(lhs) ? lhs : rhs, expr->loc)) {
-        return _types.unknown();
+    const SemType *element = operands_type(OperatorForm::Binary, "[]", expr->lhs, expr->rhs, expr->loc);
+
+    // A vector's lane or a matrix's column; a constant past the last would read a 3-lane vector's hidden fourth lane,
+    // or past the matrix (spec 7.11, 7.17).
+    if (element != nullptr && (lhs->kind == SemKind::Vector || lhs->kind == SemKind::Matrix)) {
+        bool matrix = lhs->kind == SemKind::Matrix;
+        std::string part = matrix ? "column" : "lane";
+        ConstantValue index = constant_value(expr->rhs);
+
+        if (index.state == ConstantValue::State::Known && index.value >= lhs->lanes) {
+            error(expr->rhs->loc, part + " " + std::to_string(static_cast<unsigned long long>(index.value)) +
+                                      " is past the last " + part + " of '" + describe_type(lhs) + "', which has " +
+                                      std::to_string(lhs->lanes) + (matrix ? " (spec 7.17)" : " (spec 7.11)"));
+        }
+
+        return _types.with_quals(lhs->base, lhs->quals);  // qualified as the vector or matrix it is part of
     }
 
-    if (is_pointer(lhs)) {
-        return lhs->base;
-    }
-
-    return is_pointer(rhs) ? rhs->base : is_unknown(lhs) ? lhs : is_unknown(rhs) ? rhs : _types.unknown();
+    return element != nullptr ? element : _types.unknown();
 }
 
 /**
  * The type `.m` or `->m` looks into: the pointee for `->`, or for `.` what is left after stripping all pointer levels
- * (counted in `expr->auto_derefs`). Null if `->` has a non-pointer operand.
+ * (counted in `expr->auto_derefs`). Null if `->` has a non-pointer operand, which find_member reports.
  */
 const SemType *Checker::member_target(Expr *expr, const SemType *object) {
     if (expr->op != ".") {
         const SemType *pointer = _types.decayed(object);
 
-        // `->` on a non-pointer: the C compiler reports it.
         return is_pointer(pointer) ? pointer->base : nullptr;
     }
 
@@ -2429,6 +2323,16 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
     }
 
     return target;
+}
+
+/** Report the `->` of `member`, whose operand, of type `object`, is no pointer to a structure or union. */
+void Checker::reject_arrow(const Expr *member, const SemType *object) {
+    const auto &[name, loc] = member->access->member;
+
+    if (as_c_reads() == nullptr) {
+        error(loc, "'->" + name + "' needs a pointer to a struct or union, but the operand has type '" +
+                       describe_type(object) + "' (C23 6.5.3.4)");
+    }
 }
 
 /**
@@ -2464,6 +2368,12 @@ MemberLookup Checker::find_member(Expr *member, bool called, bool expands) {
 
     const SemType *target = member_target(member, object);
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
+
+    if (target == nullptr && !is_unknown(object)) {
+        reject_arrow(member, object);
+
+        return incomplete;
+    }
 
     // A swizzle counts as a field, before impl methods (spec 7.11).
     if (target != nullptr && target->kind == SemKind::Vector && reads_field(target, name)) {
@@ -2532,8 +2442,10 @@ MemberLookup Checker::find_member(Expr *member, bool called, bool expands) {
     }
 
     if (!is_record(target)) {
-        // `->` to a non-record: the C compiler reports it. A call found no impl's method above.
-        if (member->op == "." && called) {
+        // A call found no impl's method above.
+        if (member->op == "->") {
+            reject_arrow(member, object);
+        } else if (member->op == "." && called) {
             error(loc, "'" + describe_type(object) + "' has no method named '" + name + "' (spec 3.8)");
             suggest_member(member->access->member, target, use);
         } else if (member->op == "." && target->kind == SemKind::Vector) {
@@ -2778,13 +2690,26 @@ std::string Checker::other_kind_tag(const TagInfo &tag) {
 }
 
 /**
- * Report a pointer step at `loc` over `operand`, after decay, when C needs its pointee complete (spec 2.4); true if it
- * reports an error, after which the step's result is unknown, so no use of it reports it again.
+ * Report a pointer step at `loc` over a value of `type`, after decay, when C needs its pointee complete, no undefined
+ * struct or union (spec 2.4) and no array of unknown length; true if it reports an error, after which the step's result
+ * is unknown, so no use of it reports it again.
  */
-bool Checker::report_pointer_step(const SemType *operand, const Loc &loc) {
-    const SemType *pointer = _types.decayed(operand);
+bool Checker::report_pointer_step(const SemType *type, const Loc &loc) {
+    const SemType *pointer = _types.decayed(type);
+    const SemType *pointee = is_pointer(pointer) ? _types.without_quals(pointer->base) : nullptr;
 
-    return is_pointer(pointer) && report_incomplete(pointer->base, loc);
+    bool unsized = pointee != nullptr && pointee->kind == SemKind::Array && !pointee->length && !pointee->untold_length;
+
+    if (pointee == nullptr || (!unsized && incomplete_held(pointee, true) == nullptr) ||
+        as_c_reads() != nullptr) {
+        return false;
+    }
+
+    if (unsized) {
+        error(loc, "a step over '" + describe_type(pointee) + "' needs its length (C23 6.5.7)");
+    }
+
+    return unsized || report_incomplete(pointee, loc);
 }
 
 namespace {
@@ -3002,7 +2927,13 @@ void Checker::check_record_cast(const Expr *cast, const SemType *operand, const 
     // C makes a matrix a structure (spec 7.17).
     bool to_struct = is_record(to) || to->kind == SemKind::Matrix;
 
-    if (is_void(to) || (!to_struct && !is_record(from) && from->kind != SemKind::Matrix)) {
+    if (is_void(to)) {
+        return;
+    }
+
+    if (!to_struct && !is_record(from) && from->kind != SemKind::Matrix) {
+        check_scalar_cast(cast, operand, type);
+
         return;
     }
 
@@ -3022,7 +2953,7 @@ void Checker::check_record_cast(const Expr *cast, const SemType *operand, const 
         note_unknown(operand, "only the C compiler checks its cast to '" + describe_type(type) + "'", cast->loc);
     }
 
-    if (takes == Compatibility::No && !(is_unknown(from) && from->reason.empty())) {
+    if (takes == Compatibility::No && !(is_unknown(from) && from->reason.empty()) && as_c_reads() == nullptr) {
         error(cast->loc, "cannot cast " + value + " to '" + describe_type(type) +
                              "': a cast converts a scalar to a scalar type, anything to 'void', or, as a GNU "
                              "extension clang accepts, a value of one of a union's member types to the union (C23 "

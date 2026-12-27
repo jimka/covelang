@@ -154,15 +154,6 @@ std::string tag_text(const TagDecl *tag, int indent) {
     return out + line_mark(tag->body_end) + pad(indent) + "}";
 }
 
-/** The object of `->` after `auto_derefs` levels of auto-deref: `p`, `(*pp)`, `(**ppp)` (spec 4.1). */
-std::string arrow_object(const std::string &object, int auto_derefs) {
-    if (auto_derefs <= 1) {
-        return object;
-    }
-
-    return "(" + std::string(static_cast<size_t>(auto_derefs - 1), '*') + object + ")";
-}
-
 /** A designator: `.name`, after a promoted name's composed fields (spec 5.5), or `[index]`, after a matrix's `.c`. */
 std::string designator_text(const Designator &designator) {
     if (designator.is_field) {

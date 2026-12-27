@@ -1165,6 +1165,15 @@ inline const Expr *designator_head(const Expr *expr) {
     return expr;
 }
 
+/** The object of `->` after `auto_derefs` levels of auto-deref: `p`, `(*pp)`, `(**ppp)` (spec 4.1). */
+inline std::string arrow_object(const std::string &object, int auto_derefs) {
+    if (auto_derefs <= 1) {
+        return object;
+    }
+
+    return "(" + std::string(static_cast<size_t>(auto_derefs - 1), '*') + object + ")";
+}
+
 /**
  * True for a call a function-like macro's expansion reaches: one the parser split as the preprocessor does, or a call
  * of such a call, as `ID(f)(x)` (spec 2.4).

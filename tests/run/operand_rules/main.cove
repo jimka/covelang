@@ -1,0 +1,229 @@
+import c "cells.h";
+import c "complex.h";
+import c "errno.h";
+import std::io;
+import std::ops;
+import std::slice { Slice };
+
+// Operands that C or clang takes, which Cove's own check of C's rules must take too (spec 7.1): each is close to an
+// error of tests/diagnostics/operand_rules.
+
+struct Money { long cents; }
+
+impl ops::Add for Money {
+    Money add(const Money *other) const { return (Money){ self.cents + other.cents }; }
+}
+
+struct Inner { const int id; int size; }
+struct Outer { Inner inner; const char *name; int items[3]; float<4> lanes; float<4,4> matrix; }
+union Bits { float f; unsigned u; }
+
+Outer make() { return (Outer){ .inner = { 1, 2 }, .items = { 5, 6, 7 } }; }
+(int, float) two() { return 8, 2.5f; }
+int seven(void) { return 7; }
+
+constexpr int FACTOR = 2;
+int counter = 3;
+int *first(Slice<int> all) { return all.data; }
+
+long distance<T>(T *from, const T *to) {
+    from += 1;
+    --from;
+
+    return to - from;
+}
+
+T halve<T: ops::Float>(T a, T<4> v) {
+    v *= 0.5;
+    v.x += a;
+    v[1] = -a;
+    a /= 2;
+
+    return a > 0 ? a + v.x : -a;
+}
+
+void pointers() {
+    int items[] = { 1, 2, 3, 4 };
+    const int *last = items + 3;
+    int *const fixed = items;
+    void *raw = items;
+    const void *end = &items[4];
+    int (*call)(void) = &seven;
+    last -= 1;
+    last--;
+    *fixed = 9;
+    fixed[1]++;
+    1[items] = 7;
+    io::printf("%ld %ld %d %d %d\n", (long)(last - items), (long)((const char *)end - (const char *)raw), items[0], items[1],
+               3[items]);
+    io::printf("%d %d %d %d\n", raw != nullptr, fixed == ZERO, raw < end, call == seven);
+    io::printf("%d %d %d\n", (*call)(), (**call)(), nullptr == 0);
+    io::printf("%d %d\n", no_opaque() == nullptr, no_opaque() ? 1 : 2);
+    io::printf("%c%c %d\n", "abc"[1], *(&"abc"[1] + 1), *&items[2]);
+    io::printf("%d\n", (bool)raw && (unsigned long)raw != 0 && (int *)(unsigned long)raw == items);
+}
+
+void numbers() {
+    enum mode mode = MODE_A;
+    bool flag = true;
+    char letter = 'a';
+    bitint(37) wide = 5;
+    int128_t huge = 3;
+    complex double z = 3.0 + 4.0 * I;
+    double d = 7.5;
+    mode |= MODE_B;
+    letter += 1.5;
+    flag &= mode == 5;
+    wide <<= 3;
+    huge *= wide % 7;
+    z *= 2;
+    d -= letter % 10;
+    io::printf("%d %c %d %d %d %g %g\n", (int)mode, letter, flag, (int)wide, (int)huge, creal(z), d);
+    io::printf("%d %d %d\n", z != 0, ~mode, !d);
+
+    switch (letter) { case 'c': io::printf("c\n"); break; default: io::printf("other\n"); break; }
+}
+
+void objects() {
+    Outer outer = make();
+    Outer *p = &outer;
+    const Outer *seen = p;
+    seen = &(Outer){ .inner = { 4, 5 } };
+    p.inner.size = 3;
+    outer.inner.size += seen->inner.id;
+    outer.name = "x";
+    outer.lanes = (float<4>){1, 2, 3, 4};
+    outer.lanes.zw = outer.lanes.xy;
+    outer.matrix[1].y = 6;
+    outer.matrix[1][2] += 7;
+    int first = 0;
+    first, outer.lanes.x = two();
+    p.items[1]++;
+    int next = ++(int){ 3 } + --(int[]){ 4, 5 }[1];
+    int *item = &p?.items[1];
+    io::printf("%d %d %d %g %g %g\n", outer.inner.size, first, *item, outer.lanes.x, outer.lanes.w,
+               outer.matrix[1].y + outer.matrix[1][2]);
+    io::printf("%d %d %d\n", next, make().items[1], (first ? outer : make()).items[2]);
+    Bits bits = { .f = 1.0f };
+    bits.u ^= 0x80000000u;
+    Money sum = (Money){ 3 } + (Money){ 4 };
+    io::printf("%g %ld\n", bits.f, sum.cents);
+}
+
+void headers() {
+    struct cell cell = {};
+    CELL(cell) = 3;
+    CELL(cell)++;
+    FLAG(cell) = 2;
+    CURRENT.value = 5;
+    int *at = &CELL(cell);
+    cell.hits += 2;
+    cell.hits++;
+    errno = 0;
+    cell.seen = &cell.value;
+    lanes4 a = {1, 2, 3, 4};
+    lanes4 b = {4, 3, 2, 1};
+    mask4 less = a < b;
+    lanes4 smaller = less ? a : b;
+    mask4 both = less && !(b < a);
+    io::printf("%d %d %d %d %d %d\n", *at, FLAG(cell), CURRENT.value, cell.hits, errno, cell.value % 3);
+    io::printf("%g %g %d\n", smaller[0], smaller[3], both[0]);
+}
+
+// A macro that puts its argument beside other tokens has C group it otherwise: `AT(2 * p)` is `2 * p[0]`.
+void regrouped() {
+    int values[2] = { 6, 7 };
+    int *p = values;
+    double d = 2.5;
+    struct cell c = { .value = 9 };
+    int *address = VALUE(&current_cell());
+    int first = AT(2 * p);
+    int negative = AT(-p);
+    int target = TARGET(p * 2);
+    int nested = THROUGH(~p);
+    int cast = (int)AT((double)p);
+    int selected = SELECT(4 % (int)d, +, 1 * *p);
+    int variadic = SUM(2 * *p, 3);
+    int length = (int)(AT(1.5 * p) + 0.5);
+    int member = AT(c.value + p);
+    io::printf("%d %d %d %d %d\n", first, negative, target, nested, cast);
+    io::printf("%d %d %d %d\n", selected, variadic, length, address != nullptr);
+    io::printf("%d\n", member);
+
+    // A step the macro leaves on another type, a write through what it reaches, and a macro an operator splits.
+    int (*untold)[] = &values;
+    struct opaque *hidden = (struct opaque *)values;
+    struct cell *spare = nullptr;
+    struct cell **const slot = &spare;
+    char *byte = BYTES(untold + 1);
+    char *other = BYTES(hidden + 1);
+    auto found = TARGET(slot = &c);
+    int next = *NEXT;
+    bool same = *SAME(p);
+    int n = 1;
+    int *rows[1] = { p };
+    int *split = 2 * ROW[0] - 1;
+    io::printf("%d %d %d\n", *split, SCALE(*n), SHADOW(p * 2));
+    io::printf("%d %d %d %d %d\n", byte == (char *)values + 1, other == byte, found.value, next, same);
+}
+
+// The same with operands C does not have as Cove writes them, and with a macro in another place (as_c_reads).
+void places(Slice<int> all, Outer *outer, Money money) {
+    int *p = all.data;
+    Money sum = money + money;
+    int called = AT(2 * first(all));
+    int member = AT(FACTOR * outer.name);
+    int element = AT(all[1] * p);
+    int fallback = AT(2 * (p ?? &all[2]));
+    int counted = AT(counter * p) + AT(FACTOR * p);
+    int second = BOTH(2 * p, all[1] * 2);
+    int dropped = DROP(p * p, 1.5 % 2);
+    int inner = AT((AT(0 * p) + p));
+    STORE(called = AT(2 * p) + called);
+    NAMED(made, 3);
+    int own = AT(made * p);
+
+    if (AT(2 * p) > 0) { FLAG(current_cell()[0]) = 1; }
+
+    for (int i = 0; i < AT(2 * p); i++) { own++; }
+
+    CELL(*current_cell()) = 4;
+    int *address = &CELL(*current_cell());
+    io::printf("%d %d %d %d %d %d\n", called, member, element, fallback, counted, second);
+    io::printf("%d %d %d %d\n", dropped + (int)sum.cents, inner, own, *address);
+}
+
+// A macro whose name another macro's call gives, and what is a constant only to C.
+void reached(int *p, struct cell c, float<4> v, const float<2> *w) {
+    int kept = KEEP(AT)(2 * p) + KEEP(TARGET)(p * 2) + KEEP(MEMBER)(2 * c);
+    int chosen = CHOSEN()(2 * p) + PICK(T)(3 * p) + KEEP(LATER(AT)(2 * p));
+    io::printf("%d %d\n", kept, chosen);
+    typeof(nullptr) none = nullptr;
+    FIXED(zero, 0);
+    io::printf("%d %d %d %d\n", nullptr == NOTHING, NOTHING * 2 != nullptr, none == NOTHING, nullptr == zero);
+    int *pointer = p[0] ? p : NOTHING;
+    int cast = MEMBER((int)c);
+    int assigned = 0;
+    MEMBER(assigned = c);
+    float<2> two = w[0];
+    float<4> lanes = AT(v + w[0]) + AT(v + two);
+    io::printf("%d %d %d %g\n", pointer == p, cast, assigned, lanes.x);
+}
+
+int main() {
+    int items[3] = { 1, 2, 3 };
+    Slice<int> all = items;
+    const Slice<int> fixed = all;
+    fixed[1] = 8;
+    all[0]--;
+    pointers();
+    numbers();
+    objects();
+    headers();
+    regrouped();
+    places((int[]){ 5, 6, 7 }, &(Outer){ .name = "a" }, (Money){ 1 });
+    reached((int[]){ 5, 6 }, (struct cell){ .value = 4 }, (float<4>){ 1 }, &(float<2>){ 2, 3 });
+    io::printf("%d %d %ld %g\n", items[0], items[1], distance<int>(items, &items[2]), halve<double>(3, (double<4>){ 2 }));
+
+    return 0;
+}

@@ -552,9 +552,17 @@ const SemType *Checker::decl_type(const Decl *decl) {
         result = lower_type(decl->type);
     } else if (decl->init != nullptr && !decl->init->is_list) {
         // C23 `auto`: the declared type is the initializer's, after array and function decay, with the declaration's
-        // qualifiers for its own.
-        result = _types.with_quals(_types.without_quals(_types.decayed(check_expr(decl->init->expr))),
-                                   decl->type->quals);
+        // qualifiers for its own. A `void` value gives none: the declaration is the error, not each use of its name.
+        Expr *init = decl->init->expr;
+        const SemType *value = _types.without_quals(_types.decayed(check_expr(init)));
+        const MacroAnswer *macro = strip_parens(init)->rare->macro_answer;
+        result = is_void(value) ? _types.unknown() : _types.with_quals(value, decl->type->quals);
+
+        // A macro's call that is a statement was reported (macro_call_type).
+        if (is_void(value) && (macro == nullptr || macro->value != nullptr)) {
+            error(init->loc, "'" + decl->name.name + "' takes its type from its initializer, which has the type "
+                                 "'void' (C23 6.7.10)");
+        }
     }
 
     const Attribute *vector = (decl->group->storage & STORAGE_TYPEDEF) != 0 ? vector_attribute(decl->attrs) : nullptr;

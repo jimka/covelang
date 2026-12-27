@@ -20,11 +20,11 @@ The values come from `enum_values`, in order: `next_value` continues the one bef
 
 ## Writing a checked expression as C
 
-`written_constant` writes a checked expression as C, for this question and for a macro's use:
+`written_constant` writes a checked expression as C, for this question, for a macro's use, and for an operator beside a macro (`MacroQuestion::standing`, below), through `written_form`, with the program's own parentheses and no others, as a macro's expansion shows them (`-SUM` is `-1 + 2`):
 
 - an enumerator as its value cast to its type and a `constexpr` object as the value Cove knows, else as the constant the question declares for it once, with its initializer, a brace list too, and its lengths as written, as the list completes `[]` (`written_name`, `written_object`, `written_initializer`, `MacroQuestion::constants`);
 - a C name as written, after the locals its expansion names, and so a macro argument C does not look up or that is not checked by its role (`kept_as_written`, shared with `question_argument`);
-- a C call through `written_call`;
+- a C call through `written_call`, whose callee may be a macro's call, as `ID(f)(x)`;
 - a type through `written_type` and `add_value_tags`, its tags defined through pointers and arrays too, as `sizeof(*p)` needs;
 - any other Cove name as a variable the question declares once, `extern T __cove_value_<n>;` (`MacroQuestion::objects`), whose address and size are the program's, or, under `sizeof`, as a stand-in `(*(__cove_value_<n> *)0)` of its type (`written_stand_in`, `declared_type`).
 
@@ -36,6 +36,12 @@ The question writes each type with the layout it has in the generated C:
 - `MacroQuestion::told_exactly` also refuses an answer with an error before the probes, after which clang goes on with another layout, and one to a question that asks `__builtin_constant_p` (`NamePath::asks_constant`) and holds a stand-in, which has no initializer.
 
 What C does not have as written (`own_form`: a swizzle, a sub-slice, `??`, `?.`, a call of a Cove function, which an index of a slice is too once checked, a conversion to a slice or `Str`, an operator trait's operator, `==` and `!=` on vectors, an operator on a matrix) is a stand-in of its checked type, and so is a member access of an operand whose type a type parameter decides, where only its type is needed, under a `sizeof` Cove reads (`MacroQuestion::unevaluated`) or with an operand that keeps it from being constant (`runtime_operand`).
+
+A `standing` question (`Checker::as_c_reads`) is asked while the operator is being checked, so the expressions around it have no type yet. `standing_operand` decides what differs there:
+
+- a local keeps its name, declared by `declare_expansion_local`, as the macro may declare that name anew;
+- what is not checked yet, or has a type Cove cannot tell without a macro in it, is `__cove_any__`, a value of unknown type (`UNTOLD_VALUE`), about which clang reports nothing;
+- a form C does not have as written is its stand-in, `(0, …)` where it is a value (`is_value`); around the operator it is the operand that holds the operator, alone.
 
 Any other stand-in of such a form is noted in `MacroQuestion::unwritten`: none is constant to C either, but only C knows whether it evaluates it, so the note is the reason where libclang finds no constant. Such a reason, a type Cove cannot tell, or libclang's error is the `type` of a value without `in_c`, and the first one's gives `underlying`, after which `, so Cove cannot ask libclang …` follows for one Cove does not write, and `TypeTable::too_large_enum`'s type stands where clang warns that the values exceed every integer type.
 
@@ -116,7 +122,7 @@ The producers that cannot tell give their reason:
 - `string_literal_type` passes on the unknown type of a piece that binds nothing;
 - the enum reasons above.
 
-`TypeTable::promoted` and `common_arithmetic` return an unknown operand as it is, as do `unary_type`, `additive_type`, the shift operators, `index_type` and `function_result`, so a reason reaches its use, and `Checker::note_unknown` warns there, once, for a type with a reason that no warning gave yet (`SemType::reported`, `TypeTable::reported`, which `coalesce_type` returns after its warning, `find_member` for the member, through `MemberLookup::untold`, and `c_name_type` for a name `report_names` warns about), while `check_exact_argument` reports any type with a reason:
+`TypeTable::promoted` and `common_arithmetic` return an unknown operand as it is, as do `operands_type`, for every operator, and `function_result`, so a reason reaches its use, and `Checker::note_unknown` warns there, once, for a type with a reason that no warning gave yet (`SemType::reported`, `TypeTable::reported`, which `coalesce_type` returns after its warning, `find_member` for the member, through `MemberLookup::untold`, and `c_name_type` for a name `report_names` warns about), while `check_exact_argument` reports any type with a reason:
 
 - `find_member` for `.`, `?.` and a method call, after `check_written_member`, which reports a macro that replaces the member with the reason in place of that warning and returns whether it reported;
 - `coalesce_type` for `??`;

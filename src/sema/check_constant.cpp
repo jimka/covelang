@@ -324,7 +324,7 @@ std::optional<std::string_view> character_body(const std::string &text) {
 /** What `expr` is, for a message, where C does not have it as written, by its form or what checking it found; or "". */
 std::string own_form(const Expr *expr) {
     ExprKind kind = expr->kind;
-    bool call = kind == ExprKind::Call && expr->called->callee.kind != Callee::Kind::C;
+    bool call = kind == ExprKind::Call && expr->called->callee.kind != Callee::Kind::C && !is_expansion_call(*expr);
     SemKind left = expr->lhs != nullptr && expr->lhs->sem != nullptr ? expr->lhs->sem->kind : SemKind::Unknown;
     SemKind right = expr->rhs != nullptr && expr->rhs->sem != nullptr ? expr->rhs->sem->kind : SemKind::Unknown;
     bool own = expr->called->callee.has_receiver() || expr->rare->converted_from != nullptr ||
@@ -1133,15 +1133,63 @@ void Checker::decide_enum(TagInfo &tag) {
 }
 
 /**
- * The C of `expr`, a part of a constant `question` asks about, an enumerator's value (spec 7.4) or a macro's use
- * (constant_answer): as C writes it, its names by written_name; what C does not have so (own_form) as a stand-in of
- * its type, noted where C may need its value (MacroQuestion::unwritten). `0` once the question is blocked.
+ * The C of `expr`, a part of what `question` asks about, an enumerator's value (spec 7.4), a macro's use
+ * (constant_answer) or an operator beside a macro, which it marks (as_c_reads). `0` once the question is blocked.
  */
 std::string Checker::written_constant(const Expr *expr, MacroQuestion &question) {
     if (question.blocking != nullptr) {
         return "0";
     }
 
+    bool marked = question.checking != nullptr && question.checking->expr == expr;
+    std::string mark(marked ? 1 : 0, OPERATOR_MARK);
+
+    return mark + written_form(expr, question) + mark;
+}
+
+/**
+ * What stands for `expr` in a `standing` question where its own C is not written, else none: a value of unknown type for
+ * what is not checked yet or has a type Cove cannot tell, unless a macro in it may be why; a stand-in for what C does
+ * not have as written (own_form), a value where that is one; and, where that holds the operator asked about, the
+ * operand it is in, alone.
+ */
+std::optional<std::string> Checker::standing_operand(const Expr *expr, MacroQuestion &question) {
+    const Checking *inner = nullptr;
+    const Checking *at = question.checking;
+
+    for (; at != nullptr && at->expr != expr; at = at->outer) {
+        inner = at;
+    }
+
+    bool own = !own_form(expr).empty();
+
+    if (at != nullptr) {
+        return own && inner != nullptr ? std::optional("((" + written_constant(inner->expr, question) + "), __cove_any__)")
+                                       : std::nullopt;
+    }
+
+    bool leaf = expr->kind <= ExprKind::NullptrLiteral || expr->kind == ExprKind::TypeArg;
+    bool local = expr->kind == ExprKind::Name && names_c_local(expr->name) && !is_unknown(expr->sem);
+
+    if (!leaf && (expr->sem == nullptr || (is_unknown(expr->sem) && (own || !uses_macro(expr))))) {
+        return "__cove_any__";
+    }
+
+    if (!own && !local) {
+        return std::nullopt;
+    }
+
+    std::string stand_in = written_stand_in(expr->sem, question);
+
+    return is_value(expr) ? "(0, " + stand_in + ")" : stand_in;
+}
+
+/**
+ * The C of `expr` for written_constant: as C writes it, its names by written_name, with the parentheses the program has
+ * and no others, which a macro's expansion would show; what C does not have so (own_form) as a stand-in of its type,
+ * noted where C may need its value (MacroQuestion::unwritten).
+ */
+std::string Checker::written_form(const Expr *expr, MacroQuestion &question) {
     auto text = [&](const Expr *part) { return written_constant(part, question); };
     auto type = [&](Type *written) { return written_type(written, question); };
 
@@ -1149,12 +1197,16 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
         return expr->rare->macro_arg_text;  // as question_argument keeps it
     }
 
-    std::string own = own_form(expr);
     Scoped unevaluated(question.unevaluated, question.unevaluated || expr->kind == ExprKind::SizeofExpr);
 
-    bool typed = question.unevaluated || runtime_operand(expr);  // no value of it is needed, only its type
+    if (std::optional<std::string> operand = question.standing ? standing_operand(expr, question) : std::nullopt) {
+        return *operand;
+    }
 
-    bool member = expr->kind == ExprKind::Member && (is_unknown(expr->sem) || type_param_in(expr->lhs->sem) != nullptr);
+    std::string own = question.standing ? "" : own_form(expr);
+    bool typed = question.unevaluated || runtime_operand(expr);  // no value of it is needed, only its type
+    bool member = !question.standing && expr->kind == ExprKind::Member &&
+                  (is_unknown(expr->sem) || type_param_in(expr->lhs->sem) != nullptr);
 
     if (!own.empty() || (typed && member)) {
         question.unwritten = typed ? question.unwritten : " holds " + own;
@@ -1178,7 +1230,7 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
     case ExprKind::Paren:
         return "(" + text(expr->lhs) + ")";
     case ExprKind::Unary:
-        return expr->op + "(" + text(expr->lhs) + ")";
+        return expr->op + " " + text(expr->lhs);  // a space, as in `- -x`
     case ExprKind::PostIncDec:
         return text(expr->lhs) + expr->op;
     case ExprKind::Comma:
@@ -1193,7 +1245,7 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
     case ExprKind::Cast:
         return "(" + type(expr->type) + ")" + text(expr->lhs);
     case ExprKind::SizeofExpr:
-        return "sizeof(" + text(expr->lhs) + ")";
+        return "sizeof " + text(expr->lhs);
     case ExprKind::SizeofType:
         return "sizeof(" + type(expr->type) + ")";
     case ExprKind::AlignofType:
@@ -1201,7 +1253,8 @@ std::string Checker::written_constant(const Expr *expr, MacroQuestion &question)
     case ExprKind::TypeArg:
         return type(expr->type);
     case ExprKind::Member:
-        return "(" + std::string(static_cast<size_t>(expr->auto_derefs), '*') + text(expr->lhs) + ")" + expr->op +
+        return (expr->auto_derefs == 0 ? text(expr->lhs) + expr->op
+                                       : arrow_object(text(expr->lhs), expr->auto_derefs) + "->") +
                (expr->access->composed_path.empty() ? "" : expr->access->composed_path + ".") +
                expr->access->member.name;
     case ExprKind::CompoundLiteral:
@@ -1237,6 +1290,12 @@ std::string Checker::written_name(const NamePath &path, MacroQuestion &question)
         question.exact &= spelling_module(path.loc()) == _at.module;  // else its macro may be another one
 
         return path.segments.back().name;
+    }
+
+    if (question.standing && path.to.is_local()) {
+        declare_expansion_local(path, path.segments.back().name, path.to, question);
+
+        return path.segments.back().name;  // by which a macro may declare another
     }
 
     if (const Decl *object = constexpr_object(path)) {
@@ -1301,7 +1360,7 @@ std::string Checker::written_object(const Decl &object, MacroQuestion &question)
     std::string type = written_type(_types.without_quals(decl_type(&object)), "", question, object.type);
     auto [_, is_new] = question.objects.try_emplace(&object, "((" + type + ")" + c_integer_text(value.value) + ")");
 
-    if (is_new && value.state != State::Known) {
+    if (is_new && (value.state != State::Known || question.standing)) {
         Scoped evaluated(question.unevaluated, false);
         std::string name = "__cove_constant_" + std::to_string(question.objects.size()) + "__";
         question.objects[&object] = name;
@@ -1340,15 +1399,21 @@ const SemType *Checker::declared_type(const NamePath &path) {
 }
 
 /**
- * The C of `call`, a call of a C function or function-like macro, with each argument as written_constant writes it,
- * after the locals its expansion names.
+ * The C of `call`, a call of a C function or function-like macro, whose name another macro's call may give, as
+ * `ID(f)(x)`, with each argument as written_constant writes it, after the locals its expansion names.
  */
 std::string Checker::written_call(const Expr *call, MacroQuestion &question) {
-    const NamePath &callee = strip_parens(call->lhs)->name;
-    const std::string &name = callee.segments.back().name;
-    std::string text = (call->lhs->kind == ExprKind::Paren ? "(" + name + ")" : name) + "(";  // `(M)(x)` calls no macro
-    question.exact &= !callee.stringizes;  // a `#` reads the program's own text of an argument
-    declare_expansion_locals(callee, question);
+    const Expr *callee = strip_parens(call->lhs);
+    std::string text;
+
+    if (callee->kind != ExprKind::Name) {
+        text = written_constant(call->lhs, question) + "(";
+    } else {
+        const std::string &name = callee->name.segments.back().name;
+        text = (call->lhs->kind == ExprKind::Paren ? "(" + name + ")" : name) + "(";  // `(M)(x)` calls no macro
+        question.exact &= !callee->name.stringizes;  // a `#` reads the program's own text of an argument
+        declare_expansion_locals(callee->name, question, call);
+    }
 
     // By index, so that an empty first argument keeps its comma.
     for (size_t i = 0; i < call->args.size(); i++) {

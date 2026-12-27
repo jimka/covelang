@@ -516,7 +516,7 @@ struct MacroAnswer {
      */
     std::string note;
 
-    /** An error of the question's own C, at its place there. */
+    /** An error of the question's own C, at its place there, in a macro's argument where that has it. */
     struct Error {
         unsigned line = 0;
         unsigned column = 0;

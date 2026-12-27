@@ -577,7 +577,14 @@ void UnitReader::read_errors(MacroAnswer &answer) {
         CXString file;
         unsigned line = 0;
         unsigned column = 0;
-        clang_getPresumedLocation(clang_getDiagnosticLocation(diagnostic), &file, &line, &column);
+        CXSourceLocation at = clang_getDiagnosticLocation(diagnostic);
+        clang_getPresumedLocation(at, &file, &line, nullptr);
+
+        // For a token of a macro's argument, the place there, where the presumed one is the macro's name.
+        unsigned call = 0;
+        unsigned token = 0;
+        clang_getExpansionLocation(at, nullptr, &call, nullptr, nullptr);
+        clang_getFileLocation(at, nullptr, &token, &column, nullptr);
 
         std::string text = take(clang_getDiagnosticSpelling(diagnostic));
         bool own = take(file) == QUESTION_FILE && text.find("__cove_untold__") == std::string::npos;
@@ -594,7 +601,7 @@ void UnitReader::read_errors(MacroAnswer &answer) {
 
             if (own) {
                 _error_lines.insert(line);
-                answer.errors.push_back({line, column, text});
+                answer.errors.push_back({line + token - call, column, text});
             }
         }
 
