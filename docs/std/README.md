@@ -131,8 +131,8 @@ public declaration of each module, with its signature, its doc comment and its c
 - A container's accessor that gives the address of its elements is const and returns a read-only pointer under the plain
   name: `at`, `data`, `get`, `as_slice` and `last` give `const T *` or `Slice<const T>`. Its writable twin is not const
   and adds `_mut`: `at_mut`, `data_mut`, `get_mut`, `as_slice_mut` and `last_mut` give `T *` or `Slice<T>`. So a
-  function that takes a `const List<T> *` cannot change the elements without the C compiler reporting it. Calling a
-  `_mut` twin on a `const` receiver is Cove's error, which names the plain accessor to call instead. A view, `Str` or
+  function that takes a `const List<T> *` cannot change the elements: `*v.at(0) = 1` is an error. Calling a `_mut`
+  twin on a `const` receiver is an error too, which names the plain accessor to call instead. A view, `Str` or
   `Slice<T>`, does not own its elements: its accessors are const and give the pointer its element type gives, so
   `Slice<const T>` is the read-only slice.
 - SIMD code is chosen at compile time wherever the build's flags decide, and at run time otherwise: on x86-64,

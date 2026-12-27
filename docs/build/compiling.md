@@ -173,13 +173,13 @@ Limits: a file that only the C compiler reads, such as one a header names with `
 
 ## The C header cache
 
-Reading the headers named by `import c` is the slowest part of `cove` itself. libclang parses them twice for each distinct module C file, the headers of a module and of its imports, which most modules share: about 350 ms with `std::libc` (2026-12-22) and 0.4 s with `<gtk/gtk.h>`. A header whose files use a macro that another header of the C file defines, as glibc's `unistd.h` tests `stdio.h`'s, is parsed twice more, alone, once a run.
+Reading the headers named by `import c` is the slowest part of `cove` itself. libclang parses them twice for each distinct module C file, the headers of a module and of its imports, which most modules share: about 320 ms with `std::libc` (2026-12-26) and 0.4 s with `<gtk/gtk.h>`. A header whose files use a macro that another header of the C file defines, as glibc's `unistd.h` tests `stdio.h`'s, is parsed twice more, alone, once a run.
 
 `cove` keeps what it read in one directory that every program, project and check of the user shares: `$XDG_CACHE_HOME/cove/c-headers/`, else `$HOME/.cache/cove/c-headers/`. It holds three kinds of files:
 
 - a part file, `<digest>.part`, with the names one header declares, one file for all module C files that read the header alike;
 - a section file, `<digest>.section`, per distinct module C file, with what else libclang read from it and the list of its parts;
-- an answers file, `<digest>.answers`, per distinct module C file, with libclang's answers to the questions Cove asked about it.
+- an answers file, `<digest>.answers`, per distinct module C file, with libclang's answers to the questions Cove asked about it. One more per set of C flags, shared by every program, holds the answers that no header can change, such as what `__builtin_clzll` is.
 
 A header has a part for each meaning it has in some C file. A header that declares `W` as `long` after `#define WIDE` and as `int` without it has two. The parts, sections and answers of all of std's tests hold about 12 MB.
 
@@ -196,7 +196,7 @@ A later command reads a module's C file from its section instead of from the hea
 - the content of every file those headers include, directly or not, as libclang read it, alone too;
 - what each name that those files `#include` or test with `__has_include` finds: the files of that name in the directory of the file that names it, and then in each `-I` directory and each directory of `CPATH` and `C_INCLUDE_PATH`, in order.
 
-The last check replaces the `-I` and `CPATH` directories, which differ from program to program. Two programs that import the same headers thus share their sections: a program that imports `std::io` emits in about 0.12 s with the sections another program wrote, against 1.3 s when it reads the headers itself (2026-12-22). A program's own headers are shared only between programs that spell their paths the same, since a section holds the paths as libclang spells them: `source/x.h` and `./x.h` differ.
+The last check replaces the `-I` and `CPATH` directories, which differ from program to program. Two programs that import the same headers thus share their sections: a program that imports `std::io` emits in about 0.04 s with the sections another program wrote, against 1.1 s when it reads the headers itself (2026-12-26). A program's own headers are shared only between programs that spell their paths the same, since a section holds the paths as libclang spells them: `source/x.h` and `./x.h` differ.
 
 A change of the first three makes `cove` read every module's C file again. A change of the others reads again only the C files it reaches, and writes their sections again, and a new part for each header that now declares something else. The parts of the other headers stay as they are. A module's C file holds the headers of every module it imports, so `source/main.cove`'s holds every header of the program. It is read again at any edit of a header and at a new `import c`, while the C files of the modules that do not import the change, such as `std`'s, come from the cache. As for objects, only contents count, not modification times.
 

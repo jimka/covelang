@@ -83,7 +83,8 @@ lane type and count: `Vec4f` is `Vec4f32`, `immintrin.h`'s `__m128` and a user's
 `Vec2f64`. They share impls and generic copies. `Vec3f` and `Vec4f` are two types, 3 lanes against 4.
 
 `Vec2i`, `Vec3i` and `Vec4i` are the lane masks of `Vec2f`, `Vec3f` and `Vec4f` comparisons, and each signed SIMD name
-the mask of its lane width and count: `types::Vec2i64 m = d < 2;` for a `Vec2f64 d`. With clang, a mask of 8-byte or
+the mask of its lane width and count: `types::Vec2i64 m = d < 2;` for a `Vec2f64 d`. A comparison of unsigned lanes gives
+a signed mask too, so it takes a cast beside them: `(types::Vec4u32)(a < b) & a`. With clang, a mask of 8-byte or
 1-byte lanes is a `long long` or `char` vector: it converts to `Vec2i64` or `Vec16i8` by value, but a pointer to one is
 not a pointer to the other.
 

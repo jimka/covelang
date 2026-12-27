@@ -225,3 +225,26 @@ main.cove:8:7: error: the branches of this '?:' have the types 'void' and 'int',
 main.cove:9:16: error: a branch of this '?:' is the pointer 'int *' and the other has type 'int', which is no null pointer constant (C23 6.5.16)
 main.cove:10:17: error: the branches of this '?:' point to the incompatible types 'int' and 'long' (C23 6.5.16)
 [1]
+
+== call-of-what-a-macro-expands-to
+-- calls.h
+#define ID(x) x
+#define PAR(x) (x)
+#define ADD(x, y) x + y
+#define SEL(a, b, c) a ? b : c
+-- main.cove
+import c "calls.h";
+
+int same<T>(T x) {
+    return (int)sizeof(x);
+}
+
+int main() {
+    int a = 1;
+    int c = 7;
+    int b = SEL((ID(PAR)(a)), 8 == ADD(c, 1), 0);
+    return same(SEL((PAR(a)), 8 == ADD(c, 1), 0)) + same(SEL((ID(PAR)(a)), 8 == ADD(c, 1), 0)) + b;
+}
+$ cove check main.cove
+main.cove:11:61: error: cannot infer type parameter 'T' of 'same': argument 1 gives '<unknown>', which cannot be a type argument: Cove cannot tell it: libclang reports "use of undeclared identifier 'PAR'" for this call of 'ID' with stand-ins for its arguments; write the type arguments after its name, as in 'same<int>(…)' (spec 8.3)
+[1]

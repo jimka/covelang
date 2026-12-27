@@ -158,7 +158,8 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `typedef float v4 __attribute__((vector_size(16)));` | `typedef float v4 [[gnu::vector_size(16)]];`, or `float<4>` (`typedef float<4> Vec4;` for a name) | [spec 7.11](spec/7-11-vector-types.md) |
 | A vector `a == b` used as a lane mask | `(a <= b) & (a >= b)`; `==` gives one `bool` | [spec 7.11](spec/7-11-vector-types.md) |
 | `free(p)` with a `const char *p`, or another pointer conversion that drops `const` or `volatile` | `free((void *)p)`: only a cast drops a qualifier; or add the qualifier to the pointer that takes the value | [spec 7.1](spec/7-1-supported-c.md) |
-| `p == 0xB8000`, or `p == q` for pointers to different types | Cast one first: `p == (uint16_t *)0xB8000` | [spec 7.1](spec/7-1-supported-c.md) |
+| `p == 0xB8000` or `on ? p : 5`, a pointer beside an integer; `s == b` with a `char *s` and an `unsigned char *b`, pointers to different types | Cast one first: `p == (uint16_t *)0xB8000`, `s == (char *)b`; `p == 0`, and `==` with a `void *`, stay | [spec 7.1](spec/7-1-supported-c.md) |
+| Vectors of different lane types in one operator: `v + n` with `float` and `int` lanes, `n & u` with `int` and `unsigned` lanes | A cast keeps the bits, `v + (float<4>)n`; `__builtin_convertvector(n, float<4>)` converts the values | [spec 7.11](spec/7-11-vector-types.md) |
 | A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec/6-return-values.md#61-must-use-results) |
 | A file with CRLF line endings | Convert it to LF | [spec 7.1](spec/7-1-supported-c.md) |
 | `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec/7-1-supported-c.md) |
@@ -198,6 +199,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | A local named like a header's macro, `int limit = 0;` beside `#define limit 4`, silently replaced | An error naming the header that defines the macro | [Checked macro calls](rationale/checked-macro-calls.md) |
 | `#define` constants, function-like macros and type macros in a `.c` file | `constexpr` or an `enum`, an `inline` function or a generic, a `typedef`; a macro that has to stay one in a C header | [No macros of your own](rationale/no-macros-of-your-own.md) |
 | A macro a later header `#undef`s or defines again, which an earlier header's macro uses | Each use read, typed and checked with the definition the headers leave; copies and headers keep their module's | [Macros by place](rationale/macros-by-place.md) |
+| A struct in a header that a configuration macro lays out, `#ifdef WITH_TAG` around a member, read with the macro in one file and without it in another | A warning in a module that uses the other's functions with that struct; import the same headers in both modules, in one order | [Macros by place](rationale/macros-by-place.md) |
 | A macro a `-D` flag defines, `cc -DBUF=64`, used in the code | The same with `--cflag -DBUF=64` or the project's `cflags`: typed as in C, `BUF` is an `int` | [C headers](rationale/c-headers.md) |
 | `#ifdef FAST` around one definition of a function and `#else` around another | The same: the build's C compiler decides which is read | [Conditional code](rationale/conditional-code.md) |
 | `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale/target-files.md) |
