@@ -10,5 +10,9 @@ int main() {
     io::printf("%d %d %d %d\n", y::SUM * 3, y::MINUS * 3, y::CAST * 3, y::KIND(size));
     io::printf("%zu\n", y::SIZE);
 
-    return y::in_y() + y::INIT(own);
+    // A digit separator starts no character constant, and a comma in one splits no argument.
+    y::ARRAY(1'0, made, _t) tens = {};
+    y::ARRAY(u8',', made, _t) commas = {};
+
+    return y::in_y() + y::INIT(own) + (int)(tens[0] + commas[0]);
 }
