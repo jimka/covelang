@@ -710,7 +710,7 @@ static const WriterFunctions file_functions = { file_write };
  * import std::libc::assert;
  * import std::posix::unistd;
  *
- * int ends[2];
+ * int ends[2] = { -1, -1 };
  * int made = unistd::pipe(ends);
  * assert(made == 0);
  * io::Fd from = io::Fd::from_raw(ends[0]);
@@ -813,7 +813,7 @@ impl Fd {
      * import std::libc::errno;
      * import std::posix::unistd;
      *
-     * int ends[2];
+     * int ends[2] = { -1, -1 };
      * int made = unistd::pipe(ends);
      * assert(made == 0);
      *
@@ -855,7 +855,7 @@ impl Fd {
      * import std::libc::assert;
      * import std::posix::unistd;
      *
-     * int ends[2];
+     * int ends[2] = { -1, -1 };
      * int made = unistd::pipe(ends);
      * assert(made == 0);
      * io::Fd from = io::Fd::from_raw(ends[0]);
@@ -915,7 +915,7 @@ impl Fd {
      * import std::libc::assert;
      * import std::posix::unistd;
      *
-     * int ends[2];
+     * int ends[2] = { -1, -1 };
      * int made = unistd::pipe(ends);
      * assert(made == 0);
      * io::Fd from = io::Fd::from_raw(ends[0]);
@@ -978,7 +978,7 @@ impl Fd {
      * import std::posix::unistd;
      *
      * static char block[1 << 20];    // 1 MiB to send while the program does other work
-     * int ends[2];
+     * int ends[2] = { -1, -1 };
      * int made = unistd::pipe(ends);
      * assert(made == 0);
      * io::Fd to = io::Fd::from_raw(ends[1]);
@@ -1096,7 +1096,7 @@ impl Fd {
      * import std::libc::errno;
      * import std::posix::unistd;
      *
-     * int ends[2];
+     * int ends[2] = { -1, -1 };
      * int made = unistd::pipe(ends);
      * assert(made == 0);
      * io::Fd from = io::Fd::from_raw(ends[0]);
@@ -1136,7 +1136,7 @@ impl Fd {
  * import std::libc::assert;
  * import std::posix::unistd;
  *
- * int ends[2];
+ * int ends[2] = { -1, -1 };
  * int made = unistd::pipe(ends);
  * assert(made == 0);
  * io::Fd from = io::Fd::from_raw(ends[0]);
@@ -1202,7 +1202,7 @@ enum : short {
  * import std::posix::unistd;
  * import std::time;
  *
- * int ends[2];
+ * int ends[2] = { -1, -1 };
  * int made = unistd::pipe(ends);
  * assert(made == 0);
  * io::Fd from = io::Fd::from_raw(ends[0]);
@@ -1213,10 +1213,14 @@ enum : short {
  * assert(!e.failed());
  * assert(ready == 0);    // nothing came in 5 ms
  *
- * to.write_bytes("x", 1);
- * ready, e = io::poll(entries, time::FOREVER);
- * assert(!e.failed());
- * assert(ready == 1 && (entries[0].found & io::READABLE) != 0);
+ * io::Error sent = to.write_bytes("x", 1);
+ * assert(!sent.failed());
+ *
+ * if (!sent.failed()) {
+ *     ready, e = io::poll(entries, time::FOREVER);
+ *     assert(!e.failed());
+ *     assert(ready == 1 && (entries[0].found & io::READABLE) != 0);
+ * }
  *
  * io::Error closed = from.close();
  * io::Error closed_too = to.close();

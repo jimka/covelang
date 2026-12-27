@@ -1392,20 +1392,22 @@ timer_t deadline;
 int failed = timer_create(CLOCK_MONOTONIC, &quiet, &deadline);
 assert(failed == 0);
 
-struct itimerspec left;
-failed = timer_gettime(deadline, &left);
-assert(failed == 0 && left.it_value.tv_sec == 0 && left.it_value.tv_nsec == 0);    // stands still until it is set
+if (failed == 0) {
+    struct itimerspec left;
+    failed = timer_gettime(deadline, &left);
+    assert(failed == 0 && left.it_value.tv_sec == 0 && left.it_value.tv_nsec == 0);    // stands still until set
 
-struct itimerspec setting = { .it_value = { .tv_sec = 30 } };
-timer_settime(deadline, 0, &setting, nullptr);
-failed = timer_gettime(deadline, &left);
-assert(failed == 0 && left.it_value.tv_sec > 0);
-timer_delete(deadline);
+    struct itimerspec setting = { .it_value = { .tv_sec = 30 } };
+    timer_settime(deadline, 0, &setting, nullptr);
+    failed = timer_gettime(deadline, &left);
+    assert(failed == 0 && left.it_value.tv_sec > 0);
+    timer_delete(deadline);
+}
 ```
 
 See: POSIX.1-2024, timer_create.
 
-[lib/std/libc/time.cove:1056](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1056)
+[lib/std/libc/time.cove:1058](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1058)
 
 ## <a id="timer_delete"></a>`timer_delete`
 
@@ -1438,15 +1440,17 @@ timer_t timeout;
 int failed = timer_create(CLOCK_MONOTONIC, &quiet, &timeout);
 assert(failed == 0);
 
-struct itimerspec minute = { .it_value = { .tv_sec = 60 } };
-timer_settime(timeout, 0, &minute, nullptr);
-failed = timer_delete(timeout);    // the answer came in time; a running timer is disarmed first
-assert(failed == 0);
+if (failed == 0) {
+    struct itimerspec minute = { .it_value = { .tv_sec = 60 } };
+    timer_settime(timeout, 0, &minute, nullptr);
+    failed = timer_delete(timeout);    // the answer came in time; a running timer is disarmed first
+    assert(failed == 0);
+}
 ```
 
 See: POSIX.1-2024, timer_delete.
 
-[lib/std/libc/time.cove:1089](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1089)
+[lib/std/libc/time.cove:1093](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1093)
 
 ## <a id="timer_settime"></a>`timer_settime`
 
@@ -1482,19 +1486,21 @@ timer_t idle;
 int failed = timer_create(CLOCK_MONOTONIC, &quiet, &idle);
 assert(failed == 0);
 
-struct itimerspec minute = { .it_value = { .tv_sec = 60 } };    // it_interval is zero, so it expires once
-failed = timer_settime(idle, 0, &minute, nullptr);
-assert(failed == 0);
+if (failed == 0) {
+    struct itimerspec minute = { .it_value = { .tv_sec = 60 } };    // it_interval is zero, so it expires once
+    failed = timer_settime(idle, 0, &minute, nullptr);
+    assert(failed == 0);
 
-struct itimerspec before;
-failed = timer_settime(idle, 0, &minute, &before);    // the user did something: a full minute again
-assert(failed == 0 && before.it_value.tv_sec > 0);    // it was still running
-timer_delete(idle);
+    struct itimerspec before;
+    failed = timer_settime(idle, 0, &minute, &before);    // the user did something: a full minute again
+    assert(failed == 0 && before.it_value.tv_sec > 0);    // it was still running
+    timer_delete(idle);
+}
 ```
 
 See: POSIX.1-2024, timer_settime.
 
-[lib/std/libc/time.cove:1129](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1129)
+[lib/std/libc/time.cove:1135](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1135)
 
 ## <a id="timer_gettime"></a>`timer_gettime`
 
@@ -1527,20 +1533,23 @@ struct sigevent quiet = { .sigev_notify = SIGEV_NONE };
 timer_t lap;
 int failed = timer_create(CLOCK_MONOTONIC, &quiet, &lap);
 assert(failed == 0);
-struct itimerspec setting = { .it_value = { .tv_sec = 90 }, .it_interval = { .tv_sec = 30 } };
-timer_settime(lap, 0, &setting, nullptr);
 
-struct itimerspec now;
-failed = timer_gettime(lap, &now);
-assert(failed == 0);
-assert(now.it_value.tv_sec > 0 && now.it_value.tv_sec <= 90);    // the time left, for a countdown on the screen
-assert(now.it_interval.tv_sec == 30);
-timer_delete(lap);
+if (failed == 0) {
+    struct itimerspec setting = { .it_value = { .tv_sec = 90 }, .it_interval = { .tv_sec = 30 } };
+    timer_settime(lap, 0, &setting, nullptr);
+
+    struct itimerspec now;
+    failed = timer_gettime(lap, &now);
+    assert(failed == 0);
+    assert(now.it_value.tv_sec > 0 && now.it_value.tv_sec <= 90);    // the time left, for a countdown on the screen
+    assert(now.it_interval.tv_sec == 30);
+    timer_delete(lap);
+}
 ```
 
 See: POSIX.1-2024, timer_gettime.
 
-[lib/std/libc/time.cove:1167](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1167)
+[lib/std/libc/time.cove:1176](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1176)
 
 ## <a id="timer_getoverrun"></a>`timer_getoverrun`
 
@@ -1577,21 +1586,24 @@ signal::sigprocmask(SIG_BLOCK, &ticks, nullptr);
 timer_t pulse;
 int failed = timer_create(CLOCK_MONOTONIC, nullptr, &pulse);    // sends SIGALRM
 assert(failed == 0);
-struct itimerspec setting = { .it_value = { .tv_nsec = 50000 }, .it_interval = { .tv_nsec = 50000 } };
-timer_settime(pulse, 0, &setting, nullptr);
 
-struct timespec busy = { .tv_nsec = 1000000 };    // work that takes longer than one period
-nanosleep(&busy, nullptr);
-int got;
-int error = signal::sigwait(&ticks, &got);
-int missed = timer_getoverrun(pulse);    // the expiries that this one signal stands for besides its own
-assert(error == 0 && missed > 0);
-timer_delete(pulse);
+if (failed == 0) {
+    struct itimerspec setting = { .it_value = { .tv_nsec = 50000 }, .it_interval = { .tv_nsec = 50000 } };
+    timer_settime(pulse, 0, &setting, nullptr);
+
+    struct timespec busy = { .tv_nsec = 1000000 };    // work that takes longer than one period
+    nanosleep(&busy, nullptr);
+    int got;
+    int error = signal::sigwait(&ticks, &got);
+    int missed = timer_getoverrun(pulse);    // the expiries that this one signal stands for besides its own
+    assert(error == 0 && missed > 0);
+    timer_delete(pulse);
+}
 ```
 
 See: POSIX.1-2024, timer_getoverrun.
 
-[lib/std/libc/time.cove:1210](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1210)
+[lib/std/libc/time.cove:1222](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1222)
 
 ## <a id="tzset"></a>`tzset`
 
@@ -1623,7 +1635,7 @@ assert(daylight != 0);
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1236](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1236)
+[lib/std/libc/time.cove:1248](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1248)
 
 ## <a id="tzname"></a>`tzname`
 
@@ -1654,7 +1666,7 @@ assert(strcmp(zone, "CEST") == 0);
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1261](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1261)
+[lib/std/libc/time.cove:1273](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1273)
 
 ## <a id="timezone"></a>`timezone`
 
@@ -1682,7 +1694,7 @@ assert(east == 5 * 3600 + 30 * 60);
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1283](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1283)
+[lib/std/libc/time.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1295)
 
 ## <a id="daylight"></a>`daylight`
 
@@ -1714,7 +1726,7 @@ assert(daylight != 0);    // the zone has a summer time, also when this runs in 
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:1309](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1309)
+[lib/std/libc/time.cove:1321](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1321)
 
 ## <a id="dysize"></a>`dysize`
 
@@ -1749,4 +1761,4 @@ assert(leap == 366 && plain == 365 && century == 365);
 
 See: glibc's time.h.
 
-[lib/std/libc/time.cove:1336](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1336)
+[lib/std/libc/time.cove:1348](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1348)

@@ -399,7 +399,7 @@ Example:
 import std::libc::assert;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 
@@ -1452,7 +1452,7 @@ import std::libc::assert;
 import std::libc::string;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 
@@ -2419,7 +2419,7 @@ import std::posix::unistd;
 bool color = unistd::isatty(STDOUT_FILENO) == 1;    // a file or a pipe gets no color codes
 io::printf(color ? "\x1b[32mok\x1b[0m\n" : "ok\n");
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 int terminal = unistd::isatty(ends[1]);
 assert(made == 0 && terminal == 0 && errno == ENOTTY);
@@ -2848,7 +2848,7 @@ import std::libc::string;
 import std::posix::unistd;
 import std::posix::wait;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 pid_t child = unistd::fork();
 assert(made == 0);
@@ -2902,7 +2902,7 @@ import std::libc::errno;
 import std::posix::fcntl;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe2(ends, O_CLOEXEC | O_NONBLOCK);
 assert(made == 0);
 
@@ -4086,7 +4086,7 @@ import std::libc::errno;
 import std::libc::limits;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 
@@ -5687,7 +5687,7 @@ import std::libc::assert;
 import std::libc::errno;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 unistd::write(ends[1], "go", 2);

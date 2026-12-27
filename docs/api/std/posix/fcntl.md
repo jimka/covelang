@@ -415,7 +415,7 @@ import std::libc::errno;
 import std::posix::fcntl;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 int flags = fcntl::fcntl(ends[0], F_GETFL);
 assert(made == 0 && flags != -1);
@@ -576,7 +576,7 @@ int fd = stdlib::mkstemp(path);
 int failed = fcntl::posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);    // the whole file, from start to end
 assert(fd >= 0 && failed == 0);
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 failed = fcntl::posix_fadvise(ends[0], 0, 0, POSIX_FADV_SEQUENTIAL);
 assert(made == 0 && failed == ESPIPE);    // the error number itself, not -1
@@ -909,20 +909,20 @@ import std::posix::unistd;
 char path[] = "page-XXXXXX";
 int file = stdlib::mkstemp(path);
 unistd::write(file, "<p>hello</p>", 12);
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(file >= 0 && made == 0);
 
 off_t from = 3;    // after the tag
 ssize_t moved = fcntl::splice(file, &from, ends[1], nullptr, 5, 0);
 assert(moved == 5 && from == 8);
+unistd::close(ends[1]);    // so that the read ends, even if nothing was moved
 
 char text[8] = {};
 ssize_t got = unistd::read(ends[0], text, sizeof(text) - 1);
 assert(got == 5 && string::strcmp(text, "hello") == 0);
 
 unistd::close(ends[0]);
-unistd::close(ends[1]);
 unistd::close(file);
 unistd::unlink(path);
 ```
@@ -1018,8 +1018,8 @@ import std::libc::string;
 import std::posix::fcntl;
 import std::posix::unistd;
 
-int input[2];
-int log[2];
+int input[2] = { -1, -1 };
+int log[2] = { -1, -1 };
 int made = unistd::pipe(input);
 int second = unistd::pipe(log);
 assert(made == 0 && second == 0);
@@ -1027,6 +1027,8 @@ unistd::write(input[1], "order 7", 7);
 
 ssize_t copied = fcntl::tee(input[0], log[1], 7, 0);
 assert(copied == 7);
+unistd::close(input[1]);
+unistd::close(log[1]);    // so that the reads end, even if nothing was copied
 
 char order[8] = {};
 char logged[8] = {};
@@ -1035,9 +1037,7 @@ ssize_t kept = unistd::read(log[0], logged, 7);
 assert(got == 7 && kept == 7 && string::strcmp(order, logged) == 0);
 
 unistd::close(input[0]);
-unistd::close(input[1]);
 unistd::close(log[0]);
-unistd::close(log[1]);
 ```
 
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
@@ -1078,7 +1078,7 @@ import std::libc::string;
 import std::posix::fcntl;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 
@@ -1087,13 +1087,13 @@ char body[] = "hello";
 struct iovec parts[] = { { name, 5 }, { body, 5 } };    // two buffers, one call
 ssize_t moved = fcntl::vmsplice(ends[1], parts, 2, 0);
 assert(moved == 10);
+unistd::close(ends[1]);    // so that the read ends, even if nothing was moved
 
 char letter[16] = {};
 ssize_t got = unistd::read(ends[0], letter, sizeof(letter) - 1);
 assert(got == 10 && string::strcmp(letter, "Ada, hello") == 0);
 
 unistd::close(ends[0]);
-unistd::close(ends[1]);
 ```
 
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell

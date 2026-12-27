@@ -1040,15 +1040,17 @@ export c "time.h";
  * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &deadline);
  * assert(failed == 0);
  *
- * struct itimerspec left;
- * failed = timer_gettime(deadline, &left);
- * assert(failed == 0 && left.it_value.tv_sec == 0 && left.it_value.tv_nsec == 0);    // stands still until it is set
+ * if (failed == 0) {
+ *     struct itimerspec left;
+ *     failed = timer_gettime(deadline, &left);
+ *     assert(failed == 0 && left.it_value.tv_sec == 0 && left.it_value.tv_nsec == 0);    // stands still until set
  *
- * struct itimerspec setting = { .it_value = { .tv_sec = 30 } };
- * timer_settime(deadline, 0, &setting, nullptr);
- * failed = timer_gettime(deadline, &left);
- * assert(failed == 0 && left.it_value.tv_sec > 0);
- * timer_delete(deadline);
+ *     struct itimerspec setting = { .it_value = { .tv_sec = 30 } };
+ *     timer_settime(deadline, 0, &setting, nullptr);
+ *     failed = timer_gettime(deadline, &left);
+ *     assert(failed == 0 && left.it_value.tv_sec > 0);
+ *     timer_delete(deadline);
+ * }
  * ```
  *
  * See: POSIX.1-2024, timer_create.
@@ -1078,10 +1080,12 @@ export c "time.h";
  * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &timeout);
  * assert(failed == 0);
  *
- * struct itimerspec minute = { .it_value = { .tv_sec = 60 } };
- * timer_settime(timeout, 0, &minute, nullptr);
- * failed = timer_delete(timeout);    // the answer came in time; a running timer is disarmed first
- * assert(failed == 0);
+ * if (failed == 0) {
+ *     struct itimerspec minute = { .it_value = { .tv_sec = 60 } };
+ *     timer_settime(timeout, 0, &minute, nullptr);
+ *     failed = timer_delete(timeout);    // the answer came in time; a running timer is disarmed first
+ *     assert(failed == 0);
+ * }
  * ```
  *
  * See: POSIX.1-2024, timer_delete.
@@ -1114,14 +1118,16 @@ export c "time.h";
  * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &idle);
  * assert(failed == 0);
  *
- * struct itimerspec minute = { .it_value = { .tv_sec = 60 } };    // it_interval is zero, so it expires once
- * failed = timer_settime(idle, 0, &minute, nullptr);
- * assert(failed == 0);
+ * if (failed == 0) {
+ *     struct itimerspec minute = { .it_value = { .tv_sec = 60 } };    // it_interval is zero, so it expires once
+ *     failed = timer_settime(idle, 0, &minute, nullptr);
+ *     assert(failed == 0);
  *
- * struct itimerspec before;
- * failed = timer_settime(idle, 0, &minute, &before);    // the user did something: a full minute again
- * assert(failed == 0 && before.it_value.tv_sec > 0);    // it was still running
- * timer_delete(idle);
+ *     struct itimerspec before;
+ *     failed = timer_settime(idle, 0, &minute, &before);    // the user did something: a full minute again
+ *     assert(failed == 0 && before.it_value.tv_sec > 0);    // it was still running
+ *     timer_delete(idle);
+ * }
  * ```
  *
  * See: POSIX.1-2024, timer_settime.
@@ -1151,15 +1157,18 @@ export c "time.h";
  * timer_t lap;
  * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &lap);
  * assert(failed == 0);
- * struct itimerspec setting = { .it_value = { .tv_sec = 90 }, .it_interval = { .tv_sec = 30 } };
- * timer_settime(lap, 0, &setting, nullptr);
  *
- * struct itimerspec now;
- * failed = timer_gettime(lap, &now);
- * assert(failed == 0);
- * assert(now.it_value.tv_sec > 0 && now.it_value.tv_sec <= 90);    // the time left, for a countdown on the screen
- * assert(now.it_interval.tv_sec == 30);
- * timer_delete(lap);
+ * if (failed == 0) {
+ *     struct itimerspec setting = { .it_value = { .tv_sec = 90 }, .it_interval = { .tv_sec = 30 } };
+ *     timer_settime(lap, 0, &setting, nullptr);
+ *
+ *     struct itimerspec now;
+ *     failed = timer_gettime(lap, &now);
+ *     assert(failed == 0);
+ *     assert(now.it_value.tv_sec > 0 && now.it_value.tv_sec <= 90);    // the time left, for a countdown on the screen
+ *     assert(now.it_interval.tv_sec == 30);
+ *     timer_delete(lap);
+ * }
  * ```
  *
  * See: POSIX.1-2024, timer_gettime.
@@ -1193,16 +1202,19 @@ export c "time.h";
  * timer_t pulse;
  * int failed = timer_create(CLOCK_MONOTONIC, nullptr, &pulse);    // sends SIGALRM
  * assert(failed == 0);
- * struct itimerspec setting = { .it_value = { .tv_nsec = 50000 }, .it_interval = { .tv_nsec = 50000 } };
- * timer_settime(pulse, 0, &setting, nullptr);
  *
- * struct timespec busy = { .tv_nsec = 1000000 };    // work that takes longer than one period
- * nanosleep(&busy, nullptr);
- * int got;
- * int error = signal::sigwait(&ticks, &got);
- * int missed = timer_getoverrun(pulse);    // the expiries that this one signal stands for besides its own
- * assert(error == 0 && missed > 0);
- * timer_delete(pulse);
+ * if (failed == 0) {
+ *     struct itimerspec setting = { .it_value = { .tv_nsec = 50000 }, .it_interval = { .tv_nsec = 50000 } };
+ *     timer_settime(pulse, 0, &setting, nullptr);
+ *
+ *     struct timespec busy = { .tv_nsec = 1000000 };    // work that takes longer than one period
+ *     nanosleep(&busy, nullptr);
+ *     int got;
+ *     int error = signal::sigwait(&ticks, &got);
+ *     int missed = timer_getoverrun(pulse);    // the expiries that this one signal stands for besides its own
+ *     assert(error == 0 && missed > 0);
+ *     timer_delete(pulse);
+ * }
  * ```
  *
  * See: POSIX.1-2024, timer_getoverrun.

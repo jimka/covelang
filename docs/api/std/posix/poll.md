@@ -145,7 +145,7 @@ import std::libc::assert;
 import std::posix::poll;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 
@@ -154,9 +154,12 @@ int before = poll::poll(&entry, 1, 0);    // 0 looks and returns at once
 assert(before == 0);                      // nothing to read yet
 
 ssize_t sent = unistd::write(ends[1], "x", 1);
-int after = poll::poll(&entry, 1, -1);    // -1 waits until the entry is ready
-assert(sent == 1 && after == 1);
-assert((entry.revents & POLLIN) != 0);
+assert(sent == 1);
+
+if (sent == 1) {
+    int after = poll::poll(&entry, 1, -1);    // -1 waits until the entry is ready
+    assert(after == 1 && (entry.revents & POLLIN) != 0);
+}
 
 unistd::close(ends[0]);
 unistd::close(ends[1]);
@@ -164,7 +167,7 @@ unistd::close(ends[1]);
 
 See: POSIX `poll`.
 
-[lib/std/posix/poll.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L128)
+[lib/std/posix/poll.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L131)
 
 ## <a id="ppoll"></a>`ppoll`
 
@@ -226,7 +229,7 @@ declares it. Cove cannot tell what another C library declares.
 
 See: POSIX `ppoll`.
 
-[lib/std/posix/poll.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L182)
+[lib/std/posix/poll.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L185)
 
 ## <a id="POLLIN-POLLRDNORM-POLLRDBAND-POLLPRI-POLLOUT-POLLWRNORM-POLLWRBAND"></a>`POLLIN, POLLRDNORM, POLLRDBAND, POLLPRI, POLLOUT, POLLWRNORM, POLLWRBAND`
 
@@ -253,7 +256,7 @@ a stream at its end, a read returns 0.
 
 See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L204)
+[lib/std/posix/poll.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L207)
 
 ## <a id="POLLERR-POLLHUP-POLLNVAL"></a>`POLLERR, POLLHUP, POLLNVAL`
 
@@ -272,7 +275,7 @@ is left, then 0.
 
 See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L218)
+[lib/std/posix/poll.cove:221](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L221)
 
 ## <a id="POLLMSG-POLLREMOVE-POLLRDHUP"></a>`POLLMSG, POLLREMOVE, POLLRDHUP`
 
@@ -294,4 +297,4 @@ tell what another C library declares.
 
 See: Linux `poll(2)`.
 
-[lib/std/posix/poll.cove:235](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L235)
+[lib/std/posix/poll.cove:238](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L238)
