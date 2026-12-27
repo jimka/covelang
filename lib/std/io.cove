@@ -681,8 +681,7 @@ impl FileWriter {
  *
  * Parameters:
  * - `context`: the `FileWriter`.
- * - `data`: the bytes.
- * - `len`: the number of bytes at `data`.
+ * - `text`: the bytes.
  *
  * Returns:
  * - `Error`: the writer's first failure, or success.
@@ -690,10 +689,10 @@ impl FileWriter {
  * Cost:
  * What `FileWriter::write` costs.
  */
-static Error file_write(void *context, const char *data, size_t len) {
+static Error file_write(void *context, Str text) {
     FileWriter *w = context;
 
-    return w.write((Str){ data, len });
+    return w.write(text);
 }
 
 /** A file writer's `Writer` table, which `writer()` points to. */

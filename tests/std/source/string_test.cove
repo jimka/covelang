@@ -8,7 +8,7 @@ import std::error { Error, OUT_OF_MEMORY, STD };
 import std::list { List, Slice };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
-import std::string { Str, String, Builder, Writer, bytes_of, view, NOT_FOUND, INLINE_CAPACITY };
+import std::string { Str, String, Builder, Writer, WriterFunctions, bytes_of, view, NOT_FOUND, INLINE_CAPACITY };
 import std::text::utf8 { Utf8 };
 import std::types;
 import std::test;
@@ -1705,4 +1705,29 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     Str bytes = bytes_of((Slice<const int>){});
     test::equal<size_t>(bytes.len, 0);
     test::check(bytes.data == nullptr);
+}
+
+/** A writer's function that appends to a `String`, its context, and fails for a text that starts with `!`. */
+static Error keep_text(void *context, Str text) {
+    if (text.starts_with("!")) {
+        return (Error){ OUT_OF_MEMORY, STD };
+    }
+
+    String *kept = context;
+
+    return kept.append(text);
+}
+
+[[test]] void a_programs_own_writer_gets_the_bytes() {
+    String kept = {};
+    defer kept.free();
+    WriterFunctions functions = { keep_text };
+    Writer w = { &kept, &functions };
+
+    test::succeeded(w.write("a\0b"));
+    test::succeeded(w.write_byte('c'));
+    test::succeeded(w.write((Str){}));
+    test::check(kept == "a\0bc");
+    test::check(w.write("!").is(OUT_OF_MEMORY, STD));
+    test::check(w.write_byte('!').is(OUT_OF_MEMORY, STD));
 }

@@ -258,9 +258,9 @@ struct Counting {
     Error error;    // stays success: counting never fails
 }
 
-static Error counting_write(void *context, [[maybe_unused]] const char *data, size_t len) {
+static Error counting_write(void *context, Str text) {
     Counting *c = context;
-    c.bytes += len;
+    c.bytes += text.len;
 
     return c.error;
 }

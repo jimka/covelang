@@ -1700,17 +1700,17 @@ impl const char * {
 }
 
 /**
- * A writer's function, in C's convention for the bytes.
+ * A writer's function, which a program writes for a sink of its own.
  *
  * Example:
  * ```cove
  * import std::types { size_t };
  * import std::libc::assert;
- * import std::string { Writer, WriterFunctions };
+ * import std::string { Str, Writer, WriterFunctions };
  *
  * // A writer that keeps nothing and counts the bytes; its context is the count.
- * string::Error count_write(void *context, [[maybe_unused]] const char *data, size_t len) {
- *     *(size_t *)context += len;
+ * string::Error count_write(void *context, Str text) {
+ *     *(size_t *)context += text.len;
  *
  *     return (string::Error){};
  * }
@@ -1732,13 +1732,12 @@ struct WriterFunctions {
      *
      * Parameters:
      * - `context`: the writer's own state.
-     * - `data`: the bytes; may be null when `len` is 0.
-     * - `len`: the number of bytes at `data`.
+     * - `text`: the bytes, which need not be text; may be empty, with null `data`.
      *
      * Returns:
      * - `Error`: the writer's first failure, or success.
      */
-    Error (*write)(void *context, const char *data, size_t len);
+    Error (*write)(void *context, Str text);
 }
 
 /**
@@ -1807,7 +1806,7 @@ impl Writer {
      * ```
      */
     [[discardable]] inline Error write(Str text) const {
-        return self.functions.write(self.context, text.data, text.len);
+        return self.functions.write(self.context, text);
     }
 
     /**
@@ -1854,7 +1853,7 @@ impl Writer {
      * ```
      */
     [[discardable]] inline Error write_byte(char c) const {
-        return self.functions.write(self.context, &c, 1);
+        return self.functions.write(self.context, (Str){ &c, 1 });
     }
 }
 
@@ -2629,8 +2628,7 @@ impl Builder {
  *
  * Parameters:
  * - `context`: the `Builder`.
- * - `data`: the bytes to append.
- * - `len`: the number of bytes at `data`.
+ * - `text`: the bytes to append.
  *
  * Returns:
  * - `Error`: the builder's first failure.
@@ -2638,9 +2636,9 @@ impl Builder {
  * Cost:
  * What `Builder::append` costs, then a read of the kept failure.
  */
-static Error builder_write(void *context, const char *data, size_t len) {
+static Error builder_write(void *context, Str text) {
     Builder *b = context;
-    b.append((Str){ data, len });
+    b.append(text);
 
     return b._error;
 }

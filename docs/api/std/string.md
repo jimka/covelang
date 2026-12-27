@@ -1734,18 +1734,18 @@ assert(level == "9");
 struct WriterFunctions
 ```
 
-A writer's function, in C's convention for the bytes.
+A writer's function, which a program writes for a sink of its own.
 
 Example:
 
 ```cove
 import std::types { size_t };
 import std::libc::assert;
-import std::string { Writer, WriterFunctions };
+import std::string { Str, Writer, WriterFunctions };
 
 // A writer that keeps nothing and counts the bytes; its context is the count.
-string::Error count_write(void *context, [[maybe_unused]] const char *data, size_t len) {
-    *(size_t *)context += len;
+string::Error count_write(void *context, Str text) {
+    *(size_t *)context += text.len;
 
     return (string::Error){};
 }
@@ -1763,14 +1763,14 @@ int main() {
 
 Fields:
 
-- [`Error (*write)(void *context, const char *data, size_t len)`](#WriterFunctions.write): Writes bytes.  Parameters:  - `context`: the writer's own state. - `data`: the bytes; may be null when `len` is 0. - `len`: the number of bytes at `data`.  Returns:  - [`Error`](error.md#Error): the writer's first failure, or success.
+- [`Error (*write)(void *context, Str text)`](#WriterFunctions.write): Writes bytes.  Parameters:  - `context`: the writer's own state. - `text`: the bytes, which need not be text; may be empty, with null `data`.  Returns:  - [`Error`](error.md#Error): the writer's first failure, or success.
 
 [lib/std/string.cove:1729](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1729)
 
 ### <a id="WriterFunctions.write"></a>`WriterFunctions.write`
 
 ```cove
-Error (*write)(void *context, const char *data, size_t len)
+Error (*write)(void *context, Str text)
 ```
 
 Writes bytes.
@@ -1778,8 +1778,7 @@ Writes bytes.
 Parameters:
 
 - `context`: the writer's own state.
-- `data`: the bytes; may be null when `len` is 0.
-- `len`: the number of bytes at `data`.
+- `text`: the bytes, which need not be text; may be empty, with null `data`.
 
 Returns:
 
