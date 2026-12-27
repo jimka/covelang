@@ -1,0 +1,96 @@
+// A slice bound is judged by the length C gives an array whose items a macro fills, and Cove says where it cannot
+// place what follows such an item in a struct (spec 5.5).
+import c "items.h";
+import std::slice { Slice };
+import std::string { Str };
+
+struct S { int a; int b; Str c; }
+struct N { struct pt p; int z; }
+struct Q { struct pt p; Str s; }
+
+struct B { int a; int b; Slice<int> s; }
+struct G<T> { T v; Slice<int> s; }
+struct P { int a; int b; int *p; const char *name; }
+
+// Passed to C as it stands, an array or pointer would be the pointer of a slice or Str of length 0.
+void arrays(bool first, int *given, const char *p_name) {
+    int ones[] = { 1, 2 };
+    int twos[] = { 3, 4 };
+    B b = { PAIR, ones };
+    B chosen = { PAIR, (first ? ones : twos) };
+    S s = { PAIR, VERSION };
+    B from_pointer = { PAIR, given };
+    S from_name = { PAIR, p_name };
+    P p = { PAIR, given };
+    P of_array = { PAIR, ones, "name" };  // no message: C has a pointer there too
+    (void)b;
+    (void)chosen;
+    (void)s;
+    (void)from_pointer;
+    (void)from_name;
+    (void)p;
+    (void)of_array;
+}
+
+void generic<T>(T v) {
+    int ones[] = { 1, 2 };
+    G<T> g = { 1, ones };
+    (void)g;
+    (void)v;
+}
+
+int twice(int n) {
+    return 2 * n;
+}
+
+int bounds(void) {
+    int a[] = { MANY };
+    return a[0:3][0] + a[0:4][0];
+}
+
+struct Entry { char name[5]; int code; }
+
+constexpr Entry LAST = { "last", 6 };
+
+// The question about the list has the constant's own value, in GNU C an index.
+int after_constant(void) {
+    int numbers[] = { [LAST.code] = MANY };
+    return numbers[0:10][0];
+}
+
+int stringized(void) {
+    Entry entries[] = { ENTRY(1), ENTRY(2) };
+    Str text = "abc";
+    [[maybe_unused]] int marked = 1;
+    struct pt points[] = { PT((int)text.starts_with("b")), PT(marked) };
+    return entries[0:5][0].code + points[0:3][0].x;
+}
+
+int untold(void) {
+    int a[] = { CALLS };
+    return a[0:9][0];
+}
+
+// An index Cove does not compute names no element in a message.
+void after_untold_index(void) {
+    struct pt first[8] = { [sizeof(struct pt) / 4] = 1, 2 };
+    struct pt later[8] = { [sizeof(struct pt) / 4] = { 1, 2 }, 3, 4 };
+    struct pt known[8] = { [2] = { 1, 2 }, 3, 4 };
+    (void)first;
+    (void)later;
+    (void)known;
+}
+
+int main() {
+    generic(1);
+    arrays(true, nullptr, nullptr);
+    S s = { PAIR, "y" };
+    N n = { PAIR, 3 };
+    const char *t[] = { TWICE("a"), "b" };
+    Q q = { PT(1), "abc" };
+    (void)s;
+    (void)n;
+    (void)t;
+    (void)q;
+    return bounds() + untold() + stringized() + after_constant();
+}

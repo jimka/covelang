@@ -35,23 +35,79 @@ $ cove build main.cove
 main.cove:2:...: warning: excess elements in array initializer [-Wexcess-initializers]
 main.cove:3:...: warning: excess elements in char array initializer [-Wexcess-initializers]
 
-== length-of-a-macro-of-several-items
--- many.h
-#define MANY 1, 2, 3
+== several-items-of-an-untold-macro
+-- items.h
+#define CALLS twice(1), 2
+#define HEAD .a = 1, .b = 2
+#define NAMES "a", "b"
+#define BOTH name(), name()
 -- main.cove
-import std::io;
-import std::slice { Slice };
-import c "many.h";
+import c "items.h";
+import std::string { Str };
 
-size_t length(Slice<int> numbers) {
-    return numbers.len;
+struct S {
+    int a;
+    int b;
+    Str c;
+}
+
+[[export("twice")]] int twice(int n) {
+    return 2 * n;
 }
 
 int main() {
-    int three[] = { MANY };
-    io::printf("%zu of %zu\n", length(three), sizeof(three) / sizeof(three[0]));
+    S calls = { CALLS, "two" };
+    S head = { HEAD, "two" };
+    return calls.b - head.b;
+}
+-- silent.cove
+import c "items.h";
+import std::io;
+import std::string { Str };
+
+struct R {
+    const char *a;
+    const char *b;
+    Str c;
+}
+
+[[export("name")]] const char *name() {
+    return "n";
+}
+
+int main() {
+    R both = { BOTH, "two" };
+    R joined = { "x" NAMES, "two" };
+    io::printf("%zu %zu, not 3 3\n", both.c.len, joined.c.len);
     return 0;
 }
+$ cove run silent.cove
+0 0, not 3 3
 $ cove check main.cove
-$ cove run main.cove
-1 of 3
+main.cove:15:24: error: cannot convert 'char *' to 'int': a pointer converts to no number but a 'bool' without a cast (C23 6.5.17.2)
+main.cove:16:22: error: cannot convert 'char *' to 'int': a pointer converts to no number but a 'bool' without a cast (C23 6.5.17.2)
+[1]
+
+== untold-length-of-an-exported-array
+-- events.h
+#define CALLBACK on_event
+#define HANDLER CALLBACK
+-- events.cove
+import c "events.h";
+
+[[export("on_event")]] int on_event(int n) {
+    return n + 3;
+}
+
+int (*handlers[])(int) = { HANDLER };
+-- main.cove
+import events;
+import std::slice;
+
+int main() {
+    return events::handlers[0:1][0](1) - 4;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: error: invalid application of 'sizeof' to an incomplete type 'int (*[])(int)'
+[1]

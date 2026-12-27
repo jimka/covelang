@@ -615,7 +615,7 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
         declaration = (type_name ? "typedef " : "") + stand_in + " " + name;
     }
 
-    question.exact &= is_plain(local.decl(), local.param()) && (!constant || is_integer(type));
+    question.add_value(is_plain(local.decl(), local.param()) && (!constant || is_integer(type)));
     question.stand_in_count++;  // the declaration below
 
     if (constant && type->kind != SemKind::Array && !question.subject.empty()) {

@@ -17,9 +17,12 @@ namespace cove {
 
 namespace {
 
-/** True if every member or element of `frame` has an item; never for an array of unknown length. */
+/** The place in a list's own array, whose elements have one type, at an index Cove cannot compute: past any other. */
+constexpr uint64_t UNTOLD_INDEX = UINT64_MAX / 2;
+
+/** True if every member or element of `frame` has an item; never for an array of unknown length or place. */
 bool finished(const InitFrame &frame) {
-    return frame.count.has_value() && frame.next >= *frame.count;
+    return frame.count.has_value() && frame.next >= *frame.count && frame.next < UNTOLD_INDEX;
 }
 
 /** Move `frame` past the member or element an item filled; a union's items fill one member (C23 6.7.11p18). */
@@ -43,7 +46,7 @@ bool is_character(const SemType *type) {
 
 /**
  * The member or element `cursor` points to, as a message names it: `'e'`, `'in.a'` or `'[2].key'`, as C's designators
- * write it without the first `.`, or an anonymous struct or union member.
+ * write it without the first `.`, `'[…]'` for an UNTOLD_INDEX, or an anonymous struct or union member.
  */
 std::string place_name(const InitCursor &cursor) {
     const InitFrame &top = cursor.frames.back();
@@ -57,7 +60,7 @@ std::string place_name(const InitCursor &cursor) {
 
     for (const InitFrame &frame : cursor.frames) {
         if (frame.element != nullptr) {
-            path += "[" + std::to_string(frame.next) + "]";
+            path += "[" + (frame.next < UNTOLD_INDEX ? std::to_string(frame.next) : "…") + "]";
         } else if (!frame.members[frame.next].name.empty()) {
             path += "." + frame.members[frame.next].name;
         }
@@ -90,6 +93,12 @@ bool is_unseen(const SemType *type) {
 /** True for a type an item without braces initializes as one value: a scalar, also one Cove does not model. */
 bool takes_one_item(const SemType *type) {
     return !is_unseen(type) && !is_aggregate(type);
+}
+
+/** True if the object of `frames`, a list's, may hold a Str or slice, whose first field C would give a pointer. */
+bool place_matters(const std::vector<InitFrame> &frames) {
+    return frames.empty() || (frames[0].element != nullptr && !takes_one_item(frames[0].element)) ||
+           !std::ranges::all_of(frames[0].members, takes_one_item, &InitMember::type);
 }
 
 /** Why Cove cannot tell what `type`, an unseen type, is: its reason, empty after an error, or its type parameter. */
@@ -224,17 +233,15 @@ bool Checker::fills_whole(const SemType *aggregate, Expr *value) {
 
 /**
  * The first item of `list`, for an array `target`, where it initializes that whole as without the braces, as in
- * `{ "abc" }` (C23 6.7.11p15), more items being past its end, or may, of an untold type; else null.
+ * `{ "abc" }` (C23 6.7.11p15), more items being past its end; else null.
  */
 Expr *Checker::whole_item(const Initializer &list, const SemType *target) {
     bool positional = target != nullptr && target->kind == SemKind::Array && !list.items.empty() &&
                       list.items[0].designators.empty();
     Expr *item = positional ? list.items[0].value->expr : nullptr;
     bool text = item != nullptr && (strip_parens(item)->kind == ExprKind::StringLiteral || uses_macro(item));
-    bool only = text && (list.items.size() == 1 || is_character(target->base));
-    bool untold = only && !target->length.has_value() && is_integer(target->base) && is_unknown(check_expr(item));
 
-    return untold || (text && check_expr(item)->kind == SemKind::Array && fills_whole(target, item)) ? item : nullptr;
+    return text && check_expr(item)->kind == SemKind::Array && fills_whole(target, item) ? item : nullptr;
 }
 
 /**
@@ -360,7 +367,8 @@ bool Checker::push_frame(InitCursor &cursor, const SemType *type, const std::str
  * Place item `index` of `list` at the top frame's next member or element, and move past it (C23 6.7.11p18); the type it
  * initializes, or null past the end, which the C compiler reports, or where Cove stops following the list. An item
  * without braces for an aggregate is an error unless it fills it whole, as Cove rejects brace elision, except in `{0}`;
- * where Cove cannot tell whether it needs braces it says so, and the rest of the list is passed to C as written.
+ * where Cove cannot tell whether it needs braces, or it is several in a struct (several_items), it says so, and the
+ * rest of the list is passed to C as written.
  */
 const SemType *Checker::place_value(InitCursor &cursor, Initializer &list, size_t index) {
     Initializer &value = *list.items[index].value;
@@ -379,6 +387,13 @@ const SemType *Checker::place_value(InitCursor &cursor, Initializer &list, size_
     const SemType *item = value.is_list || is_zero_list(list) ? nullptr : check_expr(value.expr);
 
     if (item == nullptr || takes_one_item(sub) || fills_whole(sub, value.expr)) {
+        if ((cursor.frames.size() > 1 || frame.element == nullptr) && several_items(value.expr) == true) {
+            cursor.lost = "the item on line " + std::to_string(value.loc.line()) + ", '" + written(value) +
+                          "', may be more than one to C";
+
+            return nullptr;
+        }
+
         advance(frame);
 
         return sub;
@@ -420,7 +435,7 @@ bool Checker::braced_fix(const SemType *type, const TagInfo *instance, const Ini
     const SemType *value = item.is_list ? nullptr : check_expr(item.expr);
     size_t start = at;
 
-    if (value == nullptr || takes_one_item(type) || fills_whole(type, item.expr)) {
+    if (several_items(item.expr) != true && (value == nullptr || takes_one_item(type) || fills_whole(type, item.expr))) {
         text += written(item);
         at++;
 
@@ -430,7 +445,7 @@ bool Checker::braced_fix(const SemType *type, const TagInfo *instance, const Ini
     bool countable = type->kind == SemKind::Array ? type->length.has_value() : type->kind != SemKind::Vector;
 
     // A vector's lanes are counted as written and a vector item spreads (spec 7.11), which C's elision does not do.
-    if (is_unseen(type) || is_unseen(value) || !countable) {
+    if (is_unseen(type) || is_unseen(value) || takes_one_item(type) || !countable) {
         return false;
     }
 
@@ -457,8 +472,8 @@ bool Checker::braced_fix(const SemType *type, const TagInfo *instance, const Ini
 /**
  * The type a positional item, item `index` of `list`, initializes, moving the cursor past it (C23 6.7.11p18); null
  * when unknown. An item right after a promoted designator is an error, because C would continue inside the composed
- * field (spec 5.5). Where the place is unknown for a reason, the first item whose meaning depends on it, a literal
- * that would become a Str or a brace list, is warned about.
+ * field (spec 5.5). Where the place is unknown for a reason, the first item whose meaning depends on it, a
+ * brace list, an array or a pointer where a member may be a Str or slice (place_matters), is warned about.
  */
 const SemType *Checker::positional_type(InitCursor &cursor, Initializer &list, size_t index) {
     Initializer &value = *list.items[index].value;
@@ -473,9 +488,9 @@ const SemType *Checker::positional_type(InitCursor &cursor, Initializer &list, s
         return nullptr;
     }
 
-    check_expr(value.expr);
+    bool placed = value.is_list || _types.decayed(check_expr(value.expr))->kind == SemKind::Pointer;
 
-    if (cursor.lost.has_value() && !cursor.lost->empty() && (value.is_list || converts_to_str(value.expr))) {
+    if (cursor.lost.has_value() && !cursor.lost->empty() && placed && place_matters(cursor.frames)) {
         warning(value.loc, "Cove cannot tell which member or element this item initializes, so it is passed to C as "
                            "written: " + *cursor.lost + " (spec 5.5)");
 
@@ -691,17 +706,16 @@ const SemType *Checker::designated_type(InitItem &item, const SemType *target, D
         }
 
         std::optional<uint64_t> index = constant_count(designator.index);
-
         bool indexed = current->kind == SemKind::Array || current->kind == SemKind::Matrix;
 
-        if (!index && indexed && !out.lost) {
+        if (!index && indexed && !out.lost && item.designators.size() > 1) {
             out.lost = subject + " has an index Cove cannot compute";
         }
 
         // A matrix the list's own braces do not open keeps its columns in its struct's array `c` (spec 7.17).
         designator.composed_path = current != target && current->kind == SemKind::Matrix ? "c" : "";
         current = indexed ? current->base : nullptr;
-        recording = recording && record_index(index, out);
+        recording = recording && record_index(index || item.designators.size() > 1 ? index : UNTOLD_INDEX, out);
     }
 
     const Field *last = out.steps.empty() ? nullptr : out.steps.back().field;

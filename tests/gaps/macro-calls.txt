@@ -654,3 +654,22 @@ main.cove:6:10: warning: 'puts' is not visible here: 'stdio.h' declares it, whic
 $ cove run main.cove
 main.cove:6:...: warning: 'puts' is not visible here: 'stdio.h' declares it, which 'note.h' includes but does not make visible (spec 2.4)
 main.cove:6:...: warning: add explicit braces to avoid dangling else [-Wdangling-else]
+
+== macro-of-several-arguments
+-- pair.h
+#define PAIR 1, 2
+static inline int sum(int a, int b) { return a + b; }
+-- main.cove
+import c "pair.h";
+
+int add(int a, int b) {
+    return a + b;
+}
+
+int main() {
+    return add(PAIR) - sum(PAIR);
+}
+$ cove check main.cove
+main.cove:8:12: error: 'add' takes 2 arguments, but 1 was given
+main.cove:8:24: error: 'sum' takes 2 arguments, but 1 was given
+[1]

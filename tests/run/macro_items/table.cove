@@ -1,0 +1,35 @@
+// An array of a header's `{ #f, f }` entries, whose length its importers use.
+import c "items.h";
+
+struct Entry { const char *name; int code; }
+
+enum { FAILED = 1, STOPPED };
+
+[[nodiscard]] static int start(int n) {
+    return n;
+}
+
+struct Command { const char *name; int (*run)(int); }
+
+Command commands[] = { ENTRY(start) };
+
+struct Item { const char *name; const int *values; }
+
+Item items[] = { ITEM("one", (int[]){ 1 }) };
+
+Entry entries[] = { ENTRY(FAILED), ENTRY(STOPPED), ENTRY(3) };
+
+[[export("on_event")]] int on_event(int n) {
+    return n + 3;
+}
+
+int (*handlers[])(int) = { CALLBACK, CASTED };
+
+[[export("origin")]] struct pt origin = { 1, 2 };
+[[export("origins")]] struct pt origins[2] = { { 3, 4 }, { 5, 6 } };
+int *places[] = { ADDRESS_X, SECOND_POINT };
+
+// Its alignment decides no length here, so importers have one.
+alignas(16) static int aligned = 1;
+
+Item aligned_items[] = { ITEM("aligned", &aligned) };
