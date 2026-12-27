@@ -117,9 +117,9 @@ An `Address` is 28 bytes, laid out as C's `struct sockaddr_in` and `struct socka
 with no conversion. The zero `Address`, `{}`, is no address: its `family()` is `net::UNSPECIFIED`, and a socket made
 for it fails with `EAFNOSUPPORT`. `family()` and `port()` read it back.
 
-`net::Address::parse(text)` reads an address and its port in one text form, as Rust's `SocketAddr` does. An IPv6
-address goes in brackets, and a numeric scope follows a `%`. `a.format(out)` writes the same form, so a formatted
-address parses back to the same address:
+`net::Address::parse(text)` reads an address and its port in one text form, as Rust's `SocketAddr` does. An IPv6 address
+goes in brackets, and a numeric scope follows a `%`. `a.format(out)` writes the same form into a `Slice<char>`, so a
+formatted address parses back to the same address:
 
 | Text | Address |
 | --- | --- |
@@ -140,8 +140,9 @@ The IP part goes through C's `inet_pton`, which takes only the standard forms. T
 | `localhost:80` | host names go to `resolve` |
 | `[fe80::1%eth0]:80` | a scope is a number, not an interface name |
 
-`format` writes into a buffer of `net::ADDRESS_BUFFER_SIZE` bytes, the longest text with its null byte, and returns
-the length without it. It formats only an IPv4 or IPv6 address, which debug builds assert.
+`format` writes into a `Slice<char>` of at least `net::ADDRESS_BUFFER_SIZE` bytes, the longest text with its null byte,
+and returns the length without it. A `char` array converts to the slice. A shorter buffer prints the line of the call
+and aborts, in every build. `format` takes only an IPv4 or IPv6 address, which debug builds assert.
 
 For a C call that takes a socket address, `a.raw()` gives the `const struct sockaddr *` and its size, 16 for IPv4 and
 28 for IPv6. `net::Address::from_raw(address, size)` makes an `Address` of one that C wrote, failing with
