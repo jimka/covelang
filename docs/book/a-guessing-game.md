@@ -73,7 +73,7 @@ int main() {
     io::printf("I picked a number from 1 to %d. Guess it.\n", HIGHEST);
 
     while (true) {
-        Str line, Error read_error = stdin.read_line(buffer, sizeof buffer);
+        Str line, Error read_error = stdin.read_line_slice(buffer);
 
         if (read_error.failed() || line.len == 0) {
             io::write_line("Goodbye.");
@@ -132,7 +132,7 @@ Making the source can fail, so there is an `Error` to look at, as when you read 
 
 There are two ways for a turn to go wrong, and the program treats them differently:
 
-- **There is nothing more to read.** `read_line` failed, or the line is empty. An empty line here doesn't mean that the player pressed only Enter, since that gives a line with a newline in it. It means that the input has ended. You can end it yourself by pressing Ctrl-D. The program can't go on, so it says goodbye and returns 1.
+- **There is nothing more to read.** `read_line_slice` failed, or the line is empty. An empty line here doesn't mean that the player pressed only Enter, since that gives a line with a newline in it. It means that the input has ended. You can end it yourself by pressing Ctrl-D. The program can't go on, so it says goodbye and returns 1.
 - **The line isn't a whole number.** The player can try again, so `continue` starts the next round. It comes before `tries++`, so a slip of the finger doesn't count as a guess.
 
 ## Winning
