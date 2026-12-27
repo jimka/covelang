@@ -22,7 +22,7 @@ int main() {
 }
 ```
 
-`[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] list::Error e = v.push(x);`; [From C to Cove](../from-c.md#inlining-where-it-pays) shows where that pays.
+`[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] list::Error e = v.push(x);`; [From C to Cove](../from-c/inlining-where-it-pays.md) shows where that pays.
 
 - **Instruction sets chosen at run time:** `[[cpu("avx2")]]` before a function compiles it once more for AVX2, and each call runs that copy where the processor has AVX2, the copy for the build's flags elsewhere. Mark the function that holds the hot loop; the functions it calls inline into its copies. A release build warns where a copy gains nothing ([spec 7.18](../spec/7-18-copies-per-instruction-set.md)).
 

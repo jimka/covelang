@@ -2,7 +2,7 @@
 
 C code and Cove code call each other directly.
 
-- **Calling C from Cove:** `import c "header.h";`. In your own modules a header makes visible what it declares itself, not what the other headers it includes declare: `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`, which comes with `import c "stddef.h";` or `import std::libc;`. Its functions, types and macros become available, unqualified and unchanged, in the module; `export c "header.h";` after the imports passes them on to the modules that import it. A module that uses a name the header's module does not pass on still gets it, typed, with a warning that says what to write. A macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *` to Cove, and `.` auto-derefs it like any pointer. A macro that expands to a loop's head takes a body, `LIST_FOREACH(p, &list, link) { … }`. [From C to Cove](../from-c.md#calling-c-from-cove) covers qualified C names, names starting with `__`, linking libraries and pkg-config.
+- **Calling C from Cove:** `import c "header.h";`. In your own modules a header makes visible what it declares itself, not what the other headers it includes declare: `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`, which comes with `import c "stddef.h";` or `import std::libc;`. Its functions, types and macros become available, unqualified and unchanged, in the module; `export c "header.h";` after the imports passes them on to the modules that import it. A module that uses a name the header's module does not pass on still gets it, typed, with a warning that says what to write. A macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *` to Cove, and `.` auto-derefs it like any pointer. A macro that expands to a loop's head takes a body, `LIST_FOREACH(p, &list, link) { … }`. [From C to Cove](../from-c/calling-c-from-cove.md) covers qualified C names, names starting with `__`, linking libraries and pkg-config.
 - **Methods on C structs:** an impl block can attach to a struct from a header, named by its typedef or by its tag, and `compose` can take one (any module may implement a trait for a C struct, `std::ops` traits included, since a C struct belongs to no module):
 
 ```cove
@@ -67,7 +67,7 @@ import std::io;
 
 Forwarding does not copy `args`, so to pass it on twice, forward a `va_copy` the first time. A function with plain `...` stays C.
 
-- **Calling Cove from C:** every module gets a generated C header; [From C to Cove](../from-c.md#calling-cove-from-c) shows how C calls it, and how `[[export]]` gives a function a C name of your choice.
-- **Porting C code:** most C pastes in unchanged; [From C to Cove](../from-c.md#c-that-cove-rejects) lists the exceptions.
+- **Calling Cove from C:** every module gets a generated C header; [From C to Cove](../from-c/calling-cove-from-c.md) shows how C calls it, and how `[[export]]` gives a function a C name of your choice.
+- **Porting C code:** most C pastes in unchanged; [From C to Cove](../from-c/c-that-cove-rejects.md) lists the exceptions.
 
 Next: [Input, output and text](input-output-and-text.md)

@@ -77,7 +77,19 @@ nav:
       - tour/bounds-and-operators.md
       - tour/putting-it-together.md
       - tour/tests-and-benchmarks.md
-  - From C to Cove: from-c.md
+  - From C to Cove:
+      - from-c.md
+      - from-c/adopting-cove.md
+      - from-c/calling-c-from-cove.md
+      - from-c/calling-cove-from-c.md
+      - from-c/c-that-cove-rejects.md
+      - C patterns and their Cove form:
+          - from-c/modules-headers-and-macros.md
+          - from-c/files-processes-and-networking.md
+          - from-c/text-memory-and-containers.md
+          - from-c/types-and-functions.md
+          - from-c/tests-and-benchmarks.md
+      - from-c/inlining-where-it-pays.md
   - Code conventions: conventions.md
   - Design rationale:
       - rationale.md

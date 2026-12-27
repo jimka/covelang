@@ -94,7 +94,7 @@ sinks, last first: 5 4
 The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that uses them holds `static` copies
 (spec 8.5). `push`, `extend` and `reserve` are written `inline`, a hint: what to inline is the C compiler's choice.
 `[[inline]] list::Error e = v.push(x);` forces that one `push` and leaves its `reserve` a hint; see
-[Inlining where it pays](../from-c.md#inlining-where-it-pays). The costs are the work of each method's body.
+[Inlining where it pays](../from-c/inlining-where-it-pays.md). The costs are the work of each method's body.
 
 [The `std::list` reference](../api/std/list.md) gives each name, and each method with what it does and costs.
 

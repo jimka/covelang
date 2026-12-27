@@ -30,7 +30,7 @@ struct syntax__Point syntax__origin;
 - Cove rejected a `u8` literal while clang 18 was one of the compilers. clang 18 gives the elements of a `u8` string the type `char`, where C23 gives `char8_t`, an `unsigned char`. So the literal's type, and whether it converts to a `Str`, would have depended on the compiler. With clang 20 alone, which follows C23, a `u8` literal has C23's meaning.
 - Cove rejects a member call that a function-like macro of a header replaces, such as `q.at(1)` with `#define at(i) v[i]`, because the preprocessor makes the call another member before C reads it, which the call does not show. `(q.at)(1)` calls a member that the macro hides, as in C. An object-like member macro, such as glibc's `st_mtime`, stays: it renames a member, the way C libraries keep old names.
 
-**Cost.** None at run time. The cost is on porting: the rules reject some C, and [From C to Cove](../from-c.md#c-that-cove-rejects) shows the replacement for each form.
+**Cost.** None at run time. The cost is on porting: the rules reject some C, and [From C to Cove](../from-c/c-that-cove-rejects.md) shows the replacement for each form.
 
 **Not chosen.**
 
