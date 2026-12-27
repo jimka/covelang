@@ -190,6 +190,50 @@ inline Str view(const char *text) {
     return (Str){ text, strlen(text) };
 }
 
+/**
+ * The bytes of an array's or a slice's elements as they lie in memory, viewed as a `Str`: what a function that writes,
+ * sends or hashes bytes takes. Nothing is copied, so the view is valid as long as the elements are.
+ *
+ * The bytes follow the target's byte order. Those of a struct include its padding, whose values C leaves open, so two
+ * equal structs may give different bytes: hash or compare such structs field by field.
+ *
+ * Type parameters:
+ * - `T`: an element.
+ *
+ * Parameters:
+ * - `items`: the elements; one object `x` is `(Slice<const T>){ &x, 1 }`. A `char` array gives all its bytes, those
+ *   after its text too, so write `name.to_str()` for the text in it.
+ *
+ * Returns:
+ * - `Str`: the `items.len * sizeof(T)` bytes at `items.data`, whose `data` is null when that of `items` is.
+ *
+ * Cost:
+ * A multiply by the element's size, a constant.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::libc::assert;
+ * import std::string { bytes_of };
+ *
+ * io::File *file, io::Error e = io::temp_file();
+ * assert(!e.failed());
+ * defer (void)file.close();    // which removes it
+ *
+ * int scores[] = { 3, 5, 8 };
+ * file.write(bytes_of(scores));    // 12 bytes, in this machine's byte order
+ *
+ * file.rewind();
+ * int back[3];
+ * e = file.read_exact(back, sizeof(back));
+ * assert(!e.failed());
+ * assert(back[0] == 3 && back[2] == 8);
+ * ```
+ */
+inline Str bytes_of<T>(Slice<const T> items) {
+    return (Str){ (const char *)items.data, items.len * sizeof(T) };
+}
+
 impl AsStr for Str {
     /**
      * This view itself, so that a `Str` and a `String` are used alike.
