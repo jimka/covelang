@@ -1170,7 +1170,7 @@ enum : short {
     READABLE = POLLIN,      // data to read, a connection to accept, or the end of the stream
     WRITABLE = POLLOUT,     // a write would not wait; on a socket, a non-blocking connect has finished
     PRIORITY = POLLPRI,     // urgent data, such as TCP's out-of-band byte
-    ERROR = POLLERR,        // found only, whether asked or not: an error is pending, such as a refused connection
+    ERROR = POLLERR,        // found only, asked or not, also without WRITABLE: an error, such as a refused connection
     HANG_UP = POLLHUP,      // found only, whether asked or not: the peer closed, or a pipe's writers are gone
     NOT_OPEN = POLLNVAL,    // found only, whether asked or not: `fd` is not an open descriptor
 };

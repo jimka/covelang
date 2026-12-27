@@ -29,7 +29,7 @@ Plan choices of `plans/implemented/std-net.md` (2026-12-23), not the user's and 
 Plan choices of `plans/implemented/std-net-poll.md` (2026-12-23), not the user's and open to change:
 
 - `TcpStream::connect(address, bool nonblocking = false)` and `TcpListener::accept(bool nonblocking = false)` take `nonblocking`, which sets `SOCK_NONBLOCK` on the socket and on each accepted connection with no extra call; `TcpListener::bind` and `UdpSocket::bind` take none, and those sockets use `io::Fd::set_nonblocking`.
-- A non-blocking `connect`'s `EINPROGRESS` is success; `finish_connect()` reads `SO_ERROR`, then calls `getpeername`, so a handshake not yet finished, or a socket that never connected, is `ENOTCONN` rather than a false success.
+- A non-blocking `connect`'s `EINPROGRESS` is success; `finish_connect()` reads `SO_ERROR`, then calls `getpeername`, so a handshake not yet finished, or a socket that never connected, is `ENOTCONN` rather than a false success. Linux may report a refusal as `POLLERR` alone, before `POLLOUT` (22 of 3,441 runs under QEMU, 2026-12-25), so a caller reads the result after any poll answer.
 - The blocking `connect` finishes a handshake a signal interrupted: `poll` for `POLLOUT` with no timeout, repeated after `EINTR`, then `finish_connect`; on failure the socket is closed.
 - `TcpStream::write_some` makes one `send` with `MSG_NOSIGNAL`, repeated after `EINTR`, and is must-use; `write_bytes` loops over it, so `MSG_NOSIGNAL` appears once.
 - `net.cove` imports `std::posix::poll`, for the wait of the interrupted `connect`, and passes it on to no importer; `io::poll` is not re-exported, so a program imports `std::io` for it.

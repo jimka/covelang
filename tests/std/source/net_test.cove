@@ -554,7 +554,8 @@ static short wait_until(net::Fd fd, short asked) {
     }
 
     defer (void)s.close();    // a stream that never connected loses nothing at close
-    test::check((wait_until(s.fd, io::WRITABLE) & io::WRITABLE) != 0);
+    // Linux may report the refusal as ERROR alone, a moment before the socket is WRITABLE too.
+    test::check((wait_until(s.fd, io::WRITABLE) & (io::WRITABLE | io::ERROR)) != 0);
     test::check(s.finish_connect().is(ECONNREFUSED, error::ERRNO));
 }
 

@@ -946,7 +946,8 @@ impl TcpStream {
     /**
      * A connection to an address, close-on-exec. A blocking connect waits for the handshake, and waits on to its end
      * when a signal interrupts it. A non-blocking one returns as soon as the handshake has started, with a
-     * non-blocking stream: poll it for `io::WRITABLE`, then call `finish_connect()` for the result.
+     * non-blocking stream: poll it for `io::WRITABLE` and, once `io::poll` finds anything, call `finish_connect()` for
+     * the result, as a failed connection may be found as `io::ERROR` alone.
      *
      * Parameters:
      * - `address`: the peer to connect to.
@@ -1026,9 +1027,9 @@ impl TcpStream {
     }
 
     /**
-     * The result of a non-blocking connect, once `io::poll` found the stream `io::WRITABLE`. It reads the socket's
-     * pending error, then asks for the peer, so a call made before the handshake ended reports `ENOTCONN` rather than
-     * a false success.
+     * The result of a non-blocking connect, once `io::poll`, asked for `io::WRITABLE`, found the stream ready or in
+     * error. It reads the socket's pending error, then asks for the peer, so a call made before the handshake ended
+     * reports `ENOTCONN` rather than a false success.
      *
      * Returns:
      * - `Error`: the connection's failure in `error::ERRNO`, such as `ECONNREFUSED` or `ETIMEDOUT`, which it reads
