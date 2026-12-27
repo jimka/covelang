@@ -4,9 +4,45 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# cove check --extract (docs/build/editor-index.md, The extract query): for a selection that is a whole expression of a
-# statement, the offset of the statement a variable's declaration goes before; otherwise the reason it cannot be
-# extracted, in the order of the refusals; a file the build does not load; and the option's errors.
+# cove check --extract (docs/build/editor-index.md, The extract query): the edits that extract a variable or a function
+# or inline a variable, applied to the file, with where the name to rename is and what the user is told; otherwise the
+# reason there are none, in the order of the refusals; a file the build does not load; and the option's errors.
+
+# edited.py FILE [write]: what the answer on stdin makes of FILE: a refusal and a message as they are, with `|` for each
+# tab; each line the edits take out after a `-` and each they put in after a `+`; and the text from the place of the
+# rename to the end of its line. With `write`, FILE gets the edits, and a refusal alone is printed.
+cat >edited.py <<'PY'
+import difflib
+import re
+import sys
+
+UNESCAPED = {"\\\\": "\\", "\\n": "\n", "\\t": "\t"}
+path, write = sys.argv[1], sys.argv[2:] == ["write"]
+text = open(path, "rb").read()
+
+for kind, _, rest in (line.partition("\t") for line in sys.stdin.read().splitlines()):
+    if kind == "fix":
+        fields = [re.sub(r"\\[\\nt]", lambda m: UNESCAPED[m[0]], field) for field in rest.split("\t")[1:]]
+        at, out = 0, b""
+
+        for start, end, new in zip(*[iter(fields)] * 3):
+            assert at <= int(start) <= int(end) <= len(text), fields
+            out += text[at:int(start)] + new.encode()
+            at = int(end)
+
+        out += text[at:]
+        lines = [each.decode().split("\n") for each in (text, out)]
+        changed = [line[0] + line[2:] for line in difflib.ndiff(*lines) if line[0] in "+-"]
+        print("\n".join(changed) if not write else "", end="" if write else "\n")
+    elif kind == "rename":
+        print("rename|" + out[int(rest):].split(b"\n")[0].decode())
+    elif not write or kind == "refuse":
+        print(rest if write else f"{kind}|{rest}")
+
+if write and "out" in globals():
+    open(path, "wb").write(out)
+PY
+edited=$PWD/edited.py
 
 mkdir -p ext/source
 cd ext
@@ -81,9 +117,9 @@ at() {
     grep -bo -F -- "$1" source/main.cove | head -1 | cut -d: -f1
 }
 
-# ask KIND BEGIN END: the query's answer for bytes BEGIN to END of main.cove, with `|` for each tab.
+# ask KIND BEGIN END: what the answer for bytes BEGIN to END makes of main.cove.
 ask() {
-    "$COVE" check --extract "$1:$2:$3:$PWD/source/main.cove" | tr '\t' '|'
+    "$COVE" check --extract "$1:$2:$3:$PWD/source/main.cove" | python3 "$edited" source/main.cove
 }
 
 # extract TEXT: the answer for extracting TEXT as a variable.
@@ -91,13 +127,31 @@ extract() {
     ask variable "$(at "$1")" "$(($(at "$1") + ${#1}))"
 }
 
-prints "variable|$(at 'total += p.x')" extract 'p.x * i'
-prints "variable|$(at 'return w * h')" extract 'w * h'
-prints "variable|$(at 'io::printf')" extract 'p.area() + (int)width("ab")'
-prints "variable|$(at 'io::printf')" extract 'first<int>(t, 0)'
+prints '-        total += p.x * i;
++        auto value = p.x * i;
++        total += value;
+rename|value;' extract 'p.x * i'
+prints '+        auto value = w * h;
+-        return w * h;
++        return value;
+rename|value;' extract 'w * h'
+prints '+    auto value = p.area() + (int)width("ab");
+-    io::printf("%s %d\n", buf, p.area() + (int)width("ab") + first<int>(t, 0));
++    io::printf("%s %d\n", buf, value + first<int>(t, 0));
+rename|value + first<int>(t, 0));' extract 'p.area() + (int)width("ab")'
+prints '+    auto value = first<int>(t, 0);
+-    io::printf("%s %d\n", buf, p.area() + (int)width("ab") + first<int>(t, 0));
++    io::printf("%s %d\n", buf, p.area() + (int)width("ab") + value);
+rename|value);' extract 'first<int>(t, 0)'
 # A call whose argument becomes its view (spec 7.7) is whole up to its `)`.
-prints "variable|$(at 'total += (int)width(name)')" extract 'width(name)'
-prints "variable|$(at 'return a;')" ask variable "$(($(at 'return a;') + 7))" "$(($(at 'return a;') + 8))"
+prints '+    auto value = width(name);
+-    total += (int)width(name);
++    total += (int)value;
+rename|value;' extract 'width(name)'
+prints '+    auto value = a;
+-    return a;
++    return value;
+rename|value;' ask variable "$(($(at 'return a;') + 7))" "$(($(at 'return a;') + 8))"
 prints "$inlined" extract 'twice(2)'
 prints 'refuse|Select a whole expression of a statement.' extract 'p.area() + (int)width'
 # The view a string type becomes, as an argument or a comparison's operand, is written nowhere of its own.
@@ -128,20 +182,38 @@ lift() {
     ask function "$(at "$1")" "$(($(at "$1") + ${#1}))"
 }
 
-fn="function|$(at 'int main')|$(at '} // end main')"
-prints "$fn|$(at 'for (int i')|$(at 'if (total > 100)')
-param|p|pointer|Point *p
-param|total|pointer|int *total
-use|$(at 'total += p.x')|total
-use|$(at 'p.x * i')|p
-use|$(at 'total > 4')|total" ask function "$(at 'for (int i')" "$(at 'if (total > 100)')"
-prints "$fn|$(at 'io::snprintf')|$(at '[[inline]]')
-param|total|value|int total
-param|buf|pointer|char (*buf)[16]
-use|$(at 'buf, sizeof')|buf
-use|$(($(at 'buf, sizeof') + 12))|buf" ask function "$(at 'io::snprintf')" "$(at '[[inline]]')"
-prints "$fn|$(at 'Point p = {')|$(at 'int total = 0')
-result|p|Point p|Point |" lift 'Point p = { 2, 3 };'
+prints '+    helper(&p, &total);
+-    for (int i = 0; i < 3; i++) {
+-        total += p.x * i;
+-        if (total > 4) {
+-            break;
+-        }
+-    }
++static void helper(Point *p, int *total) {
++    for (int i = 0; i < 3; i++) {
++        (*total) += (*p).x * i;
++        if ((*total) > 4) {
++            break;
++        }
++    }
++}
++
+rename|helper(&p, &total);' ask function "$(at 'for (int i')" "$(at 'if (total > 100)')"
+prints '-    io::snprintf(buf, sizeof buf, "%d", total);
++    helper(total, &buf);
++static void helper(int total, char (*buf)[16]) {
++    io::snprintf((*buf), sizeof (*buf), "%d", total);
++}
++
+rename|helper(total, &buf);' ask function "$(at 'io::snprintf')" "$(at '[[inline]]')"
+prints '-    Point p = { 2, 3 };
++    Point p = helper();
++static Point helper() {
++    Point p = { 2, 3 };
++    return p;
++}
++
+rename|helper();' lift 'Point p = { 2, 3 };'
 prints 'refuse|The selection holds a return.' lift 'return 2 * v;'
 prints 'refuse|The selection holds a break, continue, case or default of a statement around it.' lift 'break;'
 prints 'refuse|Extracting from a generic body is not supported yet (spec 8).' lift 'return a;'
@@ -150,10 +222,85 @@ prints "$impl" ask function "$(at 'self.x += by')" "$(at '} // end grow')"
 prints "$impl" lift 'int h = self.y;'
 prints 'refuse|Select whole statements of one block.' lift 'p.x * i'
 
+# The first of `value`, `value2`… and of `helper`, `helper2`… that is no word of the file, comments included; the text
+# moved keeps what its lines are indented by beyond the least of them, whatever --indent says; and offsets count bytes.
+# A selection may start or end in blanks and take whole comments with it, but no part of one.
+cat >fresh.cove <<'COVE'
+int value(int helpers) {
+    int value2 = helpers; // helper é
+	for (int i = 0; i < 3; i++) {
+
+		value2 += i /* é */ * 2;
+	} // done
+    return value2;
+}
+COVE
+# fresh KIND FROM TO [ARGS...]: the answer for the bytes from the first FROM to the end of the first TO.
+fresh() {
+    local text from to kind=$1
+    text=$(<fresh.cove)
+    from=${text%%"$2"*}
+    to=${text%%"$3"*}$3
+    shift 3
+    LC_ALL=C bytes=$(printf %s "$from" | wc -c):$(printf %s "$to" | wc -c)
+    "$COVE" check --extract "$kind:$bytes:fresh.cove" "$@" fresh.cove | python3 "$edited" fresh.cove
+}
+prints '-		value2 += i /* é */ * 2;
++		auto value3 = i /* é */ * 2;
++		value2 += value3;
+rename|value3;' fresh variable ' i /*' '* 2'
+loop='-	for (int i = 0; i < 3; i++) {
+-
+-		value2 += i /* é */ * 2;
+-	} // done
++	helper2(&value2);
++STEPfor (int i = 0; i < 3; i++) {
++STEP	(*value2) += i /* é */ * 2;
++STEP} // done'
+moved() {
+    fresh function "$@" | grep -v '^rename\|^+static\|^+}\|^+$' | sort
+}
+prints "$(sort <<<"${loop//STEP/    }")" moved $'\n\tfor' 'done'
+prints "$(sort <<<"${loop//STEP/  }")" moved $'\n\tfor' $'done\n' --indent 2
+prints "$(sort <<<"${loop//STEP/$'\t'}")" moved $'\tfor' 'done' --indent tab
+prints 'refuse|Select whole statements of one block.' fresh function 'for (int i' '} // do'
+prints 'refuse|Select whole statements of one block.' fresh function 'elper é' '} // done'
+fails "'--indent' needs a number" "$COVE" check --extract variable:1:2:fresh.cove --indent x fresh.cove
+
+# A parameter list typed in an editor, read without a file: each parameter's text around its name, blanks included, and
+# after its `=`; no name; `Self`; a macro's type and a function pointer of a type nothing declares; the comma between type
+# arguments, which splits nothing, and `<` after `=` and in an array's length, which compares; literals and comments;
+# variable arguments; and what is no list.
+while IFS='~' read -r list answer; do
+    prints "$answer" bash -c '"$COVE" check --extract "parameters:$1" | tr "\t\n" "|;"' - "$list"
+done <<'END'
+~
+void~
+int a, const char *s /* , */ = "a,)"~parameter|int |a|;parameter| const char *|s| /* , */ | "a,)";
+int n = (pick<int, long>(1))~parameter|int |n| | (pick<int, long>(1));
+int n = pick<int, long>(1)~refuse|expected ')' to close the parameter list, found '>';
+int (*cb)(int x), int (*rows)[4], int a[static 4]~parameter|int (*|cb|)(int x);parameter| int (*|rows|)[4];parameter| int |a|[static 4];
+map::Map<int, List<int>> *m = nullptr, int n~parameter|map::Map<int, List<int>> *|m| | nullptr;parameter| int |n|;
+int a[of(n < 4)], bool b = 1 < 2, int c = 3 > 2~parameter|int |a|[of(n < 4)];parameter| bool |b| | 1 < 2;parameter| int |c| | 3 > 2;
+VEC(int, 4) v, foo (*cb)(int)~parameter|VEC(int, 4) |v|;parameter| foo (*|cb|)(int);
+char c = ',', int n = 1'000~parameter|char |c| | ',';parameter| int |n| | 1'000;
+int, int d =~parameter|int||;parameter| int |d| |;
+const Self *other, int k = Self::size~parameter|const Self *|other|;parameter| int |k| | Self::size;
+int a, ...args~parameter|int |a|;variadic| ...args;
+int a), (int b~refuse|The brackets do not match.;
+int a); int g(int b~refuse|The brackets do not match.;
+int a // one~refuse|The brackets do not match.;
+int a[, int b~refuse|expected ']' to close the array size, found ')';
+int a, ...args, int b~refuse|expected ')' to close the parameter list, found ',';
+END
+
 # A relative path is relative to the project directory, wherever cove runs in the project.
 begin=$(at 'p.x * i')
-prints "variable|$(at 'total += p.x')" \
-    bash -c "cd source && '$COVE' check --extract variable:$begin:$((begin + 7)):source/main.cove | tr '\t' '|'"
+prints '-        total += p.x * i;
++        auto value = p.x * i;
++        total += value;
+rename|value;' \
+    bash -c "cd source && '$COVE' check --extract variable:$begin:$((begin + 7)):source/main.cove | python3 '$edited' main.cove"
 
 prints $'refuse\tcove does not load /tmp/none.cove in this build.' "$COVE" check --extract variable:1:2:/tmp/none.cove
 fails "'--extract' needs '<variable, function or inline>:<begin>:<end>:<file>'" "$COVE" check --extract other:1:2:x
@@ -250,7 +397,7 @@ COVE
 more() {
     local begin=$(($(grep -bo -F -- "$1" ../more/more.cove | head -1 | cut -d: -f1) + ${2:-0}))
     "$COVE" check --extract "variable:$begin:$((begin + ${3:-${#1}})):../more/more.cove" ../more/more.cove |
-        tr '\t' '|'
+        python3 "$edited" ../more/more.cove
 }
 
 # offset TEXT: the byte offset of TEXT in more.cove.
@@ -260,8 +407,14 @@ offset() {
 
 changed='refuse|The expression is changed or its address taken here; a variable would hold a copy.'
 macro='refuse|The expression is an argument of a C macro, which may evaluate it once, several times or not at all.'
-prints "variable|$(offset 'for (int i')" more 'n * 2'
-prints "variable|$(offset 'b = twice(n + 4)')" more 'n + 4'
+prints '+    auto value = n * 2;
+-    for (int i = n * 2; i > 0; i -= twice(1)) {
++    for (int i = value; i > 0; i -= twice(1)) {
+rename|value; i > 0; i -= twice(1)) {' more 'n * 2'
+prints '-    case 1 + 2: b = twice(n + 4);
++    case 1 + 2: auto value = n + 4;
++    b = twice(value);
+rename|value);' more 'n + 4'
 prints 'refuse|The expression runs on every iteration of its loop.' more 'twice(1)'
 prints 'refuse|A case value must stay a constant.' more '1 + 2'
 prints 'refuse|The initializer of a static, thread_local or constexpr object must stay a constant.' more '4 + 5'
@@ -277,18 +430,42 @@ prints "$changed" more 'v[0]' 0 1
 prints "$macro" more 'twice(n) > 1' 0 8
 prints "$macro" more 'n - 1'
 # A builtin function of clang's is no macro.
-prints "variable|$(offset 'b += __builtin_clz')" more '8u + 1u'
+prints '+    auto value = 8u + 1u;
+-    b += __builtin_clz(8u + 1u);
++    b += __builtin_clz(value);
+rename|value);' more '8u + 1u'
 prints "$inlined" more 'a + 7'
 # A whole expression that ends in a type, a brace or type arguments, a string literal of pieces, and parentheses.
-prints "variable|$(offset 'b += (int)sizeof(int)')" more 'sizeof(int)'
-prints "variable|$(offset 'b += (int)alignof(long)')" more 'alignof(long)'
-prints "variable|$(offset 'b += inner_x(')" more '(struct Inner){}'
+prints '-    b += (int)sizeof(int);
++    auto value = sizeof(int);
++    b += (int)value;
+rename|value;' more 'sizeof(int)'
+prints '-    b += (int)alignof(long);
++    auto value = alignof(long);
++    b += (int)value;
+rename|value;' more 'alignof(long)'
+prints '-    b += inner_x((struct Inner){});
++    auto value = (struct Inner){};
++    b += inner_x(value);
+rename|value);' more '(struct Inner){}'
 prints 'refuse|A function would become a function pointer in a variable.' more 'id<int>;' 0 7
 prints 'refuse|An array would become a pointer in a variable.' more '"%" PRId64 "\n"'
-prints "variable|$(offset 'b += id<int>(n)')" more 'id<int>(n)'
-prints "variable|$(offset 'b += twice((n + 9))')" more 'twice((n + 9))'
-prints "variable|$(offset 'b += twice((n + 9))')" more 'twice((n + 9))' 6 7
-prints "variable|$(offset 'b += twice((n + 9))')" more 'twice((n + 9))' 7 5
+prints '-    b += id<int>(n);
++    auto value = id<int>(n);
++    b += value;
+rename|value;' more 'id<int>(n)'
+prints '-    b += twice((n + 9));
++    auto value = twice((n + 9));
++    b += value;
+rename|value;' more 'twice((n + 9))'
+prints '-    b += twice((n + 9));
++    auto value = (n + 9);
++    b += twice(value);
+rename|value);' more 'twice((n + 9))' 6 7
+prints '+    auto value = n + 9;
+-    b += twice((n + 9));
++    b += twice((value));
+rename|value));' more 'twice((n + 9))' 7 5
 # No whole expression: `n + 5` of `(3 * n) + 5`, an empty argument, a type, and an expression in one.
 prints 'refuse|Select a whole expression of a statement.' more '3 * n + 5' 4 5
 prints 'refuse|Select a whole expression of a statement.' more 'ONE()' 4 0
@@ -409,7 +586,7 @@ COVE
 
 # fns BEGIN END: the answer for bytes BEGIN to END of fns.cove; within TEXT: TEXT's offset there.
 fns() {
-    "$COVE" check --extract "function:$1:$2:../fns/fns.cove" ../fns/fns.cove | tr '\t' '|'
+    "$COVE" check --extract "function:$1:$2:../fns/fns.cove" ../fns/fns.cove | python3 "$edited" ../fns/fns.cove
 }
 within() {
     grep -bo -F -- "$1" ../fns/fns.cove | head -1 | cut -d: -f1
@@ -419,47 +596,45 @@ alone() {
     fns "$(within "$1")" "$(($(within "$1") + ${#1}))"
 }
 
-run="function|$(within 'int run')|$(within '} // end run')"
-prints "$run|$(within 'calls +=')|$(within 'a, b = pair')
-param|limit|value|const Count limit
-param|step|value|int step
-param|calls|pointer|int *calls
-param|n|pointer|int *n
-param|cmp|value|int (*cmp)(int, int)
-use|$(within 'calls +=')|calls
-use|$(within 'n + step')|n" fns "$(within 'calls +=')" "$(within 'a, b = pair')"
-prints "$run|$(within 'a, b = pair')|$(within 'int color')
-param|n|pointer|int *n
-param|a|pointer|int *a
-param|b|pointer|int *b
-param|o|pointer|struct Inner *o
-param|v|pointer|float<4> *v
-use|$(within 'a, b = pair')|a
-use|$(($(within 'a, b = pair') + 3))|b
-use|$(($(within 'pair(n)') + 5))|n
-use|$(within 'o.x = 5')|o
-use|$(within 'v[0] = 5')|v" fns "$(within 'a, b = pair')" "$(within 'int color')"
-prints "$run|$(within 'got += 1')|$(($(within 'got += 1') + 14))
-param|got|pointer|int *got
-use|$(within 'got += 1')|got" alone 'got += 1;'
+prints '-    calls += n + step + (int)limit + cmp(1, 2);
++    helper(limit, step, &calls, &n, cmp);
++static void helper(const Count limit, int step, int *calls, int *n, int (*cmp)(int, int)) {
++    (*calls) += (*n) + step + (int)limit + cmp(1, 2);
++}
++
+rename|helper(limit, step, &calls, &n, cmp);' fns "$(within 'calls +=')" "$(within 'a, b = pair')"
+prints '+    helper(&n, &a, &b, &o, &v);
+-    a, b = pair(n);
+-    o.x = 5;
+-    v[0] = 5.0f;
++static void helper(int *n, int *a, int *b, struct Inner *o, float<4> *v) {
++    (*a), (*b) = pair((*n));
++    (*o).x = 5;
++    (*v)[0] = 5.0f;
++}
++
+rename|helper(&n, &a, &b, &o, &v);' fns "$(within 'a, b = pair')" "$(within 'int color')"
+prints '-        got += 1;
++        helper(&got);
++
++static void helper(int *got) {
++    (*got) += 1;
++}
+rename|helper(&got);' alone 'got += 1;'
 prints "refuse|The selection names 'RED', an enum constant declared in the function." alone 'int color = RED;'
 # By pointer whatever the selection does: static storage, a struct, an array type, a volatile; by pointer too, an
 # argument of a header's macro; declarations with a tab and a line break, written with single spaces.
-prints "function|$(within 'int more')|$(within '} // end more')|$(within 'fill(person')|$(within 'return person')
-param|hits|pointer|int *hits
-param|shared|pointer|int *shared
-param|person|pointer|struct Person *person
-param|arr|pointer|Arr *arr
-param|flag|pointer|volatile int *flag
-param|count|pointer|int *count
-param|wide|value|int wide
-param|tall|value|const int tall
-use|$(($(within 'fill(person') + 5))|person
-use|$(($(within 'assert(count') + 7))|count
-use|$(($(within '(void)(hits') + 7))|hits
-use|$(($(within '+ shared') + 2))|shared
-use|$(($(within '+ flag') + 2))|flag
-use|$(($(within 'sizeof arr') + 7))|arr" fns "$(within 'fill(person')" "$(within 'return person')"
+prints '+    helper(&hits, &shared, &person, &arr, &flag, &count, wide, tall);
+-    fill(person.name);
+-    assert(count);
+-    (void)(hits + shared + flag + (int)sizeof arr + wide + tall);
++static void helper(int *hits, int *shared, struct Person *person, Arr *arr, volatile int *flag, int *count, int wide, const int tall) {
++    fill((*person).name);
++    assert((*count));
++    (void)((*hits) + (*shared) + (*flag) + (int)sizeof (*arr) + wide + tall);
++}
++
+rename|helper(&hits, &shared, &person, &arr, &flag, &count, wide, tall);' fns "$(within 'fill(person')" "$(within 'return person')"
 prints "refuse|'it' is declared with auto; write its type first." alone 'int seen = it;'
 prints "refuse|'note' is an array sized by its initializer; write its size first." alone '(void)sizeof note;'
 prints "refuse|'LIMIT' is declared in the selection and used after it, but is no variable; declare it before the selection." \
@@ -492,18 +667,20 @@ placed() {
     echo $(($(grep -bo -F -- "$1" ../arrays/arrays.cove | head -1 | cut -d: -f1) + ${2:-0}))
 }
 shifted() {
-    "$COVE" check --extract "function:$1:$2:../arrays/arrays.cove" ../arrays/arrays.cove | tr '\t' '|'
+    "$COVE" check --extract "function:$1:$2:../arrays/arrays.cove" ../arrays/arrays.cove |
+        python3 "$edited" ../arrays/arrays.cove
 }
-prints "function|0|$(placed '}')|$(placed 'm = m')|$(placed '(void)')
-param|m|pointer|int (**m)[2]
-param|r|pointer|int (**r)
-param|c|pointer|int (**c)[3][4]
-use|$(placed 'm = m')|m
-use|$(placed 'm = m' 4)|m
-use|$(placed 'r = r')|r
-use|$(placed 'r = r' 4)|r
-use|$(placed 'c = c')|c
-use|$(placed 'c = c' 4)|c" shifted "$(placed 'm = m')" "$(placed '(void)')"
+prints '+    helper(&m, &r, &c);
+-    m = m + 1;
+-    r = r + 1;
+-    c = c + 1;
++static void helper(int (**m)[2], int (**r), int (**c)[3][4]) {
++    (*m) = (*m) + 1;
++    (*r) = (*r) + 1;
++    (*c) = (*c) + 1;
++}
++
+rename|helper(&m, &r, &c);' shifted "$(placed 'm = m')" "$(placed '(void)')"
 
 # Extract function's results: the variables the statements declare and later code uses, with their declarations and
 # their types around the name; what cannot be returned; the objects whose address a call gets, which the user is told;
@@ -676,7 +853,7 @@ int leading(int n) {
 COVE
 
 # results BEGIN END: the answer for the bytes from the first BEGIN to the start of the first END after it in
-# results.cove, but its `function` and `use` lines, and with `kept` alone for a `kept` line.
+# results.cove: its refusal, or the lines that name the new function, the call's and its first, and the message.
 results() {
     local text from to
     text=$(<../results/results.cove)
@@ -684,34 +861,19 @@ results() {
     to=${text#"$from"}
     to=${to%%"$2"*}
     "$COVE" check --extract "function:${#from}:$((${#from} + ${#to})):../results/results.cove" \
-        ../results/results.cove | tr '\t' '|' | sed '/^function|/d; /^use|/d; s/^kept|.*/kept/'
+        ../results/results.cove | python3 "$edited" ../results/results.cove |
+        grep '^+.*helper(\|^refuse|\|^message|'
 }
 
-prints 'param|v|value|int v
-param|outer|pointer|Map<int, int> *outer
-result|h|const int h|int |
-result|s|const char *const s|const char *|
-result|t|const char *t|const char *|
-result|u|int const u|int |
-result|cmp|int (*const cmp)(int, int)|int (*|)(int, int)
-result|c|const Count c|Count |
-result|p|struct P p|struct P |
-result|f|float<4> f|float<4> |
-result|xs|List<int> xs|List<int> |
-result|m|Map<int, int> m|Map<int, int> |
-result|deep|Map<int, List<int>> deep|Map<int, List<int>> |
-result|a|int a|int |
-result|b|const int b|int |' results 'const int h' 'int end = 0'
+prints '+    const int h, const char *const s, const char *t, int const u, int (*const cmp)(int, int), const Count c, struct P p, float<4> f, List<int> xs, Map<int, int> m, Map<int, List<int>> deep, int a, const int b = helper(v, &outer);
++static (int, const char *, const char *, int, int (*)(int, int), Count, struct P, float<4>, List<int>, Map<int, int>, Map<int, List<int>>, int, int) helper(int v, Map<int, int> *outer) {' results 'const int h' 'int end = 0'
 
 # A receiver, `&` in an argument, an operand and an array argument give a call an address; `assert`, whose expansion
 # only reads its argument, `sizeof` and a subscript do not.
 passed() {
-    results "$1" "$2" | grep '^passed|' || true
+    results "$1" "$2" | grep '^message|' || true
 }
-prints "passed|'xs'
-passed|'n'
-passed|'s'
-passed|'p'" passed 'List<int> xs = {};
+prints "message|The new function returns copies. If a call in it keeps the address of 'xs', 'n', 's', 'p', that address is invalid once the function returns." passed 'List<int> xs = {};
     (void)xs.push(1)' 'int after = 0'
 
 # refused NAME TEXT REASON: extracting the declaration TEXT, whose variable NAME later code uses, gives REASON.
@@ -730,46 +892,42 @@ attribute='has an attribute or alignment, which its declaration at the call coul
 refused marked '[[maybe_unused]]' "$attribute"
 refused aligned 'alignas(16)' "$attribute"
 # `[[inline]]` marks the statement, which moves whole, so its variable has no attribute of its own.
-prints 'result|inlined|int inlined|int |' results '[[inline]] int inlined' $'\n'
+prints '+    int inlined = helper();
++static int helper() {' results '[[inline]] int inlined' $'\n'
 
 # keeps TEXT ANSWER: extracting the line of TEXT, which keeps the address of an object its first declarations declare,
 # leaves those before the call, and gives ANSWER for the rest.
 keeps() {
-    prints "kept
-$2" results "$1" $'\n'
+    prints "$2" results "$1" $'\n'
 }
-keeps 'int x = 1; int *p' 'param|x|pointer|int *x
-result|p|int *p|int *|'
-keeps 'int x2 = 1;' 'param|x2|pointer|int *x2
-result|q|int *q|int *|'
-keeps 'int a[3]' 'param|a|pointer|int (*a)[3]
-result|all|Slice<int> all|Slice<int> |'
-keeps 'int a2[3]' 'param|to|value|size_t to
-param|a2|pointer|int (*a2)[3]
-result|some|Slice<int> some|Slice<int> |'
-keeps 'struct P o = {' 'param|o|pointer|struct P *o
-result|part|const char *part|const char *|'
-keeps 'struct P many[2]' 'param|many|pointer|struct P (*many)[2]
-result|arrow|int *arrow|int *|'
-keeps 'int a4[2]' 'param|a4|pointer|int (*a4)[2]
-result|star|int *star|int *|'
-keeps 'struct P many2[2]' 'param|many2|pointer|struct P (*many2)[2]
-result|name|const char *name|const char *|'
-keeps 'int e, int g' 'param|e|pointer|int *e
-result|h|int *h|int *|'
-keeps 'const struct P *held' 'param|held|value|const struct P *held
-result|x|int x|int |'
+keeps 'int x = 1; int *p' '+        int x = 1; int *p = helper(&x);
++static int *helper(int *x) {'
+keeps 'int x2 = 1;' '+        int x2 = 1; int *q = helper(&x2);
++static int *helper(int *x2) {'
+keeps 'int a[3]' '+        int a[3] = {}; Slice<int> all = helper(&a);
++static Slice<int> helper(int (*a)[3]) {'
+keeps 'int a2[3]' '+        int a2[3] = {}; Slice<int> some = helper(to, &a2);
++static Slice<int> helper(size_t to, int (*a2)[3]) {'
+keeps 'struct P o = {' '+        struct P o = { "a", 1 }; const char *part = helper(&o);
++static const char *helper(struct P *o) {'
+keeps 'struct P many[2]' '+        struct P many[2] = {}; int *arrow = helper(&many);
++static int *helper(struct P (*many)[2]) {'
+keeps 'int a4[2]' '+        int a4[2] = {}; int *star = helper(&a4);
++static int *helper(int (*a4)[2]) {'
+keeps 'struct P many2[2]' '+        struct P many2[2] = {}; const char *name = helper(&many2);
++static const char *helper(struct P (*many2)[2]) {'
+keeps 'int e, int g' '+    int e, int g = pair(1); int *h = helper(&e);
++static int *helper(int *e) {'
+keeps 'const struct P *held' '+    const struct P *held = &(struct P){ "a", 1 }; int x = helper(held);
++static int helper(const struct P *held) {'
 # Every declaration up to the last one that cannot move stays, whatever its reason; a parameter has no storage class,
 # `alignas` or `[[inline]]`.
-keeps 'int low;' 'param|low|pointer|int *low
-param|hits|pointer|int *hits
-param|wide|pointer|int (*wide)[2]
-param|got|value|int got
-result|sum|int sum|int |'
+keeps 'int low;' '+    int low; static int hits = 0; alignas(16) int wide[2] = { 1, 2 }; [[inline]] int got = add(1, 2); auto guess = 1; int sum = helper(&low, &hits, &wide, got);
++static int helper(int *low, int *hits, int (*wide)[2], int got) {'
 
 # The address of a `constexpr` object is one of a `const` object.
-keeps 'constexpr int table[2]' 'param|table|pointer|const int (*table)[2]
-result|entry|int entry|int |'
+keeps 'constexpr int table[2]' '+    constexpr int table[2] = { 1, 2 }; int entry = helper(&table);
++static int helper(const int (*table)[2]) {'
 
 # Refused as before: nothing is left to move, a statement before the declaration is none, a type would stay behind, or
 # the call would get the attribute of the first statement that moves. The refusal of the rest is shown when it has one.
@@ -784,18 +942,18 @@ refused arr2 'int arr2[2]' 'is an array, which no function returns'
 prints "refuse|'s' is an array sized by its initializer; write its size first." results 'char s[] = "hi"' $'\n'
 
 # No result can hold the address; a call gets it; a slice's subscript and sub-slice are no calls of the user's.
-prints 'result|w|int w|int |' results 'int x3 = 1;' $'\n'
-prints "result|found|const char *found|const char *|
-passed|'b'" results 'char b[4]' $'\n'
-prints 'param|a3|pointer|int (*a3)[3]
-result|view|Slice<int> view|Slice<int> |
-result|one|int one|int |
-result|rest|Slice<int> rest|Slice<int> |' results 'Slice<int> view' $'\n'
+prints '+        int w = helper();
++static int helper() {' results 'int x3 = 1;' $'\n'
+prints "+        const char *found = helper();
++static const char *helper() {
+message|The new function returns copies. If a call in it keeps the address of 'b', that address is invalid once the function returns." results 'char b[4]' $'\n'
+prints '+        Slice<int> view, int one, Slice<int> rest = helper(&a3);
++static (Slice<int>, int, Slice<int>) helper(int (*a3)[3]) {' results 'Slice<int> view' $'\n'
 # An object of a block inside the statements ends there before the extraction too.
-prints 'result|none|List<const int *> none|List<const int *> |' results 'List<const int *> none' $'\n'
+prints '+        List<const int *> none = helper();
++static List<const int *> helper() {' results 'List<const int *> none' $'\n'
 
-# The whole answer when a declaration stays: `function` gives the first statement selected, `kept` the first that moves,
-# and the other lines describe what moves.
+# The whole answer when a declaration stays before the call.
 cat >../results/kept.cove <<'COVE'
 import std::list { List };
 
@@ -814,14 +972,23 @@ spot() {
 }
 whole() {
     "$COVE" check --extract "function:$(spot 'char buf')":"$(spot '    return')":../results/kept.cove \
-        ../results/kept.cove | tr '\t' '|'
+        ../results/kept.cove | python3 "$edited" ../results/kept.cove
 }
-prints "function|$(spot 'int main')|$(spot '} // end')|$(spot 'char buf')|$(spot 'return (int)')
-kept|$(spot 'List<int> xs')
-param|buf|pointer|char (*buf)[4]
-result|xs|List<int> xs|List<int> |
-passed|'xs'
-use|$(spot 'buf; *c')|buf" whole
+prints "+    List<int> xs = helper(&buf);
+-    List<int> xs = {};
+-    for (char *c = buf; *c != 0; c++) {
+-        (void)xs.push(*c);
+-    }
++static List<int> helper(char (*buf)[4]) {
++    List<int> xs = {};
++    for (char *c = (*buf); *c != 0; c++) {
++        (void)xs.push(*c);
++    }
++    return xs;
++}
++
+rename|helper(&buf);
+message|The new function returns copies. If a call in it keeps the address of 'xs', that address is invalid once the function returns." whole
 
 # The type of a parameter or result that names what the enclosing function declares: an array length that Cove computes
 # is written as its number, any other name is refused, unless a parameter before it has the value it names.
@@ -906,7 +1073,7 @@ int params(int n, int flat[sizeof n], int m[2][LIMIT]) {
 }
 COVE
 
-# own TEXT ANSWER: extracting the line that starts with TEXT gives ANSWER, but for its `function` and `use` lines.
+# own TEXT ANSWER: extracting the line that starts with TEXT gives ANSWER, a refusal or the new function's first line.
 own() {
     local text from line
     text=$(<../own/own.cove)
@@ -914,34 +1081,30 @@ own() {
     line=${text#"$from"}
     line=${line%%$'\n'*}
     prints "$2" eval '"$COVE" check --extract "function:'"${#from}:$((${#from} + ${#line}))"':../own/own.cove" \
-        ../own/own.cove | tr "\t" "|" | sed "/^function|/d; /^use|/d"'
+        ../own/own.cove | python3 "$edited" ../own/own.cove | grep "^+static\|^refuse"'
 }
 
 # names VARIABLE NAME: the refusal of the type of VARIABLE, which names NAME.
 names() {
     echo "refuse|The type of '$1' names '$2', a name of this function that the new one's declaration cannot use."
 }
-own '(void)buf;' 'param|buf|pointer|char (*buf)[4]'
-own '(void)expr;' 'param|expr|pointer|char (*expr)[9]'
-own '(void)two;' 'param|two|pointer|char (*two)[2][LIMIT][4]'
-own '(void)same;' 'param|same|pointer|char (*same)[LIMIT]'
-own '(void)names;' 'param|names|pointer|char *(*names)[4]'
-own '(void)cbuf;' 'param|cbuf|pointer|const char (*cbuf)[4]'
-own '(void)ptr;' 'param|ptr|value|int (*ptr)[2]'
-own '(void)cb;' 'param|cb|value|int (*cb)(int (*)[4])'
-own '(void)z;' 'param|z|value|typeof(LIMIT) z'
-own '(void)at;' 'param|at|value|atomic(int (*)[2][4]) at'
+own '(void)buf;' '+static void helper(char (*buf)[4]) {'
+own '(void)expr;' '+static void helper(char (*expr)[9]) {'
+own '(void)two;' '+static void helper(char (*two)[2][LIMIT][4]) {'
+own '(void)same;' '+static void helper(char (*same)[LIMIT]) {'
+own '(void)names;' '+static void helper(char *(*names)[4]) {'
+own '(void)cbuf;' '+static void helper(const char (*cbuf)[4]) {'
+own '(void)ptr;' '+static void helper(int (*ptr)[2]) {'
+own '(void)cb;' '+static void helper(int (*cb)(int (*)[4])) {'
+own '(void)z;' '+static void helper(typeof(LIMIT) z) {'
+own '(void)at;' '+static void helper(atomic(int (*)[2][4]) at) {'
 # As a parameter `N` is no constant, so the length is its number also where `N` is passed.
-own 'for (int i' 'param|N|value|const int N
-param|buf|pointer|char (*buf)[4]'
-own 'char (*res)' 'param|N|value|const int N
-param|buf|pointer|char (*buf)[4]
-result|res|char (*res)[4]|char (*|)[4]'
+own 'for (int i' '+static void helper(const int N, char (*buf)[4]) {'
+own 'char (*res)' '+static char (*helper(const int N, char (*buf)[4]))[4] {'
 own '(void)y;' "$(names y x)"
-own '(void)(x + y);' 'param|x|value|int x
-param|y|value|typeof(x) y'
+own '(void)(x + y);' '+static void helper(int x, typeof(x) y) {'
 own 'x++; (void)y;' "$(names y x)"
-own '(void)held;' 'param|held|pointer|typeof(int[4]) *held'
+own '(void)held;' '+static void helper(typeof(int[4]) *held) {'
 own '(void)s;' "$(names s Shadow)"
 own '(void)in;' "$(names in In)"
 own '(void)box;' "$(names box Shadow)"
@@ -951,29 +1114,16 @@ own '(void)like;' "$(names like buf)"
 own '(void)big;' "$(names big In)"
 own 'typeof(x) w' "$(names w x)"
 own '(void)flat[0];' "$(names flat n)"
-own '(void)(n + flat[0]);' 'param|n|value|int n
-param|flat|value|int flat[sizeof n]'
-own '(void)m[0][0];' 'param|m|value|int m[2][LIMIT]'
+own '(void)(n + flat[0]);' '+static void helper(int n, int flat[sizeof n]) {'
+own '(void)m[0][0];' '+static void helper(int m[2][LIMIT]) {'
 
-# Inline variable. apply FILE TEXT: edits FILE as the answer for the variable whose name is at the first TEXT says, its
-# declaration's line kept, empty; prints the refusal instead, if there is one. A text of ASCII, so a byte is a character.
+# Inline variable. apply FILE TEXT: makes the edits that inline the variable whose name is at the first TEXT of FILE;
+# prints the refusal instead, if there is one.
 apply() {
-    local at text line kind start end from to init use length before after
+    local at
     at=$(grep -bo -F -- "$2" "$1" | head -1 | cut -d: -f1)
-    text=$(<"$1")
     "$COVE" check --extract "inline:$at:$at:$1" "$1" 2>"$1.err" >"$1.answer" || { cat "$1.err"; return 1; }
-    IFS='|' read -r kind start end from to < <(head -1 "$1.answer" | tr '\t' '|')
-
-    if [ "$kind" == refuse ]; then
-        echo "$start"
-        return
-    fi
-
-    init=${text:from:to-from}
-    while IFS='|' read -r kind use length before after; do
-        text=${text:0:use}$before$init$after${text:use+length}
-    done < <(tail -n +2 "$1.answer" | tac | tr '\t' '|')
-    echo "${text:0:start}${text:end}" >"$1"
+    python3 "$edited" "$1" write <"$1.answer"
 }
 
 # inlined FILE NAME: the refusal of the variable NAME of FILE, or else the lines that inlining it changes, joined by
@@ -988,6 +1138,7 @@ inlined() {
 # outcomes FILE TABLE: each line of TABLE, `NAME: OUTCOME`, holds for FILE (inlined); eight at once.
 outcomes() {
     export -f apply inlined
+    export edited
     diff <(cat "$2") <(cut -d: -f1 "$2" | xargs -P 8 -I{} bash -c "echo \"{}: \$(inlined '$1' '{}')\" >{}.outcome" &&
         cut -d: -f1 "$2" | xargs -I{} cat {}.outcome)
 }
@@ -1156,7 +1307,7 @@ int refused(P *p, int n, int c, ...args) {
     r += RATIO; int ratio = n; r += ratio;
     int scale = n; r += scale + SCALE;
     int peek = 3; int *peeked = &peek; int through = PEEK; peek = 4; r += through;
-    int line = LINE; r += line;
+    int line = LINE; r += line > 0;
     int hidden = n; { int n = 9; r += hidden + n; }
     int tagged = n; { enum { ONE = 1 }; r += tagged + ONE; }
     int asserted = n; assert(asserted > 0);
@@ -1294,7 +1445,7 @@ loaded: Cove does not read the preprocessor line on line 168, which may name 'lo
 acted: Cove does not read the preprocessor line on line 168, which may name 'acted' or change what runs, here or in another build.
 from: Cove does not read the preprocessor line on line 176, which may name 'from' or change what runs, here or in another build.
 factor: Cove does not read the preprocessor line on line 176, which may name 'factor' or change what runs, here or in another build.
-bound: int from = p.x; constexpr int factor = 2;  / for (int i = from; i < 3; i++) { p.y += factor; }
+bound: int from = p.x; constexpr int factor = 2; / for (int i = from; i < 3; i++) { p.y += factor; }
 polled: r += *((volatile int *)(&g));
 shown: auto same_kind = (const int *)(&p.x); r += *same_kind;
 fixed_n: r += n;
@@ -1436,9 +1587,11 @@ wait "$more"
 
 # Every offset in the name or just after it, at the declaration and at a use, gives the same answer.
 printf 'int main() {\n    int value = 1;\n    return value - 1;\n}\n' >at.cove
-answer=$'inline\t17\t31\t29\t30\nuse\t43\t5\t\t'
+answer='-    int value = 1;
+-    return value - 1;
++    return 1 - 1;'
 for at in 21 23 26 43 45 48; do
-    prints "$answer" "$COVE" check --extract "inline:$at:$at:at.cove" at.cove
+    prints "$answer" eval '"$COVE" check --extract "inline:$at:$at:at.cove" at.cove | python3 "$edited" at.cove'
 done
 for at in 20 27 36; do
     prints $'refuse\tPut the cursor on the name of a local variable.' "$COVE" check --extract "inline:$at:$at:at.cove" \
@@ -1473,11 +1626,15 @@ in_loops() {
     local kind=$1 before
     before=$(<loops.cove)
     before=${before%%"$2"*}
-    "$COVE" check --extract "$kind:${#before}:$((${#before} + ${3:-${#2}})):loops.cove" loops.cove
+    "$COVE" check --extract "$kind:${#before}:$((${#before} + ${3:-${#2}})):loops.cove" loops.cove |
+        python3 "$edited" loops.cove
 }
-prints $'variable\t158' in_loops variable 'step * 4'
-prints $'refuse\tThe expression is an argument of a C macro, which may evaluate it once, several times or not at all.' \
+prints '-        s += step * 4;
++        auto value = step * 4;
++        s += value;
+rename|value;' in_loops variable 'step * 4'
+prints 'refuse|The expression is an argument of a C macro, which may evaluate it once, several times or not at all.' \
     in_loops variable 'count() + 1'
-prints $'refuse\tThe selection names \'i\', declared by a macro.' in_loops function 's += i;'
-in_loops function 's += step * 4;' | grep -q $'^param\tstep\tvalue\tint step$'
-prints $'refuse\t\'limit\' is an argument of a C macro on line 15.' in_loops inline 'limit = ' 0
+prints "refuse|The selection names 'i', declared by a macro." in_loops function 's += i;'
+in_loops function 's += step * 4;' | grep -Fqx '+static void helper(int *s, int step) {'
+prints "refuse|'limit' is an argument of a C macro on line 15." in_loops inline 'limit = ' 0

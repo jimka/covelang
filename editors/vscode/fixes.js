@@ -8,6 +8,7 @@
 
 const vscode = require('vscode');
 const { entryOf } = require('./index');
+const { editsOf, workspaceEdit } = require('./refactor');
 
 /**
  * Offer the fixes of the diagnostics at the cursor, and the rewrites there, which need no diagnostic.
@@ -22,13 +23,10 @@ function registerFixes(context) {
     register(rewritesFor, vscode.CodeActionKind.RefactorRewrite);
 }
 
-/** A code action of `kind` that makes a fix's edits, whose byte offsets are in the document's text as `bytes`. */
-function actionOf(document, bytes, { title, edits }, kind) {
-    const action = new vscode.CodeAction(title, kind);
-    const placeAt = offset => document.positionAt(lengthOf(bytes, offset));
-    action.edit = new vscode.WorkspaceEdit();
-    edits.forEach(({ from, to, text }) => action.edit.replace(document.uri,
-        new vscode.Range(placeAt(from), placeAt(to)), text));
+/** A code action of `kind` that makes a fix's edits, whose offsets are in the document's text. */
+function actionOf(document, fix, kind) {
+    const action = new vscode.CodeAction(fix.title, kind);
+    action.edit = workspaceEdit(editsOf(document.uri.fsPath, document.getText(), fix));
 
     return action;
 }
@@ -40,10 +38,9 @@ function actionOf(document, bytes, { title, edits }, kind) {
 function fixesFor(document, range, context) {
     const text = document.getText();
     const current = context.diagnostics.filter(d => d.fixes && d.text === text);
-    const bytes = current.length > 0 ? Buffer.from(text) : null;
 
     return current.flatMap(diagnostic => diagnostic.fixes.map(fix => {
-        const action = actionOf(document, bytes, fix, vscode.CodeActionKind.QuickFix);
+        const action = actionOf(document, fix, vscode.CodeActionKind.QuickFix);
         action.diagnostics = [diagnostic];
         action.isPreferred = diagnostic.fixes.length === 1;
 
@@ -59,12 +56,7 @@ function rewritesFor(document, range) {
     const [start, end] = [range.start, range.end].map(at => Buffer.byteLength(text.slice(0, document.offsetAt(at))));
 
     return rewrites.filter(({ from, to }) => start <= to && from <= end)
-        .map(rewrite => actionOf(document, Buffer.from(text), rewrite, vscode.CodeActionKind.RefactorRewrite));
+        .map(rewrite => actionOf(document, rewrite, vscode.CodeActionKind.RefactorRewrite));
 }
 
-/** How many UTF-16 units, which VS Code counts, the first `offset` bytes of `bytes`, a text's UTF-8, stand for. */
-function lengthOf(bytes, offset) {
-    return bytes.subarray(0, offset).toString().length;
-}
-
-module.exports = { registerFixes, fixesFor, rewritesFor, lengthOf };
+module.exports = { registerFixes, fixesFor, rewritesFor };

@@ -192,6 +192,8 @@ function itemsFrom(index, names, space, file) {
     const span = m => (m.file && m.character !== undefined ? spanOf(index, m) : { first: m.line,
         signature: m.line });
 
+    const takes = m => (m.file && index.takes.get(placeKey(m))) || { parameters: 0, typeParameters: [] };
+
     const doc = m => (m.file && m.character !== undefined ? docRangeOf(index, m, m) : undefined);
 
     // A module item names its module's file as its type.
@@ -208,7 +210,7 @@ function itemsFrom(index, names, space, file) {
         return parts && (() => parts().filter(Boolean).join('\n\n'));
     };
 
-    return [...names.values()].map(m => item(m, linesOf, span(m), doc(m), space, text(m)));
+    return [...names.values()].map(m => item(m, linesOf, span(m), doc(m), space, text(m), takes(m)));
 }
 
 /**
@@ -228,7 +230,7 @@ function itemsFrom(index, names, space, file) {
 function importItems(index, found, document, position, prefix) {
     const file = document.uri.fsPath;
     const now = line => found.mapping.toCurrent(line);
-    const other = im => [now(im.line), now(im.endLine)].every(line => line >= 0 && line !== position.line);
+    const other = im => [now(im.from.line), now(im.to.line)].every(line => line >= 0 && line !== position.line);
     // With no index holding the file, its other statements are read from its text, a path on its `import` line.
     const written = () => document.getText().split('\n').filter((_, n) => n !== position.line)
         .map(text => text.match(IMPORT_NAMED)?.[1].replace(/\s+/g, '')).filter(Boolean);
@@ -703,11 +705,11 @@ function before(a, b) {
  * by name, as VS Code orders equally good matches by `sortText`. Choosing it inserts a module name or an import path's
  * folder with `::` and opens completion again, a function or method with its brackets, the cursor inside when it
  * takes arguments, a type with `space`, a generic one or a generic function with `<>` and a stop per type parameter
- * first, a keyword always followed by more with `space` (`member.spaced`), and anything else as named; `space` is a
+ * first, as `takes` gives both (parseIndex), a keyword always followed by more with `space` (`member.spaced`), and anything else as named; `space` is a
  * space where nothing follows on the line, else empty. An item with `text`, which gives its declaration's doc
  * comment, its module's or a keyword's text, gets that as its documentation when VS Code resolves it (`resolve`).
  */
-function item(member, linesOf, span, doc, space, text) {
+function item(member, linesOf, span, doc, space, text, takes) {
     const result = new vscode.CompletionItem(member.name, vscode.CompletionItemKind[ITEM_KINDS[member.kind]]);
     result.sortText = `${String(member.rank).padStart(3, '0')}${FUNCTION_KINDS.has(member.kind) ? 0 : 1}${member.name}`;
     const typed = member.kind === 'property' || member.kind === 'composed' || member.local;
@@ -725,30 +727,18 @@ function item(member, linesOf, span, doc, space, text) {
         return result;
     }
 
-    // A generic's type parameters, from its declaration's line, each a stop named after it, bounds left out; none
-    // without a declaration's line, as for `*` in an import list, which is no name a pattern can hold. A bound's and a
-    // default's own type arguments, as in `<T: ops::Key<int, U>, V>`, hold no parameter.
-    const escape = text => text.replace(/[$}\\]/g, '\\$&');
-    let list = (line && line.match(new RegExp(`\\b${member.name}\\s*<(.*)`))?.[1]) ?? '';
-
-    for (let outer = ''; outer !== list;) {
-        [outer, list] = [list, list.replace(/<[^<>]*>/g, '')];
-    }
-
-    const params = list.includes('>') ? list.split('>')[0].split(',') : [];
-    const stops = params.map((p, i) => `\${${i + 1}:${escape(p.split(/[:=]/)[0].trim())}}`).join(', ');
-    const generic = params.length > 0;
-    const name = escape(member.name);
+    // A stop per type parameter, named after it.
+    const { parameters, typeParameters } = takes;
+    const stops = typeParameters.map((p, i) => `\${${i + 1}:${p}}`).join(', ');
+    const generic = typeParameters.length > 0;
+    const name = member.name.replace(/\$/g, '\\$&');
 
     if (FUNCTION_KINDS.has(member.kind)) {
-        const list = member.type?.match(/\((.*)\)$/)?.[1] ?? line.match(/\(([^)]*)\)/)?.[1] ?? '';
-        const args = list.split(',').filter(p => p.trim() && p.trim() !== 'void').length >
-            (member.kind === 'method' ? 1 : 0);
-        const inside = args ? `$${params.length + 1}` : '';
+        const inside = parameters ? `$${typeParameters.length + 1}` : '';
         result.insertText = generic ? new vscode.SnippetString(`${name}<${stops}>(${inside})`) :
-            args ? new vscode.SnippetString(`${name}($0)`) : `${member.name}()`;
+            parameters ? new vscode.SnippetString(`${name}($0)`) : `${member.name}()`;
         // VS Code opens parameter hints at a typed `(`, not at an inserted one.
-        result.command = args && !generic
+        result.command = parameters && !generic
             ? { command: 'editor.action.triggerParameterHints', title: 'Parameter hints' } : undefined;
     } else if (TYPE_KINDS.has(member.kind)) {
         result.insertText = generic ? new vscode.SnippetString(`${name}<${stops}>${space}$0`) : member.name + space;

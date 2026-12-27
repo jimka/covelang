@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <map>
+#include <ranges>
 #include <regex>
 #include <set>
 #include <span>
@@ -183,6 +184,34 @@ void refuse(std::ostream &out, std::string_view message) {
     out << "refuse\t" << message << '\n';
 }
 
+/** The blanks that the line of byte `at` of `text` starts with. */
+std::string indentation(std::string_view text, uint32_t at) {
+    size_t line = at == 0 ? 0 : text.rfind('\n', at - 1) + 1;  // npos + 1 is 0
+
+    return std::string(text.substr(line, text.find_first_not_of(" \t", line) - line));
+}
+
+/** `base`, else `base2`, `base3`…: the first that is no word of `text`, so that nothing there names it. */
+std::string fresh_name(std::string_view text, const std::string &base) {
+    auto part = [&text](size_t at) { return at < text.size() && is_ident_char(text[at]); };
+    auto holds = [&](const std::string &name) {
+        size_t at = text.find(name);
+
+        while (at != std::string_view::npos && ((at > 0 && part(at - 1)) || part(at + name.size()))) {
+            at = text.find(name, at + 1);
+        }
+
+        return at != std::string_view::npos;
+    };
+    std::string name = base;
+
+    for (int n = 2; holds(name); n++) {
+        name = base + std::to_string(n);
+    }
+
+    return name;
+}
+
 /**
  * Why the expression `found` names cannot become a variable before `before`, the statement it is in or the `for` of
  * whose first clause it is, in the order of the list in docs/editors/refactoring.md, Extracting a variable; empty when
@@ -237,7 +266,10 @@ std::string variable_refusal(const Found &found, const Stmt *holder, const std::
     return {};
 }
 
-/** Answer a `variable` request: the offset of the statement the declaration goes before, or why it cannot be made. */
+/**
+ * Answer a `variable` request: the declaration before the selection's statement and the name in its place, or why it
+ * cannot be made.
+ */
 void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ostream &out) {
     const Decl *function = enclosing_function(module, begin, end).first;
 
@@ -271,9 +303,22 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
 
     if (!refusal.empty()) {
         refuse(out, refusal);
-    } else {
-        out << "variable\t" << before->loc.offset << '\n';
+
+        return;
     }
+
+    const std::string &text = module.file->text;
+    uint32_t at = before->loc.offset;
+    std::string name = fresh_name(text, "value");
+    std::string declaration =
+        "auto " + name + " = " + text.substr(begin, end - begin) + ";\n" + indentation(text, at);
+
+    // One edit, as the declaration goes where the selection starts when that is the statement's start.
+    out << "fix\t"
+        << fix_fields("Extract variable",
+                      {{.at = before->loc, .length = end - at,
+                        .text = declaration + text.substr(at, begin - at) + name}})
+        << "\nrename\t" << begin + declaration.size() << '\n';
 }
 
 /** The storage-class keywords that a parameter's declaration leaves out; for `constexpr` it has `const`. */
@@ -309,6 +354,9 @@ struct Moved {
     std::vector<Local> results;       // the variables they declare and later code names, in declaration order
     std::vector<std::string> passed;  // the objects of theirs whose address a call gets, as a message names them
 };
+
+/** Why a selection that is no whole statements cannot become a function. */
+constexpr const char *PARTIAL_STATEMENTS = "Select whole statements of one block.";
 
 /** Take the items of the innermost block around bytes `begin` to `end` that start in them, and where the next does. */
 void select_statements(Moved &moved, uint32_t begin, uint32_t end) {
@@ -780,7 +828,7 @@ std::string function_refusal(const Module &module, const std::string &root, uint
     bool directives =
         std::ranges::any_of(module.tokens, directive) || std::ranges::any_of(module.skipped_tokens, directive);
     std::string refusal = directives                ? "The selection holds a preprocessor line."
-                          : moved.statements.empty() ? "Select whole statements of one block."
+                          : moved.statements.empty() ? PARTIAL_STATEMENTS
                                                      : std::string(jump_refusal(moved.statements));
     std::string_view macro = refusal.empty() ? project_macro(module, root, begin, end) : "";
 
@@ -932,14 +980,79 @@ std::string own_name_refusal(Moved &moved) {
     return message;
 }
 
+/** Whether only blanks and whole comments stand in bytes `from` to `to` of the module's file. */
+bool only_comments(const Module &module, uint32_t from, uint32_t to) {
+    auto between = [from, to](const Token &token) { return from <= token.loc.offset && token.loc.offset < to; };
+    Loc at = loc_at(*module.file, from);
+    std::pair place(at.line, at.col);
+    auto cut = [&place](const Comment &comment) {
+        const TextRange &range = comment.range;
+
+        return std::pair(range.line, range.col) < place && place < std::pair(range.end_line, range.end_col);
+    };
+
+    return std::ranges::none_of(module.tokens, between) && std::ranges::none_of(module.skipped_tokens, between) &&
+           std::ranges::none_of(module.comments, cut);
+}
+
 /**
- * Answer a `function` request: where the enclosing function and the statements are, each parameter with how it is
- * passed and its declaration, each result with its declaration and its type around the name, the objects whose address
- * a call gets, and the uses of the pointer parameters; or why the statements cannot become a function.
+ * `code` at the indentation `indent`: its first line gets `indent`, every other one that is not blank loses the
+ * indentation common to them, and to `before` when that is blank, and gets `indent`; a blank line becomes empty.
+ *
+ * @param before - the text before `code` on its first line.
+ */
+std::string reindent(const std::string &code, std::string_view before, const std::string &indent) {
+    std::vector<std::string> lines;
+
+    for (auto line : std::views::split(code, '\n')) {
+        lines.emplace_back(line.begin(), line.end());
+    }
+
+    size_t common = before.find_first_not_of(" \t") == std::string_view::npos ? before.size() : std::string::npos;
+
+    for (size_t i = 1; i < lines.size(); i++) {
+        common = std::min(common, lines[i].find_first_not_of(" \t"));  // npos for a blank line
+    }
+
+    std::string text = indent + lines[0];
+
+    for (size_t i = 1; i < lines.size(); i++) {
+        bool blank = lines[i].find_first_not_of(" \t") == std::string::npos;
+        text += '\n' + (blank ? "" : indent + lines[i].substr(common));
+    }
+
+    return text;
+}
+
+/** The statements' text from byte `from` to `end`, `(*name)` for each use of a parameter that goes by pointer. */
+std::string moved_text(const std::string &text, const Moved &moved, uint32_t from, uint32_t end) {
+    std::map<uint32_t, std::string_view> uses;  // by offset
+
+    for (const Local &local : moved.locals) {
+        for (uint32_t use : local.pointer ? local.uses : std::vector<uint32_t>{}) {
+            uses.emplace(use, local.name);
+        }
+    }
+
+    std::string code;
+
+    for (auto [at, name] : uses) {
+        code += text.substr(from, at - from) + "(*" + std::string(name) + ")";
+        from = at + static_cast<uint32_t>(name.size());
+    }
+
+    return code + text.substr(from, end - from);
+}
+
+/**
+ * Answer a `function` request: the call in place of the statements, with the results' declarations, and the `static`
+ * function after the enclosing one that holds them; or why they cannot become a function.
  *
  * @param root - the source root, whose C headers' macros are the project's.
+ * @param step - one step of indentation.
  */
-void write_function(const Module &module, const std::string &root, uint32_t begin, uint32_t end, std::ostream &out) {
+void write_function(const Module &module, const std::string &root, uint32_t begin, uint32_t end,
+                    const std::string &step, std::ostream &out) {
     Moved moved;
     std::string refusal = function_refusal(module, root, begin, end, moved);
 
@@ -948,41 +1061,70 @@ void write_function(const Module &module, const std::string &root, uint32_t begi
         refusal = own_name_refusal(moved);
     }
 
+    if (refusal.empty() &&
+        (!only_comments(module, begin, moved.selected) || !only_comments(module, end, moved.next))) {
+        refusal = PARTIAL_STATEMENTS;
+    }
+
     if (!refusal.empty()) {
         refuse(out, refusal);
 
         return;
     }
 
+    const SourceFile &file = *module.file;
+    const std::string &text = file.text;
     uint32_t first = moved.statements.front()->loc.offset;
-
-    out << "function\t" << moved.function->group->loc.offset << '\t' << moved.function->body->end_loc.offset << '\t'
-        << moved.selected << '\t' << moved.next << '\n'
-        << (first == moved.selected ? "" : "kept\t" + std::to_string(first) + "\n");
-    std::vector<std::pair<uint32_t, std::string_view>> uses;
+    uint32_t from = first == moved.selected ? begin : first;  // the comments before the first statement move with it
+    std::string name = fresh_name(text, "helper");
+    std::vector<std::string> params;
+    std::vector<std::string> args;
+    std::vector<std::string> targets;  // the results' declarations at the call
+    std::vector<std::string> types;
+    std::vector<std::string> values;
 
     for (const Local &local : moved.locals) {
-        out << "param\t" << local.name << '\t' << (local.pointer ? "pointer" : "value") << '\t'
-            << parameter_text(*module.file, local) << '\n';
-
-        for (uint32_t use : local.pointer ? local.uses : std::vector<uint32_t>{}) {
-            uses.emplace_back(use, local.name);
-        }
+        params.push_back(parameter_text(file, local));
+        args.push_back((local.pointer ? "&" : "") + std::string(local.name));
     }
 
     for (const Local &result : moved.results) {
-        out << "result\t" << result.name << '\t' << parameter_text(*module.file, result) << '\t'
-            << parameter_text(*module.file, result, true) << '\n';
+        targets.push_back(parameter_text(file, result));
+        types.push_back(parameter_text(file, result, true));
+        values.emplace_back(result.name);
     }
 
-    for (const std::string &name : moved.passed) {
-        out << "passed\t" << name << '\n';
+    // The name goes where the tab of a single result's type is, which a function pointer's type stands around.
+    std::string head = types.empty() ? "void \t" : types.size() == 1 ? types[0] : "";
+
+    if (types.size() > 1) {
+        for (std::string &type : types) {
+            type.erase(type.find('\t'), 1);
+            type.erase(type.find_last_not_of(' ') + 1);
+        }
+
+        head = "(" + join_path(types, ", ") + ") \t";
     }
 
-    std::sort(uses.begin(), uses.end());
+    std::string outer = indentation(text, moved.function->group->loc.offset);
+    std::string_view line = std::string_view(text).substr(0, from);
+    std::string body = reindent(moved_text(text, moved, from, end), line.substr(line.rfind('\n') + 1), outer + step);
+    std::string returned = values.empty() ? "" : "\n" + outer + step + "return " + join_path(values, ", ") + ";";
+    std::string target = targets.empty() ? "" : join_path(targets, ", ") + " = ";
+    head.replace(head.find('\t'), 1, name + "(" + join_path(params, ", ") + ")");
+    auto after = static_cast<uint32_t>(std::min(text.find('\n', moved.function->body->end_loc.offset), text.size()));
 
-    for (auto [at, name] : uses) {
-        out << "use\t" << at << '\t' << name << '\n';
+    out << "fix\t"
+        << fix_fields("Extract function",
+                      {{.at = loc_at(file, from), .length = end - from,
+                        .text = target + name + "(" + join_path(args, ", ") + ");"},
+                       {.at = loc_at(file, after),
+                        .text = "\n\n" + outer + "static " + head + " {\n" + body + returned + "\n" + outer + "}"}})
+        << "\nrename\t" << from + target.size() << '\n';
+
+    if (!moved.passed.empty()) {
+        out << "message\tThe new function returns copies. If a call in it keeps the address of "
+            << join_path(moved.passed, ", ") << ", that address is invalid once the function returns.\n";
     }
 }
 
@@ -1542,7 +1684,10 @@ const Decl *variable_at(const Module &module, uint32_t at) {
     return nullptr;
 }
 
-/** Answer an `inline` request: the declaration, the initializer and each use with the text around it there. */
+/**
+ * Answer an `inline` request: the declaration removed, with its line when nothing else is on it, and the initializer in
+ * place of each use.
+ */
 void write_inline(const Module &module, uint32_t at, std::ostream &out) {
     Inlined inlined{.function = enclosing_function(module, at, at).first, .decl = variable_at(module, at)};
     const Decl *decl = inlined.decl;
@@ -1554,21 +1699,38 @@ void write_inline(const Module &module, uint32_t at, std::ostream &out) {
     }
 
     bool boolean = decl->sem->kind == SemKind::Builtin && decl->sem->builtin == BuiltinKind::Bool;
-    out << "inline\t" << inlined.statement->loc.offset << '\t' << decl->end_loc.offset + 1 << '\t'
-        << decl->init->loc.offset << '\t' << decl->init->end << '\n';
+    const std::string &text = module.file->text;
+    uint32_t start = inlined.statement->loc.offset;
+    size_t end = std::min(text.find_first_not_of(" \t", decl->end_loc.offset + 1), text.size());
+    size_t line = start == 0 ? 0 : text.rfind('\n', start - 1) + 1;  // npos + 1 is 0
+    size_t code = line + std::string_view(text).substr(line, start - line).find_last_not_of(" \t") + 1;
+    bool last = text[end] == '\n';  // on its line; the end of the text reads as '\0'
+
+    // Nothing else on the line: the line. Code only before it: from that code's end. Code after it: up to that code.
+    size_t from = last ? code : start;
+    size_t to = last && code == line ? end + 1 : last ? decl->end_loc.offset + 1 : end;
+    std::string initializer = text.substr(decl->init->loc.offset, decl->init->end - decl->init->loc.offset);
+    std::vector<Edit> edits = {{.at = loc_at(*module.file, static_cast<uint32_t>(from)),
+                                .length = static_cast<uint32_t>(to - from), .text = ""}};
 
     for (const Use &use : inlined.uses) {
         auto [before, after] = wrapping(use, decl->init->expr, boolean && only_tested(use) ? "" : inlined.cast);
-        out << "use\t" << use.name->loc.offset << '\t' << decl->name.name.size() << '\t' << before << '\t' << after
-            << '\n';
+        edits.push_back({.at = use.name->loc,
+                         .length = static_cast<uint32_t>(decl->name.name.size()),
+                         .text = before + initializer + after});
     }
+
+    out << "fix\t" << fix_fields("Inline variable", edits) << '\n';
 }
 
-/** Read `request[from, to)` as an offset; false when it is not a decimal number that fits. */
-bool read_offset(const std::string &request, size_t from, size_t to, uint32_t &offset) {
-    auto [stop, error] = std::from_chars(request.data() + from, request.data() + to, offset);
+/** Take the text up to the next `:` off `request`, a number, into `offset`; false when it is none or does not fit. */
+bool take_offset(std::string_view &request, uint32_t &offset) {
+    size_t colon = std::min(request.find(':'), request.size());
+    auto [stop, error] = std::from_chars(request.data(), request.data() + colon, offset);
+    bool whole = error == std::errc() && stop == request.data() + colon && colon < request.size();
+    request.remove_prefix(std::min(colon + 1, request.size()));
 
-    return error == std::errc() && stop == request.data() + to;
+    return whole;
 }
 
 /** Whether `type`, as written, is the same type outside its function and impl; no for an array, as one decays. */
@@ -1611,22 +1773,21 @@ std::string returned_text(const SourceFile &file, const Decl &function) {
     return text.substr(0, text.find_last_not_of(" \t") + 1);
 }
 
-bool write_extract(const Program &program, const std::string &request, std::ostream &out) {
-    size_t kind_end = request.find(':');
-    size_t begin_end = kind_end == std::string::npos ? kind_end : request.find(':', kind_end + 1);
-    size_t end_end = begin_end == std::string::npos ? begin_end : request.find(':', begin_end + 1);
+bool write_extract(const Program &program, const std::string &request, const std::string &step, std::ostream &out) {
+    std::string_view rest = request;
+    std::string_view kind = rest.substr(0, rest.find(':'));
     uint32_t begin = 0;
     uint32_t end = 0;
-    std::string kind = request.substr(0, kind_end);
+    rest.remove_prefix(std::min(kind.size() + 1, rest.size()));
 
-    if (end_end == std::string::npos || (kind != "variable" && kind != "function" && kind != "inline") ||
-        !read_offset(request, kind_end + 1, begin_end, begin) || !read_offset(request, begin_end + 1, end_end, end)) {
+    if ((kind != "variable" && kind != "function" && kind != "inline") || !take_offset(rest, begin) ||
+        !take_offset(rest, end)) {
         error_general("'--extract' needs '<variable, function or inline>:<begin>:<end>:<file>'");
 
         return false;
     }
 
-    std::string file = request.substr(end_end + 1);
+    std::string file(rest);
     std::error_code error;
     auto loaded = std::find_if(program.modules.begin(), program.modules.end(), [&](const auto &module) {
         return std::filesystem::equivalent(module->file->path, file, error);
@@ -1636,12 +1797,19 @@ bool write_extract(const Program &program, const std::string &request, std::ostr
         refuse(out, "cove does not load " + file + " in this build.");
     } else if (end < begin || end > (*loaded)->file->text.size()) {
         refuse(out, "Select code inside a function body that parses.");
-    } else if (kind == "variable") {
-        write_variable(**loaded, begin, end, out);
     } else if (kind == "inline") {
         write_inline(**loaded, begin, out);
     } else {
-        write_function(**loaded, program.module_dirs.front(), begin, end, out);
+        const std::string &text = (*loaded)->file->text;
+        constexpr const char *BLANKS = " \t\n\v\f\r";
+        begin = std::min(static_cast<uint32_t>(text.find_first_not_of(BLANKS, begin)), end);
+        end = std::max(begin, static_cast<uint32_t>(text.find_last_not_of(BLANKS, end - 1)) + 1);
+
+        if (kind == "variable") {
+            write_variable(**loaded, begin, end, out);
+        } else {
+            write_function(**loaded, program.module_dirs.front(), begin, end, step, out);
+        }
     }
 
     return true;

@@ -14,14 +14,15 @@
 namespace cove {
 
 /**
- * Answer `cove check --extract` (docs/build/editor-index.md, The extract query): what extracting a selection or
- * inlining a variable needs, or why it cannot be done, in tab-separated lines.
+ * Answer `cove check --extract` (docs/build/editor-index.md, The extract query): the edits that extract a selection or
+ * inline a variable, or why it cannot be done, in tab-separated lines.
  *
  * @param request - `<kind>:<begin>:<end>:<file>`, the kind `variable`, `function` or `inline`, the offsets in
  * bytes from 0; `inline` reads only the first, in or just after the name of a local variable.
+ * @param step - one step of indentation, for a new function's body.
  * @returns false after reporting a malformed request.
  */
-bool write_extract(const Program &program, const std::string &request, std::ostream &out);
+bool write_extract(const Program &program, const std::string &request, const std::string &step, std::ostream &out);
 
 /**
  * The function definition, at file scope or in an impl, whose body holds bytes `begin` to `end`, with its impl, null

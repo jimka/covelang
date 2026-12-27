@@ -116,11 +116,11 @@ bool is_ident_start(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 
+} // namespace
+
 bool is_ident_char(char c) {
     return is_ident_start(c) || is_digit(c);
 }
-
-} // namespace
 
 size_t punct_length(std::string_view text) {
     for (std::string_view punct : PUNCTUATORS) {

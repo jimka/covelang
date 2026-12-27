@@ -82,7 +82,7 @@ Each item's `sortText` (`item`) is its rank, 0 for a function or method and 1 ot
 
 `item` also sets what choosing inserts:
 
-- a module name with `::` and the command `editor.action.triggerSuggest`, a function or method with `()` or the snippet `name($0)` when its type's parameters, or else its declaration's, count any beyond `void` and a method's `self`, a kind of `TYPE_KINDS` with a space, a generic one (`name<…>` on its declaration's line) with the snippet `name<${1:K}, ${2:V}> $0`, a stop per type parameter holding its name without bounds, a generic function with those stops and then `($n)` or `()`, a keyword with `spaced` (`SPACED_KEYWORDS`, type keywords among them, and `return` unless the `top` record at the start of the function block holding the cursor has a type starting `void (`) with a space, and nothing else beyond the name, with no commit characters;
+- a module name with `::` and the command `editor.action.triggerSuggest`, a function or method with `()` or the snippet `name($0)` when its `takes` line (`parseIndex`'s `takes`) gives it parameters, a kind of `TYPE_KINDS` with a space, a generic one, by the same line, with the snippet `name<${1:K}, ${2:V}> $0`, a stop per type parameter holding its name, a generic function with those stops and then `($n)` or `()`, a keyword with `spaced` (`SPACED_KEYWORDS`, type keywords among them, and `return` unless the `top` record at the start of the function block holding the cursor has a type starting `void (`) with a space, and nothing else beyond the name, with no commit characters;
 - each of those spaces, and the one after a generic's `>`, only when `complete` finds nothing after the word at the cursor on its line;
 - its `resolveCompletionItem` gives an item with a declaration, or a module's, hover's text of it (`docTextOf`) as `documentation`, and a keyword's, `self`'s or `Self`'s item, marked `word` by `scopeNames`, its `wordDocs` text, read through the reader `item` keeps in a `WeakMap`.
 
@@ -104,7 +104,7 @@ For hover, `hoverAt` gives its text and the ranges of the doc comments in it (`d
 
 ## Unused imports (`imports.js`)
 
-`imports.js` reads the `unused` lines (`parseIndex`'s `unused`, each file's places, and `paused`, the error count of the `paused` line; none while the index is `kept`, when its pause item stays hidden too) into hint diagnostics tagged unnecessary in the `cove-unused` collection, refreshed on `onDidChange` and as documents open and change, a quick fix per finding and the source action `source.organizeImports` over all of them (`actionsFor`, `editOf` grouping a statement's findings into one `removal`), computing the edits from the places of the index's `importstmt` and `importentry` lines (`parseIndex`'s `statements`; `findingsIn`, which shows a statement only while its lines keep one shift through `lineMapping`, `moved`, `removal`, `wholeRemoval`), and shows a status bar item while the active file has an import statement and its index is paused (`showPause`), whose hints it then leaves out (`unusedIn`).
+`imports.js` reads the `unused` lines (`parseIndex`'s `unused`, each file's findings, and `paused`, the error count of the `paused` line; none while the index is `kept`, when its pause item stays hidden too) into hint diagnostics tagged unnecessary in the `cove-unused` collection, refreshed on `onDidChange` and as documents open and change, a quick fix per finding and the source action `source.organizeImports` over all of them (`actionsFor`), both applying the deletions the lines give, a finding's `removal` and every finding's `share`, moved to the document's lines (`findingsIn`, which leaves out a span once a line of it changes or the lines between shift, by `lineMapping`), and shows a status bar item while the active file has an import statement and its index is paused (`showPause`), whose hints it then leaves out (`unusedIn`).
 
 ## What the refactorings share (`refactor.js`)
 
@@ -114,10 +114,11 @@ For hover, `hoverAt` gives its text and the ranges of the doc comments in it (`d
 - `nameError` (an identifier as the lexer reads one, not one of the index's keywords, without `__`),
 - `currentIndexes`, which refuses in a workspace not trusted, as check.js's `enabled` keeps checks out of one, gets each target's index from the store (`indexOf`) and runs `checkNow` on every target first when one is not current for a local file it holds (the store's `isCurrent`: not stale, and `isExact`, its `lines` against `currentLines`),
 - `unsearched` and `reportUnsearched` (the `.cove` files under the local root that no target's index holds, each by its real path, and apart from them the directories that cannot be read and the links that lead nowhere, which rename, change signature and module moves name in two messages after their edit; the walk follows a link to a directory outside the root, not one inside it, as `find_test_files` does, nor one to a directory walked already),
-- `proposedTexts` (the texts one-line edits give, and `moved`, a place's shift on its line),
+- the one form of an edit, `{ file, from, to, text }` with places `{ line, character }`, into which `editsOf` turns the edits of a `fix` line, whose offsets count bytes (`bytePlaces`),
+- `checkedEdit`, the one way from a refactoring's edits to a `WorkspaceEdit`: it refuses when an edited file is not the text the edits were made from (`isExact`, before cove's check and after it and the caller's dialog), checks the texts the edits give (`proposal`, whose `moved` maps a place now to the one after them) and refuses with the caller's reason (`clash`) or the first new error,
 - `checkProposed` (`checkWith` per target in turn, its index and errors parsed with the texts it read, `notChecked` for a cove that cannot start or exits with status 2),
 - `newErrors` (per file, each current `cove` diagnostic answering one error of its message, the rest new, both messages compared after the caller's `normalize`, rename's `namesAlike` writing the old and the new name alike)
-- and `workspaceEdit` (plain edits and edits with `needsConfirmation` under a label, an edit spanning lines through its `endLine`), with `NOT_CURRENT` and `NOT_CHECKED`, the refusal and label the refactorings share.
+- and `workspaceEdit` (plain edits and edits with `needsConfirmation` under a label), which the quick fixes, whose diagnostics belong to the document's text, and a module's move, whose files VS Code moves after the edit, use without a check.
 
 ## Rename (`rename.js`)
 
@@ -126,7 +127,7 @@ For hover, `hoverAt` gives its text and the ranges of the doc comments in it (`d
 - `plan` refuses what cannot be renamed (no record, a keyword, no target, a group member outside the local root, `main`, no declaration record) and finds the group (`related`), the old text and, when that is not the declaration's text (for a `namespace` record, its module path's last segment, `moduleOf`), the alias's file, and hands a module's name to `module.js` (`modulePlan`, `moduleRename`);
 - `renameEdits` keeps the records of `recordsOf` in local files the targets' indexes hold, or in the alias's file, spelled like the old name, each at the line `recordsOf` maps it to now;
 - `preprocessorWords` adds the old name's whole words in preprocessor lines, and on the lines of the file's `skip` runs, which `parseIndex` reads into `skips` (`Change Signature` passes them too), as edits to confirm;
-- `renameTo` refuses a bad new name, checks the proposed texts and refuses on a check that printed no index or a new error (`problemOf`) or a name that binds otherwise (`rebound`: an edited place whose record does not name the group, at its moved places, or a record spelled like the new name, which no edit made, that does), and returns every edit to confirm when cove could not check.
+- `renameTo` refuses a bad new name and passes the edits to `checkedEdit`, whose `clash` here, asked where the check finds no new error, refuses a name that binds otherwise (`rebound`: an edited place whose record does not name the group, at its moved places, or a record spelled like the new name, which no edit made, that does).
 
 ## Moving and renaming modules (`module.js`)
 
@@ -137,30 +138,24 @@ For hover, `hoverAt` gives its text and the ranges of the doc comments in it (`d
 
 ## Writing a name with or without its module (`qualify.js`)
 
-`qualify.js` registers the command `cove.requalify` and a `refactor.rewrite` code action (`qualifyActions`) that writes an imported name with or without its module's: `changeAt` gives the edits of its uses and of the import's list from the index's records and `importstmt` lines, `requalify` checks the edited text as rename does (`checkProposed`), and `problemOf` compares the target of every name outside the import statements, in order, before and after.
+`qualify.js` registers the command `cove.requalify` and a `refactor.rewrite` code action (`qualifyActions`) that writes an imported name with or without its module's: `changeAt` gives the edits of its uses and of the import's list from the index's records and the insertion and deletions of its `importstmt` and `importentry` lines, `requalify` passes them to `checkedEdit`, whose `clash` here, `otherwise`, compares the target of every name outside the import statements, in order, before and after.
 
 ## Change signature (`signature.js`)
 
 `signature.js` registers the command `cove.changeSignature` and a `refactor.rewrite` code action offering it on a function or method of the project (`actionsAt`):
 
-- `planChange` refuses what cannot change (`functionAt`: no record, not a function or method, a group member outside the local root; then `main`, a declaration with no list, an unnamed parameter, a parameter with a default, `hasDefault`) and takes the group from `related` and its records from `recordsOf` in local files the targets' indexes hold, declarations (`top`, `decl`) and uses, each with its list from the index's `list` and `item` lines (`listOf`: its brackets, whether its first item is the receiver and whether a `//` comment is inside, and per item its range, trimmed text, effect and, for a named parameter, the name its `item` line places);
-- `parseParameters` reads the input box's value against the first declaration's parameters, matching by name (`listAt`, a scanner over the box's text, and `paramName`: the identifier after `(*`, else the last one before array brackets), a new parameter with `= value`, variable arguments last;
+- `planChange` refuses what cannot change (`functionAt`: no record, not a function or method, a group member outside the local root; then `main`, a declaration with no list, an unnamed parameter, a list that holds a `//` comment) and takes the group from `related` and its records from `recordsOf` in local files the targets' indexes hold, declarations (`top`, `decl`) and uses, each with its list from the index's `list` and `item` lines (`listOf`: its brackets, whether its first item is the receiver and whether a `//` comment is inside, and per item its range, trimmed text, effect and, for a named parameter, the name its `item` line places);
+- `readParameters` has cove read the first declaration's list, once before the box opens, and refuses one with a default, then the box's text each time it changes (docs/build/editor-index.md, The extract query, `parameters`), and `matchParameters` compares the two by name: a new parameter has a value after `=`, and the variable arguments stay last;
 - `signatureEdits` refuses a removed parameter its body uses (`refuseUsed`) and a call with another number of arguments, skips uses inside an import statement (`importing`, by the index's `statements` and `exportStatements`), builds each declaration's and call's new items (`declarationItems`, its own parameter names from its items, `callItems`, `self` first where the list's receiver flag says, every argument after a named one written named, `NAMED`, spec 7.16), and rewrites each file's lists from the last `(` to the first, each from its items' original text with the inner edits applied (`rewriteFile`), an edit only for a list whose text changes, which replaces the edits inside it;
 - the notes of the dialog are the name's preprocessor words, uses that are not calls, removed arguments whose `item` effect is `effect` or `macro` (`EFFECT_NOTES`) and declarations the index's `exported` lines name;
-- `changeSignature` checks the changed texts through `checkProposed` (`problemOf`), shows the modal dialog when there are notes, and tests that the edited files are still exact before applying.
+- `changeSignature` passes the edits to `checkedEdit`, with the modal dialog as its `confirm` when there are notes.
 
 ## Extract and inline (`extract.js`)
 
-`extract.js` registers the command `cove.extractVariable` and a `refactor.extract` code action offering it on every non-empty selection without running anything:
+`extract.js` registers `cove.extractVariable` and `cove.extractFunction`, with a `refactor.extract` code action each on every non-empty selection, and `cove.inlineVariable`, with a `refactor.inline` code action where `recordAt` finds a local variable of the file; offering them runs nothing. All three commands are `refactor`:
 
-- `query` refuses a file outside the local root and a workspace not trusted, runs the extract query through `checkWith` with the target's arguments, `--index` replaced by `--extract`, and the document's text, offsets converted between UTF-16 and bytes (`byteOf`, `charOf`), and refuses on status 2, a document changed meanwhile, a `refuse` line or no answer;
-- `extractVariable` builds `auto <name> = <selection>;` before the statement, the name from `freshName` (the first of `value`, `value2`… that is no word of the file, rename.js's `wordOf`);
-- `apply` checks the edited text with `checkProposed`, refuses on a check that printed no index or a new error (`newErrors`), applies the edits and puts the cursor on the name for `editor.action.rename`.
-
-- `extractFunction`, the command `cove.extractFunction` and a second code action, requires blanks and comments only (`BLANK`) between the trimmed selection and the statements the query gives, replaces it, from the `kept` line's statement on when the query gives one, by the call of `helper` (`freshName` again), and inserts after the line of the enclosing function's `}` a `static` function with the query's parameter declarations and the replaced text as its body, each `use` written `(*name)` and the lines re-indented one step of the active editor's indentation in (`reindent`);
-- the function returns `void`, the type of the one `result` line, or a list of theirs, with a `return` of their names last, the call being the initializer of their declarations, and a `passed` line gives an information message after the edit.
-
-`inlineVariable`, the command `cove.inlineVariable` and a `refactor.inline` code action offered where `recordAt` finds a local variable of the file, replaces the name of each `use` line by the initializer between the line's two texts and deletes the declaration, with its line when only blanks are beside it, through the same `query` and `apply`, which opens no rename box here.
+- `query` refuses a file outside the local root and a workspace not trusted, runs the extract query through `checkWith` with the target's arguments, `--index` replaced by `--extract`, the active editor's indentation as `--indent` and the document's text, and refuses on status 2, a `refuse` line or no answer;
+- the edits of the `fix` line (`parseFix`, `editsOf`) go through `checkedEdit`; then the cursor goes to the place of the `rename` line for `editor.action.rename`, and the `message` line is shown.
 
 ## Formatting (`format.js`)
 

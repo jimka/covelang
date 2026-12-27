@@ -197,11 +197,11 @@ void read_line(const IndexLine &line, Index &index) {
             index.callable.insert(at);
         }
 
-        if (!line[18].empty()) {
-            Place function = place_of(line, 15);
-            auto length = static_cast<uint32_t>(line[18].size());
+        if (!line[20].empty()) {
+            Place function = place_of(line, 17);
+            auto length = static_cast<uint32_t>(line[20].size());
             index.designates.emplace(
-                at, Record{"decl", function, length, "function", function, "", "", nullptr, line[18]});
+                at, Record{"decl", function, length, "function", function, "", "", nullptr, line[20]});
         }
     } else if (kind == "block" && FUNCTION_BLOCKS.contains(line[5])) {
         index.functions.push_back({at, place_in(at.file, line, 3)});

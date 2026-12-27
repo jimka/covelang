@@ -10,8 +10,8 @@
 const vscode = require('vscode');
 const { checkTarget, checkWith } = require('./check');
 const { scopeWord, scopeNames, spaceAt, itemsFrom, resolve } = require('./completion');
-const { lengthOf } = require('./fixes');
 const { entryOf, parseIndex, ready } = require('./index');
+const { bytePlaces, textOf } = require('./refactor');
 
 /**
  * How long the names of a request may take, on top of the check that every completion waits for: more than cove needs
@@ -116,12 +116,13 @@ function namesFor(document) {
  * @param space - what follows a chosen type (spaceAt).
  */
 function itemsOf({ index, text }, start, document, wanted, space) {
-    const bytes = Buffer.from(text);
+    const [placed, starts] = [bytePlaces(text), textOf('', text).starts];
     const members = new Map();
 
     for (const [file, reach] of index.reaches) {
         const module = index.modules.get(file);
-        const at = lengthOf(bytes, reach.offset);
+        const { line, character } = placed(reach.offset);
+        const at = starts[line] + character;
 
         if (at <= start) {
             for (const e of (index.exports.get(file) ?? []).filter(wanted)) {

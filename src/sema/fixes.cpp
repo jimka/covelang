@@ -98,7 +98,8 @@ Edit import_edit(const Module &module, const std::string &statement) {
     return {.at = above_comment(module, first), .text = statement + "\n\n"};
 }
 
-/** The insertion of `name` into the list of `import`, a statement of `module`'s file, or of a list with it. */
+} // namespace
+
 Edit list_edit(const Module &module, const Import &import, const std::string &name) {
     bool listed = import.list_open.file != nullptr;
 
@@ -111,8 +112,6 @@ Edit list_edit(const Module &module, const Import &import, const std::string &na
     return {.at = listed ? loc_at(*module.file, import.list_open.offset + 1) : import.end,
             .text = (listed ? " " : " { ") + name + (listed ? "" : " }")};
 }
-
-} // namespace
 
 bool note_imported_declaration(const Module &module, const Ident &name, NameUse use) {
     bool noted = false;

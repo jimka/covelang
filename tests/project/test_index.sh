@@ -63,9 +63,9 @@ int main() {
 COVE
 
 expected=$(cat <<'INDEX'
-importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|12|1|20|1|21|geo|geo
-importentry|source/main.cove|1|1|1|14|1|19|Point
-importstmt|source/main.cove|2|1|0|0|0|0|0|0|0|0|0|0|2|18||
+importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|21|geo|geo|1|19|, *
+importentry|source/main.cove|1|1|1|14|1|19|Point|1|11|1|21
+importstmt|source/main.cove|2|1|0|0|0|0|0|0|2|18|||0|0|
 list|source/main.cove|6|19|6|22|6|23|0|0
 list|source/main.cove|6|27|6|32|6|36|0|0
 item|source/main.cove|6|27|0|6|33|6|36|none|0|0
@@ -106,6 +106,7 @@ scope|source/main.cove|source/main.cove
 scope|source/main.cove|source/geo.cove
 rewrite|source/main.cove|46|50|Add a doc comment\t42\t42\t/**\\n *\\n *\\n * Returns:\\n * - `int`:\\n */\\n
 span|source/main.cove|4|5|4|1|4|11|9
+takes|source/main.cove|4|5|0|
 type|source/main.cove|5|11|source/geo.cove|2|8
 span|source/main.cove|5|11|5|5|5|12|5
 span|source/main.cove|6|9|6|5|6|14|6
@@ -166,16 +167,20 @@ span|source/geo.cove|3|9|3|5|3|10|3
 span|source/geo.cove|4|9|4|5|4|10|4
 span|source/geo.cove|7|7|7|1|7|11|9
 span|source/geo.cove|8|9|8|5|8|21|8
+takes|source/geo.cove|8|9|0|
 type|source/geo.cove|8|13|source/geo.cove|7|7
 span|source/geo.cove|11|6|11|1|11|11|15
 span|source/geo.cove|12|9|12|5|12|20|14
+takes|source/geo.cove|12|9|0|
 type|source/geo.cove|12|12|source/geo.cove|2|8
 span|source/geo.cove|17|15|17|1|17|20|21
 span|source/geo.cove|18|9|18|5|18|21|20
+takes|source/geo.cove|18|9|0|
 type|source/geo.cove|18|13|source/geo.cove|2|8
 header|source/calc.h
 cdecl|source/calc.h|1|5
 span|source/calc.h|1|5|1|0|1|0|1
+takes|source/calc.h|1|5|1|
 cdecl|source/calc.h|2|9
 span|source/calc.h|2|9|2|0|2|0|2
 INDEX
@@ -718,6 +723,48 @@ done
 [[ $out != *"import|source/main.cove|dup|"* ]]
 [[ $out != *"import|source/main.cove|other_fn|"* ]]
 
+# What a declaration takes: a function's parameters, `self` left out and variable arguments counted as one, whatever its
+# default or a macro writes, and a generic function's, type's, trait's and impl's type parameters.
+mkdir takes
+printf '#define NOARGS (void)\nint none NOARGS;\nint print(const char *format, ...);\n' >takes/t.h
+cat >takes/main.cove <<'COVE'
+import c "t.h";
+
+struct Pair<K, V> {
+    K k;
+    V v;
+}
+
+impl<K, V> Pair<K, V> {
+    int with<U>(U other, int n = 1 << 3) const {
+        (void)other;
+        return n;
+    }
+}
+
+trait Key<L> {
+    static int of(L from);
+}
+
+int sum(int count, ...args) {
+    return count;
+}
+
+int main(/* none */) {
+    return none() + print("") + sum(0);
+}
+COVE
+prints 'takes|main.cove|3|8|0|K,V
+takes|main.cove|8|12|0|K,V
+takes|main.cove|9|9|2|U
+takes|main.cove|15|7|0|L
+takes|main.cove|16|16|1|
+takes|main.cove|19|5|2|
+takes|main.cove|23|5|0|
+takes|t.h|2|5|0|
+takes|t.h|3|5|2|' bash -c '"$COVE" check --index takes/main.cove | python3 "$0" | tr "\t" "|" | grep "^takes" | sed "s:takes/::" | sort -t"|" -k2,2 -k3,3n' \
+    "$repo/tools/docs/cove_index.py"
+
 # Unused imports: an `unused` line for an unused entry of a used import's list, for an unused `{ * }`, and for
 # `std::libc::math`, which nothing names and which the file's own `import c` header `calc.h` does not rely on; none for
 # an import used through `m::`, an impl in its module or one it re-exports, a C name a header's macro expands, or a C
@@ -756,8 +803,9 @@ int main() {
 COVE
 out=$(cd unused && index)
 
-for line in 'unused|source/main.cove|2|1|two|2|20' 'unused|source/main.cove|6|1||0|0' \
-    'unused|source/main.cove|7|1|*|7|15'; do
+for line in "unused|source/main.cove|2|20|2|23|'two' is listed but never used|Remove 'two' from the import|2|18|2|23|2|18|2|23" \
+    "unused|source/main.cove|6|1|6|24|'math' is imported but never used|Remove unused import 'math'|6|1|7|1|6|1|7|1" \
+    "unused|source/main.cove|7|15|7|16|no name that '*' brings from 'text' is used|Remove '{ * }'|7|12|7|18|7|12|7|18"; do
     grep -qxF "$line" <<<"$out"
 done
 
@@ -812,7 +860,8 @@ unused_lines() {
     local out
     out=$(cd unused3 && index "$@")
     grep -q '^scope|' <<<"$out" || echo 'no index'
-    grep '^unused' <<<"$out" || true
+    # The place and the message of each; the edits are the table's of tests/project/test_vscode.sh.
+    grep '^unused' <<<"$out" | cut -d'|' -f3-7 || true
 }
 printf 'import gen;\nimport intshow;\n\nint main() {\n    return gen::show_it<int>(0);\n}\n' >unused3/source/main.cove
 [[ $(unused_lines) == '' ]]
@@ -823,7 +872,7 @@ printf 'import gen;\nimport wrap;\nimport wrap2;\n\nint main() {\n    return gen
 [[ $(unused_lines) == '' ]]
 rm unused3/source/wrap2.cove
 printf 'import intshow;\n\nint main() {\n    return 0;\n}\n' >unused3/source/main.cove
-[[ $(unused_lines) == 'unused|source/main.cove|1|1||0|0' ]]
+[[ $(unused_lines) == "1|1|1|16|'intshow' is imported but never used" ]]
 printf 'import std::libc::io;\nimport c "needs.h";\n\nint main() {\n    return NEEDS_OK;\n}\n' >unused3/source/main.cove
 [[ $(unused_lines) == '' ]]
 cat >unused3/source/main.cove <<'COVE'
@@ -838,7 +887,7 @@ int main() {
     return p.x + t.tm_sec - 1;
 }
 COVE
-[[ $(unused_lines) == $'unused|source/main.cove|2|1|Size|2|21\nunused|source/main.cove|3|1||0|0' ]]
+[[ $(unused_lines) == "2|21|2|25|'Size' is listed but never used"$'\n'"3|1|3|13|'more' is imported but never used" ]]
 cat >unused3/source/main.cove <<'COVE'
 import more;
 import std::libc::io;
@@ -849,10 +898,10 @@ int main() {
     return 0;
 }
 COVE
-[[ $(unused_lines) == 'unused|source/main.cove|1|1||0|0' ]]
+[[ $(unused_lines) == "1|1|1|13|'more' is imported but never used" ]]
 printf 'import geo { Point as P, Size as S };\n\nint main() {\n    P p = { 1 };\n\n    return p.x - 1;\n}\n' \
     >unused3/source/main.cove
-[[ $(unused_lines) == 'unused|source/main.cove|1|1|Size|1|26' ]]
+[[ $(unused_lines) == "1|26|1|35|'Size' is listed but never used" ]]
 printf 'trait Make {\n    static int make();\n}\n' >unused3/source/traits.cove
 printf 'import traits;\n\nstruct Spot {\n    int x;\n}\n\nimpl traits::Make for Spot {\n    static int make() {\n        return 7;\n    }\n}\n' \
     >unused3/source/spot.cove
@@ -869,7 +918,7 @@ printf '\nint main() {\n    return 0;\n}\n' >>unused3/source/main.cove
 [[ $(unused_lines) == '' ]]
 printf 'int main() {\n    return 0;\n}\n' >unused3/source/main.cove
 printf 'import std::test;\n\n[[test]] void passes() {\n}\n' >unused3/source/main_test.cove
-[[ $(unused_lines --tests) == 'unused|source/main_test.cove|1|1||0|0' ]]
+[[ $(unused_lines --tests) == "1|1|1|18|'test' is imported but never used" ]]
 
 keywords=$("$COVE" check --index | grep '^keyword' | tr '\t' '|')
 grep -qx 'keyword|return' <<<"$keywords"
@@ -1530,12 +1579,12 @@ int calls(int n) {
 }
 COVE
 facts_lines=(
-    'importstmt|source/main.cove|1|1|1|8|1|17|1|17|1|18|1|40|1|41|geometrie|geometrie'
-    'importentry|source/main.cove|1|1|1|20|1|32|Flaeche'
-    'importentry|source/main.cove|1|1|1|34|1|39|Punkt'
-    'importstmt|source/main.cove|2|1|2|8|2|9|2|9|0|0|0|0|2|9|a|a'
-    'importstmt|source/main.cove|2|11|2|18|2|19|2|19|0|0|0|0|2|19|b|b'
-    'importstmt|source/main.cove|3|1|0|0|0|0|0|0|0|0|0|0|3|18||'
+    'importstmt|source/main.cove|1|1|1|8|1|17|1|17|1|41|geometrie|geometrie|1|39|, *'
+    'importentry|source/main.cove|1|1|1|20|1|32|Flaeche|1|20|1|34'
+    'importentry|source/main.cove|1|1|1|34|1|39|Punkt|1|32|1|39'
+    'importstmt|source/main.cove|2|1|2|8|2|9|2|9|2|9|a|a|2|9| { * }'
+    'importstmt|source/main.cove|2|11|2|18|2|19|2|19|2|19|b|b|2|19| { * }'
+    'importstmt|source/main.cove|3|1|0|0|0|0|0|0|3|18|||0|0|'
     'exported|source/main.cove|17|35|area'
     'doc|source/main.cove|8|5|6|1|7|10|'
     'doc|source/main.cove|9|5|9|16|9|27|'
@@ -1587,7 +1636,7 @@ facts_lines=(
     'use|source/main.cove|46|17|1|variable|source/main.cove|34|9|int|macro|'
     'use|source/main.cove|45|30|4|macro|source/wide.h|1|9|int|read|'
     'use|source/main.cove|45|37|6|macro|source/wide.h|2|9|int|read|'
-    'importstmt|source/main.cove|4|17|0|0|0|0|0|0|0|0|0|0|4|34||'
+    'importstmt|source/main.cove|4|17|0|0|0|0|0|0|4|34|||0|0|'
 )
 # caches: the header cache's files of these runs alone, with their times, which a warm run that reads them leaves alone.
 caches() {
@@ -3536,7 +3585,7 @@ sections_of() { (cd sections && "$COVE" check --index main.cove 2>/dev/null); }
 # changed BEFORE: the files whose section is another in the index now, which the next call compares with.
 changed() { comm -13 <(grep '^section' <<<"$1" | sort) <(sections_of | grep '^section' | sort) | cut -f2; }
 printed=$(sections_of)
-[ "$(head -1 <<<"$printed")" == $'index\t2' ]
+[ "$(head -1 <<<"$printed")" == $'index\t3' ]
 [ "$(sections_of)" == "$printed" ]
 prints '' changed "$printed"
 sed -i 's|^    return two|    struct pair p = {.first = 0};\n    typeof(p.first) z = p.first;\n&|' sections/main.cove

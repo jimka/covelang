@@ -307,7 +307,7 @@ const indexFrom = rows => {
         })].join('\t'));
     }
 
-    return `index\t2\n${[...sections].map(([file, { files, lines }]) => [`section\t${file}`,
+    return `index\t3\n${[...sections].map(([file, { files, lines }]) => [`section\t${file}`,
         ...files.slice(2).map(each => `path\t${each}`), ...lines, ''].join('\n')).join('')}`;
 };
 // rowsOf INDEX: the rows of an index cove printed (tools/docs/cove_index.py), each with its files as paths.
@@ -755,7 +755,7 @@ assert.deepStrictEqual(skipIndex.skips.get(`${proj}/source/main.cove`), [{ first
 const skipLines = ['int old = 1;', '#ifdef NEVER', 'old(1);', '#endif', 'old(2);'];
 const { preprocessorWords } = require(`${process.env.EXT}/rename.js`);
 const skipWords = preprocessorWords('f', skipLines, 'old', 'new', [{ first: 2, last: 2 }]);
-assert.deepStrictEqual(skipWords.map(w => [w.line, w.start, w.text]), [[2, 0, 'new']]);
+assert.deepStrictEqual(skipWords.map(w => [w.from.line, w.from.character, w.text]), [[2, 0, 'new']]);
 // An index with a partial line replaces none: a target without an index takes it, one with an index keeps that one,
 // marked kept with the broken bodies' places, which the status item and the hover name; a check that printed no index
 // keeps it too, marked stopped; either way the target's check has ended. A replaced index starts unmarked.
@@ -1251,6 +1251,39 @@ assert.deepStrictEqual(['kit', 'sum', 'main', 'kit_c', 'pick', 'struct', 'if', '
     'Pair', 'break'].map(label => inserted(inLoop.get(label))), ['kit::', 'sum($0)', 'main()', 'kit_c($0)', 'pick<${1:T}>($2)',
     'struct ', 'if ', 'return ', 'int ', undefined, 'Box ', 'Item ', 'Pair<${1:K}, ${2:V}> $0', undefined]);
 assert.strictEqual(inserted(itemsAt('    return;', '    ').get('return')), undefined); // in `void touch`
+// A function with several results and none or one parameter, and methods whose `self` or parameter has a type with
+// commas: the brackets hold the cursor only for a parameter beside `self`. An import's `as` name inserts as its
+// function's own does, no bracket in a default or a comment counts, and an exported function is not generic.
+const counts = `${process.cwd()}/counts`;
+const countsFile = `${counts}/main.cove`;
+fs.mkdirSync(counts);
+fs.writeFileSync(`${counts}/m.cove`, 'int plain(int a) {\n    return a;\n}\n\nint pick<T>(\n    T a) {\n    (void)a;\n' +
+    '    return 0;\n}\n\nint none(void) {    // (one)\n    return 0;\n}\n\nint inner(/* none */) {\n    return 0;\n}\n\n' +
+    'int shift(int a = 1 << 3) {\n    return a;\n}\n\nint split(char open = \'(\') {\n    return open;\n}\n\n' +
+    'int less<T>(int n, // smaller: <\n    T b) {\n    (void)b;\n    return n;\n}\n\nint gen<T>(void) {\n' +
+    '    return 0;\n}\n');
+fs.writeFileSync(countsFile, ['import m { plain as pl, pick as pk, none as no, shift, split, less as le, gen, inner };\n\nstruct Two<K, V> {\n    K k;\n    V v;\n}\n',
+    'impl<K, V> Two<K, V> {\n    int size() const {\n        return 2;\n    }\n',
+    '    (int, bool) both() const {\n        return 1, true;\n    }\n',
+    '    int with(Two<K, V> other) const {\n        return other.size();\n    }\n}\n',
+    '(int, bool) pair(void) {\n    return 1, true;\n}\n', '(int, bool) paired(int n) {\n    return n, true;\n}\n',
+    '[[export("counts_sent")]] int sent(int n) {\n    return n;\n}\n',
+    'int main() {\n    Two<int, int> t = {};\n\n    t.\n\n    return 0;\n}\n'].join('\n'));
+const countsPrinted = childProcess.spawnSync(process.env.COVE, ['check', '--index', countsFile],
+    { maxBuffer: indexBytes, cwd: counts }).stdout.toString();
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(countsFile), countsPrinted);
+const countsLines = fs.readFileSync(countsFile, 'utf8').split('\n');
+const insertedIn = (text, labels) => {
+    const line = countsLines.indexOf('    t.');
+    const lines = countsLines.map((each, n) => (n === line ? text : each));
+    const document = { uri: { fsPath: countsFile }, getText: () => lines.join('\n'), lineAt: n => ({ text: lines[n] }) };
+    const items = completer.provideCompletionItems(document, { line, character: text.length });
+    return labels.map(label => inserted(items.find(i => i.label === label)));
+};
+assert.deepStrictEqual(insertedIn('    t.', ['size', 'both', 'with']), ['size()', 'both()', 'with($0)']);
+assert.deepStrictEqual(insertedIn('    p', ['pair', 'paired', 'sent', 'pl', 'pk', 'no', 'shift', 'split', 'le', 'gen', 'inner']),
+    ['pair()', 'paired($0)', 'sent($0)', 'pl($0)', 'pk<${1:T}>($2)', 'no()', 'shift($0)', 'split($0)',
+        'le<${1:T}>($2)', 'gen<${1:T}>()', 'inner()']);
 // The trailing space only where nothing follows on the line: not before the `>` of type arguments being typed, the
 // `)` of a cast or a space already there, and the rest of the name being completed does not count.
 for (const after of ['>', ')', ' x', ', V>']) {
@@ -1628,8 +1661,8 @@ fs.writeFileSync(impFile, impSaved.join('\n'));
 fs.writeFileSync(`${imp}/source/helper.cove`, impSaved.join('\n'));
 // The program build's index holds main.cove, the test build's helper.cove, which only a test file imports.
 const impIndex = held => indexFrom([`use|source/${held}|1|8|3|namespace|@source/geo.cove|1|1|||`,
-    `importstmt|source/${held}|1|1|1|8|1|11|1|11|||||1|11|geo|geo`,
-    `importstmt|source/${held}|2|1|2|8|2|15|2|22|||||2|22|std::io|out`,
+    `importstmt|source/${held}|1|1|1|8|1|11|1|11|1|11|geo|geo`,
+    `importstmt|source/${held}|2|1|2|8|2|15|2|22|2|22|std::io|out`,
     'importable|source/geo.cove|geo|0', 'importable|source/geo_test.cove|geo_test|1',
     'importable|source/main.cove|main|0', 'importable|source/net/http.cove|net::http|0',
     'importable|/sys/std/io.cove|std::io|0', 'importable|/sys/std/libc.cove|std::libc|0',
@@ -1662,7 +1695,7 @@ const exlLines = ['import geo { Point, z as w };', 'import c "own.h";', '', ''];
 fs.writeFileSync(exlFile, exlLines.join('\n'));
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(exlFile), indexFrom([
     'use|hub.cove|1|8|3|namespace|@geo.cove|1|1|||', 'binding|hub.cove|geo|@geo.cove',
-    'importstmt|hub.cove|1|1|1|8|1|11|1|11|1|12|1|29|1|30|geo|geo',
+    'importstmt|hub.cove|1|1|1|8|1|11|1|11|1|30|geo|geo',
     'importentry|hub.cove|1|1|1|14|1|19|Point', 'importentry|hub.cove|1|1|1|21|1|27|z',
     'import|hub.cove|Point|struct|@geo.cove|1|8|0', 'import|hub.cove|w|variable|@geo.cove|3|5|0',
     'cprivate|hub.cove|own_fn|function|@own.h|1|5', 'cprivate|hub.cove|OWN_MAX|macro|@own.h|2|9',
@@ -2974,7 +3007,7 @@ assert.deepStrictEqual(navigators.highlights.provideDocumentHighlights(...madeAt
 const { renameEdits } = require(`${process.env.EXT}/rename.js`);
 const madeIndexes = require(`${process.env.EXT}/index.js`);
 assert.deepStrictEqual(renameEdits([...madeIndexes.indexes.values()], madeIndexes.recordAt(...madeAt(12, 10)), 'equals',
-    checkTarget(madeFile)).map(e => `${e.line + 1}:${e.start + 1}`).sort(), ['12:10', '63:35']);
+    checkTarget(madeFile)).map(e => `${e.from.line + 1}:${e.from.character + 1}`).sort(), ['12:10', '63:35']);
 // Hover shows a declaration's lines from its first to its signature's last, `static int` above the name included;
 // a function-like macro's call its type, or why Cove cannot tell it.
 const hierHover = (line, column) => hoverer.provideHover(...hierAt(line, column)).contents.value;
@@ -3393,9 +3426,9 @@ assert.deepStrictEqual(specLinks.filter(([, page, anchor]) => !fs.existsSync(pat
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.suggest.matchOnWordStartOnly'], false);
-// Unused imports (imports.js), from the places of real indexes of the project `uimp`: each row of the removal table
-// gives its text, one with a comment inside, a name that is not ASCII or a second statement on the line too.
-const { removal, findingsIn, registerUnusedImports } = require(`${process.env.EXT}/imports.js`);
+// Unused imports (imports.js), from real indexes of the project `uimp`: each row's import section, what its main returns,
+// the section after each finding's own fix, and after "Remove all unused imports".
+const { findingsIn, registerUnusedImports } = require(`${process.env.EXT}/imports.js`);
 const uimp = `${process.cwd()}/uimp`;
 fs.mkdirSync(`${uimp}/source`, { recursive: true });
 fs.writeFileSync(`${uimp}/cove.project`, '[project]\nname = "uimp"\n');
@@ -3408,79 +3441,86 @@ for (const [name, text] of [['shapes', 'struct Box {\n    int w;\n}\n'], ['ext',
 }
 fs.writeFileSync(`${uimp}/source/calc.h`, 'int calc(int x);\n');
 const unusedFile = `${uimp}/source/main.cove`;
-// The index of main.cove holding `head`, its import section, then a main.
-const uimpIndex = head => {
-    fs.writeFileSync(unusedFile, `${head}\n\nint main() {\n    return 0;\n}\n`);
-    return childProcess.execFileSync(process.env.COVE, ['check', '--index'],
-        { maxBuffer: indexBytes, cwd: uimp }).toString();
+const uimpPrinted = () => childProcess.spawnSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: uimp }).stdout.toString();
+// The text and the index of main.cove holding `head`, its import section, then a main returning `value`.
+const uimpIndex = (head, value = '0') => {
+    const text = `${head}\n\nint main() {\n    return ${value};\n}\n`;
+    fs.writeFileSync(unusedFile, text);
+    return [text, parseIndex(uimp, uimpPrinted())];
 };
-const statementsOf = head => parseIndex(uimp, uimpIndex(head)).statements.get(unusedFile);
 const applied = (text, spans) => {
     const lines = text.split('\n');
     const offset = ({ line, character }) => lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + character;
     return spans.map(({ from, to }) => [offset(from), offset(to)]).sort((a, b) => b[0] - a[0])
         .reduce((result, [from, to]) => result.slice(0, from) + result.slice(to), text);
 };
-for (const [before, names, after] of [
-    ['import geo;          // shapes\nint x;', null, 'int x;'],
-    ['import a; import b;', null, 'import b;'],
-    ['import util { one, two, three };', ['one'], 'import util { two, three };'],
-    ['import util { one, two, three };', ['two', 'three'], 'import util { one };'],
-    ['import util { one, two };', ['one', 'two'], 'import util;'],
-    ['import text { * };', ['*'], 'import text;'],
-    ['import geo { Point as P, Size };', ['Point'], 'import geo { Size };'],
-    ['import geo {\n    Point,\n    Size,\n};', ['Size'], 'import geo {\n    Point,\n};'],
-    ['import geo {\n    Size, // the size\n    Point\n};', ['Size'], 'import geo {\n    Point\n};'],
-    ['import geo { /* kept */ Point, Size };', ['Size'], 'import geo { /* kept */ Point };'],
-    ['import geometrie { Flaeche as F, Punkt };', ['Flaeche'], 'import geometrie { Punkt };'],
+const longNames = (count, joint) => [...Array(count).keys()].map(n => `long_name_${n}`).join(joint);
+for (const [before, value, each, all] of [
+    ['import geo;          // shapes\nimport c "calc.h";', '0', ['import c "calc.h";'], 'import c "calc.h";'],
+    ['import geo; /* shapes */', '0', ['/* shapes */'], '/* shapes */'],
+    ['  import geo;\t', '0', [''], ''],
+    ['import a; import geo;', '0', ['import geo;', 'import a;'], ''],
+    ['import util { one, two, three };', 'two() + three()', ['import util { two, three };'],
+        'import util { two, three };'],
+    ['import util { one, two, three };', 'one()', ['import util { one, three };', 'import util { one, two };'],
+        'import util { one };'],
+    ['import util { one, two, three };', 'two()', ['import util { two, three };', 'import util { one, two };'],
+        'import util { two };'],
+    ['import util { one, two };', 'util::three()', ['import util { two };', 'import util { one };'], 'import util;'],
+    ['import text { * };', 'text::text_size()', ['import text;'], 'import text;'],
+    ['import geo as g { Point };', 'sizeof(g::Size)', ['import geo as g;'], 'import geo as g;'],
+    ['import geo { Size as S, Point };', 'sizeof(Point)', ['import geo { Point };'], 'import geo { Point };'],
+    ['import geo {\n    Point,\n    Size,\n};', 'sizeof(Point)', ['import geo {\n    Point,\n};'],
+        'import geo {\n    Point,\n};'],
+    ['import geo {\n    Size, // the size\n    Point\n};', 'sizeof(Point)', ['import geo {\n    Point\n};'],
+        'import geo {\n    Point\n};'],
+    ['import geo { /* kept */ Point, Size };', 'sizeof(Point)', ['import geo { /* kept */ Point };'],
+        'import geo { /* kept */ Point };'],
+    ['/* é */ import geo { Size, Point };', 'sizeof(Point)', ['/* é */ import geo { Point };'],
+        '/* é */ import geo { Point };'],
+    // One declaration listed twice, of which the program uses one entry.
+    ['import util { one, one as uno };', 'one()', ['import util { one };'], 'import util { one };'],
+    ['import util { one, one as uno };', 'uno()', ['import util { one as uno };'], 'import util { one as uno };'],
     // The list goes past column 99, so the index's lines, sorted as text, are not in the order of the entries.
-    [`import wide { ${[...Array(9).keys()].map(n => `long_name_${n}`).join(', ')} };`, ['long_name_8'],
-        `import wide { ${[...Array(8).keys()].map(n => `long_name_${n}`).join(', ')} };`],
+    [`import wide { ${longNames(9, ', ')} };`, `${longNames(8, '() + ')}()`,
+        [`import wide { ${longNames(8, ', ')} };`], `import wide { ${longNames(8, ', ')} };`],
 ]) {
-    const text = `${before}\n\nint main() {\n    return 0;\n}\n`;
-    const [statement] = statementsOf(before);
-    const numbers = names && statement.entries.flatMap((entry, n) => (names.includes(entry.name) ? [n] : []));
-    assert.strictEqual(applied(text, removal(text.split('\n'), statement, numbers)), text.replace(before, after), before);
+    const [text, index] = uimpIndex(before, value);
+    const lines = text.split('\n');
+    const found = findingsIn(index.unused.get(unusedFile), lineMapping(lines, lines));
+    const heads = [...found.map(f => [f.removal]), found.map(f => f.share).filter(Boolean)]
+        .map(spans => applied(text, spans).split('\nint main')[0].trimEnd());
+    assert.deepStrictEqual(heads, [...each, all], before);
 }
-// The findings of main.cove at the places of three unused lines, by range and message, a hint over its name and
-// alias; the same places in a text whose line 6 is no longer an import give two, as a statement
-// shows only while its lines keep one shift.
+// The findings of main.cove by range and message, a hint over its name and alias. Once line 6 is no longer an import, or
+// a line comes into a list, the findings on those lines go, and "Remove all" leaves out a deletion that meets them.
 const unusedMain = ['import shapes;', 'import util { one, two };', 'import ext;', 'import std::libc::io;',
     'import std::libc::stdlib as cstd;', 'import std::libc::math;', 'import text { * };', 'import c "calc.h";'];
-const unusedPlaces = [{ line: 1, character: 0, name: 'two', entry: { line: 1, character: 19 } },
-    { line: 5, character: 0, name: '', entry: null },
-    { line: 6, character: 0, name: '*', entry: { line: 6, character: 14 } }];
 const findingText = f => `${f.from.line}:${f.from.character}-${f.to.line}:${f.to.character} ${f.message}`;
-const aliased = 'import geometrie { Flaeche as F, Punkt };';
-assert.deepStrictEqual(findingsIn(statementsOf(aliased), [{ line: 0, character: 0, name: 'Flaeche',
-    entry: { line: 0, character: 19 } }],
-    lineMapping([aliased], [aliased])).map(findingText), ["0:19-0:31 'Flaeche' is listed but never used"]);
-const unusedBase = uimpIndex(unusedMain.join('\n')).split('\n').filter(line => !line.startsWith('unused\t')).join('\n');
-const unusedLines = fs.readFileSync(unusedFile, 'utf8').split('\n');
-const unusedStatements = parseIndex(uimp, unusedBase).statements.get(unusedFile);
-assert.deepStrictEqual(findingsIn(unusedStatements, unusedPlaces, lineMapping(unusedLines, unusedLines)).map(findingText),
-    ["1:19-1:22 'two' is listed but never used", "5:0-5:23 'math' is imported but never used",
-        "6:14-6:15 no name that '*' brings from 'text' is used"]);
-assert.strictEqual(findingsIn(unusedStatements, unusedPlaces, lineMapping(unusedLines, unusedLines.map((text, n) =>
-    (n === 5 ? 'int x;' : text)))).length, 2);
-// A list that names one declaration twice, of which the program uses one entry: the other alone is found and removed.
-for (const [used, after] of [['one', 'import util { one };'], ['uno', 'import util { one as uno };']]) {
-    const text = `import util { one, one as uno };\n\nint main() {\n    return ${used}();\n}\n`;
-    fs.writeFileSync(unusedFile, text);
-    const index = parseIndex(uimp, childProcess.execFileSync(process.env.COVE, ['check', '--index'],
-        { maxBuffer: indexBytes, cwd: uimp }).toString());
-    const lines = text.split('\n');
-    const [finding, ...rest] = findingsIn(index.statements.get(unusedFile), index.unused.get(unusedFile),
-        lineMapping(lines, lines));
-    assert.deepStrictEqual([rest, applied(text, removal(lines, finding.statement, [finding.number])).split('\n')[0]],
-        [[], after]);
-}
+const findingsWhen = (index, before, now) => findingsIn(index.unused.get(unusedFile), lineMapping(before, now))
+    .map(f => `${findingText(f)}${f.share ? '' : ', no share'}`);
+const [spreadText, spreadIndex] = uimpIndex('import util {\n    one,\n    two,\n    three as last\n};', 'one()');
+const spreadLines = spreadText.split('\n');
+assert.deepStrictEqual(findingsWhen(spreadIndex, spreadLines, spreadLines), ["2:4-2:7 'two' is listed but never used",
+    "3:4-3:17 'three' is listed but never used, no share"]);
+assert.deepStrictEqual(findingsWhen(spreadIndex, spreadLines, ['// new', ...spreadLines]),
+    ["3:4-3:7 'two' is listed but never used", "4:4-4:17 'three' is listed but never used, no share"]);
+assert.deepStrictEqual(findingsWhen(spreadIndex, spreadLines, spreadLines.map((l, n) => (n === 3 ? '    three' : l))),
+    []);
+assert.deepStrictEqual(findingsWhen(spreadIndex, spreadLines,
+    spreadLines.flatMap((l, n) => (n === 3 ? ['    // new', l] : [l]))), []);
+const [unusedText, unusedIndex] = uimpIndex(unusedMain.join('\n'),
+    'sizeof(shapes::Box) + one() + ext::ext_value() + text::text_size() + cstd::abs(0) + io::puts("")');
+const unusedLines = unusedText.split('\n');
+const unusedNow = ["1:19-1:22 'two' is listed but never used", "5:0-5:23 'math' is imported but never used",
+    "6:14-6:15 no name that '*' brings from 'text' is used"];
+assert.deepStrictEqual(findingsWhen(unusedIndex, unusedLines, unusedLines), unusedNow);
+assert.deepStrictEqual(findingsWhen(unusedIndex, unusedLines, unusedLines.map((l, n) => (n === 5 ? 'int x;' : l))),
+    [unusedNow[0], unusedNow[2]]);
 fs.writeFileSync(unusedFile, unusedLines.join('\n'));
-// The unused lines of an index: places per file, and the error count of a check that judged none as `paused`.
-const unusedIndex = parseIndex(proj, indexFrom('unused\tsource/main.cove\t2\t1\ttwo\t2\t6\npaused\t2\n'));
-assert.deepStrictEqual(unusedIndex.unused.get(`${proj}/source/main.cove`), [{ line: 1, character: 0, name: 'two',
-    entry: { line: 1, character: 5 } }]);
-assert.deepStrictEqual([unusedIndex.paused, index.paused], [2, 0]);
+// The error count of a check that judged no import.
+assert.deepStrictEqual([parseIndex(proj, indexFrom('paused\t2\n')).paused, index.paused], [2, 0]);
 // After a check, the open file's findings are faded hints with a quick fix each, and "Remove all unused imports"
 // removes the three; after a check with an error none show and the status bar says so, with the count; after a check
 // that printed no index, which keeps the earlier one, none show and index.js's item says why instead; a file without
@@ -3491,10 +3531,9 @@ registerUnusedImports({ subscriptions: [] }, unusedStore);
 const unusedDoc = { uri: { fsPath: unusedFile, scheme: 'file' }, languageId: 'cove', getText: () => unusedLines.join('\n') };
 vscode.workspace.textDocuments = [unusedDoc];
 vscode.window.activeTextEditor = { document: unusedDoc };
-const unusedCheck = lines => unusedStore.update(checkTarget(unusedFile),
-    unusedBase + indexFrom(lines).replace(/^.*\n/, ''));
-unusedCheck('unused\tsource/main.cove\t2\t1\ttwo\t2\t20\nunused\tsource/main.cove\t6\t1\n' +
-    'unused\tsource/main.cove\t7\t1\t*\t7\t15\n');
+const unusedPrinted = uimpPrinted();
+const unusedCheck = printed => unusedStore.update(checkTarget(unusedFile), printed);
+unusedCheck(unusedPrinted);
 const hints = shown.get(unusedFile);
 assert.deepStrictEqual(hints.map(d => [d.severity, d.tags, d.source]), Array(3).fill([3, [1], 'cove']));
 assert.ok(!statusItem.shown);
@@ -3506,11 +3545,13 @@ assert.strictEqual(applied(unusedLines.join('\n'), spansOf(fixes[0].edit)).split
 assert.deepStrictEqual(applied(unusedLines.join('\n'), spansOf(fixes[1].edit)).split('\n').slice(0, 7), ['import shapes;',
     'import util { one };', 'import ext;', 'import std::libc::io;', 'import std::libc::stdlib as cstd;', 'import text;',
     'import c "calc.h";']);
-unusedCheck('paused\t1\n');
+fs.writeFileSync(unusedFile, `${unusedText}int wrong = missing;\n`);
+unusedCheck(uimpPrinted());
+fs.writeFileSync(unusedFile, unusedText);
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, statusItem.text], [[], true,
     '$(eye-closed) Unused imports paused: 1 error']);
-unusedCheck('unused\tsource/main.cove\t6\t1\n');
-assert.deepStrictEqual([shown.get(unusedFile).length, statusItem.shown], [1, false]);
+unusedCheck(unusedPrinted);
+assert.deepStrictEqual([shown.get(unusedFile).length, statusItem.shown], [3, false]);
 unusedStore.update(checkTarget(unusedFile), '');
 assert.deepStrictEqual([shown.get(unusedFile), statusItem.shown, unusedIndexItem.shown], [[], false, true]);
 vscode.window.activeTextEditor = { document: { uri: { fsPath: `${proj}/source/main.cove` }, getText: () => 'int x;' } };
@@ -3699,6 +3740,14 @@ early.then(async () => {
     const moved = await renamer.prepareRename(...renAt('main', 9, 17));
     assert.deepStrictEqual(spawned.slice(before), ['check --index --unsaved', 'check --tests --index --unsaved']);
     assert.deepStrictEqual(moved.range.at, [8, 16, 8, 21]);
+    // Text typed while cove checks the renamed text refuses the edits, whose places are those of the text before.
+    const [dirty, checksBefore] = [renDirty(insert('    int extra = 1;')), spawned.length];
+    const { getText: textBefore } = dirty;
+    dirty.getText = () => `${spawned.length > checksBefore ? '\n' : ''}${textBefore.call(dirty)}`;
+    vscode.workspace.textDocuments = [dirty];
+    assert.strictEqual(await refusal(() => renamer.provideRenameEdits(...renAt('main', 9, 17), 'double_it')),
+        'The text changed while cove read it: try again.');
+    assert.ok(spawned.length > checksBefore);
     vscode.workspace.textDocuments = [renDirty(insert('    int x = ;'))];
     assert.match(await refusal(() => renamer.prepareRename(...renAt('main', 9, 17))), /does not match the text yet/);
     vscode.workspace.textDocuments = [];
@@ -3788,10 +3837,10 @@ early.then(async () => {
     // The module imports of a file, from its index's `importstmt` lines: two on one line, one renamed with `as`.
     const mvMain = `${mv}/source/main.cove`;
     assert.deepStrictEqual(importsOf(mvStore.indexOf(checkTarget(mvMain)), mvMain), [
-        { line: 0, start: 7, endLine: 0, end: 10, path: 'geo', aliased: false },
-        { line: 0, start: 19, endLine: 0, end: 23, path: 'util', aliased: false },
-        { line: 2, start: 7, endLine: 2, end: 17, path: 'util::text', aliased: true },
-        { line: 3, start: 7, endLine: 3, end: 20, path: 'std::libc::io', aliased: false }]);
+        { from: { line: 0, character: 7 }, to: { line: 0, character: 10 }, path: 'geo', aliased: false },
+        { from: { line: 0, character: 19 }, to: { line: 0, character: 23 }, path: 'util', aliased: false },
+        { from: { line: 2, character: 7 }, to: { line: 2, character: 17 }, path: 'util::text', aliased: true },
+        { from: { line: 3, character: 7 }, to: { line: 3, character: 20 }, path: 'std::libc::io', aliased: false }]);
     require(`${process.env.EXT}/rename.js`).registerRename({ subscriptions: [] }, mvStore, mvCheck);
     registerModuleMoves({ subscriptions: [] }, mvStore, mvCheck);
     const src = `${mv}/source`;
@@ -3917,69 +3966,51 @@ early.then(async () => {
     assert.deepStrictEqual(warnings.slice(warned), Array(2).fill('Imports were not updated: files.participants.timeout ' +
         'is 0, so VS Code did not ask the Cove extension'));
 }).then(async () => {
-    // Change signature (signature.js): the scanner, the parameter rule and the box's parser on their own; then,
-    // against real indexes of both builds of the project `sig`, the lines each change leaves, as `file line text` from
-    // 1, and the dialog's lines, then the refusals by their messages, and the code action.
-    const { listAt, paramName, parseParameters, registerChangeSignature } = require(`${process.env.EXT}/signature.js`);
-    const itemsAt = (text, offset) => listAt(text, offset)?.items.map(item => item.text) ?? null;
-    assert.deepStrictEqual(itemsAt('f(a, g(b, c), "x,)")', 1), ['a', 'g(b, c)', '"x,)"']);
-    assert.deepStrictEqual(itemsAt('pick<int>(1, 2)', 4), ['1', '2']);
-    assert.deepStrictEqual(itemsAt('scaled<T: Area>(const T *shape, int by)', 6), ['const T *shape', 'int by']);
-    const wrapped = 'f /* note */ (\n    a,\n    b)';
-    assert.deepStrictEqual(itemsAt(wrapped, 1), ['a', 'b']);
-    assert.strictEqual(listAt(wrapped, 1).close, wrapped.length - 1);
-    assert.deepStrictEqual(listAt(wrapped, 1).items.map(item => item.offset), [19, 26]);
-    assert.deepStrictEqual(itemsAt('f()', 1), []);
-    assert.strictEqual(listAt('fp;', 2), null);
-    assert.strictEqual(listAt('f, fake)', 1), null);
-    // A C23 digit separator starts no character literal; a `//` comment is flagged, one in a string not.
-    assert.deepStrictEqual(itemsAt("sum(1'000, 'a', 7) + g(')')", 3), ["1'000", "'a'", '7']);
-    assert.deepStrictEqual([listAt('f(a, // c\n b)', 1).unsafe, listAt('f("//", b)', 1).unsafe], [true, false]);
+    // Change signature (signature.js): the box's list, read by the real cove, against the old one; then, against real
+    // indexes of both builds of the project `sig`, the lines each change leaves, as `file line text` from 1, and the
+    // dialog's lines, then the refusals by their messages, and the code action.
+    const { readParameters, matchParameters, registerChangeSignature } = require(`${process.env.EXT}/signature.js`);
+    const read = text => readParameters({ cwd: process.cwd(), args: ['check', '--index'] }, text);
     const sigKeywords = ['int', 'unsigned', 'const', 'char', 'struct', 'static', 'void', 'long'];
-    for (const [text, name, offset] of [['int v', 'v', 4], ['const char *s', 's', 12], ['struct Point *p', 'p', 14],
-        ['int (*cb)(int x)', 'cb', 6], ['int (*rows)[4]', 'rows', 6], ['int a[n]', 'a', 4], ['int a[static 4]', 'a', 4]]) {
-        assert.deepStrictEqual(paramName(text, sigKeywords), { name, offset }, text);
-    }
-    assert.strictEqual(paramName('unsigned', sigKeywords), null);
-    assert.strictEqual(paramName('int', sigKeywords), null);
-    const abc = ['int a', 'int b', 'int c'];
-    const kept = (old, text, changed = false) => ({ old, text, changed });
-    for (const [value, change] of [
-        ['int c, int a, int b', [kept(2, 'int c'), kept(0, 'int a'), kept(1, 'int b')]],
-        ['int a, int c', [kept(0, 'int a'), kept(2, 'int c')]],
-        ['int a, int b, int c, int d = 0', [kept(0, 'int a'), kept(1, 'int b'), kept(2, 'int c'),
-            { text: 'int d', value: '0' }]],
-        ['long a, int b, int c', [kept(0, 'long a', true), kept(1, 'int b'), kept(2, 'int c')]],
-        ['int  a,int b, int c', [kept(0, 'int  a'), kept(1, 'int b'), kept(2, 'int c')]],
-    ]) {
-        assert.deepStrictEqual(parseParameters(value, abc, 'mix', sigKeywords), { change, error: '' }, value);
-    }
-    for (const [value, error] of [
-        ['int x, int b, int c', "'int x' is not a parameter of 'mix': a new one needs the value calls pass, as " +
+    // The change of the box's `value` against `old`: per parameter its old position and whether its type is new, or its
+    // text and value; else the error.
+    const matched = async (value, old, name = 'mix') => {
+        const { change, error } = matchParameters(await read(value), await read(old), name, sigKeywords);
+        return error || change.map(e => (e.old === undefined ? `${e.before}${e.name}${e.after} = ${e.value}`
+            : `${e.old}${e.changed ? ` ${e.before}|${e.name}|${e.after}` : ''}`));
+    };
+    const mapped = 'const map::Map<int, Grid<int, long>> *m, int (*each)(map::Map<int, int> *m), int a[of(n < 4)]';
+    for (const [value, old, change] of [
+        ['int c, int a, int b', 'int a, int b, int c', ['2', '0', '1']],
+        ['int a, int c', 'int a, int b, int c', ['0', '2']],
+        ['int a, int b, int c, int d = 0', 'int a, int b, int c', ['0', '1', '2', 'int d = 0']],
+        ['int a, int d = x == y', 'int a', ['0', 'int d = x == y']],
+        ['long a, int b', 'int a, int b', ['0 long |a|', '1']],
+        ['int  a,int b', 'int a, int b', ['0', '1']],
+        ['int (*cb)(long), int (*rows)[4], int b[2]', 'int (*cb)(int x), int rows, int b[n]',
+            ['0 int (*|cb|)(long)', '1 int (*|rows|)[4]', '2 int |b|[2]']],
+        // A comment's or literal's comma, a digit separator, and the list of `void`.
+        ["int a /* , b */, char c = ',', int d = 1'000", 'int a', ['0 int |a| /* , b */', "char c = ','",
+            "int d = 1'000"]],
+        ['void', 'int a', []],
+        // The comma between a type's arguments splits nothing; after a default's `=` and in `[…]`, `<` compares.
+        [`${mapped}, bool less = 1 < 2, int d = 3 > 2`, mapped, ['0', '1', '2', 'bool less = 1 < 2', 'int d = 3 > 2']],
+        ['int count, int base = 10, ...args', 'int count, ...args', ['0', 'int base = 10']],
+        ['int x, int b', 'int a, int b', "'int x' is not a parameter of 'mix': a new one needs the value calls pass, as " +
             "'int x = 0'; to rename one, use Rename Symbol (F2)."],
-        ['int a, int a, int b', "'a' appears twice."],
-        ['int a = 1, int b, int c', "'a' is a parameter already: only a new one takes '= value'."],
-        ['int a, int b, int c, int d =', "'int d' needs a value after '='."],
-        ['int, int b', "'int' has no name."],
-        ['int a[, int b', 'The brackets do not match.'],
-        ['int a), (int b', 'The brackets do not match.'],
-        ['int a, int b, int c, int a__b = 0', "A Cove name may not contain '__' (spec 3.6)."],
+        ['int a, int a', 'int a, int b', "'a' appears twice."],
+        ['int a = 1, int b', 'int a, int b', "'a' is a parameter already: only a new one takes '= value'."],
+        ['int a, int d =', 'int a', "'int d' needs a value after '='."],
+        ['int, int b', 'int a, int b', "'int' has no name."],
+        ['int a[, int b', 'int a, int b', "expected ']' to close the array size, found ')'"],
+        ['int a), (int b', 'int a, int b', 'The brackets do not match.'],
+        ['int a // b', 'int a, int b', 'The brackets do not match.'],
+        ['int a, int a__b = 0', 'int a', "A Cove name may not contain '__' (spec 3.6)."],
+        ...['...args, int count', 'int count', 'int count, ...more'].map(changed => [changed, 'int count, ...args',
+            changed.startsWith('...') ? "expected ')' to close the parameter list, found ','"
+                : 'Variable arguments cannot be added, removed or moved.']),
     ]) {
-        assert.strictEqual(parseParameters(value, abc, 'mix', sigKeywords).error, error, value);
-    }
-    assert.deepStrictEqual(parseParameters('int a, int b, int c, int d = x == y', abc, 'mix', sigKeywords).change[3],
-        { text: 'int d', value: 'x == y' });
-    // The comma between a type's arguments splits nothing; after a default's `=` and in `[…]`, `<` compares.
-    const mapped = ['const map::Map<int, Grid<int, 1 << 2>> *m', 'int (*each)(map::Map<int, int> *m)'];
-    assert.deepStrictEqual(parseParameters(`${mapped.join(', ')}, int a[of(n < 4)], bool less = 1 < 2, int d = 3 > 2`,
-        [...mapped, 'int a[of(n < 4)]'], 'mix', sigKeywords), { change: [kept(0, mapped[0]), kept(1, mapped[1]),
-        kept(2, 'int a[of(n < 4)]'), { text: 'bool less', value: '1 < 2' }, { text: 'int d', value: '3 > 2' }], error: '' });
-    const counted = ['int count', '...args'];
-    assert.deepStrictEqual(parseParameters('int count, int base = 10, ...args', counted, 'sum', sigKeywords),
-        { change: [kept(0, 'int count'), { text: 'int base', value: '10' }], error: '' });
-    for (const value of ['...args, int count', 'int count', 'int count, ...args, ...more']) {
-        assert.strictEqual(parseParameters(value, counted, 'sum', sigKeywords).error,
-            'Variable arguments cannot be added, removed or moved.', value);
+        assert.deepStrictEqual(await matched(value, old), change, value);
     }
 
     const sig = `${process.cwd()}/sig`;
@@ -3997,7 +4028,9 @@ early.then(async () => {
         '    return v;', '}', '', 'int retyped(int v) {', '    return v;', '}', '', 'int noted() {',
         '    return retyped(1 // one', '    );', '}', '', 'int defaulted(int a, int b = 2) {', '    return a + b;', '}', '',
         'int commented(int /* default=8 */ w) {', '    return w;', '}', '', 'int trailed(int w /* default=8 */) {',
-        '    return w;', '}', ''];
+        '    return w;', '}', '', 'int lined(int a, // one', '          int b) {', '    return a + b;', '}', '',
+        'impl Point {', '    bool same(const Self *other, int k) const {', '        return self.x == other->x + k;', '    }',
+        '}', '', 'bool uses_same(Point a, Point b) {', '    return a.same(&b, 2);', '}', ''];
     // `mix` has the C name it is spelled with, so the expansion of mix.h's MIX1 reaches it (spec 2.4); the word in the
     // `#ifdef mix` line, which cove does not read, is noted.
     fs.writeFileSync(`${sig}/source/mix.h`, '#define MIX1(x) mix(x, 0, 0)\n');
@@ -4091,6 +4124,10 @@ early.then(async () => {
         [['geo', 45, 5], 'int v', 'int v, int w = 0', ['geo 45 int exported(int v, int w) {',
             'geo 58     return none() + exported(1, 0) + third(1);'],
             ['source/geo.cove:45:5: exported to C with [[export]], so C callers keep the old parameters']],
+        // `Self` in an impl's list, at a kept parameter and at a new one.
+        [['geo', 98, 14], 'const Self *other, int k', 'int k, const Self *other, const Self *third = nullptr',
+            ['geo 92     bool same(int k, const Self *other, const Self *third) const {',
+                'geo 98     return a.same(2, &b, nullptr);'], []],
         // A `=` in a parameter's comment is no default (spec 7.15).
         [['geo', 78, 5], 'int /* default=8 */ w', 'long w', ['geo 78 int commented(long w) {'], []],
         // A comment after the name is no part of it.
@@ -4109,10 +4146,10 @@ early.then(async () => {
             [shown, [...lines].sort(), notes.length ? [notes.join('\n')] : [], []], `${at.join(' ')}: ${box}`);
     }
     assert.strictEqual(boxes.at(-1).title, "Change Signature of 'scaled'");
-    assert.strictEqual(boxes.at(-1).validateInput('const T *shape, int by, int off'),
+    assert.strictEqual(await boxes.at(-1).validateInput('const T *shape, int by, int off'),
         "'int off' is not a parameter of 'scaled': a new one needs the value calls pass, as 'int off = 0'; to rename " +
         'one, use Rename Symbol (F2).');
-    assert.ok(!boxes.at(-1).validateInput('int by, const T *shape'));
+    assert.ok(!await boxes.at(-1).validateInput('int by, const T *shape'));
     const reordered = await changed('geo', 22, 23, 'int c, int a, int b');
     assert.strictEqual(reordered.edit.replaced.length, 4);
     assert.strictEqual(dialogs.at(-1).message, "Change the parameters of 'mix'? Check these places:");
@@ -4138,6 +4175,7 @@ early.then(async () => {
         [['main', 4, 2], 'int a', 'Nothing cove indexed is here'],
         [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
         [['geo', 74, 5], 'int a', "'defaulted' has default arguments; change its signature by hand."],
+        [['geo', 86, 5], 'int b, int a', 'The list at source/geo.cove:86:5 holds a // comment; change it by hand.'],
         [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:[67]):/],
     ]) {
         const result = await changed(...at, box);
@@ -4161,9 +4199,10 @@ early.then(async () => {
     vscode.workspace.textDocuments = [];
     await sigCheck(checkTarget(`${sig}/source/main.cove`));
     // Text typed in geo.cove while the box is open: the edits, from the text before, are refused before cove checks
-    // them, which a cove that leaves a mark would show, and before the dialog.
+    // them, which a cove that leaves a mark when it checks would show, and before the dialog.
     const marking = `${process.cwd()}/marking-cove`;
-    fs.writeFileSync(marking, `#!/bin/sh\ntouch "${process.cwd()}/cove-ran"\nexec "$COVE" "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(marking, `#!/bin/sh\n[ "$2" = --extract ] || touch "${process.cwd()}/cove-ran"\n` +
+        'exec "$COVE" "$@"\n', { mode: 0o755 });
     const typed = await changed('geo', 22, 23, () => {
         vscode.workspace.textDocuments = [{ languageId: 'cove', isDirty: true,
             uri: { scheme: 'file', fsPath: `${sig}/source/geo.cove` }, getText: () => `// typed\n${sigGeo.join('\n')}` }];
@@ -4173,9 +4212,17 @@ early.then(async () => {
     covePath = process.env.COVE;
     vscode.workspace.textDocuments = [];
     assert.deepStrictEqual([typed.edit, typed.errors, typed.dialogs, fs.existsSync('cove-ran')], [undefined,
-        ['The index does not match the text yet: fix the syntax errors, or try again.'], [], false]);
-    // A cove that cannot check the changed text: the same edits, each to confirm.
+        ['The text changed while cove read it: try again.'], [], false]);
+    // A cove older than the extension, which cannot read the list: refused, with no box.
     covePath = `${process.cwd()}/old-cove`;
+    const older = await changed('main', 14, 13, 'int v, int k = 1');
+    covePath = process.env.COVE;
+    assert.deepStrictEqual([older.edit, older.shown, older.errors], [undefined, undefined,
+        ['cove is older than this extension']]);
+    // A cove that reads the lists and cannot check the changed text: the same edits, each to confirm.
+    const reading = `${process.cwd()}/reading-cove`;
+    fs.writeFileSync(reading, '#!/bin/sh\n[ "$2" = --extract ] || exit 2\nexec "$COVE" "$@"\n', { mode: 0o755 });
+    covePath = reading;
     const unchecked = await changed('main', 14, 13, 'int v, int k = 1');
     covePath = process.env.COVE;
     assert.deepStrictEqual(unchecked.lines, ['geo 18 int twice(int v, int k) {',
@@ -4221,13 +4268,11 @@ early.then(async () => {
         "source/main.cove:13:99: removes the argument 'BAD(n)', which holds a macro whose effects cove cannot tell, so " +
         'it may have side effects'], []]);
 }).then(async () => {
-    // Extract variable (extract.js): the code action on a selection, the word rule of the fresh name; then, against
-    // the real cove and the project `ext` of test_extract.sh, the edit of a whole expression and the rename box after
-    // it, and the refusals of the check of the edited text, of the query and of a workspace not trusted.
-    const { registerExtract, freshName, reindent } = require(`${process.env.EXT}/extract.js`);
+    // Extract variable (extract.js): the code action on a selection; then, against the real cove and the project `ext`
+    // of test_extract.sh, the edit of a whole expression and the rename box after it, and the refusals of the check of
+    // the edited text, of the query and of a workspace not trusted.
+    const { registerExtract } = require(`${process.env.EXT}/extract.js`);
     registerExtract({ subscriptions: [] });
-    assert.strictEqual(freshName(['int value; int value2;'], 'value'), 'value3');
-    assert.strictEqual(freshName(['x'], 'value'), 'value');
     const ext = `${process.cwd()}/ext`;
     fs.mkdirSync(`${ext}/source`, { recursive: true });
     fs.writeFileSync(`${ext}/cove.project`, '[project]\nname = "ext"\n');
@@ -4328,7 +4373,7 @@ int main() {
     const made = await extract('p.x * i');
     assert.deepStrictEqual([made.errors, made.edit.replaced.map(e => [e.at, e.text])], [[],
         [[[line, 8, line, 24], 'auto value = p.x * i;\n        total += value']]]);
-    assert.deepStrictEqual([made.executed, vscode.window.activeTextEditor.selection.active],
+    assert.deepStrictEqual([made.executed, { ...vscode.window.activeTextEditor.selection.active }],
         [[['editor.action.rename']], { line: line + 1, character: 17 }]);
     // An `[[inline]]` statement: refused by the query, before the check of the edited text could find it left with
     // no Cove call to inline.
@@ -4342,9 +4387,10 @@ int main() {
         [undefined, ['This string literal becomes a Str only where it is written (spec 7.7).']]);
     // Text typed while the edited text is checked: the edit, from the text before, is refused.
     const mark = spawned.length;
-    Object.defineProperty(extDoc, 'version', { configurable: true, get: () => (spawned.length > mark + 1 ? 2 : 1) });
+    const { getText } = extDoc;
+    extDoc.getText = (...range) => `${spawned.length > mark + 1 ? ' ' : ''}${getText.apply(extDoc, range)}`;
     const typed = await extract('p.x * i');
-    Object.defineProperty(extDoc, 'version', { configurable: true, writable: true, value: 1 });
+    extDoc.getText = getText;
     assert.deepStrictEqual([typed.edit, typed.errors], [undefined, ['The text changed while cove read it: try again.']]);
     vscode.workspace.isTrusted = false;
     const spawns = spawned.length;
@@ -4355,9 +4401,6 @@ int main() {
     // Extract function (extract.js): the loop selected from the start of its line to the end of the line of its `}`
     // becomes a call, and a `static void` function after main's `}` holds it, its locals by pointer; then the rename
     // box on the call's name. The query's refusal, and a selection that ends inside a statement.
-    assert.strictEqual(freshName(['x'], 'helper'), 'helper');
-    assert.strictEqual(reindent('for (…) {\n        x++;\n    }', '    ', '    '), '    for (…) {\n        x++;\n    }');
-    assert.strictEqual(reindent('b();\n    c();', '    a(); ', '        '), '        b();\n        c();');
     // Run Extract function on the text from `from` to `to`, each found from 1, as the code action's command does.
     const outline = async (from, to) => {
         const before = [errors.length, appliedEdits.length, executed.length];
@@ -4384,7 +4427,7 @@ static void helper(Point *p, int *total) {
     }
 }
 `), extDoc.text);
-    assert.deepStrictEqual(vscode.window.activeTextEditor.selection.active, { line: loop, character: 4 });
+    assert.deepStrictEqual({ ...vscode.window.activeTextEditor.selection.active }, { line: loop, character: 4 });
     extDoc.text = original;
     const method = await outline('self.x += by;', 'self.y += by;');
     assert.deepStrictEqual([method.edit, method.errors], [undefined, ['Extracting a function from an impl is not '
@@ -4432,7 +4475,7 @@ static (int, int, int) helper(int base) {
     return w, h, pad;
 }
 `), extDoc.text);
-    assert.deepStrictEqual(vscode.window.activeTextEditor.selection.active, { line: 8, character: 34 });
+    assert.deepStrictEqual({ ...vscode.window.activeTextEditor.selection.active }, { line: 8, character: 34 });
     // The query checks the text of the file, which the next extraction starts from.
     fs.writeFileSync(extDoc.uri.fsPath, extDoc.text);
     const pointer = await outline('int (*cmp)', ' = add;');
@@ -4479,7 +4522,7 @@ static List<int> helper(char (*buf)[4]) {
     return xs;
 }
 `);
-    assert.deepStrictEqual(vscode.window.activeTextEditor.selection.active, { line: 5, character: 19 });
+    assert.deepStrictEqual({ ...vscode.window.activeTextEditor.selection.active }, { line: 5, character: 19 });
     fs.writeFileSync(extDoc.uri.fsPath, original);
     const stayStatuses = [staying, extDoc.text].map((text, i) => {
         fs.writeFileSync(`extracted/staying${i}.cove`, text);
@@ -5076,7 +5119,7 @@ int main() {
     const count = spawned.length;
     vscode.workspace.textDocuments[0].getText = () => `// typed\n${spawned.length > count ? '\n' : ''}${plain}`;
     assert.strictEqual(await run('', { line: 4, character: 10 }),
-        'The index does not match the text yet: fix the syntax errors, or try again.');
+        'The text changed while cove read it: try again.');
     assert.strictEqual(spawned.length, count + 1);
 
     // A clash in a file that only the test build reads, and a cove that cannot check the changed text.

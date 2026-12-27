@@ -120,6 +120,8 @@ struct Facts {
     bool macro_call = false;  // a macro's name at a call
     Target type;              // where the type of what is declared, or of a macro's use, is declared
     std::array<uint32_t, 5> span{};  // the first token's line and column, the signature's end's, the last line
+    std::string parameters;   // how many parameters the function declared here takes, `self` left out
+    std::string type_params;  // the type parameters' names of what is declared here, joined by `,`
     std::string exported;     // the C name `[[export]]` gives
     std::string call_type;    // a macro call's type
     std::string_view untyped; // why Cove cannot tell it
@@ -203,8 +205,8 @@ public:
                                 (facts.qualifier ? "q" : "") + (facts.macro_call ? "m" : "");
             const auto &[first, from, signature, to, last] = facts.span;
             add("place", Spot{at.first, at.second}, marks, facts.type, Spot{first, from}, Spot{signature, to},
-                last != 0 ? std::to_string(last) : "", facts.exported, facts.call_type, facts.untyped, facts.designates,
-                facts.designated);
+                last != 0 ? std::to_string(last) : "", facts.parameters, facts.type_params, facts.exported,
+                facts.call_type, facts.untyped, facts.designates, facts.designated);
         }
 
         if (_lines.empty()) {
@@ -460,8 +462,11 @@ public:
 
         alias_lines();
 
-        for (const UnusedImport &finding : unused) {
-            keep("unused", finding.import->loc, finding.entry, spot_of(finding.entry.empty() ? Loc{} : finding.loc));
+        for (auto first = unused.begin(); first != unused.end();) {
+            auto other = [&first](const UnusedImport &finding) { return finding.import != first->import; };
+            auto last = std::find_if(first, unused.end(), other);
+            unused_lines({first, last});
+            first = last;
         }
 
         for (const auto &[place, name, type] : _number_lines) {
@@ -574,6 +579,10 @@ public:
 
             if (own != nullptr) {
                 symbol_span(*own);
+
+                if (own->type_params() != nullptr) {
+                    own_type_params(*own->type_params(), declared_at(*own));
+                }
             }
         }
 
@@ -1331,24 +1340,69 @@ private:
         }
     }
 
+    /** The start and the end of `span` of `file`. */
+    static TextRange range_of(const SourceFile &file, const ByteSpan &span) {
+        const Loc begin = loc_at(file, span.begin);
+        const Loc end = loc_at(file, span.end);
+
+        return {begin.line, begin.col, end.line, end.col};
+    }
+
     /**
-     * Keep the `importstmt` line of `import`, with the places an editor removes its entries by, and an `importentry`
-     * line for each listed name and `*`: from its `import` to its `;`, with ends after their last byte.
+     * Keep the `unused` line of each of `unused`, the findings of one import: its place, message, fix and share of the
+     * fix that removes all of them, each span with the first finding in it.
+     */
+    void unused_lines(const std::vector<UnusedImport> &unused) {
+        const Import &import = *unused[0].import;
+        const SourceFile &file = *import.loc.file;
+        std::vector<uint32_t> entries;
+
+        for (const UnusedImport &finding : unused) {
+            if (!finding.entry.empty()) {
+                entries.push_back(finding.loc.offset);
+            }
+        }
+
+        std::vector<ByteSpan> all = import_removal(file.text, import, entries);
+        auto next = all.begin();
+
+        for (const UnusedImport &finding : unused) {
+            auto listed = std::ranges::find(import.names, finding.loc.offset,
+                                            [](const ImportedName &name) { return name.loc.offset; });
+            Spot end = listed != import.names.end() ? spot_of(listed->binding_loc, listed->binding.size())
+                                                    : spot_of(entries.empty() ? import.end : finding.loc, 1);
+            bool own = next != all.end() && next->begin <= finding.loc.offset;
+            std::vector<uint32_t> alone(entries.empty() ? 0 : 1, finding.loc.offset);
+            keep("unused", finding.loc, end, unused_import_message(finding), unused_import_title(finding),
+                 range_of(file, import_removal(file.text, import, alone)[0]),
+                 own ? range_of(file, *next++) : TextRange{});
+        }
+    }
+
+    /**
+     * Keep the `importstmt` line of `import`, with the insertion that lists another name in it, and an `importentry`
+     * line for each listed name and `*`, with the span whose removal unlists it: from its `import` to its `;`, with
+     * ends after their last byte.
      */
     void statement(const Import &import) {
+        const SourceFile &file = *_module->file;
+        auto entry = [&](const Loc &loc, const Spot &end, const std::string &name) {
+            keep("importentry", import.loc, spot_of(loc), end, name,
+                 range_of(file, import_removal(file.text, import, {loc.offset})[0]));
+        };
         bool path = !import.path.empty();
+        Edit listing = list_edit(*_module, import, "*");
         Spot path_end = path ? spot_of(import.path_locs.back(), import.path.back().size()) : Spot{};
         keep("importstmt", import.loc, spot_of(path ? import.path_locs[0] : Loc{}), path_end,
-             spot_of(import.binding_loc, import.binding.size()), spot_of(import.list_open), spot_of(import.list_close),
-             spot_of(import.end), import.module_name(), import.binding);
+             spot_of(import.binding_loc, import.binding.size()), spot_of(import.end), import.module_name(),
+             import.binding, spot_of(path ? listing.at : Loc{}), path ? listing.text : "");
 
         for (const ImportedName &listed : import.names) {
-            keep("importentry", import.loc, spot_of(listed.loc), spot_of(listed.binding_loc, listed.binding.size()),
-                 listed.name);
+            entry(listed.loc, spot_of(listed.binding_loc, listed.binding.size()), listed.name);
         }
 
         if (import.is_wildcard) {
-            keep("importentry", import.loc, spot_of(import.wildcard_loc), spot_of(import.wildcard_loc, 1), "*");
+            entry(import.wildcard_loc, spot_of(import.wildcard_loc, 1), "*");
         }
     }
 
@@ -1457,7 +1511,7 @@ private:
             }
 
             if (decl.group != nullptr && decl.end_loc.file != nullptr) {
-                span(decl.name, decl.group->loc, decl.signature_end, decl.end_loc.line);
+                decl_span(decl);
             }
         }
 
@@ -1779,10 +1833,21 @@ private:
         }
     }
 
+    /** The `span` line of `decl`, and a function's number of parameters. */
+    void decl_span(const Decl &decl) {
+        span(decl.name, decl.group->loc, decl.signature_end, decl.end_loc.line);
+
+        if (decl.is_function() && spells(decl.name)) {
+            const Type &type = *decl.type;
+            size_t count = type.params.size() + (type.variadic ? 1 : 0) - (decl.has_self ? 1 : 0);
+            facts(decl.name.loc).parameters = std::to_string(count);
+        }
+    }
+
     /** The `span` line of `sym`, a symbol of the module, from its declaration (span). */
     void symbol_span(const Symbol &sym) {
         if (const Decl *decl = sym.decl; decl != nullptr && decl->group != nullptr && decl->end_loc.file != nullptr) {
-            span(decl->name, decl->group->loc, decl->signature_end, decl->end_loc.line);
+            decl_span(*decl);
         } else if (const TagDecl *tag = sym.tag_def; tag != nullptr && tag->has_name()) {
             span(tag->name.segments.back(), tag->loc, tag->signature_end, tag->body_end.line);
         } else if (const TraitDecl *trait = sym.trait_def; trait != nullptr) {
@@ -1936,10 +2001,12 @@ private:
         }
     }
 
-    /** Keep the `typeparam` line of each of `params` to its own declaration, that of the name at `owner`. */
+    /** Keep the `typeparam` line of each of `params` to its own declaration, that of the name at `owner`, and names. */
     void own_type_params(const std::vector<TypeParam> &params, const Loc &owner) {
         for (const TypeParam &param : params) {
+            std::string &names = facts(owner).type_params;
             type_param_line(param, owner, param);
+            names += (names.empty() ? "" : ",") + param.name.name;
         }
     }
 
@@ -2784,6 +2851,10 @@ private:
         if (c.first_line != 0) {
             std::array<uint32_t, 5> span{c.first_line, 0, c.last_line, 0, c.last_line};  // no columns are kept of these
             facts(to).span = std::max(facts(to).span, span);  // of two that one place declares, the greater
+        }
+
+        if (c.kind == CKind::Function && c.type != nullptr && c.type->kind == SemKind::Function) {
+            facts(to).parameters = std::to_string(c.type->params.size() + (c.type->variadic ? 1 : 0));
         }
 
         if (!c.type_place.file.empty()) {

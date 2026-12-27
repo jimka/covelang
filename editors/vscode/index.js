@@ -498,7 +498,8 @@ function semanticTokens(document, legend) {
  * struct or union, as for a record, `applies` whether `x.name` can call it, `path` the composed fields that reach its
  * struct, as `a.c`, '' for the type's own; `dots`, from a file to its `.`, `->` and `?.` with their receiver's type,
  * `<file>\n<file as cove names it>\n<name>`, `{ line, character, type }`; `spans`, from a declaration's
- * placeKey to its lines and its first token's character, `{ first, signature, last, start }`; `types`, from a
+ * placeKey to its lines and its first token's character, `{ first, signature, last, start }`; `takes`, from a function's or a generic type's to
+ * `{ parameters, typeParameters }`, the number of the one, `self` left out, and the names of the other; `types`, from a
  * declaration's placeKey, or the use's of a macro or a C member, to its type's declaration's place; `untyped`, from a
  * use's placeKey to why Cove cannot tell its macro call's type; `tags`, from a
  * file to the tags it can name, `{ keyword, name, file, line, character }`; `cnames`, from a module's file to the C
@@ -514,17 +515,18 @@ function semanticTokens(document, legend) {
  * function's, each `{ file, line, character }` as a record's target; `impls`, each impl's head as such a place, with
  * its trait's and its type's declaration's places or null as `trait` and `type`; `partial`, from a file to the place,
  * `name` and `container` (its impl, else '') of each function whose body did not parse; `headers`, the Set of files the
- * checks' header reading read; `unused`, from a file to the places of its unused imports, `{ line, character, name,
- * entry }`, name '' for a whole import and '*' for its `{ * }`, `entry` the place of the entry named or null; `paused`,
- * the error count of a check that judged no import, else 0; `skips`, from a file to the runs of lines the build skips,
- * `{ first, last }` from 0; `statements`, from a file to its import statements, `{ start, pathStart, pathEnd, headEnd,
- * open, close, end, path, binding, entries }`, its places `{ line, character }` or null for none, `entries` its list's
- * `{ start, end, name }`; `exportStatements`, from a file to its export lines, `{ start, end, pathStart, pathEnd, path
- * }`, placed so too; `exporteds`, from a declaration's placeKey to its `[[export]]` C name; `docs`, from a
- * declaration's placeKey, a C one's with its key (docRangeOf), to its doc comment's range, `{ line, character, endLine,
- * end }`; `cdocs`, from a C declaration's place and key (cdocOf) to its doc comment's range with its `file` and a
- * function's `prototype`;
- * `cdecls`, the C declarations' placeKeys; `modules`, from a module's file to its name; `lists`, from the placeKey of a
+ * checks' header reading read; `unused`, from a file to its unused imports and entries of their lists, `{ from, to,
+ * message, title, removal, share }`, `removal` the span `{ from, to }` whose deletion removes it and `share` its
+ * part of the deletion of all of them, null when another's holds it; `paused`, the error count of a check that
+ * judged no import, else 0; `skips`, from a file to the runs of lines the build skips, `{ first, last }` from 0;
+ * `statements`, from a file to its import statements, `{ start, pathStart, pathEnd, headEnd, end, path, binding,
+ * list, entries }`, its places `{ line, character }` or null for none, `list` the insertion `{ at, text }` that
+ * lists a name, written `*` in `text`, `entries` its list's `{ start, end, name, removal }`; `exportStatements`,
+ * from a file to its export lines, `{ start, end, pathStart, pathEnd, path }`, placed so too; `exporteds`, from a
+ * declaration's placeKey to its `[[export]]` C name; `docs`, from a declaration's placeKey, a C one's with its key
+ * (docRangeOf), to its doc comment's range, `{ line, character, endLine, end }`; `cdocs`, from a C declaration's
+ * place and key (cdocOf) to its doc comment's range with its `file` and a function's `prototype`; `cdecls`, the C
+ * declarations' placeKeys; `modules`, from a module's file to its name; `lists`, from the placeKey of a
  * callee's or a declared function's name to its list, `{ open, close, receiver, comment, items }`, its brackets'
  * places, whether its first item is a receiver and whether a `//` comment is inside, and its items in order, `{ start,
  * end, effect, name }`, `name` a parameter's name's place or null; `parameters`, from the placeKey of a parameter's
@@ -587,7 +589,7 @@ function parseIndex(cwd, text, texts = new Map()) {
 
 /** The Maps and Sets of an index's sections that a Joined reads as one, by their name in an index (parseIndex). */
 const JOINED = ['members', 'scopes', 'exports', 'passes', 'tests', 'imports', 'bindings', 'blocks', 'partial', 'unused',
-    'skips', 'dots', 'spans', 'types', 'untyped', 'tags', 'cnames', 'cprivates', 'statics', 'statements',
+    'skips', 'dots', 'spans', 'takes', 'types', 'untyped', 'tags', 'cnames', 'cprivates', 'statics', 'statements',
     'exportStatements', 'exporteds', 'docs', 'cdecls', 'modules', 'lists', 'qualifiers', 'callables', 'values', 'named',
     'cdocs', 'designates', 'macroCalls', 'aliases', 'unreached', 'shadowed', 'rewrites', 'parameters', 'typeParameters',
     'calls', 'numbers'];
@@ -654,6 +656,7 @@ function parseSection(cwd, file, digest, written, linesOf) {
     const spot = (f, i) => (f[i] ? { line: f[i] - 1, character: units(f[i + 1] || '1') - 1 } : null);
     const here = f => ({ file, ...spot(f, 1) });
     const placeAt = (f, i) => (f[i] ? { file: paths[f[i]], ...spot(f, i + 1) } : null);
+    const spanAt = (f, i) => (f[i] ? { from: spot(f, i), to: spot(f, i + 2) } : null);
     const own = place => `${place.line}\n${place.character}`;
     const range = f => ({ line: f[1] - 1, start: units(f[2]) - 1, end: units(f[2]) - 1 + Number(f[3]) });
     const push = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
@@ -679,7 +682,8 @@ function parseSection(cwd, file, digest, written, linesOf) {
         binding: f => add('bindings', '', { name: f[1], file: paths[f[2]] }),
         tag: f => add('tags', '', { keyword: f[1], name: f[2], ...placeAt(f, 3) }),
         partial: f => add('partial', '', here(f)),
-        unused: f => add('unused', '', { ...spot(f, 1), name: f[3] ?? '', entry: spot(f, 4) }),
+        unused: f => add('unused', '', { ...spanAt(f, 1), message: f[5], title: f[6], removal: spanAt(f, 7),
+            share: spanAt(f, 11) }),
         rewrite: f => add('rewrites', '', { from: Number(f[1]), to: Number(f[2]), ...parseFix(unescaped(f[3])) }),
         skip: f => add('skips', '', { first: f[1] - 1, last: f[2] - 1 }),
         block: f => {
@@ -702,23 +706,26 @@ function parseSection(cwd, file, digest, written, linesOf) {
         },
         value: f => f[3] && add('values', own(spot(f, 4)), { ...here(f), value: f[6], reason: f[7] ?? '' }),
         importstmt: f => add('statements', '', { key: own(here(f)), start: spot(f, 1), pathStart: spot(f, 3),
-            pathEnd: spot(f, 5), headEnd: spot(f, 7), open: spot(f, 9), close: spot(f, 11), end: spot(f, 13),
-            path: f[15] ?? '', binding: f[16] ?? '' }),
+            pathEnd: spot(f, 5), headEnd: spot(f, 7), end: spot(f, 9), path: f[11] ?? '', binding: f[12] ?? '',
+            list: { at: spot(f, 13), text: f[15] ?? '' } }),
         exportstmt: f => add('exportStatements', '', { start: spot(f, 1), end: spot(f, 3), pathStart: spot(f, 5),
             pathEnd: spot(f, 7), path: f[9] ?? '' }),
-        importentry: f => push(entries, own(here(f)), { start: spot(f, 3), end: spot(f, 5), name: f[7] }),
+        importentry: f => push(entries, own(here(f)), { start: spot(f, 3), end: spot(f, 5), name: f[7],
+            removal: spanAt(f, 8) }),
         place: f => {
             const [key, marks] = [own(here(f)), f[3] ?? ''];
             marks.includes('c') && note('cdecls', key);
             marks.includes('f') && note('callables', key);
             marks.includes('q') && note('qualifiers', key);
-            marks.includes('m') && set('macroCalls', key, f[13] ?? '');
+            marks.includes('m') && set('macroCalls', key, f[15] ?? '');
             f[4] && set('types', key, placeAt(f, 4));
             f[7] && set('spans', key, { first: f[7] - 1, signature: f[9] - 1, last: f[11] - 1,
                 start: spot(f, 7).character });
-            f[12] && set('exporteds', key, f[12]);
-            f[14] && set('untyped', key, f[14]);
-            f[18] && set('designates', key, { use: here(f), target: placeAt(f, 15), name: f[18] });
+            (f[12] || f[13]) && set('takes', key, { parameters: Number(f[12]),
+                typeParameters: f[13] ? f[13].split(',') : [] });
+            f[14] && set('exporteds', key, f[14]);
+            f[16] && set('untyped', key, f[16]);
+            f[20] && set('designates', key, { use: here(f), target: placeAt(f, 17), name: f[20] });
         },
         doc: f => {
             const to = spot(f, 5);

@@ -45,6 +45,7 @@ A `place` line holds what the index says of one place of the section's file besi
 | marks | letters: `c` for a `cdecl` row, `f` for a `callable` one, `q` for a `qualifier` one and `m` for a `macrocall` one |
 | type: file, line, column | the `type` row's: where the type is declared |
 | span: line, column, line, column, line | the `span` row's: the first token, the signature's end, the last line |
+| takes: number, text | the `takes` row's: how many parameters, the type parameters |
 | exported | the `exported` row's C name |
 | call type | the `macrocall` row's type |
 | untyped | the `untyped` row's reason |
@@ -147,6 +148,12 @@ A `span` line, nine fields, gives the lines of a declaration: `span`, the place 
 
 ```text
 span|source/geo.cove|14|9|13|5|14|20|16
+```
+
+A `takes` line, six fields, says what a declaration takes: `takes`, the place of its name, a function's number of parameters, and the names of the type parameters of a generic function, type, trait or impl, joined by `,`. The number leaves out `self` and counts variable arguments as one; it is `0` for what is no function. A C function that a line names has one too, without names. An editor writes the brackets of a chosen name by it. For `int pick<T>(T a, int n)`:
+
+```text
+takes|source/geo.cove|24|5|2|T
 ```
 
 A `type` line, seven fields, gives where the type a declaration is declared with is declared, through pointers, arrays and a function's result: `type`, the place of the declaration's name, then the place of the type's declaration, a struct's, union's or enum's, a typedef's or a type parameter's, the generic struct for an instance. `auto` and `typeof` take the checked type's struct, union or enum. A declaration of a built-in type, as `int (*fp)(Point)`, whose result is `int`, has none. `self`, which Cove declares, has one at its method's `(`, which its uses target. `Self`, in a type or before `::`, names what its impl's head names, a C typedef for `impl box_t` and the C tag for `impl struct box`, and so does `self`'s line; a name whose declaration has no place takes its checked type's. A macro's use, whose type no declaration gives, has its own `type` line at its place, from the type the checker gives it, a function-like macro's call's included. So has a use of a C member, as one place in a header may declare several. For `p`, declared by `Point p = {1, 2};`:
@@ -337,12 +344,12 @@ It is empty for a macro, a typedef, a tag, a member or a variable. It is empty t
 
 A `cdecl` line, four fields, marks the place of a C declaration that a line targets, a header's: `cdecl` and its place. The place of a struct, union or enum that a macro call in Cove code makes, and of its members, is where the macro's replacement list writes the name, that of the inner macro when macros nest, as `len` for a member of `BUFFER(8) b;` with `#define BUFFER(n) struct { int len; char bytes[n]; }`; for a name that the call's arguments give, or that `##` makes, it is the macro's name in its `#define`; and there is none for a macro without a header, as a `-D` flag's. A reader tells a C declaration from a Cove one by these lines, not by its file's name. A `module` line, three fields, gives each module's name: `module`, its file and its name, as in `module|source/geo.cove|geo` and `module|/usr/local/lib/cove/std/io.cove|std::io`.
 
-An `importstmt` line, eighteen fields, gives the places of each import statement, from which an editor removes it or its entries: `importstmt`, the file, the line and column of its `import`, of its path's start and its path's end, of the end of what stands before `{`, its alias or else its path, of its `{` and its `}`, `0` and `0` without a list, and of its `;`, then its path joined by `::` and the name it binds; an `import c` line has `0` and `0` for its path, the path's end and the end before `{`, and an empty path and name. An `importentry` line, nine fields, gives each entry of a list: `importentry`, the file, the place of its statement's first token, the entry's start and its end, its alias included, and its name as written before `as`, or `*`. Each end is the column after the last byte. A `qualifier` line, four fields, marks each name written before `::` outside an import, a module's, a type's, a trait's or `Self`: `qualifier` and its place. For `import geo { Point as P, Size };` on line 1:
+An `importstmt` line, seventeen fields, gives the places of each import statement: `importstmt`, the file, the line and column of its `import`, of its path's start and its path's end, of the end of what stands before `{`, its alias or else its path, and of its `;`, then its path joined by `::` and the name it binds, and last the edit that lists another name in it, the line and column to insert at and the text to insert, where `*` stands for the name. An `import c` line has `0` and `0` for its path, the path's end, the end before `{` and the edit's place, and an empty path, name and text. An `importentry` line, thirteen fields, gives each entry of a list: `importentry`, the file, the place of its statement's first token, the entry's start and its end, its alias included, its name as written before `as`, or `*`, and the start and the end of the text whose deletion takes it out of the list. Each end is the column after the last byte. A `qualifier` line, four fields, marks each name written before `::` outside an import, a module's, a type's, a trait's or `Self`: `qualifier` and its place. For `import geo { Point as P, Size };` on line 1:
 
 ```text
-importentry|source/main.cove|1|1|1|14|1|24|Point
-importentry|source/main.cove|1|1|1|26|1|30|Size
-importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|12|1|31|1|32|geo|geo
+importentry|source/main.cove|1|1|1|14|1|24|Point|1|14|1|26
+importentry|source/main.cove|1|1|1|26|1|30|Size|1|24|1|30
+importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|32|geo|geo|1|30|, *
 ```
 
 An `exportstmt` line, eleven fields, gives the places of each export line ([spec 2.2](../spec/2-modules.md#22-visibility)): `exportstmt`, the file, the line and column of its `export`, of its `;`, of its path's start and of its path's end, `0` and `0` each without a path, and its path joined by `::`, empty without one. Its path's segments have the `use` records of an import's, and an export list's entry its `use` record to what it passes on, after a `use` record and a `qualifier` line for a module name before `::`. For `export geo;` on line 2 and `export { Point };` on line 3:
@@ -445,12 +452,12 @@ binding|source/main.cove|geo|source/geo.cove
 import|source/main.cove|Point|struct|source/geo.cove|2|8|0
 ```
 
-An `unused` line, seven fields, gives each unused import of a module of the source root, as `warn_unused_imports` finds them, whether or not the key is on: `unused`, the file, the line and column of the import's `import` keyword, what is unused, empty for the whole import, `*` for its `{ * }`, else a listed name as written before `as`, and that entry's line and column, `0` and `0` for the whole import. For the imports of the warning example under [cove.project](projects.md#coveproject):
+An `unused` line, sixteen fields, gives each unused import of a module of the source root, and each unused entry of a used import's list, as `warn_unused_imports` finds them, whether or not the key is on: `unused`, the file, the start and the end of the import, its `;` included, or of the entry, its alias included, the warning's message, the title of its fix, the start and the end of the text whose deletion is the fix, and those of the text this line adds to the deletion that removes all unused imports at once. The entries after the last one that stays go in one deletion, as do all of them when none stays; the first of them has it, and the others have `0` for all four numbers. For the imports of the warning example under [cove.project](projects.md#coveproject):
 
 ```text
-unused|source/main.cove|2|1|two|2|20
-unused|source/main.cove|6|1||0|0
-unused|source/main.cove|7|1|*|7|15
+unused|source/main.cove|2|20|2|23|'two' is listed but never used|Remove 'two' from the import|2|18|2|23|2|18|2|23
+unused|source/main.cove|6|1|6|24|'math' is imported but never used|Remove unused import 'math'|6|1|7|1|6|1|7|1
+unused|source/main.cove|7|15|7|16|no name that '*' brings from 'text' is used|Remove '{ * }'|7|12|7|18|7|12|7|18
 ```
 
 When the check found an error, no import is judged, and one `paused` line, `paused` and the number of errors, as in `paused|1`, says so instead, so an editor knows that its unused imports are not known.
@@ -573,60 +580,53 @@ Cove reads the modules once and keeps the result in the C headers' cache directo
 
 ## The extract query
 
-`cove check --extract <kind>:<begin>:<end>:<file>` answers one question for an editor's Extract variable, Extract function and [Inline variable](../editors/refactoring.md#inlining-a-variable) ([editors](../editors/refactoring.md#extracting-a-variable)): can bytes `<begin>` to `<end>` of `<file>` become a variable, and where does its declaration go, or become a function, and what does it need? Or, for `inline`, can the variable named at byte `<begin>` give way to its initializer? `<kind>` is `variable`, `function` or `inline`; the offsets count bytes from 0 in the text the check reads, the `--unsaved` text included; `<file>` is absolute, or relative to the project directory in a project and to the current directory for a single file, as for `--unsaved`, and comes last, so that it may hold `:`. The check runs as usual, its diagnostics on stderr and its exit status the check's, and once name resolution has finished without an error it prints the answer on stdout instead of anything else; `--extract` with `--index` is an error, and so is a request of another form.
+`cove check --extract <kind>:<begin>:<end>:<file>` makes one edit for an editor's Extract variable, Extract function and [Inline variable](../editors/refactoring.md#inlining-a-variable) ([editors](../editors/refactoring.md#extracting-a-variable)): `<kind>` is `variable` or `function`, which bytes `<begin>` to `<end>` of `<file>` become, or `inline`, for the variable named at byte `<begin>`. The offsets count bytes from 0 in the text the check reads, the `--unsaved` text included; `<file>` is absolute, or relative to the project directory in a project and to the current directory for a single file, as for `--unsaved`, and comes last, so that it may hold `:`. The check runs as usual, its diagnostics on stderr and its exit status the check's, and once name resolution has finished without an error it prints the answer on stdout instead of anything else; `--extract` with `--index` is an error, and so is a request of another form.
 
-The answer is lines of tab-separated fields: a `refuse` line alone, a `variable` line alone, an `inline` line followed by its `use` lines, or a `function` line, then a `kept` line when declarations at the selection's start stay before the call, then a `param` line per parameter and a `result` line per returned variable, each in the order of their declarations, then a `passed` line per object whose address a call gets, then a `use` line per use of a `pointer` parameter, in the order of the text:
+The answer is lines of tab-separated fields: a `refuse` line alone, or a `fix` line, which the others follow:
 
 | Line | Fields |
 |---|---|
-| `variable` | the byte offset of the statement the declaration goes before |
-| `function` | the byte offsets of the enclosing function's first token; of its `}`; of the first statement selected; of the item after the last one, or of the block's `}` |
-| `kept` | the byte offset of the first statement that moves, when the selected ones before it stay; the lines after this one describe only the statements that move |
-| `param` | the name of a variable or parameter the statements name and do not declare; `value` or `pointer`; its declaration as a parameter, an array length that names what the function declares as its number |
-| `result` | the name of a variable the statements declare and later code uses; its declaration without its initializer; its type before the name; its type after the name; array lengths as for `param` |
-| `passed` | an object of the statements whose address a call in them gets, as a message names it: `'xs'` or `a compound literal`; each once |
-| `use` | the byte offset of a name of a `pointer` parameter in the selection; the name |
-| `inline` | the byte offsets of the first token of the variable's declaration; after its `;`; of its initializer; after its initializer |
-| `use`, after `inline` | the byte offset of a use of the variable; its length in bytes; the text to put before the initializer there; the text to put after it; one line per use, in the order of the text |
+| `fix` | the action's title and the edits of `<file>`, as the fields of a [`fix` line](#fixes) |
+| `rename` | the byte offset, in the edited text, of the name the edits make up, at its use where the selection was, for the editor to rename |
+| `message` | what to tell the user once the edits are made |
 | `refuse` | why the selection cannot be extracted, or the variable not inlined, as a message for a person |
 
-For a function, the statements are the items of the innermost block around the selection that start in it; the editor checks that only blanks and comments lie between the selection's start and the first, and between its end and the next item. For the loop of [editors](../editors/refactoring.md#extracting-a-function), with `|` for each tab and made-up offsets:
+The edits are not checked: the editor checks the text they give in each build before it applies them. The name is `value` or `helper`, or the first of `value2`, `value3`… that is no word of the file. Blanks at both ends of the selection do not count, and a function's statements may have whole comments beside them, which move too. `--indent N` gives the steps by which the body of a new function is indented, `N` spaces or a `tab`; without it they are four spaces.
+
+For the selection `p.x * i` in `total += p.x * i;`, with `|` for each tab and made-up offsets:
 
 ```text
-function|560|1032|612|741
-param|p|pointer|Point *p
-param|total|pointer|int *total
-use|656|total
-use|665|p
-use|690|total
+fix|Extract variable|656|672|auto value = p.x * i;\n        total += value
+rename|695
 ```
 
-For the three declarations of [Variables that later code uses](../editors/refactoring.md#variables-that-later-code-uses):
+For the array `buf` of [Variables that later code uses](../editors/refactoring.md#variables-that-later-code-uses), whose declaration stays, with made-up offsets:
 
 ```text
-function|0|140|38|105
-param|base|value|int base
-result|w|int w|int |
-result|h|const int h|int |
-result|pad|int pad|int |
-```
-
-For the array `buf` there, whose declaration stays, with made-up offsets:
-
-```text
-function|29|190|46|163
-kept|71
-param|buf|pointer|char (*buf)[4]
-result|xs|List<int> xs|List<int> |
-passed|'xs'
-use|108|buf
+fix|Extract function|71|158|List<int> xs = helper(&buf);|192|192|\n\nstatic List<int> helper(char (*buf)[4]) {\n    List<int> xs = {};\n…\n    return xs;\n}
+rename|86
+message|The new function returns copies. If a call in it keeps the address of 'xs', that address is invalid once the function returns.
 ```
 
 For `inline`, `<begin>` is a byte of the variable's name, at its declaration or a use, or the one just after the name, and `<end>` is not looked at beyond being no smaller. For `long l = n + 1;` used in `f(l)`, with made-up offsets:
 
 ```text
-inline|201|216|210|215
-use|379|1|(long)(|)
+fix|Inline variable|197|217||379|380|(long)(n + 1)
+```
+
+`cove check --extract parameters:<list>` reads `<list>`, a function's parameters as an editor's Change Signature has them typed, by the parser and nothing else: no project, no file and no header, and the exit status is 0. A type may be any name, and what a default names is not looked up. The answer is a line per parameter, whose fields are the list's text, blanks and comments included:
+
+| Line | Fields |
+|---|---|
+| `parameter` | the text before the parameter's name; the name, empty for none; the text after it; for a parameter with a default, the text after its `=` |
+| `variadic` | the variable arguments, `...` with their name |
+| `refuse` | why the text is no parameter list |
+
+For `int (*rows)[4], int n = 2`, with `|` for each tab:
+
+```text
+parameter|int (*|rows|)[4]
+parameter| int |n| | 2
 ```
 
 The refusals are messages meant to be shown, not a list to match: [Extracting a variable](../editors/refactoring.md#extracting-a-variable), [Inlining a variable](../editors/refactoring.md#inlining-a-variable) and [Extracting a function](../editors/refactoring.md#extracting-a-function) say what each covers. A file the build does not load gets `refuse` with `cove does not load <file> in this build.`

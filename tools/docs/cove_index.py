@@ -15,7 +15,7 @@ import sys
 from collections.abc import Callable, Iterator
 
 # The first line of the format this reads.
-START = "index\t2"
+START = "index\t3"
 
 # The fields of each kind of line after the kind, one letter each: `t` a text, `f` a file's number, `n` a number or a
 # column, `0` where it is left out, `b` a flag, `1` or `0`. A kind in WHOLE is about no file.
@@ -24,8 +24,9 @@ KINDS = {
     "top": RECORD, "decl": RECORD, "use": RECORD, "made": "nnnfnnt", "word": "nnnt", "block": "nnnnt", "partial": "nn",
     "dot": "nnft", "argument": "nnttfnn", "member": "tttfnntnbtbt", "shadowed": "tftfnn", "module": "t", "test": "",
     "binding": "tf", "import": "ttfnnb", "export": "ttfnnb", "passes": "f", "scope": "f", "tag": "ttfnn",
-    "cname": "ttfnn", "cprivate": "ttfnn", "importstmt": "nnnnnnnnnnnnnntt", "importentry": "nnnnnnt",
-    "exportstmt": "nnnnnnnnt", "unused": "nntnn", "implements": "nnfnn", "impl": "nnfnnfnn", "alias": "nnfnntb",
+    "cname": "ttfnn", "cprivate": "ttfnn", "importstmt": "nnnnnnnnnnttnnt", "importentry": "nnnnnntnnnn",
+    "exportstmt": "nnnnnnnnt", "unused": "nnnnttnnnnnnnn",
+    "implements": "nnfnn", "impl": "nnfnnfnn", "alias": "nnfnntb",
     "unreached": "nnffnn", "static": "nntfnntb", "typeparam": "nnfnnfnn", "value": "nnfnntt", "number": "nntt",
     "doc": "nnnnnnt", "cdoc": "nntfnnnnt", "cdocentry": "nnntt", "call": "nnttt", "list": "nnnnnnbb", "item": "nnnnnnntnn", "skip": "nn",
     "rewrite": "nnt", "header": "t", "importable": "ttb", "spelling": "tt", "paused": "n", "limits": "tt",
@@ -36,8 +37,8 @@ WHOLE = {"header", "importable", "spelling", "paused", "limits", "keyword", "wor
 # The facts of a `place` line after its line and column: each with its fields, and the letter of its mark, if a mark in
 # the line's third field says it.
 MARKS = {"cdecl": "c", "callable": "f", "qualifier": "q", "macrocall": "m"}
-FACTS = {"type": "fnn", "span": "nnnnn", "exported": "t", "macrocall": "t", "untyped": "t",
-         "designates": "fnnt"}
+FACTS = {"type": "fnn", "span": "nnnnn", "takes": "nt", "exported": "t", "macrocall": "t",
+         "untyped": "t", "designates": "fnnt"}
 
 
 class IndexFormatError(Exception):

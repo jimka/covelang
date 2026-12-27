@@ -3,18 +3,22 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // What the refactorings share (docs/editors/refactoring.md, Renaming): they act only on declarations of the project and
-// edit only its files, read indexes that describe the text as it is now, and check the text an edit would give with
-// `cove check --unsaved` before VS Code applies it. A refusal is an Error whose message VS Code shows.
+// edit only its files, read indexes that describe the text as it is now, and pass their edits to checkedEdit, which
+// checks the text they give with `cove check --unsaved` before VS Code applies them. An edit is `{ file, from, to,
+// text }`, `from` and `to` places `{ line, character }`. A refusal is an Error whose message VS Code shows.
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const { checkWith, parseDiagnostics } = require('./check');
-const { parseIndex, currentLines } = require('./index');
+const { parseIndex, currentLines, isExact } = require('./index');
 
 /** The refusal while an index has not read the text as it is now. */
 const NOT_CURRENT = 'The index does not match the text yet: fix the syntax errors, or try again.';
+
+/** The refusal when a text changed since cove or an index read it, which would put the edits in the wrong place. */
+const CHANGED = 'The text changed while cove read it: try again.';
 
 /** The start of the label of every edit of a refactoring cove could not check, before the reason. */
 const NOT_CHECKED = 'Not checked by cove: ';
@@ -153,24 +157,85 @@ function reportUnsearched(indexes, target) {
 /**
  * The texts edits give, and where a place of the text now is in them.
  *
- * @param edits - `{ file, line, start, end, text }` each, within one line, none overlapping, in UTF-16 units from 0.
- * @param linesOf - a file's lines now.
- * @returns `texts`, a Map from each edited file to its new text, and `moved(place)`, the place in that text, its
- * character shifted by the edits on its line that end at or before it.
+ * @param edits - none overlapping, those at one place in the order of their texts.
+ * @returns `texts`, a Map from each edited file to its new text, and `moved(place)`, which moves a place with its `file`
+ * by the edits that end at or before it.
  */
-function proposedTexts(edits, linesOf) {
-    const lines = new Map(); // edited file -> its lines, being edited
-    const sameLine = place => e => e.file === place.file && e.line === place.line;
+function proposal(edits) {
+    const files = new Map(); // edited file -> its new text and its own `moved`
 
-    for (const e of [...edits].sort((a, b) => b.start - a.start)) {
-        const edited = lines.get(e.file) ?? lines.set(e.file, [...linesOf(e.file)]).get(e.file);
-        edited[e.line] = edited[e.line].slice(0, e.start) + e.text + edited[e.line].slice(e.end);
+    for (const file of new Set(edits.map(e => e.file))) {
+        const now = textOf(file);
+        const offset = place => now.starts[place.line] + place.character;
+        const spans = edits.filter(e => e.file === file)
+            .map(e => ({ from: offset(e.from), to: offset(e.to), text: e.text })).sort((a, b) => a.from - b.from);
+        const kept = spans.map((e, n) => now.text.slice(spans[n - 1]?.to ?? 0, e.from) + e.text);
+        const edited = textOf('', kept.join('') + now.text.slice(spans.at(-1).to));
+
+        const moved = at => spans.filter(e => e.to <= at).reduce((sum, e) => sum + e.text.length - (e.to - e.from), at);
+
+        files.set(file, { text: edited.text,
+            moved: place => ({ ...place, ...placeAt(edited, moved(offset(place))) }) });
     }
 
-    const moved = place => ({ ...place, character: edits.filter(sameLine(place)).filter(e => e.end <= place.character)
-        .reduce((at, e) => at + e.text.length - (e.end - e.start), place.character) });
+    return { texts: new Map([...files].map(([file, { text }]) => [file, text])),
+        moved: place => files.get(place.file)?.moved(place) ?? place };
+}
 
-    return { texts: new Map([...lines].map(([file, text]) => [file, text.join('\n')])), moved };
+/**
+ * The WorkspaceEdit of a refactoring's edits, once they are safe to apply, the one way from edits to the text: the text
+ * of each file they are in is what they were made from, before cove checks the text they give and after it; and that
+ * check finds no error in any build that cove does not report now.
+ *
+ * @param targets - the targets to check, from targetsOf.
+ * @param read - what the edits were made from: indexes, or Maps from a file to `{ lines }`, its text as cove read it.
+ * @param options - `clash({ target, index, errors }, n, moved)` gives a better reason than the first of `errors`, the
+ * new ones that the check of target `n` found, or why its `index` refuses the edits without one, else ''; `normalize` is
+ * newErrors'; `preview`, when cove cannot check, gives every edit to confirm rather than refusing; `words` are more
+ * edits to confirm, under `label`; `confirm` asks the user, once cove has checked.
+ * @returns a promise of the edit, null when the user does not confirm.
+ * @throws Error - the refusal.
+ */
+async function checkedEdit(targets, read, edits, { clash = () => '', normalize, preview = false, words = [], label = '',
+    confirm = () => true } = {}) {
+    const refuseChanged = () => {
+        if (edits.some(e => read.some(index => !isExact(index, e.file)))) {
+            throw new Error(CHANGED);
+        }
+    };
+
+    refuseChanged();
+
+    const { texts, moved } = proposal(edits);
+    let unchecked = '';
+    const results = await checkProposed(targets, texts).catch(failure => {
+        if (!preview || !failure.notChecked) {
+            throw failure;
+        }
+
+        unchecked = NOT_CHECKED + failure.message;
+
+        return [];
+    });
+
+    for (const [n, { target, index, errors }] of results.entries()) {
+        const found = [...newErrors(errors, normalize), ...(index ? [] : errors)]; // an old error can stop the index
+        const [first] = found;
+        const reason = index && clash({ target, index, errors: found }, n, moved);
+
+        if (reason || first || !index) {
+            throw new Error(reason || (first ? `In the changed text, ${path.relative(target.cwd, first.file)}:` +
+                `${first.line + 1}: ${first.message}` : 'cove cannot read the changed text.'));
+        }
+    }
+
+    if (!await confirm()) {
+        return null;
+    }
+
+    refuseChanged();
+
+    return unchecked ? workspaceEdit([], [...edits, ...words], unchecked) : workspaceEdit(edits, words, label);
 }
 
 /**
@@ -229,16 +294,14 @@ function newErrors(errors, normalize = message => message) {
     });
 }
 
-/**
- * The WorkspaceEdit of edits, `{ file, line, start, end, text }` each, with `endLine`, the line of `end`, when that is
- * not `line`: `edits` applied at once, `confirm` needing confirmation in VS Code's refactor preview, under `label`.
- */
-function workspaceEdit(edits, confirm, label) {
+/** The WorkspaceEdit that applies `edits` at once, and `confirm` once confirmed in VS Code's preview, under `label`. */
+function workspaceEdit(edits, confirm = [], label = '') {
     const edit = new vscode.WorkspaceEdit();
-    const range = e => new vscode.Range(e.line, e.start, e.endLine ?? e.line, e.end);
+    const add = (e, ...how) => edit.replace(vscode.Uri.file(e.file), new vscode.Range(e.from.line, e.from.character,
+        e.to.line, e.to.character), e.text, ...how);
 
-    edits.forEach(e => edit.replace(vscode.Uri.file(e.file), range(e), e.text));
-    confirm.forEach(e => edit.replace(vscode.Uri.file(e.file), range(e), e.text, { needsConfirmation: true, label }));
+    edits.forEach(e => add(e));
+    confirm.forEach(e => add(e, { needsConfirmation: true, label }));
 
     return edit;
 }
@@ -257,6 +320,20 @@ function placeAt(file, offset) {
     return { line, character: offset - file.starts[line] };
 }
 
+/** A function giving the place in `text` of an offset in bytes of its UTF-8, which cove counts in. */
+function bytePlaces(text) {
+    const [bytes, file] = [Buffer.from(text), textOf('', text)];
+
+    return offset => placeAt(file, bytes.subarray(0, offset).toString().length);
+}
+
+/** The edits of a fix of cove's (check.js's parseFix), whose offsets count the bytes of `text`, that of `file`. */
+function editsOf(file, text, fix) {
+    const placed = bytePlaces(text);
+
+    return fix.edits.map(e => ({ file, from: placed(e.from), to: placed(e.to), text: e.text }));
+}
+
 /** Whether a record is in one of `statements`, import statements or export lines of its file; undefined for none. */
 function within(statements, record) {
     const at = { line: record.line, character: record.start };
@@ -265,6 +342,5 @@ function within(statements, record) {
     return (statements ?? []).some(statement => before(statement.start, at) && before(at, statement.end));
 }
 
-module.exports = { NOT_CURRENT, NOT_CHECKED, localRoot, isLocal, nameError, currentIndexes, unsearched,
-    reportUnsearched, proposedTexts, checkProposed, newErrors, workspaceEdit,
-    textOf, placeAt, within };
+module.exports = { NOT_CURRENT, localRoot, isLocal, nameError, currentIndexes, unsearched, reportUnsearched,
+    checkedEdit, newErrors, workspaceEdit, bytePlaces, editsOf, textOf, placeAt, within };

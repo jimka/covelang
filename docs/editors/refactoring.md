@@ -55,7 +55,7 @@ The extension refuses, with a message saying why:
 - an expression naming the variable its own declaration declares, as `f(n)` in `int n = f(n);`, where before the declaration `n` would name an outer variable or none: `The expression names 'n', which its own declaration declares: before the declaration, the name would mean another.`;
 - a statement that is the body of an `if`, `else`, loop or `switch` without braces: `Put the statement in braces first.`
 
-The extension asks `cove check --extract` ([the extract query](../build/editor-index.md#the-extract-query)) where the statement starts and whether the selection may move, then checks the edited text in each build, as for renaming, and refuses with cove's first new error, as a rename does. Extracting works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
+The extension asks `cove check --extract` ([the extract query](../build/editor-index.md#the-extract-query)) for the edit, then checks the edited text in each build, as for renaming, and refuses with cove's first new error, as a rename does. Extracting works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
 
 ## Inlining a variable
 
@@ -261,7 +261,7 @@ A returned variable is a copy, and the original ends when the new function retur
 
 ### Checks before the edit
 
-As for a variable, the extension asks `cove check --extract` what the statements need, then checks the edited text in each build and refuses with cove's first new error, such as `'inline' function 'twice' is copied into the modules that call it, but it uses 'helper', which is static in its module (spec 7.5)` when the enclosing function is an exported `inline` one. It works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
+As for a variable, the extension asks `cove check --extract` for the edit, then checks the edited text in each build and refuses with cove's first new error, such as `'inline' function 'twice' is copied into the modules that call it, but it uses 'helper', which is static in its module (spec 7.5)` when the enclosing function is an exported `inline` one. It works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
 
 ## Changing a signature
 
@@ -274,7 +274,7 @@ Change Signature reorders, removes, adds or retypes a function's or method's par
 | `int a, int b, int c` | `int a, int b, int c, int d = 0` | `int d` is added, and each call passes `0` |
 | `int a, int b, int c` | `long a, int b, int c` | `a` becomes a `long`; the calls stay |
 
-The box matches parameters by name, so a parameter you keep keeps its arguments wherever you move it, and one whose text you change gets a new type. A new parameter needs `= value`, the expression every call passes for it, inserted as you write it. A renamed parameter would look like a removed one and a new one, so the box refuses it and points you to Rename Symbol (F2). Variable arguments (`...args`, `...`) stay last: you can add parameters before them, not add, remove or move them. A function with default arguments is refused; change its signature by hand. The box says what is wrong as you type, such as `'a' appears twice.` or `'int x' is not a parameter of 'mix': a new one needs the value calls pass, as 'int x = 0'; to rename one, use Rename Symbol (F2).`
+The box matches parameters by name, so a parameter you keep keeps its arguments wherever you move it, and one whose text you change gets a new type. A new parameter needs `= value`, the expression every call passes for it, inserted as you write it. A renamed parameter would look like a removed one and a new one, so the box refuses it and points you to Rename Symbol (F2). Variable arguments (`...args`, `...`) stay last: you can add parameters before them, not add, remove or move them. A function with default arguments is refused; change its signature by hand. Cove's parser reads the box, so any list a declaration may have is right in it, and the box says what is wrong as you type, such as `expected ']' to close the array size, found ')'`, `'a' appears twice.` or `'int x' is not a parameter of 'mix': a new one needs the value calls pass, as 'int x = 0'; to rename one, use Rename Symbol (F2).`
 
 What changes:
 
@@ -283,7 +283,7 @@ What changes:
 - a call inside another's arguments, as in `mix(1, mix(2, 3, 4), next(&n))`, which becomes `mix(next(&n), 1, mix(4, 2, 3))`;
 - a named argument and every argument after it, which is written named, so reordering `mix`'s parameters to `int c, int a, int b` turns `mix(1, .b = 2, .c = 3)` into `mix(.c = 3, .a = 1, .b = 2)` ([spec 7.16](../spec/7-16-named-arguments.md)).
 
-The lists, their arguments and parameters, which argument of `Area::area(&p, 3)` is `self` and what each argument may do come from the check, as the index's `list` and `item` lines give them ([the editor index](../build/editor-index.md#the-editor-index)), so a list after a name in brackets, as `int (wrapped)(int v)`, changes too. A changed list is written on one line, its arguments joined by `, `, so a list you wrapped over several lines becomes one line; a block comment in it stays. A list holding a `//` comment would comment out the rest of the line when joined, so the change is refused with the list's place for you to change by hand.
+The lists, their arguments and parameters, which argument of `Area::area(&p, 3)` is `self` and what each argument may do come from the check, as the index's `list` and `item` lines give them ([the editor index](../build/editor-index.md#the-editor-index)), so a list after a name in brackets, as `int (wrapped)(int v)`, changes too. A changed list is written on one line, its arguments joined by `, `, so a list you wrapped over several lines becomes one line; a block comment in it stays. A list holding a `//` comment would comment out the rest of the line when joined, so the change is refused with the list's place for you to change by hand, before the box opens when it is the declaration's.
 
 Some places cannot be updated, and some deserve a look. When there is any, a dialog lists them, one per line, before anything changes, and the change goes ahead only with its **Change Signature** button:
 
