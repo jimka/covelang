@@ -1245,3 +1245,80 @@ static SmallList<int, Cap4> small_zero_to_three(bool on_the_heap) {
     test::expect_abort("list_test.cove:1246: index 5 is past the end of a SmallList of length 4");
     (void)v.insert(5, 0);
 }
+
+[[test]] void at_unchecked_gives_the_element_of_at() {
+    List<int> v = three_digits();
+    defer v.free();
+    const List<int> *view = &v;
+
+    for (size_t i = 0; i < v.len(); i++) {
+        test::check(view.at_unchecked(i) == view.at(i));
+        test::check(v.at_unchecked_mut(i) == v.at_mut(i));
+    }
+}
+
+[[test]] void at_unchecked_checks_its_index_in_debug_builds_only() {
+    List<int> v = {};
+    defer v.free();
+    test::succeeded(v.reserve(4));
+    test::succeeded(v.push(1));
+
+    if (test::debug_checks()) {
+        test::expect_abort("at_unchecked: assertion failed: i < self._len");
+    }
+
+    test::check(v.at_unchecked(1) == v.at(0) + 1);    // a slot of the block past the element, not read
+}
+
+[[test]] void at_unchecked_mut_checks_its_index_in_debug_builds_only() {
+    List<int> v = {};
+    defer v.free();
+    test::succeeded(v.reserve(4));
+    test::succeeded(v.push(1));
+
+    if (test::debug_checks()) {
+        test::expect_abort("at_unchecked_mut: assertion failed: i < self._len");
+    }
+
+    test::check(v.at_unchecked_mut(1) == v.at(0) + 1);    // a slot of the block past the element, not read
+}
+
+[[test]] void a_small_lists_at_unchecked_gives_the_element_of_at() {
+    const bool places[] = { false, true };    // inline, then on the heap
+
+    for (size_t k = 0; k < 2; k++) {
+        SmallList<int, Cap4> v = small_zero_to_three(places[k]);
+        defer v.free();
+        const SmallList<int, Cap4> *view = &v;
+
+        for (size_t i = 0; i < v.len(); i++) {
+            test::check(view.at_unchecked(i) == view.at(i));
+            test::check(v.at_unchecked_mut(i) == v.at_mut(i));
+        }
+    }
+}
+
+[[test]] void a_small_lists_at_unchecked_checks_its_index_in_debug_builds_only() {
+    SmallList<int, Cap4> v = {};
+    defer v.free();
+    test::succeeded(v.push(1));
+
+    if (test::debug_checks()) {
+        test::expect_abort("at_unchecked: assertion failed: i < self._len");
+    }
+
+    test::check(v.at_unchecked(1) == v.at(0) + 1);    // an inline slot past the element, not read
+}
+
+[[test]] void a_small_lists_at_unchecked_mut_checks_its_index_in_debug_builds_only() {
+    SmallList<int, Cap4> v = {};
+    defer v.free();
+    test::succeeded(v.reserve(8));    // more than the 4 inline, so on the heap
+    test::succeeded(v.push(1));
+
+    if (test::debug_checks()) {
+        test::expect_abort("at_unchecked_mut: assertion failed: i < self._len");
+    }
+
+    test::check(v.at_unchecked_mut(1) == v.at(0) + 1);    // a slot of the block past the element, not read
+}

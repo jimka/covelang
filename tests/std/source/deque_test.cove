@@ -343,3 +343,36 @@ static Deque<int> ring_of_16(size_t head, size_t len) {
     test::expect_abort("deque_test.cove:344: index 0 is past the end of a Deque of length 0");
     (void)d.at(0);
 }
+
+[[test]] void at_unchecked_gives_the_element_of_at() {
+    Deque<int> d = ring_of_16(RING - 2, 4);    // two elements at the end of the block, two at its start
+    defer d.free();
+    const Deque<int> *view = &d;
+
+    for (size_t i = 0; i < d.len(); i++) {
+        test::check(view.at_unchecked(i) == view.at(i));
+        test::check(d.at_unchecked_mut(i) == d.at_mut(i));
+    }
+}
+
+[[test]] void at_unchecked_checks_its_index_in_debug_builds_only() {
+    Deque<int> d = ring_of_16(RING - 2, 4);
+    defer d.free();
+
+    if (test::debug_checks()) {
+        test::expect_abort("at_unchecked: assertion failed: i < self._len");
+    }
+
+    test::check(d.at_unchecked(4) == d.at(3) + 1);    // a slot of the block past the elements, not read
+}
+
+[[test]] void at_unchecked_mut_checks_its_index_in_debug_builds_only() {
+    Deque<int> d = ring_of_16(RING - 2, 4);
+    defer d.free();
+
+    if (test::debug_checks()) {
+        test::expect_abort("at_unchecked_mut: assertion failed: i < self._len");
+    }
+
+    test::check(d.at_unchecked_mut(4) == d.at(3) + 1);    // a slot of the block past the elements, not read
+}

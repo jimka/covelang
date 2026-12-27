@@ -463,3 +463,36 @@ static SegmentedList<int> zero_to(size_t n) {
     test::expect_abort("segmented_list_test.cove:464: index 0 is past the end of a SegmentedList of length 0");
     (void)s.at(0);
 }
+
+[[test]] void at_unchecked_gives_the_element_of_at() {
+    SegmentedList<int> s = zero_to(BOUNDARIES);
+    defer s.free();
+    const SegmentedList<int> *view = &s;
+
+    for (size_t i = 0; i < s.len(); i++) {
+        test::check(view.at_unchecked(i) == view.at(i));
+        test::check(s.at_unchecked_mut(i) == s.at_mut(i));
+    }
+}
+
+[[test]] void at_unchecked_checks_its_index_in_debug_builds_only() {
+    SegmentedList<int> s = zero_to(1);
+    defer s.free();
+
+    if (test::debug_checks()) {
+        test::expect_abort("at_unchecked: assertion failed: i < self._len");
+    }
+
+    test::check(s.at_unchecked(1) == s.at(0) + 1);    // a slot of the block past the elements, not read
+}
+
+[[test]] void at_unchecked_mut_checks_its_index_in_debug_builds_only() {
+    SegmentedList<int> s = zero_to(1);
+    defer s.free();
+
+    if (test::debug_checks()) {
+        test::expect_abort("at_unchecked_mut: assertion failed: i < self._len");
+    }
+
+    test::check(s.at_unchecked_mut(1) == s.at(0) + 1);    // a slot of the block past the elements, not read
+}

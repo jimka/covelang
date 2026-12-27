@@ -32,6 +32,7 @@ import std::mem { Allocator };
 import std::slice { Slice };
 import std::libc::stdint;
 import std::libc::string;
+import std::libc::assert;
 
 // Importers get size_t, deque::Error, the result of every growth, with its methods, and deque::Slice, the runs of
 // as_slices and make_contiguous, with its methods.
@@ -471,6 +472,84 @@ impl<T> Deque<T> {
         if (i >= self._len) {
             slice::_index_failed(i, self._len, "a Deque", file, line);
         }
+
+        return &self._data[(self._head + i) & (self._cap - 1)];
+    }
+
+    /**
+     * The address of an element, read-only, whose index only debug builds check. In a release build, a wrong
+     * index wraps around the block, so it reads another element or an unused slot, and on a deque without a block it
+     * reads outside the program's memory. `deque[i]`, which every build checks, is the usual form. Use this one only
+     * where the index is proven and a measurement shows the check.
+     *
+     * Parameters:
+     * - `i`: the element's index, counted from the front; below `len()`, which debug builds assert.
+     *
+     * Returns:
+     * - `const T *`: the element's address; valid until the deque is changed or freed.
+     *
+     * Cost:
+     * An add, a mask and an address computation; debug builds add a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::deque { Deque };
+     *
+     * const size_t order[] = { 2, 0, 1 };    // each below the 3 elements pushed
+     * Deque<int> samples = {};
+     * defer samples.free();
+     *
+     * for (int i = 0; i < 3; i++) {
+     *     deque::Error e = samples.push_back(i * 10);
+     *     assert(!e.failed());
+     * }
+     *
+     * int last = 0;
+     *
+     * for (size_t i = 0; i < 3; i++) {
+     *     last = *samples.at_unchecked(order[i]);
+     * }
+     *
+     * assert(last == 10);
+     * ```
+     */
+    inline const T *at_unchecked(size_t i) const {
+        assert(i < self._len);    // debug builds only
+
+        return &self._data[(self._head + i) & (self._cap - 1)];
+    }
+
+    /**
+     * The address of an element, writable, whose index only debug builds check. In a release build, a wrong
+     * index wraps around the block, so it overwrites another element or an unused slot, and on a deque without a block
+     * it writes outside the program's memory. `deque[i] = x`, which every build checks, is the usual form.
+     *
+     * Parameters:
+     * - `i`: the element's index, counted from the front; below `len()`, which debug builds assert.
+     *
+     * Returns:
+     * - `T *`: the element's address; valid until the deque is changed or freed.
+     *
+     * Cost:
+     * As much as `at_unchecked()`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::deque { Deque };
+     *
+     * Deque<int> counts = {};
+     * defer counts.free();
+     * deque::Error e = counts.push_back(1);
+     * assert(!e.failed());
+     *
+     * *counts.at_unchecked_mut(0) += 4;    // 0 is below len(), as the push succeeded
+     * assert(counts[0] == 5);
+     * ```
+     */
+    inline T *at_unchecked_mut(size_t i) {
+        assert(i < self._len);    // debug builds only
 
         return &self._data[(self._head + i) & (self._cap - 1)];
     }
