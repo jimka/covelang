@@ -4,3 +4,4 @@ main.cove:14:33: error: 'Both' names 'union Both' itself, so this typedef cannot
 main.cove:16:20: error: 'Old' names 'struct Old' itself, so this typedef cannot give it an attribute; write it on the definition of 'struct Old' (spec 7.1)
 main.cove:18:46: error: 'Named' names 'struct Named' itself, so this typedef cannot give it an attribute; write it on the definition of 'struct Named' (spec 7.1)
 main.cove:20:36: error: 'Lead' names 'struct Lead' itself, so this typedef cannot give it an attribute; write it on the definition of 'struct Lead' (spec 7.1)
+main.cove:25:10: error: 'Renamed' is exported as 'lib_two' here, but as 'lib_one' by a declaration before; give it one name (spec 3.6)

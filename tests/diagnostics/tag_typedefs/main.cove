@@ -20,6 +20,13 @@ struct Named { int a; }
 typedef struct [[deprecated]] Lead Lead;
 struct Lead { int a; }
 
+// One C name, on any of the tag's declarations.
+struct [[export("lib_one")]] Renamed;
+struct [[export("lib_two")]] Renamed { int a; }
+struct Again;
+struct [[export("lib_again")]] Again;
+struct [[export("lib_again")]] Again { int a; }
+
 typedef const struct Plain Constant;
 
 int main() {

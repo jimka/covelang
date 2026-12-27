@@ -222,7 +222,14 @@ private:
 
             return sym;
         } else if (std::string exported = export_name(tag->attrs, {}); !exported.empty()) {
-            sym->c_name = std::move(exported);  // the declaration before this one may lack it
+            // A declaration before this one may lack the name, but not give another.
+            if (sym->c_name != exported && sym->c_name != c_name_for(name.name, {}, {}, false)) {
+                error(find_attribute(tag->attrs, "export")->loc,
+                      "'" + name.name + "' is exported as '" + exported + "' here, but as '" + sym->c_name +
+                          "' by a declaration before; give it one name (spec 3.6)");
+            }
+
+            sym->c_name = std::move(exported);
         }
 
         if (is_definition) {

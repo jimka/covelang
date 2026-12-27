@@ -6,7 +6,7 @@
 
 A name is declared once per module: `collect_decl` reports a second file-scope declaration of a function or variable, a prototype before its definition included, and two definitions by `report_redefinition` (spec 7.1), so a symbol's `decl` is its one declaration. An enumerator's symbol points to its `Enumerator` (`Symbol::enumerator`, set in `declare_enumerators`), whose `owner` the parser sets to its enum (`parse_enum_body`), so the checker's constant evaluator finds an enumerator's place in its enum.
 
-A tag is a type name, so `typedef struct X X;` is another name of the tag's symbol, not a typedef (`collect_tag_alias`), and an error with a qualifier or an attribute, which the symbol cannot hold for one of its names. The `[[export]]` name of any declaration of a tag is its C name (`declare_tag`).
+A tag is a type name, so `typedef struct X X;` is another name of the tag's symbol, not a typedef (`collect_tag_alias`), and an error with a qualifier or an attribute, which the symbol cannot hold for one of its names. The `[[export]]` name of any declaration of a tag is its C name, and another name at a later one an error (`declare_tag`).
 
 ## C names and their clashes
 
