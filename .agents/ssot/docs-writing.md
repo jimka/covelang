@@ -31,6 +31,8 @@ The Book of Cove (user decisions, 2026-12-27): the documentation gets a book, `d
 - Part 5, Systems: a key-value server.
 - Part 6, Going further: the log analyser made faster.
 
+`cove init` writes a program that uses `std::io` instead of C's `printf` (user decision, 2026-12-27), so that a newcomer's first project is Cove. That it is the book's first program, which [A first project](../../docs/book/a-first-project.md) runs as written, is a plan choice of `plans/implemented/init-writes-std-io.md`.
+
 ## Plan choices
 
 Plan choices of `plans/implemented/book-of-cove-pilot.md`, not the user's and open to change: a chapter's page is its project, each file shown once and whole, with no copy of a program elsewhere; in the book, a `console` block is run by `make test` and its output compared, and a `text` block is not; the pilot's chapter list and the word target of each chapter; `Error` and `Str` imported by name, since `io::Error`, `fmt::Error` and the others would look like different types to a newcomer; plain `//` comments in the programs instead of sectioned doc comments; the book is the beginner's tutorial, and the tour, which assumes C, the quick route.
