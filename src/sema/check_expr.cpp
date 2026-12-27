@@ -1108,9 +1108,13 @@ const SemType *Checker::used_name_type(Expr *expr) {
     const Symbol *sym = expr->name.to.sym();
     const Decl *decl = sym != nullptr ? sym->decl : expr->name.to.decl();
 
-    // In a macro's argument, the expansion may declare the name itself, or not read it.
-    if (decl != nullptr && !expr->in_expansion && decl->type->kind == TypeKind::Inferred &&
-        _decls_in_progress.count(decl) > 0) {
+    if (decl != nullptr && decl->type->kind == TypeKind::Inferred && _decls_in_progress.count(decl) > 0) {
+        // In a macro's argument, the expansion may declare the name itself, or not read it.
+        if (expr->in_expansion) {
+            return _types.untold("a macro decides whether this '" + decl->name.name +
+                                 "' is the variable, whose type is not known yet");
+        }
+
         error(expr->loc, "'" + expr->name.spelling() + "' has no type yet: 'auto' takes it from the initializer of '" +
                              decl->name.name + "', which needs it here (C23 6.7.10)");
     }

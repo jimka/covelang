@@ -177,6 +177,24 @@ main.cove:4:...: error: variable 'a' declared with deduced type 'auto' cannot ap
 main.cove:5:...: error: variable 'p' declared with deduced type 'auto *' cannot appear in its own initializer
 [1]
 
+== inference-from-a-name-a-macro-declares
+-- with.h
+#define WITH(x, v, e) ({ int x = (v); (e); })
+-- main.cove
+import c "with.h";
+
+T g<T>(T v) {
+    return v;
+}
+
+int main() {
+    auto x = WITH(x, 3, g(x));
+    return x;
+}
+$ cove check main.cove
+main.cove:8:27: error: cannot infer type parameter 'T' of 'g': argument 1 gives '<unknown>', which cannot be a type argument: Cove cannot tell it: a macro decides whether this 'x' is the variable, whose type is not known yet; write the type arguments after its name, as in 'g<int>(…)' (spec 8.3)
+[1]
+
 == macro-error-of-another-operator
 -- at.h
 #define AT(x) x[0]
