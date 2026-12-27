@@ -71,6 +71,13 @@ The two project tests, the checks of the header cache, index, format, init and q
 - Flushing to the disk (`fsync`): a power cut is not a failed write.
 - Paths with line breaks in the build's own records, such as `obj/objects`: a depfile cannot name such a path either.
 
+## Implementation Notes
+
+- **Size (plan choice, pending review).** The branch adds 155 lines in `src/` and removes 89, against a budget of 60 added. The removed ones are mostly code that moved or was replaced: `pastes`, the rename of `write_cache_file` and the head of `main`. The net growth is 66 lines.
+- **A run directory's `script` file.** `cove run` on a file builds in a temporary directory when that file cannot be written, as it does when the directory cannot be made.
+- **`cove fmt` lists only the files it wrote.** It listed a file before it knew whether the write succeeded.
+- **From the audit.** One round found nothing blocking. Of its advisories, four were fixed: a symbolic link that leads nowhere is an error instead of being replaced by a file, the mode and owner are set only where they differ, `cove init` writes `cove.project` last so that a failed one can run again, and `docs/build/compiling.md` no longer says that a cache file cut short stays. Left: for a moment the new file has the mode that any new file gets, before it takes the source's.
+
 ## Notes
 
 [^directory]: Writing in place there would risk the text for a case that is rare. gofmt refuses such a file too, as it cannot make its backup.
