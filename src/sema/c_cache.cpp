@@ -9,7 +9,6 @@
 #include <concepts>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <link.h>
 #include <ranges>
 #include <span>
@@ -102,9 +101,6 @@ constexpr std::string_view ANSWERS_SUFFIX = ".answers";
 
 /** The ending of a cache file that keeps what libclang said of a target (kept_for_target). */
 constexpr std::string_view TARGET_SUFFIX = ".target";
-
-/** The ending of a cache file being written, which a rename then puts in its place (write_cache_file). */
-constexpr std::string_view TEMP_SUFFIX = ".tmp";
 
 /** The running cove, which reader_identity reads where the linker wrote it no build ID. */
 constexpr const char *SELF_EXE = "/proc/self/exe";
@@ -777,17 +773,9 @@ void HeaderReader::save_cache() {
 }
 
 void write_cache_file(const std::string &path, const std::string &text) {
-    std::string temporary = path + "." + std::to_string(getpid()) + std::string(TEMP_SUFFIX);
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-    std::ofstream out(temporary, std::ios::binary);
-    out << text_digest(text) << text;
-    out.close();
-    std::filesystem::rename(temporary, path, ec);  // a file cut short fails its digest line, so no reader takes it
-
-    if (ec) {
-        std::filesystem::remove(temporary, ec);
-    }
+    replace_file(path, text_digest(text) + text);
 }
 
 /**

@@ -47,7 +47,7 @@ bool ignore_build_dir(const fs::path &dir) {
         text += '\n';
     }
 
-    return write_file(path, text + "/build/\n");
+    return write_source(path, text + "/build/\n");
 }
 
 /** Run `git init` in `dir`, unless git is missing or `dir` is already inside a git work tree. */
@@ -87,8 +87,9 @@ bool init_project(const std::string &dir) {
 
     fs::path main = root / "source" / "main.cove";
 
-    bool ok = write_file((root / PROJECT_FILE).string(), "[project]\nname = \"" + name + "\"\n") &&
-              (fs::exists(main, ec) || write_file(main.string(), MAIN_TEMPLATE)) && ignore_build_dir(root);
+    // The project file is last, as one that is there stops a second init from writing what a failed one did not.
+    bool ok = (fs::exists(main, ec) || write_source(main.string(), MAIN_TEMPLATE)) && ignore_build_dir(root) &&
+              write_source((root / PROJECT_FILE).string(), "[project]\nname = \"" + name + "\"\n");
 
     if (ok) {
         set_up_git(root.string());

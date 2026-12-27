@@ -1019,14 +1019,13 @@ std::string run_build_dir(const std::string &entry, int *lock) {
     std::error_code ec;
     fs::create_directories(path / "bin", ec);
 
-    if (lock != nullptr) {
-        std::ofstream(path / "script", std::ios::binary) << script;
-    }
+    // Written also when it is there, as its time is the last run's.
+    bool noted = lock == nullptr || (std::ofstream(path / "script", std::ios::binary) << script).flush();
 
     struct statvfs mount{};
     bool noexec = statvfs(path.c_str(), &mount) == 0 && (mount.f_flag & ST_NOEXEC) != 0;
 
-    return ec || noexec ? "" : path.string();
+    return ec || noexec || !noted ? "" : path.string();
 }
 
 /**
@@ -1795,14 +1794,8 @@ int run_project(const Options &opts) {
     return opts.command == "query" ? run_query(opts, project, start_dir) : run_program(opts, project, start_dir);
 }
 
-} // namespace
-
-int main(int argc, char **argv) {
-    cove::use_huge_pages();
-    cove::DiagnosticReport report;
-
-    std::vector<std::string> args(argv + 1, argv + argc);
-
+/** Run the command that `args`, the command line's words, give; the exit status. */
+int run_command(std::vector<std::string> args) {
     if (!args.empty() && (args[0] == "help" || args[0] == "-h" || args[0] == "--help")) {
         std::cout << usage();
 
@@ -1859,4 +1852,20 @@ int main(int argc, char **argv) {
     cove::Project project = file_project(opts);
 
     return opts.command == "query" ? run_query(opts, project, fs::current_path()) : run_program(opts, project, {});
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    cove::use_huge_pages();
+    cove::DiagnosticReport report;
+    int status = run_command({argv + 1, argv + argc});
+
+    // Of all that any command printed: the C stream, which std::cout writes to, remembers a failure.
+    if (std::cout.flush(); std::ferror(stdout) != 0) {
+        cove::error_general("cannot write to stdout");
+        status = std::max(status, EXIT_COMPILE_ERROR);
+    }
+
+    return status;
 }

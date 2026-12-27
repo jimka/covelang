@@ -281,10 +281,8 @@ std::string directory_of(const std::string &path);
 bool tested_names(std::string_view text, const std::string &dir, std::set<Look> &out);
 
 /**
- * Write `text` after its digest to `path` in the cache directory, which it makes if missing, through a file of this
- * process's own that a rename puts in its place, so that a reader never sees half a file being written; one a full
- * disk cut short takes its place too, and its digest line makes readers skip it. The caches only save time, so a file
- * that cannot be written is skipped without a message.
+ * Write `text` after its digest to `path` in the cache directory, which it makes if missing, by replace_file. The caches
+ * only save time, so a file that cannot be written is skipped without a message.
  */
 void write_cache_file(const std::string &path, const std::string &text);
 
