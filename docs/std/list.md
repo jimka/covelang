@@ -122,7 +122,9 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
   that takes one: `sum(list[:])`. A `SegmentedList` has no `[a:b]`, as its elements lie in several shelves.
 - Every build checks these, and also `at(i)`, `at_mut(i)`, `insert`, `remove` and `swap_remove`. `insert` takes an index
   up to `len()`, which appends. `list.data()[i]` on a `List` or a `SmallList` checks nothing.
-- Through a pointer to a list, write `(*list)[i]`, as `[]` does not auto-deref.
+- A function that only reads or changes the elements takes a slice, and a caller passes `list[:]`, as in `sum(list[:])`.
+  A function that has to `push` takes a `List<T> *`. There the element is `(*list)[i]`, as `list[i]` is a whole list:
+  `[]` does not auto-deref. Cove cannot warn of `list[i].len()`, which counts the list, not the element.
 - `extend` takes a `Slice<const T>`: `v.extend(w.as_slice())` appends another list,
   `v.extend((Slice<const int>){ a, n })` an array. The slice may be the container's own elements in use: on growth
   `extend` finds it again in the new block.
