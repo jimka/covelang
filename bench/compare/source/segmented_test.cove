@@ -198,12 +198,12 @@ static void segmented_at(Inputs *in, size_t n) {
     in.result = sum;
 }
 
-/** segmented_at over std_list. */
+/** segmented_at over std_list, by an index that nothing checks. */
 static void list_at(Inputs *in, size_t n) {
     uint64_t sum = 0;
 
     for (size_t i = 0; i < n; i++) {
-        sum += *std_list.at(in.element_indexes[i & (in.element_index_count - 1)]);
+        sum += std_list.data()[in.element_indexes[i & (in.element_index_count - 1)]];
     }
 
     in.result = sum;

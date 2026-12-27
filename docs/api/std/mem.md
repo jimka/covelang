@@ -419,7 +419,7 @@ import std::mem;
 int main() {
     List<int> few, mem::Error e = squares(4, &mem::heap);
     defer few.free();
-    assert(!e.failed() && *few.at(3) == 16);
+    assert(!e.failed() && few[3] == 16);
 
     _, mem::Error none = squares(4, &mem::failing);
     assert(none.failed());

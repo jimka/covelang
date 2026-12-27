@@ -688,7 +688,7 @@ assert(!e.failed());
 
 e = ids.reserve(1 << 20);    // 4 MiB: more than the arena holds
 assert(e.failed());          // an Error, where the arena's own alloc aborts
-assert(*ids.at(0) == 7);
+assert(ids[0] == 7);
 ```
 
 [lib/std/mem/arena.cove:730](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L730)

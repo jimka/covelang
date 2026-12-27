@@ -19,7 +19,7 @@
  *         return -1;
  *     }
  *
- *     return *squares.at(1);
+ *     return squares[1];
  * }
  * ```
  *
@@ -178,7 +178,8 @@ struct Cap32 {
 /**
  * A growable array of `T` from an allocator. A zero-initialized `List` is empty and allocates from `mem::heap`. A
  * `List` has one owner, since a copy shares its block. It holds the elements, a length, a capacity and an allocator,
- * 32 bytes on 64-bit targets; its fields are private.
+ * 32 bytes on 64-bit targets; its fields are private. `list[i]` is an element and `list[a:b]` a slice of a part of it,
+ * both checked in every build, and read-only on a `const` list.
  *
  * Type parameters:
  * - `T`: an element, whose size must not be 0. It is stored by value. A call that reserves room, or adds, removes or
@@ -201,7 +202,7 @@ struct Cap32 {
  *     }
  * }
  *
- * assert(warm.len() == 2 && *warm.at(1) == 25);
+ * assert(warm.len() == 2 && warm[1] == 25);
  * ```
  */
 struct List<T> {
@@ -241,7 +242,7 @@ impl<T> List<T> {
      * e = ids.push(7);
      *
      * assert(!e.failed());
-     * assert(*ids.at(0) == 7);
+     * assert(ids[0] == 7);
      * ```
      */
     static Self make(const Allocator *alloc = nullptr) {
@@ -361,7 +362,7 @@ impl<T> List<T> {
      * assert(!e.failed());
      *
      * memset(pixels.data_mut(), 0xff, pixels.len());    // C fills the elements in place
-     * assert(*pixels.at(0) == 0xff && *pixels.at(63) == 0xff);
+     * assert(pixels[0] == 0xff && pixels[63] == 0xff);
      * ```
      */
     T *data_mut() {
@@ -421,7 +422,7 @@ impl<T> List<T> {
      * assert(!e.failed());
      *
      * times.as_slice_mut().sort();    // sorts the list's own elements
-     * assert(*times.at(0) == 12 && *times.at(2) == 31);
+     * assert(times[0] == 12 && times[2] == 31);
      * ```
      */
     Slice<T> as_slice_mut() {
@@ -488,7 +489,7 @@ impl<T> List<T> {
      *     *p *= 2;
      * }
      *
-     * assert(*prices.at(0) == 200 && *prices.at(1) == 500);
+     * assert(prices[0] == 200 && prices[1] == 500);
      * ```
      */
     Slice<T> iter_mut() {
@@ -576,7 +577,7 @@ impl<T> List<T> {
      * int *third = stock.at_mut(2);    // the address; stock[2] is the element itself
      *
      * *third -= 4;
-     * assert(*stock.at(2) == 6);
+     * assert(stock[2] == 6);
      * ```
      */
     inline T *at_mut(size_t i) {
@@ -718,7 +719,7 @@ impl<T> List<T> {
      *     assert(!e.failed());
      * }
      *
-     * assert(bits.len() == 3 && *bits.at(0) == 0 && *bits.at(1) == 1 && *bits.at(2) == 1);
+     * assert(bits.len() == 3 && bits[0] == 0 && bits[1] == 1 && bits[2] == 1);
      * ```
      */
     inline Error push(T x) {
@@ -761,7 +762,7 @@ impl<T> List<T> {
      *
      * e = hours.extend(hours.as_slice());    // the list's own elements will do too
      * assert(!e.failed());
-     * assert(hours.len() == 4 && *hours.at(2) == 8 && *hours.at(3) == 9);
+     * assert(hours.len() == 4 && hours[2] == 8 && hours[3] == 9);
      * ```
      */
     inline Error extend(Slice<const T> items) {
@@ -816,7 +817,7 @@ impl<T> List<T> {
      *
      * e = marks.insert(2, 30);    // before 40, which moves up
      * assert(!e.failed());
-     * assert(*marks.at(2) == 30 && *marks.at(3) == 40);
+     * assert(marks[2] == 30 && marks[3] == 40);
      * ```
      */
     Error insert(size_t i, T x) {
@@ -904,7 +905,7 @@ impl<T> List<T> {
      *
      * const char *left = queue.remove(1);
      * assert(left == waiting[1]);
-     * assert(*queue.at(1) == waiting[2] && *queue.at(2) == waiting[3]);    // Cy and Di keep their order
+     * assert(queue[1] == waiting[2] && queue[2] == waiting[3]);    // Cy and Di keep their order
      * ```
      */
     [[discardable]] T remove(size_t i) {
@@ -942,7 +943,7 @@ impl<T> List<T> {
      *
      * int health = alive.swap_remove(1);
      * assert(health == 0);
-     * assert(alive.len() == 3 && *alive.at(1) == 90);    // the last one took the gap
+     * assert(alive.len() == 3 && alive[1] == 90);    // the last one took the gap
      * ```
      */
     [[discardable]] T swap_remove(size_t i) {
@@ -1017,7 +1018,7 @@ impl<T> List<T> {
      *     }
      * }
      *
-     * assert(runs.len() == 2 && *runs.at(0) == 3 && *runs.at(1) == 1);
+     * assert(runs.len() == 2 && runs[0] == 3 && runs[1] == 1);
      * ```
      */
     T *last_mut() {
@@ -1080,10 +1081,10 @@ impl<T> List<T> {
      * list::Error e = votes.resize(4, 0);    // a counter for each of four candidates
      * assert(!e.failed());
      *
-     * *votes.at_mut(2) += 1;
+     * votes[2] += 1;
      * e = votes.resize(6, -1);    // the first four keep their counts
      * assert(!e.failed());
-     * assert(*votes.at(2) == 1 && *votes.at(5) == -1);
+     * assert(votes[2] == 1 && votes[5] == -1);
      * ```
      */
     Error resize(size_t n, T value) {

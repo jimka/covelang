@@ -212,7 +212,7 @@ for (size_t i = 0; i < 3; i++) {
     heap::push_last<int>(alarms.as_slice_mut());    // the new element joins the heap before it
 }
 
-assert(*alarms.at(0) == 630);
+assert(alarms[0] == 630);
 ```
 
 [lib/std/heap.cove:299](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L299)
@@ -304,7 +304,7 @@ heap::heapify<int>(waiting.as_slice_mut());
 heap::pop_to_last<int>(waiting.as_slice_mut());
 int next, bool any = waiting.pop();    // takes it off the end
 assert(any && next == 12);
-assert(*waiting.at(0) == 25);    // the rest is a heap still
+assert(waiting[0] == 25);    // the rest is a heap still
 ```
 
 [lib/std/heap.cove:382](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L382)
@@ -587,7 +587,7 @@ List<int> saved = {};
 defer saved.free();
 e = saved.extend(live.as_slice());    // a copy that is a heap too, as it keeps the order
 assert(!e.failed());
-assert(saved.len() == 2 && *saved.at(0) == 3);
+assert(saved.len() == 2 && saved[0] == 3);
 ```
 
 [lib/std/heap.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L625)

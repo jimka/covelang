@@ -695,7 +695,7 @@ impl Show for const void * {
  *
  * test::succeeded(e);
  * test::equal<test::size_t>(scores.len(), 1);    // a failure would print both values, where check prints none
- * test::equal<int>(*scores.at(0), 90);
+ * test::equal<int>(scores[0], 90);
  * ```
  */
 [[discardable]] Outcome equal<T: ops::Eq + Show>([[exact]] T got, [[exact]] T expected) {

@@ -1177,7 +1177,7 @@ test::Error e = scores.push(90);
 
 test::succeeded(e);
 test::equal<test::size_t>(scores.len(), 1);    // a failure would print both values, where check prints none
-test::equal<int>(*scores.at(0), 90);
+test::equal<int>(scores[0], 90);
 ```
 
 [lib/std/test.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L701)
