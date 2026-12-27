@@ -311,9 +311,8 @@ void write_variable(const Module &module, uint32_t begin, uint32_t end, std::ost
     uint32_t at = before->loc.offset;
     std::string name = fresh_name(text, "value");
     // C's `auto` takes no bit-field; `+` gives its value the type it has in an expression (C23 6.3.1.1).
-    const Expr *plain = strip_parens(found.expr);
-    bool bits = plain->kind == ExprKind::Member && plain->access->field != nullptr && plain->access->field->bit_field;
-    bool truth = bits && describe_type(plain->sem->unqualified) == "bool";
+    bool bits = is_bit_field(found.expr);
+    bool truth = bits && describe_type(found.expr->sem->unqualified) == "bool";
     std::string declaration =
         (truth ? "bool " : "auto ") + name + (bits && !truth ? " = +" : " = ") + text.substr(begin, end - begin) + ";\n" + indentation(text, at);
 
@@ -1535,7 +1534,7 @@ std::string type_refusal(const Module &module, Inlined &inlined) {
     const Decl *decl = inlined.decl;
     const Expr *init = decl->init->expr;
     bool bits = false;  // C computes with a bit-field in the type its width promotes to, which Cove does not record
-    for_parts(init, [&bits](const Expr *e) { bits |= e->access->field != nullptr && e->access->field->bit_field; });
+    for_parts(init, [&bits](const Expr *e) { bits |= is_bit_field(e); });
     SemType value = *init->sem;
     value.quals = decl->sem->quals;  // the variable's own, which its value has not
     bool generic = is_float_param(decl->sem);

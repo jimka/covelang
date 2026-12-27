@@ -628,7 +628,7 @@ private:
     // check_expr.cpp
     const SemType *check_expr(Expr *expr);    // memoized in expr->sem; null in, null out
     const SemType *check_unread(Expr *expr);
-    const SemType *check_typeof(Expr *expr);
+    const SemType *check_typeof(const Type &type);
     bool report_incomplete(const SemType *type, const Loc &loc, bool whole = true);
     bool report_pointer_step(const SemType *type, const Loc &loc);
     std::string other_kind_tag(const TagInfo &tag);
@@ -1031,6 +1031,9 @@ private:
      * (object_value).
      */
     std::map<std::pair<const Decl *, bool>, ConstantValue> _object_values;
+
+    /** The same in the copy whose `static_assert` broken_need judges, where `sizeof` may be 0. */
+    std::map<std::pair<const Decl *, bool>, ConstantValue> _copy_object_values;
 
     /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
     std::unordered_set<const Decl *> _constants_in_progress;

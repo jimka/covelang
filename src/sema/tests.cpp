@@ -21,18 +21,11 @@ namespace cove {
 
 namespace {
 
-/** The attribute `[[name]]` of any declaration of a module's function or variable, or null. */
+/** The attribute `[[name]]` of a module's function or variable, or null. */
 const Attribute *test_attribute(const Symbol &sym, std::string_view name) {
-    const Attribute *attr = nullptr;
+    const Attribute *attr = find_attribute(sym.decl->attrs, name);
 
-    for (const Decl *decl : {sym.definition, sym.decl}) {
-        if (decl != nullptr && decl->group != nullptr) {
-            attr = attr != nullptr ? attr : find_attribute(decl->attrs, name);
-            attr = attr != nullptr ? attr : find_attribute(decl->group->attrs, name);
-        }
-    }
-
-    return attr;
+    return attr != nullptr ? attr : find_attribute(sym.decl->group->attrs, name);
 }
 
 /**
@@ -173,20 +166,18 @@ bool report_marks(const std::vector<Token> &tokens, const Marks &marks, const st
  * test, why a mark with arguments cannot mark it. Returns true if it accepted one.
  */
 bool accept_marks(const Symbol &sym, const std::string &problem, Marks &marks) {
+    if (sym.decl == nullptr) {
+        return false;
+    }
+
     bool found = false;
 
-    for (const Decl *decl : {sym.definition, sym.decl}) {
-        if (decl == nullptr || decl->group == nullptr) {
-            continue;
-        }
-
-        for (const RareAttributes *attrs : {&std::as_const(decl->attrs), &std::as_const(decl->group->attrs)}) {
-            for (const Attribute &attr : *attrs) {
-                if (attr.spelling == "test" || attr.spelling == "bench") {
-                    std::string why = problem.empty() && attr.has_args ? "the mark takes no arguments" : problem;
-                    marks[{attr.loc.file, attr.loc.offset}] = why;
-                    found = found || why.empty();
-                }
+    for (const RareAttributes *attrs : {&std::as_const(sym.decl->attrs), &std::as_const(sym.decl->group->attrs)}) {
+        for (const Attribute &attr : *attrs) {
+            if (attr.spelling == "test" || attr.spelling == "bench") {
+                std::string why = problem.empty() && attr.has_args ? "the mark takes no arguments" : problem;
+                marks[{attr.loc.file, attr.loc.offset}] = why;
+                found = found || why.empty();
             }
         }
     }
@@ -406,7 +397,7 @@ void check_mock(Program &program, const Module &module, const Expr &call, const 
     }
 
     if (sym != nullptr) {
-        RareList<Param> &params = (sym->definition != nullptr ? sym->definition : sym->decl)->type->params;
+        RareList<Param> &params = sym->decl->type->params;
 
         // The hook and the adapter pass each parameter on by its name.
         for (size_t i = 0; i < params.size(); i++) {

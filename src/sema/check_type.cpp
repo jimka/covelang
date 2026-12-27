@@ -93,7 +93,7 @@ const SemType *Checker::lower_base(Type *base) {
     }
 
     if (base->kind == TypeKind::Typeof) {
-        const SemType *operand = base->rare->typeof_expr != nullptr ? check_typeof(base->rare->typeof_expr)
+        const SemType *operand = base->rare->typeof_expr != nullptr ? check_typeof(*base)
                                                                     : lower_type(base->rare->typeof_type);
 
         return _types.with_quals(base->rare->typeof_unqual ? _types.without_quals(operand) : operand, base->quals);
@@ -551,21 +551,27 @@ const SemType *Checker::decl_type(const Decl *decl) {
     const Module *asking = _at.module;
     Enter own(*this, place_of(*decl->group), decl->group->in_body);
     const SemType *result = _types.unknown();
+    Expr *init = decl->init != nullptr ? decl->init->expr : nullptr;
+    auto no_type = [&](const Loc &loc, const std::string &why) {
+        error(loc, "'" + decl->name.name + "' takes its type from its initializer, which " + why + " (C23 6.7.10)");
+    };
 
-    if (decl->type->kind != TypeKind::Inferred) {
+    if (innermost(decl->type)->kind == TypeKind::Inferred && decl->init != nullptr && decl->init->is_list) {
+        no_type(decl->init->loc, "is a brace list; write the type");
+    } else if (decl->type->kind != TypeKind::Inferred) {
         result = lower_type(decl->type);
-    } else if (decl->init != nullptr && !decl->init->is_list) {
+    } else if (init != nullptr) {
         // C23 `auto`: the declared type is the initializer's, after array and function decay, with the declaration's
         // qualifiers for its own. A `void` value gives none: the declaration is the error, not each use of its name.
-        Expr *init = decl->init->expr;
         const SemType *value = _types.without_quals(_types.decayed(check_expr(init)));
         const MacroAnswer *macro = strip_parens(init)->rare->macro_answer;
         result = is_void(value) ? _types.unknown() : _types.with_quals(value, decl->type->quals);
 
         // A macro's call that is a statement was reported (macro_call_type).
         if (is_void(value) && (macro == nullptr || macro->value != nullptr)) {
-            error(init->loc, "'" + decl->name.name + "' takes its type from its initializer, which has the type "
-                                 "'void' (C23 6.7.10)");
+            no_type(init->loc, "has the type 'void'");
+        } else if (is_bit_field(init)) {
+            no_type(init->loc, "is a bit-field; write the type");
         }
     }
 

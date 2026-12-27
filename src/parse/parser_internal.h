@@ -200,6 +200,7 @@ private:
     size_t unknown_generic_end(size_t ahead) const;
     bool at_call_type_args(bool as_value = false) const;
     bool at_generic_head(size_t ahead) const;
+    bool at_args_then_scope(size_t ahead) const;
     bool at_lane_count(size_t ahead = 0) const;
     NamePath parse_name_path();
     void continue_name_path(NamePath &path);

@@ -190,7 +190,7 @@ std::string unary_text(const Expr *expr) {
     bool would_fuse = !first.empty() && expr->op.size() == 1 && first[0] == expr->op[0] &&
                       (expr->op == "-" || expr->op == "+" || expr->op == "&");
 
-    return expr->op + (would_fuse ? " " : "") + operand;
+    return std::string(expr->op) + (would_fuse ? " " : "") + operand;
 }
 
 /**
@@ -381,9 +381,10 @@ std::string matrix_text(const Expr *expr) {
 
         return "(" + active_instances().spelled_type(expr->sem) + "){ " + comma_list(lanes) + " }";
     };
-    bool product = expr->op == "*" && is_matrix(expr->lhs) && expr->rhs != nullptr &&
+    const std::string op(expr->op);
+    bool product = op == "*" && is_matrix(expr->lhs) && expr->rhs != nullptr &&
                    (is_matrix(expr->rhs) || expr->rhs->sem->kind == SemKind::Vector);
-    bool by_row = expr->op == "*" && is_matrix(expr->rhs) && expr->lhs->sem->kind == SemKind::Vector;
+    bool by_row = op == "*" && is_matrix(expr->rhs) && expr->lhs->sem->kind == SemKind::Vector;
     size_t count = is_matrix(expr) ? expr->sem->lanes : 1;
     std::vector<std::string> columns;
 
@@ -407,7 +408,7 @@ std::string matrix_text(const Expr *expr) {
         }
 
         if (!product && !by_row) {
-            text = expr->rhs == nullptr ? expr->op + column(0, k) : column(0, k) + " " + expr->op + " " + column(1, k);
+            text = expr->rhs == nullptr ? op + column(0, k) : column(0, k) + " " + op + " " + column(1, k);
         }
 
         columns.push_back(text);
@@ -488,7 +489,7 @@ std::string swizzle_write_text(const Expr *assign) {
     std::string out = addressed ? address + " = &" + object + ", " : "";
 
     if (assign->op != "=") {
-        std::string op = assign->op.substr(0, assign->op.size() - 1);
+        std::string op(assign->op.substr(0, assign->op.size() - 1));
         written = "(" + active_instances().spelled_type(member->sem) + "){ " + comma_list(lanes) + " } " + op + " (" +
                   written + ")";
     }
@@ -538,7 +539,7 @@ std::string member_text(const Expr *expr) {
     std::string member = (path.empty() ? "" : path + ".") + leaf_text(expr, expr->access->member.name);
 
     if (derefs == 0) {
-        return object + line_mark(expr->loc) + expr->op + member;
+        return object + line_mark(expr->loc) + std::string(expr->op) + member;
     }
 
     return arrow_object(object, derefs) + line_mark(expr->loc) + "->" + member;
@@ -788,7 +789,7 @@ std::string vector_equality_text(const Expr *expr) {
         lanes += (lane == 0 ? "" : expr->op == "==" ? " & " : " | ") + lane_text(temporary, 0, lane);
     }
 
-    return "((" + temporary + " = (" + expr_text(expr->lhs) + " " + expr->op + " " + expr_text(expr->rhs) +
+    return "((" + temporary + " = (" + expr_text(expr->lhs) + " " + std::string(expr->op) + " " + expr_text(expr->rhs) +
            ")), (bool)((" + lanes + ") != 0))";
 }
 
@@ -806,7 +807,7 @@ std::string binary_text(const Expr *expr) {
 
     // C's own operator, which calls nothing, or a bound's on a type that satisfies its trait as C does.
     if (called.name.empty()) {
-        return expr_text(expr->lhs) + " " + line_mark(expr->loc) + expr->op + " " + expr_text(expr->rhs);
+        return expr_text(expr->lhs) + " " + line_mark(expr->loc) + std::string(expr->op) + " " + expr_text(expr->rhs);
     }
 
     const OperatorTrait *entry = find_operator(expr->op);
@@ -1370,13 +1371,13 @@ std::string unconverted_text(const Expr *expr) {
     case ExprKind::Unary:
         return mark + unary_text(expr);
     case ExprKind::PostIncDec:
-        return expr_text(expr->lhs) + expr->op;
+        return expr_text(expr->lhs) + std::string(expr->op);
     case ExprKind::Binary:
         return operator_result_text(expr, binary_text(expr));
     case ExprKind::Assign:
         return holds(expr, VALUE_TEMPORARY)
                    ? swizzle_write_text(expr)
-                   : expr_text(expr->lhs) + " " + mark + expr->op + " " + expr_text(expr->rhs);
+                   : expr_text(expr->lhs) + " " + mark + std::string(expr->op) + " " + expr_text(expr->rhs);
     case ExprKind::Conditional:
         return operator_result_text(expr, expr_text(expr->cond) + " " + mark + "? " + expr_text(expr->lhs) + " : " +
                                               expr_text(expr->rhs));

@@ -61,7 +61,7 @@ struct Symbol {
      */
     bool c_declared = false;
 
-    /** First declaration (Function, Variable, Typedef) and the one with a body or initializer, if any. */
+    /** Function, Variable, Typedef: its one declaration (spec 2.3), and the same if it has a body or initializer. */
     Decl *decl = nullptr;
     Decl *definition = nullptr;
 

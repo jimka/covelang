@@ -349,7 +349,7 @@ std::string emit_prelude_header(const Program &program, bool printed_assert) {
 
 /** A declaration of variable `sym` without its initializer, with the given storage prefix. */
 std::string variable_declaration_text(const Symbol &sym, const std::string &storage) {
-    const Decl *decl = primary_decl(sym);
+    const Decl *decl = sym.decl;
     std::string thread_local_text = (decl->group->storage & STORAGE_THREAD_LOCAL) != 0 ? "thread_local " : "";
 
     return storage + thread_local_text + type_text(decl->type, sym.c_name) + ";";
@@ -492,8 +492,8 @@ void emit_cpu_function(CWriter &out, const Decl &function, std::string_view spec
  */
 bool emit_declaration(CWriter &out, const Symbol &sym, bool statics) {
     if (defined_with_declarations(sym, statics)) {
-        out.sync(primary_decl(sym)->group->loc);
-        out.write((statics ? "" : "[[maybe_unused]] ") + group_text(*primary_decl(sym)->group, 0) + "\n");
+        out.sync(sym.decl->group->loc);
+        out.write((statics ? "" : "[[maybe_unused]] ") + group_text(*sym.decl->group, 0) + "\n");
 
         return false;
     }
@@ -513,7 +513,7 @@ bool emit_declaration(CWriter &out, const Symbol &sym, bool statics) {
     bool stdarg = false;
 
     if (sym.kind == SymbolKind::Function) {
-        const Decl *decl = primary_decl(sym);
+        const Decl *decl = sym.decl;
         const Decl *definition = sym.definition;
         bool forced = definition != nullptr && definition->forced_copy;
         bool va = definition != nullptr && definition->has_va_param();

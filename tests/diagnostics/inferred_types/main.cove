@@ -1,0 +1,96 @@
+// What `auto` and `typeof` take no type from: a brace list, the variable itself and a bit-field, but not its value.
+import c "flags.h";
+
+struct Bits { int low : 3; bool set : 1; int whole; }
+struct Outer { compose Bits bits; Bits *next; }
+struct Box<T> { T v; int small : 3; }
+
+static auto listed = { 1 };
+static auto own = own;
+
+int boxed<T>(Box<T> box) {
+    auto small = box.small;
+    typeof(box.small) other = 1;
+    auto v = box.v;
+    box.v = v;
+
+    return small + other;
+}
+
+int lists() {
+    auto one = { 1 };
+    const auto none = {};
+    auto array[] = { 1, 2 };
+
+    // clang takes the element type of a string.
+    auto text[] = "text";
+
+    return (int)sizeof(text);
+}
+
+int selves(int n) {
+    auto twice = twice + twice;
+    auto size = sizeof(size);
+
+    for (auto i = i; i < 3; i++) {}
+
+    {
+        auto n = n;
+    }
+
+    return n;
+}
+
+// A macro may name a member like the variable, drop the variable's name, or declare it itself.
+int twice<T>(T x) {
+    return (int)sizeof(x);
+}
+
+int half(int x) {
+    return x / 2;
+}
+
+int macros() {
+    {
+        auto whole = WHOLE;
+        auto on = DROP(on);
+        (void)(whole + on);
+    }
+
+    auto whole = MEMBER(whole);
+    auto again = INNER(again);
+    auto called = INNER_OF(called, half(called));
+    auto copied = INNER_OF(copied, twice<int>(copied) + half(half(copied)));
+
+    return whole + again + called + copied;
+}
+
+int fields(Outer *outer, struct flags flags) {
+    auto low = outer.bits.low;
+    auto promoted = (outer.set);
+    auto next = outer.next->low;
+    auto on = flags.on;
+    typeof(outer.low) a = 1;
+    typeof_unqual((flags.on)) b = 1;
+
+    return (int)sizeof(typeof(outer.low));
+}
+
+// The value of a bit-field has a type, and so has a field beside one.
+int values(Outer *outer, struct flags flags) {
+    auto plus = +outer.low;
+    auto comma = ((void)0, outer.low);
+    auto either = plus > 0 ? outer.low : outer.next.low;
+    auto assigned = (outer.low = 1);
+    auto whole = outer.whole + flags.whole;
+    auto field = flags.whole;
+    typeof(+outer.low) a = 1;
+    typeof(outer.whole) b = 1;
+    auto *pointer = &whole;
+
+    return plus + comma + either + assigned + field + a + b + *pointer;
+}
+
+int main() {
+    return boxed((Box<int>){ 1, 2 });
+}

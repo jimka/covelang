@@ -115,7 +115,7 @@ Expr *Parser::parse_assignment() {
 
     const Token &op = advance();
     Expr *assign = _ast.make<Expr>(ExprKind::Assign, op.loc);
-    assign->op = std::string(op.text);
+    assign->op = op.text;
     assign->lhs = lhs;
     assign->rhs = parse_assignment();
 
@@ -183,7 +183,7 @@ Expr *Parser::parse_binary(int min_precedence) {
         _depth++;
         const Token &op = advance();
         Expr *binary = _ast.make<Expr>(ExprKind::Binary, op.loc);
-        binary->op = std::string(op.text);
+        binary->op = op.text;
         binary->lhs = lhs;
         binary->rhs = parse_binary(precedence + 1);
         lhs = finish(binary);
@@ -238,7 +238,7 @@ Expr *Parser::parse_unary() {
         mark(_pos, TokenRole::Prefix);
         const Token &op = advance();
         Expr *expr = _ast.make<Expr>(ExprKind::Unary, op.loc);
-        expr->op = std::string(op.text);
+        expr->op = op.text;
 
         // A cast is a value, so that `++(int)x`, which C's grammar has not, is the checker's error (C23 6.5.4).
         expr->lhs = parse_cast();
@@ -389,7 +389,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr, bool call_only) {
             }
 
             const Token &op = advance();
-            member->op = member->null_safe ? "." : std::string(op.text);
+            member->op = member->null_safe ? "." : op.text;
             member->access.edit().op_loc = op.loc;
             member->lhs = expr;
 
@@ -411,7 +411,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr, bool call_only) {
         } else if (at("++") || at("--")) {
             expr = end_chain(expr, first_test);  // `++` and `--` apply to the chain's value
             Expr *post = _ast.make<Expr>(ExprKind::PostIncDec, loc);
-            post->op = std::string(advance().text);
+            post->op = advance().text;
             post->lhs = expr;
             expr = finish(post);
         } else {

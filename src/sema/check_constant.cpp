@@ -123,7 +123,7 @@ ConstantValue fit(WideInt value, const SemType *type, const SemType *as) {
  * the width, a left shift of a negative value, and one whose result a signed `type` does not hold; Implementation for
  * a right shift of a negative value.
  */
-ConstantValue shift(const std::string &op, WideInt a, WideInt b, const SemType *type) {
+ConstantValue shift(std::string_view op, WideInt a, WideInt b, const SemType *type) {
     uint32_t width = integer_width(type);
 
     if (b < 0 || b >= width || a < 0) {
@@ -165,7 +165,7 @@ bool wide_mul_overflows(WideInt a, WideInt b) {
  * wraps, computed on the bits, which for an unsigned `type` `a` and `b` are, and a signed one `type` does not hold, or
  * a division by zero, is Undefined.
  */
-ConstantValue arithmetic(const std::string &op, WideInt a, WideInt b, const SemType *type) {
+ConstantValue arithmetic(std::string_view op, WideInt a, WideInt b, const SemType *type) {
     bool is_unsigned = is_unsigned_builtin(type->builtin);
     auto x = static_cast<WideBits>(a);
     auto y = static_cast<WideBits>(b);
@@ -221,7 +221,7 @@ ConstantValue arithmetic(const std::string &op, WideInt a, WideInt b, const SemT
  * `a op b` for `op` a comparison, `a` and `b` converted to their common type: 0 or 1. For an unsigned type they are its
  * bits, so they compare as unsigned.
  */
-std::optional<bool> comparison(const std::string &op, WideInt a, WideInt b, bool is_unsigned) {
+std::optional<bool> comparison(std::string_view op, WideInt a, WideInt b, bool is_unsigned) {
     auto less = [&](WideInt x, WideInt y) {
         return is_unsigned ? static_cast<WideBits>(x) < static_cast<WideBits>(y) : x < y;
     };
@@ -686,9 +686,7 @@ ConstantValue Checker::prefixed_constant(std::string_view text) {
 /** The `constexpr` object `path` names, else null (spec 7.13). */
 const Decl *Checker::constexpr_object(const NamePath &path) {
     const Symbol *sym = path.to.sym();
-    const Decl *decl = sym == nullptr || sym->kind != SymbolKind::Variable ? path.to.decl()
-                       : sym->definition != nullptr                        ? sym->definition
-                                                                           : sym->decl;
+    const Decl *decl = sym != nullptr && sym->kind == SymbolKind::Variable ? sym->decl : path.to.decl();
     bool constant = decl != nullptr && decl->group != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0 &&
                     decl->init != nullptr;
 
@@ -699,13 +697,13 @@ const Decl *Checker::constexpr_object(const NamePath &path) {
  * The value of the `constexpr` object `object`, its initializer's converted to its type (spec 7.13), evaluated once; None
  * for one of no integer type, and while its own initializer is being evaluated. It is kept by whether an array's length
  * is computed, which decides what a macro's use gives (called_constant). A copy's `static_assert`, where `sizeof` may be
- * 0, keeps nothing.
+ * 0, keeps its own.
  */
 ConstantValue Checker::object_value(const Decl &object) {
     std::pair asked{&object, _at.length_of != nullptr};
-    auto kept = _object_values.find(asked);
+    auto &values = _at.copy_args != nullptr ? _copy_object_values : _object_values;
 
-    if (_at.copy_args == nullptr && kept != _object_values.end()) {
+    if (auto kept = values.find(asked); kept != values.end()) {
         return kept->second;
     }
 
@@ -730,9 +728,7 @@ ConstantValue Checker::object_value(const Decl &object) {
         value = fit(value.value, type, integer_type_of(type));
     }
 
-    if (_at.copy_args == nullptr) {
-        _object_values.emplace(asked, value);
-    }
+    values.emplace(asked, value);
 
     return value;
 }
@@ -783,7 +779,7 @@ ConstantValue Checker::cast_constant(const Expr *expr) {
 
 /** `+e`, `-e` or `~e` on e's promoted type, `!e` on whether e is 0 (C23 6.5.4.3); None for any other prefix. */
 ConstantValue Checker::unary_constant(const Expr *expr) {
-    const std::string &op = expr->op;
+    std::string_view op = expr->op;
 
     if (op != "+" && op != "-" && op != "~" && op != "!") {
         return {};
@@ -842,7 +838,7 @@ ConstantValue Checker::logical_constant(const Expr *expr) {
  * `||` by logical_constant; None for a floating operand or any other operator.
  */
 ConstantValue Checker::binary_constant(const Expr *expr) {
-    const std::string &op = expr->op;
+    std::string_view op = expr->op;
 
     if (op == "&&" || op == "||") {
         return logical_constant(expr);
@@ -1267,14 +1263,14 @@ std::string Checker::written_form(const Expr *expr, MacroQuestion &question) {
     case ExprKind::Paren:
         return "(" + text(expr->lhs) + ")";
     case ExprKind::Unary:
-        return expr->op + " " + text(expr->lhs);  // a space, as in `- -x`
+        return std::string(expr->op) + " " + text(expr->lhs);  // a space, as in `- -x`
     case ExprKind::PostIncDec:
-        return text(expr->lhs) + expr->op;
+        return text(expr->lhs) + std::string(expr->op);
     case ExprKind::Comma:
         return text(expr->lhs) + ", " + text(expr->rhs);
     case ExprKind::Binary:
     case ExprKind::Assign:
-        return text(expr->lhs) + " " + expr->op + " " + text(expr->rhs);
+        return text(expr->lhs) + " " + std::string(expr->op) + " " + text(expr->rhs);
     case ExprKind::Conditional:
         return text(expr->cond) + " ? " + text(expr->lhs) + " : " + text(expr->rhs);
     case ExprKind::Index:
@@ -1290,7 +1286,7 @@ std::string Checker::written_form(const Expr *expr, MacroQuestion &question) {
     case ExprKind::TypeArg:
         return type(expr->type);
     case ExprKind::Member:
-        return (expr->auto_derefs == 0 ? text(expr->lhs) + expr->op
+        return (expr->auto_derefs == 0 ? text(expr->lhs) + std::string(expr->op)
                                        : arrow_object(text(expr->lhs), expr->auto_derefs) + "->") +
                (expr->access->composed_path.empty() ? "" : expr->access->composed_path + ".") +
                expr->access->member.name;
@@ -1426,9 +1422,7 @@ std::string Checker::written_stand_in(const SemType *type, MacroQuestion &questi
 /** The declared type of the Cove variable, function or parameter `path` names; unknown for any other name. */
 const SemType *Checker::declared_type(const NamePath &path) {
     const Symbol *sym = path.to.sym();
-    const Decl *decl = sym == nullptr               ? path.to.decl()
-                       : sym->definition != nullptr ? sym->definition
-                                                    : sym->decl;
+    const Decl *decl = sym != nullptr ? sym->decl : path.to.decl();
 
     return decl != nullptr              ? decl_type(decl)
            : path.to.param() != nullptr ? param_type(*path.to.param())

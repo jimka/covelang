@@ -221,6 +221,15 @@ private:
             report_redefinition(name, *sym);
 
             return sym;
+        } else if (std::string exported = export_name(tag->attrs, {}); !exported.empty()) {
+            // A declaration before this one may lack the name, but not give another.
+            if (sym->c_name != exported && sym->c_name != c_name_for(name.name, {}, {}, false)) {
+                error(find_attribute(tag->attrs, "export")->loc,
+                      "'" + name.name + "' is exported as '" + exported + "' here, but as '" + sym->c_name +
+                          "' by a declaration before; give it one name (spec 3.6)");
+            }
+
+            sym->c_name = std::move(exported);
         }
 
         if (is_definition) {
@@ -345,7 +354,7 @@ private:
 
     /**
      * Handle `typedef struct X X;`, the one typedef that may share a name with a tag (spec 7.1): both names denote
-     * the same type, so the typedef becomes an alias of the tag symbol.
+     * the same type, so the typedef becomes an alias of the tag symbol, and can add nothing to the type.
      */
     bool collect_tag_alias(DeclGroup *group, Decl *decl) {
         bool plain_tag = decl->type == group->base && group->base->kind == TypeKind::Tag;
@@ -360,8 +369,22 @@ private:
             return false;
         }
 
-        Symbol *sym = declare_tag(tag, group, tag->has_body);
-        decl->sym = sym;
+        std::string type = "'" + std::string(tag_keyword(tag->kind)) + " " + decl->name.name + "'";
+        std::string quals = qualifiers_text(group->base->quals, Spelling::Cove);
+        std::string lost;
+
+        if (!quals.empty()) {
+            lost = "'" + quals.substr(0, quals.size() - 1) + "'; give the typedef another name";
+        } else if (!group->attrs.empty() || !decl->attrs.empty() || !tag->attrs.empty()) {
+            lost = "an attribute; write it on the definition of " + type;
+        }
+
+        if (!lost.empty()) {
+            error(decl->name.loc, "'" + decl->name.name + "' names " + type +
+                                      " itself, so this typedef cannot give it " + lost + " (spec 7.1)");
+        }
+
+        decl->sym = declare_tag(tag, group, tag->has_body);
 
         return true;
     }

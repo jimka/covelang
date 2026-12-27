@@ -317,15 +317,16 @@ private:
 
         if (joins) {
             append(piece, " ");
+            _lines.back().columns.back().second = _lines.back().col;  // a later line aligned with it follows the `}`
         } else if (_lines.empty() || _force_line || piece.line > _prev->end_line) {
             add_blank_line(piece, closes);
-            uint32_t col = line_col(piece, closes);
+            uint32_t col = line_col(piece, closes, piece.col);
             push_line(std::string(col, ' '), closes ? _frames.back().inner * INDENT : col);
             append(piece, "");
         } else if (_lines.back().waits) {
             // After comments that start its line: the line moves as if the token started it.
             OutLine &line = _lines.back();
-            uint32_t col = line_col(piece, closes);
+            uint32_t col = line_col(piece, closes, line.col);
             line.code = shifted(line.code, static_cast<int64_t>(col) - line.col);
             line.col = col;
             line.waits = false;
@@ -383,9 +384,10 @@ private:
      * a label one level out, a block's `{` at the inner level, and any other token, a continuation line, at the new
      * column of a token of the current item's lines that had its old column, the nearest first, else moved as the item.
      *
+     * @param old - the line's old column, `piece`'s or that of the comment before it.
      * @param closes - `piece` is the `}` of a frame.
      */
-    uint32_t line_col(const Piece &piece, bool closes) const {
+    uint32_t line_col(const Piece &piece, bool closes, uint32_t old) const {
         const Frame &frame = _frames.back();
 
         if (closes) {
@@ -404,13 +406,13 @@ private:
 
         for (size_t i = _lines.size(); i-- > frame.item_line && i < _lines.size();) {
             for (const auto &[old_col, new_col] : _lines[i].columns) {
-                if (old_col == piece.col) {
+                if (old_col == old) {
                     return new_col;
                 }
             }
         }
 
-        return static_cast<uint32_t>(std::max<int64_t>(0, piece.col + frame.item_shift));
+        return static_cast<uint32_t>(std::max<int64_t>(0, old + frame.item_shift));
     }
 
     /** Make `piece` its frame's current item when it is an item that starts its output line, not after a `}`. */

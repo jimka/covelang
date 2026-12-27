@@ -1,0 +1,19 @@
+// `[[export]]` on a definition names the tag in C also after `struct X;` or `typedef struct X X;` declared it.
+import std::io;
+import c "names.h";
+
+struct Forward;
+struct [[export("lib_forward")]] Forward { int a; }
+typedef struct Alias Alias;
+struct [[export("lib_alias")]] Alias { int a; }
+struct [[export("lib_first")]] First;
+struct First { int a; }
+
+int main() {
+    Forward forward = { 1 };
+    Alias alias = { 2 };
+    First first = { 3 };
+    io::printf("%s %s %s\n", NAME(&forward), NAME(&alias), NAME(&first));
+
+    return 0;
+}

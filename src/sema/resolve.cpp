@@ -36,29 +36,20 @@ bool is_local_type(const Binding &ref) {
  * literals, as the C preprocessor splits them (C23 6.10.5); one empty argument for empty text.
  */
 std::vector<std::string> split_arguments(std::string_view text) {
-    std::vector<std::string> pieces{""};
+    std::vector<std::string> pieces;
+    const char *begin = text.data();
     int depth = 0;
-    char quote = 0;  // the quote of the literal being read, or 0
 
-    for (size_t i = 0; i < text.size(); i++) {
-        char c = text[i];
+    for (std::string_view token : c_tokens(text)) {
+        depth += static_cast<int>(token == "(") - static_cast<int>(token == ")");
 
-        if (quote == 0 && depth == 0 && c == ',') {
-            pieces.emplace_back();
-            continue;
-        }
-
-        pieces.back() += c;
-
-        if (quote != 0 && c == '\\' && i + 1 < text.size()) {
-            pieces.back() += text[++i];  // an escaped character stays in the literal
-        } else if (quote != 0) {
-            quote = c == quote ? 0 : quote;
-        } else {
-            quote = c == '"' || c == '\'' ? c : 0;
-            depth += static_cast<int>(c == '(') - static_cast<int>(c == ')');
+        if (depth == 0 && token == ",") {
+            pieces.emplace_back(begin, token.data());
+            begin = token.data() + token.size();
         }
     }
+
+    pieces.emplace_back(begin, text.data() + text.size());
 
     return pieces;
 }

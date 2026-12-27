@@ -38,7 +38,7 @@ std::string hook_name(const std::string &function) {
  */
 std::string adapter(const NamePath &target, const std::string &fake) {
     const Symbol &sym = *target.to.sym();
-    const Decl &decl = sym.definition != nullptr ? *sym.definition : *sym.decl;
+    const Decl &decl = *sym.decl;
     Instances &instances = active_instances();
     Instances::Scope scope(instances, sym.is_generic() ? instances.callee(&target, target.loc()).copy : nullptr);
     std::string out = "cove_fake" + std::to_string(instances.mocks.adapters++) + "__";
