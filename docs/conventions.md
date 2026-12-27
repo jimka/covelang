@@ -614,7 +614,11 @@ A module that imports a C header documents the names it brings with a doc statem
     - An `Example:` for the whole group stands above the first name's paragraph. One for a single name stands below that
       name's paragraph.
 - `Cost:` stands on its own line with its paragraph below it, as in any function's doc comment. `Example:` follows it
-  in the statement of a function or a function-like macro. Any other statement may leave it out.
+  in the statement of a function or a function-like macro.
+- The statement of a struct or a union has an `Example:`. So have those of a variable, of an `errno` code
+  that programs handle on their own, as `EINTR`, and of a typedef, unless it is a plain number type: an integer, a
+  floating type or an enumeration that a program only stores, compares and computes with. `nullptr_t`, `caddr_t`, a
+  member and any other constant have none.
 - Every statement's comment ends with a `See:` reference, as its last paragraph or its last sentence: the C23 clause,
   the POSIX page or the header.
 - Mark a statement `optional` only for names that some target or C library may lack, as
@@ -791,8 +795,9 @@ This section is for contributors to `std`, and to the `ext` libraries that
 - Every function's doc comment has the sectioned layout, with its `Cost:` section: public or internal, method, static
   function or trait function alike.
 - Every public function, struct, union, enum and variable has an `Example:`, and so has each doc statement of a C
-  function or function-like macro. A function of a trait impl, a typedef and a doc statement of anything else may have
-  one. A `static` or `_` name, a field and an enumerator need none, nor does a target file.
+  function, function-like macro, struct or union. A function of a trait impl and a typedef may have
+  one, and [C names](#c-names) says which other doc statements do. A `static` or `_` name, a field and an enumerator
+  need none, nor does a target file.
 - When the compiler or a C library stands in the way, fix it there or record the limit as a known gap. Do not work
   around it inside the library.
 
@@ -811,7 +816,7 @@ The check finds a missing example, one in the wrong place or form, and one that 
 cannot tell:
 
 - whether an example shows the usual way to use the name;
-- whether a typedef's use is obvious;
+- whether a typedef, or a C variable or `errno` code, should have an example and has none;
 - whether the example needs each of its imports;
 - a leak of a block that the program can still reach, or of a `String` short enough to need no block;
 - whether a comment in an example is true. The author and the reviewer read each one against the

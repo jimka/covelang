@@ -155,6 +155,6 @@ public declaration of each module, with its signature, its doc comment and its c
   declares type parameters itself, internal ones too, has a `Type parameters:` section. A doc comment is Markdown, which the
   API reference and hover render: a code span that names a declaration links to it there. A function's cost is its
   `Cost:` section; any other declaration's cost ends its comment, as its own sentence. A public function, type or
-  variable has an [`Example:`](../conventions.md#examples-and-markdown), and so has each C function of
-  `std::libc` and `std::posix`, one for a family such as `sin`, `sinf` and `sinl`. `make test` compiles each and runs it
-  unless its label is `Example (not run):`. Two functions that glibc declares but does not define have none.
+  variable has an [`Example:`](../conventions.md#examples-and-markdown), and so has each C function, struct and union
+  of `std::libc` and `std::posix`, one for a family such as `sin`, `sinf` and `sinl`. `make test` compiles each and
+  runs it unless its label is `Example (not run):`. Two functions that glibc declares but does not define have none.
