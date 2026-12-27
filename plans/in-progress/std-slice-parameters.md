@@ -281,3 +281,12 @@ The spec, `docs/conventions/`, `editors/`, `ROADMAP.md` and the README name none
 [^asm]: Two programs, the same but for the calls, one against today's `lib/` and one against the trial's, built by `cove build --release` (`-O2` and link-time optimization, clang 20, x86-64). Each had six functions kept out of line: `read_line`, `Builder::over` with two appends, and the three simdutf calls, each once on an array on the stack and once on a pointer with a size known at run time. `objdump` of the linked programs gave the same instructions for all six, compared as text with addresses removed: 18, 19, 61, 70, 47 and 45 lines. No time was measured, and no other processor was tried.
 
 [^two-args]: The one call of `over` with two arguments was the old example of `Builder::over`, on a pointer, which this plan replaces.
+
+---
+
+## Implementation Notes
+
+- **`Builder::over(local, sizeof local)` is an error of Cove.** The plan says that `cove check` passes it and that only the C compiler reports it. The branch starts from one that makes an integer passed for a pointer an error, so `cove check` reports the argument itself. `.agents/ssot/array-slices.md` says that, not what the plan's Documentation Impact words. `Builder::over(local, 0)` still compiles, as the plan says.
+- **Four more calls of `over_slice` in `string_test.cove`** came with the checks of `commit` and `set_len`, below this branch. They changed name on their lines, so the line numbers that the file holds as text stay right.
+- **The example of `from_utf16_length`** has wider space before its first comment than the plan's text implies, since `cove fmt` aligns the comments of neighbouring lines.
+- **The rationale's paragraph** says that std::sort's functions stand beside methods of `Slice` that call them, and names the functions with one form and those with two, in place of the plan's outline.
