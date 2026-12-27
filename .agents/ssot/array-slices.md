@@ -63,9 +63,9 @@ From plan `std-slice-apis` (implemented 2026-12-10), not the user's and open to 
 
 From plan `str-indexing` (2026-12-27), not the user's and open to change:
 
-- A `Str` takes the slice's path: one function, now `std_subscripts`, says which types' subscripts are calls of std's methods, and `index_type`, `sub_slice_type`, `placed_twin` and extract's `for_addresses` ask it. `slice_element` stays `Slice`'s alone, as it answers what converts to a slice, and an array never converts to a `Str`.
+- A `Str` takes the slice's path: one function, now `std_subscripts`, says which types' subscripts are calls of std's methods, and `index_type`, `sub_slice_type` and extract's `for_addresses` ask it. `slice_element` stays `Slice`'s alone, as it answers what converts to a slice, and an array never converts to a `Str`.
 - `Str::slice`, `slice_from` and `s[a:b]` are one operation, with no unchecked sibling method (that `slice` is checked in every build is a user decision, [Strings](strings.md)); `(Str){ s.data + a, b - a }` is the unchecked form. No work measured in std's callers got more than 10% slower (`docs/rationale/arrays-as-slices.md`), so they keep calling `slice`.
-- `Str` shares std::slice's `_index_failed` and `_range_failed`, whose parameter `of` is `"a slice"` or `"a Str"`, and since plans `list-indexing` and `container-indexing` also a container's name, such as `"a List"`. `placed_twin` finds a twin by the receiver's type and only among the methods of that type's own module.
+- `Str` shares std::slice's `_index_failed` and `_range_failed`, whose parameter `of` is `"a slice"` or `"a Str"`, and since plans `list-indexing` and `container-indexing` also a container's name, such as `"a List"`.
 - The compile-time errors say `an index` and `a bound` for every type, not a word per type.
 - A type that composes a `Str`, such as `Utf8`, has its methods but no `[]`; that `String` has none is a user decision ([Strings](strings.md)). Constant bounds on a `Str` are checked when the program runs.
 - `(c ? s : "lit")[0:2]` is 7.7's error, as `(c ? s : "lit")[0]` is: such a `?:` has no type until a `Str` target converts it.
@@ -81,7 +81,7 @@ From plan `list-indexing` (2026-12-27), not the user's and open to change:
 From plan `container-indexing` (2026-12-27), not the user's and open to change:
 
 - `std_subscripts` returns a row per type with three facts, `owns`, `parts` and `inside`, in place of an enum that would need a value per combination.
-- A method of these types has a twin when its impl defines one: defining `_insert` beside `insert` is all that gives `insert` the call's place. An attribute would be a language feature for one user, and a list of names in the compiler would have to be kept in step with the library.
+- A function of std has a twin when its impl, or for a free function its module, defines one: defining `_insert` beside `insert`, with the parameters of `insert`, then `file` and `line`, is all that gives `insert` the call's place (`placed_twin`; since plan `std-release-checks` it asks neither the receiver's type nor `std_subscripts`). An attribute would be a language feature for one user, and a list of names in the compiler would have to be kept in step with the library.
 - `[a:b]` works on a `SmallList`, whose elements lie side by side, and stays an error on a `SegmentedList` and a `Deque`, whose elements no single slice covers. `as_slices()` and `make_contiguous()[a:b]` are the ways there.
 - All failures use `_index_failed` with the container's name. `insert` allows an index equal to the length, and its message for a wrong one is the same.
 - Extract function treats the elements of a `SmallList` as it treats an array's, since they may be in the struct (`inside`). `&small[0]` and `small[1:]` take an address in the list, which a statement may not keep and a call may get. Reading `small[0]` takes none.

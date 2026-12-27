@@ -38,9 +38,9 @@ The driver builds into `build/<profile>-test/`, whose lock it holds until the te
 
 Mocks (spec 7.9):
 
-- `check_mock` in `src/sema/tests.cpp` checks `std::test::mock` and `unmock`, recognized by `mock_function`, compares a fake's type with its target's by `compatible` (a one-result fake may be a pointer to a function; one of unknown type is left to the printed `_Generic`), and records the targets in `Program::mocks`, a C name that `[[export]]` gives a Cove function resolved to it (`exported_function`);
+- `check_mock` in `src/sema/tests.cpp` checks `std::test::mock` and `unmock`, recognized by `mock_function`, compares a fake's type with its target's by `compatible` (a one-result fake may be a pointer to a function; one of unknown type is left to the printed `_Generic`), and records a Cove function with a body in its definition, `Decl::is_mocked`, and every other target in `Program::mocks`, a C name that `[[export]]` gives a Cove function resolved to it (`exported_function`);
 - the resolver's `_names_target` lets their first argument name a method;
-- `src/backend/mocks.cpp` prints the hooks: `hook_prologue` at the start of each definition of a mocked Cove function, `use_text` at each use of a mocked C name or binding, a block-scope declaration of a function counting as the C name, `attributes_text` reporting a mocked C function as a `cleanup` argument, `mock_text` for the calls, and an adapter for several results;
+- `src/backend/mocks.cpp` prints the hooks: `hook_prologue` at the start of each definition of a mocked Cove function, which is called itself and not by its twin (`placed_twin`, [Backend](5-backend.md)), `use_text` at each use of a mocked C name or binding, a block-scope declaration of a function counting as the C name, `attributes_text` reporting a mocked C function as a `cleanup` argument, `mock_text` for the calls, and an adapter for several results;
 - the hooks are declared in `cove_types.h` and defined in `cove-test-main.c`.
 
 `lookup_exported` reaches a static from a test file (`Module::is_test_file`) and marks it `Symbol::is_reached`, which `storage_text` and `emit_declarations` give external linkage. A mocked C function, `CKind::Function`, is refused when `CReader::returns` ([stage 6](6-c-headers.md)) finds that a call of it cannot return, or cannot tell (`c_mock_refusal`, spec 7.9).

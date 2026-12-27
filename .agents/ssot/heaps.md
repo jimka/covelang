@@ -19,7 +19,7 @@ Plan choices of `plans/implemented/std-binary-heap.md` (2026-12-08), not the use
 - No decrease-key, which would cost every user a table of places; searches push again and skip stale entries. No replace-top: 1.02 and 0.99 times the time of `pop` then `push` on 1,000 and 100,000 pairs.
 - No SIMD and no target files: a vector minimum of the children was slower than the scalar tournament in every case measured at `-march=x86-64-v3` (SSE4.1 over 4 children 21.8 ns a pop and push on 1,000 keys and AVX2 over 8 children 23.0, against 18.4 scalar; 31.2 and 42.4 against 27.0 on 100,000).
 - `peek()`, `as_slice()` and `iter()` are const and read-only (`const T *`, `Slice<const T>` in heap order), with no `_mut` twin and no `iter_mut()`, since a write could break the order ([Element access](element-access.md), [Iteration](iteration.md)).
-- `push_last` and `pop_to_last` check a non-empty slice with a debug `assert` only.
+- `push_last` and `pop_to_last` check in every build that the slice is not empty, and abort with the caller's line (user decision, 2026-12-27, [Asserts](asserts.md)); until then a debug `assert` did.
 - `std::heap` passes on `size_t`, `Error`, `List` and `Slice`.
 - `bench/compare/source/heap_test.cove` compares push then pop of 100,000 ints and of 32-byte records, and a hold of 1,000 and of 100,000 pairs (each pop's key raised and pushed back, ten times the size), with `std::priority_queue`, Rust's `BinaryHeap` and Zig's `PriorityQueue`; the parity target is std at or below the fastest contender on every work ([Benchmarks](benchmarks.md)), which the run of 2026-12-10 at commit 4794612f met in every row of both flag sets: in the release profile Rust's `BinaryHeap`, the fastest contender, took 1.05 to 1.53 times std's time, `priority_queue` and `PriorityQueue` 1.57 to 2.34 times.
 
@@ -27,7 +27,7 @@ Plan choices of `plans/implemented/std-heap-with.md` (2026-12-08), not the user'
 
 - Each `_with` step takes `inline int (*compare)(const T *, const T *)` last, read only by whether it is negative, as `sort_with`'s, so a comparator written for `sort::sort_with` orders a heap too.
 - One set of steps: `heapify`, `push_last` and `pop_to_last` are the `_with` steps by `sort::less<T>`, and `_sift_up`, `_sift_down` and `_least_child` take the comparator. Their copies compiled to the same instructions as before for `int`, `Str` and a 32-byte record in the plan's prototype (clang 20, `-O2`), and the 28 heap functions of `tests/std`'s release test executable to the same instructions as before the change; `pops_100000_ints_to_last_with` measured the `_with` steps by a descending comparator at 0.999 to 1.004 times the plain steps' time (2.68 to 2.78 ms each, three runs of `cove test --bench`, 2026-12-08, Ryzen 9 7900).
-- The debug `assert`s are in the `_with` steps, which the plain steps reach through the call.
+- The checks are in the twins of the `_with` steps, `_push_last_with` and `_pop_to_last_with`, which the twins of the plain steps call with the caller's place.
 - `Heap<T>` takes no comparator: a stored one is an indirect call per comparison, and a key type's `ops::Ord` or a `List` with the `_with` steps gives other orders.
 - No `bench/compare` work and no `docs/performance/results.md` row: the `_with` steps run the code that `Heap`'s rows already measure.
 
