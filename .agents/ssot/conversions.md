@@ -1,6 +1,6 @@
 # Conversions
 
-A structure or union converts only to and from a compatible one, reported by Cove at the value (C23 6.5.17.2), an argument for a header's transparent union parameter also of a value converting to a member's type (2026-12-23), a C string meeting `Str` with a note naming `to_str()`, a string type meeting `Str` outside an argument with one naming `as_str()`; a cast to or from one only to `void` or by the GNU cast to a union (C23 6.5.5); none as a condition or an operand of `?:` or an operator, but an operator trait's with a struct operand; a pointer to an instance of a generic struct only to one to that instance, reported by Cove; a pointer to a matrix only to and from one to its own type or `void *`, reported by Cove (spec 7.17); a pointer only to one whose pointee keeps its own's qualifiers, `atomic` aside, reported by Cove (2026-12-25); other scalar and pointer conversions stay the C compiler's.
+A structure or union converts only to and from a compatible one, reported by Cove at the value (C23 6.5.17.2), an argument for a header's transparent union parameter also of a value converting to a member's type (2026-12-23), a C string meeting `Str` with a note naming `to_str()`, a string type meeting `Str` outside an argument with one naming `as_str()`; a cast to or from one only to `void` or by the GNU cast to a union (C23 6.5.5); none as a condition or an operand of `?:` or an operator, but an operator trait's with a struct operand; a pointer to an instance of a generic struct only to one to that instance, reported by Cove; a pointer to a matrix only to and from one to its own type or `void *`, reported by Cove (spec 7.17); a pointer only to one whose pointee keeps its own's qualifiers, `atomic` aside, reported by Cove (2026-12-25); a pointer and a number not to each other without a cast, reported by Cove, but a null pointer constant to a pointer and a pointer to a `bool` (2026-12-27); other scalar and pointer conversions stay the C compiler's.
 
 ## Decisions
 
@@ -22,7 +22,17 @@ Lost `const` (user decision, 2026-12-25, plan `lost-const-error`): Cove itself r
 - A generic body is judged as written, once: `const T *` to `T *` is an error even if every copy has a `const` argument.
 - An `[[exact]]` argument follows the rule, through `check_conversion`.
 
+An integer where a pointer is expected (user decision, 2026-12-27, plan `integer-to-pointer-error`): "Should be an error, unless explicitely cast to the correct pointer type."
+
 ## Plan choices
+
+From plan `integer-to-pointer-error` (2026-12-27), not the user's and open to change:
+
+- A null pointer constant stays valid for a pointer, as `null_pointer_constant` tells it for comparisons and `?:`; where it cannot tell, Cove says nothing.
+- A pointer for a number is an error too, but for a `bool`.
+- Floating and complex types follow integers, their error showing no cast, as C has none.
+- A note names `&n` only where `n` is a plain name of an object and `&n` has the target's type, `const` added at most.
+- A pointer for a number gets no cast as advice, since `(int)p` cuts the address.
 
 From plan `lost-const-error` (2026-12-25), not the user's and open to change: the error of a pointer to another instance of a generic, and spec 3.1's for the receiver of `Tr::m(p)`, stand alone where the conversion also drops a qualifier.
 
@@ -42,7 +52,8 @@ Comparisons of two pointers (user decision, 2026-12-26): `==`, `!=`, `<`, `<=`, 
 
 ## Known gaps
 
-- Every scalar and pointer conversion but one between pointers to two instances of one generic, one that drops a qualifier of the pointee, or one with a pointer to a matrix on either side other than to or from `void *`, is the C compiler's, reported at the Cove line in its words and spelling, with the generated C's column (`gap:pointer-to-another-type`).
+- Every scalar and pointer conversion but one between a pointer and a number, one between pointers to two instances of one generic, one that drops a qualifier of the pointee, or one with a pointer to a matrix on either side other than to or from `void *`, is the C compiler's, reported at the Cove line in its words and spelling, with the generated C's column (`gap:pointer-to-another-type`).
+- A number for a pointer that the C compiler still reports, as an error at the Cove line (plan `integer-to-pointer-error`): an argument for a header's transparent union of pointers (`gap:number-for-transparent-union`), a header's `const` object, which may be a `constexpr` 0 (`gap:header-const-to-pointer`), and an assignment that a header's macro writes (`gap:number-to-pointer-in-a-macro`). So is a number or a pointer whose type Cove cannot tell, in both directions, as `__LINE__` or `__func__` (`gap:number-and-pointer-of-untold-type`).
 - Lost qualifiers that the C compiler still only warns about, at the Cove line (plan `lost-const-error`): those below the first pointer level, as `const int **` to `int **` (`gap:const-below-first-level`); those of a pointee Cove cannot tell, as a header's `const _Float16 *` (`gap:const-of-untold-pointee`); an argument of a function-like macro whose expansion passes it to a C function (`gap:const-through-macro-argument`), or of a builtin only the C compiler knows, as `__builtin_memcpy` (`gap:const-through-builtin`). For an argument for a header's transparent union, clang's message is an error, which says that the types are incompatible (`gap:const-through-transparent-union`).
 - Where the pointees' types differ too, as `const char **p = s;` with a `const char *s`, the error shows both types and gives no advice to cast, which would hide the mistake, but does not say that the types are incompatible, as the C compiler, which it stops, would (`gap:const-and-another-type`).
 - An operand Cove cannot tell the type of, as a condition or an operand of `?:` or of an operator, is not judged and gets no warning, since most such operands are scalar results of names only the C compiler knows (`__builtin_expect`); a structure there is the C compiler's error at the Cove line (`gap:untold-structure-as-condition`). The same holds for the C types Cove does not model, as `__float128`, but a header's `_Float16`, which the rules take for a real number (`is_half`, plan `found-fixes`); one written in Cove source (`_Float16 h;`) is not judged.
