@@ -18,7 +18,7 @@ $ cove query show main.cove:4:12 main.cove | grep -v '^ '
 ...waitflags.h:...: macro WNOHANG: #define	WNOHANG		1
 $ cove query show documented.cove:5:12 documented.cove | grep -v '^ '
 ...waitflags.h:...: macro WNOHANG: #define	WNOHANG		1
-Documented for `WNOHANG` (...:...):
+Documented for `WNOHANG` (...:...), without its other names' paragraphs:
 
 == type-without-its-topic
 -- main.cove

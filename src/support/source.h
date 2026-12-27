@@ -32,6 +32,9 @@ struct SourceFile {
     std::string_view line_text(uint32_t line) const;
 };
 
+/** `text` without the blanks at its ends. */
+std::string_view trimmed(std::string_view text);
+
 /** A line and a column of a file, each 1-based, the column counted in bytes; zeros for none. */
 struct Spot {
     uint32_t line = 0;
@@ -69,6 +72,8 @@ struct TextRange {
     uint32_t col = 0;
     uint32_t end_line = 0;
     uint32_t end_col = 0;
+
+    bool operator==(const TextRange &) const = default;
 };
 
 /** A comment: its range, whether it starts with `//`, whether only blanks stand before it and after it on its lines. */

@@ -63,17 +63,19 @@ async function provideDefinition(document, position) {
 }
 
 /**
- * The `cove` fences in a file's comments, as the file is now, each `{ file, first, code }`: `first` its first line
- * inside the fence, and `code` its lines, each its `text` without the comment's marker and the column it starts `at`.
+ * The `cove` fences that a doc comment of a file's `lines` shows (`doc`, for commentLines), by default of all its
+ * comments as the file is now, each `{ file, first, opening, code }`: `first` its first line inside the fence,
+ * `opening` the text of the line before it, and `code` its lines, each its `text` without the comment's marker and the
+ * column it starts `at`.
  */
-function examplesOf(file) {
-    const lines = currentLines(file);
+function examplesOf(file, lines = currentLines(file), doc = undefined) {
     const whole = { line: 0, character: 0, endLine: lines.length - 1, end: lines.at(-1)?.length };
     const examples = [];
     let open = null;
 
-    commentLines(lines, lines.length ? whole : undefined).forEach(({ text, language }, line) => {
-        open = language === 'cove' ? open ?? examples[examples.push({ file, first: line, code: [] }) - 1] : null;
+    commentLines(lines, lines.length ? doc ?? whole : undefined).forEach(({ text, language, line }, n, all) => {
+        open = language !== 'cove' ? null
+            : open ?? examples[examples.push({ file, first: line, opening: all[n - 1]?.text.trim(), code: [] }) - 1];
         open?.code.push({ text, at: lines[line].lastIndexOf(text) });
     });
 
@@ -164,37 +166,44 @@ async function checkExample(example) {
 
 /**
  * What a hover shows for `text`, its MarkdownString, with links on the names of its examples (index.js's useLinks):
- * a promise, or undefined, at once, when it holds no example of a Cove file as the file is now. `docs` are the ranges
- * of the doc comments in the text, in order, in the lines `index` read.
+ * a promise, or undefined, at once, when it holds no example of a Cove file that the file still has. `docs` are the
+ * ranges of the doc comments in the text, in order, in the lines `index` read.
  */
 function linkExamples(text, index, docs) {
-    const examples = docs.filter(({ file }) => index.has(file)).flatMap(({ file, line, endLine }) => {
-        const [from, to] = [line, endLine].map(lineMapping(index.get(file).lines, currentLines(file)).toCurrent);
+    const examples = docs.filter(({ file }) => index.has(file)).flatMap(doc => {
+        const { toCurrent } = lineMapping(index.get(doc.file).lines, currentLines(doc.file));
+        // Its first line now, when its lines are still there one after another, else -1.
+        const placed = ({ first, code }) =>
+            (code.every((_, n) => toCurrent(first + n) === toCurrent(first) + n) ? toCurrent(first) : -1);
 
-        return examplesOf(file).filter(({ first }) => from >= 0 && from < first && first <= to);
-    }).map(example => ({ ...example, fence: ['```cove', ...example.code.map(({ text }) => text), '```'].join('\n') }))
+        return examplesOf(doc.file, index.get(doc.file).lines, doc).map(each => ({ ...each, first: placed(each) }));
+    }).map(example => ({ ...example, fence: [example.opening, ...example.code.map(({ text }) => text), '```']
+        .join('\n') }))
         .filter(({ fence }) => text.value.includes(fence));
 
-    return examples.length ? withLinks(text, examples) : undefined;
+    return examples.some(({ first }) => first >= 0) ? withLinks(text, examples) : undefined;
 }
 
 /** The Markdown around the examples with a target within HOVER_WAIT_MS, and those as linkedCode; the text for none. */
 async function withLinks(text, examples) {
     const late = new Promise(resolve => setTimeout(resolve, HOVER_WAIT_MS, []));
-    const found = await Promise.all(examples.map(example => Promise.race([namesOf(example), late])));
+    const found = await Promise.all(examples.map(example => (example.first < 0 ? []
+        : Promise.race([namesOf(example), late]))));
     const parts = [];
-    let rest = text.value;
+    let [shown, end] = [0, 0]; // the text's length in `parts`, and up to the last example's end, linked or not
 
     examples.forEach((example, n) => {
-        const at = rest.indexOf(example.fence); // -1 when the file's examples are no longer in the text's order
+        const at = text.value.indexOf(example.fence, end); // -1 for a fence left open
+        end = at < 0 ? end : at + example.fence.length;
 
         if (at >= 0 && found[n].some(({ target }) => target)) {
-            parts.push(new vscode.MarkdownString(rest.slice(0, at)), linkedCode(example, found[n]));
-            rest = rest.slice(at + example.fence.length);
+            parts.push(new vscode.MarkdownString(text.value.slice(shown, at)), linkedCode(example, found[n]));
+            shown = end;
         }
     });
 
-    return parts.length ? [...parts, new vscode.MarkdownString(rest)].filter(({ value }) => value.trim()) : text;
+    return parts.length ? [...parts, new vscode.MarkdownString(text.value.slice(shown))]
+        .filter(({ value }) => value.trim()) : text;
 }
 
 /**

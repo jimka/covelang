@@ -1368,6 +1368,9 @@ struct CDocEntry {
     const TagInfo *tag = nullptr;    // Collection: the tag, or the struct or union a member belongs to
     const Field *field = nullptr;    // Collection: the member
 
+    /** Its last name: the member's, else the name's or the tag's. */
+    const Ident &last() const { return member.name.empty() ? name : member; }
+
     /** The name or tag it starts from: `memcpy`, `struct tm`, `div_t` of `div_t.quot`. */
     std::string base() const;
 

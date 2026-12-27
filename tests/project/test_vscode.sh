@@ -1926,6 +1926,41 @@ assert.deepStrictEqual(['twice', 'one', 'two', 'len'].map(name => completer.reso
     .documentation.value), [cove, cove, 'A family member.', 'Measures.']);
 assert.deepStrictEqual(['    s.', '    o.'].map(text => completer.resolveCompletionItem(cdocItems(text).get('len'))
     .documentation.value), ['The size.', 'The other size.']);
+// Of a group's comment, hover shows a name with a paragraph of its own no line that belongs only to other names, then a
+// link to the whole; a name without one sees it all, with no link; completion shows the same text, without the link.
+const groups = `${process.cwd()}/groups`;
+fs.mkdirSync(`${groups}/source`, { recursive: true });
+fs.writeFileSync(`${groups}/cove.project`, '[project]\nname = "groups"\n');
+fs.writeFileSync(`${groups}/source/g.h`, '#define GA 1\n#define GB 2\n#define GC 3\n#define SOLE 4\n');
+const groupsFile = `${groups}/source/main.cove`;
+const groupsLines = ['import c "g.h";', '', '/**', ' * Opening.', ' *', ' * `GA`: the first.', ' *', ' * Example:',
+    ' * ```cove', ' * int a = GA;', ' *', ' * `GB`: code.', ' * ```', ' *', ' * `GB`: the second.', ' *', ' * See: g.h.',
+    ' */', '[[doc(GA, GB, GC)]];', '', '/** `SOLE`: a name alone. */', '[[doc(SOLE)]];', '', 'int main() {',
+    '    return GA + GB + GC + SOLE;', '}', ''];
+fs.writeFileSync(groupsFile, groupsLines.join('\n'));
+const groupsStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+groupsStore.update(checkTarget(groupsFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: groups }).toString());
+const groupsDocument = { uri: { fsPath: groupsFile }, getText: () => groupsLines.join('\n'),
+    lineAt: n => ({ text: groupsLines[n] }) };
+const groupHover = (name, line = groupsLines.length - 3) => hoverer.provideHover(groupsDocument,
+    { line, character: groupsLines[line].indexOf(name) + 1 }).contents.value;
+const [groupStart, groupOwn, groupOther, groupEnd] = ['Opening.', '`GA`: the first.\n\nExample:\n```cove\nint a = GA;\n\n' +
+    '`GB`: code.\n```', '`GB`: the second.', 'See: g.h.'];
+const groupLink = `\n\n*[The whole comment](file://${encodeURI(groupsFile)}#3%2C1) documents other names too.*`;
+const groupText = { GA: [groupStart, groupOwn, groupEnd], GB: [groupStart, groupOther, groupEnd],
+    GC: [groupStart, groupOwn, groupOther, groupEnd], SOLE: ['`SOLE`: a name alone.'] };
+
+for (const [n, name] of ['GA', 'GB', 'GC', 'SOLE'].entries()) {
+    const shown = `\`\`\`c\n#define ${name} ${n + 1}\n\`\`\`\n\n\nType: \`int\`\n\n${groupText[name].join('\n\n')}`;
+    assert.strictEqual(groupHover(name).trim(), shown + (n < 2 ? groupLink : ''));
+}
+
+assert.ok(groupHover('GB', groupsLines.indexOf('[[doc(GA, GB, GC)]];')).endsWith(`${groupText.GB.join('\n\n')}${groupLink}`));
+const groupItems = completer.provideCompletionItems(groupsDocument, { line: groupsLines.length - 3,
+    character: groupsLines.at(-3).indexOf('GA') + 1 });
+assert.deepStrictEqual(Object.keys(groupText).map(name => completer.resolveCompletionItem(groupItems
+    .find(i => i.label === name)).documentation.value), Object.values(groupText).map(text => text.join('\n\n')));
 // The doc statement's `doc` is an attribute name, which shows its text; `optional` has one too.
 const docWord = hoverer.provideHover(cdocsDocument(cdocsLines), { line: cdocsLines.indexOf('[[doc(twice, one)]];'), character: 3 }).contents.value;
 assert.ok(order(docWord, '```cove\n[[doc]]\n```', wordDocs.get('[[doc]]')));
@@ -3369,13 +3404,17 @@ const checkHovers = (project, lines, keys) => {
 const libcHovers = checkHovers('libchover', ['import std::libc;', '', 'int main() {', '    char buffer[8];', '    struct tm when = {};',
     '    FILE *out = stdout;', '    size_t n = sizeof buffer;', '', '    memcpy(buffer, "1234567", n);',
     '    printf("%" PRId64 " %d\\n", (int64_t)n, INT_MAX);',
-    '    return EDOM + when.tm_year + (out == nullptr ? 1 : 0);', '}', ''],
-    ['memcpy', 'printf', 'size_t', 'FILE', 'EDOM', 'INT_MAX', 'PRId64', 'struct tm']);
+    '    return EDOM + ENOENT + when.tm_year + (out == nullptr ? 1 : 0);', '}', ''],
+    ['memcpy', 'printf', 'size_t', 'FILE', 'EDOM', 'ENOENT', 'INT_MAX', 'PRId64', 'struct tm']);
 // A documented function's declaration has its doc comment's parameter names; `printf`'s comment, which `vprintf` and
 // others with other parameters share, gives none, so the header's line shows.
 assert.strictEqual(libcHovers.get('memcpy').split('```')[1],
     'c\nvoid *memcpy(void *restrict dest, const void *restrict src, size_t n);\n');
 assert.match(libcHovers.get('printf').split('```')[1], /^c\nextern int printf \(/);
+// An `errno` code shows its own paragraph of its group's comment, and `printf`, whose comment has none, all of it.
+assert.match(libcHovers.get('ENOENT'), /no file or directory/);
+assert.doesNotMatch(libcHovers.get('ENOENT'), /`EACCES`/);
+assert.match(libcHovers.get('printf'), /\nParameters:\n[^]*\nExample:\n[^]*\nSee: [^\n]*$/);
 // The same for std::posix's names, members that a macro gives, as `st_mtime` and `sa_handler`, among them; a call
 // through `sa_handler`, a pointer to a function, has the call's type, as every call of a macro.
 const posixHovers = checkHovers('posixhover', ['import std::posix::unistd;', 'import std::posix::stat;',
@@ -5637,15 +5676,38 @@ int pair(void);
     const user = `${dir}/user/source/main.cove`;
     fs.mkdirSync(`${dir}/user/source`, { recursive: true });
     fs.writeFileSync(`${dir}/user/cove.project`, '[project]\nname = "user"\n\n[build]\ncflags = ["-D_GNU_SOURCE"]\n');
+    fs.writeFileSync(`${dir}/user/source/pair.h`, '#define LEFT 1\n#define RIGHT 2\n');
     fs.writeFileSync(user, `import std::libc::string;
 import std::posix::netdb;
+import c "pair.h";
+
+/**
+ * \`LEFT\`: a side.
+ *
+ * Example:
+ * \`\`\`cove
+ * int left = 1;
+ *
+ * int l = left;
+ * \`\`\`
+ *
+ * \`RIGHT\`: the other.
+ *
+ * Example:
+ * \`\`\`cove
+ * int right = 2;
+ *
+ * int r = right;
+ * \`\`\`
+ */
+[[doc(LEFT, RIGHT)]];
 
 int main() {
     char to[2] = {};
     int copied = memcpy(to, "a", 2) != nullptr;
     int queued = getaddrinfo_a(GAI_NOWAIT, nullptr, 0, nullptr);
 
-    return copied - queued - 1;
+    return copied - queued - 1 + LEFT - RIGHT;
 }
 `);
     const indexed = [shapes, alone, user, `${std}/math.cove`, `${std}/test.cove`];
@@ -5714,19 +5776,119 @@ int main() {
         assert.match(linked[1].value, /<span style="color:var\(--vscode-debugTokenExpression-boolean\);">import<\/span>/);
         assert.match(linked[1].value, /<span style="color:var\(--vscode-debugTokenExpression-number\);">2<\/span>/);
 
+        // Of a group's examples, the hovered name's alone is there, with its links, and the link to the whole comment.
+        const [, right, whole] = await sameText(open(user), 'LEFT - RIGHT', 'RIGHT');
+        assert.match(right.value, /<a href="[^"]*#19%2C8"[^>]*><span [^>]*>right<\/span><\/a>/);
+        assert.ok(!right.value.includes('left'));
+        assert.match(whole.value, /^\s*\*\[The whole comment\]\(file:[^)]*#5%2C1\) documents other names too\.\*$/);
+
+        // Two names' examples may be equal: links go into the example they belong to, also when a hidden one comes
+        // first or a shown one has none, its place gone or not to be told, once the file was edited since the check.
+        // The link to the whole comment follows lines added too.
+        const twins = `${dir}/twins.cove`;
+        const example = name => ['Example:', '```cove', `int ${name} = 1;`, `int next = ${name};`, '```', ''];
+        const twinsText = ['import c "pair.h";', '', '/**', ...['`LEFT`: a side.', '', ...example('same'),
+            '`RIGHT`: the other.', '', ...example('other'), 'For both.', '', '```cove', 'int same = 1;',
+            'int next = same;', '```', '', '`TOP`: a third.', '', ...example('same'), 'See: pair.h.']
+            .map(line => ` * ${line}`.trimEnd()), ' */', '[[doc(LEFT, RIGHT, TOP)]];', '', 'int main() {',
+            '    return LEFT - RIGHT - TOP;', '}', ''];
+        fs.writeFileSync(`${dir}/pair.h`, '#define LEFT 1\n#define RIGHT 2\n#define TOP 3\n');
+        fs.writeFileSync(twins, twinsText.join('\n'));
+        await checkDocs(checkTarget(twins));
+        // The examples of a hover that have links, each its number in the hover and its line, and the comment's line.
+        const linksOf = async (document, name) => {
+            const parts = partsOf(await hoverOn(document, 'LEFT - RIGHT - TOP', name));
+            const whole = /\[The whole comment\]\([^)]*#(\d+)%2C1\)/.exec(parts.at(-1).value)[1];
+            const examplesIn = part => (part.supportHtml ? 1 : part.value.split('```cove').length - 1);
+            const before = n => parts.slice(0, n).reduce((sum, part) => sum + examplesIn(part), 0);
+
+            return [...parts.flatMap((part, n) => (part.supportHtml
+                ? [[before(n), Number(/#(\d+)%2C\d+" title/.exec(part.value)[1])]] : [])), Number(whole)];
+        };
+        const inserted = (at, ...lines) => twinsText.toSpliced(at, 0, ...lines);
+        const own = twinsText.indexOf(' * int next = same;');
+        const words = name => line => (line.startsWith(` * \`${name}\``) ? `${line} More.` : line);
+
+        // The text now, and per name the examples with links: the number in the hover and that in the comment.
+        for (const [now, shown] of [
+            [twinsText, { LEFT: [[0, 0], [1, 2]], RIGHT: [[0, 1], [1, 2]], TOP: [[0, 2], [1, 3]] }],
+            [inserted(1, '', ''), { LEFT: [[0, 0], [1, 2]], RIGHT: [[0, 1], [1, 2]], TOP: [[0, 2], [1, 3]] }],
+            [twinsText.map(words('LEFT')).map(words('TOP')), { LEFT: [], RIGHT: [], TOP: [[1, 3]] }],
+            [inserted(3, ...example('same').map(line => ` * ${line}`.trimEnd())),
+                { LEFT: [[0, 1], [1, 3]], RIGHT: [[0, 2], [1, 3]], TOP: [[0, 3], [1, 4]] }],
+            [twinsText.with(own, ' * int next = same + 1;'), { LEFT: [[1, 2]], TOP: [[0, 2], [1, 3]] }],
+            [twinsText.toSpliced(own - 3, 6), { LEFT: [[1, 1]], TOP: [[0, 1], [1, 2]] }],
+        ]) {
+            const document = open(twins, now.join('\n'));
+            vscode.workspace.textDocuments = now === twinsText ? [] : [document];
+            const starts = now.flatMap((line, n) => (/^ \* int (same|other) = 1;$/.test(line) ? n + 1 : []));
+
+            for (const [name, examples] of Object.entries(shown)) {
+                assert.deepStrictEqual(await linksOf(document, name),
+                    [...examples.map(([at, n]) => [at, starts[n]]), now.indexOf('/**') + 1],
+                    `${name} in: ${now.join('\n')}`);
+            }
+        }
+
+        vscode.workspace.textDocuments = [];
+
+        // Of two equal examples each has its own links, however its fence starts; one whose fence stays open has none.
+        const fences = `${dir}/fences.cove`;
+        const fenced = opening => [`\`\`\`${opening}`, 'int same = 1;', 'int next = same;'];
+        const fencesText = ['import c "pair.h";', '', ...[['LEFT', fenced('cove'), fenced('cove title'), '```'],
+            ['RIGHT', fenced('cove title'), fenced('cove'), '```'], ['TOP', fenced('cove'), fenced('cove'), '']]
+            .flatMap(([name, one, two, end]) => ['/**', ...['A side. See: pair.h.', '', ...one, '```', '', ...two, end]
+                .map(line => ` * ${line}`.trimEnd()), ' */', `[[doc(${name})]];`, '']), 'int main() {',
+            '    return LEFT - RIGHT - TOP;', '}', ''];
+        fs.writeFileSync(fences, fencesText.join('\n'));
+        await checkDocs(checkTarget(fences));
+        const sames = fencesText.flatMap((line, n) => (line === ' * int same = 1;' ? n + 1 : []));
+
+        const placed = { LEFT: sames.slice(0, 2), RIGHT: sames.slice(2, 4), TOP: [sames[4]] };
+
+        for (const [name, expected] of Object.entries(placed)) {
+            const parts = partsOf(await hoverOn(open(fences), 'LEFT - RIGHT - TOP', name));
+            assert.deepStrictEqual(parts.filter(part => part.supportHtml)
+                .map(part => Number(/#(\d+)%2C\d+" title/.exec(part.value)[1])), expected, name);
+            assert.strictEqual(parts.map(part => part.value).join('').split('See: pair.h.').length, 2, name);
+        }
+
+        // A `cove` fence's line inside a hidden `~~~` fence, which this extension does not know, is no example's.
+        const tildes = `${dir}/tildes.cove`;
+        fs.writeFileSync(tildes, `import c "pair.h";
+
+// \`LEFT\`: a.
+// ~~~
+// \`\`\`cove
+// int same = 1;
+// ~~~
+//
+// \`RIGHT\`: b.
+//
+// See: pair.h.
+[[doc(LEFT, RIGHT, TOP)]];
+
+int main() {
+    return LEFT - RIGHT - TOP;
+}
+`);
+        await checkDocs(checkTarget(tildes));
+        const besideTildes = partsOf(await hoverOn(open(tildes), 'LEFT - RIGHT - TOP', 'RIGHT'));
+        assert.match(besideTildes[0].value, /`RIGHT`: b\./);
+
         // Characters of HTML show as written, and an example of another file is found from a use.
         const marked = partsOf(await hoverOn(open(shapes), 'int marked(', 'marked'));
         assert.ok(readBack(marked[1].value).includes('bool less = a < b && c != "<b>" && &a != nullptr;'));
         assert.ok(!/<(?!\/?(?:pre|span|a)\b)/.test(marked[1].value));
 
         // An index older than the file, whose comment has its examples elsewhere, once more, in another order or edited:
-        // the text stays the index's, and the examples found in it in order have their links.
+        // the text stays the index's, and the examples whose place now can be told have their links.
         const [, first, second] = /( \* ```cove\n \* int a = 1;\n \* int b = a;\n \* ```\n) \*\n( \* ```cove\n \*\n \* int c = [^]*?```\n)/
             .exec(shapesText);
         const pair = `${first} *\n${second}`;
 
         for (const [now, links, above = ''] of [[pair, 2, '\n'], [`${first} *\n${pair}`, 2], [`${pair} *\n${second}`, 2],
-            [`${second} *\n${first}`, 1], [pair.replace('int d = c', 'int d = c + 1'), 1], [first, 1]]) {
+            [`${second} *\n${first}`, 0], [pair.replace('int d = c', 'int d = c + 1'), 1], [first, 1]]) {
             const edited = open(shapes, `${above}${shapesText.replace(pair, now)}`);
             vscode.workspace.textDocuments = [edited];
             change({ document: edited, contentChanges: [{}] });
