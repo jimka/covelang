@@ -2328,7 +2328,7 @@ Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
 const SemType *Checker::sub_slice_type(Expr *expr) {
     const SemType *object = check_expr(expr->lhs);
     bool array = object->kind == SemKind::Array;
-    bool takes = array || is_std_view(object);
+    bool takes = array || std_subscript(object) != StdSubscript::None;
     const SemType *element = array ? object->base : nullptr;
     std::string home = takes && !array ? object->tag->sym->module->name : "std::slice";
     auto methods =
@@ -2436,7 +2436,7 @@ const SemType *Checker::index_type(Expr *expr) {
     }
 
     // `s[i]` on a slice or a `Str` is `*s.at(i)`, made `s.at(i)[0]` so that the node stays a subscript (spec 7.14).
-    if (is_std_view(lhs)) {
+    if (std_subscript(lhs) != StdSubscript::None) {
         const Module &home = *lhs->tag->sym->module;
 
         if (!impl_in_scope(*_at.module, home)) {

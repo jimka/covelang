@@ -1245,8 +1245,8 @@ bool is_std_str(const SemType *type) {
     return type != nullptr && type->kind == SemKind::Tag && is_std(type->tag->sym, "std::string", "Str");
 }
 
-bool is_std_view(const SemType *type) {
-    return is_std_str(type) || slice_element(type) != nullptr;
+StdSubscript std_subscript(const SemType *type) {
+    return is_std_str(type) || slice_element(type) != nullptr ? StdSubscript::View : StdSubscript::None;
 }
 
 bool adds_qualifiers(const SemType *from, const SemType *element) {

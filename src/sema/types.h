@@ -416,8 +416,11 @@ const SemType *slice_element(const SemType *type);
 /** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
 bool is_std_str(const SemType *type);
 
-/** True for a view whose `[i]` and `[a:b]` are calls of its own methods, std's `Slice<T>` or `Str` (spec 7.14). */
-bool is_std_view(const SemType *type);
+/** Whose methods `[i]` and `[a:b]` on a type call (spec 7.14): none's, a view's or a container's. */
+enum class StdSubscript : uint8_t { None, View, Container };
+
+/** View for std's `Slice<T>` and `Str`; else None. */
+StdSubscript std_subscript(const SemType *type);
 
 /**
  * True if `element` is the element type `from` with qualifiers added or none, `_Atomic` the same in both, as C23
