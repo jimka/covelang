@@ -25,6 +25,7 @@ Not the user's; open to change (cove-fmt, 2026-12-18). The user approved the pla
 - Blank lines are only removed (runs over one, after a `{`, before a `}`, at the start of the file), never added.
 - End-of-line comments on consecutive lines line up four columns past the longest code among them, unless that passes 120 columns, when a comment keeps four spaces after its own code.
 - Before writing, the output is lexed and compared with the input; a difference is reported as a bug in `cove fmt` and leaves the file as it was.
+- A source file is replaced by a rename, so that a failed write loses nothing (`plans/implemented/lost-writes.md`, 2026-12-27). A file in a directory that takes no new file is therefore an error, not written in place, and a hard link to a formatted file keeps the old text.
 - In a project every module of `source/` is loaded, as an import finds it, and formatted, test files included; with a file, that file alone; `--libraries` adds the modules read from `COVE_PATH` and the system directory.
 - A module with target files is formatted from the file this run's target picks; each file of `source/` no module is in, another target's file among them, is named in a note after formatting and left alone, for a run with its target's `--cflag --target=…` to format. Naming a target file as an entry file stays an error for every command (spec 2.7).
 - `--check` lists and `--print FILE` prints, and they exclude each other; `--unsaved` needs `--print`, so the editor's unsaved text is never written.

@@ -214,6 +214,8 @@ In a project, `cove fmt` formats every `.cove` file of `source/`, test files inc
 
 Before it writes or prints a file, `cove fmt` lexes its own output and compares it with the input: the same tokens, with the added braces, and the same comments. A difference would be a bug in `cove fmt`, which it reports, `cove fmt cannot format '<path>': its formatted text reads differently at line <n>, ...`, leaving that file as it was.
 
+A file that cannot be written whole, as on a full disk, is the error `cannot write '<path>': <reason>` and keeps its old text. `cove fmt` writes the new text to a file beside it first, so it cannot format a file in a directory where you may not create one.
+
 A body that has a conditional preprocessor line such as `#if` inside it gets no braces, since braces around the branch this build reads would close inside one branch of the `#if`. `cove fmt` warns at the body's head instead: `cove fmt adds no braces around this body, as preprocessor lines stand inside it; add them in every branch by hand`.
 
 A macro argument that the macro both uses as a value and stringizes, as `assert` does with its condition, is formatted like other code. The text the macro makes of it then shows the formatted spacing, so `assert(a==b)` reports `a == b` once formatted.

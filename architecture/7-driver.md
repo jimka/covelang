@@ -246,6 +246,15 @@ A file's `block` lines follow its names (`Indexer::blocks`):
 
 `tools/cove_mcp.py`, installed as `cove-mcp`, is the MCP server over it, running `cove query` for each tool call with stdin closed, with the cove `cove_for` gives (the relative paths of `COVE`, separated by `:` (`COVES`), a list with an absolute or bare entry running its first (`cove_path`), resolved in `checkout_of` the call's `path`, the first built since the newest `.cpp` or `.h` file under that checkout's `src/` (`newest_source`), else the newest with a note, by `pick`; else the server's own by the same rule, from where it started (`START`), with a note), and answering a message that is no object with Invalid Request and malformed params (`malformed`, also a known tool's call without a subject) with Invalid params.
 
+## Writing files
+
+A write that fails is an error with status 1, `cannot write '<path>': <reason>`, told once the file is closed, as a full disk may show only then. `src/support/source.cpp` has one function per kind of file:
+
+- `write_file` writes in place what cove can write again, as the generated C and the build's records;
+- `write_source` writes the user's files, for `cove fmt` and `cove init`, by `replace_file`: a file beside it, then a rename, so that a failure leaves the old text. It follows a symbolic link, keeps the mode and, where the system allows it, the owner, and refuses a file that may not be written or whose directory takes no new file.
+
+`main` tests stdout once, after `run_command`, for every command that prints: `cannot write to stdout`.
+
 ## `cove fmt`
 
 - `cove fmt` (`Options::format`, a `FormatRequest` of `--check`, `--print` and `--libraries`; `check_mode_options` rejects `--check` with `--print`, and `--unsaved` without `--print`) loads, in a project, every module of `source/` (`load_source_root`, [stage 1](1-import-pre-pass.md)), keeping its files' list (`find_test_files`), with `is_test_file` set by `is_test_module`, and runs `generate_c`, which for `fmt` skips `collect_tests` and, after the bodies, sets `Program::formatted` when no error was reported and calls `format_program` ([stage 10](10-formatter.md));
