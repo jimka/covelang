@@ -526,6 +526,59 @@ main.cove:11:...: error: member reference base type 'int' is not a structure or 
 ./once.h:1:...: note: expanded from macro 'DECLARE_READ'
 [1]
 
+== name-a-statement-expression-declares
+-- names.h
+#define WITH(x, v, e) (__extension__ ({ int x = (v); (e); }))
+-- undeclared.cove
+import c "names.h";
+
+int main() {
+    return WITH(y, 3, y);
+}
+-- module.cove
+import std::io;
+import c "names.h";
+
+int x = 5;
+
+int main() {
+    io::printf("%d\n", WITH(x, 3, x));
+    return 0;
+}
+-- type.cove
+import std::io;
+import c "names.h";
+
+impl int {
+    const char *kind() const {
+        return "int";
+    }
+}
+
+impl double {
+    const char *kind() const {
+        return "double";
+    }
+}
+
+int main() {
+    double x = 5;
+    io::printf("%s %d\n", WITH(x, 3, x.kind()), x > 0);
+    return 0;
+}
+$ cove check undeclared.cove
+undeclared.cove:4:23: error: 'y' is not declared (spec 2.4)
+[1]
+$ cove check module.cove
+$ cove run module.cove
+5
+$ cove check type.cove
+$ cove run type.cove
+type.cove:18:...: warning: incompatible pointer types passing 'int *' to parameter of type 'const double *' [-Wincompatible-pointer-types]
+./names.h:1:...: note: expanded from macro 'WITH'
+type.cove:11:...: note: passing argument to parameter 'self' here
+double 1
+
 == unexported-typedef-in-a-macro-type
 -- ptr.h
 #define PTR(t) t *
