@@ -1,5 +1,6 @@
-#define AS_CHAR(x) (char)x
-#define CHAR_OF(x) ((char)(x))
+// `signed char`, as whether plain `char` is signed depends on the target.
+#define AS_CHAR(x) (signed char)x
+#define CHAR_OF(x) ((signed char)(x))
 #define THROUGH(x) AS_CHAR(x)
 #define KEEP(x) (x)
 #define ALONE(x) x
@@ -15,7 +16,7 @@
 static int data[4] = { 10, 20, 30, 40 };
 static int *base = data;
 static int counter;
-#define STEPPED(x) (counter++, (char)x)
+#define STEPPED(x) (counter++, (signed char)x)
 struct Num { int v; };
 #define LONG_OF(x) (long)x
 #define TIMES(x, y) x * y

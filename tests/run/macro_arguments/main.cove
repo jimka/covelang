@@ -1,5 +1,5 @@
-// A macro that takes its argument apart: `AS_CHAR(a + 1)` is `(char)a + 1`, an `int`, and Cove gives it C's type and
-// value wherever the type decides something (spec 2.4, 7.1).
+// A macro that takes its argument apart: `AS_CHAR(a + 1)` is `(signed char)a + 1`, an `int`, and Cove gives it C's
+// type and value wherever the type decides something (spec 2.4, 7.1).
 import c "macros.h";
 import std::io;
 import std::libc::assert;
@@ -14,9 +14,9 @@ impl int {
     }
 }
 
-impl char {
+impl signed char {
     const char *name() const {
-        return "char";
+        return "signed char";
     }
 }
 
@@ -108,7 +108,7 @@ int main() {
     io::printf("%d %g\n", same(!ALONE(PLUS(0.5) > a)), same(TIMES(2, CHOOSE(a, 1, 2.5))));
     io::printf("%d %d %d\n", same(AS_CHAR(KEEP(DOUBLE(a)))), same(AS_CHAR(NEGATIVE(a))), same(PLUS(DOUBLE(a))));
     // So is one that C rejects with its argument whole, as `-data`, and one that another macro names.
-    io::printf("%d %d\n", same(AT(NEGATIVE(data))), same((char)ALONE(DOUBLE)(a)));
+    io::printf("%d %d\n", same(AT(NEGATIVE(data))), same((signed char)ALONE(DOUBLE)(a)));
     // A comma in an argument makes several of it for the next macro, and GNU's `x ?: y` is an operator as others are.
     char c = 'c';
     io::printf("%zu %zu\n", sizeof(same(FIRST(LISTED))), sizeof(same(AND_MORE(n ? c, l : c))));

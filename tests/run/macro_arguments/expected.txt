@@ -1,6 +1,6 @@
 128 128 128 128
 -128 -128 -127
-int char int
+int signed char int
 129 73
 137 1
 12 252
