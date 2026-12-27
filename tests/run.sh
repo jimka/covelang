@@ -53,7 +53,8 @@
 #                          its docstrings' examples (python3 -m doctest)
 #   tools/tests/cache_audit.py  with python3, must pass its docstrings' examples (python3 -m doctest)
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
-#   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
+#   mkdocs.yml   `mkdocs build --strict` must succeed, a SKIP line instead without MKDOCS (make test sets it once
+#                `make docs` has run)
 #
 # `make test` runs this on the release cove, `make test-checked` on the debug_checked one; `make test` sets
 # STD_TARGETS=0 and `make test-checked` STD_TARGETS=1, the default. Each check runs in a background shell with a
@@ -926,10 +927,12 @@ example_project() {
     return 1
 }
 
-# The website builds with no warning (mkdocs.yml), started when MKDOCS names an mkdocs, as `make test` does once
+# The website builds with no warning (mkdocs.yml), skipped unless MKDOCS names an mkdocs, as `make test` does once
 # `make docs` has installed one. Never --quiet: it drops the warnings that --strict counts.
 check_site() {
-    if NO_MKDOCS_2_WARNING=1 "$MKDOCS" build --strict --site-dir "$work/site" </dev/null >"$work/stderr" 2>&1; then
+    if [ -z "${MKDOCS:-}" ]; then
+        report_skip "$check" "the website is not built: MkDocs is not installed here; run make docs once"
+    elif NO_MKDOCS_2_WARNING=1 "$MKDOCS" build --strict --site-dir "$work/site" </dev/null >"$work/stderr" 2>&1; then
         report_pass "$check"
     else
         report_failure "$check"
@@ -1281,7 +1284,7 @@ done
 # gen_api.py's doctests look up the guide pages in docs/, and prose_check.py's documents are README.md and docs/.
 command -v python3 >/dev/null && start_check light tools "tests/profile tests/docs tests/style tools lib docs README.md" \
     check_profile
-[ -n "${MKDOCS:-}" ] && start_check light site "mkdocs.yml README.md docs tools/mkdocs" check_site
+start_check light site "mkdocs.yml README.md docs tools/mkdocs" check_site
 
 # A typo in ONLY must not look like a passing run.
 if [ -n "${ONLY:-}" ] && ((started == 0)); then
