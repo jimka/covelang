@@ -2046,19 +2046,23 @@ export c "stdio.h";
  * import std::libc::io;
  * import std::posix::unistd;
  *
- * int ends[2];
+ * int ends[2] = { -1, -1 };
  * int made = unistd::pipe(ends);
  * assert(made == 0);
  *
  * FILE *out = fdopen(ends[1], "w");    // fprintf on a pipe, which has no path to open
  * assert(out != nullptr);
- * fprintf(out, "%d", 42);
- * fclose(out);    // closes ends[1] too
  *
- * char text[4] = {};
- * ssize_t got = unistd::read(ends[0], text, sizeof(text));
+ * if (out != nullptr) {
+ *     fprintf(out, "%d", 42);
+ *     fclose(out);    // closes ends[1] too
+ *
+ *     char text[4] = {};
+ *     ssize_t got = unistd::read(ends[0], text, sizeof(text));
+ *     assert(got == 2 && text[0] == '4');
+ * }
+ *
  * unistd::close(ends[0]);
- * assert(got == 2 && text[0] == '4');
  * ```
  *
  * See: POSIX.1-2024, fdopen.
@@ -2537,7 +2541,7 @@ export c "stdio.h";
  * import std::libc::string;
  *
  * const char *user = "ada";
- * char *path;
+ * char *path = nullptr;
  * int length = asprintf(&path, "/home/%s/.config", user);    // no array to size, whatever the name
  * assert(length == 17 && strcmp(path, "/home/ada/.config") == 0);
  * free(path);
@@ -2570,7 +2574,7 @@ export c "stdio.h";
  * import std::libc::io;
  * import std::posix::unistd;
  *
- * int ends[2];
+ * int ends[2] = { -1, -1 };
  * int made = unistd::pipe(ends);
  * assert(made == 0);
  * int written = dprintf(ends[1], "GET %s\n", "/index.html");    // a descriptor is enough; no stream to flush

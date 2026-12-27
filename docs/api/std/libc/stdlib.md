@@ -3263,17 +3263,19 @@ import std::libc::assert;
 import std::libc::stdlib;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
-assert(made == 0 && ends[0] < FD_SETSIZE);
+assert(made == 0);
 unistd::write(ends[1], "x", 1);
 
-fd_set readable;
-FD_ZERO(&readable);
-FD_SET(ends[0], &readable);
-struct timeval limit = { .tv_sec = 1 };
-int ready = select(ends[0] + 1, &readable, nullptr, nullptr, &limit);
-assert(ready == 1 && FD_ISSET(ends[0], &readable));    // a read of it would not wait
+if (made == 0 && ends[0] < FD_SETSIZE) {    // FD_SET is undefined for any other value
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(ends[0], &readable);
+    struct timeval limit = { .tv_sec = 1 };
+    int ready = select(ends[0] + 1, &readable, nullptr, nullptr, &limit);
+    assert(ready == 1 && FD_ISSET(ends[0], &readable));    // a read of it would not wait
+}
 
 unistd::close(ends[0]);
 unistd::close(ends[1]);
@@ -3281,7 +3283,7 @@ unistd::close(ends[1]);
 
 See: POSIX.1-2024, select.
 
-[lib/std/libc/stdlib.cove:2605](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2605)
+[lib/std/libc/stdlib.cove:2607](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2607)
 
 ## <a id="BYTE_ORDER-LITTLE_ENDIAN-BIG_ENDIAN-PDP_ENDIAN"></a>`BYTE_ORDER, LITTLE_ENDIAN, BIG_ENDIAN, PDP_ENDIAN`
 
@@ -3301,7 +3303,7 @@ The byte orders, for preprocessor tests such as `#if BYTE_ORDER == LITTLE_ENDIAN
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:2620](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2620)
+[lib/std/libc/stdlib.cove:2622](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2622)
 
 ## <a id="htobe16-htobe32-htobe64-htole16-htole32-htole64"></a>`htobe16, htobe32, htobe64, htole16, htole32, htole64`
 
@@ -3339,7 +3341,7 @@ assert(packet[2] == 1 && packet[3] == 2);    // 258 is 1 * 256 + 2, on any proce
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:2650](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2650)
+[lib/std/libc/stdlib.cove:2652](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2652)
 
 ## <a id="be16toh-be32toh-be64toh-le16toh-le32toh-le64toh"></a>`be16toh, be32toh, be64toh, le16toh, le32toh, le64toh`
 
@@ -3378,4 +3380,4 @@ assert(version == 1);
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:2681](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2681)
+[lib/std/libc/stdlib.cove:2683](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L2683)

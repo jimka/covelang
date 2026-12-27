@@ -794,7 +794,7 @@ import std::io;
 import std::libc::assert;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 io::Fd from = io::Fd::from_raw(ends[0]);
@@ -918,7 +918,7 @@ import std::libc::assert;
 import std::libc::errno;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 
@@ -966,7 +966,7 @@ import std::io;
 import std::libc::assert;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 io::Fd from = io::Fd::from_raw(ends[0]);
@@ -1017,7 +1017,7 @@ import std::io;
 import std::libc::assert;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 io::Fd from = io::Fd::from_raw(ends[0]);
@@ -1072,7 +1072,7 @@ import std::libc::errno;
 import std::posix::unistd;
 
 static char block[1 << 20];    // 1 MiB to send while the program does other work
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 io::Fd to = io::Fd::from_raw(ends[1]);
@@ -1171,7 +1171,7 @@ import std::libc::assert;
 import std::libc::errno;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 io::Fd from = io::Fd::from_raw(ends[0]);
@@ -1206,7 +1206,7 @@ import std::io;
 import std::libc::assert;
 import std::posix::unistd;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 io::Fd from = io::Fd::from_raw(ends[0]);
@@ -1356,7 +1356,7 @@ import std::libc::assert;
 import std::posix::unistd;
 import std::time;
 
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(made == 0);
 io::Fd from = io::Fd::from_raw(ends[0]);
@@ -1367,17 +1367,21 @@ size_t ready, io::Error e = io::poll(entries, 5 * time::MILLISECOND);
 assert(!e.failed());
 assert(ready == 0);    // nothing came in 5 ms
 
-to.write_bytes("x", 1);
-ready, e = io::poll(entries, time::FOREVER);
-assert(!e.failed());
-assert(ready == 1 && (entries[0].found & io::READABLE) != 0);
+io::Error sent = to.write_bytes("x", 1);
+assert(!sent.failed());
+
+if (!sent.failed()) {
+    ready, e = io::poll(entries, time::FOREVER);
+    assert(!e.failed());
+    assert(ready == 1 && (entries[0].found & io::READABLE) != 0);
+}
 
 io::Error closed = from.close();
 io::Error closed_too = to.close();
 assert(!closed.failed() && !closed_too.failed());
 ```
 
-[lib/std/io.cove:1226](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1226)
+[lib/std/io.cove:1230](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1230)
 
 ## <a id="open_file"></a>`open_file`
 
@@ -1432,7 +1436,7 @@ assert(!e.failed() && settings == nullptr);
 assert(opened.code == ENOENT && opened.domain == error::ERRNO);    // time for the default settings
 ```
 
-[lib/std/io.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1295)
+[lib/std/io.cove:1299](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1299)
 
 ## <a id="temp_file"></a>`temp_file`
 
@@ -1471,7 +1475,7 @@ assert(!read.failed() && !closed.failed());
 assert(back[0] == 3 && back[2] == 2);
 ```
 
-[lib/std/io.cove:1376](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1376)
+[lib/std/io.cove:1380](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1380)
 
 ## <a id="printf"></a>`printf`
 
@@ -1506,11 +1510,11 @@ double price = 2.5;
 io::printf("%d x %-8s %6.2f\n", cups, item, cups * price);    // prints 3 x tea        7.50
 ```
 
-[lib/std/io.cove:1420](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1420)
+[lib/std/io.cove:1424](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1424)
 
 ## <a id="impl-File"></a>`impl File`
 
-[lib/std/io.cove:1424](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1424)
+[lib/std/io.cove:1428](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1428)
 
 ### <a id="File.printf"></a>`File::printf`
 
@@ -1553,7 +1557,7 @@ assert(!read.failed());
 assert(text == "battery: 80%");
 ```
 
-[lib/std/io.cove:1458](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1458)
+[lib/std/io.cove:1462](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1462)
 
 ### <a id="File.write"></a>`File::write`
 
@@ -1595,7 +1599,7 @@ assert(!read.failed());
 assert(text == "/usr/bin");
 ```
 
-[lib/std/io.cove:1496](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1496)
+[lib/std/io.cove:1500](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1500)
 
 ### <a id="File.write_line"></a>`File::write_line`
 
@@ -1638,7 +1642,7 @@ assert(!read.failed() && !read_too.failed());
 assert(second == "bread\n");    // each on a line of its own
 ```
 
-[lib/std/io.cove:1534](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1534)
+[lib/std/io.cove:1538](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1538)
 
 ### <a id="File.write_byte"></a>`File::write_byte`
 
@@ -1680,7 +1684,7 @@ assert(!read.failed());
 assert(text == "###..");
 ```
 
-[lib/std/io.cove:1571](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1571)
+[lib/std/io.cove:1575](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1575)
 
 ### <a id="File.write_bytes"></a>`File::write_bytes`
 
@@ -1730,7 +1734,7 @@ int main() {
 }
 ```
 
-[lib/std/io.cove:1615](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1615)
+[lib/std/io.cove:1619](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1619)
 
 ### <a id="File.read_byte"></a>`File::read_byte`
 
@@ -1772,7 +1776,7 @@ assert(!read.failed());    // it stopped at the end, not at a read error
 assert(lines == 2);
 ```
 
-[lib/std/io.cove:1652](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1652)
+[lib/std/io.cove:1656](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1656)
 
 ### <a id="File.read_line"></a>`File::read_line`
 
@@ -1823,7 +1827,7 @@ assert(request.starts_with("GET ") && request.ends_with("\n"));
 assert(request.data == buffer);    // a view: the next line read into buffer replaces it
 ```
 
-[lib/std/io.cove:1699](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1699)
+[lib/std/io.cove:1703](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1703)
 
 ### <a id="File.read_line_slice"></a>`File::read_line_slice`
 
@@ -1870,7 +1874,7 @@ assert(!read.failed());
 assert(lines == 3);
 ```
 
-[lib/std/io.cove:1748](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1748)
+[lib/std/io.cove:1752](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1752)
 
 ### <a id="File.read_bytes"></a>`File::read_bytes`
 
@@ -1918,7 +1922,7 @@ assert(!read.failed());
 assert(total == 10);
 ```
 
-[lib/std/io.cove:1790](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1790)
+[lib/std/io.cove:1794](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1794)
 
 ### <a id="File.read_exact"></a>`File::read_exact`
 
@@ -1959,7 +1963,7 @@ io::Error read = file.read_exact(header, sizeof(header));
 assert(read.code == error::END_OF_FILE && read.domain == error::STD);    // too short for a header
 ```
 
-[lib/std/io.cove:1827](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1827)
+[lib/std/io.cove:1831](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1831)
 
 ### <a id="File.seek"></a>`File::seek`
 
@@ -1999,7 +2003,7 @@ assert(!moved.failed() && !read.failed());
 assert(name[0] == 'e' && name[1] == 'v' && name[2] == 'e');
 ```
 
-[lib/std/io.cove:1865](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1865)
+[lib/std/io.cove:1869](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1869)
 
 ### <a id="File.tell"></a>`File::tell`
 
@@ -2039,7 +2043,7 @@ assert(!moved.failed() && !read.failed());
 assert(first == "buy milk\n");
 ```
 
-[lib/std/io.cove:1900](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1900)
+[lib/std/io.cove:1904](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1904)
 
 ### <a id="File.rewind"></a>`File::rewind`
 
@@ -2072,7 +2076,7 @@ for (int pass = 0; pass < 2; pass++) {
 }
 ```
 
-[lib/std/io.cove:1931](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1931)
+[lib/std/io.cove:1935](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1935)
 
 ### <a id="File.flush"></a>`File::flush`
 
@@ -2103,7 +2107,7 @@ assert(!e.failed());
 io::stdout.write_line("done");
 ```
 
-[lib/std/io.cove:1957](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1957)
+[lib/std/io.cove:1961](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1961)
 
 ### <a id="File.close"></a>`File::close`
 
@@ -2145,7 +2149,7 @@ assert(!read.failed() && !e.failed());
 assert(text == "Dear Ada,\n");
 ```
 
-[lib/std/io.cove:1994](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1994)
+[lib/std/io.cove:1998](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1998)
 
 ### <a id="File.clear_error"></a>`File::clear_error`
 
@@ -2178,7 +2182,7 @@ log.clear_error();    // to read on from here, as tail -f does, once the log has
 assert(feof(log) == 0);
 ```
 
-[lib/std/io.cove:2023](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2023)
+[lib/std/io.cove:2027](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2027)
 
 ## <a id="write"></a>`write`
 
@@ -2210,7 +2214,7 @@ io::write(name);
 io::write("\n");
 ```
 
-[lib/std/io.cove:2050](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2050)
+[lib/std/io.cove:2054](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2054)
 
 ## <a id="write_line"></a>`write_line`
 
@@ -2241,4 +2245,4 @@ io::Error e = io::write_line("3 files copied");    // the text and a newline, on
 assert(!e.failed());
 ```
 
-[lib/std/io.cove:2075](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2075)
+[lib/std/io.cove:2079](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2079)

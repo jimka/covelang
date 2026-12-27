@@ -2539,7 +2539,7 @@ import std::posix::signal;
 import std::posix::unistd;
 
 int set = signal::sigignore(SIGPIPE);
-int ends[2];
+int ends[2] = { -1, -1 };
 int made = unistd::pipe(ends);
 assert(set == 0 && made == 0);
 
@@ -2987,7 +2987,7 @@ Example:
 import std::libc::assert;
 import std::posix::signal;
 
-struct sigstack now = {};
+struct sigstack now = { .ss_onstack = 1 };
 int read = signal::sigstack(nullptr, &now);    // sigaltstack is the one to set it with: it takes the size too
 assert(read == 0);
 assert(now.ss_onstack == 0);    // this code runs on the normal stack

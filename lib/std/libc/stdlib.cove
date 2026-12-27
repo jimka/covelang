@@ -2584,17 +2584,19 @@ export c "stdlib.h";
  * import std::libc::stdlib;
  * import std::posix::unistd;
  *
- * int ends[2];
+ * int ends[2] = { -1, -1 };
  * int made = unistd::pipe(ends);
- * assert(made == 0 && ends[0] < FD_SETSIZE);
+ * assert(made == 0);
  * unistd::write(ends[1], "x", 1);
  *
- * fd_set readable;
- * FD_ZERO(&readable);
- * FD_SET(ends[0], &readable);
- * struct timeval limit = { .tv_sec = 1 };
- * int ready = select(ends[0] + 1, &readable, nullptr, nullptr, &limit);
- * assert(ready == 1 && FD_ISSET(ends[0], &readable));    // a read of it would not wait
+ * if (made == 0 && ends[0] < FD_SETSIZE) {    // FD_SET is undefined for any other value
+ *     fd_set readable;
+ *     FD_ZERO(&readable);
+ *     FD_SET(ends[0], &readable);
+ *     struct timeval limit = { .tv_sec = 1 };
+ *     int ready = select(ends[0] + 1, &readable, nullptr, nullptr, &limit);
+ *     assert(ready == 1 && FD_ISSET(ends[0], &readable));    // a read of it would not wait
+ * }
  *
  * unistd::close(ends[0]);
  * unistd::close(ends[1]);

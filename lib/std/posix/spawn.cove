@@ -186,7 +186,7 @@ export c "spawn.h";
  * import std::posix::unistd;
  * import std::posix::wait;
  *
- * int ends[2];
+ * int ends[2] = { -1, -1 };
  * int made = unistd::pipe(ends);
  * posix_spawn_file_actions_t actions;
  * int failed = spawn::posix_spawn_file_actions_init(&actions);
@@ -199,8 +199,11 @@ export c "spawn.h";
  * char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "cat >/dev/null; exit 4" }, nullptr };
  * char *env[] = { (char[]){ "PATH=/usr/bin:/bin" }, nullptr };
  * pid_t child = 0;
- * failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
- * assert(failed == 0);
+ *
+ * if (failed == 0) {    // or cat would read this program's own standard input
+ *     failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
+ *     assert(failed == 0);
+ * }
  *
  * unistd::close(ends[0]);
  * unistd::close(ends[1]);    // the last end to write: cat reads the end of the pipe
@@ -242,7 +245,7 @@ export c "spawn.h";
  * import std::posix::unistd;
  * import std::posix::wait;
  *
- * int ends[2];
+ * int ends[2] = { -1, -1 };
  * int made = unistd::pipe(ends);
  * fcntl::fcntl(ends[0], F_SETFD, FD_CLOEXEC);
  * fcntl::fcntl(ends[1], F_SETFD, FD_CLOEXEC);    // the child keeps only the copy
@@ -256,10 +259,13 @@ export c "spawn.h";
  * char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "echo ready" }, nullptr };
  * char *env[] = { nullptr };
  * pid_t child = 0;
- * failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
- * unistd::close(ends[1]);
- * assert(failed == 0);
  *
+ * if (failed == 0) {    // or echo would write to this program's own standard output
+ *     failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
+ *     assert(failed == 0);
+ * }
+ *
+ * unistd::close(ends[1]);
  * char line[16] = "";
  * ssize_t got = unistd::read(ends[0], line, sizeof(line) - 1);
  * assert(got == 6 && string::strcmp(line, "ready\n") == 0);

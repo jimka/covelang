@@ -106,7 +106,7 @@ export c "poll.h";
  * import std::posix::poll;
  * import std::posix::unistd;
  *
- * int ends[2];
+ * int ends[2] = { -1, -1 };
  * int made = unistd::pipe(ends);
  * assert(made == 0);
  *
@@ -115,9 +115,12 @@ export c "poll.h";
  * assert(before == 0);                      // nothing to read yet
  *
  * ssize_t sent = unistd::write(ends[1], "x", 1);
- * int after = poll::poll(&entry, 1, -1);    // -1 waits until the entry is ready
- * assert(sent == 1 && after == 1);
- * assert((entry.revents & POLLIN) != 0);
+ * assert(sent == 1);
+ *
+ * if (sent == 1) {
+ *     int after = poll::poll(&entry, 1, -1);    // -1 waits until the entry is ready
+ *     assert(after == 1 && (entry.revents & POLLIN) != 0);
+ * }
  *
  * unistd::close(ends[0]);
  * unistd::close(ends[1]);
