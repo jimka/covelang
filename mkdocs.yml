@@ -62,7 +62,21 @@ validation:
 
 nav:
   - Home: index.md
-  - A Tour of Cove: tour.md
+  - A Tour of Cove:
+      - tour.md
+      - tour/modules.md
+      - tour/structs-and-methods.md
+      - tour/traits-and-extension-methods.md
+      - tour/composition.md
+      - tour/return-values.md
+      - tour/working-with-c.md
+      - tour/input-output-and-text.md
+      - tour/memory-containers-and-algorithms.md
+      - tour/inlining-vectors-and-math.md
+      - tour/generics.md
+      - tour/bounds-and-operators.md
+      - tour/putting-it-together.md
+      - tour/tests-and-benchmarks.md
   - From C to Cove: from-c.md
   - Code conventions: conventions.md
   - Design rationale:

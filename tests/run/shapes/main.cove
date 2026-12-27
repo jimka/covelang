@@ -1,4 +1,4 @@
-// Tour section 2: qualified names, selective imports and aliases.
+// Tour, Modules: qualified names, selective imports and aliases.
 import geo;
 import util::mathx as mx;
 import std::io;

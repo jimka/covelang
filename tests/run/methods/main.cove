@@ -1,4 +1,4 @@
-// Tour section 3: static functions, methods, chains, temporaries and pointer receivers (spec 3.4, 4.1 rule 4).
+// Tour, Structs and methods: static functions, methods, chains, temporaries, pointer receivers (spec 3.4, 4.1 rule 4).
 import geo { Vec2 };
 import std::io;
 

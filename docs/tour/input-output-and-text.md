@@ -1,0 +1,33 @@
+# Input, output and text
+
+These parts of the standard library read and write files, handle text and read the command line.
+
+- **Cove-shaped I/O:** `import std::io;` gives files and the standard streams with readable names, `io::File` and methods on it, and the modes of `io::open_file` as an enum, so a typo in a mode is a compile error. Its own functions and types are `io::name`, and [its reference](../std/io.md) lists them and the `stdio.h` names it passes on:
+
+```cove
+// notes.cove
+import std::io;
+
+int main() {
+    io::File *file, io::Error e = io::open_file("notes.txt", io::WRITE_NEW);    // fails if notes.txt exists
+
+    if (e.failed()) {
+        return 1;
+    }
+
+    file.printf("%d %d\n", 1, 2);        // fprintf, through vfprintf
+    io::write_line("done");              // fwrite of 4 bytes, then fputc of the newline
+    stdout.write("bye\n");               // fwrite to the standard output
+
+    return file.close().failed();
+}
+```
+
+Each function that can fail returns its values, then an `io::Error` ([std::error](../std/error.md)'s `Error`), tested with `e.failed()`. End of file stays C's `EOF`, an empty line or a short count and is not an error. The writes may be called as statements, dropping their `Error`. Text is a `Str` (below), so a literal is written with its length known; a C string `p` is written as `io::write(string::view(p))`, and `file.read_line(buffer, sizeof buffer)` returns the line as an `io::Str`. A path is a `Str` too: `"notes.txt"` converts, and a C string is passed as `argv[1].to_str()`. `import std::fs;` removes and renames files, with `fs::remove(path)` and `fs::rename(old_path, new_path)`. `fs::read_file(path)` reads a whole file into a `String`, and `std::path` splits and joins paths. `import std::os;` starts programs and waits for them, as `os::run(args)` does, and reads the environment with `os::env(name)`. `import std::net;` connects over TCP, as `net::TcpStream::connect(address)` does, and resolves host names with `net::resolve`. Many small writes go faster through `io::FileWriter`, which copies them into a buffer of yours and writes the stream when it fills, or at `flush()`.
+
+- **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns an `Error` of `std::error` when memory runs out, and `String::make(&alloc)` takes an allocator of `std::mem`. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](../std/string.md) has the details. A string literal becomes a `Str` wherever a `Str` is wanted, with its length counted at compile time: `Str key, Str value, bool found = line.cut("=");`, and in a comparison with a `Str`, `String` or `Utf8`, `line == "quit"`. Elsewhere it stays a C string ([spec 7.7](../spec/7-7-string-literals-as-str.md)); a C string becomes a view with `argv[1].to_str()`. Comparisons work between any two string types, `s < got`, by their bytes. A `String` or `Utf8` passes where a function takes a `Str`, `io::write_line(s)`, as its view; a function that only reads text takes a `Str`. To build text from many pieces, a `Builder` appends with nothing to check after each piece: it keeps its first failure, and you check `b.error()`, or the `Error` of `b.finish()`, which hands the text to a `String`, once at the end.
+
+- **Numbers as text:** `import std::fmt;` gives `fmt::format_double(buf, x)`, which writes the shortest text that reads back as `x` into a `char buf[fmt::BUFFER_SIZE]`, null-terminated, and returns its length: `0.30000000000000004` for `0.1 + 0.2`, `100` for `100.0`. `fmt::format_int` and `fmt::format_uint` write integers, and `fmt::append_double(&s, x)` and its siblings append to a `String`. On a `Builder`, `b.append_int(n)` appends a number and `b.printf("%s:%d\n", path, line)` a formatted line, reading the common conversions itself and leaving the rest to `vsnprintf`. `double x, fmt::Error e = fmt::parse_double(text);` reads a `Str` back, correctly rounded, and `fmt::parse_int(text)` an integer, in base 10 unless you pass another. [The reference](../std/fmt.md) has the details.
+- **Command-line arguments:** `import std::cli { Args, Arg };` gives `Args`, a walk over `main`'s arguments: `Args args = Args::make(argc, argv); Arg arg; while (args.next(&arg))` gives each one, `arg.is_option` tells `-v` or `--release` from a file name, and `Str value, bool given = args.value();` takes an option's value. [The reference](../std/cli.md) has the details.
+
+Next: [Memory, containers and algorithms](memory-containers-and-algorithms.md)

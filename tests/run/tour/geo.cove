@@ -1,4 +1,4 @@
-// Tour sections 2 to 5: the finished geo module.
+// Tour, pages Modules to Composition: the finished geo module.
 import c "math.h";
 import std::io;
 

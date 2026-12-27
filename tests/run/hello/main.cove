@@ -1,4 +1,4 @@
-// Tour section 1.
+// Tour, Getting started.
 import std::io;
 
 int main() {
