@@ -17,6 +17,7 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | `realpath(path, buffer)` | `String real, fs::Error e = fs::canonical(path);`, which also takes a path that does not exist yet | [The standard library](../rationale/the-standard-library.md) |
 | `fopen`, `fseek`, `ftell` and `fread` of a whole file into a `malloc`ed block | `String text, fs::Error e = fs::read_file(path);` | [The standard library](../rationale/the-standard-library.md) |
 | `fputs(s, f)`, or `fwrite(s, 1, n, f)` | `f.write(s)` with a `Str`; a C string as `f.write(string::view(p))` | [The standard library](../rationale/the-standard-library.md) |
+| `fwrite(a, sizeof a[0], n, f)` for an array `a` of any type | `f.write(bytes_of(a[:n]))`, with `import std::slice;` for the part and `import std::string { bytes_of };` | [The standard library](../rationale/the-standard-library.md) |
 | `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf);` for an array, `f.read_line((Slice<char>){ buf, n })` for a pointer; empty at end of file | [The standard library](../rationale/the-standard-library.md) |
 | `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, or `io::FileWriter::over(f, buf)`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](../rationale/the-standard-library.md) |
 

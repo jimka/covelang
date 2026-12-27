@@ -10,7 +10,8 @@ struct, so a short `String` allocates nothing. A longer one takes a block from a
 failure is read once at the end. [`Writer`](#writer) is the interface bytes are written through, which a builder,
 [`io::FileWriter`](io.md#buffered-writes-filewriter) and a type of your own share. [std::io](io.md)'s writes take a
 `Str`, and its `read_line` returns one. A C string becomes a view with `p.to_str()`, on any `char *` or
-`const char *`, such as `argv[1].to_str()`.
+`const char *`, such as `argv[1].to_str()`. The bytes of an array or a slice of any type become one with
+`bytes_of(numbers)`, for a function that writes, sends or hashes bytes.
 `import std::string;` gives these names as `string::name`. It passes on `size_t`, unqualified and as `string::size_t`,
 and `std::error`'s `Error`, as `string::Error`, through `import std::error { Error };` and the export list
 `export { size_t, Error };` (spec 2.2).
@@ -230,7 +231,7 @@ How a failure is kept, on `Builder b = Builder::make(&mem::failing);`, whose fir
 ## Writer
 
 A `Writer` is anything bytes are written to: a context, the writer's own state, and a table of one function,
-`write(context, data, len)`, in C's convention for the bytes, which returns an `Error`. It has the shape of
+`write(context, text)`, which takes the bytes as a `Str` and returns an `Error`. It has the shape of
 [`Allocator`](mem.md#stdmem), and each sink hands one out from a method, as an arena hands out its allocator.
 
 The contract: a write writes all its bytes or fails. Once one has failed, the writer keeps that `Error`, and each
@@ -267,8 +268,8 @@ static Error counting_write(void *context, Str text) {
 ```
 
 A table `static const WriterFunctions counting = { counting_write };` and `Writer w = { &count, &counting };` make a
-writer of a `Counting count = {};`. `WriterFunctions`' function takes C's pointer and length, so it needs no Cove type
-but `Error`; `Writer`'s methods take `Str`.
+writer of a `Counting count = {};`. `WriterFunctions`' function takes the bytes as a `Str`, as `Writer`'s methods
+do.
 
 ## Performance
 

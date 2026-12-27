@@ -25,7 +25,7 @@ The portable braid took 743.72 ns in std's `checksums_4_kib` benchmark (2026-12-
 - foldhash's one multiply without a last step: keys that differ only in their last bytes, such as `user_0001` to `user_9999`, crowded into few groups for some prefixes. A lookup took up to 78% longer.
 - A second multiply to spread such keys: what the plan saves. `h ^ h >> 48` spreads them for a shift and an XOR.
 - The identity hash for integers, as C++'s `std::hash<int>` is: a Swiss table takes its bucket from the low bits and its tag from the top bits. Consecutive integers would share tags in consecutive buckets.
-- CRC-32 inside `std::hash` itself: it has target files, so a leaf of its own, `std::hash::crc32`, keeps them small. A program that only checksums holds no `std::string`.
+- CRC-32 inside `std::hash` itself: it has target files, so a leaf of its own, `std::hash::crc32`, keeps them small.
 - Slice-by-16 for CRC-32's portable code, crc32fast's fallback: 16 KiB of tables like the braid, and 1.7 times as slow at 4 KiB in plan `std-crc32-speed`'s measurements (2026-12-05, Ryzen 9 7900).
 - A function pointer to CRC-32's fold, set at the first call: no faster than the test per call from 32 bytes up, and a mutable global.
 - An `ifunc` resolver for CRC-32's fold: the attribute's string is not mangled, so the resolver would need an `[[export]]` name, a global C name in every program that imports the leaf. Every call would go through the PLT, and musl has no `ifunc`.
