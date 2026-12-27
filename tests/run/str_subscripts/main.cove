@@ -60,6 +60,8 @@ int main() {
     Str core, char first, size_t size = inner<int>(s);
     Str *sp = names;
     Slice<Str> some = names[0:1];
+    [[inline]] Str forced = s[1:3];    // an always-inline copy of what takes the caller's line
+    [[inline]] Str forced_call = s.slice_from(4);
 
     struct {
         const char *of;
@@ -79,6 +81,8 @@ int main() {
         { "field through a pointer", p.key[3:], "on" },
         { "element", names[1][1:], "lum" },
         { "a slice of texts", some[0], "fig" },
+        { "inline", forced, "an" },
+        { "inline call", forced_call, "na" },
         { "chain", p?.key[0:1] ?? s, "l" },
         { "null chain", none?.key[0:1] ?? s, "banana" },
         { "part of a part", s[1:5][1:3], "na" },

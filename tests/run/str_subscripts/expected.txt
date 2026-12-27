@@ -17,6 +17,8 @@ field: em
 field through a pointer: on
 element: lum
 a slice of texts: fig
+inline: an
+inline call: na
 chain: l
 null chain: banana
 part of a part: na
