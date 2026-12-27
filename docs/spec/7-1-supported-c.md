@@ -119,6 +119,7 @@ An operand Cove cannot tell the type of is the C compiler's to judge. A macro ma
 | a second file-scope declaration of a name, as a prototype before its definition | one declaration (above) |
 | `int a, b;` and other declaration lists | one declarator per declaration (7.3) |
 | `struct A { … } a;` | `struct A { … }` and `A a;` (7.2) |
+| `typedef const struct A A;` at file scope | `typedef const struct A ConstA;` (below) |
 | a brace list that leaves out a nested aggregate's braces | its braces, `{ { "one", 1 }, 2 }` (5.5) |
 | `(alignas(16) int[4]){ … }` | a declared object, `alignas(16) int a[4] = { … };` |
 | `'ab'`, `L'ab'`, a plain `'é'` | one character, a string, or `U'é'` |
@@ -132,7 +133,7 @@ An operand Cove cannot tell the type of is the C compiler's to judge. A macro ma
 **Changed meanings:**
 
 - **New keywords.** `import`, `export` (2.2), `impl`, `trait`, `compose`, `defer` (7.12), `self`, `Self`, `int128_t` and `uint128_t` (7.10), and `atomic`, `complex` and `bitint` (below) are keywords.
-- **Tags.** A struct, union or enum tag declared in Cove, by a definition or by `struct Node;`, is a type name (`Node n;` means `struct Node n;`), but naming a tag, as in `struct stat st;`, does not make it one.
+- **Tags.** A struct, union or enum tag declared in Cove, by a definition or by `struct Node;`, is a type name (`Node n;` means `struct Node n;`), but naming a tag, as in `struct stat st;`, does not make it one. The type name is the tag itself, so at file scope `typedef struct Node Node;` is allowed and adds nothing, and the same typedef with a qualifier or an attribute, as `typedef const struct Node Node;`, is an error: `'Node' names 'struct Node' itself, so this typedef cannot give it 'const'; give the typedef another name (spec 7.1)`. An attribute belongs on the tag's definition. In a block, and in a C header, such a typedef is a name of its own.
 - **Must-use results.** A non-void result is must-use (6.1).
 - **Operators.** `::` qualifies a name (2.5), and `??` and `?.` are null-safe access (4.4), where `?.` before a digit keeps its C meaning (`c?.5:1`).
 - **Names.** A name declared in Cove has no `__`, while a C name may, as `__builtin_expect`.

@@ -1,0 +1,37 @@
+// A typedef that names a tag by its own name is the tag's name (spec 7.1), so it has nothing to put a qualifier or an
+// attribute on; under another name, in a block or in a header it is a name of its own.
+import c "handles.h";
+
+typedef struct Plain Plain;
+struct Plain { int a; }
+typedef enum Kind Kind;
+enum Kind { FIRST }
+
+typedef const struct Fixed Fixed;
+struct Fixed { int a; }
+struct Shared { int a; }
+typedef struct Shared volatile Shared;
+typedef const atomic union Both Both;
+union Both { int a; }
+typedef struct Old Old [[deprecated]];
+struct Old { int a; }
+[[export("lib_named")]] typedef struct Named Named;
+struct Named { int a; }
+typedef struct [[deprecated]] Lead Lead;
+struct Lead { int a; }
+
+typedef const struct Plain Constant;
+
+int main() {
+    typedef const struct Plain Plain;
+    Plain local = { 1 };
+    local.a = 2;
+    Constant constant = { 1 };
+    constant.a = 2;
+    Handle handle = { 1 };
+    handle.id = 2;
+    struct Handle own = { 1 };
+    own.id = 2;
+
+    return local.a + constant.a + handle.id + own.id + (int)FIRST;
+}
