@@ -107,6 +107,25 @@ prints = {declares[line[1]] for line in printed if line[0] == "export" and line[
 assert prints == {"std::io", "std::libc::io"}, prints
 assert not [line for line in printed if line[0] == "export" and declares[line[1]] == "std::libc"]
 assert "std::types" in {declares[line[1]] for line in printed if line[0] == "export" and line[2] == "size_t"}
+
+# A module that only passes on another whole offers what that one declares, not a name it takes from a third, whether
+# or not a target file stands in for it, as for std::bitset::popcount; one that lists the third's name offers it.
+INNER_ONE = "int inner_one(Slice<int> s) {\n    return 1;\n}\n"
+write("inner.cove", "import std::slice { Slice };\n\nexport { Slice };\n\n" + INNER_ONE)
+write("outer.cove", "import inner;\n\nexport inner;\n")
+write("listing.cove", "import std::slice { Slice };\n\nexport { Slice };\n")
+write("around.cove", "import listing;\nimport around_too;\n\nexport listing;\nexport around_too;\n")
+write("around_too.cove", "import around;\n\nexport around;\n")
+printed = names()
+declares = {line[1]: line[2] for line in printed if line[0] == "module"}
+offers = {name: {declares[line[1]] for line in printed if line[0] == "export" and line[2] == name}
+          for name in ("Slice", "inner_one")}
+assert offers["Slice"] == {"std::slice", "listing", "around", "around_too"}, offers
+assert offers["inner_one"] == {"inner", "outer"}, offers
+
+for name in ("inner", "outer", "listing", "around", "around_too"):
+    os.remove(name + ".cove")
+
 run = subprocess.run([COVE, "check", "--names", "absent.cove", "main.cove"], capture_output=True, text=True)
 assert run.returncode == 1 and not run.stdout and "'absent.cove'" in run.stderr, run
 

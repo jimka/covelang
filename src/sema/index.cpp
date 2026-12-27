@@ -540,15 +540,8 @@ public:
     /** Keep `module`'s `module` and `export` lines and its declarations' `span` and `doc` lines, for write_names. */
     void names(const Module &module) {
         _module = &module;
-        std::set<std::string> reached = reached_names(module);
-
-        // Whether the module declares `name` for its importers, itself or through an `import c` header of its own.
-        auto declares = [&](const std::string &name) {
-            NameMeaning found = meaning_in(module, module, name);
-
-            return found.cove.empty() ? found.c != nullptr && owns(module, name)
-                                      : found.cove[0]->module == &module && !found.cove[0]->is_static;
-        };
+        std::set<const Module *> visited;
+        std::set<std::string> offered = offered_names(module, visited);
 
         // Whether `name` is a C name whose header a submodule `module` passes on imports, as std::libc::io does for
         // std::libc: that one offers it.
@@ -560,12 +553,11 @@ public:
                    });
         };
 
-        bool passes_only = std::ranges::none_of(reached, declares);
         keep("module", module.file->path, module.name);
 
-        for (const std::string &name : reached) {
+        for (const std::string &name : reached_names(module)) {
             const Symbol *own = module.scope.find_own(name);
-            bool listed = (declares(name) || (passes_only && !submodule_brings(name))) &&
+            bool listed = offered.contains(name) && (declares(module, name) || !submodule_brings(name)) &&
                           !(name.starts_with("_") && !meaning_in(module, module, name).cove.empty());
             std::optional<Declared> found = listed ? resolved(module, name) : std::nullopt;
 
@@ -713,6 +705,40 @@ private:
 
         std::ranges::for_each(module.c_exposed | std::views::keys | std::views::filter(std::not_fn(is_tag_key)),
                               [&](std::string_view key) { names.emplace(key); });
+
+        return names;
+    }
+
+    /** Whether `module` declares `name` for its importers, itself or through an `import c` header of its own. */
+    static bool declares(const Module &module, const std::string &name) {
+        NameMeaning found = meaning_in(module, module, name);
+
+        return found.cove.empty() ? found.c != nullptr && owns(module, name)
+                                  : found.cove[0]->module == &module && !found.cove[0]->is_static;
+    }
+
+    /**
+     * The names `module` offers its importers as their source: those it declares, or, if it declares none, those its
+     * export lists name and those that each module it passes on whole offers. So a module that passes on another whole,
+     * as std's files without a target file do, offers no name that the other only takes from a third for its own
+     * declarations. `visited` holds the modules already asked, as imports may form a cycle.
+     */
+    static std::set<std::string> offered_names(const Module &module, std::set<const Module *> &visited) {
+        visited.insert(&module);
+        std::set<std::string> names = reached_names(module);
+        std::erase_if(names, [&](const std::string &name) { return !declares(module, name); });
+
+        if (!names.empty()) {
+            return names;
+        }
+
+        for (const Import &import : module.imports.imports) {
+            names.insert(import.passed_names.begin(), import.passed_names.end());
+
+            if (import.passes_whole && import.target != nullptr && !visited.contains(import.target)) {
+                names.merge(offered_names(*import.target, visited));
+            }
+        }
 
         return names;
     }
