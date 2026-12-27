@@ -16,21 +16,22 @@ An error without a place, such as `cannot find entry file`, follows `no index: `
 
 ### Sections and lines
 
-The fields of a line are separated by tabs, and the index starts with the line `index` and the number of its format, `3`. A reader that knows another format does not read on. The lines after it stand in sections, one for each file that has lines and one, with an empty path, for what belongs to no file:
+The fields of a line are separated by tabs, and the index starts with the line `index` and the number of its format, `4`. A reader that knows another format does not read on. The lines after it stand in sections, one for each Cove file and each C header the check read, and one, with an empty path, for what belongs to no file:
 
 ```text
-section|source/main.cove|2902128303784670712
+section|source/main.cove|2902128303784670712|3014898611
 path|source/geo.cove
 path|source/calc.h
 use|6|17|1|variable|1|5|11|struct Point|read
 use|6|19|3|method|2|14|9|int (const struct Point *)|call
 use|6|27|5|function|3|1|5|int (int)|call
-section|source/geo.cove|16490575161447518109
+section|source/geo.cove|16490575161447518109|1187334521
 ```
 
 This is a part of the index of the example [below](#names-in-the-index), with `|` in place of each tab, as in every example on this page.
 
-- A `section` line holds the file's path and a digest of the section: that path, its `path` lines, its lines and, for a Cove file, the file's text. Equal digests mean equal sections, so an editor that checks after each edit keeps what it made of the sections that did not change.
+- A `section` line holds the file's path, a digest of the section and a hash of the file's text. The digest covers that path, the section's `path` lines, its lines and the text of its file, a Cove file or a C header. Equal digests mean equal sections of files with equal text, so an editor that checks after each edit keeps what it made of the sections that did not change, and the lines of their files.
+- The hash of the text is its 32-bit FNV-1a, in decimal, over the bytes that cove read. An editor that reads the file after the check ends compares the hash, and so knows whether its lines are those the index speaks of. It is empty where the file changed while cove read it, and for the section about no file.
 - A `path` line gives a file the next number. A section's own file is number 1, and its `path` lines number the others from 2. The numbers hold in that section only. A path is as cove names the file, and a header that is read through two others can have two, `./shape.h` and `./sub/../shape.h`; their sections are both that file's.
 - A line's first field is its kind. Where the line is about a place, that place comes next, without a file, as it is in the section's own. Any other place is a file's number, a line and a column, all three empty for no place.
 - A line leaves out the empty fields at its end. A flag is `1` or empty, and so is a number that is not known.
@@ -53,7 +54,7 @@ A `place` line holds what the index says of one place of the section's file besi
 
 The rest of this page describes the index by its *rows*, which say each fact by itself and need no section around them: where it says that a `span` line has nine fields, the row has them. `python3 tools/docs/cove_index.py`, in Cove's repository, prints the rows of the index on its stdin. A row is a line with three changes:
 
-- After the kind stands the path of the section's file, except in rows about no file: `header`, `importable`, `keyword`, `limits`, `paused`, `reach`, `spelling`, `unread` and `worddoc`.
+- After the kind stands the path of the section's file, except in rows about no file: `importable`, `keyword`, `limits`, `paused`, `reach`, `spelling`, `unread` and `worddoc`.
 - Each file is its path, not its number, and the fields left out are there: `0` for a flag, a line or a column, and nothing for a text. A column is in bytes alone.
 - A `place` line gives a row for each fact it holds, of the kind that the table names.
 
@@ -449,7 +450,7 @@ A function body with a syntax error, which `cove check` goes on past, gives no b
 
 Some errors that typing makes give no `partial` line, since `cove check` reads on as if what is missing were there: a name missing after `.`, `->` or `::`, a `;` missing at the end of a line, and, inside a call's arguments, an operand missing before `)`, `,`, `]` or `;` and a `)` missing before `;`. So `add(1, )`, `add(1 + )` and `add(1;` have their `call` lines while they are typed. For an operand or a `)` missing in a call, the statement up to there gives no error but that one, as a count or a type there may be wrong only for what is missing.
 
-A `header` line, two fields, names each file the reading of the C headers read, sorted, as libclang named it: `header` and the file, as in `header|source/calc.h`. An editor checks again each build whose index lists a header when that header's text changes.
+A `header` line, two fields, says that its section's file is one the reading of the C headers read, as libclang named it: `header` and the file, as in `header|source/calc.h`. Every such file has one, also when the index says nothing else of it. An editor checks again each build whose index lists a header when that header's text changes.
 
 A `binding` line, four fields, gives each module name a file binds, which it can put before `::`: `binding`, the file, the name and the module's file. An `import` line, with the fields of an export line, gives each name a file's imports bind unqualified, listed, renamed with `as` or brought by `*` ([spec 2.5](../spec/2-modules.md#25-qualified-names)); a name that two `*` imports give has none, since using it is an error. So a file sees unqualified its locals, the names of its own export lines that it declares or that are C names, its own cname and cprivate lines, the names of its import lines, and the C names of the export and cname lines of each module its binding lines name ([spec 2.2](../spec/2-modules.md#22-visibility)):
 
