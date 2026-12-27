@@ -1,0 +1,35 @@
+The known gaps of .agents/ssot/ui-library.md (tests/CLAUDE.md, Known gaps).
+
+== umbrella-header
+-- kit/window.h
+static inline int window_count(void) { return 0; }
+-- kit.h
+#include "kit/window.h"
+-- main.cove
+import c "kit.h";
+
+int main() {
+    return window_count();
+}
+$ cove check main.cove
+main.cove:4:12: warning: 'window_count' is not visible here: 'window.h' declares it, which 'kit.h' includes but does not make visible (spec 2.4)
+
+== scope-macro-with-a-brace-list
+-- scope.h
+struct config { int id; int gap; };
+static int depth;
+static inline void open_element(struct config c) { depth += c.id; }
+static inline void close_element(void) { depth = 0; }
+#define SCOPE(...) for (int once = (open_element((struct config)__VA_ARGS__), 0); once < 1; once = 1, close_element())
+-- main.cove
+import c "scope.h";
+
+int main() {
+    SCOPE({ .id = 1, .gap = 2 }) {
+        depth++;
+    }
+    return depth;
+}
+$ cove check main.cove
+main.cove:4:11: error: expected an expression, found '{'
+[1]

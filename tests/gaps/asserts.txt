@@ -1,0 +1,44 @@
+The known gaps of .agents/ssot/asserts.md (tests/CLAUDE.md, Known gaps).
+
+== assert-in-header
+-- check.h
+#include <assert.h>
+static inline void check(int n) { assert(n > 1); }
+#define CHECK(n) assert(n > 1)
+-- main.cove
+import c "check.h";
+
+int main() {
+    check(1);
+    return 0;
+}
+-- macro.cove
+import c "check.h";
+
+int main() {
+    CHECK(1);
+    return 0;
+}
+$ ulimit -c 0; cove build main.cove && (./main; exit $?) 2>&1 | grep -v Aborted
+main: ./check.h:2: void check(int): Assertion `n > 1' failed.
+$ ulimit -c 0; cove build macro.cove && (./macro; exit $?) 2>&1 | grep -v Aborted
+macro: macro.cove:4: int main(void): Assertion `1 > 1' failed.
+
+== func-in-macro
+-- where.h
+#define WHERE __func__
+-- main.cove
+import c "where.h";
+import std::io;
+
+void show<T>(T x) {
+    io::printf("%s\n%s\n", WHERE, __func__);
+}
+
+int main() {
+    show(1);
+    return 0;
+}
+$ cove run main.cove
+main__show__int
+show

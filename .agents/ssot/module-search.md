@@ -9,4 +9,4 @@ Module search: source root, then `COVE_PATH`, then the system directory; `std` i
 ## Known gaps
 
 - The default system directory is found through `/proc/self/exe`, so other systems need `COVE_HOME`.
-- Link order follows the module graph, so a static library that needs another one must be named after it by the same import or by a module it imports.
+- Link order follows the module graph, so a static library that needs another one must be named after it by the same import or by a module it imports (`gap:static-library-order`).

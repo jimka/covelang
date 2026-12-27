@@ -1,0 +1,107 @@
+The known gaps of .agents/ssot/bounds-and-operator-traits.md (tests/CLAUDE.md, Known gaps).
+
+== key-impl-with-unmet-bound
+-- main.cove
+import std::ops { Key };
+
+trait Named {
+    int name() const;
+}
+
+struct Boxed<T> {
+    T v;
+}
+
+impl<T: Named> Key<int> for Boxed<T> {
+    int key() const {
+        return self.v.name();
+    }
+
+    int compare_key(const int *other) const {
+        return self.v.name() - *other;
+    }
+}
+
+void find<K: Key<L>, L>(const K *k, L form) {
+}
+
+int main() {
+    Boxed<int> b = { 3 };
+    find(&b, 3);
+    return 0;
+}
+$ cove check main.cove
+main.cove:26:14: error: argument 2 of 'find' has type 'int', and its parameter of type 'struct Boxed<int>' takes no conversion; 'L' of 'find' is 'struct Boxed<int>', from 'struct Boxed<int>', the type of 'K', which implements 'Key<struct Boxed<int>>', so the constant must keep its value; write 'find<struct Boxed<int>, struct Boxed<int>>(…)' to convert it as C does (spec 7.13)
+[1]
+
+== key-of-two-bounds
+-- main.cove
+import std::map { Map };
+import std::ops { Key };
+
+trait Door {
+    int key() const;
+}
+
+const int *find<T: Key<int> + Door>(Map<int, int> *m, T k) {
+    return m.get(k);
+}
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+main.cove:9:17: error: 'key' is declared by more than one bound of type parameter 'T' (Key, Door) (spec 8.7)
+[1]
+
+== promoted-key
+-- main.cove
+import std::map { Map };
+import std::string { String };
+
+struct Person {
+    compose String name;
+    int age;
+}
+
+int main() {
+    Map<String, int> m = {};
+    Person p = { { }, 3 };
+    bool same = p.key().len == 0;
+    const int *found = m.get(p);
+    return same && found != nullptr;
+}
+$ cove check main.cove
+main.cove:13:30: error: cannot convert 'struct Person' to 'struct Str': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+[1]
+
+== exact-parameter-of-a-key-form
+-- main.cove
+import std::ops { Key };
+import std::string { String, Str };
+
+int size<K: Key<L>, L>(K *k, [[exact]] L form) {
+    return (int)sizeof(form);
+}
+
+int main() {
+    String s = {};
+    return size<String, Str>(&s, s) == sizeof(Str) ? 0 : 1;
+}
+$ cove run main.cove
+
+== builtin-of-a-bounded-parameter
+-- main.cove
+import std::ops { Float };
+
+T root<T: Float>(T v) {
+    return __builtin_elementwise_popcount(v);
+}
+
+int main() {
+    return root(4.0) == 2.0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: 1st argument must be a vector of integers (was 'double')
+[1]

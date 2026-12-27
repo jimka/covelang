@@ -1,0 +1,6 @@
+main.cove:11:53: error: '.size' is promoted through '[1].base', which this initializer also initializes as a whole; use one form or the other (spec 5.5)
+main.cove:11:26: note: '[1].base' is initialized as a whole here
+main.cove:12:55: error: '.size' is promoted through '[1].base', which this initializer also initializes as a whole; use one form or the other (spec 5.5)
+main.cove:12:24: note: '[1].base' is initialized as a whole here
+main.cove:13:59: error: '.size' is promoted through '[1].base', which this initializer also initializes as a whole; use one form or the other (spec 5.5)
+main.cove:13:27: note: '[1].base' is initialized as a whole here

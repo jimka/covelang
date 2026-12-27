@@ -8,4 +8,4 @@ Renaming an imported name uses the brace list: `import a::b { n as z };` binds `
 
 ## Known gaps
 
-- Importing the same module twice in one file is an error, a scaffold choice the spec does not cover.
+- Importing the same module twice in one file is an error (`gap:module-imported-twice`), a scaffold choice the spec does not cover.

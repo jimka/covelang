@@ -1,0 +1,59 @@
+The known gaps of .agents/ssot/enum-types.md (tests/CLAUDE.md, Known gaps).
+
+== enumerator-over-a-type-libclang-cannot-write
+-- main.cove
+struct Typed {
+    typeof(1L) a;
+}
+
+void take([[exact]] unsigned char n) {
+}
+
+int main() {
+    enum { TYPED = sizeof(Typed) };
+    take(TYPED);
+    return 0;
+}
+$ cove check main.cove
+main.cove:10:10: error: cannot tell whether argument 1 of 'take' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
+[1]
+
+== enumerator-of-builtin-constant-p
+-- main.cove
+void take([[exact]] unsigned char n) {
+}
+
+int main() {
+    int v = 1;
+    enum { KNOWN = __builtin_constant_p(v) + 300 };
+    take(KNOWN);
+    return 0;
+}
+$ cove check main.cove
+main.cove:7:10: error: cannot tell whether argument 1 of 'take' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
+[1]
+
+== pack-pragma-from-a-macro
+-- pack.h
+#define PACKED _Pragma("pack(1)")
+-- main.cove
+import c "pack.h";
+import std::io;
+
+void take([[exact]] unsigned n) {
+    io::printf("%u\n", n);
+}
+
+int main() {
+    PACKED;
+    struct Tight {
+        char c;
+        int n;
+    }
+    enum { SIZE = (int)sizeof(Tight) - 6 };
+    take(SIZE);
+    return 0;
+}
+$ cove check main.cove
+$ cove run main.cove
+4294967295

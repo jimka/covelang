@@ -1,0 +1,1 @@
+main.cove:4:1: warning: 't' is imported but never used (warn_unused_imports)

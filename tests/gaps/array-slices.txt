@@ -1,0 +1,65 @@
+The known gaps of .agents/ssot/array-slices.md (tests/CLAUDE.md, Known gaps).
+
+== slice-outlives-its-array
+-- main.cove
+import std::slice { Slice };
+
+Slice<int> kept;
+
+void keep() {
+    int a[3] = { 1, 2, 3 };
+    kept = a[:];
+}
+
+int main() {
+    keep();
+    return 0;
+}
+-- returned.cove
+import std::slice { Slice };
+
+Slice<int> give() {
+    int a[3] = { 1, 2, 3 };
+    return a[:];
+}
+
+int main() {
+    return (int)give().len - 3;
+}
+$ cove check main.cove
+$ cove build main.cove
+$ cove check returned.cove
+returned.cove:5:13: error: the slice would outlive the array it views, which ends when the function returns (spec 7.14)
+[1]
+
+== sizeof-of-converted-slices
+-- main.cove
+import std::slice { Slice };
+
+extern Slice<int> a;
+extern Slice<const int> b;
+constexpr int k = sizeof(1 ? a : b);
+
+int main() {
+    return k == 16 ? 0 : 1;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: error: initializer element is not a compile-time constant
+[1]
+
+== designator-of-converted-slices
+-- main.cove
+import std::slice { Slice };
+
+extern Slice<int> a;
+extern Slice<const int> b;
+int table[20] = { [sizeof(1 ? a : b)] = 1 };
+
+int main() {
+    return table[0];
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: error: initializer element is not a compile-time constant
+[1]

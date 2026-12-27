@@ -1,0 +1,315 @@
+The known gaps of .agents/ssot/editor-refactoring.md (tests/CLAUDE.md, Known gaps).
+
+== function-address-kept-in-a-variable
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int main() {
+    int total = 0;
+    int *q = &total;
+    int tmp = 5;
+    q = &tmp;
+    total = 1;
+    return *q - 5;
+}
+$ bash x.sh function 'int tmp' 'total = 1'
+fix	Extract function	57	83	helper(&q);	119	119	\n\nstatic void helper(int **q) {\n    int tmp = 5;\n    (*q) = &tmp;\n}
+rename	57
+
+== function-address-kept-as-an-integer
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int main() {
+    unsigned long q = 0;
+    int tmp = 5;
+    q = (unsigned long)&tmp;
+    q++;
+    return q == 0;
+}
+$ bash x.sh function 'int tmp' 'q++'
+fix	Extract function	42	83	helper(&q);	113	113	\n\nstatic void helper(unsigned long *q) {\n    int tmp = 5;\n    (*q) = (unsigned long)&tmp;\n}
+rename	42
+
+== function-address-only-compared
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int main() {
+    int total = 0;
+    int *p = &total;
+    int same = 0;
+    total++;
+    int x = 1;
+    if (p == &x) {
+        same = 1;
+    }
+    same++;
+    return x - 1;
+}
+$ bash x.sh function 'total++' 'same++'
+refuse	The selection keeps the address of 'x', which would end when the new function returns; declare it before the selection.
+
+== function-address-in-an-inner-block
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int main() {
+    int total = 0;
+    total++;
+    char buf[4] = "abc";
+    for (char *c = buf; *c != 0; c++) {
+        total++;
+    }
+    int *where = &total;
+    total--;
+    return *where - 3;
+}
+$ bash x.sh function 'total++' 'total--'
+refuse	The selection keeps the address of 'buf', which would end when the new function returns; declare it before the selection.
+
+== function-names-a-type-of-the-function
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+struct Pair {
+    int a;
+}
+
+int main() {
+    struct Pair {
+        long b;
+        long c;
+    };
+    int size = 0;
+    size = (int)sizeof(struct Pair);
+    size++;
+    return size - 17;
+}
+$ bash x.sh function 'size = (int)' 'size++'
+fix	Extract function	120	152	helper(&size);	188	188	\n\nstatic void helper(int *size) {\n    (*size) = (int)sizeof(struct Pair);\n}
+rename	120
+$ cove run main.cove
+
+== function-constant-as-a-parameter
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int main() {
+    constexpr int N = 4;
+    int total = 0;
+    char tmp[N];
+    tmp[0] = 1;
+    total = tmp[0];
+    return total - 1;
+}
+$ bash x.sh function 'char tmp' 'return'
+fix	Extract function	61	109	helper(N, &total);	133	133	\n\nstatic void helper(const int N, int *total) {\n    char tmp[N];\n    tmp[0] = 1;\n    (*total) = tmp[0];\n}
+rename	61
+$ sed -i -e '1i static void moved(const int N, int *total) {\n    char tmp[N];\n    tmp[0] = 1;\n    *total = tmp[0];\n}\n' main.cove; cove check main.cove
+main.cove:2:14: error: 'N' keeps this array's length from being a constant, so the array would have a variable length, which Cove does not support: give a constant length, allocate the array, or for a parameter write a pointer, as 'int *a' (spec 7.1)
+[1]
+
+== function-pointer-parameter-names
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int apply(int n, int a[]) {
+    return a[n];
+}
+
+int main() {
+    int values[2] = { 0, 1 };
+    int (*f)(int n, int a[sizeof n]) = apply;
+    int total = 0;
+    total = f(0, values);
+    return total;
+}
+$ bash x.sh function 'total = f' 'return total'
+refuse	The type of 'f' names 'n', a name of this function that the new one's declaration cannot use.
+
+== function-attributed-statement
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int main() {
+    int n = 0;
+    [[clang::always_inline]] n = 1;
+    n = 2;
+    return n - 2;
+}
+$ bash x.sh function '[[clang' 'n = 2'
+refuse	Select whole statements of one block.
+$ bash x.sh function 'int n = 0' '[[clang'
+refuse	Select whole statements of one block.
+$ bash x.sh function 'n = 1' 'n = 2'
+fix	Extract function	57	63	helper(&n);	94	94	\n\nstatic void helper(int *n) {\n    (*n) = 1;\n}
+rename	57
+
+== variable-in-a-type
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int main() {
+    int row[2 + 1] = { [1 + 1] = 3 };
+    return row[2] - 3;
+}
+$ bash x.sh variable '2 + 1' ']'
+refuse	Select a whole expression of a statement.
+$ bash x.sh variable '1 + 1' ']'
+refuse	Select a whole expression of a statement.
+
+== variable-of-a-bit-field
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+struct Flags {
+    unsigned on : 3;
+}
+
+int main() {
+    Flags f = { 5 };
+    return (int)f.on - 5;
+}
+$ bash x.sh variable 'f.on' ' - 5'
+fix	Extract variable	77	93	auto value = f.on;\n    return (int)value
+rename	112
+$ sed -i 's/return (int)f.on/auto on = f.on;\n    return (int)on/' main.cove; cove run main.cove
+main.cove:7:...: error: cannot pass bit-field as __auto_type initializer in C
+[1]
+
+== inline-null-pointer-constant
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int main() {
+    int n = 0;
+    void *none = 0;
+    int *p = &n;
+    long *q = n ? none : p;
+    return q == nullptr;
+}
+$ bash x.sh inline 'none' ' ='
+fix	Inline variable	28	48		83	87	((void *)0)
+$ cove build --cflag -Werror main.cove
+$ sed -i '/void .none/d;s/none/((void *)0)/' main.cove; cove check main.cove
+$ cove build --cflag -Werror main.cove
+main.cove:4:...: error: incompatible pointer types initializing 'long *' with an expression of type 'int *' [-Werror,-Wincompatible-pointer-types]
+[1]
+
+== inline-refused-though-safe
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+struct Items {
+    int n;
+}
+
+impl Items {
+    int len() const {
+        return self.n;
+    }
+}
+
+int main() {
+    Items xs = { 2 };
+    int len = xs.len();
+    int second = len + len;
+    Items ys = xs;
+    int three = ys.len();
+    float unrelated = 0;
+    float *p = &unrelated;
+    int *q = &second;
+    int held = xs.n + 1;
+    *q = 4;
+    return held + second + three + (int)*p;
+}
+$ bash x.sh inline 'len = xs' ' xs'
+refuse	The initializer calls a function or has another effect, and 'len' is used 2 times.
+$ bash x.sh inline 'ys = xs' ' = xs'
+refuse	'ys' has its address taken, as by a method call, on line 16.
+$ bash x.sh inline 'held = xs' ' = '
+refuse	What the initializer reads may change before the use on line 22.
+
+== function-return-in-a-macro-outside
+-- inc/leave.h
+#define LEAVE(x) if (!(x)) return 7
+-- p/main.cove
+import c "leave.h";
+
+int main() {
+    int n = 0;
+    LEAVE(n);
+    n = 1;
+    return n;
+}
+$ cd p; b=$(grep -bo 'LEAVE(n)' main.cove | cut -d: -f1); cove check --extract "function:$b:$((b + 9)):main.cove" --cflag "-I$PWD/../inc" main.cove
+fix	Extract function	53	62	helper(&n);	89	89	\n\nstatic void helper(int *n) {\n    LEAVE((*n));\n}
+rename	53
+
+== renamed-typedef-of-a-block
+-- main.cove
+int main() {
+    typedef int A;
+    typedef int B;
+    A a = 1;
+    B b = 1;
+    return a - b;
+}
+$ sed -i 's/B/A/' main.cove; cove check main.cove
+$ cove build main.cove
+
+== function-parenthesized-atomic-result
+-- x.sh
+# KIND FROM TO: the answer for the bytes of main.cove from the first FROM up to the first TO after it.
+b=$(grep -bo -F -- "$2" main.cove | head -1 | cut -d: -f1)
+e=$(grep -bo -F -- "$3" main.cove | cut -d: -f1 | awk -v b="$b" '$1 > b { print; exit }')
+cove check --extract "$1:$b:$e:main.cove" main.cove
+-- main.cove
+int main() {
+    atomic(int) n = 0;
+    n++;
+    return n - 1;
+}
+$ bash x.sh function 'atomic' 'n++'
+fix	Extract function	17	35	atomic(int) n = helper();	64	64	\n\nstatic (int) helper() {\n    atomic(int) n = 0;\n    return n;\n}
+rename	33
+$ sed -i '1i static (int) made() {\n    atomic(int) n = 0;\n    return n;\n}\n' main.cove; cove check main.cove
+main.cove:1:8: error: a return type list needs at least two types; write a single return type without parentheses (spec 6.2)
+[1]

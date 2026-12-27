@@ -1,0 +1,67 @@
+The known gaps of .agents/ssot/preprocessor.md (tests/CLAUDE.md, Known gaps).
+
+== file-test-that-a-paste-forms
+-- cat.h
+#define CAT(a, b) a ## b
+-- main.cove
+import c "cat.h";
+import std::io;
+
+int main() {
+#if CAT(__has_, include)("extra.h")
+    io::printf("extra\n");
+#else
+    io::printf("none\n");
+#endif
+    return 0;
+}
+$ XDG_CACHE_HOME=$PWD/cache cove run main.cove
+none
+$ touch extra.h; XDG_CACHE_HOME=$PWD/cache cove run main.cove
+none
+$ XDG_CACHE_HOME=$PWD/other cove run main.cove
+extra
+
+== file-macro-in-a-test
+-- main.cove
+import std::io;
+
+int main() {
+#if __has_include(__FILE__)
+    io::printf("itself\n");
+#else
+    io::printf("another\n");
+#endif
+    return 0;
+}
+$ cove run main.cove
+another
+
+== kept-line-in-a-skipped-run
+-- main.cove
+int main() {
+    int n = 0;
+#if __LINE__ < 100
+    n = 1;
+#endif
+#if 0
+    n = 2;
+#endif
+    return n - 1;
+}
+-- apart.cove
+int main() {
+    int n = 0;
+#if __LINE__ < 100
+    n = 1;
+#endif
+
+#if 0
+    n = 2;
+#endif
+    return n - 1;
+}
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^skip\t'
+skip	main.cove	6	7
+$ cove check --index apart.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^skip\t'
+skip	apart.cove	8	8

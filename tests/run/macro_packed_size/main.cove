@@ -1,0 +1,30 @@
+// A macro whose expansion divides by zero only for the size a struct would have without its attributes: Cove asks libclang
+// with the packed and the aligned size, so the calls are constant.
+import c "divide.h";
+import std::io;
+
+struct [[gnu::packed]] Tight {
+    char c;
+    long n;
+}
+
+struct [[gnu::aligned(32)]] Wide {
+    long n;
+    long m;
+}
+
+void show([[exact]] unsigned char n) {
+    io::printf("%d\n", n);
+}
+
+int main() {
+    int n = 1;
+    char tight[DIVIDED_BESIDE(sizeof(Tight), n)] = {};
+    static char wide[DIVIDED_BESIDE(sizeof(Wide), n)];
+
+    show(DIVIDED(sizeof(Tight)));
+    show(DIVIDED(sizeof(Wide)));
+    io::printf("%zu %zu\n", sizeof(tight), sizeof(wide));
+
+    return 0;
+}

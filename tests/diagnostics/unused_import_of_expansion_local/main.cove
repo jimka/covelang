@@ -1,0 +1,9 @@
+// A macro whose expansion names a local declared with `auto` does not keep the import that brings the local's type.
+import c "m.h";
+import low;
+import t;
+
+int main() {
+    auto value = low::give();
+    return TAKE - 2;
+}

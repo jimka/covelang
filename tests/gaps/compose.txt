@@ -1,0 +1,56 @@
+The known gaps of .agents/ssot/compose.md (tests/CLAUDE.md, Known gaps).
+
+== composed-macro-member
+-- action.h
+struct action { union { void (*handler)(int); void (*other)(void); } u; int flags; };
+#define act_handler u.handler
+-- main.cove
+import c "action.h";
+
+struct Mine {
+    compose struct action base;
+}
+
+int main() {
+    Mine m = {};
+    return m.flags + (m.act_handler != nullptr);
+}
+$ cove check main.cove
+main.cove:9:25: error: 'struct Mine' has no member named 'act_handler'
+[1]
+
+== arrow-to-a-promoted-member
+-- main.cove
+struct Base {
+    int id;
+}
+
+struct Item {
+    compose Base base;
+}
+
+int main() {
+    Item item = {};
+    Item *p = &item;
+    return p->id;
+}
+$ cove check main.cove
+main.cove:12:15: error: 'id' is promoted through 'base'; use '.' or write the full path 'base.id', since '->' keeps its C meaning (spec 4.2, 5.2)
+[1]
+
+== mixed-designators-behind-sizeof
+-- main.cove
+struct Base {
+    int id;
+    int size;
+}
+
+struct Item {
+    compose Base base;
+}
+
+int main() {
+    Item items[5] = { [sizeof(int)].base = { .id = 1 }, [sizeof(int)].size = 2 };
+    return items[4].size - 2;
+}
+$ cove run main.cove

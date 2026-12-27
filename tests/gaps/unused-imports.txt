@@ -1,0 +1,253 @@
+The known gaps of .agents/ssot/unused-imports.md (tests/CLAUDE.md, Known gaps).
+
+== skipped-word-keeps-import
+-- m.cove
+int one() {
+    return 1;
+}
+-- main.cove
+import m { one };
+
+int main() {
+#ifdef NEVER
+    int one = 1;
+#endif
+    return 0;
+}
+$ cove check --warn-unused-imports main.cove
+
+== attribute-word-keeps-import
+-- main.cove
+import std::libc::io { printf, puts };
+
+[[gnu::format(printf, 1, 2)]] void show(const char *format, ...);
+
+int main() {
+    return 0;
+}
+$ cove check --warn-unused-imports main.cove
+main.cove:1:32: warning: 'puts' is listed but never used (warn_unused_imports)
+
+== redundant-import
+-- one.cove
+int one() {
+    return 1;
+}
+-- both.cove
+import one;
+
+export { one::one };
+-- main.cove
+import both;
+import one { one };
+
+int main() {
+    return one() - both::one();
+}
+$ cove check --warn-unused-imports main.cove
+
+== none-with-an-error
+-- m.cove
+int one() {
+    return 1;
+}
+-- main.cove
+import m;
+
+int main() {
+    return nosuch;
+}
+$ cove check --warn-unused-imports main.cove
+main.cove:4:12: error: 'nosuch' is not declared (spec 2.4)
+[1]
+
+== import-only-tests-need
+-- cove.project
+[project]
+name = "p"
+-- source/p.h
+struct p { int x; };
+-- source/shape.cove
+trait Area {
+    int area() const;
+}
+
+int measure<T: Area>(const T *t) {
+    return t.area();
+}
+-- source/impls.cove
+import c "p.h";
+import shape { Area };
+
+impl Area for struct p {
+    int area() const {
+        return self.x;
+    }
+}
+-- source/user.cove
+import c "p.h";
+import impls;
+
+struct p make() {
+    return (struct p){ 1 };
+}
+-- source/main.cove
+import user;
+
+int main() {
+    return user::make().x - 1;
+}
+-- source/user_test.cove
+import c "p.h";
+import shape { measure };
+import std::test;
+import user;
+
+[[test]] void measures() {
+    struct p p = user::make();
+    test::check(measure(&p) == 1);
+}
+$ cove check --warn-unused-imports
+source/user.cove:2:1: warning: 'impls' is imported but never used (warn_unused_imports)
+$ cove check --tests
+$ sed -i 2d source/user.cove; cove check --tests
+source/user_test.cove:8:17: error: 'struct p' does not satisfy the bound 'Area' of type parameter 'T' of 'measure' (spec 8.7)
+[1]
+
+== reserved-c-name-keeps-lower-import
+-- shared.h
+#ifndef SHARED_H
+#define SHARED_H
+static inline int __shared_value(void) { return 0; }
+#endif
+-- lower.h
+#include "shared.h"
+-- own.h
+#include "shared.h"
+-- lower.cove
+import c "lower.h";
+
+int low() {
+    return 0;
+}
+-- main.cove
+import c "own.h";
+import lower;
+
+int main() {
+    return __shared_value();
+}
+$ cove check --warn-unused-imports main.cove
+
+== later-entry-under-another-macro
+-- twice.h
+#ifndef TWICE_H
+#define TWICE_H
+#if BAR
+static inline int barred(void) { return 0; }
+#endif
+#else
+static inline int again(void) { return 0; }
+#endif
+-- bar.h
+#define BAR 1
+-- bar.cove
+import c "bar.h";
+
+int bar() {
+    return 1;
+}
+-- first.cove
+import c "twice.h";
+
+int first() {
+    return 1;
+}
+-- main.cove
+import bar;
+import first;
+import c "twice.h";
+
+int main() {
+    return barred() + first::first() - 1;
+}
+$ cove check --warn-unused-imports main.cove
+main.cove:1:1: warning: 'bar' is imported but never used (warn_unused_imports)
+$ sed -i 1d main.cove; cove check main.cove
+main.cove:5:12: error: 'barred' is not declared (spec 2.4)
+[1]
+
+== name-declared-both-ways
+-- bar.h
+#define BAR 1
+-- bar.cove
+import c "bar.h";
+
+int bar() {
+    return 1;
+}
+-- kind.h
+#if BAR
+typedef long T;
+#else
+typedef int T;
+#endif
+-- main.cove
+import c "kind.h";
+import bar;
+import std::io;
+
+int main() {
+    io::printf("%zu\n", sizeof(T));
+    return 0;
+}
+$ cove run --warn-unused-imports main.cove
+main.cove:2:...: warning: 'bar' is imported but never used (warn_unused_imports)
+8
+$ sed -i 2d main.cove; cove run main.cove
+4
+
+== opaque-typedef-keeps-import
+-- a.h
+typedef struct handle handle_t;
+struct a { int x; };
+-- b.h
+typedef struct handle handle_t;
+static inline int b(handle_t *h) { return h != 0; }
+-- a.cove
+import c "a.h";
+
+int a() {
+    return 1;
+}
+-- main.cove
+import a;
+import c "b.h";
+
+int main() {
+    return b(nullptr);
+}
+$ cove check --warn-unused-imports main.cove
+
+== comment-before-directive-name
+-- main.cove
+import std::libc::io { puts };
+
+int main() {
+#/* c */pragma GCC dependency puts
+    return 0;
+}
+$ cove check --warn-unused-imports main.cove
+main.cove:1:1: warning: 'io' is imported but never used (warn_unused_imports)
+$ sed -i 's|#/. c ./|#|' main.cove; cove check --warn-unused-imports main.cove
+
+== directive-words-of-pragma-comment
+-- main.cove
+import std::libc::io { puts };
+
+int main() {
+#pragma GCC diagnostic push /* puts */
+#pragma GCC diagnostic pop
+    return 0;
+}
+$ cove check --warn-unused-imports main.cove

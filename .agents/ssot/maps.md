@@ -27,4 +27,4 @@ Plan choices of plan `ops-key`, not the user's and open to change (2026-12-24): 
 - Enum keys and pointer keys other than `void *` and `const void *` need what [Hashing](hashing.md) records.
 - Iteration is in slot order only; `std::ordered` keeps keys in order ([Ordered maps and sets](ordered-maps.md)).
 - A map of keys from untrusted input needs a key type whose `Hash` calls `hash::siphash13` with a secret key; maps have no seed of their own.
-- `Map` and `Set` have one impl, whose head bounds the key form `L` too, so a key whose form lacks `hash::Hash` or `ops::Eq` loses every method, `put` and `free` included, each reporting the unmet bound of `L`.
+- `Map` and `Set` have one impl, whose head bounds the key form `L` too, so a key whose form lacks `hash::Hash` or `ops::Eq` loses every method, `put` and `free` included, each reporting the unmet bound of `L` (`gap:form-without-hash`).

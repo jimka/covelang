@@ -1,0 +1,85 @@
+The known gaps of .agents/ssot/null-safe-access.md (tests/CLAUDE.md, Known gaps).
+
+== chain-in-sizeof
+-- main.cove
+struct Node {
+    int n;
+}
+
+Node *find() {
+    return nullptr;
+}
+
+int main() {
+    return (int)sizeof(find()?.n ?? 3) - 4;
+}
+$ cove check main.cove
+$ cove build --cflag -Wunevaluated-expression main.cove
+main.cove:10:...: warning: expression with side effects has no effect in an unevaluated context [-Wunevaluated-expression]
+
+== chain-in-an-argument-expanded-twice
+-- twice.h
+#define TWICE(x) ((x) + (x))
+-- main.cove
+import c "twice.h";
+
+struct Node {
+    int n;
+}
+
+Node *find() {
+    return nullptr;
+}
+
+int main() {
+    return TWICE(find()?.n ?? 0);
+}
+$ cove check main.cove
+$ cove build --cflag -Wunsequenced main.cove
+main.cove:12:...: warning: multiple unsequenced modifications to 'cove_n12_24_1__' [-Wunsequenced]
+./twice.h:1:...: note: expanded from macro 'TWICE'
+
+== cast-to-a-typedef-of-void
+-- main.cove
+typedef void Nothing;
+
+struct Node {
+    int n;
+}
+
+impl Node {
+    int get() {
+        return self.n;
+    }
+}
+
+int main() {
+    Node *p = nullptr;
+    (Nothing)p?.get();
+    (void)p?.get();
+    return 0;
+}
+$ cove check main.cove
+main.cove:15:15: error: this '?.' chain gives 'int', which is not a pointer; add '?? value' after it for a default, or '&' before it for its address (spec 4.4)
+[1]
+
+== default-after-an-untold-value
+-- main.cove
+import std::io;
+
+struct Node {
+    typeof(__builtin_choose_expr(1, (char *)0, 0)) name;
+}
+
+int main() {
+    Node node = {};
+    Node *p = &node;
+    char *name = p?.name ?? "none";
+    io::printf("%s\n", name == nullptr ? "null" : name);
+    return 0;
+}
+$ cove check main.cove
+main.cove:10:26: warning: Cove cannot tell the type of this operand, so '??' tests only the chain, not its value: only the C compiler knows '__builtin_choose_expr', which Cove passes to it as written (spec 2.4)
+$ cove run main.cove
+main.cove:10:...: warning: Cove cannot tell the type of this operand, so '??' tests only the chain, not its value: only the C compiler knows '__builtin_choose_expr', which Cove passes to it as written (spec 2.4)
+null

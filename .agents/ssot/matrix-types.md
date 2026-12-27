@@ -47,8 +47,8 @@ Plan choices of `family-impls` (2026-12-22), not the user's and open to change: 
 
 ## Known gaps
 
-- `atomic T` in a generic whose argument is a matrix is left to the C compiler, as `_Atomic` is checked where it is written (`lower_type`).
-- A column index computed at run time is not checked, and `m[c][3]` of a 3-row matrix with a run-time index reads a hidden lane, as for vectors.
-- An operation that needs a temporary is an error outside a function body, and inside `sizeof` or `typeof` it assigns in an operand that is not evaluated, as for vectors.
-- An enum value that writes `-m`, `+m` or `m[c]` inside `sizeof`, `typeof` or `alignof` is asked of libclang with C's operator, which a struct does not take.
-- Two pointer conversions are left to the C compiler, whose warning names the prelude's struct, `cove_float_x4x4__`: a pointer that drops a qualifier, and an argument of a function-like C macro, also a `T *` one in a generic body. A pointer to an array of matrices converted to one to an array of another length (`float<4,4> (*)[3]` from `float<4,4> (*)[2]`) is the C compiler's too, as for every element type.
+- `atomic T` in a generic whose argument is a matrix is left to the C compiler, as `_Atomic` is checked where it is written (`lower_type`): clang takes it, so what shows is a missing `__atomic_store` at the link, or a hidden lock where libatomic is linked (`gap:atomic-matrix-in-a-copy`).
+- A column index computed at run time is not checked, and `m[c][3]` of a 3-row matrix with a run-time index reads a hidden lane, as for vectors (`gap:hidden-lane-of-a-three-row-matrix`).
+- An operation that needs a temporary is an error outside a function body (`gap:operation-with-a-temporary-at-file-scope`), and inside `sizeof` or `typeof` it assigns in an operand that is not evaluated, as for vectors (`gap:operation-with-a-temporary-in-sizeof`).
+- An enum value that writes `-m`, `+m` or `m[c]` inside `typeof` is asked of libclang with C's operator, which a struct does not take, so Cove has no value for it; directly inside `sizeof` it has one, but the C compiler rejects `sizeof(-m)`, whose lowering is no constant (`gap:matrix-operator-in-an-enum-value`).
+- Two pointer conversions are left to the C compiler, whose warning names the prelude's struct, `cove_float_x4x4__`: a pointer that drops a qualifier, and an argument of a function-like C macro, also a `T *` one in a generic body. A pointer to an array of matrices converted to one to an array of another length (`float<4,4> (*)[3]` from `float<4,4> (*)[2]`) is the C compiler's too, as for every element type (`gap:matrix-pointer-conversions`).

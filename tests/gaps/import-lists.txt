@@ -1,0 +1,21 @@
+The known gaps of .agents/ssot/import-lists.md (tests/CLAUDE.md, Known gaps).
+
+== module-imported-twice
+-- m.cove
+int one() {
+    return 1;
+}
+
+int two() {
+    return 2;
+}
+-- main.cove
+import m { one };
+import m { two };
+
+int main() {
+    return one() - two() + 1;
+}
+$ cove check main.cove
+main.cove:2:1: error: module 'm' is imported more than once
+[1]

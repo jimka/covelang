@@ -1,0 +1,15 @@
+The known gaps of .agents/ssot/default-arguments.md (tests/CLAUDE.md, Known gaps).
+
+== block-declaration-hides-defaults
+-- main.cove
+int scale(int n, int by = 2) {
+    return n * by;
+}
+
+int main() {
+    int scale(int n, int by);
+    return scale(0);
+}
+$ cove check main.cove
+main.cove:7:12: error: 'scale' takes 2 arguments, but 1 was given
+[1]

@@ -21,4 +21,4 @@ A value of a string type converts to `Str` as an argument for a parameter declar
 ## Known gaps
 
 - A literal with a piece libclang does not know, which only the C compiler is asked about, has a type Cove cannot tell, with that piece's reason, so it does not convert to `Str`, and a warning gives the reason where a `Str` is expected (`plans/implemented/unknown-reasons.md`).
-- A literal of several pieces reports only its first piece that cannot join, and gives no type, so a second such piece is reported once the first is fixed (`string_literal_type`; ast-structure's advisory; left by the 2026-12-03 stopping rule).
+- A literal of several pieces reports only its first piece that cannot join, and gives no type, so a second such piece is reported once the first is fixed (`gap:second-piece-that-cannot-join`) (`string_literal_type`; ast-structure's advisory; left by the 2026-12-03 stopping rule).

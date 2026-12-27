@@ -1,0 +1,152 @@
+The known gaps of .agents/ssot/deferred-statements.md (tests/CLAUDE.md, Known gaps).
+
+== later-name-of-a-macro-over-a-type-parameter
+-- assign.h
+static int kept = 1;
+#define SET(p) (*(p) = kept)
+-- main.cove
+import c "assign.h";
+import std::io;
+
+void set<T>(T *to) {
+    defer SET(to);
+    int kept = 2;
+    kept++;
+}
+
+int main() {
+    int n = 0;
+    set(&n);
+    io::printf("%d\n", n);
+    return 0;
+}
+$ cove check main.cove
+$ cove run main.cove
+3
+
+== later-name-in-an-attribute-argument
+-- wide.h
+#define WIDE WIDTH
+-- main.cove
+import c "wide.h";
+
+int main() {
+    defer {
+        [[gnu::aligned(WIDE)]] int n = 0;
+        n++;
+    }
+    enum { WIDTH = 16 };
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+
+== preprocessor-line-in-a-defer
+-- main.cove
+int main(int argc, char **argv) {
+    int n = 0;
+    defer {
+#pragma clang loop unroll(disable)
+        for (int i = 0; i < 3; i++) {
+            n++;
+        }
+    }
+    if (argc > 5) {
+        return 1;
+    }
+    return n;
+}
+$ cove emit main.cove && grep -c 'pragma clang loop' cove-out/main.c
+2
+
+== copies-after-branches-that-all-jump
+-- main.cove
+int pick(int n) {
+    switch (n) {
+    case 1: {
+        defer n++;
+        if (n > 3) {
+            return 1;
+        } else {
+            return 2;
+        }
+    }
+    case 2:
+        return 3;
+    }
+    return n;
+}
+
+int main() {
+    return pick(1) - 2;
+}
+$ cove check main.cove
+$ cove build --cflag -Wimplicit-fallthrough main.cove
+$ grep -c '^ *n++;' cove-out/main.c
+3
+
+== fallthrough-at-the-end-of-a-defer-block
+-- main.cove
+int pick(int n) {
+    int k = 0;
+    switch (n) {
+    case 1: {
+        defer k++;
+        k = 1;
+        [[fallthrough]];
+    }
+    case 2:
+        return k;
+    }
+    return n;
+}
+
+int main() {
+    return pick(1) - 2;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:7:...: error: fallthrough annotation does not directly precede switch label
+[1]
+
+== longjmp-out-of-a-defer
+-- main.cove
+import c "setjmp.h";
+import std::io;
+
+jmp_buf place;
+
+void leave() {
+    defer io::printf("first\n");
+    defer longjmp(place, 1);
+}
+
+int main() {
+    if (setjmp(place) == 0) {
+        leave();
+    }
+    io::printf("after\n");
+    return 0;
+}
+$ cove check main.cove
+$ cove run main.cove
+after
+
+== exported-tag-behind-a-pointer
+-- point.h
+#define NOWHERE ((struct point *)0)
+-- main.cove
+import c "point.h";
+
+struct [[export("point")]] Point {
+    int x;
+}
+
+int main() {
+    defer (void)NOWHERE;
+    struct point {
+        long y;
+    };
+    return 0;
+}
+$ cove check main.cove

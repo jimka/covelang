@@ -1,0 +1,446 @@
+The known gaps of .agents/ssot/diagnostics.md (tests/CLAUDE.md, Known gaps).
+
+== no-suggestion-statement-keyword
+-- main.cove
+int same(int x) {
+    retrun x;
+}
+
+int main() {
+    return same(0);
+}
+$ cove check main.cove
+main.cove:2:12: error: 'x' is already a parameter of this function, on line 1 (C23 6.7.1)
+[1]
+
+== no-suggestion-names
+-- c.h
+static inline int twice(int x) { return 2 * x; }
+#define DOUBLE twice
+typedef int (*Callback)(int);
+static Callback handler = twice;
+-- main.cove
+import c "c.h";
+
+struct Node {
+    int a;
+}
+
+impl Node {
+    void touch(const Slef *other) {
+        (void)other;
+    }
+}
+
+int main() {
+    uint32 a = 0;
+    INT b = 0;
+    int count = 0;
+    Ndoe *count;
+    __u23 *p = nullptr;
+    int e = handlre(1);
+    int i = DUOBLE(2);
+    return 0;
+}
+$ cove check main.cove
+main.cove:8:22: error: 'Slef' is not a declared type (spec 2.4)
+main.cove:14:5: error: 'uint32' is not a declared type (spec 2.4)
+main.cove:15:5: error: 'INT' is not a declared type (spec 2.4)
+main.cove:17:5: error: 'Ndoe' is not declared (spec 2.4)
+main.cove:18:5: error: '__u23' is not declared (spec 2.4)
+main.cove:18:12: error: 'p' is not declared (spec 2.4)
+main.cove:19:13: error: 'handlre' is not declared (spec 2.4)
+main.cove:20:13: error: 'DUOBLE' is not declared (spec 2.4)
+[1]
+
+== no-suggestion-type-in-cast
+-- main.cove
+struct Node {
+    int a;
+}
+
+int main() {
+    void *p = (Ndoe *)nullptr;
+    return 0;
+}
+$ cove check main.cove
+main.cove:6:22: error: expected an expression, found ')'
+[1]
+
+== no-suggestion-type-in-sizeof
+-- main.cove
+struct Node {
+    int a;
+}
+
+int main() {
+    int s = sizeof(flaot);
+    return 0;
+}
+$ cove check main.cove
+main.cove:6:20: error: 'flaot' is not declared (spec 2.4)
+[1]
+
+== no-suggestion-composed-c-field
+-- c.h
+struct tagged { int width; };
+-- main.cove
+import c "c.h";
+
+struct Other {
+    int a;
+}
+
+struct Holder {
+    compose struct tagged tagged;
+}
+
+int main() {
+    Holder h = {};
+    h.widht = 1;
+    return 0;
+}
+$ cove check main.cove
+main.cove:13:7: error: 'struct Holder' has no member named 'widht'
+[1]
+
+== no-suggestion-type-before-qualifier
+-- main.cove
+struct Node {
+    int a;
+}
+
+int main() {
+    Ndoe const *p = nullptr;
+    return p == nullptr;
+}
+$ cove check main.cove
+main.cove:6:10: error: expected ';' after expression, found 'const'
+[1]
+
+== no-suggestion-type-after-alignas
+-- main.cove
+struct Node {
+    int a;
+}
+
+int main() {
+    alignas(16) Ndoe n = {};
+    return n.a;
+}
+$ cove check main.cove
+main.cove:6:17: error: expected a type, found Ndoe
+[1]
+
+== suggestion-for-declared-name
+-- main.cove
+struct Node {
+    int a;
+}
+
+int find(Node *nodes) {
+    if (Ndoe *node = nodes) {
+        return node.a;
+    }
+    return 0;
+}
+$ cove check main.cove
+main.cove:6:9: error: 'Ndoe' is not declared (spec 2.4)
+main.cove:6:15: error: 'node' is not declared (spec 2.4)
+main.cove:6:15: note: did you mean 'nodes'?
+main.cove:7:16: error: 'node' is not declared (spec 2.4)
+main.cove:7:16: note: did you mean 'nodes'?
+[1]
+
+== suggestion-for-prototype-name
+-- main.cove
+struct Node {
+    int a;
+}
+
+int nodes() {
+    return 1;
+}
+
+int find() {
+    Ndoe *node(void);
+    return 0;
+}
+$ cove check main.cove
+main.cove:10:5: error: 'Ndoe' is not declared (spec 2.4)
+main.cove:10:11: error: 'node' is not declared (spec 2.4)
+main.cove:10:11: note: did you mean 'nodes'?
+[1]
+
+== suggestion-for-function-pointer-name
+-- main.cove
+struct Node {
+    int a;
+}
+
+int find(int nodes) {
+    Ndoe (*node)(Ndoe *n);
+    return nodes;
+}
+$ cove check main.cove
+main.cove:6:5: error: 'Ndoe' is not declared (spec 2.4)
+main.cove:6:12: error: 'node' is not declared (spec 2.4)
+main.cove:6:12: note: did you mean 'nodes'?
+main.cove:6:18: error: 'Ndoe' is not declared (spec 2.4)
+main.cove:6:24: error: 'n' is not declared (spec 2.4)
+[1]
+
+== missing-semicolon-before-star
+-- main.cove
+void add(int *out) {
+    int total = 1;
+    tota
+    *out = 3;
+}
+$ cove check main.cove
+main.cove:3:5: error: 'tota' is not declared (spec 2.4)
+main.cove:3:5: note: did you mean 'total'?
+[1]
+
+== suggestion-entry-in-list
+-- m.cove
+int line() {
+    return 1;
+}
+-- main.cove
+import m { line, lin };
+
+int main() {
+    return line();
+}
+$ cove check main.cove
+main.cove:1:18: error: module 'm' has no declaration named 'lin'
+main.cove:1:18: note: did you mean 'line'?
+[1]
+
+== suggestion-field-given
+-- main.cove
+struct Size {
+    int width;
+    int height;
+}
+
+int main() {
+    Size s = { .width = 1, .widht = 2 };
+    return s.height;
+}
+$ cove check main.cove
+main.cove:7:29: error: 'struct Size' has no member named 'widht'
+main.cove:7:29: note: did you mean 'width'?
+[1]
+
+== suggestion-that-is-no-end
+-- main.cove
+struct Point {
+    int a;
+}
+
+struct Box<T> {
+    T v;
+}
+
+int area(int width, int height = widht) {
+    return width * height;
+}
+
+int main() {
+    int limit = 4;
+    char s[limt];
+    int n = sizeof Pont;
+    Bxo b = {};
+    return n;
+}
+$ cove check main.cove
+main.cove:9:34: error: 'widht' is not declared (spec 2.4)
+main.cove:9:34: note: did you mean 'width'?
+main.cove:15:12: error: 'limt' is not declared (spec 2.4)
+main.cove:15:12: note: did you mean 'limit'?
+main.cove:16:20: error: 'Pont' is not declared (spec 2.4)
+main.cove:16:20: note: did you mean 'Point'?
+main.cove:17:5: error: 'Bxo' is not a declared type (spec 2.4)
+main.cove:17:5: note: did you mean 'Box'?
+[1]
+
+== created-function-is-static
+-- main.cove
+int once(int n) {
+    return helper(n);
+}
+
+inline int twice(int n) {
+    return 2 * helper(n);
+}
+
+int main() {
+    return twice(0) + once(0);
+}
+$ cove check --index main.cove 2>&1 >/dev/null
+main.cove:2:12: error: 'helper' is not declared (spec 2.4)
+fix	Create the function 'helper'	0	0	static int helper(int n) {\n    __builtin_trap();\n}\n\n
+main.cove:6:16: error: 'helper' is not declared (spec 2.4)
+[1]
+$ sed -i '1i static int helper(int n) {\n    return n;\n}\n' main.cove; cove check main.cove
+main.cove:10:16: error: 'inline' function 'twice' is copied into the modules that call it, but it uses 'helper', which is static in its module (spec 7.5)
+[1]
+
+== no-note-for-method-not-loaded
+-- point.cove
+struct Point {
+    int x;
+}
+-- sums.cove
+import point { Point };
+
+impl Point {
+    int doubled() const {
+        return 2 * self.x;
+    }
+}
+-- main.cove
+import point { Point };
+
+int main() {
+    Point p = { 0 };
+    return p.doubled();
+}
+$ cove check main.cove
+main.cove:5:14: error: 'struct Point' has no member named 'doubled'
+[1]
+
+== modules-below-single-file
+-- sub/below.cove
+export int hidden_below() {
+    return 1;
+}
+-- main.cove
+int main() {
+    return hidden_below();
+}
+$ cove check main.cove
+main.cove:2:12: error: 'hidden_below' is not declared (spec 2.4)
+[1]
+
+== untold-array-length-message
+-- main.cove
+struct S {
+    int a;
+}
+
+int main() {
+    int a[sizeof(S) * 2] = {};
+    int (*p)[3] = &a;
+    S s = &a;
+    return p == &a;
+}
+$ cove check main.cove
+main.cove:8:11: error: cannot convert 'int[] *' to 'struct S': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+[1]
+
+== no-fix-for-unused-operator
+-- main.cove
+import std::ops { Add };
+
+struct P {
+    int x;
+}
+
+impl Add for P {
+    P add(const P *other) const {
+        return (P){ self.x + other.x };
+    }
+}
+
+int main() {
+    P p = { 1 };
+    p + p;
+    return 0;
+}
+$ cove check --index main.cove 2>&1 >/dev/null
+main.cove:15:7: warning: result of '+' is unused; cast it to (void) to discard it (spec 6)
+
+== added-case-after-local-enumerator
+-- main.cove
+enum Color { RED, BLUE }
+
+int pick(Color c) {
+    enum { BLUE = 7 };
+    switch (c) {
+    case RED:
+        return 1;
+    }
+    return 0;
+}
+
+int main() {
+    return pick(RED) - 1;
+}
+$ cove check --index main.cove | grep -a 'Add the missing cases'
+rewrite	73	84	Add the missing cases\t118\t118\t    case BLUE:\\n        break;\\n
+
+== missing-name-fix-lines
+-- main.cove
+int main() {
+    double r = sqrt(4.0);
+    return r == 2.0 ? 0 : strlen("");
+}
+$ cove check --index main.cove 2>&1 >/dev/null
+main.cove:2:16: error: 'sqrt' is not declared (spec 2.4)
+main.cove:2:16: note: 'sqrt' is declared in module 'std::libc::math', which this file does not import (spec 2.5)
+fix	Import 'sqrt' from 'std::libc::math'	0	0	import std::libc::math { sqrt };\n\n
+main.cove:2:16: note: the C compiler knows 'sqrt' as a function of the C library that "math.h" declares: write 'import c "math.h";' (spec 2.4)
+main.cove:3:27: error: 'strlen' is not declared (spec 2.4)
+main.cove:3:27: note: 'strlen' is declared in module 'std::libc::string', which this file does not import (spec 2.5)
+fix	Import 'strlen' from 'std::libc::string'	0	0	import std::libc::string { strlen };\n\n
+main.cove:3:27: note: the C compiler knows 'strlen' as a function of the C library that "string.h" declares: write 'import c "string.h";' (spec 2.4)
+[1]
+
+== no-suggestion-called-variable
+-- lib.cove
+import c "stdlib.h";
+
+auto called = abs;
+-- main.cove
+import lib;
+
+int main() {
+    return lib::caled(1);
+}
+$ cove check main.cove
+main.cove:4:17: error: module 'lib' has no declaration named 'caled'
+[1]
+
+== no-suggestion-label-or-tag
+-- c.h
+struct tagged { int a; };
+-- main.cove
+import c "c.h";
+
+int main() {
+    struct tagde t = { 1 };
+    goto dnoe;
+done:
+    return 0;
+}
+$ cove check main.cove
+main.cove:4:18: error: 'struct tagde' is incomplete here: neither a header of this module's C file nor a Cove type its C reads declares it, so C reads it as a new, incomplete type (spec 2.4)
+[1]
+
+== no-method-for-generic-struct
+-- main.cove
+struct Box<T> {
+    T v;
+}
+
+int main() {
+    Box<int> b = { 0 };
+    b.grow(1);
+    return 0;
+}
+$ cove check --index main.cove 2>&1 >/dev/null
+main.cove:7:7: error: 'struct Box<int>' has no member named 'grow'
+[1]

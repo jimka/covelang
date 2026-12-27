@@ -1,0 +1,319 @@
+The known gaps of .agents/ssot/editor-index.md (tests/CLAUDE.md, Known gaps).
+
+== column-after-latin-1
+-- main.cove
+import c "latin.h";
+
+int main() {
+    return after - 1;
+}
+$ printf 'enum { /* \xa9 */ after = 1 };\n' >latin.h; cove check --index main.cove | grep -aA1 latin.h | tail -1 | cut -f1-3
+place	1	16/15
+$ printf 'enum { /* \xc3\xa9 */ after = 1 };\n' >latin.h; cove check --index main.cove | grep -aA1 latin.h | tail -1 | cut -f1-3
+place	1	17/16
+
+== type-parameter-inside-an-argument
+-- main.cove
+/**
+ * What gives an A.
+ *
+ * Type parameters:
+ * - `A`: what it gives.
+ */
+trait Holds<A> {
+    A held() const;
+}
+
+struct Cell {
+    int *at;
+}
+
+impl Holds<int *> for Cell {
+    int *held() const {
+        return self.at;
+    }
+}
+
+struct Walk<C> {
+    C cell;
+}
+
+impl<C: Holds<E *>, E> Walk<C> {
+    E first() const {
+        return *self.cell.held();
+    }
+}
+
+int main() {
+    int n = 0;
+    Walk<Cell> w = { { &n } };
+    return w.first();
+}
+$ cove run main.cove
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^typeparam\t'
+typeparam	main.cove	21	13	main.cove	21	8	main.cove	21	13
+typeparam	main.cove	7	13	main.cove	7	7	main.cove	7	13
+typeparam	main.cove	25	6	main.cove	25	24	main.cove	25	6
+typeparam	main.cove	25	21	main.cove	25	24	main.cove	25	21
+typeparam	main.cove	25	6	main.cove	21	8	main.cove	21	13
+
+== distinct-tags-of-one-name
+-- a.h
+#ifndef S_H
+#define S_H
+struct s { int a; };
+#endif
+-- b.h
+#ifndef S_H
+#define S_H
+struct s { double a; double b; };
+#endif
+-- box.cove
+struct Box<T> {
+    T v;
+}
+-- other.cove
+import box { Box };
+import c "b.h";
+
+double other() {
+    Box<struct s> b = { { 1.5, 2.5 } };
+    return b.v.b;
+}
+-- main.cove
+import c "a.h";
+import box { Box };
+import other { other };
+import std::io;
+
+int main() {
+    Box<struct s> b = { { 1 } };
+    io::printf("%zu %g\n", sizeof(b), other());
+    return 0;
+}
+$ cove check main.cove
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^spelling\t.*box::'
+spelling	struct Box<struct s>	struct box::Box<struct s>
+$ cove run main.cove
+16 2.5
+
+== function-through-a-typedef
+-- main.cove
+typedef int Unary(int v);
+
+Unary declared;
+
+int main() {
+    return 0;
+}
+$ cove query def declared main.cove
+main.cove:3:7: variable declared: Unary declared;
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^(list|decl|top)\t'
+list	main.cove	1	13	1	18	1	24	0	0
+list	main.cove	5	5	5	9	5	10	0	0
+top	main.cove	1	13	5	type	main.cove	1	13	int (int)
+decl	main.cove	1	23	1	parameter	main.cove	1	23	int
+top	main.cove	3	7	8	variable	main.cove	3	7
+top	main.cove	5	5	4	function	main.cove	5	5	int (void)
+
+== function-pointer-parameters
+-- main.cove
+struct Hooks {
+    /**
+     * Called at the end.
+     *
+     * Parameters:
+     * - `status`: how it ended.
+     */
+    void (*done)(int status);
+}
+
+int main() {
+    Hooks h = {};
+    return h.done != nullptr;
+}
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^(item|doc|list)\t'
+list	main.cove	11	5	11	9	11	10	0	0
+doc	main.cove	8	12	2	5	7	8
+
+== macro-naming-a-replaced-function
+-- co.h
+static inline int real(int x) { return x; }
+static inline int other(int x) { return x; }
+#define co other
+#define other(x) real(x)
+-- main.cove
+import c "co.h";
+
+int main() {
+    int (*p)(int) = co;
+    return p(0);
+}
+$ cove run main.cove
+$ cove query callers other main.cove
+cove: error: no declaration named 'other' (a local is found by its place, FILE:LINE:COL)
+[1]
+
+== block-typedef-without-lists
+-- main.cove
+struct P {
+    int x;
+}
+
+impl P {
+    int get() const {
+        return self.x;
+    }
+}
+
+typedef P Outer;
+
+int main() {
+    typedef P Inner;
+    Inner a = { 0 };
+    Outer b = { 0 };
+    return a.x + b.get();
+}
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^alias\t'
+alias	main.cove	11	11	main.cove	5	6	Outer	1
+alias	main.cove	11	11	main.cove	6	9	Outer	1
+
+== unread-files
+-- cove.project
+[project]
+name = "p"
+-- source/main.cove
+int main() {
+    return 0;
+}
+-- source/unread.cove
+int unread() {
+    return 0;
+}
+$ cove check --index | grep -a unread.cove
+importable	source/unread.cove	unread
+
+== doc-comment-places
+-- main.cove
+/** Not directly above. */
+
+int apart() {
+    return 0;
+}
+
+// TODO: a note to maintainers.
+int noted() {
+    return 0;
+}
+
+int main() {
+    return apart() + noted();
+}
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^doc\t'
+doc	main.cove	8	5	7	1	7	32
+doc	main.cove	1	1	1	1	1	27
+
+== doc-comment-of-a-group
+-- group.h
+/* The first of two. */
+int first(void);
+int second(void);
+-- main.cove
+import c "group.h";
+
+int main() {
+    int (*a)() = first;
+    int (*b)() = second;
+    return a == b;
+}
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^doc\t'
+doc	./group.h	2	5	1	1	1	24	first
+
+== words-on-skipped-lines
+-- main.cove
+int main() {
+#ifdef NEVER
+    while (true) {
+    }
+#endif
+    return 0;
+}
+$ cove check --index main.cove | grep -aP '^word\t.*\t(while|true|return)$'
+word	6	5	6	return
+
+== name-without-a-span
+-- main.cove
+int main() {
+    goto done;
+done:
+    return 0;
+}
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^(decl|span)\t'
+decl	main.cove	3	1	4	label	main.cove	3	1
+span	main.cove	1	5	1	1	1	11	5
+
+== argument-the-expansion-drops
+-- drop.h
+#define FIRST(a, b) (a)
+-- main.cove
+import c "drop.h";
+
+int main() {
+    int kept = 0;
+    int dropped = 1;
+    return FIRST(kept, dropped);
+}
+$ cove query refs main.cove:4:9 main.cove
+main.cove:6:18: in main: return FIRST(kept, dropped);
+$ cove query refs main.cove:5:9 main.cove
+(none)
+$ sed -i 's/kept, dropped/kept, gone/' main.cove; cove check main.cove
+
+== instances-without-spelling
+-- main.cove
+struct Box<T> {
+    T v;
+}
+
+struct Other<T> {
+    T w;
+}
+
+impl<T> Box<T> {
+    Other<T> unused() const {
+        return (Other<T>){ self.v };
+    }
+}
+
+void endless<T>(T v) {
+    Box<T> b = { v };
+    endless(b);
+}
+
+int main() {
+    Box<long> b = { 0 };
+    return (int)b.v;
+}
+$ cove query def 'Other<long>' main.cove
+cove: error: no declaration named 'Other<long>' (a local is found by its place, FILE:LINE:COL)
+[1]
+$ cove query def 'Box<long>::unused' main.cove
+main.cove:10:14: method Box::unused: Other<T> unused() const
+$ sed -i 's/Box<long> b/endless(1);\n    Box<long> b/' main.cove; cove check --index main.cove | grep -a '^spelling'
+main.cove:15:6: error: instantiating 'endless' does not end: its type arguments nest more than 32 levels deep (spec 8.5)
+spelling	struct Box<long>	struct main::Box<long>
+
+== impl-on-a-built-in-type
+-- main.cove
+impl int {
+    int twice() const {
+        return 2 * *self;
+    }
+}
+
+int main() {
+    int n = 0;
+    return n.twice();
+}
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^impl\t'
+impl	main.cove	1	1		0	0		0	0

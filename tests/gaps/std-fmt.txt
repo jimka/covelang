@@ -1,0 +1,17 @@
+The known gaps of .agents/ssot/std-fmt.md (tests/CLAUDE.md, Known gaps).
+
+== table-without-lto
+-- cove.project
+[project]
+name = "table"
+-- source/main.cove
+import std::fmt;
+
+int main() {
+    char out[32];
+    return fmt::format_int(out, 7) != 1;
+}
+$ cove build && (nm build/debug/table | grep -c pow10 || true)
+2
+$ cove build --release && (nm build/release/table | grep -c pow10 || true)
+0

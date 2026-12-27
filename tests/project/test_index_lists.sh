@@ -181,6 +181,15 @@ assert "is declared" not in "".join(notes(BODY % "late_one();"))
 write("late.h", "int late_one(void);\n")
 assert "'late_one' is declared in module 'wrapped'" in notes(BODY % "late_one();")[0]
 
+# A header made later for a test of the module's own `#if` line.
+write("testing.cove", '#if __has_include("own.h")\nint own_one() {\n    return 1;\n}\n#endif\n')
+age("testing.cove", ".")
+assert "is declared" not in "".join(notes(BODY % "own_one();"))
+write("own.h", "")
+assert "'own_one' is declared in module 'testing'" in notes(BODY % "own_one();")[0]
+os.remove("own.h")
+os.remove("testing.cove")
+
 # Type arguments after a function of a declared type say nothing of a module.
 GENERIC = "struct S {\n    int v;\n}\n\nimpl S {\n    static T make<T>(T v) {\n        return v;\n    }\n}\n\n"
 stderr = check(GENERIC + BODY % "(void)(S::make<int>)(2);")[1]

@@ -1,0 +1,87 @@
+The known gaps of .agents/ssot/checked-names.md (tests/CLAUDE.md, Known gaps).
+
+== macro-name-behind-a-macro
+-- twice.h
+#define APPLY(f, x) f(x)
+#define AP APPLY
+#define TWICE(x) ((x) + (x))
+-- main.cove
+import c "twice.h";
+
+int main() {
+    return AP(TWICE, 3) - 6;
+}
+$ cove check main.cove
+main.cove:4:15: error: 'TWICE' names only a function-like macro, and C leaves it a name here, which nothing declares (spec 2.4)
+[1]
+
+== counter-in-a-macro-argument
+-- twice.h
+#define TWICE(x) ((x) + (x))
+#define COUNTED(f) (f(1) + __COUNTER__)
+-- main.cove
+import c "twice.h";
+
+int main() {
+    return COUNTED(TWICE);
+}
+$ cove check main.cove
+main.cove:4:20: warning: Cove cannot tell whether C expands the function-like macro 'TWICE' here: libclang's expansion of the macro call it is passed to does not show it (spec 2.4)
+
+== builtin-in-a-macro-argument
+-- id.h
+#define ID(x) (x)
+#define CALL(f) f()
+-- main.cove
+import c "id.h";
+
+int main(int argc, char **argv) {
+    if (argc > 5) {
+        CALL(__builtin_trap);
+    }
+    ID(__builtin_trap);
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:7:...: error: builtin functions must be directly called
+./id.h:1:...: note: expanded from macro 'ID'
+[1]
+
+== names-in-a-replacement-text
+-- total.h
+#define TOTAL (count + missing)
+-- main.cove
+import c "total.h";
+
+int main() {
+    int count = 1;
+    return TOTAL;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: error: use of undeclared identifier 'missing'
+./total.h:1:...: note: expanded from macro 'TOTAL'
+[1]
+
+== keyword-builtin-in-parentheses
+-- main.cove
+int main() {
+    return (__builtin_choose_expr)(1, 0, 3);
+}
+-- member.cove
+struct P {
+    int a;
+    int b;
+}
+
+int main() {
+    return (int)(__builtin_offsetof)(struct P, b) - 4;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:2:...: error: expected '(' after '__builtin_choose_expr'
+[1]
+$ cove check member.cove
+member.cove:7:48: error: 'b' is not declared (spec 2.4)
+[1]

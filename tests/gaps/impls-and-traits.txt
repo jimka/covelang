@@ -1,0 +1,227 @@
+The known gaps of .agents/ssot/impls-and-traits.md (tests/CLAUDE.md, Known gaps).
+
+== function-of-a-struct-named-by-its-tag
+-- point.h
+struct point { int x; };
+-- main.cove
+import c "point.h";
+
+impl struct point {
+    static int zero() {
+        return 0;
+    }
+}
+
+int main() {
+    return struct point::zero();
+}
+$ cove check main.cove
+main.cove:10:12: error: expected an expression, found 'struct'
+[1]
+
+== arrow-method-call
+-- main.cove
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    int get() {
+        return self.n;
+    }
+}
+
+int main() {
+    Vec v = { 0 };
+    Vec *p = &v;
+    return p->get();
+}
+$ cove check main.cove
+main.cove:14:15: error: 'get' is a method; call it with '.', since '->' keeps its C meaning (spec 4.2)
+[1]
+
+== discardable-trait-function
+-- main.cove
+trait Counts {
+    [[discardable]] int count();
+}
+
+impl Counts for int {
+    int count() {
+        return *self;
+    }
+}
+
+int main() {
+    int n = 0;
+    n.count();
+    return 0;
+}
+$ cove check main.cove
+main.cove:2:7: warning: '[[discardable]]' on trait function 'Counts::count' has no effect; put it on the function in each impl (spec 6)
+main.cove:13:7: warning: result of 'count()' is unused; cast it to (void) to discard it (spec 6)
+
+== trait-call-through-a-pointer-to-a-pointer
+-- main.cove
+trait Counts {
+    int count();
+}
+
+impl Counts for int {
+    int count() {
+        return *self;
+    }
+}
+
+int main() {
+    int n = 0;
+    int *p = &n;
+    return Counts::count(&p) + p.count();
+}
+$ cove check main.cove
+main.cove:14:26: error: 'int *' does not implement trait 'Counts'
+[1]
+
+== typeof-an-expression-before-a-path
+-- main.cove
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    static int zero() {
+        return 0;
+    }
+}
+
+Vec v;
+typedef typeof(v) Same;
+
+int main() {
+    return Same::zero();
+}
+$ cove check main.cove
+main.cove:15:12: error: 'Same::zero' cannot be resolved: the type before '::' takes typedef 'Same', which names 'typeof' of an expression, whose type Cove knows only after it has resolved names (spec 3.4)
+[1]
+
+== typeof-in-the-head-of-an-impl
+-- main.cove
+struct Vec {
+    int n;
+}
+
+impl typeof(Vec) {
+    static int one() {
+        return 1;
+    }
+}
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+main.cove:5:6: error: this impl's head names 'typeof', whose type Cove does not know yet where it reads impl heads and defaults; write the type itself (spec 3)
+[1]
+
+== typeof-as-a-default
+-- main.cove
+struct Two<A, B = typeof(int)> {
+    A a;
+    B b;
+}
+
+int main() {
+    Two<int> n = {};
+    return n.a;
+}
+$ cove check main.cove
+main.cove:1:19: error: the default of type parameter 'B' of 'Two' names 'typeof', whose type Cove does not know yet where it reads impl heads and defaults; write the type itself (spec 8.2)
+[1]
+
+== typedef-of-a-macro-type-as-a-head
+-- node.h
+struct node { int x; };
+#define NODE(T) struct node
+#define ANY struct node
+-- main.cove
+import c "node.h";
+
+typedef NODE(int) ND;
+typedef ANY AD;
+
+impl AD {
+    int first() {
+        return self.x;
+    }
+}
+
+impl ND {
+    int second() {
+        return self.x;
+    }
+}
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+main.cove:12:6: error: 'ND' is not a struct; impl blocks attach functions to structs (spec 3)
+[1]
+
+== signature-with-an-untold-type
+-- main.cove
+typedef typeof(__builtin_choose_expr(1, 1.0, 1)) Untold;
+
+trait Counts {
+    Untold count();
+}
+
+impl Counts for int {
+    int *count() {
+        return self;
+    }
+}
+
+int main() {
+    int n = 0;
+    return n.count() == nullptr;
+}
+$ cove check main.cove
+
+== trait-arguments-in-a-static-path
+-- main.cove
+trait Makes<A> {
+    static int make(A a);
+}
+
+impl Makes<float> for int {
+    static int make(float a) {
+        return (int)a;
+    }
+}
+
+typedef int Whole;
+
+int main() {
+    return Whole::Makes<float>::make(0);
+}
+-- shorter.cove
+trait Makes<A> {
+    static int make(A a);
+}
+
+impl Makes<float> for int {
+    static int make(float a) {
+        return (int)a;
+    }
+}
+
+typedef int Whole;
+
+int main() {
+    return Whole::Makes::make(0);
+}
+$ cove check main.cove
+main.cove:14:25: error: expected an expression, found 'float'
+[1]
+$ cove check shorter.cove

@@ -1,0 +1,16 @@
+The known gaps of .agents/ssot/std-io.md (tests/CLAUDE.md, Known gaps).
+
+== null-byte-in-line
+-- main.cove
+import std::error { Error };
+import std::io;
+import std::string { Str };
+
+int main() {
+    char line[16];
+    Str text, Error e = io::stdin.read_line(line, sizeof line);
+    io::printf("%zu %d\n", text.len, e.failed());
+    return 0;
+}
+$ cove build main.cove && printf 'ab\0cd\n' | ./main
+2 0

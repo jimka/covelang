@@ -21,7 +21,7 @@ Plan choices, not the user's and open to change (plan `std-fmt-int-speed`): the 
 - Little-endian only: `to_bcd8` orders its digits with a byte swap, so `lib/std/fmt.cove` stops a big-endian build with a `static_assert` naming the reason. Cove's targets, x86-64 and AArch64 Linux, are little-endian.
 - The checks are as exact as the C library's conversions: glibc's `strtod` and `strtof` round correctly and its `printf` expands a double exactly; another C library may not.
 - Doubles are checked by sample, the 2^30 of the opt-in check at most; their correctness otherwise rests on Żmij's proof and on the port keeping its arithmetic.
-- The 10,672-byte table links into an executable built without link-time optimization even when no float is formatted or parsed; the release profile's `lto = true` drops it.
+- The 10,672-byte table links into an executable built without link-time optimization even when no float is formatted or parsed; the release profile's `lto = true` drops it (`gap:table-without-lto`).
 - `nan` parses to the default quiet NaN: a NaN's payload is not read, as `format_double` writes every NaN as `nan`.
 - Hexadecimal floats are not read; the compiler's one use of them can keep `strtod`, which reads them exactly in the C locale.
 - The parsing checks, like the formatting ones, are as exact as the C library's conversions.

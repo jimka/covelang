@@ -1,0 +1,33 @@
+The known gaps of .agents/ssot/target-files.md (tests/CLAUDE.md, Known gaps).
+
+== target-file-lacks-a-function
+-- shape.cove
+int sides() {
+    return 4;
+}
+
+int corners() {
+    return 4;
+}
+-- shape.riscv64.cove
+int sides() {
+    return 4;
+}
+-- main.cove
+import shape;
+
+int main() {
+    return shape::sides() - 4;
+}
+-- corners.cove
+import shape;
+
+int main() {
+    return shape::corners() - 4;
+}
+$ cove check main.cove
+$ cove check --cflag --target=riscv64-linux-gnu main.cove
+$ cove check corners.cove
+$ cove check --cflag --target=riscv64-linux-gnu corners.cove
+corners.cove:4:19: error: module 'shape' has no declaration named 'corners'
+[1]

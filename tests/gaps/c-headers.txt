@@ -1,0 +1,317 @@
+The known gaps of .agents/ssot/c-headers.md (tests/CLAUDE.md, Known gaps).
+
+== own-header-configured-by-a-private-one
+-- config.h
+#define WIDE 1
+-- lib.h
+#ifdef WIDE
+typedef long number;
+#else
+typedef int number;
+#endif
+-- low.cove
+import c "config.h";
+-- main.cove
+import low;
+import c "lib.h";
+import std::io;
+
+int main() {
+    io::printf("%zu\n", sizeof(number));
+    return 0;
+}
+$ cove check main.cove
+$ cove run main.cove
+8
+
+== inline-function-of-two-readings
+-- page.h
+#ifdef HUGE
+static inline int page_size(void) { return 2; }
+typedef struct { long a[4]; } S;
+#else
+static inline int page_size(void) { return 1; }
+typedef struct { int a; } S;
+#endif
+-- huge.h
+#define HUGE 1
+-- low.cove
+import c "huge.h";
+-- y.cove
+import c "page.h";
+export c "page.h";
+
+int page_in_y() {
+    return page_size();
+}
+
+int size_in_y() {
+    return (int)sizeof(S);
+}
+-- main.cove
+import low;
+import y;
+import std::io;
+
+int main() {
+    io::printf("%d %d\n", y::page_in_y(), y::size_in_y());
+    io::printf("%d %zu\n", y::page_size(), sizeof(y::S));
+    return 0;
+}
+$ cove check main.cove
+$ cove run main.cove
+1 4
+2 32
+
+== macro-of-two-readings
+-- two.h
+#ifdef HUGE
+#define TWO 1 + 1
+#define count_t 1
+#define PAGE(x) (x + 0x1000)
+#else
+#define TWO 2
+#define count_t 2
+#define PAGE(x) (x + 4096)
+#endif
+#define SUFFIX(x) x ## _t
+-- huge.h
+#define HUGE 1
+-- low.cove
+import c "huge.h";
+-- y.cove
+import c "two.h";
+export c "two.h";
+
+int in_y() {
+    return TWO * 3;
+}
+
+int suffix_in_y() {
+    return SUFFIX(count);
+}
+-- main.cove
+import low;
+import y;
+import std::io;
+
+int main() {
+    io::printf("%d %d\n", y::in_y(), y::suffix_in_y());
+    io::printf("%d %d\n", y::TWO * 3, y::SUFFIX(count));
+    return y::PAGE(0) - 4096;
+}
+$ cove check main.cove
+main.cove:8:12: warning: 'y::PAGE' reads 'PAGE(_0) (_0 + 0x1000)' in 'two.h', not 'PAGE(_0) (_0 + 4096)' in 'two.h' as module 'y' does: this module's C holds only one of them (spec 2.4)
+$ cove run main.cove
+main.cove:8:...: warning: 'y::PAGE' reads 'PAGE(_0) (_0 + 0x1000)' in 'two.h', not 'PAGE(_0) (_0 + 4096)' in 'two.h' as module 'y' does: this module's C holds only one of them (spec 2.4)
+6 2
+4 1
+
+== member-behind-an-unparenthesized-macro
+-- cur.h
+struct node { int x; };
+static struct node base[2] = { { 1 }, { 2 } };
+#define CUR base + 1
+-- main.cove
+import c "cur.h";
+
+int main() {
+    return CUR.x;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: member reference type 'int' is not a pointer
+[1]
+
+== two-tagless-structs-of-one-call
+-- two.h
+#define TWO(name) struct { struct { int a; } x, *p; struct { int a; } y; } name
+TWO(two);
+-- main.cove
+import c "two.h";
+
+int main() {
+    two.x = two.y;
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: assigning to 'struct (unnamed struct at ./two.h:2:1)' from incompatible type 'struct (unnamed struct at ./two.h:2:1)'
+[1]
+
+== incomplete-tag-names-the-last-path-part
+-- a/config.h
+struct config { int a; };
+-- b/config.h
+struct config;
+struct config *current(void);
+-- main.cove
+import c "b/config.h";
+
+int main() {
+    return (*current()).a;
+}
+-- other.cove
+import c "a/config.h";
+import main;
+$ cove check other.cove
+main.cove:4:25: error: 'struct config' is incomplete here: this module's C file declares it but does not define it; 'config.h' defines it (spec 2.4)
+[1]
+
+== cove-struct-never-defined
+-- main.cove
+struct Fwd;
+
+int main() {
+    return (int)sizeof(Fwd);
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: invalid application of 'sizeof' to an incomplete type 'struct main__Fwd'
+cove-out/main.types.cove.h:7:...: note: forward declaration of 'struct main__Fwd'
+[1]
+
+== poisoned-builtin
+-- poison.h
+#pragma GCC poison __builtin_ctzll
+-- main.cove
+import c "poison.h";
+
+int main() {
+    return __builtin_ctzll(1);
+}
+-- generic.cove
+import c "poison.h";
+
+int zeros<T>(T n) {
+    return __builtin_ctzll(1);
+}
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: attempt to use a poisoned identifier
+[1]
+$ cove build generic.cove
+
+== errno-constants-of-private-files
+-- main.cove
+import m;
+import std::io;
+
+int main() {
+    io::printf("%d\n", m::ENOENT);
+    return 0;
+}
+-- m.cove
+import c "errno.h";
+export c "errno.h";
+
+int first() {
+    return ENOENT;
+}
+$ cove check main.cove
+main.cove:5:27: error: module 'm' has no declaration named 'ENOENT'
+main.cove:5:27: note: did you mean 'ENONET'?
+[1]
+
+== name-of-coves-own-c
+-- main.cove
+int va_start(int n) {
+    return n;
+}
+
+int first(const int va_arg, ...rest) {
+    return va_arg;
+}
+
+int main() {
+    int COVE_TYPES_H = 0;
+    return va_start(0) + COVE_TYPES_H + first(0, 1);
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:10:...: error: expected identifier or '('
+[1]
+
+== undefined-by-an-own-header
+-- a.h
+#define X 1
+-- b.h
+#undef X
+#include "private.h"
+-- private.h
+#define X 2
+-- main.cove
+import c "a.h";
+import c "b.h";
+
+int main() {
+    return X - 2;
+}
+$ cove check main.cove
+main.cove:5:12: warning: 'X' reads the macro in 'private.h', which 'b.h' includes but does not make visible, not the macro in 'a.h'; '#undef X' and that '#define' again, in a header this module imports itself, after its others, give it back (spec 2.4)
+
+== untold-value-with-a-macro-member
+-- stat.h
+struct when { long sec; };
+static struct state { struct when tim; } st;
+#define st_mtime tim.sec
+-- main.cove
+import c "stat.h";
+
+int main() {
+    return (int)__builtin_choose_expr(1, st, 0).st_mtime;
+}
+$ cove check main.cove
+main.cove:4:49: warning: Cove cannot tell whether 'st_mtime' is the member that 'stat.h' defines as a macro, as for a C struct, or one the macro replaces in the generated C: only the C compiler knows '__builtin_choose_expr', which Cove passes to it as written (spec 2.4)
+
+== entries-of-a-header-without-a-guard
+-- multi.h
+#ifdef WANT_B
+static inline int b(void) { return 2; }
+#else
+static inline int a(void) { return 1; }
+#endif
+-- want_b.h
+#define WANT_B
+#include "multi.h"
+#undef WANT_B
+-- low.cove
+import c "want_b.h";
+-- main.cove
+import low;
+import c "multi.h";
+
+int main() {
+    return a() + b() - 3;
+}
+$ cove check main.cove
+
+== header-test-that-a-paste-forms
+-- lib.h
+#define CAT(a, b) a ## b
+#if CAT(__has_, include)("extra.h")
+#define EXTRA 1
+#else
+#define EXTRA 0
+#endif
+-- main.cove
+import c "lib.h";
+
+int take([[exact]] unsigned n) {
+    return (int)n;
+}
+
+int main() {
+    return take(EXTRA - 1);
+}
+$ XDG_CACHE_HOME=$PWD/cache cove check main.cove
+main.cove:8:23: error: argument 1 of 'take' is the constant -1, which its [[exact]] parameter of type 'unsigned int' does not hold exactly on every 64-bit target (spec 7.13)
+[1]
+$ echo '#define X 1' >extra.h; XDG_CACHE_HOME=$PWD/cache cove check main.cove
+main.cove:8:23: error: argument 1 of 'take' is the constant -1, which its [[exact]] parameter of type 'unsigned int' does not hold exactly on every 64-bit target (spec 7.13)
+[1]
+$ XDG_CACHE_HOME=$PWD/other cove check main.cove

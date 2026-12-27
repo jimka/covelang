@@ -16,5 +16,5 @@ Plan choices of `plans/implemented/cove-assert-text.md`, not the user's: the lin
 
 ## Known gaps
 
-- An assert in a C header's inline function or in a macro's expansion keeps C's text, as it is C.
-- `__func__`, `__FUNCTION__` and `__PRETTY_FUNCTION__` in a macro's expansion give the function's C name, `std__list__List__at__int` in a copy (spec 7.4): only a `#define` or declaration of the reserved identifier `__func__` could change what the expansion names, which the lowering's C23 meaning rules out.
+- An assert in a C header's inline function or in a macro's expansion keeps C's text, as it is C (`gap:assert-in-header`).
+- `__func__`, `__FUNCTION__` and `__PRETTY_FUNCTION__` in a macro's expansion give the function's C name, `std__list__List__at__int` in a copy (spec 7.4) (`gap:func-in-macro`): only a `#define` or declaration of the reserved identifier `__func__` could change what the expansion names, which the lowering's C23 meaning rules out.

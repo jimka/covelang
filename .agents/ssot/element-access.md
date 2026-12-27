@@ -1,6 +1,6 @@
 # Element access
 
-A container's plain accessors (`at`, `data`, `get`, `as_slice`, `last`) are const and read-only, their `_mut` twins writable; a view's follow its element type; writes reported by the C compiler.
+A container's plain accessors (`at`, `data`, `get`, `as_slice`, `last`) are const and read-only, their `_mut` twins writable; a view's follow its element type; writes through a read-only one are errors.
 
 ## Decisions
 
@@ -20,4 +20,4 @@ Ordered maps and sets (plan `std-ordered-map`, 2026-12-08, [Ordered maps and set
 
 ## Known gaps
 
-- A write through a read-only accessor's result is reported by the C compiler at the Cove line, in its words and spelling: `cannot assign to return value because function 'std__pool__Pool__at__main__Node__unsigned_int' returns a const value` names the copy's C name, its column is the generated C's. Storing the result in a `T *` is Cove's own error ([conversions.md](conversions.md)).
+None known.

@@ -24,4 +24,4 @@ Not the user's; open to change (`plans/implemented/export-lines.md`).
 
 ## Known gaps
 
-- An `[[export]]`ed method called through `.`, or by an operator, where a local has its C name: only the checker knows the method and only the resolver the locals, so the C compiler reports the call, `called object type 'int' is not a function`, or, for a local that can be called, calls that (plan `small-review-fixes`). `Tr::m(p)` alike.
+- An `[[export]]`ed method called through `.`, or by an operator, where a local has its C name: only the checker knows the method and only the resolver the locals, so the C compiler reports the call, `called object type 'int' is not a function` (`gap:exported-method-hidden-by-a-local`), or, for a local that can be called, silently calls that (`gap:exported-method-hidden-by-a-callable-local`; plan `small-review-fixes`). `Tr::m(p)` alike (`gap:exported-trait-function-hidden-by-a-local`).

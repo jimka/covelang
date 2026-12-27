@@ -1,0 +1,10 @@
+The known gaps of .agents/ssot/scripts.md (tests/CLAUDE.md, Known gaps).
+
+== root-spelled-another-way
+-- tools/main.cove
+int main() {
+    return 0;
+}
+$ export XDG_CACHE_HOME=$PWD/cache; find_objects() { find cache/cove/run -name "main*.o" -printf "%T@ %s\n"; }; cove run tools/main.cove; find_objects >first; cove run tools/main.cove; find_objects | cmp - first && echo kept; cd tools; cove run main.cove; cd ..; find_objects | cmp -s - first || echo compiled again
+kept
+compiled again

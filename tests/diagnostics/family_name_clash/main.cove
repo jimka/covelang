@@ -1,0 +1,20 @@
+// A family's C names spell T<3> as T_x3, so a struct of that name whose impl has one of its functions clashes (spec 8.6).
+trait Lanes {}
+impl Lanes for float {}
+
+impl<T: Lanes> T<3> {
+    float size() const { return self.x; }
+}
+
+struct T_x3 { int a; }
+
+impl T_x3 {
+    float size() const { return self.a; }
+    int own() const { return self.a; }
+}
+
+int main() {
+    float<3> v = { 1, 2, 3 };
+    T_x3 t = { 1 };
+    return (int)(v.size() + t.size()) - 2;
+}

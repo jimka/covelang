@@ -1,0 +1,82 @@
+The known gaps of .agents/ssot/std-thread.md (tests/CLAUDE.md, Known gaps).
+
+== fetch-and-of-float
+-- main.cove
+import std::thread;
+
+int main() {
+    atomic float x = 1;
+    return thread::fetch_and(&x, 1.0f, thread::RELAXED) == 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+...std/thread.cove:...: error: address argument to atomic operation must be a pointer to atomic integer ('_Atomic(float) *' invalid)
+...stdatomic.h:...: note: expanded from macro 'atomic_fetch_and_explicit'
+[1]
+
+== fetch-add-of-a-struct
+-- main.cove
+import std::ops;
+import std::thread;
+
+struct Money {
+    long cents;
+}
+
+impl ops::Add for Money {
+    Money add(const Money *other) const {
+        return (Money){ self.cents + other.cents };
+    }
+}
+
+int main() {
+    static atomic Money x;
+    Money one = { 1 };
+    return (int)thread::fetch_add(&x, one, thread::RELAXED).cents;
+}
+$ cove check main.cove
+$ cove build main.cove
+...thread.cove:...: error: address argument to atomic operation must be a pointer to atomic integer, pointer or supported floating point type ('_Atomic(struct main__Money) *' invalid)
+...stdatomic.h:...: note: expanded from macro 'atomic_fetch_add_explicit'
+[1]
+
+== fetch-and-of-bool
+-- main.cove
+import std::thread;
+
+int main() {
+    atomic bool x = true;
+    return !thread::fetch_and(&x, true, thread::RELAXED);
+}
+$ cove check main.cove
+$ cove run main.cove
+
+== plain-pointer-for-atomic
+-- main.cove
+import std::thread;
+
+int main() {
+    int x = 1;
+    return thread::fetch_add(&x, 1, thread::RELAXED) - 1;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: warning: incompatible pointer types passing 'int *' to parameter of type '_Atomic(int) *' [-Wincompatible-pointer-types]
+...std/thread.cove:...: note: passing argument to parameter 'object' here
+
+== atomic-without-libatomic
+-- main.cove
+import std::thread;
+
+struct Wide {
+    long words[4];
+}
+
+int main() {
+    static atomic Wide wide;
+    Wide got = thread::load(&wide, thread::RELAXED);
+    return (int)got.words[0];
+}
+$ cove check main.cove
+$ cove build main.cove 2>&1 | grep -o 'undefined reference to.*'
+undefined reference to `__atomic_load'

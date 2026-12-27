@@ -1,0 +1,21 @@
+The known gaps of .agents/ssot/code-conventions.md (tests/CLAUDE.md, Known gaps).
+
+== declared-but-not-defined
+-- umask.cove
+import std::posix::stat;
+
+int main() {
+    return stat::getumask() == 0;
+}
+-- port.cove
+import std::posix::in;
+
+int main() {
+    return in::bindresvport6(-1, nullptr);
+}
+$ cove check --cflag -D_GNU_SOURCE umask.cove
+$ cove build --cflag -D_GNU_SOURCE umask.cove 2>&1 | grep -o 'undefined reference to.*' | sort -u
+undefined reference to `getumask'
+$ cove check port.cove
+$ cove build port.cove 2>&1 | grep -o 'undefined reference to.*' | sort -u
+undefined reference to `bindresvport6'

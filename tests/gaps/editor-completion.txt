@@ -1,0 +1,85 @@
+The known gaps of .agents/ssot/editor-completion.md (tests/CLAUDE.md, Known gaps).
+
+== no-index-of-a-half-typed-call
+-- main.cove
+int twice(int n) {
+    return 2 * n;
+}
+
+int main() {
+    int a = twice(
+    int b = 2;
+    return a - b;
+}
+$ cove check --index main.cove | grep -aE "^(partial|call)"
+main.cove:7:9: error: expected ')' to close the argument list, found 'b'
+partial	5	5
+
+== no-index-of-a-half-typed-import
+-- main.cove
+import std::
+
+int main() {
+    return 0;
+}
+$ cove check --index main.cove
+main.cove:3:1: error: expected module name in import
+cove: note: no index: main.cove:3:1: expected module name in import
+[1]
+
+== path-through-a-link-back
+-- cove.project
+[project]
+name = "p"
+-- source/net/tcp.cove
+int port() {
+    return 0;
+}
+-- source/main.cove
+import net::up::net::tcp { port };
+
+int main() {
+    return port();
+}
+$ ln -s .. source/net/up; cove check
+$ sed -i 's/net::up:://' source/main.cove; cove check --index | python3 $ROOT/tools/docs/cove_index.py | grep -P '^importable\tsource'
+importable	source/main.cove	main	0
+importable	source/net/tcp.cove	net::tcp	0
+
+== typedef-and-macro-of-one-name
+-- both.h
+typedef int both;
+#define both(x) x
+-- lib.cove
+import c "both.h";
+
+export c "both.h";
+-- main.cove
+import lib;
+
+int main() {
+    lib::both n = 0;
+    return n;
+}
+$ cove check --names main.cove main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^export\tlib.cove'
+export	lib.cove	both	macro	./both.h	2	9	0
+
+== no-dot-line-of-an-unknown-type
+-- c.h
+static _Float16 half;
+-- main.cove
+import c "c.h";
+
+struct P {
+    int x;
+}
+
+int main() {
+    P p = { 0 };
+    half.;
+    return p.;
+}
+$ cove check --index main.cove | python3 $ROOT/tools/docs/cove_index.py | grep -P '^dot\t'
+main.cove:9:10: error: expected a member name, found ';'
+main.cove:10:14: error: expected a member name, found ';'
+dot	main.cove	10	13	main.cove	struct P

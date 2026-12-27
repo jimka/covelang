@@ -1,0 +1,132 @@
+The known gaps of .agents/ssot/const-methods.md (tests/CLAUDE.md, Known gaps).
+
+== volatile-receiver
+-- main.cove
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    void grow() {
+        self.n++;
+    }
+}
+
+int main() {
+    volatile Vec v = { 1 };
+    v.grow();
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:13:...: warning: passing 'volatile struct main__Vec *' to parameter of type 'struct main__Vec *' discards qualifiers [-Wincompatible-pointer-types-discards-qualifiers]
+main.cove:6:...: note: passing argument to parameter 'self' here
+
+== atomic-receiver
+-- main.cove
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    void grow() {
+        self.n++;
+    }
+}
+
+int main() {
+    atomic Vec v = { 1 };
+    v.grow();
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:12:...: error: illegal initializer type '_Atomic(struct main__Vec)'
+main.cove:13:...: warning: incompatible pointer types passing '_Atomic(struct main__Vec) *' to parameter of type 'struct main__Vec *' [-Wincompatible-pointer-types]
+main.cove:6:...: note: passing argument to parameter 'self' here
+[1]
+
+== volatile-receiver-in-generic
+-- main.cove
+struct Vec {
+    int n;
+}
+
+trait Grow {
+    void grow();
+}
+
+impl Grow for Vec {
+    void grow() {
+        self.n++;
+    }
+}
+
+void twice<T: Grow>(volatile T *p) {
+    p.grow();
+}
+
+int main() {
+    Vec v = { 1 };
+    twice(&v);
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:16:...: warning: passing 'volatile struct main__Vec *' to parameter of type 'struct main__Vec *' discards qualifiers [-Wincompatible-pointer-types-discards-qualifiers]
+main.cove:10:...: note: passing argument to parameter 'self' here
+
+== const-anonymous-member
+-- main.cove
+struct Vec {
+    int n;
+}
+
+impl Vec {
+    void grow() {
+        self.n++;
+    }
+}
+
+struct Holder {
+    const struct {
+        Vec v;
+    };
+    int other;
+}
+
+int main() {
+    Holder h = { { { 1 } }, 2 };
+    h.v.grow();
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+
+== const-after-function
+-- main.cove
+int twice(int n) const {
+    return 2 * n;
+}
+
+int main() {
+    return twice(0);
+}
+$ cove check main.cove
+main.cove:1:18: error: expected ';' after declaration, found 'const'
+[1]
+
+== conditional-of-const-arrays
+-- main.cove
+const int G[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
+int H[2][3];
+
+int main(int argc, char **argv) {
+    const int *row = (argc ? G : H)[1];
+    return row[0] == 5;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: warning: pointer type mismatch ('const int (*)[3]' and 'int (*)[3]') [-Wpointer-type-mismatch]
+main.cove:5:...: error: initializing 'const int *' with an expression of incompatible type 'void'
+[1]

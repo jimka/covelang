@@ -1,0 +1,114 @@
+The known gaps of .agents/ssot/parsing.md (tests/CLAUDE.md, Known gaps).
+
+== missing-semicolon-hides-a-declaration
+-- main.cove
+import lib { p, q };
+
+int main() {
+    return p == nullptr;
+}
+-- lib.cove
+struct Point {
+    int x;
+}
+
+const char *name = "abc"
+Point *p;
+int width = 3
+Point *q;
+$ cove check main.cove
+main.cove:1:14: error: module 'lib' has no declaration named 'p'
+[1]
+
+== value-left-empty-before-a-declaration
+-- main.cove
+import lib { p };
+
+int main() {
+    return p == nullptr;
+}
+-- lib.cove
+struct Point {
+    int x;
+}
+
+int width =
+Point *p;
+$ cove check main.cove
+main.cove:1:14: error: module 'lib' has no declaration named 'p'
+[1]
+
+== type-arguments-in-an-enumerator
+-- main.cove
+T pick<T, U>(T v) {
+    return v;
+}
+
+enum { A = pick<int, long>(1) };
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+main.cove:5:22: error: expected an enumerator name, found 'long'
+[1]
+
+== attribute-after-a-declarator
+-- main.cove
+typedef int (*Handler)(int) [[clang::preserve_none]];
+int row[4] [[gnu::aligned(16)]];
+int twice(int n) [[reproducible]];
+
+int main() {
+    return row[0];
+}
+-- function.cove
+int twice(int n) [[reproducible]];
+
+int main() {
+    return 0;
+}
+$ cove check main.cove
+main.cove:1:29: error: expected ';' after declaration, found '['
+[1]
+$ cove check function.cove
+function.cove:1:18: error: expected ';' after declaration, found '['
+[1]
+
+== macro-for-specifiers
+-- api.h
+#define CONST const
+#define API __attribute__((unused))
+-- main.cove
+import c "api.h";
+
+CONST int n = 0;
+
+int main() {
+    return n;
+}
+-- attribute.cove
+import c "api.h";
+
+API int n = 0;
+
+int main() {
+    return n;
+}
+$ cove check main.cove
+main.cove:3:7: error: expected a name, found int
+[1]
+$ cove check attribute.cove
+attribute.cove:3:5: error: expected a name, found int
+[1]
+
+== name-with-a-letter-outside-ascii
+-- main.cove
+int main() {
+    int längd = 0;
+    return längd;
+}
+$ cove check main.cove
+main.cove:2:10: error: a character beyond ASCII cannot stand outside a literal or a comment: a Cove name is ASCII letters, digits and '_' (spec 7.1)
+main.cove:3:13: error: a character beyond ASCII cannot stand outside a literal or a comment: a Cove name is ASCII letters, digits and '_' (spec 7.1)
+[1]

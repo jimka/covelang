@@ -1,0 +1,255 @@
+The known gaps of .agents/ssot/conversions.md (tests/CLAUDE.md, Known gaps). The operand errors that its entry lists for
+tests/project/test_operand_rules.sh are tested there.
+
+== pointer-to-another-type
+-- main.cove
+int main() {
+    char c = 'c';
+    char *p = &c;
+    int *q = p;
+    double d = 2.5;
+    int *r = d;
+    return q == r;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: warning: incompatible pointer types initializing 'int *' with an expression of type 'char *' [-Wincompatible-pointer-types]
+main.cove:6:...: error: initializing 'int *' with an expression of incompatible type 'double'
+[1]
+
+== const-below-first-level
+-- main.cove
+int main() {
+    const int n = 1;
+    const int *p = &n;
+    const int **pp = &p;
+    int **qq = pp;
+    return **qq - 1;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: warning: initializing 'int **' with an expression of type 'const int **' discards qualifiers in nested pointer types [-Wincompatible-pointer-types-discards-qualifiers]
+
+== const-of-untold-pointee
+-- half.h
+static const _Float16 *halves;
+static inline void fill(_Float16 *to) { (void)to; }
+-- main.cove
+import c "half.h";
+
+int main() {
+    fill(halves);
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: warning: passing 'const _Float16 *' to parameter of type '_Float16 *' discards qualifiers [-Wincompatible-pointer-types-discards-qualifiers]
+./half.h:2:...: note: passing argument to parameter 'to' here
+
+== const-through-macro-argument
+-- bump.h
+static inline void bump(int *p) { ++*p; }
+#define BUMP(p) bump(p)
+-- main.cove
+import c "bump.h";
+
+int main() {
+    const int n = 1;
+    BUMP(&n);
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: warning: passing 'const int *' to parameter of type 'int *' discards qualifiers [-Wincompatible-pointer-types-discards-qualifiers]
+./bump.h:2:...: note: expanded from macro 'BUMP'
+./bump.h:1:...: note: passing argument to parameter 'p' here
+
+== const-through-builtin
+-- main.cove
+int main() {
+    const char to[4] = { 'a' };
+    __builtin_memcpy(to, "bcd", 4);
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:3:...: warning: passing 'const char[4]' to parameter of type 'void *' discards qualifiers [-Wincompatible-pointer-types-discards-qualifiers]
+
+== const-through-transparent-union
+-- either.h
+union either { int *i; char *c; } __attribute__((transparent_union));
+static inline void take(union either e) { (void)e; }
+-- main.cove
+import c "either.h";
+
+int main() {
+    const int n = 1;
+    take(&n);
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: error: passing 'const int *' to parameter of incompatible type 'union either'
+./either.h:2:...: note: passing argument to parameter 'e' here
+[1]
+
+== const-and-another-type
+-- main.cove
+int main() {
+    const char *s = "abc";
+    const char **p = s;
+    char **q = s;
+    return p == q;
+}
+$ cove check main.cove
+main.cove:3:22: error: cannot convert 'const char *' to 'const char * *': the conversion discards a qualifier of the type pointed to (spec 7.1)
+main.cove:4:16: error: cannot convert 'const char *' to 'char * *': the conversion discards a qualifier of the type pointed to (spec 7.1)
+[1]
+
+== untold-structure-as-condition
+-- main.cove
+struct S {
+    int a;
+}
+
+int main() {
+    S s = { 1 };
+    if (__builtin_choose_expr(1, s, 0)) {
+        return 1;
+    }
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:7:...: error: statement requires expression of scalar type ('struct main__S' invalid)
+[1]
+
+== nullptr-and-header-const
+-- zero.h
+static const int zero = 0;
+-- main.cove
+import c "zero.h";
+
+int main() {
+    return nullptr == zero;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: invalid operands to binary expression ('nullptr_t' and 'const int')
+[1]
+
+== generic-pointer-difference
+-- main.cove
+long apart<T>(T *a, int *b) {
+    return a - b;
+}
+
+int main() {
+    double d = 1;
+    int n = 1;
+    return apart(&d, &n) == 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:2:...: error: 'double *' and 'int *' are not pointers to compatible types
+[1]
+
+== typeof-bit-field
+-- main.cove
+struct Flags {
+    int on : 1;
+}
+
+int main() {
+    Flags f = { 0 };
+    typeof(f.on) copy = f.on;
+    return copy;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:7:...: error: invalid application of 'typeof' to bit-field
+[1]
+
+== sizeof-macro-bit-field
+-- flags.h
+struct flags { int on : 1; };
+static struct flags flags;
+#define ON flags.on
+-- main.cove
+import c "flags.h";
+
+int main() {
+    return (int)sizeof(ON);
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: invalid application of 'sizeof' to bit-field
+[1]
+
+== macro-error-of-another-operator
+-- at.h
+#define AT(x) x[0]
+-- main.cove
+import c "at.h";
+
+int main() {
+    int n = 1;
+    int *p = &n;
+    return AT(p * 2);
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:6:...: error: subscripted value is not an array, pointer, or vector
+./at.h:1:...: note: expanded from macro 'AT'
+[1]
+
+== macro-operand-in-compound-literal
+-- id.h
+#define ID(x) x
+struct S { long a; };
+-- main.cove
+import c "id.h";
+
+int main() {
+    int n = 1;
+    int *p = &n;
+    return (int)ID((struct S){ p * 2 }).a;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:6:...: error: invalid operands to binary expression ('int *' and 'int')
+./id.h:1:...: note: expanded from macro 'ID'
+[1]
+
+== comparisons-clang-warns-about
+-- main.cove
+int main() {
+    int n = 1;
+    int *p = &n;
+    long *q = nullptr;
+    return p == 3 || p == q;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: warning: comparison between pointer and integer ('int *' and 'int') [-Wpointer-integer-compare]
+main.cove:5:...: warning: comparison of distinct pointer types ('int *' and 'long *') [-Wcompare-distinct-pointer-types]
+
+== conditional-stricter-than-clang
+-- main.cove
+void none() {
+}
+
+int main() {
+    int n = 0;
+    int *p = &n;
+    long *q = nullptr;
+    n ? none() : 0;
+    int *r = n ? p : 1;
+    void *s = n ? p : q;
+    return r == s;
+}
+$ cove check main.cove
+main.cove:8:7: error: the branches of this '?:' have the types 'void' and 'int', which C23 6.5.16 does not allow together
+main.cove:9:16: error: a branch of this '?:' is the pointer 'int *' and the other has type 'int', which is no null pointer constant (C23 6.5.16)
+main.cove:10:17: error: the branches of this '?:' point to the incompatible types 'int' and 'long' (C23 6.5.16)
+[1]

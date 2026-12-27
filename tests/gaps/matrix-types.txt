@@ -1,0 +1,132 @@
+The known gaps of .agents/ssot/matrix-types.md (tests/CLAUDE.md, Known gaps).
+
+== atomic-matrix-in-a-copy
+-- main.cove
+struct Shared<T> {
+    atomic T v;
+}
+
+int main() {
+    Shared<float<4,4>> m;
+    float<4,4> to = {};
+    m.v = to;
+    return 0;
+}
+-- written.cove
+int main() {
+    atomic float<4,4> m;
+    (void)m;
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove 2>&1 | grep -o 'undefined reference to `__atomic_[a-z]*'
+undefined reference to `__atomic_store
+$ cove check written.cove
+written.cove:2:5: error: a matrix cannot be 'atomic': C would load and store it through libatomic, which takes a hidden lock for any matrix over 16 bytes; guard it with a mutex instead (spec 7.17)
+[1]
+
+== hidden-lane-of-a-three-row-matrix
+-- main.cove
+int main(int argc, char **argv) {
+    float<3,3> m = {};
+    int row = argc + 2;
+    int column = argc + 8;
+    return m[0][row] == m[column % 3][3 * argc];
+}
+-- constant.cove
+int main() {
+    float<3,3> m = {};
+    return m[0][3] == 0;
+}
+$ cove check main.cove
+$ cove check constant.cove
+constant.cove:3:17: error: lane 3 is past the last lane of 'float<3>', which has 3 (spec 7.11)
+[1]
+
+== operation-with-a-temporary-at-file-scope
+-- main.cove
+float<4,4> make();
+float<4,4> product = make() * make();
+
+int main() {
+    return (int)product[0][0];
+}
+$ cove check main.cove
+main.cove:2:29: error: this vector or matrix operation stores a value in a temporary, so it is allowed only in a function body (spec 7.11, 7.17)
+[1]
+
+== operation-with-a-temporary-in-sizeof
+-- main.cove
+float<4,4> make() {
+    float<4,4> m = {};
+    return m;
+}
+
+int main() {
+    return (int)sizeof(make() * make()) - 64;
+}
+$ cove check main.cove
+$ cove build --cflag -Wunevaluated-expression main.cove
+main.cove:7:...: warning: expression with side effects has no effect in an unevaluated context [-Wunevaluated-expression]
+
+== matrix-operator-in-an-enum-value
+-- main.cove
+void take([[exact]] unsigned char n) {
+}
+
+int main() {
+    float<4,4> m = {};
+    enum {
+        NEGATED = sizeof(typeof(-m)),
+        COLUMN = alignof(typeof(m[1]))
+    };
+    take(NEGATED);
+    take(COLUMN);
+    return 0;
+}
+-- size.cove
+int main() {
+    float<4,4> m = {};
+    enum {
+        NEGATED = sizeof(-m)
+    };
+    return NEGATED - 64;
+}
+$ cove check main.cove
+main.cove:10:10: error: cannot tell whether argument 1 of 'take' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
+main.cove:11:10: error: cannot tell whether argument 1 of 'take' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
+[1]
+$ cove check size.cove
+$ cove build size.cove
+size.cove:4:...: error: initializer element is not a compile-time constant
+[1]
+
+== matrix-pointer-conversions
+-- take.h
+#define TAKE(p) take(p)
+static inline void take(float *p) { (void)p; }
+-- main.cove
+import c "take.h";
+
+void drop<T>(T *p) {
+    TAKE(p);
+}
+
+int main() {
+    float<4,4> m = {};
+    const float<4,4> *c = &m;
+    float<4,4> many[2] = {};
+    float<4,4> (*three)[3] = &many;
+    TAKE(&m);
+    drop(&m);
+    return c == nullptr || three == nullptr;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:11:...: warning: incompatible pointer types initializing 'cove_float_x4x4__ (*)[3]' (aka 'struct cove_float_x4x4__ (*)[3]') with an expression of type 'cove_float_x4x4__ (*)[2]' (aka 'struct cove_float_x4x4__ (*)[2]') [-Wincompatible-pointer-types]
+main.cove:12:...: warning: incompatible pointer types passing 'cove_float_x4x4__ *' (aka 'struct cove_float_x4x4__ *') to parameter of type 'float *' [-Wincompatible-pointer-types]
+./take.h:1:...: note: expanded from macro 'TAKE'
+./take.h:2:...: note: passing argument to parameter 'p' here
+main.cove:4:...: warning: incompatible pointer types passing 'cove_float_x4x4__ *' (aka 'struct cove_float_x4x4__ *') to parameter of type 'float *' [-Wincompatible-pointer-types]
+./take.h:1:...: note: expanded from macro 'TAKE'
+./take.h:2:...: note: passing argument to parameter 'p' here

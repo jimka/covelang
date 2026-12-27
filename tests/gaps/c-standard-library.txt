@@ -1,0 +1,93 @@
+The known gaps of .agents/ssot/c-standard-library.md (tests/CLAUDE.md, Known gaps).
+
+== posix-text-without-its-module
+-- main.cove
+import std::libc;
+
+int main() {
+    return WNOHANG - 1;
+}
+-- documented.cove
+import std::libc;
+import std::posix::wait;
+
+int main() {
+    return WNOHANG - 1;
+}
+$ cove query show main.cove:4:12 main.cove | grep -v '^ '
+...waitflags.h:...: macro WNOHANG: #define	WNOHANG		1
+$ cove query show documented.cove:5:12 documented.cove | grep -v '^ '
+...waitflags.h:...: macro WNOHANG: #define	WNOHANG		1
+Documented for `WNOHANG` (...:...):
+
+== type-without-its-topic
+-- main.cove
+import std::libc::io;
+
+size_t count = 0;
+
+int main() {
+    return (int)count;
+}
+-- documented.cove
+import std::libc::io;
+import std::libc::stddef;
+
+size_t count = 0;
+
+int main() {
+    return (int)count;
+}
+$ cove query show main.cove:3:1 main.cove | grep -v '^ '
+...__stddef_size_t.h:...: type size_t: typedef __SIZE_TYPE__ size_t;
+$ cove query show documented.cove:4:1 documented.cove | grep -v '^ '
+...__stddef_size_t.h:...: type size_t: typedef __SIZE_TYPE__ size_t;
+Documented for `size_t` (...:...):
+
+== socket-option-text
+-- main.cove
+import std::posix::socket;
+
+int main() {
+    return SO_REUSEADDR + SOL_SOCKET;
+}
+$ cove query show main.cove:4:12 main.cove | grep -v '^ '
+...socket.h:...: macro SO_REUSEADDR: #define SO_REUSEADDR	2
+$ cove query show main.cove:4:27 main.cove | grep -v '^ '
+...socket.h:...: macro SOL_SOCKET: #define SOL_SOCKET	1
+
+== in-text-without-its-module
+-- main.cove
+import std::posix::netdb;
+
+struct in_addr address;
+
+int main() {
+    return IPPORT_RESERVED - 1024;
+}
+$ cove query show main.cove:6:12 main.cove | grep -v '^ '
+...netdb.h:...: macro IPPORT_RESERVED: # define IPPORT_RESERVED	1024
+$ cove query show main.cove:3:8 main.cove | grep -v '^ '
+...in.h:...: struct in_addr: struct in_addr
+
+== name-of-another-header
+-- main.cove
+import std::posix::spawn;
+
+int main() {
+    struct sched_param p = { 0 };
+    return p.sched_priority;
+}
+$ cove query show main.cove:4:12 main.cove | grep -v '^ '
+...struct_sched_param.h:...: struct sched_param: struct sched_param
+
+== tcp-options-without-a-module
+-- main.cove
+import std::posix::socket;
+
+int main() {
+    return TCP_NODELAY;
+}
+$ cove check main.cove
+main.cove:4:12: error: 'TCP_NODELAY' is not declared (spec 2.4)
+[1]

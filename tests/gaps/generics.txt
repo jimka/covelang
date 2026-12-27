@@ -1,0 +1,249 @@
+The known gaps of .agents/ssot/generics.md (tests/CLAUDE.md, Known gaps).
+
+== size-check-only-the-c-compiler-knows
+-- main.cove
+struct Empty {
+}
+
+struct Two<A, B> {
+    A a;
+    B b;
+}
+
+void check<A, B>() {
+    static_assert(sizeof(A) > 0 && sizeof(B) > 0);
+}
+
+int main() {
+    check<int, Empty>();
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:10:...: error: static assertion failed due to requirement 'sizeof(struct main__Empty) > 0'
+main.cove:10:...: note: expression evaluates to '0 > 0'
+[1]
+
+== conversion-in-a-copy
+-- main.cove
+struct Holder<T> {
+    T *p;
+}
+
+int read<T>() {
+    int n = 1;
+    T *p = &n;
+    Holder<T> h = { &n };
+    return (int)sizeof(*p) + (int)sizeof(*h.p) - 2;
+}
+
+int main() {
+    return read<char>();
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:7:...: warning: incompatible pointer types initializing 'char *' with an expression of type 'int *' [-Wincompatible-pointer-types]
+main.cove:8:...: warning: incompatible pointer types initializing 'char *' with an expression of type 'int *' [-Wincompatible-pointer-types]
+
+== cast-in-a-copy
+-- main.cove
+char *bytes<T>(T *p) {
+    return (char *)p;
+}
+
+int main() {
+    const int n = 1;
+    return *bytes(&n) - 1;
+}
+$ cove check main.cove
+$ cove build --cflag -Wcast-qual main.cove
+main.cove:2:...: warning: cast from 'const int *' to 'char *' drops const qualifier [-Wcast-qual]
+
+== conditional-of-a-type-parameter-pointer
+-- main.cove
+void *either<T>(T *p, void *q, int n) {
+    return n ? p : q;
+}
+
+int main() {
+    const int n = 1;
+    return either(&n, nullptr, 0) != nullptr;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:2:...: warning: returning 'const void *' from a function with result type 'void *' discards qualifiers [-Wincompatible-pointer-types-discards-qualifiers]
+
+== type-parameter-pointer-through-a-macro
+-- set.h
+static inline void set_int(int *p) { *p = 0; }
+#define SET(p) set_int(p)
+-- main.cove
+import c "set.h";
+
+void set<T>(T *p) {
+    SET(p);
+}
+
+int main() {
+    const int n = 1;
+    set(&n);
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: warning: passing 'typeof(const int) *' (aka 'const int *') to parameter of type 'int *' discards qualifiers [-Wincompatible-pointer-types-discards-qualifiers]
+./set.h:2:...: note: expanded from macro 'SET'
+./set.h:1:...: note: passing argument to parameter 'p' here
+
+== atomic-argument-at-a-self-parameter
+-- main.cove
+struct Vec {
+    int n;
+}
+
+trait Grow {
+    void grow();
+}
+
+impl Grow for Vec {
+    void grow() {
+        self.n++;
+    }
+}
+
+void twice<T: Grow>(T *p) {
+    p.grow();
+}
+
+int main() {
+    atomic Vec v;
+    twice(&v);
+    return 0;
+}
+$ cove check main.cove
+main.cove:21:5: error: 'main::twice<atomic struct Vec>' cannot be copied: it converts a 'atomic struct Vec *' to a 'struct Vec *', which discards its qualifiers (spec 8.4)
+main.cove:16:7: note: 'main::twice<atomic struct Vec>' converts here
+[1]
+$ cove build main.cove
+main.cove:21:...: error: 'main::twice<atomic struct Vec>' cannot be copied: it converts a 'atomic struct Vec *' to a 'struct Vec *', which discards its qualifiers (spec 8.4)
+main.cove:16:...: note: 'main::twice<atomic struct Vec>' converts here
+[1]
+
+== instance-named-only-by-an-unused-argument
+-- main.cove
+struct Ph<T> {
+    int x;
+}
+
+struct A<T> {
+    T v;
+}
+
+struct Ord<T> {
+    T v;
+    char tag[sizeof(Ph<Ord<A<T>>>)];
+}
+
+int main() {
+    Ord<int> n = {};
+    return n.v;
+}
+$ cove check main.cove
+main.cove:1:8: error: instantiating 'Ph' does not end: its type arguments nest more than 32 levels deep (spec 8.5)
+[1]
+
+== array-conditional-for-a-slice
+-- main.cove
+import std::slice { Slice };
+
+size_t count<T>(Slice<T> s) {
+    return s.len;
+}
+
+int main(int argc, char **argv) {
+    int a[2] = { 1, 2 };
+    int b[2] = { 3, 4 };
+    (void)count(a);
+    (void)count(argc ? a : b);
+    return 0;
+}
+$ cove check main.cove
+main.cove:11:11: error: cannot infer type parameter 'T' of 'count': no argument decides it, and it has no default; write the type arguments after its name, as in 'count<int>(…)' (spec 8.3)
+[1]
+
+== pointer-to-a-vector-of-lanes
+-- main.cove
+import std::ops { Float };
+
+float first<T: Float>(T<4> *p) {
+    float<4> *f = p;
+    return (*f)[0];
+}
+
+int main() {
+    double<4> v = { 1, 2, 3, 4 };
+    return first(&v) == 1;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: warning: incompatible pointer types initializing 'typeof(__attribute__((__vector_size__(4 * sizeof(float)))) float) *' with an expression of type 'typeof(__attribute__((__vector_size__(4 * sizeof(double)))) double) *' [-Wincompatible-pointer-types]
+
+== copies-of-a-comparator-share-a-name
+-- main.cove
+int up(int a, int b) {
+    return a - b;
+}
+
+int down(int a, int b) {
+    return b - a;
+}
+
+T pick<T>(T a, T b, inline int (*order)(T, T)) {
+    return order(a, b) > 0 ? a : b;
+}
+
+int main() {
+    return pick<int>(1, 2, up) + pick(1, 2, down) - 3;
+}
+$ cove build main.cove
+$ grep -a pick main.cove-names
+function	main__pick__int__fn__main__down	main::pick<int>	9
+function	main__pick__int__fn__main__up	main::pick<int>	9
+
+== hiding-function-without-inline-marks
+-- main.cove
+int up(int a, int b) {
+    return a - b;
+}
+
+int down(int a, int b) {
+    return b - a;
+}
+
+struct Box<T> {
+    T v;
+}
+
+impl<T> Box<T> {
+    int with(inline int (*order)(int, int)) const {
+        return order(1, 2);
+    }
+}
+
+impl Box<int> {
+    int with(int (*order)(int, int)) const {
+        return order(1, 2);
+    }
+}
+
+int main() {
+    Box<int> n = {};
+    Box<long> l = {};
+    return n.with(up) + n.with(down) + l.with(up) + l.with(down);
+}
+$ cove emit main.cove && grep -oh 'main__Box[a-z_A-Z0-9]*with[a-z_A-Z0-9]*' cove-out/*.[ch] | sort -u
+main__Box__int__with
+main__Box__with__long__fn__main__down
+main__Box__with__long__fn__main__down__copy__
+main__Box__with__long__fn__main__up
+main__Box__with__long__fn__main__up__copy__

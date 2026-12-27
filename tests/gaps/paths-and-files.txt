@@ -1,0 +1,21 @@
+The known gaps of .agents/ssot/paths-and-files.md (tests/CLAUDE.md, Known gaps).
+
+== temp-file-reaches-a-child
+-- main.cove
+import std::io;
+import std::libc::io as cio;
+import std::posix::fcntl;
+
+int main() {
+    io::File *file, io::Error e = io::temp_file();
+    if (e.failed()) {
+        return 1;
+    }
+    defer {
+        (void)file.close();
+    }
+    io::printf("%d\n", fcntl::fcntl(cio::fileno(file), F_GETFD) & FD_CLOEXEC);
+    return 0;
+}
+$ cove run main.cove
+0

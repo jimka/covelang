@@ -1,0 +1,17 @@
+// A method on a header macro's _Generic selection of a struct: the selection's type is that of the branch C takes.
+import c "pick.h";
+import std::io;
+
+struct Count { int n; }
+
+impl Count {
+    int next() { return ++self.n; }
+}
+
+int main() {
+    Count c = { 1 };
+    int next = PICK(c).next();
+    io::printf("%d %d\n", next, c.n);
+
+    return 0;
+}
