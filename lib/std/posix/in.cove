@@ -50,6 +50,22 @@ export c "netinet/in.h";
  * An IPv4 address, as `struct sockaddr_in` holds it and `inet_pton` with `AF_INET` writes it. The zero value, `{}`, is
  * `INADDR_ANY`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct in_addr client = {};
+ * int read = inet::inet_pton(AF_INET, "192.168.7.20", &client);
+ * assert(read == 1);
+ *
+ * uint32_t number = in::ntohl(client.s_addr);    // s_addr is in network byte order: turn it before computing with it
+ * bool local = (number & 0xffff0000) == 0xc0a80000;    // 192.168.0.0/16, a private network
+ * assert(local);
+ * ```
+ *
  * See: POSIX `<netinet/in.h>`.
  */
 [[doc(struct in_addr)]];
@@ -62,6 +78,20 @@ export c "netinet/in.h";
  * start with `_`, and defines `s6_addr` as a macro that reaches into it. The zero value, `{}`, is the unspecified
  * address `::`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct in6_addr peer = {};    // ::, until an address is read into it
+ * int read = inet::inet_pton(AF_INET6, "::1", &peer);
+ * assert(read == 1);
+ * assert(peer.s6_addr[0] == 0 && peer.s6_addr[15] == 1);    // the bytes in the order they are written
+ * assert(IN6_IS_ADDR_LOOPBACK(&peer));                      // easier than comparing them one by one
+ * ```
+ *
  * See: POSIX `<netinet/in.h>`.
  */
 [[doc(struct in6_addr)]];
@@ -69,6 +99,29 @@ export c "netinet/in.h";
 /**
  * A request to join or leave an IPv6 multicast group, which `setsockopt` takes at level `IPPROTO_IPV6` with
  * `IPV6_JOIN_GROUP` or `IPV6_LEAVE_GROUP`.
+ *
+ * Example:
+ * ```cove
+ * import c "net/if.h";
+ * import std::libc::io;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct ipv6_mreq group = { .ipv6mr_interface = if_nametoindex("lo") };    // 0 lets the system choose one
+ * inet::inet_pton(AF_INET6, "ff15::1234", &group.ipv6mr_multiaddr);
+ * int fd = socket::socket(AF_INET6, SOCK_DGRAM, 0);
+ *
+ * if (fd >= 0 && socket::setsockopt(fd, IPPROTO_IPV6, IPV6_JOIN_GROUP, &group, sizeof(group)) == 0) {
+ *     io::puts("joined");
+ *     socket::setsockopt(fd, IPPROTO_IPV6, IPV6_LEAVE_GROUP, &group, sizeof(group));
+ * } else {
+ *     io::perror("IPV6_JOIN_GROUP");    // as where the system has no IPv6
+ * }
+ *
+ * unistd::close(fd);
+ * ```
  *
  * See: POSIX `<netinet/in.h>`.
  */
@@ -88,6 +141,21 @@ export c "netinet/in.h";
  * An IPv4 socket address: an address and a port, which `bind`, `connect`, `sendto` and the others take through a
  * `struct sockaddr *` cast, with its size, `sizeof(struct sockaddr_in)`. Zero the whole structure, `{}`, before setting
  * its members, so that members a program does not set, as `sin_zero`, hold zeros.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct sockaddr_in address = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+ * address.sin_port = in::htons(0);    // 8080, say; 0 asks for any free port
+ * int fd = socket::socket(AF_INET, SOCK_STREAM, 0);
+ * int bound = socket::bind(fd, (struct sockaddr *)&address, sizeof(address));
+ * assert(bound == 0);
+ * unistd::close(fd);
+ * ```
  *
  * See: POSIX `<netinet/in.h>`.
  */
@@ -110,6 +178,26 @@ export c "netinet/in.h";
  * An IPv6 socket address: an address, a port, flow information and a scope, which `bind`, `connect`, `sendto` and the
  * others take through a `struct sockaddr *` cast, with its size, `sizeof(struct sockaddr_in6)`. Zero the whole
  * structure, `{}`, before setting its members.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::io;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct sockaddr_in6 address = { .sin6_family = AF_INET6, .sin6_addr = in::in6addr_loopback };
+ * address.sin6_port = in::htons(0);    // 8080, say; 0 asks for any free port
+ * int fd = socket::socket(AF_INET6, SOCK_STREAM, 0);
+ *
+ * if (fd >= 0 && socket::bind(fd, (struct sockaddr *)&address, sizeof(address)) == 0) {
+ *     io::puts("bound to a port of ::1");
+ * } else {
+ *     io::perror("::1");    // as where IPv6 is off
+ * }
+ *
+ * unistd::close(fd);
+ * ```
  *
  * See: POSIX `<netinet/in.h>`.
  */
@@ -142,6 +230,39 @@ export c "netinet/in.h";
  * `MCAST_MSFILTER`, and `getsourcefilter` and `setsourcefilter` build. Its last member is an array of `gf_numsrc`
  * entries, longer than it is declared: `GROUP_FILTER_SIZE` gives the size to allocate.
  *
+ * Example:
+ * ```cove
+ * import c "net/if.h";
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct group_req join = { .gr_interface = if_nametoindex("lo") };
+ * struct sockaddr_in *group = (struct sockaddr_in *)&join.gr_group;
+ * group.sin_family = AF_INET;
+ * group.sin_addr.s_addr = inet::inet_addr("239.1.2.3");
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * int joined = socket::setsockopt(fd, IPPROTO_IP, MCAST_JOIN_GROUP, &join, sizeof(join));
+ *
+ * struct group_filter *filter = stdlib::calloc(1, GROUP_FILTER_SIZE(1));    // with room for 1 source
+ * assert(joined == 0 && filter != nullptr);
+ * filter.gf_interface = join.gr_interface;    // the group and interface that fd has joined
+ * filter.gf_group = join.gr_group;
+ * filter.gf_fmode = MCAST_EXCLUDE;    // everyone but the sources listed
+ * filter.gf_numsrc = 1;
+ * struct sockaddr_in *noisy = (struct sockaddr_in *)&filter.gf_slist[0];
+ * noisy.sin_family = AF_INET;
+ * noisy.sin_addr.s_addr = inet::inet_addr("127.0.0.9");
+ * int set = socket::setsockopt(fd, IPPROTO_IP, MCAST_MSFILTER, filter, GROUP_FILTER_SIZE(1));
+ * assert(set == 0);
+ *
+ * stdlib::free(filter);
+ * unistd::close(fd);
+ * ```
+ *
  * See: glibc's `netinet/in.h`.
  */
 [[doc(struct group_filter)]];
@@ -166,6 +287,26 @@ export c "netinet/in.h";
  * A request to join or leave a multicast group, for any address family, which `setsockopt` takes with
  * `MCAST_JOIN_GROUP` or `MCAST_LEAVE_GROUP`.
  *
+ * Example:
+ * ```cove
+ * import c "net/if.h";
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct group_req request = { .gr_interface = if_nametoindex("lo") };
+ * struct sockaddr_in *group = (struct sockaddr_in *)&request.gr_group;    // or a struct sockaddr_in6, for IPv6
+ * group.sin_family = AF_INET;
+ * group.sin_addr.s_addr = inet::inet_addr("239.1.2.3");
+ *
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * int joined = socket::setsockopt(fd, IPPROTO_IP, MCAST_JOIN_GROUP, &request, sizeof(request));
+ * assert(joined == 0);
+ * unistd::close(fd);    // leaves the group too
+ * ```
+ *
  * See: glibc's `netinet/in.h`.
  */
 [[doc(struct group_req)]];
@@ -177,6 +318,29 @@ export c "netinet/in.h";
 /**
  * A request about one source of a multicast group, for any address family, which `setsockopt` takes with
  * `MCAST_JOIN_SOURCE_GROUP`, `MCAST_LEAVE_SOURCE_GROUP`, `MCAST_BLOCK_SOURCE` or `MCAST_UNBLOCK_SOURCE`.
+ *
+ * Example:
+ * ```cove
+ * import c "net/if.h";
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct group_source_req request = { .gsr_interface = if_nametoindex("lo") };
+ * struct sockaddr_in *group = (struct sockaddr_in *)&request.gsr_group;
+ * struct sockaddr_in *source = (struct sockaddr_in *)&request.gsr_source;
+ * group.sin_family = AF_INET;
+ * group.sin_addr.s_addr = inet::inet_addr("232.1.2.3");    // 232.0.0.0/8 is for groups with chosen sources
+ * source.sin_family = AF_INET;
+ * source.sin_addr.s_addr = inet::inet_addr("127.0.0.1");
+ *
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * int joined = socket::setsockopt(fd, IPPROTO_IP, MCAST_JOIN_SOURCE_GROUP, &request, sizeof(request));
+ * assert(joined == 0);    // of the group's datagrams, fd gets only those that this source sends
+ * unistd::close(fd);
+ * ```
  *
  * See: glibc's `netinet/in.h`.
  */
@@ -191,6 +355,45 @@ export c "netinet/in.h";
 /**
  * Where an IPv4 packet arrived or should leave, as the `IP_PKTINFO` control message carries it: `recvmsg` fills one in
  * for each packet once the option is set, and `sendmsg` takes one to choose the interface and source address.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * int on = 1;
+ * socket::setsockopt(fd, IPPROTO_IP, IP_PKTINFO, &on, sizeof(on));
+ * struct sockaddr_in here = { .sin_family = AF_INET };    // 0.0.0.0: every address of this machine
+ * socklen_t length = sizeof(here);
+ * socket::bind(fd, (struct sockaddr *)&here, length);
+ * socket::getsockname(fd, (struct sockaddr *)&here, &length);
+ * here.sin_addr.s_addr = in::htonl(INADDR_LOOPBACK);
+ * ssize_t sent = socket::sendto(fd, "x", 1, 0, (struct sockaddr *)&here, length);
+ * assert(sent == 1);
+ *
+ * if (sent == 1) {
+ *     char byte;
+ *     struct iovec part = { .iov_base = &byte, .iov_len = 1 };
+ *     alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(struct in_pktinfo))] = {};
+ *     struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1, .msg_control = control };
+ *     message.msg_controllen = sizeof(control);
+ *     socket::recvmsg(fd, &message, 0);
+ *     struct cmsghdr *item = CMSG_FIRSTHDR(&message);
+ *     struct in_pktinfo info = {};
+ *
+ *     if (item != nullptr && item.cmsg_level == IPPROTO_IP && item.cmsg_type == IP_PKTINFO) {
+ *         string::memcpy(&info, CMSG_DATA(item), sizeof(info));
+ *     }
+ *
+ *     assert(in::ntohl(info.ipi_addr.s_addr) == INADDR_LOOPBACK);    // which of the addresses it was sent to
+ * }
+ *
+ * unistd::close(fd);
+ * ```
  *
  * See: Linux `ip(7)`.
  */
@@ -211,6 +414,28 @@ export c "netinet/in.h";
  * A request to join or leave an IPv4 multicast group, which `setsockopt` takes with `IP_ADD_MEMBERSHIP` or
  * `IP_DROP_MEMBERSHIP`. `struct ip_mreqn` names the interface by index instead.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct ip_mreq group = {
+ *     .imr_multiaddr.s_addr = inet::inet_addr("239.1.2.3"),
+ *     .imr_interface.s_addr = in::htonl(INADDR_LOOPBACK),    // the interface that has this address
+ * };
+ *
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * int joined = socket::setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &group, sizeof(group));
+ * assert(joined == 0);    // once fd is bound to the group's port, it receives what is sent there
+ *
+ * int left = socket::setsockopt(fd, IPPROTO_IP, IP_DROP_MEMBERSHIP, &group, sizeof(group));
+ * assert(left == 0);
+ * unistd::close(fd);
+ * ```
+ *
  * See: Linux `ip(7)`.
  */
 [[doc(struct ip_mreq)]];
@@ -228,6 +453,26 @@ export c "netinet/in.h";
  * A request about one source of an IPv4 multicast group, which `setsockopt` takes with `IP_ADD_SOURCE_MEMBERSHIP`,
  * `IP_DROP_SOURCE_MEMBERSHIP`, `IP_BLOCK_SOURCE` or `IP_UNBLOCK_SOURCE`.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct ip_mreq_source request = {
+ *     .imr_multiaddr.s_addr = inet::inet_addr("232.1.2.3"),    // 232.0.0.0/8 is for groups with chosen sources
+ *     .imr_interface.s_addr = in::htonl(INADDR_LOOPBACK),      // the interface that has this address
+ *     .imr_sourceaddr.s_addr = inet::inet_addr("127.0.0.1"),
+ * };
+ *
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * int joined = socket::setsockopt(fd, IPPROTO_IP, IP_ADD_SOURCE_MEMBERSHIP, &request, sizeof(request));
+ * assert(joined == 0);    // of the group's datagrams, fd gets only those that this source sends
+ * unistd::close(fd);
+ * ```
+ *
  * See: Linux `ip(7)`.
  */
 [[doc(struct ip_mreq_source)]];
@@ -243,6 +488,26 @@ export c "netinet/in.h";
  * `IP_ADD_MEMBERSHIP`, `IP_DROP_MEMBERSHIP` or `IP_MULTICAST_IF`. Linux has taken it since 2.2, and `struct ip_mreq` as
  * well.
  *
+ * Example:
+ * ```cove
+ * import c "net/if.h";
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct ip_mreqn group = {
+ *     .imr_multiaddr.s_addr = inet::inet_addr("239.1.2.3"),
+ *     .imr_ifindex = (int)if_nametoindex("lo"),    // the interface by its name, whatever address it has
+ * };
+ *
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * int joined = socket::setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &group, sizeof(group));
+ * assert(joined == 0);
+ * unistd::close(fd);    // leaves the group too
+ * ```
+ *
  * See: Linux `ip(7)`.
  */
 [[doc(struct ip_mreqn)]];
@@ -257,6 +522,36 @@ export c "netinet/in.h";
  * A source filter of an IPv4 multicast group, which `getsockopt` and `setsockopt` take with `IP_MSFILTER`, and
  * `getipv4sourcefilter` and `setipv4sourcefilter` build. Its last member is an array of `imsf_numsrc` entries, longer
  * than it is declared: `IP_MSFILTER_SIZE` gives the size to allocate.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct ip_mreq group = {
+ *     .imr_multiaddr.s_addr = inet::inet_addr("239.1.2.3"),
+ *     .imr_interface.s_addr = in::htonl(INADDR_LOOPBACK),
+ * };
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * int joined = socket::setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &group, sizeof(group));
+ *
+ * struct ip_msfilter *filter = stdlib::calloc(1, IP_MSFILTER_SIZE(1));    // with room for 1 source
+ * assert(joined == 0 && filter != nullptr);
+ * filter.imsf_multiaddr = group.imr_multiaddr;    // the group and interface that fd has joined
+ * filter.imsf_interface = group.imr_interface;
+ * filter.imsf_fmode = MCAST_EXCLUDE;    // everyone but the sources listed
+ * filter.imsf_numsrc = 1;
+ * filter.imsf_slist[0].s_addr = inet::inet_addr("127.0.0.9");
+ * int set = socket::setsockopt(fd, IPPROTO_IP, IP_MSFILTER, filter, IP_MSFILTER_SIZE(1));
+ * assert(set == 0);
+ *
+ * stdlib::free(filter);
+ * unistd::close(fd);
+ * ```
  *
  * See: Linux `ip(7)`.
  */
@@ -279,8 +574,24 @@ export c "netinet/in.h";
 [[doc(struct ip_msfilter.imsf_slist)]];    // The sources' addresses, `imsf_numsrc` of them. See: Linux `ip(7)`.
 
 /**
- * The IP options of a packet, as `IP_OPTIONS` and `IP_RETOPTS` set and get them: a first hop for a source route, and
- * the options' bytes.
+ * The IP options of a packet: a first hop for a source route, and the options' bytes. glibc's header names it for
+ * `IP_OPTIONS` and `IP_RETOPTS`, but Linux takes and gives the bytes alone.
+ *
+ * Example:
+ * ```cove
+ * import c "netinet/ip.h";
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * struct ip_opts options = {};       // Linux takes the bytes of ip_opts alone, never ip_dst
+ * options.ip_opts[0] = IPOPT_NOP;    // one byte that does nothing; the zeros after it end the list
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * int set = socket::setsockopt(fd, IPPROTO_IP, IP_OPTIONS, options.ip_opts, 4);    // go into each packet that fd sends
+ * assert(set == 0);
+ * unistd::close(fd);
+ * ```
  *
  * See: glibc's `bits/in.h`.
  */
@@ -288,6 +599,7 @@ export c "netinet/in.h";
 
 /**
  * The first hop of a source route, which goes into the packet's header; zero when the options hold no source route.
+ * Linux doesn't use it: `IP_OPTIONS` takes and gives the options' bytes alone.
  *
  * See: glibc's `bits/in.h`.
  */
@@ -299,6 +611,45 @@ export c "netinet/in.h";
  * Where an IPv6 packet arrived or should leave, as the `IPV6_PKTINFO` option and control message carry it. `recvmsg`
  * fills one in for each packet once `IPV6_RECVPKTINFO` is set. `sendmsg` or `setsockopt` take one to choose the source
  * address and the interface.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET6, SOCK_DGRAM, 0);
+ * int on = 1;
+ * socket::setsockopt(fd, IPPROTO_IPV6, IPV6_RECVPKTINFO, &on, sizeof(on));
+ * struct sockaddr_in6 here = { .sin6_family = AF_INET6, .sin6_addr = in::in6addr_loopback };
+ * socklen_t length = sizeof(here);
+ * int bound = socket::bind(fd, (struct sockaddr *)&here, length);
+ * socket::getsockname(fd, (struct sockaddr *)&here, &length);
+ *
+ * if (bound == 0 && socket::sendto(fd, "x", 1, 0, (struct sockaddr *)&here, length) == 1) {
+ *     char byte;
+ *     struct iovec part = { .iov_base = &byte, .iov_len = 1 };
+ *     alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(struct in6_pktinfo))] = {};
+ *     struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1, .msg_control = control };
+ *     message.msg_controllen = sizeof(control);
+ *     socket::recvmsg(fd, &message, 0);
+ *     struct cmsghdr *item = CMSG_FIRSTHDR(&message);
+ *     struct in6_pktinfo info = {};
+ *
+ *     if (item != nullptr && item.cmsg_level == IPPROTO_IPV6 && item.cmsg_type == IPV6_PKTINFO) {
+ *         string::memcpy(&info, CMSG_DATA(item), sizeof(info));
+ *     }
+ *
+ *     assert(IN6_IS_ADDR_LOOPBACK(&info.ipi6_addr));    // the address that the packet was sent to
+ * } else {
+ *     io::puts("::1 cannot be used, as where IPv6 is off");
+ * }
+ *
+ * unistd::close(fd);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -325,6 +676,28 @@ export c "netinet/in.h";
 /**
  * The path MTU to a destination, as `getsockopt` with `IPV6_PATHMTU` gives it and the control message of the same name
  * carries it once `IPV6_RECVPATHMTU` is set.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::io;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET6, SOCK_DGRAM, 0);
+ * struct sockaddr_in6 peer = { .sin6_family = AF_INET6, .sin6_port = in::htons(9), .sin6_addr = in::in6addr_loopback };
+ * struct ip6_mtuinfo path = {};
+ * socklen_t length = sizeof(path);
+ *
+ * if (fd >= 0 && socket::connect(fd, (struct sockaddr *)&peer, sizeof(peer)) == 0    // sends nothing
+ *         && socket::getsockopt(fd, IPPROTO_IPV6, IPV6_PATHMTU, &path, &length) == 0) {
+ *     io::printf("the path takes packets of up to %u bytes\n", path.ip6m_mtu);
+ * } else {
+ *     io::perror("IPV6_PATHMTU");    // as where IPv6 is off
+ * }
+ *
+ * unistd::close(fd);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -1717,6 +2090,24 @@ export c "netinet/in.h";
 /**
  * Two IPv6 addresses, of type `const struct in6_addr`, for copying or comparing.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct sockaddr_in6 server = { .sin6_family = AF_INET6, .sin6_port = in::htons(8080) };
+ * server.sin6_addr = in::in6addr_any;    // for bind: every address of this machine
+ * assert(IN6_IS_ADDR_UNSPECIFIED(&in::in6addr_any));
+ *
+ * struct in6_addr peer = {};
+ * inet::inet_pton(AF_INET6, "::1", &peer);
+ * bool local = string::memcmp(&peer, &in::in6addr_loopback, sizeof(peer)) == 0;    // this struct has no ==
+ * assert(local);
+ * ```
+ *
  * `in6addr_any`: the unspecified address `::`, which `bind` takes to accept on every local address.
  *
  * `in6addr_loopback`: the loopback address `::1`.
@@ -2238,8 +2629,8 @@ export c "netinet/in.h";
  * `IP_NODEFRAG`: a flag of a raw socket: when on, the firewall does not reassemble fragments before they reach the
  * socket.
  *
- * `IP_OPTIONS`: the IP options sent with each packet, as a buffer of at most 40 bytes, and the type of the control
- * message that carries a packet's options.
+ * `IP_OPTIONS`: the IP options sent with each packet, as a buffer of at most 40 bytes. Options that
+ * arrive come in an `IP_RECVOPTS` or `IP_RETOPTS` control message.
  *
  * `IP_ORIGDSTADDR`: the type of the control message that carries a packet's original destination, a `struct
  * sockaddr_in`, as a transparent proxy needs it.
@@ -2261,7 +2652,7 @@ export c "netinet/in.h";
  *
  * `IP_RECVFRAGSIZE`: a flag: when on, `recvmsg` gives the size of the largest fragment of each reassembled packet.
  *
- * `IP_RECVOPTS`: a flag: when on, `recvmsg` gives each packet's IP options in an `IP_OPTIONS` control message.
+ * `IP_RECVOPTS`: a flag: when on, `recvmsg` gives each packet's IP options in an `IP_RECVOPTS` control message.
  *
  * `IP_RECVORIGDSTADDR`: a flag with the value of `IP_ORIGDSTADDR`: when on, `recvmsg` gives each packet's original
  * destination in an `IP_ORIGDSTADDR` control message.
@@ -2272,8 +2663,8 @@ export c "netinet/in.h";
  *
  * `IP_RECVTTL`: a flag: when on, `recvmsg` gives each packet's time to live in an `IP_TTL` control message.
  *
- * `IP_RETOPTS`: a flag: as `IP_RECVOPTS`, but the options come raw: Linux leaves the timestamp and route-record
- * options as the packet carried them.
+ * `IP_RETOPTS`: a flag: as `IP_RECVOPTS`, but in an `IP_RETOPTS` control message and raw: Linux leaves the timestamp
+ * and route-record options as the packet carried them.
  *
  * `IP_ROUTER_ALERT`: a flag of a raw socket: when on, the socket gets the packets to forward that carry the router
  * alert option.

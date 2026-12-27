@@ -85,6 +85,34 @@ export c "unistd.h";
  * The variables through which `getopt` reports its progress. Each is a single global of the C library, shared by every
  * caller.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::unistd;
+ *
+ * // What main gets for fit -w 640 -x a.png
+ * char *args[] = { (char[]){ "fit" }, (char[]){ "-w" }, (char[]){ "640" }, (char[]){ "-x" }, (char[]){ "a.png" },
+ *                  nullptr };
+ * int width = 0;
+ * int unknown = 0;
+ * int option = 0;
+ * unistd::opterr = 0;    // no message from getopt: this program writes its own
+ *
+ * while ((option = unistd::getopt(5, args, "w:")) != -1) {
+ *     if (option == 'w') {
+ *         width = stdlib::atoi(unistd::optarg);    // the text after -w
+ *     } else {
+ *         unknown = unistd::optopt;    // getopt gave '?', and here is the letter
+ *     }
+ * }
+ *
+ * assert(width == 640 && unknown == 'x');
+ * assert(args[unistd::optind] == args[4]);    // a.png, the first argument that is no option
+ * unistd::optind = 1;                         // back to the start values, for the next user of getopt
+ * unistd::opterr = 1;
+ * ```
+ *
  * `optarg`: the argument of the option that `getopt` just returned, or null for an option that takes none.
  *
  * `opterr`: nonzero, its start value, to let `getopt` print a message to `stderr` for a bad option; set it to 0 to
@@ -103,6 +131,16 @@ export c "unistd.h";
  * The environment of the process: pointers to the strings `name=value`, in an array that a null pointer ends. The
  * `exec` functions without an `envp` parameter pass it on to the new program. `setenv`, `unsetenv` and `putenv` may
  * replace the array, so a pointer read from it earlier may be stale.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::io;
+ * import std::posix::unistd;
+ *
+ * for (char **entry = unistd::environ; entry != nullptr && *entry != nullptr; entry++) {    // null after clearenv
+ *     io::puts(*entry);    // name=value; getenv finds one by its name
+ * }
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.

@@ -38,6 +38,28 @@ export c "poll.h";
  * One descriptor for `poll`: the descriptor, the events to wait for, and the events found. An array of them is what
  * `poll` reads and writes.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::poll;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int pair[2] = { -1, -1 };
+ * int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+ * assert(made == 0);
+ * unistd::write(pair[1], "x", 1);    // so pair[0] has a byte to read, and pair[1] has none
+ *
+ * struct pollfd watched[] = { { .fd = pair[0], .events = POLLIN }, { .fd = pair[1], .events = POLLIN } };
+ * int ready = poll::poll(watched, 2, 1000);
+ * assert(ready == 1);
+ * assert((watched[0].revents & POLLIN) != 0);    // a read of it does not wait
+ * assert(watched[1].revents == 0);               // events stays as it was, so the array serves the next call too
+ *
+ * unistd::close(pair[0]);
+ * unistd::close(pair[1]);
+ * ```
+ *
  * See: POSIX `<poll.h>`.
  */
 [[doc(struct pollfd)]];

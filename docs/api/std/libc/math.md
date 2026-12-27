@@ -4476,9 +4476,22 @@ See: `scalbn`, C23 7.12.6.19.
 The sign of the gamma function, 1 or -1, of the last `lgamma` or `gamma` call's argument. POSIX defines it with XSI;
 it is one `int` for the whole program, so `lgamma_r` suits threads.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math;
+
+double magnitude = exp(lgamma(-0.5));    // lgamma gives the logarithm of the absolute value, which has no sign
+double value = signgam * magnitude;
+
+assert(signgam == -1);
+assert(fabs(value - tgamma(-0.5)) < 1e-9);
+```
+
 See: POSIX.1-2024, lgamma.
 
-[lib/std/libc/math.cove:3526](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3526)
+[lib/std/libc/math.cove:3538](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3538)
 
 ## <a id="significand-significandf-significandl"></a>`significand, significandf, significandl`
 
@@ -4516,4 +4529,4 @@ assert(ldexp(digits, ilogb(x)) == x);
 
 See: `logb`, C23 7.12.6.17.
 
-[lib/std/libc/math.cove:3556](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3556)
+[lib/std/libc/math.cove:3568](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L3568)

@@ -47,6 +47,20 @@ export c "sys/stat.h";
  * size and its times. The zero `struct stat`, `{}`, describes no file; a call writes every member that POSIX names. The
  * order of the members and any padding between them are the C library's.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::stat;
+ *
+ * struct stat info = {};
+ * int failed = stat::stat(".", &info);
+ * assert(failed == 0);
+ *
+ * assert(S_ISDIR(info.st_mode));    // st_mode holds the type of the file and its permissions
+ * io::printf("permissions %o, owner %u\n", info.st_mode & ALLPERMS, info.st_uid);
+ * ```
+ *
  * See: POSIX `<sys/stat.h>`.
  */
 [[doc(struct stat)]];
@@ -147,6 +161,23 @@ export c "sys/stat.h";
 /**
  * The status of a file as `stat64` and its siblings fill it in: the same members as `struct stat`, with a 64-bit
  * serial number, size and block count on every target. On a 64-bit target the two structures describe a file alike.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::stat;
+ *
+ * FILE *file = io::tmpfile();
+ * assert(file != nullptr);
+ * io::fputs("total 42\n", file);
+ * io::fflush(file);    // or the bytes are still in the stream's buffer, and not in the file
+ *
+ * struct stat64 info = {};
+ * int failed = stat::fstat64(io::fileno(file), &info);
+ * assert(failed == 0 && info.st_size == 9);
+ * io::fclose(file);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
  * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.

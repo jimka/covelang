@@ -36,9 +36,25 @@ program may read it and assign it. No function of the C library sets it to 0, an
 it succeeds, unless its description says otherwise. So read it only after a call reports a failure, or set it to 0
 before a call whose failure only `errno` shows, as for `strtol`. Each thread has its own `errno`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::stdlib;
+
+errno = 0;    // a call that succeeds does not clear an old code
+long answer = strtol("42", nullptr, 10);
+assert(answer == 42 && errno == 0);    // still 0: the text is a number that fits
+
+strtol("99999999999999999999", nullptr, 10);
+int cause = errno;    // copied at once: any later call may change errno
+assert(cause == ERANGE);
+```
+
 See: C23 7.5.
 
-[lib/std/libc/errno.cove:34](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L34)
+[lib/std/libc/errno.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L49)
 
 ## <a id="EDOM-ERANGE-EILSEQ"></a>`EDOM, ERANGE, EILSEQ`
 
@@ -53,11 +69,24 @@ that reason. Each is a positive `int` constant; the definition above shows the t
 
 `ERANGE`: a result is too large or too small for its type, as from `strtol` or `exp`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::limits;
+import std::libc::stdlib;
+
+errno = 0;    // LONG_MAX is a valid result too, so only errno tells whether the number was too large
+long count = strtol("99999999999999999999", nullptr, 10);
+assert(count == LONG_MAX && errno == ERANGE);
+```
+
 `EILSEQ`: bytes do not form a valid multibyte character.
 
 See: C23 7.5.
 
-[lib/std/libc/errno.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L48)
+[lib/std/libc/errno.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L75)
 
 ## <a id="EACCES-EBADF-EBUSY-EDQUOT-EEXIST-EFBIG-EISDIR-ELOOP-EMFILE-EMLINK-ENAMETOOLONG-ENFILE-ENODEV-ENOENT-ENOSPC-ENOTBLK-ENOTDIR-ENOTEMPTY-ENXIO-EOVERFLOW-EROFS-ESPIPE-ESTALE-ETXTBSY-EXDEV"></a>`EACCES, EBADF, EBUSY, EDQUOT, EEXIST, EFBIG, EISDIR, ELOOP, EMFILE, EMLINK, ENAMETOOLONG, ENFILE, ENODEV, ENOENT, ENOSPC, ENOTBLK, ENOTDIR, ENOTEMPTY, ENXIO, EOVERFLOW, EROFS, ESPIPE, ESTALE, ETXTBSY, EXDEV`
 
@@ -80,6 +109,27 @@ text says that it is Linux's.
 
 `EEXIST`: the file exists already, as for `O_CREAT | O_EXCL` or `mkdir`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::stdlib;
+import std::posix::stat;
+import std::posix::unistd;
+
+char cache[] = "/tmp/cache-XXXXXX";
+bool made = mkdtemp(cache) != nullptr;    // stands for an earlier run, which made the directory
+assert(made);
+
+if (made) {
+    int failed = stat::mkdir(cache, 0700);
+    bool ready = failed == 0 || errno == EEXIST;    // made now or there before, but it may also be a file
+    assert(ready && failed == -1);                  // there before, this time
+    unistd::rmdir(cache);
+}
+```
+
 `EFBIG`: the file would grow beyond the largest size the system or the process allows.
 
 `EISDIR`: the call needs a file other than a directory, and the path names a directory.
@@ -98,13 +148,76 @@ text says that it is Linux's.
 
 `ENOENT`: no file or directory has that path, or the path is empty.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+
+FILE *settings = fopen("no-such-settings.conf", "r");
+
+if (settings == nullptr && errno == ENOENT) {
+    settings = tmpfile();    // no settings yet: go on with an empty file
+}
+
+assert(settings != nullptr);    // any other cause, such as EACCES, is a failure to report
+
+if (settings != nullptr) {
+    fclose(settings);
+}
+```
+
 `ENOSPC`: the device has no room left.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+
+FILE *report = fopen("/dev/full", "r+");    // a device that is always full; "r+" makes no file where it is missing
+
+if (report != nullptr) {
+    fputs("total 42\n", report);                 // only fills the stream's buffer, so it finds no failure
+    int closed = fclose(report);                 // writes the buffer out
+    assert(closed == EOF && errno == ENOSPC);    // the report is not saved, and only fclose tells
+}
+```
 
 `ENOTBLK`: the call needs a block device, and the file is not one. Linux's, not POSIX's.
 
 `ENOTDIR`: a component of the path that must be a directory is not one.
 
 `ENOTEMPTY`: the directory still holds entries, as for `rmdir`.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+import std::libc::stdlib;
+import std::posix::stat;
+import std::posix::unistd;
+
+char parent[] = "/tmp/build-XXXXXX";
+bool made = mkdtemp(parent) != nullptr;
+assert(made);
+
+if (made) {
+    char child[64];
+    snprintf(child, sizeof(child), "%s/objects", parent);
+    stat::mkdir(child, 0700);
+
+    int removed = unistd::rmdir(parent);
+    assert(removed == -1 && (errno == ENOTEMPTY || errno == EEXIST));    // POSIX allows either code
+
+    unistd::rmdir(child);    // so empty it first
+    unistd::rmdir(parent);
+}
+```
 
 `ENXIO`: the device or address does not exist, as a device file with no driver behind it.
 
@@ -120,9 +233,31 @@ text says that it is Linux's.
 
 `EXDEV`: the call cannot work across two file systems, as `rename` to another mount.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+import std::libc::stdlib;
+import std::posix::unistd;
+
+char path[] = "/tmp/report-XXXXXX";
+int fd = mkstemp(path);
+assert(fd >= 0);
+
+if (fd >= 0) {
+    int moved = rename(path, "/proc/report");    // /proc stands for a directory on another file system
+    assert(moved == -1 && errno == EXDEV);       // rename moves no data: copy the file there, then remove this one
+
+    unistd::close(fd);
+    unistd::unlink(path);
+}
+```
+
 See: POSIX.1-2024, errno.h; Linux's asm-generic/errno-base.h.
 
-[lib/std/libc/errno.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L107)
+[lib/std/libc/errno.cove:235](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L235)
 
 ## <a id="E2BIG-EAGAIN-ECANCELED-ECHILD-EFAULT-EINTR-EINVAL-EIO-ENOEXEC-ENOMEM-ENOSYS-ENOTSUP-ENOTTY-EOPNOTSUPP-EPERM-EPIPE-ERESTART-ESRCH-EWOULDBLOCK"></a>`E2BIG, EAGAIN, ECANCELED, ECHILD, EFAULT, EINTR, EINVAL, EIO, ENOEXEC, ENOMEM, ENOSYS, ENOTSUP, ENOTTY, EOPNOTSUPP, EPERM, EPIPE, ERESTART, ESRCH, EWOULDBLOCK`
 
@@ -139,13 +274,99 @@ target's value. POSIX defines each, unless its text says that it is Linux's.
 `EAGAIN`: the resource is not available now, and trying again later may succeed, as for a read that would block on a
 descriptor in non-blocking mode.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::fcntl;
+import std::posix::unistd;
+
+int ends[2] = { -1, -1 };
+int made = unistd::pipe(ends);
+int flags = fcntl::fcntl(ends[0], F_GETFL);
+int set = fcntl::fcntl(ends[0], F_SETFL, flags | O_NONBLOCK);    // adds one flag and keeps the others
+assert(made == 0 && set == 0);
+
+if (set == 0) {
+    char byte;
+    ssize_t got = unistd::read(ends[0], &byte, 1);
+    assert(got == -1 && errno == EAGAIN);    // nothing to read yet, and the pipe still works: try again later
+}
+
+unistd::close(ends[1]);
+unistd::close(ends[0]);
+```
+
 `ECANCELED`: the operation was canceled.
 
 `ECHILD`: the process has no child to wait for.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::unistd;
+import std::posix::wait;
+
+for (int i = 0; i < 2; i++) {
+    if (unistd::fork() == 0) {
+        unistd::_exit(0);    // the child's work goes here
+    }
+}
+
+int ended = 0;
+
+while (wait::wait(nullptr) > 0) {    // waits until a child ends, whichever it is
+    ended++;
+}
+
+assert(errno == ECHILD);    // the loop ended as no child is left, and not for another failure
+assert(ended == 2);
+```
+
 `EFAULT`: a pointer argument points outside the process's address space.
 
 `EINTR`: a signal arrived before the call finished; calling again may succeed.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::signal;
+import std::posix::unistd;
+
+static void on_alarm(int) {}
+
+int main() {
+    struct sigaction action = { .sa_handler = on_alarm };    // no SA_RESTART, which would let read go on by itself
+    struct sigaction before = {};
+    signal::sigaction(SIGALRM, &action, &before);
+
+    int ends[2] = { -1, -1 };
+    int made = unistd::pipe(ends);
+    assert(made == 0);
+    unistd::ualarm(20'000, 20'000);    // SIGALRM every 20 ms, as the first may come before read waits
+
+    char byte;
+    ssize_t got = unistd::read(ends[0], &byte, 1);    // nobody writes, so only the signal ends the wait
+    assert(got == -1 && errno == EINTR);
+    unistd::ualarm(0, 0);
+
+    unistd::write(ends[1], "x", 1);
+
+    do {
+        got = unistd::read(ends[0], &byte, 1);
+    } while (got == -1 && errno == EINTR);    // the usual loop: a signal is no failure, so call again
+
+    assert(got == 1);
+    signal::sigaction(SIGALRM, &before, nullptr);
+    unistd::close(ends[0]);
+    unistd::close(ends[1]);
+}
+```
 
 `EINVAL`: an argument is not valid for the call.
 
@@ -168,6 +389,24 @@ terminal.
 
 `EPIPE`: a write to a pipe or socket that no process reads any more.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2] = { -1, -1 };
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+assert(made == 0);
+unistd::close(pair[1]);    // the reader is gone
+
+ssize_t sent = socket::send(pair[0], "x", 1, MSG_NOSIGNAL);    // without the flag, SIGPIPE would end the program
+assert(sent == -1 && errno == EPIPE);                          // nobody will read this: stop sending
+unistd::close(pair[0]);
+```
+
 `ERESTART`: the kernel's code for a call that should be restarted after a signal. Linux's, not POSIX's.
 
 `ESRCH`: no process or thread has that ID.
@@ -176,7 +415,7 @@ terminal.
 
 See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L156)
+[lib/std/libc/errno.cove:384](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L384)
 
 ## <a id="EDEADLK-EDEADLOCK-ENOLCK-EOWNERDEAD-ENOTRECOVERABLE"></a>`EDEADLK, EDEADLOCK, ENOLCK, EOWNERDEAD, ENOTRECOVERABLE`
 
@@ -202,7 +441,7 @@ consistent after its owner died.
 
 See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L178)
+[lib/std/libc/errno.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L406)
 
 ## <a id="EBADMSG-EIDRM-EMULTIHOP-ENODATA-ENOLINK-ENOMSG-ENOSR-ENOSTR-EPROTO-ESTRPIPE-ETIME"></a>`EBADMSG, EIDRM, EMULTIHOP, ENODATA, ENOLINK, ENOMSG, ENOSR, ENOSTR, EPROTO, ESTRPIPE, ETIME`
 
@@ -238,7 +477,7 @@ does not exist. Linux's; POSIX.1-2024 does not define it.
 
 See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:209](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L209)
+[lib/std/libc/errno.cove:437](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L437)
 
 ## <a id="EADDRINUSE-EADDRNOTAVAIL-EAFNOSUPPORT-EALREADY-ECONNABORTED-ECONNREFUSED-ECONNRESET-EDESTADDRREQ-EHOSTDOWN-EHOSTUNREACH-EINPROGRESS-EISCONN-EMSGSIZE-ENETDOWN-ENETRESET-ENETUNREACH-ENOBUFS-ENOPROTOOPT-ENOTCONN-ENOTSOCK-EPFNOSUPPORT-EPROTONOSUPPORT-EPROTOTYPE-ESHUTDOWN-ESOCKTNOSUPPORT-ETIMEDOUT-ETOOMANYREFS"></a>`EADDRINUSE, EADDRNOTAVAIL, EAFNOSUPPORT, EALREADY, ECONNABORTED, ECONNREFUSED, ECONNRESET, EDESTADDRREQ, EHOSTDOWN, EHOSTUNREACH, EINPROGRESS, EISCONN, EMSGSIZE, ENETDOWN, ENETRESET, ENETUNREACH, ENOBUFS, ENOPROTOOPT, ENOTCONN, ENOTSOCK, EPFNOSUPPORT, EPROTONOSUPPORT, EPROTOTYPE, ESHUTDOWN, ESOCKTNOSUPPORT, ETIMEDOUT, ETOOMANYREFS`
 
@@ -254,6 +493,35 @@ value. POSIX defines each, unless its text says that it is Linux's.
 
 `EADDRINUSE`: the address is in use already, as a port another socket is bound to.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int first = socket::socket(AF_INET, SOCK_STREAM, 0);
+int second = socket::socket(AF_INET, SOCK_STREAM, 0);
+struct sockaddr_in wanted = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(wanted);
+socket::bind(first, (struct sockaddr *)&wanted, length);
+socket::getsockname(first, (struct sockaddr *)&wanted, &length);    // wanted now names the port that first has
+
+int bound = socket::bind(second, (struct sockaddr *)&wanted, length);
+bool taken = bound == -1 && errno == EADDRINUSE;
+
+if (taken) {
+    wanted.sin_port = 0;    // any free port will do instead
+    bound = socket::bind(second, (struct sockaddr *)&wanted, length);
+}
+
+assert(taken && bound == 0);    // the wanted port was taken, and another one is second's
+unistd::close(second);
+unistd::close(first);
+```
+
 `EADDRNOTAVAIL`: the address is not one of this machine's, or no port is free.
 
 `EAFNOSUPPORT`: the address family is not supported, or does not match the socket.
@@ -264,7 +532,65 @@ value. POSIX defines each, unless its text says that it is Linux's.
 
 `ECONNREFUSED`: the other side refused the connection, as when nothing listens on the port.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int idle = socket::socket(AF_INET, SOCK_STREAM, 0);
+struct sockaddr_in server = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(server);
+int bound = socket::bind(idle, (struct sockaddr *)&server, length);
+int named = socket::getsockname(idle, (struct sockaddr *)&server, &length);
+assert(bound == 0 && named == 0);    // idle holds the port without listen, so nothing else can listen on it
+
+int client = socket::socket(AF_INET, SOCK_STREAM, 0);
+int connected = socket::connect(client, (struct sockaddr *)&server, sizeof(server));
+assert(connected == -1 && errno == ECONNREFUSED);    // the server is not up: try again later, with a new socket
+
+unistd::close(client);
+unistd::close(idle);
+```
+
 `ECONNRESET`: the other side reset the connection.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int listener = socket::socket(AF_INET, SOCK_STREAM, 0);
+struct sockaddr_in server = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(server);
+socket::bind(listener, (struct sockaddr *)&server, length);
+socket::listen(listener, 1);
+socket::getsockname(listener, (struct sockaddr *)&server, &length);
+int client = socket::socket(AF_INET, SOCK_STREAM, 0);
+int connected = socket::connect(client, (struct sockaddr *)&server, sizeof(server));
+int peer = connected == 0 ? socket::accept(listener, nullptr, nullptr) : -1;
+assert(peer >= 0);
+
+if (peer >= 0) {
+    struct linger drop = { .l_onoff = 1, .l_linger = 0 };
+    socket::setsockopt(peer, SOL_SOCKET, SO_LINGER, &drop, sizeof(drop));
+    unistd::close(peer);    // with this option, close resets the connection instead of ending it in order
+
+    char byte;
+    ssize_t got = socket::recv(client, &byte, 1, 0);
+    assert(got == -1 && errno == ECONNRESET);    // not 0, the end in order: data may be lost
+}
+
+unistd::close(client);
+unistd::close(listener);
+```
 
 `EDESTADDRREQ`: the socket has no destination address, and the call needs one.
 
@@ -273,6 +599,41 @@ value. POSIX defines each, unless its text says that it is Linux's.
 `EHOSTUNREACH`: no route leads to the host.
 
 `EINPROGRESS`: the non-blocking connection has started and is not complete yet.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::in;
+import std::posix::poll;
+import std::posix::socket;
+import std::posix::unistd;
+
+int listener = socket::socket(AF_INET, SOCK_STREAM, 0);
+struct sockaddr_in server = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(server);
+int bound = socket::bind(listener, (struct sockaddr *)&server, length);
+int listening = socket::listen(listener, 1);
+int named = socket::getsockname(listener, (struct sockaddr *)&server, &length);
+assert(bound == 0 && listening == 0 && named == 0);
+
+int client = socket::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+int failed = socket::connect(client, (struct sockaddr *)&server, sizeof(server)) == 0 ? 0 : errno;
+
+if (failed == EINPROGRESS) {    // no failure: the program may do other work until the connection is made
+    struct pollfd wait = { .fd = client, .events = POLLOUT };
+
+    if (poll::poll(&wait, 1, 1000) == 1) {    // writable once the connection is made or has failed
+        length = sizeof(failed);
+        socket::getsockopt(client, SOL_SOCKET, SO_ERROR, &failed, &length);    // which of the two: 0, or the cause
+    }
+}
+
+assert(failed == 0);
+unistd::close(client);
+unistd::close(listener);
+```
 
 `EISCONN`: the socket is connected already.
 
@@ -304,12 +665,39 @@ value. POSIX defines each, unless its text says that it is Linux's.
 
 `ETIMEDOUT`: the connection, or another operation, timed out.
 
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::time;
+
+pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t ready = PTHREAD_COND_INITIALIZER;
+struct timespec until;
+clock_gettime(CLOCK_REALTIME, &until);    // a real wait adds its length here; this one is over at once
+
+pthread_mutex_lock(&lock);
+bool done = false;    // another thread would set it and signal ready
+int failed = 0;
+
+while (!done && failed == 0) {
+    failed = pthread_cond_timedwait(&ready, &lock, &until);
+}
+
+pthread_mutex_unlock(&lock);
+assert(failed == ETIMEDOUT);    // returned, as the pthread functions do, and not stored in errno
+pthread_cond_destroy(&ready);
+pthread_mutex_destroy(&lock);
+```
+
 `ETOOMANYREFS`: too many references to a kernel object, such as descriptors in flight over a Unix socket. Linux's,
 not POSIX's.
 
 See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:272](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L272)
+[lib/std/libc/errno.cove:644](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L644)
 
 ## <a id="EHWPOISON-EISNAM-EKEYEXPIRED-EKEYREJECTED-EKEYREVOKED-EMEDIUMTYPE-ENAVAIL-ENOKEY-ENOMEDIUM-ENOTNAM-EREMOTEIO-ERFKILL-EUCLEAN"></a>`EHWPOISON, EISNAM, EKEYEXPIRED, EKEYREJECTED, EKEYREVOKED, EMEDIUMTYPE, ENAVAIL, ENOKEY, ENOMEDIUM, ENOTNAM, EREMOTEIO, ERFKILL, EUCLEAN`
 
@@ -349,7 +737,7 @@ definition above shows the target's value.
 
 See: Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L309)
+[lib/std/libc/errno.cove:681](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L681)
 
 ## <a id="ELIBACC-ELIBBAD-ELIBEXEC-ELIBMAX-ELIBSCN"></a>`ELIBACC, ELIBBAD, ELIBEXEC, ELIBMAX, ELIBSCN`
 
@@ -372,7 +760,7 @@ definition above shows the target's value.
 
 See: Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:328](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L328)
+[lib/std/libc/errno.cove:700](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L700)
 
 ## <a id="EADV-EBADE-EBADFD-EBADR-EBADRQC-EBADSLT-EBFONT-ECHRNG-ECOMM-EDOTDOT-EL2HLT-EL2NSYNC-EL3HLT-EL3RST-ELNRNG-ENOANO-ENOCSI-ENONET-ENOPKG-ENOTUNIQ-EREMCHG-EREMOTE-ESRMNT-EUNATCH-EUSERS-EXFULL"></a>`EADV, EBADE, EBADFD, EBADR, EBADRQC, EBADSLT, EBFONT, ECHRNG, ECOMM, EDOTDOT, EL2HLT, EL2NSYNC, EL3HLT, EL3RST, ELNRNG, ENOANO, ENOCSI, ENONET, ENOPKG, ENOTUNIQ, EREMCHG, EREMOTE, ESRMNT, EUNATCH, EUSERS, EXFULL`
 
@@ -438,4 +826,4 @@ a positive `int` constant; the definition above shows the target's value.
 
 See: Linux's asm-generic/errno.h.
 
-[lib/std/libc/errno.cove:388](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L388)
+[lib/std/libc/errno.cove:760](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L760)

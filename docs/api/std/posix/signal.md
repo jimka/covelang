@@ -40,25 +40,302 @@ The types of POSIX threads, which `pthread.h` works with. Each is opaque: use it
 
 `pthread_t`: a thread's ID.
 
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+
+static void *square(void *number) {
+    int *n = number;
+    *n *= *n;
+
+    return n;
+}
+
+int main() {
+    int n = 12;    // the thread works on it, so it must live until the join
+    pthread_t worker;
+    void *result = nullptr;
+
+    if (pthread_create(&worker, nullptr, square, &n) == 0) {
+        pthread_join(worker, &result);    // waits for the thread's end, and frees what the system keeps of it
+    }
+
+    assert(result == &n && n == 144);
+}
+```
+
 `pthread_attr_t`: the attributes of a thread to create, and `union pthread_attr_t` the union it names.
+
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+
+static void *work(void *) {
+    return nullptr;
+}
+
+int main() {
+    pthread_attr_t small;
+    pthread_attr_init(&small);
+    int failed = pthread_attr_setstacksize(&small, 256 * 1024);    // for many threads that each need little
+    assert(failed == 0);
+
+    pthread_t worker;
+    failed = pthread_create(&worker, &small, work, nullptr);
+    assert(failed == 0);
+    pthread_attr_destroy(&small);    // the thread that it made goes on without it
+
+    if (failed == 0) {
+        pthread_join(worker, nullptr);
+    }
+}
+```
 
 `pthread_mutex_t` and `pthread_mutexattr_t`: a mutex and its attributes.
 
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+
+pthread_mutexattr_t recursive;
+pthread_mutexattr_init(&recursive);
+pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE);
+
+pthread_mutex_t lock;    // with = PTHREAD_MUTEX_INITIALIZER, it has the default attributes and needs no init
+int failed = pthread_mutex_init(&lock, &recursive);
+assert(failed == 0);
+pthread_mutexattr_destroy(&recursive);
+
+pthread_mutex_lock(&lock);
+failed = pthread_mutex_lock(&lock);    // the thread that holds a recursive mutex may lock it again
+assert(failed == 0);
+pthread_mutex_unlock(&lock);
+pthread_mutex_unlock(&lock);    // as often as it was locked; only now may another thread have it
+pthread_mutex_destroy(&lock);
+```
+
 `pthread_cond_t` and `pthread_condattr_t`: a condition variable and its attributes.
+
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+import std::libc::time;
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t filled;
+static int jobs = 0;
+
+static void *produce(void *) {
+    pthread_mutex_lock(&lock);
+    jobs++;
+    pthread_cond_signal(&filled);
+    pthread_mutex_unlock(&lock);
+
+    return nullptr;
+}
+
+int main() {
+    pthread_condattr_t steady;
+    pthread_condattr_init(&steady);
+    pthread_condattr_setclock(&steady, CLOCK_MONOTONIC);    // the clock that nobody sets measures the deadline
+    pthread_cond_init(&filled, &steady);
+    pthread_condattr_destroy(&steady);
+
+    pthread_t producer;
+
+    if (pthread_create(&producer, nullptr, produce, nullptr) == 0) {
+        struct timespec until;
+        clock_gettime(CLOCK_MONOTONIC, &until);
+        until.tv_sec += 10;
+        int failed = 0;
+        pthread_mutex_lock(&lock);
+
+        while (jobs == 0 && failed == 0) {                              // a wait may end without a signal
+            failed = pthread_cond_timedwait(&filled, &lock, &until);    // unlocks lock while it waits
+        }
+
+        pthread_mutex_unlock(&lock);
+        assert(failed == 0);    // the job came before the deadline
+        pthread_join(producer, nullptr);
+    }
+
+    assert(jobs == 1);
+    pthread_cond_destroy(&filled);
+}
+```
 
 `pthread_rwlock_t` and `pthread_rwlockattr_t`: a read-write lock and its attributes.
 
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+import std::libc::errno;
+
+pthread_rwlock_t lock;
+int failed = pthread_rwlock_init(&lock, nullptr);    // a pthread_rwlockattr_t here could let processes share it
+assert(failed == 0);
+
+pthread_rwlock_rdlock(&lock);
+failed = pthread_rwlock_tryrdlock(&lock);    // stands for another reader: they do not shut each other out
+assert(failed == 0);
+failed = pthread_rwlock_trywrlock(&lock);
+assert(failed == EBUSY);    // a writer needs the lock alone
+
+pthread_rwlock_unlock(&lock);    // once for each time it was locked
+pthread_rwlock_unlock(&lock);
+pthread_rwlock_destroy(&lock);
+```
+
 `pthread_barrier_t` and `pthread_barrierattr_t`: a barrier and its attributes.
+
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+
+static pthread_barrier_t loaded;
+static int table = 0;
+
+static void *load(void *) {
+    table = 42;
+    pthread_barrier_wait(&loaded);    // the table is ready
+
+    return nullptr;
+}
+
+int main() {
+    // Two threads meet here. A pthread_barrierattr_t in place of nullptr could let processes share the barrier.
+    pthread_barrier_init(&loaded, nullptr, 2);
+    pthread_t worker;
+
+    if (pthread_create(&worker, nullptr, load, nullptr) == 0) {
+        pthread_barrier_wait(&loaded);    // returns once both threads have called it
+        assert(table == 42);
+        pthread_join(worker, nullptr);
+    }
+
+    pthread_barrier_destroy(&loaded);
+}
+```
 
 `pthread_spinlock_t`: a spin lock.
 
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+
+static pthread_spinlock_t lock;
+static int count = 0;
+
+static void *add(void *) {
+    for (int i = 0; i < 1000; i++) {
+        pthread_spin_lock(&lock);    // waits by trying over and over: a mutex suits most programs better
+        count++;
+        pthread_spin_unlock(&lock);
+    }
+
+    return nullptr;
+}
+
+int main() {
+    int failed = pthread_spin_init(&lock, PTHREAD_PROCESS_PRIVATE);
+    assert(failed == 0);
+    pthread_t worker;
+
+    if (pthread_create(&worker, nullptr, add, nullptr) == 0) {
+        (void)add(nullptr);    // this thread adds too; the result means nothing here
+        pthread_join(worker, nullptr);
+    }
+
+    assert(count == 2000);    // no addition is lost; without the lock, some could be
+    pthread_spin_destroy(&lock);
+}
+```
+
 `pthread_key_t`: a key of thread-specific data.
+
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+import std::libc::stdlib;
+
+static pthread_key_t scratch;
+static int freed = 0;
+
+static void release(void *buffer) {
+    stdlib::free(buffer);
+    freed++;
+}
+
+static void *work(void *) {
+    pthread_setspecific(scratch, stdlib::malloc(64));    // seen by this thread only
+    assert(pthread_getspecific(scratch) != nullptr);     // how any function that the thread calls gets it
+
+    return nullptr;
+}
+
+int main() {
+    int failed = pthread_key_create(&scratch, release);    // release gets each thread's value when the thread ends
+    assert(failed == 0);
+
+    if (failed == 0) {    // otherwise scratch is still 0, which may be the key of other code
+        pthread_t worker;
+
+        if (pthread_create(&worker, nullptr, work, nullptr) == 0) {
+            pthread_join(worker, nullptr);
+        }
+
+        assert(freed == 1);
+        assert(pthread_getspecific(scratch) == nullptr);    // the main thread has set no value
+        pthread_key_delete(scratch);
+    }
+}
+```
 
 `pthread_once_t`: the state of a function that `pthread_once` runs once.
 
+Example:
+
+```cove
+import c "pthread.h";
+import std::libc::assert;
+
+static pthread_once_t once = PTHREAD_ONCE_INIT;
+static int built = 0;
+
+static void build_table() {
+    built++;
+}
+
+static void look_up() {
+    pthread_once(&once, build_table);    // the first call builds the table; other threads wait until it is done
+}
+
+int main() {
+    look_up();
+    look_up();
+    assert(built == 1);
+}
+```
+
 See: POSIX `<sys/types.h>`.
 
-[lib/std/posix/signal.cove:52](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L52)
+[lib/std/posix/signal.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L320)
 
 ## <a id="sig_atomic_t"></a>`sig_atomic_t`
 
@@ -71,9 +348,38 @@ this type is never seen half done, even when a signal arrives in the middle of t
 object `volatile sig_atomic_t`, the one kind of object a handler may portably set. `SIG_ATOMIC_MIN` and
 `SIG_ATOMIC_MAX` give its range.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+
+static volatile signal::sig_atomic_t stopping = 0;    // volatile, or the loop may never look at it again
+
+static void on_int(int) {
+    stopping = 1;    // all that the handler does: the loop ends the work
+}
+
+int main() {
+    signal::sig_t before = signal::signal(SIGINT, on_int);
+    int done = 0;
+
+    while (done < 10 && !stopping) {
+        done++;
+
+        if (done == 3) {
+            signal::raise(SIGINT);    // stands for the user's Ctrl-C
+        }
+    }
+
+    assert(done == 3);
+    signal::signal(SIGINT, before);
+}
+```
+
 See: C23 7.14; POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L64)
+[lib/std/posix/signal.cove:360](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L360)
 
 ## <a id="siginfo_t"></a>`siginfo_t`
 
@@ -85,9 +391,36 @@ What the system tells a handler about a signal. A handler installed with `SA_SIG
 `sigwaitinfo`, `sigtimedwait` and `waitid` fill one in. `si_signo`, `si_errno` and `si_code` always hold their
 values. The other members, such as `si_pid` and `si_addr`, hold one only for the signals and codes that set them.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::unistd;
+
+signal::sigset_t jobs;
+signal::sigset_t before;
+signal::sigemptyset(&jobs);
+signal::sigaddset(&jobs, SIGRTMIN);
+signal::sigprocmask(SIG_BLOCK, &jobs, &before);    // blocked, the signal waits for sigwaitinfo
+
+union sigval none = {};
+int queued = signal::sigqueue(unistd::getpid(), SIGRTMIN, none);    // to itself, as another process would
+assert(queued == 0);
+
+if (queued == 0) {
+    signal::siginfo_t info = {};
+    signal::sigwaitinfo(&jobs, &info);
+    assert(info.si_signo == SIGRTMIN && info.si_code == SI_QUEUE);    // sent by sigqueue, which sets the IDs below
+    assert(info.si_pid == unistd::getpid() && info.si_uid == unistd::getuid());
+}
+
+signal::sigprocmask(SIG_SETMASK, &before, nullptr);
+```
+
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L73)
+[lib/std/posix/signal.cove:395](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L395)
 
 ## <a id="siginfo_t.si_signo"></a>`siginfo_t.si_signo`
 
@@ -97,7 +430,7 @@ See: POSIX `<signal.h>`.
 
 The number of the signal. See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L75)
+[lib/std/posix/signal.cove:397](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L397)
 
 ## <a id="siginfo_t.si_errno"></a>`siginfo_t.si_errno`
 
@@ -107,7 +440,7 @@ The number of the signal. See: POSIX `<signal.h>`.
 
 An `errno` code that goes with the signal, or 0. See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L77)
+[lib/std/posix/signal.cove:399](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L399)
 
 ## <a id="siginfo_t.si_code"></a>`siginfo_t.si_code`
 
@@ -122,7 +455,7 @@ those names, and `CLD_` for `SIGCHLD`.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L87)
+[lib/std/posix/signal.cove:409](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L409)
 
 ## <a id="si_pid"></a>`si_pid`
 
@@ -136,7 +469,7 @@ codes.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L96)
+[lib/std/posix/signal.cove:418](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L418)
 
 ## <a id="si_uid"></a>`si_uid`
 
@@ -149,7 +482,7 @@ defines it as a macro for a member of a union inside `siginfo_t`.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L104)
+[lib/std/posix/signal.cove:426](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L426)
 
 ## <a id="si_addr"></a>`si_addr`
 
@@ -163,7 +496,7 @@ of a union inside `siginfo_t`.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L113)
+[lib/std/posix/signal.cove:435](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L435)
 
 ## <a id="si_status"></a>`si_status`
 
@@ -176,7 +509,7 @@ stopped, continued or ended it. glibc defines it as a macro for a member of a un
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L121)
+[lib/std/posix/signal.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L443)
 
 ## <a id="si_value"></a>`si_value`
 
@@ -189,7 +522,7 @@ carries one. glibc defines it as a macro for a member of a union inside `siginfo
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L129)
+[lib/std/posix/signal.cove:451](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L451)
 
 ## <a id="sigset_t"></a>`sigset_t`
 
@@ -199,9 +532,29 @@ See: POSIX `<signal.h>`.
 
 A set of signals, as `sigprocmask` and `pselect` take one. `sigemptyset`, `sigaddset` and their kin change it.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+
+signal::sigset_t interrupts;
+signal::sigemptyset(&interrupts);    // always first: a new sigset_t holds anything
+signal::sigaddset(&interrupts, SIGINT);
+signal::sigset_t before;
+signal::sigprocmask(SIG_BLOCK, &interrupts, &before);    // adds these to what is blocked already
+
+signal::sigset_t now;
+signal::sigprocmask(SIG_BLOCK, nullptr, &now);
+assert(signal::sigismember(&now, SIGINT) == 1);    // work that Ctrl-C must not cut short goes here
+
+int restored = signal::sigprocmask(SIG_SETMASK, &before, nullptr);    // SIG_UNBLOCK would also undo an earlier block
+assert(restored == 0);
+```
+
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L136)
+[lib/std/posix/signal.cove:477](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L477)
 
 ## <a id="stack_t"></a>`stack_t`
 
@@ -212,9 +565,30 @@ See: POSIX `<signal.h>`.
 Describes an alternate stack for signal handlers, as `sigaltstack` takes and reports one. A handler runs on it when
 its action has `SA_ONSTACK`, which keeps a handler working after the normal stack overflows.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::posix::signal;
+
+signal::stack_t spare = { .ss_sp = stdlib::malloc(64 * 1024), .ss_size = 64 * 1024 };
+signal::stack_t before = {};
+assert(spare.ss_sp != nullptr);
+int set = signal::sigaltstack(&spare, &before);    // for this thread's handlers that have SA_ONSTACK
+assert(set == 0);
+
+signal::stack_t now = {};
+signal::sigaltstack(nullptr, &now);
+assert(now.ss_sp == spare.ss_sp && now.ss_size == spare.ss_size);
+
+signal::sigaltstack(&before, nullptr);    // before the memory is freed
+stdlib::free(spare.ss_sp);
+```
+
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L144)
+[lib/std/posix/signal.cove:505](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L505)
 
 ## <a id="stack_t.ss_sp"></a>`stack_t.ss_sp`
 
@@ -224,7 +598,7 @@ See: POSIX `<signal.h>`.
 
 The start of the stack's memory, its lowest address on Linux. See: POSIX `sigaltstack`.
 
-[lib/std/posix/signal.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L146)
+[lib/std/posix/signal.cove:507](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L507)
 
 ## <a id="stack_t.ss_flags"></a>`stack_t.ss_flags`
 
@@ -237,7 +611,7 @@ The stack's state. Give 0 to `sigaltstack` to set the stack, or `SS_DISABLE` to 
 
 See: POSIX `sigaltstack`.
 
-[lib/std/posix/signal.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L154)
+[lib/std/posix/signal.cove:515](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L515)
 
 ## <a id="stack_t.ss_size"></a>`stack_t.ss_size`
 
@@ -247,7 +621,7 @@ See: POSIX `sigaltstack`.
 
 The size of the stack's memory, in bytes. See: POSIX `sigaltstack`.
 
-[lib/std/posix/signal.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L156)
+[lib/std/posix/signal.cove:517](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L517)
 
 ## <a id="sig_t"></a>`sig_t`
 
@@ -258,9 +632,23 @@ The size of the stack's memory, in bytes. See: POSIX `sigaltstack`.
 The type of a pointer to a signal handler: a function that takes the signal's number and returns nothing. `signal`
 takes and returns one, and `SIG_DFL`, `SIG_IGN` and `SIG_ERR` are values of it. It is glibc's name, from BSD.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+
+signal::sig_t before = signal::signal(SIGPIPE, SIG_IGN);    // a write to a closed pipe now fails with EPIPE instead
+assert(before != SIG_ERR);
+// the writes go here
+
+signal::sig_t mine = signal::signal(SIGPIPE, before);    // whatever handler or disposition there was
+assert(mine == SIG_IGN);
+```
+
 See: Linux `signal(2)`.
 
-[lib/std/posix/signal.cove:164](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L164)
+[lib/std/posix/signal.cove:538](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L538)
 
 ## <a id="sigevent_t"></a>`sigevent_t`
 
@@ -271,9 +659,26 @@ See: Linux `signal(2)`.
 Another name for `struct sigevent`, which says how a timer, an asynchronous I/O request or a message queue notifies
 the program. It is glibc's name, not POSIX's.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+import std::posix::signal;
+
+signal::sigevent_t quiet = { .sigev_notify = SIGEV_NONE };    // expires silently; a null pointer would mean SIGALRM
+timer_t timer;
+int failed = timer_create(CLOCK_MONOTONIC, &quiet, &timer);
+assert(failed == 0);
+
+if (failed == 0) {
+    timer_delete(timer);
+}
+```
+
 See: Linux `sigevent(3type)`.
 
-[lib/std/posix/signal.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L172)
+[lib/std/posix/signal.cove:562](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L562)
 
 ## <a id="sigval_t"></a>`sigval_t`
 
@@ -284,9 +689,30 @@ See: Linux `sigevent(3type)`.
 Another name for `union sigval`, the value that a queued signal or a notification carries. It is glibc's name, not
 POSIX's.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+
+static void on_expiry(signal::sigval_t value) {
+    atomic int *expiries = value.sival_ptr;    // the member that main set
+    (*expiries)++;
+}
+
+int main() {
+    atomic int expiries = 0;    // atomic, as a timer calls on_expiry in a thread of its own
+    struct sigevent notice = { .sigev_notify = SIGEV_THREAD, .sigev_value.sival_ptr = &expiries };
+    notice.sigev_notify_function = on_expiry;
+
+    notice.sigev_notify_function(notice.sigev_value);    // as a timer made with notice does
+    assert(expiries == 1);
+}
+```
+
 See: Linux `sigevent(3type)`.
 
-[lib/std/posix/signal.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L180)
+[lib/std/posix/signal.cove:590](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L590)
 
 ## <a id="sighandler_t"></a>`sighandler_t`
 
@@ -297,12 +723,34 @@ See: Linux `sigevent(3type)`.
 The type of a pointer to a signal handler, the same type as `sig_t`: a function that takes the signal's number and
 returns nothing. It is GNU's name for the type that POSIX spells out in `signal`'s declaration.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+
+static volatile signal::sig_atomic_t reports = 0;
+
+static void on_usr1(int) {
+    reports++;
+}
+
+int main() {
+    signal::sighandler_t before = signal::signal(SIGUSR1, on_usr1);
+    signal::raise(SIGUSR1);
+    assert(reports == 1);
+
+    signal::sighandler_t mine = signal::signal(SIGUSR1, before);
+    assert(mine == on_usr1);
+}
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
 what another C library declares.
 
 See: Linux `signal(2)`.
 
-[lib/std/posix/signal.cove:191](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L191)
+[lib/std/posix/signal.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L622)
 
 ## <a id="si_timerid-si_overrun"></a>`si_timerid, si_overrun`
 
@@ -319,7 +767,7 @@ inside `siginfo_t`.
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L203)
+[lib/std/posix/signal.cove:634](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L634)
 
 ## <a id="si_int-si_ptr"></a>`si_int, si_ptr`
 
@@ -336,7 +784,7 @@ of a union inside `siginfo_t`.
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:215](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L215)
+[lib/std/posix/signal.cove:646](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L646)
 
 ## <a id="si_utime-si_stime"></a>`si_utime, si_stime`
 
@@ -353,7 +801,7 @@ Members of `siginfo_t` that Linux sets for `SIGCHLD`. Each is a `clock_t` count 
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L227)
+[lib/std/posix/signal.cove:658](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L658)
 
 ## <a id="si_addr_lsb-si_lower-si_upper-si_pkey"></a>`si_addr_lsb, si_lower, si_upper, si_pkey`
 
@@ -375,7 +823,7 @@ that the low bits of `si_addr` below it carry no meaning.
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L244)
+[lib/std/posix/signal.cove:675](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L675)
 
 ## <a id="si_band-si_fd"></a>`si_band, si_fd`
 
@@ -392,7 +840,7 @@ member of a union inside `siginfo_t`.
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L256)
+[lib/std/posix/signal.cove:687](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L687)
 
 ## <a id="si_call_addr-si_syscall-si_arch"></a>`si_call_addr, si_syscall, si_arch`
 
@@ -412,7 +860,7 @@ a member of a union inside `siginfo_t`.
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L271)
+[lib/std/posix/signal.cove:702](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L702)
 
 ## <a id="struct-sigaction"></a>`struct sigaction`
 
@@ -423,9 +871,34 @@ See: Linux `sigaction(2)`.
 What to do when a signal arrives, as `sigaction` takes and reports it: the handler or disposition in `sa_handler` or
 `sa_sigaction`, the signals to block while the handler runs in `sa_mask`, and the options in `sa_flags`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+
+static volatile signal::sig_atomic_t reports = 0;
+
+static void on_usr1(int) {
+    reports++;
+}
+
+int main() {
+    struct sigaction action = { .sa_handler = on_usr1, .sa_flags = SA_RESTART };    // interrupted calls go on
+    signal::sigemptyset(&action.sa_mask);    // blocks no other signal while the handler runs
+    struct sigaction before = {};
+    int set = signal::sigaction(SIGUSR1, &action, &before);
+    assert(set == 0);
+
+    signal::raise(SIGUSR1);
+    assert(reports == 1);
+    signal::sigaction(SIGUSR1, &before, nullptr);
+}
+```
+
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:279](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L279)
+[lib/std/posix/signal.cove:734](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L734)
 
 ## <a id="struct-sigaction.sa_mask"></a>`struct sigaction.sa_mask`
 
@@ -438,7 +911,7 @@ unless `sa_flags` has `SA_NODEFER`. The old mask comes back when the handler ret
 
 See: POSIX `sigaction`.
 
-[lib/std/posix/signal.cove:287](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L287)
+[lib/std/posix/signal.cove:742](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L742)
 
 ## <a id="struct-sigaction.sa_flags"></a>`struct sigaction.sa_flags`
 
@@ -448,7 +921,7 @@ See: POSIX `sigaction`.
 
 The options, `SA_` flags joined with `|`, or 0. See: POSIX `sigaction`.
 
-[lib/std/posix/signal.cove:289](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L289)
+[lib/std/posix/signal.cove:744](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L744)
 
 ## <a id="struct-sigaction.sa_restorer"></a>`struct sigaction.sa_restorer`
 
@@ -461,7 +934,7 @@ The code that a handler returns through, for the kernel's own use. It is Linux's
 
 See: Linux `sigreturn(2)`.
 
-[lib/std/posix/signal.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L297)
+[lib/std/posix/signal.cove:752](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L752)
 
 ## <a id="sa_handler"></a>`sa_handler`
 
@@ -474,7 +947,7 @@ glibc defines it as a macro for a member of a union that `sa_sigaction` shares, 
 
 See: POSIX `sigaction`.
 
-[lib/std/posix/signal.cove:305](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L305)
+[lib/std/posix/signal.cove:760](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L760)
 
 ## <a id="sa_sigaction"></a>`sa_sigaction`
 
@@ -488,7 +961,7 @@ member of a union that `sa_handler` shares, so set one of the two.
 
 See: POSIX `sigaction`.
 
-[lib/std/posix/signal.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L314)
+[lib/std/posix/signal.cove:769](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L769)
 
 ## <a id="struct-sigevent"></a>`struct sigevent`
 
@@ -499,9 +972,41 @@ See: POSIX `sigaction`.
 How a timer from `timer_create`, an asynchronous I/O request or a message queue notifies the program: by a signal,
 by a new thread or not at all.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+import std::posix::signal;
+
+signal::sigset_t only;
+signal::sigset_t before;
+signal::sigemptyset(&only);
+signal::sigaddset(&only, SIGRTMIN);
+signal::sigprocmask(SIG_BLOCK, &only, &before);
+
+struct sigevent notice = { .sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGRTMIN };
+notice.sigev_value.sival_int = 7;    // comes with the signal: which of several timers it is, say
+timer_t timer;
+int failed = timer_create(CLOCK_MONOTONIC, &notice, &timer);
+assert(failed == 0);
+
+if (failed == 0) {
+    struct itimerspec soon = { .it_value.tv_nsec = 1'000'000 };    // once, in a millisecond
+    timer_settime(timer, 0, &soon, nullptr);
+    struct timespec limit = { .tv_sec = 5 };    // never waits for ever
+    signal::siginfo_t info = {};
+    int got = signal::sigtimedwait(&only, &info, &limit);
+    assert(got == SIGRTMIN && info.si_value.sival_int == 7);
+    timer_delete(timer);
+}
+
+signal::sigprocmask(SIG_SETMASK, &before, nullptr);
+```
+
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:322](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L322)
+[lib/std/posix/signal.cove:808](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L808)
 
 ## <a id="struct-sigevent.sigev_notify"></a>`struct sigevent.sigev_notify`
 
@@ -511,7 +1016,7 @@ See: POSIX `<signal.h>`.
 
 How to notify, one of the `SIGEV_` values. See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:324](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L324)
+[lib/std/posix/signal.cove:810](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L810)
 
 ## <a id="struct-sigevent.sigev_signo"></a>`struct sigevent.sigev_signo`
 
@@ -521,7 +1026,7 @@ How to notify, one of the `SIGEV_` values. See: POSIX `<signal.h>`.
 
 The signal to send, for `SIGEV_SIGNAL`. See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:326](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L326)
+[lib/std/posix/signal.cove:812](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L812)
 
 ## <a id="struct-sigevent.sigev_value"></a>`struct sigevent.sigev_value`
 
@@ -534,7 +1039,7 @@ The value that goes with the notification: in the signal's `si_value` for `SIGEV
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:334](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L334)
+[lib/std/posix/signal.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L820)
 
 ## <a id="sigev_notify_function"></a>`sigev_notify_function`
 
@@ -547,7 +1052,7 @@ argument. glibc defines it as a macro for a member of a union inside `struct sig
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:342](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L342)
+[lib/std/posix/signal.cove:828](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L828)
 
 ## <a id="sigev_notify_attributes"></a>`sigev_notify_attributes`
 
@@ -560,7 +1065,7 @@ defaults. glibc defines it as a macro for a member of a union inside `struct sig
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:350](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L350)
+[lib/std/posix/signal.cove:836](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L836)
 
 ## <a id="union-sigval"></a>`union sigval`
 
@@ -571,9 +1076,35 @@ See: POSIX `<signal.h>`.
 A value that travels with a queued signal or a notification: an `int` or a pointer, sharing one place. The sender
 picks which member to set, and the receiver reads the same one.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::unistd;
+
+signal::sigset_t only;
+signal::sigset_t before;
+signal::sigemptyset(&only);
+signal::sigaddset(&only, SIGRTMIN);
+signal::sigprocmask(SIG_BLOCK, &only, &before);    // blocked, the signal waits for sigwaitinfo
+
+union sigval job = { .sival_int = 7 };    // a number, as a pointer would mean nothing in another process
+int queued = signal::sigqueue(unistd::getpid(), SIGRTMIN, job);
+assert(queued == 0);
+
+if (queued == 0) {
+    signal::siginfo_t info = {};
+    int got = signal::sigwaitinfo(&only, &info);
+    assert(got == SIGRTMIN && info.si_value.sival_int == 7);    // the member that the sender set
+}
+
+signal::sigprocmask(SIG_SETMASK, &before, nullptr);
+```
+
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:358](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L358)
+[lib/std/posix/signal.cove:869](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L869)
 
 ## <a id="union-sigval.sival_int"></a>`union sigval.sival_int`
 
@@ -583,7 +1114,7 @@ See: POSIX `<signal.h>`.
 
 The value, as an integer. See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:360](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L360)
+[lib/std/posix/signal.cove:871](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L871)
 
 ## <a id="union-sigval.sival_ptr"></a>`union sigval.sival_ptr`
 
@@ -593,7 +1124,7 @@ The value, as an integer. See: POSIX `<signal.h>`.
 
 The value, as a pointer. See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L362)
+[lib/std/posix/signal.cove:873](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L873)
 
 ## <a id="struct-sigstack"></a>`struct sigstack`
 
@@ -604,9 +1135,21 @@ The value, as a pointer. See: POSIX `<signal.h>`.
 Describes an alternate signal stack for `sigstack`, BSD's older form of `stack_t`. It records no size. glibc keeps
 it for old code; new code uses `stack_t` and `sigaltstack`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+
+struct sigstack old = { .ss_onstack = 1 };
+int read = signal::sigstack(nullptr, &old);    // only reads; to set a stack, use sigaltstack, which takes its size
+assert(read == 0);
+assert(old.ss_onstack == 0);    // this code does not run on an alternate stack
+```
+
 See: Linux `sigaltstack(2)`.
 
-[lib/std/posix/signal.cove:370](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L370)
+[lib/std/posix/signal.cove:892](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L892)
 
 ## <a id="struct-sigstack.ss_sp"></a>`struct sigstack.ss_sp`
 
@@ -616,7 +1159,7 @@ See: Linux `sigaltstack(2)`.
 
 The address of the stack's memory. See: Linux `sigaltstack(2)`.
 
-[lib/std/posix/signal.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L372)
+[lib/std/posix/signal.cove:894](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L894)
 
 ## <a id="struct-sigstack.ss_onstack"></a>`struct sigstack.ss_onstack`
 
@@ -626,7 +1169,7 @@ The address of the stack's memory. See: Linux `sigaltstack(2)`.
 
 Nonzero while the thread runs on the stack. See: Linux `sigaltstack(2)`.
 
-[lib/std/posix/signal.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L374)
+[lib/std/posix/signal.cove:896](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L896)
 
 ## <a id="kill"></a>`kill`
 
@@ -681,7 +1224,7 @@ if (child > 0) {    // never signal the -1 of a failed fork: it means every proc
 
 See: POSIX `kill`.
 
-[lib/std/posix/signal.cove:421](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L421)
+[lib/std/posix/signal.cove:943](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L943)
 
 ## <a id="killpg"></a>`killpg`
 
@@ -729,7 +1272,7 @@ if (job > 0 && unistd::setpgid(job, job) == 0) {    // a group of its own, whose
 
 See: POSIX `killpg`.
 
-[lib/std/posix/signal.cove:461](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L461)
+[lib/std/posix/signal.cove:983](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L983)
 
 ## <a id="psiginfo"></a>`psiginfo`
 
@@ -769,7 +1312,7 @@ signal::psiginfo(&info, "server stops");    // the line also names the sender
 
 See: POSIX `psiginfo`.
 
-[lib/std/posix/signal.cove:494](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L494)
+[lib/std/posix/signal.cove:1016](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1016)
 
 ## <a id="psignal"></a>`psignal`
 
@@ -811,7 +1354,7 @@ if (ended > 0 && WIFSIGNALED(status)) {
 
 See: POSIX `psignal`.
 
-[lib/std/posix/signal.cove:529](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L529)
+[lib/std/posix/signal.cove:1051](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1051)
 
 ## <a id="pthread_kill"></a>`pthread_kill`
 
@@ -870,7 +1413,7 @@ int main() {
 
 See: POSIX `pthread_kill`.
 
-[lib/std/posix/signal.cove:580](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L580)
+[lib/std/posix/signal.cove:1102](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1102)
 
 ## <a id="pthread_sigmask"></a>`pthread_sigmask`
 
@@ -921,7 +1464,7 @@ signal::pthread_sigmask(SIG_SETMASK, &usual, nullptr);
 
 See: POSIX `pthread_sigmask`.
 
-[lib/std/posix/signal.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L623)
+[lib/std/posix/signal.cove:1145](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1145)
 
 ## <a id="raise"></a>`raise`
 
@@ -964,7 +1507,7 @@ int main() {
 
 See: C23 7.14.2.1; POSIX `raise`.
 
-[lib/std/posix/signal.cove:658](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L658)
+[lib/std/posix/signal.cove:1180](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1180)
 
 ## <a id="sigaction"></a>`sigaction`
 
@@ -1024,7 +1567,7 @@ int main() {
 
 See: POSIX `sigaction`.
 
-[lib/std/posix/signal.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L710)
+[lib/std/posix/signal.cove:1232](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1232)
 
 ## <a id="sigaddset"></a>`sigaddset`
 
@@ -1065,7 +1608,7 @@ assert(added == -1 && errno == EINVAL);    // no signal has the number 0
 
 See: POSIX `sigaddset`.
 
-[lib/std/posix/signal.cove:743](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L743)
+[lib/std/posix/signal.cove:1265](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1265)
 
 ## <a id="sigaltstack"></a>`sigaltstack`
 
@@ -1126,7 +1669,7 @@ int main() {
 
 See: POSIX `sigaltstack`.
 
-[lib/std/posix/signal.cove:796](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L796)
+[lib/std/posix/signal.cove:1318](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1318)
 
 ## <a id="sigdelset"></a>`sigdelset`
 
@@ -1165,7 +1708,7 @@ assert(signal::sigismember(&all_but_stop, SIGHUP) == 1);
 
 See: POSIX `sigdelset`.
 
-[lib/std/posix/signal.cove:827](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L827)
+[lib/std/posix/signal.cove:1349](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1349)
 
 ## <a id="sigemptyset"></a>`sigemptyset`
 
@@ -1204,7 +1747,7 @@ signal::sigprocmask(SIG_SETMASK, &before, nullptr);
 
 See: POSIX `sigemptyset`.
 
-[lib/std/posix/signal.cove:858](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L858)
+[lib/std/posix/signal.cove:1380](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1380)
 
 ## <a id="sigfillset"></a>`sigfillset`
 
@@ -1244,7 +1787,7 @@ assert(restored == 0);
 
 See: POSIX `sigfillset`.
 
-[lib/std/posix/signal.cove:890](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L890)
+[lib/std/posix/signal.cove:1412](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1412)
 
 ## <a id="sigismember"></a>`sigismember`
 
@@ -1285,7 +1828,7 @@ io::puts(member == 1 ? "Ctrl+C is blocked" : "Ctrl+C gets through");
 
 See: POSIX `sigismember`.
 
-[lib/std/posix/signal.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L923)
+[lib/std/posix/signal.cove:1445](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1445)
 
 ## <a id="signal"></a>`signal`
 
@@ -1342,7 +1885,7 @@ Under strict C23 (`-U_DEFAULT_SOURCE`), glibc's `signal` is `__sysv_signal`. A d
 
 See: C23 7.14.1.1; POSIX `signal`.
 
-[lib/std/posix/signal.cove:972](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L972)
+[lib/std/posix/signal.cove:1494](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1494)
 
 ## <a id="sigpending"></a>`sigpending`
 
@@ -1387,7 +1930,7 @@ assert(taken == SIGTERM);
 
 See: POSIX `sigpending`.
 
-[lib/std/posix/signal.cove:1009](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1009)
+[lib/std/posix/signal.cove:1531](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1531)
 
 ## <a id="sigprocmask"></a>`sigprocmask`
 
@@ -1442,7 +1985,7 @@ int main() {
 
 See: POSIX `sigprocmask`.
 
-[lib/std/posix/signal.cove:1056](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1056)
+[lib/std/posix/signal.cove:1578](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1578)
 
 ## <a id="sigqueue"></a>`sigqueue`
 
@@ -1495,7 +2038,7 @@ for (int job = 7; job <= 8; job++) {    // both arrive, each with its value
 
 See: POSIX `sigqueue`.
 
-[lib/std/posix/signal.cove:1101](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1101)
+[lib/std/posix/signal.cove:1623](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1623)
 
 ## <a id="sigsuspend"></a>`sigsuspend`
 
@@ -1553,7 +2096,7 @@ int main() {
 
 See: POSIX `sigsuspend`.
 
-[lib/std/posix/signal.cove:1151](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1151)
+[lib/std/posix/signal.cove:1673](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1673)
 
 ## <a id="sigtimedwait"></a>`sigtimedwait`
 
@@ -1600,7 +2143,7 @@ assert(taken == SIGTERM);
 
 See: POSIX `sigtimedwait`.
 
-[lib/std/posix/signal.cove:1190](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1190)
+[lib/std/posix/signal.cove:1712](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1712)
 
 ## <a id="sigwait"></a>`sigwait`
 
@@ -1643,7 +2186,7 @@ assert(failed == 0 && got == SIGTERM);
 
 See: POSIX `sigwait`.
 
-[lib/std/posix/signal.cove:1225](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1225)
+[lib/std/posix/signal.cove:1747](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1747)
 
 ## <a id="sigwaitinfo"></a>`sigwaitinfo`
 
@@ -1699,7 +2242,7 @@ signal::sigprocmask(SIG_SETMASK, &usual, nullptr);
 
 See: POSIX `sigwaitinfo`.
 
-[lib/std/posix/signal.cove:1273](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1273)
+[lib/std/posix/signal.cove:1795](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1795)
 
 ## <a id="gsignal"></a>`gsignal`
 
@@ -1742,7 +2285,7 @@ int main() {
 
 See: Linux `gsignal(3)`.
 
-[lib/std/posix/signal.cove:1308](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1308)
+[lib/std/posix/signal.cove:1830](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1830)
 
 ## <a id="pthread_sigqueue"></a>`pthread_sigqueue`
 
@@ -1791,7 +2334,7 @@ what another C library declares.
 
 See: Linux `pthread_sigqueue(3)`.
 
-[lib/std/posix/signal.cove:1349](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1349)
+[lib/std/posix/signal.cove:1871](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1871)
 
 ## <a id="sigandset"></a>`sigandset`
 
@@ -1840,7 +2383,7 @@ what another C library declares.
 
 See: Linux `sigsetops(3)`.
 
-[lib/std/posix/signal.cove:1390](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1390)
+[lib/std/posix/signal.cove:1912](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1912)
 
 ## <a id="sigblock"></a>`sigblock`
 
@@ -1880,7 +2423,7 @@ signal::sigsetmask(usual);
 
 See: Linux `sigvec(3)`.
 
-[lib/std/posix/signal.cove:1422](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1422)
+[lib/std/posix/signal.cove:1944](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1944)
 
 ## <a id="siggetmask"></a>`siggetmask`
 
@@ -1914,7 +2457,7 @@ signal::sigsetmask(before);
 
 See: Linux `sigvec(3)`.
 
-[lib/std/posix/signal.cove:1449](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1449)
+[lib/std/posix/signal.cove:1971](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1971)
 
 ## <a id="sighold"></a>`sighold`
 
@@ -1965,7 +2508,7 @@ Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN
 
 See: Linux `sigset(3)`.
 
-[lib/std/posix/signal.cove:1492](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1492)
+[lib/std/posix/signal.cove:2014](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2014)
 
 ## <a id="sigignore"></a>`sigignore`
 
@@ -2012,7 +2555,7 @@ Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN
 
 See: Linux `sigset(3)`.
 
-[lib/std/posix/signal.cove:1531](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1531)
+[lib/std/posix/signal.cove:2053](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2053)
 
 ## <a id="siginterrupt"></a>`siginterrupt`
 
@@ -2061,7 +2604,7 @@ int main() {
 
 See: Linux `siginterrupt(3)`.
 
-[lib/std/posix/signal.cove:1572](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1572)
+[lib/std/posix/signal.cove:2094](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2094)
 
 ## <a id="sigisemptyset"></a>`sigisemptyset`
 
@@ -2101,7 +2644,7 @@ what another C library declares.
 
 See: Linux `sigsetops(3)`.
 
-[lib/std/posix/signal.cove:1604](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1604)
+[lib/std/posix/signal.cove:2126](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2126)
 
 ## <a id="sigmask"></a>`sigmask`
 
@@ -2136,7 +2679,7 @@ assert((stop & sigmask(SIGHUP)) == 0);
 
 See: Linux `sigvec(3)`.
 
-[lib/std/posix/signal.cove:1631](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1631)
+[lib/std/posix/signal.cove:2153](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2153)
 
 ## <a id="sigorset"></a>`sigorset`
 
@@ -2184,7 +2727,7 @@ what another C library declares.
 
 See: Linux `sigsetops(3)`.
 
-[lib/std/posix/signal.cove:1671](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1671)
+[lib/std/posix/signal.cove:2193](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2193)
 
 ## <a id="sigpause"></a>`sigpause`
 
@@ -2236,7 +2779,7 @@ Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN
 
 See: Linux `sigpause(3)`.
 
-[lib/std/posix/signal.cove:1715](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1715)
+[lib/std/posix/signal.cove:2237](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2237)
 
 ## <a id="sigrelse"></a>`sigrelse`
 
@@ -2282,7 +2825,7 @@ Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN
 
 See: Linux `sigset(3)`.
 
-[lib/std/posix/signal.cove:1753](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1753)
+[lib/std/posix/signal.cove:2275](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2275)
 
 ## <a id="sigreturn"></a>`sigreturn`
 
@@ -2318,7 +2861,7 @@ assert(returned == -1 && errno == ENOSYS);
 
 See: Linux `sigreturn(2)`.
 
-[lib/std/posix/signal.cove:1781](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1781)
+[lib/std/posix/signal.cove:2303](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2303)
 
 ## <a id="sigset"></a>`sigset`
 
@@ -2375,7 +2918,7 @@ Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN
 
 See: Linux `sigset(3)`.
 
-[lib/std/posix/signal.cove:1830](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1830)
+[lib/std/posix/signal.cove:2352](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2352)
 
 ## <a id="sigsetmask"></a>`sigsetmask`
 
@@ -2415,7 +2958,7 @@ assert(now == before);
 
 See: Linux `sigvec(3)`.
 
-[lib/std/posix/signal.cove:1862](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1862)
+[lib/std/posix/signal.cove:2384](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2384)
 
 ## <a id="sigstack"></a>`sigstack`
 
@@ -2452,7 +2995,7 @@ assert(now.ss_onstack == 0);    // this code runs on the normal stack
 
 See: Linux `sigaltstack(2)`.
 
-[lib/std/posix/signal.cove:1891](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1891)
+[lib/std/posix/signal.cove:2413](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2413)
 
 ## <a id="ssignal"></a>`ssignal`
 
@@ -2495,7 +3038,7 @@ int main() {
 
 See: Linux `gsignal(3)`.
 
-[lib/std/posix/signal.cove:1926](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1926)
+[lib/std/posix/signal.cove:2448](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2448)
 
 ## <a id="sysv_signal"></a>`sysv_signal`
 
@@ -2547,7 +3090,7 @@ what another C library declares.
 
 See: Linux `sysv_signal(3)`.
 
-[lib/std/posix/signal.cove:1970](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L1970)
+[lib/std/posix/signal.cove:2492](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2492)
 
 ## <a id="tgkill"></a>`tgkill`
 
@@ -2597,7 +3140,7 @@ what another C library declares.
 
 See: Linux `tgkill(2)`.
 
-[lib/std/posix/signal.cove:2012](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2012)
+[lib/std/posix/signal.cove:2534](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2534)
 
 ## <a id="BUS_ADRALN-BUS_ADRERR-BUS_OBJERR"></a>`BUS_ADRALN, BUS_ADRERR, BUS_OBJERR`
 
@@ -2615,7 +3158,7 @@ The values of `si_code` for `SIGBUS`, a fault on memory that exists in the addre
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2025](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2025)
+[lib/std/posix/signal.cove:2547](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2547)
 
 ## <a id="CLD_EXITED-CLD_KILLED-CLD_DUMPED-CLD_TRAPPED-CLD_STOPPED-CLD_CONTINUED"></a>`CLD_EXITED, CLD_KILLED, CLD_DUMPED, CLD_TRAPPED, CLD_STOPPED, CLD_CONTINUED`
 
@@ -2639,7 +3182,7 @@ The values of `si_code` for `SIGCHLD`, which say what happened to the child; `si
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2044](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2044)
+[lib/std/posix/signal.cove:2566](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2566)
 
 ## <a id="FPE_INTDIV-FPE_INTOVF-FPE_FLTDIV-FPE_FLTOVF-FPE_FLTUND-FPE_FLTRES-FPE_FLTINV-FPE_FLTSUB"></a>`FPE_INTDIV, FPE_INTOVF, FPE_FLTDIV, FPE_FLTOVF, FPE_FLTUND, FPE_FLTRES, FPE_FLTINV, FPE_FLTSUB`
 
@@ -2667,7 +3210,7 @@ The values of `si_code` for `SIGFPE`, which say which arithmetic went wrong.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2067](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2067)
+[lib/std/posix/signal.cove:2589](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2589)
 
 ## <a id="ILL_ILLOPC-ILL_ILLOPN-ILL_ILLADR-ILL_ILLTRP-ILL_PRVOPC-ILL_PRVREG-ILL_COPROC-ILL_BADSTK"></a>`ILL_ILLOPC, ILL_ILLOPN, ILL_ILLADR, ILL_ILLTRP, ILL_PRVOPC, ILL_PRVREG, ILL_COPROC, ILL_BADSTK`
 
@@ -2695,7 +3238,7 @@ The values of `si_code` for `SIGILL`, which say why the processor refused an ins
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2090](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2090)
+[lib/std/posix/signal.cove:2612](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2612)
 
 ## <a id="MINSIGSTKSZ-SIGSTKSZ"></a>`MINSIGSTKSZ, SIGSTKSZ`
 
@@ -2712,7 +3255,7 @@ glibc computes them by `sysconf` at run time, as the processor's state may need 
 
 See: POSIX `sigaltstack`.
 
-[lib/std/posix/signal.cove:2102](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2102)
+[lib/std/posix/signal.cove:2624](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2624)
 
 ## <a id="SA_NOCLDSTOP-SA_ONSTACK-SA_RESETHAND-SA_RESTART-SA_SIGINFO-SA_NOCLDWAIT-SA_NODEFER"></a>`SA_NOCLDSTOP, SA_ONSTACK, SA_RESETHAND, SA_RESTART, SA_SIGINFO, SA_NOCLDWAIT, SA_NODEFER`
 
@@ -2738,7 +3281,7 @@ The options of `struct sigaction`'s `sa_flags`. Join them with `|`.
 
 See: POSIX `sigaction`.
 
-[lib/std/posix/signal.cove:2123](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2123)
+[lib/std/posix/signal.cove:2645](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2645)
 
 ## <a id="SEGV_MAPERR-SEGV_ACCERR"></a>`SEGV_MAPERR, SEGV_ACCERR`
 
@@ -2754,7 +3297,7 @@ The values of `si_code` for `SIGSEGV`, an access to memory that the program may 
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2134](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2134)
+[lib/std/posix/signal.cove:2656](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2656)
 
 ## <a id="SIGABRT"></a>`SIGABRT`
 
@@ -2767,7 +3310,7 @@ write a core dump.
 
 See: C23 7.14; POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2142](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2142)
+[lib/std/posix/signal.cove:2664](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2664)
 
 ## <a id="SIGALRM"></a>`SIGALRM`
 
@@ -2780,7 +3323,7 @@ ends the process.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2150](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2150)
+[lib/std/posix/signal.cove:2672](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2672)
 
 ## <a id="SIGBUS"></a>`SIGBUS`
 
@@ -2794,7 +3337,7 @@ core dump.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2159](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2159)
+[lib/std/posix/signal.cove:2681](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2681)
 
 ## <a id="SIGCHLD"></a>`SIGCHLD`
 
@@ -2807,7 +3350,7 @@ it is ignored.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2167](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2167)
+[lib/std/posix/signal.cove:2689](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2689)
 
 ## <a id="SIGCONT"></a>`SIGCONT`
 
@@ -2820,7 +3363,7 @@ runs too. Its default action does nothing more.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2175](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2175)
+[lib/std/posix/signal.cove:2697](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2697)
 
 ## <a id="SIGFPE"></a>`SIGFPE`
 
@@ -2833,7 +3376,7 @@ default it ends the process abnormally, which on Linux may write a core dump.
 
 See: C23 7.14; POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2183](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2183)
+[lib/std/posix/signal.cove:2705](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2705)
 
 ## <a id="SIGHUP"></a>`SIGHUP`
 
@@ -2846,7 +3389,7 @@ it as a request to read their configuration again. By default it ends the proces
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2191](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2191)
+[lib/std/posix/signal.cove:2713](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2713)
 
 ## <a id="SIGILL"></a>`SIGILL`
 
@@ -2859,7 +3402,7 @@ process abnormally, which on Linux may write a core dump.
 
 See: C23 7.14; POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2199](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2199)
+[lib/std/posix/signal.cove:2721](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2721)
 
 ## <a id="SIGINT"></a>`SIGINT`
 
@@ -2872,7 +3415,7 @@ process.
 
 See: C23 7.14; POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2207](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2207)
+[lib/std/posix/signal.cove:2729](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2729)
 
 ## <a id="SIGKILL"></a>`SIGKILL`
 
@@ -2884,7 +3427,7 @@ The signal that always ends the process: no handler, mask or `SIG_IGN` can hold 
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2214](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2214)
+[lib/std/posix/signal.cove:2736](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2736)
 
 ## <a id="SIGPIPE"></a>`SIGPIPE`
 
@@ -2897,7 +3440,7 @@ the process. When it is ignored, the write fails with `EPIPE` instead.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2222](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2222)
+[lib/std/posix/signal.cove:2744](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2744)
 
 ## <a id="SIGQUIT"></a>`SIGQUIT`
 
@@ -2910,7 +3453,7 @@ abnormally, which on Linux may write a core dump.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2230](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2230)
+[lib/std/posix/signal.cove:2752](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2752)
 
 ## <a id="SIGRTMIN-SIGRTMAX"></a>`SIGRTMIN, SIGRTMAX`
 
@@ -2926,7 +3469,7 @@ can be a `case` label or an array size.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2241](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2241)
+[lib/std/posix/signal.cove:2763](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2763)
 
 ## <a id="SIGSEGV"></a>`SIGSEGV`
 
@@ -2939,7 +3482,7 @@ holds a `SEGV_` value. By default it ends the process abnormally, which on Linux
 
 See: C23 7.14; POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2249](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2249)
+[lib/std/posix/signal.cove:2771](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2771)
 
 ## <a id="SIGSTOP"></a>`SIGSTOP`
 
@@ -2952,7 +3495,7 @@ process run again.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2257](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2257)
+[lib/std/posix/signal.cove:2779](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2779)
 
 ## <a id="SIGSYS"></a>`SIGSYS`
 
@@ -2965,7 +3508,7 @@ abnormally, which on Linux may write a core dump.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2265](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2265)
+[lib/std/posix/signal.cove:2787](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2787)
 
 ## <a id="SIGTERM"></a>`SIGTERM`
 
@@ -2978,7 +3521,7 @@ up first. By default it ends the process.
 
 See: C23 7.14; POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2273](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2273)
+[lib/std/posix/signal.cove:2795](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2795)
 
 ## <a id="SIGTRAP"></a>`SIGTRAP`
 
@@ -2991,7 +3534,7 @@ process abnormally, which on Linux may write a core dump.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2281](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2281)
+[lib/std/posix/signal.cove:2803](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2803)
 
 ## <a id="SIGTSTP"></a>`SIGTSTP`
 
@@ -3004,7 +3547,7 @@ catch or ignore it. By default it stops the process.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2289](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2289)
+[lib/std/posix/signal.cove:2811](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2811)
 
 ## <a id="SIGTTIN"></a>`SIGTTIN`
 
@@ -3017,7 +3560,7 @@ process.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2297](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2297)
+[lib/std/posix/signal.cove:2819](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2819)
 
 ## <a id="SIGTTOU"></a>`SIGTTOU`
 
@@ -3030,7 +3573,7 @@ stop such writes. By default it stops the process.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2305](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2305)
+[lib/std/posix/signal.cove:2827](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2827)
 
 ## <a id="SIGURG"></a>`SIGURG`
 
@@ -3042,7 +3585,7 @@ The signal that urgent, out-of-band data has arrived on a socket. By default it 
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2312](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2312)
+[lib/std/posix/signal.cove:2834](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2834)
 
 ## <a id="SIGUSR1"></a>`SIGUSR1`
 
@@ -3054,7 +3597,7 @@ A signal that the system never sends on its own, for the program's own meaning. 
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2319](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2319)
+[lib/std/posix/signal.cove:2841](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2841)
 
 ## <a id="SIGUSR2"></a>`SIGUSR2`
 
@@ -3067,7 +3610,7 @@ process.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2327](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2327)
+[lib/std/posix/signal.cove:2849](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2849)
 
 ## <a id="SIGVTALRM"></a>`SIGVTALRM`
 
@@ -3080,7 +3623,7 @@ default it ends the process.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2335](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2335)
+[lib/std/posix/signal.cove:2857](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2857)
 
 ## <a id="SIGWINCH"></a>`SIGWINCH`
 
@@ -3092,7 +3635,7 @@ The signal that the size of the controlling terminal's window has changed. By de
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2342](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2342)
+[lib/std/posix/signal.cove:2864](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2864)
 
 ## <a id="SIGXCPU"></a>`SIGXCPU`
 
@@ -3105,7 +3648,7 @@ process abnormally, which on Linux may write a core dump.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2350](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2350)
+[lib/std/posix/signal.cove:2872](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2872)
 
 ## <a id="SIGXFSZ"></a>`SIGXFSZ`
 
@@ -3118,7 +3661,7 @@ process abnormally, which on Linux may write a core dump. When it is ignored, th
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2358](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2358)
+[lib/std/posix/signal.cove:2880](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2880)
 
 ## <a id="SIGEV_NONE-SIGEV_SIGNAL-SIGEV_THREAD"></a>`SIGEV_NONE, SIGEV_SIGNAL, SIGEV_THREAD`
 
@@ -3136,7 +3679,7 @@ The values of `struct sigevent`'s `sigev_notify`, which say how an event, such a
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2371](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2371)
+[lib/std/posix/signal.cove:2893](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2893)
 
 ## <a id="SIG_BLOCK-SIG_UNBLOCK-SIG_SETMASK"></a>`SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK`
 
@@ -3154,7 +3697,7 @@ The values of `how` for `sigprocmask` and `pthread_sigmask`, which say what to d
 
 See: POSIX `sigprocmask`.
 
-[lib/std/posix/signal.cove:2384](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2384)
+[lib/std/posix/signal.cove:2906](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2906)
 
 ## <a id="SIG_DFL-SIG_IGN"></a>`SIG_DFL, SIG_IGN`
 
@@ -3170,7 +3713,7 @@ The two actions that are not handlers, for `signal` and `sa_handler`.
 
 See: C23 7.14; POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2395](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2395)
+[lib/std/posix/signal.cove:2917](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2917)
 
 ## <a id="SIG_ERR"></a>`SIG_ERR`
 
@@ -3182,7 +3725,7 @@ What `signal` returns when it fails. It equals no handler's address, nor `SIG_DF
 
 See: C23 7.14; POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2402](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2402)
+[lib/std/posix/signal.cove:2924](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2924)
 
 ## <a id="SI_USER-SI_QUEUE-SI_TIMER-SI_ASYNCIO-SI_MESGQ"></a>`SI_USER, SI_QUEUE, SI_TIMER, SI_ASYNCIO, SI_MESGQ`
 
@@ -3204,7 +3747,7 @@ The values of `si_code` that name who sent a signal, for any signal.
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2419](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2419)
+[lib/std/posix/signal.cove:2941](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2941)
 
 ## <a id="SS_ONSTACK-SS_DISABLE"></a>`SS_ONSTACK, SS_DISABLE`
 
@@ -3220,7 +3763,7 @@ The states of an alternate signal stack, in `stack_t`'s `ss_flags`.
 
 See: POSIX `sigaltstack`.
 
-[lib/std/posix/signal.cove:2430](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2430)
+[lib/std/posix/signal.cove:2952](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2952)
 
 ## <a id="TRAP_BRKPT-TRAP_TRACE"></a>`TRAP_BRKPT, TRAP_TRACE`
 
@@ -3239,7 +3782,7 @@ Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_XOP
 
 See: POSIX `<signal.h>`.
 
-[lib/std/posix/signal.cove:2444](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2444)
+[lib/std/posix/signal.cove:2966](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2966)
 
 ## <a id="BUS_MCEERR_AR-BUS_MCEERR_AO"></a>`BUS_MCEERR_AR, BUS_MCEERR_AO`
 
@@ -3256,7 +3799,7 @@ memory's address is in `si_addr`, and its size in `si_addr_lsb`.
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:2456](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2456)
+[lib/std/posix/signal.cove:2978](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2978)
 
 ## <a id="FPE_FLTUNK-FPE_CONDTRAP"></a>`FPE_FLTUNK, FPE_CONDTRAP`
 
@@ -3272,7 +3815,7 @@ Linux's values of `si_code` for `SIGFPE`, besides POSIX's.
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:2467](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2467)
+[lib/std/posix/signal.cove:2989](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2989)
 
 ## <a id="ILL_BADIADDR"></a>`ILL_BADIADDR`
 
@@ -3284,7 +3827,7 @@ Linux's value of `si_code` for `SIGILL` when an instruction lies at an address t
 
 See: glibc's `bits/siginfo-consts.h`.
 
-[lib/std/posix/signal.cove:2474](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2474)
+[lib/std/posix/signal.cove:2996](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2996)
 
 ## <a id="NSIG"></a>`NSIG`
 
@@ -3297,7 +3840,7 @@ number needs `NSIG` elements. It is glibc's name; POSIX does not define it.
 
 See: glibc's `signal.h`.
 
-[lib/std/posix/signal.cove:2482](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2482)
+[lib/std/posix/signal.cove:3004](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3004)
 
 ## <a id="POLL_IN-POLL_OUT-POLL_MSG-POLL_ERR-POLL_PRI-POLL_HUP"></a>`POLL_IN, POLL_OUT, POLL_MSG, POLL_ERR, POLL_PRI, POLL_HUP`
 
@@ -3322,7 +3865,7 @@ Linux's values of `si_code` for `SIGPOLL`, which `SIGIO` names too, saying what 
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:2502](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2502)
+[lib/std/posix/signal.cove:3024](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3024)
 
 ## <a id="SA_INTERRUPT-SA_NOMASK-SA_ONESHOT-SA_STACK"></a>`SA_INTERRUPT, SA_NOMASK, SA_ONESHOT, SA_STACK`
 
@@ -3343,7 +3886,7 @@ glibc's other names for flags of `sa_flags`, from older systems.
 
 See: glibc's `bits/sigaction.h`.
 
-[lib/std/posix/signal.cove:2518](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2518)
+[lib/std/posix/signal.cove:3040](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3040)
 
 ## <a id="SEGV_BNDERR-SEGV_PKUERR-SEGV_ACCADI-SEGV_ADIDERR-SEGV_ADIPERR-SEGV_MTEAERR-SEGV_MTESERR-SEGV_CPERR"></a>`SEGV_BNDERR, SEGV_PKUERR, SEGV_ACCADI, SEGV_ADIDERR, SEGV_ADIPERR, SEGV_MTEAERR, SEGV_MTESERR, SEGV_CPERR`
 
@@ -3372,7 +3915,7 @@ some processors have.
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:2542](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2542)
+[lib/std/posix/signal.cove:3064](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3064)
 
 ## <a id="SIGCLD"></a>`SIGCLD`
 
@@ -3384,7 +3927,7 @@ System V's name for `SIGCHLD`: glibc defines it as the same signal.
 
 See: Linux `signal(7)`.
 
-[lib/std/posix/signal.cove:2549](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2549)
+[lib/std/posix/signal.cove:3071](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3071)
 
 ## <a id="SIGEV_THREAD_ID"></a>`SIGEV_THREAD_ID`
 
@@ -3397,7 +3940,7 @@ rather than to the process. glibc 2.39 has no public name for the member of `str
 
 See: Linux `sigevent(3type)`.
 
-[lib/std/posix/signal.cove:2557](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2557)
+[lib/std/posix/signal.cove:3079](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3079)
 
 ## <a id="SIGIO"></a>`SIGIO`
 
@@ -3410,7 +3953,7 @@ signal as `SIGPOLL`.
 
 See: Linux `signal(7)`.
 
-[lib/std/posix/signal.cove:2565](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2565)
+[lib/std/posix/signal.cove:3087](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3087)
 
 ## <a id="SIGIOT"></a>`SIGIOT`
 
@@ -3422,7 +3965,7 @@ An old name for `SIGABRT`, from the PDP-11's IOT instruction: glibc defines it a
 
 See: Linux `signal(7)`.
 
-[lib/std/posix/signal.cove:2572](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2572)
+[lib/std/posix/signal.cove:3094](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3094)
 
 ## <a id="SIGPOLL"></a>`SIGPOLL`
 
@@ -3435,7 +3978,7 @@ default it ends the process. On Linux, `SIGIO` is the same signal.
 
 See: Linux `signal(7)`.
 
-[lib/std/posix/signal.cove:2580](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2580)
+[lib/std/posix/signal.cove:3102](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3102)
 
 ## <a id="SIGPROF"></a>`SIGPROF`
 
@@ -3448,7 +3991,7 @@ kernel runs for it. By default it ends the process.
 
 See: Linux `signal(7)`.
 
-[lib/std/posix/signal.cove:2588](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2588)
+[lib/std/posix/signal.cove:3110](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3110)
 
 ## <a id="SIGPWR"></a>`SIGPWR`
 
@@ -3461,7 +4004,7 @@ work. By default it ends the process.
 
 See: Linux `signal(7)`.
 
-[lib/std/posix/signal.cove:2596](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2596)
+[lib/std/posix/signal.cove:3118](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3118)
 
 ## <a id="SIGSTKFLT"></a>`SIGSTKFLT`
 
@@ -3473,7 +4016,7 @@ Linux's signal of a stack fault on a math coprocessor. The kernel does not send 
 
 See: Linux `signal(7)`.
 
-[lib/std/posix/signal.cove:2603](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2603)
+[lib/std/posix/signal.cove:3125](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3125)
 
 ## <a id="SI_KERNEL-SI_TKILL-SI_SIGIO-SI_DETHREAD-SI_ASYNCNL"></a>`SI_KERNEL, SI_TKILL, SI_SIGIO, SI_DETHREAD, SI_ASYNCNL`
 
@@ -3495,7 +4038,7 @@ Linux's values of `si_code` that name who sent a signal, besides POSIX's.
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:2620](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2620)
+[lib/std/posix/signal.cove:3142](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3142)
 
 ## <a id="SIG_HOLD"></a>`SIG_HOLD`
 
@@ -3510,7 +4053,7 @@ Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN
 
 See: Linux `sigset(3)`.
 
-[lib/std/posix/signal.cove:2630](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2630)
+[lib/std/posix/signal.cove:3152](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3152)
 
 ## <a id="TRAP_BRANCH-TRAP_HWBKPT-TRAP_UNK"></a>`TRAP_BRANCH, TRAP_HWBKPT, TRAP_UNK`
 
@@ -3531,4 +4074,4 @@ Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_XOP
 
 See: Linux `sigaction(2)`.
 
-[lib/std/posix/signal.cove:2646](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L2646)
+[lib/std/posix/signal.cove:3168](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L3168)

@@ -41,6 +41,28 @@ export c "sys/wait.h";
  * parameters; `sys/resource.h` defines it with its members: POSIX's `ru_utime` and `ru_stime`, and Linux's own, such as
  * `ru_maxrss`.
  *
+ * Example:
+ * ```cove
+ * import c "sys/resource.h";
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * pid_t child = unistd::fork();
+ *
+ * if (child == 0) {
+ *     unistd::_exit(0);    // the work to measure goes here
+ * }
+ *
+ * if (child > 0) {
+ *     struct rusage used = {};
+ *     pid_t ended = wait::wait4(child, nullptr, 0, &used);
+ *     assert(ended == child);
+ *     io::printf("%lld.%06ld s in user mode\n", (long long)used.ru_utime.tv_sec, (long)used.ru_utime.tv_usec);
+ * }
+ * ```
+ *
  * See: POSIX `<sys/resource.h>`.
  */
 [[doc(struct rusage)]];

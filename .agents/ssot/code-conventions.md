@@ -31,7 +31,7 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
     - A function's doc comment has a section beneath `Cost:` with a usage example; types, variables and similar declarations have something similar. Only public functions need one.
     - The C names of `std::libc` and `std::posix` get examples too: "I would like a developer to have everything in front of him, instead of having to constantly go to a separate documentation source."
     - Examples run, not only compile, so that a wrong claimed result fails. Longer hovers are acceptable, so nothing is trimmed or hidden.
-    - C types, constants and `errno` codes get no required example for now; something may be wanted later. Keywords, attributes and builtins (`src/lex/words.h`) get examples in hover too, in a separate plan, `plans/implemented/keyword-examples.md` ([editor-index.md](editor-index.md)).
+    - C structs, unions, variables, typedefs whose use is not obvious and about 15 `errno` codes have examples; plain number types, members, other codes and other constants have none (2026-12-27, [c-name-docs.md](c-name-docs.md)). Keywords, attributes and builtins (`src/lex/words.h`) get examples in hover too, in a separate plan, `plans/implemented/keyword-examples.md` ([editor-index.md](editor-index.md)).
     - The shape of the first 92 examples is right, and longer examples are fine (at the review of the pilot, 2026-12-24).
     - The checks of an example's layout and name cover optional examples too.
     - The pilot's budget overruns are accepted.
@@ -97,7 +97,7 @@ Not the user's; open to change (`plans/implemented/doc-cost-section.md`):
 
 Not the user's; open to change (`plans/implemented/doc-example-section.md`):
 
-- An example is required in every module of `lib/` since plan `doc-examples-required` (2026-12-24); `NO_EXAMPLE` holds the exceptions. A trait impl's function, a typedef and a doc statement that names no function may have one.
+- An example is required in every module of `lib/` since plan `doc-examples-required` (2026-12-24); `NO_EXAMPLE` holds the exceptions. A trait impl's function, a typedef and a doc statement that names no function, struct or union may have one.
 - `Example (not run):` labels an example that is compiled only, visibly, so that the reader learns that its result was not checked. An example that runs is one test in an empty directory of its own, under AddressSanitizer and UBSan, and leaves no file behind.
 
 Not the user's; open to change (`plans/implemented/doc-examples-groundwork.md`, for the plans `doc-examples-*`):

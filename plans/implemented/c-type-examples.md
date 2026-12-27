@@ -573,3 +573,43 @@ if (made != nullptr) {
 [^estimate]: 52 of the examples were written for this plan, the harder half. They have 952 lines, and each adds four in its comment: a blank line, the label and the two fence lines, so 1,160 in all. The other 57 are estimated at 17 lines each. The functions' examples take about 20. All 52 passed seven runs under the sanitizers, one of them as root with only the loopback interface, and one release build. 47 pass for AArch64 under QEMU; Verification names the other five. Their files are in `/tmp/claude-1000/s/535170742896/scratchpad/plan-examples/ex` and `exgnu`, if that directory still exists.
 
 [^index]: An exact rule for typedefs would need the compiler to write each typedef's own type into the index, a change under `src/`. It would still not tell that `sig_atomic_t` needs an example and `pid_t` none. A list in `gen_api.py` of the names that need one was rejected as well: it would repeat the tables of this plan, and a new typedef would be missing from it as easily as from `lib/`. Requiring one of every typedef but those on a list was rejected too, since that list would hold about 80 number types.
+
+---
+
+## Implementation Notes
+
+- **The start point is `c851d8b1`,** the rebased tip of `feature/hover-one-of-a-group`, for the plan's `8545f9a6`.
+- **Programs of the plan that changed.** All 52 were read again. Most gained comments that say why, or a test that fails when the call does nothing. The larger changes:
+
+    | Example | Change | Why |
+    |---|---|---|
+    | `max_align_t` | an arena in memory from `malloc` in place of `alignas(max_align_t) unsigned char room[256]` | C23 6.5.1 gives a declared array its declared type, so a `double` in it is undefined behaviour |
+    | `struct in_pktinfo` | receives only if the send worked, and binds to every address | in a release build a failed send left it waiting; the option matters where a socket has several addresses |
+    | `struct sigevent` | waits with `sigtimedwait` | a timer that fails to start can no longer make it hang |
+    | `pthread_key_t`, `pthread_cond_t`, `pthread_barrier_t` | test what the other thread did | their asserts held also when no thread ran |
+    | `EINPROGRESS` | reads `SO_ERROR` only when `poll` found the socket ready | after a timeout it would have read 0, no failure |
+    | `EXDEV` | makes its file in `/tmp` | the plan's own rule |
+
+- **Attributes of the thread types.** The plan wants each pair's example to show both types. Those of `pthread_mutexattr_t` and `pthread_condattr_t` do. A `pthread_rwlockattr_t` and a `pthread_barrierattr_t` serve almost only to share the object between processes, so those two examples name the attribute type in a comment and pass null, as programs do.
+- **`posix_spawnattr_t`** starts the child in a process group of its own, for the plan's empty signal mask: the child can tell whether it leads one, and nothing would show a mask that was not set.
+- **`struct timeval`** is the timeout of a `select` without descriptors, and the example measures it: a byte that arrives says nothing of the time.
+- **`fd_set`** watches both ends of a socket pair, for the plan's one pipe, so that it shows a descriptor that is not ready too.
+- **`struct itimerspec`** does not stop its timer. Linux 6.18 still gives the time left of a stopped timer that has `SIGEV_NONE`, against `timer_gettime(2)`.
+- **`tzname`, `timezone` and `daylight`** set `TZ` first, as the example of `tzset` does, so that their asserts can name the result.
+- **The definition of a plain number type stands under "C names"** of `docs/conventions.md`, not under "Modules, types and traits", where the plan puts it: there it would ask an example of every typedef of std's own, such as the 50 vector and matrix types, which the user did not decide.
+
+**The first review** (three reviewers, one per part of the modules, who ran each example and broke copies of it) found 19 blocking faults, all fixed. They were of three kinds, and each was looked for in all 109 examples:
+
+- **A failed call left something uninitialised,** which a release build, without asserts, then used. The rule now: `int ends[2] = { -1, -1 };`, so that every later call fails with `EBADF`, and an `if` around `FD_SET` and around the use of a new timer. `struct in_pktinfo`, `struct in6_pktinfo` and `struct cmsghdr` test the item before they read it.
+- **An assert that held without the call that it was about:** `pthread_cond_t`, `posix_spawnattr_t`, `struct sigstack`, `struct osockaddr`, `in6addr_any` and `struct cmsghdr`.
+- **A comment or a printed text that was wrong:** `struct rusage` (user time alone), `struct dirent` (`readdir(3)`: a name may pass 255 bytes), `fsid_t` (a btrfs subvolume has an ID of its own), `struct iovec`, `struct ip_opts`, `in6addr_any`; and `sigval_t` counted without `atomic` in what a timer runs as a thread. `EAGAIN` replaced the descriptor's flags where it should add one.
+
+**The second review** (two reviewers) found two more asserts that did not test what their comments say, both in `std::posix::socket`: `struct cmsghdr` now sends through the received descriptor and reads the byte at the other end, and `struct osockaddr` sets an address and tests its bytes. The example of `EADDRINUSE` now asserts that the first `bind` failed, and those of `struct hostent` and `pthread_key_t` use nothing after a failed call.
+
+**A corrected fact:** the texts of `struct ip_opts` and of its `ip_dst` said only what glibc's header says. Linux takes and gives the bytes of `ip_opts` alone, and a `setsockopt` with the whole struct fails with `EINVAL`, so the texts say so now. The third review found the struct's own text; it had no other blocking finding.
+
+**A second corrected fact:** the control message that `IP_RECVOPTS` turns on has the type `IP_RECVOPTS`, and that of `IP_RETOPTS` the type `IP_RETOPTS`, not `IP_OPTIONS`, as `ip(7)` says and the texts said. A C program that receives such a packet on Linux 6.18 shows it.
+
+**After the reviews,** the examples of `ENOENT` and `struct dirent64` got an `if` around the use of a pointer that a release build could find null. With these, `lib/` adds 2,414 lines, 14 over the plan's limit.
+
+**Left for the user:** about 40 examples from before this branch declare `int ends[2];` or `int pair[2];` in the same way, and those of `select` and of the timer functions guard with an `assert` alone. `sigstack`'s has the assert that tests nothing.

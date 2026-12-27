@@ -28,6 +28,22 @@ export c "stdio.h";
  * indicators. `fopen` gives one; use it only through a `FILE *` and the functions of `stdio.h`. `std::io` wraps it with
  * readable names.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *file = tmpfile();
+ * assert(file != nullptr);
+ *
+ * fputs("total 42\n", file);
+ * rewind(file);    // back to the start, to read what was written
+ * int total = 0;
+ * int fields = fscanf(file, "total %d", &total);
+ * assert(fields == 1 && total == 42);
+ * fclose(file);    // frees the FILE too: the pointer means nothing afterwards
+ * ```
+ *
  * See: C23 7.23.1.
  */
 [[doc(FILE)]];
@@ -36,6 +52,29 @@ export c "stdio.h";
  * A stream's position, with any state of its multibyte encoding, as `fgetpos` stores it and `fsetpos` restores it. It
  * is not an integer.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ *
+ * FILE *file = tmpfile();
+ * assert(file != nullptr);
+ * fputs("width 640\nheight 480\n", file);
+ * rewind(file);
+ *
+ * fpos_t start;    // only fgetpos fills it, and only fsetpos reads it
+ * int marked = fgetpos(file, &start);
+ * char line[32] = "";
+ * fgets(line, sizeof(line), file);    // moves on to the second line
+ * int moved = fsetpos(file, &start);
+ * assert(marked == 0 && moved == 0);
+ *
+ * fgets(line, sizeof(line), file);
+ * fclose(file);
+ * assert(strcmp(line, "width 640\n") == 0);    // the first line again
+ * ```
+ *
  * See: C23 7.23.1.
  */
 [[doc(fpos_t)]];
@@ -43,6 +82,23 @@ export c "stdio.h";
 /**
  * The three streams open when the program starts, each a `FILE *`. `stdin` and `stdout` are fully buffered unless they
  * are an interactive device, such as a terminal. `stderr` is not fully buffered.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char line[256];
+ *
+ * if (fgets(line, sizeof(line), stdin) != nullptr) {
+ *     fputs(line, stdout);    // the result, which the user may send to a file or another program
+ * } else {
+ *     fputs("no input\n", stderr);    // a message to the user, which stays out of the result
+ * }
+ *
+ * int flushed = fflush(stdout);
+ * assert(flushed == 0);    // the result has left the program: a full disk shows here
+ * ```
  *
  * `stdin`: standard input.
  *
@@ -2267,6 +2323,29 @@ export c "stdio.h";
 
 /**
  * The functions of a stream from `fopencookie`, glibc's, each given the cookie first.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * static ssize_t count(void *cookie, const char *, size_t size) {    // a cookie_write_function_t
+ *     *(size_t *)cookie += size;
+ *
+ *     return (ssize_t)size;    // all of the bytes are taken
+ * }
+ *
+ * int main() {
+ *     size_t bytes = 0;                                      // the cookie, which each function gets first
+ *     cookie_io_functions_t counter = { .write = count };    // the other three are null: this stream only writes
+ *     FILE *sink = fopencookie(&bytes, "w", counter);
+ *     assert(sink != nullptr);
+ *
+ *     fprintf(sink, "total %d\n", 42);
+ *     fclose(sink);    // passes what the stream still buffers to count
+ *     assert(bytes == 9);
+ * }
+ * ```
  *
  * `cookie_io_functions_t`: the struct of the four, `read`, `write`, `seek` and `close`.
  *

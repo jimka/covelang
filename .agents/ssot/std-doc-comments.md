@@ -8,7 +8,7 @@ Std doc comments (user decisions, 2026-11-28): every std library symbol gets a c
 
 Cost section (user decision, 2026-12-15): a function's cost is its `Cost:` section, after `Returns:`, required for every function of `lib/std` ([Code conventions](code-conventions.md)); hover, completion and the API reference show the label on its own line.
 
-Examples (user decisions, 2026-12-24): every public function, type and variable of `lib/std` has an `Example:` beneath `Cost:`, which `make test` compiles and, unless labelled `Example (not run):`, runs, and which it requires in every module, `NO_EXAMPLE`'s two names apart (plans `doc-example-section` and `doc-examples-*`; [Code conventions](code-conventions.md)).
+Examples (user decisions, 2026-12-24): every public function, type and variable of `lib/std` has an `Example:` beneath `Cost:`, which `make test` compiles and, unless labelled `Example (not run):`, runs, and which it requires in every module, `NO_EXAMPLE`'s two names apart (plans `doc-example-section` and `doc-examples-*`; [Code conventions](code-conventions.md)). Which C names have one: [Doc comments for C names](c-name-docs.md).
 
 Type parameters (user decision, 2026-12-24): a `Type parameters:` section is required in std, and `gen_api.py`'s layout check, which `make test` runs, fails on a missing one, wrong names or a wrong order. That this covers internal declarations is a plan choice (`type-parameter-docs`; [Code conventions](code-conventions.md)).
 

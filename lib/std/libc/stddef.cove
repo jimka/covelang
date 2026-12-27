@@ -44,6 +44,26 @@ export c "stddef.h";
  * An object type whose alignment is the greatest fundamental alignment, which covers every scalar type. `malloc`
  * returns memory aligned for it, and `alignof(max_align_t)` gives that alignment.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stddef;
+ * import std::libc::stdint;
+ * import std::libc::stdlib;
+ *
+ * unsigned char *block = malloc(256);    // hands out pieces of one block, as an arena does
+ * assert(block != nullptr);
+ * size_t used = 5;    // the bytes taken so far
+ *
+ * size_t step = alignof(max_align_t);
+ * size_t start = (used + step - 1) / step * step;    // rounded up to where a value of any scalar type may lie
+ * double *ratio = (double *)(block + start);
+ * *ratio = 1.5;
+ *
+ * assert(start >= used && (uintptr_t)ratio % step == 0);
+ * free(block);
+ * ```
+ *
  * See: C23 7.21.
  */
 [[doc(max_align_t)]];

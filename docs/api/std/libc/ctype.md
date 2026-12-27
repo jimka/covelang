@@ -805,6 +805,21 @@ A locale object: the rules for classifying characters, comparing and converting 
 times. `newlocale` and `duplocale` make one and `freelocale` frees it; the functions whose names end in `_l` take one
 in place of the current locale.
 
+Example:
+
+```cove
+import c "locale.h";
+import std::libc::assert;
+import std::libc::ctype;
+
+locale_t plain = newlocale(LC_ALL_MASK, "C", nullptr);    // C's own rules, whatever locale the user has chosen
+assert(plain != nullptr);
+
+int letter = toupper_l('i', plain);    // for text that programs read, such as a protocol's keywords
+assert(letter == 'I');
+freelocale(plain);
+```
+
 See: POSIX.1-2024, locale.h.
 
-[lib/std/libc/ctype.cove:651](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L651)
+[lib/std/libc/ctype.cove:665](https://github.com/jimka/covelang/blob/main/lib/std/libc/ctype.cove#L665)

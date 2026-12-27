@@ -50,9 +50,32 @@ See: POSIX `<poll.h>`.
 One descriptor for `poll`: the descriptor, the events to wait for, and the events found. An array of them is what
 `poll` reads and writes.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::poll;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2] = { -1, -1 };
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+assert(made == 0);
+unistd::write(pair[1], "x", 1);    // so pair[0] has a byte to read, and pair[1] has none
+
+struct pollfd watched[] = { { .fd = pair[0], .events = POLLIN }, { .fd = pair[1], .events = POLLIN } };
+int ready = poll::poll(watched, 2, 1000);
+assert(ready == 1);
+assert((watched[0].revents & POLLIN) != 0);    // a read of it does not wait
+assert(watched[1].revents == 0);               // events stays as it was, so the array serves the next call too
+
+unistd::close(pair[0]);
+unistd::close(pair[1]);
+```
+
 See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L43)
+[lib/std/posix/poll.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L65)
 
 ## <a id="struct-pollfd.fd"></a>`struct pollfd.fd`
 
@@ -64,7 +87,7 @@ The descriptor to watch. A negative one is skipped: `poll` sets its `revents` to
 
 See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:50](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L50)
+[lib/std/posix/poll.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L72)
 
 ## <a id="struct-pollfd.events"></a>`struct pollfd.events`
 
@@ -74,7 +97,7 @@ See: POSIX `<poll.h>`.
 
 The events to wait for, `POLL` flags joined with `|`. See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:52](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L52)
+[lib/std/posix/poll.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L74)
 
 ## <a id="struct-pollfd.revents"></a>`struct pollfd.revents`
 
@@ -87,7 +110,7 @@ whether asked or not; 0 when none does.
 
 See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L60)
+[lib/std/posix/poll.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L82)
 
 ## <a id="poll"></a>`poll`
 
@@ -141,7 +164,7 @@ unistd::close(ends[1]);
 
 See: POSIX `poll`.
 
-[lib/std/posix/poll.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L106)
+[lib/std/posix/poll.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L128)
 
 ## <a id="ppoll"></a>`ppoll`
 
@@ -203,7 +226,7 @@ declares it. Cove cannot tell what another C library declares.
 
 See: POSIX `ppoll`.
 
-[lib/std/posix/poll.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L160)
+[lib/std/posix/poll.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L182)
 
 ## <a id="POLLIN-POLLRDNORM-POLLRDBAND-POLLPRI-POLLOUT-POLLWRNORM-POLLWRBAND"></a>`POLLIN, POLLRDNORM, POLLRDBAND, POLLPRI, POLLOUT, POLLWRNORM, POLLWRBAND`
 
@@ -230,7 +253,7 @@ a stream at its end, a read returns 0.
 
 See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L182)
+[lib/std/posix/poll.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L204)
 
 ## <a id="POLLERR-POLLHUP-POLLNVAL"></a>`POLLERR, POLLHUP, POLLNVAL`
 
@@ -249,7 +272,7 @@ is left, then 0.
 
 See: POSIX `<poll.h>`.
 
-[lib/std/posix/poll.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L196)
+[lib/std/posix/poll.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L218)
 
 ## <a id="POLLMSG-POLLREMOVE-POLLRDHUP"></a>`POLLMSG, POLLREMOVE, POLLRDHUP`
 
@@ -271,4 +294,4 @@ tell what another C library declares.
 
 See: Linux `poll(2)`.
 
-[lib/std/posix/poll.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L213)
+[lib/std/posix/poll.cove:235](https://github.com/jimka/covelang/blob/main/lib/std/posix/poll.cove#L235)

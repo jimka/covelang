@@ -97,6 +97,8 @@ NO_EXAMPLE: dict[str, str] = {
     "std::posix::in::bindresvport6": "glibc declares it and defines no such function, so a call does not link",
     "std::posix::stat::getumask": "glibc declares it and defines no such function, so a call does not link",
 }
+# A struct or union among the names of a doc statement's heading, but not a member of one.
+C_TAG: re.Pattern[str] = re.compile(r"(?:^|, )(?:struct|union) \w+(?=,|$)")
 # How many examples one project of write_examples holds at most: cove's memory grows with them, and a sanitized cove
 # takes 4.6 GB for 1,500 in one project (measured 2026-12-24).
 PROJECT_EXAMPLES: int = 400
@@ -1662,7 +1664,8 @@ class Reference:
                     faults += [f"{relative}:{at[0]}: {head}: {fault}" for fault in found]
 
             for at, places, heading in self.c_doc_statements(path):
-                needs = any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places)
+                needs = any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places) \
+                    or C_TAG.search(heading) is not None
                 documented = f"{self.module_of[path]}::{heading}"
                 places_met.add(documented)
                 found = self.c_doc_faults(path, at, places)
