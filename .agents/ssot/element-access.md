@@ -12,7 +12,7 @@ Plan choices of `plans/implemented/std-const-element-access.md`, not the user's 
 
 Iteration (plan `std-iteration-convention`, 2026-12-08, [Iteration](iteration.md)) applies the rule to walks: `Map` and `Set` have `iter()`, const and read-only, and `iter_mut()`; `List` and `SmallList` have `iter()` as `as_slice()` and `iter_mut()` as `as_slice_mut()`.
 
-Subscripts (plan `list-indexing`, 2026-12-27, [Arrays as slices](array-slices.md)): `list[i]` calls `at_mut`, or `at` on a `const` list, and `list[a:b]` takes `as_slice_mut` or `as_slice` in the same way.
+Subscripts (plans `list-indexing` and `container-indexing`, 2026-12-27, [Arrays as slices](array-slices.md)): `c[i]` on a `List`, a `SmallList`, a `SegmentedList` or a `Deque` calls `at_mut`, or `at` on a `const` one, and `c[a:b]` on the first two takes `as_slice_mut` or `as_slice` in the same way.
 
 Deques (plan `std-ring-buffer`, 2026-12-08, [Deques](deques.md)): `Deque` has the read-only `at(i)`, `as_slices()` (two `Slice<const T>`) and `iter()`, and the writable `at_mut(i)`, `as_slices_mut()`, `iter_mut()` and `make_contiguous()`, which returns a `Slice<T>`.
 

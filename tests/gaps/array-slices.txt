@@ -32,6 +32,23 @@ $ cove check returned.cove
 returned.cove:5:13: error: the slice would outlive the array it views, which ends when the function returns (spec 7.14)
 [1]
 
+== slice-outlives-its-small-list
+-- main.cove
+import std::list { Cap4, SmallList };
+import std::slice { Slice };
+
+Slice<int> give() {
+    SmallList<int, Cap4> small = {};
+    (void)small.push(1);
+    return small[0:1];
+}
+
+int main() {
+    return (int)give().len - 1;
+}
+$ cove check main.cove
+$ cove build main.cove
+
 == sizeof-of-converted-slices
 -- main.cove
 import std::slice { Slice };
@@ -50,17 +67,20 @@ main.cove:5:...: error: initializer element is not a compile-time constant
 
 == sizeof-of-a-lists-part
 -- main.cove
-import std::list { List };
+import std::list { Cap4, List, SmallList };
 
 List<int> list = {};
+SmallList<int, Cap4> small = {};
 constexpr int k = sizeof(list[0:1]);
+constexpr int s = sizeof(small[0:1]);
 
 int main() {
-    return k == 16 ? 0 : 1;
+    return k == 16 && s == 16 ? 0 : 1;
 }
 $ cove check main.cove
 $ cove build main.cove
-main.cove:4:...: error: initializer element is not a compile-time constant
+main.cove:5:...: error: initializer element is not a compile-time constant
+main.cove:6:...: error: initializer element is not a compile-time constant
 [1]
 
 == designator-of-converted-slices
