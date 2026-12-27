@@ -26,7 +26,7 @@ Options:
 |---|---|
 | `--release` | project only: use the release profile instead of debug |
 | `--no-debug-info` | leave out debug information, whatever the profile's `debug_info` says |
-| `--cflag FLAG` | an extra compile flag; repeatable; the C compiler's target with these flags picks target files (see Finding modules) |
+| `--cflag FLAG` | an extra flag for the C compiler, given to each compile and to the link; repeatable; the C compiler's target with these flags picks target files (see Finding modules) |
 | `--c-visibility V` | `strict` (the default) or `transitive`, overriding the project's `c_visibility`; for a single file, the only way to set it (spec 2.4) |
 | `--warn-c-names` | warn at each use of a C name, as `warn_c_names = true` does; for a single file, the only way to turn the warnings on |
 | `--warn-unused-imports` | warn about each unused import, list entry or `{ * }`, as `warn_unused_imports = true` does; for a single file, the only way to turn the warnings on |

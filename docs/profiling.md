@@ -61,7 +61,7 @@ Each frame's names come from the names file beside the executable or library tha
 
 - Inlined functions still appear as frames of their own, since perf reads the inlining from the debug information. With optimization, a line's code may be moved or merged with another's, so time can land on a neighbouring line.
 - The debug profile (`-O0`) profiles code that does not ship; use it only to see unoptimized code line by line.
-- Sanitizers slow a program unevenly, so never profile with them. To check a program with them instead, with reports that name `.cove` lines:
+- Sanitizers slow a program unevenly, so never profile with them. To check a program with them instead, with reports that name `.cove` lines, run `cove run --cflag -fsanitize=address,undefined`. To use them in every debug build, put them in `cove.project`:
 
     ```toml
     [profile.debug]
@@ -70,6 +70,8 @@ Each frame's names come from the names file beside the executable or library tha
     ```
 
     A report reads like `source/main.cove:5:14: runtime error: signed integer overflow: …`: the line is Cove's, the column the generated C's. For tests, see [Testing](build/testing.md#testing).
+
+    AddressSanitizer also reports memory that was never freed, when the program ends. It misses a block when an old copy of its pointer is still somewhere on the stack, so no report is no proof. `LSAN_OPTIONS=use_stacks=0 cove run --cflag -fsanitize=address` ignores the stack and finds those too, but it also reports what `main` still holds in a program that ends by calling `exit`.
 
 ## Limits
 
