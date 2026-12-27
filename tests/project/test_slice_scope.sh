@@ -75,6 +75,23 @@ fails "source/main.cove:6:39: error: '[a:b]' needs 'import std::list;' (spec 7.1
 sed -i '1a import std::list;' source/main.cove
 "$COVE" build
 
+# That on a `Deque` is a call of std::deque's `at` or `at_mut`.
+cat >source/line.cove <<'COVE'
+import std::deque { Deque };
+
+Deque<int> get(void) { return (Deque<int>){}; }
+COVE
+cat >source/main.cove <<'COVE'
+import line;
+
+int main(void) {
+    return line::get()[0];
+}
+COVE
+fails "source/main.cove:4:23: error: '[]' on 'struct Deque<int>' needs 'import std::deque;' (spec 7.14)" "$COVE" build
+sed -i '1a import std::deque;' source/main.cove
+"$COVE" build
+
 # A `void` function's `return` is no target for a `?:` with a slice branch, so the `?:` converts as it does with no
 # target (spec 7.14) and the C compiler's error is the one for the value returned, not one about the branches.
 cat >source/main.cove <<'COVE'

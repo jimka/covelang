@@ -32,7 +32,6 @@ import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
 import std::slice { Slice };
-import std::libc::assert;
 import std::libc::stdint;
 import std::libc::string;
 
@@ -1561,16 +1560,18 @@ impl<T, C> SmallList<T, C> {
     }
 
     /**
-     * The address of an element, read-only.
+     * The address of an element, read-only, checked in every build. `list[i]` on a `const` list is `*list.at(i)`. Cove
+     * prints each call as a call of a twin that also takes the call's file and line.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; an index past the end prints the index, the length and the line of the call, and
+     *   aborts.
      *
      * Returns:
      * - `const T *`: the element's address.
      *
      * Cost:
-     * As much as `data()` and an add; debug builds add a compare.
+     * As much as `data()`, an add and a compare, which clang removes in a loop up to `len()`.
      *
      * Example:
      * ```cove
@@ -1588,17 +1589,37 @@ impl<T, C> SmallList<T, C> {
      * assert(minor == 11);
      * ```
      */
-    const T *at(size_t i) const {
-        assert(i < self._len);    // debug builds only
+    inline const T *at(size_t i) const {
+        return self._at(i, "", 0);
+    }
+
+    /**
+     * `at`, with the place of the call, which Cove passes for `list.at(i)` and, on a `const` list, `list[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `const T *`: the element's address.
+     *
+     * Cost:
+     * What `at` costs; an index past the end adds what `slice::_index_failed` costs.
+     */
+    inline const T *_at(size_t i, const char *file, int line) const {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a SmallList", file, line);
+        }
 
         return &self.data()[i];
     }
 
     /**
-     * The address of an element, writable.
+     * The address of an element, writable, checked as `at` is. `list[i]` is `*list.at_mut(i)`.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; one past the end aborts, as for `at`.
      *
      * Returns:
      * - `T *`: the element's address.
@@ -1621,8 +1642,28 @@ impl<T, C> SmallList<T, C> {
      * assert(*lives.at(0) == 3 && *lives.at(1) == 2);
      * ```
      */
-    T *at_mut(size_t i) {
-        assert(i < self._len);    // debug builds only
+    inline T *at_mut(size_t i) {
+        return self._at_mut(i, "", 0);
+    }
+
+    /**
+     * `at_mut`, with the place of the call, which Cove passes for `list.at_mut(i)` and `list[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `T *`: the element's address.
+     *
+     * Cost:
+     * What `_at` costs.
+     */
+    inline T *_at_mut(size_t i, const char *file, int line) {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a SmallList", file, line);
+        }
 
         return &self.data_mut()[i];
     }
@@ -1830,14 +1871,14 @@ impl<T, C> SmallList<T, C> {
      * Inserts an element, moving the elements from its index on up by one, growing as `grow_for` does when full.
      *
      * Parameters:
-     * - `i`: the index to insert before, at most `len()`, which appends; only debug builds check it.
+     * - `i`: the index to insert before, at most `len()`, which appends; one past `len()` aborts, as for `at`.
      * - `x`: the element to insert.
      *
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
      * Cost:
-     * A compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, `grow_for`.
+     * Two compares, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, `grow_for`.
      *
      * Example:
      * ```cove
@@ -1857,7 +1898,28 @@ impl<T, C> SmallList<T, C> {
      * ```
      */
     Error insert(size_t i, T x) {
-        assert(i <= self._len);    // debug builds only
+        return self._insert(i, x, "", 0);
+    }
+
+    /**
+     * `insert`, with the place of the call, which Cove passes for `list.insert(i, x)`.
+     *
+     * Parameters:
+     * - `i`: the index to insert before.
+     * - `x`: the element to insert.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `Error`: the failure to grow, with the list unchanged.
+     *
+     * Cost:
+     * What `insert` costs; an index past the end adds what `slice::_index_failed` costs.
+     */
+    Error _insert(size_t i, T x, const char *file, int line) {
+        if (i > self._len) {
+            slice::_index_failed(i, self._len, "a SmallList", file, line);
+        }
 
         if (self._len == self.capacity()) {
             Error e = self.grow_for((size_t)self._len + 1);
@@ -1918,13 +1980,13 @@ impl<T, C> SmallList<T, C> {
      * Removes an element, moving the elements after it down by one.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; one past the end aborts, as for `at`.
      *
      * Returns:
      * - `T`: the element removed.
      *
      * Cost:
-     * A read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
+     * A compare, a read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
      *
      * Example:
      * ```cove
@@ -1946,7 +2008,27 @@ impl<T, C> SmallList<T, C> {
      * ```
      */
     [[discardable]] T remove(size_t i) {
-        assert(i < self._len);    // debug builds only
+        return self._remove(i, "", 0);
+    }
+
+    /**
+     * `remove`, with the place of the call, which Cove passes for `list.remove(i)`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `T`: the element removed.
+     *
+     * Cost:
+     * What `remove` costs; an index past the end adds what `slice::_index_failed` costs.
+     */
+    T _remove(size_t i, const char *file, int line) {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a SmallList", file, line);
+        }
 
         T *p = self.data_mut();
         T x = p[i];
@@ -1960,13 +2042,13 @@ impl<T, C> SmallList<T, C> {
      * Removes an element, moving the last element into its place, so the order changes.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; one past the end aborts, as for `at`.
      *
      * Returns:
      * - `T`: the element removed.
      *
      * Cost:
-     * A read, a decrement and a copy of one element.
+     * A compare, a read, a decrement and a copy of one element.
      *
      * Example:
      * ```cove
@@ -1986,7 +2068,27 @@ impl<T, C> SmallList<T, C> {
      * ```
      */
     [[discardable]] T swap_remove(size_t i) {
-        assert(i < self._len);    // debug builds only
+        return self._swap_remove(i, "", 0);
+    }
+
+    /**
+     * `swap_remove`, with the place of the call, which Cove passes for `list.swap_remove(i)`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `T`: the element removed.
+     *
+     * Cost:
+     * What `swap_remove` costs; an index past the end adds what `slice::_index_failed` costs.
+     */
+    T _swap_remove(size_t i, const char *file, int line) {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a SmallList", file, line);
+        }
 
         T *p = self.data_mut();
         T x = p[i];
@@ -2555,16 +2657,19 @@ impl<T> SegmentedList<T> {
     }
 
     /**
-     * The address of an element, read-only.
+     * The address of an element, read-only, checked in every build. `list[i]` on a `const` list is `*list.at(i)`. Cove
+     * prints each call as a call of a twin that also takes the call's file and line.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; an index past the end prints the index, the length and the line of the call, and
+     *   aborts.
      *
      * Returns:
      * - `const T *`: the element's address.
      *
      * Cost:
-     * An add, a count of leading zeros, a load from the table, a subtract and a multiply; debug builds add a compare.
+     * A compare, an add, a count of leading zeros, a load from the table, a subtract and a multiply. Clang removes the
+     * compare in a loop up to `len()`.
      *
      * Example:
      * ```cove
@@ -2586,18 +2691,39 @@ impl<T> SegmentedList<T> {
      * assert(*baseline == 0.5);    // still its address, 999 pushes later
      * ```
      */
-    const T *at(size_t i) const {
-        assert(i < self._len);    // debug builds only
+    inline const T *at(size_t i) const {
+        return self._at(i, "", 0);
+    }
+
+    /**
+     * `at`, with the place of the call, which Cove passes for `list.at(i)` and, on a `const` list, `list[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `const T *`: the element's address.
+     *
+     * Cost:
+     * What `at` costs; an index past the end adds what `slice::_index_failed` costs.
+     */
+    inline const T *_at(size_t i, const char *file, int line) const {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a SegmentedList", file, line);
+        }
+
         const T *p, _ = _locate(self._shelves._data, i, sizeof(T));
 
         return p;
     }
 
     /**
-     * The address of an element, writable.
+     * The address of an element, writable, checked as `at` is. `list[i]` is `*list.at_mut(i)`.
      *
      * Parameters:
-     * - `i`: the element's index, below `len()`; only debug builds check it.
+     * - `i`: the element's index; one past the end aborts, as for `at`.
      *
      * Returns:
      * - `T *`: the element's address.
@@ -2625,8 +2751,29 @@ impl<T> SegmentedList<T> {
      * assert(*accounts.at(0) == 150);
      * ```
      */
-    T *at_mut(size_t i) {
-        assert(i < self._len);    // debug builds only
+    inline T *at_mut(size_t i) {
+        return self._at_mut(i, "", 0);
+    }
+
+    /**
+     * `at_mut`, with the place of the call, which Cove passes for `list.at_mut(i)` and `list[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `T *`: the element's address.
+     *
+     * Cost:
+     * What `_at` costs.
+     */
+    inline T *_at_mut(size_t i, const char *file, int line) {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a SegmentedList", file, line);
+        }
+
         T *p, _ = _locate(self._shelves._data, i, sizeof(T));
 
         return p;

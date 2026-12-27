@@ -1246,10 +1246,13 @@ bool is_std_str(const SemType *type) {
 }
 
 const StdSubscripts *std_subscripts(const SemType *type) {
-    static constexpr std::array<StdSubscripts, 3> TYPES = {{
+    static constexpr std::array<StdSubscripts, 6> TYPES = {{
         {.module = "std::slice", .name = "Slice", .owns = false, .parts = true, .inside = false},
         {.module = "std::string", .name = "Str", .owns = false, .parts = true, .inside = false},
         {.module = "std::list", .name = "List", .owns = true, .parts = true, .inside = false},
+        {.module = "std::list", .name = "SmallList", .owns = true, .parts = true, .inside = true},
+        {.module = "std::list", .name = "SegmentedList", .owns = true, .parts = false, .inside = false},
+        {.module = "std::deque", .name = "Deque", .owns = true, .parts = false, .inside = false},
     }};
     const Symbol *sym = type != nullptr && type->kind == SemKind::Tag ? type->tag->sym : nullptr;
     const auto *row = std::ranges::find_if(TYPES, [sym](const auto &of) { return is_std(sym, of.module, of.name); });

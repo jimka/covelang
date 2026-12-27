@@ -1,0 +1,210 @@
+// `c[i]` on a `SmallList`, a `SegmentedList` and a `Deque`, and `small[a:b]` (spec 7.14). Each row does one thing to
+// four containers of the same items, a `SmallList` inline and on the heap, a `SegmentedList` and a `Deque` that wraps
+// around the end of its block, so the numbers of a row are equal.
+import std::deque { Deque };
+import std::io;
+import std::list { Cap4, SegmentedList, SmallList };
+import std::slice { Slice };
+import std::types { size_t };
+
+struct Point {
+    int x;
+    int y;
+}
+
+struct Box {
+    SmallList<int, Cap4> few;
+    SmallList<int, Cap4> many;
+    SegmentedList<int> shelves;
+    Deque<int> ring;
+}
+
+static int calls = 0;
+
+/** Prints one row: what each container gave. */
+void row(const char *of, int few, int many, int shelves, int ring) {
+    io::printf("%s: %d %d %d %d\n", of, few, many, shelves, ring);
+}
+
+/** Prints a part's length and its items. */
+void show(const char *of, Slice<const int> part) {
+    io::printf("%s: %zu:", of, part.len);
+
+    for (size_t i = 0; i < part.len; i++) {
+        io::printf(" %d", part[i]);
+    }
+
+    io::printf("\n");
+}
+
+impl Box {
+    /** Fills each container with 3, 1, 4, 1. */
+    bool fill() {
+        const int digits[] = { 3, 1, 4, 1 };
+        bool failed = self.few.extend(digits).failed();
+        failed = self.many.reserve(9).failed() || self.many.extend(digits).failed() || failed;
+
+        for (size_t i = 0; i < 4; i++) {
+            _, list::Error e = self.shelves.push(digits[i]);
+            failed = e.failed() || failed;
+        }
+
+        // The last two at the back of the block, the first two before the first: the items wrap around the end.
+        failed = self.ring.push_back(4).failed() || self.ring.push_back(1).failed() || failed;
+
+        return self.ring.push_front(1).failed() || self.ring.push_front(3).failed() || failed;
+    }
+
+    void free() {
+        self.many.free();
+        self.shelves.free();
+        self.ring.free();
+    }
+
+    /** Reads an item of each through a const `self`. */
+    void read(size_t i) const {
+        row("const method", self.few[i], self.many[i], self.shelves[i], self.ring[i]);
+    }
+
+    /** Doubles the first item of each. */
+    void double_first() {
+        self.few[0] *= 2;
+        self.many[0] *= 2;
+        self.shelves[0] *= 2;
+        self.ring[0] *= 2;
+    }
+}
+
+SmallList<int, Cap4> few_of(const Box *box) {
+    calls++;
+
+    return box.few;
+}
+
+SmallList<int, Cap4> many_of(const Box *box) {
+    calls++;
+
+    return box.many;
+}
+
+SegmentedList<int> shelves_of(const Box *box) {
+    calls++;
+
+    return box.shelves;
+}
+
+Deque<int> ring_of(const Box *box) {
+    calls++;
+
+    return box.ring;
+}
+
+/** Writes `x` to the first item of each, and gives their last items. */
+(T, T, T) replace_first<T, C>(SmallList<T, C> *few, SegmentedList<T> *shelves, Deque<T> *ring, T x) {
+    (*few)[0] = x;
+    (*shelves)[0] = x;
+    (*ring)[0] = x;
+
+    return (*few)[few.len() - 1], (*shelves)[shelves.len() - 1], (*ring)[ring.len() - 1];
+}
+
+/** The items of a list from the second on. */
+Slice<T> tail<T, C>(SmallList<T, C> *list) {
+    return (*list)[1:];
+}
+
+int main() {
+    Box box = {};
+    defer box.free();
+    bool failed = box.fill();
+    SmallList<int, Cap4> few = box.few;
+    SmallList<int, Cap4> many = box.many;
+    SegmentedList<int> shelves = box.shelves;
+    Deque<int> ring = box.ring;
+    size_t i = 2;
+    size_t past = 9;
+
+    row("read", few[0], many[0], shelves[0], ring[0]);
+    row("read by a variable", few[i], many[i], shelves[i], ring[i]);
+    few[0] = many[0] = shelves[0] = ring[0] = 5;
+    row("=", few[0], many[0], shelves[0], ring[0]);
+    few[1] += 6;
+    many[1] += 6;
+    shelves[1] += 6;
+    ring[1] += 6;
+    row("+=", few[1], many[1], shelves[1], ring[1]);
+    few[i]++;
+    many[i]++;
+    shelves[i]++;
+    ring[i]++;
+    row("++", few[i], many[i], shelves[i], ring[i]);
+    row("&", &few[i] == few.at(i), &many[i] == many.at(i), &shelves[i] == shelves.at(i), &ring[i] == ring.at(i));
+    row("sizeof", (int)sizeof few[past], (int)sizeof many[past], (int)sizeof shelves[past], (int)sizeof ring[past]);
+
+    const SmallList<int, Cap4> fixed_few = few;
+    const SmallList<int, Cap4> fixed_many = many;
+    const SegmentedList<int> fixed_shelves = shelves;
+    const Deque<int> fixed_ring = ring;
+    row("const", fixed_few[3], fixed_many[3], fixed_shelves[3], fixed_ring[3]);
+    const SmallList<int, Cap4> *few_at = &few;
+    const SmallList<int, Cap4> *many_at = &many;
+    const SegmentedList<int> *shelves_at = &shelves;
+    const Deque<int> *ring_at = &ring;
+    row("pointer to const", (*few_at)[1], (*many_at)[1], (*shelves_at)[1], (*ring_at)[1]);
+    io::printf("a pointer's own subscript: %d %d\n", &few_at[0] == few_at, &ring_at[0] == ring_at);
+
+    Box *b = &box;
+    Box *none = nullptr;
+    box.few[0] = 7;    // the other three share their blocks with `many`, `shelves` and `ring`
+    b.many[0] = b.shelves[0] = b.ring[0] = 7;
+    row("field", box.few[0], box.many[0], box.shelves[0], box.ring[0]);
+    box.double_first();
+    row("field by a pointer", b.few[0], b.many[0], b.shelves[0], b.ring[0]);
+    box.read(0);
+    row("call", few_of(b)[0], many_of(b)[0], shelves_of(b)[0], ring_of(b)[0]);
+    io::printf("calls: %d\n", calls);
+    row("chain", b?.few[0] ?? -1, b?.many[0] ?? -1, b?.shelves[0] ?? -1, b?.ring[0] ?? -1);
+    row("null chain", none?.few[0] ?? -1, none?.many[0] ?? -1, none?.shelves[0] ?? -1, none?.ring[0] ?? -1);
+
+    int last_few, int last_shelf, int last_ring = replace_first(&few, &shelves, &ring, 9);
+    int last_many, _, _ = replace_first(&many, &shelves, &ring, 9);
+    row("generic, last", last_few, last_many, last_shelf, last_ring);
+    row("generic, first", few[0], many[0], shelves[0], ring[0]);
+
+    SmallList<Point, Cap4> few_points = {};
+    SegmentedList<Point> shelf_points = {};
+    defer shelf_points.free();
+    Deque<Point> ring_points = {};
+    defer ring_points.free();
+
+    for (int n = 0; n < 2; n++) {
+        Point p = { n, n };
+        _, list::Error e = shelf_points.push(p);
+        failed = few_points.push(p).failed() || e.failed() || ring_points.push_back(p).failed() || failed;
+    }
+
+    few_points[1].y = shelf_points[1].y = ring_points[1].y = 5;
+    io::printf("structs: %d %d %d\n", few_points[1].x, shelf_points[1].x, ring_points[1].x);
+    io::printf("structs' fields: %d %d %d\n", few_points[1].y, shelf_points[1].y, ring_points[1].y);
+
+    show("inline [a:b]", few[1:3]);
+    show("heap [a:b]", many[1:3]);
+    show("inline [:b]", few[:i]);
+    show("heap [:b]", many[:i]);
+    show("inline [a:]", few[1:]);
+    show("heap [a:]", many[1:]);
+    show("inline [:]", few[:]);
+    show("heap [:]", many[:]);
+    Slice<int> inside = few[1:];
+    Slice<int> outside = many[1:];
+    inside[0] = outside[0] = 8;
+    Slice<const int> fixed_inside = fixed_few[1:2];
+    Slice<const int> fixed_outside = fixed_many[1:2];
+    io::printf("through a part: %d %d\n", few[1], many[1]);
+    io::printf("const parts: %d %d\n", fixed_inside[0], fixed_outside[0]);
+    show("generic part", tail(&few));
+    show("chain's part", b?.few[0:1] ?? few[:]);
+    show("null chain's part", none?.few[0:1] ?? few[:]);
+
+    return failed;
+}

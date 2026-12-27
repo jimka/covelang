@@ -30,7 +30,6 @@ import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
 import std::slice { Slice };
-import std::libc::assert;
 import std::libc::stdint;
 import std::libc::string;
 
@@ -366,16 +365,18 @@ impl<T> Deque<T> {
     }
 
     /**
-     * The address of an element, read-only.
+     * The address of an element, read-only, checked in every build. `deque[i]` on a `const` deque is `*deque.at(i)`.
+     * Cove prints each call as a call of a twin that also takes the call's file and line.
      *
      * Parameters:
-     * - `i`: the element's index, counted from the front, below `len()`; only debug builds check it.
+     * - `i`: the element's index, counted from the front; an index past the end prints the index, the length and
+     *   the line of the call, and aborts.
      *
      * Returns:
      * - `const T *`: the element's address.
      *
      * Cost:
-     * An add, a mask and an address computation; debug builds add a compare.
+     * A compare, an add, a mask and an address computation. Clang removes the compare in a loop up to `len()`.
      *
      * Example:
      * ```cove
@@ -394,16 +395,36 @@ impl<T> Deque<T> {
      * ```
      */
     inline const T *at(size_t i) const {
-        assert(i < self._len);    // debug builds only
+        return self._at(i, "", 0);
+    }
+
+    /**
+     * `at`, with the place of the call, which Cove passes for `deque.at(i)` and, on a `const` deque, `deque[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index, counted from the front.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `const T *`: the element's address.
+     *
+     * Cost:
+     * What `at` costs; an index past the end adds what `slice::_index_failed` costs.
+     */
+    inline const T *_at(size_t i, const char *file, int line) const {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a Deque", file, line);
+        }
 
         return &self._data[(self._head + i) & (self._cap - 1)];
     }
 
     /**
-     * The address of an element, writable.
+     * The address of an element, writable, checked as `at` is. `deque[i]` is `*deque.at_mut(i)`.
      *
      * Parameters:
-     * - `i`: the element's index, counted from the front, below `len()`; only debug builds check it.
+     * - `i`: the element's index, counted from the front; one past the end aborts, as for `at`.
      *
      * Returns:
      * - `T *`: the element's address.
@@ -429,7 +450,27 @@ impl<T> Deque<T> {
      * ```
      */
     inline T *at_mut(size_t i) {
-        assert(i < self._len);    // debug builds only
+        return self._at_mut(i, "", 0);
+    }
+
+    /**
+     * `at_mut`, with the place of the call, which Cove passes for `deque.at_mut(i)` and `deque[i]`.
+     *
+     * Parameters:
+     * - `i`: the element's index, counted from the front.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `T *`: the element's address.
+     *
+     * Cost:
+     * What `_at` costs.
+     */
+    inline T *_at_mut(size_t i, const char *file, int line) {
+        if (i >= self._len) {
+            slice::_index_failed(i, self._len, "a Deque", file, line);
+        }
 
         return &self._data[(self._head + i) & (self._cap - 1)];
     }

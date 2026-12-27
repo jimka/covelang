@@ -128,7 +128,10 @@ std::string copy_spelling(TypeTable &types, const FunctionCopy &copy);
 /** The function `call` calls that is no bound's, a method's twin in its place (placed_twin); null when it calls none. */
 const Symbol *called_function(const Expr &call);
 
-/** The twin `_m` of a method `m` that `callee` is, of std_subscripts' types' own module; it adds the file and line. */
+/**
+ * The twin `_m` of a method `m` that `callee` is, of std_subscripts' types' own module; it adds the file and line. Any
+ * `_m` that the impl of `m` defines is its twin, so those impls name no other private method so.
+ */
 const Symbol *placed_twin(const Callee &callee);
 
 /**

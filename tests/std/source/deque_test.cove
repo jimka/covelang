@@ -298,3 +298,48 @@ static Deque<int> ring_of_16(size_t head, size_t len) {
     d.free();
     a.release();
 }
+
+[[test]] void at_reaches_the_last_index_where_the_ring_wraps() {
+    Deque<int> d = ring_of_16(RING - 2, 4);    // two elements at the end of the block, two at its start
+    defer d.free();
+
+    *d.at_mut(3) = 5;
+    test::equal<int>(*d.at(3), 5);
+    test::equal<int>(d[3], 5);
+    d[3] = 6;
+    test::equal<int>(*d.at(3), 6);
+    test::check(&d[2] < &d[1]);
+}
+
+[[test]] void at_checks_its_index() {
+    Deque<int> d = ring_of_16(RING - 2, 4);    // two elements at the end of the block, two at its start
+    defer d.free();
+    test::expect_abort("deque_test.cove:318: index 4 is past the end of a Deque of length 4");
+    (void)d.at(4);
+}
+
+[[test]] void at_mut_checks_its_index() {
+    Deque<int> d = ring_of_16(RING - 2, 4);    // two elements at the end of the block, two at its start
+    defer d.free();
+    test::expect_abort("deque_test.cove:325: index 4 is past the end of a Deque of length 4");
+    *d.at_mut(4) = 1;
+}
+
+[[test]] void a_subscript_checks_its_index() {
+    Deque<int> d = ring_of_16(RING - 2, 4);    // two elements at the end of the block, two at its start
+    defer d.free();
+    test::expect_abort("deque_test.cove:332: index 4 is past the end of a Deque of length 4");
+    d[4] = 1;
+}
+
+[[test]] void a_const_deques_subscript_checks_its_index() {
+    const Deque<int> d = ring_of_16(RING - 2, 4);
+    test::expect_abort("deque_test.cove:338: index 4 is past the end of a Deque of length 4");
+    (void)d[4];
+}
+
+[[test]] void an_empty_deques_at_checks_its_index() {
+    Deque<int> d = {};
+    test::expect_abort("deque_test.cove:344: index 0 is past the end of a Deque of length 0");
+    (void)d.at(0);
+}

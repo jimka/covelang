@@ -687,9 +687,10 @@ rename|helper(&m, &r, &c);' shifted "$(placed 'm = m')" "$(placed '(void)')"
 # and an address kept, which is refused where the object, or a result that may hold the address, is returned.
 mkdir ../results
 cat >../results/results.cove <<'COVE'
+import std::deque { Deque };
 import std::libc::assert;
 import std::libc::string as libc;
-import std::list { List };
+import std::list { Cap4, List, SmallList };
 import std::map { Map };
 import std::slice { Slice };
 import std::string { Str, String };
@@ -717,6 +718,10 @@ void keep(const int *p) {
 
 const char *find(const char *s) {
     return s;
+}
+
+int length_of(Slice<int> part) {
+    return (int)part.len;
 }
 
 int types(int v) {
@@ -824,6 +829,30 @@ int addresses() {
         (void)(lead + (int)held.len() + (int)tail.len);
     }
     {
+        SmallList<int, Cap4> few = {}; int lead2 = few[0];
+        (void)(lead2 + (int)few.len());
+    }
+    {
+        SmallList<int, Cap4> few2 = {}; Slice<int> tail3 = few2.as_slice_mut();
+        (void)((int)few2.len() + (int)tail3.len);
+    }
+    {
+        SmallList<int, Cap4> few3 = {}; int *lead4 = &few3[0];
+        (void)lead4;
+    }
+    {
+        SmallList<int, Cap4> few4 = {}; Slice<int> tail4 = few4[1:];
+        (void)tail4;
+    }
+    {
+        SmallList<int, Cap4> few5 = {}; int sum5 = add(few5[0], length_of(few5[1:]));
+        (void)(sum5 + (int)few5.len());
+    }
+    {
+        Deque<int> line = {}; int lead3 = line[0];
+        (void)(lead3 + (int)line.len());
+    }
+    {
         struct P o = { "a", 1 }; const char *part = o.name;
         o.x = part[0];
     }
@@ -917,6 +946,11 @@ keeps 'int a[3]' '+        int a[3] = {}; Slice<int> all = helper(&a);
 +static Slice<int> helper(int (*a)[3]) {'
 keeps 'int a2[3]' '+        int a2[3] = {}; Slice<int> some = helper(to, &a2);
 +static Slice<int> helper(size_t to, int (*a2)[3]) {'
+# An element of a `SmallList`, and a part, may be in the list itself.
+keeps 'SmallList<int, Cap4> few3' '+        SmallList<int, Cap4> few3 = {}; int *lead4 = helper(&few3);
++static int *helper(SmallList<int, Cap4> *few3) {'
+keeps 'SmallList<int, Cap4> few4' '+        SmallList<int, Cap4> few4 = {}; Slice<int> tail4 = helper(&few4);
++static Slice<int> helper(SmallList<int, Cap4> *few4) {'
 keeps 'struct P o = {' '+        struct P o = { "a", 1 }; const char *part = helper(&o);
 +static const char *helper(struct P *o) {'
 keeps 'struct P many[2]' '+        struct P many[2] = {}; int *arrow = helper(&many);
@@ -950,8 +984,8 @@ refused arr 'typedef int Word; int arr' 'is an array, which no function returns'
 refused arr2 'int arr2[2]' 'is an array, which no function returns'
 prints "refuse|'s' is an array sized by its initializer; write its size first." results 'char s[] = "hi"' $'\n'
 
-# No result can hold the address; a call gets it; a slice's, a `Str`'s or a `List`'s subscript and part are no
-# calls of the user's.
+# No result can hold the address; a call gets it; a slice's, a `Str`'s, a `List`'s or a `Deque`'s subscript, and a
+# part, are no calls of the user's.
 prints '+        int w = helper();
 +static int helper() {' results 'int x3 = 1;' $'\n'
 prints "+        const char *found = helper();
@@ -963,6 +997,18 @@ prints '+        Str word, char letter, Str end = helper(skip);
 +static (Str, char, Str) helper(size_t skip) {' results 'Str word' $'\n'
 prints '+        List<int> held, int lead, Slice<int> tail = helper();
 +static (List<int>, int, Slice<int>) helper() {' results 'List<int> held' $'\n'
+prints '+        Deque<int> line, int lead3 = helper();
++static (Deque<int>, int) helper() {' results 'Deque<int> line' $'\n'
+prints '+        SmallList<int, Cap4> few, int lead2 = helper();
++static (SmallList<int, Cap4>, int) helper() {' results 'SmallList<int, Cap4> few =' $'\n'
+# A `SmallList` may hold its elements itself, so a part of one that a call gets may point into it, as its
+# `as_slice_mut()` may.
+prints "+        SmallList<int, Cap4> few5, int sum5 = helper();
++static (SmallList<int, Cap4>, int) helper() {
+message|The new function returns copies. If a call in it keeps the address of 'few5', that address is invalid once the function returns." results 'SmallList<int, Cap4> few5' $'\n'
+prints "+        SmallList<int, Cap4> few2, Slice<int> tail3 = helper();
++static (SmallList<int, Cap4>, Slice<int>) helper() {
+message|The new function returns copies. If a call in it keeps the address of 'few2', that address is invalid once the function returns." results 'SmallList<int, Cap4> few2' $'\n'
 # An object of a block inside the statements ends there before the extraction too.
 prints '+        List<const int *> none = helper();
 +static List<const int *> helper() {' results 'List<const int *> none' $'\n'
@@ -1495,6 +1541,32 @@ dropped: The C compiler may round the product otherwise where it is used on line
 END
 sed -i 's/ACTING/The initializer calls a function or has another effect, and/' more.expected
 outcomes "$PWD/more.cove" "$PWD/more.expected"
+
+# An element of a `SmallList` is a part of the list: reading one changes nothing, storing one changes the list.
+cat >small.cove <<'COVE'
+import std::list { Cap4, SmallList };
+
+int reads(SmallList<int, Cap4> few) {
+    SmallList<int, Cap4> read = few;
+    int a = few[0];
+    return read[0] + a;
+}
+
+int stores(SmallList<int, Cap4> few) {
+    SmallList<int, Cap4> stored = few;
+    few[0] = 9;
+    return stored[0];
+}
+
+int main() {
+    return 0;
+}
+COVE
+cat >small.expected <<'END'
+read: return few[0] + a;
+stored: What the initializer reads may change before the use on line 12.
+END
+outcomes "$PWD/small.cove" "$PWD/small.expected"
 
 # A literal that takes a generic float's type keeps it, and what a macro reaches through others counts as its own.
 cat >far.h <<'C'
