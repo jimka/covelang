@@ -7,6 +7,8 @@
 - then, also in `build_target`, the gain warning of `[[cpu]]` (`check_cpu_gains`, `src/backend/cc.cpp`): `Program::keep_cpu_copies` is set before the C is printed for a release build whose target is x86-64, and after each link or reuse of the program `check_cpu_gains` runs the `llvm-objdump` beside the C compiler over the copies `Program::cpu_copies` names, reads each function's instructions as keys (`instruction_keys`) and warns where a set's copy holds no key the flags' copy lacks, or once that it cannot tell where the program lacks a flags' copy or `llvm-objdump` fails (spec 7.18),
 - creates projects (`cove init`, `src/project/init.cpp`) and runs the stages.
 
+`main()` first calls `use_huge_pages` (`src/support/heap.cpp`), which lets the heap grow by 256 MB of address space at once and asks the kernel to back it with huge pages (`madvise`), unless the address space is limited or cove is built with AddressSanitizer: a check touches its heap once, and with 4 KB pages a sixth of its time went to page faults.
+
 `cove deps` prints each module's import lines, then its export lines as written (`print_module_graph`, `Export::text`).
 
 ## Command-line options

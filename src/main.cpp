@@ -51,6 +51,7 @@
 #include "sema/tests.h"
 #include "sema/unused_imports.h"
 #include "support/diag.h"
+#include "support/heap.h"
 #include "support/source.h"
 
 namespace fs = std::filesystem;
@@ -1745,6 +1746,8 @@ int run_project(const Options &opts) {
 } // namespace
 
 int main(int argc, char **argv) {
+    cove::use_huge_pages();
+
     std::vector<std::string> args(argv + 1, argv + argc);
 
     if (!args.empty() && (args[0] == "help" || args[0] == "-h" || args[0] == "--help")) {

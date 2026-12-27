@@ -212,3 +212,10 @@ fails "'--tests' needs a project; a single file has no test files" "$COVE" check
     printf '};\n\nint main(void) {\n    return TABLE[0] - 1;\n}\n'
 } >table.cove
 timeout 40 "$COVE" check table.cove
+
+# Under a limit on address space, cove leaves out the 256 MB that its heap reserves for huge pages, which would leave
+# libclang without memory. MEMORY_CAP_KB is empty for a sanitized cove, which needs terabytes of address space.
+if [ -n "${MEMORY_CAP_KB:-}" ]; then
+    echo 'int main(void) { return 0; }' >limited.cove
+    (ulimit -Sv 300000 && "$COVE" check limited.cove)
+fi
