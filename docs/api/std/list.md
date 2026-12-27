@@ -1223,7 +1223,7 @@ assert(!e.failed());
 
 e = path.push(0);    // a fifth would need a block
 assert(e.failed());
-assert(path.len() == 4 && *path.at(3) == 180);
+assert(path.len() == 4 && path[3] == 180);
 ```
 
 Impls: [`impl<T, C> SmallList<T, C>`](#impl-T-C-SmallList-T-C).
@@ -1274,7 +1274,7 @@ for (int i = 0; i < 5; i++) {
     assert(!e.failed());
 }
 
-assert(hits.capacity() > 4 && *hits.at(4) == 4);
+assert(hits.capacity() > 4 && hits[4] == 4);
 ```
 
 [lib/std/list.cove:1307](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1307)
@@ -1414,7 +1414,7 @@ list::Error e = packet.resize(6, 0);    // the elements C may write
 assert(!e.failed());
 
 memcpy(packet.data_mut() + 2, "ping", 4);
-assert(*packet.at(1) == 0 && *packet.at(2) == 'p' && *packet.at(5) == 'g');
+assert(packet[1] == 0 && packet[2] == 'p' && packet[5] == 'g');
 ```
 
 [lib/std/list.cove:1427](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1427)
@@ -1451,7 +1451,7 @@ List<int> all = {};
 defer all.free();
 e = all.extend(found.as_slice());    // copies the inline elements into the list
 assert(!e.failed());
-assert(all.len() == 2 && *all.at(1) == 8);
+assert(all.len() == 2 && all[1] == 8);
 ```
 
 [lib/std/list.cove:1459](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1459)
@@ -1486,7 +1486,7 @@ list::Error e = roll.extend(dice);
 assert(!e.failed());
 
 roll.as_slice_mut()[1:].sort();    // leaves the first die where it is
-assert(*roll.at(0) == 5 && *roll.at(1) == 2 && *roll.at(3) == 6);
+assert(roll[0] == 5 && roll[1] == 2 && roll[3] == 6);
 ```
 
 [lib/std/list.cove:1489](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1489)
@@ -1565,7 +1565,7 @@ for (double *side = walk.next(); side != nullptr; side = walk.next()) {
     *side *= 2;    // changes the inline elements themselves
 }
 
-assert(*triangle.at(0) == 3.0 && *triangle.at(2) == 5.0);
+assert(triangle[0] == 3.0 && triangle[2] == 5.0);
 ```
 
 [lib/std/list.cove:1558](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1558)
@@ -1766,7 +1766,7 @@ for (int f = 2; n > 1;) {
     }
 }
 
-assert(factors.len() == 4 && *factors.at(3) == 5);
+assert(factors.len() == 4 && factors[3] == 5);
 ```
 
 [lib/std/list.cove:1800](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1800)
@@ -1806,7 +1806,7 @@ list::Error e = joined.extend(first);
 assert(!e.failed());
 e = joined.extend(second);    // five no longer fit inline, so all move to a block
 assert(!e.failed());
-assert(joined.len() == 5 && *joined.at(0) == 1 && *joined.at(4) == 5);
+assert(joined.len() == 5 && joined[0] == 1 && joined[4] == 5);
 ```
 
 [lib/std/list.cove:1844](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1844)
@@ -1846,7 +1846,7 @@ assert(!e.failed());
 
 e = words.insert(1, "--force");    // between the two; "notes" moves up within the struct
 assert(!e.failed());
-assert(words.len() == 3 && *words.at(2) == command[1]);
+assert(words.len() == 3 && words[2] == command[1]);
 ```
 
 [lib/std/list.cove:1900](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1900)
@@ -1920,7 +1920,7 @@ list::Error e = visible.extend(layers);
 assert(!e.failed());
 
 visible.remove(0);
-assert(*visible.at(0) == 20 && *visible.at(1) == 30 && *visible.at(2) == 40);    // still in order
+assert(visible[0] == 20 && visible[1] == 30 && visible[2] == 40);    // still in order
 
 e = visible.push(50);    // its place is free again
 assert(!e.failed());
@@ -1962,7 +1962,7 @@ assert(!e.failed());
 
 int served = ready.swap_remove(0);
 assert(served == 5);
-assert(*ready.at(0) == 8 && *ready.at(1) == 6);    // the last one comes first now
+assert(ready[0] == 8 && ready[1] == 6);    // the last one comes first now
 ```
 
 [lib/std/list.cove:2070](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2070)
@@ -2106,7 +2106,7 @@ assert(!e.failed());
 
 e = shape.resize(4, 1);    // four dimensions, the missing ones of size 1
 assert(!e.failed());
-assert(*shape.at(1) == 480 && *shape.at(2) == 1 && *shape.at(3) == 1);
+assert(shape[1] == 480 && shape[2] == 1 && shape[3] == 1);
 ```
 
 [lib/std/list.cove:2222](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L2222)
@@ -2213,7 +2213,7 @@ int main() {
         assert(!e.failed());
     }
 
-    assert(family.at(0) == ada && family.at(100).parent == ada);    // Ada never moved
+    assert(family.at(0) == ada && family[100].parent == ada);    // Ada never moved
 }
 ```
 
@@ -2556,7 +2556,7 @@ int main() {
     }
 
     assert(newest.id == 50 && newest.next.id == 49);
-    assert(tasks.at(0).next == nullptr);
+    assert(tasks[0].next == nullptr);
 }
 ```
 
@@ -2744,7 +2744,7 @@ for (int *t = walk.next(); t != nullptr; t = walk.next()) {
 }
 
 assert(*alarm == 9);    // the walk changed the element that push gave the address of
-assert(*timers.at(1) == 24);
+assert(timers[1] == 24);
 ```
 
 [lib/std/list.cove:3029](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L3029)

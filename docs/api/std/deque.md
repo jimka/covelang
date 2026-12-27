@@ -203,7 +203,7 @@ Deque<int> events = Deque<int>::make(&from_frame);
 e = events.push_back(27);
 
 assert(!e.failed());
-assert(*events.at(0) == 27);
+assert(events[0] == 27);
 ```
 
 [lib/std/deque.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L297)
@@ -244,7 +244,7 @@ for (size_t i = 0; i < 5; i++) {
     }
 }
 
-assert(window.len() == 3 && *window.at(0) == 30);
+assert(window.len() == 3 && window[0] == 30);
 ```
 
 [lib/std/deque.cove:333](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L333)
@@ -444,7 +444,7 @@ assert(!e.failed() && !e2.failed());
 char player, _ = turns.pop_front();
 e = turns.push_back(player);    // has played: back in line, behind the others
 assert(!e.failed());
-assert(*turns.at(0) == 'B' && *turns.at(1) == 'A');
+assert(turns[0] == 'B' && turns[1] == 'A');
 ```
 
 [lib/std/deque.cove:565](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L565)
@@ -484,7 +484,7 @@ int letter, bool any = letters.pop_front();
 assert(any);
 e = letters.push_front(letter);    // sending failed: it goes back to be the next one
 assert(!e.failed());
-assert(*letters.at(0) == 1 && *letters.at(1) == 2);
+assert(letters[0] == 1 && letters[1] == 2);
 ```
 
 [lib/std/deque.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L610)
@@ -519,7 +519,7 @@ assert(!e.failed() && !e2.failed());
 
 int page, bool any = history.pop_back();    // the newest
 assert(any && page == 2);
-assert(history.len() == 1 && *history.at(0) == 1);
+assert(history.len() == 1 && history[0] == 1);
 ```
 
 [lib/std/deque.cove:652](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L652)
@@ -641,7 +641,7 @@ Slice<const int> first, Slice<const int> second = lines.as_slices();
 e = saved.extend(first);
 e2 = saved.extend(second);    // after the first, wherever the ring wraps
 assert(!e.failed() && !e2.failed());
-assert(*saved.at(0) == 1 && *saved.at(1) == 2);
+assert(saved[0] == 1 && saved[1] == 2);
 ```
 
 [lib/std/deque.cove:779](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L779)
@@ -679,7 +679,7 @@ assert(!e.failed() && !e2.failed());
 Slice<unsigned char> first, Slice<unsigned char> second = keys.as_slices_mut();
 memset(first.data, 0, first.len);    // wipes both runs
 memset(second.data, 0, second.len);
-assert(*keys.at(0) == 0 && *keys.at(1) == 0);
+assert(keys[0] == 0 && keys[1] == 0);
 ```
 
 [lib/std/deque.cove:815](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L815)
@@ -756,7 +756,7 @@ for (int *w = walk.next(); w != nullptr; w = walk.next()) {
     *w -= 10;
 }
 
-assert(*waits.at(0) == 20 && *waits.at(1) == 35);
+assert(waits[0] == 20 && waits[1] == 35);
 ```
 
 [lib/std/deque.cove:887](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L887)
@@ -794,7 +794,7 @@ assert(!e.failed() && !e2.failed() && !e3.failed());
 
 Slice<int> all = scores.make_contiguous();    // a sort needs one run
 all.sort();
-assert(*scores.at(0) == 50 && *scores.at(2) == 90);
+assert(scores[0] == 50 && scores[2] == 90);
 ```
 
 [lib/std/deque.cove:922](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L922)
