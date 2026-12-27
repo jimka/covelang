@@ -790,10 +790,11 @@ impl Hash for String {
  * import std::libc::assert;
  * import std::libc::stdlib { abort };
  * import std::random;
+ * import std::slice { Slice };
  *
  * // One key for the whole run, which no sender of input can know.
  * hash::SipKey key = {};
- * random::Error e = random::fill_entropy(&key, sizeof(key));
+ * random::Error e = random::fill_entropy((Slice<hash::SipKey>){ &key, 1 });
  *
  * if (e.failed()) {
  *     abort();    // rather than go on with a key of zeros

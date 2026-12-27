@@ -225,13 +225,58 @@ inline Str view(const char *text) {
  *
  * file.rewind();
  * int back[3];
- * e = file.read_exact(back, sizeof(back));
+ * e = file.read_exact(back);
  * assert(!e.failed());
  * assert(back[0] == 3 && back[2] == 8);
  * ```
  */
 inline Str bytes_of<T>(Slice<const T> items) {
     return (Str){ (const char *)items.data, items.len * sizeof(T) };
+}
+
+/**
+ * The memory of an array's or a slice's elements as a `Slice<char>`: what a function that reads bytes into a buffer
+ * takes. What is written through it changes the elements.
+ *
+ * The bytes follow the target's byte order. Read only into a type for which any bytes are a value, such as an integer
+ * or a struct of integers, or what `bytes_of` gave of the same type.
+ *
+ * Type parameters:
+ * - `T`: an element, for which any bytes are a value, such as an integer: not a `bool` or a pointer, unless
+ *   `bytes_of` gave the bytes of the same type.
+ *
+ * Parameters:
+ * - `items`: the elements; one object `x` is `(Slice<T>){ &x, 1 }`.
+ *
+ * Returns:
+ * - `Slice<char>`: the `items.len * sizeof(T)` bytes at `items.data`, whose `data` is null when that of `items` is.
+ *
+ * Cost:
+ * A multiply by the element's size, a constant.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t, uint8_t };
+ * import std::io;
+ * import std::libc::assert;
+ * import std::string { room_of };
+ *
+ * io::File *file, io::Error e = io::temp_file();
+ * assert(!e.failed());
+ * defer (void)file.close();    // which removes it
+ * file.write("\x01\x02\x03");
+ * file.rewind();
+ *
+ * uint8_t packet[64];
+ * size_t n, io::Error read = file.read_bytes(room_of(packet));
+ * assert(!read.failed());
+ * assert(n == 3 && packet[2] == 3);
+ * ```
+ */
+inline Slice<char> room_of<T>(Slice<T> items) {
+    void *room = items.data;    // no cast, which would drop the `const` of a slice that is only for reading
+
+    return (Slice<char>){ room, items.len * sizeof(T) };
 }
 
 impl AsStr for Str {

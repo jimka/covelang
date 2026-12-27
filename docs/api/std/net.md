@@ -176,8 +176,8 @@ net::Shutdown how = net::READING;    // this client only sends
 e = client.shutdown(how);
 assert(!e.failed());
 
-char byte;
-size_t n, net::Error read = client.read_some(&byte, 1);    // would wait for the server otherwise
+char byte[1];
+size_t n, net::Error read = client.read_some(byte);    // would wait for the server otherwise
 assert(!read.failed() && n == 0);
 ```
 
@@ -633,7 +633,7 @@ assert(!accepted.failed());
 
 net::Error sent = client.write("ping");
 char text[4];
-size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // the descriptor's own method
+size_t n, net::Error read = session.read_bytes(text);    // the descriptor's own method
 assert(!sent.failed() && !read.failed());
 assert(n == 4 && text[0] == 'p');
 ```
@@ -748,8 +748,8 @@ defer (void)session.close();    // as above
 assert(!accepted.failed());
 assert(peer.family() == net::IPV4 && peer.port() != at.port());    // the client's end
 
-char byte;
-_, net::Error nothing = session.read_some(&byte, 1);
+char byte[1];
+_, net::Error nothing = session.read_some(byte);
 assert(nothing.code == EAGAIN);    // the session does not wait
 ```
 
@@ -1050,10 +1050,10 @@ e = client.shutdown(net::WRITING);    // the request ends here
 assert(!e.failed());
 
 char text[64];
-size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // reads to the end, not to 64 bytes
+size_t n, net::Error read = session.read_bytes(text);    // reads to the end, not to 64 bytes
 assert(!read.failed() && n == 5);
 session.write("9");
-n, read = client.read_some(text, sizeof(text));    // the other direction is still open
+n, read = client.read_some(text);    // the other direction is still open
 assert(!read.failed() && n == 1 && text[0] == '9');
 ```
 
@@ -1086,11 +1086,11 @@ assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed())
 
 client.send_to("time?", at);    // no connection first
 char text[16];
-size_t n, net::Address from, net::Error asked = clock.receive_from(text, sizeof(text));
+size_t n, net::Address from, net::Error asked = clock.receive_from(text);
 assert(!asked.failed() && n == 5);
 clock.send_to("12:00", from);
 
-n, from, asked = client.receive_from(text, sizeof(text));
+n, from, asked = client.receive_from(text);
 assert(!asked.failed() && n == 5 && text[0] == '1');
 ```
 
@@ -1200,7 +1200,7 @@ net::Error sent_too = sensor.send_to("21.7", at);
 assert(!sent.failed() && !sent_too.failed());
 
 char text[64];
-size_t n, net::Error read = display.read_some(text, sizeof(text));
+size_t n, net::Error read = display.read_some(text);
 assert(!read.failed() && n == 4);    // one datagram, where a stream could give both at once
 ```
 
@@ -1209,7 +1209,7 @@ assert(!read.failed() && n == 4);    // one datagram, where a stream could give 
 ### <a id="UdpSocket.receive_from"></a>`UdpSocket::receive_from`
 
 ```cove
-(size_t, Address, Error) receive_from(void *buffer, size_t size) const
+(size_t, Address, Error) receive_from(Slice<char> buffer) const
 ```
 
 Waits for one datagram and receives it with its sender. A datagram longer than the buffer gives the bytes that
@@ -1218,8 +1218,7 @@ repeated.
 
 Parameters:
 
-- `buffer`: where the datagram's bytes go.
-- `size`: the room at `buffer`.
+- `buffer`: where the datagram's bytes go; an empty one still takes a datagram, whose bytes are lost.
 
 Returns:
 
@@ -1250,12 +1249,12 @@ assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed() 
 
 client.send_to("hello, server", at);
 char text[5];    // too small for it
-size_t n, net::Address from, net::Error cut = server.receive_from(text, sizeof(text));
+size_t n, net::Address from, net::Error cut = server.receive_from(text);
 assert(cut.code == EMSGSIZE && n == 5);
 assert(from.port() == home.port());    // the sender comes with it all the same
 ```
 
-[lib/std/net.cove:1433](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1433)
+[lib/std/net.cove:1432](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1432)
 
 ### <a id="UdpSocket.local_address"></a>`UdpSocket::local_address`
 
@@ -1289,4 +1288,4 @@ assert(!known.failed() && !closed.failed());
 assert(at.port() != 0);    // to tell the peers where to send
 ```
 
-[lib/std/net.cove:1479](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1479)
+[lib/std/net.cove:1478](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1478)

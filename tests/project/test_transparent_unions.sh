@@ -51,7 +51,7 @@ int main() {
     net::Address udp_local, net::Error udp_named = udp.local_address();
     net::Error sent = udp.send_to("hi", udp_local);
     char buffer[2];
-    size_t n, _, net::Error received = udp.receive_from(buffer, sizeof(buffer));
+    size_t n, _, net::Error received = udp.receive_from(buffer);
     bool closed = !server.close().failed() & !client.close().failed() & !listener.close().failed() &
                   !udp.close().failed();
     bool ok = !parsed.failed() && !bound.failed() && !named.failed() && !connected.failed() && !accepted.failed() &&

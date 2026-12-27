@@ -60,7 +60,7 @@ static net::Error send_one_line(net::TcpListener listener) {
     }
 
     char line[16];
-    size_t got, net::Error received = server.read_some(line, sizeof(line));
+    size_t got, net::Error received = server.read_some(line);
 
     if (received.failed()) {
         return received;

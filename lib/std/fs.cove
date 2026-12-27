@@ -27,6 +27,7 @@
 // _DEFAULT_SOURCE leaves hidden, is declared below. Every descriptor opened here is close-on-exec.
 import std::error { Error };
 import std::string { Str, String };
+import std::slice { Slice };
 import std::mem { Allocator };
 import std::io;                   // to_c_path, PathBuffer, Fd, Mode and _mkostemp
 import std::path;                 // is_absolute, normalize and _normalize_onto, for absolute and canonical
@@ -548,7 +549,7 @@ static Error read_rest(io::Fd fd, String *text) {
 
         if (room == 0) {    // full: grow only when the probe finds more bytes
             char probe[PROBE_SIZE];
-            size_t n, Error read_e = fd.read_bytes(probe, sizeof probe);
+            size_t n, Error read_e = fd.read_bytes(probe);
 
             if (read_e.failed() || n == 0) {
                 return read_e;
@@ -556,7 +557,7 @@ static Error read_rest(io::Fd fd, String *text) {
 
             e = text.append((Str){ probe, n });
         } else {
-            size_t n, Error read_e = fd.read_bytes(text.data_mut() + len, room);
+            size_t n, Error read_e = fd.read_bytes((Slice<char>){ text.data_mut() + len, room });
             text.set_len(len + n);
 
             if (read_e.failed() || n < room) {

@@ -18,8 +18,8 @@ int main() {
     file.clear_error();
     file.read_byte();
     file.read_line(buffer);
-    file.read_bytes(buffer, 8);
-    file.read_exact(buffer, 8);
+    file.read_bytes(buffer);
+    file.read_exact(buffer);
     file.seek(0, io::FROM_START);
     file.tell();
     file.flush();

@@ -277,18 +277,18 @@ static bool closes_on_exec(net::Fd fd) {
 
     test::succeeded(client.write("ping"));
     char buffer[100];
-    size_t n, net::Error e = server.read_bytes(buffer, 4);
+    size_t n, net::Error e = server.read_bytes(buffer[:4]);
     test::succeeded(e);
     test::equal_text((Str){ buffer, n }, "ping");
 
     test::succeeded(server.write("pong"));
-    size_t back, net::Error back_e = client.read_bytes(buffer, 4);
+    size_t back, net::Error back_e = client.read_bytes(buffer[:4]);
     test::succeeded(back_e);
     test::equal_text((Str){ buffer, back }, "pong");
 
     // read_some returns what has arrived, without waiting for the buffer to fill.
     test::succeeded(client.write("abc"));
-    size_t some, net::Error some_e = server.read_some(buffer, sizeof(buffer));
+    size_t some, net::Error some_e = server.read_some(buffer);
     test::succeeded(some_e);
     test::equal<size_t>(some, 3);
 }
@@ -302,7 +302,7 @@ static bool closes_on_exec(net::Fd fd) {
 
     test::succeeded(client.shutdown(net::WRITING));
     char buffer[8];
-    size_t n, net::Error e = server.read_some(buffer, sizeof(buffer));
+    size_t n, net::Error e = server.read_some(buffer);
     test::succeeded(e);
     test::equal<size_t>(n, 0);
 }
@@ -418,7 +418,7 @@ static bool closes_on_exec(net::Fd fd) {
 
     test::succeeded(a.send_to("hello", b_address));
     char buffer[64];
-    size_t n, net::Address from, net::Error e = b.receive_from(buffer, sizeof(buffer));
+    size_t n, net::Address from, net::Error e = b.receive_from(buffer);
     test::succeeded(e);
     test::equal_text((Str){ buffer, n }, "hello");
 
@@ -437,7 +437,7 @@ static bool closes_on_exec(net::Fd fd) {
 
     test::succeeded(a.send_to("hello", b_address));
     char buffer[3];
-    size_t n, net::Address from, net::Error e = b.receive_from(buffer, sizeof(buffer));
+    size_t n, net::Address from, net::Error e = b.receive_from(buffer);
     test::check(e.is(EMSGSIZE, error::ERRNO));
     test::equal_text((Str){ buffer, n }, "hel");
     test::check(from.family() == net::IPV4);
@@ -457,7 +457,7 @@ static bool closes_on_exec(net::Fd fd) {
     test::succeeded(b_e);
     test::succeeded(a.send_to("hi", b_address));
     char buffer[8];
-    size_t n, net::Error read_e = b.read_some(buffer, sizeof(buffer));
+    size_t n, net::Error read_e = b.read_some(buffer);
     test::succeeded(read_e);
     test::equal_text((Str){ buffer, n }, "hi");
 
@@ -521,11 +521,11 @@ static short wait_until(net::Fd fd, short asked) {
     defer (void)server.close();    // it wrote nothing
     test::succeeded(client.write("ping"));
     char buffer[8];
-    size_t n, net::Error read_e = server.read_bytes(buffer, 4);
+    size_t n, net::Error read_e = server.read_bytes(buffer[:4]);
     test::succeeded(read_e);
     test::equal_text((Str){ buffer, n }, "ping");
 
-    size_t none, net::Error none_e = client.read_some(buffer, sizeof buffer);
+    size_t none, net::Error none_e = client.read_some(buffer);
     test::equal<size_t>(none, 0);
     test::check(none_e.is(EAGAIN, error::ERRNO));
 }
@@ -582,7 +582,7 @@ static short wait_until(net::Fd fd, short asked) {
     test::succeeded(accepted);
     defer (void)nonblocking.close();    // it wrote nothing
     char buffer[4];
-    size_t n, net::Error read_e = nonblocking.read_some(buffer, sizeof buffer);
+    size_t n, net::Error read_e = nonblocking.read_some(buffer);
     test::equal<size_t>(n, 0);
     test::check(read_e.is(EAGAIN, error::ERRNO));
     test::check(closes_on_exec(nonblocking.fd));
@@ -632,14 +632,14 @@ static short wait_until(net::Fd fd, short asked) {
     defer (void)sender.close();    // its send reported its own failure
     test::succeeded(u.set_nonblocking(true));
     char buffer[16];
-    _, _, net::Error empty = u.receive_from(buffer, sizeof buffer);
+    _, _, net::Error empty = u.receive_from(buffer);
     test::check(empty.is(EAGAIN, error::ERRNO));
 
     net::Address to, net::Error e = u.local_address();
     test::succeeded(e);
     test::succeeded(sender.send_to("hello", to));
     test::check((wait_until(u.fd, io::READABLE) & io::READABLE) != 0);
-    size_t n, _, net::Error received = u.receive_from(buffer, sizeof buffer);
+    size_t n, _, net::Error received = u.receive_from(buffer);
     test::succeeded(received);
     test::equal_text((Str){ buffer, n }, "hello");
 }
@@ -655,7 +655,7 @@ static short wait_until(net::Fd fd, short asked) {
     test::succeeded(e);
     test::equal<size_t>(n, 4);
     char buffer[8];
-    size_t got, net::Error read_e = server.read_bytes(buffer, 4);
+    size_t got, net::Error read_e = server.read_bytes(buffer[:4]);
     test::succeeded(read_e);
     test::equal_text((Str){ buffer, got }, "ping");
 }
@@ -713,7 +713,7 @@ static void accept_one([[maybe_unused]] int signal_number) {
 /** Receives one datagram at `u` and checks that it is empty and names its sender. */
 static void receive_empty(net::UdpSocket u) {
     char buffer[4];
-    size_t n, net::Address from, net::Error e = u.receive_from(buffer, sizeof(buffer));
+    size_t n, net::Address from, net::Error e = u.receive_from(buffer);
     test::succeeded(e);
     test::equal<size_t>(n, 0);
     test::check(from.port() != 0);

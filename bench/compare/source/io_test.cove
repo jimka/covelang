@@ -12,6 +12,7 @@ import harness;
 import foreign;
 import std::io;
 import std::string { Str, Builder };
+import std::slice { Slice };
 import std::fmt;
 import std::error;
 import std::bench;
@@ -256,7 +257,7 @@ static char got[MOST_LINES * DIAGNOSTIC_STRIDE];
 static Str read_file(const char *path, char *buffer, size_t size) {
     io::File *file, io::Error opened = io::open_file(path.to_str(), io::READ);
     test::succeeded(opened);
-    size_t len, io::Error read = file.read_bytes(buffer, size);
+    size_t len, io::Error read = file.read_bytes((Slice<char>){ buffer, size });
     test::succeeded(read);
     test::succeeded(file.close());
 

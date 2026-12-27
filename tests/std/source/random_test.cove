@@ -155,7 +155,7 @@ static int calls;
     // K42[0] in little-endian order, then the low three bytes of K42[1].
     uint8_t expected[11] = { 0x9f, 0x68, 0x76, 0x44, 0x4f, 0x4d, 0x76, 0xd0, 0x91, 0x37, 0x6f };
 
-    r.fill(bytes, sizeof bytes);
+    r.fill(bytes);
     test::check(memcmp(bytes, expected, sizeof bytes) == 0);
     test::equal<uint64_t>(r.bits(), K42[2]);
 }
@@ -163,7 +163,7 @@ static int calls;
 [[test]] void fill_of_nothing_draws_nothing() {
     random::Rng r = random::Rng::make(42);
 
-    r.fill(nullptr, 0);
+    r.fill((Slice<uint8_t>){});
     test::equal<uint64_t>(r.bits(), K42[0]);
 }
 
@@ -175,7 +175,7 @@ static int calls;
         0x9f, 0x68, 0x76, 0x44, 0x4f, 0x4d, 0x76, 0xd0, 0x91, 0x37, 0x6f, 0x57, 0x74, 0x41, 0x9e, 0x51,
     };
 
-    words.fill(two, sizeof two);
+    words.fill(two);
     test::check(memcmp(two, expected_two, sizeof two) == 0);
     test::equal<uint64_t>(words.bits(), K42[2]);
 
@@ -184,7 +184,7 @@ static int calls;
     // The low seven bytes of K42[0] in little-endian order.
     uint8_t expected_seven[7] = { 0x9f, 0x68, 0x76, 0x44, 0x4f, 0x4d, 0x76 };
 
-    tail.fill(seven, sizeof seven);
+    tail.fill(seven);
     test::check(memcmp(seven, expected_seven, sizeof seven) == 0);
     test::equal<uint64_t>(tail.bits(), K42[1]);
 }
@@ -302,7 +302,7 @@ static void number_records(Record *records) {
     static uint8_t bytes[100000];
     uint64_t tail = 0;
 
-    test::succeeded(random::fill_entropy(bytes, sizeof bytes));
+    test::succeeded(random::fill_entropy(bytes));
     memcpy(&tail, bytes + sizeof bytes - 8, 8);
     test::check(tail != 0);    // odds 2^-64 of a false failure
 }
@@ -319,7 +319,7 @@ static ssize_t counted([[maybe_unused]] void *buffer, [[maybe_unused]] size_t le
     calls = 0;
     test::mock(getrandom, counted);
 
-    test::succeeded(random::fill_entropy(nullptr, 0));
+    test::succeeded(random::fill_entropy((Slice<uint8_t>){}));
     test::equal<int>(calls, 0);
 }
 
@@ -344,7 +344,7 @@ static ssize_t interrupted_then_short(void *buffer, size_t length, [[maybe_unuse
     calls = 0;
     test::mock(getrandom, interrupted_then_short);
 
-    test::succeeded(random::fill_entropy(bytes, sizeof bytes));
+    test::succeeded(random::fill_entropy(bytes));
 
     for (size_t i = 0; i < sizeof bytes; i++) {
         test::equal<uint8_t>(bytes[i], 0xAB);
@@ -365,7 +365,7 @@ static ssize_t missing([[maybe_unused]] void *buffer, [[maybe_unused]] size_t le
     uint8_t bytes[4] = {};
     test::mock(getrandom, missing);
 
-    error::Error e = random::fill_entropy(bytes, sizeof bytes);
+    error::Error e = random::fill_entropy(bytes);
 
     test::check(e.is(ENOSYS, error::ERRNO));
 }
@@ -405,4 +405,17 @@ static ssize_t zeros(void *buffer, size_t length, [[maybe_unused]] unsigned int 
     for (size_t i = 0; i < 4; i++) {
         test::equal<uint64_t>(r._s[i], 0);
     }
+}
+
+[[test]] void fill_takes_elements_of_any_type() {
+    random::Rng r = random::Rng::make(42);
+    random::Rng again = r;
+    uint8_t bytes[16] = {};
+    uint64_t words[3] = {};
+
+    r.fill(bytes);
+    again.fill(words[:2]);
+    test::check(memcmp(bytes, words, sizeof bytes) == 0);
+    test::equal<uint64_t>(words[2], 0);
+    test::equal<uint64_t>(again.bits(), r.bits());
 }
