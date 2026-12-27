@@ -800,7 +800,7 @@ assert(made == 0);
 io::Fd from = io::Fd::from_raw(ends[0]);
 io::Fd to = io::Fd::from_raw(ends[1]);
 
-to.write_bytes("done", 4);
+to.write("done");
 io::Error closed = to.close();    // so that the reader finds the end
 assert(!closed.failed());
 
@@ -853,7 +853,7 @@ int raw = fcntl::open("/dev/null", O_WRONLY | O_CLOEXEC);    // a descriptor tha
 assert(raw >= 0);
 
 io::Fd sink = io::Fd::from_raw(raw);    // the Fd owns it now
-io::Error e = sink.write_bytes("gone", 4);
+io::Error e = sink.write("gone");
 io::Error closed = sink.close();
 assert(!e.failed() && !closed.failed());
 ```
@@ -973,8 +973,8 @@ io::Fd from = io::Fd::from_raw(ends[0]);
 io::Fd to = io::Fd::from_raw(ends[1]);
 defer (void)from.close();    // a descriptor only read from loses nothing at close
 
-to.write_bytes("head", 4);
-to.write_bytes("body", 4);
+to.write("head");
+to.write("body");
 io::Error closed = to.close();
 assert(!closed.failed());
 
@@ -1024,7 +1024,7 @@ io::Fd from = io::Fd::from_raw(ends[0]);
 io::Fd to = io::Fd::from_raw(ends[1]);
 defer (void)from.close();    // a descriptor only read from loses nothing at close
 
-to.write_bytes("ping", 4);
+to.write("ping");
 char text[64];
 size_t n, io::Error e = from.read_some(text, sizeof(text));    // read_bytes would wait for 64 bytes or the end
 assert(!e.failed());
@@ -1042,26 +1042,25 @@ assert(n == 0);    // the end of the stream
 ### <a id="Fd.write_some"></a>`Fd::write_some`
 
 ```cove
-(size_t, Error) write_some(const void *data, size_t size) const
+(size_t, Error) write_some(Str text) const
 ```
 
-Writes what one [`write`](#write) takes, at most `size` bytes: fewer when a pipe, socket or terminal has room only for
-those. A write that `EINTR` interrupts is repeated. A non-blocking writer needs the count, which [`write_bytes`](#Fd.write_bytes)
-does not give.
+Writes what one [`write`](#Fd.write) system call takes: fewer bytes than given when a pipe, socket or terminal has room only
+for those. A call that `EINTR` interrupts is repeated. A non-blocking writer needs the count, which the method
+[`write`](#Fd.write) does not give.
 
 Parameters:
 
-- `data`: the bytes.
-- `size`: the number of bytes at `data`; 0 makes no call.
+- `text`: the bytes, which need not be text; an empty [`Str`](string.md#Str) makes no call.
 
 Returns:
 
-- `size_t`: the number written; 0 for `size` 0 and on failure.
+- `size_t`: the number written; 0 for an empty [`Str`](string.md#Str) and on failure.
 - [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when the write fails, such as `EAGAIN` on a non-blocking descriptor with no room;
 else success.
 
 Cost:  
-One [`write`](#write) system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+One [`write`](#Fd.write) system call, whose cost the kernel decides; again per `EINTR`; none for an empty [`Str`](string.md#Str).
 
 Example:
 
@@ -1070,6 +1069,7 @@ import std::io;
 import std::libc::assert;
 import std::libc::errno;
 import std::posix::unistd;
+import std::string { bytes_of };
 
 static char block[1 << 20];    // 1 MiB to send while the program does other work
 int ends[2] = { -1, -1 };
@@ -1079,15 +1079,15 @@ io::Fd to = io::Fd::from_raw(ends[1]);
 io::Error e = to.set_nonblocking(true);
 assert(!e.failed());
 
-size_t sent = 0;
+io::Str left = bytes_of(block);
 
-while (!e.failed() && sent < sizeof(block)) {
+while (!e.failed() && left.len > 0) {
     size_t n = 0;
-    n, e = to.write_some(block + sent, sizeof(block) - sent);
-    sent += n;    // write_bytes would not say how many
+    n, e = to.write_some(left);
+    left = left[n:];    // write would not say how many went
 }
 
-assert(sent == sizeof(block) || e.code == EAGAIN);    // the rest goes once poll finds room
+assert(left.len == 0 || e.code == EAGAIN);    // the rest goes once poll finds room
 io::Error closed = to.close();
 io::Error closed_too = io::Fd::from_raw(ends[0]).close();
 assert(!closed.failed() && !closed_too.failed());
@@ -1095,20 +1095,19 @@ assert(!closed.failed() && !closed_too.failed());
 
 [lib/std/io.cove:1002](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1002)
 
-### <a id="Fd.write_bytes"></a>`Fd::write_bytes`
+### <a id="Fd.write"></a>`Fd::write`
 
 ```cove
-[[discardable]] Error write_bytes(const void *data, size_t size) const
+[[discardable]] Error write(Str text) const
 ```
 
-Writes every byte, as [`File::write_bytes`](#File.write_bytes) does: a write that takes fewer bytes is repeated with the rest, as is
+Writes every byte, as [`File::write`](#File.write) does: a system call that takes fewer bytes is repeated with the rest, as is
 one that `EINTR` interrupts. On a non-blocking descriptor, an `EAGAIN` after part of the bytes went says nothing
 of how many; [`write_some`](#Fd.write_some) gives the count.
 
 Parameters:
 
-- `data`: the bytes.
-- `size`: the number of bytes at `data`; 0 makes no call.
+- `text`: the bytes, which need not be text; an empty [`Str`](string.md#Str) makes no call.
 
 Returns:
 
@@ -1116,7 +1115,7 @@ Returns:
 reports nothing, or success.
 
 Cost:  
-One [`write`](#write) system call per short write, whose cost the kernel decides; one when the kernel takes every byte.
+One `write` system call per short write, whose cost the kernel decides; one when the kernel takes every byte.
 
 Example:
 
@@ -1124,13 +1123,14 @@ Example:
 import std::fs;
 import std::io;
 import std::libc::assert;
+import std::string { bytes_of };
 
 io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("pixels-");
 defer path.free();
 assert(!e.failed());
 
 const unsigned char row[] = { 0xff, 0x80, 0x00 };
-io::Error written = file.write_bytes(row, sizeof(row));    // all three, or an Error
+io::Error written = file.write(bytes_of(row));    // all three, or an Error
 io::Error closed = file.close();
 fs::Metadata info, fs::Error found = fs::metadata(path);
 fs::Error removed = fs::remove(path);
@@ -1188,7 +1188,7 @@ io::Error closed_too = to.close();
 assert(!closed.failed() && !closed_too.failed());
 ```
 
-[lib/std/io.cove:1116](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1116)
+[lib/std/io.cove:1113](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1113)
 
 ## <a id="PollEntry"></a>`PollEntry`
 
@@ -1229,7 +1229,7 @@ Fields:
 - [`short asked`](#PollEntry.asked): the readiness to wait for: READABLE, WRITABLE and PRIORITY joined with `|`, or 0
 - [`short found`](#PollEntry.found): written by poll: the readiness asked that holds, and ERROR, HANG_UP and NOT_OPEN
 
-[lib/std/io.cove:1156](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1156)
+[lib/std/io.cove:1153](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1153)
 
 ### <a id="PollEntry.fd"></a>`PollEntry.fd`
 
@@ -1239,7 +1239,7 @@ Fd fd
 
 the descriptor to watch, borrowed; `{}` for none, which poll skips with [`found`](#PollEntry.found) 0
 
-[lib/std/io.cove:1157](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1157)
+[lib/std/io.cove:1154](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1154)
 
 ### <a id="PollEntry.asked"></a>`PollEntry.asked`
 
@@ -1249,7 +1249,7 @@ short asked
 
 the readiness to wait for: READABLE, WRITABLE and PRIORITY joined with `|`, or 0
 
-[lib/std/io.cove:1158](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1158)
+[lib/std/io.cove:1155](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1155)
 
 ### <a id="PollEntry.found"></a>`PollEntry.found`
 
@@ -1259,7 +1259,7 @@ short found
 
 written by poll: the readiness asked that holds, and ERROR, HANG_UP and NOT_OPEN
 
-[lib/std/io.cove:1159](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1159)
+[lib/std/io.cove:1156](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1156)
 
 ## <a id="READABLE"></a>`READABLE`
 
@@ -1269,7 +1269,7 @@ READABLE = POLLIN
 
 data to read, a connection to accept, or the end of the stream
 
-[lib/std/io.cove:1170](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1170)
+[lib/std/io.cove:1167](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1167)
 
 ## <a id="WRITABLE"></a>`WRITABLE`
 
@@ -1279,7 +1279,7 @@ WRITABLE = POLLOUT
 
 a write would not wait; on a socket, a non-blocking connect has finished
 
-[lib/std/io.cove:1171](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1171)
+[lib/std/io.cove:1168](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1168)
 
 ## <a id="PRIORITY"></a>`PRIORITY`
 
@@ -1289,7 +1289,7 @@ PRIORITY = POLLPRI
 
 urgent data, such as TCP's out-of-band byte
 
-[lib/std/io.cove:1172](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1172)
+[lib/std/io.cove:1169](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1169)
 
 ## <a id="ERROR"></a>`ERROR`
 
@@ -1299,7 +1299,7 @@ ERROR = POLLERR
 
 found only, asked or not, also without WRITABLE: an error, such as a refused connection
 
-[lib/std/io.cove:1173](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1173)
+[lib/std/io.cove:1170](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1170)
 
 ## <a id="HANG_UP"></a>`HANG_UP`
 
@@ -1309,7 +1309,7 @@ HANG_UP = POLLHUP
 
 found only, whether asked or not: the peer closed, or a pipe's writers are gone
 
-[lib/std/io.cove:1174](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1174)
+[lib/std/io.cove:1171](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1171)
 
 ## <a id="NOT_OPEN"></a>`NOT_OPEN`
 
@@ -1319,7 +1319,7 @@ NOT_OPEN = POLLNVAL
 
 found only, whether asked or not: `fd` is not an open descriptor
 
-[lib/std/io.cove:1175](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1175)
+[lib/std/io.cove:1172](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1172)
 
 ## <a id="poll"></a>`poll`
 
@@ -1367,7 +1367,7 @@ size_t ready, io::Error e = io::poll(entries, 5 * time::MILLISECOND);
 assert(!e.failed());
 assert(ready == 0);    // nothing came in 5 ms
 
-io::Error sent = to.write_bytes("x", 1);
+io::Error sent = to.write("x");
 assert(!sent.failed());
 
 if (!sent.failed()) {
@@ -1381,7 +1381,7 @@ io::Error closed_too = to.close();
 assert(!closed.failed() && !closed_too.failed());
 ```
 
-[lib/std/io.cove:1230](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1230)
+[lib/std/io.cove:1227](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1227)
 
 ## <a id="open_file"></a>`open_file`
 
@@ -1418,7 +1418,7 @@ import std::libc::errno;
 io::Fd made, fs::String path, fs::Error e = fs::make_temp_file("settings-");
 defer path.free();
 assert(!e.failed());
-made.write_bytes("theme=dark\n", 11);
+made.write("theme=dark\n");
 io::Error closed = made.close();
 assert(!closed.failed());
 
@@ -1436,7 +1436,7 @@ assert(!e.failed() && settings == nullptr);
 assert(opened.code == ENOENT && opened.domain == error::ERRNO);    // time for the default settings
 ```
 
-[lib/std/io.cove:1299](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1299)
+[lib/std/io.cove:1296](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1296)
 
 ## <a id="temp_file"></a>`temp_file`
 
@@ -1460,12 +1460,13 @@ Example:
 ```cove
 import std::io;
 import std::libc::assert;
+import std::string { bytes_of };
 
 io::File *spill, io::Error e = io::temp_file();    // no name to choose, nothing to remove
 assert(!e.failed());
 
 int numbers[] = { 3, 1, 2 };
-spill.write_bytes(numbers, sizeof(numbers));
+spill.write(bytes_of(numbers));
 spill.rewind();
 
 int back[3] = {};
@@ -1475,7 +1476,7 @@ assert(!read.failed() && !closed.failed());
 assert(back[0] == 3 && back[2] == 2);
 ```
 
-[lib/std/io.cove:1380](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1380)
+[lib/std/io.cove:1378](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1378)
 
 ## <a id="printf"></a>`printf`
 
@@ -1510,11 +1511,11 @@ double price = 2.5;
 io::printf("%d x %-8s %6.2f\n", cups, item, cups * price);    // prints 3 x tea        7.50
 ```
 
-[lib/std/io.cove:1424](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1424)
+[lib/std/io.cove:1422](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1422)
 
 ## <a id="impl-File"></a>`impl File`
 
-[lib/std/io.cove:1428](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1428)
+[lib/std/io.cove:1426](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1426)
 
 ### <a id="File.printf"></a>`File::printf`
 
@@ -1557,7 +1558,7 @@ assert(!read.failed());
 assert(text == "battery: 80%");
 ```
 
-[lib/std/io.cove:1462](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1462)
+[lib/std/io.cove:1460](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1460)
 
 ### <a id="File.write"></a>`File::write`
 
@@ -1569,7 +1570,7 @@ Writes the bytes of a text to this stream with no newline, as `fwrite` does.
 
 Parameters:
 
-- `text`: the bytes; an empty text writes nothing and succeeds at once.
+- `text`: the bytes, which need not be text; an empty [`Str`](string.md#Str) writes nothing and succeeds at once.
 
 Returns:
 
@@ -1599,7 +1600,7 @@ assert(!read.failed());
 assert(text == "/usr/bin");
 ```
 
-[lib/std/io.cove:1500](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1500)
+[lib/std/io.cove:1498](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1498)
 
 ### <a id="File.write_line"></a>`File::write_line`
 
@@ -1642,7 +1643,7 @@ assert(!read.failed() && !read_too.failed());
 assert(second == "bread\n");    // each on a line of its own
 ```
 
-[lib/std/io.cove:1538](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1538)
+[lib/std/io.cove:1536](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1536)
 
 ### <a id="File.write_byte"></a>`File::write_byte`
 
@@ -1684,57 +1685,7 @@ assert(!read.failed());
 assert(text == "###..");
 ```
 
-[lib/std/io.cove:1575](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1575)
-
-### <a id="File.write_bytes"></a>`File::write_bytes`
-
-```cove
-[[discardable]] inline Error write_bytes(const void *data, size_t size)
-```
-
-Writes bytes to this stream, as `fwrite` does with items of 1 byte.
-
-Parameters:
-
-- `data`: the bytes.
-- `size`: the number of bytes at `data`.
-
-Returns:
-
-- [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when not all of them are written, or success.
-
-Cost:  
-C's `fwrite`, whose cost the C library and the kernel decide.
-
-Example:
-
-```cove
-import std::io;
-import std::libc::assert;
-
-struct Sample {
-    int channel;
-    float level;
-}
-
-int main() {
-    io::File *file, io::Error e = io::temp_file();
-    assert(!e.failed());
-    defer (void)file.close();    // which removes it
-
-    Sample taken = { .channel = 2, .level = 0.5f };
-    e = file.write_bytes(&taken, sizeof(taken));    // the bytes as they lie in memory
-    assert(!e.failed());
-
-    file.rewind();
-    Sample back = {};
-    e = file.read_exact(&back, sizeof(back));
-    assert(!e.failed());
-    assert(back.channel == 2 && back.level == 0.5f);
-}
-```
-
-[lib/std/io.cove:1619](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1619)
+[lib/std/io.cove:1573](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1573)
 
 ### <a id="File.read_byte"></a>`File::read_byte`
 
@@ -1776,7 +1727,7 @@ assert(!read.failed());    // it stopped at the end, not at a read error
 assert(lines == 2);
 ```
 
-[lib/std/io.cove:1656](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1656)
+[lib/std/io.cove:1610](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1610)
 
 ### <a id="File.read_line"></a>`File::read_line`
 
@@ -1835,7 +1786,7 @@ request, read = file.read_line(line);
 assert(request.len == 0 && !read.failed());    // the end of the file
 ```
 
-[lib/std/io.cove:1711](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1711)
+[lib/std/io.cove:1665](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1665)
 
 ### <a id="File.read_bytes"></a>`File::read_bytes`
 
@@ -1883,7 +1834,7 @@ assert(!read.failed());
 assert(total == 10);
 ```
 
-[lib/std/io.cove:1761](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1761)
+[lib/std/io.cove:1715](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1715)
 
 ### <a id="File.read_exact"></a>`File::read_exact`
 
@@ -1924,7 +1875,7 @@ io::Error read = file.read_exact(header, sizeof(header));
 assert(read.code == error::END_OF_FILE && read.domain == error::STD);    // too short for a header
 ```
 
-[lib/std/io.cove:1798](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1798)
+[lib/std/io.cove:1752](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1752)
 
 ### <a id="File.seek"></a>`File::seek`
 
@@ -1964,7 +1915,7 @@ assert(!moved.failed() && !read.failed());
 assert(name[0] == 'e' && name[1] == 'v' && name[2] == 'e');
 ```
 
-[lib/std/io.cove:1836](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1836)
+[lib/std/io.cove:1790](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1790)
 
 ### <a id="File.tell"></a>`File::tell`
 
@@ -2004,7 +1955,7 @@ assert(!moved.failed() && !read.failed());
 assert(first == "buy milk\n");
 ```
 
-[lib/std/io.cove:1871](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1871)
+[lib/std/io.cove:1825](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1825)
 
 ### <a id="File.rewind"></a>`File::rewind`
 
@@ -2037,7 +1988,7 @@ for (int pass = 0; pass < 2; pass++) {
 }
 ```
 
-[lib/std/io.cove:1902](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1902)
+[lib/std/io.cove:1856](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1856)
 
 ### <a id="File.flush"></a>`File::flush`
 
@@ -2068,7 +2019,7 @@ assert(!e.failed());
 io::stdout.write_line("done");
 ```
 
-[lib/std/io.cove:1928](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1928)
+[lib/std/io.cove:1882](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1882)
 
 ### <a id="File.close"></a>`File::close`
 
@@ -2110,7 +2061,7 @@ assert(!read.failed() && !e.failed());
 assert(text == "Dear Ada,\n");
 ```
 
-[lib/std/io.cove:1965](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1965)
+[lib/std/io.cove:1919](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1919)
 
 ### <a id="File.clear_error"></a>`File::clear_error`
 
@@ -2143,7 +2094,7 @@ log.clear_error();    // to read on from here, as tail -f does, once the log has
 assert(feof(log) == 0);
 ```
 
-[lib/std/io.cove:1994](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1994)
+[lib/std/io.cove:1948](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1948)
 
 ## <a id="write"></a>`write`
 
@@ -2175,7 +2126,7 @@ io::write(name);
 io::write("\n");
 ```
 
-[lib/std/io.cove:2021](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2021)
+[lib/std/io.cove:1975](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1975)
 
 ## <a id="write_line"></a>`write_line`
 
@@ -2206,4 +2157,4 @@ io::Error e = io::write_line("3 files copied");    // the text and a newline, on
 assert(!e.failed());
 ```
 
-[lib/std/io.cove:2046](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2046)
+[lib/std/io.cove:2000](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2000)

@@ -38,9 +38,9 @@ int main() {
     int id = 5;
 
     io::printf("%016llx\n", (unsigned long long)name.hash(0));
-    io::printf("%016llx\n", (unsigned long long)hash::rapidhash("hello", 5, 0));
+    io::printf("%016llx\n", (unsigned long long)hash::rapidhash("hello", 0));
     io::printf("%llu %llu\n", (unsigned long long)bucket<Str>(&name, 64), (unsigned long long)bucket<int>(&id, 64));
-    io::printf("%08x\n", (unsigned)crc32::update(0, "123456789", 9));
+    io::printf("%08x\n", (unsigned)crc32::update(0, "123456789"));
 
     return 0;
 }
@@ -55,7 +55,7 @@ bfa72fca2da3f530
 cbf43926
 ```
 
-A `Str` hashes as foldhash hashes a string, so `name.hash(0)` and `hash::rapidhash("hello", 5, 0)` differ, and a
+A `Str` hashes as foldhash hashes a string, so `name.hash(0)` and `hash::rapidhash("hello", 0)` differ, and a
 `String` of the same bytes hashes as its `Str`.
 
 [The `std::hash` reference](../api/std/hash.md) gives each name.
@@ -132,7 +132,7 @@ impl hash::Hash for Name {
     uint64_t hash(uint64_t seed) const {
         hash::SipKey key = { secret.k0 ^ seed, secret.k1 };    // the map's seed changes the key
 
-        return hash::siphash13(self.text.data, self.text.len, key);
+        return hash::siphash13(self.text, key);
     }
 }
 ```

@@ -53,7 +53,7 @@ static net::Error send_one_line(net::TcpListener listener) {
 
     defer (void)server.close();    // a stream only read from loses nothing at close
 
-    net::Error sent = client.write_bytes("ping\n", 5);
+    net::Error sent = client.write("ping\n");
 
     if (sent.failed()) {
         return sent;

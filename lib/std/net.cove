@@ -764,9 +764,9 @@ struct TcpListener {
 /**
  * One TCP connection, from `TcpStream::connect` or `TcpListener::accept`. The zero `TcpStream`, `{}`, is no
  * connection: its calls fail with `EBADF`. The code that made it closes it once with `close()`, promoted from
- * `io::Fd`, as are `read_some`, `read_bytes`, `set_nonblocking` and `raw()`. Its own `write_some` and `write_bytes`
+ * `io::Fd`, as are `read_some`, `read_bytes`, `set_nonblocking` and `raw()`. Its own `write_some` and `write`
  * hide the descriptor's, which a peer that closed would answer with `SIGPIPE`, ending the process;
- * `stream.fd.write_bytes` still makes that call.
+ * `stream.fd.write` still makes that call.
  *
  * Example:
  * ```cove
@@ -785,7 +785,7 @@ struct TcpListener {
  * defer (void)session.close();    // as above
  * assert(!accepted.failed());
  *
- * net::Error sent = client.write_bytes("ping", 4);
+ * net::Error sent = client.write("ping");
  * char text[4];
  * size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // the descriptor's own method
  * assert(!sent.failed() && !read.failed());
@@ -1088,16 +1088,15 @@ impl TcpStream {
      * is repeated.
      *
      * Parameters:
-     * - `data`: the bytes.
-     * - `size`: the number of bytes at `data`; 0 makes no call.
+     * - `text`: the bytes, which need not be text; an empty `Str` makes no call.
      *
      * Returns:
-     * - `size_t`: the number sent; 0 for `size` 0 and on failure.
+     * - `size_t`: the number sent; 0 for an empty `Str` and on failure.
      * - `Error`: errno's `Error` when the send fails, such as `EAGAIN` on a non-blocking stream with no room, or
      *   `EPIPE` or `ECONNRESET` once the peer closed; else success.
      *
      * Cost:
-     * One `send` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+     * One `send` system call, whose cost the kernel decides; again per `EINTR`; none for an empty `Str`.
      *
      * Example:
      * ```cove
@@ -1120,7 +1119,7 @@ impl TcpStream {
      * net::Str left = "GET / HTTP/1.0\r\n\r\n";
      *
      * while (left.len > 0 && !e.failed()) {
-     *     size_t n, net::Error sent = client.write_some(left.data, left.len);
+     *     size_t n, net::Error sent = client.write_some(left);
      *     left = left[n:];    // what the socket had no room for
      *
      *     if (sent.code == EAGAIN) {
@@ -1134,15 +1133,15 @@ impl TcpStream {
      * assert(!e.failed());
      * ```
      */
-    (size_t, Error) write_some(const void *data, size_t size) const {
-        if (size == 0) {
+    (size_t, Error) write_some(Str text) const {
+        if (text.len == 0) {
             return 0, (Error){};
         }
 
-        ssize_t n = socket::send(self.raw(), data, size, MSG_NOSIGNAL);
+        ssize_t n = socket::send(self.raw(), text.data, text.len, MSG_NOSIGNAL);
 
         while (n < 0 && errno == EINTR) {
-            n = socket::send(self.raw(), data, size, MSG_NOSIGNAL);
+            n = socket::send(self.raw(), text.data, text.len, MSG_NOSIGNAL);
         }
 
         if (n < 0) {
@@ -1153,14 +1152,13 @@ impl TcpStream {
     }
 
     /**
-     * Writes every byte, as `io::Fd::write_bytes` does, but with `send` and `MSG_NOSIGNAL`: a peer that closed makes
+     * Writes every byte, as `io::Fd::write` does, but with `send` and `MSG_NOSIGNAL`: a peer that closed makes
      * it fail with `EPIPE`, where a `write` would raise `SIGPIPE` and end the process. A send that takes fewer bytes
      * is repeated with the rest, as is one that `EINTR` interrupts. On a non-blocking stream, an `EAGAIN` after part
      * of the bytes went says nothing of how many; `write_some` gives the count.
      *
      * Parameters:
-     * - `data`: the bytes.
-     * - `size`: the number of bytes at `data`; 0 makes no call.
+     * - `text`: the bytes, which need not be text; an empty `Str` makes no call.
      *
      * Returns:
      * - `Error`: errno's `Error` when a send fails, such as `EPIPE` or `ECONNRESET` once the peer closed,
@@ -1189,17 +1187,15 @@ impl TcpStream {
      * net::Error sent = {};
      *
      * while (!sent.failed()) {    // a write before the news arrives may succeed
-     *     sent = client.write_bytes("ping\n", 5);
+     *     sent = client.write("ping\n");
      * }
      *
      * assert(sent.code == EPIPE || sent.code == ECONNRESET);    // an Error, where write(2) could raise SIGPIPE
      * ```
      */
-    [[discardable]] Error write_bytes(const void *data, size_t size) const {
-        const char *bytes = data;
-
-        while (size != 0) {
-            size_t n, Error e = self.write_some(bytes, size);
+    [[discardable]] Error write(Str text) const {
+        while (text.len != 0) {
+            size_t n, Error e = self.write_some(text);
 
             if (e.failed()) {
                 return e;
@@ -1209,8 +1205,7 @@ impl TcpStream {
                 return (Error){ error::UNKNOWN, error::STD };    // a send that took no byte and reported nothing
             }
 
-            bytes += n;
-            size -= n;
+            text = text[n:];
         }
 
         return (Error){};
@@ -1246,14 +1241,14 @@ impl TcpStream {
      * defer (void)session.close();    // as above
      * assert(!accepted.failed());
      *
-     * client.write_bytes("2 3 4", 5);
+     * client.write("2 3 4");
      * e = client.shutdown(net::WRITING);    // the request ends here
      * assert(!e.failed());
      *
      * char text[64];
      * size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // reads to the end, not to 64 bytes
      * assert(!read.failed() && n == 5);
-     * session.write_bytes("9", 1);
+     * session.write("9");
      * n, read = client.read_some(text, sizeof(text));    // the other direction is still open
      * assert(!read.failed() && n == 1 && text[0] == '9');
      * ```
@@ -1282,11 +1277,11 @@ impl TcpStream {
  * net::Address at, net::Error known = clock.local_address();
  * assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed());
  *
- * client.send_to("time?", 5, at);    // no connection first
+ * client.send_to("time?", at);    // no connection first
  * char text[16];
  * size_t n, net::Address from, net::Error asked = clock.receive_from(text, sizeof(text));
  * assert(!asked.failed() && n == 5);
- * clock.send_to("12:00", 5, from);
+ * clock.send_to("12:00", from);
  *
  * n, from, asked = client.receive_from(text, sizeof(text));
  * assert(!asked.failed() && n == 5 && text[0] == '1');
@@ -1350,8 +1345,7 @@ impl UdpSocket {
      * Sends one datagram to an address. A send that a signal interrupts is repeated.
      *
      * Parameters:
-     * - `data`: the datagram's bytes.
-     * - `size`: the number of bytes at `data`.
+     * - `bytes`: the datagram's bytes, which need not be text; an empty `Str` sends an empty datagram.
      * - `to`: the address to send to.
      *
      * Returns:
@@ -1375,8 +1369,8 @@ impl UdpSocket {
      * net::Address at, net::Error known = display.local_address();
      * assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed());
      *
-     * net::Error sent = sensor.send_to("21.5", 4, at);
-     * net::Error sent_too = sensor.send_to("21.7", 4, at);
+     * net::Error sent = sensor.send_to("21.5", at);
+     * net::Error sent_too = sensor.send_to("21.7", at);
      * assert(!sent.failed() && !sent_too.failed());
      *
      * char text[64];
@@ -1384,12 +1378,12 @@ impl UdpSocket {
      * assert(!read.failed() && n == 4);    // one datagram, where a stream could give both at once
      * ```
      */
-    [[discardable]] Error send_to(const void *data, size_t size, Address to) const {
+    [[discardable]] Error send_to(Str bytes, Address to) const {
         const struct sockaddr *raw, socklen_t raw_size = to.raw();
-        ssize_t n = socket::sendto(self.raw(), data, size, 0, raw, raw_size);
+        ssize_t n = socket::sendto(self.raw(), bytes.data, bytes.len, 0, raw, raw_size);
 
         while (n < 0 && errno == EINTR) {
-            n = socket::sendto(self.raw(), data, size, 0, raw, raw_size);
+            n = socket::sendto(self.raw(), bytes.data, bytes.len, 0, raw, raw_size);
         }
 
         return n < 0 ? error::from_errno() : (Error){};
@@ -1429,7 +1423,7 @@ impl UdpSocket {
      * net::Address home, net::Error known_too = client.local_address();
      * assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed() && !known_too.failed());
      *
-     * client.send_to("hello, server", 13, at);
+     * client.send_to("hello, server", at);
      * char text[5];    // too small for it
      * size_t n, net::Address from, net::Error cut = server.receive_from(text, sizeof(text));
      * assert(cut.code == EMSGSIZE && n == 5);

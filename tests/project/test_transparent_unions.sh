@@ -49,7 +49,7 @@ int main() {
     net::TcpStream server, _, net::Error accepted = listener.accept();
     net::UdpSocket udp, net::Error udp_bound = net::UdpSocket::bind(address);
     net::Address udp_local, net::Error udp_named = udp.local_address();
-    net::Error sent = udp.send_to("hi", 2, udp_local);
+    net::Error sent = udp.send_to("hi", udp_local);
     char buffer[2];
     size_t n, _, net::Error received = udp.receive_from(buffer, sizeof(buffer));
     bool closed = !server.close().failed() & !client.close().failed() & !listener.close().failed() &

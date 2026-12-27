@@ -9,6 +9,8 @@ import harness;
 import foreign;
 import std::hash;
 import std::hash::crc32;
+import std::slice { Slice };
+import std::string { Str, bytes_of };
 import std::bench;
 import std::test;
 import std::types;
@@ -18,13 +20,18 @@ import c "libdeflate.h" link "deflate";
 // https://raw.githubusercontent.com/Nicoshev/rapidhash/1ae7842f59f25929a338e5a76e3fa350673e48e1/rapidhash.h
 import c "third_party/rapidhash.h";
 
+/** The first `size` of the hashed bytes. */
+static inline Str bytes_in(const Inputs *in, size_t size) {
+    return bytes_of((Slice<const unsigned char>){ in.bytes, size });
+}
+
 /** hash::rapidhash of in.byte_count bytes with seed 0, n times; the last hash. */
 static void std_rapidhash(Inputs *in, size_t n) {
     uint64_t h = 0;
 
     for (size_t i = 0; i < n; i++) {
         bench::keep(in.bytes);
-        h = hash::rapidhash(in.bytes, in.byte_count, 0);
+        h = hash::rapidhash(bytes_in(in, in.byte_count), 0);
         bench::keep(&h);
     }
 
@@ -50,7 +57,7 @@ static void std_siphash13(Inputs *in, size_t n) {
 
     for (size_t i = 0; i < n; i++) {
         bench::keep(in.bytes);
-        h = hash::siphash13(in.bytes, in.byte_count, (hash::SipKey){});
+        h = hash::siphash13(bytes_in(in, in.byte_count), (hash::SipKey){});
         bench::keep(&h);
     }
 
@@ -63,7 +70,7 @@ static void std_crc32(Inputs *in, size_t n) {
 
     for (size_t i = 0; i < n; i++) {
         bench::keep(in.bytes);
-        crc = crc32::update(0, in.bytes, in.byte_count);
+        crc = crc32::update(0, bytes_in(in, in.byte_count));
         bench::keep(&crc);
     }
 
@@ -139,7 +146,7 @@ static void compare_rapidhash(const char *label, size_t byte_count, const char *
 
     // 0 to 300 bytes: every short length, each count of 16-byte steps, and two of the 112-byte blocks with every tail.
     for (size_t len = 0; len <= 300; len++) {
-        uint64_t ours = hash::rapidhash(in.bytes, len, 0);
+        uint64_t ours = hash::rapidhash(bytes_in(in, len), 0);
         uint64_t theirs = rapidhash_withSeed(in.bytes, len, 0);
         test::checkf(ours == theirs, "%zu bytes: %llx, reference %llx", len, (unsigned long long)ours,
                      (unsigned long long)theirs);

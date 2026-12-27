@@ -5,7 +5,8 @@
 // std::hash::crc32 (docs/std/hash.md): zlib's CRC-32 values, chaining, the tables against the polynomial, the portable
 // update against a CRC computed bit by bit, and the build's update, a target file's or the portable one, and on x86-64
 // each fold the processor runs, against the portable one.
-import std::string { Str };
+import std::slice;
+import std::string { Str, bytes_of };
 import std::hash::crc32;
 import std::hash::crc32::portable;
 import std::types;
@@ -16,12 +17,12 @@ import std::bench;
 static unsigned char bytes[1000];
 
 /** Fills `bytes` and returns it. */
-static const unsigned char *fill_bytes() {
+static const char *fill_bytes() {
     for (size_t i = 0; i < sizeof(bytes); i++) {
         bytes[i] = (unsigned char)i;
     }
 
-    return bytes;
+    return (const char *)bytes;
 }
 
 [[test]] void texts() {
@@ -34,11 +35,11 @@ static const unsigned char *fill_bytes() {
     };
 
     for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
-        uint32_t crc = crc32::update(0, rows[i].text.data, rows[i].text.len);
+        uint32_t crc = crc32::update(0, rows[i].text);
         test::checkf(crc == rows[i].crc, "\"%s\": %08X", rows[i].text.data, (unsigned)crc);
     }
 
-    test::equal<uint32_t>(crc32::update(0, nullptr, 0), 0);
+    test::equal<uint32_t>(crc32::update(0, (Str){}), 0);
 }
 
 [[test]] void lengths_reach_every_loop() {
@@ -50,17 +51,17 @@ static const unsigned char *fill_bytes() {
         { 64, 0x100ECE8C }, { 71, 0x58AEE371 }, { 72, 0x1DE0D4F7 }, { 127, 0xDEC481AA }, { 128, 0x24650D57 },
         { 255, 0xD32F9BA0 }, { 256, 0x29058C73 }, { 1000, 0x74E3FB41 },
     };
-    const unsigned char *b = fill_bytes();
+    const char *b = fill_bytes();
 
     for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
-        uint32_t crc = crc32::update(0, b, rows[i].size);
+        uint32_t crc = crc32::update(0, (Str){ b, rows[i].size });
         test::checkf(crc == rows[i].crc, "%zu bytes: %08X", rows[i].size, (unsigned)crc);
     }
 }
 
 [[test]] void the_previous_result_chains() {
-    const unsigned char *b = fill_bytes();
-    test::equal<uint32_t>(crc32::update(crc32::update(0, b, 500), b + 500, 500), 0x74E3FB41);
+    const char *b = fill_bytes();
+    test::equal<uint32_t>(crc32::update(crc32::update(0, (Str){ b, 500 }), (Str){ b + 500, 500 }), 0x74E3FB41);
 }
 
 [[test]] void the_tables_are_the_polynomials() {
@@ -144,7 +145,7 @@ static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
 
     for (size_t offset = 0; offset < OFFSETS; offset++) {
         for (size_t n = 0; n < BITWISE_MAX; n++) {
-            uint32_t ours = portable::update(SEED, data + offset, n);
+            uint32_t ours = portable::update(SEED, bytes_of(data[offset:offset + n]));
             uint32_t want = crc_by_bits(SEED, data + offset, n);
 
             if (ours != want) {
@@ -163,8 +164,8 @@ static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
 
     for (size_t offset = 0; offset < OFFSETS; offset++) {
         for (size_t n = 0; n < SHORT_MAX; n++) {
-            uint32_t ours = crc32::update(SEED, data + offset, n);
-            uint32_t theirs = portable::update(SEED, data + offset, n);
+            uint32_t ours = crc32::update(SEED, bytes_of(data[offset:offset + n]));
+            uint32_t theirs = portable::update(SEED, bytes_of(data[offset:offset + n]));
 
             if (ours != theirs) {
                 test::checkf(false, "%zu bytes at %zu: %08X, portable %08X", n, offset, (unsigned)ours,
@@ -175,8 +176,9 @@ static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
         }
     }
 
-    test::equal<uint32_t>(crc32::update(SEED, data, sizeof(data)), portable::update(SEED, data, sizeof(data)));
-    test::equal<uint32_t>(crc32::update(crc32::update(0, data, 100), data + 100, 900), crc32::update(0, data, 1000));
+    test::equal<uint32_t>(crc32::update(SEED, bytes_of(data)), portable::update(SEED, bytes_of(data)));
+    test::equal<uint32_t>(crc32::update(crc32::update(0, bytes_of(data[:100])), bytes_of(data[100:1000])),
+                          crc32::update(0, bytes_of(data[:1000])));
 
 #if defined(__x86_64__)
     // crc32.x86_64.cove compiles every fold into every build, and update calls the one fold_kind names. FLAGS_FOLD is
@@ -213,7 +215,7 @@ static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
     for (size_t offset = 0; offset < OFFSETS; offset++) {
         for (size_t n = 16; n < SHORT_MAX; n++) {
             const unsigned char *at = data + offset;
-            uint32_t want = portable::update(SEED, at, n);
+            uint32_t want = portable::update(SEED, bytes_of(data[offset:offset + n]));
 
             if ((widest >= crc32::_FOLD_128 && crc32::fold_128(SEED, at, n) != want)
                 || (widest >= crc32::_FOLD_256 && crc32::fold_256(SEED, at, n) != want)
@@ -225,7 +227,7 @@ static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
         }
     }
 
-    uint32_t whole = portable::update(SEED, data, sizeof(data));
+    uint32_t whole = portable::update(SEED, bytes_of(data));
     test::check(widest < crc32::_FOLD_128 || crc32::fold_128(SEED, data, sizeof(data)) == whole);
     test::check(widest < crc32::_FOLD_256 || crc32::fold_256(SEED, data, sizeof(data)) == whole);
     test::check(widest < crc32::_FOLD_512 || crc32::fold_512(SEED, data, sizeof(data)) == whole);
@@ -245,8 +247,7 @@ static uint32_t crc_by_bits(uint32_t crc, const unsigned char *p, size_t size) {
 
         for (size_t i = 0; i < n; i++) {
             bench::keep(data);
-            uint32_t crc =
-                portable_one ? portable::update(0, data, sizeof(data)) : crc32::update(0, data, sizeof(data));
+            uint32_t crc = portable_one ? portable::update(0, bytes_of(data)) : crc32::update(0, bytes_of(data));
             bench::keep(&crc);
         }
     }

@@ -228,7 +228,7 @@ static String test_dir() {
     test::succeeded(fs::write_file(f, "abc"));
     io::Fd append, fs::Error append_e = fs::open(f, io::APPEND);
     test::succeeded(append_e);
-    test::succeeded(append.write_bytes("def", 3));
+    test::succeeded(append.write("def"));
     test::succeeded(append.close());
 
     String text, fs::Error read_e = fs::read_file(f);
@@ -238,7 +238,7 @@ static String test_dir() {
 
     io::Fd write, fs::Error write_e = fs::open(f, io::WRITE);
     test::succeeded(write_e);
-    test::succeeded(write.write_bytes("x", 1));
+    test::succeeded(write.write("x"));
     test::succeeded(write.close());
 
     String after, fs::Error after_e = fs::read_file(f);
@@ -739,7 +739,7 @@ static constexpr size_t RANDOM_LEN = 6;    // the X's that mkdtemp and mkostemp 
     fs::Metadata file_info, fs::Error file_info_e = fs::metadata(file);
     test::succeeded(file_info_e);
     test::check(file_info.kind == fs::REGULAR);
-    test::succeeded(fd.write_bytes("open", 4));
+    test::succeeded(fd.write("open"));
     test::succeeded(fd.close());
 }
 

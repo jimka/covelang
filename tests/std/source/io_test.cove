@@ -14,7 +14,7 @@ import std::libc::string as cstring;
 import std::posix::unistd;
 import std::posix::signal;    // signal, SIGALRM and sig_atomic_t, for the poll a signal interrupts
 import std::time;
-import std::string { Str, String, Writer };
+import std::string { Str, String, Writer, bytes_of };
 import std::slice { Slice };
 import std::fmt;
 import std::test;
@@ -157,7 +157,7 @@ static bool closes_on_exec(io::File *file) {
     io::File *file = first_and_second();
     char buffer[16];
     test::succeeded(file.seek(0, io::FROM_START));
-    test::succeeded(file.write_bytes("FIRST", 5));
+    test::succeeded(file.write("FIRST"));
     test::succeeded(file.seek(-5, io::FROM_CURRENT));
     Str line, io::Error e = file.read_line(buffer);
     test::check(!e.failed());
@@ -223,7 +223,6 @@ static bool closes_on_exec(io::File *file) {
     test::check(in.write_line("x").is(EBADF, error::ERRNO));
     test::check(in.write("x").is(EBADF, error::ERRNO));
     test::check(in.write_byte('x').is(EBADF, error::ERRNO));
-    test::check(in.write_bytes("x", 1).is(EBADF, error::ERRNO));
     test::check(in.printf("%d", 1).is(EBADF, error::ERRNO));
 
     // An empty text writes nothing, so it cannot fail.
@@ -664,7 +663,7 @@ static long reached(io::File *file) {
     io::Fd writer = io::Fd::from_raw(ends[1]);
     defer (void)reader.close();    // a descriptor only read from loses nothing at close
 
-    test::succeeded(writer.write_bytes("abc", 3));
+    test::succeeded(writer.write("abc"));
     test::succeeded(writer.close());
 
     char buffer[10];
@@ -687,7 +686,7 @@ static long reached(io::File *file) {
     test::succeeded(made);
     defer path.free();
     defer (void)fs::remove(path);    // a file left behind fails no test
-    test::succeeded(temp.write_bytes("hello", 5));
+    test::succeeded(temp.write("hello"));
     test::succeeded(temp.close());
 
     io::Fd fd, io::Error opened = fs::open(path, io::READ);
@@ -792,7 +791,7 @@ static (io::Fd, io::Fd) a_pipe() {
     test::equal<int>(entries[0].fd.raw(), reader.raw());
     test::equal<int>(entries[1].fd.raw(), writer.raw());
 
-    test::succeeded(writer.write_bytes("x", 1));
+    test::succeeded(writer.write("x"));
     size_t both, io::Error both_e = io::poll(entries, time::FOREVER);
     test::succeeded(both_e);
     test::equal<size_t>(both, 2);
@@ -875,16 +874,67 @@ static char block[128 * 1024];
     defer (void)writer.close();    // its writes reported their own failures
     test::succeeded(writer.set_nonblocking(true));
 
-    size_t n, io::Error e = writer.write_some(block, sizeof block);
+    size_t n, io::Error e = writer.write_some(bytes_of(block));
     test::succeeded(e);
     test::check(n > 0 && n < sizeof block);
 
-    size_t full, io::Error full_e = writer.write_some(block, 1);
+    size_t full, io::Error full_e = writer.write_some("x");
     test::equal<size_t>(full, 0);
     test::check(full_e.is(EAGAIN, error::ERRNO));
-    test::check(writer.write_bytes(block, 1).is(EAGAIN, error::ERRNO));
+    test::check(writer.write("x").is(EAGAIN, error::ERRNO));
 
-    size_t none, io::Error none_e = writer.write_some(block, 0);
+    size_t none, io::Error none_e = writer.write_some((Str){});
     test::succeeded(none_e);
     test::equal<size_t>(none, 0);
+}
+
+[[test]] void an_empty_write_to_no_descriptor_makes_no_call() {
+    test::succeeded((io::Fd){}.write((Str){}));
+    size_t n, io::Error e = (io::Fd){}.write_some((Str){});
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+
+    test::check((io::Fd){}.write("x").is(EBADF, error::ERRNO));
+}
+
+/** The read end of the pipe that `drain` empties. */
+static io::Fd drained_end;
+/** What `drain` has read: the first `drained_size` bytes. */
+static char drained[sizeof(block)];
+static size_t drained_size;    // the bytes in `drained`
+
+/** The `SIGALRM` handler of `fd_write_goes_on_with_the_rest`: reads what the pipe holds. */
+static void drain([[maybe_unused]] int signal_number) {
+    int kept = errno;
+    ssize_t n = unistd::read(drained_end.raw(), drained + drained_size, sizeof(drained) - drained_size);
+    drained_size += n > 0 ? (size_t)n : 0;
+    errno = kept;
+}
+
+[[test]] void fd_write_goes_on_with_the_rest() {
+    io::Fd reader, io::Fd writer = a_pipe();
+    defer (void)reader.close();    // a descriptor only read from loses nothing at close
+    defer (void)writer.close();    // its write reported its own failure
+    test::succeeded(reader.set_nonblocking(true));
+    drained_end = reader;
+    drained_size = 0;
+
+    for (size_t i = 0; i < sizeof(block); i++) {
+        block[i] = (char)(i % 251);    // 251: a prime, so a wrong start shows at any distance of a power of two
+    }
+
+    // The block fills the pipe and the write waits. A signal then ends the call after part of the bytes, and its
+    // handler makes room for the rest. Every 20 ms, as the first may come before the write waits.
+    void (*previous)(int) = signal(SIGALRM, drain);
+    unsigned int left = unistd::alarm(0);    // the runner's own alarm, given back below
+    unistd::ualarm(20'000, 20'000);
+    io::Error e = writer.write(bytes_of(block));
+    unistd::ualarm(0, 0);
+    (void)signal(SIGALRM, previous);    // the handler it replaced, whatever it was
+    (void)unistd::alarm(left);          // no alarm of ours is left
+
+    drain(SIGALRM);    // what the last call wrote
+    test::succeeded(e);
+    test::equal<size_t>(drained_size, sizeof(block));
+    test::check(memcmp(drained, block, sizeof(block)) == 0);
 }

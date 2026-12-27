@@ -18,10 +18,11 @@
 // finishes it.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
+import std::string { Str };
 import std::hash::crc32::portable;
 import c "immintrin.h" { __m128i, __m256i, __m512i };
 
-// Importers get size_t and crc32::uint32_t, the types of update's parameters and result.
+// Importers get size_t, the type of a length, and crc32::uint32_t, the type of a CRC.
 export { size_t, stdint::uint32_t };
 
 // This file's own constants, not part of the leaf's API. For each distance D a fold carries 16 bytes: x^(D+32) mod P
@@ -179,7 +180,7 @@ static inline _Fold fold_kind() {
     __m128i t1 = _mm_clmulepi64_si128(_mm_and_si128(x, low32), pu, 0x10);
     __m128i t2 = _mm_clmulepi64_si128(_mm_and_si128(t1, low32), pu, 0x00);
 
-    return portable::update(~(uint32_t)_mm_extract_epi32(_mm_xor_si128(x, t2), 1), p, size);
+    return portable::update(~(uint32_t)_mm_extract_epi32(_mm_xor_si128(x, t2), 1), (Str){ (const char *)p, size });
 }
 
 /**
@@ -420,35 +421,37 @@ static inline _Fold fold_kind() {
 }
 
 /**
- * Continues a CRC-32 over more bytes: zlib's `crc32(crc, data, size)`. The same as `std::hash::crc32::portable`'s,
+ * Continues a CRC-32 over more bytes, as zlib's `crc32` does. The same as `std::hash::crc32::portable`'s,
  * folded with carry-less multiplies 128, 256 or 512 bits wide, the widest this processor runs, from 16 bytes.
  *
  * Parameters:
  * - `crc`: the CRC-32 of the bytes before, 0 to start; passing the previous result chains, so
- *   `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`.
- * - `data`: the bytes; may be null when `size` is 0.
- * - `size`: their count.
+ *   `update(update(0, a), b)` is the CRC of `a` followed by `b`.
+ * - `bytes`: the bytes, which need not be text; may be empty, with null `data`.
  *
  * Returns:
- * - `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
+ * - `uint32_t`: the CRC-32 of the bytes before and then `bytes`.
  *
  * Cost:
- * O(n) in `size`: from 16 bytes, the choice of a fold, a few loads and tests where the processor decides, else none;
- * then the 512-, 256- or 128-bit carry-less-multiply fold it chooses; below 16 bytes, or without PCLMULQDQ, what
- * `portable::update` costs.
+ * O(n) in the length: from 16 bytes, the choice of a fold, a few loads and tests where the processor decides, else
+ * none; then the 512-, 256- or 128-bit carry-less-multiply fold it chooses; below 16 bytes, or without PCLMULQDQ,
+ * what `portable::update` costs.
  */
-uint32_t update(uint32_t crc, const void *data, size_t size) {
+uint32_t update(uint32_t crc, Str bytes) {
+    const unsigned char *p = (const unsigned char *)bytes.data;
+    size_t size = bytes.len;
+
     // 16: one block, the least a fold reads
     switch (size >= 16 ? fold_kind() : _NO_FOLD) {
     case _FOLD_512:
-        return fold_512(crc, data, size);
+        return fold_512(crc, p, size);
     case _FOLD_256:
-        return fold_256(crc, data, size);
+        return fold_256(crc, p, size);
     case _FOLD_128:
-        return fold_128(crc, data, size);
+        return fold_128(crc, p, size);
     case _NO_FOLD:
         break;
     }
 
-    return portable::update(crc, data, size);
+    return portable::update(crc, bytes);
 }
