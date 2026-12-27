@@ -1,0 +1,302 @@
+// A pointer converts without a cast only to 'void *', from it, or to a pointer to a compatible type (spec 7.1): each
+// place that converts as if by assignment, each kind of type, macros, and generic bodies judged in each copy. The valid
+// neighbours that clang takes without a warning are in tests/run/pointer_types.
+import elsewhere;
+import c "record.h";
+import c "types.h";
+import c "stdint.h";
+import c "stdlib.h";
+
+struct S { int a; }
+
+struct Record { struct record held; }
+
+struct P { int a; }
+
+struct Two { int *first; int n; }
+
+struct Pool<T> { T *items; }
+
+struct Holder<T> { T *p; }
+
+int f(int *p) {
+    return *p;
+}
+
+int *returned(char *c) {
+    return c;
+}
+
+(int *, int) listed(char *c) {
+    return c, 1;
+}
+
+(char *, int) pair(char *c) {
+    return c, 1;
+}
+
+void places(char *c, int (*call)(int *p)) {
+    (void)f(c);
+    (void)(*call)(c);
+    int *p = c;
+    p = c;
+    Two two = { c, 1 };
+    Two named = { .first = c };
+    int *all[2] = { c, nullptr };
+    int *q, _ = pair(c);
+    q, _ = pair(c);
+    (void)p, (void)q, (void)two, (void)named, (void)all;
+}
+
+void types(char *c, S *s, int *i, int **ii, uint64_t *u64, long *l, unsigned char *uc, atomic int *ai) {
+    P *other = s;
+    int **deeper = i;
+    void **any = ii;
+    unsigned char *bytes = c;
+    unsigned *sign = i;
+    unsigned char *literal = "abc";
+    long long *wide = l;
+    unsigned long long *wider = u64;
+    c = uc;
+    i = ai;
+    ai = i;
+    (void)other, (void)deeper, (void)any, (void)bytes, (void)sign, (void)literal, (void)wide, (void)wider;
+}
+
+// The value without its '&' is what the last ones want.
+void arrays(int *q) {
+    int grid[2][3] = {};
+    int array[3] = {};
+    int *g = grid;
+    int (*w)[3] = array;
+    int (*longer)[4] = &array;
+    int *p = &array;
+    p = &q;
+    const int *added = &q;
+    (void)g, (void)w, (void)longer, (void)p, (void)added;
+}
+
+// One error, whose cast would hide the lost const, and the address strtol wants.
+void qualifiers(const unsigned *u, const char *s, char *end) {
+    int *i = u;
+    char **ends = s;
+    (void)strtol(s, end, 10);
+    (void)i, (void)ends;
+}
+
+int ascending(const int *a, const int *b) {
+    return *a - *b;
+}
+
+void functions(int *numbers) {
+    handler h = none;
+    h = main;
+    int (*both)(const void *, const void *) = ascending;
+    qsort(numbers, 1, sizeof(int), ascending);
+    (void)h, (void)both;
+}
+
+void vectors(float<4> v, int *i) {
+    float *p = &v;
+    forward(i);
+    (void)p;
+}
+
+// A header's union of pointers takes a member's type alone.
+void unions(unsigned *u) {
+    take(u);
+}
+
+// What a macro drops is C's to read, and what it writes the C compiler's to judge.
+void macros(char *c, unsigned char *u, int *i, int n) {
+    int *p = ID(c);
+    (void)ID(p = c);
+    (void)ID(c = u);
+    (void)DROP(p = c);
+    (void)DROP(c = u);
+    long *l = nullptr;
+    l = ID(n ? i : c);
+    handler h = nullptr;
+    (void)ID(h = none);
+    (void)DROP(h = none);
+    (void)l;
+}
+
+// C reads '(to = p ? names : names)', whose nested qualifier is its own to judge.
+void nested(char **to, const char **names, int *p) {
+    (void)EITHER(to = p);
+    (void)names;
+}
+
+// C reads '(h = p ? any : any)', a 'void *' for a function pointer, which stays silent.
+void any_function(handler h, int *p, void *any) {
+    (void)ANY_OF(h = p);
+    (void)any;
+}
+
+void any_function_of<T>(handler h, T *t, void *any) {
+    (void)ANY_OF(h = t);
+    (void)any;
+}
+
+void body<T>(T *p) {
+    int *q = p;
+    (void)q;
+}
+
+void deeper<T>(T **pp) {
+    void **v = pp;
+    (void)v;
+}
+
+void held<T>(T t) {
+    int n = 1;
+    Holder<T> h = { &n };
+    (void)h, (void)t;
+}
+
+void to_param<T>(int *p, T t) {
+    T *q = p;
+    (void)q, (void)t;
+}
+
+void in_a_macro<T>(int *p, T *t) {
+    (void)ID(p = t);
+}
+
+// The macro, or one beyond parentheses, leaves each as it is, also where the target holds the 'T'.
+void to_type<T>(T *t, int *p) {
+    (void)ID(t = p);
+}
+
+void to_lanes<T>(T *t, float<4> *f) {
+    (void)ID(t = f);
+}
+
+void to_value<T>(T *t, T value) {
+    (void)ID(*t = value);
+}
+
+int beside<T>(int *p, T *t) {
+    return SUM * ((p = t) != nullptr);
+}
+
+int beside_qualifier<T>(void *v, T *t) {
+    return SUM * ((v = t) != nullptr);
+}
+
+int compared<T>(int *p, T *t) {
+    return SUM * (p == t);
+}
+
+// A macro that takes another argument or operand apart leaves these alone.
+void siblings<T>(int *p, T *t, int n) {
+    (void)DOUBLED(p = t, n + 1);
+}
+
+void sibling_value<T>(T *t, T value, int n) {
+    (void)DOUBLED(*t = value, n + 1);
+}
+
+void sibling_lanes<T>(T *t, float<4> *f, int n) {
+    (void)DOUBLED(t = f, n + 1);
+}
+
+int sibling_operand<T>(int *p, T *t) {
+    return p[p == t] * SUM;
+}
+
+void branch<T>(int *p, T *t, int n) {
+    (void)PICK(n, p = t);
+}
+
+void loose<T>(T *t, T value) {
+    (void)(LOOSE ? *t = value : value);
+}
+
+// What the macro and the rest of the body need of the 'T' is as in the copy.
+int member<T>(T *t, Two *two) {
+    return MEMBER(t = two);
+}
+
+void sized<T>(int *p, T *t) {
+    constexpr int size = sizeof(T);
+    struct Local { T value; };
+    Local local;
+    (void)DOUBLED(p = &local.value, size + 1);
+    (void)t;
+}
+
+// What the macro makes of the assignment, C judges in a copy too.
+void regrouped<T>(int *p, void *v, T *t) {
+    (void)DROP(p = t);
+    (void)OR_NIL(p = t);
+    (void)OR_NIL(v = t);
+    (void)OR_NIL(t = p);
+}
+
+// The instance's error, once, in the body, and none for what is right in every copy.
+void instances<T>(Pool<T> *a, T *p) {
+    Pool<int> *b = a;
+    const T *q = p;
+    void *v = p;
+    (void)b, (void)q, (void)v;
+}
+
+void copies(int *i, char *c, int **ii, Pool<char> *pool) {
+    body(i);
+    body(c);
+    deeper(ii);
+    held(1);
+    held(*c);
+    to_param(i, 1);
+    to_param(i, *c);
+    instances(pool, c);
+    in_a_macro(i, i);
+    in_a_macro(i, c);
+    const float<3> v = {};
+    const int fixed = 1;
+    float<3> lanes = {};
+    to_type(c, i);
+    to_lanes(&lanes, nullptr);
+    to_value(&fixed, 1);
+    (void)beside(i, c);
+    (void)beside_qualifier(i, &fixed);
+    (void)compared(i, c);
+    siblings(i, c, 1);
+    sibling_value(&fixed, 1, 1);
+    sibling_lanes(&lanes, nullptr, 1);
+    (void)sibling_operand(i, c);
+    branch(i, c, 1);
+    loose(&fixed, 1);
+    S other = { 1 };
+    (void)member(&other, nullptr);
+    sized(i, c);
+    struct record in_c = {};
+    Record in_cove = {};
+    (void)elsewhere::compared(i, &in_c);
+    (void)elsewhere::compared(i, &in_cove);
+    elsewhere::converted(i, in_c);
+    elsewhere::converted(i, in_cove);
+    elsewhere::by_macro(i, c);
+    any_function_of(nullptr, i, i);
+    regrouped(i, i, c);
+    regrouped(i, i, &v);
+}
+
+// clang warns of a declaration that C reads first, which hides no error.
+int declared(int *p, char *s, unsigned *u, int n) {
+    constexpr int SIGN = sizeof(LENGTH(s));
+    constexpr int OTHER = sizeof(FIRST(s));
+    int k[sizeof(LENGTH(s))];
+    k[0] = 1;
+    (void)ID(u = k);
+    (void)ID(n = k);
+    (void)ID(s == k);
+    (void)ID(u = ID(p) + SIGN);
+    return ID(s + SIGN == p) + ID(s + OTHER == p);
+}
+
+int main() {
+    return 0;
+}

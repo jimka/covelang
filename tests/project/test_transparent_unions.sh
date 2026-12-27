@@ -5,7 +5,7 @@
 source "$(dirname "$0")/lib.sh"
 
 # An argument for a header's transparent union parameter may have a member's type (spec 7.1): read from the header
-# cache as from the header, judged by clang where it is a pointer of no member's type, and taken by std::net's socket
+# cache as from the header, refused where it is a pointer of no member's type, and taken by std::net's socket
 # calls under -D_GNU_SOURCE.
 
 # The second run below reads the union from this cache, which no other check writes into.
@@ -30,9 +30,9 @@ COVE
 prints yes "$COVE" run tu/main.cove
 prints yes "$COVE" run tu/main.cove
 
-# A pointer of no member's type is clang's to refuse, at the Cove line.
+# A pointer of no member's type is Cove's to refuse.
 sed -i 's/int i = 7;/unsigned i = 7;/' tu/main.cove
-fails "passing 'unsigned int *' to parameter of incompatible type 'Target'" "$COVE" run tu/main.cove
+fails "cannot convert 'unsigned int *' to 'Target': a transparent union parameter takes" "$COVE" run tu/main.cove
 [[ $stderr == *"main.cove:"* ]]
 
 # std::net's bind, getsockname, connect, accept4 and sendto take a socket address under -D_GNU_SOURCE.

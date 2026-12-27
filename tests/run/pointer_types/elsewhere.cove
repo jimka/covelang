@@ -1,0 +1,12 @@
+// A generic whose module does not see the headers of the types it is copied for.
+import c "macros.h";
+
+// C reads '(p = t + 1 ? nullptr : nullptr)' here, which needs the size of a 'T' and converts no 'T *'.
+int regrouped<T>(int *p, T *t) {
+    return OR_NIL(p = t + 1) == nullptr;
+}
+
+// As regrouped, though the macro is another one in the headers of the module that uses it.
+int by_macro<T>(int *p, T *t) {
+    return LOOKED_AT(p = t) == nullptr;
+}

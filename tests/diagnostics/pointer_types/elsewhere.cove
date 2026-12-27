@@ -1,0 +1,16 @@
+// Generics whose module does not see the headers of the types they are copied for.
+import c "macros.h";
+
+int compared<T>(int *p, T *t) {
+    return ID(p == t);
+}
+
+void converted<T>(int *p, T value) {
+    T local = value;
+    (void)ID(p = &local);
+}
+
+// The macro is this module's here, though the headers of the module that uses the generic have another.
+void by_macro<T>(int *p, T *t) {
+    LOOKED_AT(p == t);
+}

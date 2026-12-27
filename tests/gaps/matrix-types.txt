@@ -115,16 +115,13 @@ void drop<T>(T *p) {
 int main() {
     float<4,4> m = {};
     const float<4,4> *c = &m;
-    float<4,4> many[2] = {};
-    float<4,4> (*three)[3] = &many;
     TAKE(&m);
     drop(&m);
-    return c == nullptr || three == nullptr;
+    return c == nullptr;
 }
 $ cove check main.cove
 $ cove build main.cove
-main.cove:11:...: warning: incompatible pointer types initializing 'cove_float_x4x4__ (*)[3]' (aka 'struct cove_float_x4x4__ (*)[3]') with an expression of type 'cove_float_x4x4__ (*)[2]' (aka 'struct cove_float_x4x4__ (*)[2]') [-Wincompatible-pointer-types]
-main.cove:12:...: warning: incompatible pointer types passing 'cove_float_x4x4__ *' (aka 'struct cove_float_x4x4__ *') to parameter of type 'float *' [-Wincompatible-pointer-types]
+main.cove:10:...: warning: incompatible pointer types passing 'cove_float_x4x4__ *' (aka 'struct cove_float_x4x4__ *') to parameter of type 'float *' [-Wincompatible-pointer-types]
 ./take.h:1:...: note: expanded from macro 'TAKE'
 ./take.h:2:...: note: passing argument to parameter 'p' here
 main.cove:4:...: warning: incompatible pointer types passing 'cove_float_x4x4__ *' (aka 'struct cove_float_x4x4__ *') to parameter of type 'float *' [-Wincompatible-pointer-types]

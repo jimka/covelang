@@ -24,27 +24,6 @@ main.cove:10:...: error: static assertion failed due to requirement 'sizeof(stru
 main.cove:10:...: note: expression evaluates to '0 > 0'
 [1]
 
-== conversion-in-a-copy
--- main.cove
-struct Holder<T> {
-    T *p;
-}
-
-int read<T>() {
-    int n = 1;
-    T *p = &n;
-    Holder<T> h = { &n };
-    return (int)sizeof(*p) + (int)sizeof(*h.p) - 2;
-}
-
-int main() {
-    return read<char>();
-}
-$ cove check main.cove
-$ cove build main.cove
-main.cove:7:...: warning: incompatible pointer types initializing 'char *' with an expression of type 'int *' [-Wincompatible-pointer-types]
-main.cove:8:...: warning: incompatible pointer types initializing 'char *' with an expression of type 'int *' [-Wincompatible-pointer-types]
-
 == cast-in-a-copy
 -- main.cove
 char *bytes<T>(T *p) {

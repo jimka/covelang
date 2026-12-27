@@ -137,12 +137,35 @@ int main() {
     auto wide = v < v;
     signed char<16> b = {};
     auto narrow = b < b;
-    int *p = &wide;
-    int *q = &narrow;
-    return p == q;
+    long<2> *p = &wide;
+    signed char<16> *q = &narrow;
+    return p == nullptr || q == nullptr;
 }
 $ cove check main.cove
 $ cove build main.cove
 main.cove:5:...: warning: self-comparison always evaluates to false [-Wtautological-compare]
-main.cove:6:...: warning: incompatible pointer types initializing 'int *' with an expression of type '__attribute__((__vector_size__(2 * sizeof(long long)))) long long *' [-Wincompatible-pointer-types]
-main.cove:7:...: warning: incompatible pointer types initializing 'int *' with an expression of type '__attribute__((__vector_size__(16 * sizeof(char)))) char *' [-Wincompatible-pointer-types]
+main.cove:6:...: warning: incompatible pointer types initializing 'typeof(__attribute__((__vector_size__(2 * sizeof(long)))) long) *' with an expression of type '__attribute__((__vector_size__(2 * sizeof(long long)))) long long *' [-Wincompatible-pointer-types]
+main.cove:7:...: warning: initializing 'typeof(__attribute__((__vector_size__(16 * sizeof(signed char)))) signed char) *' with an expression of type '__attribute__((__vector_size__(16 * sizeof(char)))) char *' converts between pointers to integer types with different sign [-Wpointer-sign]
+
+== lane-count-in-a-macro-that-regroups
+-- nil.h
+#define OR_NIL(x) (x ? nullptr : nullptr)
+-- main.cove
+import c "nil.h";
+
+void copy<T>(float<4> *f, T *t) {
+    (void)OR_NIL(f = t);
+}
+
+int main() {
+    float<4> *f = nullptr;
+    float<3> *g = nullptr;
+    (void)OR_NIL(f = g);
+    copy(f, g);
+    return 0;
+}
+$ cove check main.cove
+main.cove:10:20: error: cannot convert 'float<3> *' to 'float<4> *': a vector converts only to a vector of its lane count; spread it, as in '(Vec4){ v, 0 }', or swizzle it (spec 7.11)
+main.cove:11:5: error: 'main::copy<float<3>>' cannot be copied: it converts a 'float<3> *' to a 'float<4> *', and a vector converts only to a vector of its lane count (spec 7.11)
+main.cove:4:20: note: 'main::copy<float<3>>' converts here
+[1]

@@ -30,7 +30,7 @@ impl Vec {
         return self;
     }
 
-    Vec *then(double *n) {
+    Vec *then(const char **n) {
         return self;
     }
 
@@ -41,7 +41,7 @@ impl Vec {
 
 int main() {
     Vec v = { 0 };
-    long n = 0;
+    char *n = nullptr;
     return ID(v
         .first(3)
         .then(&n)
@@ -59,7 +59,7 @@ impl Vec {
         return self;
     }
 
-    Vec *then(double *n) {
+    Vec *then(const char **n) {
         return self;
     }
 
@@ -70,7 +70,7 @@ impl Vec {
 
 int main() {
     Vec v = { 0 };
-    long n = 0;
+    char *n = nullptr;
     return __builtin_abs(v
         .first(3)
         .then(&n)
@@ -88,7 +88,7 @@ impl Vec {
         return self;
     }
 
-    Vec *then(double *n) {
+    Vec *then(const char **n) {
         return self;
     }
 
@@ -99,7 +99,7 @@ impl Vec {
 
 int main() {
     Vec v = { 0 };
-    long n = 0;
+    char *n = nullptr;
     return (v
         .first(3)
         .then(&n)
@@ -108,14 +108,14 @@ int main() {
         .last());
 }
 $ cove build main.cove
-main.cove:29:...: warning: incompatible pointer types passing 'long *' to parameter of type 'double *' [-Wincompatible-pointer-types]
+main.cove:29:...: warning: passing 'char **' to parameter of type 'const char **' discards qualifiers in nested pointer types [-Wincompatible-pointer-types-discards-qualifiers]
 ./id.h:1:...: note: expanded from macro 'ID'
 main.cove:12:...: note: passing argument to parameter 'n' here
 $ cove build builtin.cove
-builtin.cove:27:...: warning: incompatible pointer types passing 'long *' to parameter of type 'double *' [-Wincompatible-pointer-types]
+builtin.cove:27:...: warning: passing 'char **' to parameter of type 'const char **' discards qualifiers in nested pointer types [-Wincompatible-pointer-types-discards-qualifiers]
 builtin.cove:10:...: note: passing argument to parameter 'n' here
 $ cove build mapped.cove
-mapped.cove:24:...: warning: incompatible pointer types passing 'long *' to parameter of type 'double *' [-Wincompatible-pointer-types]
+mapped.cove:24:...: warning: passing 'char **' to parameter of type 'const char **' discards qualifiers in nested pointer types [-Wincompatible-pointer-types-discards-qualifiers]
 mapped.cove:10:...: note: passing argument to parameter 'n' here
 
 == line-of-a-constant-argument

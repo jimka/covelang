@@ -385,6 +385,21 @@ bool pastes_arguments(const CName &macro);
  */
 void close_written_names(Program &program);
 
+/** The lines around a piece of printed text that give its names the macros its module has (module_macros, spec 8.5). */
+struct MacroGuard {
+    std::string save;
+    std::string restore;
+};
+
+/**
+ * The lines that give each name of `piece`'s written_names that a macro of some C file defines the macro its C file
+ * has (c_meaning, spec 8.5), around text it prints and `readers`, each a module whose C file reads the text: where a
+ * reader's macro is another definition, `#undef` it, then `#define` it again with the piece's definition, if it has
+ * one; push each first, and pop each in the result's `restore`. A name whose definition is a predefined macro, the
+ * same in every translation unit, is left alone.
+ */
+MacroGuard module_macros(const Program &program, const Module &piece, const std::vector<const Module *> &readers);
+
 /** Add to `names` the names that each macro among them reaches in the C file of `module`, as close_written_names does. */
 void close_names(const Module &module, std::set<std::string> &names);
 
@@ -540,6 +555,7 @@ struct MacroAnswer {
         unsigned line = 0;
         unsigned column = 0;
         std::string text;
+        bool warning = false;  // clang's, an error in Cove (CWarnings::Stricter)
     };
 
     /** Every error of the question's own C, in order. */
@@ -617,6 +633,7 @@ struct CQuestion {
 
     Kind kind = Kind::Check;
     std::string text{};
+    std::string macros{};           // directives before it, which no line of the answer counts (module_macros)
     std::vector<TagInfo *> tags{};  // the Cove structs, unions and enums the text defines or declares, in its order,
                                     // which the answer's types use in place of a C tag of their C name
     RoleProbe call{};

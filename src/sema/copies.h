@@ -116,8 +116,9 @@ struct BrokenNeed {
     std::string does;  // what the body does there: "assigns", "applies '=='"
 };
 
-/** The first need of `function`'s body that `args`, the arguments of a copy, break; none when they break none. */
-using JudgeNeeds = std::function<std::optional<BrokenNeed>(const Symbol &function, const Substitution &args)>;
+/** The first need of `function`'s body that `args` break, the arguments of a copy for the use at `use`, if any. */
+using JudgeNeeds =
+    std::function<std::optional<BrokenNeed>(const Symbol &function, const Substitution &args, const Loc &use)>;
 
 /**
  * The copy as messages name it: `std::sort::swap<const int>` for a function, `List<const int>::push` for a generic

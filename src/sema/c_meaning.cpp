@@ -713,6 +713,25 @@ void close_written_names(Program &program) {
     }
 }
 
+MacroGuard module_macros(const Program &program, const Module &piece, const std::vector<const Module *> &readers) {
+    MacroGuard guard;
+
+    for (const std::string &name : piece.written_names) {
+        const CName *macro = program.c_macros.contains(name) ? c_meaning(piece, name).macro.name : nullptr;
+        auto predefined = program.predefined_macros.macros.find(name);
+        auto agrees = [&](const Module *reader) { return same_definition(macro, c_meaning(*reader, name).macro.name); };
+
+        if (program.c_macros.contains(name) && !std::ranges::all_of(readers, agrees) &&
+            (predefined == program.predefined_macros.macros.end() || macro != &predefined->second)) {
+            guard.save += "#pragma push_macro(\"" + name + "\")\n#undef " + name + "\n" +
+                          (macro != nullptr ? "#define " + macro->definition + "\n" : "");
+            guard.restore += "#pragma pop_macro(\"" + name + "\")\n";
+        }
+    }
+
+    return guard;
+}
+
 bool is_reserved_c_name(std::string_view key) {
     return key.substr(key.find(' ') + 1).starts_with("__");  // `struct __x` holds one space, a plain name none
 }

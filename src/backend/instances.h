@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "sema/c_headers.h"
 #include "sema/copies.h"
 #include "sema/types.h"
 
@@ -35,12 +36,6 @@ struct ExpansionLeaf {
 struct Expansion {
     const Module *module = nullptr;
     std::vector<ExpansionLeaf> leaves;
-};
-
-/** The lines around a piece of printed text that give its names the macros its module has (guarded, spec 8.5). */
-struct MacroGuard {
-    std::string save;
-    std::string restore;
 };
 
 /** The C name a call or an operator calls; empty where the callee prints as written or `how` is not Function. */

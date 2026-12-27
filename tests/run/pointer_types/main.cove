@@ -1,0 +1,162 @@
+// The pointers that convert without a cast and without a word from Cove or the C compiler (spec 7.1): to and from
+// 'void *', to a compatible type, with qualifiers added, through macros, in generic copies, and in calls of C's
+// libraries.
+import std::io;
+import elsewhere;
+import c "record.h";
+import c "types.h";
+import c "netinet/in.h";
+import c "pthread.h";
+import c "signal.h";
+import c "stddef.h";
+import c "stdint.h";
+import c "stdlib.h";
+import c "string.h";
+import c "sys/socket.h";
+import c "time.h";
+import c "unistd.h";
+
+struct Holder<T> { T *p; }
+
+struct Two { int *first; void *second; }
+
+int f(const int *p) {
+    return *p;
+}
+
+int through(void *p) {
+    int *back = p;
+
+    return *back;
+}
+
+void *identity(void *p) {
+    return p;
+}
+
+(void *, int *) pair(int *p) {
+    return p, p;
+}
+
+int compare(const void *a, const void *b) {
+    const int *left = a;
+    const int *right = b;
+
+    return *left - *right;
+}
+
+int body<T>(T *p) {
+    int *q = p;
+    const T *added = p;
+    void *any = p;
+
+    return *q + (added == p) + (any == p);
+}
+
+int held<T>(T *p) {
+    Holder<T> h = { p };
+    void *any = h.p;
+
+    return any == p;
+}
+
+// C reads '(p = t ? nullptr : nullptr)' here, which converts no 'T *'.
+int regrouped<T>(int *p, T *t) {
+    return OR_NIL(p = t) == nullptr;
+}
+
+int main() {
+    int n = 7;
+    void *any = &n;
+    int *p = any;
+    const int *added = p;
+    int *q, void *r = pair(p);
+    q, r = pair(p);
+    Two two = { any, p };
+    int *none = nullptr;
+    none = NULL;
+    io::printf("void %d %d %d %d %d %d\n", f(any), through(&n) - (*added - 7), *q, r == p, two.first == two.second, none == nullptr);
+
+    int64_t wide = 3;
+    long *same = &wide;
+    size_t size = 4;
+    unsigned long *length = &size;
+    enum level level = HIGH;
+    unsigned *under = &level;
+    enum level *back = under;
+    io::printf("types %ld %lu %u %d\n", *same, *length, *under, *back == HIGH);
+
+    int array[3] = { 3, 1, 2 };
+    int (*whole)[3] = &array;
+    int (*open)[] = whole;
+    int grid[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
+    int (*row)[3] = grid;
+    const int *first = array;
+    const int (*fixed)[3] = &array;
+    io::printf("arrays %d %d %d %d\n", (*open)[1], row[1][2], *first, (*fixed)[2]);
+
+    double<2> v = { 1, 2 };
+    auto mask = v < v;
+    long long<2> *lanes = &mask;
+    typeof(v < v) masks[2] = {};
+    long long<2> (*both)[2] = &masks;
+    void *vector = &v;
+    double<2> *vector_back = vector;
+    io::printf("vectors %d %d %.0f\n", (int)(*lanes).x, (int)(*both)[1].y, (*vector_back).y);
+
+    // Cove cannot tell what type a builtin of the C compiler's gives.
+    auto address = __builtin_frame_address(0);
+    void **untold = &address;
+    io::printf("untold %d\n", *untold == address);
+
+    handler h = die;
+    h = signal(SIGINT, SIG_IGN);
+    h = SIG_DFL;
+    io::printf("functions %d %d\n", h == SIG_DFL, is_null(opaque()));
+
+    char text[] = "text";
+    char *c = text;
+    unsigned char *u = (unsigned char *)c;
+    int *dropped = p;
+    io::printf("macros %d %d %d\n", DROP(dropped = c), DROP(c = u), *ID(p));
+    (void)u, (void)dropped;
+    io::printf("copies %d %d %d %d\n", body(p), held(p), held(c), regrouped(p, c));
+
+    struct record records[2] = {};
+    enum mark marks[2] = {};
+    io::printf("elsewhere %d %d %d\n", elsewhere::regrouped(p, records), elsewhere::regrouped(p, marks),
+               elsewhere::by_macro(p, c));
+
+    qsort(array, 3, sizeof(int), compare);
+    int copy[3];
+    memcpy(copy, array, sizeof(copy));
+    int *heap = malloc(sizeof(int));
+    *heap = copy[2];
+    io::printf("heap %d\n", *heap);
+    free(heap);
+
+    char *end;
+    long parsed = strtol("12x", &end, 10);
+    long now = 0;
+    int64_t later = 0;
+    time(&now);
+    time(&later);
+    io::printf("libc %ld %s %d\n", parsed, end, now != 0 && later != 0);
+
+    pthread_t thread;
+    void *result = nullptr;
+    pthread_create(&thread, nullptr, identity, &n);
+    pthread_join(thread, &result);
+    int ends[2];
+    int read_back = 0;
+    bool piped = pipe(ends) == 0 && write(ends[1], &n, sizeof(n)) > 0 && read(ends[0], &read_back, sizeof(n)) > 0;
+    io::printf("posix %d %d %d\n", result == &n, piped, read_back);
+
+    struct sockaddr_in in = { .sin_family = AF_INET };
+    in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    io::printf("sockets %d\n", bind(fd, (struct sockaddr *)&in, sizeof(in)));
+    close(fd);
+
+    return 0;
+}

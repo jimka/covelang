@@ -41,5 +41,6 @@ main.cove:112:15: error: cannot convert 'const struct P *' to 'struct P *': the 
 main.cove:113:11: error: method 'm' is not const, so it cannot be called on a const receiver; if it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)
 main.cove:113:5: error: 'Tr::m' takes 2 arguments, but 1 was given
 main.cove:117:52: error: cannot convert 'const struct Box<char> *' to 'struct Box<int> *': a pointer to an instance of a generic struct converts only to a pointer to that instance (spec 7.1)
-main.cove:121:22: error: cannot convert 'const char *' to 'const char * *': the conversion discards a qualifier of the type pointed to (spec 7.1)
-main.cove:122:14: error: cannot convert 'const unsigned int *' to 'int *': the conversion discards a qualifier of the type pointed to (spec 7.1)
+main.cove:121:22: error: cannot convert 'const char *' to 'const char * *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:121:22: note: the address of 's' is '&s'
+main.cove:122:14: error: cannot convert 'const unsigned int *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)

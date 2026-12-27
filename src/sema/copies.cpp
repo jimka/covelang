@@ -798,7 +798,7 @@ private:
 
         chain.emplace_back(&site, copy);
         Substitution args = bind_function_type_args(*copy->generic, copy->args);
-        _breaks = _breaks || _judge(*copy->generic, args).has_value();
+        _breaks = _breaks || _judge(*copy->generic, args, chain.front().first->loc).has_value();
         const Symbol *endless = enter(site, copy->ordinary, chain);
 
         for (const CopyUse &next : uses_of(_generic_uses, *copy->generic)) {
@@ -862,7 +862,8 @@ private:
         // steps grows while it is read, so it is read by index.
         for (size_t i = 0; i < steps.size(); i++) {
             const FunctionCopy &copy = *steps[i].copy;
-            std::optional<BrokenNeed> broken = _judge(*copy.generic, bind_function_type_args(*copy.generic, copy.args));
+            std::optional<BrokenNeed> broken =
+                _judge(*copy.generic, bind_function_type_args(*copy.generic, copy.args), root.loc);
 
             if (!broken.has_value()) {
                 for (const CopyUse &use : uses_of(_generic_uses, *copy.generic)) {

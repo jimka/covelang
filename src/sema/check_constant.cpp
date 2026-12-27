@@ -1175,9 +1175,9 @@ bool Checker::names_param(const Expr *expr) {
 /**
  * What stands for `expr` in a `standing` question where its own C is not written, else none: a value of unknown type
  * for what is not checked yet or has a type Cove cannot tell, unless a macro in it may be why; a stand-in for what C
- * does not have as written (own_form) and for one of a known type with a type parameter in its parts, but an operator
- * that a macro takes apart, a value where that is one; and, where that holds the operator asked about, the operand it
- * is in, alone.
+ * does not have as written (own_form) and, but for a copy, for one of a known type with a type parameter in its parts,
+ * but an operator that a macro takes apart, a value where that is one; and, where that holds the operator asked about,
+ * the operand it is in, alone.
  */
 std::optional<std::string> Checker::standing_operand(const Expr *expr, MacroQuestion &question) {
     const Checking *inner = nullptr;
@@ -1204,8 +1204,8 @@ std::optional<std::string> Checker::standing_operand(const Expr *expr, MacroQues
     }
 
     // In a generic body, `self.len` of a `Box<T>` is an `int` in every copy, though C has no `self` to ask about.
-    bool typed = !own && !local && !leaf && !split && !holds_param(expr->sem) && holds_together(expr) &&
-                 names_param(expr);
+    bool typed = _at.copy_args == nullptr && !own && !local && !leaf && !split && !holds_param(expr->sem) &&
+                 holds_together(expr) && names_param(expr);
 
     if (!own && !local && !typed) {
         return std::nullopt;
@@ -1413,7 +1413,7 @@ std::string Checker::written_object(const Decl &object, MacroQuestion &question)
  */
 std::string Checker::written_stand_in(const SemType *type, MacroQuestion &question, const Type *written) {
     std::string stand_in = "__cove_value_" + std::to_string(question.stand_in_count);
-    question.add_stand_in(type, "typedef " + written_type(type, stand_in, question, written) + ";\n");
+    question.add_stand_in(in_copy(type), "typedef " + written_type(type, stand_in, question, written) + ";\n");
     question.exact &= question.unevaluated;
 
     return "(*(" + stand_in + " *)0)";
@@ -1464,6 +1464,7 @@ std::string Checker::written_call(const Expr *call, MacroQuestion &question) {
  */
 std::string Checker::written_type(const SemType *type, const std::string &name, MacroQuestion &question,
                                   const Type *written) {
+    type = in_copy(type);
     const SemType *param = type_param_in(type);
     const SemType *untold = is_unknown(type)   ? type
                             : param != nullptr ? _types.untold(question.subject + " depends on '" +

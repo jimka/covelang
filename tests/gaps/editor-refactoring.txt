@@ -204,8 +204,10 @@ $ bash x.sh inline 'none' ' ='
 fix	Inline variable	28	48		83	87	((void *)0)
 $ cove build --cflag -Werror main.cove
 $ sed -i '/void .none/d;s/none/((void *)0)/' main.cove; cove check main.cove
+main.cove:4:17: error: cannot convert 'int *' to 'long *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(long *)(…)' (C23 6.5.17.2)
+[1]
 $ cove build --cflag -Werror main.cove
-main.cove:4:...: error: incompatible pointer types initializing 'long *' with an expression of type 'int *' [-Werror,-Wincompatible-pointer-types]
+main.cove:4:...: error: cannot convert 'int *' to 'long *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(long *)(…)' (C23 6.5.17.2)
 [1]
 
 == inline-refused-though-safe
