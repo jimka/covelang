@@ -67,37 +67,41 @@ struct Slice<T> {
 }
 
 /**
- * Reports an index past the end of a slice, and aborts: the failure of `s[i]` and `at`.
+ * Reports an index past the end of a view, and aborts: the failure of `s[i]` and `at`, on a `Slice` or a `Str`.
  *
  * Parameters:
  * - `i`: the index.
- * - `len`: the slice's length.
+ * - `len`: the view's length.
+ * - `of`: what the length is of, `"a slice"` or `"a Str"`.
  * - `file`: the file of the call.
  * - `line`: the line of the call.
  *
  * Cost:
  * C's `fprintf` to `stderr`, then C's `abort`, whose costs the C library and the kernel decide.
  */
-[[noreturn, gnu::cold]] void _index_failed(size_t i, size_t len, const char *file, int line) {
-    fprintf(stderr, "%s:%d: index %zu is past the end of a slice of length %zu\n", file, line, i, len);
+[[noreturn, gnu::cold]] void _index_failed(size_t i, size_t len, const char *of, const char *file, int line) {
+    fprintf(stderr, "%s:%d: index %zu is past the end of %s of length %zu\n", file, line, i, of, len);
     abort();
 }
 
 /**
- * Reports bounds that cross or pass the end of a slice, and aborts: the failure of `x[a:b]`, `slice` and `slice_from`.
+ * Reports bounds that cross or pass the end of a view, and aborts: the failure of `x[a:b]`, `slice` and `slice_from`,
+ * on a `Slice` or a `Str`.
  *
  * Parameters:
  * - `start`: the first bound.
  * - `end`: the second bound.
- * - `len`: the slice's length.
+ * - `len`: the view's length.
+ * - `of`: what the length is of, `"a slice"` or `"a Str"`.
  * - `file`: the file of the call.
  * - `line`: the line of the call.
  *
  * Cost:
  * C's `fprintf` to `stderr`, then C's `abort`, whose costs the C library and the kernel decide.
  */
-[[noreturn, gnu::cold]] void _range_failed(size_t start, size_t end, size_t len, const char *file, int line) {
-    fprintf(stderr, "%s:%d: range %zu:%zu is not within a slice of length %zu\n", file, line, start, end, len);
+[[noreturn, gnu::cold]] void _range_failed(size_t start, size_t end, size_t len, const char *of, const char *file,
+                                           int line) {
+    fprintf(stderr, "%s:%d: range %zu:%zu is not within %s of length %zu\n", file, line, start, end, of, len);
     abort();
 }
 
@@ -149,7 +153,7 @@ impl<T> Slice<T> {
      */
     inline T *_at(size_t i, const char *file, int line) const {
         if (i >= self.len) {
-            _index_failed(i, self.len, file, line);
+            _index_failed(i, self.len, "a slice", file, line);
         }
 
         return &self.data[i];
@@ -240,7 +244,7 @@ impl<T> Slice<T> {
      */
     inline Slice<T> _slice(size_t start, size_t end, const char *file, int line) const {
         if (start > end || end > self.len) {
-            _range_failed(start, end, self.len, file, line);
+            _range_failed(start, end, self.len, "a slice", file, line);
         }
 
         // start is 0 when data is null, and C23 leaves null + 0 undefined; clang folds the select into the add.

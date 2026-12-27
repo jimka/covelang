@@ -9,6 +9,7 @@ import std::error { Error, OUT_OF_MEMORY, STD };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
 import std::string { Str, String, Builder, Writer, view, NOT_FOUND, INLINE_CAPACITY };
+import std::text::utf8 { Utf8 };
 import std::types;
 import std::test;
 import std::libc::io as cio;
@@ -496,6 +497,67 @@ static void bench_find(const char *name, Str needle) {
     test::equal_text(key, "novalue");
     test::equal_text(value, "");
     test::check(!found);
+}
+
+[[test]] void views_give_bytes_and_parts() {
+    Str s = "banana";
+    const char *first = s.at(0);
+
+    test::check(first == s.data);
+    test::equal<char>(*s.at(5), 'a');
+    test::equal_text(s.slice(0, 3), "ban");
+    test::equal_text(s.slice_from(3), "ana");
+    test::equal<size_t>(s.slice(6, 6).len, 0);
+    test::equal<size_t>(s.slice_from(6).len, 0);
+
+    // Nothing is added to a null `data`, which C23 leaves undefined.
+    Str unset = {};
+    test::check(unset.slice(0, 0).data == nullptr);
+    test::check(unset.slice_from(0).data == nullptr);
+    test::equal<size_t>(unset.slice_from(0).len, 0);
+}
+
+[[test]] void at_past_the_end_aborts_in_every_build() {
+    Str s = "banana";
+
+    test::expect_abort("string_test.cove:524: index 6 is past the end of a Str of length 6");
+    (void)s.at(6);
+}
+
+[[test]] void at_on_an_unset_view_aborts() {
+    Str unset = {};
+
+    test::expect_abort("string_test.cove:531: index 0 is past the end of a Str of length 0");
+    (void)unset.at(0);
+}
+
+[[test]] void slice_past_the_end_aborts_in_every_build() {
+    Str s = "banana";
+
+    test::expect_abort("string_test.cove:538: range 0:9 is not within a Str of length 6");
+    (void)s.slice(0, 9);
+}
+
+[[test]] void crossed_bounds_abort_in_every_build() {
+    Str s = "banana";
+
+    test::expect_abort("string_test.cove:545: range 3:2 is not within a Str of length 6");
+    (void)s.slice(3, 2);
+}
+
+[[test]] void slice_from_past_the_end_aborts_in_every_build() {
+    Str s = "banana";
+
+    test::expect_abort("string_test.cove:552: range 7:6 is not within a Str of length 6");
+    (void)s.slice_from(7);
+}
+
+[[test]] void a_composed_view_aborts_at_the_call() {
+    Utf8 text, bool ok = utf8::validate("banana");
+    test::check(ok);
+
+    test::expect_abort("string_test.cove:560: range 0:9 is not within a Str of length 6");
+    (void)text.slice(0, 9);
 }
 
 [[test]] void a_string_moves_to_the_heap_past_its_inline_bytes() {

@@ -361,25 +361,63 @@ assert(middle.compare("kiwi") == 0);
 
 [lib/std/string.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L266)
 
+### <a id="Str.at"></a>`Str::at`
+
+```cove
+inline const char *at(size_t i) const
+```
+
+The address of a byte, checked in every build. `s[i]` is `*s.at(i)`. Cove prints each call as a call of a twin
+that also takes the call's file and line.
+
+Parameters:
+
+- `i`: the byte's index; an index past the end prints the index, the length and the line of the call, and aborts.
+
+Returns:
+
+- `const char *`: the byte's address.
+
+Cost:  
+An add and a compare, which clang removes in a loop up to [`len`](#Str.len).
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str };
+
+Str unit = "10 km";
+const char *letter = unit.at(3);    // the address; unit[3] is the byte itself
+
+assert(*letter == 'k');
+assert(letter == unit.data + 3);
+```
+
+[lib/std/string.cove:302](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L302)
+
 ### <a id="Str.slice"></a>`Str::slice`
 
 ```cove
 inline Str slice(size_t start, size_t end) const
 ```
 
-The bytes from `start` up to `end`. Nothing is checked.
+Part of the bytes, checked in every build: bounds that cross or pass the end print them, the length and the line
+of the call, and abort. `s[a:b]` is `s.slice(a, b)`; Cove prints each call as a call of a twin that also takes
+the call's file and line.
 
 Parameters:
 
-- `start`: the index of the first byte; needs `start <= end`.
-- `end`: the index after the last byte; needs `end <= len`.
+- `start`: the index of the first byte.
+- `end`: the index after the last byte.
 
 Returns:
 
-- [`Str`](#Str): a view of those bytes.
+- [`Str`](#Str): a view of the bytes from `start` up to `end`.
 
 Cost:  
-An add and a subtract.
+An add, a subtract and a select that clang folds into the add, and two compares that clang removes when it can
+prove the bounds.
 
 Example:
 
@@ -388,14 +426,48 @@ import std::libc::assert;
 import std::string { Str };
 
 Str stamp = "2026-12-24T18:30:00Z";
-Str date = stamp.slice(0, 10);
+Str date = stamp.slice(0, 10);    // or stamp[0:10]
 Str time = stamp.slice(11, 19);
 
 assert(date == "2026-12-24");
 assert(time == "18:30:00");
 ```
 
-[lib/std/string.cove:303](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L303)
+[lib/std/string.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L357)
+
+### <a id="Str.slice_from"></a>`Str::slice_from`
+
+```cove
+inline Str slice_from(size_t start) const
+```
+
+The bytes from an index to the end, checked as [`slice`](#Str.slice) is: `s[a:]` is `s.slice_from(a)`.
+
+Parameters:
+
+- `start`: the index of the first byte.
+
+Returns:
+
+- [`Str`](#Str): a view of the bytes from `start` to the end.
+
+Cost:  
+As much as [`slice`](#Str.slice).
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::string { Str };
+
+Str option = "--verbose";
+Str name = option.slice_from(2);    // or option[2:]
+
+assert(name == "verbose");
+assert(option.slice_from(option.len) == "");    // from the end on, there is nothing
+```
+
+[lib/std/string.cove:385](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L385)
 
 ### <a id="Str.starts_with"></a>`Str::starts_with`
 
@@ -430,7 +502,7 @@ bool section = line.starts_with("[");
 assert(comment && !section);
 ```
 
-[lib/std/string.cove:333](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L333)
+[lib/std/string.cove:457](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L457)
 
 ### <a id="Str.ends_with"></a>`Str::ends_with`
 
@@ -465,7 +537,7 @@ bool zipped = upload.ends_with(".zip");
 assert(packed && !zipped);
 ```
 
-[lib/std/string.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L362)
+[lib/std/string.cove:486](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L486)
 
 ### <a id="Str.find_byte"></a>`Str::find_byte`
 
@@ -501,7 +573,7 @@ assert(host == "::1");
 assert(address.find_byte('/') == string::NOT_FOUND);
 ```
 
-[lib/std/string.cove:393](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L393)
+[lib/std/string.cove:517](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L517)
 
 ### <a id="Str.rfind_byte"></a>`Str::rfind_byte`
 
@@ -537,7 +609,7 @@ assert(line == "42");
 assert(place.find_byte(':') == 1);
 ```
 
-[lib/std/string.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L425)
+[lib/std/string.cove:549](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L549)
 
 ### <a id="Str.find"></a>`Str::find`
 
@@ -579,7 +651,7 @@ text = close == string::NOT_FOUND ? text : text.slice(0, close);
 assert(text == "From 5 euro");
 ```
 
-[lib/std/string.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L463)
+[lib/std/string.cove:587](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L587)
 
 ### <a id="Str.rfind"></a>`Str::rfind`
 
@@ -617,7 +689,7 @@ assert(newest == "error: timed out\n");
 assert(at > log.find("error: "));
 ```
 
-[lib/std/string.cove:546](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L546)
+[lib/std/string.cove:670](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L670)
 
 ### <a id="Str.find_any"></a>`Str::find_any`
 
@@ -657,7 +729,7 @@ Str host = end == string::NOT_FOUND ? url : url.slice(0, end);
 assert(host == "example.org");
 ```
 
-[lib/std/string.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L627)
+[lib/std/string.cove:751](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L751)
 
 ### <a id="Str.contains"></a>`Str::contains`
 
@@ -692,7 +764,7 @@ bool on_arm = agent.contains("aarch64");
 assert(on_linux && !on_arm);
 ```
 
-[lib/std/string.cove:660](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L660)
+[lib/std/string.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L784)
 
 ### <a id="Str.cut"></a>`Str::cut`
 
@@ -733,11 +805,11 @@ assert(!found);
 assert(name == "VERBOSE" && value == "");
 ```
 
-[lib/std/string.cove:695](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L695)
+[lib/std/string.cove:819](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L819)
 
 ## <a id="impl-ops.Ord-for-Str"></a>`impl ops::Ord for Str`
 
-[lib/std/string.cove:706](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L706)
+[lib/std/string.cove:830](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L830)
 
 ### <a id="Str.Ord.compare"></a>`Str::Ord::compare`
 
@@ -786,11 +858,11 @@ assert(offered > installed);
 assert(installed.compare(&installed) == 0);
 ```
 
-[lib/std/string.cove:713](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L713)
+[lib/std/string.cove:837](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L837)
 
 ## <a id="impl-ops.Eq-for-Str"></a>`impl ops::Eq for Str`
 
-[lib/std/string.cove:718](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L718)
+[lib/std/string.cove:842](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L842)
 
 ### <a id="Str.Eq.equals"></a>`Str::Eq::equals`
 
@@ -836,11 +908,11 @@ assert(typed.equals(&stored));    // the bytes are compared, not the addresses
 assert(typed == stored);          // calls equals
 ```
 
-[lib/std/string.cove:725](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L725)
+[lib/std/string.cove:849](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L849)
 
 ## <a id="impl-String"></a>`impl String`
 
-[lib/std/string.cove:730](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L730)
+[lib/std/string.cove:854](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L854)
 
 ### <a id="String.make"></a>`String::make`
 
@@ -880,7 +952,7 @@ assert(e.is(error::OUT_OF_MEMORY, error::STD));
 assert(label == "short");
 ```
 
-[lib/std/string.cove:761](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L761)
+[lib/std/string.cove:885](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L885)
 
 ### <a id="String.from"></a>`String::from`
 
@@ -921,7 +993,7 @@ assert(view == "ida");
 assert(kept == "ada");    // a copy of its own
 ```
 
-[lib/std/string.cove:796](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L796)
+[lib/std/string.cove:920](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L920)
 
 ### <a id="String.len"></a>`String::len`
 
@@ -951,7 +1023,7 @@ assert(!e.failed());
 assert(city.len() == 6);    // bytes, not characters: `ö` takes two in UTF-8
 ```
 
-[lib/std/string.cove:830](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L830)
+[lib/std/string.cove:954](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L954)
 
 ### <a id="String.capacity"></a>`String::capacity`
 
@@ -984,7 +1056,7 @@ size_t room = s.capacity() - s.len();
 assert(!e.failed() && room == 100);
 ```
 
-[lib/std/string.cove:858](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L858)
+[lib/std/string.cove:982](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L982)
 
 ### <a id="String.data"></a>`String::data`
 
@@ -1017,7 +1089,7 @@ long number = strtol(digits.data(), nullptr, 10);    // a C function reads up to
 assert(number == 1753);
 ```
 
-[lib/std/string.cove:886](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L886)
+[lib/std/string.cove:1010](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1010)
 
 ### <a id="String.data_mut"></a>`String::data_mut`
 
@@ -1055,7 +1127,7 @@ for (size_t i = 0; i < code.len(); i++) {
 assert(code == "SE-4711");
 ```
 
-[lib/std/string.cove:919](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L919)
+[lib/std/string.cove:1043](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1043)
 
 ### <a id="String.reserve"></a>`String::reserve`
 
@@ -1100,7 +1172,7 @@ assert(row.len() == 80);
 assert(row.data() == block);    // never grown, so never moved
 ```
 
-[lib/std/string.cove:958](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L958)
+[lib/std/string.cove:1082](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1082)
 
 ### <a id="String.set_len"></a>`String::set_len`
 
@@ -1136,7 +1208,7 @@ stamp.set_len(written);
 assert(stamp == "2026-12-24");
 ```
 
-[lib/std/string.cove:1018](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1018)
+[lib/std/string.cove:1142](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1142)
 
 ### <a id="String.append"></a>`String::append`
 
@@ -1179,7 +1251,7 @@ for (size_t i = 0; i < 3; i++) {
 assert(path == "/usr/share/doc");
 ```
 
-[lib/std/string.cove:1061](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1061)
+[lib/std/string.cove:1185](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1185)
 
 ### <a id="String.append_byte"></a>`String::append_byte`
 
@@ -1219,7 +1291,7 @@ for (size_t i = 0; i < name.len; i++) {
 assert(safe == "Q3 sales_costs");
 ```
 
-[lib/std/string.cove:1163](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1163)
+[lib/std/string.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1287)
 
 ### <a id="String.clear"></a>`String::clear`
 
@@ -1255,7 +1327,7 @@ assert(greeting == "Dear Grace");
 assert(greeting.capacity() == 64);    // the block is kept
 ```
 
-[lib/std/string.cove:1217](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1217)
+[lib/std/string.cove:1341](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1341)
 
 ### <a id="String.free"></a>`String::free`
 
@@ -1285,11 +1357,11 @@ e = note.append("usable again");
 assert(!e.failed() && note == "usable again");
 ```
 
-[lib/std/string.cove:1243](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1243)
+[lib/std/string.cove:1367](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1367)
 
 ## <a id="impl-ops.Eq-for-String"></a>`impl ops::Eq for String`
 
-[lib/std/string.cove:1342](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1342)
+[lib/std/string.cove:1466](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1466)
 
 ### <a id="String.Eq.equals"></a>`String::Eq::equals`
 
@@ -1335,11 +1407,11 @@ assert(typed.equals(&stored));    // the bytes are compared, not the addresses
 assert(typed == stored);          // calls equals
 ```
 
-[lib/std/string.cove:1349](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1349)
+[lib/std/string.cove:1473](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1473)
 
 ## <a id="impl-ops.Ord-for-String"></a>`impl ops::Ord for String`
 
-[lib/std/string.cove:1354](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1354)
+[lib/std/string.cove:1478](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1478)
 
 ### <a id="String.Ord.compare"></a>`String::Ord::compare`
 
@@ -1392,11 +1464,11 @@ assert(offered > installed);
 assert(installed.compare(&installed) == 0);
 ```
 
-[lib/std/string.cove:1365](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1365)
+[lib/std/string.cove:1489](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1489)
 
 ## <a id="impl-AsStr-for-String"></a>`impl AsStr for String`
 
-[lib/std/string.cove:1377](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1377)
+[lib/std/string.cove:1501](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1501)
 
 ### <a id="String.AsStr.as_str"></a>`String::AsStr::as_str`
 
@@ -1439,11 +1511,11 @@ Str method, Str target, _ = text.cut(" ");
 assert(method == "GET" && target == "/index.html");
 ```
 
-[lib/std/string.cove:1387](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1387)
+[lib/std/string.cove:1511](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1511)
 
 ## <a id="impl-ops.Key-Str-for-String"></a>`impl ops::Key<Str> for String`
 
-[lib/std/string.cove:1392](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1392)
+[lib/std/string.cove:1516](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1516)
 
 ### <a id="String.Key.key"></a>`String::Key::key`
 
@@ -1487,7 +1559,7 @@ assert(form == "ada");
 assert(form.data == owner.data());    // no bytes are copied
 ```
 
-[lib/std/string.cove:1402](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1402)
+[lib/std/string.cove:1526](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1526)
 
 ### <a id="String.Key.compare_key"></a>`String::Key::compare_key`
 
@@ -1533,11 +1605,11 @@ Str wanted = "mango";
 assert(middle.compare_key(&wanted) < 0);    // the search goes on after "kiwi", and no String is made of `wanted`
 ```
 
-[lib/std/string.cove:1415](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1415)
+[lib/std/string.cove:1539](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1539)
 
 ## <a id="impl-char-ptr"></a>`impl char *`
 
-[lib/std/string.cove:1439](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1439)
+[lib/std/string.cove:1563](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1563)
 
 ### <a id="char-ptr.to_str"></a>`char *::to_str`
 
@@ -1569,11 +1641,11 @@ assert(command == "add");
 assert(command.len == 3);
 ```
 
-[lib/std/string.cove:1463](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1463)
+[lib/std/string.cove:1587](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1587)
 
 ## <a id="impl-const-char-ptr"></a>`impl const char *`
 
-[lib/std/string.cove:1468](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1468)
+[lib/std/string.cove:1592](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1592)
 
 ### <a id="const-char-ptr.to_str"></a>`const char *::to_str`
 
@@ -1603,7 +1675,7 @@ assert(found && name == "--level");
 assert(level == "9");
 ```
 
-[lib/std/string.cove:1490](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1490)
+[lib/std/string.cove:1614](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1614)
 
 ## <a id="WriterFunctions"></a>`WriterFunctions`
 
@@ -1642,7 +1714,7 @@ Fields:
 
 - [`Error (*write)(void *context, const char *data, size_t len)`](#WriterFunctions.write): Writes bytes.  Parameters:  - `context`: the writer's own state. - `data`: the bytes; may be null when `len` is 0. - `len`: the number of bytes at `data`.  Returns:  - [`Error`](error.md#Error): the writer's first failure, or success.
 
-[lib/std/string.cove:1522](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1522)
+[lib/std/string.cove:1646](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1646)
 
 ### <a id="WriterFunctions.write"></a>`WriterFunctions.write`
 
@@ -1662,7 +1734,7 @@ Returns:
 
 - [`Error`](error.md#Error): the writer's first failure, or success.
 
-[lib/std/string.cove:1534](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1534)
+[lib/std/string.cove:1658](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1658)
 
 ## <a id="Writer"></a>`Writer`
 
@@ -1705,7 +1777,7 @@ Fields:
 
 Impls: [`impl Writer`](fmt.md#impl-Writer), [`impl Writer`](#impl-Writer).
 
-[lib/std/string.cove:1565](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1565)
+[lib/std/string.cove:1689](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1689)
 
 ### <a id="Writer.context"></a>`Writer.context`
 
@@ -1715,7 +1787,7 @@ void *context
 
 the writer's own state, passed to its function
 
-[lib/std/string.cove:1566](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1566)
+[lib/std/string.cove:1690](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1690)
 
 ### <a id="Writer.functions"></a>`Writer.functions`
 
@@ -1725,11 +1797,11 @@ const WriterFunctions *functions
 
 what writes
 
-[lib/std/string.cove:1567](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1567)
+[lib/std/string.cove:1691](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1691)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/string.cove:1570](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1570)
+[lib/std/string.cove:1694](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1694)
 
 ### <a id="Writer.write"></a>`Writer::write`
 
@@ -1770,7 +1842,7 @@ out.write("!");    // would fit, but nothing is written after a failure
 assert(text.as_str() == "seven");
 ```
 
-[lib/std/string.cove:1602](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1602)
+[lib/std/string.cove:1726](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1726)
 
 ### <a id="Writer.write_byte"></a>`Writer::write_byte`
 
@@ -1823,7 +1895,7 @@ int main() {
 }
 ```
 
-[lib/std/string.cove:1649](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1649)
+[lib/std/string.cove:1773](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1773)
 
 ## <a id="Builder"></a>`Builder`
 
@@ -1855,11 +1927,11 @@ assert(html == "<ul><li>tea</li><li>milk</li></ul>");
 
 Impls: [`impl Builder`](fmt.md#impl-Builder), [`impl Builder`](#impl-Builder).
 
-[lib/std/string.cove:1676](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1676)
+[lib/std/string.cove:1800](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1800)
 
 ## <a id="impl-Builder"></a>`impl Builder`
 
-[lib/std/string.cove:1692](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1692)
+[lib/std/string.cove:1816](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1816)
 
 ### <a id="Builder.make"></a>`Builder::make`
 
@@ -1896,7 +1968,7 @@ assert(text.error().is(error::OUT_OF_MEMORY, error::STD));
 assert(text.len() == 0);
 ```
 
-[lib/std/string.cove:1720](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1720)
+[lib/std/string.cove:1844](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1844)
 
 ### <a id="Builder.over"></a>`Builder::over`
 
@@ -1939,7 +2011,7 @@ assert(!line.error().failed());
 assert(line.as_str().data == packet + used);    // it fit, so the buffer holds it
 ```
 
-[lib/std/string.cove:1757](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1757)
+[lib/std/string.cove:1881](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1881)
 
 ### <a id="Builder.over_slice"></a>`Builder::over_slice`
 
@@ -1980,7 +2052,7 @@ assert(text.as_str().data != local);
 assert(text.as_str() == "short, then longer than the array");
 ```
 
-[lib/std/string.cove:1792](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1792)
+[lib/std/string.cove:1916](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1916)
 
 ### <a id="Builder.len"></a>`Builder::len`
 
@@ -2019,7 +2091,7 @@ assert(!header.error().failed());
 assert(header.as_str() == "id, name, price");
 ```
 
-[lib/std/string.cove:1826](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1826)
+[lib/std/string.cove:1950](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1950)
 
 ### <a id="Builder.capacity"></a>`Builder::capacity`
 
@@ -2052,7 +2124,7 @@ assert(tag.len() == tag.capacity());
 assert(tag.as_str().data == local);    // full, and not yet grown
 ```
 
-[lib/std/string.cove:1854](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1854)
+[lib/std/string.cove:1978](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1978)
 
 ### <a id="Builder.as_str"></a>`Builder::as_str`
 
@@ -2088,7 +2160,7 @@ assert(!query.error().failed());
 assert(query.as_str() == "lang=cove&page=2&size=20");
 ```
 
-[lib/std/string.cove:1885](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1885)
+[lib/std/string.cove:2009](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2009)
 
 ### <a id="Builder.data"></a>`Builder::data`
 
@@ -2122,7 +2194,7 @@ assert(!name.error().failed());
 assert(strlen(name.data()) == 10);    // terminated for a C function, such as fopen
 ```
 
-[lib/std/string.cove:1914](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1914)
+[lib/std/string.cove:2038](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2038)
 
 ### <a id="Builder.error"></a>`Builder::error`
 
@@ -2162,7 +2234,7 @@ assert(!id.error().failed());
 assert(id.as_str() == "user-?");
 ```
 
-[lib/std/string.cove:1955](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1955)
+[lib/std/string.cove:2079](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2079)
 
 ### <a id="Builder.fail"></a>`Builder::fail`
 
@@ -2210,7 +2282,7 @@ int main() {
 }
 ```
 
-[lib/std/string.cove:1998](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L1998)
+[lib/std/string.cove:2122](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2122)
 
 ### <a id="Builder.append"></a>`Builder::append`
 
@@ -2247,7 +2319,7 @@ assert(!sql.error().failed());
 assert(sql.as_str() == "SELECT name FROM users WHERE id = ?");
 ```
 
-[lib/std/string.cove:2032](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2032)
+[lib/std/string.cove:2156](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2156)
 
 ### <a id="Builder.append_byte"></a>`Builder::append_byte`
 
@@ -2285,7 +2357,7 @@ assert(!text.error().failed());
 assert(text.as_str() == "dead07");
 ```
 
-[lib/std/string.cove:2081](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2081)
+[lib/std/string.cove:2205](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2205)
 
 ### <a id="Builder.reserve"></a>`Builder::reserve`
 
@@ -2325,7 +2397,7 @@ assert(!dots.error().failed() && dots.len() == 1000);
 assert(dots.as_str().data == block);    // it never grew, so the text never moved
 ```
 
-[lib/std/string.cove:2128](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2128)
+[lib/std/string.cove:2252](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2252)
 
 ### <a id="Builder.spare"></a>`Builder::spare`
 
@@ -2369,7 +2441,7 @@ assert(!line.error().failed());
 assert(line.as_str() == "opened 09:05");
 ```
 
-[lib/std/string.cove:2191](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2191)
+[lib/std/string.cove:2315](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2315)
 
 ### <a id="Builder.commit"></a>`Builder::commit`
 
@@ -2409,7 +2481,7 @@ received.commit(got);           // 5 of the 512
 assert(!received.error().failed() && received.as_str() == "hello");
 ```
 
-[lib/std/string.cove:2232](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2232)
+[lib/std/string.cove:2356](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2356)
 
 ### <a id="Builder.clear"></a>`Builder::clear`
 
@@ -2442,7 +2514,7 @@ assert(!cell.error().failed());
 assert(cell.as_str() == "n/a");
 ```
 
-[lib/std/string.cove:2299](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2299)
+[lib/std/string.cove:2423](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2423)
 
 ### <a id="Builder.free"></a>`Builder::free`
 
@@ -2473,7 +2545,7 @@ assert(fits);
 assert(draft.len() == 0);    // empty, and ready for another text
 ```
 
-[lib/std/string.cove:2327](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2327)
+[lib/std/string.cove:2451](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2451)
 
 ### <a id="Builder.finish"></a>`Builder::finish`
 
@@ -2518,7 +2590,7 @@ int main() {
 }
 ```
 
-[lib/std/string.cove:2373](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2373)
+[lib/std/string.cove:2497](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2497)
 
 ### <a id="Builder.writer"></a>`Builder::writer`
 
@@ -2554,4 +2626,4 @@ assert(!report.error().failed());
 assert(report.as_str() == "items: 3\n");
 ```
 
-[lib/std/string.cove:2429](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2429)
+[lib/std/string.cove:2553](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L2553)

@@ -1241,6 +1241,14 @@ const SemType *slice_element(const SemType *type) {
     return slice ? tag->type_args[0] : nullptr;
 }
 
+bool is_std_str(const SemType *type) {
+    return type != nullptr && type->kind == SemKind::Tag && is_std(type->tag->sym, "std::string", "Str");
+}
+
+bool is_std_view(const SemType *type) {
+    return is_std_str(type) || slice_element(type) != nullptr;
+}
+
 bool adds_qualifiers(const SemType *from, const SemType *element) {
     return from != nullptr && element != nullptr && same_type(from, element) &&
            (element->quals & from->quals) == from->quals && ((element->quals ^ from->quals) & QUAL_ATOMIC) == 0;

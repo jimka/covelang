@@ -94,9 +94,6 @@ bool exact_parameter(const Decl *decl, size_t index);
 /** The first type parameter `type` is or holds, through pointers, function types and instances; else null. */
 const SemType *type_param_in(const SemType *type);
 
-/** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
-bool is_std_str(const SemType *type);
-
 /**
  * The struct whose impl an operator trait's operator with the operand types `left` and `right`, either null, calls
  * (spec 8.8): `left` when it is a struct, else `right` when it is one, else null.

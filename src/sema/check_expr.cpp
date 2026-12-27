@@ -79,10 +79,6 @@ bool has_slice_branch(const Expr *expr) {
 
 } // namespace
 
-bool is_std_str(const SemType *type) {
-    return type != nullptr && type->kind == SemKind::Tag && is_std(type->tag->sym, "std::string", "Str");
-}
-
 bool converts_to_str(const Expr *expr) {
     if (expr != nullptr && expr->kind == ExprKind::Paren) {
         return converts_to_str(expr->lhs);
