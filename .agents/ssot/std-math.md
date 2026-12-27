@@ -239,7 +239,7 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   (four with `x86-64-v3`); with one call per item std leads glam there by 1.05 to 1.50 (`docs/performance/limits.md`).
   The harness keeps the new loop, which matches the C++ loops (user decision, 2026-12-24).
 - A whole-array function's abort on a short array names a line of `lib/std/math.cove`, not the caller's (`gap:abort-names-the-library`). Only
-  `std::slice`'s methods report the caller's line, through a mechanism of the compiler that serves that module alone.
+  the methods of `std::slice` and of std::string's `Str` report the caller's line, through a mechanism of the compiler that serves those alone.
 - Some whole-array rows of `make bench-compare` are behind where both sides have the same instructions. In SSE2
   (`COVE_STD_NO_RUNTIME_SIMD`): `Vec3d normalize_all` at 0.56 to 0.60 (decision 31), `Mat4d affine_all`,
   `Mat4d transform_points` and `Mat3d transform_all` down to 0.83 to 0.86. With `x86-64-v3`: `Vec3d normalize_all` at
