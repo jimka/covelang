@@ -593,3 +593,66 @@ for run in read cached; do
     out=$("$COVE" run untold/main.cove)
     [[ $out == "4 3 0" ]]
 done
+
+# A question that no header can change, as those about a clang built-in's name and a call of it, is asked once for all
+# C files. One about __builtin_fprintf, which clang declares only after a header's FILE, is asked of the module's own,
+# and so is one about a name that a -D flag defines.
+mkdir builtin
+printf 'typedef int number;\n' >builtin/other.h
+printf 'import c "other.h";\nnumber low(unsigned long long n) { return __builtin_ctzll(n); }\n' >builtin/other.cove
+cat >builtin/main.cove <<'COVE'
+import other;
+import c "stdio.h";
+int main() {
+    (void)__builtin_fprintf(stdout, "%d %d\n", other::low(8), __builtin_ctzll(2));
+    return 0;
+}
+COVE
+
+for run in asked cached; do
+    prints "3 1" env XDG_CACHE_HOME="$PWD/builtin/xdg" "$COVE" run builtin/main.cove
+    [ "$(cat builtin/xdg/cove/c-headers/*.answers | grep -c '^answer ')" = 4 ]
+done
+
+prints "7 7" "$COVE" run --cflag '-D__builtin_ctzll(n)=7' builtin/main.cove
+
+# What a header leaves behind without a name of its own decides a module's conditionals too: a poisoned name, however
+# the pragma is written, and the count of __COUNTER__. A call of a poisoned built-in is the C compiler's error, a known gap of
+# cove check. A macro takes the place of an attribute's name.
+mkdir left
+printf 'enum { counted = __COUNTER__ };\n' >left/count.h
+printf '#pragma GCC poison OLD __builtin_ctzll\n' >left/plain.h
+printf '#define DO(x) _Pragma(#x)\n#define POISON(n) DO(GCC poison n)\nPOISON(OLD)\n' >left/macro.h
+printf '/* c\n*/ #pragma GCC poison OLD\n' >left/comment.h
+printf '#define packed aligned(4)\n' >left/packed.h
+printf 'import c "count.h";\n#if __COUNTER__ == 0\n#error wrong count\n#endif\nint main() { return 0; }\n' >left/count.cove
+
+for name in plain macro comment; do
+    printf 'import c "%s.h";\n#ifdef OLD\n#endif\nint main() { return 0; }\n' $name >left/$name.cove
+done
+
+printf 'import c "plain.h";\nint main() { return __builtin_ctzll(1); }\n' >left/call.cove
+cat >left/packed.cove <<'COVE'
+import c "stdio.h";
+import c "packed.h";
+enum [[gnu::packed]] Small { One };
+impl int { const char *name() const { return "int"; } }
+impl unsigned int { const char *name() const { return "unsigned int"; } }
+int main() {
+    Small s = One;
+    auto next = s + 1;
+    printf("%s\n", next.name());
+    return 0;
+}
+COVE
+
+for run in asked cached; do
+    "$COVE" check left/count.cove
+
+    for name in plain macro comment; do
+        fails "attempt to use a poisoned identifier" "$COVE" check left/$name.cove
+    done
+
+    fails "attempt to use a poisoned identifier" "$COVE" run left/call.cove
+    prints "unsigned int" "$COVE" run left/packed.cove
+done

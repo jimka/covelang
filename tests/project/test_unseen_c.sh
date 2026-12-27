@@ -16,7 +16,7 @@ export XDG_CACHE_HOME=$PWD/xdg
 prints "hello from greet" build/debug/app
 grep -q 'loud' build/debug/c/net__greet.c
 lacks -q '^#if' build/debug/c/net__greet.c
-grep -q '^kept [01]*1' "$(header_cache)"/*.answers
+grep -q '^[01]*1$' "$(header_cache)"/*.answers
 
 # An unchanged program is decided from the cache: no question rewrites it.
 touch -d '2001-01-01' "$(header_cache)"/*.answers

@@ -1095,10 +1095,8 @@ void Checker::decide_enum(TagInfo &tag) {
     }
 
     if (type == nullptr) {
-        // Without attributes, whose names a header may define, the answer is the same in every module.
-        const Module &asked = decl.attrs.empty() ? *_program.modules.front() : *_at.module;
         std::string text = enum_question(decl, value_of_width(low, high));
-        const MacroAnswer &answer = _program.c_reader->ask(asked, text, {}, nullptr, true);
+        const MacroAnswer &answer = _program.c_reader->ask(*_at.module, text, {}, nullptr, true);
         bool told = answer.problem.empty() && answer.value != nullptr;  // an error's recovery is no answer
         type = told ? answer.value : untold_underlying(_types, tag.name(), answer.problem);
     }
