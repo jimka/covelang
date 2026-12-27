@@ -462,8 +462,8 @@ const std::vector<Comment> &HeaderReader::comments_of(CXCursor cursor) {
     }
 
     std::string_view bytes(text, size);
-    auto blank = [&bytes](size_t from, size_t to) {
-        return bytes.substr(from, to - from).find_first_not_of(" \t\f\v") == std::string_view::npos;
+    auto blank = [&bytes](size_t from, size_t to) {  // a `\r` too, which stands before each `\n` of a Windows header
+        return bytes.substr(from, to - from).find_first_not_of(" \t\f\v\r") == std::string_view::npos;
     };
     CXSourceRange whole = clang_getRange(clang_getLocationForOffset(unit, file, 0),
                                          clang_getLocationForOffset(unit, file, static_cast<unsigned>(size)));
