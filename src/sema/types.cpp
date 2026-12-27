@@ -344,8 +344,8 @@ std::string attributes_text(const Attributes &attrs) {
     return out.empty() ? "" : "[[" + out + "]]";
 }
 
-std::optional<uint64_t> integer_literal_value(const std::string &written) {
-    std::string digits = written;
+std::optional<uint64_t> integer_literal_value(std::string_view written) {
+    std::string digits(written);
     std::erase(digits, '\'');  // C23's digit separators
     std::string_view text = digits;
     auto strip_suffix = [&] {
@@ -1371,11 +1371,11 @@ const Attribute *vector_attribute(const Attributes &attrs) {
     return nullptr;
 }
 
-long long decimal_count(const std::string &text) {
+long long decimal_count(std::string_view text) {
     bool decimal = !text.empty() && (text[0] != '0' || text == "0") &&
                    std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
 
-    return decimal ? std::stoll(text.substr(0, MAX_COUNT_DIGITS)) : -1;
+    return decimal ? std::stoll(std::string(text.substr(0, MAX_COUNT_DIGITS))) : -1;
 }
 
 const SemType *vector_type(TypeTable &types, const SemType *lane, const std::string &lanes, std::string &problem) {

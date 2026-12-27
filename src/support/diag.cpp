@@ -70,15 +70,14 @@ namespace {
  */
 thread_local DiagnosticReport::State *g_report = nullptr;
 
-/** The place of `d` as it starts with it, `<path>:<line>:<col>: `, or empty for none. */
+/** A place as a diagnostic starts with it, `<path>:<line>:<col>: `. */
+std::string place_text(const std::string &path, uint32_t line, uint32_t col) {
+    return path + ":" + std::to_string(line) + ":" + std::to_string(col) + ": ";
+}
+
+/** The place `d` starts with, or empty for none. */
 std::string place_of(const Diagnostic &d) {
-    if (d.loc.file == nullptr && d.path.empty()) {
-        return "";
-    }
-
-    const std::string &path = d.loc.file != nullptr ? d.loc.file->path : d.path;
-
-    return path + ":" + std::to_string(d.loc.line) + ":" + std::to_string(d.loc.col) + ": ";
+    return d.loc.file == nullptr ? d.place : place_text(d.loc.file->path, d.loc.line(), d.loc.col());
 }
 
 /** The first line of `d`, an error, warning or note: `<place>error: <message>`, `cove: ` for no place. */
@@ -96,11 +95,11 @@ std::string first_line(const Diagnostic &d) {
  */
 std::string source_excerpt(const Loc &loc) {
     constexpr size_t LINE_NUMBER_WIDTH = 5;  // as gcc pads it, so the bars line up up to line 99999
-    std::string_view text = loc.file->line_text(loc.line);
-    std::string number = std::to_string(loc.line);
+    std::string_view text = loc.file->line_text(loc.line());
+    std::string number = std::to_string(loc.line());
     std::string caret;
 
-    for (uint32_t i = 0; i + 1 < loc.col && i < text.size(); i++) {
+    for (uint32_t i = 0; i + 1 < loc.col() && i < text.size(); i++) {
         caret += text[i] == '\t' ? '\t' : ' ';
     }
 
@@ -132,7 +131,7 @@ bool in_unfinished(const DiagnosticReport::State &report, const Loc &loc) {
 /** Count `d` in `report` if it is an error, or a warning that `-Werror` makes one here; whether it is to be printed. */
 bool count(DiagnosticReport::State &report, Diagnostic &d) {
     bool unfinished = in_unfinished(report, d.loc);
-    bool once = !d.path.empty() || (d.severity == Severity::Error && d.loc.file != nullptr);
+    bool once = !d.place.empty() || (d.severity == Severity::Error && d.loc.file != nullptr);
 
     if (d.severity == Severity::Warning && unfinished) {
         return false;
@@ -215,11 +214,11 @@ void note(const Loc &loc, const std::string &message) {
 }
 
 void error(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
-    report_diagnostic({Severity::Error, {.line = line, .col = col}, message, path});
+    report_diagnostic({Severity::Error, {}, message, place_text(path, line, col)});
 }
 
 void warning(const std::string &path, uint32_t line, uint32_t col, const std::string &message) {
-    report_diagnostic({Severity::Warning, {.line = line, .col = col}, message, path});
+    report_diagnostic({Severity::Warning, {}, message, place_text(path, line, col)});
 }
 
 void set_warnings_as_errors(bool enabled) {

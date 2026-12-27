@@ -197,10 +197,11 @@ bool is_typed_discard(const DeclGroup &element) {
 }
 
 std::string literal_text(const Expr &literal) {
-    std::string text = literal.text;
+    std::string text(literal.text);
 
     for (const Expr *piece : literal.args) {
-        text += (text.empty() ? "" : " ") + (piece->kind == ExprKind::Name ? piece->name.spelling() : piece->text);
+        text += (text.empty() ? "" : " ") + (piece->kind == ExprKind::Name ? piece->name.spelling()
+                                                                             : std::string(piece->text));
     }
 
     return text;

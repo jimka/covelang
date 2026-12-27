@@ -36,7 +36,7 @@ struct Diagnostic {
     Severity severity = Severity::Error;
     Loc loc;
     std::string message;  // a fix's is its line (fix)
-    std::string path{};   // the file, where Cove does not read it itself, as a C header; `loc` then holds no file
+    std::string place{};  // `<path>:<line>:<col>: ` in a file Cove does not read, as a C header; `loc` then has no file
 
     /** An error's or warning's notes and fixes, in order, while a list holds it. */
     std::vector<Diagnostic> notes{};

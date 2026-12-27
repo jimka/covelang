@@ -66,7 +66,7 @@ std::string value_temporary(size_t i) {
 
 /** The temporary of a destructuring, named after its line and column so two in one block differ. */
 std::string destructuring_temporary(const Stmt *stmt) {
-    return "cove_r" + std::to_string(stmt->loc.line) + "_" + std::to_string(stmt->loc.col) + "__";
+    return "cove_r" + std::to_string(stmt->loc.line()) + "_" + std::to_string(stmt->loc.col()) + "__";
 }
 
 /**
@@ -74,8 +74,8 @@ std::string destructuring_temporary(const Stmt *stmt) {
  * drops (spec 7.4). Like every generated name it ends in two underscores after a digit.
  */
 std::string discard_variable(const Stmt *stmt, size_t i) {
-    return "cove_r" + std::to_string(stmt->loc.line) + "_" + std::to_string(stmt->loc.col) + "_" + std::to_string(i) +
-           "__";
+    return "cove_r" + std::to_string(stmt->loc.line()) + "_" + std::to_string(stmt->loc.col()) + "_" +
+           std::to_string(i) + "__";
 }
 
 /** `return (struct f__ret){ cove_r__._0, … };`: the results temporary's values in `function`'s struct (spec 7.4). */
@@ -100,12 +100,12 @@ std::string returned_results(const Decl &function) {
 std::pair<std::string, std::string> results_return_parts(const Stmt *stmt) {
     std::string out;
     std::string fields;
-    const std::vector<Type *> &types = stmt->results_function->group->base->results;
+    const std::vector<Type *> &types = stmt->rare->results_function->group->base->results;
 
     if (stmt->expr->kind != ExprKind::Comma) {
         out = std::string("auto ") + RESULTS_TEMPORARY + " = " + expr_text(stmt->expr) + "; ";
 
-        return {out, returned_results(*stmt->results_function)};
+        return {out, returned_results(*stmt->rare->results_function)};
     }
 
     std::vector<Expr *> values = comma_operands(stmt->expr);
@@ -115,7 +115,7 @@ std::pair<std::string, std::string> results_return_parts(const Stmt *stmt) {
         fields += (i > 0 ? ", " : "") + value_temporary(i);
     }
 
-    return {out, "return (" + results_struct_type(*stmt->results_function) + "){ " + fields + " };"};
+    return {out, "return (" + results_struct_type(*stmt->rare->results_function) + "){ " + fields + " };"};
 }
 
 /**
@@ -193,7 +193,7 @@ std::string for_init_text(const Stmt *init);
  */
 bool moves_for_declaration(const Stmt *stmt) {
     return stmt->kind == StmtKind::For && stmt->init != nullptr && !stmt->temporaries.empty() &&
-           (stmt->init->kind == StmtKind::Decl || !stmt->init->declared.empty());
+           (stmt->init->kind == StmtKind::Decl || !stmt->init->rare->declared.empty());
 }
 
 /**
@@ -225,10 +225,10 @@ std::pair<std::string, std::string> exit_parts(const Stmt *stmt) {
     }
 
     if (stmt->kind == StmtKind::Goto) {
-        return {"", "goto " + stmt->label.name + ";"};
+        return {"", "goto " + stmt->rare->label.name + ";"};
     }
 
-    if (stmt->results_function != nullptr) {
+    if (stmt->rare->results_function != nullptr) {
         return results_return_parts(stmt);
     }
 
@@ -236,7 +236,7 @@ std::pair<std::string, std::string> exit_parts(const Stmt *stmt) {
         return {"", stmt->expr == nullptr ? "return;" : "return " + expr_text(stmt->expr) + ";"};
     }
 
-    const Decl &function = *stmt->function;
+    const Decl &function = *stmt->rare->function;
 
     if (function.returns_void) {
         return {expr_text(stmt->expr) + ";", "return;"};
@@ -254,7 +254,7 @@ void emit_exit(CWriter &out, const Stmt *stmt, int indent) {
 
     if (stmt->defers.empty()) {
         // A multi-value return keeps its braces when nothing runs before it (spec 7.4).
-        out.write((stmt->results_function != nullptr ? "{ " + value + jump + " }" : value + jump) + "\n");
+        out.write((stmt->rare->results_function != nullptr ? "{ " + value + jump + " }" : value + jump) + "\n");
 
         return;
     }
@@ -425,7 +425,7 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
         emit_labeled(out, "default:", stmt->body, indent, block_item);
         break;
     case StmtKind::Label:
-        emit_labeled(out, stmt->label.name + ":", stmt->body, indent, block_item);
+        emit_labeled(out, stmt->rare->label.name + ":", stmt->body, indent, block_item);
         break;
     case StmtKind::Expr:
         out.write((stmt->destructures ? destructuring_assignment_text(stmt) : expr_text(stmt->expr) + ";") + "\n");
@@ -457,7 +457,7 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
 } // namespace
 
 std::string line_mark(const Loc &loc) {
-    return loc.file == nullptr ? "" : std::string(MARK_START) + std::to_string(loc.line) + MARK_END;
+    return loc.file == nullptr ? "" : std::string(MARK_START) + std::to_string(loc.line()) + MARK_END;
 }
 
 std::string forward_marks(std::string text) {
@@ -510,13 +510,13 @@ void CWriter::write(std::string_view text) {
 }
 
 void CWriter::sync(const Loc &loc) {
-    if (loc.file == nullptr || (loc.file == _file && loc.line == _line)) {
+    if (loc.file == nullptr || (loc.file == _file && loc.line() == _line)) {
         return;
     }
 
-    _out += "#line " + std::to_string(loc.line) + " \"" + escape_path(loc.file->path) + "\"\n";
+    _out += "#line " + std::to_string(loc.line()) + " \"" + escape_path(loc.file->path) + "\"\n";
     _file = loc.file;
-    _line = loc.line;
+    _line = loc.line();
 }
 
 void CWriter::forget() {
@@ -579,7 +579,7 @@ std::string cove_function_name(const Symbol &function) {
 void note_function_name(const Decl &function, const std::string &c_name) {
     if (function.sym != nullptr) {
         active_instances().debug_names.push_back({"function", c_name, cove_function_name(*function.sym),
-                                                  std::to_string(function.group->loc.line)});
+                                                  std::to_string(function.group->loc.line())});
     }
 }
 

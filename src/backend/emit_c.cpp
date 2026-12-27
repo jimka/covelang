@@ -74,7 +74,7 @@ void emit_instance_definition(CWriter &out, Instances &instances, const TagInfo 
     std::string attrs = attributes_text(def.attrs);
 
     std::string name = instance.sym->module->name + "::" + without_keyword(instance.name());
-    instances.debug_names.push_back({"type", Instances::struct_name(instance), name, std::to_string(def.loc.line)});
+    instances.debug_names.push_back({"type", Instances::struct_name(instance), name, std::to_string(def.loc.line())});
     out.sync(def.loc);
     out.write("struct " + (attrs.empty() ? "" : attrs + " ") + Instances::struct_name(instance) + " {\n" +
               members_text(&def, 1) + "};\n");
@@ -396,8 +396,9 @@ bool keeps_cpu_copies(const Decl &function, bool header_copy) {
  */
 std::string cpu_copy_head(const Decl &function, size_t set, std::string_view specifiers, const std::string &attributes,
                           bool header_copy) {
-    bool listed = set < function.cpu_sets.size();
-    std::string target = listed ? "[[" + cpu_set_text(function.cpu_sets[set]).target + "]] " : "";
+    const std::vector<std::string> &sets = function.rare->cpu_sets;
+    bool listed = set < sets.size();
+    std::string target = listed ? "[[" + cpu_set_text(sets[set]).target + "]] " : "";
     std::string kept = keeps_cpu_copies(function, header_copy) ? "[[gnu::used]] [[gnu::retain]] " : "";
 
     return target + kept + attributes + function_head(function, specifiers, cpu_copy_name(function, set, header_copy));
@@ -406,12 +407,13 @@ std::string cpu_copy_head(const Decl &function, size_t set, std::string_view spe
 /** The prototypes of `function`'s copies, each set's under its condition, the flags' last (spec 7.18). */
 std::string cpu_prototypes(const Decl &function, std::string_view specifiers, const std::string &attributes,
                            bool header_copy) {
+    const std::vector<std::string> &sets = function.rare->cpu_sets;
     std::string out;
 
-    for (size_t set = 0; set <= function.cpu_sets.size(); set++) {
+    for (size_t set = 0; set <= sets.size(); set++) {
         std::string prototype = cpu_copy_head(function, set, specifiers, attributes, header_copy) + ";\n";
-        bool listed = set < function.cpu_sets.size();
-        out += listed ? "#if " + cpu_set_text(function.cpu_sets[set]).condition + "\n" + prototype + "#endif\n"
+        bool listed = set < sets.size();
+        out += listed ? "#if " + cpu_set_text(sets[set]).condition + "\n" + prototype + "#endif\n"
                       : prototype;
     }
 
@@ -425,22 +427,23 @@ std::string cpu_prototypes(const Decl &function, std::string_view specifiers, co
  */
 void emit_cpu_chooser(CWriter &out, const Decl &function, std::string_view specifiers, const std::string &attributes,
                       bool header_copy) {
+    const std::vector<std::string> &sets = function.rare->cpu_sets;
     std::string chooser = header_copy ? inline_copy_name(*function.sym, false) : decl_name(function);
     auto call = [&](size_t set) { return forwarded_return_text(function, cpu_copy_name(function, set, header_copy)); };
     note_function_name(function, chooser);
     out.sync(function.group->loc);
     out.write(attributes + function_head(function, specifiers, chooser) + " {\n");
 
-    for (size_t set = 0; set < function.cpu_sets.size(); set++) {
-        out.write("#if " + cpu_set_text(function.cpu_sets[set]).condition + "\n");
+    for (size_t set = 0; set < sets.size(); set++) {
+        out.write("#if " + cpu_set_text(sets[set]).condition + "\n");
         out.forget();
         out.sync(function.group->loc);
-        out.write("if (" + cpu_set_text(function.cpu_sets[set]).test + ") { " + call(set) + " }\n#endif\n");
+        out.write("if (" + cpu_set_text(sets[set]).test + ") { " + call(set) + " }\n#endif\n");
         out.forget();
     }
 
     out.sync(function.group->loc);
-    out.write(call(function.cpu_sets.size()) + " }\n");
+    out.write(call(sets.size()) + " }\n");
 }
 
 /**
@@ -452,19 +455,20 @@ void emit_cpu_chooser(CWriter &out, const Decl &function, std::string_view speci
 void emit_cpu_function(CWriter &out, const Decl &function, std::string_view specifiers, const std::string &attributes,
                        bool header_copy) {
     emit_cpu_chooser(out, function, specifiers, attributes, header_copy);
+    const std::vector<std::string> &sets = function.rare->cpu_sets;
     Instances &instances = active_instances();
 
-    for (size_t set = 0; set <= function.cpu_sets.size(); set++) {
-        bool listed = set < function.cpu_sets.size();
+    for (size_t set = 0; set <= sets.size(); set++) {
+        bool listed = set < sets.size();
 
         if (listed && keeps_cpu_copies(function, header_copy)) {
             instances.cpu_copies->push_back({.loc = find_attribute(function.group->attrs, "cpu")->loc,
-                                            .function = function.name.name, .set = function.cpu_sets[set],
+                                            .function = function.name.name, .set = sets[set],
                                             .copy = cpu_copy_name(function, set, false),
-                                            .flags_copy = cpu_copy_name(function, function.cpu_sets.size(), false)});
+                                            .flags_copy = cpu_copy_name(function, sets.size(), false)});
         }
 
-        out.write(listed ? "#if " + cpu_set_text(function.cpu_sets[set]).condition + "\n" : "");
+        out.write(listed ? "#if " + cpu_set_text(sets[set]).condition + "\n" : "");
         out.forget();
         instances.cpu_function = &function;
         instances.cpu_set = set;
@@ -515,7 +519,7 @@ bool emit_declaration(CWriter &out, const Symbol &sym, bool statics) {
         bool va = definition != nullptr && definition->has_va_param();
         std::string results = results_struct_definition(*decl);
 
-        bool cpu = definition != nullptr && !definition->cpu_sets.empty();
+        bool cpu = definition != nullptr && !definition->rare->cpu_sets.empty();
 
         // A static original may lose every call, to copies, to its va_list variant or to its `[[cpu]]` copies.
         std::string unused = statics && (forced || va || cpu) ? "[[maybe_unused]] " : "";
@@ -599,7 +603,7 @@ void emit_header_copies(CWriter &out, const Program &program, const Module &modu
             if (exported_function && (always ? sym->definition->forced_copy : sym->is_exported_inline())) {
                 CWriter copy;
 
-                if (!sym->definition->cpu_sets.empty()) {
+                if (!sym->definition->rare->cpu_sets.empty()) {
                     emit_cpu_function(copy, *sym->definition, "static inline ", copy_attributes(false), true);
                 } else {
                     emit_function_definition(copy, *sym->definition, inline_copy_head(*sym->definition, always),
@@ -742,7 +746,7 @@ void emit_definition(CWriter &out, const Decl &decl) {
     bool with_inline = decl.sym == nullptr || !decl.sym->is_exported_inline();
 
     // The parser rejects a variadic `[[cpu]]` function and the checker an `[[inline]]` call of one (spec 7.18).
-    if (!decl.cpu_sets.empty()) {
+    if (!decl.rare->cpu_sets.empty()) {
         emit_cpu_function(out, decl, storage_specifiers(group, with_inline), "", false);
 
         return;

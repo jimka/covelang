@@ -154,8 +154,13 @@ TagKind tag_kind_of(std::string_view keyword) {
     return keyword == "union" ? TagKind::Union : keyword == "enum" ? TagKind::Enum : TagKind::Struct;
 }
 
-void append(Attributes &to, Attributes from) {
-    to.insert(to.end(), std::make_move_iterator(from.begin()), std::make_move_iterator(from.end()));
+void append(RareAttributes &to, Attributes from) {
+    if (from.empty()) {
+        return;
+    }
+
+    Attributes &all = to.edit();
+    all.insert(all.end(), std::make_move_iterator(from.begin()), std::make_move_iterator(from.end()));
 }
 
 /**
@@ -417,7 +422,7 @@ void Parser::finish_named_tag_definition(const DeclGroup *group, const TagDecl *
     }
 
     const Token &next = peek();
-    bool same_line = next.loc.line == tag->body_end.line;
+    bool same_line = !on_later_line(next.loc, tag->body_end);
 
     if (same_line && (next.kind == TokenKind::Identifier || next.is("*"))) {
         fatal(next.loc, "a named " + keyword + " definition cannot be followed by declarators (spec 7.2); declare '" +
@@ -599,7 +604,7 @@ void Parser::read_cpu_sets(DeclGroup &group, DeclContext ctx) {
         return;
     }
 
-    decl->cpu_sets = std::move(sets);
+    decl->rare.set(&DeclDetails::cpu_sets, std::move(sets));
 }
 
 /**
@@ -763,7 +768,7 @@ void Parser::record_function_body(Decl *decl, DeclContext ctx) {
     }
 
     decl->has_body = true;
-    decl->body_begin = _pos;
+    decl->body_begin = static_cast<uint32_t>(_pos);
     skip_balanced();
 }
 
@@ -958,10 +963,10 @@ void Parser::add_self_parameter(Decl *method) {
     Param self;
     self.name = Ident{"self", method->type->loc};  // at the `(`, where Cove declares it (spec 3.1)
     self.type = pointer;
-    Attribute &unused = self.attrs.emplace_back();    // a method need not read the receiver it never declared
+    Attribute &unused = self.attrs.edit().emplace_back();    // a method need not read the receiver it never declared
     unused.name = unused.spelling = "maybe_unused";
 
-    std::vector<Param> &params = method->type->params;
+    std::vector<Param> &params = method->type->params.edit();
     params.insert(params.begin(), std::move(self));
 }
 
@@ -1687,7 +1692,7 @@ void Parser::parse_parameter_list(Type *function) {
         // A default (spec 7.15), in an Initializer, which stays put as parameters and a method's `self` are added.
         if (accept("=")) {
             Initializer *value = _ast.make<Initializer>(peek().loc);
-            function->params.back().default_value = value;
+            function->params.edit().back().default_value = value;
             parse_or_defer(")", "to close the parameter list", true,
                            [value](Parser &p) { value->expr = p.parse_assignment(); });
         }

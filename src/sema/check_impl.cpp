@@ -571,9 +571,9 @@ const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const L
     bool own_usable = written.type_args.empty() && !function.decl->type_params.empty()
                           ? infer_type_args(*call, _types.substitute(type, bind_function_type_args(function, args)),
                                             function.decl->type_params, *declaration_of(&function),
-                                            written.type_arg_types)
+                                            written.type_arg_types.edit())
                           : own_type_arguments(written, loc, function.name, function.decl->type_params) &&
-                                fill_type_defaults(function, written.type_arg_types, _types);
+                                fill_type_defaults(function, written.type_arg_types.edit(), _types);
 
     if (!own_usable) {
         return nullptr;
@@ -609,7 +609,7 @@ bool Checker::own_type_arguments(NamePath &written, const Loc &loc, const std::s
         return false;
     }
 
-    return lower_type_args(written.type_args, written.type_arg_types);
+    return lower_type_args(written.type_args, written.type_arg_types.edit());
 }
 
 /**
@@ -668,7 +668,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     Substitution outer = bind_trait_params(*trait.trait_def, self, bound.type_arg_types);
     bool own_usable = member->name.type_args.empty() && !own.empty()
                           ? infer_type_args(*call, _types.substitute(decl_type(found.declared), outer), own,
-                                            *found.declared, member->name.type_arg_types)
+                                            *found.declared, member->name.type_arg_types.edit())
                           : own_type_arguments(member->name, loc, name, own);
 
     if (!own_usable) {

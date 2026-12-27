@@ -237,7 +237,7 @@ private:
         const SemType *type = impl.type_sym->type;
         bool instance = type != nullptr && type->kind == SemKind::Tag && !impl.target.type_args.empty();
         _self_sym = instance ? impl.target.to.sym() : impl.type_sym;
-        _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
+        _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args.get();
         _self_impl = &impl;
 
         for (DeclGroup *item : impl.items) {
@@ -271,7 +271,7 @@ private:
         _printed = Printed::InPlace;
         push_scope();
 
-        for (Param &param : function->type->params) {
+        for (Param &param : function->type->params.edit()) {
             declare_local(param.name, &param);
         }
 
@@ -808,8 +808,8 @@ private:
 
     /** True if `call`, a declaring macro call statement or null, declares `name`. */
     static bool declares(const Stmt *call, const std::string &name) {
-        return call != nullptr && std::ranges::find(call->macro_answer->declares, name, &MacroAnswer::Declared::name) !=
-                                      call->macro_answer->declares.end();
+        return call != nullptr && std::ranges::any_of(call->rare->macro_answer->declares,
+                                                      [&](const auto &declared) { return declared.name == name; });
     }
 
     /**
@@ -830,7 +830,7 @@ private:
             return;
         }
 
-        uint32_t line = hiding_tag != nullptr ? hiding_tag->loc.line : hides ? declared_line(*local) : 0;
+        uint32_t line = hiding_tag != nullptr ? hiding_tag->loc.line() : hides ? declared_line(*local) : 0;
         error(loc, declared ? "'" + spelling + "' names the C name '" + name + "', but this call declares a '" + name +
                                   "', which the generated C may read instead: rename the declared one (spec 2.5)"
                             : hidden_c_name_message(spelling, name, line));
@@ -872,9 +872,9 @@ private:
                                            "(spec 8.5)");
         }
 
-        if (pasting != names.end() && _function != nullptr && _function->unseen_paste.name.empty()) {
-            _function->unseen_paste = Ident{*pasting, path.loc()};
-            _function->unseen_paste_via = via;
+        if (pasting != names.end() && _function != nullptr && _function->rare->unseen_paste.name.empty()) {
+            _function->rare.edit().unseen_paste = Ident{*pasting, path.loc()};
+            _function->rare.edit().unseen_paste_via = via;
         }
     }
 
@@ -1455,7 +1455,7 @@ private:
      * 8.7), then, once every parameter is declared, its bounds' type arguments and its default (spec 8.2), whose names
      * the index records.
      */
-    void declare_type_params(std::vector<TypeParam> &params) {
+    void declare_type_params(std::span<TypeParam> params) {
         for (TypeParam &param : params) {
             declare_local(param.name, &param);
 
@@ -1529,9 +1529,9 @@ private:
 
     /** The line of the declaration `ref` names, ordinary (is_ordinary) or a macro call statement's. */
     static uint32_t declared_line(const Binding &ref) {
-        return ref.decl() != nullptr         ? ref.decl()->name.loc.line
-               : ref.param() != nullptr      ? ref.param()->name.loc.line
-               : ref.enumerator() != nullptr ? ref.enumerator()->name.loc.line
+        return ref.decl() != nullptr         ? ref.decl()->name.loc.line()
+               : ref.param() != nullptr      ? ref.param()->name.loc.line()
+               : ref.enumerator() != nullptr ? ref.enumerator()->name.loc.line()
                : ref.c_name() != nullptr     ? ref.c_name()->line
                                              : 0;
     }
@@ -1654,7 +1654,7 @@ private:
 
     /** Resolve `defer statement`, then record the names and macros it uses on the block that holds it. */
     void resolve_defer(Stmt *stmt) {
-        _deferred.push_back({.depth = _locals.size(), .line = stmt->loc.line, .names = {}, .macros = {.stmt = stmt}});
+        _deferred.push_back({.depth = _locals.size(), .line = stmt->loc.line(), .names = {}, .macros = {.stmt = stmt}});
         resolve_stmt(stmt->body);
         BlockScope &block = _locals.back();
         block.deferred.merge(_deferred.back().names);  // the first defer to use a name keeps it
@@ -1787,7 +1787,8 @@ private:
 
         for (const MacroAnswer::Declared &name : call != nullptr ? call->declares : decltype(call->declares){}) {
             const SemType *type = _types.untold("Cove has not read the call that declares '" + name.name + "'");
-            CName local{.type = type, .kind = name.kind, .file = _module.file->path, .line = loc.line, .col = loc.col};
+            CName local{.type = type, .kind = name.kind, .file = _module.file->path,
+                        .line = loc.line(), .col = loc.col()};
             local.linked = name.linked;
             declared.push_back(&_module.c_locals.emplace_back(std::move(local)));
         }
@@ -1832,10 +1833,10 @@ private:
     void push_call_scope(const Stmt &call, size_t piece, Expr *arg) {
         push_scope();
 
-        for (size_t i = 0; i < call.declared.size(); i++) {
-            const auto &[name, type, kind, scope, linked, constant, args] = call.macro_answer->declares[i];
+        for (size_t i = 0; i < call.rare->declared.size(); i++) {
+            const auto &[name, type, kind, scope, linked, constant, args] = call.rare->macro_answer->declares[i];
             std::string uses = piece < args.size() ? args.substr(piece, arg->macro_span) : "";
-            CName *local = call.declared[i];
+            CName *local = call.rare->declared[i];
             std::erase(uses, '-');
             arg->reads_declared |= arg->kind != ExprKind::MacroTokens && uses.find_first_of("d?") != std::string::npos;
 
@@ -2160,8 +2161,8 @@ private:
                 bool bound = local != nullptr || find_unqualified(_scope, name) != nullptr;
                 const CName *c = local != nullptr ? local->c_name() : nullptr;
                 bool own = local == nullptr || (c != nullptr && _declaring_call != nullptr &&  // the call's
-                                                c->line == _declaring_call->loc.line &&
-                                                c->col == _declaring_call->loc.col);
+                                                c->line == _declaring_call->loc.line() &&
+                                                c->col == _declaring_call->loc.col());
 
                 if (bound) {
                     arg->name.rare.edit().expansion_locals.emplace_back(name, own ? Binding{} : *local);
@@ -2235,20 +2236,21 @@ private:
         }
 
         if (stmt->kind == StmtKind::Label) {
-            check_written_name(stmt->label, false, false);
+            check_written_name(stmt->rare->label, false, false);
         }
 
-        stmt->declared = make_call_names(stmt->macro_answer, stmt->loc);
+        stmt->rare.set(&StmtDetails::declared, make_call_names(stmt->rare->macro_answer, stmt->loc));
         resolve_stmt(stmt->heads_loop ? nullptr : stmt->init);
-        const Stmt *outer = std::exchange(_declaring_call, stmt->macro_answer != nullptr ? stmt : nullptr);
+        const Stmt *outer = std::exchange(_declaring_call, stmt->rare->macro_answer != nullptr ? stmt : nullptr);
         resolve_expr(stmt->kind == StmtKind::DoWhile ? nullptr : stmt->expr);
         _declaring_call = outer;
         resolve_expr(stmt->inc);
 
-        bind_block_names(stmt->macro_answer, stmt->declared, stmt->loc);
+        bind_block_names(stmt->rare->macro_answer, stmt->rare->declared, stmt->loc);
 
         if (stmt->heads_loop) {
-            bind_block_names(stmt->init->macro_answer, stmt->init->declared, stmt->loc, MacroAnswer::Scope::Body);
+            const StmtDetails &head = *stmt->init->rare;
+            bind_block_names(head.macro_answer, head.declared, stmt->loc, MacroAnswer::Scope::Body);
         }
 
         // A destructuring declaration's call runs before its names exist (spec 6.3), so it is resolved first. A typed

@@ -21,7 +21,7 @@ std::string call_description(const Ident &callee) {
 
 /** Check the first clause of a `for`, where no multi-value call is allowed (spec 6.3, 6.4). */
 void Checker::check_for_init(Stmt *init) {
-    if (init == nullptr || init->kind != StmtKind::Expr || init->macro_answer != nullptr) {
+    if (init == nullptr || init->kind != StmtKind::Expr || init->rare->macro_answer != nullptr) {
         check_stmt(init);
 
         return;
@@ -116,7 +116,7 @@ const SemType *Checker::function_results() {
  * Check `return a, b;` or `return g();` in a function with a return type list (spec 6.2), and check_conversion.
  */
 void Checker::check_results_return(Stmt *stmt, const SemType *results) {
-    stmt->results_function = _at.function;
+    stmt->rare.edit().results_function = _at.function;
     Expr *call = stmt->expr != nullptr ? strip_parens(stmt->expr) : nullptr;
 
     if (call != nullptr && call->kind == ExprKind::Call) {

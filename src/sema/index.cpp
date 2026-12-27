@@ -64,7 +64,9 @@ struct Target {
 constexpr Target NO_TARGET;
 
 Target target_of(const Loc &loc) {
-    return loc.file == nullptr ? NO_TARGET : Target{loc.file->path, loc.line, loc.col};
+    const Spot spot = loc.spot();
+
+    return loc.file == nullptr ? NO_TARGET : Target{loc.file->path, spot.line, spot.col};
 }
 
 Target target_of(const CPlace &place) {
@@ -76,15 +78,11 @@ Target target_of(const Module &module) {
     return {module.file->path, 1, 1};
 }
 
-/** A place in the section's own file, as two fields: its line and column; both empty for no line. */
-struct Spot {
-    uint32_t line = 0;
-    uint32_t col = 0;
-};
-
 /** The spot `bytes` after `loc`, on its line; none for no place. */
 Spot spot_of(const Loc &loc, size_t bytes = 0) {
-    return loc.file == nullptr ? Spot{} : Spot{loc.line, loc.col + static_cast<uint32_t>(bytes)};
+    const Spot spot = loc.spot();
+
+    return loc.file == nullptr ? spot : Spot{spot.line, spot.col + static_cast<uint32_t>(bytes)};
 }
 
 /** A file alone, as one field, its number. */
@@ -1267,7 +1265,7 @@ private:
     void c_doc_statements() {
         for (const CDoc &statement : _module->ast.c_docs) {
             Target at = target_of(statement.entries[0].loc);
-            span_line(at, statement.loc, statement.end, statement.end.line);
+            span_line(at, statement.loc, statement.end, statement.end.line());
             doc_line(at, statement.doc);
 
             for (const CDocEntry &entry : statement.entries) {
@@ -1342,8 +1340,8 @@ private:
 
     /** The start and the end of `span` of `file`. */
     static TextRange range_of(const SourceFile &file, const ByteSpan &span) {
-        const Loc begin = loc_at(file, span.begin);
-        const Loc end = loc_at(file, span.end);
+        const Spot begin = loc_at(file, span.begin).spot();
+        const Spot end = loc_at(file, span.end).spot();
 
         return {begin.line, begin.col, end.line, end.col};
     }
@@ -1451,7 +1449,7 @@ private:
 
             if (tag.has_body && name != nullptr) {
                 declare(*name, tag.kind == TagKind::Enum ? "enum" : "struct", tag.name.to.sym());
-                span(*name, tag.loc, tag.signature_end, tag.body_end.line);
+                span(*name, tag.loc, tag.signature_end, tag.body_end.line());
             }
 
             for (const DeclGroup *group : tag.members) {
@@ -1462,14 +1460,14 @@ private:
 
             for (const Enumerator &value : tag.enumerators) {
                 declare(value.name, "enumMember", value.sym);
-                span(value.name, value.name.loc, value.end, value.end.line);
+                span(value.name, value.name.loc, value.end, value.end.line());
                 value_line(value, name);
             }
         }
 
         for (const TraitDecl &trait : _module->ast.all<TraitDecl>()) {
             declare(trait.name, "interface", trait.sym);
-            span(trait.name, trait.loc, trait.signature_end, trait.end_loc.line);
+            span(trait.name, trait.loc, trait.signature_end, trait.end_loc.line());
 
             for (const DeclGroup *group : trait.items) {
                 if (const Decl *decl = group->decl; decl != nullptr) {
@@ -1529,7 +1527,7 @@ private:
                 type_line(param.name, type_target(param.type, param.sem));
 
                 if (param.loc.file != nullptr) {
-                    span(param.name, param.loc, after(param.name), param.name.loc.line);
+                    span(param.name, param.loc, after(param.name), param.name.loc.line());
                 }
             }
 
@@ -1546,7 +1544,7 @@ private:
         const Loc trait = impl.trait != nullptr ? declared_at(*impl.trait) : Loc{};
         Target at = head_place(impl);
         keep("impl", at, trait, type);
-        span_line(at, decl.loc, decl.signature_end, decl.end_loc.line);
+        span_line(at, decl.loc, decl.signature_end, decl.end_loc.line());
     }
 
     /** Where an impl's head is, as a target: its last name segment, else its `impl` keyword (`impl int`). */
@@ -1829,13 +1827,13 @@ private:
     void span(const Ident &name, const Loc &first, const Loc &signature_end, uint32_t last) {
         if (spells(name)) {
             span_line(target_of(name.loc), first, signature_end, last);
-            _docs[target_of(name.loc)] = {first.line, first.col, signature_end.line};
+            _docs[target_of(name.loc)] = {first.line(), first.col(), signature_end.line()};
         }
     }
 
     /** The `span` line of `decl`, and a function's number of parameters. */
     void decl_span(const Decl &decl) {
-        span(decl.name, decl.group->loc, decl.signature_end, decl.end_loc.line);
+        span(decl.name, decl.group->loc, decl.signature_end, decl.end_loc.line());
 
         if (decl.is_function() && spells(decl.name)) {
             const Type &type = *decl.type;
@@ -1849,25 +1847,24 @@ private:
         if (const Decl *decl = sym.decl; decl != nullptr && decl->group != nullptr && decl->end_loc.file != nullptr) {
             decl_span(*decl);
         } else if (const TagDecl *tag = sym.tag_def; tag != nullptr && tag->has_name()) {
-            span(tag->name.segments.back(), tag->loc, tag->signature_end, tag->body_end.line);
+            span(tag->name.segments.back(), tag->loc, tag->signature_end, tag->body_end.line());
         } else if (const TraitDecl *trait = sym.trait_def; trait != nullptr) {
-            span(trait->name, trait->loc, trait->signature_end, trait->end_loc.line);
+            span(trait->name, trait->loc, trait->signature_end, trait->end_loc.line());
         } else if (const Enumerator *value = sym.enumerator; value != nullptr) {
-            span(value->name, value->name.loc, value->end, value->end.line);
+            span(value->name, value->name.loc, value->end, value->end.line());
         }
     }
 
     /** Keep a `span` line at `to`: the first line, the signature's last, the last, then the two columns. */
     void span_line(const Target &to, const Loc &first, const Loc &signature_end, uint32_t last) {
-        facts(to).span = {first.line, first.col, signature_end.line, signature_end.col, last};
+        const Spot start = first.spot();
+        const Spot end = signature_end.spot();
+        facts(to).span = {start.line, start.col, end.line, end.col, last};
     }
 
     /** The place just after `name`, on its line. */
     static Loc after(const Ident &name) {
-        Loc end = name.loc;
-        end.col += static_cast<uint32_t>(name.name.size());
-
-        return end;
+        return {name.loc.file, name.loc.offset + static_cast<uint32_t>(name.name.size())};
     }
 
     /**
@@ -1996,7 +1993,7 @@ private:
             if (!impl.type_params.empty()) {
                 own_type_params(impl.type_params, head_loc(impl));
                 impl_param_docs(impl);
-                _docs[target_of(head_loc(impl))] = {impl.loc.line, impl.loc.col, impl.signature_end.line};
+                _docs[target_of(head_loc(impl))] = {impl.loc.line(), impl.loc.col(), impl.signature_end.line()};
             }
         }
     }
@@ -2079,7 +2076,7 @@ private:
     void declare(const Ident &name, const char *kind, const Symbol *sym, const SemType *type = nullptr,
                  const std::string &container = "") {
         if (spells(name)) {
-            _docs.try_emplace(target_of(name.loc), name.loc.line, name.loc.col, name.loc.line);
+            _docs.try_emplace(target_of(name.loc), name.loc.line(), name.loc.col(), name.loc.line());
         }
 
         if (sym == nullptr) {
@@ -2443,17 +2440,17 @@ private:
 
         for (const Stmt &stmt : _module->ast.all<Stmt>()) {
             if (stmt.kind == StmtKind::Label) {
-                declared.emplace(std::pair{function_of(stmt.loc), stmt.label.name}, stmt.label.loc);
-                record("decl", stmt.label, "label", target_of(stmt.label.loc));
-                _docs.try_emplace(target_of(stmt.label.loc), stmt.label.loc.line, stmt.label.loc.col,
-                                  stmt.label.loc.line);
+                const Ident &label = stmt.rare->label;
+                declared.emplace(std::pair{function_of(stmt.loc), label.name}, label.loc);
+                record("decl", label, "label", target_of(label.loc));
+                _docs.try_emplace(target_of(label.loc), label.loc.line(), label.loc.col(), label.loc.line());
             }
         }
 
         for (const Stmt &stmt : _module->ast.all<Stmt>()) {
             if (stmt.kind == StmtKind::Goto) {
-                auto found = declared.find({function_of(stmt.loc), stmt.label.name});
-                record("use", stmt.label, "label", target_of(found != declared.end() ? found->second : Loc{}));
+                auto found = declared.find({function_of(stmt.loc), stmt.rare->label.name});
+                record("use", stmt.rare->label, "label", target_of(found != declared.end() ? found->second : Loc{}));
             }
         }
     }

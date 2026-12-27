@@ -508,7 +508,7 @@ std::string attributes_text(const Attributes &attrs);
  * The value of an integer literal's text, its digit separators and suffix ignored, `wb` included, or nullopt if it
  * does not fit 64 bits or is no integer.
  */
-std::optional<uint64_t> integer_literal_value(const std::string &text);
+std::optional<uint64_t> integer_literal_value(std::string_view text);
 
 /**
  * A vector type as C spells it without a typedef, from its lane type's C text and lane count (spec 7.11):
@@ -523,7 +523,7 @@ const Attribute *vector_attribute(const Attributes &attrs);
  * The value of `text` if it is a decimal integer literal, as a lane count or an attribute's argument, read from its
  * first MAX_COUNT_DIGITS digits when longer, which is still more than any vector fits; else -1.
  */
-long long decimal_count(const std::string &text);
+long long decimal_count(std::string_view text);
 
 /**
  * The vector of `lanes` lanes of `lane`, the count as written (spec 7.11), qualified as `lane` is, or unknown when the

@@ -372,7 +372,7 @@ const SemType *Checker::place_value(InitCursor &cursor, Initializer &list, size_
     size_t at = index;
 
     // Where Cove cannot tell whether the item is elision, the list from here is C's, warned about where it matters.
-    cursor.lost = reason.empty() ? "" : "the item on line " + std::to_string(value.loc.line) + " may fill " +
+    cursor.lost = reason.empty() ? "" : "the item on line " + std::to_string(value.loc.line()) + " may fill " +
                                             place_name(cursor) + " or need braces of its own, as " + reason;
 
     if (unseen == nullptr && !braced_fix(sub, frame.instance, list, at, fix, braces)) {
@@ -472,7 +472,7 @@ const SemType *Checker::positional_type(InitCursor &cursor, Initializer &list, s
  * `loc` is the first designator's.
  */
 bool Checker::follow_steps(InitCursor &cursor, const Loc &loc, const std::vector<DesignatedStep> &steps) {
-    std::string subject = "the designator on line " + std::to_string(loc.line);
+    std::string subject = "the designator on line " + std::to_string(loc.line());
     cursor.frames.resize(1);
 
     for (const DesignatedStep &step : steps) {
@@ -541,7 +541,7 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target, c
     std::vector<DesignatedFields> designated;
 
     for (size_t index = 0; index < list.items.size(); index++) {
-        InitItem &item = list.items[index];
+        InitItem &item = list.items.edit()[index];
 
         for (Designator &designator : item.designators) {
             check_expr(designator.index);
@@ -644,7 +644,7 @@ const SemType *Checker::designated_type(InitItem &item, const SemType *target, D
 
     for (Designator &designator : item.designators) {
         Loc loc = designator.is_field ? designator.field.loc : designator.index->loc;
-        std::string subject = "the designator on line " + std::to_string(loc.line);
+        std::string subject = "the designator on line " + std::to_string(loc.line());
 
         // With nothing to look into, the rest prints as written, which a macro of the file reaches; a designator names
         // a field, whatever an earlier error left unknown.

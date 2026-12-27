@@ -330,7 +330,7 @@ void Checker::check_method_names() {
 
             for (const auto &[name, end] : module->hiding_locals) {
                 if (named(name) && name.loc.offset < loc.offset && loc.offset < end) {
-                    error(loc, hidden_c_name_message(function->name, name.name, name.loc.line));
+                    error(loc, hidden_c_name_message(function->name, name.name, name.loc.line()));
                 }
             }
 
@@ -338,7 +338,7 @@ void Checker::check_method_names() {
                 for (const auto &[name, tag] : defer.later) {
                     if (named(name) && !tag && std::ranges::count(defers, defer.stmt) != 0 &&
                         captured.insert(name.loc.offset).second) {
-                        error(name.loc, capture_message(name.name, defer.stmt->loc.line,
+                        error(name.loc, capture_message(name.name, defer.stmt->loc.line(),
                                                         " through '" + function->name + "'"));
                     }
                 }

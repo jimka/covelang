@@ -67,13 +67,13 @@ struct InferredTypeArgs;  // check_infer.cpp: what inference has found for one c
  * The byte of a character constant without a prefix that holds one byte or one escape sequence, `'a'`, `'\n'` or
  * `'\xC3'` (C23 6.4.4.5); nullopt for any other, as `'ab'`, `'é'` or `L'a'`.
  */
-std::optional<unsigned char> single_character(const std::string &text);
+std::optional<unsigned char> single_character(std::string_view text);
 
 /**
  * The code point of the one character of a prefixed character constant, `u'é'`, `L'\x41'` (C23 6.4.4.5), written as a
  * simple, octal, hexadecimal or universal escape, or one UTF-8 sequence; nullopt for no character or several.
  */
-std::optional<uint32_t> prefixed_character(const std::string &text);
+std::optional<uint32_t> prefixed_character(std::string_view text);
 
 /** The length of an unprefixed string literal: its pieces' bytes and a null (C23 6.4.5); nullopt for a malformed one. */
 std::optional<uint64_t> string_length(const Expr &literal);
@@ -119,7 +119,7 @@ const Expr *adoptable_literal(const Expr *expr);
  * True if `float` keeps the floating literal `text`, of type `float` or `double`, finite, and nonzero unless it is zero
  * (spec 8.4).
  */
-bool float_keeps_literal(const std::string &text);
+bool float_keeps_literal(std::string_view text);
 
 /** True if Checker::convert_to_item would convert `expr`, checked and not converted, to a `Str` (spec 7.7). */
 bool converts_to_str(const Expr *expr);
@@ -719,8 +719,8 @@ private:
     void declare_expansion_locals(const NamePath &path, MacroQuestion &question, const Expr *call = nullptr);
     void declare_expansion_local(const NamePath &path, const std::string &name, const Binding &local,
                                  MacroQuestion &question);
-    const SemType *prefixed_character_type(const std::string &text);
-    ConstantValue prefixed_constant(const std::string &text);
+    const SemType *prefixed_character_type(std::string_view text);
+    ConstantValue prefixed_constant(std::string_view text);
     const SemType *function_result(const SemType *callee);
     static void check_forwarding(Expr *call);
     const SemType *index_type(Expr *expr);
@@ -765,8 +765,8 @@ private:
     static bool check_argument_count(const Expr *call, const SemType &function, size_t skipped,
                                      const Decl *declaration);
     static void report_argument_count(const Expr *call, size_t least, size_t needed, size_t given, bool at_least);
-    const SemType *integer_literal_type(const std::string &text);
-    const SemType *float_literal_type(const std::string &text);
+    const SemType *integer_literal_type(std::string_view text);
+    const SemType *float_literal_type(std::string_view text);
     void convert_to_item(Expr *expr, const SemType *target);
     void adopt_literal(Expr *expr, const Expr *literal, const SemType *target);
     bool view_as_str(Expr *&value, const Loc &place);
@@ -850,7 +850,7 @@ private:
     bool lower_type_args(const std::vector<Type *> &written, std::vector<const SemType *> &out);
     static std::string unusable_type_argument(const SemType *type, bool top_level);
     void lower_trait_list(NamePath &trait, const SemType *self);
-    static void mark_key_form(const NamePath &bound, std::vector<TypeParam> &params);
+    static void mark_key_form(const NamePath &bound, std::span<TypeParam> params);
     std::unordered_set<const ImplInfo *> *module_bound_impls();
     void check_bounds(std::span<const TypeParam> params, const std::vector<const SemType *> &args, const Loc &loc,
                       const std::string &generic, Substitution binding = {});

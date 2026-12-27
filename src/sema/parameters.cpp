@@ -5,7 +5,6 @@
 #include "sema/parameters.h"
 
 #include <algorithm>
-#include <memory>
 
 #include "parse/parser.h"
 #include "program.h"
@@ -64,7 +63,7 @@ void write_parameters(const std::string &list, std::ostream &out) {
     // In a trait, where a type may be `Self`; the check of the edited text refuses it elsewhere.
     const std::string before = "trait T { static void f(";
     Module module;
-    module.file = std::make_unique<SourceFile>(SourceFile{.path = "", .text = before + list + "); }", .line_starts = {0}});
+    module.file = make_source("", before + list + "); }");
     const SourceFile &file = *module.file;
     const uint32_t size = static_cast<uint32_t>(file.text.size());
     std::vector<Diagnostic> found;

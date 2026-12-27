@@ -32,12 +32,15 @@ struct CopyBlocker {
  * function, a use of a static name of its module.
  */
 CopyBlocker copy_blocker(const Decl &function, bool exported) {
-    if (!function.static_local.name.empty()) {
-        return {&function.static_local, "it defines the static local '" + function.static_local.name + "'"};
+    const Ident &local = function.rare->static_local;
+    const Ident &used = function.rare->static_name;
+
+    if (!local.name.empty()) {
+        return {&local, "it defines the static local '" + local.name + "'"};
     }
 
-    if (exported && !function.static_name.name.empty()) {
-        return {&function.static_name, "it uses '" + function.static_name.name + "', which is static in its module"};
+    if (exported && !used.name.empty()) {
+        return {&used, "it uses '" + used.name + "', which is static in its module"};
     }
 
     return {};
@@ -51,7 +54,7 @@ std::string inline_refusal(const Symbol &callee) {
         return "Cove sees no body for it";
     }
 
-    if (!body->cpu_sets.empty()) {
+    if (!body->rare->cpu_sets.empty()) {
         return "it has a copy per instruction set, chosen when the call runs ('[[cpu]]', spec 7.18); give the caller "
                "the same '[[cpu]]', and its copies call those copies directly";
     }
@@ -196,8 +199,8 @@ void Checker::note_static_use(const NamePath &path) {
     bool is_static_object = object && !sym->is_types_header_constant();
     bool waits = object && !_constants_placed && sym->is_constexpr_object();  // placed after (place_constants)
 
-    if (_at.function != nullptr && is_static_object && _at.function->static_name.name.empty()) {
-        _at.function->static_name = Ident{path.spelling(), path.loc()};
+    if (_at.function != nullptr && is_static_object && _at.function->rare->static_name.name.empty()) {
+        _at.function->rare.edit().static_name = Ident{path.spelling(), path.loc()};
     }
 
     if (_at.in_header != nullptr && (is_static_object || waits) && !sym->is_reached) {
@@ -219,8 +222,8 @@ void Checker::note_static_local(const Stmt *stmt) {
     bool is_static = _at.function != nullptr && group != nullptr && group->decl != nullptr &&
                      (group->storage & STORAGE_STATIC) != 0 && (group->storage & STORAGE_CONSTEXPR) == 0;
 
-    if (is_static && _at.function->static_local.name.empty() && !is_const_object(decl_type(group->decl))) {
-        _at.function->static_local = group->decl->name;
+    if (is_static && _at.function->rare->static_local.name.empty() && !is_const_object(decl_type(group->decl))) {
+        _at.function->rare.edit().static_local = group->decl->name;
     }
 }
 
@@ -238,10 +241,9 @@ void Checker::check_inline_function(const Decl &function) {
  * passes in a register where its chooser passes it in memory, as clang reports for such a call between the two.
  */
 void Checker::check_cpu_function(const Decl &function, const SemType *type) {
-    if (!function.static_local.name.empty()) {
-        error(function.static_local.loc, "'" + function.name.name + "' has a copy per instruction set ('[[cpu]]'), so "
-                                         "each copy would have a static local '" + function.static_local.name +
-                                         "' of its own (spec 7.18)");
+    if (const Ident &local = function.rare->static_local; !local.name.empty()) {
+        error(local.loc, "'" + function.name.name + "' has a copy per instruction set ('[[cpu]]'), so each copy would "
+                         "have a static local '" + local.name + "' of its own (spec 7.18)");
     }
 
     // The bytes of `t` if it is a vector of 32 bytes or more, an AVX register's width, else 0.

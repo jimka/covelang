@@ -242,7 +242,7 @@ private:
             const Token &token = _tokens[i];
             auto lines = static_cast<uint32_t>(std::ranges::count(token.text, '\n'));
             Piece piece = place_of(token.loc.offset, token.loc.offset + static_cast<uint32_t>(token.text.size()),
-                                   token.loc.line, token.loc.line + lines);
+                                   token.loc.line(), token.loc.line() + lines);
             piece.token = &token;
             piece.index = i;
 
@@ -667,7 +667,7 @@ private:
 
         for (const Token &token : tokens) {
             read.emplace_back(token.text);
-            lines.push_back(token.loc.line);
+            lines.push_back(token.loc.line());
         }
 
         for (const Comment &comment : _records.comments) {

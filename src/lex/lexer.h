@@ -29,15 +29,18 @@ enum class TokenKind : uint8_t {
 
 /** One token. `text` views the source file's text. */
 struct Token {
-    TokenKind kind = TokenKind::Eof;
     std::string_view text;
-    Loc loc;
+    [[no_unique_address]] Loc loc;
+    TokenKind kind = TokenKind::Eof;
 
     /** True if this token is the punctuator or keyword spelled `spelling`. */
     bool is(std::string_view spelling) const {
         return (kind == TokenKind::Punct || kind == TokenKind::Keyword) && text == spelling;
     }
 };
+
+// A run on std's tests holds 300,000 tokens, so each byte more costs it 300 KB.
+static_assert(sizeof(Token) <= 32);
 
 /** True if `word` is one of the strings in `list`. */
 template <size_t N>
@@ -106,8 +109,6 @@ private:
     const SourceFile &_file;
     std::string_view _text;
     size_t _pos = 0;
-    uint32_t _line = 1;
-    uint32_t _col = 1;
     bool _at_line_start = true;
     LexRecords *_records = nullptr;
 };

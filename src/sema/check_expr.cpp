@@ -26,8 +26,8 @@ std::string callee_name(const Ident &callee) {
 }
 
 /** Lowercase copy of `text`, for case-insensitive literal suffixes. */
-std::string lowercase(const std::string &text) {
-    std::string out = text;
+std::string lowercase(std::string_view text) {
+    std::string out(text);
     std::transform(out.begin(), out.end(), out.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
@@ -728,7 +728,7 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
     // A name not finished offers its parameters with their types at this call, as `Self` is in a trait impl (7.16).
     for (ArgName &named : call->called.edit().arg_names) {
         for (const Param &param : named.offered) {
-            named.offered_types.push_back(params[static_cast<size_t>(&param - declaration->type->params.data())]);
+            named.offered_types.push_back(params[static_cast<size_t>(&param - declaration->type->params.get().data())]);
         }
     }
 
@@ -761,14 +761,14 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         // A value of a string type becomes its view for a parameter declared `Str` (spec 7.7), [[exact]] or not, its
         // member at the call's `(`, where no name is written (index accesses).
         if (at < declared->params.size() && is_std_str(declared->params[at])) {
-            view_as_str(call->args[i], call->loc);
+            view_as_str(call->args.edit()[i], call->loc);
         }
 
         // A value becomes its form for a parameter a Key bound names as its key form (spec 7.7, 8.8).
         const SemType *form = at < declared->params.size() ? _types.without_quals(declared->params[at]) : nullptr;
 
         if (form != nullptr && form->kind == SemKind::Param && form->param->key_trait != nullptr) {
-            view_as_key(call->args[i], params[at], *form->param->key_trait, call->loc);
+            view_as_key(call->args.edit()[i], params[at], *form->param->key_trait, call->loc);
         }
 
         if (exact || !fitting.empty()) {
@@ -1012,14 +1012,14 @@ const SemType *Checker::sizeof_type(Expr *expr) {
 /**
  * Warn at `path`, a use of a generic function, or of another module's exported `inline` function, which gives this
  * module a copy of its body, when that body reaches a `##` whose operands only another macro's expansion gives
- * (Decl::unseen_paste): Cove cannot tell which names it forms, which the copy's guards would cover (spec 8.5).
+ * (DeclDetails::unseen_paste): Cove cannot tell which names it forms, which the copy's guards would cover (spec 8.5).
  */
 void Checker::warn_unseen_paste(const NamePath &path) {
     const Symbol &function = *path.to.sym();
     const Decl *body = function.definition;
     bool copied = function.is_generic() || (function.is_exported_inline() && function.module != _at.module);
 
-    if (body == nullptr || !copied || body->unseen_paste.name.empty()) {
+    if (body == nullptr || !copied || body->rare->unseen_paste.name.empty()) {
         return;
     }
 
@@ -1029,8 +1029,8 @@ void Checker::warn_unseen_paste(const NamePath &path) {
         copy += (i == 0 ? "<" : ", ") + describe_type(lower_type(path.type_args[i])) + (i + 1 == path.type_args.size() ? ">" : "");
     }
 
-    warning(path.loc(), "Cove cannot tell which names '" + body->unseen_paste.name + "' forms with '##' in the " +
-                            "expansion of '" + body->unseen_paste_via + "', so a macro of this module's C file " +
+    warning(path.loc(), "Cove cannot tell which names '" + body->rare->unseen_paste.name + "' forms with '##' in the " +
+                            "expansion of '" + body->rare->unseen_paste_via + "', so a macro of this module's C file " +
                             "spelled so may reach the copy of '" + copy + "' (spec 8.5)");
 }
 
@@ -1199,13 +1199,13 @@ const SemType *Checker::generic_function_type(NamePath &path) {
     }
 
     if (!path.type_args.empty() || function.type_params() == nullptr) {
-        own_usable = lower_type_args(path.type_args, path.type_arg_types) &&
-                     fill_type_defaults(function, path.type_arg_types, _types);
+        own_usable = lower_type_args(path.type_args, path.type_arg_types.edit()) &&
+                     fill_type_defaults(function, path.type_arg_types.edit(), _types);
     } else if (heads_usable && call != nullptr) {
         // Inferred for a callee; any other use without the list stays unknown, as resolution reported it.
         const SemType *open = _types.substitute(decl_type(function.decl), bind_function_type_args(function, heads));
         own_usable = infer_type_args(*call, open, *function.type_params(), *declaration_of(&function),
-                                     path.type_arg_types);
+                                     path.type_arg_types.edit());
     }
 
     if (!own_usable || !heads_usable) {
@@ -1225,7 +1225,7 @@ const SemType *Checker::generic_function_type(NamePath &path) {
  * width. Unknown, with the reason, for one no standard type holds, whose type the implementation chooses, and a
  * `bitint` literal beyond 64 bits.
  */
-const SemType *Checker::integer_literal_type(const std::string &text) {
+const SemType *Checker::integer_literal_type(std::string_view text) {
     std::string lower = lowercase(text);
     std::optional<uint64_t> value = integer_literal_value(text);
 
@@ -1236,7 +1236,8 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
         auto width = static_cast<uint32_t>(std::bit_width(value.value_or(0)));
 
         return value.has_value() ? _types.bit_int(is_unsigned, is_unsigned ? std::max(width, 1U) : std::max(width + 1, 2U))
-                                 : _types.untold("Cove does not evaluate '" + text + "', a bitint literal beyond 64 bits");
+                                 : _types.untold("Cove does not evaluate '" + std::string(text) +
+                                                 "', a bitint literal beyond 64 bits");
     }
 
     size_t end = lower.size();
@@ -1265,7 +1266,7 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
         }
     }
 
-    return _types.untold("the implementation chooses the type of '" + text + "', which no standard " +
+    return _types.untold("the implementation chooses the type of '" + std::string(text) + "', which no standard " +
                          (decimal && !is_unsigned ? "signed " : "") + "type holds (C23 6.4.4.2)");
 }
 
@@ -1274,8 +1275,8 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
  * `<prefix>'\0'` in the module's C file, `char16_t`, `char32_t` or `wchar_t` as the target has them, asked once per
  * prefix and module.
  */
-const SemType *Checker::prefixed_character_type(const std::string &text) {
-    std::string prefix = text.substr(0, text.find('\''));
+const SemType *Checker::prefixed_character_type(std::string_view text) {
+    std::string prefix(text.substr(0, text.find('\'')));
     const SemType *&type = _prefixed_types[{_at.module, prefix}];
 
     if (type == nullptr) {
@@ -1289,7 +1290,7 @@ const SemType *Checker::prefixed_character_type(const std::string &text) {
 }
 
 /** The type of a floating literal from its suffix, `f`, `l` or none (spec 7.1). */
-const SemType *Checker::float_literal_type(const std::string &text) {
+const SemType *Checker::float_literal_type(std::string_view text) {
     std::string lower = lowercase(text);
 
     if (lower.ends_with("f")) {
@@ -2153,8 +2154,8 @@ void Checker::adopt_literal(Expr *expr, const Expr *literal, const SemType *targ
     std::string name = describe_type(_types.without_quals(target));
 
     if (!held) {
-        error(literal->loc, "the literal '" + literal->text + "' cannot be a '" + name + "': '" + name + "' may be " +
-                                "'float', " +
+        error(literal->loc, "the literal '" + std::string(literal->text) + "' cannot be a '" + name + "': '" + name +
+                                "' may be 'float', " +
                                 (literal->kind == ExprKind::IntLiteral ? "which does not hold it exactly"
                                                                        : "where it would be infinite or zero") +
                                 " (spec 8.4)");
@@ -2688,7 +2689,7 @@ void Checker::swizzle_write(Expr *assign) {
     }
 
     if (_at.statement != nullptr) {
-        std::erase(_at.statement->temporaries, member);
+        std::erase(_at.statement->temporaries.edit(), member);
     }
 
     member->rare.set(&ExprDetails::temporary_types, {});

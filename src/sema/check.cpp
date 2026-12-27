@@ -110,7 +110,7 @@ void Checker::check_definitions(DeclGroup *group) {
                 check_inline_function(*decl);
             }
 
-            if (!decl->cpu_sets.empty()) {
+            if (!decl->rare->cpu_sets.empty()) {
                 check_cpu_function(*decl, type);
             }
 
@@ -361,7 +361,7 @@ const Expr *Checker::passed_default(Expr *value) {
     }
 
     Expr *made = made_expr(ExprKind::IntLiteral, value->loc);
-    made->text = c_integer_text(constant.value);
+    made->text = const_cast<Ast &>(_at.module->ast).keep_text(c_integer_text(constant.value));
 
     return made;
 }

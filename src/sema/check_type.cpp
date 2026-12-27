@@ -203,10 +203,10 @@ const SemType *Checker::lower_named(NamePath &path) {
  * empty unless they fit `path.sym`'s.
  */
 std::vector<const SemType *> Checker::type_arguments(NamePath &path) {
-    bool usable = lower_type_args(path.type_args, path.type_arg_types) &&
-                  fill_type_defaults(*path.to.sym(), path.type_arg_types, _types);
+    bool usable = lower_type_args(path.type_args, path.type_arg_types.edit()) &&
+                  fill_type_defaults(*path.to.sym(), path.type_arg_types.edit(), _types);
 
-    return usable ? path.type_arg_types : std::vector<const SemType *>{};
+    return usable ? path.type_arg_types.get() : std::vector<const SemType *>{};
 }
 
 /**
@@ -227,7 +227,7 @@ void Checker::lower_trait_arguments() {
 
     for (const auto &module : _program.modules) {
         Enter own(*this, {.module = module.get()});
-        module->ast.each_type_param_list([&](std::vector<TypeParam> &params) {
+        module->ast.each_type_param_list([&](std::span<TypeParam> params) {
             for (TypeParam &param : params) {
                 for (NamePath &bound : param.bounds) {
                     lower_trait_list(bound, _types.type_param(param));
@@ -252,13 +252,17 @@ void Checker::lower_trait_list(NamePath &trait, const SemType *self) {
     }
 
     const TraitDecl &decl = *trait.to.sym()->trait_def;
-    lower_type_args(trait.type_args, trait.type_arg_types);
+
+    if (!trait.type_args.empty()) {
+        lower_type_args(trait.type_args, trait.type_arg_types.edit());
+    }
+
     check_bounds(decl.type_params, trait.type_arg_types, trait.loc(), trait.to.sym()->name,
                  bind_trait_params(decl, self, trait.type_arg_types));
 }
 
 /** Mark the parameter of `params` that `bound`, if a `Key` bound, names as its form (TypeParam::key_trait, spec 7.7). */
-void Checker::mark_key_form(const NamePath &bound, std::vector<TypeParam> &params) {
+void Checker::mark_key_form(const NamePath &bound, std::span<TypeParam> params) {
     const SemType *form = bound.to.sym() != nullptr && is_key_trait(*bound.to.sym()) && !bound.type_arg_types.empty()
                               ? bound.type_arg_types.front()
                               : nullptr;

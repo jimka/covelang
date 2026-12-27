@@ -486,6 +486,7 @@ void Context::index(size_t begin) {
 
     std::ranges::sort(by_key);  // a key of two kinds, as a typedef and a macro, comes twice
     by_key.erase(std::unique(by_key.begin(), by_key.end()), by_key.end());
+    by_key.shrink_to_fit();  // kept to the end
 }
 
 std::vector<CHolder> Context::holders(const std::string &key) const {

@@ -67,7 +67,7 @@ uint32_t end_of(const Ident &name) {
 /** `first`, the place of a declaration's first token, or that of its doc comment if the comment stands above it. */
 Loc above_comment(const Module &module, const Loc &first) {
     // Line 0 for the signature's last, which no comment after code stands on.
-    TextRange doc = doc_comment(module.comments, first.line, 0);
+    TextRange doc = doc_comment(module.comments, first.line(), 0);
 
     return doc.line == 0 ? first : loc_at(*module.file, module.file->line_starts[doc.line - 1] + doc.col - 1);
 }
@@ -316,7 +316,7 @@ struct DeclarationWriter {
 
 /** The insertion of `functions`, whole lines, at the end of `impl`. */
 Edit impl_edit(const ImplDecl &impl, const std::string &functions) {
-    bool open = impl.items.empty() && impl.end_loc.line != impl.signature_end.line;
+    bool open = impl.items.empty() && impl.end_loc.line() != impl.signature_end.line();
 
     return {.at = impl.end_loc, .text = (open ? "" : "\n") + functions};
 }
@@ -515,8 +515,8 @@ std::vector<Edit> missing_cases(const Program &program, const Module &module, co
     bool over_enum = type != nullptr && type->kind == SemKind::Tag && type->tag->kind == TagKind::Enum;
     std::set<WideInt> values;
     // A skipped line may hold a case that another build has.
-    auto skipped = std::ranges::upper_bound(module.skipped, std::pair(stmt.loc.line, UINT32_MAX));
-    bool skips = skipped != module.skipped.end() && skipped->first < stmt.body->end_loc.line;
+    auto skipped = std::ranges::upper_bound(module.skipped, std::pair(stmt.loc.line(), UINT32_MAX));
+    bool skips = skipped != module.skipped.end() && skipped->first < stmt.body->end_loc.line();
     // No case may jump past a `defer` of its block (spec 7.12).
     bool defers = std::ranges::find(stmt.body->items, StmtKind::Defer, &Stmt::kind) != stmt.body->items.end();
 
@@ -527,7 +527,7 @@ std::vector<Edit> missing_cases(const Program &program, const Module &module, co
 
     DeclarationWriter writer{.program = program, .module = module};
     const std::string &source = module.file->text;
-    uint32_t line = module.file->line_starts[stmt.loc.line - 1];
+    uint32_t line = module.file->line_starts[stmt.loc.line() - 1];
     std::string indent = source.substr(line, source.find_first_not_of(" \t", line) - line);
     std::string text;
 
@@ -679,11 +679,11 @@ void write_doc_rewrite(const Module &module, const DeclGroup &group, std::ostrea
     const Loc &signature_end = decl != nullptr          ? decl->signature_end
                                : group.trait != nullptr ? group.trait->signature_end
                                                         : tag->signature_end;
-    uint32_t start = module.file->line_starts[group.loc.line - 1];
+    uint32_t start = module.file->line_starts[group.loc.line() - 1];
     std::string indent = module.file->text.substr(start, group.loc.offset - start);
 
     if (indent.find_first_not_of(" \t") != std::string::npos ||
-        doc_comment(module.comments, group.loc.line, signature_end.line).line != 0) {
+        doc_comment(module.comments, group.loc.line(), signature_end.line()).line != 0) {
         return;
     }
 

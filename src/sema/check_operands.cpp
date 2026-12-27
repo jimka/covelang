@@ -360,7 +360,7 @@ std::string cast_advice(const Expr *value, const std::optional<std::string> &sou
     const Expr *bare = strip_parens(value);
     bool literal = bare->kind == ExprKind::IntLiteral || bare->kind == ExprKind::CharLiteral;
     bool named = bare->kind == ExprKind::Name && bare->name.type_args.empty() && bare->name.rare->head_type_args.empty();
-    std::string text = literal ? bare->text : named ? "" : "…";
+    std::string text = literal ? std::string(bare->text) : named ? "" : "…";
 
     for (size_t i = 0; named && i < bare->name.segments.size(); i++) {
         text += (i == 0 ? "" : "::") + bare->name.segments[i].name;

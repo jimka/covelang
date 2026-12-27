@@ -66,11 +66,19 @@ bool too_large(const std::string &path) {
 
 } // namespace
 
-Loc loc_at(const SourceFile &file, uint32_t offset) {
-    auto next_line = std::ranges::upper_bound(file.line_starts, offset);
-    auto line = static_cast<uint32_t>(next_line - file.line_starts.begin());
+Spot Loc::spot() const {
+    if (file == nullptr) {
+        return {};
+    }
 
-    return Loc{&file, offset, line, offset - file.line_starts[line - 1] + 1};
+    auto next_line = std::ranges::upper_bound(file->line_starts, offset);
+
+    return {static_cast<uint32_t>(next_line - file->line_starts.begin()), offset - *std::prev(next_line) + 1};
+}
+
+bool on_later_line(const Loc &loc, const Loc &before) {
+    return std::string_view(loc.file->text).substr(before.offset, loc.offset - before.offset).find('\n') !=
+           std::string_view::npos;
 }
 
 TextRange doc_comment(std::span<const Comment> comments, uint32_t first, uint32_t signature) {
@@ -132,7 +140,7 @@ bool read_file(const std::string &path, std::string &text) {
 
     std::ostringstream buffer;
     buffer << in.rdbuf();
-    text = std::move(buffer).str();
+    text = buffer.view();  // a copy, as the buffer has up to as much room again as it holds
 
     return true;
 }

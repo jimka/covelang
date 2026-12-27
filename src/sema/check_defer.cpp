@@ -36,7 +36,7 @@ bool report_in_deferred(bool deferred, const Stmt *stmt, const std::string &what
 
 /** The line and column a block declares `local` at; 0 and 0 for a parameter or a module's symbol, of no block. */
 std::pair<uint32_t, uint32_t> declared_at(const Binding &local) {
-    auto place = [](const Loc &loc) { return std::pair(loc.line, loc.col); };
+    auto place = [](const Loc &loc) { return std::pair(loc.line(), loc.col()); };
     bool own = local.decl() != nullptr && local.decl()->sym == nullptr;
 
     return own                             ? place(local.decl()->name.loc)
@@ -121,7 +121,7 @@ void Checker::leave_jump_scope(Stmt *stmt) {
     _jump_scopes.pop_back();
 
     if (stmt->kind == StmtKind::Compound && (stmt->items.empty() || !is_jump(stmt->items.back()->kind))) {
-        stmt->defers.assign(scope.defers.rbegin(), scope.defers.rend());
+        stmt->defers = std::vector(scope.defers.rbegin(), scope.defers.rend());
     } else if (stmt->kind == StmtKind::Defer) {
         _jump_scopes.back().defers.push_back(stmt);  // the parser puts every `defer` directly in a block
     }
@@ -137,14 +137,14 @@ void Checker::note_jump(Stmt *stmt) {
     } else if (kind == StmtKind::Return &&
                !report_in_deferred(deferred, stmt, "'return' cannot leave a deferred statement")) {
         stmt->defers = defers_leaving(_jump_scopes, 0);
-        stmt->function = stmt->defers.empty() ? nullptr : _at.function;
+        stmt->rare.set(&StmtDetails::function, stmt->defers.empty() ? nullptr : _at.function);
     } else if (kind == StmtKind::Goto &&
                !report_in_deferred(deferred, stmt, "'goto' cannot leave a deferred statement, which has no labels")) {
         _goto_scopes.emplace_back(stmt, _jump_scopes);
     } else if (kind == StmtKind::Label &&
                !report_in_deferred(deferred, stmt, "a deferred statement has no labels, since each exit runs a copy of "
                                                    "it")) {
-        _label_scopes[stmt->label.name] = _jump_scopes;
+        _label_scopes[stmt->rare->label.name] = _jump_scopes;
     } else if (kind == StmtKind::Case || kind == StmtKind::Default) {
         check_case_label(stmt);
     } else if (kind == StmtKind::Decl && (stmt->decl->storage & (STORAGE_STATIC | STORAGE_THREAD_LOCAL)) != 0) {
@@ -194,7 +194,7 @@ void Checker::check_case_label(const Stmt *stmt) {
 
         if (!scope.defers.empty()) {
             error(stmt->loc, "this '" + label + "' label jumps past the defer on line " +
-                                 std::to_string(scope.defers.back()->loc.line) + " into its scope (spec 7.12)");
+                                 std::to_string(scope.defers.back()->loc.line()) + " into its scope (spec 7.12)");
 
             return;
         }
@@ -204,7 +204,7 @@ void Checker::check_case_label(const Stmt *stmt) {
 /** Resolve each `goto` of the function just checked against its label's scopes, then forget both. */
 void Checker::check_gotos() {
     for (auto &[jump, from] : _goto_scopes) {
-        auto label = _label_scopes.find(jump->label.name);
+        auto label = _label_scopes.find(jump->rare->label.name);
 
         if (label != _label_scopes.end()) {  // an unknown label is the C compiler's to report
             check_goto(jump, from, label->second);
@@ -237,15 +237,16 @@ void Checker::check_goto(Stmt *jump, const std::vector<JumpScope> &from, const s
     }
 
     if (skipped != nullptr) {
-        error(jump->loc, "'goto " + jump->label.name + "' jumps past the defer on line " +
-                             std::to_string(skipped->loc.line) + " into its scope (spec 7.12)");
+        error(jump->loc, "'goto " + jump->rare->label.name + "' jumps past the defer on line " +
+                             std::to_string(skipped->loc.line()) + " into its scope (spec 7.12)");
 
         return;
     }
 
     // Deeper blocks first; then, for a jump back to before a `defer` of the shared block, that block's later ones.
-    jump->defers = defers_leaving(from, shared);
-    jump->defers.insert(jump->defers.end(), passed.rbegin(), passed.rend() - static_cast<ptrdiff_t>(at_label.size()));
+    std::vector<const Stmt *> defers = defers_leaving(from, shared);
+    defers.insert(defers.end(), passed.rbegin(), passed.rend() - static_cast<ptrdiff_t>(at_label.size()));
+    jump->defers = std::move(defers);
 }
 
 /** The defers of `scopes[first]` and every scope inside it, innermost scope first and each scope's latest first. */
@@ -273,7 +274,7 @@ static bool binds_own(const NamePath &path, const Expr *call, const std::string 
 
     return std::ranges::any_of(locals, [&](const auto &local) {
         return local.first == key.substr(key.find(' ') + 1) && (local.second.tag() != nullptr) == is_tag_key(key) &&
-               declared_at(local.second) > std::pair(defer.line, defer.col);
+               declared_at(local.second) > std::pair(defer.line(), defer.col());
     });
 }
 
@@ -315,11 +316,11 @@ void Checker::check_captures() {
 
                 if (found != named.end() && reported.insert(name.loc.offset).second) {  // by the first defer
                     std::string through = " through '" + found->second + "'";
-                    error(name.loc, capture_message(name.name, defer.stmt->loc.line, through));
+                    error(name.loc, capture_message(name.name, defer.stmt->loc.line(), through));
                 } else if (auto may = perhaps.find(name.name);
                            found == named.end() && may != perhaps.end() && reported.insert(name.loc.offset).second) {
                     warning(name.loc, "Cove cannot tell whether the defer on line " +
-                                          std::to_string(defer.stmt->loc.line) + " uses the name '" + name.name +
+                                          std::to_string(defer.stmt->loc.line()) + " uses the name '" + name.name +
                                           "' through '" + may->second + "', and its copies at later exits would then " +
                                           "refer to this declaration: rename it (spec 7.12)");
                 }

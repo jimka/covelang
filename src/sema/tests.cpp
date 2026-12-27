@@ -180,7 +180,7 @@ bool accept_marks(const Symbol &sym, const std::string &problem, Marks &marks) {
             continue;
         }
 
-        for (const Attributes *attrs : std::array<const Attributes *, 2>{&decl->attrs, &decl->group->attrs}) {
+        for (const RareAttributes *attrs : {&std::as_const(decl->attrs), &std::as_const(decl->group->attrs)}) {
             for (const Attribute &attr : *attrs) {
                 if (attr.spelling == "test" || attr.spelling == "bench") {
                     std::string why = problem.empty() && attr.has_args ? "the mark takes no arguments" : problem;
@@ -406,12 +406,12 @@ void check_mock(Program &program, const Module &module, const Expr &call, const 
     }
 
     if (sym != nullptr) {
-        std::vector<Param> &params = (sym->definition != nullptr ? sym->definition : sym->decl)->type->params;
+        RareList<Param> &params = (sym->definition != nullptr ? sym->definition : sym->decl)->type->params;
 
         // The hook and the adapter pass each parameter on by its name.
         for (size_t i = 0; i < params.size(); i++) {
             if (params[i].name.name.empty()) {
-                params[i].name.name = "cove_p" + std::to_string(i) + "__";
+                params.edit()[i].name.name = "cove_p" + std::to_string(i) + "__";
             }
         }
     }
@@ -441,7 +441,7 @@ bool collect_tests(Program &program) {
         bool helper = imported_by_tests(program, *module);
 
         if (ok && program.is_test_build() && module->is_test_module && program.tests.size() == first && !helper) {
-            warning(Loc{.file = module->file.get(), .line = 1, .col = 1}, "this test file has no [[test]] function");
+            warning(loc_at(*module->file, 0), "this test file has no [[test]] function");
         }
 
         // In source order: a scope is a hash map.

@@ -163,6 +163,7 @@ public:
     Rare &operator=(const Rare &other) { return *this = Rare(other); }
 
     const T *operator->() const { return _value ? _value.get() : &NONE; }
+    const T &operator*() const { return *operator->(); }
 
     /** The part to write to, made if there is none. What `->` gave before may be the empty one: read it again. */
     T &edit() { return _value ? *_value : *(_value = std::make_unique<T>()); }
@@ -177,6 +178,39 @@ public:
 private:
     static inline const T NONE{};
     std::unique_ptr<T> _value;
+};
+
+/**
+ * A list that few nodes have anything in, which takes one pointer where it is empty, not a vector's three. It reads as
+ * the vector it converts to; `edit` gives that vector to change, and a loop over a list that is not const its items.
+ */
+template <typename T> class RareList {
+public:
+    RareList &operator=(std::vector<T> items) {
+        if (!empty() || !items.empty()) {
+            edit() = std::move(items);
+        }
+
+        return *this;
+    }
+
+    operator const std::vector<T> &() const { return *_items; }
+    const std::vector<T> &get() const { return *_items; }
+    std::vector<T> &edit() { return _items.edit(); }
+
+    bool empty() const { return _items->empty(); }
+    size_t size() const { return _items->size(); }
+    const T &operator[](size_t i) const { return (*_items)[i]; }
+    const T &front() const { return _items->front(); }
+    const T &back() const { return _items->back(); }
+    const T *begin() const { return _items->data(); }
+    const T *end() const { return begin() + size(); }
+    T *begin() { return const_cast<T *>(std::as_const(*this).begin()); }
+    T *end() { return begin() + size(); }
+    void push_back(T item) { edit().push_back(std::move(item)); }
+
+private:
+    Rare<std::vector<T>> _items;
 };
 
 /** What few names have (NamePath::rare). */
@@ -256,10 +290,10 @@ struct NamePath {
     bool printing_settles = false;
 
     /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
-    std::vector<Type *> type_args;
+    RareList<Type *> type_args;
 
     /** Type checking: the type arguments lowered, with `Param` types inside a generic declaration. */
-    std::vector<const SemType *> type_arg_types;
+    RareList<const SemType *> type_arg_types;
 
     Rare<NameDetails> rare;
 
@@ -294,6 +328,7 @@ struct Attribute {
 };
 
 using Attributes = std::vector<Attribute>;
+using RareAttributes = RareList<Attribute>;
 
 /** Find one of Cove's attributes, which have one spelling, by that spelling, or return null. */
 const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
@@ -412,7 +447,7 @@ struct Param {
     Loc loc;
 
     Type *type = nullptr;
-    Attributes attrs;
+    RareAttributes attrs;
 
     /** `inline` among its specifiers: a copy of its generic function per function its argument names (spec 8.1). */
     bool is_inline = false;
@@ -450,7 +485,7 @@ struct TypeDetails {
     /** Macro: libclang's last answer about the call, whose references unused imports reads (Checker::macro_type). */
     const MacroAnswer *macro_answer = nullptr;
 
-    /** Resolution, Macro in a body: what the call declares besides, as Stmt::declared. */
+    /** Resolution, Macro in a body: what the call declares besides, as StmtDetails::declared. */
     std::vector<CName *> declared;
 
     // Typeof: exactly one of the two operands is set.
@@ -474,7 +509,7 @@ struct TypeDetails {
  * same Builtin node, which the emitter prints once as the declaration specifiers.
  */
 struct Type {
-    Loc loc;
+    [[no_unique_address]] Loc loc;
 
     // The kind and the flags, together so that no space is lost between them.
     TypeKind kind = TypeKind::Builtin;
@@ -487,7 +522,7 @@ struct Type {
     /** Type checking: the C compiler judges the length (computed_length_type), as one a header macro gives (spec 7.1). */
     bool computed_length = false;
 
-    Attributes attrs;
+    RareAttributes attrs;
     Rare<TypeDetails> rare;
 
     // Builtin
@@ -506,16 +541,16 @@ struct Type {
     Expr *array_size = nullptr;
 
     // Function
-    std::vector<Param> params;
+    RareList<Param> params;
 
     // Results: the element types, in order (spec 6.2).
-    std::vector<Type *> results;
+    RareList<Type *> results;
 
     /** Function: its `)`, where the scope of its parameters ends (C23 6.2.1). */
     Loc end_loc;
 
     /** Function: the `,` between each two of its parameters, for cove check --index's `item` lines. */
-    std::vector<Loc> commas;
+    RareList<Loc> commas;
 };
 
 enum class TagKind : uint8_t {
@@ -579,13 +614,34 @@ struct TagDecl {
     bool has_name() const;
 };
 
+/** What few function definitions have (Decl::rare). */
+struct DeclDetails {
+    /**
+     * Parser, for a function definition marked `[[cpu]]`: its instruction sets in the order written, each its names
+     * sorted and joined by `,`, as `avx2,bmi2`; empty for any other declaration (spec 7.18).
+     */
+    std::vector<std::string> cpu_sets;
+
+    /** Type checking: its first `static` local that is not const, else an empty name. */
+    Ident static_local;
+
+    /** Type checking: its first use of a `static` function or variable of its module. */
+    Ident static_name;
+
+    /**
+     * Resolution: the first macro its body's expansions reach, not by a call of its own, whose `##` pastes an argument,
+     * which only another macro's expansion gives (spec 8.5), at the name that reaches it, and the macro of that name.
+     */
+    Ident unseen_paste;
+    std::string unseen_paste_via;
+};
+
 /** One declarator of a declaration: a variable, function, typedef or struct member. */
 struct Decl {
     Ident name;
     Type *type = nullptr;
-    Attributes attrs;
+    RareAttributes attrs;
     Initializer *init = nullptr;      // null until pass 2 parses it at file scope (has_init)
-    bool has_init = false;            // the declarator has an `=` initializer
     Expr *bit_width = nullptr;
     DeclGroup *group = nullptr;
 
@@ -593,18 +649,17 @@ struct Decl {
      * Parser: the place after the declarator's last token, before a body, `=`, `;` or `,`, for cove check --index's
      * span lines.
      */
-    Loc signature_end;
+    [[no_unique_address]] Loc signature_end;
+
+    /** Parser: the token its body starts at, which pass 2 parses. */
+    uint32_t body_begin = 0;
 
     /** Parser: the declaration's `;`, or its body's `}`. */
-    Loc end_loc;
+    [[no_unique_address]] Loc end_loc;
 
-    /** Function body. Null until pass 2 parses the token range starting at body_begin. */
-    Stmt *body = nullptr;
-    size_t body_begin = 0;
+    // The flags, together so that no space is lost between them.
+    bool has_init = false;  // the declarator has an `=` initializer
     bool has_body = false;
-
-    /** Resolution. */
-    Symbol *sym = nullptr;
 
     /**
      * Resolution, for a block's typedef: a use before `::` or in type arguments, which the generated C spells by the
@@ -612,17 +667,11 @@ struct Decl {
      */
     bool used_by_type = false;
 
-    /** Type checking: the type it declares, for cove check --index; null until checked. */
-    const SemType *sem = nullptr;
-
     /** Impl and trait functions: true for methods, which get the generated first parameter `self` (spec 3.1). */
     bool has_self = false;
 
     /** Methods: true when declared `const` after the parameter list, so `self` is a `const Self *` (spec 3.1). */
     bool const_self = false;
-
-    /** A generic function's type parameters (spec 8.1). */
-    std::vector<TypeParam> type_params;
 
     /**
      * Type checking: an `[[inline]]` call names this function, which is not generic, so the backend emits its
@@ -631,30 +680,24 @@ struct Decl {
     bool forced_copy = false;
 
     /**
-     * Parser, for a function definition marked `[[cpu]]`: its instruction sets in the order written, each its names
-     * sorted and joined by `,`, as `avx2,bmi2`; empty for any other declaration (spec 7.18).
-     */
-    std::vector<std::string> cpu_sets;
-
-    /**
      * Type checking, for a function definition: true if it returns void, so a wrapper of its va_list variant returns
      * nothing (spec 7.6).
      */
     bool returns_void = false;
 
-    /** Type checking, for a function definition: its first `static` local that is not const, else an empty name. */
-    Ident static_local;
+    /** Function body. Null until pass 2 parses it. */
+    Stmt *body = nullptr;
 
-    /** Type checking, for a function definition: its first use of a `static` function or variable of its module. */
-    Ident static_name;
+    /** Resolution. */
+    Symbol *sym = nullptr;
 
-    /**
-     * Name resolution, for a function definition: the first macro its body's expansions reach, not by a call of its
-     * own, whose `##` pastes an argument, which only another macro's expansion gives (spec 8.5), at the name that
-     * reaches it, and the macro of that name.
-     */
-    Ident unseen_paste;
-    std::string unseen_paste_via;
+    /** Type checking: the type it declares, for cove check --index; null until checked. */
+    const SemType *sem = nullptr;
+
+    /** A generic function's type parameters (spec 8.1). */
+    RareList<TypeParam> type_params;
+
+    Rare<DeclDetails> rare;
 
     bool is_function() const;
 
@@ -686,7 +729,7 @@ enum class GroupKind : uint8_t {
 struct DeclGroup {
     GroupKind kind = GroupKind::Declarations;
     Loc loc;
-    Attributes attrs;
+    RareAttributes attrs;
     uint8_t storage = 0;
     bool is_inline = false;
     Loc inline_loc;  // Parser: the `inline` token, which a parameter's errors point at
@@ -806,7 +849,7 @@ struct Initializer {
     Loc loc;
     Expr *expr = nullptr;
     bool is_list = false;
-    std::vector<InitItem> items;
+    RareList<InitItem> items;
 
     /** Type checking: for a brace list of a vector that spreads a vector item, that vector type, unqualified (7.11). */
     const SemType *spread_type = nullptr;
@@ -1034,7 +1077,7 @@ struct ExprDetails {
  * postfix expression of Chain.
  */
 struct Expr {
-    Loc loc;
+    [[no_unique_address]] Loc loc;
 
     /** Parser: the offsets of its first token and after its last one (Parser::finish); 0 for a `made` node. */
     uint32_t begin = 0;
@@ -1122,10 +1165,11 @@ struct Expr {
     std::string op;
 
     /**
-     * Literal spelling: the token of a literal; empty for a string literal of several pieces, adjacent literals and
-     * names next to them (`"%" PRId64`), which `args` holds (literal_text).
+     * Literal spelling, in the source or kept by the module's Ast (keep_text): the token of a literal; empty for a
+     * string literal of several pieces, adjacent literals and names next to them (`"%" PRId64`), which `args` holds
+     * (literal_text).
      */
-    std::string text;
+    std::string_view text;
 
     /** For a Member, only `type_args` and `type_arg_types` are used: a method's own type arguments (spec 8.6). */
     NamePath name;
@@ -1134,7 +1178,7 @@ struct Expr {
     Expr *cond = nullptr;
 
     /** A call's arguments, or a string literal's pieces: one-token literals and one-segment names (spec 2.4). */
-    std::vector<Expr *> args;
+    RareList<Expr *> args;
 
     Rare<CallDetails> called;
     Rare<MemberDetails> access;
@@ -1152,9 +1196,6 @@ struct Expr {
     /** Type checking: the expression's semantic type; null until checked. Unknown for types from C or macros. */
     const SemType *sem = nullptr;
 };
-
-// A run on std's tests makes 110,000 expressions, so each byte more costs it 110 KB.
-static_assert(sizeof(Expr) <= 328 && sizeof(Type) <= 304);
 
 /** The expression a `.` and `[]` chain starts with, as a member designator's does: `b` in `b`, `base.x`, `a[1].y`. */
 inline const Expr *designator_head(const Expr *expr) {
@@ -1205,6 +1246,23 @@ enum class StmtKind : uint8_t {
     Null,
 };
 
+/** What few statements have (Stmt::rare). */
+struct StmtDetails {
+    Ident label;  // Label, Goto
+
+    /** Parsing: libclang's answer for an expression statement: a macro call that declares or heads a loop (2.4). */
+    const MacroAnswer *macro_answer = nullptr;
+
+    /** Resolution: what `macro_answer` declares, one C local (Module::c_locals) per name, which the checker types. */
+    std::vector<CName *> declared;
+
+    /** Type checking: for `return` in a function with a return type list (spec 6.2), that function. */
+    const Decl *results_function = nullptr;
+
+    /** Type checking: for a `return` with `defers`, the function it returns from, whose return type holds the value. */
+    const Decl *function = nullptr;
+};
+
 /**
  * A statement.
  *
@@ -1215,52 +1273,45 @@ enum class StmtKind : uint8_t {
  * `end_loc` is the `}` of Compound, the `while` of DoWhile and the last token of For.
  */
 struct Stmt {
+    [[no_unique_address]] Loc loc;
     StmtKind kind = StmtKind::Null;
-    Loc loc;
-    Attributes attrs;
+
+    /** Parsing: a For whose head is the macro call in `init`; `expr` and `inc` are null (spec 2.4). */
+    bool heads_loop = false;
+
+    /** Type checking: an expression statement `a, b = f();` whose call returns several values (spec 6.3). */
+    bool destructures = false;
+
+    RareAttributes attrs;
     Expr *expr = nullptr;
     Expr *inc = nullptr;
     Stmt *init = nullptr;
     Stmt *body = nullptr;
     Stmt *else_body = nullptr;
-    std::vector<Stmt *> items;
+    RareList<Stmt *> items;
     DeclGroup *decl = nullptr;
-    Ident label;
     Loc end_loc;
-
-    /** Parsing: libclang's answer for an expression statement: a macro call that declares or heads a loop (2.4). */
-    const MacroAnswer *macro_answer = nullptr;
-
-    /** Parsing: a For whose head is the macro call in `init`; `expr` and `inc` are null (spec 2.4). */
-    bool heads_loop = false;
-
-    /** Resolution: what `macro_answer` declares, one C local (Module::c_locals) per name, which the checker types. */
-    std::vector<CName *> declared;
+    Rare<StmtDetails> rare;
 
     /** Destructure: one declaration per value, in order, each with one declarator; null for `_`. `expr` is the call. */
-    std::vector<DeclGroup *> elements;
-
-    /** Type checking: an expression statement `a, b = f();` whose call returns several values (spec 6.3). */
-    bool destructures = false;
-
-    /** Type checking: for `return` in a function with a return type list (spec 6.2), that function. */
-    const Decl *results_function = nullptr;
+    RareList<DeclGroup *> elements;
 
     /**
      * Type checking: the `defer` statements whose deferred statements this statement runs as it leaves their scope, in
      * the order they run: at the `}` of a Compound, or before a `break`, `continue`, `goto` or `return` (spec 7.12).
      */
-    std::vector<const Stmt *> defers;
-
-    /** Type checking: for a `return` with `defers`, the function it returns from, whose return type holds the value. */
-    const Decl *function = nullptr;
+    RareList<const Stmt *> defers;
 
     /**
      * Type checking: the `?.` members and `??` whose temporaries are declared before this statement, inner ones first
      * (spec 7.4).
      */
-    std::vector<const Expr *> temporaries;
+    RareList<const Expr *> temporaries;
 };
+
+// A run on std's tests makes 110,000 expressions, so each byte more costs it 110 KB; a block of the arena holds as many
+// nodes as fit in 512 bytes (std::deque).
+static_assert(sizeof(Expr) <= 256 && sizeof(Type) <= 192 && sizeof(Stmt) <= 128 && sizeof(Decl) <= 168);
 
 /**
  * The operands of a chain of commas, left to right: `a, b, c` gives a, b and c. A parenthesized comma is one operand,
@@ -1370,6 +1421,9 @@ public:
         std::apply([&](auto &...nodes) { (drop(nodes), ...); }, _nodes);
     }
 
+    /** `text`, of an Expr whose text does not stand in the source, kept as long as the nodes. */
+    std::string_view keep_text(std::string text) { return _texts.emplace_back(std::move(text)); }
+
     /** Make a node with default fields (a Decl). */
     template <typename Node>
     Node *make() {
@@ -1428,6 +1482,7 @@ private:
     }
 
     Nodes _nodes;
+    std::deque<std::string> _texts;
 };
 
 /** Call f with each expression of an initializer, through its brace lists; designators are left out. */

@@ -669,7 +669,7 @@ Expr *Parser::parse_primary() {
                         : tok.is("nullptr")                ? ExprKind::NullptrLiteral
                                                            : ExprKind::BoolLiteral;
         Expr *literal = _ast.make<Expr>(kind, tok.loc);
-        literal->text = std::string(advance().text);
+        literal->text = advance().text;
 
         return finish(literal);
     }
@@ -712,10 +712,11 @@ Expr *Parser::parse_primary() {
 
 Expr *Parser::parse_number() {
     const Token &tok = advance();
-    std::string text = strip_digit_separators(tok.text);
+    bool separated = tok.text.find('\'') != std::string_view::npos;
+    std::string_view text = separated ? _ast.keep_text(strip_digit_separators(tok.text)) : tok.text;
     ExprKind kind = is_floating_constant(text) ? ExprKind::FloatLiteral : ExprKind::IntLiteral;
     Expr *literal = _ast.make<Expr>(kind, tok.loc);
-    literal->text = std::move(text);
+    literal->text = text;
 
     return finish(literal);
 }
@@ -728,16 +729,16 @@ Expr *Parser::parse_number() {
  */
 Expr *Parser::parse_string() {
     std::vector<Expr *> pieces;
-    uint32_t literal_line = 0;  // the line of the previous piece if it is a literal, else 0
+    const Token *last = nullptr;  // the previous piece's token if it is a literal, else null
 
     while (peek().kind == TokenKind::StringLiteral ||
-           (at_identifier() && (peek().loc.line == literal_line || peek(1).kind == TokenKind::StringLiteral))) {
-        bool literal = peek().kind == TokenKind::StringLiteral;
-        literal_line = literal ? peek().loc.line : 0;
+           (at_identifier() && ((last != nullptr && !on_later_line(peek().loc, last->loc)) ||
+                                peek(1).kind == TokenKind::StringLiteral))) {
         const Token &tok = advance();
-        Expr *piece = _ast.make<Expr>(literal ? ExprKind::StringLiteral : ExprKind::Name, tok.loc);
+        last = tok.kind == TokenKind::StringLiteral ? &tok : nullptr;
+        Expr *piece = _ast.make<Expr>(last != nullptr ? ExprKind::StringLiteral : ExprKind::Name, tok.loc);
 
-        if (literal) {
+        if (last != nullptr) {
             piece->text = tok.text;
         } else {
             piece->name.segments.push_back(Ident{std::string(tok.text), tok.loc});

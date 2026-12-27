@@ -98,7 +98,7 @@ bool lex_module(Module &module) {
     Token first = Lexer(*module.file, 0, &head).next();
     bool declaration = !first.is("import") && !first.is("export") && first.kind != TokenKind::Directive &&
                        first.kind != TokenKind::Eof;
-    module.doc = module_doc_comment(head.comments, first.loc.line, declaration, *module.file);
+    module.doc = module_doc_comment(head.comments, first.loc.line(), declaration, *module.file);
 
     // Wherever it stands, also on a line the build skips, as the file is the same in every build; the build stops
     // after lexing every module, so that no stage meets the line (spec 7.1).
@@ -111,7 +111,7 @@ bool lex_module(Module &module) {
     for (const Token &token : module.tokens) {
         if (token.kind == TokenKind::Directive) {
             auto continued = static_cast<uint32_t>(std::ranges::count(token.text, '\n'));
-            module.directive_lines.emplace_back(token.loc.line, token.loc.line + continued);
+            module.directive_lines.emplace_back(token.loc.line(), token.loc.line() + continued);
         }
     }
 
@@ -130,7 +130,7 @@ void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
             end++;
         }
 
-        uint32_t last = end < kept.size() ? lines[end].first - 1 : module.tokens.back().loc.line;
+        uint32_t last = end < kept.size() ? lines[end].first - 1 : module.tokens.back().loc.line();
 
         if (!kept[k] && (k == 0 || kept[k - 1]) && lines[k].second < last) {
             module.skipped.emplace_back(lines[k].second + 1, last);
@@ -384,7 +384,7 @@ void Parser::expect_semicolon(std::string_view context) {
         return;
     }
 
-    if (at(";") || peek().loc.line <= previous_loc().line) {
+    if (at(";") || !on_later_line(peek().loc, previous_loc())) {
         expect(";", context);
 
         return;
@@ -407,11 +407,7 @@ uint32_t Parser::previous_end() const {
 
 /** The place just after the last token consumed, on its line: where a signature ends, for cove check --index. */
 Loc Parser::previous_end_loc() const {
-    Loc end = previous_loc();
-    end.col += previous_end() - end.offset;
-    end.offset = previous_end();
-
-    return end;
+    return loc_at(*previous_loc().file, previous_end());
 }
 
 /**
@@ -431,8 +427,8 @@ void Parser::end_line_at_missing() {
         open += opens ? 1 : token.is(")") || token.is("]") || token.is("}") ? -1 : 0;
     }
 
-    if (peek().loc.line > previous_loc().line && !closes && open == 0) {
-        _line_end_token = Token{TokenKind::Punct, ";", peek().loc};
+    if (on_later_line(peek().loc, previous_loc()) && !closes && open == 0) {
+        _line_end_token = Token{";", peek().loc, TokenKind::Punct};
         _line_end = _pos;
     }
 }
@@ -521,7 +517,7 @@ void Parser::parse_or_defer(std::string_view closer, std::string_view context, b
         return token.is(closer) || (comma_ends && token.is(","));
     };
     bool closes = _tokens[end].is(")") || _tokens[end].is("]") || _tokens[end].is("}");
-    bool line_end = _tokens[end].kind == TokenKind::Eof || _tokens[end].loc.line > _tokens[end - 1].loc.line;
+    bool line_end = _tokens[end].kind == TokenKind::Eof || on_later_line(_tokens[end].loc, _tokens[end - 1].loc);
     _missing_at = site_end(_tokens[end]) || closes || !line_end ? _missing_at : end;
 
     // The file scope is not kept: in pass 2 the oracle answers for it from the collected declarations.
@@ -567,7 +563,7 @@ size_t Parser::expression_end(std::string_view closer, bool comma_ends) const {
         std::string_view innermost = open.empty() ? "" : _tokens[open.back()].text;
         std::string_view close = innermost == "(" ? ")" : innermost == "[" ? "]" : "}";
         // The site's own `=` or `:` comes before an expression's first token.
-        bool later_line = (i > _pos || expression_site) && token.loc.line > _tokens[i - 1].loc.line;
+        bool later_line = (i > _pos || expression_site) && on_later_line(token.loc, _tokens[i - 1].loc);
         bool closes = token.is(")") || token.is("]") || token.is("}");
         bool ends = token.is(";") || closes || (comma_ends && token.is(",")) ||
                     (later_line && at_declaration_shape(i - _pos)) ||
@@ -926,7 +922,7 @@ bool Parser::starts_statement(size_t first, size_t ahead) const {
     bool both = is_undeclared(first) && is_undeclared(ahead);
     bool declared = both ? contains(DECLARATOR_NEXT, peek(ahead + 1).text) : at("=", ahead + 1) && at("{", ahead + 2);
 
-    return _types_known && peek(ahead).loc.line > peek(ahead - 1).loc.line && !declared;
+    return _types_known && on_later_line(peek(ahead).loc, peek(ahead - 1).loc) && !declared;
 }
 
 /**
@@ -940,7 +936,7 @@ bool Parser::at_pointer_declarator(size_t ahead) const {
     bool pointer = at("*", ahead) || (function && at("(", ahead) && at("*", ahead + 1));
     size_t end = ahead;
 
-    if (!pointer || peek(ahead).loc.line != peek(ahead - 1).loc.line || !at_identifier(name) || at("(", name - 1)) {
+    if (!pointer || on_later_line(peek(ahead).loc, peek(ahead - 1).loc) || !at_identifier(name) || at("(", name - 1)) {
         return false;
     }
 
