@@ -75,6 +75,18 @@ nav:
           - book/text.md
           - book/reading-input.md
           - book/a-guessing-game.md
+      - Data and memory:
+          - book/structs.md
+          - book/methods.md
+          - book/pointers.md
+          - book/null-pointers.md
+          - book/memory.md
+          - book/cleaning-up.md
+          - book/text-that-grows.md
+          - book/lists.md
+          - book/freeing-all-at-once.md
+          - book/finding-memory-mistakes.md
+          - book/a-to-do-list.md
       - Larger programs:
           - book/a-small-grep.md
   - A Tour of Cove:

@@ -73,7 +73,7 @@ A slice does not copy the values. It holds two things: the place where the first
 
 An array on its own is not checked in the same way. Cove warns about `steps[7]`, where it can see the mistake. If the position is a variable, nothing checks it, and the program reads or changes whatever memory is there. So pass a slice to a function, and use positions on the slice.
 
-Take care when you calculate with a length. If you compare or calculate with an `int` and a `size_t` together, a negative `int` first becomes a huge positive number, and Cove doesn't warn. Cast both to the type you want.
+Take care when you calculate with a length. If you compare or calculate with an `int` and a `size_t` together, a negative `int` first becomes a huge positive number, as a `size_t` can't be negative, and Cove doesn't warn. Cast both to the type you want.
 
 ## Exercises
 

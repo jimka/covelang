@@ -2,7 +2,7 @@
 
 `grep` is a program that prints the lines of a file that hold a certain text. In this chapter you build a small one, `minigrep`, in three files.
 
-> The program uses ideas that Parts 2 and 3 will explain in full. You get the short version of each here, enough to follow the code.
+> The program uses ideas that Part 3 will explain in full: modules, files and tests. You get the short version of each here, enough to follow the code.
 
 ```console
 $ cove init minigrep
@@ -71,23 +71,15 @@ impl Search {
 
 ### Modules
 
-Each `.cove` file is a **module**, and other files can import it. Another file of this project writes `import search;`, as it writes `import std::io;`. The word `static` keeps a function inside its own module, so `contains_ignore_case` can be changed without a thought for other files.
+Each `.cove` file is a **module**, and other files can import it. Another file of this project writes `import search;`, as it writes `import std::io;`. Outside an `impl`, `static` keeps a function inside its own module, so `contains_ignore_case` can be changed without a thought for other files.
 
 An import works only in the file that writes it. `export { Str, size_t };` passes two of the imported names on, so another file can write `search::Str`. This program would work without the line. It is there because the types below are made of `Str` and `size_t`, and whoever uses them may need those names too.
 
-### Structs and methods
+### The search as a struct
 
-A `struct` groups several values under one name. A `Match` is a line and its number, and each part, called a **field**, is reached with a `.`, as in `match.number`.
+A `Search` remembers where the search has come to: `rest` is the text that is left, and `number` the last line it looked at. So each call of `next` goes on from there.
 
-`impl Search` gives the type `Search` a method, `next`. Inside a method, `self` is the value that it was called on. In `search.next(…)`, `self` is `search`, so `self.number++` changes the number in `search`.
-
-### Pointers
-
-A function gets copies of the values it is given, so it can't change the caller's variable. `next` has to, as it hands back a match. So it asks for the place where the variable lives. Such a place is a **pointer**.
-
-`Match *match` is a pointer to a `Match`. The caller writes `&match` to give the place of its variable `match`. When `next` then writes to `match.line`, the caller's variable changes.
-
-`self` is a pointer too, which Cove passes for you. That is why a method can change the value that it was called on.
+`next` is a [method](methods.md) with two things to hand back. It writes the match through the [pointer](pointers.md) `match`, and returns whether there was one.
 
 ### One line at a time
 
@@ -140,8 +132,6 @@ import std::test;
 
 - `test::check` notes a failure and goes on. `test::equal` and `test::equal_text` do the same, and print both values when they differ. The `<size_t>` in `test::equal<size_t>` is the type of the values it compares.
 - `test::require` ends the test when it fails. Use it when the lines after it make no sense otherwise: without a match, there is no line to look at.
-
-`{ .rest = "Red", .pattern = "red" }` fills in the fields of a struct by name. A field that you leave out becomes zero, or `false` for a `bool`. `{}` leaves out all of them.
 
 `cove test` finds the tests and runs them:
 
@@ -273,11 +263,9 @@ int main(int argc, char **argv) {
 
 ### Reading a file
 
-`fs::read_file` reads a whole file. It returns a `String`, a text that owns its memory, where a `Str` only looks at a text that is somewhere else. `text.as_str()` gives a `Str` of it.
+`fs::read_file` reads a whole file into a `String`, and `defer` frees it at both `return`s, as [Cleaning up with defer](cleaning-up.md) explains.
 
-Memory that a `String` owns has to be given back when you're done with it. Cove doesn't do it for you, and a program that forgets uses more and more. `defer text.free();` gives it back. `defer` puts off a statement until the program leaves the braces that it stands in, whichever way it leaves. Here those are the braces of the whole function, so you write it once, next to the line that got the memory, and both `return`s are covered. If the file couldn't be read, `text` is empty, and freeing an empty `String` does no harm.
-
-`search_file` has two results of its own, so their types stand in parentheses, and `return` gives two values. `(Error){}` is an `Error` with every field zero, which means that all went well.
+`search_file` has two results, the number of matches and an `Error`. `(Error){}` is an `Error` with every field zero, which means that all went well.
 
 ### How it ends
 

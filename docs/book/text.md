@@ -68,17 +68,17 @@ You can read the bytes of a `Str` but not change them, so `word[0] = 'x'` is an 
 
 `==` and `!=` compare two texts. Other questions are asked with a **method**, a function that you call with a `.` after a value and that works on that value. `word.starts_with("ban")` is true when the text begins that way.
 
-`+` doesn't join two texts; Part 2 will show how to build longer ones.
+`+` doesn't join two texts; [Text that grows](text-that-grows.md) shows how to build longer ones.
 
 ## Printing a text
 
 `io::write_line` is the easy way to print a text alone. To print one among other values, use `%.*s` in `io::printf`. It takes two values: the length, as an `int`, and the place where the bytes are, which is `word.data`. That is why the program passes `(int)word.len, word.data`.
 
-You will also see `%s`. It is for an older kind of text, which marks its end with a zero byte instead of keeping its length. Some functions give you such a text. If you pass a `Str` to `%s`, Cove warns you. Take that warning seriously, as the program may print nonsense or crash.
+You will also see `%s`. It is for an older kind of text, which marks its end with a zero byte, one whose value is 0, instead of keeping its length. Some functions give you such a text. If you pass a `Str` to `%s`, Cove warns you. Take that warning seriously, as the program may print nonsense or crash.
 
 ## What happens underneath
 
-A `Str` holds the place of the first byte and the length. `word[0:3]` copies nothing: it is another view of the same bytes.
+A `Str` holds the place of the first byte and the length. `word[0:3]` copies nothing: it is another view of the same bytes. The bytes of a text in quotes are part of the program, and stay as long as it runs.
 
 Text is stored as UTF-8, where a letter outside English takes more than one byte. `"å"` has a `len` of 2, so a position counts bytes, not letters.
 

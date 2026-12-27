@@ -69,7 +69,7 @@ So at most one branch runs, the first whose condition holds. A five-year-old sto
 
 `age < 18 || age >= 65` holds for the young and the old. `is_member && price > 0` keeps a free ticket from costing less than nothing.
 
-Each comparison has two sides. For an age from 18 to 25, write `age >= 18 && age <= 25`. The shorter `18 <= age <= 25` is always true, and gives a warning.
+Each comparison has two sides. For an age from 18 to 25, write `age >= 18 && age <= 25`. The shorter `18 <= age <= 25` compares the answer to `18 <= age`, which counts as 0 or 1, with 25. So it is always true, and gives a warning.
 
 ## Returning early
 
