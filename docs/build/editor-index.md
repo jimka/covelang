@@ -16,7 +16,7 @@ An error without a place, such as `cannot find entry file`, follows `no index: `
 
 ### Sections and lines
 
-The fields of a line are separated by tabs, and the index starts with the line `index` and the number of its format, `2`. A reader that knows another format does not read on. The lines after it stand in sections, one for each file that has lines and one, with an empty path, for what belongs to no file:
+The fields of a line are separated by tabs, and the index starts with the line `index` and the number of its format, `3`. A reader that knows another format does not read on. The lines after it stand in sections, one for each file that has lines and one, with an empty path, for what belongs to no file:
 
 ```text
 section|source/main.cove|2902128303784670712
@@ -321,7 +321,7 @@ typeparam|source/main.cove|9|6|source/main.cove|3|8|source/main.cove|3|13
 typeparam|source/main.cove|9|6|source/main.cove|9|9|source/main.cove|9|6
 ```
 
-A doc statement, `[[doc(…)]];` under a doc comment ([spec 2.8](../spec/2-modules.md#28-documenting-c-names)), has a `span` line from its first `[` to after its `;` and a `doc` line of its comment, both at its first entry's place, which no record targets. Each of its entries has a `cdocentry` line, eight fields: `cdocentry`, the place of the entry's first token, its length to the end of its last name, then its parameters and its results, and last `1` when a paragraph of the comment belongs to the entry (spec 2.8), else empty.
+A doc statement, `[[doc(…)]];` under a doc comment ([spec 2.8](../spec/2-modules.md#28-documenting-c-names)), has a `span` line from its first `[` to after its `;` and a `doc` line of its comment, both at its first entry's place, which no record targets. Each of its entries has a `cdocentry` line, nine fields: `cdocentry`, the place of the entry's first token, its length to the end of its last name, then its parameters and its results, then `1` when a paragraph of the comment belongs to the entry (spec 2.8), else empty, and last what the name is where its `use` record does not tell: for a typedef, or a macro that names a type, `number` when that is an integer, floating, complex or enumeration type and `type` for any other; `variable` for a variable and for a macro that stands for an object by a declaration it names, as `errno` does; else empty.
 
 For a C function the parameters are the count of its named ones, followed by `...` for a variadic one, as `1...` for `printf`, and the results `0` for a `void` result, else `1`; for a function-like macro the parameters are counted so and the results are `-`, as a call's type depends on its arguments; anything else has `-` and `-`; an entry of an `optional` statement that the build does not declare has `?` and `?`. An entry the build declares has a `use` record at its name, at the member's for a member, to the C declaration.
 
@@ -334,7 +334,7 @@ A reader looks the comment up by the place and the key of what a use names, its 
 ```text
 span|source/main.cove|4|7|4|1|4|16|4
 doc|source/main.cove|4|7|3|1|3|16|
-cdocentry|source/main.cove|4|7|5|1|1|
+cdocentry|source/main.cove|4|7|5|1|1||
 cdoc|source/calc.h|1|5|twice|source/main.cove|3|1|3|16|int twice({int @})|
 ```
 

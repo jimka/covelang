@@ -92,8 +92,10 @@ WORDING: dict[str, tuple[str, str, str]] = {
     "Parameters:": ("names", "the function takes", "the function takes none"),
     "Returns:": ("labels", "the signature returns", "the function returns nothing"),
 }
-# The declarations that no example can show, each as `<module>::<heading>`, and why.
+# The declarations that no example can show, or that none should, each as `<module>::<heading>`, and why.
 NO_EXAMPLE: dict[str, str] = {
+    "std::libc::stddef::nullptr_t": "a program writes nullptr, not its type",
+    "std::libc::stdlib::caddr_t": "an old name of char *, which new code does not use",
     "std::posix::in::bindresvport6": "glibc declares it and defines no such function, so a call does not link",
     "std::posix::stat::getumask": "glibc declares it and defines no such function, so a call does not link",
 }
@@ -148,8 +150,8 @@ class FileData:
     bindings: dict[str, str] = field(default_factory=dict)
     implements: dict[tuple[int, int], Place] = field(default_factory=dict)  # an impl function's trait function
     values: dict[tuple[int, int], tuple[Place, str, str]] = field(default_factory=dict)  # enum, value or `-`, why
-    # A doc statement's entry: its length, parameters and results, and whether a paragraph belongs to it.
-    c_docs: dict[tuple[int, int], tuple[int, str, str, bool]] = field(default_factory=dict)
+    # A doc statement's entry: its length, parameters and results, whether a paragraph belongs to it, and its kind.
+    c_docs: dict[tuple[int, int], tuple[int, str, str, bool, str]] = field(default_factory=dict)
     aliases: dict[tuple[int, int], list[Place]] = field(default_factory=lambda: defaultdict(list))  # typedefs there
     type_params: list[tuple[Place, Place, Place]] = field(default_factory=list)  # itself, a doc's owner, the one it has
 
@@ -301,7 +303,7 @@ def parse_index(text: str, cwd: str) -> dict[str, FileData]:
         elif f[0] == "value":
             data.values[at] = (place(f, 4), f[7], f[8])
         elif f[0] == "cdocentry":
-            data.c_docs[at] = (int(f[4]), f[5], f[6], f[7] == "1")
+            data.c_docs[at] = (int(f[4]), f[5], f[6], f[7] == "1", f[8])
         elif f[0] == "typeparam":
             data.type_params.append((place(f, 1), place(f, 4), place(f, 7)))
         elif f[0] == "alias":
@@ -1664,7 +1666,8 @@ class Reference:
                     faults += [f"{relative}:{at[0]}: {head}: {fault}" for fault in found]
 
             for at, places, heading in self.c_doc_statements(path):
-                needs = any(self.files[path].c_docs[place][1] not in ("-", "?") for place in places) \
+                entries = [self.files[path].c_docs[place] for place in places]
+                needs = any(entry[1] not in ("-", "?") or entry[4] in ("type", "variable") for entry in entries) \
                     or C_TAG.search(heading) is not None
                 documented = f"{self.module_of[path]}::{heading}"
                 places_met.add(documented)

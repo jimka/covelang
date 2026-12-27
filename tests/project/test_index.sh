@@ -3073,6 +3073,53 @@ out=$(cd named && index 2>/dev/null)
 [ "$(grep -c '^argument|source/main.cove|50|19|' <<<"$out")" = 1 ]
 grep -qxF 'argument|source/main.cove|50|19|w|int|source/main.cove|44|25' <<<"$out"
 
+# A cdocentry line's last field tells what a name is where its `use` record does not: `number` for a typedef of an
+# arithmetic type, also through another typedef or for a type only clang knows, `type` for any other, both also for a
+# macro that names a type, and `variable` for a variable and a macro that stands for one, an array's and an incomplete type's too; none for a
+# string, number or literal macro, one that names a function, an enumeration constant, a function, a tag, a member or an
+# unknown name.
+mkdir -p ckinds/source
+printf '[project]\nname = "ckinds"\n' >ckinds/cove.project
+cat >ckinds/source/dk.h <<'C'
+enum colour { RED };
+typedef unsigned long count_t;
+typedef count_t total_t;
+typedef double real_t;
+typedef enum colour colour_t;
+typedef struct { long q; } box_t;
+typedef char *text_t;
+typedef int trio_t[3];
+typedef int (*call_t)(int);
+typedef _Float16 half_t;
+typedef struct pair { int a; } pair_t;
+extern int shared;
+extern int row[3];
+extern struct later unmade;
+int *place(void);
+#define current (*place())
+#define shared shared
+#define row row
+#define unmade unmade
+#define place place
+#define ONCE ((int){1})
+#define pair_t pair_t
+#define TITLE "a"
+#define LIMIT 4
+C
+cat >ckinds/source/main.cove <<'COVE'
+import c "dk.h";
+
+/** All. */
+[[doc(count_t, total_t, real_t, colour_t, box_t, text_t, trio_t, call_t, half_t, pair_t, current, shared, row, unmade, TITLE, LIMIT, ONCE, RED, place, enum colour, box_t.q, gone), optional]];
+
+int main() {
+    return 0;
+}
+COVE
+out=$(cd ckinds && index | grep '^cdocentry|' | cut -d'|' -f9 | tr '\n' ' ')
+[ "$out" = 'number number number number type type type type number type variable variable variable variable         ' ] ||
+    { printf 'got: "%s"\n' "$out" >&2; false; }
+
 # Doc statements (spec 2.8): at a statement's first entry, a span line from its `[` to after its `;` and a doc line of
 # its comment; per entry a cdocentry line with its length, its parameters and results, `?` for what the build does not
 # declare, and a use record at a found entry's name, at the member for a member; and a cdoc line at each place the
@@ -3113,31 +3160,31 @@ while read -r line; do
 done <<'INDEX'
 span|source/main.cove|4|7|4|1|4|31|4
 doc|source/main.cove|4|7|3|1|3|16|
-cdocentry|source/main.cove|4|7|5|1|1|
-cdocentry|source/main.cove|4|14|6|1...|1|
-cdocentry|source/main.cove|4|22|5|0|0|
+cdocentry|source/main.cove|4|7|5|1|1||
+cdocentry|source/main.cove|4|14|6|1...|1||
+cdocentry|source/main.cove|4|22|5|0|0||
 use|source/main.cove|4|7|5|function|source/dt.h|1|5|||
 use|source/main.cove|4|14|6|function|source/dt.h|2|5|||
 use|source/main.cove|4|22|5|function|source/dt.h|3|6|||
 span|source/main.cove|6|7|6|1|6|20|6
 doc|source/main.cove|6|7|6|22|6|32|
-cdocentry|source/main.cove|6|7|2|1|-|
-cdocentry|source/main.cove|6|11|5|-|-|
+cdocentry|source/main.cove|6|7|2|1|-||
+cdocentry|source/main.cove|6|11|5|-|-||
 use|source/main.cove|6|7|2|macro|source/dt.h|6|9|||
 use|source/main.cove|6|11|5|macro|source/dt.h|7|9|||
 span|source/main.cove|9|7|9|1|9|46|9
 doc|source/main.cove|9|7|8|1|8|30|
-cdocentry|source/main.cove|9|7|11|-|-|
-cdocentry|source/main.cove|9|20|13|-|-|
-cdocentry|source/main.cove|9|35|7|-|-|
+cdocentry|source/main.cove|9|7|11|-|-||
+cdocentry|source/main.cove|9|20|13|-|-||
+cdocentry|source/main.cove|9|35|7|-|-||
 use|source/main.cove|9|14|4|struct|source/dt.h|4|8|||
 use|source/main.cove|9|32|1|property|source/dt.h|4|26|||struct pair
 use|source/main.cove|9|41|1|property|source/dt.h|5|23|||box_t
 span|source/main.cove|12|7|12|1|12|53|12
 doc|source/main.cove|12|7|11|1|11|31|
-cdocentry|source/main.cove|12|7|8|?|?|
-cdocentry|source/main.cove|12|17|13|?|?|
-cdocentry|source/main.cove|12|32|7|?|?|
+cdocentry|source/main.cove|12|7|8|?|?||
+cdocentry|source/main.cove|12|17|13|?|?||
+cdocentry|source/main.cove|12|32|7|?|?||
 INDEX
 cdocs=$(grep '^cdoc|' <<<"$out" | LC_ALL=C sort)
 [ "$cdocs" == "$(cat <<'INDEX'

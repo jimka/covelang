@@ -399,6 +399,8 @@ int log_to(const char *format, ...);
 int thrice(int x);
 long log_more(const char *format, ...);
 struct pair { int a; int b; };
+typedef struct pair box_t;
+typedef long count_t;
 extern int _exit_code;
 #define LIMIT 4
 #define SQ(x) ((x) * (x))
@@ -756,14 +758,26 @@ sed 's/^PROJECT_EXAMPLES: int = .*/PROJECT_EXAMPLES: int = 1/' "$root/tools/docs
 "${gen[@]}" --examples "$COVE" examples
 [ "$(ls examples | tr '\n' ' ')" = 'cove.project gnu scratch source ' ]
 
-# With the rule on again, each public function, struct, enum and variable, and each doc statement of a function or a
-# function-like macro, needs an example: not a trait impl's function, a static or `_` name, a typedef, a field, an
-# enumerator, or a doc statement of a member, a typedef, a variable or a constant.
+# With the rule on again, each public function, struct, enum and variable, and each doc statement of a function, a
+# function-like macro or a variable, needs an example: not a trait impl's function, a static or `_` name, a typedef, a
+# field, an enumerator, or a doc statement of a member or a constant.
 cp "$repo/tools/docs/"{gen_api,cove_index}.py "$root/tools/docs/"
 out=$("${gen[@]}" --doc-format "$COVE" std::bind std::geo) && false
-needed='twice log_to thrice, log_more SQ Point sum scaled diff twice Box area scale Way Shape Turn Crate size surface to to first'
+needed='twice log_to thrice, log_more SQ _exit_code Point sum scaled diff twice Box area scale Way Shape Turn Crate size surface to to first'
 [ "$(sed -E 's/^[^ ]* (.*): no Example: section$/\1/' <<<"$out" | tr '\n' ' ')" = "$needed " ] ||
     { printf 'got:\n%s\n' "$out" >&2; false; }
+
+# So does one of a typedef but a number's, also beside other names.
+for names in box_t 'LIMIT, box_t'; do
+    sed -i "s/doc(LIMIT)/doc($names)/" "$root/lib/std/bind.cove"
+    out=$("${gen[@]}" --doc-format "$COVE" std::bind) && false
+    [[ $out == *": $names: no Example: section"* ]]
+    cp bind.cove "$root/lib/std/bind.cove"
+done
+sed -i 's/doc(LIMIT)/doc(count_t)/' "$root/lib/std/bind.cove"
+out=$("${gen[@]}" --doc-format "$COVE" std::bind) && false
+[[ $out != *': count_t: '* && $out == *' SQ: no Example: section'* ]]
+cp bind.cove "$root/lib/std/bind.cove"
 
 # So does a doc statement of a struct or a union, also of one this build does not declare; bind.cove has a member's.
 for names in 'struct pair' 'LIMIT, struct pair' 'struct gone' 'union gone, LIMIT'; do

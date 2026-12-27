@@ -1394,7 +1394,8 @@ private:
             for (const CDocEntry &entry : statement.entries) {
                 const Ident &last = entry.last();
                 size_t length = last.loc.offset + last.name.size() - entry.loc.offset;
-                keep("cdocentry", entry.loc, length, c_doc_shape(entry), lines_of_others(statement, entry).has_value());
+                bool own = lines_of_others(statement, entry).has_value();
+                keep("cdocentry", entry.loc, length, c_doc_shape(entry), own ? "1" : "", c_doc_kind(entry));
 
                 if (entry.field != nullptr) {
                     record("use", entry.member, "property", field_target(*entry.field), "", entry.tag->name());
@@ -1407,6 +1408,30 @@ private:
                 }
             }
         }
+    }
+
+    /**
+     * What a doc statement's name is where its `use` record does not tell: for a typedef or a macro that names a type,
+     * `number` when that is an arithmetic type and `type` for any other; `variable` for a variable and for a macro that
+     * stands for an object by a declaration it names, as `errno` does; else empty.
+     */
+    static std::string c_doc_kind(const CDocEntry &entry) {
+        const CName *c = entry.keyword.empty() && entry.member.name.empty() ? entry.c_name : nullptr;
+
+        if (c == nullptr || c->type == nullptr) {
+            return "";
+        }
+
+        if (c->is_type()) {
+            return is_arithmetic(c->type) || c->type->scalar ? "number" : "type";
+        }
+
+        // A string literal and a function have an address too, but the one names nothing and the other is no object. What
+        // a macro names is not read where it stands for an object of an incomplete type, whose type is unknown.
+        bool named = !c->references.empty() || c->type->kind == SemKind::Unknown;
+        bool object = c->addressable && c->type->kind != SemKind::Function && named;
+
+        return object || c->kind == CKind::Variable ? "variable" : "";
     }
 
     /**
