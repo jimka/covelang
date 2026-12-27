@@ -382,7 +382,7 @@ void Checker::check_base_exprs(Type *type) {
         check_tag(type->tag);
         break;
     case TypeKind::Typeof:
-        check_typeof(type->rare->typeof_expr);
+        check_typeof(*type);
         check_type_exprs(type->rare->typeof_type);
         break;
     case TypeKind::AtomicSpecifier:

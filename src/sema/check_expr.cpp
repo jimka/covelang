@@ -234,9 +234,20 @@ const SemType *Checker::check_unread(Expr *expr) {
     return check_expr(expr);
 }
 
-/** check_expr of a `typeof` operand: C reads no value of it, but needs a call's result complete (spec 2.4). */
-const SemType *Checker::check_typeof(Expr *expr) {
-    return expr != nullptr && strip_parens(expr)->kind == ExprKind::Call ? check_expr(expr) : check_unread(expr);
+/**
+ * check_expr of the operand of the `typeof` that `type` is, null when it is a type: C reads no value of it, but needs a
+ * call's result complete (spec 2.4).
+ */
+const SemType *Checker::check_typeof(const Type &type) {
+    Expr *expr = type.rare->typeof_expr;
+    bool checked = expr == nullptr || expr->sem != nullptr;
+    const SemType *sem = !checked && strip_parens(expr)->kind == ExprKind::Call ? check_expr(expr) : check_unread(expr);
+
+    if (!checked && !is_unknown(sem)) {
+        reject_unaddressable(expr, type.rare->typeof_unqual ? "typeof_unqual" : "typeof", type.loc);
+    }
+
+    return sem;
 }
 
 /** Dispatch on the expression kind to the helper that computes its type. */
@@ -1094,6 +1105,16 @@ const SemType *Checker::name_type(NamePath &path) {
  * the index's effects.
  */
 const SemType *Checker::used_name_type(Expr *expr) {
+    const Symbol *sym = expr->name.to.sym();
+    const Decl *decl = sym != nullptr ? sym->decl : expr->name.to.decl();
+
+    // In a macro's argument, the expansion may declare the name itself, or not read it.
+    if (decl != nullptr && !expr->in_expansion && decl->type->kind == TypeKind::Inferred &&
+        _decls_in_progress.count(decl) > 0) {
+        error(expr->loc, "'" + expr->name.spelling() + "' has no type yet: 'auto' takes it from the initializer of '" +
+                             decl->name.name + "', which needs it here (C23 6.7.10)");
+    }
+
     const CName *c = expr->name.to.c_name();
     bool asked = c != nullptr && c->kind == CKind::Macro && !c->function_like && !c->names_type && is_unknown(c->type);
     const SemType *type = name_type(expr->name);

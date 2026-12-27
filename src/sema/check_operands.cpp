@@ -730,17 +730,15 @@ bool Checker::check_written(const Expr *target, const std::string &op, const std
 }
 
 /**
- * Report `&`, or `sizeof` with its operand's size asked, of what has none to give: a value, a bit-field, and for `&` a
- * vector's lane, which clang gives no address (C23 6.5.4.2, 6.5.4.4, spec 7.11). True after an error.
+ * Report `&`, `typeof`, or `sizeof` with its operand's size asked, of what has none to give: a value, a bit-field, and
+ * for `&` a vector's lane, which clang gives no address (C23 6.5.4.2, 6.5.4.4, spec 7.11). True after an error.
  */
 bool Checker::reject_unaddressable(const Expr *operand, const std::string &op, const Loc &loc) {
     const Expr *object = strip_parens(operand);
     object = object->kind == ExprKind::Chain ? strip_parens(object->lhs) : object;  // `&p?.x` is `&p->x` (spec 4.4)
     bool address = op == "&";
     bool lane = object->swizzle || (object->kind == ExprKind::Index && object->lhs->sem->kind == SemKind::Vector);
-    bool bit_field =
-        object->kind == ExprKind::Member && object->access->field != nullptr && object->access->field->bit_field;
-    std::string what = bit_field                     ? "a bit-field"
+    std::string what = is_bit_field(object)          ? "a bit-field"
                        : address && lane             ? "a vector's lane"
                        : address && is_value(object) ? value_text(object)
                                                      : "";
@@ -750,7 +748,9 @@ bool Checker::reject_unaddressable(const Expr *operand, const std::string &op, c
     }
 
     error(loc, "'" + op + "' does not take " + what +
-                   (address ? ", which has no address (C23 6.5.4.2" : " (C23 6.5.4.4") +
+                   (address          ? ", which has no address (C23 6.5.4.2"
+                    : op == "sizeof" ? " (C23 6.5.4.4"
+                                     : " (C23 6.7.3.6") +
                    (address && lane ? ", spec 7.11)" : ")"));
 
     return true;

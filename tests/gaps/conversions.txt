@@ -139,23 +139,7 @@ $ cove build main.cove
 main.cove:4:...: error: invalid operands to binary expression ('nullptr_t' and 'const int')
 [1]
 
-== typeof-bit-field
--- main.cove
-struct Flags {
-    int on : 1;
-}
-
-int main() {
-    Flags f = { 0 };
-    typeof(f.on) copy = f.on;
-    return copy;
-}
-$ cove check main.cove
-$ cove build main.cove
-main.cove:7:...: error: invalid application of 'typeof' to bit-field
-[1]
-
-== sizeof-macro-bit-field
+== macro-bit-field
 -- flags.h
 struct flags { int on : 1; };
 static struct flags flags;
@@ -164,11 +148,33 @@ static struct flags flags;
 import c "flags.h";
 
 int main() {
+    auto on = ON;
+    typeof(ON) other = 1;
     return (int)sizeof(ON);
 }
 $ cove check main.cove
 $ cove build main.cove
-main.cove:4:...: error: invalid application of 'sizeof' to bit-field
+main.cove:4:...: error: cannot pass bit-field as __auto_type initializer in C
+./flags.h:3:...: note: expanded from macro 'ON'
+main.cove:5:...: error: invalid application of 'typeof' to bit-field
+main.cove:6:...: error: invalid application of 'sizeof' to bit-field
+[1]
+
+== auto-of-itself
+-- id.h
+#define ID(x) (x)
+-- main.cove
+import c "id.h";
+
+int main() {
+    auto a = ID(a);
+    auto *p = p;
+    return a;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: variable 'a' declared with deduced type 'auto' cannot appear in its own initializer
+main.cove:5:...: error: variable 'p' declared with deduced type 'auto *' cannot appear in its own initializer
 [1]
 
 == macro-error-of-another-operator

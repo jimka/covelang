@@ -1032,6 +1032,13 @@ bool is_void(const SemType *type) {
     return type->kind == SemKind::Builtin && type->builtin == BuiltinKind::Void;
 }
 
+/** True if `expr`, checked, is a bit-field itself, in parentheses or not; `+f.a` is its value. */
+bool is_bit_field(const Expr *expr) {
+    const Field *field = strip_parens(expr)->access->field;
+
+    return field != nullptr && field->bit_field;
+}
+
 bool is_pointer(const SemType *type) {
     return type->kind == SemKind::Pointer;
 }

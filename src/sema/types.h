@@ -374,6 +374,7 @@ bool holds_param(const SemType *type);
 bool holds(const SemType *type, const TypeParam &param);
 
 bool is_void(const SemType *type);
+bool is_bit_field(const Expr *expr);      // a bit-field itself, not its value, as `+f.a` is
 bool is_pointer(const SemType *type);
 bool is_integer(const SemType *type);     // integer builtins including bool, char and `_BitInt(N)`, and enums
 bool is_arithmetic(const SemType *type);  // is_integer, plus the real and complex floating types
