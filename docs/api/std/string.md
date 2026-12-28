@@ -1689,8 +1689,8 @@ Returns:
 - `int`: a negative number, 0 or a positive number as this key orders before, with or after `form`.
 
 Cost:  
-The impl's function, whose cost the impl decides. An own key has no impl: it calls its `Ord`'s `compare`, or for
-a built-in type two copies into temporaries and at most two compares.
+The impl's function, whose cost the impl decides. An own key has no impl: it calls `Ord::compare`, or for a
+built-in type two copies into temporaries and at most two compares.
 
 Example:
 

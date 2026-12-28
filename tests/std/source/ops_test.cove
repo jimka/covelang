@@ -1,0 +1,65 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::ops (docs/std/ops.md): compare on numbers, strings and a struct. The traits' operators, and what satisfies each
+// trait, are the compiler's: tests/run/generic_bounds and tests/run/ops_key.
+import std::ops;
+import std::string { Str };
+import std::types;
+import std::test;
+import std::libc::limits;
+import std::libc::math;
+
+/** A release's number, ordered by both parts. */
+struct Version {
+    int major;
+    int minor;
+}
+
+/** By `major`, then `minor`. */
+impl ops::Ord for Version {
+    int compare(const Self *other) const {
+        if (self.major != other.major) {
+            return ops::compare(self.major, other.major);
+        }
+
+        return ops::compare(self.minor, other.minor);
+    }
+}
+
+[[test]] void compares_ints_far_apart() {
+    test::equal<int>(ops::compare(INT_MIN, INT_MAX), -1);    // where a subtraction overflows
+    test::equal<int>(ops::compare(INT_MAX, INT_MIN), 1);
+    test::equal<int>(ops::compare(INT_MIN, INT_MIN), 0);
+
+    uint64_t least = 0;
+    uint64_t greatest = UINT64_MAX;
+    test::equal<int>(ops::compare(least, greatest), -1);    // unsigned, so not -1 against 0
+    test::equal<int>(ops::compare(greatest, least), 1);
+}
+
+[[test]] void compares_doubles() {
+    test::equal<int>(ops::compare(1.5, 2.5), -1);
+    test::equal<int>(ops::compare(2.5, 1.5), 1);
+    test::equal<int>(ops::compare(0.0, -0.0), 0);
+    test::equal<int>(ops::compare((double)NAN, 1.0), 0);    // a NaN is neither less nor greater
+}
+
+[[test]] void compares_strings_by_bytes() {
+    Str name = "app";
+    Str longer = "apple";
+    test::check(ops::compare(name, longer) < 0);
+    test::check(ops::compare(longer, name) > 0);
+    test::check(ops::compare(name, "app") == 0);
+    test::check(ops::compare<Str>("b", "apple") > 0);
+}
+
+[[test]] void compares_structs_by_their_impl() {
+    const Version old = { 1, 9 };
+    Version new = { 1, 10 };
+    test::equal<int>(ops::compare(old, new), -1);
+    test::equal<int>(ops::compare(new, old), 1);
+    test::equal<int>(ops::compare(old, (Version){ 1, 9 }), 0);
+    test::equal<int>(ops::compare((Version){ 2, 0 }, new), 1);
+}
