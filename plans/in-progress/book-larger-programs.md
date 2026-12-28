@@ -1042,6 +1042,15 @@ A stack that changes nothing under `src/` needs no `make test-checked`.
 2. **`sort::sort(lines)` with a list says `cannot infer type parameter 'T' of 'sort'`,** and does not mention `lines[:]`. Proposal: a note that names the slice, as for other calls with a `List`.
 3. **Handing an error on takes four lines each time.** `bus.cove` has four such places. It is the price of errors that can be seen, and Part 2's list named it too. No proposal: a short form would be a language decision.
 
+## Implementation Notes
+
+- **`close()` is not the one test that matters.** The plan says that `close()` tells of a write that failed. It does so only while the text fits in the stream's buffer, 4,096 bytes in the trial. Written to `/dev/full`, a text of 4,096 bytes and its newline failed at the write, and `close()` returned success; so did 129 lines of 32 bytes. `File::close` returns what `fclose` returns, and that forgets an earlier failure. So Writing files says that a write in a longer file needs a test too, and shows one. `diary.cove` stays as planned, since it writes one line and closes. The exercise of Reading a whole file asks for a test of each write.
+- **`search_test.cove` imports `size_t`.** The plan keeps the `grep` programs as they were. The file wrote `size_t` without an import, which works because `std::test` passes the C name on, but by the book's own rules it should not build. One reader was stopped there, and the other guessed. The import is shorter than the explanation.
+- **The sample chapter changed in five places** after the readings: the four times of arrival, why the message goes to the normal output, "return the error" instead of "report", "the caller must not use it", and a sentence about what does not happen underneath, which said nothing to a reader without exceptions in mind.
+- **Modules names `enum { STEP = 5 };`** as the way to share a whole number, as `constexpr` cannot, and `io::Error` instead of `fs::Error`, which the reader has not met.
+- **`main.cove` can write `Str` without importing `std::string`,** as `io::Str`. So Modules says that it needs an import of its own, not which one.
+- **The path fragment of Directories calls its error `path_error`,** as the exercise puts it into a function that has an `e`.
+
 ## Notes
 
 [^own-domain]: A list of one's own needs a number picked at random for the domain, an `enum` with a type, and a `message` function that falls back on `std`'s. That is three new things for a program that no other code uses.
