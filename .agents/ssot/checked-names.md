@@ -31,7 +31,7 @@ Not the user's; open to change.
 
 - A module's C file is its imports' and its own `import c` headers, read by libclang as one in-memory file; its own preprocessor lines are no part of it (supported-c).
 - Lexing moves before the headers are read (`lex_module`), rather than scanning a file's text for its preprocessor lines.
-- An object-like macro whose `typedef NAME __cove_type_NAME;` probe is valid names a type.
+- An object-like macro whose probe `struct __cove_type_NAME { NAME *__cove_type_NAME, __cove_type_NAME_; };` declares the first of the two members names a type (plan `macro-type-question`, 2026-12-28, which replaced a typedef; macro-calls.md).
 - A name some C file of the program declares (`Program::c_names`) was left to C, until module-c-visibility replaced that row: a name the module's own C file declares but does not make visible is bound, typed, with a warning, or left to C when it starts with `__`.
 - Findings are reported after type checking, so a check with an unknown name still type-checks and writes the index, and a `_` a destructuring assignment discards drops its finding; type checking asks the compiler about a name where it needs its type, which gives a name only C knows its reason (`plans/implemented/unknown-reasons.md`, `c-questions-one-path.md`).
 - A name is asked after the module's C file, the name alone (supported-c, which replaced a place among the module's own lines); since unseen-c-types the lines the build skips are not read at all, by libclang either (preprocessor.md).
