@@ -168,7 +168,7 @@ int run(box::Store *s) {
     box::Ref<box::Item> r = s.ref(&s.items[0]);
     box::Box<int> b = { 5 };
     int data[4] = { 3, 1, 4, 2 };
-    sort::sort(data, 4);
+    sort::sort(data);
     test::equal(l, 7);
 
     return box::max(1, 2) + (int)box::max(l, 2) + s.at(r).key + (int)b.map(half) + box::Box<int>::echo(3) +

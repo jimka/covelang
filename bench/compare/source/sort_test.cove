@@ -7,6 +7,7 @@
 // each language's stable sort (docs/performance.md), and the check that the four languages lay out Inputs alike.
 import harness;
 import foreign;
+import std::slice { Slice };
 import std::sort;
 import std::bench;
 import std::test;
@@ -36,7 +37,7 @@ static int descending(const int *a, const int *b) {
 static void std_sort(Inputs *in, size_t n) {
     for (size_t i = 0; i < n; i++) {
         memcpy(in.sorted, in.ints, in.int_count * sizeof(int));
-        sort::sort<int>(in.sorted, in.int_count);
+        sort::sort<int>((Slice<int>){ in.sorted, in.int_count });
         bench::keep(in.sorted);
     }
 }
@@ -54,7 +55,7 @@ static void c_qsort(Inputs *in, size_t n) {
 static void std_sort_with(Inputs *in, size_t n) {
     for (size_t i = 0; i < n; i++) {
         memcpy(in.sorted, in.ints, in.int_count * sizeof(int));
-        sort::sort_with<int>(in.sorted, in.int_count, descending);
+        sort::sort_with<int>((Slice<int>){ in.sorted, in.int_count }, descending);
         bench::keep(in.sorted);
     }
 }
@@ -75,7 +76,8 @@ static void c_qsort_descending(Inputs *in, size_t n) {
 static void std_sort_stable(Inputs *in, size_t n) {
     for (size_t i = 0; i < n; i++) {
         memcpy(in.sorted, in.ints, in.int_count * sizeof(int));
-        sort::Error e = sort::sort_stable<int>(in.sorted, in.int_count, nullptr);    // a failure leaves it unsorted
+        // A failure leaves it unsorted.
+        sort::Error e = sort::sort_stable<int>((Slice<int>){ in.sorted, in.int_count }, nullptr);
         bench::keep(&e);
         bench::keep(in.sorted);
     }

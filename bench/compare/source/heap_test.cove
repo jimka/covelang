@@ -165,7 +165,7 @@ static int expected[harness::INT_COUNT];
     harness::prepare();
     Inputs *in = &harness::inputs;
     memcpy(expected, in.ints, sizeof(expected));
-    sort::sort<int>(expected, harness::INT_COUNT);
+    sort::sort<int>(expected);
     const char *names[] = { "std", "priority_queue", "BinaryHeap", "PriorityQueue" };
     Loop ints[] = { std_heap_ints, cxx_heap_ints, rust_heap_ints, zig_heap_ints };
     Loop records[] = { std_heap_records, cxx_heap_records, rust_heap_records, zig_heap_records };

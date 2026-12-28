@@ -302,3 +302,9 @@ The book, `docs/conventions/`, `docs/std/slice.md`, `docs/std/string.md`, `ROADM
     `sort_stable_scratch` with a comparator in a variable has a seventh argument, before the change and after, so its line goes on the stack in both.
 
     Times on a Ryzen 9 7900, one pinned core, the lowest of 11 runs each. Other sessions gave a load average of 12 to 16 on 24 threads. `sort` of 4 `int`s 14.7 ns before and 14.6 after, of 4,096 28.5 and 27.8 µs; `sort_with` of 4,096 28.3 and 28.3 µs; `small_sort` of 30 61.0 and 61.3 ns; `search` in 4,096 7.7 and 7.9 ns; `sort_stable` of 4,096 42.3 and 41.2 µs. `heapsort` of 100, 1.54 and 1.61 µs, had the largest difference of the steady rows. The middle run was mostly 1 to 10% above the lowest. `sort_stable_scratch` of 4 `int`s varied from 3.6 to 11 ns in both builds, too much to compare. As the instructions are the same, every difference is noise.
+
+---
+
+## Implementation Notes
+
+- **Three texts more than the plan lists.** `## Documentation Impact` says that the README shows no call with a length. It showed `sort_stable_with<Person>(people, n, .compare = by_name)`, without `sort::`, which the plan's search does not match and which no longer compiles. The README, the `_quicksort` row of spec 8.5 and `.agents/ssot/slices.md` were changed too; the audit found them. The rule they restore: no current text shows std::sort's functions with a pointer and a length, and a record of an earlier choice says what replaced it. A search for the calls without `sort::` finds no other.

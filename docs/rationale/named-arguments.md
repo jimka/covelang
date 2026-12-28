@@ -26,7 +26,7 @@ int named__indent(int depth, int width, bool tabs) {
 
 **Why.** A `true` or a number at a call says nothing about what it sets: `indent(2, 8, true)` needs the declaration to be read. A comment, `/* tabs */ true`, says it, but nothing checks it. A name says it, and Cove checks the name.
 
-Names also let a call leave out a default that comes before a parameter it must pass. `std::sort`'s `sort_stable_with` takes its allocator before its comparator, so that the comparator comes last, as in every function of `std::sort`. A call by position passes both; `sort_stable_with<Person>(people, n, .compare = by_name)` leaves the allocator to its default. Cove has no overloading (spec 8.1), so without names that call needs a second function.
+Names also let a call leave out a default that comes before a parameter it must pass. `std::sort`'s `sort_stable_with` takes its allocator before its comparator, so that the comparator comes last, as in every function of `std::sort`. A call by position passes both; `sort_stable_with(people, .compare = by_name)` leaves the allocator to its default. Cove has no overloading (spec 8.1), so without names that call needs a second function.
 
 **Cost.** None when the program runs: the C call is the positional one, each default in its place. A parameter's name becomes part of the function's API, so renaming one can break its callers; the editor's rename edits the calls that name it.
 
