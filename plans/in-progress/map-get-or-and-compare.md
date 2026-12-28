@@ -89,3 +89,11 @@ All are unit tests in `tests/std`.
 [^by-value]: By pointer, a literal or a computed value would need a variable first. An `int` or a `Str` goes in
     registers, and the C compiler drops the copies where it inlines the call. A large struct is better compared by its
     own `a.compare(&b)`, which its doc comment says.
+
+## Implementation Notes
+
+- The bound of `compare` is written `T: Ord`, since the module that declares the trait does not import itself.
+- The audit's one blocking finding: with a function `compare` in `std::ops`, the API reference linked the bare word
+  `compare` in the doc comment of `Key::compare_key` to it instead of to the trait's method. The comment now names
+  `Ord::compare`. No other link of the reference changed its target. The fixes of the audit change comments and
+  documents only, and were checked by the reference's and the site's checks, not by a second reviewer.
