@@ -79,14 +79,16 @@ the walks and `first` and `last` are written `inline`, a hint.
 [The `std::ordered` reference](../api/std/ordered.md) gives each name, and each method with what it does and costs. The
 module passes on `size_t` and `Error`, [std::error](error.md)'s.
 
-`OrderedSet<K>` has the same methods but `get_mut` and `put`, with `contains(k)` for `get`, `insert(k)` returning
-whether `k` was there and an `Error`, `remove(k)` returning the stored key, and `first()`, `last()` and the walks giving
-`const K *` or `K *`.
+`OrderedSet<K>` has the same methods but `get_or`, `get_mut` and `put`, with `contains(k)` for `get`, `insert(k)`
+returning whether `k` was there and an `Error`, `remove(k)` returning the stored key, and `first()`, `last()` and the
+walks giving `const K *` or `K *`.
 
 - Pointers from `get`, `get_mut`, `insert`, `first`, `last` and a walk, and a walk itself, are valid until the next
   insert that adds a key, `remove` or `free`: those move entries inside a node and between nodes. An insert that finds
   its key moves nothing. This is shorter than a hash [Map](map.md)'s pointers live, which survive every insert that does
   not allocate, and a walk does not survive removing the entry it just returned, which a `Map`'s walk does.
+- `scores.get_or(name, 0)` is the value itself, or 0 when `name` is not there, where `get` gives an address or null. It
+  copies the value, so use `get` for a large `V`.
 - A failed insert returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the map as it was: it allocates every
   node its splits need before it splits.
 - `insert` stores the key it is given, a copy of its bytes: when it was not there, a key that owns memory is then the
@@ -100,14 +102,15 @@ whether `k` was there and an `Error`, `remove(k)` returning the stored key, and 
   `free()` leaves it empty and reusable, and a second `free()` does nothing. The allocator must outlive it.
 - A set's key and a map's whole entry must not have size 0, a GNU extension: a use of such a set or map is an error. A
   map's value alone may, and so may its key alone.
-- `len()`, `get`, `first`, `last`, `iter` and `iter_from` may be called on a `const` value and give read-only entries;
-  their `_mut` twins, on a map that is not `const`, give writable ones ([the rules](README.md#rules-for-every-module)).
+- `len()`, `get`, `get_or`, `first`, `last`, `iter` and `iter_from` may be called on a `const` value, and the entries
+  and values whose addresses they give are read-only; the `_mut` twins, on a map that is not `const`, give writable ones
+  ([the rules](README.md#rules-for-every-module)).
 - `std::ordered` has no `import c` line, and no C file of its own: every function is generic, so the modules that use
   it hold its copies.
-- `get`, `get_mut`, `remove`, `contains`, `iter_from` and `iter_from_mut` take the key's form, which a key type names
-  with an impl of `ops::Key` ([std::ops](ops.md#key)): a map or set of `String` keys is looked up by a `Str`, a literal
-  or a `String`, which becomes its view ([spec 7.7](../spec/7-7-string-literals-as-str.md)), and makes no key. Each
-  compare is the key's `compare_key` with the form, which for `String` reads 8-byte words as its `compare` does. On
+- `get`, `get_or`, `get_mut`, `remove`, `contains`, `iter_from` and `iter_from_mut` take the key's form, which a key
+  type names with an impl of `ops::Key` ([std::ops](ops.md#key)): a map or set of `String` keys is looked up by a `Str`,
+  a literal or a `String`, which becomes its view ([spec 7.7](../spec/7-7-string-literals-as-str.md)), and makes no key.
+  Each compare is the key's `compare_key` with the form, which for `String` reads 8-byte words as its `compare` does. On
   10,000 identifier keys of 3 to 14 bytes, `get(name)` took 81 ns, where it took 76 by a copied `String` and 85 by a
   view compared with `memcmp` before `ops::Key`, and `get` on an `OrderedMap<Str, int>`, whose `Str::compare` calls
   `memcmp`, 94 (`ordered_test`'s `gets_10000_string_keys`, 2026-12-24, Ryzen 9 7900).
