@@ -105,9 +105,9 @@ void match_type_args(TypeTable &types, const SemType *param, const SemType *arg,
 
 /**
  * Infer the type arguments of `own`, the type parameters of the function called by `call`, from its arguments (spec
- * 8.3): first from those that are no constants, then from the constants, for what the first left undecided. A
- * constant whose parameter's type is a type parameter the first pass decided is a fitted constant, which
- * check_call_arguments then holds to that type.
+ * 8.3): first from those that are no constants, then from the containers beside a slice parameter, whose conversion is
+ * an error, and then from the constants, each for what those before left undecided. A constant whose parameter's type is
+ * a type parameter an earlier pass decided is a fitted constant, which check_call_arguments then holds to that type.
  *
  * @param function - the function's type, the type parameters of its impl, or a trait's `Self`, already put in.
  * @param names - the declaration whose parameter names the call's named arguments spell (declaration_of).
@@ -150,27 +150,36 @@ bool Checker::infer_type_args(const Expr &call, const SemType *function, const s
         return false;
     }
 
-    for (bool late : {false, true}) {
+    // The passes, in order: the values, the containers, which must not decide before a value that converts, the constants.
+    for (int pass : {0, 1, 2}) {
         for (size_t i = 0; i < call.args.size(); i++) {
             const Expr *arg = call.args[i];
             size_t at = parameter_of(i);
 
             // The arguments of `...`, and a type, which check_call_arguments reports, decide nothing.
-            if (at >= params.size() || arg->kind == ExprKind::TypeArg || decides_late(arg) != late) {
+            if (at >= params.size() || arg->kind == ExprKind::TypeArg) {
                 continue;
             }
 
-            size_t fitted = late ? own_index(own, _types.without_quals(params[at])) : SIZE_MAX;
+            const SemType *element = slice_element(params[at]);
+            const SemType *container = element != nullptr ? sliced_container(arg) : nullptr;
+
+            if (pass != (container != nullptr ? 1 : decides_late(arg) ? 2 : 0)) {
+                continue;
+            }
+
+            size_t fitted = pass == 2 ? own_index(own, _types.without_quals(params[at])) : SIZE_MAX;
 
             if (fitted != SIZE_MAX && inferred.fixed[fitted]) {
                 inferred.fitting.emplace_back(i, fitted);
             }
 
-            // An array beside a slice parameter is matched by its element (spec 7.14).
-            const SemType *element = slice_element(params[at]);
-            bool slice = element != nullptr && arg->sem->kind == SemKind::Array;
-            match_type_args(_types, slice ? element : params[at],
-                            slice ? arg->sem->base : _types.without_quals(_types.decayed(arg->sem)), inferred, i);
+            // An array beside a slice parameter is matched by its element (spec 7.14), and so is a container, for the
+            // conversion's error, which shows its slice.
+            const SemType *held = element != nullptr && arg->sem->kind == SemKind::Array ? arg->sem->base : nullptr;
+            held = container != nullptr ? container->tag->type_args[0] : held;
+            match_type_args(_types, held != nullptr ? element : params[at],
+                            held != nullptr ? held : _types.without_quals(_types.decayed(arg->sem)), inferred, i);
         }
 
         inferred.via.resize(own.size(), {SIZE_MAX, nullptr});
