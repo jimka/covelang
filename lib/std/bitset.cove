@@ -27,7 +27,8 @@
 // It grows through list::_grow, as String does.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
-import std::libc::assert;
+import std::libc::io { fprintf, stderr };
+import std::libc::stdlib { abort };
 import std::libc::string;    // memset, memcmp
 import std::error { Error };
 import std::mem { Allocator };
@@ -60,6 +61,41 @@ enum : size_t {
  */
 inline size_t _words_for(size_t n) {
     return n / WORD_BITS + (n % WORD_BITS != 0);
+}
+
+/**
+ * Reports an integer outside a set, and aborts: the failure of `insert`, `remove`, `flip` and `contains`.
+ *
+ * Parameters:
+ * - `i`: the integer.
+ * - `size`: the set's size.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * C's `fprintf` to `stderr`, then C's `abort`, whose costs the C library and the kernel decide.
+ */
+[[noreturn, gnu::cold]] void _integer_failed(size_t i, size_t size, const char *file, int line) {
+    fprintf(stderr, "%s:%d: %zu is not below the size of the BitSet, %zu\n", file, line, i, size);
+    abort();
+}
+
+/**
+ * Reports two sets of different sizes, and aborts: the failure of `union_with`, `intersect_with`, `difference_with` and
+ * `is_subset`.
+ *
+ * Parameters:
+ * - `size`: the set's size.
+ * - `other`: the other set's size.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * C's `fprintf` to `stderr`, then C's `abort`, whose costs the C library and the kernel decide.
+ */
+[[noreturn, gnu::cold]] void _sizes_failed(size_t size, size_t other, const char *file, int line) {
+    fprintf(stderr, "%s:%d: the BitSets have different sizes, %zu and %zu\n", file, line, size, other);
+    abort();
 }
 
 /**
@@ -323,10 +359,10 @@ impl BitSet {
      * Adds an integer.
      *
      * Parameters:
-     * - `i`: the integer, below `size()`; only debug builds check it.
+     * - `i`: the integer, below `size()`; one at or above it prints the line of the call and aborts.
      *
      * Cost:
-     * A load, a shift and a store.
+     * A compare, a load, a shift and a store.
      *
      * Example:
      * ```cove
@@ -348,7 +384,25 @@ impl BitSet {
      * ```
      */
     inline void insert(size_t i) {
-        assert(i < self._size);    // debug builds only
+        self._insert(i, "", 0);
+    }
+
+    /**
+     * `insert`, with the place of the call, which Cove passes for `set.insert(i)`.
+     *
+     * Parameters:
+     * - `i`: the integer, below `size()`.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Cost:
+     * What `insert` costs; an integer past the end adds what `_integer_failed` costs.
+     */
+    inline void _insert(size_t i, const char *file, int line) {
+        if (i >= self._size) {
+            _integer_failed(i, self._size, file, line);
+        }
+
         self._words[i / WORD_BITS] |= (uint64_t)1 << (i % WORD_BITS);
     }
 
@@ -356,10 +410,10 @@ impl BitSet {
      * Removes an integer.
      *
      * Parameters:
-     * - `i`: the integer, below `size()`; only debug builds check it.
+     * - `i`: the integer, below `size()`; one at or above it prints the line of the call and aborts.
      *
      * Cost:
-     * A load, a shift and a store.
+     * A compare, a load, a shift and a store.
      *
      * Example:
      * ```cove
@@ -381,7 +435,25 @@ impl BitSet {
      * ```
      */
     inline void remove(size_t i) {
-        assert(i < self._size);    // debug builds only
+        self._remove(i, "", 0);
+    }
+
+    /**
+     * `remove`, with the place of the call, which Cove passes for `set.remove(i)`.
+     *
+     * Parameters:
+     * - `i`: the integer, below `size()`.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Cost:
+     * What `remove` costs; an integer past the end adds what `_integer_failed` costs.
+     */
+    inline void _remove(size_t i, const char *file, int line) {
+        if (i >= self._size) {
+            _integer_failed(i, self._size, file, line);
+        }
+
         self._words[i / WORD_BITS] &= ~((uint64_t)1 << (i % WORD_BITS));
     }
 
@@ -389,10 +461,10 @@ impl BitSet {
      * Adds an integer if it is absent, else removes it.
      *
      * Parameters:
-     * - `i`: the integer, below `size()`; only debug builds check it.
+     * - `i`: the integer, below `size()`; one at or above it prints the line of the call and aborts.
      *
      * Cost:
-     * A load, a shift and a store.
+     * A compare, a load, a shift and a store.
      *
      * Example:
      * ```cove
@@ -414,7 +486,25 @@ impl BitSet {
      * ```
      */
     inline void flip(size_t i) {
-        assert(i < self._size);    // debug builds only
+        self._flip(i, "", 0);
+    }
+
+    /**
+     * `flip`, with the place of the call, which Cove passes for `set.flip(i)`.
+     *
+     * Parameters:
+     * - `i`: the integer, below `size()`.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Cost:
+     * What `flip` costs; an integer past the end adds what `_integer_failed` costs.
+     */
+    inline void _flip(size_t i, const char *file, int line) {
+        if (i >= self._size) {
+            _integer_failed(i, self._size, file, line);
+        }
+
         self._words[i / WORD_BITS] ^= (uint64_t)1 << (i % WORD_BITS);
     }
 
@@ -422,13 +512,13 @@ impl BitSet {
      * Whether an integer is in the set.
      *
      * Parameters:
-     * - `i`: the integer, below `size()`; only debug builds check it.
+     * - `i`: the integer, below `size()`; one at or above it prints the line of the call and aborts.
      *
      * Returns:
      * - `bool`: true when `i` is in the set.
      *
      * Cost:
-     * A load, a shift and a test.
+     * A compare, a load, a shift and a test.
      *
      * Example:
      * ```cove
@@ -452,7 +542,27 @@ impl BitSet {
      * ```
      */
     inline bool contains(size_t i) const {
-        assert(i < self._size);    // debug builds only
+        return self._contains(i, "", 0);
+    }
+
+    /**
+     * `contains`, with the place of the call, which Cove passes for `set.contains(i)`.
+     *
+     * Parameters:
+     * - `i`: the integer, below `size()`.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `bool`: true when `i` is in the set.
+     *
+     * Cost:
+     * What `contains` costs; an integer past the end adds what `_integer_failed` costs.
+     */
+    inline bool _contains(size_t i, const char *file, int line) const {
+        if (i >= self._size) {
+            _integer_failed(i, self._size, file, line);
+        }
 
         return (self._words[i / WORD_BITS] >> (i % WORD_BITS) & 1) != 0;
     }
@@ -586,10 +696,10 @@ impl BitSet {
      * Adds every element of another set.
      *
      * Parameters:
-     * - `other`: a set whose size is this set's; only debug builds check the sizes.
+     * - `other`: a set whose size is this set's; another size prints the line of the call and aborts.
      *
      * Cost:
-     * A pass over both sets' words, vectorized.
+     * A compare of the sizes, then a pass over both sets' words, vectorized.
      *
      * Example:
      * ```cove
@@ -612,7 +722,25 @@ impl BitSet {
      * ```
      */
     void union_with(const BitSet *other) {
-        assert(other._size == self._size);    // debug builds only
+        self._union_with(other, "", 0);
+    }
+
+    /**
+     * `union_with`, with the place of the call, which Cove passes for `set.union_with(&other)`.
+     *
+     * Parameters:
+     * - `other`: a set whose size is this set's.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Cost:
+     * What `union_with` costs; sets of different sizes add what `_sizes_failed` costs.
+     */
+    void _union_with(const BitSet *other, const char *file, int line) {
+        if (other._size != self._size) {
+            _sizes_failed(self._size, other._size, file, line);
+        }
+
         uint64_t *w = self._words;    // in locals: a store through w could change self's fields, which are uint64_t too
         const uint64_t *o = other._words;
         size_t n = _words_for(self._size);
@@ -626,7 +754,7 @@ impl BitSet {
      * Removes every element that another set lacks.
      *
      * Parameters:
-     * - `other`: a set whose size is this set's; only debug builds check the sizes.
+     * - `other`: a set whose size is this set's; another size prints the line of the call and aborts.
      *
      * Cost:
      * As much as `union_with()`.
@@ -653,7 +781,25 @@ impl BitSet {
      * ```
      */
     void intersect_with(const BitSet *other) {
-        assert(other._size == self._size);    // debug builds only
+        self._intersect_with(other, "", 0);
+    }
+
+    /**
+     * `intersect_with`, with the place of the call, which Cove passes for `set.intersect_with(&other)`.
+     *
+     * Parameters:
+     * - `other`: a set whose size is this set's.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Cost:
+     * What `intersect_with` costs; sets of different sizes add what `_sizes_failed` costs.
+     */
+    void _intersect_with(const BitSet *other, const char *file, int line) {
+        if (other._size != self._size) {
+            _sizes_failed(self._size, other._size, file, line);
+        }
+
         uint64_t *w = self._words;    // in locals: a store through w could change self's fields, which are uint64_t too
         const uint64_t *o = other._words;
         size_t n = _words_for(self._size);
@@ -667,7 +813,7 @@ impl BitSet {
      * Removes every element of another set.
      *
      * Parameters:
-     * - `other`: a set whose size is this set's; only debug builds check the sizes.
+     * - `other`: a set whose size is this set's; another size prints the line of the call and aborts.
      *
      * Cost:
      * As much as `union_with()`.
@@ -694,7 +840,25 @@ impl BitSet {
      * ```
      */
     void difference_with(const BitSet *other) {
-        assert(other._size == self._size);    // debug builds only
+        self._difference_with(other, "", 0);
+    }
+
+    /**
+     * `difference_with`, with the place of the call, which Cove passes for `set.difference_with(&other)`.
+     *
+     * Parameters:
+     * - `other`: a set whose size is this set's.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Cost:
+     * What `difference_with` costs; sets of different sizes add what `_sizes_failed` costs.
+     */
+    void _difference_with(const BitSet *other, const char *file, int line) {
+        if (other._size != self._size) {
+            _sizes_failed(self._size, other._size, file, line);
+        }
+
         uint64_t *w = self._words;    // in locals: a store through w could change self's fields, which are uint64_t too
         const uint64_t *o = other._words;
         size_t n = _words_for(self._size);
@@ -708,13 +872,14 @@ impl BitSet {
      * Whether every element is in another set.
      *
      * Parameters:
-     * - `other`: a set whose size is this set's; only debug builds check the sizes.
+     * - `other`: a set whose size is this set's; another size prints the line of the call and aborts.
      *
      * Returns:
      * - `bool`: true when every element of this set is in `*other`.
      *
      * Cost:
-     * A pass, vectorized, that ends at the first 16-word block with an element `*other` lacks.
+     * A compare of the sizes, then a pass, vectorized, that ends at the first 16-word block with an element `*other`
+     * lacks.
      *
      * Example:
      * ```cove
@@ -737,7 +902,28 @@ impl BitSet {
      * ```
      */
     bool is_subset(const BitSet *other) const {
-        assert(other._size == self._size);    // debug builds only
+        return self._is_subset(other, "", 0);
+    }
+
+    /**
+     * `is_subset`, with the place of the call, which Cove passes for `set.is_subset(&other)`.
+     *
+     * Parameters:
+     * - `other`: a set whose size is this set's.
+     * - `file`: the file of the call.
+     * - `line`: the line of the call.
+     *
+     * Returns:
+     * - `bool`: true when every element of this set is in `*other`.
+     *
+     * Cost:
+     * What `is_subset` costs; sets of different sizes add what `_sizes_failed` costs.
+     */
+    bool _is_subset(const BitSet *other, const char *file, int line) const {
+        if (other._size != self._size) {
+            _sizes_failed(self._size, other._size, file, line);
+        }
+
         const uint64_t *w = self._words;
         const uint64_t *o = other._words;
         size_t n = _words_for(self._size);

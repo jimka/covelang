@@ -448,14 +448,159 @@ static size_t read_only(const BitSet *c) {
     s.free();
 }
 
+/** An empty set of the integers below `n`. */
+static BitSet empty_below(size_t n) {
+    BitSet s = {};
+    test::succeeded(s.resize(n));
+
+    return s;
+}
+
+[[test]] void the_last_integer_is_in_range() {
+    BitSet s = empty_below(100);
+    defer s.free();
+    s.insert(99);
+    test::check(s.contains(99));
+    s.flip(99);
+    test::check(!s.contains(99));
+    s.insert(99);
+    s.remove(99);
+    test::equal<size_t>(s.count(), 0);
+}
+
+// 100 bits take two words, which hold 128: it is the size that counts, not the words.
+[[test]] void insert_checks_its_range() {
+    BitSet s = empty_below(100);
+    test::expect_abort("bitset_test.cove:475: 100 is not below the size of the BitSet, 100");
+    s.insert(100);
+}
+
+[[test]] void remove_checks_its_range() {
+    BitSet s = empty_below(100);
+    test::expect_abort("bitset_test.cove:481: 100 is not below the size of the BitSet, 100");
+    s.remove(100);
+}
+
+[[test]] void flip_checks_its_range() {
+    BitSet s = empty_below(100);
+    test::expect_abort("bitset_test.cove:487: 100 is not below the size of the BitSet, 100");
+    s.flip(100);
+}
+
 [[test]] void contains_checks_its_range() {
-    if (!test::debug_checks()) {
-        test::skip("built without asserts");
-    }
+    BitSet s = empty_below(100);
+    test::expect_abort("bitset_test.cove:493: 100 is not below the size of the BitSet, 100");
+    (void)s.contains(100);
+}
+
+[[test]] void insert_checks_its_range_in_an_empty_set() {
+    BitSet s = {};
+    test::expect_abort("bitset_test.cove:499: 0 is not below the size of the BitSet, 0");
+    s.insert(0);
+}
+
+[[test]] void an_insert_far_past_the_end_aborts() {
+    BitSet s = empty_below(100);
+    test::expect_abort("bitset_test.cove:505: 100000 is not below the size of the BitSet, 100");
+    s.insert(100000);
+}
+
+[[test]] void union_with_checks_the_sizes() {
+    BitSet s = empty_below(100);
+    BitSet other = empty_below(20);
+    test::expect_abort("bitset_test.cove:512: the BitSets have different sizes, 100 and 20");
+    s.union_with(&other);
+}
+
+[[test]] void union_with_checks_the_sizes_of_as_many_words() {
+    BitSet s = empty_below(100);
+    BitSet other = empty_below(101);
+    test::expect_abort("bitset_test.cove:519: the BitSets have different sizes, 100 and 101");
+    s.union_with(&other);
+}
+
+[[test]] void intersect_with_checks_the_sizes() {
+    BitSet s = empty_below(100);
+    BitSet other = empty_below(20);
+    test::expect_abort("bitset_test.cove:526: the BitSets have different sizes, 100 and 20");
+    s.intersect_with(&other);
+}
+
+[[test]] void intersect_with_checks_the_sizes_of_as_many_words() {
+    BitSet s = empty_below(100);
+    BitSet other = empty_below(101);
+    test::expect_abort("bitset_test.cove:533: the BitSets have different sizes, 100 and 101");
+    s.intersect_with(&other);
+}
+
+[[test]] void difference_with_checks_the_sizes() {
+    BitSet s = empty_below(100);
+    BitSet other = empty_below(20);
+    test::expect_abort("bitset_test.cove:540: the BitSets have different sizes, 100 and 20");
+    s.difference_with(&other);
+}
+
+[[test]] void difference_with_checks_the_sizes_of_as_many_words() {
+    BitSet s = empty_below(100);
+    BitSet other = empty_below(101);
+    test::expect_abort("bitset_test.cove:547: the BitSets have different sizes, 100 and 101");
+    s.difference_with(&other);
+}
+
+[[test]] void is_subset_checks_the_sizes() {
+    BitSet s = empty_below(100);
+    BitSet other = empty_below(20);
+    test::expect_abort("bitset_test.cove:554: the BitSets have different sizes, 100 and 20");
+    (void)s.is_subset(&other);
+}
+
+[[test]] void is_subset_checks_the_sizes_of_as_many_words() {
+    BitSet s = empty_below(100);
+    BitSet other = empty_below(101);
+    test::expect_abort("bitset_test.cove:561: the BitSets have different sizes, 100 and 101");
+    (void)s.is_subset(&other);
+}
+
+[[test]] void the_operations_take_empty_sets_and_the_set_itself() {
+    BitSet a = {};
+    BitSet b = {};
+    a.union_with(&b);
+    a.intersect_with(&b);
+    a.difference_with(&b);
+    test::check(a.is_subset(&b));
 
     BitSet s = small_set();
-    test::expect_abort("i < self._size");
-    test::check(!s.contains(s.size()));
+    defer s.free();
+    s.union_with(&s);
+    s.intersect_with(&s);
+    test::check(s.is_subset(&s) && s.count() == 4);
+    s.difference_with(&s);
+    test::equal<size_t>(s.count(), 0);
+}
+
+[[test]] void a_call_over_lines_names_its_line() {
+    BitSet s = empty_below(100);
+    test::expect_abort("bitset_test.cove:585: 100 is not below the size of the BitSet, 100");
+    s
+        .insert(
+            100);
+}
+
+[[test]] void an_inline_call_names_its_line() {
+    BitSet s = empty_below(100);
+    test::expect_abort("bitset_test.cove:592: 100 is not below the size of the BitSet, 100");
+    [[inline]] s.insert(100);
+}
+
+struct Members {
+    compose BitSet ids;
+    int kind;
+}
+
+[[test]] void a_composed_sets_insert_names_its_line() {
+    Members members = {};
+    test::expect_abort("bitset_test.cove:603: 0 is not below the size of the BitSet, 0");
+    members.insert(0);
 }
 
 /** The benchmarks' sets: a random half of the integers, and a random 1 in SPARSE_ODDS. */

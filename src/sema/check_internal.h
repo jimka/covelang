@@ -408,8 +408,8 @@ enum class ShapeRule : uint8_t { None, Undecided, Matrix, Vector, Lanes };
 /** A call in an `[[inline]]` statement (spec 7.5), checked once every body has been. */
 struct InlineCall {
     Expr *call = nullptr;
-    const Symbol *callee = nullptr;
-    const Decl *caller = nullptr;  // the function whose body holds the call
+    const Symbol *callee = nullptr;  // called_function's, which check_inline_calls asks once the mocks are known
+    const Decl *caller = nullptr;    // the function whose body holds the call
 };
 
 /**

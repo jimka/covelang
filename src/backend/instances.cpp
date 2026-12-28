@@ -144,8 +144,9 @@ CalledName Instances::called_name(const Expr &call) {
 
     if (!bound && call.kind == ExprKind::Call && !function->is_generic()) {
         std::string printed = function_name(*function, call.always_inline);
+        bool as_written = written.kind == Callee::Kind::Function && function == written.sym;
 
-        return {.name = written.kind == Callee::Kind::Function && printed == function->c_name ? "" : printed};
+        return {.name = as_written && printed == function->c_name ? "" : printed};
     }
 
     const CopyCallee &found = callee(&call, call.loc);

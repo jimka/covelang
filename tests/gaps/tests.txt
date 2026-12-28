@@ -105,6 +105,68 @@ $ cove test
 source/clock_test.cove:15:...: error: expected identifier
 [1]
 
+== place-of-a-mocked-function
+-- cove.project
+[project]
+name = "placed"
+-- source/list_test.cove
+import std::list { List };
+import std::test;
+
+static int nine(List<int> *list, size_t i) {
+    (void)list;
+    (void)i;
+    return 9;
+}
+
+[[test]] void unmocked() {
+    test::mock(List<int>::remove, nine);
+    test::unmock(List<int>::remove);
+    List<int> none = {};
+    none.remove(0);
+}
+$ cove test
+FAIL list_test::unmocked (...): Aborted
+:0: index 0 is past the end of a List of length 0
+0 passed, 1 failed, 0 skipped
+[1]
+
+== mock-below-a-twin
+-- cove.project
+[project]
+name = "below"
+-- source/heap_test.cove
+import std::heap;
+import std::slice { Slice };
+import std::sort;
+import std::test;
+
+static int calls;
+
+static void counted(Slice<int> items, int (*compare)(const int *, const int *)) {
+    (void)items;
+    (void)compare;
+    calls++;
+}
+
+[[test]] void written() {
+    test::mock(heap::push_last_with<int>, counted);
+    int one[] = { 1 };
+    heap::push_last_with<int>(one, sort::less<int>);
+    test::equal<int>(calls, 1);
+}
+
+[[test]] void below() {
+    test::mock(heap::push_last_with<int>, counted);
+    int one[] = { 1 };
+    heap::push_last<int>(one);
+    test::equal<int>(calls, 0);
+}
+$ cove test
+ok   heap_test::written (...)
+ok   heap_test::below (...)
+2 passed, 0 failed, 0 skipped
+
 == inline-call-of-another-static
 -- cove.project
 [project]

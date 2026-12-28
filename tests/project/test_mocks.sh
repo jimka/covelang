@@ -48,6 +48,8 @@ cat >source/dep.cove <<'COVE'
 import std::io;
 import std::ops;
 import std::list;
+import std::bitset;
+import std::heap;
 import std::libc::varargs;
 import c "sensor.h";
 import c "stdio.h";
@@ -285,6 +287,21 @@ bool can_push() {
 
     return pushed;
 }
+// Each calls a function of std that has a twin for the caller's line, which a mock of the function replaces too.
+int via_at(const list::List<int> *v) { return *v.at(0); }
+int via_subscript(const list::List<int> *fixed) { return (*fixed)[0]; }
+int via_at_mut(list::List<int> *v) { return (*v)[0]; }
+int via_forced_at(const list::List<int> *v) {
+    [[inline]] const int *p = v.at(0);
+
+    return *p;
+}
+T first_of<T>(const list::List<T> *v) { return (*v)[0]; }
+bool via_insert_at(list::List<int> *v) { return v.insert(0, 1).failed(); }
+int via_remove(list::List<int> *v) { return v.remove(0); }
+int via_swap_remove(list::List<int> *v) { return v.swap_remove(0); }
+void via_set_insert(bitset::BitSet *s) { s.insert(3); }
+void via_push_last(heap::Slice<int> items) { heap::push_last<int>(items); }
 static void *thread_body([[maybe_unused]] void *arg) {
     calls = plain(1);
 
@@ -379,7 +396,10 @@ import mocking;
 import names;
 import std::test;
 import std::error;
+import std::bitset;
+import std::heap;
 import std::io;
+import std::list;
 import c "stdarg.h";
 import c "sensor.h";
 import c "stdio.h";
@@ -430,6 +450,25 @@ static int log_nine([[maybe_unused]] const char *format, ...) { return 9; }
 static int no_stat([[maybe_unused]] const char *path, [[maybe_unused]] struct stat *info) { return -1; }
 static void *no_memory([[maybe_unused]] size_t size) { return nullptr; }
 static void *no_resize([[maybe_unused]] void *p, [[maybe_unused]] size_t size) { return nullptr; }
+static int number = 9;
+static const int *at_nine([[maybe_unused]] const list::List<int> *v, [[maybe_unused]] size_t i) { return &number; }
+static int *at_mut_nine([[maybe_unused]] list::List<int> *v, [[maybe_unused]] size_t i) { return &number; }
+static error::Error no_insert([[maybe_unused]] list::List<int> *v, [[maybe_unused]] size_t i, [[maybe_unused]] int x) {
+    return (error::Error){ error::UNKNOWN, error::STD };
+}
+static int remove_nine([[maybe_unused]] list::List<int> *v, [[maybe_unused]] size_t i) { return 9; }
+static void record_insert([[maybe_unused]] bitset::BitSet *s, size_t i) { fake_calls = (int)i; }
+static void record_push(heap::Slice<int> items) { fake_calls = (int)items.len; }
+
+/** What `f` gives for a list of 1 alone, which `at`, `at_mut` and the removals read. */
+static int of_one(int (*f)(list::List<int> *)) {
+    list::List<int> v = {};
+    defer v.free();
+    test::check(!v.push(1).failed());
+
+    return f(&v);
+}
+
 static int plain_spy(int x) {
     test::unmock(dep::plain);
     int real = dep::plain(x);
@@ -475,6 +514,62 @@ static int plain_spy(int x) {
 [[test]] void generic_results() { test::mock(dep::pair<int>, refuses); test::equal<int>(dep::via_pair(), -1); }
 [[test]] void forced_generic_results() { test::mock(dep::Box<int>::checked, box_fake); test::equal<int>(dep::via_checked(), 40); }
 [[test]] void std_results() { test::mock(io::open_file, no_file); test::check(!dep::can_open()); }
+[[test]] void std_twin() {
+    test::mock(list::List<int>::at, at_nine);
+    list::List<int> none = {};
+    test::equal<int>(dep::via_at(&none), 9);
+}
+[[test]] void std_twin_of_a_subscript() {
+    test::mock(list::List<int>::at, at_nine);
+    list::List<int> none = {};
+    test::equal<int>(dep::via_subscript(&none), 9);
+}
+[[test]] void std_twin_in_a_copy() {
+    test::mock(list::List<int>::at, at_nine);
+    list::List<int> none = {};
+    test::equal<int>(dep::first_of<int>(&none), 9);
+}
+[[test]] void std_twin_forced() {
+    test::mock(list::List<int>::at, at_nine);
+    list::List<int> none = {};
+    test::equal<int>(dep::via_forced_at(&none), 9);
+}
+[[test]] void std_twin_of_a_mutable_subscript() {
+    test::mock(list::List<int>::at_mut, at_mut_nine);
+    test::equal<int>(of_one(dep::via_at_mut), 9);
+}
+[[test]] void std_twin_of_insert() {
+    test::mock(list::List<int>::insert, no_insert);
+    list::List<int> v = {};
+    defer v.free();
+    test::check(dep::via_insert_at(&v));
+}
+[[test]] void std_twin_of_remove() {
+    test::mock(list::List<int>::remove, remove_nine);
+    test::equal<int>(of_one(dep::via_remove), 9);
+}
+[[test]] void std_twin_of_swap_remove() {
+    test::mock(list::List<int>::swap_remove, remove_nine);
+    test::equal<int>(of_one(dep::via_swap_remove), 9);
+}
+[[test]] void std_twin_unmocked() {
+    test::mock(list::List<int>::remove, remove_nine);
+    test::check(of_one(dep::via_remove) == 9);
+    test::unmock(list::List<int>::remove);
+    test::equal<int>(of_one(dep::via_remove), 1);
+}
+[[test]] void std_twin_of_a_set() {
+    test::mock(bitset::BitSet::insert, record_insert);
+    bitset::BitSet none = {};
+    dep::via_set_insert(&none);
+    test::equal<int>(fake_calls, 3);
+}
+[[test]] void std_twin_of_a_function() {
+    test::mock(heap::push_last<int>, record_push);
+    int two[] = { 2, 1 };
+    dep::via_push_last(two);
+    test::check(fake_calls == 2 && two[0] == 2);
+}
 [[test]] void binding() { test::mock(dep::version, nine_of_none); test::equal<int>(dep::via_version(), 9); }
 [[test]] void c_function() { test::mock(atoi, text_nine); test::equal<int>(dep::via_atoi(), 9); }
 [[test]] void c_in_inline() { test::mock(abs, nine); test::equal<int>(dep::via_abs(-1), 9); }

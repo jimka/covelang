@@ -183,7 +183,7 @@ void Checker::note_call(Expr *expr) {
     _forced_calls++;
 
     if (callee.function() != nullptr) {
-        _inline_calls.push_back({expr, callee.function(), _at.function});
+        _inline_calls.push_back({.call = expr, .caller = _at.function});
     }
 }
 
@@ -283,6 +283,10 @@ void Checker::check_generic_function(const Decl &function) {
  * functions that get an always-inline copy; a generic's are copies of their own.
  */
 void Checker::check_inline_calls() {
+    for (InlineCall &call : _inline_calls) {
+        call.callee = called_function(*call.call);
+    }
+
     check_named_inline_calls();
 
     // What each copy calls where its type arguments decide it: a bound's impl function, or a function of an impl on one

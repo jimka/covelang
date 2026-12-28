@@ -166,9 +166,10 @@ compiler inlines where it sees its body.
   `OUT_OF_MEMORY` the elements are as they were, as a container is after a failed growth. `sort_stable_with` takes
   `alloc` before `compare`, so a call leaves it out by naming `compare`:
   `sort::sort_stable_with<Person>(people, n, .compare = by_name)` ([spec 7.16](../spec/7-16-named-arguments.md)).
-- `sort_stable_scratch` needs at least `n - n / 2` and 48 scratch elements, which must not overlap `data`; the size is
-  checked only in debug builds; up to `n` is faster. It never allocates, so a caller that sorts often can keep one buffer, or take
-  one from an `Arena`.
+- `sort_stable_scratch` needs at least `n - n / 2` and 48 scratch elements, which must not overlap `data`; up to `n` is
+  faster. Every build checks the size, from 8 elements up, as fewer are sorted without the scratch. One too short prints
+  the line of the call, `main.cove:9: the scratch has length 10 and needs at least 50`, and aborts. The function never
+  allocates, so a caller that sorts often can keep one buffer, or take one from an `Arena`.
 - The order is `<`: a `const char *` or any other object pointer sorts by address, not by the text it points to.
   Sort `Str` views (`p.to_str()`) to order C strings by their bytes; `String`s sort with `sort::sort<String>`.
 - A comparator is negative, 0 or positive as its first argument orders before, with or after its second, as `qsort`'s

@@ -108,6 +108,25 @@ struct Slice<T> {
     abort();
 }
 
+/**
+ * Reports too few elements, and aborts: the failure of std::heap's steps on an empty slice, and of std::sort's
+ * `sort_stable_scratch` on a scratch that is too short.
+ *
+ * Parameters:
+ * - `len`: the elements there are.
+ * - `least`: the fewest that will do.
+ * - `of`: what the length is of: `"the heap's slice"` or `"the scratch"`.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Cost:
+ * C's `fprintf` to `stderr`, then C's `abort`, whose costs the C library and the kernel decide.
+ */
+[[noreturn, gnu::cold]] void _short_failed(size_t len, size_t least, const char *of, const char *file, int line) {
+    fprintf(stderr, "%s:%d: %s has length %zu and needs at least %zu\n", file, line, of, len, least);
+    abort();
+}
+
 impl<T> Slice<T> {
     /**
      * The address of an element, checked in every build. `s[i]` is `*s.at(i)`. Cove prints each call as a call of a

@@ -375,3 +375,41 @@ The tour, `docs/from-c.md` and the Book of Cove say nothing about these checks.
 
 [^untried]: The library's side was tried: with the twins called by hand, all four messages came out as in the table
     above. That Cove picks the twin of a free function was read in the code, not run.
+
+## Implementation Notes
+
+- **`[[inline]]` on a call of a twin that is not generic.** The plan did not foresee this. `[[inline]] text.slice(1, 3)`
+  on a `Str` failed in the C compiler before this plan, as the always-inline copy was made of `slice` and the call went
+  to `_slice`. With a twin for `BitSet::insert`, `[[inline]] set.insert(i)` would have failed too. `check_inline_calls`
+  now asks `called_function` for each call once every body is checked. It is a commit of its own, with its test in
+  `tests/run/str_subscripts`, which failed first. `an_inline_call_names_its_line` in `bitset_test.cove` covers the set.
+- **`Decl::is_mocked`** is read through `Symbol::decl`, which is the definition where there is one, so no reader tests
+  for a function without a body.
+- **Mocks.** The tests also cover `insert`, `remove` and `swap_remove` of a `List`, which plan `container-indexing` gave
+  twins, a call in a generic copy and one in an `[[inline]]` statement. All but those of `BitSet::insert` and
+  `heap::push_last<int>` failed first. Those two worked before and would have stopped working.
+- **A mock below a twin.** A mock of `heap::push_last_with<int>` no longer reaches `heap::push_last<int>`, nor one of
+  `sort::sort_stable_scratch<int>` the method of `Slice`, as their twins call each other. Before this plan they did. A
+  mock of `slice` did not reach `slice_from` before either. It is a known gap, `gap:mock-below-a-twin`.
+- **Step 8 is not done**, on the coordinator's word: published rows need a quiet machine. Stale in
+  `docs/performance/results.md`: `BitSet insert 1M random`, `BitSet contains 1M random` and `BitSet union 1M bits`, in
+  every table. `docs/performance/` is unchanged.
+- **`docs/rationale/asserts.md`** is changed too: its example was an `assert` that `List::at` no longer has. It now shows
+  `Arena::alloc`'s. `docs/spec/7-9-mocks-and-statics-in-tests.md` says that a mock replaces a call that would go to a
+  twin.
+- **Budget.** `src/` grew by 13 code lines and 16 in all, `lib/` by 80 and 330.
+- **Speed**, measured again on the finished branch against the library of the start point (Ryzen 9 7900, clang 20.1.2,
+  release profile, pinned, the best of four runs in turn, load 6), in ns, before and after. Integers are random:
+
+    | Work | Before | After |
+    |---|---|---|
+    | `insert`, 4,096 / 1M bits | 0.35 / 0.41 | 0.34 / 0.40 |
+    | `contains`, 4,096 / 1M bits | 0.27 / 0.34 | 0.34 / 0.44 |
+    | `remove`, 4,096 / 1M bits | 0.35 / 0.41 | 0.43 / 0.45 |
+    | `flip`, 4,096 / 1M bits | 0.35 / 0.41 | 0.34 / 0.41 |
+    | `union_with`, 64 / 1,000 / 1M bits | 0.8 / 2.4 / 1,987 | 0.9 / 2.6 / 1,998 |
+    | `is_subset`, 64 / 1,000 / 1M bits | 1.0 / 1.8 / 1,649 | 0.9 / 1.8 / 1,658 |
+    | a pair of heap steps, 16 / 1,000 elements | 6.4 / 17.5 | 6.5 / 17.8 |
+    | `sort_stable_scratch`, 8 / 20 elements | 18.7 / 51.8 | 19.0 / 51.5 |
+
+    No row passes the plan's limit of 20% and 0.2 ns.

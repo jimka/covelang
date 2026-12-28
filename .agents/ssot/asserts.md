@@ -8,7 +8,11 @@ Asserts (user decisions, 2026-11-22): each profile's key `asserts`, true by defa
 
 Assert text (user decision, 2026-11-30): a failed `assert` shows its condition as written in Cove and the Cove function's name, not the generated C, before `trustworthy-test-results`, so that `expect_abort(text)` matches Cove text (spec 7.4).
 
+Checks of memory in std (user decision, 2026-12-27): `BitSet`'s integers and sizes, the empty slice of `heap::push_last` and `pop_to_last` and their `_with` forms, and the scratch of `sort_stable_scratch` are checked in release builds too. Until then only a debug `assert` checked them. The index checks of the slices and containers came before ([Arrays as slices](array-slices.md)).
+
 ## Plan choices
+
+Plan choices of `std-release-checks`, not the user's: each of these checks prints the caller's line through a twin (spec 7.4) and aborts, by one failure function per kind of message, `bitset::_integer_failed`, `bitset::_sizes_failed` and `slice::_short_failed`; the rule of `docs/conventions/functions-and-errors.md`, that a wrong argument which would read or write outside memory is checked in every build, and an `assert` is for the rest. What a release build still leaves unchecked, among others: a `Pool`'s handles, an `Arena`'s `Ref`s and marks, and `Builder::commit`, which only a debug `assert` checks, and `String::set_len`, which no build checks.
 
 Plan choices, not the user's: the flag's place, before every package and user cflag, and a single file, which has no profiles, keeping its asserts.
 

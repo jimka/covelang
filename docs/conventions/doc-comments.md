@@ -92,7 +92,7 @@ lines that say what the signature already shows.
 | A function of a trait impl | an `Example:` only where its use differs from the trait function's |
 | A function whose example cannot run | `Example (not run):` in place of `Example:` ([Examples and Markdown](examples-and-markdown.md)) |
 | A typedef or field of function-pointer type | the layout, by the parameter names its type writes, without `Cost:`, which the function it points to decides |
-| A precondition on one parameter | in that parameter's item: "below `len()`; debug builds assert it" |
+| A precondition on one parameter | in that parameter's item: "below `len()`; one past it aborts", or for an `assert` "above 0; debug builds assert it" |
 | A call to code Cove does not see | `Cost:` names the code and says that it decides: "then C's `remove`, whose cost the C library and the kernel decide" |
 
 An item is one paragraph. A long item continues on the next comment line, indented two spaces more than the `-`,

@@ -679,6 +679,9 @@ struct Decl {
      */
     bool forced_copy = false;
 
+    /** Type checking, for a function definition: a test mocks it, so it tests its hook (spec 7.9). */
+    bool is_mocked = false;
+
     /**
      * Type checking, for a function definition: true if it returns void, so a wrapper of its va_list variant returns
      * nothing (spec 7.6).

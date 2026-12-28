@@ -391,7 +391,7 @@ void check_mock(Program &program, const Module &module, const Expr &call, const 
     program.mocks.unmocked = function->module->file.get();
 
     if (sym != nullptr && sym->definition != nullptr) {
-        program.mocks.functions.insert(sym);
+        sym->definition->is_mocked = true;
     } else {
         program.mocks.c_functions.insert(sym != nullptr ? sym->c_name : target.spelling());
     }

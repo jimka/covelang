@@ -995,6 +995,44 @@ static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] c
     test::equal<int>(one[0].key, 7);
 }
 
+[[test]] void a_stable_sort_takes_the_least_scratch() {
+    int items[101] = {};
+    int scratch[51];
+
+    for (int i = 0; i < 101; i++) {
+        items[i] = 100 - i;
+    }
+
+    sort::sort_stable_scratch<int>(items, 7, nullptr, 0, sort::less<int>);    // sorted without the scratch
+    test::check(items[0] == 94 && items[6] == 100);
+    sort::sort_stable_scratch<int>(items, 8, scratch, 48, sort::less<int>);
+    test::check(items[0] == 93 && items[7] == 100);
+    sort::sort_stable_scratch<int>(items, 101, scratch, 51, sort::less<int>);
+    test::check(items[0] == 0 && items[100] == 100);
+}
+
+[[test]] void a_stable_sort_checks_that_its_scratch_holds_48() {
+    int items[8] = {};
+    int scratch[47];
+    test::expect_abort("sort_test.cove:1018: the scratch has length 47 and needs at least 48");
+    sort::sort_stable_scratch<int>(items, 8, scratch, 47, sort::less<int>);
+}
+
+[[test]] void a_stable_sort_checks_that_its_scratch_holds_half() {
+    int items[101] = {};
+    int scratch[50];
+    test::expect_abort("sort_test.cove:1025: the scratch has length 50 and needs at least 51");
+    sort::sort_stable_scratch<int>(items, 101, scratch, 50, sort::less<int>);
+}
+
+[[test]] void a_slices_stable_sort_checks_its_scratch() {
+    int items[8] = {};
+    int scratch[47];
+    Slice<int> all = items;
+    test::expect_abort("sort_test.cove:1033: the scratch has length 47 and needs at least 48");
+    all.sort_stable_scratch(scratch, sort::less<int>);
+}
+
 [[test]] void a_slice_sorts_stably() {
     prepare_pairs(PAIRS, BELOW_100, by_key_then_id);
     Slice<Pair> pairs = { stable_output, PAIRS };

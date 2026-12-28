@@ -125,12 +125,12 @@ using JudgeNeeds = std::function<std::optional<BrokenNeed>(const Symbol &functio
  */
 std::string copy_spelling(TypeTable &types, const FunctionCopy &copy);
 
-/** The function `call` calls that is no bound's, a method's twin in its place (placed_twin); null when it calls none. */
+/** The function `call` calls that is no bound's, its twin in its place (placed_twin); null when it calls none. */
 const Symbol *called_function(const Expr &call);
 
 /**
- * The twin `_m` of a method `m` that `callee` is, of std_subscripts' types' own module; it adds the file and line. Any
- * `_m` that the impl of `m` defines is its twin, so those impls name no other private method so.
+ * The twin of the function `f` that `callee` is, in a module `std::…` and mocked by no test: the `_f` beside it, in its
+ * impl or for a free function in its module, that takes the parameters of `f` and then the call's `file` and `line`.
  */
 const Symbol *placed_twin(const Callee &callee);
 
