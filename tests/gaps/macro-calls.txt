@@ -656,30 +656,126 @@ main.cove:8:12: error: 'add' takes 2 arguments, but 1 was given
 main.cove:8:24: error: 'sum' takes 2 arguments, but 1 was given
 [1]
 
-== macro-type-of-a-name-another-macro-indexes
--- table.h
-#define TABLE counts
-#define FIRST counts[0]
-#define ALL_EVENTS on_a, on_b
-#define EVENT on_a
+== constexpr-in-a-macro-type
+-- fixed.h
+#define FIXED constexpr int
 -- main.cove
-import c "table.h";
+import c "fixed.h";
 
-[[export("counts")]] int counts[] = { 1, 2, 3 };
+int main() {
+    FIXED limit = 3;
+    int *p = &limit;
+    return *p - 3;
+}
+$ cove check main.cove
 
-[[export("on_a")]] int on_a(int n) {
-    return n;
+== macro-that-splits-by-another-macro
+-- totals.h
+#define END ;
+#define COUNTERS int before END int totals
+#define TOTALS totals
+-- main.cove
+import c "totals.h";
+
+[[export("totals")]] int totals[] = { 7, 8 };
+
+int main() {
+    return TOTALS[0] - 7;
+}
+$ cove check main.cove
+main.cove:6:18: error: '[]' takes a pointer or an array and an integer, or an integer after a vector or matrix, not 'int' and 'int' (C23 6.5.3.2)
+[1]
+
+== macro-split-in-one-of-its-definitions
+-- totals.h
+#define COUNTERS 0
+#undef COUNTERS
+#define COUNTERS int before; int totals
+#define TOTALS totals
+-- main.cove
+import c "totals.h";
+
+[[export("totals")]] int totals[] = { 7, 8 };
+
+int main() {
+    return TOTALS[0] - 7;
+}
+$ cove check main.cove
+main.cove:6:18: error: '[]' takes a pointer or an array and an integer, or an integer after a vector or matrix, not 'int' and 'int' (C23 6.5.3.2)
+[1]
+
+== macro-that-calls-an-undeclared-function-before-c23
+-- limit.h
+#define A_CALL limit(3)
+#define LIMIT limit
+-- main.cove
+import c "limit.h";
+
+[[export("limit")]] int limit[] = { 7, 8 };
+
+int main() {
+    return LIMIT[0] - 7;
+}
+$ cove check main.cove --cflag -std=gnu17
+main.cove:6:17: error: '[]' takes a pointer or an array and an integer, or an integer after a vector or matrix, not 'int (...) *' and 'int' (C23 6.5.3.2)
+[1]
+
+== macro-with-a-pragma-for-later-macros
+-- pack.h
+#define PACK_BEGIN _Pragma("pack(push, 1)")
+#define PAIR_SIZE sizeof(struct { char a; int b; })
+-- level.h
+#define LEVEL 1
+#pragma push_macro("LEVEL")
+#undef LEVEL
+#define LEVEL counts
+#define A_RESTORE _Pragma("pop_macro(\"LEVEL\")")
+-- main.cove
+import c "pack.h";
+
+int main() {
+    int *none = PAIR_SIZE - 8;
+    return none != nullptr;
+}
+-- wrong.cove
+import c "pack.h";
+
+int main() {
+    int *wrong = PAIR_SIZE - 5;
+    return wrong == nullptr;
+}
+-- level.cove
+import c "level.h";
+
+[[export("counts")]] int counts[] = { 1, 2 };
+
+int main() {
+    return LEVEL[0] - 1;
+}
+$ cove check main.cove
+main.cove:4:27: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+[1]
+$ cove check wrong.cove
+$ cove check level.cove
+level.cove:6:17: error: '[]' takes a pointer or an array and an integer, or an integer after a vector or matrix, not 'int' and 'int' (C23 6.5.3.2)
+[1]
+
+== macro-of-an-unnamed-microsoft-member
+-- plan.h
+struct s { int a; };
+#define PLAN struct s; int
+-- main.cove
+import c "plan.h";
+
+struct M {
+    PLAN v;
 }
 
 int main() {
-    int (*handler)(int) = EVENT;
-    return TABLE[0] - handler(1);
+    M m = { 4 };
+    return m.v;
 }
-$ cove check main.cove
-main.cove:10:27: error: cannot convert 'int' to 'int (int) *': only a pointer or a null pointer constant converts to a pointer without a cast (C23 6.5.17.2)
-main.cove:10:27: error: 'EVENT' is a type, not a value (spec 2.4)
-main.cove:11:12: error: 'TABLE' is a type, not a value (spec 2.4)
-[1]
+$ cove check main.cove --cflag -fms-extensions
 
 == macro-that-names-an-export-of-a-builtin-name
 -- log.h

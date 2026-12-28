@@ -1,0 +1,11 @@
+// A struct without a tag that an object-like macro defines is one type to Cove in every module, and so is one inside it,
+// wherever the header stands among a module's others (spec 2.4). The C compiler, not run here, tells each use apart.
+import first;
+import second;
+
+int main() {
+    second::kept = &first::pair;
+    second::inner = &first::pair.in;
+
+    return 0;
+}

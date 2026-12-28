@@ -1,0 +1,5 @@
+import c "stdlib.h";
+import c "pair.h";
+
+PAIR *kept = nullptr;
+typeof(kept.in) *inner = nullptr;

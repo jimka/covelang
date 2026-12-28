@@ -1,0 +1,15 @@
+// A macro whose text holds a whole declaration before another names no type, however its ';' is written and whatever its
+// other definitions are, as a member of it would add the first one's members too (spec 2.4). `int a,` still names one.
+import c "several.h";
+
+struct Members {
+    REDEFINED redefined;
+    JOINED joined;
+    DIGRAPHS digraphs;
+    UNNAMED unnamed;
+    LIST listed;
+}
+
+int main() {
+    return 0;
+}

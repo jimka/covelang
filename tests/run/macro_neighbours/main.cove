@@ -1,0 +1,50 @@
+// What an object-like macro names does not depend on the header's other macros, whatever they expand to (spec 2.4).
+import std::io;
+import c "names.h";
+
+[[export("counts")]] int counts[] = { 1, 2, 3 };
+[[export("totals")]] int totals[] = { 7, 8 };
+[[export("limit")]] int limit = 9;
+
+[[export("on_a")]] int on_a(int n) {
+    return n + 1;
+}
+
+[[export("on_b")]] int on_b(int n) {
+    return n + 2;
+}
+
+int main() {
+    int (*event)(int) = EVENT;
+    int *limits = &LIMIT;
+    io::printf("%d %d %d %d\n", TABLE[1], TOTALS[0], event(1), *limits);
+
+    NUMBER number = 1;
+    ROW row = { 1, 2 };
+    HANDLER *handler = on_b;
+    POINT point = { 3 };
+    LONGS longs = 4;
+    TEXT text = "text";
+    ALIGNED aligned = 5;
+    MARKED marked = 6;
+    OLD old = 7;
+    SAME same = 8;
+    SHARED shared = 9;
+    WIDE wide = 10;
+    KEPT kept = 11;
+    type typed = 12;
+    SIZED sized = 13;
+    long *size = &sized;
+    io::printf("%d %d %d %d %lu %s\n", number, row[1], handler(0), point.x, longs, text);
+    io::printf("%d %d %d %d %d %lld %d %d %ld %zu\n", aligned, marked, old, same, shared, wide, kept, typed, *size,
+               sizeof(FOUR));
+
+    PAIR pair = { 1, 2 };
+    DIGRAPHS digraphs = { 3, 4 };
+    KIND kind = 4;
+    OWN own = { 5 };
+    OWN_REF *ref = &own;
+    io::printf("%d %d %d %d\n", pair.b, digraphs.b, (int)kind, ref->q);
+
+    return 0;
+}

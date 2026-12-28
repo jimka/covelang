@@ -680,13 +680,18 @@ TagInfo &UnitReader::tag_of(CXCursor declaration) {
     // libclang gives the tag without a name, or of a function, of each question one USR and place.
     bool alone = !met.own_name || clang_getCursorKind(clang_getCursorSemanticParent(shown)) == CXCursor_FunctionDecl;
     met.question = alone && _record == nullptr && file_of(shown) == _own_file ? _asked : "";
-    bool named = met.question.empty() && spelling.find(' ') == std::string::npos &&
-                 !spelling.starts_with(TYPE_PROBE_PREFIX);  // by a typedef of the C file, not of a macro's probe
-    met.name = met.own_name ? name : named ? spelling : "";
+    met.name = met.own_name ? name : met.question.empty() && spelling.find(' ') == std::string::npos ? spelling : "";
 
     // libclang gives the tags without a name of one macro call one USR and place too, which their members tell apart.
     if (met.name.empty()) {
-        met.usr += " " + members_digest(shown);
+        CXCursor holder = declaration;  // a macro's type probe: the tag's own USR has an offset in the C file
+
+        while (_record != nullptr && place_of(shown).file == _path &&
+               clang_getCursorKind(clang_getCursorSemanticParent(holder)) != CXCursor_TranslationUnit) {
+            holder = clang_getCursorSemanticParent(holder);
+        }
+
+        met.usr = take(clang_getCursorUSR(holder)) + " " + members_digest(shown);
     }
 
     std::string key = _run.tag_key(met);

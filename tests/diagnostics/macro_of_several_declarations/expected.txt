@@ -1,0 +1,4 @@
+main.cove:6:5: error: 'REDEFINED' is not a type (spec 2.4)
+main.cove:7:5: error: 'JOINED' is not a type (spec 2.4)
+main.cove:8:5: error: 'DIGRAPHS' is not a type (spec 2.4)
+main.cove:9:5: error: 'UNNAMED' is not a type (spec 2.4)
