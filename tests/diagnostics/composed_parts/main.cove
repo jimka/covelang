@@ -1,0 +1,78 @@
+struct Address { int number; }
+struct Office { int floor; compose Address place; }
+struct Letter { int pages; compose Address to; }
+struct Parcel { int weight; compose Office office; }
+struct Transfer { compose Address from; compose Address to; compose Office via; }
+struct Envelope { struct { compose Address inner; }; }
+struct Stamp { Address *issuer; Address shop; }
+struct Desk { Letter *letter; }
+struct Pair<T> { T first; T second; }
+struct Match { int round; compose Pair<int> players; }
+
+void greet(const Address *address) { (void)address; }
+void change(Address *address) { address->number = 3; }
+void visit(Address address) { (void)address; }
+void visit_twice(int times, Address address) { (void)times; (void)address; }
+void play(Pair<int> *players) { (void)players; }
+void play_far(Pair<long> *players) { (void)players; }
+Letter make() { return (Letter){}; }
+Letter *find() { return nullptr; }
+
+Address returned(const Letter *letter) { return *letter; }
+
+void bounded<T>(T *value, Letter *letter) {
+    (void)value;
+    change(letter);
+}
+
+int main() {
+    Letter letter = {};
+    const Letter fixed = {};
+    Letter *p = &letter;
+    Letter letters[2] = {};
+    Parcel parcel = {};
+    Transfer transfer = {};
+    Envelope envelope = {};
+    Stamp stamp = {};
+    Match match = {};
+    Desk *desk = nullptr;
+
+    greet(&letter);
+    greet(p);
+    greet(letter);
+    greet((&letter));
+    greet(letters);
+    greet(&letters[1]);
+    greet(p + 1);
+    greet(&letters[
+        1]);
+    greet(find());
+    greet(desk?.letter);
+    greet(&fixed);
+    change(&letter);
+    visit(letter);
+    visit(*p);
+    visit(&letter);
+    visit(p);
+    visit(make());
+    visit(fixed);
+    visit_twice(1, .address = letter);
+    greet(&parcel);
+    visit(parcel);
+    greet(&transfer);
+    greet(&envelope);
+    play(&match);
+    Address *a = &letter;
+    Address b = letter;
+    b = letter;
+    bounded(&b, &letter);
+
+    // No part would convert, or it has no address that may be passed.
+    change(&fixed);
+    greet(make());
+    greet(&stamp);
+    play_far(&match);
+    (void)a;
+
+    return 0;
+}

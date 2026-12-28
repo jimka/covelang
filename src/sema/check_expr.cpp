@@ -620,7 +620,8 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     }
 
     if (apart) {
-        bool cast = is_pointer(to) && (is_integer(from) || (wrong && !dropped)) && written != nullptr;
+        bool cast = is_pointer(to) && (is_integer(from) || (wrong && !dropped)) && written != nullptr &&
+                    composed_part(written, to).empty();
         error(loc, "cannot convert '" + describe_type(from) + "' to '" + describe_type(target) + "': " +
                        (wrong         ? POINTER_CONVERSION_RULE
                         : address(to) ? "only a pointer or a null pointer constant converts to a pointer without a cast"
@@ -673,13 +674,42 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 }
 
 /**
+ * How to write each struct that `value`, which does not convert to `target`, a struct or a pointer to one, composes and
+ * that would convert, at any depth (spec 5.6): `'&x.a' or '&x.b.c'`; empty for none, or where no such part has an
+ * address that keeps the qualifiers.
+ */
+std::string Checker::composed_part(const Expr *value, const SemType *target) {
+    const SemType *from = value != nullptr && !value->made ? _types.decayed(value->sem) : target;
+    const SemType *whole = is_pointer(from) ? from->base : from;
+    const SemType *part = is_pointer(target) ? target->base : target;
+    bool addressed = part == target || ((is_pointer(from) || is_lvalue(value)) && (whole->quals & ~part->quals) == 0);
+    bool fits = is_record(whole) && is_record(part) && addressed && (whole->quals & QUAL_ATOMIC) == 0;
+    std::string shown;
+
+    for (auto level = fits ? next_depth({{.path = {}, .tag = whole->tag}}, *whole->tag) : std::vector<ComposedStruct>{};
+         !level.empty(); level = next_depth(level, *whole->tag)) {
+        for (const auto &entry : level | std::views::filter([&](const auto &each) { return each.tag == part->tag; })) {
+            shown += (shown.empty() ? "'" : " or '") + std::string(part == target ? "" : "&") +
+                     object_example(value, false) + "." + dotted_path(entry.path) + "'";
+        }
+    }
+
+    return shown;
+}
+
+/**
  * Convert `value` to `target` (convert_to_item) and check the conversion (check_conversion), an error at `loc`, with a
- * note saying why the value is no slice where the target is one, and one that shows the element where that converts
- * (note_element, spec 7.14); `argument` for an argument of a call. True after an error, as check_conversion.
+ * note showing a part it composes that would convert (composed_part), one saying why the value is no slice where the
+ * target is one, and one that shows the element where that converts (note_element, spec 7.14); `argument` for an
+ * argument of a call. True after an error, as check_conversion.
  */
 bool Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument) {
     convert_to_item(value, target);
     bool refused = check_conversion(target, value->sem, loc, argument, value);
+
+    if (std::string part = refused ? composed_part(value, target) : ""; !part.empty()) {
+        note(loc, "a struct does not convert to one that it composes; write its part, " + part + " (spec 5.6)");
+    }
 
     if (refused && slice_element(target) != nullptr) {
         note_slice_refusal(strip_parens(value), slice_element(target), loc);
