@@ -225,7 +225,7 @@ A list frees only its own memory. So `free` goes through the tasks and frees eac
 
 ## What happens underneath
 
-The tasks live in memory, so they are gone when the program ends. Part 3 will show how to save them in a file.
+The tasks live in memory, so they are gone when the program ends. [Reading line by line](reading-line-by-line.md) has an exercise that saves them in a file.
 
 `buffer` has room for 200 bytes. A longer line arrives in pieces, and the program takes the second piece for a new command.
 
@@ -237,6 +237,6 @@ The tasks live in memory, so they are gone when the program ends. Part 3 will sh
 
 [std::list](../std/list.md) and [std::string](../std/string.md) have the details of lists and texts.
 
-Part 3 is not finished yet. The next chapter that is ready is its program, and it explains what it needs on the way.
+That is the end of Part 2. Part 3 is about programs in several files, which read and write files of their own.
 
-Next: [A small grep](a-small-grep.md)
+Next: [Modules](modules.md)

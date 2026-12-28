@@ -54,11 +54,17 @@ The book is being written. Chapters with a link are ready; the others are planne
 10. [Finding memory mistakes](book/finding-memory-mistakes.md)
 11. [A to-do list](book/a-to-do-list.md)
 
-### Part 3: Larger programs (partly written)
+### Part 3: Larger programs
 
-Modules, errors, files and tests, which are not written yet. The part's program is ready, and explains what it needs from the missing chapters:
-
-- [A small grep](book/a-small-grep.md)
+1. [Modules](book/modules.md)
+2. [Errors](book/errors.md)
+3. [The command line](book/the-command-line.md)
+4. [Writing files](book/writing-files.md)
+5. [Reading line by line](book/reading-line-by-line.md)
+6. [Reading a whole file](book/reading-a-whole-file.md)
+7. [Directories](book/directories.md)
+8. [Tests and benchmarks](book/tests-and-benchmarks.md)
+9. [A small grep](book/a-small-grep.md)
 
 ### Part 4: Abstractions (not written yet)
 

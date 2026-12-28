@@ -68,7 +68,7 @@ Getting memory can fail, so `append` returns an `Error`. It almost never happens
 
 `add_name` can't know what the program should do about it. So it hands the error to its caller with `return e;`, and stops there. Its last line, `return line.append(name);`, hands on the result of the last `append`, whether it failed or not.
 
-`main` calls `failed()` on what comes back, and decides: it prints a message and ends. Part 3 will have a chapter on errors.
+`main` calls `failed()` on what comes back, and decides: it prints a message and ends. [Errors](errors.md) says more about who decides.
 
 ## Growing can move the text
 
