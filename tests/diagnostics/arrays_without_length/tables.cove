@@ -1,0 +1,17 @@
+// Arrays whose length depends on an 'alignas' object, or on where C reads it, which Cove cannot tell (spec 7.4).
+import c "aligned.h";
+import std::types;
+
+typedef int Row[];
+
+[[export("v")]] alignas(16) int v = 1;
+int by[] = { ALO(v) };
+Row byr = { ALO(v) };
+const char text[] = "in " __FILE__;
+int at_line[] = { [__LINE__] = 1 };
+int lines[] = { __LINE__, __LINE__ };
+
+/** C has the length where the array is defined. */
+size_t own_size() {
+    return sizeof(by) + sizeof(byr);
+}

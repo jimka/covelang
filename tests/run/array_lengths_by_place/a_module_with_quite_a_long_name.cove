@@ -1,0 +1,41 @@
+// Exported arrays whose length depends on where C reads their initializer, and arrays that only hold such a value.
+import c "place.h";
+
+char where[] = "in " __FILE__;
+const char here[] = HERE;
+int at_line[] = { [__LINE__] = 1 };
+char braced[] = { __FILE__ };
+char passed[] = { ID(__FILE__) };
+const char numbered[] = "line " LINE_TEXT;
+
+int lines[] = { __LINE__, __LINE__ };
+const char *files[] = { __FILE__ };
+char joined[] = "v" VERSION;
+char day[] = "" __DATE__;
+char stamp[] = "" __TIMESTAMP__;
+
+/** Where an error was raised. */
+struct Entry {
+    int code;
+    char file[256];
+    const char *name;
+    int line;
+};
+
+Entry entries[] = { ENTRY(1), ENTRY(2), ENTRY(3) };
+int twos[] = { TWO, TWO, 3 };
+int registers[] = { [FIRST] = 1, [LAST] = 2 };
+
+/** A function that a runner calls by its name. */
+struct Test {
+    const char *name;
+    void (*run)(void);
+    const char *file;
+    int line;
+}
+
+static void starts() {}
+
+static void stops() {}
+
+Test tests[] = { TEST(starts), TEST(stops) };

@@ -497,51 +497,30 @@ const SemType *Checker::lower_tag(const TagDecl *tag) {
 }
 
 /**
- * The length C gives an array of `element` that `list` completes, where Cove cannot count its items: libclang is asked
- * about the list with each designator, and each item that may be several, as the program writes it. Null where that
- * cannot be written or C rejects it.
- */
-std::optional<uint64_t> Checker::asked_length(const SemType *element, const Initializer &list) {
-    MacroQuestion question;
-    question.subject = "an array's length";
-    question.standing = true;
-    question.counted = &list;
-    question.locals = "    " + std::string(UNTOLD_VALUE) + "\n";
-    question.block(type_param_in(element));
-    std::string object = "    " + c_declaration(element, "__cove_object__[]", true) + " = ";
-    object += written_initializer(list, question) + ";\n";
-    add_cove_tags(element, true, question);
-    auto aligns = [&](std::string_view word) {
-        auto asks = [](const std::string &name) { return name.find("lignof") != std::string::npos; };
-        return std::ranges::any_of(names_through(*_at.module, std::string(word)), asks);
-    };
-    question.exact &= !question.unaligned || std::ranges::none_of(c_identifiers(object), aligns);
-    CQuestion asked = question.in_function(CQuestion::Kind::Value, object, question_parameters());
-    const SemType *array = question.blocking == nullptr ? _program.c_reader->ask(*_at.module, asked).value : nullptr;
-
-    return array != nullptr ? array->length : std::nullopt;
-}
-
-/**
  * `type`, or for an array of no length that `init` completes, the array of the length it gives (C23 6.7.11p23): a
  * string's, also in braces (whole_item), else one past the last element a brace list fills, each item one, as Cove
  * rejects brace elision (spec 5.5), or, where Cove cannot count so, C's (asked_length). A length that is written, but
  * that Cove does not compute, stays untold.
  */
-const SemType *Checker::completed_array(const SemType *type, const Initializer *init) {
+const SemType *Checker::completed_array(const SemType *type, Initializer *init) {
     if (type->kind != SemKind::Array || type->length.has_value() || type->untold_length || init == nullptr) {
         return type;
     }
 
+    init->completes = true;
     Expr *whole = init->is_list ? whole_item(*init, type) : init->expr;
 
     if (whole != nullptr && (init->is_list || whole->kind == ExprKind::StringLiteral)) {
-        return _types.with_quals(_types.array_of(type->base, check_expr(whole)->length, true), type->quals);
+        bool plain = whole->kind == ExprKind::StringLiteral && whole->args.empty();  // no macro may read its place
+        std::optional<uint64_t> length =
+            plain ? check_expr(whole)->length : asked_length(type->base, init->is_list ? *init->items[0].value : *init);
+        return _types.with_quals(_types.array_of(type->base, length, true), type->quals);
     }
 
     std::optional<uint64_t> length = init->is_list ? std::optional<uint64_t>(0) : std::nullopt;
     uint64_t next = 0;  // the element the next positional item fills
     bool counted = true;
+    Scoped length_of(_at.in_length, true);  // an index's value may not depend on its place
 
     for (size_t i = 0; counted && i < init->items.size(); i++) {
         const std::vector<Designator> &designators = init->items[i].designators;
@@ -549,12 +528,16 @@ const SemType *Checker::completed_array(const SemType *type, const Initializer *
         check_expr(index);
         std::optional<uint64_t> at = designators.empty() ? std::optional(next) : constant_count(index);
         bool inside = designators.size() > 1 && i + 1 < init->items.size() && init->items[i + 1].designators.empty();
-        counted = at.has_value() && !inside && several_items(init->items[i].value->expr) == false;
+        counted = at.has_value() && !uses_macro(index) && !inside && several_items(init->items[i].value->expr) == false;
         length = counted ? std::optional(std::max(*length, *at + 1)) : asked_length(type->base, *init);
         next = at.value_or(0) + 1;
     }
 
-    return _types.with_quals(_types.array_of(type->base, length, true), type->quals);
+    bool whole_list = init->items.size() == 1 && init->items[0].designators.empty();
+    Expr *item = whole_list ? init->items[0].value->expr : nullptr;
+    bool may_fill = item != nullptr && is_character(type->base) && is_unknown(check_expr(item));  // as `__FILE__`
+
+    return _types.with_quals(_types.array_of(type->base, may_fill ? std::nullopt : length, true), type->quals);
 }
 
 /**

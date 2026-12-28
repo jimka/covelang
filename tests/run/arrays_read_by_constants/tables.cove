@@ -1,0 +1,35 @@
+// C reads an element of a constant array only below its definition, so each is defined before what reads it (spec 7.4).
+import c "tables.h";
+import c "string.h";
+import std::types;
+
+struct Name {
+    const char *text;
+    size_t len;
+}
+
+enum Kind { A, B }
+
+static int first = widths[A];
+Name names[] = { NAMED(red), { blue, strlen(blue) } };
+static struct { int width; } boxes[] = { { widths[1] } };
+
+const char red[] = "red";
+static const char blue[] = "blue";
+const int widths[] = { 1, 4 };
+
+static const auto length = strlen(red);
+static auto last = widths[1];
+
+/** The sum of what the constants read. */
+int sum() {
+    return first + boxes[0].width + (int)length + last;
+}
+
+constexpr int LAST = 5;
+int marks[] = TABLE(LAST);
+
+/** The number of `marks`, whose length a macro that is the whole initializer gives. */
+size_t mark_count() {
+    return sizeof(marks) / sizeof(marks[0]);
+}

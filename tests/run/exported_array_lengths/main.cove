@@ -1,0 +1,43 @@
+// `sizeof` of an array whose length only its initializer gives, in other modules (spec 7.4).
+import c "lengths.h";
+import std::io;
+import std::slice { Slice };
+import ring;
+import tables;
+
+typeof(tables::t) same;
+constexpr int N = sizeof(tables::t) / sizeof(tables::t[0]);
+static int z[N];
+static_assert(sizeof(tables::t) == 12);
+
+int main() {
+    io::printf("t %zu c %zu at %zu cv %zu\n", sizeof(tables::t), sizeof(tables::c), sizeof(tables::at),
+               sizeof(tables::cv));
+    io::printf("s %zu g %zu g[0] %zu pp %zu\n", sizeof(tables::s), sizeof(tables::g), sizeof(tables::g[0]),
+               sizeof(tables::pp));
+    io::printf("fns %zu d %zu ps %zu tl %zu\n", sizeof(tables::fns), sizeof(tables::d), sizeof(tables::ps),
+               sizeof(tables::tl));
+    io::printf("r %zu r2 %zu ty %zu\n", sizeof(tables::r), sizeof(tables::r2), sizeof(tables::ty));
+
+    io::printf("hits %zu several %zu heads %zu pair %zu typed %zu flags %zu\n", COUNTOF(tables::hits),
+               COUNTOF(tables::several), COUNTOF(tables::heads), COUNTOF(tables::pair), COUNTOF(tables::typed),
+               sizeof(tables::flags));
+
+    typeof(tables::t) x = { 1 };
+    Slice<int> all = x;
+    auto p = &tables::t;
+    int (*q)[3] = &tables::t;
+    io::printf("x %zu %zu same %zu step %td q %d\n", sizeof(x), all.len, sizeof(same), (char *)(p + 1) - (char *)p,
+               (*q)[2]);
+    io::printf("COUNTOF %zu N %d z %zu slice %zu\n", COUNTOF(tables::t), N, sizeof(z), tables::t[:].len);
+    io::printf("inline %zu generic %zu\n", tables::inline_size(), tables::generic_size<int>(0));
+    io::printf("cycle %zu %zu %zu\n", sizeof(ring::fwd), sizeof(ring::back), tables::ring_size());
+    extern int given[];
+    io::printf("given %zu %zu %zu items %zu\n", sizeof(tables::other_given),
+               sizeof(typeof(tables::other_given)), sizeof(given), sizeof(tables::items));
+    auto place = &tables::no_items;
+    io::printf("through a pointer %zu %zu\n", sizeof(*place), sizeof(typeof(*&tables::no_items)));
+    io::printf("tentative %zu own %zu\n", sizeof(tables::no_items), tables::own_size());
+
+    return z[0] == 0 && tables::fns[1]() == 5 ? 0 : 1;
+}

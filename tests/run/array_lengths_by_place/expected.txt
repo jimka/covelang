@@ -1,0 +1,41 @@
+text 54 54
+line 10 10
+room 12 12
+macro 12 12
+constant 14 14
+counter 2 2
+measured 44 44
+local 44 44
+function 6 6
+braced 43 43
+grouped 43 43
+passed 43 43
+day 12 12
+compiler 1 1
+built 22 22
+path 43 43
+odd 2 2
+even 1 1
+brief 1 1
+text_of_line 3 3
+text_of_path 45 45
+numbered 8 8
+sized_text 4 4
+cast 31 31
+constant_line 4 4
+parity 2 2
+back 4 4
+twos 5 5
+entries 3 3
+tests/run/array_lengths_by_place/main.cove ends 0, tests/run/array_lengths_by_place/main.cove of 12, compiler ends 0
+text ends 0 line 10
+a_module_with_quite_a_long_name.cove
+a_module_with_quite_a_long_name.cove
+a_module_with_quite_a_long_name.cove
+a_module_with_quite_a_long_name.cove
+1
+lines 2 files 1 day 12 stamp 25
+line 9
+entries 3 3 twos 5 5
+tests 2 2 a_module_with_quite_a_long_name__stops
+joined 7 registers 32

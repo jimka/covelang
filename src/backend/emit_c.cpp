@@ -318,12 +318,17 @@ std::string emit_prelude_header(const Program &program, bool printed_assert) {
     return text + "\n#endif\n";
 }
 
-/** A declaration of variable `sym` without its initializer, with the given storage prefix. */
-std::string variable_declaration_text(const Symbol &sym, const std::string &storage) {
+/** A declaration of `sym` without its initializer; `extern`, for other modules, with a length that it `completes`. */
+std::string variable_declaration_text(const Symbol &sym, bool statics) {
     const Decl *decl = sym.decl;
     std::string thread_local_text = (decl->group->storage & STORAGE_THREAD_LOCAL) != 0 ? "thread_local " : "";
+    bool sized = !statics && decl->init != nullptr && decl->init->completes && decl->sem->length;
+    std::string name = sym.c_name + (sized ? "[" + std::to_string(*decl->sem->length) + "]" : "");
+    bool named = sized && decl->type->kind != TypeKind::Array;  // by a typedef, which gives only its element's type
+    std::string text = named ? "typeof((*(" + type_text(decl->type, "*") + ")nullptr)[0]) " + name
+                             : type_text(sized ? decl->type->base : decl->type, name);
 
-    return storage + thread_local_text + type_text(decl->type, sym.c_name) + ";";
+    return (statics ? "static " : "extern ") + thread_local_text + text + ";";
 }
 
 /**
@@ -522,7 +527,7 @@ bool emit_declaration(CWriter &out, const Symbol &sym, bool statics) {
         }
     } else if (sym.kind == SymbolKind::Variable && !sym.c_declared && !sym.is_constexpr_object()) {
         // A header declares every one, `extern int lib__table[];` too, as its importers need it.
-        out.write(variable_declaration_text(sym, statics ? "static " : "extern ") + "\n");
+        out.write(variable_declaration_text(sym, statics) + "\n");
     }
 
     return stdarg;

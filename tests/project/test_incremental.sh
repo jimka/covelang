@@ -182,3 +182,18 @@ saved_while_compiling source/n.h build/debug/saved
 saved_while_compiling include/n.h build/debug/saved --cflag -I./include
 cp source/main.cove .
 saved_while_compiling n.h main main.cove -d build/debug
+
+# An importer that reads only an element of an array compiles again when the array's length changes, which its module's
+# header declares, and not when a value does.
+rm -rf case
+mkdir -p case/source
+cd case
+printf '[project]\nname = "case"\n' >cove.project
+printf 'int t[] = { 1, 2, 3 };\n' >source/m.cove
+printf 'import m;\n\nint main() {\n    return m::t[0] - 1;\n}\n' >source/main.cove
+"$COVE" build
+sed -i 's/2, 3/2, 4/' source/m.cove
+test "$(rebuilt "$COVE" build)" = m.o
+sed -i 's/2, 4/2, 4, 5/' source/m.cove
+test "$(rebuilt "$COVE" build)" = "$(printf 'm.o\nmain.o')"
+cd ..

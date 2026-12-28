@@ -1,5 +1,5 @@
-// An exported array of unknown size is declared incomplete in the header, and a tag and a variable may share a C name,
-// as C keeps tags apart (spec 3.6, 7.4).
+// The header declares an exported array with the length its initializer gives, and a tag and a variable may share a C
+// name, as C keeps tags apart (spec 3.6, 7.4).
 int table[] = {1, 2, 3};
 
 struct [[export("thing")]] Thing {

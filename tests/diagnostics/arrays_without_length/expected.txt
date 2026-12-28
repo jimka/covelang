@@ -1,0 +1,7 @@
+main.cove:7:12: error: cannot convert 'int[]' to 'struct Slice<int>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:7:12: note: 'int[]' has no length to give the slice (spec 7.14)
+main.cove:11:12: error: cannot convert 'const char[]' to 'struct Slice<const char>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:11:12: note: 'const char[]' has no length to give the slice (spec 7.14)
+main.cove:15:12: error: cannot convert 'int[]' to 'struct Slice<int>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:15:12: note: 'int[]' has no length to give the slice (spec 7.14)
+main.cove:19:24: error: a step over 'int[]' needs its length (C23 6.5.7)

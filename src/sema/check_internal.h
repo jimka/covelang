@@ -553,8 +553,8 @@ private:
         const Checking *checking = nullptr;
         /** The call whose callee is checked: there a generic infers its arguments, a builtin may stand (call_of). */
         const Expr *called_by = nullptr;
-        /** The array whose length is judged or computed, by macros that must mean the same to it (called_constant). */
-        const Type *length_of = nullptr;
+        /** True while an array's length is judged or computed, by macros that must mean the same to it. */
+        bool in_length = false;
         /** The type arguments of the copy whose needs list_copies judges, and the module whose C file has it. */
         const Substitution *copy_args = nullptr;
         const Module *copied_into = nullptr;
@@ -882,7 +882,7 @@ private:
     void check_function_bounds(const Symbol &function, const std::vector<const SemType *> &args, const Loc &loc);
     MemberLookup bound_member(const Ident &member, const SemType *target);
     std::optional<uint64_t> asked_length(const SemType *element, const Initializer &list);
-    const SemType *completed_array(const SemType *type, const Initializer *init);
+    const SemType *completed_array(const SemType *type, Initializer *init);
     const SemType *decl_type(const Decl *decl);
     const SemType *param_type(Param &param);
     void va_param_type(Param &param);
