@@ -609,9 +609,9 @@ struct TcpStream
 
 One TCP connection, from [`TcpStream::connect`](#TcpStream.connect) or [`TcpListener::accept`](#TcpListener.accept). The zero `TcpStream`, `{}`, is no
 connection: its calls fail with `EBADF`. The code that made it closes it once with `close()`, promoted from
-[`io::Fd`](io.md#Fd), as are `read_some`, `read_bytes`, `set_nonblocking` and `raw()`. Its own [`write_some`](#TcpStream.write_some) and [`write_bytes`](#TcpStream.write_bytes)
+[`io::Fd`](io.md#Fd), as are `read_some`, `read_bytes`, `set_nonblocking` and `raw()`. Its own [`write_some`](#TcpStream.write_some) and [`write`](#TcpStream.write)
 hide the descriptor's, which a peer that closed would answer with `SIGPIPE`, ending the process;
-`stream.fd.write_bytes` still makes that call.
+`stream.fd.write` still makes that call.
 
 Example:
 
@@ -631,7 +631,7 @@ net::TcpStream session, _, net::Error accepted = server.accept();
 defer (void)session.close();    // as above
 assert(!accepted.failed());
 
-net::Error sent = client.write_bytes("ping", 4);
+net::Error sent = client.write("ping");
 char text[4];
 size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // the descriptor's own method
 assert(!sent.failed() && !read.failed());
@@ -897,26 +897,25 @@ assert(!connected.failed());
 ### <a id="TcpStream.write_some"></a>`TcpStream::write_some`
 
 ```cove
-(size_t, Error) write_some(const void *data, size_t size) const
+(size_t, Error) write_some(Str text) const
 ```
 
 Writes what one `send` takes, as [`io::Fd::write_some`](io.md#Fd.write_some) does, but with `MSG_NOSIGNAL`: a peer that closed makes
-it fail with `EPIPE`, where a `write` would raise `SIGPIPE` and end the process. A send that `EINTR` interrupts
+it fail with `EPIPE`, where a [`write`](#TcpStream.write) would raise `SIGPIPE` and end the process. A send that `EINTR` interrupts
 is repeated.
 
 Parameters:
 
-- `data`: the bytes.
-- `size`: the number of bytes at `data`; 0 makes no call.
+- `text`: the bytes, which need not be text; an empty [`Str`](string.md#Str) makes no call.
 
 Returns:
 
-- `size_t`: the number sent; 0 for `size` 0 and on failure.
+- `size_t`: the number sent; 0 for an empty [`Str`](string.md#Str) and on failure.
 - [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when the send fails, such as `EAGAIN` on a non-blocking stream with no room, or
 `EPIPE` or `ECONNRESET` once the peer closed; else success.
 
 Cost:  
-One `send` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+One `send` system call, whose cost the kernel decides; again per `EINTR`; none for an empty [`Str`](string.md#Str).
 
 Example:
 
@@ -940,7 +939,7 @@ assert(!e.failed() && !bound.failed() && !known.failed() && !connected.failed() 
 net::Str left = "GET / HTTP/1.0\r\n\r\n";
 
 while (left.len > 0 && !e.failed()) {
-    size_t n, net::Error sent = client.write_some(left.data, left.len);
+    size_t n, net::Error sent = client.write_some(left);
     left = left[n:];    // what the socket had no room for
 
     if (sent.code == EAGAIN) {
@@ -954,23 +953,22 @@ while (left.len > 0 && !e.failed()) {
 assert(!e.failed());
 ```
 
-[lib/std/net.cove:1137](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1137)
+[lib/std/net.cove:1136](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1136)
 
-### <a id="TcpStream.write_bytes"></a>`TcpStream::write_bytes`
+### <a id="TcpStream.write"></a>`TcpStream::write`
 
 ```cove
-[[discardable]] Error write_bytes(const void *data, size_t size) const
+[[discardable]] Error write(Str text) const
 ```
 
-Writes every byte, as [`io::Fd::write_bytes`](io.md#Fd.write_bytes) does, but with `send` and `MSG_NOSIGNAL`: a peer that closed makes
+Writes every byte, as [`io::Fd::write`](io.md#Fd.write) does, but with `send` and `MSG_NOSIGNAL`: a peer that closed makes
 it fail with `EPIPE`, where a `write` would raise `SIGPIPE` and end the process. A send that takes fewer bytes
 is repeated with the rest, as is one that `EINTR` interrupts. On a non-blocking stream, an `EAGAIN` after part
 of the bytes went says nothing of how many; [`write_some`](#TcpStream.write_some) gives the count.
 
 Parameters:
 
-- `data`: the bytes.
-- `size`: the number of bytes at `data`; 0 makes no call.
+- `text`: the bytes, which need not be text; an empty [`Str`](string.md#Str) makes no call.
 
 Returns:
 
@@ -1001,13 +999,13 @@ assert(!accepted.failed() && !hung_up.failed());
 net::Error sent = {};
 
 while (!sent.failed()) {    // a write before the news arrives may succeed
-    sent = client.write_bytes("ping\n", 5);
+    sent = client.write("ping\n");
 }
 
 assert(sent.code == EPIPE || sent.code == ECONNRESET);    // an Error, where write(2) could raise SIGPIPE
 ```
 
-[lib/std/net.cove:1198](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1198)
+[lib/std/net.cove:1196](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1196)
 
 ### <a id="TcpStream.shutdown"></a>`TcpStream::shutdown`
 
@@ -1047,19 +1045,19 @@ net::TcpStream session, _, net::Error accepted = server.accept();
 defer (void)session.close();    // as above
 assert(!accepted.failed());
 
-client.write_bytes("2 3 4", 5);
+client.write("2 3 4");
 e = client.shutdown(net::WRITING);    // the request ends here
 assert(!e.failed());
 
 char text[64];
 size_t n, net::Error read = session.read_bytes(text, sizeof(text));    // reads to the end, not to 64 bytes
 assert(!read.failed() && n == 5);
-session.write_bytes("9", 1);
+session.write("9");
 n, read = client.read_some(text, sizeof(text));    // the other direction is still open
 assert(!read.failed() && n == 1 && text[0] == '9');
 ```
 
-[lib/std/net.cove:1261](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1261)
+[lib/std/net.cove:1256](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1256)
 
 ## <a id="UdpSocket"></a>`UdpSocket`
 
@@ -1086,11 +1084,11 @@ defer (void)client.close();    // as above
 net::Address at, net::Error known = clock.local_address();
 assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed());
 
-client.send_to("time?", 5, at);    // no connection first
+client.send_to("time?", at);    // no connection first
 char text[16];
 size_t n, net::Address from, net::Error asked = clock.receive_from(text, sizeof(text));
 assert(!asked.failed() && n == 5);
-clock.send_to("12:00", 5, from);
+clock.send_to("12:00", from);
 
 n, from, asked = client.receive_from(text, sizeof(text));
 assert(!asked.failed() && n == 5 && text[0] == '1');
@@ -1102,7 +1100,7 @@ Fields:
 
 Impls: [`impl UdpSocket`](#impl-UdpSocket).
 
-[lib/std/net.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1295)
+[lib/std/net.cove:1290](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1290)
 
 ### <a id="UdpSocket.fd"></a>`UdpSocket.fd`
 
@@ -1112,11 +1110,11 @@ compose io::Fd fd
 
 the datagram socket; its methods, close() among them, are the socket's
 
-[lib/std/net.cove:1296](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1296)
+[lib/std/net.cove:1291](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1291)
 
 ## <a id="impl-UdpSocket"></a>`impl UdpSocket`
 
-[lib/std/net.cove:1299](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1299)
+[lib/std/net.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1294)
 
 ### <a id="UdpSocket.bind"></a>`UdpSocket::bind`
 
@@ -1159,20 +1157,19 @@ net::Error closed = socket.close();
 assert(!closed.failed());
 ```
 
-[lib/std/net.cove:1333](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1333)
+[lib/std/net.cove:1328](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1328)
 
 ### <a id="UdpSocket.send_to"></a>`UdpSocket::send_to`
 
 ```cove
-[[discardable]] Error send_to(const void *data, size_t size, Address to) const
+[[discardable]] Error send_to(Str bytes, Address to) const
 ```
 
 Sends one datagram to an address. A send that a signal interrupts is repeated.
 
 Parameters:
 
-- `data`: the datagram's bytes.
-- `size`: the number of bytes at `data`.
+- `bytes`: the datagram's bytes, which need not be text; an empty [`Str`](string.md#Str) sends an empty datagram.
 - `to`: the address to send to.
 
 Returns:
@@ -1198,8 +1195,8 @@ defer (void)display.close();    // as above
 net::Address at, net::Error known = display.local_address();
 assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed());
 
-net::Error sent = sensor.send_to("21.5", 4, at);
-net::Error sent_too = sensor.send_to("21.7", 4, at);
+net::Error sent = sensor.send_to("21.5", at);
+net::Error sent_too = sensor.send_to("21.7", at);
 assert(!sent.failed() && !sent_too.failed());
 
 char text[64];
@@ -1207,7 +1204,7 @@ size_t n, net::Error read = display.read_some(text, sizeof(text));
 assert(!read.failed() && n == 4);    // one datagram, where a stream could give both at once
 ```
 
-[lib/std/net.cove:1387](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1387)
+[lib/std/net.cove:1381](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1381)
 
 ### <a id="UdpSocket.receive_from"></a>`UdpSocket::receive_from`
 
@@ -1251,14 +1248,14 @@ net::Address at, net::Error known = server.local_address();
 net::Address home, net::Error known_too = client.local_address();
 assert(!e.failed() && !bound.failed() && !bound_too.failed() && !known.failed() && !known_too.failed());
 
-client.send_to("hello, server", 13, at);
+client.send_to("hello, server", at);
 char text[5];    // too small for it
 size_t n, net::Address from, net::Error cut = server.receive_from(text, sizeof(text));
 assert(cut.code == EMSGSIZE && n == 5);
 assert(from.port() == home.port());    // the sender comes with it all the same
 ```
 
-[lib/std/net.cove:1439](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1439)
+[lib/std/net.cove:1433](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1433)
 
 ### <a id="UdpSocket.local_address"></a>`UdpSocket::local_address`
 
@@ -1292,4 +1289,4 @@ assert(!known.failed() && !closed.failed());
 assert(at.port() != 0);    // to tell the peers where to send
 ```
 
-[lib/std/net.cove:1485](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1485)
+[lib/std/net.cove:1479](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L1479)

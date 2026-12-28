@@ -15,9 +15,9 @@ import std::hash::crc32::portable;
 
 // The CRC-32 of `a` followed by `b`, in two steps.
 uint32_t crc_of_both(Str a, Str b) {
-    uint32_t crc = portable::update(0, a.data, a.len);
+    uint32_t crc = portable::update(0, a);
 
-    return portable::update(crc, b.data, b.len);
+    return portable::update(crc, b);
 }
 ```
 
@@ -35,22 +35,21 @@ export { size_t, stdint::uint32_t };
 ## <a id="update"></a>`update`
 
 ```cove
-uint32_t update(uint32_t crc, const void *data, size_t size)
+uint32_t update(uint32_t crc, Str bytes)
 ```
 
-Continues a CRC-32 over more bytes: zlib's `crc32(crc, data, size)`. The target files of [`std::hash::crc32`](../crc32.md) have
+Continues a CRC-32 over more bytes, as zlib's `crc32` does. The target files of [`std::hash::crc32`](../crc32.md) have
 this name and signature.
 
 Parameters:
 
 - `crc`: the CRC-32 of the bytes before, 0 to start; passing the previous result chains, so
-`update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`.
-- `data`: the bytes; may be null when `size` is 0.
-- `size`: their count.
+`update(update(0, a), b)` is the CRC of `a` followed by `b`.
+- `bytes`: the bytes, which need not be text; may be empty, with null `data`.
 
 Returns:
 
-- `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
+- `uint32_t`: the CRC-32 of the bytes before and then `bytes`.
 
 Cost:  
 A call. On x86-64, from 16 bytes, a test of the processor's features, which the runtime library reads once at startup
@@ -75,7 +74,7 @@ Str parts[] = { "1234", "56789" };    // a file read in two blocks
 uint32_t crc = 0;
 
 for (size_t i = 0; i < 2; i++) {
-    crc = portable::update(crc, parts[i].data, parts[i].len);
+    crc = portable::update(crc, parts[i]);
 }
 
 assert(crc == 0xCBF43926);    // the published CRC-32 of "123456789"

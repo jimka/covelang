@@ -50,8 +50,8 @@
 - **`finish_connect` asks for the peer.** `SO_ERROR` reads 0 both after a connection succeeded and while the handshake
   goes on, so `finish_connect` then calls `getpeername`, which fails with `ENOTCONN` until the socket is connected: a
   call made too early reports that rather than a false success.
-- **`write_some`.** On a non-blocking stream, a `write_bytes` that meets `EAGAIN` after part of its bytes cannot say
-  how many went, so a writer needs one call that returns its count. `write_bytes` is a loop over `write_some`, so the
+- **`write_some`.** On a non-blocking stream, a `write` that meets `EAGAIN` after part of its bytes cannot say how
+  many went, so a writer needs one call that returns its count. `write` is a loop over `write_some`, so the
   `MSG_NOSIGNAL` `send` and the `EINTR` rule each live in one place.
 
 **Cost.** `Address::from_raw` compares the family and copies at most 28 bytes; `raw`, `family` and `port` are a few
@@ -70,7 +70,7 @@ Each socket call is one system call, repeated after `EINTR` where the call allow
   `connect` that a signal interrupts then makes `poll` calls until the socket is writable, a `getsockopt` and a
   `getpeername`.
 - `accept` is one `accept4`, `local_address` one `getsockname`, and `shutdown` one `shutdown`.
-- A stream's `write_some` is one `send`, and its `write_bytes` one `send` per short write.
+- A stream's `write_some` is one `send`, and its `write` one `send` per short write.
 - `finish_connect` is a `getsockopt`, and a `getpeername` when that reports no failure.
 - `set_nonblocking` is two `fcntl` calls, `F_GETFL` and `F_SETFL`, or one when the flag is already as asked.
 - `io::poll` is one `poll` system call, O(n) in the kernel, and two passes of one add per entry around it.

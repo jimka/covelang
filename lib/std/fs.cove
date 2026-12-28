@@ -86,7 +86,7 @@ enum Kind {
  * io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("notes-");
  * defer path.free();
  * assert(!e.failed());
- * fs::Error written = file.write_bytes("Buy milk\n", 9);
+ * fs::Error written = file.write("Buy milk\n");
  * fs::Error closed = file.close();
  * assert(!written.failed() && !closed.failed());
  *
@@ -474,7 +474,7 @@ impl Dir {
  *     io::Fd log, fs::Error e = fs::open(path, io::APPEND);    // would make the file if it were missing
  *     assert(!e.failed());
  *
- *     fs::Error written = log.write_bytes("visit\n", 6);
+ *     fs::Error written = log.write("visit\n");
  *     fs::Error closed = log.close();
  *     assert(!written.failed() && !closed.failed());
  * }
@@ -594,7 +594,7 @@ static Error read_rest(io::Fd fd, String *text) {
  * io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("motd-");
  * defer path.free();
  * assert(!e.failed());
- * fs::Error written = file.write_bytes("Welcome aboard\n", 15);
+ * fs::Error written = file.write("Welcome aboard\n");
  * fs::Error closed = file.close();
  * assert(!written.failed() && !closed.failed());
  *
@@ -668,7 +668,7 @@ Error write_file(Str path, Str bytes, io::Mode mode = io::WRITE) {
         return e;
     }
 
-    Error written = fd.write_bytes(bytes.data, bytes.len);
+    Error written = fd.write(bytes);
     Error closed = fd.close();
 
     return written.failed() ? written : closed;
@@ -1434,7 +1434,7 @@ static (char *, Error) temp_pattern(Str prefix, io::PathBuffer *name) {
  * defer path.free();
  * assert(!e.failed());
  *
- * fs::Error written = file.write_bytes("partial", 7);
+ * fs::Error written = file.write("partial");
  * fs::Error closed = file.close();
  * assert(!written.failed() && !closed.failed());
  *
@@ -1538,7 +1538,7 @@ Error remove(Str path) {
  * defer draft.free();
  * assert(!e.failed() && !e2.failed());
  *
- * fs::Error written = next.write_bytes("color = blue\n", 13);
+ * fs::Error written = next.write("color = blue\n");
  * fs::Error closed = next.close();
  * fs::Error left = old.close();
  * assert(!written.failed() && !closed.failed() && !left.failed());

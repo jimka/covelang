@@ -681,8 +681,7 @@ impl FileWriter {
  *
  * Parameters:
  * - `context`: the `FileWriter`.
- * - `data`: the bytes.
- * - `len`: the number of bytes at `data`.
+ * - `text`: the bytes.
  *
  * Returns:
  * - `Error`: the writer's first failure, or success.
@@ -690,10 +689,10 @@ impl FileWriter {
  * Cost:
  * What `FileWriter::write` costs.
  */
-static Error file_write(void *context, const char *data, size_t len) {
+static Error file_write(void *context, Str text) {
     FileWriter *w = context;
 
-    return w.write((Str){ data, len });
+    return w.write(text);
 }
 
 /** A file writer's `Writer` table, which `writer()` points to. */
@@ -716,7 +715,7 @@ static const WriterFunctions file_functions = { file_write };
  * io::Fd from = io::Fd::from_raw(ends[0]);
  * io::Fd to = io::Fd::from_raw(ends[1]);
  *
- * to.write_bytes("done", 4);
+ * to.write("done");
  * io::Error closed = to.close();    // so that the reader finds the end
  * assert(!closed.failed());
  *
@@ -758,7 +757,7 @@ impl Fd {
      * assert(raw >= 0);
      *
      * io::Fd sink = io::Fd::from_raw(raw);    // the Fd owns it now
-     * io::Error e = sink.write_bytes("gone", 4);
+     * io::Error e = sink.write("gone");
      * io::Error closed = sink.close();
      * assert(!e.failed() && !closed.failed());
      * ```
@@ -862,8 +861,8 @@ impl Fd {
      * io::Fd to = io::Fd::from_raw(ends[1]);
      * defer (void)from.close();    // a descriptor only read from loses nothing at close
      *
-     * to.write_bytes("head", 4);
-     * to.write_bytes("body", 4);
+     * to.write("head");
+     * to.write("body");
      * io::Error closed = to.close();
      * assert(!closed.failed());
      *
@@ -922,7 +921,7 @@ impl Fd {
      * io::Fd to = io::Fd::from_raw(ends[1]);
      * defer (void)from.close();    // a descriptor only read from loses nothing at close
      *
-     * to.write_bytes("ping", 4);
+     * to.write("ping");
      * char text[64];
      * size_t n, io::Error e = from.read_some(text, sizeof(text));    // read_bytes would wait for 64 bytes or the end
      * assert(!e.failed());
@@ -954,21 +953,20 @@ impl Fd {
     }
 
     /**
-     * Writes what one `write` takes, at most `size` bytes: fewer when a pipe, socket or terminal has room only for
-     * those. A write that `EINTR` interrupts is repeated. A non-blocking writer needs the count, which `write_bytes`
-     * does not give.
+     * Writes what one `write` system call takes: fewer bytes than given when a pipe, socket or terminal has room only
+     * for those. A call that `EINTR` interrupts is repeated. A non-blocking writer needs the count, which the method
+     * `write` does not give.
      *
      * Parameters:
-     * - `data`: the bytes.
-     * - `size`: the number of bytes at `data`; 0 makes no call.
+     * - `text`: the bytes, which need not be text; an empty `Str` makes no call.
      *
      * Returns:
-     * - `size_t`: the number written; 0 for `size` 0 and on failure.
+     * - `size_t`: the number written; 0 for an empty `Str` and on failure.
      * - `Error`: errno's `Error` when the write fails, such as `EAGAIN` on a non-blocking descriptor with no room;
      *   else success.
      *
      * Cost:
-     * One `write` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+     * One `write` system call, whose cost the kernel decides; again per `EINTR`; none for an empty `Str`.
      *
      * Example:
      * ```cove
@@ -976,6 +974,7 @@ impl Fd {
      * import std::libc::assert;
      * import std::libc::errno;
      * import std::posix::unistd;
+     * import std::string { bytes_of };
      *
      * static char block[1 << 20];    // 1 MiB to send while the program does other work
      * int ends[2] = { -1, -1 };
@@ -985,29 +984,29 @@ impl Fd {
      * io::Error e = to.set_nonblocking(true);
      * assert(!e.failed());
      *
-     * size_t sent = 0;
+     * io::Str left = bytes_of(block);
      *
-     * while (!e.failed() && sent < sizeof(block)) {
+     * while (!e.failed() && left.len > 0) {
      *     size_t n = 0;
-     *     n, e = to.write_some(block + sent, sizeof(block) - sent);
-     *     sent += n;    // write_bytes would not say how many
+     *     n, e = to.write_some(left);
+     *     left = left[n:];    // write would not say how many went
      * }
      *
-     * assert(sent == sizeof(block) || e.code == EAGAIN);    // the rest goes once poll finds room
+     * assert(left.len == 0 || e.code == EAGAIN);    // the rest goes once poll finds room
      * io::Error closed = to.close();
      * io::Error closed_too = io::Fd::from_raw(ends[0]).close();
      * assert(!closed.failed() && !closed_too.failed());
      * ```
      */
-    (size_t, Error) write_some(const void *data, size_t size) const {
-        if (size == 0) {
+    (size_t, Error) write_some(Str text) const {
+        if (text.len == 0) {
             return 0, (Error){};
         }
 
-        ssize_t n = unistd::write(self.raw(), data, size);
+        ssize_t n = unistd::write(self.raw(), text.data, text.len);
 
         while (n < 0 && errno == EINTR) {
-            n = unistd::write(self.raw(), data, size);
+            n = unistd::write(self.raw(), text.data, text.len);
         }
 
         if (n < 0) {
@@ -1018,13 +1017,12 @@ impl Fd {
     }
 
     /**
-     * Writes every byte, as `File::write_bytes` does: a write that takes fewer bytes is repeated with the rest, as is
+     * Writes every byte, as `File::write` does: a system call that takes fewer bytes is repeated with the rest, as is
      * one that `EINTR` interrupts. On a non-blocking descriptor, an `EAGAIN` after part of the bytes went says nothing
      * of how many; `write_some` gives the count.
      *
      * Parameters:
-     * - `data`: the bytes.
-     * - `size`: the number of bytes at `data`; 0 makes no call.
+     * - `text`: the bytes, which need not be text; an empty `Str` makes no call.
      *
      * Returns:
      * - `Error`: errno's `Error` when a write fails, `error::UNKNOWN` in `error::STD` when one takes no byte and
@@ -1038,13 +1036,14 @@ impl Fd {
      * import std::fs;
      * import std::io;
      * import std::libc::assert;
+     * import std::string { bytes_of };
      *
      * io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("pixels-");
      * defer path.free();
      * assert(!e.failed());
      *
      * const unsigned char row[] = { 0xff, 0x80, 0x00 };
-     * io::Error written = file.write_bytes(row, sizeof(row));    // all three, or an Error
+     * io::Error written = file.write(bytes_of(row));    // all three, or an Error
      * io::Error closed = file.close();
      * fs::Metadata info, fs::Error found = fs::metadata(path);
      * fs::Error removed = fs::remove(path);
@@ -1053,11 +1052,9 @@ impl Fd {
      * assert(info.size == 3);
      * ```
      */
-    [[discardable]] Error write_bytes(const void *data, size_t size) const {
-        const char *bytes = data;
-
-        while (size != 0) {
-            size_t n, Error e = self.write_some(bytes, size);
+    [[discardable]] Error write(Str text) const {
+        while (text.len != 0) {
+            size_t n, Error e = self.write_some(text);
 
             if (e.failed()) {
                 return e;
@@ -1067,8 +1064,7 @@ impl Fd {
                 return (Error){ error::UNKNOWN, error::STD };    // a write that took no byte and reported nothing
             }
 
-            bytes += n;
-            size -= n;
+            text = text[n:];
         }
 
         return (Error){};
@@ -1213,7 +1209,7 @@ enum : short {
  * assert(!e.failed());
  * assert(ready == 0);    // nothing came in 5 ms
  *
- * io::Error sent = to.write_bytes("x", 1);
+ * io::Error sent = to.write("x");
  * assert(!sent.failed());
  *
  * if (!sent.failed()) {
@@ -1278,7 +1274,7 @@ enum : short {
  * io::Fd made, fs::String path, fs::Error e = fs::make_temp_file("settings-");
  * defer path.free();
  * assert(!e.failed());
- * made.write_bytes("theme=dark\n", 11);
+ * made.write("theme=dark\n");
  * io::Error closed = made.close();
  * assert(!closed.failed());
  *
@@ -1362,12 +1358,13 @@ enum : short {
  * ```cove
  * import std::io;
  * import std::libc::assert;
+ * import std::string { bytes_of };
  *
  * io::File *spill, io::Error e = io::temp_file();    // no name to choose, nothing to remove
  * assert(!e.failed());
  *
  * int numbers[] = { 3, 1, 2 };
- * spill.write_bytes(numbers, sizeof(numbers));
+ * spill.write(bytes_of(numbers));
  * spill.rewind();
  *
  * int back[3] = {};
@@ -1469,7 +1466,7 @@ impl File {
      * Writes the bytes of a text to this stream with no newline, as `fwrite` does.
      *
      * Parameters:
-     * - `text`: the bytes; an empty text writes nothing and succeeds at once.
+     * - `text`: the bytes, which need not be text; an empty `Str` writes nothing and succeeds at once.
      *
      * Returns:
      * - `Error`: errno's `Error` when not all of them are written, or success.
@@ -1574,50 +1571,6 @@ impl File {
      */
     [[discardable]] inline Error write_byte(char c) {
         return fputc(c, self) == EOF ? error::from_errno() : (Error){};
-    }
-
-    /**
-     * Writes bytes to this stream, as `fwrite` does with items of 1 byte.
-     *
-     * Parameters:
-     * - `data`: the bytes.
-     * - `size`: the number of bytes at `data`.
-     *
-     * Returns:
-     * - `Error`: errno's `Error` when not all of them are written, or success.
-     *
-     * Cost:
-     * C's `fwrite`, whose cost the C library and the kernel decide.
-     *
-     * Example:
-     * ```cove
-     * import std::io;
-     * import std::libc::assert;
-     *
-     * struct Sample {
-     *     int channel;
-     *     float level;
-     * }
-     *
-     * int main() {
-     *     io::File *file, io::Error e = io::temp_file();
-     *     assert(!e.failed());
-     *     defer (void)file.close();    // which removes it
-     *
-     *     Sample taken = { .channel = 2, .level = 0.5f };
-     *     e = file.write_bytes(&taken, sizeof(taken));    // the bytes as they lie in memory
-     *     assert(!e.failed());
-     *
-     *     file.rewind();
-     *     Sample back = {};
-     *     e = file.read_exact(&back, sizeof(back));
-     *     assert(!e.failed());
-     *     assert(back.channel == 2 && back.level == 0.5f);
-     * }
-     * ```
-     */
-    [[discardable]] inline Error write_bytes(const void *data, size_t size) {
-        return fwrite(data, 1, size, self) < size ? error::from_errno() : (Error){};
     }
 
     /**

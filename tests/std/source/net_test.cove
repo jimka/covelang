@@ -275,19 +275,19 @@ static bool closes_on_exec(net::Fd fd) {
     defer (void)client.close();    // its writes reported their own failures
     defer (void)server.close();    // its writes reported their own failures
 
-    test::succeeded(client.write_bytes("ping", 4));
+    test::succeeded(client.write("ping"));
     char buffer[100];
     size_t n, net::Error e = server.read_bytes(buffer, 4);
     test::succeeded(e);
     test::equal_text((Str){ buffer, n }, "ping");
 
-    test::succeeded(server.write_bytes("pong", 4));
+    test::succeeded(server.write("pong"));
     size_t back, net::Error back_e = client.read_bytes(buffer, 4);
     test::succeeded(back_e);
     test::equal_text((Str){ buffer, back }, "pong");
 
     // read_some returns what has arrived, without waiting for the buffer to fill.
-    test::succeeded(client.write_bytes("abc", 3));
+    test::succeeded(client.write("abc"));
     size_t some, net::Error some_e = server.read_some(buffer, sizeof(buffer));
     test::succeeded(some_e);
     test::equal<size_t>(some, 3);
@@ -346,17 +346,17 @@ static bool closes_on_exec(net::Fd fd) {
 
     // The first write reaches a peer that is gone, which answers with a reset. poll waits for it, as the time it takes
     // varies (WSL's mirrored loopback takes hundreds of writes' time); then the next writes fail.
-    test::succeeded(client.write_bytes("x", 1));
+    test::succeeded(client.write("x"));
     io::PollEntry reset[1] = { { .fd = client.fd } };    // nothing asked: ERROR and HANG_UP are always found
     size_t ready, net::Error poll_e = io::poll(reset, 10 * time::SECOND);    // far longer than a reset takes anywhere
     test::succeeded(poll_e);
     test::require(ready == 1);
     test::check((reset[0].found & (io::ERROR | io::HANG_UP)) != 0);
 
-    size_t n, net::Error some_e = client.write_some("x", 1);
+    size_t n, net::Error some_e = client.write_some("x");
     test::equal<size_t>(n, 0);
     test::check(some_e.is(EPIPE, error::ERRNO) || some_e.is(ECONNRESET, error::ERRNO));
-    net::Error e = client.write_bytes("x", 1);
+    net::Error e = client.write("x");
     test::check(e.is(EPIPE, error::ERRNO) || e.is(ECONNRESET, error::ERRNO));
 }
 
@@ -416,7 +416,7 @@ static bool closes_on_exec(net::Fd fd) {
     net::Address b_address, net::Error b_e = b.local_address();
     test::succeeded(b_e);
 
-    test::succeeded(a.send_to("hello", 5, b_address));
+    test::succeeded(a.send_to("hello", b_address));
     char buffer[64];
     size_t n, net::Address from, net::Error e = b.receive_from(buffer, sizeof(buffer));
     test::succeeded(e);
@@ -435,7 +435,7 @@ static bool closes_on_exec(net::Fd fd) {
     net::Address b_address, net::Error b_e = b.local_address();
     test::succeeded(b_e);
 
-    test::succeeded(a.send_to("hello", 5, b_address));
+    test::succeeded(a.send_to("hello", b_address));
     char buffer[3];
     size_t n, net::Address from, net::Error e = b.receive_from(buffer, sizeof(buffer));
     test::check(e.is(EMSGSIZE, error::ERRNO));
@@ -455,14 +455,14 @@ static bool closes_on_exec(net::Fd fd) {
     // On a UdpSocket, read_some receives one datagram and drops its sender.
     net::Address b_address, net::Error b_e = b.local_address();
     test::succeeded(b_e);
-    test::succeeded(a.send_to("hi", 2, b_address));
+    test::succeeded(a.send_to("hi", b_address));
     char buffer[8];
     size_t n, net::Error read_e = b.read_some(buffer, sizeof(buffer));
     test::succeeded(read_e);
     test::equal_text((Str){ buffer, n }, "hi");
 
-    // io::Fd's write_bytes, a write(2), needs a peer, which an unconnected UDP socket has not.
-    test::check(a.write_bytes("x", 1).is(EDESTADDRREQ, error::ERRNO));
+    // io::Fd's write, a write(2), needs a peer, which an unconnected UDP socket has not.
+    test::check(a.write("x").is(EDESTADDRREQ, error::ERRNO));
 
     test::succeeded(listener.close());
     test::succeeded(client.close());
@@ -519,7 +519,7 @@ static short wait_until(net::Fd fd, short asked) {
     net::TcpStream server, _, net::Error accepted = listener.accept();
     test::succeeded(accepted);
     defer (void)server.close();    // it wrote nothing
-    test::succeeded(client.write_bytes("ping", 4));
+    test::succeeded(client.write("ping"));
     char buffer[8];
     size_t n, net::Error read_e = server.read_bytes(buffer, 4);
     test::succeeded(read_e);
@@ -637,7 +637,7 @@ static short wait_until(net::Fd fd, short asked) {
 
     net::Address to, net::Error e = u.local_address();
     test::succeeded(e);
-    test::succeeded(sender.send_to("hello", 5, to));
+    test::succeeded(sender.send_to("hello", to));
     test::check((wait_until(u.fd, io::READABLE) & io::READABLE) != 0);
     size_t n, _, net::Error received = u.receive_from(buffer, sizeof buffer);
     test::succeeded(received);
@@ -651,7 +651,7 @@ static short wait_until(net::Fd fd, short asked) {
     defer (void)client.close();    // its write reported its own failure
     defer (void)server.close();    // it wrote nothing
 
-    size_t n, net::Error e = client.write_some("ping", 4);
+    size_t n, net::Error e = client.write_some("ping");
     test::succeeded(e);
     test::equal<size_t>(n, 4);
     char buffer[8];
@@ -708,4 +708,95 @@ static void accept_one([[maybe_unused]] int signal_number) {
     test::check(taken >= 0);
     test::succeeded(e);
     test::check(second.raw() >= 0);
+}
+
+/** Receives one datagram at `u` and checks that it is empty and names its sender. */
+static void receive_empty(net::UdpSocket u) {
+    char buffer[4];
+    size_t n, net::Address from, net::Error e = u.receive_from(buffer, sizeof(buffer));
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+    test::check(from.port() != 0);
+}
+
+[[test]] void an_empty_send_is_an_empty_datagram() {
+    net::UdpSocket sender = loopback_udp();
+    defer (void)sender.close();    // its send reported its own failure
+    net::UdpSocket u = loopback_udp();
+    defer (void)u.close();    // it only received
+    net::Address to, net::Error e = u.local_address();
+    test::succeeded(e);
+
+    test::succeeded(sender.send_to("", to));
+    receive_empty(u);
+
+    // Linux takes null data of length 0; QEMU's user mode answers EFAULT, so C's own call says which this is.
+    const struct sockaddr *raw, socklen_t size = to.raw();
+
+    if (socket::sendto(sender.raw(), nullptr, 0, 0, raw, size) == 0) {
+        receive_empty(u);
+        test::succeeded(sender.send_to((Str){}, to));
+        receive_empty(u);
+    } else {
+        test::equal<int>(errno, EFAULT);
+        test::check(sender.send_to((Str){}, to).is(EFAULT, error::ERRNO));
+    }
+}
+
+/** 64 KiB to write: more than the send buffer of `stream_write_goes_on_with_the_rest` holds. */
+static char block[64 * 1024];
+
+/** The non-blocking descriptor that `drain` empties. */
+static int drained_end;
+/** What `drain` has read: the first `drained_size` bytes. */
+static char drained[sizeof(block)];
+static size_t drained_size;    // the bytes in `drained`
+
+/** The `SIGALRM` handler of `stream_write_goes_on_with_the_rest`: reads what has arrived. */
+static void drain([[maybe_unused]] int signal_number) {
+    int kept = errno;
+    ssize_t n = 1;    // any count above 0, to start
+
+    while (n > 0) {
+        n = unistd::read(drained_end, drained + drained_size, sizeof(drained) - drained_size);
+        drained_size += n > 0 ? (size_t)n : 0;
+    }
+
+    errno = kept;
+}
+
+[[test]] void stream_write_goes_on_with_the_rest() {
+    int ends[2];
+    test::require(socket::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) == 0);
+    net::TcpStream writer = { .fd = io::Fd::from_raw(ends[0]) };
+    defer (void)writer.close();    // its write reported its own failure
+    io::Fd reader = io::Fd::from_raw(ends[1]);
+    defer (void)reader.close();    // a descriptor only read from loses nothing at close
+    test::succeeded(reader.set_nonblocking(true));
+    int room = 16 * 1024;    // a quarter of the block, so that the write waits
+    test::require(socket::setsockopt(ends[0], SOL_SOCKET, SO_SNDBUF, &room, sizeof(room)) == 0);
+    drained_end = ends[1];
+    drained_size = 0;
+
+    for (size_t i = 0; i < sizeof(block); i++) {
+        block[i] = (char)(i % 251);    // 251: a prime, so a wrong start shows at any distance of a power of two
+    }
+
+    // The block fills the buffer and the write waits. A signal then ends the send after part of the bytes, and its
+    // handler makes room for more. Every 20 ms, as the first may come before the write waits.
+    struct sigaction action = {};
+    struct sigaction previous = {};
+    action.sa_handler = drain;
+    test::require(sigaction(SIGALRM, &action, &previous) == 0);
+    unsigned int left = alarm(0);    // the runner's own alarm, given back below
+    unistd::ualarm(20'000, 20'000);
+    net::Error e = writer.write((Str){ block, sizeof(block) });
+    unistd::ualarm(0, 0);
+    (void)sigaction(SIGALRM, &previous, nullptr);    // the handler it replaced, whatever it was
+    (void)alarm(left);                               // no alarm of ours is left
+
+    drain(SIGALRM);    // what the last send wrote
+    test::succeeded(e);
+    test::equal<size_t>(drained_size, sizeof(block));
+    test::check(memcmp(drained, block, sizeof(block)) == 0);
 }

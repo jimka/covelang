@@ -38,9 +38,9 @@ int main() {
     int id = 5;
 
     io::printf("%016llx\n", (unsigned long long)name.hash(0));
-    io::printf("%016llx\n", (unsigned long long)hash::rapidhash("hello", 5, 0));
+    io::printf("%016llx\n", (unsigned long long)hash::rapidhash("hello", 0));
     io::printf("%llu %llu\n", (unsigned long long)bucket<Str>(&name, 64), (unsigned long long)bucket<int>(&id, 64));
-    io::printf("%08x\n", (unsigned)crc32::update(0, "123456789", 9));
+    io::printf("%08x\n", (unsigned)crc32::update(0, "123456789"));
 
     return 0;
 }
@@ -55,7 +55,7 @@ bfa72fca2da3f530
 cbf43926
 ```
 
-A `Str` hashes as foldhash hashes a string, so `name.hash(0)` and `hash::rapidhash("hello", 5, 0)` differ, and a
+A `Str` hashes as foldhash hashes a string, so `name.hash(0)` and `hash::rapidhash("hello", 0)` differ, and a
 `String` of the same bytes hashes as its `Str`.
 
 [The `std::hash` reference](../api/std/hash.md) gives each name.
@@ -73,12 +73,16 @@ hash; so are `rapidhash` and a `Str`'s hash, which call an out-of-line function 
   change, so they may be stored. A `Hash` impl's output is for memory only and may change between Cove versions. A
   `Str`'s hash is not `rapidhash`'s, so a hash that is stored must come from `hash::rapidhash`.
 - The bytes are read little-endian on every target, so the results are the references' everywhere, with no `#if`.
-- `data` may be null when `size` is 0, in all three byte functions.
-- `crc32::update` chains: `crc32::update(crc32::update(0, a, n), b, m)` is the CRC of `a` followed by `b`. Its argument
-  order is zlib's, as `rapidhash`'s and `siphash13`'s are their references', so a port from C keeps its call.
+- `rapidhash`, `siphash13` and `crc32::update` take the bytes as a `Str`, which may be empty, with null `data`.
+- An array of numbers is hashed through [`bytes_of`](../api/std/string.md#bytes_of), which gives its bytes as a `Str`:
+  `hash::rapidhash(bytes_of(values), 0)`, with `import std::string { bytes_of };`. The bytes of an array's elements
+  follow the target's byte order. A struct's bytes include its padding, whose values C leaves open, so equal structs
+  may hash differently: hash a struct field by field ([below](#keys-of-your-own-types)).
+- `crc32::update` chains: `crc32::update(crc32::update(0, a), b)` is the CRC of `a` followed by `b`. The CRC comes
+  first, as in zlib, and the seed or the key last, as in the references. A port from C writes one `Str` for the pointer
+  and the size: `(Str){ p, n }` for a `char` pointer.
 - `std::hash` has no `import c` line; `std::hash::crc32` imports `immintrin.h` on x86-64 and `arm_acle.h` on AArch64.
-  A program that imports `std::hash` holds `std::string`'s C files and those it imports; one that imports only
-  `std::hash::crc32` does not.
+  A program that imports either holds `std::string`'s C files and those it imports.
 - `std::hash::crc32::portable` is the braided code on every target, with the same `update`; std's tests compare the
   two, and on x86-64 each fold the processor runs with it.
 
@@ -132,7 +136,7 @@ impl hash::Hash for Name {
     uint64_t hash(uint64_t seed) const {
         hash::SipKey key = { secret.k0 ^ seed, secret.k1 };    // the map's seed changes the key
 
-        return hash::siphash13(self.text.data, self.text.len, key);
+        return hash::siphash13(self.text, key);
     }
 }
 ```

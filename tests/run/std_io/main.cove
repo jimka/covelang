@@ -15,7 +15,7 @@ int main() {
     io::stdout.write_line("line");
     stdout.write_byte('c');
     stdout.write_byte('\n');
-    stdout.write_bytes("bytes\n", 6);
+    stdout.write("bytes\n");
     io::Error written = stdout.write_line("kept");
     io::printf("%d %d %d\n", written.failed(), io::stdin != nullptr, stderr != nullptr);
 

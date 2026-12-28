@@ -13,7 +13,7 @@ int main() {
     file.write("text");
     file.write_line("line");
     file.write_byte('c');
-    file.write_bytes("b", 1);
+    (io::Fd){}.write("b");
     file.rewind();
     file.clear_error();
     file.read_byte();

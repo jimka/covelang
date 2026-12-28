@@ -193,7 +193,7 @@ int main() {
   `fflush(file)` and a compare with `EOF`. A `Mode` that is not one of the enumerators is undefined behaviour, as a bad
   mode string is for `fopen`. The `printf`s are variadic, so they stay ordinary functions and `[[inline]]` rejects them,
   as are `FileWriter`'s `flush`, `writer` and the slow path of its writes, and `open_file`, which keeps its path's
-  buffer in its own frame ([Paths](#paths)). Each module that includes `std::io`'s header compiles 22 small
+  buffer in its own frame ([Paths](#paths)). Each module that includes `std::io`'s header compiles more than 20 small
   `static inline` functions and `std::error`'s three, and at `-O0` emits a copy of each one it calls.
 - `stdout.printf("%d\n", n)` lowers to `std__io__File__printf(stdout, "%d\n", n)`. The writes are `[[discardable]]`,
   so `io::printf(…);` drops its `Error` without a warning; keep it, `io::Error e = file.write(s);`, or check the
@@ -228,26 +228,37 @@ than standard input. `io::Fd::from_raw(fd)` makes one of a C descriptor, and `fd
 for none, for a C call that takes one. [`fs::open`](fs.md#descriptors) and `fs::make_temp_file` make one, close-on-exec.
 
 The code that opened a descriptor, or received one as a result, owns it and closes it once with `close()`, whose
-`Error` it must use; the descriptor is closed either way, as on Linux. A function that takes an `Fd` borrows it. Its
-four methods for bytes keep the rules of `File`'s methods of the same names, and `read_some` and `write_some`, which
-`File` lacks, have names of their own:
+`Error` it must use; the descriptor is closed either way, as on Linux. A function that takes an `Fd` borrows it.
+`read_bytes` and `write` keep the rules of `File`'s methods of the same names. `File` has no `read_some` and no
+`write_some`, which each make one system call:
 
 | Method | What it does |
 | --- | --- |
 | `fd.read_bytes(buffer, size)` | reads until `size` bytes or the end, and returns the count and an `Error` only for a read error: end of file is not one |
 | `fd.read_some(buffer, size)` | one `read`, which may return fewer bytes than asked before the end, as a pipe or a socket gives what has arrived; 0 at end of file, which is not an error |
-| `fd.write_some(data, size)` | one `write`, which may take fewer bytes than `size` on a pipe, socket or terminal with less room; returns the count it took, which must be used, and an `Error` |
-| `fd.write_bytes(data, size)` | writes every byte or fails; its result may be dropped, as `File`'s writes' may |
+| `fd.write_some(text)` | one `write` system call, which may take fewer bytes than given on a pipe, socket or terminal with less room; returns the count it took, which must be used, and an `Error` |
+| `fd.write(text)` | writes every byte or fails; its result may be dropped, as `File`'s writes' may |
 
-`read_bytes` and `write_bytes` repeat a call that returns fewer bytes than asked, and one that a signal interrupts
-(`EINTR`), so a write to a regular file takes one system call, and a read one too when the file holds `size` bytes
-more, else a second that finds the end. `read_some` and `write_some` repeat only a call that a signal interrupts.
+`read_bytes` and `write` repeat a system call that returns fewer bytes than asked, and one that a signal
+interrupts (`EINTR`). So a write to a regular file takes one system call, and a read one too when the file holds `size`
+bytes more, else a second that finds the end. `read_some` and `write_some` repeat only a call that a signal interrupts.
+
+The bytes to write are a `Str`, on an `Fd` as on a `File`, and need not be text:
+
+- A literal, a `Str` or a `String` is written as it is: `fd.write("ping")`.
+- [`bytes_of`](../api/std/string.md#bytes_of) gives the bytes of an array or a slice of any type:
+  `file.write(bytes_of(numbers))`, with `import std::string { bytes_of };`.
+- A `char` pointer and a size make a `Str`: `fd.write((Str){ p, n })`. Do not write `p.to_str()` for bytes that may hold
+  a null byte, since it stops at the first one. Cove's error for a `char` pointer where a `Str` is wanted suggests it.
+
+Code written before `write` took all bytes called a method with a pointer and a size, which is gone. Cove's error for
+that call on a `File` suggests `write_byte`, which writes one byte. Use `write`.
 
 `fd.set_nonblocking(true)` makes the descriptor non-blocking: a read, write, accept or connect that would wait fails
 with `EAGAIN` instead, which [`poll`](#readiness-poll) waits out. `false` makes it blocking again. It keeps the other
 status flags, such as `O_APPEND`, at the cost of two `fcntl` calls, `F_GETFL` and `F_SETFL`, or one when the flag is
-already as asked. On a non-blocking descriptor, a `write_bytes` that wrote part of its bytes and then meets `EAGAIN`
-says nothing of how many went, so a non-blocking writer uses `write_some` and keeps the rest for later.
+already as asked. On a non-blocking descriptor, a `write` that wrote part of its bytes and then meets `EAGAIN` says
+nothing of how many went, so a non-blocking writer uses `write_some` and keeps the rest for later.
 
 ## Readiness: poll
 

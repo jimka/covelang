@@ -155,7 +155,7 @@ import std::libc::assert;
 io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("notes-");
 defer path.free();
 assert(!e.failed());
-fs::Error written = file.write_bytes("Buy milk\n", 9);
+fs::Error written = file.write("Buy milk\n");
 fs::Error closed = file.close();
 assert(!written.failed() && !closed.failed());
 
@@ -571,7 +571,7 @@ for (int day = 1; day <= 2; day++) {
     io::Fd log, fs::Error e = fs::open(path, io::APPEND);    // would make the file if it were missing
     assert(!e.failed());
 
-    fs::Error written = log.write_bytes("visit\n", 6);
+    fs::Error written = log.write("visit\n");
     fs::Error closed = log.close();
     assert(!written.failed() && !closed.failed());
 }
@@ -618,7 +618,7 @@ import std::libc::assert;
 io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("motd-");
 defer path.free();
 assert(!e.failed());
-fs::Error written = file.write_bytes("Welcome aboard\n", 15);
+fs::Error written = file.write("Welcome aboard\n");
 fs::Error closed = file.close();
 assert(!written.failed() && !closed.failed());
 
@@ -1122,7 +1122,7 @@ io::Fd file, fs::String path, fs::Error e = fs::make_temp_file("upload-");
 defer path.free();
 assert(!e.failed());
 
-fs::Error written = file.write_bytes("partial", 7);
+fs::Error written = file.write("partial");
 fs::Error closed = file.close();
 assert(!written.failed() && !closed.failed());
 
@@ -1208,7 +1208,7 @@ io::Fd next, fs::String draft, fs::Error e2 = fs::make_temp_file("draft-");
 defer draft.free();
 assert(!e.failed() && !e2.failed());
 
-fs::Error written = next.write_bytes("color = blue\n", 13);
+fs::Error written = next.write("color = blue\n");
 fs::Error closed = next.close();
 fs::Error left = old.close();
 assert(!written.failed() && !closed.failed() && !left.failed());

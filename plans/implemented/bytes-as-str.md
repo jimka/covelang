@@ -365,3 +365,13 @@ The spec, the book, `docs/conventions/`, the README, `ROADMAP.md`'s history and 
     | `Map<Str, int>::get`, a hit of 8 bytes | 4.99 to 5.22 | 5.00 to 5.20 |
 
     In the fourth build, with clang's default alignment, some rows were up to 0.65 ns slower after the change, `Writer::write` most (3.68 against 4.31 ns). Its instructions are the same in both programs, and the difference is gone in the other three builds, so it comes from where the code lies. Single runs were up to 86% slower than the lowest, when they met other work.
+
+---
+
+## Implementation Notes
+
+- **Tests of `write`'s loop were added.** No test made `write` go round its loop a second time and checked the bytes, and the loop's step changed to `text = text[n:]`. `fd_write_goes_on_with_the_rest` in `io_test.cove` and `stream_write_goes_on_with_the_rest` in `net_test.cove` have a signal end the call after part of the bytes, and compare what arrives. `an_empty_send_is_an_empty_datagram` tests what `send_to`'s doc comment now says of an empty `Str`. The audit found that its first form failed under QEMU, whose user mode refuses a null pointer with length 0; the test now asks C's `sendto` first, and `.agents/ssot/std-net.md` records the difference.
+- **Four comments on export lines changed.** Those of `hash.cove`, `crc32/portable.cove` and the two target files said that `size_t` is the type of a parameter, which no longer holds. What they export is unchanged.
+- **One more line of the ssot** named `write_bytes`, in `paths-and-files.md`'s plan choices of `std-path-and-fs`, and was changed with the others.
+- **One more line of `docs/std/string.md`** (234) gave the writer's function its old signature, which `## Documentation Impact` does not list. The final review found it.
+- **The check of `bench/`** in `## Verification` step 4 does not work on one file, as `[[bench]]` needs a project's test build. A copy of `bench/compare` without the two test files that need `cglm` and `simdutf` passed `cove check --tests`.

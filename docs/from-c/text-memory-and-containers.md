@@ -63,6 +63,6 @@ Each table shows how C handles text, memory and collections, beside the Cove for
 
 | In C | In Cove | Why |
 | --- | --- | --- |
-| `crc32(0, buf, len)` from zlib, or a hand-written FNV-1a loop | `crc32::update(0, buf, len)` with `import std::hash::crc32;`, or `hash::rapidhash(buf, len, 0)` with `import std::hash;` | [The standard library](../rationale/the-standard-library.md) |
+| `crc32(0, buf, len)` from zlib, or a hand-written FNV-1a loop | `crc32::update(0, bytes_of(buf))` with `import std::hash::crc32;`, or `hash::rapidhash(bytes_of(buf), 0)` with `import std::hash;`, and `import std::string { bytes_of };`, for an array `buf`; `(Str){ p, n }` in place of `bytes_of(buf)` for a `char` pointer and a size | [The standard library](../rationale/the-standard-library.md) |
 | `qsort(a, n, sizeof a[0], cmp)` and `bsearch` | `sort::sort(a)` and `size_t i, bool found = sort::search(a, key);` on an array, or by a comparator, inlined in its own module or with link-time optimization, `sort::sort_with(a, by_age)` and `sort::search_with(a, 42, age_is)`; the first `n` elements are `a[:n]`, a `List` `v[:]`, a pointer `(Slice<int>){ p, n }`, the first and last of which also need `import std::slice { Slice };`; `import std::sort;` | [The standard library](../rationale/the-standard-library.md) |
 | `qsort` where equal elements must keep their order, which C does not promise and glibc's merge sort happens to give | `sort::Error e = sort::sort_stable(a);`, `import std::sort;` | [The standard library](../rationale/the-standard-library.md) |

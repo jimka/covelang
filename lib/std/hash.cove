@@ -20,7 +20,7 @@
  * }
  *
  * uint32_t checksum(Str bytes) {
- *     return crc32::update(0, bytes.data, bytes.len);
+ *     return crc32::update(0, bytes);
  * }
  * ```
  *
@@ -35,7 +35,7 @@ import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::string { Str, String };
 
-// Importers get size_t and hash::uint64_t, the types of the hash functions' parameters and results.
+// Importers get size_t, the type of a length, and hash::uint64_t, the type of a seed and of a hash.
 export { size_t, stdint::uint64_t };
 
 /**
@@ -475,17 +475,16 @@ uint64_t _rapidhash_long(const void *data, size_t size, uint64_t seed) {
 }
 
 /**
- * Hashes bytes with rapidhash V3: what the reference's `rapidhash_withSeed(data, size, seed)` returns, on any target.
+ * Hashes bytes with rapidhash V3: what the reference's `rapidhash_withSeed` returns, on any target.
  * Its outputs never change, so they may be stored. Up to 16 bytes it is inline; longer input takes an out-of-line
  * path.
  *
  * Parameters:
- * - `data`: the bytes; may be null when `size` is 0.
- * - `size`: their count.
+ * - `bytes`: the bytes, which need not be text; may be empty, with null `data`.
  * - `seed`: the seed.
  *
  * Returns:
- * - `uint64_t`: the hash of the `size` bytes at `data` under `seed`.
+ * - `uint64_t`: the hash of `bytes` under `seed`.
  *
  * Cost:
  * Up to 16 bytes, two multiplies when the seed is a constant, else three, and two loads, or three byte loads under 4
@@ -499,19 +498,21 @@ uint64_t _rapidhash_long(const void *data, size_t size, uint64_t seed) {
  * import std::string { Str };
  *
  * Str source = "int main() {}\n";
- * uint64_t stored = hash::rapidhash(source.data, source.len, 0);    // kept on disk since the last build
+ * uint64_t stored = hash::rapidhash(source, 0);    // kept on disk since the last build
  *
  * Str today = "int main() {}\n";
- * bool unchanged = hash::rapidhash(today.data, today.len, 0) == stored;
+ * bool unchanged = hash::rapidhash(today, 0) == stored;
  * assert(unchanged);
  * ```
  */
-inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
+inline uint64_t rapidhash(Str bytes, uint64_t seed) {
+    size_t size = bytes.len;
+
     if (size > 16) {
-        return _rapidhash_long(data, size, seed);
+        return _rapidhash_long(bytes.data, size, seed);
     }
 
-    const unsigned char *p = data;
+    const unsigned char *p = (const unsigned char *)bytes.data;
     seed ^= folded_multiply(seed ^ RAPID_MIX, FOLD_HIGH);    // a constant when the seed is, as a map's 0
 
     // Two reads that overlap or meet, or, under 4 bytes, the first, middle and last byte.
@@ -798,8 +799,8 @@ impl Hash for String {
  *     abort();    // rather than go on with a key of zeros
  * }
  *
- * uint64_t first = hash::siphash13("session=1", 9, key);
- * assert(hash::siphash13("session=1", 9, key) == first);
+ * uint64_t first = hash::siphash13("session=1", key);
+ * assert(hash::siphash13("session=1", key) == first);
  * ```
  */
 struct SipKey {
@@ -908,12 +909,11 @@ static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key,
  * the caller keeps. Its outputs never change.
  *
  * Parameters:
- * - `data`: the bytes; may be null when `size` is 0.
- * - `size`: their count.
+ * - `bytes`: the bytes, which need not be text; may be empty, with null `data`.
  * - `key`: the secret key.
  *
  * Returns:
- * - `uint64_t`: the hash of the `size` bytes at `data` under `key`.
+ * - `uint64_t`: the hash of `bytes` under `key`.
  *
  * Cost:
  * A call, one SipRound per 8 bytes, then four.
@@ -927,7 +927,7 @@ static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key,
  *
  * // The shard of a name from a request. The key is secret, so no sender can pick names that all land in one.
  * size_t shard_of(Str name, hash::SipKey key) {
- *     return (size_t)(hash::siphash13(name.data, name.len, key) % 16);
+ *     return (size_t)(hash::siphash13(name, key) % 16);
  * }
  *
  * int main() {
@@ -938,6 +938,6 @@ static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key,
  * }
  * ```
  */
-uint64_t siphash13(const void *data, size_t size, SipKey key) {
-    return siphash_rounds(data, size, key, 1, 3);    // SipHash-1-3: one round per word, three to finish
+uint64_t siphash13(Str bytes, SipKey key) {
+    return siphash_rounds(bytes.data, bytes.len, key, 1, 3);    // SipHash-1-3: one round per word, three to finish
 }

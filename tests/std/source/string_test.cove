@@ -2,13 +2,13 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::string's API (docs/std/string.md): Str views and String, the owning null-terminated byte string, on the heap,
-// from an arena and from a counting allocator that can be told to fail; Builder, which keeps its first failure, and
-// Writer.
+// std::string's API (docs/std/string.md): Str views, bytes_of, String, the owning null-terminated byte string, on the
+// heap, from an arena and from a counting allocator told to fail; Builder, which keeps its first failure, and Writer.
 import std::error { Error, OUT_OF_MEMORY, STD };
+import std::list { List, Slice };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
-import std::string { Str, String, Builder, Writer, view, NOT_FOUND, INLINE_CAPACITY };
+import std::string { Str, String, Builder, Writer, WriterFunctions, bytes_of, view, NOT_FOUND, INLINE_CAPACITY };
 import std::text::utf8 { Utf8 };
 import std::types;
 import std::test;
@@ -1671,4 +1671,63 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     Writer f = failing.writer();
     test::check(f.write("ab").is(OUT_OF_MEMORY, STD));
     test::check(f.write_byte('c').is(OUT_OF_MEMORY, STD));
+}
+
+[[test]] void bytes_of_views_the_memory_of_elements() {
+    const uint8_t raw[] = { 1, 2, 3 };
+    Str bytes = bytes_of(raw);
+    test::check(bytes == "\1\2\3");
+    test::check(bytes.data == (const char *)raw);    // a view, not a copy
+
+    int numbers[] = { 3, 5, 8 };
+    test::equal<size_t>(bytes_of(numbers).len, 12);
+    test::equal<size_t>(bytes_of(numbers[1:]).len, 8);
+    test::check(bytes_of(numbers[1:]).data == (const char *)&numbers[1]);
+
+    List<int> list = {};
+    defer list.free();
+    test::succeeded(list.push(3));
+    test::succeeded(list.push(5));
+    test::equal<size_t>(bytes_of(list[:]).len, 4 * list.len());
+    test::check(bytes_of(list[:]) == bytes_of(numbers[:2]));
+}
+
+[[test]] void bytes_of_views_one_object() {
+    const long one = 0x0102030405060708;
+    char copy[sizeof(long)];
+    memcpy(copy, &one, sizeof(one));
+
+    Str bytes = bytes_of((Slice<const long>){ &one, 1 });
+    test::check(bytes == (Str){ copy, sizeof(copy) });
+}
+
+[[test]] void bytes_of_an_empty_slice_is_empty() {
+    Str bytes = bytes_of((Slice<const int>){});
+    test::equal<size_t>(bytes.len, 0);
+    test::check(bytes.data == nullptr);
+}
+
+/** A writer's function that appends to a `String`, its context, and fails for a text that starts with `!`. */
+static Error keep_text(void *context, Str text) {
+    if (text.starts_with("!")) {
+        return (Error){ OUT_OF_MEMORY, STD };
+    }
+
+    String *kept = context;
+
+    return kept.append(text);
+}
+
+[[test]] void a_programs_own_writer_gets_the_bytes() {
+    String kept = {};
+    defer kept.free();
+    WriterFunctions functions = { keep_text };
+    Writer w = { &kept, &functions };
+
+    test::succeeded(w.write("a\0b"));
+    test::succeeded(w.write_byte('c'));
+    test::succeeded(w.write((Str){}));
+    test::check(kept == "a\0bc");
+    test::check(w.write("!").is(OUT_OF_MEMORY, STD));
+    test::check(w.write_byte('!').is(OUT_OF_MEMORY, STD));
 }

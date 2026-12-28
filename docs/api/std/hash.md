@@ -20,7 +20,7 @@ uint64_t key_hash(Str key, uint64_t seed) {
 }
 
 uint32_t checksum(Str bytes) {
-    return crc32::update(0, bytes.data, bytes.len);
+    return crc32::update(0, bytes);
 }
 ```
 
@@ -1088,22 +1088,21 @@ int main() {
 ## <a id="rapidhash"></a>`rapidhash`
 
 ```cove
-inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed)
+inline uint64_t rapidhash(Str bytes, uint64_t seed)
 ```
 
-Hashes bytes with rapidhash V3: what the reference's `rapidhash_withSeed(data, size, seed)` returns, on any target.
+Hashes bytes with rapidhash V3: what the reference's `rapidhash_withSeed` returns, on any target.
 Its outputs never change, so they may be stored. Up to 16 bytes it is inline; longer input takes an out-of-line
 path.
 
 Parameters:
 
-- `data`: the bytes; may be null when `size` is 0.
-- `size`: their count.
+- `bytes`: the bytes, which need not be text; may be empty, with null `data`.
 - `seed`: the seed.
 
 Returns:
 
-- `uint64_t`: the hash of the `size` bytes at `data` under `seed`.
+- `uint64_t`: the hash of `bytes` under `seed`.
 
 Cost:  
 Up to 16 bytes, two multiplies when the seed is a constant, else three, and two loads, or three byte loads under 4
@@ -1118,18 +1117,18 @@ import std::libc::assert;
 import std::string { Str };
 
 Str source = "int main() {}\n";
-uint64_t stored = hash::rapidhash(source.data, source.len, 0);    // kept on disk since the last build
+uint64_t stored = hash::rapidhash(source, 0);    // kept on disk since the last build
 
 Str today = "int main() {}\n";
-bool unchanged = hash::rapidhash(today.data, today.len, 0) == stored;
+bool unchanged = hash::rapidhash(today, 0) == stored;
 assert(unchanged);
 ```
 
-[lib/std/hash.cove:509](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L509)
+[lib/std/hash.cove:508](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L508)
 
 ## <a id="impl-Hash-for-Str"></a>`impl Hash for Str`
 
-[lib/std/hash.cove:686](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L686)
+[lib/std/hash.cove:687](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L687)
 
 ### <a id="Str.Hash.hash"></a>`Str::Hash::hash`
 
@@ -1187,11 +1186,11 @@ int main() {
 }
 ```
 
-[lib/std/hash.cove:697](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L697)
+[lib/std/hash.cove:698](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L698)
 
 ## <a id="impl-Hash-for-String"></a>`impl Hash for String`
 
-[lib/std/hash.cove:728](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L728)
+[lib/std/hash.cove:729](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L729)
 
 ### <a id="String.Hash.hash"></a>`String::Hash::hash`
 
@@ -1247,7 +1246,7 @@ int main() {
 }
 ```
 
-[lib/std/hash.cove:737](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L737)
+[lib/std/hash.cove:738](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L738)
 
 ## <a id="SipKey"></a>`SipKey`
 
@@ -1274,8 +1273,8 @@ if (e.failed()) {
     abort();    // rather than go on with a key of zeros
 }
 
-uint64_t first = hash::siphash13("session=1", 9, key);
-assert(hash::siphash13("session=1", 9, key) == first);
+uint64_t first = hash::siphash13("session=1", key);
+assert(hash::siphash13("session=1", key) == first);
 ```
 
 Fields:
@@ -1283,7 +1282,7 @@ Fields:
 - [`uint64_t k0`](#SipKey.k0): the key's bytes 0 to 7, little-endian
 - [`uint64_t k1`](#SipKey.k1): the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:805](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L805)
+[lib/std/hash.cove:806](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L806)
 
 ### <a id="SipKey.k0"></a>`SipKey.k0`
 
@@ -1293,7 +1292,7 @@ uint64_t k0
 
 the key's bytes 0 to 7, little-endian
 
-[lib/std/hash.cove:806](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L806)
+[lib/std/hash.cove:807](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L807)
 
 ### <a id="SipKey.k1"></a>`SipKey.k1`
 
@@ -1303,12 +1302,12 @@ uint64_t k1
 
 the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:807](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L807)
+[lib/std/hash.cove:808](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L808)
 
 ## <a id="siphash13"></a>`siphash13`
 
 ```cove
-uint64_t siphash13(const void *data, size_t size, SipKey key)
+uint64_t siphash13(Str bytes, SipKey key)
 ```
 
 Hashes bytes with SipHash-1-3, as Rust's `SipHasher13` computes it: for keys from untrusted input, with a secret key
@@ -1316,13 +1315,12 @@ the caller keeps. Its outputs never change.
 
 Parameters:
 
-- `data`: the bytes; may be null when `size` is 0.
-- `size`: their count.
+- `bytes`: the bytes, which need not be text; may be empty, with null `data`.
 - `key`: the secret key.
 
 Returns:
 
-- `uint64_t`: the hash of the `size` bytes at `data` under `key`.
+- `uint64_t`: the hash of `bytes` under `key`.
 
 Cost:  
 A call, one SipRound per 8 bytes, then four.
@@ -1337,7 +1335,7 @@ import std::string { Str };
 
 // The shard of a name from a request. The key is secret, so no sender can pick names that all land in one.
 size_t shard_of(Str name, hash::SipKey key) {
-    return (size_t)(hash::siphash13(name.data, name.len, key) % 16);
+    return (size_t)(hash::siphash13(name, key) % 16);
 }
 
 int main() {
