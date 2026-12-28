@@ -1,0 +1,169 @@
+// A number and a pointer convert to each other only by a cast (spec 7.1), but a null pointer constant to a pointer and a
+// pointer to a 'bool': each place that converts as if by assignment, the note about '&n' only where it is right, and the
+// valid cells of which clang warns.
+import std::ops;
+import c "numbers.h";
+import c "signal.h";
+
+struct Two { int *first; int n; }
+
+int f(int *p) {
+    return p == nullptr;
+}
+
+int num(int n) {
+    return n;
+}
+
+(int, double) pair() {
+    return 1, 2.5;
+}
+
+int function() {
+    return 1;
+}
+
+int *returned(int n) {
+    return n;
+}
+
+int *returned_literal() {
+    return 5;
+}
+
+int *returned_double(double d) {
+    return d;
+}
+
+int returned_pointer(int *p) {
+    return p;
+}
+
+(int *, int) listed(int n, int *p) {
+    return n, p;
+}
+
+void arguments(int n, bool b, double d) {
+    (void)f(n);
+    (void)f((n));
+    (void)f(n + 1);
+    (void)f(5);
+    (void)f(b);
+    (void)f(HIGH);
+    (void)f(NUM);
+    (void)f(b ? 0 : 0);
+    (void)f(d);
+    (void)f(2.5);
+    (void)c_takes(n);
+}
+
+void initializers(int n, bool b, double d) {
+    int *p = n;
+    int *q = NUM;
+    int *r = b;
+    int *s = HIGH;
+    int *t = d;
+    Two two = { n, 1 };
+    Two named = { .first = 5, .n = p };
+    int *all[2] = { n, d };
+    (void)q, (void)r, (void)s, (void)t, (void)two, (void)named, (void)all;
+}
+
+void assignments(int n, bool b, double d, int *p) {
+    p = n;
+    p = 5;
+    p = b;
+    p = HIGH;
+    p = NUM;
+    p = d;
+    (void)p;
+}
+
+void destructured(int *p, int *q) {
+    p, q = pair();
+    (void)p, (void)q;
+}
+
+// '&n' is named only where it has the target's type, with qualifiers added at most.
+void addresses(int n, const int c, long l) {
+    const int *added = n;
+    int *lost = c;
+    const char *other = n;
+    atomic int *shared = n;
+    void *any = n;
+    int *wide = l;
+    (void)added, (void)lost, (void)other, (void)shared, (void)any, (void)wide;
+}
+
+void to_numbers(int *p) {
+    int i = p;
+    double d = p;
+    enum level e = p;
+    i = p;
+    d = "abc";
+    e = "abc";
+    (void)num("abc");
+    (void)num(p);
+    i = function;
+    d = function;
+    e = function;
+    i = nullptr;
+    d = nullptr;
+    e = nullptr;
+    char c = "x";
+    int x[] = { "abc" };
+    (void)i, (void)d, (void)e, (void)c, (void)x;
+}
+
+void function_pointers(int n) {
+    signal(SIGINT, n);
+}
+
+// What the macro drops is C's to read.
+void macros(int n, int *p) {
+    (void)(DROP(p = n));
+    (void)(ID(p = n));
+}
+
+void body<T>(T *value) {
+    T *q = 5;
+    T *r = 0;
+    (void)q, (void)r, (void)value;
+}
+
+void number<T: ops::Float>(T t) {
+    int *p = t;
+    (void)p;
+}
+
+// Null pointer constants, and addresses as a 'bool', of which clang only warns.
+int *zero_returned() {
+    return 1 - 1;
+}
+
+void valid(int *p) {
+    (void)f(1 - 1);
+    (void)f(false);
+    (void)f('\0');
+    (void)f(LOW);
+    int *q = 1 - 1;
+    q = false;
+    q = '\0';
+    q = LOW;
+    Two two = { 1 - 1, 1 };
+    int *all[2] = { false, LOW };
+    bool b = p;
+    b = "abc";
+    b = function;
+    b = nullptr;
+    (void)q, (void)b, (void)two, (void)all;
+}
+
+int main() {
+    int n = 1;
+    double d = 1;
+    body(&n);
+    number(d);
+
+    return 0;
+}

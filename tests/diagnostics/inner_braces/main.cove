@@ -1,5 +1,6 @@
 // Each nested aggregate needs its own braces: an item without them for a struct, union, array or vector member or
 // element is an error that names it and shows its braces; what fills an aggregate whole, `{}` and `{0}` stay (spec 5.5).
+import std::slice { Slice };
 import std::string { Str };
 import c "pt.h";
 
@@ -18,6 +19,9 @@ struct V3 { float<3> pos; float w; }
 struct Named { union { int i; float f; } u; int k; }
 struct Hidden { wide w; int k; }
 struct Wrap { Hidden h; int z; }
+struct Pointer { void *p[1]; int n; }
+struct Flag { bool on[1]; int n; }
+struct Word { char text[8]; int n; }
 
 void elided(In value, int n, float<4> lanes) {
     Outer o = { "one", 1, 2 };
@@ -36,6 +40,22 @@ void elided(In value, int n, float<4> lanes) {
     V spread = { lanes.xy, lanes.zw, 1 };
     Named named = { 1, 2 };
     Wrap wrap = { 1, 2, 3 };
+    char words[1][8] = { "word" };
+    Word indexed = { words[FIRST], 1 };
+    Word called = { WORD(0), 1 };
+    Word object = { WORD0, 1 };
+    Word header = { HEADER_WORD, 1 };
+    char row[8] = { WORD(0) };
+}
+
+// A macro no question can ask about, whose array of what no string literal holds stays without braces of its own.
+void unasked<T>(T value) {
+    enum { N = 0 };
+    void *table[2][2] = {};
+    bool flags[2][1] = {};
+    Pointer pointer = { FIRST_OF(table[0], N), 7 };
+    Pointer generic = { FIRST_OF(table[0], value), 7 };
+    Flag flag = { FIRST_OF(flags[0], N), 7 };
 }
 
 void kept(In value, Text text) {
@@ -50,4 +70,26 @@ void kept(In value, Text text) {
     V v = { lanes, 1 };
     Text copy = text;
     Text braced = { { 'a' }, { "s", 1 }, { 1, 2 } };
+}
+
+// An item past a string is none of the array's elements.
+void past() {
+    char text[] = { "abc", 1 };
+    Slice<char> part = text[0:5];
+    (void)part;
+}
+
+// An item that names its own array, whose type is that of an array of no length there (C23 6.7.11).
+void own_name() {
+    long address[] = { FIRST_OF(&address[0], 1) };
+    long whole[] = { FIRST_OF(whole, 1) };
+    In member[] = { { FIRST_OF(member[0].c, 1), 2 } };
+    long missing[] = { FIRST_OF(missing.a, 1) };
+}
+
+// The length is untold where a copy decides it, so no slice is out of it.
+void untold<T>(T value) {
+    char kind[] = { KIND(value), 1 };
+    Slice<char> part = kind[0:3];
+    (void)part;
 }

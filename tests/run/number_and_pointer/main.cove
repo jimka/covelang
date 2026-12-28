@@ -1,0 +1,82 @@
+// What converts between a pointer and a number without a word from Cove or the C compiler (spec 7.1): a null pointer
+// constant to a pointer, a pointer to a 'bool', a cast, and the constants of C's headers.
+import std::io;
+import std::types;
+import c "locale.h";
+import c "pthread.h";
+import c "signal.h";
+import c "stddef.h";
+import c "sys/mman.h";
+import c "semaphore.h";
+import c "zero.h";
+
+typedef void Handler(int signal);
+
+struct Two { int *first; int n; }
+
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
+static pthread_once_t once = PTHREAD_ONCE_INIT;
+
+int none(int *p) {
+    return p == nullptr;
+}
+
+int *zero() {
+    return 0;
+}
+
+int *null() {
+    return NULL;
+}
+
+int *macro() {
+    return ZERO;
+}
+
+int *cast() {
+    return (int *)8;
+}
+
+int main() {
+    uintptr_t address = 8;
+    io::printf("arguments %d %d %d %d\n", none(0), none(NULL), none(nullptr), none(ZERO));
+    io::printf("casts %d %d %d\n", none((int *)8), none((int *)address), none(FIXED));
+
+    int *p = 0;
+    int *q = NULL;
+    int *r = ZERO;
+    Two two = { 0, 1 };
+    int *all[3] = { 0, NULL, nullptr };
+    io::printf("initializers %d %d %d %d %d\n", none(p), none(q), none(r), none(two.first), none(all[1]));
+
+    p = (int *)8;
+    p = 0;
+    q = NULL;
+    r = ZERO;
+    io::printf("assignments %d %d %d\n", none(p), none(q), none(r));
+    io::printf("returns %d %d %d %d\n", none(zero()), none(null()), none(macro()), none(cast()));
+
+    bool set = cast();
+    bool unset = p;
+    set = cast();
+    io::printf("bool %d %d\n", set, unset);
+    io::printf("dropped %d\n", DROP(p = address));
+
+    Handler *handler = signal(SIGINT, SIG_IGN);
+    handler = signal(SIGINT, SIG_DFL);
+    io::printf("signal %d\n", handler == SIG_IGN);
+    handler = SIG_ERR;
+    struct sigaction action = { .sa_handler = SIG_IGN };
+    io::printf("handlers %d %d\n", handler == SIG_ERR, action.sa_handler == SIG_IGN);
+
+    void *mapped = MAP_FAILED;
+    void *cancelled = PTHREAD_CANCELED;
+    sem_t *semaphore = SEM_FAILED;
+    locale_t locale = LC_GLOBAL_LOCALE;
+    io::printf("headers %d %d %d %d\n", mapped == MAP_FAILED, cancelled == PTHREAD_CANCELED, semaphore == SEM_FAILED,
+               locale == LC_GLOBAL_LOCALE);
+    (void)mutex, (void)condition, (void)once;
+
+    return 0;
+}

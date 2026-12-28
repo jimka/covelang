@@ -7,14 +7,78 @@ int main() {
     char c = 'c';
     char *p = &c;
     int *q = p;
-    double d = 2.5;
-    int *r = d;
-    return q == r;
+    return q == nullptr;
 }
 $ cove check main.cove
 $ cove build main.cove
 main.cove:4:...: warning: incompatible pointer types initializing 'int *' with an expression of type 'char *' [-Wincompatible-pointer-types]
-main.cove:6:...: error: initializing 'int *' with an expression of incompatible type 'double'
+
+== number-for-transparent-union
+-- either.h
+union either { int *i; char *c; } __attribute__((transparent_union));
+static inline void take(union either e) { (void)e; }
+-- main.cove
+import c "either.h";
+
+int main() {
+    int n = 1;
+    take(n);
+    return 0;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: error: passing 'int' to parameter of incompatible type 'union either'
+./either.h:2:...: note: passing argument to parameter 'e' here
+[1]
+
+== header-const-to-pointer
+-- five.h
+static const int five = 5;
+-- main.cove
+import c "five.h";
+
+int f(int *p) {
+    return p == nullptr;
+}
+
+int main() {
+    return f(five);
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:8:...: error: incompatible integer to pointer conversion passing 'const int' to parameter of type 'int *' [-Wint-conversion]
+main.cove:3:...: note: passing argument to parameter 'p' here
+[1]
+
+== number-to-pointer-in-a-macro
+-- set.h
+#define SET(a, b) a = b
+-- main.cove
+import c "set.h";
+
+int main() {
+    int n = 1;
+    int *p = nullptr;
+    SET(p, n);
+    return p == nullptr;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:6:...: error: incompatible integer to pointer conversion assigning to 'int *' from 'int'; take the address with & [-Wint-conversion]
+./set.h:1:...: note: expanded from macro 'SET'
+[1]
+
+== number-and-pointer-of-untold-type
+-- main.cove
+int main() {
+    int *p = __LINE__;
+    int n = __func__;
+    return n + (p == nullptr);
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:2:...: error: incompatible integer to pointer conversion initializing 'int *' with an expression of type 'int' [-Wint-conversion]
+main.cove:3:...: error: incompatible pointer to integer conversion initializing 'int' with an expression of type 'char[5]' [-Wint-conversion]
 [1]
 
 == const-below-first-level

@@ -358,6 +358,9 @@ bool is_value(const Expr *expr);
 /** True if C expands a macro at `expr`, a name or a call of one, or at an operand of it (check_operands.cpp). */
 bool uses_macro(const Expr *expr);
 
+/** Advice to cast `value` to the pointer type `source` spells, `, as in '(int *)n'`; "" without a `source`. */
+std::string cast_example(const Expr *value, const std::optional<std::string> &source);
+
 /** What `expr` is, for a message, where C does not have it as written, by its form or what checking it found; or "". */
 std::string own_form(const Expr *expr);
 
@@ -688,8 +691,9 @@ private:
     std::string question_argument(Expr *arg, size_t index, MacroQuestion &question);
     std::string macro_use_text(const Expr *use, MacroQuestion &question);
     bool misread(const Expr *use, const MacroAnswer &answer);
-    const MacroAnswer *initializer_answer(Expr *value, const SemType *target);
+    const MacroAnswer *initializer_answer(Expr *value, const SemType *target, bool string = false);
     bool fills_whole(const SemType *aggregate, Expr *value);
+    Expr *whole_item(const Initializer &list, const SemType *target);
     const SemType *blocked_call_type(const SemType *blocking, const std::string &what);
     const MacroAnswer *macro_value(const NamePath &path);
     bool is_statement(const Expr *expr) const;
@@ -752,7 +756,8 @@ private:
     /** What to write where the vector or pointer type `value` meets `target`, of other lanes, ending an error (spec 7.11). */
     std::string lanes_advice(const SemType *value, const SemType *target);
     bool check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
-    bool check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument = false);
+    bool check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument = false,
+                          const Expr *written = nullptr);
     bool convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument = false);
     void note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc);
     void note_slice_type(const SemType *type, const SemType *element, const Loc &loc);

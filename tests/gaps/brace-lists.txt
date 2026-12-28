@@ -27,9 +27,31 @@ $ cove build main.cove
 -- main.cove
 int main() {
     int a[2] = { 1, 2, 3 };
-    char s[] = { "abc" };
+    char s[4] = { "abc", 1 };
     return a[0] + s[0] == 0;
 }
 $ cove check main.cove
 $ cove build main.cove
 main.cove:2:...: warning: excess elements in array initializer [-Wexcess-initializers]
+main.cove:3:...: warning: excess elements in char array initializer [-Wexcess-initializers]
+
+== length-of-a-macro-of-several-items
+-- many.h
+#define MANY 1, 2, 3
+-- main.cove
+import std::io;
+import std::slice { Slice };
+import c "many.h";
+
+size_t length(Slice<int> numbers) {
+    return numbers.len;
+}
+
+int main() {
+    int three[] = { MANY };
+    io::printf("%zu of %zu\n", length(three), sizeof(three) / sizeof(three[0]));
+    return 0;
+}
+$ cove check main.cove
+$ cove run main.cove
+1 of 3

@@ -1,9 +1,12 @@
 // Each nested aggregate has its own braces, and positional items follow C's current-object rule (spec 5.5): structs,
 // unions, anonymous members, arrays, vectors and C structs, designators that move the place, `{0}`, and a literal for
-// a Str wherever it stands.
+// a Str wherever it stands; and a string literal in braces, or a macro for one, initializes a character array whole (C23
+// 6.7.11p15).
 import std::io;
+import std::slice { Slice };
 import std::string { Str };
 import c "rec.h";
+import c "version.h";
 
 struct In { int a; int b; }
 struct R { In in; Str s; }
@@ -15,7 +18,23 @@ struct Outer { Entry e; int x; }
 struct V { float<4> v; Str s; }
 struct Pair { Str a; Str b; }
 struct Names { Str n[2]; int k; }
+struct Node { Node *next; }
+struct Name { char text[8]; int n; }
 struct Box<T> { int n; struct { T a; T b; }; Str s; }
+
+size_t length(Slice<const char> text) {
+    return text.len;
+}
+
+void in_body<T>(T value) {
+    char bare[] = { TEXT(value) };
+    Name first = { FIRST("a", value), 1 };
+    Name type = { TEXT(T), 2 };
+    io::printf("body %s %s %s\n", bare, first.text, type.text);
+    char kind[] = { KIND(value) };
+    io::printf("body lengths %zu %zu %s %zu\n", length(bare), sizeof(bare), kind, length(kind));
+    (void)value;
+}
 
 static const Outer table = { { "one", 1 }, 2 };
 
@@ -45,6 +64,35 @@ int main(void) {
     io::printf("Box %d %d %d %zu\n", box.n, box.a, box.b, box.s.len);
     io::printf("zero %d %d\n", zero.e.value, zero.x);
     io::printf("whole %d %zu\n", whole.in.b, whole.s.len);
+
+    char sized[] = { "abc" };
+    char fixed[8] = { "abc" };
+    char rows[2][4] = { "abc", { "de" } };
+    char macro[] = { VERSION };
+    unsigned char bytes[] = { "abc" };
+    Name bare = { VERSION, 1 };
+    Name braced = { { VERSION }, 2 };
+    io::printf("strings %s %zu %s %s %s\n", sized, sizeof(sized), fixed, rows[0], rows[1]);
+    io::printf("macros %s %zu %c %zu\n", macro, sizeof(macro), bytes[2], sizeof(bytes));
+    enum { N = 8 };
+    char paren[] = { (VERSION) };
+    char nested[] = { ID((VERSION)) };
+    char given[] = { ID(("abc")) };
+    char text[] = { EXPANDED(N) };
+    char chosen[] = { CHOOSE(N == 8, "a", "b") };
+    Name members[] = { { (VERSION), 1 }, { ID((VERSION)), 2 }, { ID(TEXT(N)), 3 }, { FIRST("a", N), 4 } };
+    io::printf("written %s %s %s %s %s\n", paren, nested, given, text, chosen);
+    io::printf("written %s %s %s %s\n", members[0].text, members[1].text, members[2].text, members[3].text);
+    io::printf("lengths %zu %zu %zu %zu %zu\n", length(sized), length(macro), length(paren), length(nested),
+               length(given));
+    io::printf("lengths %zu %zu %zu\n", length(text), length(chosen), length((char[]){ (VERSION) }));
+    io::printf("slice %.*s\n", (int)macro[0:3].len, macro[0:3].data);
+    Node *list[] = { ALLOC(list[0].next) };
+    io::printf("own name %d\n", list[0] != nullptr);
+    __builtin_free(list[0]);
+    in_body(1);
+    in_body(2.5);
+    io::printf("members %s %d %s %d\n", bare.text, bare.n, braced.text, braced.n);
 
     return 0;
 }
