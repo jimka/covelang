@@ -87,3 +87,14 @@ An error in unfinished text is counted and not shown, so it does not stand for a
 ## Notes
 
 [^report]: Checks can run in a `DiagnosticScope` whose errors are dropped, and in unfinished text whose errors are not shown. A record kept in the checker would count such an error as given and leave a later one unreported. The report knows what it gave.
+
+---
+
+## Implementation Notes
+
+- `note_slice_refusal` does not ask for an lvalue: `make()[:]` compiles, and the generated C keeps the value until the enclosing block ends.
+- `src/` grows by 55 lines of code net, as budgeted, and by 93 with comments and blank lines.
+- The first review found that a container took part in inference beside the other arguments and clashed with them, against this plan, so `both(s, list)` with a `Slice<const int> s` and a `const` list got a wrong error. It has a pass of its own now, as planned.
+- The first review found that `take(lists)`, for a `Slice<List<int>>` and a pointer to lists, had lost the note about its length, and that a parameter declared as an array was read as one list. The note of a container's slice now stands only where that slice converts, and `array_parameter`, which `pointed_element` uses too, leaves out such a parameter.
+- A suggestion for a value read through `?.` shows `(…)`, as `(q?.p).to` would read through a null pointer.
+- Tests that showed the same type at several places have a type per place, or fewer lines.
