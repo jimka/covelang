@@ -77,6 +77,8 @@ std::vector<ProbedMacro> probed_macros(const std::vector<MacroDefinition> &defin
         ProbedMacro &macro = seen.try_emplace(definition.name, ProbedMacro{definition.name}).first->second;
         macro.several = macro.several || (!macro.all.empty() && definitions[macro.all.back()].shape.definition !=
                                                                     definition.shape.definition);
+        macro.split = macro.split && definition.shape.split;
+        macro.typable = macro.typable || definition.shape.typable;
         macro.all.push_back(next);
     }
 
@@ -86,14 +88,17 @@ std::vector<ProbedMacro> probed_macros(const std::vector<MacroDefinition> &defin
 }
 
 /**
- * The C file `source` with a batch of probes after it, for each macro of `batch`, under `#ifdef`: for an object-like
- * one, `static __auto_type __cove_macro_EOF = (EOF);`, `static __typeof__(&(EOF)) __cove_addr_EOF;`, which C's `&`
- * makes valid exactly for a function designator or an lvalue that is no bit-field (C23 6.5.4.2), and `typedef EOF
- * __cove_type_EOF;`, unless its replacement list does not balance its brackets, as it would swallow the probes
- * after it. Under `#else`, a gone probe, `static int __cove_gone_EOF;`. A macro with several definitions is expanded
- * in the last one's form, by its value probe or, for a function-like one, a call with empty arguments in a function
- * after the batch, whose expansion tells the definition in effect (read_probes). Last, `typedef __builtin_va_list
- * __cove_clang_type___builtin_va_list;` for each name of CLANG_TYPEDEFS, valid where the target has it.
+ * The C file `source` with a batch of probes after it, those of a macro under its `#ifdef`, for an object-like one:
+ * - `struct __cove_type_EOF { EOF *__cove_type_EOF, __cove_type_EOF_; };`, where it may be a type (typable): members,
+ *   so that no name but a tag's reaches a later probe, and first, so that a tag's definition is this one;
+ * - `static __auto_type __cove_macro_EOF = (EOF);`, its value;
+ * - `static __typeof__(&(EOF)) __cove_addr_EOF;`, which C's `&` makes valid exactly for a function designator or an
+ *   lvalue that is no bit-field (C23 6.5.4.2).
+ * One whose text does not balance its brackets gets none, and one with a `;` outside braces (split) only the first, as
+ * C would read declarations after the `;`. Under `#else`, a gone probe, `static int __cove_gone_EOF;`. A macro with
+ * several definitions is expanded in the last one's form, by its value probe or in a function after the batch, there
+ * with empty arguments if function-like: that tells the definition in effect (read_probes). Last, `typedef
+ * __builtin_va_list __cove_clang_type___builtin_va_list;` for each of CLANG_TYPEDEFS, valid where the target has it.
  */
 ProbeText probe_text(const std::string &source, const std::vector<MacroDefinition> &definitions,
                      const std::vector<ProbedMacro> &batch) {
@@ -109,13 +114,19 @@ ProbeText probe_text(const std::string &source, const std::vector<MacroDefinitio
     };
 
     append(source);
-    std::vector<const ProbedMacro *> calls;  // the function-like macros with several definitions, after the batch
+    std::vector<const ProbedMacro *> calls;  // those with several definitions and no value probe, after the batch
 
     for (const ProbedMacro &macro : batch) {
         const MacroShape &shape = definitions[macro.all.back()].shape;
+        bool asked = !shape.function_like && shape.balanced;
         append("#ifdef " + macro.name + "\n");
 
-        if (!shape.function_like && shape.balanced) {
+        if (asked && macro.typable) {
+            std::string name = std::string(TYPE_PROBE_PREFIX) + macro.name;
+            append("struct " + name + " { " + macro.name + " *" + name + ", " + name + "_; };\n");
+        }
+
+        if (asked && !macro.split) {
             if (macro.several) {
                 probe.expansions.emplace(next_line(), macro.name);
             }
@@ -123,21 +134,21 @@ ProbeText probe_text(const std::string &source, const std::vector<MacroDefinitio
             append("static __auto_type " + std::string(PROBE_PREFIX) + macro.name + " = (" + macro.name + ");\n");
             append("static __typeof__(&(" + macro.name + ")) " + std::string(ADDRESS_PROBE_PREFIX) + macro.name +
                    ";\n");
-            append("typedef " + macro.name + " " + std::string(TYPE_PROBE_PREFIX) + macro.name + ";\n");
         }
 
         append("#else\nstatic int " + std::string(GONE_PROBE_PREFIX) + macro.name + ";\n#endif\n");
 
-        if (macro.several && shape.function_like && shape.balanced) {
+        if (macro.several && shape.balanced && (!asked || macro.split)) {
             calls.push_back(&macro);
         }
     }
 
     for (const ProbedMacro *macro : calls) {
-        size_t parameters = definitions[macro->all.back()].shape.parameters;
+        const MacroShape &shape = definitions[macro->all.back()].shape;
+        std::string commas(shape.parameters > 0 ? shape.parameters - 1 : 0, ',');
         probe.expansions.emplace(next_line() + 1, macro->name);  // after its `#ifdef`
-        append("#ifdef " + macro->name + "\nvoid __cove_call_" + macro->name + "(void) { " + macro->name + "(" +
-               std::string(parameters > 0 ? parameters - 1 : 0, ',') + "); }\n#endif\n");
+        append("#ifdef " + macro->name + "\nvoid __cove_call_" + macro->name + "(void) { " + macro->name +
+               (shape.function_like ? "(" + commas + ")" : "") + "; }\n#endif\n");
     }
 
     // Which typedefs clang declares itself the target has: a probe is valid exactly for those (CLANG_TYPEDEFS).
@@ -208,6 +219,7 @@ MacroShape macro_shape(CXCursor cursor, FileTexts &texts) {
 
         return named != parameters.end() || rest ? "#" + std::to_string(index) : text[i];
     };
+    shape.typable = close + 1 < text.size() && kinds[close + 1] != CXToken_Literal && text[close + 1] != "(";
     std::string open;  // the brackets of the replacement list still open, innermost last
 
     for (size_t i = close + 1; i < text.size(); i++) {
@@ -224,6 +236,8 @@ MacroShape macro_shape(CXCursor cursor, FileTexts &texts) {
 
         if (text[i] == "(" || text[i] == "[" || text[i] == "{") {
             open += text[i];
+        } else if (text[i] == ";") {
+            shape.split = shape.split || (open.find('{') == open.npos && std::ranges::find(text, "<%") == text.end());
         } else if (closes != std::string_view::npos && shape.balanced) {
             shape.balanced = !open.empty() && open.back() == "([{"[closes];
             open = shape.balanced ? open.substr(0, open.size() - 1) : open;
@@ -257,9 +271,9 @@ CXChildVisitResult visit_probe(CXCursor cursor, CXCursor /*parent*/, CXClientDat
     bool variable = name.starts_with(PROBE_PREFIX) || name.starts_with(ADDRESS_PROBE_PREFIX) ||
                     name.starts_with(GONE_PROBE_PREFIX);
 
-    bool type_probe = name.starts_with(TYPE_PROBE_PREFIX) || name.starts_with(CLANG_TYPE_PROBE_PREFIX);
-
-    if ((kind == CXCursor_VarDecl && variable) || (kind == CXCursor_TypedefDecl && type_probe)) {
+    if ((kind == CXCursor_VarDecl && variable) ||
+        (kind == CXCursor_StructDecl && name.starts_with(TYPE_PROBE_PREFIX)) ||
+        (kind == CXCursor_TypedefDecl && name.starts_with(CLANG_TYPE_PROBE_PREFIX))) {
         static_cast<std::vector<CXCursor> *>(probes)->push_back(cursor);
     }
 
@@ -447,10 +461,10 @@ bool on_conditional_line(CXCursor expansion, FileTexts &texts) {
 }
 
 /**
- * Read the probe parse `unit` of `text` (probe_text) into `out`: the types, constants, addresses and type names of
- * the value probes, the gone probes, and for each expansion probe the
- * definition its expansion references, by its index in `definitions`, the parse's own definitions in the same order;
- * and the type of each valid CLANG_TYPEDEFS probe, into `clang_typedefs`.
+ * Read the probe parse `unit` of `text` (probe_text) into `out`: the types and constants of the value probes, the
+ * address probes, the types that the type probes name, the gone probes, for each expansion probe the definition its
+ * expansion references, by its index in `definitions`, the parse's own definitions in the same order, and the type of
+ * each valid CLANG_TYPEDEFS probe, into `clang_typedefs`.
  */
 void UnitReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
                              const std::vector<MacroDefinition> &definitions, FileProbes &out) {
@@ -485,10 +499,22 @@ void UnitReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
         } else if (name.starts_with(CLANG_TYPE_PROBE_PREFIX) && valid) {
             std::string typedef_name = name.substr(CLANG_TYPE_PROBE_PREFIX.size());
             out.clang_typedefs[typedef_name] = convert(clang_getTypedefDeclUnderlyingType(probe));
-        } else if (clang_getCursorKind(probe) == CXCursor_TypedefDecl && valid) {
-            MacroProbes &found = out.probes[name.substr(TYPE_PROBE_PREFIX.size())];
-            found.type_name = convert(clang_getTypedefDeclUnderlyingType(probe));
-            found.references = references_of(probe);
+        } else if (name.starts_with(TYPE_PROBE_PREFIX)) {
+            auto start = [](CXCursor cursor) { return clang_getRangeStart(clang_getCursorExtent(cursor)); };
+            std::vector<CXCursor> members = children_of(probe);
+            std::erase_if(members, [](CXCursor tag) {  // one the text defines
+                return clang_getCursorKind(tag) != CXCursor_FieldDecl && clang_Cursor_isAnonymousRecordDecl(tag) == 0;
+            });
+            CXCursor pointer = members.size() > 1 ? members[members.size() - 2] : clang_getTranslationUnitCursor(unit);
+
+            // The text may declare members before it, as `int a,` does, but in no other declaration, as `int a; int`.
+            if (take(clang_getCursorSpelling(pointer)) == name && clang_isInvalidDeclaration(pointer) == 0 &&
+                clang_equalLocations(start(members.front()), start(pointer)) != 0) {
+                MacroProbes &found = out.probes[name.substr(TYPE_PROBE_PREFIX.size())];
+                CXType type = clang_getPointeeType(clang_getCursorType(pointer));  // none after GNU's `mode`
+                found.type_name = convert(type.kind != CXType_Invalid ? type : clang_getCursorType(members.back()));
+                found.references = references_of(pointer);
+            }
         } else if (name.starts_with(ADDRESS_PROBE_PREFIX) && valid) {
             out.probes[name.substr(ADDRESS_PROBE_PREFIX.size())].addressable = true;
         } else if (const SemType *type = name.starts_with(PROBE_PREFIX) ? expansion_type(probe) : nullptr) {

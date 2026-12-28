@@ -1,0 +1,25 @@
+// Cove tells which definition of a macro is in effect also where a ';' stands in its text, and a macro that a header
+// restores is a type where the restored definition is one, whatever the last one is (spec 2.4).
+import std::io;
+import c "steps.h";
+
+[[export("run")]] void run(int step) {
+    io::printf("%d\n", step);
+}
+
+inline void copied() {
+    STEP;
+    TWICE(3);
+    LAST;
+}
+
+int main() {
+    copied();
+
+    NUMBER number = 8;
+    WHOLE whole = 9;
+    run(number);
+    run(whole);
+
+    return 0;
+}

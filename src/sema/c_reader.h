@@ -69,7 +69,7 @@ constexpr std::string_view EXPANSION_TAG = "__cove_expansion ";
  */
 constexpr std::array<const char *, 2> ROLE_FLAGS = {"-ferror-limit=0", "-fno-spell-checking"};
 
-/** Prefix of the probe typedef read_macros declares for each macro: `__cove_type_u8`. */
+/** Prefix of the probe struct that asks read_macros' parse whether a macro names a type: `__cove_type_u8`. */
 constexpr std::string_view TYPE_PROBE_PREFIX = "__cove_type_";
 
 /** What a macro's definition says before its expansion is read. */
@@ -79,6 +79,8 @@ struct MacroShape {
     bool variadic = false;       // CName::variadic
     bool parenthesized = false;  // CName::parenthesized
     bool balanced = true;        // each `(`, `[` and `{` of its replacement list closes, in order, and none first
+    bool split = false;          // a `;` stands in it outside `{ }`, so it is no expression; false for one with a `<%`
+    bool typable = false;        // it starts with neither a literal nor `(`, as no type does
     std::vector<std::string> uses;  // CName::uses
     std::vector<std::pair<std::string, std::string>> pastes;  // CName::pastes
     std::string definition;      // CName::definition
@@ -111,6 +113,8 @@ struct ProbedMacro {
     std::string name;
     std::vector<size_t> all{};  // indices of the definitions, in the order the file makes them
     bool several = false;
+    bool split = true;     // MacroShape::split of every one, as any may be in effect
+    bool typable = false;  // MacroShape::typable of one
 };
 
 /** The probe parse's text and its expansion probes. */
@@ -337,8 +341,8 @@ std::string_view text_of(FileTexts &texts, CXTranslationUnit unit, CXFile file);
 MacroShape macro_shape(CXCursor cursor, FileTexts &texts);
 
 /**
- * `clang_visitChildren`'s callback: append each probe variable, address probe, probe typedef, a macro's or a name's of
- * CLANG_TYPEDEFS, and gone probe to the `std::vector<CXCursor>` in `probes`.
+ * `clang_visitChildren`'s callback: append each probe variable, address probe, type probe, a macro's struct or the
+ * typedef for a name of CLANG_TYPEDEFS, and gone probe to the `std::vector<CXCursor>` in `probes`.
  */
 CXChildVisitResult visit_probe(CXCursor cursor, CXCursor /*parent*/, CXClientData probes);
 

@@ -1,0 +1,4 @@
+import c "pair.h";
+import c "stdio.h";
+
+PAIR pair = {};
