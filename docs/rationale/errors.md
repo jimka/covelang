@@ -10,4 +10,5 @@
 - A registry of error domains filled at startup: it is code that runs before `main`. Domains picked at random accept rare collisions instead.
 - `errno` alone: one global, overwritten by the next call.
 - C's errors in `std::io`, `NULL` or `EOF` and `errno`: they were its first version. std modules move to one way of failing, and an `Error` comes back from the call that failed, so a later call cannot overwrite it.
+- `ENOTDIR` as not found in `is_not_found`: a program that finds no settings file uses its defaults and makes the file later. With `ENOTDIR`, a file stands where a directory should be, so making it would fail too, and the user should hear of it. Rust, Go and Python also count `ENOENT` alone.
 - A caller's buffer for `message`: every library's `message` would need one too.

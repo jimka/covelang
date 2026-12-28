@@ -4,7 +4,7 @@
 
 Failures: [`Error`](#Error), a code and a domain, which every std function that can fail returns after its values, by the error
 convention std's modules follow; std's domains, [`ERRNO`](#ERRNO), [`STD`](#STD) and [`RESOLVE`](#RESOLVE), and its codes; [`from_errno`](#from_errno) and
-[`from_code`](#from_code), for a C call that failed; and [`message`](#message), an error's text.
+[`from_code`](#from_code), for a C call that failed; [`from_std`](#from_std), for one of std's codes; and [`message`](#message), an error's text.
 
 Example:
 
@@ -317,6 +317,47 @@ assert(!e.failed());
 
 [lib/std/error.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L172)
 
+## <a id="from_std"></a>`from_std`
+
+```cove
+inline Error from_std(int32_t code)
+```
+
+The [`Error`](#Error) of one of std's codes, as [`from_code`](#from_code) makes one of an error number, for a function that fails for a
+reason std has a code for.
+
+Parameters:
+
+- `code`: one of std's codes, such as [`INVALID_NUMBER`](#INVALID_NUMBER), or 0 for success.
+
+Returns:
+
+- [`Error`](#Error): `{}` for 0, else [`STD`](#STD) and `code`.
+
+Cost:  
+One compare, which the C compiler drops for a constant.
+
+Example:
+
+```cove
+import std::error { Error };
+import std::libc::assert;
+
+Error check_percent(int percent) {
+    return error::from_std(percent < 0 || percent > 100 ? error::OUT_OF_RANGE : 0);
+}
+
+int main() {
+    Error good = check_percent(40);
+    Error bad = check_percent(140);
+
+    assert(!good.failed());
+    assert(bad.is(error::OUT_OF_RANGE, error::STD));
+}
+```
+
+[lib/std/error.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L207)
+
 ## <a id="message"></a>`message`
 
 ```cove
@@ -355,11 +396,11 @@ io::stderr.printf("cannot read the port: %s\n", text);    // the program says wh
 assert(strlen(text) > 0);
 ```
 
-[lib/std/error.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L206)
+[lib/std/error.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L241)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L246)
+[lib/std/error.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L281)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -393,7 +434,7 @@ if (e.failed()) {
 assert(port == 8080);
 ```
 
-[lib/std/error.cove:272](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L272)
+[lib/std/error.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L307)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -432,4 +473,40 @@ if (e.is(error::OUT_OF_RANGE, error::STD)) {
 assert(limit == UINT64_MAX);
 ```
 
-[lib/std/error.cove:305](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L305)
+[lib/std/error.cove:340](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L340)
+
+### <a id="Error.is_not_found"></a>`Error::is_not_found`
+
+```cove
+inline bool is_not_found() const
+```
+
+Whether the system found no file at a path: `ENOENT` in [`ERRNO`](#ERRNO). A path whose directory is missing gives it too,
+and so does a symbolic link to a missing file, for a call that follows links. `ENOTDIR`, for a path that goes
+through a file as if it were a directory, is another failure.
+
+Returns:
+
+- `bool`: true for `ENOENT` in [`ERRNO`](#ERRNO), false for success and any other failure.
+
+Cost:  
+Two compares, which the C compiler may merge into one.
+
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::String settings, fs::Error e = fs::read_file("example-settings.txt");
+defer settings.free();
+
+if (e.is_not_found()) {
+    e = settings.append("theme=dark");    // the first run, so the defaults
+}
+
+assert(!e.failed());
+assert(settings == "theme=dark");
+```
+
+[lib/std/error.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L371)

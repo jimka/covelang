@@ -22,6 +22,8 @@ That plan's five choices are kept (user decisions, 2026-12-16, turning them from
 
 std gets a way to create a file that fails if the file exists (user decision, 2026-12-24), `plans/implemented/create-new-file.md`.
 
+`fs::Dir` gets `metadata(&entry)`, the metadata of an entry of the walk without a path built for it (user decision, 2026-12-28).
+
 ## Plan choices
 
 Plan choices of `plans/implemented/std-path-conventions.md` (2026-12-06), not the user's and open to change: `io::to_c_path(path, &buffer)` copies a `Str` and a null byte into an `io::PathBuffer` of `io::PATH_BUFFER_SIZE` (4,096) bytes, Linux's own limit, so no fallback allocates; it tests the length first, `ENAMETOOLONG` in `error::ERRNO` at 4,096 bytes or more, then the bytes, `error::INVALID_PATH` (9) in `error::STD` for a null byte, rather than `EINVAL`, whose text names no cause; an empty `Str`, whose data may be null, becomes `""` without a `memchr` or `memcpy`; `to_c_path` is `inline`, and a function that takes a path is not, so the 4 KiB buffer is in its frame rather than in each caller's; `to_c_path` and `PathBuffer` live in `std::io`, the lowest module every module that calls the system imports; `io::File` stays `typedef FILE File`; `open_file` takes a `Str` and adds `e` to each of its mode strings; `remove` and `rename` are `fs::remove(Str)` and `fs::rename(Str, Str)` in `lib/std/fs.cove`, which call C's through `import std::libc::io as stdio;`, and `std::io` keeps no alias. The layering: `std::io` holds streams, later descriptors, `PathBuffer` and `to_c_path` (imports `std::string`, `std::error`, and since plan std-net-poll `std::time`); `std::fs` operations on the file system by path (imports `std::io`); `std::path` operations on a path's text with no system call (imports `std::string`); `std::os` processes and the environment (imports `std::io`). `std::os` has no pipes and no `Fd` methods; rule 5's `into_file` waits for a user; rule 7's `read_some` came with plan std-net.
@@ -31,6 +33,8 @@ Plan choices of `plans/implemented/std-path-and-fs.md` (2026-12-15), not the use
 Plan choices of `plans/implemented/std-path-normalize-speed.md` (2026-12-15), not the user's and open to change: `_normalize_onto` writes into the block it reserves (a decision above) by the loop of Go's `path.Clean`, in the static `clean_onto`, with `fixed_prefix` giving the bytes a `..` cannot remove; a failure leaves `out` unchanged; no `memchr` (measured slower on components of a few bytes) and no target files.
 
 Plan choices of `plans/implemented/create-new-file.md` (2026-12-24), not the user's and open to change: four `io::Mode`s, `WRITE_NEW` and its `_UPDATE`, `_BINARY` and `_UPDATE_BINARY` forms, C23's `fopen` modes with `x` and POSIX's `O_EXCL`, rather than a function such as `fs::create_new`; the error is errno's `EEXIST`, with no code in `std::error`; `write_file` takes the mode last, `io::WRITE` by default, does not check it, and leaves the file when a write fails.
+
+Plan choices of `plans/implemented/std-error-and-dir-helpers.md` (2026-12-28), not the user's and open to change: `Dir::metadata` follows a symbolic link, as `fs::metadata` does, where `Entry::kind` does not, so one name has one meaning; it passes the entry's name to `fstatat` as it is, so the entry must be the one the last `next` wrote; its failure is the call's alone, not kept for `close`.
 
 ## Rules for tier 2's plans
 

@@ -5,7 +5,7 @@
 /**
  * Failures: `Error`, a code and a domain, which every std function that can fail returns after its values, by the error
  * convention std's modules follow; std's domains, `ERRNO`, `STD` and `RESOLVE`, and its codes; `from_errno` and
- * `from_code`, for a C call that failed; and `message`, an error's text.
+ * `from_code`, for a C call that failed; `from_std`, for one of std's codes; and `message`, an error's text.
  *
  * Example:
  * ```cove
@@ -174,6 +174,41 @@ inline Error from_code(int code) {
 }
 
 /**
+ * The `Error` of one of std's codes, as `from_code` makes one of an error number, for a function that fails for a
+ * reason std has a code for.
+ *
+ * Parameters:
+ * - `code`: one of std's codes, such as `INVALID_NUMBER`, or 0 for success.
+ *
+ * Returns:
+ * - `Error`: `{}` for 0, else `STD` and `code`.
+ *
+ * Cost:
+ * One compare, which the C compiler drops for a constant.
+ *
+ * Example:
+ * ```cove
+ * import std::error { Error };
+ * import std::libc::assert;
+ *
+ * Error check_percent(int percent) {
+ *     return error::from_std(percent < 0 || percent > 100 ? error::OUT_OF_RANGE : 0);
+ * }
+ *
+ * int main() {
+ *     Error good = check_percent(40);
+ *     Error bad = check_percent(140);
+ *
+ *     assert(!good.failed());
+ *     assert(bad.is(error::OUT_OF_RANGE, error::STD));
+ * }
+ * ```
+ */
+inline Error from_std(int32_t code) {
+    return code != 0 ? (Error){ code, STD } : (Error){};
+}
+
+/**
  * The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
  * `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"`,
  * `"text holds a null byte"`, `"invalid network address"` and `"invalid date or time"`.
@@ -304,5 +339,36 @@ impl Error {
      */
     inline bool is(int32_t code, uint32_t domain) const {
         return self.code == code && self.domain == domain;
+    }
+
+    /**
+     * Whether the system found no file at a path: `ENOENT` in `ERRNO`. A path whose directory is missing gives it too,
+     * and so does a symbolic link to a missing file, for a call that follows links. `ENOTDIR`, for a path that goes
+     * through a file as if it were a directory, is another failure.
+     *
+     * Returns:
+     * - `bool`: true for `ENOENT` in `ERRNO`, false for success and any other failure.
+     *
+     * Cost:
+     * Two compares, which the C compiler may merge into one.
+     *
+     * Example:
+     * ```cove
+     * import std::fs;
+     * import std::libc::assert;
+     *
+     * fs::String settings, fs::Error e = fs::read_file("example-settings.txt");
+     * defer settings.free();
+     *
+     * if (e.is_not_found()) {
+     *     e = settings.append("theme=dark");    // the first run, so the defaults
+     * }
+     *
+     * assert(!e.failed());
+     * assert(settings == "theme=dark");
+     * ```
+     */
+    inline bool is_not_found() const {
+        return self.is(ENOENT, ERRNO);
     }
 }

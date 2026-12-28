@@ -376,6 +376,40 @@ static void reads_through_a_pipe(Str bytes) {
     test::check(file_e.is(ENOTDIR, error::ERRNO));
 }
 
+[[test]] void a_walk_reads_its_entries_metadata_following_links() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    write_under(d, "f", "hello");
+    link_under("f", d, "l");
+    link_under("missing", d, "m");
+
+    fs::Dir entries, fs::Error e = fs::open_dir(d);
+    test::succeeded(e);
+    fs::Entry entry = {};
+    size_t seen = 0;
+
+    // This process works in another directory, so a name looked up in the current one would not be found.
+    while (entries.next(&entry)) {
+        fs::Metadata info, fs::Error found = entries.metadata(&entry);
+
+        if (entry.name == "m") {
+            test::check(found.is(ENOENT, error::ERRNO));
+            test::check(info.kind == (fs::Kind)0);
+            test::equal<size_t>(info.size, 0);
+        } else {
+            test::succeeded(found);
+            test::check(info.kind == fs::REGULAR);
+            test::equal<size_t>(info.size, 5);    // hello
+        }
+
+        seen++;
+    }
+
+    test::succeeded(entries.close());    // the failure at m was not the walk's
+    test::equal<size_t>(seen, 3);
+}
+
 [[test]] void create_dir_makes_one_and_create_dir_all_makes_every_missing_part() {
     String d = test_dir();
     defer d.free();

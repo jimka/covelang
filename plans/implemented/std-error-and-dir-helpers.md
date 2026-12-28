@@ -326,3 +326,7 @@ The Tour, the spec, the conventions and the README name none of this and stay as
 [^lifetime]: The function cannot check this. A stale entry's name lies in the C library's buffer, which the next `readdir` may have filled again. Copying the name through `io::to_c_path` would end it with a null byte but could not tell a stale one, and would cost a copy per entry. An `Entry` that a program fills in itself is outside the contract, as its field's comment says that `next` writes the name with a null byte after it.
 
 [^literals]: `(Error){ error::OUT_OF_MEMORY, error::STD }` and `error::from_std(error::OUT_OF_MEMORY)` compile to the same constant at `-O2`. Changing all 36 would touch 13 modules and save no line. Both forms are right, and a module may use either.
+
+## Implementation Notes
+
+- **The module doc comment of `std::error`** names `from_std` in a clause of its own, "`from_std`, for one of std's codes". The plan put it in the list before "for a C call that failed", which does not hold for `from_std`.

@@ -1262,11 +1262,9 @@ enum : short {
  *
  * Example:
  * ```cove
- * import std::error;
  * import std::fs;
  * import std::io;
  * import std::libc::assert;
- * import std::libc::errno;
  *
  * io::Fd made, fs::String path, fs::Error e = fs::make_temp_file("settings-");
  * defer path.free();
@@ -1286,7 +1284,7 @@ enum : short {
  * e = fs::remove(path);
  * settings, opened = io::open_file(path, io::READ);
  * assert(!e.failed() && settings == nullptr);
- * assert(opened.code == ENOENT && opened.domain == error::ERRNO);    // time for the default settings
+ * assert(opened.is_not_found());    // time for the default settings
  * ```
  */
 (File *, Error) open_file(Str path, Mode mode) {

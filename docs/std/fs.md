@@ -125,8 +125,8 @@ twin.
 
 `fs::metadata(path)` reads a file's `size`, `device`, `inode` and `kind`, following symbolic links. `a.is_same_file(&b)`
 compares the device and the inode, so a hard link and its file are the same file. There is no `exists`: a missing file
-is the `Error` `ENOENT`, which a caller tests with `e.is(ENOENT, error::ERRNO)`, and the kind tells a file from a
-directory. A `Kind`'s values are `dirent.h`'s, so a directory entry's kind is the system's own:
+is the `Error` `ENOENT`, which a caller tests with `e.is_not_found()`, and the kind tells a file from a directory. A
+`Kind`'s values are `dirent.h`'s, so a directory entry's kind is the system's own:
 
 | `Kind` | `dirent.h` | The file |
 | --- | --- | --- |
@@ -147,6 +147,10 @@ the system's listing gives, with no `stat`; a link is `SYMLINK`, not followed. A
 `close()` returns it, else the close's failure, so one check after the loop covers the whole walk. There is no
 recursive walk: a program recurses itself, with `path::join` on a `String` it cuts back after each subdirectory, as
 the example above does.
+
+`entries.metadata(&entry)` reads the metadata of the entry that `next` wrote last, such as its size, without building
+its path. It follows a symbolic link, as `fs::metadata` does, where `entry.kind` does not. Its failure is its own: the
+walk goes on, and `close()` does not return it.
 
 `fs::create_dir(path)` makes one directory, `EEXIST` when the path exists. `fs::create_dir_all(path)` makes every
 missing part, as `mkdir -p` and Rust's `create_dir_all` do: it tries the whole path first, which succeeds in one call

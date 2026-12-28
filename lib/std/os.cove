@@ -889,9 +889,7 @@ static (const char *, Error) program_path(Str name, io::PathBuffer *buffer, bool
  *
  * Example:
  * ```cove
- * import std::error;
  * import std::libc::assert;
- * import std::libc::errno;
  * import std::os;
  *
  * os::String shell, os::Error e = os::find_program("sh");    // /usr/bin/sh on many systems
@@ -900,7 +898,7 @@ static (const char *, Error) program_path(Str name, io::PathBuffer *buffer, bool
  * assert(shell.as_str().ends_with("/sh"));
  *
  * _, os::Error missing = os::find_program("no-such-program");
- * assert(missing.is(ENOENT, error::ERRNO));
+ * assert(missing.is_not_found());
  * ```
  */
 (String, Error) find_program(Str name, const Allocator *alloc = nullptr) {
@@ -1043,9 +1041,7 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  *
  * Example:
  * ```cove
- * import std::error;
  * import std::libc::assert;
- * import std::libc::errno;
  * import std::os;
  *
  * os::Str args[] = { "expr", "2", "+", "3" };    // prints 5 to this process's output
@@ -1055,7 +1051,7 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  *
  * os::Str missing[] = { "no-such-program" };
  * _, e = os::run(missing);
- * assert(e.is(ENOENT, error::ERRNO));    // it never started, so there is no status
+ * assert(e.is_not_found());    // it never started, so there is no status
  * ```
  */
 (Status, Error) run(Slice<const Str> args, const Redirects *redirects = nullptr, const Allocator *alloc = nullptr) {

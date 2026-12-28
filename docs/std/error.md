@@ -140,6 +140,10 @@ const char *message(Error e) {
   `errno` at 0, it gives `UNKNOWN` in `STD`, never success.
 - Call `from_code(result)` for a C call that returns its error number rather than set `errno`, as `posix_spawn` and the
   `pthread_` functions do. It gives `{}` for 0.
+- Call `from_std(code)` for a failure that std has a code for: `error::from_std(error::OUT_OF_RANGE)`. It gives `{}`
+  for 0, too.
+- `e.is_not_found()` tests for a missing file: `ENOENT` in `ERRNO`, and no other code. `ENOTDIR`, for a path that goes
+  through a file as if it were a directory, is not one.
 - `message` uses `strerror`, which C23 does not promise to be free of data races; glibc 2.32 and later and musl are,
   for the codes they know. The generic text lives in a 39-byte thread-local buffer, valid until the next generic text
   on the same thread, so two generic texts in one `printf` print the same text twice.
