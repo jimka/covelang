@@ -30,7 +30,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   integers, fractions, bytes and shuffles, and `fill_entropy`, the operating system's random bytes.
 - [`std::thread`](thread.md), threads, mutexes, condition variables and atomic operations with explicit memory orders,
   over POSIX's `pthread.h`, Linux's `futex` and C's `stdatomic.h`.
-- [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
+- [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs, and
+  `compare`, the order of two values of any type with `Ord`.
 - [`std::string`](string.md), byte strings: the view `Str`, the owning, null-terminated `String`, `Builder`, text
   built by appending that keeps its first failure, and `Writer`, the interface bytes are written through.
 - [`std::text`](text.md), text over byte strings: `std::text::utf8`, `std::text::ascii` and `std::text::simdutf`,

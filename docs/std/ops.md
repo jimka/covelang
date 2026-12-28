@@ -5,8 +5,9 @@
 `std::ops` declares the operator traits (spec 8.8), `Float`, a bound for `float` and `double` ([below](#float)), and
 `Key`, the form a map or set is looked up by ([below](#key)). A
 bound on an operator trait lets a generic body use its operators on a `T`, and an impl of one for a struct makes its
-operators on that struct direct calls of the impl's function, in generic and in ordinary code. The module has no code
-and no C file.
+operators on that struct direct calls of the impl's function, in generic and in ordinary code. `compare` orders two
+values of any type with `Ord` ([below](#compare)). The module has no C file: `compare` is generic, so the modules that
+use it hold its copies.
 
 ```cove
 // money.cove
@@ -19,7 +20,7 @@ struct Money {
 
 impl ops::Ord for Money {
     int compare(const Self *other) const {
-        return (self.cents > other.cents) - (self.cents < other.cents);
+        return ops::compare(self.cents, other.cents);
     }
 }
 
@@ -68,6 +69,47 @@ int main() {
 - A generic body reaches `Eq`, `Add`, `Sub`, `Mul` and `Div` only through their operators. With `T: ops::Ord` it may
   also call `a.compare(&b)`: the impl's function for a struct, and `-1`, `0` or `1` from `<` and `>` for a built-in
   type, each operand read once (spec 8.8).
+
+## compare
+
+`ops::compare(a, b)` is negative, 0 or positive as `a` orders before, with or after `b`, for any type with `Ord`. A
+number has no `compare` of its own to call, so this is how an impl of `Ord` compares its fields:
+
+```cove
+// version.cove
+import std::ops;
+
+struct Version {
+    int major;
+    int minor;
+}
+
+impl ops::Ord for Version {
+    int compare(const Self *other) const {
+        if (self.major != other.major) {
+            return ops::compare(self.major, other.major);
+        }
+
+        return ops::compare(self.minor, other.minor);
+    }
+}
+
+int main() {
+    Version installed = { 1, 9 };
+    Version offered = { 1, 10 };
+
+    return installed < offered ? 0 : 1;
+}
+```
+
+- For two `int`s it compiles to the same instructions as `(a > b) - (a < b)`. `a - b` is not a comparison: it overflows
+  for ints far apart.
+- Both values are passed by value and must have one type, which the call infers. For a large struct, `a.compare(&b)`
+  copies nothing.
+- `ops::compare(name, "ada")` with a `Str name` compares bytes, and a `String` beside a literal passes its view,
+  `name.as_str()`. Two literals are two `const char *`, which compare by address: write
+  `ops::compare<Str>("ada", "bo")`.
+- A NaN is neither less nor greater than any number, so comparing one gives 0.
 
 ## Float
 
