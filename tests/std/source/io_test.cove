@@ -130,7 +130,7 @@ static bool closes_on_exec(io::File *file) {
 [[test]] void a_temp_file_reads_back_lines_and_bytes() {
     io::File *file = first_and_second();
     char buffer[16];
-    Str line, io::Error first = file.read_line(buffer, sizeof buffer);
+    Str line, io::Error first = file.read_line(buffer);
     int c, io::Error got = file.read_byte();
     test::equal_text(line, "first\n");
     test::equal<int>(c, 's');
@@ -159,7 +159,7 @@ static bool closes_on_exec(io::File *file) {
     test::succeeded(file.seek(0, io::FROM_START));
     test::succeeded(file.write_bytes("FIRST", 5));
     test::succeeded(file.seek(-5, io::FROM_CURRENT));
-    Str line, io::Error e = file.read_line(buffer, sizeof buffer);
+    Str line, io::Error e = file.read_line(buffer);
     test::check(!e.failed());
     test::equal_text(line, "FIRST\n");
 
@@ -183,7 +183,7 @@ static bool closes_on_exec(io::File *file) {
     test::check(c == EOF);
     test::check(!e.failed());
     Str line;
-    line, e = file.read_line(buffer, sizeof buffer);
+    line, e = file.read_line(buffer);
     test::check(line.len == 0);
     test::check(!e.failed());
     size_t count;
@@ -203,7 +203,7 @@ static bool closes_on_exec(io::File *file) {
     test::check(c == EOF);
     test::check(e.is(EBADF, error::ERRNO));
     Str line;
-    line, e = out.read_line(buffer, sizeof buffer);
+    line, e = out.read_line(buffer);
     test::check(line.len == 0);
     test::check(e.is(EBADF, error::ERRNO));
     size_t count;
@@ -290,13 +290,13 @@ static long reached(io::File *file) {
 [[test]] void read_line_gives_each_line_as_a_str() {
     io::File *file = first_and_second();
     char buffer[16];
-    Str line, io::Error e = file.read_line(buffer, sizeof buffer);
+    Str line, io::Error e = file.read_line(buffer);
     test::equal_text(line, "first\n");
     test::succeeded(e);
-    line, e = file.read_line(buffer, sizeof buffer);
+    line, e = file.read_line(buffer);
     test::equal_text(line, "second");
     test::succeeded(e);
-    line, e = file.read_line(buffer, sizeof buffer);
+    line, e = file.read_line(buffer);
     test::equal<size_t>(line.len, 0);
     test::succeeded(e);
     test::succeeded(file.close());
@@ -310,10 +310,10 @@ static long reached(io::File *file) {
 
     // fgets reads all 4 bytes, but the Str's length comes from strlen; the next call is at the end.
     char buffer[16];
-    Str line, io::Error e = file.read_line(buffer, sizeof buffer);
+    Str line, io::Error e = file.read_line(buffer);
     test::equal_text(line, "a");
     test::succeeded(e);
-    line, e = file.read_line(buffer, sizeof buffer);
+    line, e = file.read_line(buffer);
     test::equal<size_t>(line.len, 0);
     test::succeeded(e);
     test::succeeded(file.close());
@@ -327,25 +327,28 @@ static long reached(io::File *file) {
 
     // 8 bytes: 7 of the line and the null byte.
     char buffer[8];
-    Str line, io::Error e = file.read_line(buffer, sizeof buffer);
+    Str line, io::Error e = file.read_line(buffer);
     test::equal_text(line, "0123456");
-    line, e = file.read_line(buffer, sizeof buffer);
+    line, e = file.read_line(buffer);
     test::equal_text(line, "789\n");
-    line, e = file.read_line(buffer, sizeof buffer);
+    line, e = file.read_line(buffer);
     test::equal<size_t>(line.len, 0);
     test::succeeded(e);
     test::succeeded(file.close());
 }
 
-[[test]] void read_line_slice_fills_an_array() {
+[[test]] void read_line_fills_a_pointer_and_a_size() {
     io::File *file, io::Error opened = io::temp_file();
     test::succeeded(opened);
     test::succeeded(file.write_line("hello"));
     file.rewind();
 
+    // The size, not the array behind the pointer, bounds the read: two bytes of the line and the null byte.
     char line[64];
-    Str got, io::Error e = file.read_line_slice(line);
-    test::equal_text(got, "hello\n");
+    char *start = line;
+    size_t size = 3;
+    Str got, io::Error e = file.read_line((Slice<char>){ start, size });
+    test::equal_text(got, "he");
     test::check(got.data == line);
     test::succeeded(e);
     test::succeeded(file.close());

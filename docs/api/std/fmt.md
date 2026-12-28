@@ -427,7 +427,7 @@ import std::string { Builder };
 
 uint64_t id = 10000000000000000000u;    // past INT64_MAX
 char local[24];
-Builder key = Builder::over_slice(local, &mem::failing);    // a fixed buffer: "id:", 20 digits and a terminator
+Builder key = Builder::over(local, &mem::failing);    // a fixed buffer: "id:", 20 digits and a terminator
 defer key.free();
 key.append("id:");
 key.append_uint(id);

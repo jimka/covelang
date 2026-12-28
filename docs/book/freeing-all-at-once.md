@@ -28,7 +28,7 @@ int main() {
     char buffer[200];
 
     while (true) {
-        Str line, Error e = stdin.read_line_slice(buffer);
+        Str line, Error e = stdin.read_line(buffer);
 
         if (e.failed() || line.len == 0) {
             break;

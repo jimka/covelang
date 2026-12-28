@@ -109,7 +109,7 @@ Without the `*`, `score = score + 5` makes the pointer lead to some other place 
 
 You have used a pointer already. In a method, `self` is a pointer to the value before the `.`, and Cove passes it for you. The `.` hides that. That is how `account.pay(200)` could change `account`.
 
-An array needs no `&` when a function takes a slice, as in `stdin.read_line_slice(buffer)`. The slice that Cove makes holds the address of the first value, and the length.
+An array needs no `&` when a function takes a slice, as in `stdin.read_line(buffer)`. The slice that Cove makes holds the address of the first value, and the length.
 
 ## Only looking
 

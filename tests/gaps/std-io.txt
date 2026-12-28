@@ -8,7 +8,7 @@ import std::string { Str };
 
 int main() {
     char line[16];
-    Str text, Error e = io::stdin.read_line(line, sizeof line);
+    Str text, Error e = io::stdin.read_line(line);
     io::printf("%zu %d\n", text.len, e.failed());
     return 0;
 }

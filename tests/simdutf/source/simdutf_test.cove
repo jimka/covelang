@@ -4,6 +4,7 @@
 
 // std::text::simdutf (docs/std/text.md): the simdutf binding, compared with std::text::utf8 where the two overlap.
 import std::libc::stdint { uint16_t, uint32_t };
+import std::slice { Slice };
 import std::string { Str };
 import std::error { Error };
 import std::text::simdutf;
@@ -114,14 +115,14 @@ static void agree(const char *label, Str bytes, bool ok, size_t len, size_t coun
         test::checkf(units[i] == expected[i], "unit %zu: %X, not %X", i, (unsigned)units[i], (unsigned)expected[i]);
     }
 
-    test::check(simdutf::from_utf16_length(units, 8) >= 11);
+    test::check(simdutf::from_utf16_length(units) >= 11);
 
     char out[11];
-    simdutf::Utf8 back, Error e = simdutf::from_utf16(units, 8, out);
+    simdutf::Utf8 back, Error e = simdutf::from_utf16(units, out);
     test::succeeded(e);
     test::equal_text(back.as_str(), text.as_str());
 
-    simdutf::Utf8 none, Error nothing = simdutf::from_utf16(units, 0, out);
+    simdutf::Utf8 none, Error nothing = simdutf::from_utf16(units[:0], out);
     test::succeeded(nothing);
     test::equal<size_t>(none.len, 0);
 }
@@ -131,10 +132,10 @@ static void agree(const char *label, Str bytes, bool ok, size_t len, size_t coun
     const uint16_t low[] = { 0xDC00 };
     char out[8];
 
-    simdutf::Utf8 a, Error e = simdutf::from_utf16(high, 2, out);
+    simdutf::Utf8 a, Error e = simdutf::from_utf16(high, out);
     test::check(a.len == 0 && a.data == out && e.is(error::INVALID_ENCODING, error::STD));
 
-    simdutf::Utf8 b, Error f = simdutf::from_utf16(low, 1, out);
+    simdutf::Utf8 b, Error f = simdutf::from_utf16(low, out);
     test::check(b.len == 0 && b.data == out && f.is(error::INVALID_ENCODING, error::STD));
 }
 
@@ -155,25 +156,9 @@ static void agree(const char *label, Str bytes, bool ok, size_t len, size_t coun
     }
 
     char out[4 * 7];    // four bytes per code point, the room from_utf32 needs
-    simdutf::Utf8 back, Error e = simdutf::from_utf32(points, 7, out);
+    simdutf::Utf8 back, Error e = simdutf::from_utf32(points, out);
     test::succeeded(e);
     test::equal_text(back.as_str(), text.as_str());
-}
-
-[[test]] void slice_versions() {
-    const uint16_t units[] = { 0x68, 0x69 };
-    const uint32_t points[] = { 0x48, 0xE9 };
-    char out[8];
-    test::equal<size_t>(simdutf::from_utf16_length_slice(units), 2);
-
-    simdutf::Utf8 hi, Error e = simdutf::from_utf16_slice(units, out);
-    test::succeeded(e);
-    test::equal_text(hi.as_str(), "hi");
-
-    simdutf::Utf8 he, Error f = simdutf::from_utf32_slice(points, out);
-    test::succeeded(f);
-    test::equal<size_t>(he.len, 3);
-    test::equal_text(he.as_str(), "H\xC3\xA9");
 }
 
 [[test]] void utf32_invalid() {
@@ -181,10 +166,10 @@ static void agree(const char *label, Str bytes, bool ok, size_t len, size_t coun
     const uint32_t surrogate[] = { 0xD800 };
     char out[8];
 
-    simdutf::Utf8 a, Error e = simdutf::from_utf32(too_big, 2, out);
+    simdutf::Utf8 a, Error e = simdutf::from_utf32(too_big, out);
     test::check(a.len == 0 && a.data == out && e.is(error::INVALID_ENCODING, error::STD));
 
-    simdutf::Utf8 b, Error f = simdutf::from_utf32(surrogate, 1, out);
+    simdutf::Utf8 b, Error f = simdutf::from_utf32(surrogate, out);
     test::check(b.len == 0 && b.data == out && f.is(error::INVALID_ENCODING, error::STD));
 }
 
@@ -289,30 +274,28 @@ static bool untouched(const void *buffer, size_t offset, size_t size) {
                  room);
 
     // Well-formed input, an unpaired high and a lone low surrogate, from_utf16_length bytes for each.
-    struct Units { const uint16_t *units; size_t n; }
     const uint16_t high[] = { 0x61, 0xD800 };
     const uint16_t low[] = { 0xDC00 };
-    const Units utf16[] = { { units, 8 }, { high, 2 }, { low, 1 } };
+    const Slice<const uint16_t> utf16[] = { units[:8], high, low };
 
     for (size_t i = 0; i < sizeof(utf16) / sizeof(utf16[0]); i++) {
         char out[32];
         fill(out, sizeof(out));
-        room = simdutf::from_utf16_length(utf16[i].units, utf16[i].n);
-        simdutf::Utf8 back, _ = simdutf::from_utf16(utf16[i].units, utf16[i].n, out);
+        room = simdutf::from_utf16_length(utf16[i]);
+        simdutf::Utf8 back, _ = simdutf::from_utf16(utf16[i], out);
         test::checkf(back.len <= room && untouched(out, room, sizeof(out)), "from_utf16 row %zu: room %zu", i, room);
     }
 
-    // Valid code points, one above U+10FFFF and a surrogate, 4 * n bytes for each.
-    struct Points { const uint32_t *points; size_t n; }
+    // Valid code points, one above U+10FFFF and a surrogate, 4 * len bytes for each.
     const uint32_t too_big[] = { 0x41, 0x110000 };
     const uint32_t surrogate[] = { 0xD800 };
-    const Points utf32[] = { { points, 7 }, { too_big, 2 }, { surrogate, 1 } };
+    const Slice<const uint32_t> utf32[] = { points[:7], too_big, surrogate };
 
     for (size_t i = 0; i < sizeof(utf32) / sizeof(utf32[0]); i++) {
         char out[32];
         fill(out, sizeof(out));
-        room = 4 * utf32[i].n;    // the room from_utf32 documents
-        simdutf::Utf8 back, _ = simdutf::from_utf32(utf32[i].points, utf32[i].n, out);
+        room = 4 * utf32[i].len;    // the room from_utf32 documents
+        simdutf::Utf8 back, _ = simdutf::from_utf32(utf32[i], out);
         test::checkf(back.len <= room && untouched(out, room, sizeof(out)), "from_utf32 row %zu: room %zu", i, room);
     }
 }

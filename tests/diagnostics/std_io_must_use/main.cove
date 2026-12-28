@@ -17,7 +17,7 @@ int main() {
     file.rewind();
     file.clear_error();
     file.read_byte();
-    file.read_line(buffer, 8);
+    file.read_line(buffer);
     file.read_bytes(buffer, 8);
     file.read_exact(buffer, 8);
     file.seek(0, io::FROM_START);

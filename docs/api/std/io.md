@@ -499,7 +499,7 @@ direct.write("starting\n");
 file.rewind();
 
 char line[16];
-io::Str first, io::Error read = file.read_line_slice(line);
+io::Str first, io::Error read = file.read_line(line);
 assert(!direct.error().failed() && !read.failed());
 assert(first == "starting\n");    // there without a flush()
 ```
@@ -544,7 +544,7 @@ assert(!e.failed());
 
 file.rewind();
 char line[16];
-io::Str header, io::Error read = file.read_line_slice(line);
+io::Str header, io::Error read = file.read_line(line);
 assert(!read.failed());
 assert(header == "name,age\n");
 ```
@@ -596,7 +596,7 @@ assert(!e.failed());
 
 file.rewind();
 char line[16];
-io::Str text, io::Error read = file.read_line_slice(line);
+io::Str text, io::Error read = file.read_line(line);
 assert(!read.failed());
 assert(text == "id=42");
 ```
@@ -642,7 +642,7 @@ assert(!e.failed());
 
 file.rewind();
 char line[32];
-io::Str row, io::Error read = file.read_line_slice(line);
+io::Str row, io::Error read = file.read_line(line);
 assert(!read.failed());
 assert(row == "ada,36");
 ```
@@ -684,7 +684,7 @@ file.printf("%d", 12);
 
 file.rewind();
 char line[32];
-io::Str text, io::Error read = file.read_line_slice(line);
+io::Str text, io::Error read = file.read_line(line);
 assert(!read.failed());
 assert(text == "total: 12");
 ```
@@ -731,7 +731,7 @@ int main() {
 
     file.rewind();
     char line[32];
-    io::Str text, io::Error read = file.read_line_slice(line);
+    io::Str text, io::Error read = file.read_line(line);
     assert(!read.failed());
     assert(text == "Hello, Ada");
 }
@@ -1425,7 +1425,7 @@ assert(!closed.failed());
 io::File *settings, io::Error opened = io::open_file(path, io::READ);
 assert(!opened.failed());
 char line[80];
-io::Str first, io::Error read = settings.read_line_slice(line);
+io::Str first, io::Error read = settings.read_line(line);
 closed = settings.close();
 assert(!read.failed() && !closed.failed());
 assert(first == "theme=dark\n");
@@ -1552,7 +1552,7 @@ assert(!e.failed());
 
 report.rewind();
 char line[32];
-io::Str text, io::Error read = report.read_line_slice(line);
+io::Str text, io::Error read = report.read_line(line);
 assert(!read.failed());
 assert(text == "battery: 80%");
 ```
@@ -1594,7 +1594,7 @@ file.write("/bin");      // on the same line: write adds no newline
 
 file.rewind();
 char line[32];
-io::Str text, io::Error read = file.read_line_slice(line);
+io::Str text, io::Error read = file.read_line(line);
 assert(!read.failed());
 assert(text == "/usr/bin");
 ```
@@ -1636,8 +1636,8 @@ list.write_line("bread");
 
 list.rewind();
 char line[32];
-_, io::Error read = list.read_line_slice(line);
-io::Str second, io::Error read_too = list.read_line_slice(line);
+_, io::Error read = list.read_line(line);
+io::Str second, io::Error read_too = list.read_line(line);
 assert(!read.failed() && !read_too.failed());
 assert(second == "bread\n");    // each on a line of its own
 ```
@@ -1679,7 +1679,7 @@ for (int i = 0; i < 5; i++) {
 
 bar.rewind();
 char line[16];
-io::Str text, io::Error read = bar.read_line_slice(line);
+io::Str text, io::Error read = bar.read_line(line);
 assert(!read.failed());
 assert(text == "###..");
 ```
@@ -1781,7 +1781,7 @@ assert(lines == 2);
 ### <a id="File.read_line"></a>`File::read_line`
 
 ```cove
-inline (Str, Error) read_line(char *buffer, size_t size)
+inline (Str, Error) read_line(Slice<char> buffer)
 ```
 
 Reads a line, as `fgets` does: up to and including a newline, then a null byte. A line read is never empty, so
@@ -1789,9 +1789,9 @@ an empty [`Str`](string.md#Str) is the end.
 
 Parameters:
 
-- `buffer`: an array of `size` bytes, which takes at most `size - 1` of them, then the null byte.
-- `size`: the array's size, at least 2, which debug builds assert; above `INT_MAX`, a call reads at most
-`INT_MAX - 1` bytes, since `fgets` takes an `int`.
+- `buffer`: where the line goes, at most `buffer.len - 1` bytes of it, then the null byte. Its length is at
+least 2, which debug builds assert; above `INT_MAX`, a call reads at most `INT_MAX - 1` bytes, since `fgets`
+takes an `int`.
 
 Returns:
 
@@ -1809,72 +1809,33 @@ Example:
 import std::io;
 import std::libc::assert;
 import std::libc::stdlib { malloc, free };
+import std::slice { Slice };
 
 io::File *file, io::Error e = io::temp_file();
 assert(!e.failed());
 defer (void)file.close();    // which removes it
-file.write("GET /index.html HTTP/1.1\n");
+file.write("GET /index.html HTTP/1.1\nHost: covelang.org\n");
 file.rewind();
+
+char line[80];
+io::Str request, io::Error read = file.read_line(line);    // the array brings its length
+assert(!read.failed());
+assert(request.starts_with("GET ") && request.ends_with("\n"));
+assert(request.data == line);    // a view: the next line read into `line` replaces it
 
 size_t size = 4096;    // a size known only at run time, such as from a setting
 char *buffer = malloc(size);
 assert(buffer != nullptr);
 defer free(buffer);
 
-io::Str request, io::Error read = file.read_line(buffer, size);
-assert(!read.failed());
-assert(request.starts_with("GET ") && request.ends_with("\n"));
-assert(request.data == buffer);    // a view: the next line read into buffer replaces it
+io::Str host, _ = file.read_line((Slice<char>){ buffer, size });    // a pointer has no length of its own
+assert(host == "Host: covelang.org\n");
+
+request, read = file.read_line(line);
+assert(request.len == 0 && !read.failed());    // the end of the file
 ```
 
-[lib/std/io.cove:1703](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1703)
-
-### <a id="File.read_line_slice"></a>`File::read_line_slice`
-
-```cove
-inline (Str, Error) read_line_slice(Slice<char> buffer)
-```
-
-[`read_line`](#File.read_line) into the caller's array: `f.read_line_slice(line)`.
-
-Parameters:
-
-- `buffer`: the caller's array, its length the size.
-
-Returns:
-
-- [`Str`](string.md#Str): the line, as [`read_line`](#File.read_line) gives it.
-- [`Error`](error.md#Error): as [`read_line`](#File.read_line) gives it.
-
-Cost:  
-What [`read_line`](#File.read_line) costs.
-
-Example:
-
-```cove
-import std::io;
-import std::libc::assert;
-
-io::File *file, io::Error e = io::temp_file();
-assert(!e.failed());
-defer (void)file.close();    // which removes it
-file.write("first\n\nlast");
-file.rewind();
-
-int lines = 0;
-char buffer[80];
-io::Str line, io::Error read = file.read_line_slice(buffer);
-
-while (line.len != 0) {    // the empty second line is "\n", so only the end is empty
-    lines++;
-    line, read = file.read_line_slice(buffer);
-}
-
-assert(!read.failed());
-assert(lines == 3);
-```
-
-[lib/std/io.cove:1752](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1752)
+[lib/std/io.cove:1711](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1711)
 
 ### <a id="File.read_bytes"></a>`File::read_bytes`
 
@@ -1922,7 +1883,7 @@ assert(!read.failed());
 assert(total == 10);
 ```
 
-[lib/std/io.cove:1794](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1794)
+[lib/std/io.cove:1761](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1761)
 
 ### <a id="File.read_exact"></a>`File::read_exact`
 
@@ -1963,7 +1924,7 @@ io::Error read = file.read_exact(header, sizeof(header));
 assert(read.code == error::END_OF_FILE && read.domain == error::STD);    // too short for a header
 ```
 
-[lib/std/io.cove:1831](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1831)
+[lib/std/io.cove:1798](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1798)
 
 ### <a id="File.seek"></a>`File::seek`
 
@@ -2003,7 +1964,7 @@ assert(!moved.failed() && !read.failed());
 assert(name[0] == 'e' && name[1] == 'v' && name[2] == 'e');
 ```
 
-[lib/std/io.cove:1869](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1869)
+[lib/std/io.cove:1836](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1836)
 
 ### <a id="File.tell"></a>`File::tell`
 
@@ -2038,12 +1999,12 @@ file.write_line("buy milk");
 
 io::Error moved = file.seek(body, io::FROM_START);
 char line[32];
-io::Str first, io::Error read = file.read_line_slice(line);
+io::Str first, io::Error read = file.read_line(line);
 assert(!moved.failed() && !read.failed());
 assert(first == "buy milk\n");
 ```
 
-[lib/std/io.cove:1904](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1904)
+[lib/std/io.cove:1871](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1871)
 
 ### <a id="File.rewind"></a>`File::rewind`
 
@@ -2076,7 +2037,7 @@ for (int pass = 0; pass < 2; pass++) {
 }
 ```
 
-[lib/std/io.cove:1935](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1935)
+[lib/std/io.cove:1902](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1902)
 
 ### <a id="File.flush"></a>`File::flush`
 
@@ -2107,7 +2068,7 @@ assert(!e.failed());
 io::stdout.write_line("done");
 ```
 
-[lib/std/io.cove:1961](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1961)
+[lib/std/io.cove:1928](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1928)
 
 ### <a id="File.close"></a>`File::close`
 
@@ -2149,7 +2110,7 @@ assert(!read.failed() && !e.failed());
 assert(text == "Dear Ada,\n");
 ```
 
-[lib/std/io.cove:1998](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1998)
+[lib/std/io.cove:1965](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1965)
 
 ### <a id="File.clear_error"></a>`File::clear_error`
 
@@ -2182,7 +2143,7 @@ log.clear_error();    // to read on from here, as tail -f does, once the log has
 assert(feof(log) == 0);
 ```
 
-[lib/std/io.cove:2027](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2027)
+[lib/std/io.cove:1994](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1994)
 
 ## <a id="write"></a>`write`
 
@@ -2214,7 +2175,7 @@ io::write(name);
 io::write("\n");
 ```
 
-[lib/std/io.cove:2054](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2054)
+[lib/std/io.cove:2021](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2021)
 
 ## <a id="write_line"></a>`write_line`
 
@@ -2245,4 +2206,4 @@ io::Error e = io::write_line("3 files copied");    // the text and a newline, on
 assert(!e.failed());
 ```
 
-[lib/std/io.cove:2079](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2079)
+[lib/std/io.cove:2046](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2046)

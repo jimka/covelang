@@ -1412,7 +1412,7 @@ void the_status_starts_with_the_name() {
     }
 
     char line[64];
-    test::Str first, test::Error read = status.read_line_slice(line);
+    test::Str first, test::Error read = status.read_line(line);
     test::Error closed = status.close();
     test::check(!read.failed() && !closed.failed());
     test::check(first.starts_with("Name:"));

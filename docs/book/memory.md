@@ -13,7 +13,7 @@ import std::text::ascii;
     char buffer[200];
 
     io::write_line(question);
-    Str line, Error e = stdin.read_line_slice(buffer);
+    Str line, Error e = stdin.read_line(buffer);
 
     if (e.failed()) {
         return (String){}, e;
@@ -46,7 +46,7 @@ Hello, Ada!
 
 ## Why a view won't do
 
-`read_line_slice` puts the typed text in `buffer`, and `line` is a view of it. But `buffer` is a variable of `ask`. When `ask` ends, its memory is used again for something else.
+`read_line` puts the typed text in `buffer`, and `line` is a view of it. But `buffer` is a variable of `ask`. When `ask` ends, its memory is used again for something else.
 
 If `ask` returned `line`, `main` would get a view of whatever is there by then. Cove doesn't warn about that. So `ask` has to return a copy, in memory that stays.
 
@@ -72,7 +72,7 @@ ask      (gone, with its buffer)
 
 ## Returning two results
 
-Your own functions can have two results, as `read_line_slice` does. `(String, Error)` in front of `ask` gives their types, in parentheses. `return (String){}, e;` returns both: an empty `String` and the error.
+Your own functions can have two results, as `read_line` does. `(String, Error)` in front of `ask` gives their types, in parentheses. `return (String){}, e;` returns both: an empty `String` and the error.
 
 `String::from` can fail too, as there may be no memory left. It has the same two results, so `return String::from(…);` hands both on.
 
