@@ -335,6 +335,45 @@ assert(populations.get("Atlantis") == nullptr);    // iter_from would give the n
 
 [lib/std/ordered.cove:1238](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1238)
 
+### <a id="OrderedMap.get_or"></a>`OrderedMap::get_or`
+
+```cove
+inline V get_or(L key, V otherwise) const
+```
+
+The value of a key, looked up by its form, or another value when the key is not there. It adds nothing.
+
+Parameters:
+
+- `key`: the form of the key to look up, as for [`get`](#OrderedMap.get).
+- `otherwise`: the value to return when `key` is not there.
+
+Returns:
+
+- `V`: a copy of `key`'s value, or `otherwise`. What a copied value owns is still the map's.
+
+Cost:  
+[`get`](#OrderedMap.get)'s work and a copy of a `V`, and `otherwise` is computed and passed also when `key` is there. For a large
+`V`, [`get`](#OrderedMap.get) gives the value's address and copies nothing.
+
+Example:
+
+```cove
+import std::libc::assert;
+import std::ordered { OrderedMap };
+
+OrderedMap<int, int> goals = {};    // the goals of each player's number
+defer goals.free();
+ordered::Error e = goals.put(9, 3);
+assert(!e.failed());
+
+assert(goals.get_or(9, 0) == 3);
+assert(goals.get_or(4, 0) == 0);    // where get gives a null pointer
+assert(goals.len() == 1);           // and insert would add 4
+```
+
+[lib/std/ordered.cove:1273](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1273)
+
 ### <a id="OrderedMap.get_mut"></a>`OrderedMap::get_mut`
 
 ```cove
@@ -373,7 +412,7 @@ assert(*floors.get(3) == 12);
 assert(floors.get_mut(4) == nullptr && floors.len() == 1);    // it adds no floor
 ```
 
-[lib/std/ordered.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1274)
+[lib/std/ordered.cove:1309](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1309)
 
 ### <a id="OrderedMap.insert"></a>`OrderedMap::insert`
 
@@ -421,7 +460,7 @@ const Entry<int, int> *lowest = histogram.first();
 assert(lowest.key == 4 && lowest.value == 3);
 ```
 
-[lib/std/ordered.cove:1318](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1318)
+[lib/std/ordered.cove:1353](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1353)
 
 ### <a id="OrderedMap.put"></a>`OrderedMap::put`
 
@@ -460,7 +499,7 @@ assert(!e.failed());
 assert(rates.len() == 1 && *rates.get(20) == 3.25);
 ```
 
-[lib/std/ordered.cove:1353](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1353)
+[lib/std/ordered.cove:1388](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1388)
 
 ### <a id="OrderedMap.remove"></a>`OrderedMap::remove`
 
@@ -503,7 +542,7 @@ assert(found && due.value == 'a');
 assert(timers.first().key == 50);
 ```
 
-[lib/std/ordered.cove:1396](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1396)
+[lib/std/ordered.cove:1431](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1431)
 
 ### <a id="OrderedMap.first"></a>`OrderedMap::first`
 
@@ -537,7 +576,7 @@ assert(!e.failed() && !e2.failed());
 assert(offers.first().value == "Ada");    // the cheapest
 ```
 
-[lib/std/ordered.cove:1425](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1425)
+[lib/std/ordered.cove:1460](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1460)
 
 ### <a id="OrderedMap.last"></a>`OrderedMap::last`
 
@@ -572,7 +611,7 @@ int next = versions.last().key + 1;    // one past the newest
 assert(next == 12);
 ```
 
-[lib/std/ordered.cove:1457](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1457)
+[lib/std/ordered.cove:1492](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1492)
 
 ### <a id="OrderedMap.iter"></a>`OrderedMap::iter`
 
@@ -614,7 +653,7 @@ for (const Entry<int, int> *p = walk.next(); p != nullptr; p = walk.next()) {
 assert(balance == 70 && lowest == 0);    // day by day, it was never overdrawn
 ```
 
-[lib/std/ordered.cove:1494](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1494)
+[lib/std/ordered.cove:1529](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1529)
 
 ### <a id="OrderedMap.iter_mut"></a>`OrderedMap::iter_mut`
 
@@ -656,7 +695,7 @@ for (Entry<Str, int> *p = walk.next(); p != nullptr; p = walk.next()) {
 assert(*places.get("Bergen") == 1 && *places.get("Oslo") == 2);
 ```
 
-[lib/std/ordered.cove:1531](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1531)
+[lib/std/ordered.cove:1566](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1566)
 
 ### <a id="OrderedMap.iter_from"></a>`OrderedMap::iter_from`
 
@@ -701,7 +740,7 @@ for (const Entry<int, int> *s = walk.next(); s != nullptr && s.key < 60; s = wal
 assert(february == 2);    // days 40 and 50; the loop ends the range
 ```
 
-[lib/std/ordered.cove:1570](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1570)
+[lib/std/ordered.cove:1605](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1605)
 
 ### <a id="OrderedMap.iter_from_mut"></a>`OrderedMap::iter_from_mut`
 
@@ -744,7 +783,7 @@ for (Entry<int, int> *t = walk.next(); t != nullptr; t = walk.next()) {
 assert(*trains.get(700) == 0 && *trains.get(815) == 10 && *trains.get(930) == 14);
 ```
 
-[lib/std/ordered.cove:1607](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1607)
+[lib/std/ordered.cove:1642](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1642)
 
 ### <a id="OrderedMap.free"></a>`OrderedMap::free`
 
@@ -781,7 +820,7 @@ notes.free();
 assert(notes.len() == 0 && notes.first() == nullptr);
 ```
 
-[lib/std/ordered.cove:1640](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1640)
+[lib/std/ordered.cove:1675](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1675)
 
 ## <a id="OrderedSet"></a>`OrderedSet`
 
@@ -820,11 +859,11 @@ assert(*first == "Ada" && *second == "Cy");    // and by name
 
 Impls: [`impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K>`](#impl-K-ops.Ord-ops.Key-L-L-ops.Ord-OrderedSet-K).
 
-[lib/std/ordered.cove:1673](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1673)
+[lib/std/ordered.cove:1708](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1708)
 
 ## <a id="impl-K-ops.Ord-ops.Key-L-L-ops.Ord-OrderedSet-K"></a>`impl<K: ops::Ord + ops::Key<L>, L: ops::Ord> OrderedSet<K>`
 
-[lib/std/ordered.cove:1677](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1677)
+[lib/std/ordered.cove:1712](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1712)
 
 ### <a id="OrderedSet.make"></a>`OrderedSet::make`
 
@@ -863,7 +902,7 @@ _, e = some.insert(1);
 assert(!e.failed());
 ```
 
-[lib/std/ordered.cove:1707](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1707)
+[lib/std/ordered.cove:1742](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1742)
 
 ### <a id="OrderedSet.len"></a>`OrderedSet::len`
 
@@ -903,7 +942,7 @@ for (size_t i = 0; i < 5; i++) {
 assert(top.len() == 3 && *top.first() == 30);
 ```
 
-[lib/std/ordered.cove:1742](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1742)
+[lib/std/ordered.cove:1777](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1777)
 
 ### <a id="OrderedSet.contains"></a>`OrderedSet::contains`
 
@@ -941,7 +980,7 @@ assert(holidays.contains("2026-12-25"));
 assert(!holidays.contains("2026-12-28"));    // iter_from would find the next holiday
 ```
 
-[lib/std/ordered.cove:1774](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1774)
+[lib/std/ordered.cove:1809](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1809)
 
 ### <a id="OrderedSet.insert"></a>`OrderedSet::insert`
 
@@ -987,7 +1026,7 @@ assert(!e.failed());
 assert(port == 8001 && *taken.last() == 8001);
 ```
 
-[lib/std/ordered.cove:1814](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1814)
+[lib/std/ordered.cove:1849](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1849)
 
 ### <a id="OrderedSet.remove"></a>`OrderedSet::remove`
 
@@ -1031,7 +1070,7 @@ id, found = free_ids.remove(1);
 assert(!found && id == 0);    // no longer there
 ```
 
-[lib/std/ordered.cove:1854](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1854)
+[lib/std/ordered.cove:1889](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1889)
 
 ### <a id="OrderedSet.first"></a>`OrderedSet::first`
 
@@ -1064,7 +1103,7 @@ assert(!e.failed() && !e2.failed());
 assert(*deadlines.first() == 120);    // the next one due
 ```
 
-[lib/std/ordered.cove:1882](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1882)
+[lib/std/ordered.cove:1917](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1917)
 
 ### <a id="OrderedSet.last"></a>`OrderedSet::last`
 
@@ -1098,7 +1137,7 @@ heights.remove(tallest);
 assert(tallest == 195 && *heights.last() == 182);    // the second tallest
 ```
 
-[lib/std/ordered.cove:1913](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1913)
+[lib/std/ordered.cove:1948](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1948)
 
 ### <a id="OrderedSet.iter"></a>`OrderedSet::iter`
 
@@ -1141,7 +1180,7 @@ for (const int *id = walk.next(); id != nullptr && *id == gap; id = walk.next())
 assert(gap == 3);
 ```
 
-[lib/std/ordered.cove:1951](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1951)
+[lib/std/ordered.cove:1986](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1986)
 
 ### <a id="OrderedSet.iter_mut"></a>`OrderedSet::iter_mut`
 
@@ -1182,7 +1221,7 @@ for (String *c = walk.next(); c != nullptr; c = walk.next()) {
 assert(freed == 1);
 ```
 
-[lib/std/ordered.cove:1987](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L1987)
+[lib/std/ordered.cove:2022](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L2022)
 
 ### <a id="OrderedSet.iter_from"></a>`OrderedSet::iter_from`
 
@@ -1225,7 +1264,7 @@ const Str *guess = known.iter_from(typed).next();    // the first command at or 
 assert(guess != nullptr && *guess == "clone");
 ```
 
-[lib/std/ordered.cove:2024](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L2024)
+[lib/std/ordered.cove:2059](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L2059)
 
 ### <a id="OrderedSet.iter_from_mut"></a>`OrderedSet::iter_from_mut`
 
@@ -1285,7 +1324,7 @@ int main() {
 }
 ```
 
-[lib/std/ordered.cove:2078](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L2078)
+[lib/std/ordered.cove:2113](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L2113)
 
 ### <a id="OrderedSet.free"></a>`OrderedSet::free`
 
@@ -1318,4 +1357,4 @@ assert(*lines.first() == 40);
 lines.free();
 ```
 
-[lib/std/ordered.cove:2107](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L2107)
+[lib/std/ordered.cove:2142](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L2142)

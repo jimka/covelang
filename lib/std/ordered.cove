@@ -1242,6 +1242,41 @@ impl<K: ops::Ord + ops::Key<L>, V, L: ops::Ord> OrderedMap<K, V> {
     }
 
     /**
+     * The value of a key, looked up by its form, or another value when the key is not there. It adds nothing.
+     *
+     * Parameters:
+     * - `key`: the form of the key to look up, as for `get`.
+     * - `otherwise`: the value to return when `key` is not there.
+     *
+     * Returns:
+     * - `V`: a copy of `key`'s value, or `otherwise`. What a copied value owns is still the map's.
+     *
+     * Cost:
+     * `get`'s work and a copy of a `V`, and `otherwise` is computed and passed also when `key` is there. For a large
+     * `V`, `get` gives the value's address and copies nothing.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::ordered { OrderedMap };
+     *
+     * OrderedMap<int, int> goals = {};    // the goals of each player's number
+     * defer goals.free();
+     * ordered::Error e = goals.put(9, 3);
+     * assert(!e.failed());
+     *
+     * assert(goals.get_or(9, 0) == 3);
+     * assert(goals.get_or(4, 0) == 0);    // where get gives a null pointer
+     * assert(goals.len() == 1);           // and insert would add 4
+     * ```
+     */
+    inline V get_or(L key, V otherwise) const {
+        const V *value = self.get(key);
+
+        return value == nullptr ? otherwise : *value;
+    }
+
+    /**
      * Looks a key up by its form, to change its value. It adds nothing.
      *
      * Parameters:

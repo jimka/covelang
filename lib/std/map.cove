@@ -724,6 +724,42 @@ impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V
     }
 
     /**
+     * The value of a key, looked up by its form, or another value when the key is not there. It adds nothing.
+     *
+     * Parameters:
+     * - `key`: the form of the key to look up, as for `get`.
+     * - `otherwise`: the value to return when `key` is not there.
+     *
+     * Returns:
+     * - `V`: a copy of `key`'s value, or `otherwise`. What a copied value owns is still the map's.
+     *
+     * Cost:
+     * `get`'s work and a copy of a `V`, and `otherwise` is computed and passed also when `key` is there. For a large
+     * `V`, `get` gives the value's address and copies nothing.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::map { Map };
+     * import std::string { Str };
+     *
+     * Map<Str, int> counts = {};
+     * defer counts.free();
+     * map::Error e = counts.put("cat", 2);
+     * assert(!e.failed());
+     *
+     * assert(counts.get_or("cat", 0) == 2);
+     * assert(counts.get_or("dog", 0) == 0);    // where get gives a null pointer
+     * assert(counts.len() == 1);               // and insert would add "dog"
+     * ```
+     */
+    inline V get_or(L key, V otherwise) const {
+        const V *value = self.get(key);
+
+        return value == nullptr ? otherwise : *value;
+    }
+
+    /**
      * Looks a key up by its form, to change its value. It adds nothing.
      *
      * Parameters:

@@ -163,6 +163,38 @@ static uint64_t next() {
     m.free();
 }
 
+[[test]] void get_or_gives_the_value_or_the_other() {
+    Map<Str, int> m = {};
+    test::equal<int>(m.get_or("main", 7), 7);    // an empty map
+    test::succeeded(m.put("main", 3));
+    test::succeeded(m.put("none", 0));
+
+    const Map<Str, int> *view = &m;
+    test::equal<int>(view.get_or("main", 7), 3);
+    test::equal<int>(view.get_or("none", 7), 0);    // there, with the value 0
+    test::equal<int>(view.get_or("nope", 7), 7);
+    test::equal<size_t>(m.len(), 2);    // it adds nothing
+    m.free();
+}
+
+[[test]] void get_or_takes_every_form_of_a_string_key() {
+    Map<String, Str> m = {};
+    String query = string_of("host");
+    Str view = "host";
+    test::succeeded(m.put(string_of("host"), "covelang.org"));
+
+    test::equal_text(m.get_or("host", "none"), "covelang.org");
+    test::equal_text(m.get_or(view, "none"), "covelang.org");
+    test::equal_text(m.get_or(query, "none"), "covelang.org");
+    test::equal_text(m.get_or("port", "none"), "none");
+
+    Entry<String, Str> old, bool found = m.remove("host");
+    test::check(found);
+    old.key.free();
+    query.free();
+    m.free();
+}
+
 [[test]] void insert_reports_a_key_already_there() {
     Map<int, int> m = {};
     int *first, bool found_first, Error e_first = m.insert(7);
