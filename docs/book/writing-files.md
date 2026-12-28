@@ -72,21 +72,11 @@ All but `io::READ` make the file if there is none.
 
 `file.close()` says that you are done. Never use `file` after that.
 
-`add_line` doesn't test the write, only the close. A text of up to a few thousand bytes waits in memory at first, and `close()` hands it to the system. If the disk is full, that is when it shows. So end with `return file.close();`, and the caller hears of it. Cove warns if you drop that result.
+`add_line` tests only the close, and that is enough to know whether the text was written. A short text waits in memory, and `close()` hands it to the system. If the disk is full, that is when it shows. Some of a longer text is handed over before the close. If that fails, `close()` tells you too. So end with `return file.close();`, and the caller hears of it. Cove warns if you drop that result.
 
-If you write more than that, some of it is handed over before the close. Then one of the writes can fail, and `close()` may not know of it. A write returns an `Error` too, but there Cove doesn't warn. So test each write when the text may be long:
+`close()` may not know why an earlier write failed. Then its message is `an earlier read or write failed`. `write_line` returns an `Error` too, which has the reason. Test it to show that, or to stop at once, but close the file even then.
 
-```cove
-e = file.write_line(text);
-
-if (e.failed()) {
-    (void)file.close();
-
-    return e;
-}
-```
-
-The file still has to be closed. The first error is the one to return, so `(void)` drops the second.
+A success means that the system has the text. It may reach the disk a moment later.
 
 ## A whole file at once
 

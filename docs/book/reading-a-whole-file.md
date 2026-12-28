@@ -106,7 +106,7 @@ Texts are compared byte by byte. So all capitals come before the small letters: 
 ## Exercises
 
 1. If a name is in the file twice, print it once. After sorting, equal names stand next to each other. In `a || b`, Cove looks at `b` only when `a` is false, so `i == 0` can stand first and guard `lines[i - 1]`.
-2. Write the sorted names back to the file. Test each write, as [Writing files](writing-files.md) says.
+2. Write the sorted names back to the file. Test the close, as [Writing files](writing-files.md) says.
 
 [std::fs](../std/fs.md) has more about files, and [std::sort](../std/sort.md) says how to sort by something else.
 

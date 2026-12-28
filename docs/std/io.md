@@ -178,27 +178,30 @@ int main() {
   with a success `Error`. They call `ferror` only after the C call reported end of file or an error, so a normal read
   costs its C call and one compare. `read_exact` is the one read for which an early end of file is an error,
   `error::END_OF_FILE` in `error::STD`; the bytes read so far are in `buffer`, but their number is not returned.
-- A stream's error indicator stays set until `clear_error()` or `rewind()`, so once a read or write on a stream has
-  failed, end of file on it is reported as an error, with whatever `errno` then holds. Call `clear_error()` after
-  handling an error to go on reading.
+- A stream's error indicator stays set until `clear_error()` or `rewind()`. So once a read or write on a stream has
+  failed, end of file on it is reported as an error, with whatever `errno` then holds. `flush()` and `close()` give
+  `error::EARLIER_FAILURE` in `error::STD` then, unless C's own call fails, whose `errno` they give. Call
+  `clear_error()` after handling an error to go on with the stream.
 - A failed call always gives a failed `Error`: when the C call left `errno` at 0, which POSIX does not allow but C23
   does, the code is `error::UNKNOWN` in `error::STD` ([std::error](error.md)).
 - Every function but the `printf`s and `open_file` is `inline` (spec 7.5), so a call costs its C call and one test of
-  its result, plus `ferror` only after an end of file or a failure and a read of `errno` only after a failure, and
-  `[[inline]]` forces it. `write` and `write_line` add a test of the text's length, which the C compiler drops for a
-  literal, since `fwrite` does not take the null pointer an empty `Str` may hold (C23 7.1.4). `read_bytes` and
-  `read_exact` test the slice's length for the same reason, which the C compiler drops for an array. `read_line` adds a
-  `strlen` for the `Str`'s length. `write_line` is two calls, `fwrite` and `fputc`, so a line written by two threads at
-  once may interleave between them, where `puts` wrote it in one. A caller that tests `e.failed()` right after a call
-  gets the code it would write in C: at `-O1` and above, clang 20 compiles `file.flush()` followed by that test to
-  `fflush(file)` and a compare with `EOF`. A `Mode` that is not one of the enumerators is undefined behaviour, as a bad
-  mode string is for `fopen`. The `printf`s are variadic, so they stay ordinary functions and `[[inline]]` rejects them,
-  as are `FileWriter`'s `flush`, `writer` and the slow path of its writes, and `open_file`, which keeps its path's
-  buffer in its own frame ([Paths](#paths)). Each module that includes `std::io`'s header compiles more than 20 small
-  `static inline` functions and `std::error`'s three, and at `-O0` emits a copy of each one it calls.
+  its result, plus `ferror` after an end of file or a failure, and in every `flush()` and `close()`, and a read of
+  `errno` only after a failure. `[[inline]]` forces the inlining. `write` and `write_line` add a test of the text's
+  length, which the C compiler drops for a literal, since `fwrite` does not take the null pointer an empty `Str` may
+  hold (C23 7.1.4). `read_bytes` and `read_exact` test the slice's length for the same reason, which the C compiler
+  drops for an array. `read_line` adds a `strlen` for the `Str`'s length. `write_line` is two calls, `fwrite` and
+  `fputc`, so a line written by two threads at once may interleave between them, where `puts` wrote it in one. A caller
+  that tests `e.failed()` right after a call gets the code it would write in C: at `-O1` and above, clang 20 compiles
+  `file.flush()` followed by that test to `fflush(file)`, a compare with `EOF` and a test of `ferror(file)`. A `Mode`
+  that is not one of the enumerators is undefined behaviour, as a bad mode string is for `fopen`. The `printf`s are
+  variadic, so they stay ordinary functions and `[[inline]]` rejects them, as are `FileWriter`'s `flush`, `writer` and
+  the slow path of its writes, and `open_file`, which keeps its path's buffer in its own frame ([Paths](#paths)). Each
+  module that includes `std::io`'s header compiles more than 20 small `static inline` functions and `std::error`'s
+  three, and at `-O0` emits a copy of each one it calls.
 - `stdout.printf("%d\n", n)` lowers to `std__io__File__printf(stdout, "%d\n", n)`. The writes are `[[discardable]]`,
   so `io::printf(…);` drops its `Error` without a warning; keep it, `io::Error e = file.write(s);`, or check the
-  `Error` of `flush()` or `close()`, where buffered output is written.
+  `Error` of `flush()` or `close()`. Either reports a failure of any write since the stream was opened or last
+  cleared, though not always the reason.
 - The `printf`s return only an `Error`. `std::libc::io`'s `printf` and `fprintf` give the number of characters
   written, and its `feof` and `ferror` read the stream's indicators. A `Str` goes into a format as `%.*s` with
   `(int)s.len, s.data ?? ""`. Formatting many lines is faster through
@@ -426,9 +429,9 @@ int main() {
 It prints `line 0`, `line 1` and `line 2`. A failure is kept: once a write of the stream has failed, the writer keeps
 its `Error`, and every later write, or `flush()`, writes nothing and returns it. A write that only fills the buffer
 succeeds, so a failure of the stream shows at the write that drains the buffer, or at `flush()`, as with any buffered
-stream; the bytes in the buffer then are dropped. The stream's own `close` still reports its errors. A failed `write(2)`
-is kept by the writer only and leaves the stream's error indicator, which `ferror` reads, clear; a failed `fflush` of
-the stream, or `fwrite` to a stream with no descriptor, sets it, as stdio does.
+stream; the bytes in the buffer then are dropped. The stream's own `close` reports the stream's failures, not the
+writer's. A failed `write(2)` is kept by the writer only and leaves the stream's error indicator, which `ferror` reads,
+clear; a failed `fflush` of the stream, or `fwrite` to a stream with no descriptor, sets it, as stdio does.
 
 | Calls on a writer over a stream opened with `io::READ`, buffer of 16 | Result | `w.error()` |
 | --- | --- | --- |

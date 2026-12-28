@@ -96,7 +96,7 @@ An `fs::Entry` has two fields:
 
 A walk can fail halfway. Then `next` returns false, as at the end, and `close` says what went wrong. So the last line of `total_size` hands on that error. If all went well, it hands on success.
 
-When `metadata` fails, the function closes the directory and returns that error, as [Writing files](writing-files.md) did after a failed write.
+When `metadata` fails, the function closes the directory and returns that error. The first error is the one to return, so `(void)` drops the second.
 
 ## From a name to a path
 
