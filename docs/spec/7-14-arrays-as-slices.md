@@ -69,7 +69,7 @@ It prints `17 12`, then `10`: after `double_all`, `counts` holds 2, 4 and 6, and
 - The impls that must be in scope are those of the container's module: `'[]' on 'struct List<int>' needs 'import std::list;'`, and `import std::deque;` for a `Deque`.
 - An index at or past the length prints `<file>:<line>: index <i> is past the end of a List of length <n>`, with `a SmallList`, `a SegmentedList` or `a Deque` for the others. Wrong bounds print the message of a slice.
 - `insert`, `remove` and `swap_remove` of a `List` and a `SmallList` check their index in every build too, with the same message. `insert` takes an index up to the length, which appends.
-- `[]` does not auto-deref (4.1). With `List<int> *p`, `p[i]` keeps C's meaning, and `(*p)[i]` is the list's element.
+- `[]` does not auto-deref (4.1). With `List<int> *p`, `p[i]` keeps C's meaning, and `(*p)[i]` is the list's element. Most errors that `p[i]` causes, such as a conversion of the whole list, a missing member or an operator, have a note that shows `(*p)[i]`. `p[i].len()` is right C, the length of the list at position `i` counted from `p`, and gets no message.
 - A value that is not an lvalue, such as the result of a call, is copied to a temporary first, as for any method (3.4). The copy shares the container's block; a `SmallList`'s copy holds the elements that are inside the struct.
 - std's other containers have no `[]`: a `Pool`'s handle and a `Map`'s key are no positions, and a `String` is indexed through its `Str`, `s.as_str()[i]`. A struct that composes a container (5.2) has its methods by promotion, and no `[]`.
 

@@ -619,6 +619,7 @@ private:
     bool check_written(const Expr *target, const std::string &op, const std::string &clause, const Loc &loc);
     void check_scalar_cast(const Expr *cast, const SemType *operand, const SemType *type);
     bool reject_unaddressable(const Expr *operand, const std::string &op, const Loc &loc);
+    void note_operands(OperatorForm form, const std::string &op, const Expr *left, const Expr *right, const Loc &loc);
     const SemType *as_c_reads(const Expr *operand = nullptr, const std::string &op = "",
                               const MacroAnswer **told = nullptr);
 
@@ -750,11 +751,15 @@ private:
 
     /** What to write where the vector or pointer type `value` meets `target`, of other lanes, ending an error (spec 7.11). */
     std::string lanes_advice(const SemType *value, const SemType *target);
-    void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
+    bool check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
     bool check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument = false);
     bool convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument = false);
     void note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc);
     void note_slice_type(const SemType *type, const SemType *element, const Loc &loc);
+    const SemType *pointed_element(const Expr *value);
+    void note_element(const Expr *value, const Loc &loc, std::optional<bool> fits);
+    static bool element_converts(const SemType *from, const SemType *to);
+    std::optional<bool> element_member(const Expr *member, bool called);
     void convert_destructured(const SemType *target, const SemType *value, const Loc &loc);
     void check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration);
     bool place_arguments(Expr *call, size_t skipped, const Decl &declaration);

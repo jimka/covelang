@@ -610,6 +610,7 @@ const SemType *Checker::operands_type(OperatorForm form, const std::string &op, 
         }
 
         report_operands(rules, op, a, b, loc, advice);
+        note_operands(form, op, left, right, loc);
 
         return nullptr;
     }
@@ -669,6 +670,34 @@ const SemType *Checker::operands_type(OperatorForm form, const std::string &op, 
     }
 
     return _types.builtin(BuiltinKind::Int);
+}
+
+/**
+ * After the error at `loc` that `op` does not take the operands `left` and `right`, as operands_type has them:
+ * note_element for each that is a `p[i]`. It solves the error if `op` may write to it, operands_type takes a stand-in
+ * of the element's type, and no operand is a vector, a matrix or of a `T`, which have rules besides C's.
+ */
+void Checker::note_operands(OperatorForm form, const std::string &op, const Expr *left, const Expr *right,
+                            const Loc &loc) {
+    bool writes = form == Form::Compound || op == "++" || op == "--";
+    auto by_c = [](const SemType *t) { return (operand_class(t) & (LANES | MATRIX)) == 0 && !holds_param(t); };
+
+    for (const Expr *operand : {left, right}) {
+        if (const SemType *element = pointed_element(operand)) {
+            Expr meant = *strip_parens(operand);
+            meant.made = true;  // so it has no pointed_element
+            meant.sem = element;
+            const Expr *a = operand == left ? &meant : left;
+            const Expr *b = operand == left ? right : &meant;
+            std::string held;  // what the check of the stand-in reports, in a report of its own, is dropped
+            std::optional<DiagnosticReport> aside(std::in_place, &held);
+            bool fits = (!writes || operand != left || modifiable(element)) && by_c(a->sem) &&
+                        (b == nullptr || by_c(b->sem)) &&
+                        !is_unknown(operands_type(form, op, a, b, loc)) && held.empty();
+            aside.reset();
+            note_element(operand, loc, fits);
+        }
+    }
 }
 
 /**

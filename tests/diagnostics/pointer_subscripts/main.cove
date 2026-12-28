@@ -1,0 +1,190 @@
+// `p[i]` with a pointer `p` to one of std's lists or views is C's subscript, a whole list, where an element was meant
+// (spec 7.14): the errors it causes show `(*p)[i]` where the element would do, and only there.
+import std::deque { Deque };
+import std::list { List };
+import std::ops;
+import std::slice { Slice };
+import std::string { Str, String };
+import std::types { size_t };
+
+struct Node {
+    int value;
+}
+
+impl Node {
+    int twice() const {
+        return 2 * self.value;
+    }
+}
+
+struct Box {
+    List<int> *items;
+}
+
+impl Box {
+    int item(size_t i) const {
+        return self.items[i];
+    }
+}
+
+trait Sized {
+    size_t len() const;
+    size_t width() const;
+}
+
+trait Measured {
+    size_t len() const;
+}
+
+void take(int x);
+int sum(Slice<const int> values);
+void clear(List<int> list);
+List<int> *get();
+
+int converts(List<int> *p, size_t i, Box *box) {
+    int x = p[0];
+    x = (p[i]);
+    take(p[i]);
+    x = box.items[0];
+    x = get()[0];
+    x = (p + 1)[0];
+    p[i] = 5;
+
+    return p[i];
+}
+
+void operators(List<int> *p, size_t i, int *out, bool c) {
+    int x = 0;
+    p[i] += 5;
+    x += p[i];
+    p[i]++;
+    ++p[i];
+    x = p[i] + 1;
+    x = 1 + p[i];
+    x = p[i] == 5;
+    x = -p[i];
+    x = !p[i];
+    x = p[i] && 1;
+    x = out[p[i]];
+    x = (int)p[i];
+    x = c ? p[i] : 0;
+    x = c ? 0 : p[i];
+
+    if (p[i]) {
+        x = 1;
+    }
+
+    switch (p[i]) {
+    default:
+        break;
+    }
+
+    Slice<int> part = p[1:2];
+}
+
+void members(List<Node> *nodes, List<Node *> *ptrs, List<Str> *names, List<String> *owned, List<int> *p, size_t i) {
+    int x = nodes[i].value;
+    x = nodes[i].twice();
+    x = ptrs[i]->value;
+    x = ptrs[i].value;
+    Str part = names[i].slice(0, 1);
+    size_t n = names[i].len;
+    n = owned[i].len;
+    n = p[0].len;
+}
+
+T first<T>(List<T> *p) {
+    T v = p[0];
+
+    return v;
+}
+
+int waiting(Deque<int> *d) {
+    int x = d[0];
+    (void)d[0:1];
+
+    return x;
+}
+
+// A view is often one of an array of them, a const element is not written, and one change does not solve these: no fix.
+void notes_alone(Slice<int> *s, Str *t, const List<int> *fixed, List<int> *p, List<Str> *names, size_t i, size_t j) {
+    int x = s[0];
+    char c = t[0];
+    x = t[0] == 'x';
+    (void)s[1:2];
+    fixed[i] = 3;
+    fixed[i] += 3;
+    x = p[i] == p[j];
+    x = names[i] == "a";
+    x = p[i] % 1.5;
+}
+
+// The operand that is no `Str` is named once.
+int compared(Str s, List<Str> *names, List<int> *p) {
+    return (s == names[0]) + (s == p[0]);
+}
+
+int several(List<int> a[], List<int> b[3], List<List<int>> grid, List<int> *p, size_t i) {
+    List<int> own[2] = {};
+    int x = a[i];
+    x = b[i];
+    x = own[i];
+    x = grid[0];
+    Str name = p[0];
+    x = sum(p[0]);
+    x = p[i].lenn;
+    x = p
+        [0];
+
+    return x + 0[p];
+}
+
+struct Shelf {
+    List<Str> *names;
+}
+
+int through_null(Box *b, Shelf *shelf) {
+    int x = b?.items[0] + 1;
+    x = (b?.items)[0];
+
+    // No note can show the element here, but calling `len` is no advice either.
+    return x + (int)(shelf?.names[0].len ?? 0);
+}
+
+size_t over_lines(List<Str> *names) {
+    return names[0
+        ].len;
+}
+
+// Type parameters convert only to themselves (spec 8.4), so an `int` beside one is no way out.
+T mixed<T: ops::Float>(List<int> *p, List<T> *q, T x) {
+    T v = p[0];
+    v = q[0] + x;
+    v = p[0] + x;
+
+    return v;
+}
+
+void opaque<T>(List<T> *p) {
+    (void)-p[0];
+}
+
+size_t bounded<T: Sized>(List<T> *p) {
+    return p[0].len + p[0].width();
+}
+
+size_t twice_bounded<T: Sized + Measured>(List<T> *p) {
+    return p[0].len;
+}
+
+size_t undeclared<T: Measured>(List<Slice<T>> *p, List<T> *q) {
+    return p[0].width() + q[0].capacity;
+}
+
+int right(List<int> *p, List<Str> *names, size_t i, size_t j) {
+    p[i] = p[j];
+    clear(p[i]);
+    List<int> *q = &p[i];
+
+    return (int)p[i].len() + p[i][j] + (*p)[i] + (int)names[i][j].len;
+}

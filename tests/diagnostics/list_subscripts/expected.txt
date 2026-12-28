@@ -12,4 +12,5 @@ main.cove:22:18: error: a bound must be an integer, but this one has type 'doubl
 main.cove:26:15: error: '=' cannot write to a value (C23 6.5.17.1)
 main.cove:27:11: error: '&' does not take a value, which has no address (C23 6.5.4.2)
 main.cove:28:13: error: '[a:b]' takes an array, a slice, a 'Str', a 'List' or a 'SmallList', not 'struct List<int> *' (spec 7.14)
+main.cove:28:13: note: 'lp' is a pointer; a part of the 'struct List<int>' it points to is '(*lp)[0:1]' (spec 7.14)
 main.cove:37:23: error: '=' cannot write to an object of type 'const int' (C23 6.5.17.1)

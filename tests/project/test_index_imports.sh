@@ -5,12 +5,13 @@
 source "$(dirname "$0")/lib.sh"
 
 # The fixes of cove check --index (docs/build/editor-index.md, Fixes) that add or change an import, put braces around a
-# brace list's items and cast an unused result to (void); fixes.py says what each row requires.
+# brace list's items, cast an unused result to (void) and write the element `(*p)[i]` for the list `p[i]`; fixes.py says
+# what each row requires.
 
 fixes <<'PY'
 import os
 
-from fixes import NO_STR, apply, check, row
+from fixes import NO_STR, apply, check, row, write
 
 # Modules whose path ends as the name's; the note on the missing index stays the last line.
 MAIN = 'int main() {\n    (void)io::printf("é\\n");\n\n    return 0;\n}\n'
@@ -77,6 +78,100 @@ row("import own;\n\nint main() {\n    return (int)own::numbers()[0:1].len;\n}\n"
     "Import 'std::list'", leaves=["imported but never used"])
 row("import own;\n\nint main() {\n    return own::waiting()[0];\n}\n", "'[]' on 'struct Deque<int>' needs",
     "Import 'std::deque'", leaves=["imported but never used"])
+
+# `p[i]` with a pointer `p` to a list, where the element solves the error; TEXT is the body of a method `int f(…)`.
+LISTS = """import std::deque { Deque };
+import std::list { List };
+import std::slice { Slice };
+import std::string { Str, String };
+import std::types { size_t };
+import c "macros.h";
+
+struct Node {
+    int value;
+    int row[2];
+    const int id;
+}
+
+impl Node {
+    int twice() const {
+        return 2 * self.value;
+    }
+
+    void set(int value) {
+        self.value = value;
+    }
+}
+
+struct Box {
+    List<int> *items;
+}
+
+List<int> *get();
+int take(int x);
+int sum(Slice<const int> values);
+
+impl Box {
+    int f(List<int> *p, List<Str> *names, List<String> *owned, List<Node> *nodes, List<Node *> *ptrs,
+          const List<int> *fixed, const List<Node> *still, List<const Node *> *views, Str *t, Slice<int> *s, Deque<int> *d, Str one, Box *box, int *out, size_t i,
+          List<int> a[], List<int> b[3]) const {
+        int x = 0;
+        %s
+
+        return x;
+    }
+}
+"""
+for code, pointer, fault in [
+        ("x = p[0];", "p", "cannot convert"), ("return p[i];", "p", "cannot convert"),
+        ("x = take(p[i]);", "p", "cannot convert"), ("x = (p[i]);", "p", "cannot convert"),
+        ("p[i] = 5;", "p", "cannot convert"), ("p[i] += 5;", "p", "'+=' takes"), ("p[i]++;", "p", "'++' takes"),
+        ("--p[i];", "p", "'--' takes"), ("x += p[i];", "p", "'+=' takes"), ("x = p[i] + 1;", "p", "'+' on"),
+        ("x = 1 + p[i];", "p", "'+' on"), ("x = p[i] == 5;", "p", "'==' on"), ("x = -p[i];", "p", "'-' takes"),
+        ("x = !p[i];", "p", "'!' takes"), ("x = p[i] && 1;", "p", "'&&' takes"), ("if (p[i]) { x = 1; }", "p", "takes"),
+        ("switch (p[i]) { default: break; }", "p", "'switch' takes"), ("x = out[p[i]];", "p", "'[]' takes"),
+        ("x = *p[i] + 1;", None, "'*' takes"), ("x = (int)p[i];", "p", "cannot cast"),
+        ("x = x ? p[i] : 0;", "p", "branches"), ("x = x ? 0 : p[i];", "p", "branches"),
+        ("x = sum(p[1:2]);", "p", "'[a:b]' takes"), ("x = box.items[0];", "box.items", "cannot convert"),
+        ("x = self.items[i];", "self.items", "cannot convert"), ("x = get()[0];", "get()", "cannot convert"),
+        ("x = (p + 1)[0];", "(p + 1)", "cannot convert"), ("x = nodes[i].value;", "nodes", "no member named"),
+        ("x = ptrs[i]->value;", "ptrs", "'->value' needs"), ("x = ptrs[i].value;", "ptrs", "no member named"),
+        ("one = names[i].slice(0, 1);", "names", "no member named"), ("x = (int)names[i].len;", "names", "'len' is a method"),
+        ("x = one == names[i];", "names", "cannot convert"), ("one = x ? names[i] : one;", "names", "branches"),
+        ("x = d[0];", "d", "cannot convert"), ("nodes[i].value = 3;", "nodes", "no member named"),
+        ("nodes[i].row[0]++;", "nodes", "no member named"), ("nodes[i].set(3);", "nodes", "no member named"),
+        ("x = still[i].value;", "still", "no member named"), ("x += still[i].row[0];", "still", "no member named"),
+        ("x = still[i].twice();", "still", "no member named"), ("x = views[i]->value;", "views", "'->value' needs"),
+        # No fix: a view, a const element, an error that stays, a pointer a macro gives, an element that is no way out.
+        ("x = s[0];", None, "cannot convert"), ("char c = t[0];", None, "cannot convert"),
+        ("x = t[0] == 'x';", None, "cannot convert"), ("(void)s[1:2];", None, "'[a:b]' takes"),
+        ("fixed[i] += 3;", None, "'+=' takes"), ("still[i].value = 3;", None, "no member named"),
+        ("still[i].value++;", None, "no member named"), ("--still[i].value;", None, "no member named"),
+        ("still[i].row[0] = 3;", None, "no member named"), ("still[i].set(3);", None, "no member named"),
+        ("views[i]->value = 3;", None, "'->value' needs"), ("views[i].set(3);", None, "no member named"),
+        ("nodes[i].id = 3;", None, "no member named"), ("x = p[i] == p[0];", None, "'==' on"),
+        ('x = names[i] == "a";', None, "'==' on"), ("x = p[i] % 1.5;", None, "'%' takes"),
+        ("x = (int)owned[i].len;", None, "'len' is a method"), ("x = area(p)[0];", None, "cannot convert"),
+        ("x = (int)p[i].len;", None, "'len' is a method"), ("x = a[i];", None, "cannot convert"),
+        ("x = b[i];", None, "cannot convert"), ("one = p[0];", None, "cannot convert"),
+        ("x = sum(p[0]);", None, "cannot convert"), ("(void)d[0:1];", None, "'[a:b]' takes")]:
+    at = code.rfind(pointer + "[") if pointer else 0
+    end = at + len(pointer or "")
+    meant = f"(*{pointer})" + code[end:code.index("]", end) + 1] if pointer else ""
+    row(LISTS % code, fault, *([f"Write '{meant}'"] if pointer else []),
+        expect={f"Write '{meant}'": code[:at] + meant + code[code.index("]", end) + 1:]})
+row(LISTS % "fixed[i] = 3;", "cannot convert")
+
+# The notes also follow an error whose fix was tried and does not solve it.
+for code, notes in [("x = p[i] == p[0];", 2), ("x = p[i] % 1.5;", 1)]:
+    assert check(LISTS % code, "--index")[1].count("note: 'p' is a pointer, so ") == notes, code
+
+row("import std::list { List };\n\nT f<T>(List<T> *p) {\n    T v = p[0];\n\n    return v;\n}\n", "spec 8.4",
+    "Write '(*p)[0]'")
+
+# Not where std::list is not imported, as '(*p)[0]' then needs that.
+write("lists.cove", "import std::list { List };\n\nList<int> *all() {\n    return nullptr;\n}\n")
+row("import lists;\n\nint f() {\n    return lists::all()[0];\n}\n", "cannot convert")
 
 # Braces put around the items, whose comments and line breaks stay.
 BRACES = "struct Q {\n    P a;\n    P b;\n}\n\nstruct P {\n    int x;\n    int y;\n}\n\nint main() {\n" \
