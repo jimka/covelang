@@ -67,14 +67,24 @@ bool is_unexposed_operation(CXCursor cursor, CXCursor operand) {
            name.starts_with("__scoped_atomic_");
 }
 
-/** Every macro of the C file with its definitions (spec 2.4), and whether they have different text. */
+/** Every macro of the C file with its definitions (spec 2.4), and whether it may expand to a pragma. */
 std::vector<ProbedMacro> probed_macros(const std::vector<MacroDefinition> &definitions) {
     std::map<std::string, ProbedMacro> seen;
     std::vector<ProbedMacro> batch;
+    std::set<std::string> pragmas{"_Pragma", "__pragma"};  // and each macro that uses one or pastes a name
+    auto pragma = [&](const std::string &name) { return pragmas.contains(name); };
+    auto holds = [&](const MacroDefinition &macro) {
+        return !macro.shape.pastes.empty() || std::ranges::any_of(macro.shape.uses, pragma);
+    };
+
+    for (size_t met = 0; std::exchange(met, pragmas.size()) != pragmas.size();) {
+        auto more = definitions | std::views::filter(holds) | std::views::transform(&MacroDefinition::name);
+        pragmas.insert(more.begin(), more.end());
+    }
 
     for (size_t next = 0; next < definitions.size(); ++next) {
         const MacroDefinition &definition = definitions[next];
-        ProbedMacro &macro = seen.try_emplace(definition.name, ProbedMacro{definition.name}).first->second;
+        ProbedMacro &macro = seen.try_emplace(definition.name, definition.name, pragma(definition.name)).first->second;
         macro.several = macro.several || (!macro.all.empty() && definitions[macro.all.back()].shape.definition !=
                                                                     definition.shape.definition);
         macro.split = macro.split && definition.shape.split;
@@ -94,11 +104,11 @@ std::vector<ProbedMacro> probed_macros(const std::vector<MacroDefinition> &defin
  * - `static __auto_type __cove_macro_EOF = (EOF);`, its value;
  * - `static __typeof__(&(EOF)) __cove_addr_EOF;`, which C's `&` makes valid exactly for a function designator or an
  *   lvalue that is no bit-field (C23 6.5.4.2).
- * One whose text does not balance its brackets gets none, and one with a `;` outside braces (split) only the first, as
- * C would read declarations after the `;`. Under `#else`, a gone probe, `static int __cove_gone_EOF;`. A macro with
- * several definitions is expanded in the last one's form, by its value probe or in a function after the batch, there
- * with empty arguments if function-like: that tells the definition in effect (read_probes). Last, `typedef
- * __builtin_va_list __cove_clang_type___builtin_va_list;` for each of CLANG_TYPEDEFS, valid where the target has it.
+ * One whose text does not balance its brackets gets none, one with a `;` outside braces (split) only the first, as C
+ * would read declarations after the `;`. Under `#else`, a gone probe, `static int __cove_gone_EOF;`. Around one that can
+ * hold a pragma, the packing is saved, with a slot for each expansion to pop. Any with several definitions is expanded
+ * in the last one's form, by its value probe or in a function after the batch, any arguments empty (read_probes).
+ * Last, `typedef __builtin_va_list __cove_clang_type___builtin_va_list;`, and so for each of CLANG_TYPEDEFS.
  */
 ProbeText probe_text(const std::string &source, const std::vector<MacroDefinition> &definitions,
                      const std::vector<ProbedMacro> &batch) {
@@ -119,6 +129,8 @@ ProbeText probe_text(const std::string &source, const std::vector<MacroDefinitio
     for (const ProbedMacro &macro : batch) {
         const MacroShape &shape = definitions[macro.all.back()].shape;
         bool asked = !shape.function_like && shape.balanced;
+        append(asked && macro.pragma ? "#pragma push_macro(\"push\")\n#undef push\n#pragma pack(push, __cove)\n"
+                                       "#pragma pack(push)\n#pragma pack(push)\n#pragma pop_macro(\"push\")\n" : "");
         append("#ifdef " + macro.name + "\n");
 
         if (asked && macro.typable) {
@@ -137,6 +149,8 @@ ProbeText probe_text(const std::string &source, const std::vector<MacroDefinitio
         }
 
         append("#else\nstatic int " + std::string(GONE_PROBE_PREFIX) + macro.name + ";\n#endif\n");
+        append(asked && macro.pragma ? "#pragma push_macro(\"pop\")\n#undef pop\n#pragma pack(pop, __cove)\n"
+                                       "#pragma pop_macro(\"pop\")\n" : "");
 
         if (macro.several && shape.balanced && (!asked || macro.split)) {
             calls.push_back(&macro);

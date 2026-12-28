@@ -1,0 +1,11 @@
+// The size that a macro has does not depend on a pragma in another macro's text (spec 2.4). `SIZE - 8` is a null pointer
+// only where Cove knows that `SIZE` is 8, so each module has errors at its wrong sizes only. narrow.h and named.h leave
+// C's own packing in effect, wide.h and popped.h one of 2, and named.h has macros of the words that `#pragma pack` reads.
+import named;
+import narrow;
+import popped;
+import wide;
+
+int main() {
+    return 0;
+}

@@ -1,0 +1,10 @@
+#define DO(x) _Pragma(#x)
+#define PACK_push _Pragma("pack(push, 1)")
+#define PACK(x) PACK_##x
+#define A_PUSH _Pragma("pack(push, 1)")
+#define A_SET _Pragma("pack(1)")
+#define A_CALL DO(pack(push, 1))
+#define A_PASTED PACK(push)
+#define PAIR_SIZE sizeof(struct { char a; int b; })
+#define QUIET_SIZE sizeof(struct { _Pragma("clang diagnostic push") char a; int b; _Pragma("clang diagnostic pop") })
+#define PACKED_SIZE sizeof(struct { _Pragma("pack(push, 1)") struct { char a; int b; } in; _Pragma("pack(pop)") })
