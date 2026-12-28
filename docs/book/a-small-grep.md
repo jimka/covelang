@@ -1,8 +1,6 @@
 # A small grep
 
-`grep` is a program that prints the lines of a file that hold a certain text. In this chapter you build a small one, `minigrep`, in three files.
-
-> The program uses ideas that Part 3 will explain in full: modules, files and tests. You get the short version of each here, enough to follow the code.
+`grep` is a program that prints the lines of a file that hold a certain text. In this chapter you build a small one, `minigrep`, which puts Part 3 together: three files, a command line, errors, reading and tests.
 
 ```console
 $ cove init minigrep
@@ -69,11 +67,11 @@ impl Search {
 }
 ```
 
-### Modules
+### The module
 
-Each `.cove` file is a **module**, and other files can import it. Another file of this project writes `import search;`, as it writes `import std::io;`. Outside an `impl`, `static` keeps a function inside its own module, so `contains_ignore_case` can be changed without a thought for other files.
+`contains_ignore_case` is `static`, so only this file uses it, and it can change without a thought for the others.
 
-An import works only in the file that writes it. `export { Str, size_t };` passes two of the imported names on, so another file can write `search::Str`. This program would work without the line. It is there because the types below are made of `Str` and `size_t`, and whoever uses them may need those names too.
+`Match` and `Search` have fields of the types `Str` and `size_t`. Whoever uses them may need those names too, so the module passes them on with `export`, as [Modules](modules.md) explains. This program would work without that line.
 
 ### The search as a struct
 
@@ -83,18 +81,19 @@ A `Search` remembers where the search has come to: `rest` is the text that is le
 
 ### One line at a time
 
-`self.rest.cut("\n")` splits the text at the first newline. It has three results: the part before, the part after, and whether there was a newline. The program doesn't need the last one, and `_` drops it.
+`self.rest.cut("\n")` takes the first line off the text that is left. The third result says whether there was a newline, and `_` drops it.
 
-`a ? b : c` picks one of two values: `b` when `a` is true, else `c`. Here it picks how to compare. `line.contains` finds an exact match, and `contains_ignore_case` tries every position in the line, taking `A` and `a` as the same.
+`? :` picks how to compare. `line.contains` finds an exact match, and `contains_ignore_case` tries every position in the line, taking `A` and `a` as the same.
 
 ## Testing it
 
-A **test** is a function that runs a piece of the program and checks what it did. Tests live in a file whose name ends in `_test.cove`. Save this as `source/search_test.cove`:
+The search needs no file, so it is easy to test. Save this as `source/search_test.cove`:
 
 ```cove
 // search_test.cove
 import search { Match, Search };
 import std::test;
+import std::types { size_t };
 
 [[test]] void finds_the_lines_that_hold_the_pattern() {
     Search search = { .rest = "red\ngreen\nblue\n", .pattern = "re" };
@@ -128,12 +127,7 @@ import std::test;
 }
 ```
 
-`[[test]]` marks each function that is a test. There are two kinds of check:
-
-- `test::check` notes a failure and goes on. `test::equal` and `test::equal_text` do the same, and print both values when they differ. The `<size_t>` in `test::equal<size_t>` is the type of the values it compares.
-- `test::require` ends the test when it fails. Use it when the lines after it make no sense otherwise: without a match, there is no line to look at.
-
-`cove test` finds the tests and runs them:
+`next` returns a `bool`, and `test::check` takes one. `test::require` does too, but ends the test when it fails. Use it when the next lines need the result: without a match, there is no line to look at.
 
 ```console
 $ cove test -j 1
@@ -142,8 +136,6 @@ ok   search_test::ignores_case_only_when_asked (1 ms)
 ok   search_test::finds_nothing_in_an_empty_text (1 ms)
 3 passed, 0 failed, 0 skipped
 ```
-
-Each test runs on its own, so one that fails does not stop the others. The number in parentheses is the time it took. By default, `cove` runs several at once and prints each as it ends, so their order can change. `-j 1` runs one at a time, in order.
 
 ## The program
 
@@ -257,23 +249,21 @@ int main(int argc, char **argv) {
 
 ### The words of the command line
 
-`main` can take the words of the command line. `int argc` is how many there are, the program's own name included, and `char **argv` is where they are. You don't have to handle them yourself, as `Args` walks through those after the name. Each call of `args.next(&arg)` puts the next word in `arg`, and gives false when there are no more. `arg.is_option` is true for a word such as `-i`.
-
 `main` reads the options first, then the pattern. The rest are file names, which `search_files` goes through. It gets `&args`, a pointer, so it goes on where `main` stopped.
 
 ### Reading a file
 
-`fs::read_file` reads a whole file into a `String`, and `defer` frees it at both `return`s, as [Cleaning up with defer](cleaning-up.md) explains.
+`search_file` has two results, the number of matches and an `Error`. It doesn't print the error itself, as it can't know whether the program should go on. `search_files` decides that: it names the file that failed, and searches the others. The number is 0 after a failure, so it can be added before the test.
 
-`search_file` has two results, the number of matches and an `Error`. `(Error){}` is an `Error` with every field zero, which means that all went well.
+The `defer` stands before the test of the error, as in [Reading a whole file](reading-a-whole-file.md). So the text is freed at both `return`s.
 
 ### How it ends
 
-The number that `main` returns is the program's **exit status**. Other programs and scripts can read it. `minigrep` does as `grep` does: 0 for a match, 1 for none and 2 for a problem. A file that can't be read is a problem, but the other files are still searched.
+`minigrep` uses its exit status as `grep` does: 0 for a match, 1 for none and 2 for a problem. Another program can then ask whether a file holds a word.
 
 ## Running it
 
-Words after `cove run` could be meant for `cove` or for your program. A lone `--` settles it: everything after it goes to the program. This looks for "search" in the program's own source, with line numbers and in capitals or not:
+After the `--`, everything goes to the program. This looks for "search" in the program's own source, with line numbers and in capitals or not:
 
 ```console
 $ cove run -- -n -i SEARCH source/search.cove
@@ -291,13 +281,16 @@ usage: minigrep [-i] [-n] pattern file...
 
 ## What happens underneath
 
-The file is read into memory once. After that, no line is copied. `rest`, `line` and `match.line` are all `Str`s, views of the one `String`. That makes the search fast, and it needs little memory beyond the file itself.
+The file is read into memory once. After that, no line is copied. `rest`, `line` and `match.line` are all `Str`s, views of the one `String`. That makes the search fast, and saves memory.
 
 It also means that the views are good only as long as the `String` is. If the program freed the text first and printed a match after, it would read memory that is no longer its own. Cove doesn't catch that. Here `defer` takes care of it: the text is freed when `search_file` ends, after the last line is printed.
 
 ## Exercises
 
 1. Add an option `-c`, which prints only the number of matches in each file.
-2. This one is harder, as you need to look things up. Let the program take a directory and search every file in it. [std::fs](../std/fs.md) lists a directory's files, and [std::path](../std/path.md) joins a directory and a name into a path.
+2. Let the program take a directory, and search every file in it. [Directories](directories.md) has what you need. `fs::metadata(path)` gives you an `fs::Metadata` and an `Error` for any path, and the field `kind` says whether that is a directory.
+3. Write a test for a pattern that is longer than the line.
 
-The exact rules are in the specification, under [Modules](../spec/2-modules.md) and [Tests](../spec/7-8-tests.md). The library's parts have their own pages: [std::cli](../std/cli.md), [std::fs](../std/fs.md), [std::error](../std/error.md), [std::string](../std/string.md), [std::text](../std/text.md) and [std::test](../std/test.md).
+The library's parts have their own pages: [std::cli](../std/cli.md), [std::fs](../std/fs.md), [std::error](../std/error.md), [std::string](../std/string.md), [std::text](../std/text.md) and [std::test](../std/test.md).
+
+That is the end of Part 3. Part 4, which is not written yet, is about code that works for many types.
