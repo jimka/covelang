@@ -4,7 +4,7 @@ An error with the same file, offset and message is reported once, its notes and 
 
 ## Decisions
 
-Diagnostics (user decision, 2026-11-22): an error with the same file, offset and message as an earlier one is printed and counted once, and the notes after it are dropped with it (`State::reported` in `src/support/diag.cpp`), so a name several lookups reach, such as one a typedef lacks, is reported once.
+Diagnostics (user decision, 2026-11-22): an error with the same file, offset and message as an earlier one is printed and counted once, and the notes after it are dropped with it (`State::reported` in `src/support/diag.cpp`), so a name several lookups reach, such as one a typedef lacks, is reported once. An error that a type lacks a trait is reported once per type and trait, wherever it comes up (user decision, 2026-12-28; bounds-and-operator-traits.md).
 
 Quick fixes (user decision, 2026-12-24): the editor offers a fix for seven kinds of diagnostics: an unknown module in `m::name`, an undeclared name that an imported module declares, `x[a:b]` or `s[i]` without `std::slice`, or on a `Str` without `std::string` or a container without its module, `std::list` or `std::deque`, missing braces, a trait impl's missing functions, an unused result, and an impl whose module the file does not import. Where several modules match an unknown one, all are listed and none is preferred.
 

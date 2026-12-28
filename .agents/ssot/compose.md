@@ -6,6 +6,10 @@ Go's embedding rules (shallowest wins, a same-depth clash is an error on use); n
 
 `compose` follows Go's embedding rules: shallowest depth wins, same-depth clashes error on use. No overriding, no implicit upcasting in v0. A promoted method's `self` is the composed field's address, `&c.base` or `&p->base`, or a copy of just that field, `(struct Shape[1]){ f().base }`, when the receiver is not an lvalue.
 
+## Plan choices
+
+From plan `beginner-error-notes` (2026-12-28; the user asked for the clearer message, the wording and design are the plan's and open to change): a composing struct, or a pointer to one, that meets the struct it composes keeps the conversion error, without the cast it advised, which is wrong unless the part comes first, and gets a note that shows `&letter.to` or `letter.to`. Every part of the wanted type is named, at any depth, and none preferred. No quick fix is offered. This decides nothing about implicit upcasting, which stays open (spec section 9).
+
 ## Details
 
 These defaults were accepted as they stand, to be revisited once there is more experience with how Cove behaves. The known gaps below list them as scaffold choices, not settled design. Accepted 2026-11-10; the last two items are from the C-struct phase (2026-11-13 and 2026-11-17).
