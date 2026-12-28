@@ -1,0 +1,13 @@
+import std::io;
+import tables;
+
+int main() {
+    for (size_t i = 0; i < 2; i++) {
+        io::printf("%s %zu\n", tables::names[i].text, tables::names[i].len);
+    }
+
+    io::printf("%d\n", tables::sum());
+    io::printf("%zu %d\n", tables::mark_count(), tables::marks[5]);
+
+    return 0;
+}

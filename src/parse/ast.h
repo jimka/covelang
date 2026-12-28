@@ -852,6 +852,7 @@ struct Initializer {
     Loc loc;
     Expr *expr = nullptr;
     bool is_list = false;
+    bool completes = false;  // type checking: it gives an array the length its type lacks (completed_array)
     RareList<InitItem> items;
 
     /** Type checking: for a brace list of a vector that spreads a vector item, that vector type, unqualified (7.11). */

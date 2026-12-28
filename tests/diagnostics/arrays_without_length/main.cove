@@ -1,0 +1,34 @@
+// An array whose length Cove cannot tell has none in another module, for a slice or a pointer step (spec 7.14).
+import c "aligned.h";
+import std::slice { Slice };
+import tables;
+
+Slice<int> of_by() {
+    return tables::by;
+}
+
+Slice<const char> of_text() {
+    return tables::text;
+}
+
+size_t of_lines() {
+    return tables::at_line[:].len;
+}
+
+void *step() {
+    return &tables::by + 1;
+}
+
+// `sizeof` of one is the C compiler's error, as another declaration may give C the length (C23 6.2.7).
+extern int u[];
+
+size_t of_untold(struct Flexible *f) {
+    return sizeof(tables::by) + sizeof(typeof(tables::byr)) + sizeof(u) + sizeof(f.d);
+}
+
+// Correct: an element, its size, an array the initializer completes, and values that change no length.
+int right() {
+    typeof(tables::by) one = { 1 };
+
+    return tables::by[0] + (int)sizeof(tables::by[0]) + (int)sizeof(one) + (int)tables::lines[:].len;
+}

@@ -1,0 +1,12 @@
+t 12 c 8 at 8 cv 8
+s 4 g 24 g[0] 8 pp 16
+fns 16 d 20 ps 8 tl 8
+r 16 r2 20 ty 12
+hits 3 several 3 heads 3 pair 2 typed 3 flags 4
+x 12 3 same 12 step 12 q 3
+COUNTOF 3 N 3 z 12 slice 3
+inline 12 generic 16
+cycle 12 24 24
+given 12 12 12 items 68
+through a pointer 12 12
+tentative 12 own 68

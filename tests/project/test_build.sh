@@ -40,3 +40,26 @@ printf 'int a__b;\n' >>source/net/greet.cove
 # error at the element (spec 7.1).
 printf 'struct Job {\n    int id;\n}\n\n(int, bool) halve(int v) { return v / 2, v %% 2 == 0; }\n\nint main() {\n    int n, Job _ = halve(4);\n\n    return n;\n}\n' >discard.cove
 fails "discard.cove:8:16: error: cannot convert 'bool' to 'struct Job'" "$COVE" build discard.cove -o discard
+
+# Constants that clang folds from elements of an array, which it does only below the array's initializer: an array whose
+# length only the initializer gives is defined before what reads it, wherever it stands (spec 7.4).
+rm -rf case
+mkdir -p case
+cat >case/main.cove <<'EOF'
+enum Kind { A, B }
+
+static_assert(widths[B] == 4);
+static int first = widths[A];
+
+int main() {
+    switch (first + 3) {
+    case widths[B]:
+        return 0;
+    default:
+        return 1;
+    }
+}
+
+const int widths[] = { 1, 4 };
+EOF
+"$COVE" run case/main.cove

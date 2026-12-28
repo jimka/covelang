@@ -1,0 +1,69 @@
+// Arrays whose length only the initializer gives, which the module's header declares with it (spec 7.4).
+import c "lengths.h";
+import std::types;
+import ring;
+
+typedef int Pair[2];
+typedef int Row[];
+typedef Row Row2;
+
+struct P {
+    int n;
+}
+
+static int f() {
+    return 5;
+}
+
+int t[] = { 1, 2, 3 };
+const int c[] = { 1, 2 };
+atomic int at[] = { 1, 2 };
+const volatile int cv[] = { 1, 2 };
+char s[] = "abc";
+int g[][2] = { { 1, 2 }, { 3, 4 }, { 5, 6 } };
+Pair pp[] = { { 1, 2 }, { 3, 4 } };
+int (*fns[])(void) = { f, f };
+int d[] = { [4] = 1 };
+struct P ps[] = { { 1 }, { 2 } };
+thread_local int tl[] = { 1, 2 };
+Row r = { 1, 2, 3, 4 };
+const Row2 r2 = { 1, 2, 3, 4, 5 };
+typeof(t) ty = { 7, 8, 9 };
+
+// A macro index and a macro of several items, which libclang counts, for elements that are atomic too.
+typedef atomic int Hits[];
+atomic int hits[] = { [SLOT] = 0 };
+atomic int several[] = { ZEROS, 3 };
+int *atomic heads[] = { [SLOT] = nullptr };
+int *atomic pair[] = { NULLS };
+Hits typed = { ZEROS, [SLOT] = 0 };
+char flags[] = { [3] = __CHAR_BIT__ };
+
+// C's own declarations in the header have a length, which Cove's declaration lacks or Cove cannot tell.
+[[export("given")]] extern int other_given[];
+[[export("wide")]] alignas(16) int wide = 1;
+[[export("aligned_items")]] int items[] = { ALO(wide) };
+[[export("tentative")]] int no_items[];
+
+// Defined in its place, after `wide`, whose alignment gives the length.
+static Row own_items = { ALO(wide) };
+
+/** The size of an array whose length Cove cannot tell, and its first element, 0. */
+size_t own_size() {
+    return sizeof(own_items) + own_items[0];
+}
+
+/** The size of `t`, measured in the copy of the module that calls it. */
+inline size_t inline_size() {
+    return sizeof(t);
+}
+
+/** The size of `t` and of a `T`, measured in the copy of the module that calls it. */
+size_t generic_size<T>(T x) {
+    return sizeof(t) + sizeof(x);
+}
+
+/** The size of an array of the module's import cycle. */
+size_t ring_size() {
+    return sizeof(ring::back);
+}

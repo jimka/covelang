@@ -76,6 +76,14 @@ inline bool is_unknown(const SemType *type) {
     return type == nullptr || type->kind == SemKind::Unknown;
 }
 
+/** True for the character types, `char`, `signed char` and `unsigned char` (C23 6.2.5). */
+inline bool is_character(const SemType *type) {
+    BuiltinKind kind = type->builtin;
+    bool character = kind == BuiltinKind::Char || kind == BuiltinKind::SignedChar || kind == BuiltinKind::UnsignedChar;
+
+    return type->kind == SemKind::Builtin && character;
+}
+
 /** True for C's `_Float16`, a real number whose type Cove does not model otherwise. */
 inline bool is_half(const SemType *type) {
     return type->kind == SemKind::Unknown && type->spelling == "_Float16";

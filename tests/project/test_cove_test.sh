@@ -709,3 +709,14 @@ fails "[[test]] marks" "$COVE" emit stray.cove -d c
 # So is an attribute without a prefix that is neither C23's nor Cove's.
 printf '[[tset]] void never() {}\n' >stray.cove
 fails "unknown attribute" "$COVE" emit stray.cove -d c
+
+# A constant that measures an array of its module, both in the module's header as a test names the constant, whose
+# declaration there has the length that only the initializer gives (spec 7.4, 7.9).
+rm -rf case
+mkdir -p case/source
+printf '[project]\nname = "case"\n' >case/cove.project
+printf 'int primes[] = { 2, 3, 5 };\nstatic int odd[] = { 1, 3 };\nconstexpr int COUNT = sizeof(primes) / sizeof(primes[0]);\n' \
+    >case/source/lib.cove
+printf 'import lib;\nimport std::test;\n\n[[test]] void counts() {\n    test::equal<int>(lib::COUNT, 3);\n    test::equal<size_t>(sizeof(lib::odd), 8);\n}\n' \
+    >case/source/lib_test.cove
+(cd case && "$COVE" test | grep -q '^1 passed, 0 failed, 0 skipped$')

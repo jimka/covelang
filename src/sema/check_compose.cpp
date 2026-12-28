@@ -36,14 +36,6 @@ const SemType *subobject(const InitFrame &frame) {
     return frame.element != nullptr ? frame.element : frame.members[frame.next].type;
 }
 
-/** True for the character types, `char`, `signed char` and `unsigned char` (C23 6.2.5). */
-bool is_character(const SemType *type) {
-    BuiltinKind kind = type->builtin;
-    bool character = kind == BuiltinKind::Char || kind == BuiltinKind::SignedChar || kind == BuiltinKind::UnsignedChar;
-
-    return type->kind == SemKind::Builtin && character;
-}
-
 /**
  * The member or element `cursor` points to, as a message names it: `'e'`, `'in.a'` or `'[2].key'`, as C's designators
  * write it without the first `.`, `'[…]'` for an UNTOLD_INDEX, or an anonymous struct or union member.

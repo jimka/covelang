@@ -1,0 +1,93 @@
+// A length that depends on where C reads the initializer is C's, in `sizeof` and in a slice (spec 7.4, 7.14).
+import c "place.h";
+import c "string.h";
+import std::io;
+import std::slice { Slice };
+import a_module_with_quite_a_long_name as far;
+
+static const char text[] = "error in " __FILE__ ": ";
+static int line[] = { [__LINE__] = 1 };
+static int room[] = { [ROOM] = 1 };
+static int macro[] = { AT };
+constexpr int NEXT = __LINE__ + 1;
+static int constant[] = { [NEXT] = 1 };
+static int counter[] = { [__COUNTER__ + 1] = 1 };
+static int measured[] = { [sizeof("" __FILE__)] = 1 };
+static char braced[] = { __FILE__ };
+static char grouped[] = { (__FILE__) };
+static char passed[] = { ID(__FILE__) };
+static char day[] = { __DATE__ };
+static char compiler[] = { __VERSION__ };
+static int built[] = { 1, [THIS_LINE] = 1 };
+static int path[] = { [FILE_LENGTH] = 1 };
+static int odd[] = { ODD_LINE };
+static int even[] = { ODD_LINE };
+static int brief[] = { SHORT_PATH };
+static char text_of_line[] = { TEXT_OF(__LINE__) };
+static char text_of_path[] = "" PATH_TEXT;
+static const char numbered[] = "line " LINE_TEXT;
+static int sized_text[] = { [sizeof(LINE_TEXT)] = 1 };
+static int cast[] = { [CAST_LINE] = 1 };
+static int constant_line[] = { [LINE_IS_CONSTANT ? 3 : 1] = 1 };
+static int parity[] = { [sizeof(__FILE__) % 2] = 1 };
+static int back[] = { 1, 2, 3, BACK };
+static int twos[] = { TWO, TWO, 3 };
+static far::Entry entries[] = { ENTRY(1), ENTRY(2), ENTRY(3) };
+
+/** Print the elements that C and a slice give the array `name`. */
+static void show(const char *name, size_t c, size_t slice) {
+    io::printf("%s %zu %zu\n", name, c, slice);
+}
+
+int main() {
+    int local[] = { [__LINE__] = 1 };
+    int function[] = { [FUNCTION_SIZE] = 1 };
+    show("text", sizeof(text), text[:].len);
+    show("line", sizeof(line) / sizeof(int), line[:].len);
+    show("room", sizeof(room) / sizeof(int), room[:].len);
+    show("macro", sizeof(macro) / sizeof(int), macro[:].len);
+    show("constant", sizeof(constant) / sizeof(int), constant[:].len);
+    show("counter", sizeof(counter) / sizeof(int), counter[:].len);
+    show("measured", sizeof(measured) / sizeof(int), measured[:].len);
+    show("local", sizeof(local) / sizeof(int), local[:].len);
+    show("function", sizeof(function) / sizeof(int), function[:].len);
+    show("braced", sizeof(braced), braced[:].len);
+    show("grouped", sizeof(grouped), grouped[:].len);
+    show("passed", sizeof(passed), passed[:].len);
+    show("day", sizeof(day), day[:].len);
+    show("compiler", sizeof(compiler) - strlen(compiler), compiler[:].len - strlen(compiler));
+    show("built", sizeof(built) / sizeof(int), built[:].len);
+    show("path", sizeof(path) / sizeof(int), path[:].len);
+    show("odd", sizeof(odd) / sizeof(int), odd[:].len);
+    show("even", sizeof(even) / sizeof(int), even[:].len);
+    show("brief", sizeof(brief) / sizeof(int), brief[:].len);
+    show("text_of_line", sizeof(text_of_line), text_of_line[:].len);
+    show("text_of_path", sizeof(text_of_path), text_of_path[:].len);
+    show("numbered", sizeof(numbered), numbered[:].len);
+    show("sized_text", sizeof(sized_text) / sizeof(int), sized_text[:].len);
+    show("cast", sizeof(cast) / sizeof(int), cast[:].len);
+    show("constant_line", sizeof(constant_line) / sizeof(int), constant_line[:].len);
+    show("parity", sizeof(parity) / sizeof(int), parity[:].len);
+    show("back", sizeof(back) / sizeof(int), back[:].len);
+    show("twos", sizeof(twos) / sizeof(int), twos[:].len);
+    show("entries", sizeof(entries) / sizeof(far::Entry), entries[:].len);
+    io::printf("%s ends %d, %s of %zu, compiler ends %d\n", braced, passed[strlen(passed)], grouped, sizeof(day),
+               compiler[strlen(compiler)]);
+    io::printf("text ends %d line %zu\n", text[strlen(text)], sizeof(line) / sizeof(int));
+
+    // Whole in another module, whose header gives them no length.
+    io::printf("%s\n%s\n", strstr(far::where, "a_module"), strstr(far::here, "a_module"));
+    io::printf("%s\n%s\n", strstr(far::braced, "a_module"), strstr(far::passed, "a_module"));
+    io::printf("%d\n", far::at_line[6]);
+
+    // Values that change no length.
+    io::printf("lines %zu files %zu day %zu stamp %zu\n", far::lines[:].len, far::files[:].len, sizeof(far::day),
+               sizeof(far::stamp));
+    io::printf("%s\n", far::numbered);
+    io::printf("entries %zu %zu twos %zu %zu\n", sizeof(far::entries) / sizeof(far::Entry), far::entries[:].len,
+               sizeof(far::twos) / sizeof(int), far::twos[:].len);
+    io::printf("tests %zu %zu %s\n", sizeof(far::tests) / sizeof(far::Test), far::tests[:].len, far::tests[1].name);
+    io::printf("joined %zu registers %zu\n", sizeof(far::joined), sizeof(far::registers));
+
+    return 0;
+}

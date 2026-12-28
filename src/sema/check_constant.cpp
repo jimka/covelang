@@ -349,6 +349,10 @@ constexpr std::array PLACE_NAMES = {
     "__builtin_COLUMN", "__builtin_FILE", "__builtin_FILE_NAME", "__builtin_FUNCTION",
     "__builtin_is_constant_evaluated"};
 
+/** Three of them that have one length everywhere, for a string, of which nothing else is read (C23 6.10.10.2). */
+constexpr const char *DATES = "#define __DATE__ \"Mmm dd yyyy\"\n#define __TIME__ \"hh:mm:ss\"\n"
+                              "#define __TIMESTAMP__ \"Ddd Mmm dd hh:mm:ss yyyy\"\n";
+
 /**
  * Lines that make each of PLACE_NAMES an error wherever C expands it from there on, also under a `##` or before a `#`:
  * it expands to `__has_include`, which C takes only in a directive.
@@ -503,7 +507,7 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
  * (length_operand), which Cove does not support, and note one the C compiler is to judge (spec 7.1).
  */
 void Checker::check_array_length(Type &array) {
-    Scoped length(_at.length_of, &array);
+    Scoped length(_at.in_length, true);
     const Expr *e = length_operand(array.array_size, array.computed_length);
 
     // A view the checker made, as of the `s` of `s == "x"`, is quoted as the operand it is made of (make_view).
@@ -527,7 +531,7 @@ void Checker::check_array_length(Type &array) {
  * nullopt, a negative length reported.
  */
 std::optional<uint64_t> Checker::constant_count(const Expr *expr, const Type *array) {
-    Scoped length(_at.length_of, array);
+    Scoped length(_at.in_length, _at.in_length || array != nullptr);
     ConstantValue value = constant_value(expr);
     bool known = value.state == ConstantValue::State::Known && value.value >= 0 && value.value <= UINT64_MAX;
 
@@ -578,7 +582,7 @@ ConstantValue Checker::constant_value(const Expr *expr) {
     if (expr->kind == ExprKind::Name) {
         bool macro = expr->name.to.c_name() != nullptr && expr->name.to.c_name()->kind == CKind::Macro;
 
-        return _at.length_of != nullptr && macro ? called_constant(expr) : named_constant(expr->name);
+        return _at.in_length && macro ? called_constant(expr) : named_constant(expr->name);
     }
 
     if (expr->kind == ExprKind::Cast || expr->kind == ExprKind::Unary || expr->kind == ExprKind::Binary) {
@@ -699,7 +703,7 @@ const Decl *Checker::constexpr_object(const NamePath &path) {
  * 0, keeps its own.
  */
 ConstantValue Checker::object_value(const Decl &object) {
-    std::pair asked{&object, _at.length_of != nullptr};
+    std::pair asked{&object, _at.in_length};
     auto &values = _at.copy_args != nullptr ? _copy_object_values : _object_values;
 
     if (auto kept = values.find(asked); kept != values.end()) {
@@ -712,7 +716,7 @@ ConstantValue Checker::object_value(const Decl &object) {
 
     // The array and the copy belong to what asks for the value, not to where the object stands.
     Place place = place_of(*object.group);
-    place.length_of = _at.length_of;
+    place.in_length = _at.in_length;
     place.copy_args = _at.copy_args;
     place.in_initializer = true;
     Enter own(*this, std::move(place), object.group->in_body);
@@ -1358,6 +1362,45 @@ std::string Checker::written_name(const NamePath &path, MacroQuestion &question)
     question.locals += "    extern " + written_type(type, name, question, written) + ";\n";
 
     return name;
+}
+
+/**
+ * The length C gives an array of `element` that `list` completes, where Cove cannot count its items: libclang is asked
+ * about the list with each designator, and each item that may be several, as the program writes it. Null where that
+ * cannot be written or C rejects it, or where the list reaches one of PLACE_NAMES and may have a designator: then a
+ * struct of more members than its elements does not take it.
+ */
+std::optional<uint64_t> Checker::asked_length(const SemType *element, const Initializer &list) {
+    MacroQuestion question;
+    question.subject = "an array's length";
+    question.standing = true;
+    question.counted = &list;
+    question.locals = "    " + std::string(UNTOLD_VALUE) + "\n";
+    question.block(type_param_in(element));
+    element = _types.without_quals(element);  // clang takes no `{}` for an `atomic` scalar
+    std::string object = "    " + c_declaration(element, "__cove_object__[]", true) + " = ";
+    std::string text = written_initializer(list, question) + ";\n";
+    add_cove_tags(element, true, question);
+    auto aligns = [&](std::string_view word) {
+        auto asks = [](const std::string &name) { return name.find("lignof") != std::string::npos; };
+        return std::ranges::any_of(names_through(*_at.module, std::string(word)), asks);
+    };
+    question.exact &= !question.unaligned || std::ranges::none_of(c_identifiers(text), aligns);
+    auto length_after = [&](const std::string &before, bool anywhere) {
+        CQuestion asked = question.in_function(CQuestion::Kind::Value, before + object + text, question_parameters());
+        asked.macros = anywhere ? refused_names() + (list.is_list ? "" : DATES) : "";
+        const MacroAnswer &answer = _program.c_reader->ask(*_at.module, asked);
+        return answer.value != nullptr && answer.problem.empty() ? answer.value->length : std::nullopt;
+    };
+    std::optional<uint64_t> length = question.blocking == nullptr ? length_after("", true) : std::nullopt;
+    uint64_t here = length || question.blocking != nullptr ? 0 : length_after("", false).value_or(0);
+    std::string members;
+
+    for (uint64_t i = 0; here != 0 && here <= UINT16_MAX && i <= here; i++) {
+        members += c_declaration(element, "__cove_member_" + std::to_string(i) + "__", true) + "; ";
+    }
+
+    return members.empty() ? length : length_after("    struct { " + members + "} __cove_members__ = " + text, false);
 }
 
 /**

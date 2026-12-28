@@ -105,33 +105,174 @@ $ cove check main.cove
 main.cove:1:1: error: 'xs' cannot be declared: Cove cannot order it before the declarations its type or initializer names (spec 7.4)
 [1]
 
-== sizeof-of-an-untold-array-in-a-constant
--- cove.project
-[project]
-name = "app"
--- source/main.cove
+== array-before-its-alignas-object
+-- aligned.h
+#define ALO(x) [__alignof__(x)] = 1
+-- main.cove
+import c "aligned.h";
+
+[[export("v")]] alignas(16) int v = 1;
+static int items[] = { ALO(v) };
+
 int main() {
-    return 0;
+    return (int)(sizeof(items) / sizeof(items[0])) + items[0];
 }
--- source/lib.cove
-int primes[] = { 2, 3, 5 };
-constexpr int COUNT = sizeof(primes) / sizeof(primes[0]);
+$ cove run main.cove
+[5]
 
-int count() {
-    return COUNT;
-}
--- source/lib_test.cove
-import lib;
-import std::libc::assert { * };
+== designator-beside-a-place
+-- entry.h
+#define FIRST 0
+#define ENTRY(code) { code, __LINE__ }
+-- table.cove
+import c "entry.h";
 
-[[test]]
-void counts() {
-    assert(lib::COUNT == 3);
+struct Entry {
+    int code;
+    int line;
+};
+
+Entry entries[] = { [FIRST] = ENTRY(1), ENTRY(2) };
+-- main.cove
+import table;
+import std::slice { Slice };
+
+int main() {
+    Slice<table::Entry> s = table::entries;
+    return (int)s.len;
 }
-$ cove check --tests
-$ cove test -j 1 2>&1 | grep -v tests
-In file included from build/debug-test/c/lib_test.c:3:
-source/lib.cove:2:...: error: invalid application of 'sizeof' to an incomplete type 'int[]'
+-- counted.cove
+import c "entry.h";
+import std::types;
+import std::slice { Slice };
+
+struct Entry {
+    int code;
+    int line;
+};
+
+Entry counted[] = { [FIRST] = ENTRY(1), ENTRY(2) };
+
+inline size_t count() {
+    return counted[:].len;
+}
+-- own.cove
+import counted;
+
+int main() {
+    return (int)counted::count();
+}
+$ cove check main.cove
+main.cove:5:29: error: cannot convert 'struct Entry[]' to 'struct Slice<struct Entry>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:5:29: note: 'struct Entry[]' has no length to give the slice (spec 7.14)
+[1]
+$ cove check own.cove
+$ cove build own.cove
+In file included from cove-out/own.c:3:
+counted.cove:13:...: error: invalid application of 'sizeof' to an incomplete type 'struct counted__Entry[]'
+In file included from cove-out/counted.c:2:
+counted.cove:13:...: error: invalid application of 'sizeof' to an incomplete type 'struct counted__Entry[]'
+[1]
+
+== pointer-to-an-array-of-untold-length
+-- line.h
+#define AT_LINE [__LINE__] = 1
+-- main.cove
+import c "line.h";
+
+static int sizes[] = { AT_LINE };
+
+int main() {
+    int (*two)[2] = &sizes;
+    return (*two)[0];
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:6:...: warning: incompatible pointer types initializing 'int (*)[2]' with an expression of type 'int (*)[4]' [-Wincompatible-pointer-types]
+
+== length-from-a-pasted-name
+-- row.h
+#define PASTED(a, b) a##b
+#define PASTE(a, b) PASTED(a, b)
+#define PICK(line) PASTE(ROW_, line)
+#define ROW_4 1, 2, 3
+#define ROW_1 1
+#define ROW_2 1
+#define ROW_3 1
+#define ROW_5 1
+#define ROW_6 1
+#define ROW_7 1
+-- rows.cove
+import c "row.h";
+
+// The row of line 4 has three items.
+int rows[] = { PICK(__LINE__) };
+-- main.cove
+import rows;
+
+int main() {
+    return (int)(sizeof(rows::rows) / sizeof(int));
+}
+$ cove run main.cove
+rows.cove:4:...: warning: excess elements in array initializer [-Wexcess-initializers]
+./row.h:3:...: note: expanded from macro 'PICK'
+./row.h:2:...: note: expanded from macro 'PASTE'
+./row.h:1:...: note: expanded from macro 'PASTED'
+<scratch space>:5:1: note: expanded from here
+./row.h:4:...: note: expanded from macro 'ROW_4'
+[1]
+
+== length-from-a-header
+-- sized.h
+extern int sized[3];
+-- main.cove
+import c "sized.h";
+import std::slice { Slice };
+
+[[export("sized")]] extern int items[];
+
+int main() {
+    Slice<int> s = items;
+    return (int)(sizeof(items) - s.len * sizeof(int));
+}
+$ cove check main.cove
+main.cove:7:20: error: cannot convert 'int[]' to 'struct Slice<int>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:7:20: note: 'int[]' has no length to give the slice (spec 7.14)
+[1]
+
+== sizeof-of-an-array-c-declares
+-- table.h
+extern int table[];
+-- tables.cove
+import c "table.h";
+
+[[export("table")]] int items[] = { 1, 2, 3 };
+-- main.cove
+import tables;
+
+int main() {
+    return (int)sizeof(tables::items) - 12;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: invalid application of 'sizeof' to an incomplete type 'int[]'
+[1]
+
+== alignment-of-an-array-typedef
+-- row.h
+typedef int Row[] __attribute__((aligned(32)));
+-- rows.cove
+import c "row.h";
+
+Row row = { 1, 2, 3 };
+-- main.cove
+import rows;
+
+int main() {
+    return (int)alignof(typeof(rows::row));
+}
+$ cove run main.cove
+[4]
 
 == tag-of-a-tagless-struct
 -- point.h
@@ -198,20 +339,6 @@ In file included from cove-out/main.c:3:
 In file included from cove-out/a.cove.h:11:
 b.cove:10:...: error: use of undeclared identifier 'a__of_b'; did you mean 'b__of_a'?
 cove-out/b.cove.h:12:...: note: 'b__of_a' declared here
-[1]
-
-== sizeof-of-an-exported-array
--- m.cove
-int t[] = { 1, 2, 3 };
--- main.cove
-import m;
-
-int main() {
-    return (int)sizeof(m::t) - 12;
-}
-$ cove check main.cove
-$ cove build main.cove
-main.cove:4:...: error: invalid application of 'sizeof' to an incomplete type 'int[]'
 [1]
 
 == length-that-names-its-own-array

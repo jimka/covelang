@@ -567,11 +567,11 @@ void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &ques
 
 /**
  * Add to `question` the stand-in declaration of `local`, which the expansion of `path` names `name`, of its Cove type,
- * a `typedef` for a local typedef, an `extern` one for a module's declaration, and its Cove tags, all a tag needs; in a
- * constant question a `constexpr` object with its value (written_constant), when an integer, else the question is
- * inexact. A local with no stand-in blocks the question, and is declared so that each use of it is an error, so an
- * expansion has no value exactly where C reads the local, not a member of its name: a block-scope enumerator, a type
- * parameter, or a local whose type is or holds one Cove cannot tell or depends on a type parameter.
+ * a `typedef` for a local typedef, an `extern` one for a module's or an unsized array, and its Cove tags, all a tag
+ * needs; in a constant question a `constexpr` object with its value (written_constant), when an integer, else the
+ * question is inexact. A local with no stand-in blocks the question, and is declared so that each use of it is an
+ * error, so an expansion has no value exactly where C reads the local, not a member of its name: a block-scope
+ * enumerator, a type parameter, or a local whose type is or holds one Cove cannot tell or depends on a type parameter.
  */
 void Checker::declare_expansion_local(const NamePath &path, const std::string &name, const Binding &local,
                                       MacroQuestion &question) {
@@ -608,8 +608,9 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
     auto declared = [&](const std::string &as) {
         return written != nullptr ? written_declarator(written, type, as, question) : c_declaration(type, as);
     };
-    bool exported = local.decl() != nullptr && local.decl()->sym != nullptr;  // C defines no array without a length
-    std::string storage = type_name ? "typedef " : exported ? "extern " : "";
+    bool exported = local.decl() != nullptr && local.decl()->sym != nullptr;
+    bool unsized = type->kind == SemKind::Array && !type->length && !type->untold_length;  // which C does not define
+    std::string storage = type_name ? "typedef " : exported || unsized ? "extern " : "";
     std::string declaration = storage + declared(name);
 
     // A header's tag is named before the function, where no block's tag of its name hides it.
