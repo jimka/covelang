@@ -23,6 +23,7 @@ Language-level slices (user decisions, 2026-12-10, on `research/language-slices.
 - `s[i]` and `s[a:b]` work on a `Str` with bounds checks (user decision, 2026-12-27).
 - `list[i]` works on a `List` and is checked in every build, with an error that names the caller's line, before Part 2 of The Book of Cove is written (user decision, 2026-12-27). So `List::at`'s debug `assert` ended, as decided on 2026-12-10.
 - `SmallList`, `SegmentedList` and `Deque` have `[i]`, checked in every build with their `at` and `at_mut`; and `insert`, `remove` and `swap_remove` check their index in every build, release included (user decisions, 2026-12-27). The user accepted what the check costs `Deque`'s random reads, expected to go from 0.46 to about 0.54 ns, behind a C ring buffer (0.46) and Zig's `Deque` (0.50). Making the containers that are behind their contenders faster is work of its own, later.
+- `List`, `SmallList`, `SegmentedList` and `Deque` have `at_unchecked(i)` and `at_unchecked_mut(i)` (user decisions, 2026-12-27). "Unchecked variants is a good option." chose clearly named methods beside the checked forms. "Ok, keep the pointer, same as at." chose the element's address as the result; the element by value was considered and not chosen. "Yes, add them to List and SmallList too." chose all four containers, not only the two without `data()`.
 
 A `p[i]` with `p` a pointer to one list (user decisions, 2026-12-27):
 
@@ -74,7 +75,7 @@ From plan `list-indexing` (2026-12-27), not the user's and open to change:
 - A `List` takes the same path as a container, not a view: it owns its elements (`owns` of `std_subscripts`). A type is named there, in one line, rather than found by its twin `_at` in std, which would let a private name of the library switch a language feature on.
 - The list's own `const` decides between `at_mut` and `at` (`subscript_method`), as an array's does in C, not how the element is used.
 - `list[a:b]` works too. It is `list.as_slice_mut()[a:b]`, or `as_slice()` on a `const` list, so `List` has no `slice` method and the message for wrong bounds speaks of a slice. `list[:]` passes a list where a slice is wanted; a `List` does not convert to one.
-- `List::at` and `at_mut` are the same operation as `list[i]`, through the twins `_at` and `_at_mut`. `data()[i]` is the unchecked form. The measured cost is in `docs/rationale/arrays-as-slices.md`: nothing in a loop up to `len()`, about twice the time where a check stays in an inner loop that clang would vectorize.
+- `List::at` and `at_mut` are the same operation as `list[i]`, through the twins `_at` and `_at_mut`. `at_unchecked(i)` is the unchecked form that debug builds still check (plan `unchecked-access`), and `data()[i]` the one that no build checks. The measured cost is in `docs/rationale/arrays-as-slices.md`: nothing in a loop up to `len()`, about twice the time where a check stays in an inner loop that clang would vectorize.
 - `Pool` has an `assert` of its own, so its access stays checked in debug builds only ([Pools](pools.md)).
 
 From plan `container-indexing` (2026-12-27), not the user's and open to change:
@@ -84,7 +85,7 @@ From plan `container-indexing` (2026-12-27), not the user's and open to change:
 - `[a:b]` works on a `SmallList`, whose elements lie side by side, and stays an error on a `SegmentedList` and a `Deque`, whose elements no single slice covers. `as_slices()` and `make_contiguous()[a:b]` are the ways there.
 - All failures use `_index_failed` with the container's name. `insert` allows an index equal to the length, and its message for a wrong one is the same.
 - Extract function treats the elements of a `SmallList` as it treats an array's, since they may be in the struct (`inside`). `&small[0]` and `small[1:]` take an address in the list, which a statement may not keep and a call may get. Reading `small[0]` takes none.
-- `Deque` and `SegmentedList` have no unchecked read by index; `data()[i]` stays that of the two lists. The measured costs are in `docs/rationale/arrays-as-slices.md`.
+- `Deque` and `SegmentedList` had no unchecked read by index until plan `unchecked-access` (below). The measured costs of the check are in `docs/rationale/arrays-as-slices.md`.
 - `Pool`, `Map` and `String` have no `[]`: a handle and a key are no positions, and `String` is the user's decision ([Strings](strings.md)).
 
 From plan `pointer-subscript-notes` (2026-12-27), not the user's and open to change:
@@ -97,6 +98,14 @@ From plan `pointer-subscript-notes` (2026-12-27), not the user's and open to cha
 - `element_member` judges only the type of the member itself, not of what the expression around it writes, so some writes that `(*p)[i]` would solve get the note without the fix: through a pointer field of a `const` element, `p[i].next->value = 3` and `*p[i].ptr = 3`, and to a field of a struct that also has a `const` one, `p[i].cell.x = 3`. Following the type outward would take an estimated 15 to 25 code lines.
 - A static function of a bound counts as a method of the element, so `p[i].capacity` with a `T: Cap` whose `capacity` is static gets the note and no advice to call the list's `capacity()`.
 - An operator gets no fix where an operand is a vector, a matrix or of a type parameter, whose further rules `operands_type` does not judge.
+
+From plan `unchecked-access` (2026-12-27), not the user's and open to change:
+
+- The names: `at_unchecked` is const and read-only, and its writable twin adds `_mut` at the end, `at_unchecked_mut`, as `as_slice_mut` does.
+- The check is a plain `assert(i < self._len)`, as `Pool::at` has, so its message names a line of std and not the caller's. A twin `_at_unchecked` would name the caller's line at the cost of two more methods per type.
+- `Slice` and `Str` get no such method, since `s.data[i]` is there.
+- `insert`, `remove` and `swap_remove` get no unchecked form: their check is within the noise, or about 0.1 to 0.2 ns for `push` and `swap_remove` together.
+- `data()[i]` stays, for code that needs the pointer itself. For work on whole rows, a slice of each row is as fast as `at_unchecked` on a `List`, within the noise, 8 times as fast on a `SmallList` and nearly 6 times on a `Deque`.
 
 ## Known gaps
 

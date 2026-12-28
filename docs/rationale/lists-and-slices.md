@@ -27,7 +27,7 @@ std's extend takes 0.91 to 1.10 times `Vec`'s time across the page's builds ([Li
 
 **Cost.** A `List` is 32 bytes on 64-bit targets, and a `SmallList` carries its inline storage, used or not. A program that imports `std::list` holds its growth function, and each module holds a copy of each method it uses per instance. A `SmallList` tests whether it is inline on each element access. `insert` and `remove` move every element after the index with one `memmove`. `swap_remove`, `last` and `truncate` touch at most two elements, and `extend` is one `memcpy`.
 
-`list[i]`, `at` and `at_mut` of all three check the index in every build, which costs one compare. So do `insert`, `remove` and `swap_remove`. Their compare is lost beside a `memmove` in the middle of a list, and adds up to 0.4 ns to a pair of calls at its end ([the timings](arrays-as-slices.md)).
+`list[i]`, `at` and `at_mut` of all three check the index in every build, which costs one compare. So do `insert`, `remove` and `swap_remove`. Their compare is lost beside a `memmove` in the middle of a list, and adds up to 0.4 ns to a pair of calls at its end ([the timings](arrays-as-slices.md)). For reads and writes of one element, `at_unchecked(i)` leaves the compare out of release builds, for an index already proven ([Which form to use](arrays-as-slices.md#which-form-to-use)).
 
 A `SegmentedList` is 56 bytes on 64-bit targets. Its `at` is a compare, a count of leading zeros, a load of the shelf's address and the element's load. Growth allocates a shelf and copies nothing but the table of shelf pointers.
 

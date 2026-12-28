@@ -733,3 +733,12 @@ A matrix product is best written over row slices on every type that has them. `a
 [^by-value]: Returning the element by value, so that `c.at_unchecked(i)` is the element itself, was considered and not chosen. The pointer keeps one shape for `at` and `at_unchecked`, so either can replace the other in a line.
 
 [^twin]: A twin `_at_unchecked(i, file, line)`, like `_at`, could name the caller's line. It would add two methods per type and compile a check that release builds must drop with an `#ifndef NDEBUG`. `Pool` already accepts the plain message.
+
+---
+
+## Implementation Notes
+
+- **Two tests per container for the check, not three.** The plan gives each container two tests that skip in a build without asserts and one that skips in a build with them. `tests/run.sh` fails a run with asserts that skips anything but the tests that mock (`check_std_run`), so the last of the three failed every such run. Instead, each method has one test, `…_checks_its_index_in_debug_builds_only`, which never skips: with asserts it expects the abort, and without them it compares the address of the next slot. `zero_generator_is_reported` in `tests/std/source/random_test.cove` is the precedent. The `SmallList`'s pair covers an inline list and one on the heap.
+- **Row slices are not said to win everywhere.** _Which form to use_ calls a slice of each row "as fast or faster". On a `List` the measured difference, 16.3 against 16.9 µs, is within the noise. So the documents say that the two are equally fast there, and that the slices are much faster on a `SmallList` (8 times) and a `Deque` (nearly 6 times). They also say that the timings come from a machine doing other work and are no published benchmark.
+- **How long the address stays valid** (audit round 1). The plan's doc comments gave no lifetime for the returned pointer, which `docs/conventions/doc-comments.md` asks for in the `Returns:` item. Each of the eight now has one, the same as the guides give for `at`, and the guides' lists of methods in `docs/std/list.md` and `docs/std/deque.md` name the new pair. No code changed.
+- **A wrong index into a `Deque` wraps** (audit round 3). The plan's text says for every container that a wrong index in a release build reads or writes outside the elements or the program's memory. A `Deque` masks the index, so it gives another element or an unused slot of the block, and leaves the block only where the deque has none. The doc comments and the documents now say so.

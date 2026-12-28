@@ -14,6 +14,8 @@ Iteration (plan `std-iteration-convention`, 2026-12-08, [Iteration](iteration.md
 
 Subscripts (plans `list-indexing` and `container-indexing`, 2026-12-27, [Arrays as slices](array-slices.md)): `c[i]` on a `List`, a `SmallList`, a `SegmentedList` or a `Deque` calls `at_mut`, or `at` on a `const` one, and `c[a:b]` on the first two takes `as_slice_mut` or `as_slice` in the same way.
 
+Unchecked access (plan `unchecked-access`, 2026-12-27, [Arrays as slices](array-slices.md)): the same four containers have the read-only `at_unchecked(i)` and the writable `at_unchecked_mut(i)`, which return what `at` and `at_mut` do and check the index in debug builds only.
+
 Deques (plan `std-ring-buffer`, 2026-12-08, [Deques](deques.md)): `Deque` has the read-only `at(i)`, `as_slices()` (two `Slice<const T>`) and `iter()`, and the writable `at_mut(i)`, `as_slices_mut()`, `iter_mut()` and `make_contiguous()`, which returns a `Slice<T>`.
 
 Segmented lists (plan `std-segmented-list`, 2026-12-06, [Containers](containers.md)): `SegmentedList` has the read-only `at(i)` and `iter()` and the writable `at_mut(i)` and `iter_mut()`; `push` returns the new element's writable address, as a method that changes the list.

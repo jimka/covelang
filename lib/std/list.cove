@@ -34,6 +34,7 @@ import std::mem { Allocator };
 import std::slice { Slice };
 import std::libc::stdint;
 import std::libc::string;
+import std::libc::assert;
 
 // Importers get size_t, list::Error, the result of every growth, with its methods, and list::Slice, the type
 // as_slice() returns.
@@ -601,6 +602,85 @@ impl<T> List<T> {
         if (i >= self._len) {
             slice::_index_failed(i, self._len, "a List", file, line);
         }
+
+        return &self._data[i];
+    }
+
+    /**
+     * The address of an element, read-only, whose index only debug builds check. In a release build, a wrong
+     * index reads outside the elements, or outside the program's memory. `list[i]`, which every build checks, is the
+     * usual form. Use this one only where the index is proven and a measurement shows the check.
+     *
+     * Parameters:
+     * - `i`: the element's index; below `len()`, which debug builds assert.
+     *
+     * Returns:
+     * - `const T *`: the element's address; valid as `data()` is.
+     *
+     * Cost:
+     * An add; debug builds add a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::list { List };
+     *
+     * const int cents[] = { 250, 100, 900 };
+     * const size_t cheapest_first[] = { 1, 0, 2 };    // each below the 3 prices
+     * List<int> prices = {};
+     * defer prices.free();
+     * list::Error e = prices.extend(cents);
+     * assert(!e.failed());
+     *
+     * int sum = 0;
+     *
+     * for (size_t i = 0; i < 2; i++) {
+     *     sum += *prices.at_unchecked(cheapest_first[i]);
+     * }
+     *
+     * assert(sum == 350);
+     * ```
+     */
+    inline const T *at_unchecked(size_t i) const {
+        assert(i < self._len);    // debug builds only
+
+        return &self._data[i];
+    }
+
+    /**
+     * The address of an element, writable, whose index only debug builds check. In a release build, a wrong
+     * index writes outside the elements, or outside the program's memory. `list[i] = x`, which every build checks, is
+     * the usual form.
+     *
+     * Parameters:
+     * - `i`: the element's index; below `len()`, which debug builds assert.
+     *
+     * Returns:
+     * - `T *`: the element's address; valid as `data()` is.
+     *
+     * Cost:
+     * As much as `at_unchecked()`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::list { List };
+     *
+     * const size_t votes[] = { 2, 0, 2 };    // each below the 3 counts
+     * List<int> counts = {};
+     * defer counts.free();
+     * list::Error e = counts.resize(3, 0);
+     * assert(!e.failed());
+     *
+     * for (size_t i = 0; i < 3; i++) {
+     *     *counts.at_unchecked_mut(votes[i]) += 1;
+     * }
+     *
+     * assert(counts[0] == 1 && counts[2] == 2);
+     * ```
+     */
+    inline T *at_unchecked_mut(size_t i) {
+        assert(i < self._len);    // debug builds only
 
         return &self._data[i];
     }
@@ -1664,6 +1744,75 @@ impl<T, C> SmallList<T, C> {
         if (i >= self._len) {
             slice::_index_failed(i, self._len, "a SmallList", file, line);
         }
+
+        return &self.data_mut()[i];
+    }
+
+    /**
+     * The address of an element, read-only, whose index only debug builds check. In a release build, a wrong
+     * index reads outside the elements, or outside the program's memory. `list[i]`, which every build checks, is the
+     * usual form. Use this one only where the index is proven and a measurement shows the check.
+     *
+     * Parameters:
+     * - `i`: the element's index; below `len()`, which debug builds assert.
+     *
+     * Returns:
+     * - `const T *`: the element's address; valid as `data()` is.
+     *
+     * Cost:
+     * As much as `data()` and an add; debug builds add a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::list { SmallList, Cap4 };
+     *
+     * const int sides[] = { 3, 4, 5 };
+     * SmallList<int, Cap4> triangle = {};
+     * defer triangle.free();
+     * list::Error e = triangle.extend(sides);
+     * assert(!e.failed());
+     *
+     * size_t last = triangle.len() - 1;    // below len(), as the list is not empty
+     * assert(*triangle.at_unchecked(last) == 5);
+     * ```
+     */
+    inline const T *at_unchecked(size_t i) const {
+        assert(i < self._len);    // debug builds only
+
+        return &self.data()[i];
+    }
+
+    /**
+     * The address of an element, writable, whose index only debug builds check. In a release build, a wrong
+     * index writes outside the elements, or outside the program's memory. `list[i] = x`, which every build checks, is
+     * the usual form.
+     *
+     * Parameters:
+     * - `i`: the element's index; below `len()`, which debug builds assert.
+     *
+     * Returns:
+     * - `T *`: the element's address; valid as `data()` is.
+     *
+     * Cost:
+     * As much as `at_unchecked()`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::list { SmallList, Cap4 };
+     *
+     * SmallList<int, Cap4> lives = {};
+     * defer lives.free();
+     * list::Error e = lives.resize(2, 3);    // two players with three lives each
+     * assert(!e.failed());
+     *
+     * *lives.at_unchecked_mut(1) -= 1;    // 1 is below the length, 2
+     * assert(lives[0] == 3 && lives[1] == 2);
+     * ```
+     */
+    inline T *at_unchecked_mut(size_t i) {
+        assert(i < self._len);    // debug builds only
 
         return &self.data_mut()[i];
     }
@@ -2773,6 +2922,88 @@ impl<T> SegmentedList<T> {
         if (i >= self._len) {
             slice::_index_failed(i, self._len, "a SegmentedList", file, line);
         }
+
+        T *p, _ = _locate(self._shelves._data, i, sizeof(T));
+
+        return p;
+    }
+
+    /**
+     * The address of an element, read-only, whose index only debug builds check. In a release build, a wrong
+     * index reads outside the elements, or outside the program's memory. `list[i]`, which every build checks, is the
+     * usual form. Use this one only where the index is proven and a measurement shows the check.
+     *
+     * Parameters:
+     * - `i`: the element's index; below `len()`, which debug builds assert.
+     *
+     * Returns:
+     * - `const T *`: the element's address; valid until the element is popped or the list is cleared or freed.
+     *
+     * Cost:
+     * An add, a count of leading zeros, a load from the table, a subtract and a multiply; debug builds
+     * add a compare.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::list { SegmentedList };
+     *
+     * const size_t order[] = { 2, 0, 1 };    // each below the 3 elements pushed
+     * SegmentedList<int> samples = {};
+     * defer samples.free();
+     *
+     * for (int i = 0; i < 3; i++) {
+     *     _, list::Error e = samples.push(i * 10);
+     *     assert(!e.failed());
+     * }
+     *
+     * int last = 0;
+     *
+     * for (size_t i = 0; i < 3; i++) {
+     *     last = *samples.at_unchecked(order[i]);
+     * }
+     *
+     * assert(last == 10);
+     * ```
+     */
+    inline const T *at_unchecked(size_t i) const {
+        assert(i < self._len);    // debug builds only
+
+        const T *p, _ = _locate(self._shelves._data, i, sizeof(T));
+
+        return p;
+    }
+
+    /**
+     * The address of an element, writable, whose index only debug builds check. In a release build, a wrong
+     * index writes outside the elements, or outside the program's memory. `list[i] = x`, which every build checks, is
+     * the usual form.
+     *
+     * Parameters:
+     * - `i`: the element's index; below `len()`, which debug builds assert.
+     *
+     * Returns:
+     * - `T *`: the element's address; valid until the element is popped or the list is cleared or freed.
+     *
+     * Cost:
+     * As much as `at_unchecked()`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::list { SegmentedList };
+     *
+     * SegmentedList<int> counts = {};
+     * defer counts.free();
+     * _, list::Error e = counts.push(1);
+     * assert(!e.failed());
+     *
+     * *counts.at_unchecked_mut(0) += 4;    // 0 is below len(), as the push succeeded
+     * assert(counts[0] == 5);
+     * ```
+     */
+    inline T *at_unchecked_mut(size_t i) {
+        assert(i < self._len);    // debug builds only
 
         T *p, _ = _locate(self._shelves._data, i, sizeof(T));
 

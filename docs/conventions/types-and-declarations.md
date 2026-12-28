@@ -25,10 +25,12 @@
     - `int` also for an index that the code needs as an `int`, and write no cast to make it a `size_t`. The variable is
       stored or passed as an `int`, as in `squares[i] = i * i`; or it can be negative; or its limit is an `int` that
       other code gives, such as `argc` or the result of `scandir`.
-- Write `s[i]` on a `Slice`, a `Str`, a `List`, a `SmallList`, a `SegmentedList` or a `Deque`, and `s[a:b]` on the
-  first four. Both are checked in every build. Write `s.data[i]`, or `list.data()[i]`, only where the index is proven
-  and a measurement shows the check; a loop up to `s.len` or `list.len()` pays nothing for it. Before an inner loop
-  over a part of a list, take the part as a slice once: `Slice<float> row = m[r * columns:(r + 1) * columns];`.
+- Write `s[i]` on a `Slice`, a `Str`, a `List`, a `SmallList`, a `SegmentedList` or a `Deque`, and `s[a:b]` on the first
+  four. Both are checked in every build. Write `s.data[i]` on a slice, or `*c.at_unchecked(i)` on a container, only
+  where the index is proven and a measurement shows the check. No build checks the first, and only debug builds check
+  the second. A wrong index they miss reads or writes the wrong memory. A loop up to `s.len` or `list.len()` pays
+  nothing for the check. Before an inner loop over a part of a list, take the part as a slice once:
+  `Slice<float> row = m[r * columns:(r + 1) * columns];`.
 - Count a `size_t` down with `for (size_t i = n; i-- > 0;)`, whose body sees `n - 1` first and 0 last. `i >= 0` is
   always true of a `size_t`, so a loop with that condition never ends.
 - A method that only reads its receiver is `const`

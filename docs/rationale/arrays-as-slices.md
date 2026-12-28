@@ -132,13 +132,53 @@ The other three containers were timed in the same way (2026-12-27), and so were 
 | the same: `insert` and `remove` at the end | 4.4 ns | 4.2 ns |
 | the same: `push` and `swap_remove` | 0.92 ns | 1.02 ns |
 
-A loop up to `len()` pays nothing, as clang removes the check. A random read pays about 0.03 to 0.13 ns. The matrix products are slow in both forms, since each access of a `SmallList` also tests whether it is inline, and each of a `Deque` wraps its index. `small.data()`, or a slice of the row, is the fast form for a `SmallList`, and `as_slices()` for a `Deque`.
+A loop up to `len()` pays nothing, as clang removes the check. A random read pays about 0.03 to 0.13 ns. The matrix products are slow in both forms, since each access of a `SmallList` also tests whether it is inline, and each of a `Deque` wraps its index. `small.data()`, taken once before the loop, or a slice of the row, is the fast form for a `SmallList`, and `as_slices()` for a `Deque`.
+
+### Which form to use
+
+`c[i]` is the usual form on every type. The unchecked forms are for an index already proven, where a measurement shows the check:
+
+| Type | Unchecked forms |
+| --- | --- |
+| `Slice`, `Str` | `s.data[i]` |
+| `List`, `SmallList` | `*list.at_unchecked(i)`, `list.data()[i]` |
+| `SegmentedList`, `Deque` | `*c.at_unchecked(i)` |
+
+`at_unchecked(i)` returns the element's address, as `at(i)` does, and `at_unchecked_mut(i)` is its writable twin. Debug builds `assert` the index. In a release build, a wrong index reads or writes outside the elements, or outside the program's memory. In a `Deque` it wraps around the block, so it may silently read or overwrite another element.
+
+Use `at_unchecked(i)` to reach one element by a proven index, as debug builds still check it. Use `data()` where the code needs the pointer itself, such as for a call to C. No build checks the index in `data()[i]`.
+
+These timings show what each form gains. They come from a machine that was doing other work, so they are a guide and not a published benchmark as those of [How std compares](../performance/results.md) are. Each figure is the lowest of ten runs in the release profile (clang 20.1, Ryzen 9 7900, 2026-12-27). Medians lay within 4% of the lowest, so smaller differences mean nothing:
+
+| Work | `c[i]` | `at_unchecked` | Another form |
+| --- | --- | --- | --- |
+| `List` of 4,096: random reads, each | 0.210 ns | 0.207 ns | `data()[i]`: 0.207 ns |
+| `List` of 100,000: random reads, each | 0.409 ns | 0.406 ns | `data()[i]`: 0.404 ns |
+| `List`: 64 × 64 matrix product | 32.6 µs | 16.9 µs | `data()[i]`: 16.9 µs; row slices: 16.3 µs |
+| `SmallList`, 8 inline: random reads, each | 0.247 ns | 0.210 ns | `data()[i]`: 0.210 ns |
+| `SmallList`, 4,096 on the heap: random reads, each | 0.280 ns | 0.234 ns | `data()[i]`: 0.234 ns |
+| `SmallList`, 100,000 on the heap: random reads, each | 0.417 ns | 0.409 ns | `data()[i]`: 0.406 ns |
+| `SmallList` on the heap: 64 × 64 matrix product | 165 µs | 138 µs | `data()[i]`: 138 µs; row slices: 17.0 µs |
+| `SegmentedList` of 4,096: random reads, each | 0.637 ns | 0.613 ns | none |
+| `SegmentedList` of 100,000: random reads, each | 0.750 ns | 0.659 ns | none |
+| `SegmentedList`: 64 × 64 matrix product | 240 µs | 226 µs | none |
+| `Deque` of 4,096 that wraps: random reads, each | 0.344 ns | 0.248 ns | picking the run of `as_slices()`: 0.385 ns |
+| `Deque` of 100,000 that wraps: random reads, each | 0.522 ns | 0.420 ns | picking the run of `as_slices()`: 0.514 ns |
+| `Deque` that does not wrap: 64 × 64 matrix product | 125 µs | 88 µs | row slices of `as_slices()`: 15.4 µs |
+
+For work on whole rows, take a slice of each row once, before the inner loop. How much that gains over `at_unchecked` depends on the container:
+
+- On a `List`, the two are equally fast, within the noise. Every build still checks a slice's index.
+- On a `SmallList`, the slices are 8 times as fast.
+- On a `Deque` that does not wrap, slices of the runs of `as_slices()` are nearly 6 times as fast. Where the elements wrap, a row may lie in both runs, and then no single slice holds it.
+
+So `at_unchecked` is mostly for reads at scattered positions.
 
 **Not chosen.**
 
 - New type syntax, `T[]`, `[]T` or `T a[..]`: `Slice<T>` already is the type. And C readers read `T[]` as an array parameter, which is a pointer.
 - The check under `asserts`, off in release builds, which the research report recommended: Cove checks a slice's index in every build, as users of slices expect (user decision, 2026-12-10).
-- A profile key to turn the check off: `s.data[i]` is the unchecked form, per access, where the index is proven. A key can come later if a real program needs it.
+- A profile key to turn the check off: `s.data[i]` and `*c.at_unchecked(i)` are the unchecked forms, per access, where the index is proven. A key can come later if a real program needs it.
 - `as_const()` calls for the `const` conversion at every call: noise for a conversion C itself makes for pointers. `as_const()` stays for other places.
 - `ops::Index`, a trait for `[]` on any type: it needs traits with associated types, for the element type (spec 8.7).
 - `x[a..b]` for sub-slices: the lexer reads `1..3` as one preprocessing number (`research/language-slices.md`, section 5.5).
@@ -146,8 +186,7 @@ A loop up to `len()` pays nothing, as clang removes the check. A random read pay
 - `slice` checked under `asserts` only: a sub-slice longer than its array would make every later `s[i]` check trust a wrong length.
 - An unchecked `Str::slice` beside a checked `s[a:b]`: the two would differ on a `Str` and agree on a `Slice`, and a view with a wrong length made by one would pass the other's check.
 - `at` or `at_mut` for `list[i]` by how the element is used: the qualifiers of the list's type answer it exactly, where the use may be a pointer passed on. Reading through `at_mut` compiles to the same code as through `at`.
-- An unchecked `List::at` beside a checked `list[i]`: two forms of one operation would differ only in what a mistake does. `list.data()[i]` says that nothing is checked.
+- `at_unchecked(i)` returning the element by value, so that the call is the element itself: the pointer keeps one shape for `at` and `at_unchecked`, so either can replace the other in a line (user decision, 2026-12-27).
 - `[a:b]` on a `Deque` that gives two slices, or that moves the elements first: the one is no slice, and the other hides a copy behind a subscript.
-- An unchecked read by index for a `Deque` and a `SegmentedList`: a walk with `iter()` and the runs of `as_slices()` need no index.
 - `[]` on a `String`: it is an error that names the type. Index `s.as_str()`, taken once before a loop.
 - `x[a:b] = s` copying elements, as Python's slice assignment: a sub-slice is a new slice, as in Go, so it is no lvalue, and a copy stays a call.
