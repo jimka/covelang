@@ -241,6 +241,16 @@ a text that is not RFC 3339, or fields that name no date and time; std::time giv
 
 [lib/std/error.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L89)
 
+## <a id="EARLIER_FAILURE"></a>`EARLIER_FAILURE`
+
+```cove
+EARLIER_FAILURE = 13
+```
+
+an earlier read or write of a stream failed; std::io's `flush` and `close` give it
+
+[lib/std/error.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L90)
+
 ## <a id="from_errno"></a>`from_errno`
 
 ```cove
@@ -276,7 +286,7 @@ if (file != nullptr) {
 assert(e.is(ENOENT, error::ERRNO));
 ```
 
-[lib/std/error.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L137)
+[lib/std/error.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L138)
 
 ## <a id="from_code"></a>`from_code`
 
@@ -315,7 +325,7 @@ e = error::from_code(clock_nanosleep(CLOCK_MONOTONIC, 0, &pause, nullptr));
 assert(!e.failed());
 ```
 
-[lib/std/error.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L172)
+[lib/std/error.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L173)
 
 ## <a id="from_std"></a>`from_std`
 
@@ -356,7 +366,7 @@ int main() {
 }
 ```
 
-[lib/std/error.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L207)
+[lib/std/error.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L208)
 
 ## <a id="message"></a>`message`
 
@@ -366,7 +376,8 @@ const char *message(Error e)
 
 The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
 `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"`,
-`"text holds a null byte"`, `"invalid network address"` and `"invalid date or time"`.
+`"text holds a null byte"`, `"invalid network address"`, `"invalid date or time"` and
+`"an earlier read or write failed"`.
 
 Parameters:
 
@@ -396,11 +407,11 @@ io::stderr.printf("cannot read the port: %s\n", text);    // the program says wh
 assert(strlen(text) > 0);
 ```
 
-[lib/std/error.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L241)
+[lib/std/error.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L243)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L281)
+[lib/std/error.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L284)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -434,7 +445,7 @@ if (e.failed()) {
 assert(port == 8080);
 ```
 
-[lib/std/error.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L307)
+[lib/std/error.cove:310](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L310)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -473,7 +484,7 @@ if (e.is(error::OUT_OF_RANGE, error::STD)) {
 assert(limit == UINT64_MAX);
 ```
 
-[lib/std/error.cove:340](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L340)
+[lib/std/error.cove:343](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L343)
 
 ### <a id="Error.is_not_found"></a>`Error::is_not_found`
 
@@ -509,4 +520,4 @@ assert(!e.failed());
 assert(settings == "theme=dark");
 ```
 
-[lib/std/error.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L371)
+[lib/std/error.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L374)
