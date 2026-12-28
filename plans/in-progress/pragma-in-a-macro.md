@@ -47,14 +47,13 @@ Between the macros that may hold a pragma, the packing is saved and restored:
 #pragma pack(push, __cove)
 #pragma pack(push)
 #pragma pack(push)
-#pragma pack(push)
 #ifdef A_PACK
 …
 #endif
 #pragma pack(pop, __cove)
 ```
 
-`pack(pop, __cove)` removes every slot above the one named `__cove`, and that one, and gives back its packing. This covers a text that pushes, one that sets, `pack(1)`, and one that resets, `pack()`. The three slots without a name are for a text that pops, `pack(pop)`: each macro is expanded at most three times, and each pop takes one of them instead of a slot that the header left.
+`pack(pop, __cove)` removes every slot above the one named `__cove`, and that one, and gives back its packing. This covers a text that pushes, one that sets, `pack(1)`, and one that resets, `pack()`. The two slots without a name are for a text that pops, `pack(pop)`: each macro is expanded at most three times, and each pop takes one of Cove's three slots instead of one that the header left.
 
 The packing that a header leaves in effect at its end stays in effect for all probes, as it does for the program's own code.
 
@@ -147,6 +146,21 @@ Each is also asked where the asked macro may itself hold a pragma, but for `pop_
 
 ---
 
+## Implementation Notes
+
+- **The macros keep their order; only the packing is guarded** (found by the review). Asking about the macros that may hold a pragma last takes the tags and enumerators that they define from the macros now asked before them. With `#define A_OWN struct own { …_Pragma(…)… }` and `#define B_SIZE sizeof(struct own)`, `cove check` no longer knew `B_SIZE`, so it accepted a wrong `int *p = B_SIZE - 5;`. With the packing guarded around every macro that may hold a pragma, the order is not needed for the sizes that the user asked for. The pragmas that the order would also have kept back, such as `pop_macro`, stay in the gap.
+- **A header's macro `push` or `pop` is undefined around the guard's lines** (found by the review): clang expands macros in `#pragma pack(push)`, so `#define push 1` made it `pack(1)`. `macro_pragma_sizes` has such a header, `named.h`.
+- **Two slots without a name, not three,** are pushed after the one named `__cove`. With the named one they are three, one for each expansion.
+- **One new false error is accepted, as a gap with a case,** `macro-that-pops-the-packing-of-its-header`: a header that leaves a `pack(push, …)` open, with a macro that pops it and pushes it again.
+- **One new false warning is accepted, as a gap with a case,** `macro-named-pop-with-several-definitions`: the guard's `#undef` and `pop_macro` keep Cove from telling which definition of a header's own `push` or `pop` is in effect.
+- **Two kinds of pop still reach the later sizes,** each a gap with a case: several `pack(pop)` in one macro, and `pack(pop, <label>)` of a label that the header leaves pushed. They take more than Cove's slots.
+- **Only a macro that the questions expand is guarded:** an object-like one with balanced brackets.
+- **The second Non-Goal is a known gap** with a case, `macro-whose-use-leaves-a-pragma`: `cove check` says nothing about it. It is older than this plan.
+- **All tests are in `tests/diagnostics/macro_pragma_sizes`,** none in `tests/run`: the run tests compile with `-Werror`, and clang warns about `SIZE - 8` as a null pointer and about a header that leaves a packing. Each module there has errors at its wrong sizes only. With the compiler before the change, the errors stood at the right sizes instead.
+- **The example of a macro that needs its own pragma** was wrong in the plan's footnote: clang takes the packing of a struct from where the struct starts, so only a struct inside another gets it. `narrow.h` has `PACKED_SIZE` for it.
+
+---
+
 ## Notes
 
-[^other-ways]: Guarding every macro with `#pragma pack` closes only `pack` and costs two lines for each of a header's macros. `#define _Pragma(x)` after the headers would drop every pragma, but also those that a macro's own struct needs, `struct { _Pragma("pack(push, 1)") char a; int b; }`, and so give that one a wrong size.
+[^other-ways]: Guarding every macro with `#pragma pack` closes only `pack` and costs two lines for each of a header's macros. `#define _Pragma(x)` after the headers would drop every pragma, but also those that a macro's own struct needs, `struct { _Pragma("pack(push, 1)") struct { char a; int b; } in; }`, and so give that one a wrong size.
