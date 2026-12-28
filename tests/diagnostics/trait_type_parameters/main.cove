@@ -118,11 +118,11 @@ int main(void) {
     Grid<long, Stack<int>> h = {};
     (void)invertible(&d);
     (void)scaled(&d, 2.0f);
-    (void)scaled(&d, k);
+    (void)scaled(&(double<2,2>){}, k);
     (void)total(&q);
     Mat2f a = {};
     Point p = {};
-    (void)both(&a, &d);
+    (void)both(&a, &(double<4,4>){});
     (void)same(&p);
     Stack<int> st = {};
     (void)pointed(&st);
@@ -133,3 +133,7 @@ int main(void) {
 
     return 0;
 }
+
+// Types of their own, as a missing trait is reported once per type (spec 8.7).
+impl Matrix<double> for double<2,2> { double determinant() const { return 2; } }
+impl Matrix<double> for double<4,4> { double determinant() const { return 4; } }

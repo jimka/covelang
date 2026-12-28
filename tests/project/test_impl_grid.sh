@@ -1245,16 +1245,16 @@ decided "$counter"$'\n\nint main() {\n    Wrap<'"$(value 212)"$'> early = {};\n\
 fails "implements trait 'Inc' needs more than 256 such questions at once (spec 8.6)" timeout 20 "$COVE" check \
     other/main.cove
 [ "${early#*error: }" = "$(grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //')" ]
-# A remembered no gives its reason again: two uses of an unsatisfied bound get one error each, the same (spec 8.7).
+# Two uses of an unsatisfied bound, the second answered by the remembered no, get one error with its reason (spec 8.7).
 named_fetch=$'int fetch<T: Named>(const T *t) {\n    return t.name();\n}'
 decided "$named"$'\n\n'"$named_fetch"$'\n\nint main() {\n    Keyed<Plain> q = {};\n    fetch(&q);\n    fetch(&q);\n\n    return 0;\n}'
 fails "'struct Keyed<struct Plain>' does not satisfy the bound 'Named' of type parameter 'T' of 'fetch' (spec 8.7)" \
     "$COVE" check other/main.cove
-[ "$(grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //' | uniq -c | awk '{ print $1 }')" = 2 ]
+[ "$(grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //' | uniq -c | awk '{ print $1 }')" = 1 ]
 decided "$grow"$'\n\n'"$named"$'\n\n'"$named_fetch"$'\n\nint main() {\n    Keyed<Keyed<int>> k = {};\n    fetch(&k);\n    fetch(&k);\n\n    return 0;\n}'
 fails "of 'fetch': an impl's parameter 'E', which trait 'Elem' decides, would nest more than 32 levels deep (spec 8.7)" \
     "$COVE" check other/main.cove
-[ "$(grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //' | uniq -c | awk '{ print $1 }')" = 2 ]
+[ "$(grep 'error:' <<<"$stderr" | sed 's/^[^ ]* error: //' | uniq -c | awk '{ print $1 }')" = 1 ]
 # A cut-off fails every question of whether a type implements a trait in progress, for its reason, so a chain is
 # followed once: a wrapping counter whose impls of 'Next' and 'Other' both ask the next value's takes no time, at 4
 # and 5 bits, and at 8 bits, wrapping or not, it ends at 256 questions in progress, as the one-question counter does

@@ -1,0 +1,7 @@
+import std::ops;
+
+struct Square { int side; }
+
+bool same_square(Square a, Square b) { return ops_same(a, b); }
+
+static bool ops_same<T: ops::Eq>(T a, T b) { return a == b; }

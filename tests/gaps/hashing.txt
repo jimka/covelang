@@ -11,12 +11,6 @@ int main() {
 }
 $ cove check main.cove
 main.cove:4:5: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'K' of 'Map' (spec 8.7)
-main.cove:4:31: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'K' of 'Map::make' (spec 8.7)
-main.cove:4:31: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'L' of 'Map::make' (spec 8.7)
-main.cove:5:18: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'K' of 'Map::free' (spec 8.7)
-main.cove:5:18: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'L' of 'Map::free' (spec 8.7)
-main.cove:6:24: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'K' of 'Map::len' (spec 8.7)
-main.cove:6:24: error: 'char *' does not satisfy the bound 'Hash' of type parameter 'L' of 'Map::len' (spec 8.7)
 [1]
 
 == pointer-hash-of-pointee

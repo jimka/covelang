@@ -40,6 +40,9 @@ struct DiagnosticReport::State {
      */
     std::set<std::string> reported;
 
+    /** What each error that was shown is about (Diagnostic::about). */
+    std::set<std::vector<const void *>> known;
+
     /** Each counted error, in order, as `<place><message>`. */
     std::vector<std::string> errors;
 
@@ -142,7 +145,9 @@ bool count(DiagnosticReport::State &report, Diagnostic &d) {
         d.message += " [-Werror]";
     }
 
-    if (once && !report.reported.insert(first_line(d)).second) {
+    // An error in unfinished text is not shown, so it leaves the next about the same to be.
+    if ((once && !report.reported.insert(first_line(d)).second) ||
+        (!d.about.empty() && !unfinished && !report.known.insert(d.about).second)) {
         return false;
     }
 
@@ -201,8 +206,8 @@ DiagnosticReport::~DiagnosticReport() {
     g_report = _state->outer;
 }
 
-void error(const Loc &loc, const std::string &message) {
-    report_diagnostic({Severity::Error, loc, message});
+void error(const Loc &loc, const std::string &message, std::vector<const void *> about) {
+    report_diagnostic({.severity = Severity::Error, .loc = loc, .message = message, .about = std::move(about)});
 }
 
 void warning(const Loc &loc, const std::string &message) {
