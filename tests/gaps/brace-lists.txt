@@ -37,10 +37,8 @@ main.cove:3:...: warning: excess elements in char array initializer [-Wexcess-in
 
 == several-items-of-an-untold-macro
 -- items.h
-#define CALLS twice(1), 2
 #define HEAD .a = 1, .b = 2
 #define NAMES "a", "b"
-#define BOTH name(), name()
 -- main.cove
 import c "items.h";
 import std::string { Str };
@@ -51,14 +49,9 @@ struct S {
     Str c;
 }
 
-[[export("twice")]] int twice(int n) {
-    return 2 * n;
-}
-
 int main() {
-    S calls = { CALLS, "two" };
     S head = { HEAD, "two" };
-    return calls.b - head.b;
+    return head.b - 2;
 }
 -- silent.cove
 import c "items.h";
@@ -71,43 +64,34 @@ struct R {
     Str c;
 }
 
-[[export("name")]] const char *name() {
-    return "n";
-}
-
 int main() {
-    R both = { BOTH, "two" };
     R joined = { "x" NAMES, "two" };
-    io::printf("%zu %zu, not 3 3\n", both.c.len, joined.c.len);
+    io::printf("%zu, not 3\n", joined.c.len);
     return 0;
 }
 $ cove run silent.cove
-0 0, not 3 3
+0, not 3
 $ cove check main.cove
-main.cove:15:24: error: cannot convert 'char *' to 'int': a pointer converts to no number but a 'bool' without a cast (C23 6.5.17.2)
-main.cove:16:22: error: cannot convert 'char *' to 'int': a pointer converts to no number but a 'bool' without a cast (C23 6.5.17.2)
+main.cove:11:22: error: cannot convert 'char *' to 'int': a pointer converts to no number but a 'bool' without a cast (C23 6.5.17.2)
 [1]
 
 == untold-length-of-an-exported-array
--- events.h
-#define CALLBACK on_event
-#define HANDLER CALLBACK
--- events.cove
-import c "events.h";
+-- aligned.h
+#define ALO(x) [__alignof__(x)] = 1
+-- al.cove
+import c "aligned.h";
 
-[[export("on_event")]] int on_event(int n) {
-    return n + 3;
-}
+[[export("v")]] alignas(16) int v = 1;
 
-int (*handlers[])(int) = { HANDLER };
+int by[] = { ALO(v) };
 -- main.cove
-import events;
+import al;
 import std::slice;
 
 int main() {
-    return events::handlers[0:1][0](1) - 4;
+    return al::by[0:17][16] - al::by[16];
 }
 $ cove check main.cove
-$ cove build main.cove
-main.cove:5:...: error: invalid application of 'sizeof' to an incomplete type 'int (*[])(int)'
+main.cove:5:12: error: cannot convert 'int[]' to 'struct Slice<int>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:5:12: note: 'int[]' has no length to give the slice (spec 7.14)
 [1]

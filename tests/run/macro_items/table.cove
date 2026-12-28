@@ -25,6 +25,25 @@ Entry entries[] = { ENTRY(FAILED), ENTRY(STOPPED), ENTRY(3) };
 
 int (*handlers[])(int) = { CALLBACK, CASTED };
 
+// Tables whose macros name a Cove function at any depth: importers use their lengths.
+typedef int (*handler)(int);
+
+handler one_name[] = { CALLBACK };
+handler through_another[] = { HANDLER };
+handler address[] = { &CALLBACK };
+handler cast[] = { (handler)CALLBACK };
+handler two[] = { TWO_HANDLERS };
+handler picked[] = { PICK(CALLBACK) };
+handler mixed[] = { TWO_HANDLERS, HANDLER, on_event };
+handler after_null[] = { nullptr, HANDLER, &HANDLER };
+Command events[] = { EVENT_ENTRY, EVENT_ENTRY };
+
+[[export("numbers")]] int numbers[] = { 1, 2, 3 };
+
+[[export("make_point")]] struct pt make_point(int x) {
+    return (struct pt){ x, 2 * x };
+}
+
 [[export("origin")]] struct pt origin = { 1, 2 };
 [[export("origins")]] struct pt origins[2] = { { 3, 4 }, { 5, 6 } };
 int *places[] = { ADDRESS_X, SECOND_POINT };
@@ -33,3 +52,9 @@ int *places[] = { ADDRESS_X, SECOND_POINT };
 alignas(16) static int aligned = 1;
 
 Item aligned_items[] = { ITEM("aligned", &aligned) };
+
+// Tables of a macro that names an array without a length: one whose length Cove cannot tell, and the table itself.
+[[export("wide_object")]] alignas(16) int wide_object = 1;
+[[export("spaced")]] int spaced[] = { ALIGNED_AT(wide_object) };
+int *spaces[] = { SPACED, &SPACED[16] };
+[[export("self_table")]] void *me[] = { &SELF, SELF };

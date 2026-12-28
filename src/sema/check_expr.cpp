@@ -1210,8 +1210,14 @@ const SemType *Checker::name_type(NamePath &path) {
 
     if (const Symbol *sym = path.to.sym()) {
         switch (sym->kind) {
-        case SymbolKind::Variable:
-            return decl_type(sym->decl);
+        case SymbolKind::Variable: {
+            const SemType *type = decl_type(sym->decl);
+            const Type &written = *sym->decl->type;
+            bool other = written.kind == TypeKind::Array && written.array_size == nullptr && sym->module != _at.module;
+
+            // Another module's header has no length to give, where Cove could not count the items.
+            return other && type->untold_length ? _types.with_quals(_types.array_of(type->base), type->quals) : type;
+        }
         case SymbolKind::Function:
             warn_unseen_paste(path);
 

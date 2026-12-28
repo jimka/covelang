@@ -708,7 +708,7 @@ private:
     bool misread(const Expr *use, const MacroAnswer &answer);
     const MacroAnswer *initializer_answer(Expr *value, const SemType *target, bool string = false);
     bool fills_whole(const SemType *aggregate, Expr *value);
-    std::optional<bool> several_items(Expr *item, const SemType *element = nullptr);
+    std::optional<bool> several_items(Expr *item);
     Expr *whole_item(const Initializer &list, const SemType *target);
     const SemType *blocked_call_type(const SemType *blocking, const std::string &what);
     const MacroAnswer *macro_value(const NamePath &path);
@@ -1064,6 +1064,7 @@ private:
 
     /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
     std::unordered_set<const Decl *> _constants_in_progress;
+    std::vector<Binding> _declaring;  // by declare_expansion_locals: a macro in an array's length may spell its name
 
     /** The macro calls misread has warned about. */
     std::set<const Expr *> _misread;

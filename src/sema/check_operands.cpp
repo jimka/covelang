@@ -314,15 +314,10 @@ bool holds_together(const Expr *expr) {
 
 /**
  * Whether `item`, a brace list's or null for a list, is several to C, by a macro's comma that nothing encloses, as in
- * `1, 2`; null where Cove cannot tell, as of `[5] = 1`, or an untyped macro, unless it is surely one pointer `element`.
+ * `1, 2`; null where Cove cannot tell, as of `[5] = 1`, or an untyped macro.
  */
-std::optional<bool> Checker::several_items(Expr *item, const SemType *element) {
-    bool untyped = uses_macro(item) && is_unknown(check_expr(item));
-    const CName *c = element != nullptr && untyped && item->kind == ExprKind::Name ? item->name.to.c_name() : nullptr;
-    auto is_macro = [&](const std::string &name) { return c_meaning(*_at.module, name).macro.name != nullptr; };
-    bool one = c != nullptr && is_pointer(element) && !c->shape_unknown && !c->uses.empty() &&
-               std::ranges::none_of(c->uses, is_macro) && c->definition.find_first_of(",=#\"") == std::string::npos;
-    auto whole = uses_macro(item) && !untyped ? grouped(item) : Grouped{.told = !untyped || one};
+std::optional<bool> Checker::several_items(Expr *item) {
+    auto whole = !uses_macro(item) ? Grouped{} : is_unknown(check_expr(item)) ? Grouped{.told = false} : grouped(item);
 
     return whole.told ? std::optional(whole.hold == COMMA_HOLD) : std::nullopt;
 }

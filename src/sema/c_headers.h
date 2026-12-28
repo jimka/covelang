@@ -94,7 +94,7 @@ struct CName {
 
     /**
      * An object-like macro: the C declarations its expansion references, as libclang reads its probe, by key, a name
-     * or a tag as `struct tm` (c_meaning); a reference to a macro it reaches through `uses` is none.
+     * or a tag as `struct tm` (c_meaning), defined or not; a reference to a macro it reaches through `uses` is none.
      */
     std::vector<std::string> references{};
 

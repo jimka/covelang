@@ -474,11 +474,10 @@ const Expr *Checker::length_operand(const Expr *e, bool &computed) {
     bool told = answer != nullptr && question.told_exactly(*answer);
     bool reads = told || question.stand_in_count > 0;
 
-    // A question declares no Cove function, variable or typedef, whose C name alone an expansion can mean.
+    // A question declares each Cove name that the generated C does, so a name still undeclared is one C lacks.
     std::string name = macro && told ? undeclared_name(answer->problem) : "";
 
-    if (!name.empty() && name.find("__") == std::string::npos && !holds_undeclared(e, name) &&
-        exported_c_symbol(*_at.module, name, true) == nullptr) {
+    if (!name.empty() && name.find("__") == std::string::npos && !holds_undeclared(e, name)) {
         bool unexpanded = c_meaning(*_at.module, name).macro.name != nullptr;
         error(use->loc, "'" + path->segments.back().name + "' names '" + name + "', which " +
                             (unexpanded ? "is only a function-like macro here, and C leaves it a name, which nothing "

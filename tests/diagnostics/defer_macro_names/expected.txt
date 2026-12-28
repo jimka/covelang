@@ -16,3 +16,6 @@ main.cove:102:9: error: 'error_place' cannot be declared here: the defer on line
 main.cove:108:9: error: 'ticks' cannot be declared here: the defer on line 107 uses that name through 'NEXT', and its copies at later exits would refer to this declaration (spec 7.12)
 main.cove:109:9: error: 'wire_t' cannot be declared here: the defer on line 107 uses that name through 'AS_WIRE', and its copies at later exits would refer to this declaration (spec 7.12)
 main.cove:217:16: error: 'LAST' cannot be declared here: the defer on line 214 uses that name through 'FILLED', and its copies at later exits would refer to this declaration (spec 7.12)
+main.cove:225:12: error: 'point' cannot be declared here: the defer on line 223 uses that name through 'NOWHERE', and its copies at later exits would refer to this declaration (spec 7.12)
+main.cove:233:12: error: 'point' cannot be declared here: the defer on line 231 uses that name through 'POINT_SIZE', and its copies at later exits would refer to this declaration (spec 7.12)
+main.cove:240:9: error: 'cove_twice' cannot be declared here: the defer on line 239 uses that name through 'CALL_IT', and its copies at later exits would refer to this declaration (spec 7.12)

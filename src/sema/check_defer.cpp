@@ -38,45 +38,21 @@ bool report_in_deferred(bool deferred, const Stmt *stmt, const std::string &what
 std::pair<uint32_t, uint32_t> declared_at(const Binding &local) {
     auto place = [](const Loc &loc) { return std::pair(loc.line(), loc.col()); };
     bool own = local.decl() != nullptr && local.decl()->sym == nullptr;
+    bool own_tag = local.tag() != nullptr && local.tag()->in_body;
 
     return own                             ? place(local.decl()->name.loc)
-           : local.tag() != nullptr        ? place(local.tag()->loc)
+           : own_tag                       ? place(local.tag()->loc)
            : local.enumerator() != nullptr ? place(local.enumerator()->name.loc)
            : local.c_name() != nullptr     ? std::pair<uint32_t, uint32_t>(local.c_name()->line, local.c_name()->col)
                                            : std::pair<uint32_t, uint32_t>(0, 0);
 }
 
 /**
- * The key of the Cove declaration that libclang's error `text` is about, which no question declares (spec 3.6): an
- * exported function, variable or typedef it finds undeclared, or an exported tag it finds incomplete; "" for none.
- */
-std::string exported_key(const Module &module, const std::string &text) {
-    std::string name = undeclared_name(text);
-
-    if (!name.empty()) {
-        return exported_c_symbol(module, name, true) != nullptr ? name : "";
-    }
-
-    for (TagKind kind : {TagKind::Struct, TagKind::Union, TagKind::Enum}) {
-        std::string head = "type '" + c_tag_key(kind, "");  // `… to an incomplete type 'struct shape'`
-        size_t at = text.rfind(head);
-        std::string tag = at != text.npos ? text.substr(at + head.size()) : "";
-        name = tag.substr(0, tag.find('\''));
-
-        if (text.find("incomplete") != text.npos && printed_c_tag(module, kind, name) != nullptr) {
-            return c_tag_key(kind, name);
-        }
-    }
-
-    return "";
-}
-
-/**
  * The declarations outside the call that the expansion of `macro` names, by key, as libclang reads it: in `answer`, its
  * question about the use, or for none where the headers' parse typed the macro (CName::references). None where the
- * call has an error other than Cove's own names, which may hide a declaration of the expansion's own.
+ * call has an error, which may hide a declaration of the expansion's own.
  */
-std::optional<std::vector<std::string>> expansion_keys(const Module &module, const CName &macro, const MacroAnswer *answer) {
+std::optional<std::vector<std::string>> expansion_keys(const CName &macro, const MacroAnswer *answer) {
     if (answer == nullptr) {
         return macro.function_like ? std::vector<std::string>{} : macro.references;
     }
@@ -84,23 +60,15 @@ std::optional<std::vector<std::string>> expansion_keys(const Module &module, con
     std::vector<std::string> keys = answer->references;
     keys.insert(keys.end(), answer->stand_ins.begin(), answer->stand_ins.end());
 
-    if (answer->value != nullptr || (answer->type != nullptr && !is_unknown(answer->type)) || answer->problem.empty()) {
-        return keys;
-    }
+    // The first line with an error is the call's, before the other probes'; a local without a stand-in is declared
+    // unavailable (declare_expansion_local).
+    auto harmless = [&](const MacroAnswer::Error &error) {
+        return error.line != answer->errors.front().line || error.text.ends_with("is unavailable");
+    };
+    bool read = answer->value != nullptr || !is_unknown(answer->type) || answer->problem.empty() ||
+                (!answer->errors.empty() && std::ranges::all_of(answer->errors, harmless));
 
-    bool told = !answer->errors.empty();
-
-    for (const MacroAnswer::Error &error : answer->errors) {
-        std::string exported = exported_key(module, error.text);
-        keys.insert(keys.end(), exported.empty() ? 0 : 1, exported);
-
-        // The first line with an error is the call's, before the other probes'; a local without a stand-in is
-        // declared unavailable (declare_expansion_local).
-        told = told && (!exported.empty() || error.line != answer->errors.front().line ||
-                        error.text.ends_with("is unavailable"));
-    }
-
-    return told ? std::optional(keys) : std::nullopt;
+    return read ? std::optional(keys) : std::nullopt;
 }
 
 } // namespace
@@ -298,7 +266,7 @@ void Checker::check_captures() {
                 const MacroAnswer *answer = type != nullptr ? type->rare->macro_answer : expr->rare->macro_answer;
 
                 const std::string &macro = path.segments.back().name;
-                auto keys = expansion_keys(*module, *path.to.c_name(), answer);
+                auto keys = expansion_keys(*path.to.c_name(), answer);
 
                 for (const std::string &key : keys.value_or(std::vector<std::string>{})) {
                     if (!key.starts_with(MACRO_KEY) && !binds_own(path, expr, key, defer.stmt->loc)) {

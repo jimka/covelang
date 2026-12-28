@@ -22,6 +22,22 @@ struct pt { int x; int y; };
 #define SIZE_OF(T) ((int)sizeof(T))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define CALLBACK on_event
+#define HANDLER CALLBACK
+#define TWO_HANDLERS CALLBACK, CALLBACK
+#define PICK(f) f
+#define EVENT_ENTRY { "event", on_event }
+#define NUMBERS numbers
+#define MAKE_POINT make_point
+#define TWICES twice(1), 2
+#define SELF self_table
+#define SPACED spaced
+struct packet { int kind; char payload[24]; char trailer[8]; char tail[4]; char head[2]; };
+#define PAYLOAD_SIZE sizeof(((struct packet *)0)->payload)
+#define SIZE_OF_MEMBER(tag, member) sizeof(((struct tag *)0)->member)
+extern long cursor[4];
+#define CURSOR cursor
+#define OWN_NODE(x) __extension__ ({ struct own_node { double z; } made = { x }; made; })
+#define WITH_NODE(p, x) __extension__ ({ (void)(p); struct own_node { double z; } made = { x }; made; })
 #define CASTED ((int (*)(int))on_event)
 #define PLACED [3] = CALLBACK
 #define NO_ITEM EMPTY
