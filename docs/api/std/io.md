@@ -656,7 +656,7 @@ Error flush()
 ```
 
 Flushes the stream, then writes the waiting bytes to its descriptor, as a drain does. The stream's own `close`
-still reports its errors.
+reports the stream's failures, not the writer's.
 
 Returns:
 
@@ -1964,7 +1964,8 @@ assert(first == "buy milk\n");
 inline void rewind()
 ```
 
-Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does.
+Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does. It writes what is still
+buffered first, and a failure of that is lost: call [`flush()`](#File.flush) before it to know.
 
 Cost:  
 C's `rewind`, whose cost the C library and the kernel decide.
@@ -1989,7 +1990,7 @@ for (int pass = 0; pass < 2; pass++) {
 }
 ```
 
-[lib/std/io.cove:1858](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1858)
+[lib/std/io.cove:1859](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1859)
 
 ### <a id="File.flush"></a>`File::flush`
 
@@ -1997,14 +1998,16 @@ for (int pass = 0; pass < 2; pass++) {
 inline Error flush()
 ```
 
-Writes buffered output, as `fflush` does.
+Writes buffered output, as `fflush` does, and reports an earlier failure too, as [`close()`](#File.close) does. It goes on
+reporting one until [`clear_error()`](#File.clear_error) or [`rewind()`](#File.rewind).
 
 Returns:
 
-- [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when it fails, or success.
+- [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when `fflush` fails, `EARLIER_FAILURE` in `STD` when an earlier read or write of this
+stream failed, or success.
 
 Cost:  
-C's `fflush`, whose cost the C library and the kernel decide.
+C's `fflush`, whose cost the C library and the kernel decide, and `ferror`.
 
 Example:
 
@@ -2020,7 +2023,7 @@ assert(!e.failed());
 io::stdout.write_line("done");
 ```
 
-[lib/std/io.cove:1884](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1884)
+[lib/std/io.cove:1887](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1887)
 
 ### <a id="File.close"></a>`File::close`
 
@@ -2030,12 +2033,18 @@ inline Error close()
 
 Closes this stream, writing buffered output first, as `fclose` does. The stream is closed either way.
 
+It reports an earlier failure too, so a program that only needs to know whether its file was written tests this
+result alone. The stream remembers that a read or write failed, not which or why: test the call itself for the
+reason. [`clear_error()`](#File.clear_error) and [`rewind()`](#File.rewind) make it forget, and [`rewind()`](#File.rewind) hides a failure to write what was still
+buffered. [`FileWriter::flush()`](#FileWriter.flush) reports a writer's failures, which this may miss.
+
 Returns:
 
-- [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when it fails, or success.
+- [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when `fclose` fails, `EARLIER_FAILURE` in `STD` when an earlier read or write of this
+stream failed, or success.
 
 Cost:  
-C's `fclose`, whose cost the C library and the kernel decide.
+C's `ferror` and `fclose`, whose cost the C library and the kernel decide.
 
 Example:
 
@@ -2062,7 +2071,7 @@ assert(!read.failed() && !e.failed());
 assert(text == "Dear Ada,\n");
 ```
 
-[lib/std/io.cove:1921](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1921)
+[lib/std/io.cove:1930](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1930)
 
 ### <a id="File.clear_error"></a>`File::clear_error`
 
@@ -2095,7 +2104,7 @@ log.clear_error();    // to read on from here, as tail -f does, once the log has
 assert(feof(log) == 0);
 ```
 
-[lib/std/io.cove:1950](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1950)
+[lib/std/io.cove:1975](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1975)
 
 ## <a id="write"></a>`write`
 
@@ -2127,7 +2136,7 @@ io::write(name);
 io::write("\n");
 ```
 
-[lib/std/io.cove:1977](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1977)
+[lib/std/io.cove:2002](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2002)
 
 ## <a id="write_line"></a>`write_line`
 
@@ -2158,4 +2167,4 @@ io::Error e = io::write_line("3 files copied");    // the text and a newline, on
 assert(!e.failed());
 ```
 
-[lib/std/io.cove:2002](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2002)
+[lib/std/io.cove:2027](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L2027)

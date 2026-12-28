@@ -254,6 +254,15 @@ A success means that the system has the text. It may reach the disk a moment lat
 
 ---
 
+## Implementation Notes
+
+- **The doc comment of `close`** says of `rewind()` more than the plan's text did: `rewind()` hides a failure to write what was still buffered. C's `rewind` writes the buffer first, then clears the error indicator and returns nothing. On `/dev/full`, `write("abc"); rewind(); close()` therefore still succeeds, before this change and after it. `rewind`'s own doc comment now says so, and `.agents/ssot/std-io.md` has it as a known gap, with a case in `tests/gaps/std-io.txt`, whose 16 lines take the tests to 70 net lines, over the budget of 65.
+- **`docs/std/README.md`**, which the plan did not list, states the rule that a wrapper is its C call and a test of its result. It now names the `ferror` of `flush` and `close` beside a path's copy (found by the review).
+- **`FileWriter::flush`'s doc comment** had the sentence that the plan corrects in `docs/std/io.md`, "The stream's own `close` still reports its errors", and got the same correction.
+- **Wording.** `docs/std/io.md` says that `flush()` and `close()` report a failure "of any write since the stream was opened or last cleared", not "of any write before it", which is wrong after `clear_error()`. The **Cost.** paragraph of the rationale names the `ferror` of `flush` and `close` as an exception to "None beyond the C call". The book tells a reader who tests a write to close the file all the same, which the removed code fragment had shown.
+
+---
+
 ## Notes
 
 [^order]: `Dir::close` does the reverse and returns the earlier failure first, because it kept that failure's reason. Here the earlier failure has no reason, so an `errno` known to belong to `fclose` tells the user more. On a full disk both usually have the same cause.

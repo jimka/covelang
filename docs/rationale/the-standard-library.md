@@ -46,7 +46,7 @@ int main() {
 ```c
 // generated C, abridged
 [[maybe_unused]] static inline struct std__error__Error std__io__File__flush__inline__(std__io__File *self) {
-    return fflush(self) == EOF ? std__error__from_errno__inline__() : (struct std__error__Error){};
+    return fflush(self) == EOF ? std__error__from_errno__inline__() : std__io__File___earlier_failure__inline__(self);
 }
 int main(void) {
     std__io__File__write_line__inline__(stdout, (struct std__string__Str){ "hi", sizeof("hi") - 1 });
@@ -54,9 +54,9 @@ int main(void) {
 }
 ```
 
-**Why.** The standard library follows one rule: a wrapper is its C call and a test of its result, and checks, locks or allocates nothing more. A `FileWriter` is a buffer, not a wrapper: it calls stdio, and so locks its stream, only when it drains. The functions of `std::io` are `inline`, so `stdout.flush()` costs what `fflush(stdout)` and a test of its result cost.
+**Why.** The standard library follows one rule: a wrapper is its C call and a test of its result, and checks, locks or allocates nothing more. `File`'s `flush` and `close` ask one thing more, `ferror`: C's `fclose` can succeed after a write that failed, and the program would never hear of the lost data. A `FileWriter` is a buffer, not a wrapper: it calls stdio, and so locks its stream, only when it drains. The functions of `std::io` are `inline`, so `stdout.flush()` costs what `fflush(stdout)`, `ferror(stdout)` and a test of their results cost.
 
-**Cost.** None beyond the C call and the test of its result that C code makes anyway, from `-O1` up. `errno` is read only after a failure, `ferror` only after a read reports end of file or an error, and `open_file`'s `Mode` is one load from a table. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing. `inline` is a hint, so what to inline is still the C compiler's choice.
+**Cost.** None beyond the C call and the test of its result that C code makes anyway, from `-O1` up, except one `ferror` in each `flush` and `close`. `errno` is read only after a failure, any other `ferror` only after a read reports end of file or an error, and `open_file`'s `Mode` is one load from a table. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing. `inline` is a hint, so what to inline is still the C compiler's choice.
 
 `std::math` is inline vector code with no allocation. Its `float` 4×4 inverse has an AArch64 form of its own, and `normalize_fast` uses the processor's reciprocal square root estimate on x86-64 and AArch64. Its whole-array functions, such as `Vec3f::normalize_all`, ask an x86-64 processor for AVX2, since a default build would otherwise take up to twice the time. They leave FMA out, so their results in one build have the same bits on every x86-64 processor. Its sine and cosine, `Mat4d::rotation`'s aside, ask for AVX2 and FMA, as glibc's `sinf` and `sin` do: 31 to 42 % less time for `Vec4f` and `Vec4d` on a processor with both. Their last bits then depend on the processor, within their stated errors, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`.
 

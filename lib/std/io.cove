@@ -564,7 +564,7 @@ impl FileWriter {
 
     /**
      * Flushes the stream, then writes the waiting bytes to its descriptor, as a drain does. The stream's own `close`
-     * still reports its errors.
+     * reports the stream's failures, not the writer's.
      *
      * Returns:
      * - `Error`: the first failure, kept, or success.
@@ -1831,7 +1831,8 @@ impl File {
     }
 
     /**
-     * Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does.
+     * Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does. It writes what is still
+     * buffered first, and a failure of that is lost: call `flush()` before it to know.
      *
      * Cost:
      * C's `rewind`, whose cost the C library and the kernel decide.
@@ -1860,13 +1861,15 @@ impl File {
     }
 
     /**
-     * Writes buffered output, as `fflush` does.
+     * Writes buffered output, as `fflush` does, and reports an earlier failure too, as `close()` does. It goes on
+     * reporting one until `clear_error()` or `rewind()`.
      *
      * Returns:
-     * - `Error`: errno's `Error` when it fails, or success.
+     * - `Error`: errno's `Error` when `fflush` fails, `EARLIER_FAILURE` in `STD` when an earlier read or write of this
+     *   stream failed, or success.
      *
      * Cost:
-     * C's `fflush`, whose cost the C library and the kernel decide.
+     * C's `fflush`, whose cost the C library and the kernel decide, and `ferror`.
      *
      * Example:
      * ```cove
@@ -1882,17 +1885,23 @@ impl File {
      * ```
      */
     inline Error flush() {
-        return fflush(self) == EOF ? error::from_errno() : (Error){};
+        return fflush(self) == EOF ? error::from_errno() : self._earlier_failure();
     }
 
     /**
      * Closes this stream, writing buffered output first, as `fclose` does. The stream is closed either way.
      *
+     * It reports an earlier failure too, so a program that only needs to know whether its file was written tests this
+     * result alone. The stream remembers that a read or write failed, not which or why: test the call itself for the
+     * reason. `clear_error()` and `rewind()` make it forget, and `rewind()` hides a failure to write what was still
+     * buffered. `FileWriter::flush()` reports a writer's failures, which this may miss.
+     *
      * Returns:
-     * - `Error`: errno's `Error` when it fails, or success.
+     * - `Error`: errno's `Error` when `fclose` fails, `EARLIER_FAILURE` in `STD` when an earlier read or write of this
+     *   stream failed, or success.
      *
      * Cost:
-     * C's `fclose`, whose cost the C library and the kernel decide.
+     * C's `ferror` and `fclose`, whose cost the C library and the kernel decide.
      *
      * Example:
      * ```cove
@@ -1919,7 +1928,23 @@ impl File {
      * ```
      */
     inline Error close() {
-        return fclose(self) == EOF ? error::from_errno() : (Error){};
+        Error earlier = self._earlier_failure();    // before fclose, which frees the stream
+
+        return fclose(self) == EOF ? error::from_errno() : earlier;
+    }
+
+    /**
+     * What the stream's error indicator says of the calls before, for `flush` and `close`: C's `fflush` and `fclose`
+     * succeed after a write that failed and left nothing in the buffer. Not `static`, since both are `inline`.
+     *
+     * Returns:
+     * - `Error`: `EARLIER_FAILURE` in `STD` when the indicator is set, or success.
+     *
+     * Cost:
+     * C's `ferror`, whose cost the C library decides.
+     */
+    inline Error _earlier_failure() {
+        return error::from_std(ferror(self) != 0 ? error::EARLIER_FAILURE : 0);
     }
 
     /**

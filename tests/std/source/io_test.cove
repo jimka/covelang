@@ -212,7 +212,7 @@ static bool closes_on_exec(io::File *file) {
     test::check(e.is(EBADF, error::ERRNO));
     e = out.read_exact(buffer[:4]);
     test::check(e.is(EBADF, error::ERRNO));
-    test::check(!out.close().failed());
+    test::check(out.close().is(error::EARLIER_FAILURE, error::STD));
 }
 
 [[test]] void writing_a_stream_opened_for_reading_is_ebadf() {
@@ -238,6 +238,58 @@ static bool closes_on_exec(io::File *file) {
     test::check(c == EOF);
     test::check(!e.failed());
     test::check(!in.close().failed());
+}
+
+/** `/dev/full`, where every write that reaches the system fails with `ENOSPC`; the test stops if it cannot open it. */
+static io::File *open_full() {
+    io::File *full, io::Error opened = io::open_file("/dev/full", io::APPEND);
+    test::succeeded(opened);
+
+    return full;
+}
+
+[[test]] void close_and_flush_report_an_earlier_failed_write() {
+    char text[8192] = {};    // two of glibc's 4,096-byte buffers
+
+    // At least a buffer's worth, which a write hands to the system at once, so that nothing waits for the close.
+    for (size_t size = 4096; size <= sizeof text; size += 1024) {
+        io::File *full = open_full();
+        test::check(full.write(bytes_of(text[:size])).is(ENOSPC, error::ERRNO));
+        test::check(full.flush().is(error::EARLIER_FAILURE, error::STD));
+        test::check(full.flush().is(error::EARLIER_FAILURE, error::STD));    // a flush keeps the failure
+        test::check(full.close().is(error::EARLIER_FAILURE, error::STD));
+    }
+}
+
+[[test]] void close_reports_a_failure_of_any_of_many_short_lines() {
+    // Every count up to 1,000, about ten kilobytes: C's fclose succeeds only where a line has just emptied the buffer.
+    for (int count = 1; count <= 1000; count++) {
+        io::File *full = open_full();
+
+        for (int i = 0; i < count; i++) {
+            full.write_line("Rained...");
+        }
+
+        test::check(full.close().failed());
+    }
+}
+
+[[test]] void close_and_flush_succeed_once_the_failure_is_cleared() {
+    char text[4096] = {};    // glibc's buffer, so that nothing waits after the write
+    io::File *full = open_full();
+    test::check(full.write(bytes_of(text)).is(ENOSPC, error::ERRNO));
+    full.clear_error();
+    test::succeeded(full.flush());
+    test::succeeded(full.close());
+
+    // A read that fails, of a directory.
+    io::File *directory, io::Error opened = io::open_file("/dev", io::READ);
+    test::succeeded(opened);
+    int c, io::Error e = directory.read_byte();
+    test::check(c == EOF);
+    test::check(e.is(EISDIR, error::ERRNO));
+    directory.clear_error();
+    test::succeeded(directory.close());
 }
 
 /** The bytes of `file` from its start, at most `size` of them, read into `buffer`. */
