@@ -190,16 +190,14 @@ static (Metadata, Error) metadata_at(int dir, const char *name, int flags) {
  *
  * Example:
  * ```cove
- * import std::error;
  * import std::fs;
  * import std::libc::assert;
- * import std::libc::errno;
  *
  * fs::Metadata here, fs::Error e = fs::metadata(".");
  * assert(!e.failed() && here.kind == fs::DIRECTORY);
  *
  * _, fs::Error missing = fs::metadata("no-such-file");    // how to ask whether a path exists
- * assert(missing.is(ENOENT, error::ERRNO));
+ * assert(missing.is_not_found());
  * ```
  */
 (Metadata, Error) metadata(Str path) {
@@ -343,7 +341,7 @@ impl Dir {
             if (entry.d_type == DT_UNKNOWN) {
                 Metadata info, Error e = metadata_at(dirent::dirfd(self._dir), name, AT_SYMLINK_NOFOLLOW);
 
-                if (e.is(ENOENT, error::ERRNO)) {    // removed since readdir listed it
+                if (e.is_not_found()) {    // removed since readdir listed it
                     continue;
                 }
 
@@ -826,7 +824,7 @@ Error create_dir_all(Str path) {
     // '/', which the walk forward puts back.
     size_t end = path.len;
 
-    for (e = ensure_dir(c_name); e.is(ENOENT, error::ERRNO); e = ensure_dir(c_name)) {
+    for (e = ensure_dir(c_name); e.is_not_found(); e = ensure_dir(c_name)) {
         end = parent_end(c_name, end);
 
         if (end == 0) {
@@ -934,10 +932,8 @@ static Error remove_at(int dir, const char *name, Kind kind, bool dir_only) {
  *
  * Example:
  * ```cove
- * import std::error;
  * import std::fs;
  * import std::libc::assert;
- * import std::libc::errno;
  *
  * fs::Error made = fs::create_dir("remove-all-example");    // fails when something has the name already
  * assert(!made.failed());
@@ -950,7 +946,7 @@ static Error remove_at(int dir, const char *name, Kind kind, bool dir_only) {
  *     fs::Error e = fs::remove_all("remove-all-example");    // the whole tree
  *     assert(!e.failed());
  *     _, fs::Error gone = fs::metadata("remove-all-example");
- *     assert(gone.is(ENOENT, error::ERRNO));
+ *     assert(gone.is_not_found());
  *
  *     e = fs::remove_all("remove-all-example");    // nothing to remove is no failure
  *     assert(!e.failed());
@@ -979,7 +975,7 @@ Error remove_all(Str path) {
 
     Metadata info, Error found = metadata_at(AT_FDCWD, c_name, AT_SYMLINK_NOFOLLOW);
 
-    if (found.is(ENOENT, error::ERRNO)) {
+    if (found.is_not_found()) {
         return (Error){};
     }
 
@@ -1485,11 +1481,9 @@ static (char *, Error) temp_pattern(Str prefix, io::PathBuffer *name) {
  *
  * Example:
  * ```cove
- * import std::error;
  * import std::fs;
  * import std::io;
  * import std::libc::assert;
- * import std::libc::errno;
  *
  * io::Fd file, fs::String path, fs::Error made = fs::make_temp_file("draft-");
  * defer path.free();
@@ -1499,7 +1493,7 @@ static (char *, Error) temp_pattern(Str prefix, io::PathBuffer *name) {
  * fs::Error e = fs::remove(path);
  * assert(!e.failed());
  * e = fs::remove(path);    // unlike remove_all, a missing file is a failure
- * assert(e.is(ENOENT, error::ERRNO));
+ * assert(e.is_not_found());
  * ```
  */
 Error remove(Str path) {

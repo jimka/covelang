@@ -340,4 +340,35 @@ impl Error {
     inline bool is(int32_t code, uint32_t domain) const {
         return self.code == code && self.domain == domain;
     }
+
+    /**
+     * Whether the system found no file at a path: `ENOENT` in `ERRNO`. A path whose directory is missing gives it too,
+     * and so does a symbolic link to a missing file, for a call that follows links. `ENOTDIR`, for a path that goes
+     * through a file as if it were a directory, is another failure.
+     *
+     * Returns:
+     * - `bool`: true for `ENOENT` in `ERRNO`, false for success and any other failure.
+     *
+     * Cost:
+     * Two compares, which the C compiler may merge into one.
+     *
+     * Example:
+     * ```cove
+     * import std::fs;
+     * import std::libc::assert;
+     *
+     * fs::String settings, fs::Error e = fs::read_file("example-settings.txt");
+     * defer settings.free();
+     *
+     * if (e.is_not_found()) {
+     *     e = settings.append("theme=dark");    // the first run, so the defaults
+     * }
+     *
+     * assert(!e.failed());
+     * assert(settings == "theme=dark");
+     * ```
+     */
+    inline bool is_not_found() const {
+        return self.is(ENOENT, ERRNO);
+    }
 }

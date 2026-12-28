@@ -753,9 +753,7 @@ costs the kernel decides. Then one allocation, for a path past 22 bytes.
 Example:
 
 ```cove
-import std::error;
 import std::libc::assert;
-import std::libc::errno;
 import std::os;
 
 os::String shell, os::Error e = os::find_program("sh");    // /usr/bin/sh on many systems
@@ -764,10 +762,10 @@ assert(!e.failed());
 assert(shell.as_str().ends_with("/sh"));
 
 _, os::Error missing = os::find_program("no-such-program");
-assert(missing.is(ENOENT, error::ERRNO));
+assert(missing.is_not_found());
 ```
 
-[lib/std/os.cove:906](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L906)
+[lib/std/os.cove:904](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L904)
 
 ## <a id="spawn"></a>`spawn`
 
@@ -823,7 +821,7 @@ there a file named with a `/` that is missing or cannot be run, or a failure ins
 missing dynamic loader, reads as an exit with 127; the search of a name without a `/` still reports `ENOENT` and
 `EACCES`.
 
-[lib/std/os.cove:991](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L991)
+[lib/std/os.cove:989](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L989)
 
 ## <a id="run"></a>`run`
 
@@ -851,9 +849,7 @@ Cost:
 Example:
 
 ```cove
-import std::error;
 import std::libc::assert;
-import std::libc::errno;
 import std::os;
 
 os::Str args[] = { "expr", "2", "+", "3" };    // prints 5 to this process's output
@@ -863,10 +859,10 @@ assert(status.success());
 
 os::Str missing[] = { "no-such-program" };
 _, e = os::run(missing);
-assert(e.is(ENOENT, error::ERRNO));    // it never started, so there is no status
+assert(e.is_not_found());    // it never started, so there is no status
 ```
 
-[lib/std/os.cove:1061](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1061)
+[lib/std/os.cove:1057](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1057)
 
 ## <a id="fork"></a>`fork`
 
@@ -908,7 +904,7 @@ assert(status.code() == 42);
 assert(answer == 1);
 ```
 
-[lib/std/os.cove:1104](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1104)
+[lib/std/os.cove:1100](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1100)
 
 ## <a id="exec"></a>`exec`
 
@@ -956,4 +952,4 @@ io::stderr.printf("cannot run ls: %s\n", error::message(e));    // reached only 
 os::exit(127);
 ```
 
-[lib/std/os.cove:1149](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1149)
+[lib/std/os.cove:1145](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L1145)

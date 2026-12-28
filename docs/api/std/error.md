@@ -474,3 +474,39 @@ assert(limit == UINT64_MAX);
 ```
 
 [lib/std/error.cove:340](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L340)
+
+### <a id="Error.is_not_found"></a>`Error::is_not_found`
+
+```cove
+inline bool is_not_found() const
+```
+
+Whether the system found no file at a path: `ENOENT` in [`ERRNO`](#ERRNO). A path whose directory is missing gives it too,
+and so does a symbolic link to a missing file, for a call that follows links. `ENOTDIR`, for a path that goes
+through a file as if it were a directory, is another failure.
+
+Returns:
+
+- `bool`: true for `ENOENT` in [`ERRNO`](#ERRNO), false for success and any other failure.
+
+Cost:  
+Two compares, which the C compiler may merge into one.
+
+Example:
+
+```cove
+import std::fs;
+import std::libc::assert;
+
+fs::String settings, fs::Error e = fs::read_file("example-settings.txt");
+defer settings.free();
+
+if (e.is_not_found()) {
+    e = settings.append("theme=dark");    // the first run, so the defaults
+}
+
+assert(!e.failed());
+assert(settings == "theme=dark");
+```
+
+[lib/std/error.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L371)

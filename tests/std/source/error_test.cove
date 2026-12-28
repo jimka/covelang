@@ -97,6 +97,13 @@ static (int32_t, Error) parse(const char *text) {
     test::check(error::from_std(INVALID_TIME).is(INVALID_TIME, STD));
 }
 
+[[test]] void is_not_found_is_enoent_in_errno_alone() {
+    test::check((Error){ ENOENT, ERRNO }.is_not_found());
+    test::check(!(Error){}.is_not_found());
+    test::check(!(Error){ ENOTDIR, ERRNO }.is_not_found());
+    test::check(!(Error){ ENOENT, STD }.is_not_found());    // OUT_OF_MEMORY, which has ENOENT's number
+}
+
 [[test]] void messages_of_std_codes() {
     test::equal_c_text(error::message((Error){ 0, ERRNO }), "no error");
     test::equal_c_text(error::message((Error){ END_OF_FILE, STD }), "end of file");
