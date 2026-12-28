@@ -26,6 +26,6 @@ From plan `str-argument-conversion` (2026-12-23), not the user's and open to cha
 
 From plan `string-words` (2026-12-23), not the user's: `String`'s hash reads an inline string's three words and equals `Str`'s, by length first and layout second; `String::compare` keeps its own masked code, picking the layout through `_bytes()`, since calling `Str`'s measured 1.5 to 2.4 times slower in `sort<String>`; `std::string` asserts a little-endian target.
 
-Element access (plan `std-const-element-access`, 2026-12-07, [Element access](element-access.md)): `String::data()` is const and returns a `const char *`, and `data_mut()`, not const, writes, the pointer `reserve`, `set_len` and `from` use.
+Element access (plan `std-const-element-access`, 2026-12-07, [Element access](element-access.md)): `String::data()` is const and returns a `const char *`, and `data_mut()`, not const, writes, the pointer `reserve`, `set_len` and `from` use. `set_len` checks its length in every build ([Asserts](asserts.md)).
 
 Plan choice, not the user's and open to change (plan `std-iteration-convention`, 2026-12-06): `std::text::utf8` and `std::text::ascii` pass on `Str`, `utf8` also `size_t`, and `std::text::simdutf` passes on both with utf8's other names, under the rule that a module passes on the types its API returns: a `Utf8` composes a `Str`, and `trim` returns one.

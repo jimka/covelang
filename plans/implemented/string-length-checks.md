@@ -260,3 +260,20 @@ The spec, the tour, `docs/from-c/` and `docs/performance/` need no change. The b
     lowest. The first two columns come from one session and the last from a second one, whose own figures for today were
     within 6% of the first's. The trial also gave all the messages of `## Expected Behaviour` it was tried on: rows 1, 2, 5
     and 7, in a build with `NDEBUG`.
+
+---
+
+## Implementation Notes
+
+- The decision under _The bounds_ says that `commit`'s doc comment tells of a count that is too large but fits, while step 2's
+  wording for the parameter does not. The comment's description has a sentence of its own for it.
+- The rationale gives the cost of the check in `append_int` as "about a quarter longer", not in nanoseconds, since the
+  plan's figures were measured on a loaded machine.
+- Verification 2: a program's loops over `append_int` and `append_uint`, its calls of `append_double` and
+  `append_float` and a line of eight appends have the same instructions, addresses apart, against `lib/` of
+  `a34b2a8d6` and of this branch.
+- Net growth of `lib/`: 17 code lines and 66 in all, of 20 and 95.
+- Step 3's comment in `fmt.cove` says that the check would keep "these" from being inlined, which holds for
+  `append_int` only. The comment names it, and says that all four add the length alike.
+- `docs/std/fmt.md`, which the plan does not list, said that numbers are written through `spare` and `commit`. It now
+  names `spare` alone.

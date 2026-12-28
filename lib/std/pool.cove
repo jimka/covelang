@@ -272,7 +272,8 @@ impl<T, I: Index> Pool<T, I> {
     }
 
     /**
-     * The address of an item, read-only.
+     * The address of an item, read-only. A release build leaves the check of the handle out, since every step along a
+     * chain of handles would pay the compare, and a stale handle would pass it.
      *
      * Parameters:
      * - `h`: the item's handle; only debug builds check that it names a slot, and a stale handle gives whatever lives
@@ -404,7 +405,7 @@ impl<T, I: Index> Pool<T, I> {
     }
 
     /**
-     * Puts an item's slot first on the free list.
+     * Puts an item's slot first on the free list. A release build leaves the check of the handle out, as `at` does.
      *
      * Parameters:
      * - `h`: the item's handle, which with its copies is stale after; only debug builds check its range.
