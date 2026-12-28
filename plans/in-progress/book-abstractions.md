@@ -1445,6 +1445,15 @@ Five spots found while writing were fixed before the book, on the user's word: `
 3. **`_ = f();` says `'_' is not declared`,** with no hint at `(void)f();`.
 4. **`ops::compare("a", "b")` compares addresses,** without a warning. Its doc comment says so, and no program does it.
 
+## Implementation Notes
+
+- **The sample chapter changed in four sentences** after the readings: a result "of another type", `<` and `>` instead of "compare its values", the trait or the type that has to be yours, and `Ticket` as one adult with children.
+- **The branch was rebased on `beginner-error-notes`,** and the messages of Composition, Sets and the sample chapter compared with what its compiler prints for each mistake. They match line for line.
+- **The exercises of Maps ask for one count each.** As planned, they left the reader with a map to print and no walk to do it with. The page now says that the next chapter shows one.
+- **The table of Choosing a container says "the one that comes first in an order" for `Heap`,** not "the smallest", since the clinic of the exercise wants the most urgent. The raffle of the exercise asks for the tickets that have won, as the prizes left could be a list as well.
+- **The analyser's exercise sorts both tables by the slowest answer,** as `ranking` has one rule for both, and a rule as a parameter is not shown.
+- **Sorting by a rule says why `ranking` returns its list after a failure too,** and that `const` in `const Entry<…> *entry` leaves the pointer free to move. Both readers stopped there.
+
 ## Notes
 
 [^room]: Measured on 2026-12-28 with the release build of the plan's program before it used `ops::compare`, on a log of 3,000,000 lines and 97 MB, with 3,000 pages and 50,000 visitors. The program as given took 0.40 to 0.43 s in three runs, and the same with a `Map` in `Groups` 0.20 to 0.23 s, with the same output. Threads and a faster way to split the lines are left as well.
