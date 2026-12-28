@@ -1,6 +1,6 @@
 # Arrays as slices
 
-`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str` and a `List`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which adds slice versions beside them and replaces none.
+`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str`, a `List` and a `SmallList`, and `[i]` alone on a `SegmentedList` and a `Deque`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which adds slice versions beside them and replaces none.
 
 ## Decisions
 
@@ -22,6 +22,7 @@ Language-level slices (user decisions, 2026-12-10, on `research/language-slices.
 
 - `s[i]` and `s[a:b]` work on a `Str` with bounds checks (user decision, 2026-12-27).
 - `list[i]` works on a `List` and is checked in every build, with an error that names the caller's line, before Part 2 of The Book of Cove is written (user decision, 2026-12-27). So `List::at`'s debug `assert` ended, as decided on 2026-12-10.
+- `SmallList`, `SegmentedList` and `Deque` have `[i]`, checked in every build with their `at` and `at_mut`; and `insert`, `remove` and `swap_remove` check their index in every build, release included (user decisions, 2026-12-27). The user accepted what the check costs `Deque`'s random reads, expected to go from 0.46 to about 0.54 ns, behind a C ring buffer (0.46) and Zig's `Deque` (0.50). Making the containers that are behind their contenders faster is work of its own, later.
 
 ## Plan choices
 
@@ -53,24 +54,34 @@ From plan `std-slice-apis` (implemented 2026-12-10), not the user's and open to 
 
 From plan `str-indexing` (2026-12-27), not the user's and open to change:
 
-- A `Str` takes the slice's path: one function, now `std_subscript`, says which types' subscripts are calls of std's methods, and `index_type`, `sub_slice_type`, `placed_twin` and extract's `for_addresses` ask it. `slice_element` stays `Slice`'s alone, as it answers what converts to a slice, and an array never converts to a `Str`.
+- A `Str` takes the slice's path: one function, now `std_subscripts`, says which types' subscripts are calls of std's methods, and `index_type`, `sub_slice_type`, `placed_twin` and extract's `for_addresses` ask it. `slice_element` stays `Slice`'s alone, as it answers what converts to a slice, and an array never converts to a `Str`.
 - `Str::slice`, `slice_from` and `s[a:b]` are one operation, with no unchecked sibling method (that `slice` is checked in every build is a user decision, [Strings](strings.md)); `(Str){ s.data + a, b - a }` is the unchecked form. No work measured in std's callers got more than 10% slower (`docs/rationale/arrays-as-slices.md`), so they keep calling `slice`.
-- `Str` shares std::slice's `_index_failed` and `_range_failed`, whose parameter `of` is `"a slice"` or `"a Str"`, and since plan `list-indexing` `"a List"`. `placed_twin` finds a twin by the receiver's type and only among the methods of that type's own module.
+- `Str` shares std::slice's `_index_failed` and `_range_failed`, whose parameter `of` is `"a slice"` or `"a Str"`, and since plans `list-indexing` and `container-indexing` also a container's name, such as `"a List"`. `placed_twin` finds a twin by the receiver's type and only among the methods of that type's own module.
 - The compile-time errors say `an index` and `a bound` for every type, not a word per type.
 - A type that composes a `Str`, such as `Utf8`, has its methods but no `[]`; that `String` has none is a user decision ([Strings](strings.md)). Constant bounds on a `Str` are checked when the program runs.
 - `(c ? s : "lit")[0:2]` is 7.7's error, as `(c ? s : "lit")[0]` is: such a `?:` has no type until a `Str` target converts it.
 
 From plan `list-indexing` (2026-12-27), not the user's and open to change:
 
-- A `List` takes the same path as a container, not a view: `std_subscript` answers `None`, `View` or `Container`. A type is named there, in one line, rather than found by its twin `_at` in std, which would let a private name of the library switch a language feature on.
+- A `List` takes the same path as a container, not a view: it owns its elements (`owns` of `std_subscripts`). A type is named there, in one line, rather than found by its twin `_at` in std, which would let a private name of the library switch a language feature on.
 - The list's own `const` decides between `at_mut` and `at` (`subscript_method`), as an array's does in C, not how the element is used.
 - `list[a:b]` works too. It is `list.as_slice_mut()[a:b]`, or `as_slice()` on a `const` list, so `List` has no `slice` method and the message for wrong bounds speaks of a slice. `list[:]` passes a list where a slice is wanted; a `List` does not convert to one.
 - `List::at` and `at_mut` are the same operation as `list[i]`, through the twins `_at` and `_at_mut`. `data()[i]` is the unchecked form. The measured cost is in `docs/rationale/arrays-as-slices.md`: nothing in a loop up to `len()`, about twice the time where a check stays in an inner loop that clang would vectorize.
 - `Pool` has an `assert` of its own, so its access stays checked in debug builds only ([Pools](pools.md)).
-- `SmallList`, `SegmentedList`, `Deque`, `Pool`, `Map` and `String` have no `[]`. `SmallList::at`, and `insert`, `remove` and `swap_remove` of both lists, keep their debug `assert`.
+
+From plan `container-indexing` (2026-12-27), not the user's and open to change:
+
+- `std_subscripts` returns a row per type with three facts, `owns`, `parts` and `inside`, in place of an enum that would need a value per combination.
+- A method of these types has a twin when its impl defines one: defining `_insert` beside `insert` is all that gives `insert` the call's place. An attribute would be a language feature for one user, and a list of names in the compiler would have to be kept in step with the library.
+- `[a:b]` works on a `SmallList`, whose elements lie side by side, and stays an error on a `SegmentedList` and a `Deque`, whose elements no single slice covers. `as_slices()` and `make_contiguous()[a:b]` are the ways there.
+- All failures use `_index_failed` with the container's name. `insert` allows an index equal to the length, and its message for a wrong one is the same.
+- Extract function treats the elements of a `SmallList` as it treats an array's, since they may be in the struct (`inside`). `&small[0]` and `small[1:]` take an address in the list, which a statement may not keep and a call may get. Reading `small[0]` takes none.
+- `Deque` and `SegmentedList` have no unchecked read by index; `data()[i]` stays that of the two lists. The measured costs are in `docs/rationale/arrays-as-slices.md`.
+- `Pool`, `Map` and `String` have no `[]`: a handle and a key are no positions, and `String` is the user's decision ([Strings](strings.md)).
 
 ## Known gaps
 
 - An assignment of a slice of a local array to an object that outlives the array is not reported, as C's pointers are not; only `return` is (`gap:slice-outlives-its-array`).
+- A returned part of a local `SmallList` is not reported, `return small[0:1];`, nor is `return small.as_slice();`, although the elements end with the list while they are inline (`gap:slice-outlives-its-small-list`). Whether they are inline is known only when the program runs.
 - `constexpr int k = sizeof(1 ? a : b);` with a `Slice<int>` and a `Slice<const int>` passes `cove check` and fails in clang (`gap:sizeof-of-converted-slices`), and so does such a `?:` in a file-scope array's designator (`gap:designator-of-converted-slices`), as the conversion to `Slice<const int>` prints a compound literal, whose initializer C wants constant at file scope (plan `checker-context`).
-- `constexpr int k = sizeof(list[0:1]);` with a `List` at file scope passes `cove check` and fails in clang in the same way (`gap:sizeof-of-a-lists-part`), as a list's part is taken from the slice that `as_slice_mut()` returns, which prints as a compound literal; so does a part of a slice's part, `sizeof(s[0:1][0:1])`.
+- `constexpr int k = sizeof(list[0:1]);` with a `List` or a `SmallList` at file scope passes `cove check` and fails in clang in the same way (`gap:sizeof-of-a-lists-part`), as a list's part is taken from the slice that `as_slice_mut()` returns, which prints as a compound literal; so does a part of a slice's part, `sizeof(s[0:1][0:1])`.

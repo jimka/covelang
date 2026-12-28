@@ -4,22 +4,16 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# at(0) of an empty SmallList with room is past its length: only std's assert stops it.
+# An Rng of all zeros was not seeded: only std's assert says so.
 cat >source/main.cove <<'COVE'
 import net::greet;
-import std::list { SmallList, Cap8 };
+import std::random;
 import c "stdio.h" pkg "fake";
 
 int main() {
-    SmallList<int, Cap8> v = {};
-
-    if (v.reserve(8).failed()) {
-        return 1;
-    }
-
-    (void)v.at(0);
+    random::Rng rng = {};
+    (void)rng.bits();
     greet::hello();
-    v.free();
 
     return 0;
 }
@@ -31,18 +25,18 @@ cflags = ["-DFAKE"]
 cflags = ["-Wall"]
 TOML
 
-past_end=$(at_fails "impl<T, C> SmallList<")
+unseeded="bits: assertion failed: (s[0] | s[1] | s[2] | s[3]) != 0"
 
 # Release has no asserts; debug keeps them.
 prints "hello from greet" "$COVE" run --release
-fails "$past_end" "$COVE" run
+fails "$unseeded" "$COVE" run
 
 # -DNDEBUG follows -flto=auto, precedes every package and user cflag, and is not given to the link.
 grep -q -- ' -flto=auto -DNDEBUG -DFAKE -Wall -O2$' build/release/obj/command
 [ "$(grep -c -- -DNDEBUG build/release/obj/command)" -eq 1 ]
 
 # So a later flag of the user's wins in both profiles.
-fails "$past_end" "$COVE" run --release --cflag -UNDEBUG
+fails "$unseeded" "$COVE" run --release --cflag -UNDEBUG
 prints "hello from greet" "$COVE" run --cflag -DNDEBUG
 
 # Release cflags of one's own do not bring the asserts back.
@@ -52,7 +46,7 @@ grep -q -- ' -flto=auto -DNDEBUG -DFAKE -Wall -O1$' build/release/obj/command
 
 # asserts = true brings them back, and the changed command replaces the program just built without them.
 echo 'asserts = true' >>cove.project
-fails "$past_end" "$COVE" run --release
+fails "$unseeded" "$COVE" run --release
 
 # The debug profile may drop them, which compiles each of its objects again.
 "$COVE" build

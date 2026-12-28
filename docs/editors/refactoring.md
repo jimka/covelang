@@ -90,7 +90,7 @@ The program must do the same as before, so Cove looks at what runs between the d
 | `int x = p.x; f(x, next());` | refused: `next()` may run first and change `p.x` |
 | `int x = next(); if (n) { r = x; }` | refused: `next()` would not always run |
 
-Cove does not look into the functions called, nor compare pointers. Every call counts as changing memory, also `xs.len()` and an operator of a trait, and so does an index or a range of a slice, a `Str` or a `List`, whose check can end the program. Every store through a pointer counts as changing whatever the initializer reads.
+Cove does not look into the functions called, nor compare pointers. Every call counts as changing memory, also `xs.len()` and an operator of a trait, and so does an index or a range of a slice, a `Str` or one of std's lists or deques, whose check can end the program. Every store through a pointer counts as changing whatever the initializer reads.
 
 Each use keeps the variable's type and value. Where the initializer has another type, a cast to the declared one goes before it, and parentheses go around it where the use needs them:
 
@@ -256,7 +256,7 @@ Otherwise the extension refuses and says why. What to do depends on the name:
 
 A returned variable is a copy, and the original ends when the new function returns. An address of the original would then be invalid. The extension therefore looks for each place that takes the address of a returned variable. When a returned variable's type can hold an address, as a pointer's or a struct's can, it looks for the addresses of the statements' other variables and compound literals too, but not of those in a block inside the statements:
 
-- A stored address is refused, unless the variable's declaration can stay before the call, as `buf`'s does above. Selecting `n++; int x = 1; int *p = &x;` with `x` or `p` used later gives `The selection keeps the address of 'x', which would end when the new function returns; declare it before the selection.` Any use outside a call counts as storing it, a comparison and a loop variable that walks an array included.
+- A stored address is refused, unless the variable's declaration can stay before the call, as `buf`'s does above. Selecting `n++; int x = 1; int *p = &x;` with `x` or `p` used later gives `The selection keeps the address of 'x', which would end when the new function returns; declare it before the selection.` Any use outside a call counts as storing it, a comparison and a loop variable that walks an array included. The address of an element of a `SmallList`, `&few[0]`, and a part of one, `few[1:]`, count as addresses in the list, since it may hold its elements itself.
 - An address passed to a call is allowed, as in `f(&x)`, or in `xs.push(1)`, which passes the address of `xs` as `self`. The extension cannot tell whether the function keeps it. After the edit a notification names the variable: `The new function returns copies. If a call in it keeps the address of 'xs', that address is invalid once the function returns.` Most functions, `push` among them, keep no such address, and there is then nothing to do.
 
 ### Checks before the edit

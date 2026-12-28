@@ -6,7 +6,7 @@ An error with the same file, offset and message is reported once, its notes and 
 
 Diagnostics (user decision, 2026-11-22): an error with the same file, offset and message as an earlier one is printed and counted once, and the notes after it are dropped with it (`State::reported` in `src/support/diag.cpp`), so a name several lookups reach, such as one a typedef lacks, is reported once.
 
-Quick fixes (user decision, 2026-12-24): the editor offers a fix for seven kinds of diagnostics: an unknown module in `m::name`, an undeclared name that an imported module declares, `x[a:b]` or `s[i]` without `std::slice`, or on a `Str` without `std::string` or a `List` without `std::list`, missing braces, a trait impl's missing functions, an unused result, and an impl whose module the file does not import. Where several modules match an unknown one, all are listed and none is preferred.
+Quick fixes (user decision, 2026-12-24): the editor offers a fix for seven kinds of diagnostics: an unknown module in `m::name`, an undeclared name that an imported module declares, `x[a:b]` or `s[i]` without `std::slice`, or on a `Str` without `std::string` or a container without its module, `std::list` or `std::deque`, missing braces, a trait impl's missing functions, an unused result, and an impl whose module the file does not import. Where several modules match an unknown one, all are listed and none is preferred.
 
 Actions that write code (user decision, 2026-12-24): the editor adds the cases a `switch` over an enum lacks, implements a trait for a struct that a bound or a call needs it for, and creates a function or method that is called and does not exist. An action is right or not offered.
 

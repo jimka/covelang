@@ -420,13 +420,46 @@ static SegmentedList<int> zero_to(size_t n) {
     s.free();
 }
 
+[[test]] void at_reaches_the_last_index() {
+    SegmentedList<int> s = zero_to(BOUNDARIES);
+    defer s.free();
+
+    *s.at_mut(BOUNDARIES - 1) = 5;
+    test::equal<int>(*s.at(BOUNDARIES - 1), 5);
+    test::equal<int>(s[BOUNDARIES - 1], 5);
+    s[BOUNDARIES - 1] = 6;
+    test::equal<int>(*s.at(BOUNDARIES - 1), 6);
+}
+
 [[test]] void at_checks_its_index() {
     SegmentedList<int> s = zero_to(1);
+    defer s.free();
+    test::expect_abort("segmented_list_test.cove:438: index 1 is past the end of a SegmentedList of length 1");
+    (void)s.at(1);    // a slot of the first shelf, past the one element in use
+}
 
-    if (test::debug_checks()) {
-        test::expect_abort("i < self._len");
-    }
+[[test]] void at_mut_checks_its_index() {
+    SegmentedList<int> s = zero_to(1);
+    defer s.free();
+    test::expect_abort("segmented_list_test.cove:445: index 1 is past the end of a SegmentedList of length 1");
+    *s.at_mut(1) = 1;
+}
 
-    (void)s.at(1);    // in the release run, a slot of the first shelf, past the one element in use
-    s.free();
+[[test]] void a_subscript_checks_its_index() {
+    SegmentedList<int> s = zero_to(1);
+    defer s.free();
+    test::expect_abort("segmented_list_test.cove:452: index 1 is past the end of a SegmentedList of length 1");
+    s[1] = 1;
+}
+
+[[test]] void a_const_lists_subscript_checks_its_index() {
+    const SegmentedList<int> s = zero_to(1);
+    test::expect_abort("segmented_list_test.cove:458: index 1 is past the end of a SegmentedList of length 1");
+    (void)s[1];
+}
+
+[[test]] void an_empty_lists_at_checks_its_index() {
+    SegmentedList<int> s = {};
+    test::expect_abort("segmented_list_test.cove:464: index 0 is past the end of a SegmentedList of length 0");
+    (void)s.at(0);
 }

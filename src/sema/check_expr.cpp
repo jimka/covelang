@@ -79,7 +79,8 @@ bool has_slice_branch(const Expr *expr) {
 
 /** The method that a subscript of `type` calls: `name`, or its `_mut` twin on a container that is not const. */
 std::string subscript_method(const SemType *type, const std::string &name) {
-    bool writable = std_subscript(type) == StdSubscript::Container && (type->quals & QUAL_CONST) == 0;
+    const StdSubscripts *own = std_subscripts(type);
+    bool writable = own != nullptr && own->owns && (type->quals & QUAL_CONST) == 0;
 
     return writable ? name + "_mut" : name;
 }
@@ -2272,7 +2273,7 @@ bool Checker::convert_to_float_param(Expr *a, Expr *b, const Loc &loc) {
 }
 
 /**
- * Report `position`, checked, as the index or bound of an array, a slice, a `Str` or a `List`, as `what` names it,
+ * Report `position`, checked, as the index or bound of an array or of a type of `std_subscripts`, as `what` names it,
  * unless it is an integer and no negative constant, which would convert to a `size_t` past the end (spec 7.14).
  */
 void Checker::check_slice_position(const Expr *position, const std::string &what) {
@@ -2327,22 +2328,24 @@ Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
 }
 
 /**
- * The type of `x[a:b]`, a bound left out or not (spec 7.14), on an array, with std::slice in scope, or on a slice, a
- * `Str` or a `List`, with its own module: on an array of known length with constant bounds, checked here, the node,
- * converted from the array (`converted_from`); else the call `x.slice(a, b)` or `x.slice_from(a)`, on the array
- * converted first, or on the slice of the list's `as_slice_mut()` or `as_slice()`, a missing start being 0.
+ * The type of `x[a:b]`, a bound left out or not (spec 7.14), on an array, with std::slice in scope, or on a type of std
+ * whose elements lie side by side (`parts` of std_subscripts), with its own module: on an array of known length with
+ * constant bounds, checked here, the node, converted from the array (`converted_from`); else the call `x.slice(a, b)`
+ * or `x.slice_from(a)`, on the array converted first, or on the slice of the list's `as_slice_mut()` or `as_slice()`,
+ * a missing start being 0.
  */
 const SemType *Checker::sub_slice_type(Expr *expr) {
     const SemType *object = check_expr(expr->lhs);
+    const StdSubscripts *own = std_subscripts(object);
 
     // A container's part is its slice's. Out of scope, the error below names the import.
-    if (std_subscript(object) == StdSubscript::Container && impl_in_scope(*_at.module, *object->tag->sym->module)) {
+    if (own != nullptr && own->owns && own->parts && impl_in_scope(*_at.module, *object->tag->sym->module)) {
         make_view(expr->lhs, nullptr, subscript_method(object, "as_slice"), "", expr->loc);
         object = expr->lhs->sem;
     }
 
     bool array = object->kind == SemKind::Array;
-    bool takes = array || std_subscript(object) != StdSubscript::None;
+    bool takes = array || (own != nullptr && own->parts);
     const SemType *element = array ? object->base : nullptr;
     std::string home = takes && !array ? object->tag->sym->module->name : "std::slice";
     auto methods =
@@ -2366,8 +2369,8 @@ const SemType *Checker::sub_slice_type(Expr *expr) {
     std::string unusable = array ? unusable_type_argument(element, true) : "";
 
     if (!takes || !unusable.empty() || methods == _program.modules.end() || !impl_in_scope(*_at.module, **methods)) {
-        error(expr->loc, !takes ? "'[a:b]' takes an array, a slice, a 'Str' or a 'List', not '" + describe_type(object) +
-                                      "' (spec 7.14)"
+        error(expr->loc, !takes ? "'[a:b]' takes an array, a slice, a 'Str', a 'List' or a 'SmallList', not '" +
+                                      describe_type(object) + "' (spec 7.14)"
                          : !unusable.empty() ? "'[a:b]' would make a slice of '" + describe_type(element) +
                                                    "', which cannot be a type argument: " + unusable + " (spec 8.3)"
                                              : "'[a:b]' needs 'import " + home + ";' (spec 7.14)");
@@ -2434,9 +2437,9 @@ std::optional<bool> Checker::constant_bounds_within(const Expr *expr, uint64_t l
 }
 
 /**
- * The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array, or of a slice's, `Str`'s or `List`'s
- * `s[i]`, which becomes `s.at(i)[0]` or `s.at_mut(i)[0]` (subscript_method) where the impls of the type's own module are
- * in scope (spec 7.14).
+ * The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array, or of `s[i]` on a type of
+ * std_subscripts, which becomes `s.at(i)[0]` or `s.at_mut(i)[0]` (subscript_method) where the impls of the type's own
+ * module are in scope (spec 7.14).
  */
 const SemType *Checker::index_type(Expr *expr) {
     if (expr->op == ":") {
@@ -2450,9 +2453,9 @@ const SemType *Checker::index_type(Expr *expr) {
         return _types.unknown();
     }
 
-    // `s[i]` is `*s.at(i)`, or `*s.at_mut(i)` on a `List` that is not const, made `s.at(i)[0]` so that the node stays a
-    // subscript (spec 7.14).
-    if (std_subscript(lhs) != StdSubscript::None) {
+    // `s[i]` is `*s.at(i)`, or `*s.at_mut(i)` on a container that is not const, made `s.at(i)[0]` so that the node
+    // stays a subscript (spec 7.14).
+    if (std_subscripts(lhs) != nullptr) {
         const Module &home = *lhs->tag->sym->module;
 
         if (!impl_in_scope(*_at.module, home)) {

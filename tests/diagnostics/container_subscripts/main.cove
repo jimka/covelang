@@ -1,0 +1,38 @@
+// `c[i]` on a `SmallList`, a `SegmentedList` and a `Deque`, and `c[a:b]`, that are errors (spec 7.14): writes to the
+// items of a const one, an index that is no integer or is negative, and a part of the two whose items do not lie side
+// by side and of a pointer to one. A `Pool`, a `Map` and a `String` have no subscript.
+import std::deque { Deque };
+import std::list { Cap4, SegmentedList, SmallList };
+import std::map { Map };
+import std::pool { Pool };
+import std::slice { Slice };
+import std::string { String };
+
+void writes(const SmallList<int, Cap4> few, const SegmentedList<int> shelves, const Deque<int> *ring) {
+    few[0] = 1;
+    shelves[0] = 1;
+    (*ring)[0] = 1;
+    Slice<int> part = few[0:1];
+}
+
+void positions(SmallList<int, Cap4> few, SegmentedList<int> shelves, Deque<int> ring) {
+    (void)few[1.5];
+    (void)few[-1];
+    (void)few[-1:];
+    (void)shelves[1.5];
+    (void)shelves[-1];
+    (void)ring[1.5];
+    (void)ring[-1];
+}
+
+void parts(SegmentedList<int> shelves, Deque<int> ring, Deque<int> *at) {
+    (void)shelves[0:1];
+    (void)ring[0:1];
+    (void)at[0:1];
+}
+
+void others(Pool<int> pool, Map<int, int> map, String text) {
+    (void)pool[0];
+    (void)map[0];
+    (void)text[0];
+}

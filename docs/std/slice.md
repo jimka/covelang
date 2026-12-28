@@ -5,9 +5,12 @@
 `std::slice` is typed arrays. `Slice<T>` is a pointer and a length, the way std passes an array of `T`: two words,
 which the C ABIs Cove targets pass and return in two registers. It does not own its elements. `Slice<const T>` is its
 read-only form, a type of its own whose `data` is a `const T *`, to which a `Slice<T>` converts where one is wanted.
+
 An array converts to a slice where one is wanted, `Slice<int> s = a;` ([spec 7.14](../spec/7-14-arrays-as-slices.md)),
-`a[1:3]` is a sub-slice of an array or a slice, a slice is written as a brace list, `Slice<int> s = { p, n };`, or taken from a [`List`](list.md), a `SmallList` or an arena's
-[`Builder`](mem.md) with `as_slice()`, read-only, or `as_slice_mut()`, and [std::sort](sort.md) sorts and searches one with `s.sort()`,
+`a[1:3]` is a sub-slice of an array or a slice, a slice is written as a brace list, `Slice<int> s = { p, n };`, or
+taken from a [`List`](list.md) or a `SmallList` as `list[:]` and `small[:]`. These two and an arena's
+[`Builder`](mem.md) also give one with `as_slice()`, read-only, or `as_slice_mut()`. [std::sort](sort.md) sorts and
+searches one with `s.sort()`,
 `s.search(key)`, `s.sort_stable()`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
 `s.search_with<K>(key, compare)`, `s.sort_stable_scratch(scratch, compare)`, `s.heapsort(compare)` and
 `s.small_sort(compare)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
@@ -103,11 +106,12 @@ which the C compiler inlines.
   `Slice<const T>`, and their `as_slice_mut()` as a `Slice<T>`, as their `data()` and `data_mut()` give the elements
   ([the rules](README.md#rules-for-every-module)). So a function that only reads takes `v.as_slice()` with no
   `as_const()`, as it takes an array, and `std::list` and `std::mem::arena` pass `Slice` on.
-- `list[i]` and `list[a:b]` on a `List` are checked as a slice's are, and `list[a:b]` is a `Slice`. So `list[:]` is the
-  short form of `list.as_slice_mut()`, or of `list.as_slice()` on a `const` list ([std::list](list.md)).
+- `c[i]` on one of std's lists or on a `Deque` is checked as a slice's is, and so is `list[a:b]` on a `List` or a
+  `SmallList`, which is a `Slice` ([spec 7.14](../spec/7-14-arrays-as-slices.md)). So `list[:]` is the short form of
+  `list.as_slice_mut()`, or of `list.as_slice()` on a `const` list ([std::list](list.md)).
 - `Str` stays std's view of bytes, with the same `s[i]`, `x[a:b]`, `at`, `slice` and `slice_from`, checked as a slice's
   are ([std::string](string.md)). Functions that take untyped bytes (`hash::rapidhash`, `crc32::update`,
   `std::io`'s reads and writes) keep `const void *` and a size; a `Slice` is for a typed array.
 - `std::slice` imports `std::libc::io` and `std::libc::stdlib`, and has a C file of its own for the functions that
   report an index past the end and bounds out of range, which every check of `at`, `slice`, `slice_from`, `s[i]` and
-  `x[a:b]` calls, a `Str`'s and a `List`'s too.
+  `x[a:b]` calls, also those of `Str`, std's lists and `Deque`, and the lists' `insert`, `remove` and `swap_remove`.

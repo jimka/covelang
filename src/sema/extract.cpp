@@ -668,14 +668,26 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, M
     return result_message;
 }
 
-/** The object `e` is or is a part of: what its members, an array's elements by `*` or `->` too, and `(…)` start with. */
+/** The row of the type whose `s[i]` or `s[a:b]` Cove made the call `e` of, with its address; null for another `e`. */
+const StdSubscripts *made_subscript(const Expr *e) {
+    bool made = e->kind == ExprKind::Call && e->receiver == ReceiverKind::Address && e->lhs->made;
+
+    return made ? std_subscripts(e->lhs->lhs->sem) : nullptr;
+}
+
+/**
+ * The object `e` is or is a part of: what its members, an array's elements by `*` or `->` too, the elements of a type of
+ * std that may hold them itself, and `(…)` start with.
+ */
 const Expr *whole_object(const Expr *e) {
     auto array = [](const Expr *of) { return of->sem != nullptr && of->sem->kind == SemKind::Array; };
+    auto inside = [](const Expr *of) { return made_subscript(of) != nullptr && made_subscript(of)->inside; };
 
     while (e->kind == ExprKind::Paren || (e->kind == ExprKind::Unary && e->op == "*" && array(e->lhs)) ||
            (e->kind == ExprKind::Member && (e->op == "." ? e->auto_derefs == 0 : array(e->lhs))) ||
-           (e->kind == ExprKind::Index && (e->lhs->sem == nullptr || e->lhs->sem->kind != SemKind::Pointer))) {
-        e = e->lhs;
+           (e->kind == ExprKind::Index &&
+            (e->lhs->sem == nullptr || e->lhs->sem->kind != SemKind::Pointer || inside(e->lhs)))) {
+        e = inside(e->lhs) ? e->lhs->lhs->lhs : e->lhs;  // `few.at_mut(i)[0]`, which `few[i]` is made into, is in `few`
     }
 
     return e;
@@ -694,8 +706,6 @@ template <typename F> void for_addresses(const Expr *e, bool passed, bool in_pla
     bool array = type != nullptr && type->kind == SemKind::Array;
     bool call = e->kind == ExprKind::Call;
     const Expr *receiver = call && e->receiver != ReceiverKind::None ? e->lhs->lhs : e->lhs;
-    // A call that a slice's, a `Str`'s or a `List`'s `s[i]` or `s[a:b]` is made into, whose `self` std does not keep.
-    bool subscript = call && e->lhs->made && std_subscript(receiver->sem) != StdSubscript::None;
     bool part = e->kind == ExprKind::Member || e->kind == ExprKind::Assign || e->kind == ExprKind::Unary ||
                 (e->kind == ExprKind::Index && e->op != ":");
     std::vector<std::pair<const Expr *, Edge>> parts = operands(e);
@@ -709,7 +719,13 @@ template <typename F> void for_addresses(const Expr *e, bool passed, bool in_pla
         f(whole_object(e->lhs), passed);
     }
 
-    if (e->receiver == ReceiverKind::Address && !subscript) {
+    // The call made of `s[i]` or `s[a:b]` keeps nothing. A part may point into the object, as one of an array does; an
+    // element does so only where its own address is taken.
+    if (const StdSubscripts *own = made_subscript(e)) {
+        if (own->inside && (type == nullptr || type->kind != SemKind::Pointer)) {
+            f(whole_object(receiver), passed);
+        }
+    } else if (e->receiver == ReceiverKind::Address) {
         f(whole_object(receiver), true);
     }
 

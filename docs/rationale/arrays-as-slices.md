@@ -1,6 +1,6 @@
 # Arrays as slices
 
-An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted. A `Slice<T>` becomes a `Slice<const T>` there. On a slice, `s[i]` reads element `i`, with its index checked in every build. On a `Str`, std's view of a text, `s[i]` reads byte `i` and `s[a:b]` gives a part, checked in the same way. On a `List`, `list[i]` is element `i` to read or to change, and `list[a:b]` is a slice of a part. Rules: [spec 7.14](../spec/7-14-arrays-as-slices.md).
+An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted. A `Slice<T>` becomes a `Slice<const T>` there. On a slice, `s[i]` reads element `i`, with its index checked in every build. On a `Str`, std's view of a text, `s[i]` reads byte `i` and `s[a:b]` gives a part, checked in the same way. On a `List`, `list[i]` is element `i` to read or to change, and `list[a:b]` is a slice of a part. A `SmallList` has both too, and a `SegmentedList` and a `Deque` have `[i]`. Rules: [spec 7.14](../spec/7-14-arrays-as-slices.md).
 
 ```cove
 // sums.cove
@@ -66,6 +66,10 @@ The bounds of a sub-range, `f(a + i, j - i)`, are the second place where a hand-
 
 A `List` has them too, since `list[0]` is what a reader writes first there as well. A `List` owns its elements, where a slice only views them. So the list's own `const` decides whether `list[i]` can be written: it calls `at` on a `const` list and `at_mut` on any other. That is C's rule for an array, whose elements are `const` when the array is. `list[a:b]` is a part of the list's slice, so `list[:]` passes a list to a function that takes a slice. `List::at` checked in debug builds only before. It now checks in every build, as `list[i]` is `*list.at_mut(i)`.
 
+`SmallList`, `SegmentedList` and `Deque` have `[i]` by the same rules, since a reader who knows `list[0]` expects it on every container with positions. `at` and `at_mut` of all four check in every build, and so do `insert`, `remove` and `swap_remove` of the two lists that have them. In a release build before, `list.remove(7)` on two elements wrote outside the list's block, and the program ended later with `double free or corruption`.
+
+`[a:b]` is a slice, a pointer and a length, so the elements must lie side by side. A `SmallList`'s do. A `SegmentedList` keeps its elements in several shelves, and a `Deque`'s may wrap around the end of its block. No single slice covers them, so `d[a:b]` is an error. `d.as_slices()` gives a deque's two runs, and `d.make_contiguous()[a:b]` moves the elements into one run first.
+
 **Cost.** None for the conversions: the length is a constant, and the `const` conversion is a union read that compiles to nothing. The index check costs this much, as measured in `research/language-slices.md`, section 4:
 
 | Code | Cost of the index check |
@@ -105,6 +109,31 @@ On a `List`, `list[i]` was timed against the unchecked `list.data()[i]` in a pro
 
 In each run, the sum took the same time both ways within 1 ns. The spread is between builds, which place the loop differently. The matrix product takes twice as long, because clang does not vectorize an inner loop with a check in it. A slice of the row, taken once before that loop, gives the vector code back.
 
+The other three containers were timed in the same way (2026-12-27), and so were the methods that insert and remove. Both builds came from one source with `c[i]`, and std's `at` and methods checked nothing in the first. Each figure is the median of six runs, each of which kept the best of up to 4,000 rounds. The runs of one build mostly lay within 10% of each other, so smaller differences mean nothing:
+
+| Work | Unchecked | Checked |
+| --- | --- | --- |
+| `SmallList`, 8 inline: sum up to `len()`, each | 0.25 ns | 0.23 ns |
+| the same: random reads, each | 0.20 ns | 0.24 ns |
+| `SmallList`, 4,096 on the heap: sum up to `len()`, each | 0.11 ns | 0.11 ns |
+| the same: random reads, each | 0.23 ns | 0.28 ns |
+| the same: 64 × 64 matrix product | 135 µs | 162 µs |
+| `SegmentedList` of 4,096: sum up to `len()`, each | 0.41 ns | 0.41 ns |
+| the same: random reads, each | 0.60 ns | 0.63 ns |
+| `SegmentedList` of a million: random reads, each | 0.80 ns | 0.93 ns |
+| `Deque` of 4,096 that wraps: sum up to `len()`, each | 0.20 ns | 0.21 ns |
+| the same: random reads, each | 0.24 ns | 0.33 ns |
+| the same: 64 × 64 matrix product | 85 µs | 123 µs |
+| `Deque` of 100,000: random reads, each | 0.40 ns | 0.51 ns |
+| `List` of 1,000: `insert` and `remove` in the middle | 36.8 ns | 37.8 ns |
+| the same: `insert` and `remove` at the end | 4.0 ns | 4.4 ns |
+| the same: `push` and `swap_remove` | 0.81 ns | 1.04 ns |
+| `SmallList` of 6: `insert` and `remove` in the middle | 7.8 ns | 7.9 ns |
+| the same: `insert` and `remove` at the end | 4.4 ns | 4.2 ns |
+| the same: `push` and `swap_remove` | 0.92 ns | 1.02 ns |
+
+A loop up to `len()` pays nothing, as clang removes the check. A random read pays about 0.03 to 0.13 ns. The matrix products are slow in both forms, since each access of a `SmallList` also tests whether it is inline, and each of a `Deque` wraps its index. `small.data()`, or a slice of the row, is the fast form for a `SmallList`, and `as_slices()` for a `Deque`.
+
 **Not chosen.**
 
 - New type syntax, `T[]`, `[]T` or `T a[..]`: `Slice<T>` already is the type. And C readers read `T[]` as an array parameter, which is a pointer.
@@ -118,5 +147,7 @@ In each run, the sum took the same time both ways within 1 ns. The spread is bet
 - An unchecked `Str::slice` beside a checked `s[a:b]`: the two would differ on a `Str` and agree on a `Slice`, and a view with a wrong length made by one would pass the other's check.
 - `at` or `at_mut` for `list[i]` by how the element is used: the qualifiers of the list's type answer it exactly, where the use may be a pointer passed on. Reading through `at_mut` compiles to the same code as through `at`.
 - An unchecked `List::at` beside a checked `list[i]`: two forms of one operation would differ only in what a mistake does. `list.data()[i]` says that nothing is checked.
+- `[a:b]` on a `Deque` that gives two slices, or that moves the elements first: the one is no slice, and the other hides a copy behind a subscript.
+- An unchecked read by index for a `Deque` and a `SegmentedList`: a walk with `iter()` and the runs of `as_slices()` need no index.
 - `[]` on a `String`: it is an error that names the type. Index `s.as_str()`, taken once before a loop.
 - `x[a:b] = s` copying elements, as Python's slice assignment: a sub-slice is a new slice, as in Go, so it is no lvalue, and a copy stays a call.

@@ -451,3 +451,12 @@ Every `assert` in `lib/std` was read. These guard memory and are not in this pla
 
 [^safe]: `truncate(n)` does nothing for `n >= len()`. `resize(n, x)` grows. `pop`, `pop_back` and `pop_front` return
     false when empty, and `last` returns null. `Slice`'s own `at`, `slice` and `slice_from` check in every build.
+
+## Implementation Notes
+
+- **Unused imports.** `lib/std/list.cove` and `lib/std/deque.cove` no longer import `std::libc::assert`, since no method there asserts any more.
+- **Test-first.** Every test of a failing index was run on the start point's library: in a debug build and with `--release` each failed, with an assert's text, a returned call or a segmentation fault. They pass with the change in both builds.
+- **Speed measured again.** The table of `## Architecture Decisions` is the prototype's. `docs/rationale/arrays-as-slices.md` has the figures of the finished code, measured with one source and both libraries.
+- **Extract function: a `SmallList`'s elements follow the array's rule.** The plan gave every statement with `small[i]` or `small[a:b]` the note "If a call in it keeps the address of 'small'". Audit round 1 found that note on `int lead = small[0];`, where nothing keeps an address, and on a stored `&small[0]`, which is refused for an array. The rule now: an element of a type with `inside` is a part of the object, and so is a range of it. `whole_object` and `for_addresses` are the only readers of `inside`, and both ask `made_subscript`. `test_extract` has a case each for the read, the stored address, the stored part and the part passed to a call. Inline variable reads the same walk, so it now sees that reading `small[0]` changes nothing; two cases pin that and the store that it refuses after.
+- **Steps 14 and 15 are open.** Other work kept the machine busy, so the rows of `docs/performance/results.md` for reads of a `Deque` and a `SegmentedList` and for a `List`'s `insert` and `remove` are still those of the unchecked code. So are the figures taken from them in `docs/rationale/lists-and-slices.md`, `docs/std/list.md` and `.agents/ssot/`.
+- **Size.** `src/` grows by 24 lines of code and 34 in all, against 25 and 45; `lib/` by 58 and 251, against 70 and 330.

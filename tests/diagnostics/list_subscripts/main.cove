@@ -1,6 +1,6 @@
 // `list[i]` and `list[a:b]` on a `List` that are errors (spec 7.14): writes to the elements of a const list, an index
-// or bound that is no integer or is negative, a part as an lvalue, and a `List *` and a `SmallList`, which have none.
-import std::list { List, SmallList, Cap4 };
+// or bound that is no integer or is negative, a part as an lvalue, and a part of a `List *`.
+import std::list { List };
 import std::slice { Slice };
 
 void writes(const List<int> *l) {
@@ -22,12 +22,10 @@ void positions(List<int> list, double d) {
     (void)list[0:1.5];
 }
 
-void parts(List<int> list, Slice<int> s, List<int> *lp, SmallList<int, Cap4> small) {
+void parts(List<int> list, Slice<int> s, List<int> *lp) {
     list[0:1] = s;
     (void)&list[0:1];
     (void)lp[0:1];
-    (void)small[0];
-    (void)small[0:1];
 }
 
 struct Shelf {

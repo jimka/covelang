@@ -1013,7 +1013,7 @@ const Symbol *called_function(const Expr &call) {
 const Symbol *placed_twin(const Callee &callee) {
     const SemType *type = callee.receiver_type;
 
-    if (callee.kind != Callee::Kind::Method || std_subscript(type) == StdSubscript::None ||
+    if (callee.kind != Callee::Kind::Method || std_subscripts(type) == nullptr ||
         callee.sym->module != type->tag->sym->module) {
         return nullptr;
     }

@@ -34,7 +34,8 @@ impl P {
     }
 }
 """,
-    "own.cove": """import std::list { List };
+    "own.cove": """import std::deque { Deque };
+import std::list { List };
 import std::slice { Slice };
 import std::string { AsStr, Str };
 import tr;
@@ -53,6 +54,10 @@ Str text() {
 
 List<int> numbers() {
     return (List<int>){};
+}
+
+Deque<int> waiting() {
+    return (Deque<int>){};
 }
 
 impl AsStr for O {

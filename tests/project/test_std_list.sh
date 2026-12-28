@@ -33,12 +33,10 @@ past_the_end() {
     printf 'import std::list { List, SmallList, Cap8 };\n\nint main() {\n    %s v = {};\n\n    if (v.reserve(8).failed()) {\n        return 1;\n    }\n\n    list::size_t past = v.len();\n    (void)v.at(past);\n    v.free();\n\n    return 0;\n}\n' "$1" >past.cove
 }
 
-# A SmallList's at(len()) is caught by an assert, which NDEBUG removes.
-past_the_end 'SmallList<int, Cap8>'
-fails "$(at_fails 'impl<T, C> SmallList<')" "$COVE" run past.cove
-"$COVE" run --cflag -DNDEBUG past.cove
-
-# A List's is checked in every build, and names the line of the call.
-past_the_end 'List<int>'
-fails "past.cove:11: index 0 is past the end of a List of length 0" "$COVE" run past.cove
-fails "past.cove:11: index 0 is past the end of a List of length 0" "$COVE" run --cflag -DNDEBUG past.cove
+# at(len()) is caught in every build, and the message names the line of the call.
+for type in 'SmallList<int, Cap8>' 'List<int>'; do
+    past_the_end "$type"
+    failure="past.cove:11: index 0 is past the end of a ${type%%<*} of length 0"
+    fails "$failure" "$COVE" run past.cove
+    fails "$failure" "$COVE" run --cflag -DNDEBUG past.cove
+done
