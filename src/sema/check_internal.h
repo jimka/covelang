@@ -171,12 +171,20 @@ struct MacroQuestion {
     bool standing = false;           // what it asks about is written where it stands, as the program prints it
     bool split = false;              // in it, what it writes is in the argument of a macro that takes that apart
     const Checking *checking = nullptr;  // the operator asked about, marked, and what holds it; for `standing`
+    const Initializer *counted = nullptr;  // the brace list it asks the number of items of; null in its designators
+    bool unaligned = false;          // an object in it may have an alignment that its stand-in lacks
     bool declaring = false;          // about a call that declares names, whose unknown arguments are `__cove_any__`
     const SemType *blocking = nullptr;  // the unknown or generic type of what the question cannot write
 
     /** Block the question for `why`, unless an earlier reason does; null blocks nothing. */
     void block(const SemType *why) {
         blocking = blocking != nullptr ? blocking : why;
+    }
+
+    /** Note if an object, or another value, `is_exact`: its text, attributes or place change no count of items. */
+    void add_value(bool is_exact, bool object = true) {
+        unaligned = unaligned || (object && !is_exact);  // but for an alignment (asked_length)
+        exact = exact && (is_exact || counted != nullptr);
     }
 
     /** True when it writes nothing inexact, and no `__builtin_constant_p` that may read a stand-in's initializer. */
@@ -700,6 +708,7 @@ private:
     bool misread(const Expr *use, const MacroAnswer &answer);
     const MacroAnswer *initializer_answer(Expr *value, const SemType *target, bool string = false);
     bool fills_whole(const SemType *aggregate, Expr *value);
+    std::optional<bool> several_items(Expr *item, const SemType *element = nullptr);
     Expr *whole_item(const Initializer &list, const SemType *target);
     const SemType *blocked_call_type(const SemType *blocking, const std::string &what);
     const MacroAnswer *macro_value(const NamePath &path);
@@ -872,6 +881,7 @@ private:
     void check_type_defaults(const std::vector<TypeParam> &params, const std::string &generic);
     void check_function_bounds(const Symbol &function, const std::vector<const SemType *> &args, const Loc &loc);
     MemberLookup bound_member(const Ident &member, const SemType *target);
+    std::optional<uint64_t> asked_length(const SemType *element, const Initializer &list);
     const SemType *completed_array(const SemType *type, const Initializer *init);
     const SemType *decl_type(const Decl *decl);
     const SemType *param_type(Param &param);

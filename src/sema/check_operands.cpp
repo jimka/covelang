@@ -203,12 +203,14 @@ struct Grouped {
     char hold = POSTFIX_HOLD;     // how loose it is
     const Expr *apart = nullptr;  // taken_apart
     bool comma = hold == COMMA_HOLD;  // one in it, as `a, b` in `c ? a, b : d`, may split it into several arguments
+    bool told = true;  // its holds are from what C reads, not from a call C has no answer about
 
     /** Put in `part`, an operand or argument held by `by`; true if that takes it apart. */
     bool add(const Grouped &part, char by) {
         bool split = part.hold < by || (part.hold == by && by < PREFIX_HOLD);
         hold = split || by == BARE_HOLD ? std::min(hold, part.hold) : hold;
         comma = comma || part.comma;
+        told = told && part.told;
 
         return split;
     }
@@ -224,7 +226,8 @@ Grouped grouped(const Expr *expr) {
 
     // What C does not have as written is printed as a call or a list, which no operator around it takes a part of.
     if ((!postfix && hold == POSTFIX_HOLD) || !own_form(expr).empty()) {
-        return {};
+        // A macro's name without a type, or a macro in a joined string, may still have a comma.
+        return {.told = expr->kind == StringLiteral ? !uses_macro(expr) : !macro_name(expr) || !is_unknown(expr->sem)};
     }
 
     Grouped whole{written, hold};
@@ -235,7 +238,7 @@ Grouped grouped(const Expr *expr) {
         // Of a call C rejects with its arguments whole, as `(p + 1) % 2`, or that is not asked about alone, as
         // `ALONE(AT)(p)`, or of an argument without a stand-in, only the text tells.
         bool rejected = answer == nullptr || (answer->value == nullptr && !answer->problem.empty());
-        whole = rejected ? Grouped{written, COMMA_HOLD} : whole;
+        whole = rejected ? Grouped{.written = written, .hold = COMMA_HOLD, .told = false} : whole;
 
         for (size_t i = 0; i < expr->args.size(); i++) {
             const Expr *arg = expr->args[i];
@@ -307,6 +310,21 @@ bool holds_together(const Expr *expr) {
     Grouped whole = grouped(expr);
 
     return whole.hold == whole.written && whole.apart == nullptr;
+}
+
+/**
+ * Whether `item`, a brace list's or null for a list, is several to C, by a macro's comma that nothing encloses, as in
+ * `1, 2`; null where Cove cannot tell, as of `[5] = 1`, or an untyped macro, unless it is surely one pointer `element`.
+ */
+std::optional<bool> Checker::several_items(Expr *item, const SemType *element) {
+    bool untyped = uses_macro(item) && is_unknown(check_expr(item));
+    const CName *c = element != nullptr && untyped && item->kind == ExprKind::Name ? item->name.to.c_name() : nullptr;
+    auto is_macro = [&](const std::string &name) { return c_meaning(*_at.module, name).macro.name != nullptr; };
+    bool one = c != nullptr && is_pointer(element) && !c->shape_unknown && !c->uses.empty() &&
+               std::ranges::none_of(c->uses, is_macro) && c->definition.find_first_of(",=#\"") == std::string::npos;
+    auto whole = uses_macro(item) && !untyped ? grouped(item) : Grouped{.told = !untyped || one};
+
+    return whole.told ? std::optional(whole.hold == COMMA_HOLD) : std::nullopt;
 }
 
 const Expr *taken_apart(const Expr *expr) {

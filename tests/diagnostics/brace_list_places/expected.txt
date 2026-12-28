@@ -1,6 +1,5 @@
 main.cove:18:16: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: the item on line 18 may fill 'w' or need braces of its own, as the C type '__attribute__((__vector_size__(128 * sizeof(char)))) char' is one Cove does not model (spec 5.5)
 main.cove:19:26: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: the item on line 19 may fill 'in' or need braces of its own, as the C type '__attribute__((__vector_size__(128 * sizeof(char)))) char' is one Cove does not model (spec 5.5)
-main.cove:21:47: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: the designator on line 21 has an index Cove cannot compute (spec 5.5)
 main.cove:25:25: error: this brace list gives 5 lanes, but 'float<4>' has 4 (spec 7.11)
 main.cove:26:20: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: the C type '__attribute__((__vector_size__(128 * sizeof(char)))) char' is one Cove does not model (spec 5.5)
 main.cove:27:24: warning: Cove cannot tell which member or element this item initializes, so it is passed to C as written: the designator on line 27 goes into a member whose type Cove cannot see (spec 5.5)

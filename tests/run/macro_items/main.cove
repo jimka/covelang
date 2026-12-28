@@ -1,0 +1,197 @@
+// An item of a brace list may be several to C, by its macro: the array has the length C gives it (spec 5.5).
+import c "items.h";
+import table;
+import std::io;
+import std::libc::stddef { wchar_t };
+import std::ops;
+import std::slice { Slice };
+import std::string { Str };
+
+struct Row { int a; const char *b; }
+struct Placed { int a; int b; Str c; }
+struct Named { int n; Str name; }
+struct Held { struct pt p; Str s; }
+struct Handlers { int (*first)(int); int (*second)(int); }
+
+static int file_items[] = { ONE, MANY };
+
+static void show<T>(const char *name, Slice<T> items, size_t in_c) {
+    io::printf("%s: %zu of %zu\n", name, items.len, in_c);
+}
+
+static void lengths(int local) {
+    static int kept[] = { MANY };
+    int three[] = { MANY };
+    int mixed[] = { ONE, MANY, 5 };
+    int placed[] = { [4] = MANY };
+    enum { BLK = 2 };
+    int by_local[] = { [BLK] = MANY };
+    int sum[] = { 1 + MANY };
+    int twice[] = { TWICE(local) };
+    int whole[] = { ID(MANY) };
+    struct pt points[] = { PTS };
+    struct pt inside[] = { [1].x = 1, 2 };
+    const char *names[] = { NAMES, "c" };
+    show("file", file_items, sizeof(file_items) / sizeof(file_items[0]));
+    show("static", kept, sizeof(kept) / sizeof(kept[0]));
+    show("many", three, sizeof(three) / sizeof(three[0]));
+    show("mixed", mixed, sizeof(mixed) / sizeof(mixed[0]));
+    show("designated", placed, sizeof(placed) / sizeof(placed[0]));
+    show("local enumerator", by_local, sizeof(by_local) / sizeof(by_local[0]));
+    show("sum", sum, sizeof(sum) / sizeof(sum[0]));
+    show("twice", twice, sizeof(twice) / sizeof(twice[0]));
+    show("argument", whole, sizeof(whole) / sizeof(whole[0]));
+    show("points", points, sizeof(points) / sizeof(points[0]));
+    show("inside an element", inside, sizeof(inside) / sizeof(inside[0]));
+    show("names", names, sizeof(names) / sizeof(names[0]));
+    show<int>("literal", (int[]){ MANY }, sizeof((int[]){ MANY }) / sizeof(int));
+    io::printf("%d %d %d\n", three[0:3][2], mixed[0:5][4], placed[0:7][6]);
+}
+
+// Each as before: one item, a length C alone gives, or one the array has written.
+static void unchanged(int c) {
+    int at[] = { AT5 };
+    int trailing[] = { TRAIL };
+    int empty[] = { 1, EMPTY };
+    int plain[] = { ONE, SUM };
+    int enclosed[] = { (LAST) };
+    int branch[] = { c ? LAST : 4 };
+    struct pt points[] = { PT(1), PT(2) };
+    char version[] = { VERSION };
+    wchar_t wide[] = { L"abc" };
+    int written[3] = { MANY };
+    show("at", at, sizeof(at) / sizeof(at[0]));
+    show("trailing", trailing, sizeof(trailing) / sizeof(trailing[0]));
+    show("empty", empty, sizeof(empty) / sizeof(empty[0]));
+    show("plain", plain, sizeof(plain) / sizeof(plain[0]));
+    show("enclosed", enclosed, sizeof(enclosed) / sizeof(enclosed[0]));
+    show("branch", branch, sizeof(branch) / sizeof(branch[0]));
+    show("braces", points, sizeof(points) / sizeof(points[0]));
+    show("string", version, sizeof(version) / sizeof(version[0]));
+    show("wide", wide, sizeof(wide) / sizeof(wide[0]));
+    show("written", written, sizeof(written) / sizeof(written[0]));
+}
+
+static void generic<T>(T v) {
+    int three[] = { MANY };
+    T twice[] = { TWICE(v) };
+    show("in a generic body", three, sizeof(three) / sizeof(three[0]));
+    show("of a type parameter", twice, sizeof(twice) / sizeof(twice[0]));
+}
+
+static void structs(void) {
+    Row r = { ROW };
+    Placed p = { ONE, 2, "kept" };
+    Placed back = { TWICE(4), .c = "back" };
+    Held held = { PT(1), "abc" };
+    io::printf("%d %s\n", r.a, r.b);
+    io::printf("%d %d %zu\n", p.a, p.b, p.c.len);
+    io::printf("%d %d %zu\n", back.a, back.b, back.c.len);
+    io::printf("%d %zu\n", held.p.y, held.s.len);
+}
+
+[[export("twice")]] int twice(int n) {
+    return 2 * n;
+}
+
+Named size_of<T>() {
+    return (Named){ SIZE_OF(T), "size" };
+}
+
+Named at_least_one<T: ops::Float>(T v) {
+    return (Named){ (int)MAX(v, 1.0), "at least one" };
+}
+
+static int first(int n) {
+    return n + 1;
+}
+
+static int second(int n) {
+    return n + 2;
+}
+
+struct Entry { const char *name; int (*call)(int); }
+
+// A `#` reads the program's text, which decides no length: another module slices `entries` too.
+static void stringized(void) {
+    Entry local[] = { ENTRY(first), ENTRY(second) };
+    show("entries", local, sizeof(local) / sizeof(local[0]));
+    int by_literal[] = { [sizeof((char[]){ "abc" })] = MANY };
+    show("place by a literal", by_literal, sizeof(by_literal) / sizeof(by_literal[0]));
+    io::printf("%d %zu %zu %zu\n", local[0:2][1].call(1), table::entries[:].len, table::commands[:].len,
+               table::items[:].len);
+}
+
+// The elements after an index Cove does not compute are of one type, whichever they are.
+static void after_untold_index(void) {
+    int ones[] = { 1, 2 };
+    int twos[] = { 3, 4, 5 };
+    const int *pointers[8] = { [sizeof(Held) / 8] = ones, twos };
+    Slice<int> slices[8] = { [sizeof(Held) / 8] = ones, twos };
+    Str names[8] = { [sizeof(Held) / 8] = "a", "name" };
+    constexpr size_t AT = sizeof(Held) / 8;
+    io::printf("%d %zu %zu\n", pointers[AT + 1][2], slices[AT + 1].len, names[AT + 1].len);
+}
+
+// Counted by C, or one item, where the macro names what only Cove declares, so libclang types none.
+static void untyped(void) {
+    enum { BLK = 6 };
+    Named call = { CALL, "call" };
+    Named next = { NEXT, "next" };
+    int calls[] = { TWO_CALLS };
+    int before[] = { CALL, 2 };
+    int cast[] = { (int)TWO_CALLS };
+    int not_first[] = { !TWO_CALLS, 1 };
+    char stepped[] = { (char)TWO_NEXT };
+    const char *joined[] = { "x" NAMES };
+    int enclosed[] = { (CALL), 2 };
+    show("calls", calls, sizeof(calls) / sizeof(calls[0]));
+    show("call", before, sizeof(before) / sizeof(before[0]));
+    show("cast", cast, sizeof(cast) / sizeof(cast[0]));
+    show("not", not_first, sizeof(not_first) / sizeof(not_first[0]));
+    show("enumerators", stepped, sizeof(stepped) / sizeof(stepped[0]));
+    show("joined string", joined, sizeof(joined) / sizeof(joined[0]));
+    show("enclosed call", enclosed, sizeof(enclosed) / sizeof(enclosed[0]));
+
+    Named named[] = { call, next, size_of<int>(), at_least_one(0.5) };
+
+    for (size_t i = 0; i < 4; i++) {
+        io::printf("%d %zu\n", named[i].n, named[i].name.len);
+    }
+}
+
+// An index that is an object's alignment, which libclang is not told, and what a macro of a Cove function may be.
+static void alignments_and_callbacks(void) {
+    alignas(16) int v = 2;
+    [[gnu::aligned(32)]] int w = 3;
+    int plain = 4;
+    int by_v[] = { ALIGNED_AT(v) };
+    int by_w[] = { v + w, ALIGNED_AT(w), plain };
+    int by_plain[] = { ALIGNED_AT(plain) };
+    int by_index[] = { [ALIGNMENT(v)] = 1 };
+    int (*placed[])(int) = { PLACED };
+    int nothing[] = { 1, NO_ITEM };
+    #pragma clang diagnostic ignored "-Wmissing-braces"
+    Handlers elided[] = { CALLBACK, CALLBACK };  // one element to C, whose elision Cove cannot see
+    show("elided", elided, sizeof(elided) / sizeof(elided[0]));
+    show("aligned", by_v, sizeof(by_v) / sizeof(by_v[0]));
+    show("gnu aligned", by_w, sizeof(by_w) / sizeof(by_w[0]));
+    show("plain alignment", by_plain, sizeof(by_plain) / sizeof(by_plain[0]));
+    show("alignment as an index", by_index, sizeof(by_index) / sizeof(by_index[0]));
+    show("placed callback", placed, sizeof(placed) / sizeof(placed[0]));
+    show("no item", nothing, sizeof(nothing) / sizeof(nothing[0]));
+    io::printf("%d %zu %d %zu\n", table::handlers[0:2][1](1), table::handlers[:].len, *table::places[0:2][1],
+               table::aligned_items[:].len);
+}
+
+int main() {
+    lengths(7);
+    unchanged(1);
+    generic(2.5);
+    structs();
+    untyped();
+    after_untold_index();
+    stringized();
+    alignments_and_callbacks();
+    return 0;
+}

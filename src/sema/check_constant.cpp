@@ -1355,24 +1355,31 @@ std::string Checker::written_name(const NamePath &path, MacroQuestion &question)
     }
 
     question.stand_in_count++;
-    question.exact &= is_plain(decl, param) && (type->kind != SemKind::Array || type->length || written->array_size);
+    question.add_value(is_plain(decl, param) && (type->kind != SemKind::Array || type->length || written->array_size));
     question.locals += "    extern " + written_type(type, name, question, written) + ";\n";
 
     return name;
 }
 
-/** The C of `init`, an initializer of a `constexpr` object that a constant `question` needs (written_constant). */
+/**
+ * The C of `init`, an initializer that a constant `question` needs (written_constant), or the list it counts, unchecked
+ * yet, where `{}`, in C23 an item of any type, stands for each item that is surely one.
+ */
 std::string Checker::written_initializer(const Initializer &init, MacroQuestion &question) {
     std::string out = init.columns ? "{{" : "{";  // as the backend's initializer_text
 
     for (const InitItem &item : init.items) {
         for (const Designator &designator : item.designators) {
+            check_expr(question.counted != nullptr ? designator.index : nullptr);
+            Scoped whole(question.counted, nullptr);
             out += designator.composed_path.empty() ? "" : "." + designator.composed_path;
             out += designator.is_field ? "." + designator.field.name
                                        : "[" + written_constant(designator.index, question) + "]";
         }
 
-        out += (item.designators.empty() ? "" : " = ") + written_initializer(*item.value, question) + ", ";
+        bool one = question.counted == &init && several_items(item.value->expr) == false;
+        out += (item.designators.empty() ? "" : " = ") + (one ? "{}" : written_initializer(*item.value, question)) +
+               (&item == &init.items.back() ? "" : ", ");  // a trailing one would split a macro's argument
     }
 
     return init.is_list ? out + (init.columns ? "}}" : "}") : written_constant(init.expr, question);
@@ -1389,7 +1396,7 @@ std::string Checker::written_object(const Decl &object, MacroQuestion &question)
     }
 
     ConstantValue value = object_value(object);
-    question.exact &= is_plain(&object, nullptr);
+    question.add_value(is_plain(&object, nullptr));
     std::string type = written_type(_types.without_quals(decl_type(&object)), "", question, object.type);
     auto [_, is_new] = question.objects.try_emplace(&object, "((" + type + ")" + c_integer_text(value.value) + ")");
 
@@ -1414,7 +1421,7 @@ std::string Checker::written_object(const Decl &object, MacroQuestion &question)
 std::string Checker::written_stand_in(const SemType *type, MacroQuestion &question, const Type *written) {
     std::string stand_in = "__cove_value_" + std::to_string(question.stand_in_count);
     question.add_stand_in(in_copy(type), "typedef " + written_type(type, stand_in, question, written) + ";\n");
-    question.exact &= question.unevaluated;
+    question.add_value(question.unevaluated, false);
 
     return "(*(" + stand_in + " *)0)";
 }
@@ -1442,7 +1449,7 @@ std::string Checker::written_call(const Expr *call, MacroQuestion &question) {
     } else {
         const std::string &name = callee->name.segments.back().name;
         text = (call->lhs->kind == ExprKind::Paren ? "(" + name + ")" : name) + "(";  // `(M)(x)` calls no macro
-        question.exact &= !callee->name.stringizes;  // a `#` reads the program's own text of an argument
+        question.add_value(!callee->name.stringizes, false);  // a `#` reads the program's own text of an argument
         declare_expansion_locals(callee->name, question, call);
     }
 

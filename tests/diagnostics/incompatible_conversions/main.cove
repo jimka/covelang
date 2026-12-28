@@ -166,11 +166,11 @@ void completed_lengths(void) {
     Text from_string = (Text)&braced;
     Text escaped = (Text)&"éa";
     Text short_string = (Text)&"ab";
-    Pts untold_place = (Pts)&inside;
+    Pts wrong_length = (Pts)&inside;
     (void)too_long;
     (void)from_designators;
     (void)from_string;
     (void)escaped;
     (void)short_string;
-    (void)untold_place;
+    (void)wrong_length;
 }
