@@ -98,4 +98,4 @@ Designated initializers may use promoted field names, resolved by the same looku
 
 ## 5.6 Conversions
 
-Composition adds no implicit conversions in v0. To pass a `Circle` where a `Shape *` is expected, write `&c.base`. Implicit upcasting and downcasting are open questions (section 9).
+Composition adds no implicit conversions in v0. To pass a `Circle` where a `Shape *` is expected, write `&c.base`. The error of such a conversion (7.1) has a note that shows what to write, `&c.base`, or `c.base` where the struct itself is wanted. It names every composed struct of the wanted type, at any depth, as `&t.from` or `&t.to`, and prefers none. There is no note where `&c.base` would not convert either, because `c` is `const` and the target is not, or because the value has no address. Implicit upcasting and downcasting are open questions (section 9).
