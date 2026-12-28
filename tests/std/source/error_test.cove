@@ -2,7 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::error's API (docs/std/error.md): Error, a code and a domain, its methods, from_errno, from_code and message.
+// std::error's API (docs/std/error.md): Error, a code and a domain, its methods, from_errno, from_code, from_std
+// and message.
 import std::libc::errno;
 import std::libc::stdlib;
 import std::libc::string;
@@ -89,6 +90,11 @@ static (int32_t, Error) parse(const char *text) {
     test::check(again.is(EAGAIN, ERRNO));
     test::equal_c_text(error::message(again), strerror(EAGAIN));
     test::check(error::from_code(ENOMEM).is(ENOMEM, ERRNO));
+}
+
+[[test]] void from_std_takes_one_of_stds_codes() {
+    test::check(error::from_std(0).is(0, 0));
+    test::check(error::from_std(INVALID_TIME).is(INVALID_TIME, STD));
 }
 
 [[test]] void messages_of_std_codes() {
