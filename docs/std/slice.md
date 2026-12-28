@@ -111,8 +111,9 @@ which the C compiler inlines.
   `list.as_slice_mut()`, or of `list.as_slice()` on a `const` list ([std::list](list.md)).
 - `Str` stays std's view of bytes, with the same `s[i]`, `x[a:b]`, `at`, `slice` and `slice_from`, checked as a slice's
   are ([std::string](string.md)). Functions that write, send or hash untyped bytes, such as
-  `hash::rapidhash` and `file.write`, take a `Str`, which `bytes_of(slice)` of `std::string` gives. `std::io`'s
-  reads into a buffer of bytes keep `void *` and a size.
+  `hash::rapidhash` and `file.write`, take a `Str`, which `bytes_of(slice)` of `std::string` gives. The
+  functions that read bytes into a buffer, such as `file.read_bytes`, take a `Slice<char>`, which `room_of(slice)`
+  gives.
 - `std::slice` imports `std::libc::io` and `std::libc::stdlib`, and has a C file of its own for the functions that
   report an index past the end and bounds out of range, which every check of `at`, `slice`, `slice_from`, `s[i]` and
   `x[a:b]` calls, also those of `Str`, std's lists and `Deque`, and the lists' `insert`, `remove` and `swap_remove`.

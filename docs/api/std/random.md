@@ -284,19 +284,22 @@ for (size_t i = 0; i < 3; i++) {
 ### <a id="Rng.fill"></a>`Rng::fill`
 
 ```cove
-void fill(void *dest, size_t len)
+inline void fill<T>(Slice<T> items)
 ```
 
-Fills a buffer with random bytes: each 8 bytes are the next [`bits()`](#Rng.bits) in little-endian order, and a tail of 1 to 7
+Fills an array with random bytes: each 8 bytes are the next [`bits()`](#Rng.bits) in little-endian order, and a tail of 1 to 7
 bytes takes the low bytes of one more.
+
+Type parameters:
+
+- `T`: an element, for which any bytes are a value, such as an integer: not a `bool` or a pointer.
 
 Parameters:
 
-- `dest`: where the bytes go, with room for `len` bytes.
-- `len`: the count of bytes; 0 draws nothing.
+- `items`: the elements to fill; an empty slice draws nothing.
 
 Cost:  
-O(n) in `len`: one [`bits`](#Rng.bits) and an 8-byte copy per 8 bytes, and one more for a tail.
+O(n) in the bytes of `items`: one [`bits`](#Rng.bits) and an 8-byte copy per 8 bytes, and one more for a tail.
 
 Example:
 
@@ -308,15 +311,15 @@ import std::random { Rng };
 
 uint8_t sent[1000];    // a test's packet, the same in each run
 Rng rng = Rng::make(11);
-rng.fill(sent, sizeof(sent));
+rng.fill(sent);
 
 uint8_t expected[1000];
 rng = Rng::make(11);
-rng.fill(expected, sizeof(expected));
+rng.fill(expected);
 assert(memcmp(sent, expected, sizeof(sent)) == 0);
 ```
 
-[lib/std/random.cove:328](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L328)
+[lib/std/random.cove:330](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L330)
 
 ### <a id="Rng.shuffle"></a>`Rng::shuffle`
 
@@ -364,21 +367,24 @@ assert(cards == ((uint64_t)1 << 52) - 1);    // all 52 are still there
 assert(moved > 0);
 ```
 
-[lib/std/random.cove:390](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L390)
+[lib/std/random.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L406)
 
 ## <a id="fill_entropy"></a>`fill_entropy`
 
 ```cove
-Error fill_entropy(void *dest, size_t len)
+inline Error fill_entropy<T>(Slice<T> items)
 ```
 
-Fills a buffer with random bytes from the operating system, good for keys, tokens and seeds. It calls `getrandom`
+Fills an array with random bytes from the operating system, good for keys, tokens and seeds. It calls `getrandom`
 again after a signal and after a short read.
+
+Type parameters:
+
+- `T`: an element, for which any bytes are a value, such as an integer: not a `bool` or a pointer.
 
 Parameters:
 
-- `dest`: where the bytes go, with room for `len` bytes.
-- `len`: the count of bytes; 0 calls nothing.
+- `items`: the elements to fill; an empty slice calls nothing.
 
 Returns:
 
@@ -397,10 +403,10 @@ import std::libc::assert;
 import std::random;
 
 uint8_t token[32];    // for a session's cookie, which no one may guess
-random::Error e = random::fill_entropy(token, sizeof(token));
+random::Error e = random::fill_entropy(token);
 bool ready = !e.failed();    // when false, the program refuses the login: the bytes are not random
 
 assert(ready);
 ```
 
-[lib/std/random.cove:434](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L434)
+[lib/std/random.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/random.cove#L452)

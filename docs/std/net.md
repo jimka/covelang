@@ -60,7 +60,7 @@ static net::Error send_one_line(net::TcpListener listener) {
     }
 
     char line[16];
-    size_t got, net::Error received = server.read_some(line, sizeof(line));
+    size_t got, net::Error received = server.read_some(line);
 
     if (received.failed()) {
         return received;
@@ -191,8 +191,8 @@ descriptor's, promoted through `compose` ([spec 5](../spec/5-composition.md)), a
 
 | Call | What it does on a stream |
 | --- | --- |
-| `s.read_some(buffer, size)` | one `read`: what has arrived, at most `size` bytes; 0 once the peer has shut down writing |
-| `s.read_bytes(buffer, size)` | reads until `size` bytes or the end |
+| `s.read_some(buffer)` | one `read`: what has arrived, at most `buffer.len` bytes; 0 once the peer has shut down writing |
+| `s.read_bytes(buffer)` | reads until `buffer` is full or the end |
 | `s.write_some(text)` | the stream's own: one `send` with `MSG_NOSIGNAL`; returns the count it took, which must be used |
 | `s.write(text)` | the stream's own: `send` with `MSG_NOSIGNAL` until every byte is written |
 | `s.set_nonblocking(on)` | makes the stream non-blocking or blocking ([below](#non-blocking-sockets-and-polling)) |
@@ -205,7 +205,8 @@ A `write` on a connection that the peer closed raises `SIGPIPE`, which ends the 
 `write` send with `MSG_NOSIGNAL`, so the write fails with `EPIPE` instead. std runs no code at startup, so it cannot
 ignore `SIGPIPE` for the process, as Rust's runtime does. `s.fd.write` still makes the descriptor's `write` call.
 
-The bytes to write or send are a `Str`, which need not hold text; `bytes_of` gives those of an array
+The bytes to write or send are a `Str`, which need not hold text; `bytes_of` gives those of an array. The buffer to
+read into is a `Slice<char>`, which a `char` array converts to; `room_of` gives that of another array
 ([std::io](io.md#descriptors-fd)).
 
 `s.fd`, the composed field, is the borrowed `io::Fd`, for a function that takes one, such as `os::spawn`'s redirects.
@@ -217,9 +218,9 @@ Every socket is close-on-exec, the ones `accept` gives included, so a program th
 `net::UdpSocket::bind(address)` makes a socket that sends and receives datagrams. It sets no option, since
 `SO_REUSEADDR` on UDP lets two sockets share a port.
 
-`u.send_to(bytes, to)` sends one datagram. `u.receive_from(buffer, size)` waits for one and returns its length
+`u.send_to(bytes, to)` sends one datagram. `u.receive_from(buffer)` waits for one and returns its length
 and its sender. A datagram longer than the buffer gives the bytes that fit, the sender and the `Error` `EMSGSIZE`
-("Message too long"), where C's `recvfrom` would cut it short in silence. The promoted `u.read_some(buffer, size)`
+("Message too long"), where C's `recvfrom` would cut it short in silence. The promoted `u.read_some(buffer)`
 receives one datagram and drops its sender.
 
 ## Non-blocking sockets and polling

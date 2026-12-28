@@ -1264,10 +1264,11 @@ import std::hash;
 import std::libc::assert;
 import std::libc::stdlib { abort };
 import std::random;
+import std::slice { Slice };
 
 // One key for the whole run, which no sender of input can know.
 hash::SipKey key = {};
-random::Error e = random::fill_entropy(&key, sizeof(key));
+random::Error e = random::fill_entropy((Slice<hash::SipKey>){ &key, 1 });
 
 if (e.failed()) {
     abort();    // rather than go on with a key of zeros
@@ -1282,7 +1283,7 @@ Fields:
 - [`uint64_t k0`](#SipKey.k0): the key's bytes 0 to 7, little-endian
 - [`uint64_t k1`](#SipKey.k1): the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:806](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L806)
+[lib/std/hash.cove:807](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L807)
 
 ### <a id="SipKey.k0"></a>`SipKey.k0`
 
@@ -1292,7 +1293,7 @@ uint64_t k0
 
 the key's bytes 0 to 7, little-endian
 
-[lib/std/hash.cove:807](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L807)
+[lib/std/hash.cove:808](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L808)
 
 ### <a id="SipKey.k1"></a>`SipKey.k1`
 
@@ -1302,7 +1303,7 @@ uint64_t k1
 
 the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:808](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L808)
+[lib/std/hash.cove:809](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L809)
 
 ## <a id="siphash13"></a>`siphash13`
 
@@ -1346,4 +1347,4 @@ int main() {
 }
 ```
 
-[lib/std/hash.cove:941](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L941)
+[lib/std/hash.cove:942](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L942)

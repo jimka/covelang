@@ -105,7 +105,7 @@ static void std_fill(Inputs *in, size_t n) {
     random::Rng rng = random::Rng::make(RANDOM_SEED);
 
     for (size_t i = 0; i < n; i++) {
-        rng.fill(in.random_words, in.random_count * sizeof(uint64_t));
+        rng.fill((Slice<uint64_t>){ in.random_words, in.random_count });
         bench::keep(in.random_words);
     }
 

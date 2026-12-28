@@ -14,7 +14,7 @@ import std::libc::string as cstring;
 import std::posix::unistd;
 import std::posix::signal;    // signal, SIGALRM and sig_atomic_t, for the poll a signal interrupts
 import std::time;
-import std::string { Str, String, Writer, bytes_of };
+import std::string { Str, String, Writer, bytes_of, room_of };
 import std::slice { Slice };
 import std::fmt;
 import std::test;
@@ -139,7 +139,7 @@ static bool closes_on_exec(io::File *file) {
 
     // Bytes, seek and tell.
     io::Error e = file.seek(-6, io::FROM_END);
-    size_t count, io::Error read = file.read_bytes(buffer, 3);
+    size_t count, io::Error read = file.read_bytes(buffer[:3]);
     long position, io::Error told = file.tell();
     test::check(!e.failed());
     test::equal<size_t>(count, 3);
@@ -164,10 +164,10 @@ static bool closes_on_exec(io::File *file) {
     test::equal_text(line, "FIRST\n");
 
     // read_exact: all the bytes asked for, or END_OF_FILE when the file ends first.
-    e = file.read_exact(buffer, 3);
+    e = file.read_exact(buffer[:3]);
     test::check(!e.failed());
     test::equal_text((Str){ buffer, 3 }, "sec");
-    e = file.read_exact(buffer, 4);
+    e = file.read_exact(buffer[:4]);
     test::check(e.is(error::END_OF_FILE, error::STD));
     test::equal_c_text(error::message(e), "end of file");
     test::succeeded(file.close());
@@ -176,7 +176,7 @@ static bool closes_on_exec(io::File *file) {
 [[test]] void end_of_file_is_not_an_error() {
     io::File *file = first_and_second();
     char buffer[16];
-    test::succeeded(file.read_exact(buffer, 12));
+    test::succeeded(file.read_exact(buffer[:12]));
 
     // C's EOF, an empty line or a short count, with a success Error.
     int c, io::Error e = file.read_byte();
@@ -187,7 +187,7 @@ static bool closes_on_exec(io::File *file) {
     test::check(line.len == 0);
     test::check(!e.failed());
     size_t count;
-    count, e = file.read_bytes(buffer, sizeof buffer);
+    count, e = file.read_bytes(buffer);
     test::equal<size_t>(count, 0);
     test::check(!e.failed());
     test::check(!file.close().failed());
@@ -207,10 +207,10 @@ static bool closes_on_exec(io::File *file) {
     test::check(line.len == 0);
     test::check(e.is(EBADF, error::ERRNO));
     size_t count;
-    count, e = out.read_bytes(buffer, 4);
+    count, e = out.read_bytes(buffer[:4]);
     test::equal<size_t>(count, 0);
     test::check(e.is(EBADF, error::ERRNO));
-    e = out.read_exact(buffer, 4);
+    e = out.read_exact(buffer[:4]);
     test::check(e.is(EBADF, error::ERRNO));
     test::check(!out.close().failed());
 }
@@ -243,7 +243,7 @@ static bool closes_on_exec(io::File *file) {
 /** The bytes of `file` from its start, at most `size` of them, read into `buffer`. */
 static Str contents(io::File *file, char *buffer, size_t size) {
     file.rewind();
-    size_t got, io::Error read = file.read_bytes(buffer, size);
+    size_t got, io::Error read = file.read_bytes((Slice<char>){ buffer, size });
     test::succeeded(read);
 
     return (Str){ buffer, got };
@@ -667,12 +667,12 @@ static long reached(io::File *file) {
     test::succeeded(writer.close());
 
     char buffer[10];
-    size_t n, io::Error e = reader.read_bytes(buffer, sizeof buffer);
+    size_t n, io::Error e = reader.read_bytes(buffer);
     test::succeeded(e);
     test::equal<size_t>(n, 3);
     test::equal_text((Str){ buffer, n }, "abc");
 
-    size_t at_end, io::Error end_e = reader.read_bytes(buffer, sizeof buffer);
+    size_t at_end, io::Error end_e = reader.read_bytes(buffer);
     test::succeeded(end_e);
     test::equal<size_t>(at_end, 0);
 }
@@ -694,23 +694,23 @@ static long reached(io::File *file) {
     defer (void)fd.close();    // a descriptor only read from loses nothing at close
 
     char buffer[64];
-    size_t n, io::Error e = fd.read_some(buffer, sizeof buffer);
+    size_t n, io::Error e = fd.read_some(buffer);
     test::succeeded(e);
     test::equal<size_t>(n, 5);
     test::equal_text((Str){ buffer, n }, "hello");
 
-    size_t at_end, io::Error end_e = fd.read_some(buffer, sizeof buffer);
+    size_t at_end, io::Error end_e = fd.read_some(buffer);
     test::succeeded(end_e);
     test::equal<size_t>(at_end, 0);
 
-    size_t none, io::Error none_e = fd.read_some(buffer, 0);
+    size_t none, io::Error none_e = fd.read_some(buffer[:0]);
     test::succeeded(none_e);
     test::equal<size_t>(none, 0);
 }
 
 [[test]] void read_some_on_no_descriptor_is_ebadf() {
     char buffer[4];
-    size_t n, io::Error e = (io::Fd){}.read_some(buffer, sizeof buffer);
+    size_t n, io::Error e = (io::Fd){}.read_some(buffer);
     test::equal<size_t>(n, 0);
     test::check(e.is(EBADF, error::ERRNO));
 }
@@ -852,7 +852,7 @@ static void note_alarm([[maybe_unused]] int signal_number) {
     test::succeeded(reader.set_nonblocking(true));
     test::check((fcntl(reader.raw(), F_GETFL) & O_NONBLOCK) != 0);
     char buffer[4];
-    size_t n, io::Error e = reader.read_some(buffer, sizeof buffer);
+    size_t n, io::Error e = reader.read_some(buffer);
     test::equal<size_t>(n, 0);
     test::check(e.is(EAGAIN, error::ERRNO));
 
@@ -937,4 +937,79 @@ static void drain([[maybe_unused]] int signal_number) {
     test::succeeded(e);
     test::equal<size_t>(drained_size, sizeof(block));
     test::check(memcmp(drained, block, sizeof(block)) == 0);
+}
+
+/** An `fread` that fails the test which calls it. */
+static size_t no_fread([[maybe_unused]] void *restrict buffer, [[maybe_unused]] size_t size,
+                       [[maybe_unused]] size_t count, [[maybe_unused]] cio::FILE *restrict file) {
+    test::check(false);
+
+    return 0;
+}
+
+[[test]] void reading_into_an_empty_slice_makes_no_call() {
+    io::File *file = first_and_second();
+    defer (void)file.close();    // which removes it
+    test::mock(cio::fread, no_fread);
+
+    // An empty slice's pointer is null, which C23 7.1.4 does not allow fread.
+    size_t n, io::Error e = file.read_bytes((Slice<char>){});
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+    test::succeeded(file.read_exact((Slice<long>){}));
+}
+
+[[test]] void reading_into_an_empty_slice_of_no_descriptor_makes_no_call() {
+    size_t n, io::Error e = (io::Fd){}.read_bytes((Slice<char>){});
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+
+    n, e = (io::Fd){}.read_some((Slice<char>){});
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+}
+
+/** Two numbers without padding, which a test writes to a file and reads back. */
+struct Point {
+    int x;
+    int y;
+}
+
+[[test]] void read_exact_fills_elements_of_any_type() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    defer (void)file.close();    // which removes it
+    Point points[3] = { { 1, 2 }, { 3, 4 }, { 5, 6 } };
+    test::succeeded(file.write(bytes_of(points)));
+    file.rewind();
+
+    Point first = {};
+    test::succeeded(file.read_exact((Slice<Point>){ &first, 1 }));
+    test::check(first.x == 1 && first.y == 2);
+
+    Point back[3] = { { 7, 8 }, {}, {} };
+    test::succeeded(file.read_exact(back[1:]));
+    test::check(back[0].x == 7 && back[0].y == 8);
+    test::check(back[1].x == 3 && back[1].y == 4);
+    test::check(back[2].x == 5 && back[2].y == 6);
+}
+
+[[test]] void read_exact_of_part_of_an_element_is_the_end() {
+    io::File *file = first_and_second();
+    defer (void)file.close();    // which removes it
+    test::succeeded(file.seek(-3, io::FROM_END));
+
+    long number[1] = {};
+    test::check(file.read_exact(number).is(error::END_OF_FILE, error::STD));
+}
+
+[[test]] void read_bytes_into_the_room_of_words_counts_bytes() {
+    io::File *file = first_and_second();
+    defer (void)file.close();    // which removes it
+
+    uint64_t words[2] = {};
+    size_t n, io::Error e = file.read_bytes(room_of(words));
+    test::succeeded(e);
+    test::equal<size_t>(n, 12);
+    test::check(bytes_of(words) == "first\nsecond\0\0\0\0");
 }

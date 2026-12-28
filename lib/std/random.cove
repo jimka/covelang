@@ -133,7 +133,7 @@ impl Rng {
      */
     static (Rng, Error) from_entropy() {
         Rng r = {};
-        Error e = fill_entropy(r._s, sizeof r._s);
+        Error e = fill_entropy(r._s);
 
         if (e.failed()) {
             return (Rng){}, e;
@@ -298,15 +298,17 @@ impl Rng {
     }
 
     /**
-     * Fills a buffer with random bytes: each 8 bytes are the next `bits()` in little-endian order, and a tail of 1 to 7
+     * Fills an array with random bytes: each 8 bytes are the next `bits()` in little-endian order, and a tail of 1 to 7
      * bytes takes the low bytes of one more.
      *
+     * Type parameters:
+     * - `T`: an element, for which any bytes are a value, such as an integer: not a `bool` or a pointer.
+     *
      * Parameters:
-     * - `dest`: where the bytes go, with room for `len` bytes.
-     * - `len`: the count of bytes; 0 draws nothing.
+     * - `items`: the elements to fill; an empty slice draws nothing.
      *
      * Cost:
-     * O(n) in `len`: one `bits` and an 8-byte copy per 8 bytes, and one more for a tail.
+     * O(n) in the bytes of `items`: one `bits` and an 8-byte copy per 8 bytes, and one more for a tail.
      *
      * Example:
      * ```cove
@@ -317,15 +319,29 @@ impl Rng {
      *
      * uint8_t sent[1000];    // a test's packet, the same in each run
      * Rng rng = Rng::make(11);
-     * rng.fill(sent, sizeof(sent));
+     * rng.fill(sent);
      *
      * uint8_t expected[1000];
      * rng = Rng::make(11);
-     * rng.fill(expected, sizeof(expected));
+     * rng.fill(expected);
      * assert(memcmp(sent, expected, sizeof(sent)) == 0);
      * ```
      */
-    void fill(void *dest, size_t len) {
+    inline void fill<T>(Slice<T> items) {
+        self._fill_bytes(items.data, items.len * sizeof(T));
+    }
+
+    /**
+     * `fill` of `len` bytes, whatever they are the bytes of.
+     *
+     * Parameters:
+     * - `dest`: where the bytes go; may be null when `len` is 0.
+     * - `len`: the count of bytes.
+     *
+     * Cost:
+     * That of `fill`.
+     */
+    void _fill_bytes(void *dest, size_t len) {
         uint8_t *bytes = dest;
         Rng r = *self;    // a local copy, which the byte stores cannot alias, so the state stays in registers
 
@@ -403,12 +419,14 @@ impl Rng {
 }
 
 /**
- * Fills a buffer with random bytes from the operating system, good for keys, tokens and seeds. It calls `getrandom`
+ * Fills an array with random bytes from the operating system, good for keys, tokens and seeds. It calls `getrandom`
  * again after a signal and after a short read.
  *
+ * Type parameters:
+ * - `T`: an element, for which any bytes are a value, such as an integer: not a `bool` or a pointer.
+ *
  * Parameters:
- * - `dest`: where the bytes go, with room for `len` bytes.
- * - `len`: the count of bytes; 0 calls nothing.
+ * - `items`: the elements to fill; an empty slice calls nothing.
  *
  * Returns:
  * - `Error`: errno's `Error` when `getrandom` fails, such as `ENOSYS` on a kernel without it; or success.
@@ -425,13 +443,30 @@ impl Rng {
  * import std::random;
  *
  * uint8_t token[32];    // for a session's cookie, which no one may guess
- * random::Error e = random::fill_entropy(token, sizeof(token));
+ * random::Error e = random::fill_entropy(token);
  * bool ready = !e.failed();    // when false, the program refuses the login: the bytes are not random
  *
  * assert(ready);
  * ```
  */
-Error fill_entropy(void *dest, size_t len) {
+inline Error fill_entropy<T>(Slice<T> items) {
+    return _fill_entropy_bytes(items.data, items.len * sizeof(T));
+}
+
+/**
+ * `fill_entropy` of `len` bytes, whatever they are the bytes of.
+ *
+ * Parameters:
+ * - `dest`: where the bytes go; may be null when `len` is 0.
+ * - `len`: the count of bytes.
+ *
+ * Returns:
+ * - `Error`: that of `fill_entropy`.
+ *
+ * Cost:
+ * That of `fill_entropy`.
+ */
+Error _fill_entropy_bytes(void *dest, size_t len) {
     uint8_t *bytes = dest;
 
     while (len > 0) {

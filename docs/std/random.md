@@ -63,8 +63,9 @@ double x = a + (b - a) * rng.fraction();
 
 ## Bytes and shuffles
 
-`rng.fill(buffer, len)` writes `len` random bytes: each 8 bytes are the next `bits()` in little-endian order, and a
-tail of 1 to 7 bytes takes the low bytes of one more.
+`rng.fill(items)` fills an array or a slice of any type with random bytes: each 8 bytes are the next `bits()` in
+little-endian order, and a tail of 1 to 7 bytes takes the low bytes of one more. Fill only a type for which any bytes
+are a value, such as an integer: not a `bool` or a pointer.
 
 `rng.shuffle(items)` puts the elements in a random order, each order equally likely, by Fisher–Yates. It takes a
 `Slice<T>`, so an array, a `Slice` and a container's `as_slice_mut()` all convert:
@@ -79,10 +80,11 @@ rng.shuffle(deck.as_slice_mut());
 
 ## Entropy
 
-`random::fill_entropy(buffer, len)` fills a buffer with random bytes from the operating system, good for keys, tokens
-and seeds, where `Rng`'s numbers are not. It calls `getrandom` until the buffer is full, again after a signal and after
-a short read. It blocks only before the kernel's pool is first initialized after boot. It returns errno's `Error` when
-`getrandom` fails, such as `ENOSYS` on a kernel older than Linux 3.17.
+`random::fill_entropy(items)` fills an array or a slice with random bytes from the operating system, good for keys,
+tokens and seeds, where `Rng`'s numbers are not. The elements are of the types that `fill` takes. It calls `getrandom`
+until the array is full, again after a signal and after a short read. It blocks only before the kernel's pool is first
+initialized after boot. It returns errno's `Error` when `getrandom` fails, such as `ENOSYS` on a kernel older than Linux
+3.17.
 
 ## Limits
 

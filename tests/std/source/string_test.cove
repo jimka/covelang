@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::string's API (docs/std/string.md): Str views, bytes_of, String, the owning null-terminated byte string, on the
-// heap, from an arena and from a counting allocator told to fail; Builder, which keeps its first failure, and Writer.
+// std::string's API (docs/std/string.md): Str views, bytes_of, room_of, String, which owns its bytes, on the heap, from
+// an arena and from a counting allocator told to fail; Builder, which keeps its first failure, and Writer.
 import std::error { Error, OUT_OF_MEMORY, STD };
 import std::list { List, Slice };
 import std::mem { Allocator };
@@ -1730,4 +1730,22 @@ static Error keep_text(void *context, Str text) {
     test::check(kept == "a\0bc");
     test::check(w.write("!").is(OUT_OF_MEMORY, STD));
     test::check(w.write_byte('!').is(OUT_OF_MEMORY, STD));
+}
+
+[[test]] void room_of_is_the_memory_of_elements() {
+    uint32_t words[2] = {};
+    Slice<char> room = string::room_of(words);
+    test::equal<size_t>(room.len, 8);
+    test::check(room.data == (char *)words);
+    test::equal<size_t>(string::room_of(words[1:]).len, 4);
+    test::check(string::room_of(words[1:]).data == (char *)&words[1]);
+
+    memset(room.data, 0xff, room.len);
+    test::equal<uint32_t>(words[1], UINT32_MAX);
+}
+
+[[test]] void room_of_an_empty_slice_is_empty() {
+    Slice<char> room = string::room_of((Slice<int>){});
+    test::equal<size_t>(room.len, 0);
+    test::check(room.data == nullptr);
 }

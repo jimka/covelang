@@ -124,7 +124,7 @@ enum Mode {
  * io::Origin from = io::FROM_END;    // where the file keeps its tag
  * io::Error moved = file.seek(-3, from);
  * char tag[3];
- * io::Error read = file.read_exact(tag, sizeof(tag));
+ * io::Error read = file.read_exact(tag);
  * assert(!moved.failed() && !read.failed());
  * io::Str name = { tag, sizeof(tag) };
  * assert(name == "TAG");
@@ -720,7 +720,7 @@ static const WriterFunctions file_functions = { file_write };
  * assert(!closed.failed());
  *
  * char text[16];
- * size_t n, io::Error e = from.read_bytes(text, sizeof(text));
+ * size_t n, io::Error e = from.read_bytes(text);
  * closed = from.close();
  * assert(!e.failed() && !closed.failed());
  * io::Str said = { text, n };
@@ -833,20 +833,19 @@ impl Fd {
     }
 
     /**
-     * Reads bytes until `size` of them or the end, as `File::read_bytes` does: a read that returns fewer bytes is
+     * Reads bytes until `buffer` is full or the end, as `File::read_bytes` does: a read that returns fewer bytes is
      * repeated, as is one that `EINTR` interrupts.
      *
      * Parameters:
-     * - `buffer`: where the bytes go.
-     * - `size`: the most bytes to read; 0 makes no call.
+     * - `buffer`: where the bytes go; an empty slice makes no call.
      *
      * Returns:
-     * - `size_t`: the number read, less than `size` at end of file or on a read error.
+     * - `size_t`: the number read, less than `buffer.len` at end of file or on a read error.
      * - `Error`: errno's `Error` for a read error only, else success.
      *
      * Cost:
-     * One `read` system call per short read, whose cost the kernel decides; one for a regular file that holds `size`
-     * bytes, and one more that finds the end when it holds fewer.
+     * One `read` system call per short read, whose cost the kernel decides; one for a regular file that holds
+     * `buffer.len` bytes, and one more that finds the end when it holds fewer.
      *
      * Example:
      * ```cove
@@ -868,18 +867,17 @@ impl Fd {
      *
      * char head[4];
      * char rest[16];
-     * size_t n, io::Error e = from.read_bytes(head, sizeof(head));
-     * size_t m, io::Error e2 = from.read_bytes(rest, sizeof(rest));    // reads on until the end
+     * size_t n, io::Error e = from.read_bytes(head);
+     * size_t m, io::Error e2 = from.read_bytes(rest);    // reads on until the end
      * assert(!e.failed() && !e2.failed());
      * assert(n == 4 && m == 4);    // the second is short, as the end came first
      * ```
      */
-    (size_t, Error) read_bytes(void *buffer, size_t size) const {
-        char *bytes = buffer;
+    (size_t, Error) read_bytes(Slice<char> buffer) const {
         size_t done = 0;
 
-        while (done < size) {
-            ssize_t n = unistd::read(self.raw(), bytes + done, size - done);
+        while (done < buffer.len) {
+            ssize_t n = unistd::read(self.raw(), buffer.data + done, buffer.len - done);
 
             if (n > 0) {
                 done += (size_t)n;
@@ -894,19 +892,18 @@ impl Fd {
     }
 
     /**
-     * Reads what one `read` gives, at most `size` bytes: fewer than asked before the end when only those have
+     * Reads what one `read` gives, at most `buffer.len` bytes: fewer than asked before the end when only those have
      * arrived, as from a pipe or a socket. End of file is 0, not an error. A read that `EINTR` interrupts is repeated.
      *
      * Parameters:
-     * - `buffer`: where the bytes go.
-     * - `size`: the most bytes to read; 0 makes no call.
+     * - `buffer`: where the bytes go; an empty slice makes no call.
      *
      * Returns:
-     * - `size_t`: the number read; 0 at end of file, for `size` 0 and on failure.
+     * - `size_t`: the number read; 0 at end of file, for an empty `buffer` and on failure.
      * - `Error`: errno's `Error` when the read fails, else success.
      *
      * Cost:
-     * One `read` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+     * One `read` system call, whose cost the kernel decides; again per `EINTR`; none for an empty `buffer`.
      *
      * Example:
      * ```cove
@@ -923,26 +920,26 @@ impl Fd {
      *
      * to.write("ping");
      * char text[64];
-     * size_t n, io::Error e = from.read_some(text, sizeof(text));    // read_bytes would wait for 64 bytes or the end
+     * size_t n, io::Error e = from.read_some(text);    // read_bytes would wait for 64 bytes or the end
      * assert(!e.failed());
      * io::Str said = { text, n };
      * assert(said == "ping");
      *
      * io::Error closed = to.close();
-     * n, e = from.read_some(text, sizeof(text));
+     * n, e = from.read_some(text);
      * assert(!e.failed() && !closed.failed());
      * assert(n == 0);    // the end of the stream
      * ```
      */
-    (size_t, Error) read_some(void *buffer, size_t size) const {
-        if (size == 0) {
+    (size_t, Error) read_some(Slice<char> buffer) const {
+        if (buffer.len == 0) {
             return 0, (Error){};
         }
 
-        ssize_t n = unistd::read(self.raw(), buffer, size);
+        ssize_t n = unistd::read(self.raw(), buffer.data, buffer.len);
 
         while (n < 0 && errno == EINTR) {
-            n = unistd::read(self.raw(), buffer, size);
+            n = unistd::read(self.raw(), buffer.data, buffer.len);
         }
 
         if (n < 0) {
@@ -1101,7 +1098,7 @@ impl Fd {
      * io::Error e = from.set_nonblocking(true);
      * assert(!e.failed());
      * char text[16];
-     * _, io::Error empty = from.read_some(text, sizeof(text));
+     * _, io::Error empty = from.read_some(text);
      * assert(empty.code == EAGAIN);    // a blocking read would wait for the writer
      *
      * io::Error closed = from.close();
@@ -1368,7 +1365,7 @@ enum : short {
  * spill.rewind();
  *
  * int back[3] = {};
- * io::Error read = spill.read_exact(back, sizeof(back));
+ * io::Error read = spill.read_exact(back);
  * io::Error closed = spill.close();
  * assert(!read.failed() && !closed.failed());
  * assert(back[0] == 3 && back[2] == 2);
@@ -1677,11 +1674,10 @@ impl File {
      * Reads bytes, as `fread` does with items of 1 byte.
      *
      * Parameters:
-     * - `buffer`: where the bytes go.
-     * - `size`: the most bytes to read.
+     * - `buffer`: where the bytes go; an empty slice reads nothing.
      *
      * Returns:
-     * - `size_t`: the number read, less than `size` at end of file or on a read error.
+     * - `size_t`: the number read, less than `buffer.len` at end of file or on a read error.
      * - `Error`: errno's `Error` for a read error only, else success.
      *
      * Cost:
@@ -1700,29 +1696,35 @@ impl File {
      *
      * char block[4];
      * size_t total = 0;
-     * size_t n, io::Error read = file.read_bytes(block, sizeof(block));
+     * size_t n, io::Error read = file.read_bytes(block);
      *
      * while (n > 0) {    // blocks of 4, 4 and 2 bytes, then 0 at the end
      *     total += n;
-     *     n, read = file.read_bytes(block, sizeof(block));
+     *     n, read = file.read_bytes(block);
      * }
      *
      * assert(!read.failed());
      * assert(total == 10);
      * ```
      */
-    inline (size_t, Error) read_bytes(void *buffer, size_t size) {
-        size_t count = fread(buffer, 1, size, self);
+    inline (size_t, Error) read_bytes(Slice<char> buffer) {
+        // An empty slice may hold a null pointer, which C23 7.1.4 does not allow fread.
+        size_t count = buffer.len == 0 ? 0 : fread(buffer.data, 1, buffer.len, self);
 
-        return count, count < size && ferror(self) ? error::from_errno() : (Error){};
+        return count, count < buffer.len && ferror(self) ? error::from_errno() : (Error){};
     }
 
     /**
-     * Reads exactly the bytes asked for, with `fread`.
+     * Reads exactly the bytes of `buffer`'s elements, with `fread`. Read only into a type for which any bytes are a
+     * value, such as an integer or a struct of integers, or what `bytes_of` gave of the same type.
+     *
+     * Type parameters:
+     * - `T`: an element, for which any bytes are a value, such as an integer: not a `bool` or a pointer, unless
+     *   `bytes_of` gave the bytes of the same type.
      *
      * Parameters:
-     * - `buffer`: where the bytes go; after a failure it holds the bytes read so far.
-     * - `size`: the number of bytes to read.
+     * - `buffer`: the elements to fill; an empty slice reads nothing. One object `x` is `(Slice<T>){ &x, 1 }`. After a
+     *   failure it holds the bytes read so far.
      *
      * Returns:
      * - `Error`: `error::END_OF_FILE` in `error::STD` when the file ends first, errno's `Error` on a read error, or
@@ -1744,12 +1746,15 @@ impl File {
      * file.rewind();
      *
      * char header[8];
-     * io::Error read = file.read_exact(header, sizeof(header));
+     * io::Error read = file.read_exact(header);
      * assert(read.code == error::END_OF_FILE && read.domain == error::STD);    // too short for a header
      * ```
      */
-    inline Error read_exact(void *buffer, size_t size) {
-        if (fread(buffer, 1, size, self) == size) {
+    inline Error read_exact<T>(Slice<T> buffer) {
+        size_t size = buffer.len * sizeof(T);
+
+        // An empty slice may hold a null pointer, which C23 7.1.4 does not allow fread.
+        if (size == 0 || fread(buffer.data, 1, size, self) == size) {
             return (Error){};
         }
 
@@ -1781,7 +1786,7 @@ impl File {
      *
      * io::Error moved = file.seek(2 * 4, io::FROM_START);    // to the third record
      * char name[3];
-     * io::Error read = file.read_exact(name, sizeof(name));
+     * io::Error read = file.read_exact(name);
      * assert(!moved.failed() && !read.failed());
      * assert(name[0] == 'e' && name[1] == 'v' && name[2] == 'e');
      * ```
@@ -1846,7 +1851,7 @@ impl File {
      * for (int pass = 0; pass < 2; pass++) {
      *     file.rewind();    // each pass reads the whole file
      *     char text[8];
-     *     size_t n, io::Error read = file.read_bytes(text, sizeof(text));
+     *     size_t n, io::Error read = file.read_bytes(text);
      *     assert(!read.failed());
      *     assert(n == 3);
      * }
