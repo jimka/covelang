@@ -97,6 +97,18 @@ nav:
           - book/directories.md
           - book/tests-and-benchmarks.md
           - book/a-small-grep.md
+      - Abstractions:
+          - book/comparing-your-own-types.md
+          - book/generic-functions.md
+          - book/traits-of-your-own.md
+          - book/composition.md
+          - book/generic-structs.md
+          - book/maps.md
+          - book/sorting-by-a-rule.md
+          - book/sets.md
+          - book/ordered-maps.md
+          - book/choosing-a-container.md
+          - book/a-log-analyser.md
   - A Tour of Cove:
       - tour.md
       - tour/modules.md

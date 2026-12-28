@@ -66,9 +66,19 @@ The book is being written. Chapters with a link are ready; the others are planne
 8. [Tests and benchmarks](book/tests-and-benchmarks.md)
 9. [A small grep](book/a-small-grep.md)
 
-### Part 4: Abstractions (not written yet)
+### Part 4: Abstractions
 
-Traits, composition, generics, and how to choose a container. You will build a log analyser.
+1. [Comparing your own types](book/comparing-your-own-types.md)
+2. [Generic functions](book/generic-functions.md)
+3. [Traits of your own](book/traits-of-your-own.md)
+4. [Composition](book/composition.md)
+5. [Generic structs](book/generic-structs.md)
+6. [Maps](book/maps.md)
+7. [Sorting by a rule](book/sorting-by-a-rule.md)
+8. [Sets](book/sets.md)
+9. [Ordered maps](book/ordered-maps.md)
+10. [Choosing a container](book/choosing-a-container.md)
+11. [A log analyser](book/a-log-analyser.md)
 
 ### Part 5: Systems (not written yet)
 
