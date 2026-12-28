@@ -360,6 +360,55 @@ impl Dir {
     }
 
     /**
+     * Reads the metadata of an entry this walk gave, following a symbolic link, as `metadata` does for the entry's
+     * path, but by its name in the open directory, so no path is built. For a link, `entry.kind` is `SYMLINK` and the
+     * metadata are those of the file it leads to. A failure is this call's alone: the walk goes on, and `close` does
+     * not report it.
+     *
+     * Parameters:
+     * - `entry`: the entry the last `next` wrote, before the next step or `close`, which end its name.
+     *
+     * Returns:
+     * - `Metadata`: the file's size, device, inode and kind; zero on failure.
+     * - `Error`: errno's `Error` when `fstatat` fails, `ENOENT` for an entry removed since `next` wrote it or a link
+     *   to a missing file; or success.
+     *
+     * Cost:
+     * One `fstatat` system call, whose cost the kernel decides.
+     *
+     * Example:
+     * ```cove
+     * import std::types { uint64_t };
+     * import std::fs;
+     * import std::libc::assert;
+     *
+     * fs::Error made = fs::create_dir("notes");    // fails when something has the name already
+     *
+     * if (!made.failed()) {
+     *     fs::Error written = fs::write_file("notes/milk.txt", "Buy milk\n");
+     *     fs::Dir walk, fs::Error e = fs::open_dir("notes");
+     *     assert(!written.failed() && !e.failed());
+     *     fs::Entry entry = {};
+     *     uint64_t bytes = 0;
+     *
+     *     while (walk.next(&entry)) {
+     *         fs::Metadata info, fs::Error found = walk.metadata(&entry);    // fs::metadata takes notes/milk.txt
+     *         assert(!found.failed());
+     *         bytes += info.size;
+     *     }
+     *
+     *     assert(bytes == 9);
+     *     e = walk.close();
+     *     fs::Error removed = fs::remove_all("notes");
+     *     assert(!e.failed() && !removed.failed());
+     * }
+     * ```
+     */
+    (Metadata, Error) metadata(const Entry *entry) const {
+        return metadata_at(dirent::dirfd(self._dir), entry.name.data, 0);    // d_name, which a null byte ends
+    }
+
+    /**
      * Ends the walk and closes its directory, as C's `closedir` does.
      *
      * Returns:
