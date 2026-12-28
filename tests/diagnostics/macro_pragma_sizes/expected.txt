@@ -1,0 +1,8 @@
+named.cove:7:28: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+named.cove:8:35: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+narrow.cove:7:28: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+narrow.cove:8:35: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+popped.cove:6:28: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+popped.cove:7:35: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+wide.cove:6:28: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+wide.cove:7:35: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)

@@ -1,0 +1,8 @@
+import c "wide.h";
+
+void sizes() {
+    int *size = PAIR_SIZE - 6;
+    int *quiet = QUIET_SIZE - 6;
+    int *wrong = PAIR_SIZE - 8;
+    int *wrong_quiet = QUIET_SIZE - 8;
+}

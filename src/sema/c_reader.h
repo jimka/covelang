@@ -111,6 +111,7 @@ struct MacroDefinition {
  */
 struct ProbedMacro {
     std::string name;
+    bool pragma;                // it may expand to a pragma
     std::vector<size_t> all{};  // indices of the definitions, in the order the file makes them
     bool several = false;
     bool split = true;     // MacroShape::split of every one, as any may be in effect

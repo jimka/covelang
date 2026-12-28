@@ -1,0 +1,9 @@
+import c "named.h";
+
+void sizes() {
+    int *size = PAIR_SIZE - 8;
+    int *quiet = QUIET_SIZE - 8;
+    int *own = PUSHED - 8;
+    int *wrong = PAIR_SIZE - 5;
+    int *wrong_quiet = QUIET_SIZE - 5;
+}

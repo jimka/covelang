@@ -721,9 +721,6 @@ main.cove:6:17: error: '[]' takes a pointer or an array and an integer, or an in
 [1]
 
 == macro-with-a-pragma-for-later-macros
--- pack.h
-#define PACK_BEGIN _Pragma("pack(push, 1)")
-#define PAIR_SIZE sizeof(struct { char a; int b; })
 -- level.h
 #define LEVEL 1
 #pragma push_macro("LEVEL")
@@ -731,20 +728,6 @@ main.cove:6:17: error: '[]' takes a pointer or an array and an integer, or an in
 #define LEVEL counts
 #define A_RESTORE _Pragma("pop_macro(\"LEVEL\")")
 -- main.cove
-import c "pack.h";
-
-int main() {
-    int *none = PAIR_SIZE - 8;
-    return none != nullptr;
-}
--- wrong.cove
-import c "pack.h";
-
-int main() {
-    int *wrong = PAIR_SIZE - 5;
-    return wrong == nullptr;
-}
--- level.cove
 import c "level.h";
 
 [[export("counts")]] int counts[] = { 1, 2 };
@@ -753,11 +736,101 @@ int main() {
     return LEVEL[0] - 1;
 }
 $ cove check main.cove
-main.cove:4:27: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+main.cove:6:17: error: '[]' takes a pointer or an array and an integer, or an integer after a vector or matrix, not 'int' and 'int' (C23 6.5.3.2)
 [1]
-$ cove check wrong.cove
-$ cove check level.cove
-level.cove:6:17: error: '[]' takes a pointer or an array and an integer, or an integer after a vector or matrix, not 'int' and 'int' (C23 6.5.3.2)
+
+== macro-that-pops-the-packing-of-its-header
+-- plain.h
+#pragma pack(push, 2)
+#define PLAIN_SIZE sizeof(struct { _Pragma("pack(pop)") struct { char a; int b; } in; _Pragma("pack(push, 2)") })
+-- main.cove
+import c "plain.h";
+
+int main() {
+    int *none = PLAIN_SIZE - 8;
+    return none != nullptr;
+}
+$ cove check main.cove
+main.cove:4:28: error: cannot convert 'unsigned long' to 'int *': only a pointer or a null pointer constant converts to a pointer without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+[1]
+
+== macro-that-pops-more-than-once
+-- twice.h
+#define A_POPS sizeof(struct { _Pragma("pack(pop)") _Pragma("pack(pop)") char c; })
+#define PAIR_SIZE sizeof(struct { char a; int b; })
+#pragma pack(push, 4)
+#pragma pack(push, 2)
+-- main.cove
+import c "twice.h";
+
+int main() {
+    int *wrong = PAIR_SIZE - 8;
+    return wrong != nullptr;
+}
+$ cove check main.cove
+
+== macro-that-pops-a-label-of-its-header
+-- label.h
+#define A_END _Pragma("pack(pop, lib)")
+#define PAIR_SIZE sizeof(struct { char a; int b; })
+#pragma pack(push, lib, 2)
+-- main.cove
+import c "label.h";
+
+int main() {
+    int *wrong = PAIR_SIZE - 8;
+    return wrong != nullptr;
+}
+$ cove check main.cove
+
+== macro-that-pastes-with-a-digraph
+-- paste.h
+#define PACK_ONE _Pragma("pack(push, 1)")
+#define A_BEGIN PACK_ %:%: ONE
+#define A_SIZE sizeof(struct { A_BEGIN char c; })
+#define PAIR_SIZE sizeof(struct { char a; int b; })
+-- main.cove
+import c "paste.h";
+
+int main() {
+    int *wrong = PAIR_SIZE - 5;
+    return wrong != nullptr;
+}
+$ cove check main.cove
+
+== macro-named-pop-with-several-definitions
+-- pop.h
+#define pop(x) ((x) + 1)
+#undef pop
+#define pop(x) ((x) + 2)
+#define LONG lo##ng
+-- main.cove
+import c "pop.h";
+
+int main() {
+    return pop(3) - 5;
+}
+$ cove check main.cove
+main.cove:4:12: warning: Cove cannot tell which of the definitions of 'pop' is in effect here, so it does not check this call's arguments (spec 2.4)
+
+== macro-whose-use-leaves-a-pragma
+-- pack.h
+#define PACKED_CHAR sizeof(struct { _Pragma("pack(push, 1)") char c; })
+#define PAIR_SIZE sizeof(struct { char a; int b; })
+-- main.cove
+import c "pack.h";
+
+int main() {
+    unsigned long one = PACKED_CHAR;
+    int *none = PAIR_SIZE - 8;
+    return none != nullptr || one != 1;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:5:...: error: incompatible integer to pointer conversion initializing 'int *' with an expression of type 'unsigned long' [-Wint-conversion]
+main.cove:4:...: warning: unterminated '#pragma pack (push, ...)' at end of file [-Wpragma-pack]
+./pack.h:1:...: note: expanded from macro 'PACKED_CHAR'
+<scratch space>:4:2: note: expanded from here
 [1]
 
 == macro-of-an-unnamed-microsoft-member
