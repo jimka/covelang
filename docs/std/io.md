@@ -171,9 +171,9 @@ int main() {
 - Errors follow [std::error](error.md): every function that can fail returns its values, then an `io::Error`,
   `(Error){}` on success and on failure `errno`'s code in `error::ERRNO`, read only after the C call failed. A value
   beside a failed `Error` is what the C call returned (`NULL`, `EOF`, -1 or a short count). `import std::error;`
-  gives `error::message(e)` and the codes, and `import std::libc::errno;` gives `ENOENT` and the others for
-  `e.is(ENOENT, error::ERRNO)`. A destructuring with `_`, `io::File *f, _ = …;`, drops the `Error` with no warning
-  (spec 6.4).
+  gives `error::message(e)` and the codes. `e.is_not_found()` tests for a missing file, and `import std::libc::errno;`
+  gives the codes for other tests, such as `e.is(EACCES, error::ERRNO)`. A destructuring with `_`,
+  `io::File *f, _ = …;`, drops the `Error` with no warning (spec 6.4).
 - End of file is not an error: `read_byte`, `read_line` and `read_bytes` give `EOF`, an empty `Str` or a short count
   with a success `Error`. They call `ferror` only after the C call reported end of file or an error, so a normal read
   costs its C call and one compare. `read_exact` is the one read for which an early end of file is an error,

@@ -13,6 +13,8 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | `rename(a, b)` and a test of its result | `fs::Error e = fs::rename(a, b);` and `e.failed()`, with `import std::fs;` | [The standard library](../rationale/the-standard-library.md) |
 | `opendir`, a `readdir` loop and `closedir` | `fs::Dir entries, fs::Error e = fs::open_dir(path);`, then `while (entries.next(&entry))` and `entries.close()`, with `import std::fs;` | [The standard library](../rationale/the-standard-library.md) |
 | `stat(path, &info)` for a file's size or kind | `fs::Metadata info, fs::Error e = fs::metadata(path);`, then `info.size` and `info.kind` | [The standard library](../rationale/the-standard-library.md) |
+| `fstatat(dirfd(d), entry->d_name, &info, 0)` in a `readdir` loop | `fs::Metadata info, fs::Error found = entries.metadata(&entry);` | [Files and paths](../rationale/files-and-paths.md) |
+| `errno == ENOENT` after a call that failed | `e.is_not_found()` | [Errors](../rationale/errors.md) |
 | a loop of `mkdir` over each part of a path (`mkdir -p`) | `fs::Error e = fs::create_dir_all(path);` | [The standard library](../rationale/the-standard-library.md) |
 | `realpath(path, buffer)` | `String real, fs::Error e = fs::canonical(path);`, which also takes a path that does not exist yet | [The standard library](../rationale/the-standard-library.md) |
 | `fopen`, `fseek`, `ftell` and `fread` of a whole file into a `malloc`ed block | `String text, fs::Error e = fs::read_file(path);` | [The standard library](../rationale/the-standard-library.md) |
