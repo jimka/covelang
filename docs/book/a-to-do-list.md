@@ -233,7 +233,7 @@ The tasks live in memory, so they are gone when the program ends. [Reading line 
 
 1. Add a command `undo <number>`, which marks a task as not done.
 2. After `list`, print how many tasks are left to do.
-3. Remove `self.tasks[i].text.free();`, and find the leak with the longer command from [Finding memory mistakes](finding-memory-mistakes.md), without a file name. Add three tasks with texts of more than 22 letters, as the tool can miss one, and type `quit`.
+3. Remove `self.tasks[i].text.free();`, and find the leak as [Finding memory mistakes](finding-memory-mistakes.md) shows, without a file name. Add a task with a text of more than 22 letters, and type `quit`.
 
 [std::list](../std/list.md) and [std::string](../std/string.md) have the details of lists and texts.
 

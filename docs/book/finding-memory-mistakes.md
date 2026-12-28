@@ -57,7 +57,7 @@ To repair the program, remove `text.free();`, and write `defer text.free();` rig
 | Returning a view of a function's own buffer | nonsense, or looks right | stops, names the line |
 | Following a null pointer | `Segmentation fault` | stops, names the line |
 | A position in square brackets past the end of a slice, a `Str` or a list | stops, names the line | the same |
-| Forgetting `free()` | nothing | often missed; the command below finds more |
+| Forgetting `free()` | nothing | often missed; the setting below helps |
 
 In a project, use the same option without a file name: `cove run --cflag -fsanitize=address`. Use it with the debug build. The program runs more slowly with it, and in the release build it finds less.
 
@@ -65,13 +65,14 @@ If the build can't find `libclang_rt.asan`, install it on Ubuntu with `sudo apt 
 
 ## Finding a leak
 
-The option also reports memory that you never freed, but it misses many cases. This longer command, typed on one line, finds more, though not always all:
+The option also reports memory that you never freed, but alone it misses many cases. A setting makes it look more closely. Type it once in your terminal, and then run the program as before:
 
 ```text
-LSAN_OPTIONS=use_stacks=0 cove run --cflag -fsanitize=address greeting.cove
+export LSAN_OPTIONS=use_stacks=0:use_registers=0
+cove run --cflag -fsanitize=address greeting.cove
 ```
 
-`LSAN_OPTIONS=use_stacks=0` is a setting for the tool, and a setting stands before the command. [Optimized code, debug builds and sanitizers](../profiling.md#optimized-code-debug-builds-and-sanitizers) explains what it does.
+The setting holds until you close the terminal. With it, the tool found every leak that we put into the programs of this book. [Optimized code, debug builds and sanitizers](../profiling.md#optimized-code-debug-builds-and-sanitizers) explains what it does.
 
 To try it, remove `name.free();` from `greeting.cove`, and type a name of more than 22 letters. The report begins with `ERROR: LeakSanitizer: detected memory leaks`. It names the line that got the memory, as nobody can point at the line you forgot.
 
