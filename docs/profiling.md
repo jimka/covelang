@@ -71,7 +71,7 @@ Each frame's names come from the names file beside the executable or library tha
 
     A report reads like `source/main.cove:5:14: runtime error: signed integer overflow: …`: the line is Cove's, the column the generated C's. For tests, see [Testing](build/testing.md#testing).
 
-    AddressSanitizer also reports memory that was never freed, when the program ends. It misses a block when an old copy of its pointer is still somewhere on the stack, so no report is no proof. `LSAN_OPTIONS=use_stacks=0 cove run --cflag -fsanitize=address` ignores the stack and finds those too, but it also reports what `main` still holds in a program that ends by calling `exit`.
+    AddressSanitizer also reports memory that was never freed, when the program ends. It misses a block when an old copy of its pointer is still somewhere on the stack or in a register, so no report is no proof. `LSAN_OPTIONS=use_stacks=0:use_registers=0 cove run --cflag -fsanitize=address` ignores both and finds those too, but it also reports what `main` still holds in a program that ends by calling `exit`.
 
 ## Limits
 

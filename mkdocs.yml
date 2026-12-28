@@ -88,6 +88,14 @@ nav:
           - book/finding-memory-mistakes.md
           - book/a-to-do-list.md
       - Larger programs:
+          - book/modules.md
+          - book/errors.md
+          - book/the-command-line.md
+          - book/writing-files.md
+          - book/reading-line-by-line.md
+          - book/reading-a-whole-file.md
+          - book/directories.md
+          - book/tests-and-benchmarks.md
           - book/a-small-grep.md
   - A Tour of Cove:
       - tour.md
