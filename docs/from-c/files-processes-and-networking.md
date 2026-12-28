@@ -25,6 +25,7 @@ Each table shows how C works with files, processes, sockets, time and threads, b
 | `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf);` for an array, `f.read_line((Slice<char>){ buf, n })` for a pointer; empty at end of file | [The standard library](../rationale/the-standard-library.md) |
 | `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, or `io::FileWriter::over(f, buf)`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](../rationale/the-standard-library.md) |
 | `ferror(f)`, then `fclose(f)`, to learn whether every write succeeded | `io::Error e = f.close();`, which tests both | [The standard library](../rationale/the-standard-library.md) |
+| `rewind(f)`, which hides a failed write | `io::Error e = f.rewind();`, or `(void)f.rewind();` after only reading, with each read's `Error` tested; `f.clear_error()` where the stream cannot seek, such as a terminal | [The standard library](../rationale/the-standard-library.md) |
 
 ## Processes and scripts
 

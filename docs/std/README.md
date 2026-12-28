@@ -75,8 +75,8 @@ public declaration of each module, with its signature, its doc comment and its c
 
 - Zero cost: a wrapper is its C call and a test of the C result, which turns a failure into an `Error`; it checks,
   locks or allocates nothing more, and you import only what you use. Some do more, which their `Cost:` states,
-  such as a wrapper that takes a path, which copies it (Paths, below), and a file's `flush` and `close`, which also ask
-  `ferror` ([why](../rationale/the-standard-library.md)).
+  such as a wrapper that takes a path, which copies it (Paths, below), and a file's `flush`, `close` and `rewind`, which
+  also ask `ferror` ([why](../rationale/the-standard-library.md)).
 - Names: as [the naming rules](../conventions/names-and-files.md#names) give them. A C name keeps C's spelling (`FILE`, `size_t`),
   and a wrapper is named for what it does, not for the C call it makes.
 - Internal names: a name that programs are not meant to use is `static` where Cove allows it, and a constant is a

@@ -280,10 +280,10 @@ defer (void)file.close();    // which removes it
 int scores[] = { 3, 5, 8 };
 file.write(bytes_of(scores));    // 12 bytes, in this machine's byte order
 
-file.rewind();
+io::Error moved = file.rewind();
 int back[3];
 e = file.read_exact(back);
-assert(!e.failed());
+assert(!moved.failed() && !e.failed());
 assert(back[0] == 3 && back[2] == 8);
 ```
 
@@ -329,11 +329,11 @@ io::File *file, io::Error e = io::temp_file();
 assert(!e.failed());
 defer (void)file.close();    // which removes it
 file.write("\x01\x02\x03");
-file.rewind();
+io::Error moved = file.rewind();
 
 uint8_t packet[64];
 size_t n, io::Error read = file.read_bytes(room_of(packet));
-assert(!read.failed());
+assert(!moved.failed() && !read.failed());
 assert(n == 3 && packet[2] == 3);
 ```
 
