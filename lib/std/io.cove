@@ -367,11 +367,11 @@ impl FileWriter {
      *
      * io::FileWriter direct = io::FileWriter::make(file, nullptr, 0);    // no buffer, for a line that must not wait
      * direct.write("starting\n");
-     * file.rewind();
+     * io::Error moved = file.rewind();
      *
      * char line[16];
      * io::Str first, io::Error read = file.read_line(line);
-     * assert(!direct.error().failed() && !read.failed());
+     * assert(!moved.failed() && !direct.error().failed() && !read.failed());
      * assert(first == "starting\n");    // there without a flush()
      * ```
      */
@@ -409,10 +409,10 @@ impl FileWriter {
      * e = out.flush();
      * assert(!e.failed());
      *
-     * file.rewind();
+     * io::Error moved = file.rewind();
      * char line[16];
      * io::Str header, io::Error read = file.read_line(line);
-     * assert(!read.failed());
+     * assert(!moved.failed() && !read.failed());
      * assert(header == "name,age\n");
      * ```
      */
@@ -455,10 +455,10 @@ impl FileWriter {
      * e = out.flush();
      * assert(!e.failed());
      *
-     * file.rewind();
+     * io::Error moved = file.rewind();
      * char line[16];
      * io::Str text, io::Error read = file.read_line(line);
-     * assert(!read.failed());
+     * assert(!moved.failed() && !read.failed());
      * assert(text == "id=42");
      * ```
      */
@@ -506,10 +506,10 @@ impl FileWriter {
      * e = out.flush();
      * assert(!e.failed());
      *
-     * file.rewind();
+     * io::Error moved = file.rewind();
      * char line[32];
      * io::Str row, io::Error read = file.read_line(line);
-     * assert(!read.failed());
+     * assert(!moved.failed() && !read.failed());
      * assert(row == "ada,36");
      * ```
      */
@@ -588,10 +588,10 @@ impl FileWriter {
      * assert(!e.failed());
      * file.printf("%d", 12);
      *
-     * file.rewind();
+     * io::Error moved = file.rewind();
      * char line[32];
      * io::Str text, io::Error read = file.read_line(line);
-     * assert(!read.failed());
+     * assert(!moved.failed() && !read.failed());
      * assert(text == "total: 12");
      * ```
      */
@@ -630,10 +630,10 @@ impl FileWriter {
      *     e = out.flush();
      *     assert(!e.failed());
      *
-     *     file.rewind();
+     *     io::Error moved = file.rewind();
      *     char line[32];
      *     io::Str text, io::Error read = file.read_line(line);
-     *     assert(!read.failed());
+     *     assert(!moved.failed() && !read.failed());
      *     assert(text == "Hello, Ada");
      * }
      * ```
@@ -1360,12 +1360,12 @@ enum : short {
  *
  * int numbers[] = { 3, 1, 2 };
  * spill.write(bytes_of(numbers));
- * spill.rewind();
+ * io::Error moved = spill.rewind();
  *
  * int back[3] = {};
  * io::Error read = spill.read_exact(back);
  * io::Error closed = spill.close();
- * assert(!read.failed() && !closed.failed());
+ * assert(!moved.failed() && !read.failed() && !closed.failed());
  * assert(back[0] == 3 && back[2] == 2);
  * ```
  */
@@ -1444,10 +1444,10 @@ impl File {
      * e = report.printf("%s: %d%%", "battery", 80);
      * assert(!e.failed());
      *
-     * report.rewind();
+     * io::Error moved = report.rewind();
      * char line[32];
      * io::Str text, io::Error read = report.read_line(line);
-     * assert(!read.failed());
+     * assert(!moved.failed() && !read.failed());
      * assert(text == "battery: 80%");
      * ```
      */
@@ -1482,10 +1482,10 @@ impl File {
      * file.write(path[:4]);    // a view needs no null byte after it
      * file.write("/bin");      // on the same line: write adds no newline
      *
-     * file.rewind();
+     * io::Error moved = file.rewind();
      * char line[32];
      * io::Str text, io::Error read = file.read_line(line);
-     * assert(!read.failed());
+     * assert(!moved.failed() && !read.failed());
      * assert(text == "/usr/bin");
      * ```
      */
@@ -1519,11 +1519,11 @@ impl File {
      * list.write_line("milk");
      * list.write_line("bread");
      *
-     * list.rewind();
+     * io::Error moved = list.rewind();
      * char line[32];
      * _, io::Error read = list.read_line(line);
      * io::Str second, io::Error read_too = list.read_line(line);
-     * assert(!read.failed() && !read_too.failed());
+     * assert(!moved.failed() && !read.failed() && !read_too.failed());
      * assert(second == "bread\n");    // each on a line of its own
      * ```
      */
@@ -1557,10 +1557,10 @@ impl File {
      *     bar.write_byte(i < 3 ? '#' : '.');    // a progress bar at 3 of 5
      * }
      *
-     * bar.rewind();
+     * io::Error moved = bar.rewind();
      * char line[16];
      * io::Str text, io::Error read = bar.read_line(line);
-     * assert(!read.failed());
+     * assert(!moved.failed() && !read.failed());
      * assert(text == "###..");
      * ```
      */
@@ -1587,7 +1587,7 @@ impl File {
      * assert(!e.failed());
      * defer (void)file.close();    // which removes it
      * file.write("a\nb\n");
-     * file.rewind();
+     * io::Error moved = file.rewind();
      *
      * int lines = 0;
      * int c, io::Error read = file.read_byte();
@@ -1597,7 +1597,7 @@ impl File {
      *     c, read = file.read_byte();
      * }
      *
-     * assert(!read.failed());    // it stopped at the end, not at a read error
+     * assert(!moved.failed() && !read.failed());    // it stopped at the end, not at a read error
      * assert(lines == 2);
      * ```
      */
@@ -1636,11 +1636,11 @@ impl File {
      * assert(!e.failed());
      * defer (void)file.close();    // which removes it
      * file.write("GET /index.html HTTP/1.1\nHost: covelang.org\n");
-     * file.rewind();
+     * io::Error moved = file.rewind();
      *
      * char line[80];
      * io::Str request, io::Error read = file.read_line(line);    // the array brings its length
-     * assert(!read.failed());
+     * assert(!moved.failed() && !read.failed());
      * assert(request.starts_with("GET ") && request.ends_with("\n"));
      * assert(request.data == line);    // a view: the next line read into `line` replaces it
      *
@@ -1690,7 +1690,7 @@ impl File {
      * assert(!e.failed());
      * defer (void)file.close();    // which removes it
      * file.write("0123456789");
-     * file.rewind();
+     * io::Error moved = file.rewind();
      *
      * char block[4];
      * size_t total = 0;
@@ -1701,7 +1701,7 @@ impl File {
      *     n, read = file.read_bytes(block);
      * }
      *
-     * assert(!read.failed());
+     * assert(!moved.failed() && !read.failed());
      * assert(total == 10);
      * ```
      */
@@ -1741,10 +1741,11 @@ impl File {
      * assert(!e.failed());
      * defer (void)file.close();    // which removes it
      * file.write("PNG\x0d");
-     * file.rewind();
+     * io::Error moved = file.rewind();
      *
      * char header[8];
      * io::Error read = file.read_exact(header);
+     * assert(!moved.failed());
      * assert(read.code == error::END_OF_FILE && read.domain == error::STD);    // too short for a header
      * ```
      */
@@ -1831,11 +1832,18 @@ impl File {
     }
 
     /**
-     * Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does. It writes what is still
-     * buffered first, and a failure of that is lost: call `flush()` before it to know.
+     * Moves to the start, writing what is still buffered first, and then clears the end-of-file and error indicators.
+     *
+     * It reports an earlier failure too, as `close()` does, since it forgets it. When the move itself fails, as on a
+     * pipe or when the buffered bytes cannot be written, it clears nothing, so `close()` still reports a failed write.
+     * C's `rewind` returns nothing and clears the error indicator either way.
+     *
+     * Returns:
+     * - `Error`: errno's `Error` when the move fails, `EARLIER_FAILURE` in `STD` when an earlier read or write of this
+     *   stream failed, or success. After `EARLIER_FAILURE` the stream is at its start, ready to use.
      *
      * Cost:
-     * C's `rewind`, whose cost the C library and the kernel decide.
+     * C's `fseek`, whose cost the C library and the kernel decide, `ferror` and `clearerr`.
      *
      * Example:
      * ```cove
@@ -1848,21 +1856,30 @@ impl File {
      * file.write("abc");
      *
      * for (int pass = 0; pass < 2; pass++) {
-     *     file.rewind();    // each pass reads the whole file
+     *     io::Error moved = file.rewind();    // each pass reads the whole file
      *     char text[8];
      *     size_t n, io::Error read = file.read_bytes(text);
-     *     assert(!read.failed());
+     *     assert(!moved.failed() && !read.failed());
      *     assert(n == 3);
      * }
      * ```
      */
-    inline void rewind() {
-        rewind(self);
+    inline Error rewind() {
+        Error moved = self.seek(0, FROM_START);
+
+        if (moved.failed()) {
+            return moved;
+        }
+
+        Error earlier = self._earlier_failure();    // before clearerr, which forgets it
+        clearerr(self);
+
+        return earlier;
     }
 
     /**
      * Writes buffered output, as `fflush` does, and reports an earlier failure too, as `close()` does. It goes on
-     * reporting one until `clear_error()` or `rewind()`.
+     * reporting one until `clear_error()`, or a `rewind()` that moves.
      *
      * Returns:
      * - `Error`: errno's `Error` when `fflush` fails, `EARLIER_FAILURE` in `STD` when an earlier read or write of this
@@ -1893,8 +1910,8 @@ impl File {
      *
      * It reports an earlier failure too, so a program that only needs to know whether its file was written tests this
      * result alone. The stream remembers that a read or write failed, not which or why: test the call itself for the
-     * reason. `clear_error()` and `rewind()` make it forget, and `rewind()` hides a failure to write what was still
-     * buffered. `FileWriter::flush()` reports a writer's failures, which this may miss.
+     * reason. `clear_error()` makes it forget, and so does a `rewind()` that moves, which reports the failure itself.
+     * `FileWriter::flush()` reports a writer's failures, which this may miss.
      *
      * Returns:
      * - `Error`: errno's `Error` when `fclose` fails, `EARLIER_FAILURE` in `STD` when an earlier read or write of this
@@ -1934,8 +1951,9 @@ impl File {
     }
 
     /**
-     * What the stream's error indicator says of the calls before, for `flush` and `close`: C's `fflush` and `fclose`
-     * succeed after a write that failed and left nothing in the buffer. Not `static`, since both are `inline`.
+     * What the stream's error indicator says of the calls before, for `flush`, `close` and `rewind`: C's `fflush`,
+     * `fclose` and `fseek` succeed after a write that failed and left nothing in the buffer. Not `static`, since all
+     * three are `inline`.
      *
      * Returns:
      * - `Error`: `EARLIER_FAILURE` in `STD` when the indicator is set, or success.
@@ -1949,7 +1967,7 @@ impl File {
 
     /**
      * Clears the end-of-file and error indicators, as `clearerr` does, so a later end of file is not reported as an
-     * error.
+     * error. `flush()`, `close()` and `rewind()` then no longer report an earlier failure.
      *
      * Cost:
      * C's `clearerr`, whose cost the C library decides.

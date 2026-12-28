@@ -26,7 +26,7 @@ static io::File *first_and_second() {
     test::succeeded(opened);
     test::succeeded(file.write_line("first"));
     test::succeeded(file.write("second"));
-    file.rewind();
+    test::succeeded(file.rewind());
 
     return file;
 }
@@ -228,8 +228,8 @@ static bool closes_on_exec(io::File *file) {
     // An empty text writes nothing, so it cannot fail.
     test::succeeded(in.write(""));
 
-    // The error indicator it sets stays until clear_error or rewind, so until then end of file is reported as an
-    // error, with whatever errno holds.
+    // The error indicator it sets stays until clear_error, or a rewind that moves, so until then end of file is
+    // reported as an error, with whatever errno holds.
     int c, io::Error e = in.read_byte();
     test::check(c == EOF);
     test::check(e.failed());
@@ -292,9 +292,38 @@ static io::File *open_full() {
     test::succeeded(directory.close());
 }
 
+[[test]] void a_dropped_rewind_leaves_its_failure_to_close() {
+    io::File *full = open_full();
+    test::succeeded(full.write("Rained all day."));    // waits in the stream's buffer
+    (void)full.rewind();                               // which fails to write it
+    test::check(full.close().is(error::EARLIER_FAILURE, error::STD));
+}
+
+[[test]] void rewind_reports_a_failure_once() {
+    io::File *unwritten = open_full();
+    test::succeeded(unwritten.write("Rained all day."));    // waits in the stream's buffer
+    test::check(unwritten.rewind().is(ENOSPC, error::ERRNO));
+    test::check(unwritten.close().is(error::EARLIER_FAILURE, error::STD));    // a failed move clears nothing
+
+    char text[4096] = {};    // glibc's buffer, so that nothing waits after the write
+    io::File *full = open_full();
+    test::check(full.write(bytes_of(text)).is(ENOSPC, error::ERRNO));
+    test::check(full.rewind().is(error::EARLIER_FAILURE, error::STD));
+    test::succeeded(full.rewind());
+    test::succeeded(full.close());
+}
+
+[[test]] void seek_leaves_an_earlier_failure_to_close() {
+    char text[4096] = {};    // glibc's buffer, so that nothing waits after the write
+    io::File *full = open_full();
+    test::check(full.write(bytes_of(text)).is(ENOSPC, error::ERRNO));
+    test::succeeded(full.seek(0, io::FROM_START));
+    test::check(full.close().is(error::EARLIER_FAILURE, error::STD));
+}
+
 /** The bytes of `file` from its start, at most `size` of them, read into `buffer`. */
 static Str contents(io::File *file, char *buffer, size_t size) {
-    file.rewind();
+    test::succeeded(file.rewind());
     size_t got, io::Error read = file.read_bytes((Slice<char>){ buffer, size });
     test::succeeded(read);
 
@@ -357,7 +386,7 @@ static long reached(io::File *file) {
     io::File *file, io::Error opened = io::temp_file();
     test::succeeded(opened);
     test::succeeded(file.write((Str){ "a\0b\n", 4 }));
-    file.rewind();
+    test::succeeded(file.rewind());
 
     // fgets reads all 4 bytes, but the Str's length comes from strlen; the next call is at the end.
     char buffer[16];
@@ -374,7 +403,7 @@ static long reached(io::File *file) {
     io::File *file, io::Error opened = io::temp_file();
     test::succeeded(opened);
     test::succeeded(file.write_line("0123456789"));
-    file.rewind();
+    test::succeeded(file.rewind());
 
     // 8 bytes: 7 of the line and the null byte.
     char buffer[8];
@@ -392,7 +421,7 @@ static long reached(io::File *file) {
     io::File *file, io::Error opened = io::temp_file();
     test::succeeded(opened);
     test::succeeded(file.write_line("hello"));
-    file.rewind();
+    test::succeeded(file.rewind());
 
     // The size, not the array behind the pointer, bounds the read: two bytes of the line and the null byte.
     char line[64];
@@ -1033,7 +1062,7 @@ struct Point {
     defer (void)file.close();    // which removes it
     Point points[3] = { { 1, 2 }, { 3, 4 }, { 5, 6 } };
     test::succeeded(file.write(bytes_of(points)));
-    file.rewind();
+    test::succeeded(file.rewind());
 
     Point first = {};
     test::succeeded(file.read_exact((Slice<Point>){ &first, 1 }));

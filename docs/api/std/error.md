@@ -247,7 +247,7 @@ a text that is not RFC 3339, or fields that name no date and time; std::time giv
 EARLIER_FAILURE = 13
 ```
 
-an earlier read or write of a stream failed; std::io's `flush` and `close` give it
+an earlier read or write of a stream failed; std::io's `File` gives it
 
 [lib/std/error.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L90)
 
