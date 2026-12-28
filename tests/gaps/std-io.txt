@@ -14,3 +14,19 @@ int main() {
 }
 $ cove build main.cove && printf 'ab\0cd\n' | ./main
 2 0
+
+== rewind-hides-a-failed-write
+-- main.cove
+import std::error { Error };
+import std::io;
+
+int main() {
+    io::File *full, Error e = io::open_file("/dev/full", io::APPEND);
+    full.write("Rained all day.");
+    full.rewind();
+    Error closed = full.close();
+    io::printf("%d %d\n", e.failed(), closed.failed());
+    return 0;
+}
+$ cove build main.cove && ./main
+0 0
