@@ -11,7 +11,7 @@ struct Row { int a; const char *b; }
 struct Placed { int a; int b; Str c; }
 struct Named { int n; Str name; }
 struct Held { struct pt p; Str s; }
-struct Handlers { int (*first)(int); int (*second)(int); }
+struct Labeled { int a; int b; const char *c; }
 
 static int file_items[] = { ONE, MANY };
 
@@ -133,7 +133,7 @@ static void after_untold_index(void) {
     io::printf("%d %zu %zu\n", pointers[AT + 1][2], slices[AT + 1].len, names[AT + 1].len);
 }
 
-// Counted by C, or one item, where the macro names what only Cove declares, so libclang types none.
+// Macros that name a Cove function, which libclang types, or a block-scope enumerator, which it does not.
 static void untyped(void) {
     enum { BLK = 6 };
     Named call = { CALL, "call" };
@@ -170,18 +170,49 @@ static void alignments_and_callbacks(void) {
     int by_plain[] = { ALIGNED_AT(plain) };
     int by_index[] = { [ALIGNMENT(v)] = 1 };
     int (*placed[])(int) = { PLACED };
+    int cursor[ALIGNMENT(v)] = {};  // hides a header's object
     int nothing[] = { 1, NO_ITEM };
-    #pragma clang diagnostic ignored "-Wmissing-braces"
-    Handlers elided[] = { CALLBACK, CALLBACK };  // one element to C, whose elision Cove cannot see
-    show("elided", elided, sizeof(elided) / sizeof(elided[0]));
     show("aligned", by_v, sizeof(by_v) / sizeof(by_v[0]));
     show("gnu aligned", by_w, sizeof(by_w) / sizeof(by_w[0]));
     show("plain alignment", by_plain, sizeof(by_plain) / sizeof(by_plain[0]));
     show("alignment as an index", by_index, sizeof(by_index) / sizeof(by_index[0]));
+    show("hiding", CURSOR, sizeof(cursor) / sizeof(cursor[0]));
     show("placed callback", placed, sizeof(placed) / sizeof(placed[0]));
     show("no item", nothing, sizeof(nothing) / sizeof(nothing[0]));
     io::printf("%d %zu %d %zu\n", table::handlers[0:2][1](1), table::handlers[:].len, *table::places[0:2][1],
                table::aligned_items[:].len);
+}
+
+// A macro's own tag of the C name of a Cove type is not that type.
+struct [[export("own_node")]] OwnNode { int v; }
+
+// Each length's macro spells the array's own C name, or the other's, as a member's.
+[[export("payload")]] char payload[PAYLOAD_SIZE] = {};
+[[export("trailer")]] char trailer[2][SIZE_OF_MEMBER(packet, trailer)] = {};
+[[export("head")]] char head[SIZE_OF_MEMBER(packet, tail)] = {};
+[[export("tail")]] char tail[SIZE_OF_MEMBER(packet, head)] = {};
+
+// A macro that names a Cove function or variable has its type and its items, in another module's table too.
+static void cove_names(void) {
+    io::printf("tables: %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu\n", table::one_name[:].len,
+               table::through_another[:].len, table::address[:].len, table::cast[:].len, table::two[:].len,
+               table::picked[:].len, table::mixed[:].len, table::after_null[:].len, table::events[:].len,
+               table::spaces[:].len, table::me[:].len);
+    io::printf("%d %d %d\n", table::mixed[0:4][3](1), table::after_null[0:3][2](2), table::events[0:2][1].run(3));
+
+    int pair[] = { TWICES };
+    int placed[] = { [3] = TWICES, 1 };
+    int sum[] = { 1 + TWICES, 5 };
+    show("pair", pair, sizeof(pair) / sizeof(pair[0]));
+    show("placed pair", placed, sizeof(placed) / sizeof(placed[0]));
+    show("sum of a pair", sum, sizeof(sum) / sizeof(sum[0]));
+
+    Labeled s = { TWICES, "two" };
+    io::printf("%d %d %s\n", s.a, s.b, s.c);
+    OwnNode node = { 1 };
+    io::printf("%g %g\n", OWN_NODE(2.5).z, WITH_NODE(&node, 3.5).z);
+    io::printf("members: %zu %zu %zu %zu\n", sizeof(payload), sizeof(trailer), sizeof(head), sizeof(tail));
+    io::printf("%zu %d %d\n", NUMBERS[:].len, MAKE_POINT(4).x, MAKE_POINT(4).y);
 }
 
 int main() {
@@ -193,5 +224,6 @@ int main() {
     after_untold_index();
     stringized();
     alignments_and_callbacks();
+    cove_names();
     return 0;
 }

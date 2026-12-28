@@ -549,7 +549,7 @@ const SemType *Checker::completed_array(const SemType *type, const Initializer *
         check_expr(index);
         std::optional<uint64_t> at = designators.empty() ? std::optional(next) : constant_count(index);
         bool inside = designators.size() > 1 && i + 1 < init->items.size() && init->items[i + 1].designators.empty();
-        counted = at.has_value() && !inside && several_items(init->items[i].value->expr, type->base) == false;
+        counted = at.has_value() && !inside && several_items(init->items[i].value->expr) == false;
         length = counted ? std::optional(std::max(*length, *at + 1)) : asked_length(type->base, *init);
         next = at.value_or(0) + 1;
     }

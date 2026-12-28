@@ -43,11 +43,20 @@ enclosed call: 2 of 2
 entries: 2 of 2
 place by a literal: 7 of 7
 3 3 1 1
-elided: 1 of 1
 aligned: 17 of 17
 gnu aligned: 34 of 34
 plain alignment: 5 of 5
 alignment as an index: 17 of 17
+hiding: 16 of 16
 placed callback: 4 of 4
 no item: 1 of 1
 4 2 6 1
+tables: 1 1 1 1 2 1 4 3 2 2 2
+4 5 6
+pair: 2 of 2
+placed pair: 6 of 6
+sum of a pair: 3 of 3
+2 2 two
+2.5 3.5
+members: 24 16 4 2
+3 4 8

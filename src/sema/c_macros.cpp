@@ -464,9 +464,11 @@ void UnitReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
             CXCursor declaration = clang_getCursorReferenced(reference);
             CXFile file = nullptr;
             clang_getFileLocation(clang_getCursorLocation(declaration), &file, nullptr, nullptr, nullptr);
-            std::string key = file != own ? reference_key(declaration) : "";
+            std::string key = reference_key(declaration);
+            bool undefined = is_tag_key(key) && clang_Cursor_isNull(clang_getCursorDefinition(declaration)) != 0;
 
-            if (!key.empty()) {
+            // A tag that only the expansion names, which C declares there, is Cove's or none.
+            if (!key.empty() && (file != own || undefined)) {
                 keys.insert(std::move(key));
             }
         });

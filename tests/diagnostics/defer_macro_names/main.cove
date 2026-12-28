@@ -218,6 +218,37 @@ void up_to_a_range() {
     }
 }
 
+// Cove declares each name of these macros below: a tag behind a pointer, a tag and a function.
+void exported_below() {
+    defer (void)NOWHERE;
+
+    struct point {                               // error: 'point'
+        char only;
+    }
+}
+
+void exported_size_below() {
+    defer (void)POINT_SIZE;
+
+    struct point {                               // error: 'point'
+        char only;
+    }
+}
+
+void exported_call_below() {
+    defer (void)CALL_IT(1);
+    int cove_twice = 1;                          // error: 'cove_twice'
+    (void)cove_twice;
+}
+
+struct [[export("point")]] Point {
+    int x;
+}
+
+[[export("cove_twice")]] int twice(int n) {
+    return 2 * n;
+}
+
 int main() {
     struct list items = { 2 };
     constant();
@@ -238,6 +269,9 @@ int main() {
     own_names(&items, 1, 2);
     inner_names(1, 2, nullptr, nullptr, &items);
     up_to_a_range();
+    exported_below();
+    exported_size_below();
+    exported_call_below();
 
     return 0;
 }

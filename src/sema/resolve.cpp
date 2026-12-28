@@ -1970,8 +1970,8 @@ private:
      * reaches or the call passes it, that names one (NameDetails::expansion_locals), and whether one of them holds a `#`
      * (NamePath::stringizes) or is `__builtin_constant_p` (NamePath::asks_constant). A local spelled like a macro is
      * an error, so a name is one or the other. One that pastes an argument may name any of
-     * note_hiding_locals. For a call that names a type, the names of its `arguments` count too, and Cove's exported
-     * objects and types.
+     * note_hiding_locals. A name that only Cove declares to C counts as a local does (note_exported_name), but in a
+     * macro its headers' parse typed, which needs none, and for a call that names a type, those of its `arguments` too.
      */
     void note_expansion_locals(NamePath &path, std::string_view arguments = {}) {
         const CName *macro = path.to.c_name();
@@ -1981,6 +1981,7 @@ private:
         std::set<std::string> seen{path.segments.back().name};
 
         bool called = _callee != nullptr && &_callee->name == &path;
+        bool told = macro != nullptr && (macro->names_type || !is_unknown(macro->type));  // by its headers alone
         bool pastes = false;
 
         if (macro != nullptr && macro->kind == CKind::Macro && (!macro->function_like || called || !arguments.empty())) {
@@ -2021,12 +2022,10 @@ private:
 
                 const CName *reached = local == nullptr && tag == nullptr ? c_meaning(_module, name).macro.name : nullptr;
 
-                if (!arguments.empty() && local == nullptr && tag == nullptr) {
-                    note_exported_name(path, name);
-                }
-
                 if (reached != nullptr) {
                     pending.push_back(reached);
+                } else if (local == nullptr && tag == nullptr && !told) {
+                    note_exported_name(path, name);
                 }
             }
         }
@@ -2038,22 +2037,24 @@ private:
         }
     }
 
-    /** Record on `path`, a macro call that names a type, the Cove objects and types whose C name is `name`. */
+    /** Record on `path`, a macro's use, the Cove function, variable or typedef and the tags of the C name `name`. */
     void note_exported_name(NamePath &path, const std::string &name) {
-        for (const Module *reached : reached_modules(_module)) {
-            for (const auto &[spelling, sym] : reached->scope.symbols) {
-                if (sym->c_name == name && !c_meaning(_module, name).in_file &&
-                    (sym->kind == SymbolKind::Variable || sym->kind == SymbolKind::Typedef)) {
-                    path.rare.edit().expansion_locals.emplace_back(name, sym->decl);
-                }
-            }
+        auto [known, is_new] = _exported.try_emplace(name);
+        bool sought = is_new && !c_meaning(_module, name).in_file;
+
+        if (const Symbol *sym = sought ? exported_c_symbol(_module, name, true) : nullptr) {
+            known->second.emplace_back(name, sym->decl);
         }
 
         for (TagKind kind : {TagKind::Struct, TagKind::Union, TagKind::Enum}) {
-            if (const Symbol *owner = printed_c_tag(_module, kind, name)) {
+            if (const Symbol *owner = is_new ? printed_c_tag(_module, kind, name) : nullptr) {
                 TagDecl *tag = owner->tag_def != nullptr ? owner->tag_def : owner->decl->group->defined_tag();
-                path.rare.edit().expansion_locals.emplace_back(name, tag);
+                known->second.emplace_back(name, tag);
             }
+        }
+
+        if (!known->second.empty()) {
+            std::ranges::copy(known->second, std::back_inserter(path.rare.edit().expansion_locals));
         }
     }
 
@@ -2370,6 +2371,7 @@ private:
     std::vector<DeferredUses> _deferred;
 
     std::vector<BlockScope> _locals;
+    std::unordered_map<std::string, std::vector<std::pair<std::string, Binding>>> _exported;  // note_exported_name's
     bool _in_function = false;
 
     /** Where the last expression resolved ends, before which a scope that is closed then ends. */

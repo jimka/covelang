@@ -199,3 +199,32 @@ In file included from cove-out/a.cove.h:11:
 b.cove:10:...: error: use of undeclared identifier 'a__of_b'; did you mean 'b__of_a'?
 cove-out/b.cove.h:12:...: note: 'b__of_a' declared here
 [1]
+
+== sizeof-of-an-exported-array
+-- m.cove
+int t[] = { 1, 2, 3 };
+-- main.cove
+import m;
+
+int main() {
+    return (int)sizeof(m::t) - 12;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:4:...: error: invalid application of 'sizeof' to an incomplete type 'int[]'
+[1]
+
+== length-that-names-its-own-array
+-- count.h
+#define COUNT ((int)(sizeof(table) / sizeof(table[0])))
+-- main.cove
+import c "count.h";
+
+[[export("table")]] int table[COUNT] = { 1, 2, 3 };
+
+int main() {
+    return table[0] - 1;
+}
+$ cove check main.cove
+$ cove build main.cove 2>&1 | grep -c "use of undeclared identifier 'table'"
+2

@@ -220,7 +220,7 @@ struct NameDetails {
      * parameter and block-scope tag its expansion names there, through the macros it reaches, by name, which the
      * checker declares to libclang in its questions about the use (spec 2.4); a name twice where it names both a
      * variable and a tag, which C keeps apart (C23 6.2.3). For a macro's argument kept as its tokens, each name of them
-     * that Cove binds, with its local if it is one (Checker::misread). For a macro type, also Cove's exports.
+     * that Cove binds, with its local if it is one (Checker::misread). A Cove declaration counts as a local.
      */
     std::vector<std::pair<std::string, Binding>> expansion_locals;
 

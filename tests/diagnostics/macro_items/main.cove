@@ -81,8 +81,43 @@ void after_untold_index(void) {
     (void)known;
 }
 
+struct Handlers { int (*first)(int); int (*second)(int); }
+struct R { const char *a; const char *b; Str c; }
+
+[[export("on_event")]] int on_event(int n) {
+    return n + 3;
+}
+
+[[export("name")]] const char *name() {
+    return "n";
+}
+
+[[export("cove_twice")]] int cove_twice(int n) {
+    return 2 * n;
+}
+
+// A macro that names a Cove function has the function's type, and its items are seen.
+void cove_names(void) {
+    Handlers elided[] = { CALLBACK, CALLBACK };
+    R both = { BOTH, "two" };
+    CALL_IT(0).nosuch();
+    (void)elided;
+    (void)both;
+}
+
+// A member of the C name of a Cove variable leaves the macro its value.
+[[export("payload")]] int payload = 1;
+
+int member_names(void) {
+    int a[3] = { 1, 2, 3 };
+    float<4> v = {};
+    return a[0:PAYLOAD_SIZE][0] + (int)v[PAYLOAD_SIZE] + payload;
+}
+
 int main() {
     generic(1);
+    cove_names();
+    (void)member_names();
     arrays(true, nullptr, nullptr);
     S s = { PAIR, "y" };
     N n = { PAIR, 3 };

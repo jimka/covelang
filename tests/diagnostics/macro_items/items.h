@@ -6,3 +6,8 @@ struct pt { int x; int y; };
 #define PT(a) { a, a }
 #define VERSION "1.2"
 #define CALLS twice(1), 2
+#define CALLBACK on_event
+struct packet { char payload[4]; };
+#define PAYLOAD_SIZE sizeof(((struct packet *)0)->payload)
+#define BOTH name(), name()
+#define CALL_IT(n) (cove_twice(n))

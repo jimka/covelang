@@ -107,22 +107,3 @@ int main() {
 $ cove check main.cove
 $ cove run main.cove
 after
-
-== exported-tag-behind-a-pointer
--- point.h
-#define NOWHERE ((struct point *)0)
--- main.cove
-import c "point.h";
-
-struct [[export("point")]] Point {
-    int x;
-}
-
-int main() {
-    defer (void)NOWHERE;
-    struct point {
-        long y;
-    };
-    return 0;
-}
-$ cove check main.cove

@@ -651,12 +651,13 @@ const SemType *UnitReader::convert_function(CXType type) {
 TagInfo &UnitReader::tag_of(CXCursor declaration) {
     std::string spelling = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
 
-    // A Cove tag a question defines or declares is never a C tag (CReader::ask), and a block's only the one the
-    // question's own C declares, as a header may have another tag of its name.
+    // A Cove tag a question declares is never a C tag (CReader::ask): a block's is only one the question's own C
+    // declares, as a header may have its name, and a module's none its function declares, as a macro may there.
     bool own = !_question.tags.empty() && presumed_file(declaration) == QUESTION_FILE;
+    bool inner = own && clang_getCursorKind(clang_getCursorSemanticParent(declaration)) == CXCursor_FunctionDecl;
 
     for (TagInfo *tag : _question.tags) {
-        if (c_tag_spelling(*tag) == spelling && (own || !is_block_tag(*tag))) {
+        if (c_tag_spelling(*tag) == spelling && (is_block_tag(*tag) ? own : !inner)) {
             return *tag;
         }
     }

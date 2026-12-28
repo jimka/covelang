@@ -556,20 +556,22 @@ void Checker::declare_expansion_locals(const NamePath &path, MacroQuestion &ques
         for (const auto &[name, local] : locals) {
             const SemType *type = local_type(local);
 
-            if ((type != nullptr && needs_block_tag(type)) == of_block) {
+            if ((type != nullptr && needs_block_tag(type)) == of_block && std::ranges::count(_declaring, local) == 0) {
+                _declaring.push_back(local);
                 declare_expansion_local(path, name, local, question);
+                _declaring.pop_back();
             }
         }
     }
 }
 
 /**
- * Add to `question` the stand-in declaration of `local`, named `name`, that the expansion of `path` names, of its Cove
- * type, a `typedef` for a local typedef, and its Cove tags, all a tag needs; in a constant question a `constexpr` object
- * with its value (written_constant), when an integer, else the question is inexact. A local with no
- * stand-in blocks the question, and is declared so that each use of it is an error, which leaves an expansion without a
- * value exactly where C reads the local, not a member of its name: a block-scope enumerator, a type parameter, or a
- * local whose type is or holds one Cove cannot tell or depends on a type parameter.
+ * Add to `question` the stand-in declaration of `local`, which the expansion of `path` names `name`, of its Cove type,
+ * a `typedef` for a local typedef, an `extern` one for a module's declaration, and its Cove tags, all a tag needs; in a
+ * constant question a `constexpr` object with its value (written_constant), when an integer, else the question is
+ * inexact. A local with no stand-in blocks the question, and is declared so that each use of it is an error, so an
+ * expansion has no value exactly where C reads the local, not a member of its name: a block-scope enumerator, a type
+ * parameter, or a local whose type is or holds one Cove cannot tell or depends on a type parameter.
  */
 void Checker::declare_expansion_local(const NamePath &path, const std::string &name, const Binding &local,
                                       MacroQuestion &question) {
@@ -606,20 +608,24 @@ void Checker::declare_expansion_local(const NamePath &path, const std::string &n
     auto declared = [&](const std::string &as) {
         return written != nullptr ? written_declarator(written, type, as, question) : c_declaration(type, as);
     };
-    std::string declaration = (type_name ? "typedef " : "") + declared(name);
+    bool exported = local.decl() != nullptr && local.decl()->sym != nullptr;  // C defines no array without a length
+    std::string storage = type_name ? "typedef " : exported ? "extern " : "";
+    std::string declaration = storage + declared(name);
 
     // A header's tag is named before the function, where no block's tag of its name hides it.
     if (!question.block_declarations.empty() && !needs_block_tag(type) && !constant) {
         std::string stand_in = "__cove_local_" + name;
         question.add_stand_in(type, "typedef " + declared(stand_in) + ";\n");
-        declaration = (type_name ? "typedef " : "") + stand_in + " " + name;
+        declaration = storage + stand_in + " " + name;
     }
 
-    question.add_value(is_plain(local.decl(), local.param()) && (!constant || is_integer(type)));
+    question.add_value(is_plain(local.decl(), local.param()) && (!constant || is_integer(type)) &&
+                       !(exported && type->untold_length));
     question.stand_in_count++;  // the declaration below
 
     if (constant && type->kind != SemKind::Array && !question.subject.empty()) {
-        std::string typed = is_integer(type) ? written_type(_types.without_quals(type), name, question, written) : declaration;
+        std::string typed = is_integer(type) ? written_type(_types.without_quals(type), name, question, written)
+                                             : declared(name);
         declaration = "constexpr " + typed + " = " + written_object(*local.decl(), question);
     }
 

@@ -297,24 +297,6 @@ $ cove check main.cove
 main.cove:3:1: error: 'DECLARE(count)' does not name a type: it expands to declarations, which Cove reads only in a function body; put the call in a header and import it with 'import c' (spec 2.4)
 [1]
 
-== macro-that-names-a-cove-declaration
--- calls.h
-#define CALL_IT(n) (cove_twice(n))
--- main.cove
-import c "calls.h";
-
-[[export("cove_twice")]] int twice(int n) {
-    return 2 * n;
-}
-
-int main() {
-    auto n = CALL_IT(0);
-    n.nosuch();
-    return CALL_IT(0);
-}
-$ cove check main.cove
-main.cove:9:7: warning: Cove cannot tell the type of this operand, so '.nosuch' is printed as written: libclang reports "use of undeclared identifier 'cove_twice'" for this call of 'CALL_IT' with stand-ins for its arguments (spec 2.4)
-
 == object-macro-pasted-before-a-call
 -- star.h
 static int real_impl(int n) { return n; }
@@ -672,4 +654,66 @@ int main() {
 $ cove check main.cove
 main.cove:8:12: error: 'add' takes 2 arguments, but 1 was given
 main.cove:8:24: error: 'sum' takes 2 arguments, but 1 was given
+[1]
+
+== macro-type-of-a-name-another-macro-indexes
+-- table.h
+#define TABLE counts
+#define FIRST counts[0]
+#define ALL_EVENTS on_a, on_b
+#define EVENT on_a
+-- main.cove
+import c "table.h";
+
+[[export("counts")]] int counts[] = { 1, 2, 3 };
+
+[[export("on_a")]] int on_a(int n) {
+    return n;
+}
+
+int main() {
+    int (*handler)(int) = EVENT;
+    return TABLE[0] - handler(1);
+}
+$ cove check main.cove
+main.cove:10:27: error: cannot convert 'int' to 'int (int) *': only a pointer or a null pointer constant converts to a pointer without a cast (C23 6.5.17.2)
+main.cove:10:27: error: 'EVENT' is a type, not a value (spec 2.4)
+main.cove:11:12: error: 'TABLE' is a type, not a value (spec 2.4)
+[1]
+
+== macro-that-names-an-export-of-a-builtin-name
+-- log.h
+#define LOG log
+-- main.cove
+import c "log.h";
+
+[[export("log")]] int log_event(int n) {
+    return n + 5;
+}
+
+int main() {
+    int (*logger)(int) = LOG;
+    return logger(1) - 6;
+}
+$ cove check main.cove
+main.cove:8:26: error: cannot convert 'double (double) *' to 'int (int) *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+[1]
+
+== loop-macro-over-a-cove-variable
+-- loop.h
+#define LOOP(i) for (int i = 0; i < level; i++)
+-- main.cove
+import c "loop.h";
+
+[[export("level")]] int level = 3;
+
+int main() {
+    LOOP(i) {
+        (void)i;
+    }
+
+    return 0;
+}
+$ cove check main.cove
+main.cove:6:5: error: libclang reads no loop without its body in this call of 'LOOP', so no '{' may follow it (spec 2.4)
 [1]
