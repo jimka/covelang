@@ -1,5 +1,5 @@
 ---
-depends-on: [macro-item-count]
+depends-on: [macro-item-count, std-error-and-dir-helpers]
 ---
 
 # The Book of Cove, Part 3: Larger programs — Implementation Plan
@@ -42,7 +42,7 @@ The user decided that they have a page of their own. It teaches tests first, wit
 
 ### Errors: report below, decide at the top
 
-Part 2 taught how to test an `Error` and hand it on. Errors adds how to make one, from `std`'s list of codes, how to ask for one reason with `e.is(code, domain)`, and who decides what to do. A list of codes of one's own is a link to [std::error](docs/std/error.md).[^own-domain]
+Part 2 taught how to test an `Error` and hand it on. Errors adds how to make one, with `error::from_std` and `std`'s list of codes, how to ask for one reason with `e.is(code, domain)`, and who decides what to do. A list of codes of one's own is a link to [std::error](docs/std/error.md).[^own-domain]
 
 ### A written file is closed with a test, a read one with `defer`
 
@@ -61,7 +61,7 @@ A cap is a hard maximum by `prose_check.py`. The page order is the order of the 
 | # | Page `docs/book/…` | Title | The one idea | Program | New in `std` | Cap |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `modules.md` | Modules | a file is a module, and decides what others may use | project `recipe` | – | 450 |
-| 2 | `errors.md` | Errors | report below, decide at the top | `bus.cove` | `error::STD` and its codes | 480 |
+| 2 | `errors.md` | Errors | report below, decide at the top | `bus.cove` | `error::from_std` and its codes | 480 |
 | 3 | `the-command-line.md` | The command line | a program gets words from whoever starts it, and gives back a number | `repeat.cove` | `cli` | 450 |
 | 4 | `writing-files.md` | Writing files | open, write, close, and look at the close | `diary.cove` | `io::open_file`, `fs::write_file` | 400 |
 | 5 | `reading-line-by-line.md` | Reading line by line | a file is read like the keyboard | `number.cove` | – | 450 |
@@ -364,15 +364,14 @@ New:
 - `return read_error;` serves both ways out of the loop: at the end of the file, the error is the one that means success.
 - `defer (void)file.close();`: the program has only read, so a failed close loses nothing. `(void)` says that the result is dropped on purpose. The `defer` stands after the test, since there is no file to close when opening failed. This differs from a `String`, whose `defer` may stand before; say so.
 - `dairy.txt` is a misspelling that the reader may make. The message comes from the system.
-- Sometimes a missing file is no problem, as the first time a program runs. A fragment, with `import std::libc::errno;` for the name `ENOENT`:
+- Sometimes a missing file is no problem, as the first time a program runs. A fragment:
 
     ```cove
-    if (e.is(ENOENT, error::ERRNO)) {
+    if (e.is_not_found()) {
         io::write_line("Nothing written yet.");
     }
     ```
 
-    `ENOENT` is the system's code for "no such file", and `error::ERRNO` stands for the system's list of codes, as `error::STD` does for `std`'s.
 - A line longer than the buffer comes in pieces, so here it would get two numbers.
 
 Underneath: however large the file, the program holds one line of it.
@@ -473,29 +472,8 @@ import std::cli { Arg, Args };
 import std::error { Error };
 import std::fs;
 import std::io;
-import std::path;
-import std::string { Str, String };
+import std::string { Str };
 import std::types { int64_t };
-
-// Gives the size in bytes of the file called name in the directory dir.
-(int64_t, Error) file_size(Str dir, Str name) {
-    String path, Error e = String::from(dir);
-    defer path.free();
-
-    if (e.failed()) {
-        return 0, e;
-    }
-
-    e = path::join(&path, name);
-
-    if (e.failed()) {
-        return 0, e;
-    }
-
-    fs::Metadata found, Error found_error = fs::metadata(path);
-
-    return (int64_t)found.size, found_error;
-}
 
 // Adds up the sizes of the files in a directory.
 (int64_t, Error) total_size(Str dir) {
@@ -513,15 +491,15 @@ import std::types { int64_t };
             continue;
         }
 
-        int64_t size, Error size_error = file_size(dir, entry.name);
+        fs::Metadata found, Error found_error = entries.metadata(&entry);
 
-        if (size_error.failed()) {
+        if (found_error.failed()) {
             (void)entries.close();
 
-            return 0, size_error;
+            return 0, found_error;
         }
 
-        total += size;
+        total += (int64_t)found.size;
     }
 
     return total, entries.close();
@@ -565,9 +543,19 @@ New:
 
 - `fs::open_dir` begins a walk through a directory, and `entries.next(&entry)` gives one entry at a time, as `args.next(&arg)` gives words. The order is the system's own.
 - An `fs::Entry` has a `name` and a `kind`. The kind tells a file, `fs::REGULAR`, from a directory, `fs::DIRECTORY`. `continue` skips what isn't a file.
-- `entry.name` is only the name, `bread.txt`. To find the file, the program needs its **path**, `recipes/bread.txt`. `path::join` adds a name to a path, with a `/` between if there is none.
-- `fs::metadata` tells about a file without opening it; here its size. The size has a type that is never negative, so the cast makes it an `int64_t`.
-- `entry.name` is a view that is good until the next `next`. Copy it to keep it.
+- `entries.metadata(&entry)` tells about the entry without opening it; here its size. The size has a type that is never negative, so the cast makes it an `int64_t`.
+- `entry.name` is a view that is good until the next `next`. Copy it to keep it. For the same reason, ask for the metadata before the next `next`.
+- `entry.name` is only the name, `bread.txt`. To open the file, a program needs its **path**, `recipes/bread.txt`. `path::join`, from `std::path`, adds a name to a path, with a `/` between if there is none. The program doesn't need it, but the exercises do, so show a fragment:
+
+    ```cove
+    String path, Error e = String::from(dir);
+    defer path.free();
+
+    if (!e.failed()) {
+        e = path::join(&path, entry.name);
+    }
+    ```
+
 - A walk can fail halfway. Then `next` gives false, and `close()` tells why. So `return total, entries.close();` hands on either failure.
 
 No "underneath" section. Exercises: print the name of each file with its size; go into the directories too, by calling `total_size` from itself, and leave the names alone that begin with a dot.
@@ -698,7 +686,7 @@ Its programs and `console` blocks stay as they are. [The new text](#the-new-text
 
 ## Sample chapter: `docs/book/errors.md`
 
-Copy this text as it is. It passed `check_transcript` and `check_doc`, and has 449 words. Its links need the other pages to exist.
+Copy this text as it is. An earlier version passed `check_transcript` and `check_doc` with 449 words; this one uses `error::from_std`, so run both checks and count again (at most 480). Its links need the other pages to exist.
 
 ````markdown
 # Errors
@@ -718,7 +706,7 @@ import std::types { int64_t, size_t };
     Str before, Str after, bool has_colon = text.cut(":");
 
     if (!has_colon) {
-        return 0, (Error){ .code = error::INVALID_TIME, .domain = error::STD };
+        return 0, error::from_std(error::INVALID_TIME);
     }
 
     int64_t hour, Error hour_error = fmt::parse_int(before);
@@ -734,7 +722,7 @@ import std::types { int64_t, size_t };
     }
 
     if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-        return 0, (Error){ .code = error::OUT_OF_RANGE, .domain = error::STD };
+        return 0, error::from_std(error::OUT_OF_RANGE);
     }
 
     return hour * 60 + minute, (Error){};
@@ -781,12 +769,10 @@ Trip 4: out of range
 
 ## Making an error
 
-An `Error` is a small struct with two numbers. `code` says what went wrong. `domain` says whose list of codes that number is from, as the system and `std` each have one of their own.
-
-`parse_time` needs a colon in the text. If there is none, it makes an error from `std`'s list:
+`std` has a list of codes for what can go wrong, and `error::from_std` makes an error from one of them. `parse_time` needs a colon in the text. If there is none, it returns this:
 
 ```cove
-return 0, (Error){ .code = error::INVALID_TIME, .domain = error::STD };
+return 0, error::from_std(error::INVALID_TIME);
 ```
 
 The caller must not use the first result when there is an error, so any number will do. By custom it is 0.
@@ -807,7 +793,7 @@ Only `main` knows what the times are for, so only `main` decides. Here it prints
 
 That is a good division for most programs: the functions at the bottom report, and the one at the top decides.
 
-Sometimes the reason matters. `e.is(code, domain)` tests for one:
+Sometimes the reason matters, and `e.is` tests for one. The system has a list of codes too, so you also say whose list you mean, here `error::STD`:
 
 ```cove
 if (e.is(error::OUT_OF_RANGE, error::STD)) {
@@ -967,7 +953,7 @@ Tried on 2026-12-28 with the release `cove` of `feature/macro-item-count` and cl
 | to-do list, 5 tasks | 1 or 2 of 5 | 1 or 2 of 5 | 5 of 5 |
 | `postcard`, `guests`, `prices`, `backwards`, `sorted` | not tried | not tried | every leak |
 
-The to-do list gave the same with and without `quit`, but for the 5 tasks. The correct versions of all these programs, and of `number`, `diary`, `total` and `minigrep`, gave no report with the setting.
+The to-do list gave the same with and without `quit`, but for the 5 tasks. The correct versions of all these programs, and of `number`, `diary`, `total` and `minigrep`, gave no report with the setting. `total` has changed since, so run it again.
 
 ---
 
@@ -1052,12 +1038,9 @@ A stack that changes nothing under `src/` needs no `make test-checked`.
 
 ## Addendum: Awkward spots found
 
-1. **The size of a file in a directory takes a path built by hand.** `file_size` in `total.cove` is 20 lines for it: copy the directory's name, join, ask, free. Proposal: a method `metadata` on `fs::Dir` that takes the entry, as `entries.metadata(&entry)`. `lib/std/fs.cove` already has the private function that asks relative to an open directory, so it is short, and it saves the system a path lookup.
-2. **"No such file" is `e.is(ENOENT, error::ERRNO)`,** with `import std::libc::errno;`. It is the one error that beginners' programs treat differently, and it needs a name from C and a second one for its list. Proposal: `e.is_not_found()` on `Error`.
-3. **Making an error takes a struct with two fields that must match,** `(Error){ .code = error::INVALID_TIME, .domain = error::STD }`. A code with the wrong domain compiles, and gives a wrong message. Proposal: `Error::std(error::INVALID_TIME)`.
-4. **Reading lines of any length has no simple form.** `read_line(buffer)` cuts a long line in pieces, in `number.cove` as in the to-do list. Proposal: a `File` method that reads one whole line into a `String` and uses it again for the next.
-5. **`sort::sort(lines)` with a list says `cannot infer type parameter 'T' of 'sort'`,** and does not mention `lines[:]`. Proposal: a note that names the slice, as for other calls with a `List`.
-6. **Handing an error on takes four lines each time.** `bus.cove` has four such places. It is the price of errors that can be seen, and Part 2's list named it too. No proposal: a short form would be a language decision.
+1. **Reading lines of any length has no simple form.** `read_line(buffer)` cuts a long line in pieces, in `number.cove` as in the to-do list. Proposal: a `File` method that reads one whole line into a `String` and uses it again for the next.
+2. **`sort::sort(lines)` with a list says `cannot infer type parameter 'T' of 'sort'`,** and does not mention `lines[:]`. Proposal: a note that names the slice, as for other calls with a `List`.
+3. **Handing an error on takes four lines each time.** `bus.cove` has four such places. It is the price of errors that can be seen, and Part 2's list named it too. No proposal: a short form would be a language decision.
 
 ## Notes
 
