@@ -31,13 +31,13 @@ import std::libc::stddef { size_t };
 import std::libc::stdint { uint16_t, uint32_t };
 import std::string { Str };
 import std::error { Error };
-import std::text::utf8 { Utf8, REPLACEMENT, decode, encode };
+import std::text::utf8 { Utf8, REPLACEMENT, ENCODE_BUFFER_SIZE, decode, encode };
 import std::slice { Slice };
 import std::text::simdutf::raw;
 
 // Importers get std::text::utf8's names, Str and size_t among them, the code unit types and simdutf::Error, the type of
 // every failure.
-export { Utf8, REPLACEMENT, decode, encode, Str, size_t, uint16_t, uint32_t, Error };
+export { Utf8, REPLACEMENT, ENCODE_BUFFER_SIZE, decode, encode, Str, size_t, uint16_t, uint32_t, Error };
 
 // The C API converts valid UTF-8 to UTF-16 only in a named byte order, and to_utf16 promises the target's.
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "std::text::simdutf's to_utf16 writes UTF-16LE");

@@ -28,6 +28,7 @@ import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t };
 import std::ops;
 import std::string { Str, AsStr };
+import std::slice { Slice };
 import std::text::utf8::scan;
 
 // Importers get uint32_t, the type of a code point, size_t, the type of a length, and utf8::Str, the type Utf8
@@ -98,6 +99,10 @@ impl ops::Key<Str> for Utf8 {
 
 enum : uint32_t {
     REPLACEMENT = 0xFFFD,    // U+FFFD REPLACEMENT CHARACTER, what `decode` gives for invalid bytes
+};
+
+enum : size_t {
+    ENCODE_BUFFER_SIZE = 4,    // the bytes `encode` may write: the most a code point takes
 };
 
 /**
@@ -279,13 +284,14 @@ size_t count(Utf8 text) {
  *
  * Parameters:
  * - `c`: the code point to write; a surrogate or a `c` above U+10FFFF writes U+FFFD.
- * - `out`: where the bytes go; it has room for 4.
+ * - `out`: where the bytes go, at least `ENCODE_BUFFER_SIZE` bytes, also for a `c` that takes fewer; a shorter one
+ *   prints the line of the call and aborts.
  *
  * Returns:
  * - `size_t`: how many bytes it wrote, 1 to 4.
  *
  * Cost:
- * At most 4 stores.
+ * At most 4 stores, and a compare of the length of `out`, which clang removes for an array.
  *
  * Example:
  * ```cove
@@ -295,14 +301,39 @@ size_t count(Utf8 text) {
  * import std::text::utf8;
  *
  * uint32_t point = 0x20AC;    // what "\u20ac" in a JSON text stands for
- * char bytes[4];
+ * char bytes[utf8::ENCODE_BUFFER_SIZE];
  * Str character = { bytes, utf8::encode(point, bytes) };
  *
  * assert(character == "€");
  * assert(character.len == 3);
  * ```
  */
-inline size_t encode(uint32_t c, char *out) {
+inline size_t encode(uint32_t c, Slice<char> out) {
+    return _encode(c, out, "", 0);
+}
+
+/**
+ * `encode`, with the place of the call, which Cove passes for `utf8::encode(c, out)`.
+ *
+ * Parameters:
+ * - `c`: the code point to write.
+ * - `buffer`: where the bytes go, at least `ENCODE_BUFFER_SIZE` bytes.
+ * - `file`: the file of the call.
+ * - `line`: the line of the call.
+ *
+ * Returns:
+ * - `size_t`: how many bytes it wrote, 1 to 4.
+ *
+ * Cost:
+ * What `encode` costs; a shorter `buffer` adds what `slice::_short_failed` costs.
+ */
+inline size_t _encode(uint32_t c, Slice<char> buffer, const char *file, int line) {
+    if (buffer.len < ENCODE_BUFFER_SIZE) {
+        slice::_short_failed(buffer.len, ENCODE_BUFFER_SIZE, "the buffer", file, line);
+    }
+
+    char *out = buffer.data;
+
     if ((c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) {    // the surrogates, and the end of Unicode
         c = REPLACEMENT;
     }

@@ -2,7 +2,7 @@
 
 **Why.** `std::fmt` writes a float as the shortest decimal that reads back, through a port of Żmij. Żmij takes one multiply by a power of ten per conversion where Schubfach takes two or three, and its author has formally verified it. The port keeps its arithmetic exactly, since a slip would print wrong digits for values only an exhaustive check finds. Every float is checked, opt-in, against the C library's own conversions.
 
-The functions of `std::fmt` write into the caller's buffer of `fmt::BUFFER_SIZE` bytes, which every value's text fits, so they allocate nothing and check nothing. Appending to a `String` goes through such a buffer and `append`'s doubling. Integers are written four digits per step once their digits are counted, as Rust's itoa does. Decimal texts of up to 19 digits are read eight digits a step.
+The functions of `std::fmt` write into the caller's buffer of `fmt::BUFFER_SIZE` bytes, which every value's text fits. So they allocate nothing, and check only that the buffer has that size. Appending to a `String` goes through such a buffer and `append`'s doubling. Integers are written four digits per step once their digits are counted, as Rust's itoa does. Decimal texts of up to 19 digits are read eight digits a step.
 
 Reading numbers back ports fast_float's Eisel–Lemire conversion: one 128-bit multiply by a power of ten, which a published proof shows needs no fallback for up to 19 significant digits. It shares the table of powers with formatting. Some longer texts the first 19 digits cannot decide. For those, `std::fmt` compares the digits with the point halfway between the results for the first 19 digits and the next number up, as fast_float's digit comparison does, but it reads only the digits down to that point's last. That makes it faster than `strtod` on long texts.
 
@@ -17,11 +17,12 @@ Integer arithmetic alone, with no Clinger fast path, makes the result independen
 
 **Cost.** `fmt::format_double` is two 64×64→128-bit multiplies against a 10,672-byte table of powers of ten, one by 10 and a few compares. A program that imports `std::fmt` holds that table, unless link-time optimization, on by default in release builds, drops it unused.
 
+The check of the buffer's length runs in every build. In a release build it is free for an array, whose length clang knows. For a slice of unknown length it is 6 instructions in `format_int` and 7 in `format_double`.
+
 `fmt::parse_double` is one pass over the text and usually one such multiply. A text past 19 significant digits near a halfway point takes the exact path: about 700 bytes of stack, and about 0.5 µs at 781 digits, where `strtod` took 1.0 in plan `std-parsing-follow-ups`'s measurements (2026-12-05).
 
 **Not chosen.**
 
-- A capacity parameter on `fmt::format_double` and its siblings: every value's text fits in `fmt::BUFFER_SIZE` bytes. A capacity would either be checked, a compare that no caller with such an array needs, or be trusted, and say nothing more.
 - Ryu and Dragonbox: Dragonbox overtook Ryu, and Żmij, a Schubfach-family algorithm with yyjson's single multiply, overtook Dragonbox, which is also larger. Its author measured Żmij 68% faster on dtoa-benchmark.
 - JavaScript's and Rust's layouts of a float, fixed up to 10^21 (`100000000000000000000`) or never scientific (`1e300` in 301 characters): they give long texts for nothing. `std::fmt` takes {fmt}'s and Python's bounds and C's `e+16` exponent.
 - `100.0` for an integer value, as Python writes it: it marks a float for a reader at a byte's cost. A caller who needs a float literal can test the text for `.` and `e`.

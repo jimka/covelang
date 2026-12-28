@@ -283,7 +283,10 @@ static void make_diagnostics() {
 /** Fills TEXT_SIZE bytes at out with random code points from first to last, which all take the same bytes. */
 static void fill_code_points(char *out, uint32_t first, uint32_t last) {
     for (size_t i = 0; i < TEXT_SIZE; ) {
-        i += utf8::encode(first + (uint32_t)(next() % (last - first + 1)), out + i);
+        char point[utf8::ENCODE_BUFFER_SIZE];    // the last code point ends at out's end, with no room to spare
+        size_t len = utf8::encode(first + (uint32_t)(next() % (last - first + 1)), point);
+        memcpy(out + i, point, len);
+        i += len;
     }
 }
 

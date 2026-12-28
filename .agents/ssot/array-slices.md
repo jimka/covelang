@@ -1,6 +1,6 @@
 # Arrays as slices
 
-`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str`, a `List` and a `SmallList`, and `[i]` alone on a `SegmentedList` and a `Deque`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which added slice versions beside them; five functions, std::sort's nine and the seven that fill a buffer with bytes take a slice alone since 2026-12-27.
+`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`, the same subscripts on a `Str`, a `List` and a `SmallList`, and `[i]` alone on a `SegmentedList` and a `Deque`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which added slice versions beside them; five functions, std::sort's nine, the seven that fill a buffer with bytes and the seven that write text into a buffer of a fixed least size, whose length they check in every build, take a slice alone since 2026-12-27.
 
 ## Decisions
 
@@ -35,6 +35,7 @@ A `p[i]` with `p` a pointer to one list (user decisions, 2026-12-27):
 - One version, taking a slice (user decision, 2026-12-27), replacing "Add, don't replace" for these functions: `File::read_line`, `Builder::over`, `from_utf16`, `from_utf16_length` and `from_utf32` take a `Slice`, and their `_slice` versions are removed. Code that calls the old forms stops compiling, which the user accepted.
 - Bytes to write, send or hash are a `Str` (user decision, 2026-12-27, answering `research/std-slice-parameters.md`'s groups 2 and 5): the functions of the table in plan `bytes-as-str` take a `Str`, `WriterFunctions::write` too, `bytes_of` gives an array's bytes, and `File::write_bytes` is removed.
 - Buffers to fill are slices (user decision, 2026-12-27, approving group 3 of `research/std-slice-parameters.md`): `read_bytes`, `read_some` and `receive_from` take a `Slice<char>`, and `read_exact`, `Rng::fill` and `fill_entropy` a `Slice<T>`.
+- Output buffers of a fixed least size are a `Slice<char>`, whose length every build checks (user decision, 2026-12-27, approving group 4 of `research/std-slice-parameters.md`, "checking the buffer size in group 4 in every build"): the four `format_` functions of std::fmt, `Address::format`, `DateTime::format` and `utf8::encode`.
 
 ## Plan choices
 
@@ -132,6 +133,14 @@ From plan `read-buffer-slices` (2026-12-28), not the user's and open to change:
 - `read_exact` reads by bytes, so an end inside an element is `END_OF_FILE`, as before.
 - The generic `fill` and `fill_entropy` are `inline` calls of `_fill_bytes` and `_fill_entropy_bytes`, so their code exists once.
 - No alias is left for the old forms, and the compiler has no note of its own for them.
+
+From plan `output-buffer-slices` (2026-12-28), not the user's and open to change:
+
+- The length asked for is fixed, whatever the value: `format_int(out, 7)` needs `BUFFER_SIZE` bytes, and `encode` 4 for every code point. So a wrong buffer fails at the first call and not at the first long number or emoji, and for an array the check is a compare of two constants.
+- The result stays a `size_t`, the length of the text, and not a `Str`: the caller has the buffer, and `used += fmt::format_int(buffer[used:], n)` stays short.
+- `utf8::ENCODE_BUFFER_SIZE` names `encode`'s 4 bytes, and std::text::simdutf passes it on. A bare `BUFFER_SIZE` would mislead there.
+- Each function has a twin that takes the caller's line, and all report through `slice::_short_failed`, as `"the buffer"`. The number functions check in an `inline` function, which clang removes for an array, and call `_write_int` and its likes ([Asserts](asserts.md)).
+- The `out` of simdutf's conversions stays a pointer: the room they need depends on the text.
 
 ## Known gaps
 

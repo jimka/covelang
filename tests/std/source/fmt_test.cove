@@ -10,6 +10,7 @@ import std::fmt;
 import std::error { OUT_OF_MEMORY, INVALID_NUMBER, OUT_OF_RANGE, INVALID_RADIX, STD };
 import std::mem { Allocator, AllocatorFunctions };
 import std::string { Str, String, Builder, Writer, INLINE_CAPACITY };
+import std::slice { Slice };
 import std::libc::varargs;
 import std::libc::limits;
 import std::types;
@@ -591,9 +592,9 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
 [[test]] void a_builder_appends_numbers_as_the_format_functions_write_them() {
     char expected[4 * fmt::BUFFER_SIZE];
     size_t n = fmt::format_int(expected, -42);
-    n += fmt::format_uint(expected + n, UINT64_MAX);
-    n += fmt::format_double(expected + n, 0.1 + 0.2);
-    n += fmt::format_float(expected + n, 0.5f);
+    n += fmt::format_uint(expected[n:], UINT64_MAX);
+    n += fmt::format_double(expected[n:], 0.1 + 0.2);
+    n += fmt::format_float(expected[n:], 0.5f);
 
     Builder b = {};
     b.append_int(-42);
@@ -1512,4 +1513,27 @@ static void check_in_workers(uint64_t count, uint64_t (*bits_of)(uint64_t i), bo
             }
         }
     }
+}
+
+[[test]] void format_int_of_a_buffer_one_byte_short_names_the_line() {
+    char out[fmt::BUFFER_SIZE - 1];
+    test::expect_abort("fmt_test.cove:1521: the buffer has length 31 and needs at least 32");
+    (void)fmt::format_int(out, 7);
+}
+
+[[test]] void format_uint_of_too_small_a_rest_names_the_line() {
+    char out[2 * fmt::BUFFER_SIZE];
+    test::expect_abort("fmt_test.cove:1527: the buffer has length 24 and needs at least 32");
+    (void)fmt::format_uint(out[40:], 7);
+}
+
+[[test]] void format_double_of_no_buffer_names_the_line() {
+    test::expect_abort("fmt_test.cove:1532: the buffer has length 0 and needs at least 32");
+    (void)fmt::format_double((Slice<char>){}, 1);
+}
+
+[[test]] void format_float_of_a_short_buffer_names_the_line() {
+    char out[16];
+    test::expect_abort("fmt_test.cove:1538: the buffer has length 16 and needs at least 32");
+    (void)fmt::format_float(out, 1);
 }

@@ -64,7 +64,10 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
   `utf8.DecodeRune`. A real U+FFFD in the input decodes as `(0xFFFD, 3)`.
 - `count` counts the bytes that do not continue a sequence, which is the number of code points only for valid UTF-8,
   so it takes a `Utf8`.
-- `encode` needs room for 4 bytes at `out`, and writes U+FFFD for a surrogate or a value above U+10FFFF.
+- `encode` writes into a `Slice<char>` of at least `utf8::ENCODE_BUFFER_SIZE` bytes, 4, also for a code point that takes
+  fewer. A shorter one prints the line of the call and aborts, in every build. So a loop that encodes straight into a
+  text of exact size needs 3 bytes to spare at its end, or a `char` array of 4 bytes between.
+- `encode` writes U+FFFD for a surrogate or a value above U+10FFFF.
 
 `validate` asks the leaf `std::text::utf8::scan` how much of the text is known valid, then decodes the rest. On x86-64
 the leaf tests whole 64-byte blocks for ASCII with SSE2, and from the first block that is not all ASCII runs John
@@ -93,7 +96,7 @@ same declarations, so a program switches with one import:
 
 | Before | After | What changes |
 | --- | --- | --- |
-| `import std::text::utf8;` | `import std::text::simdutf as utf8;` | `utf8::validate` and `utf8::count` run simdutf; `utf8::decode`, `utf8::encode`, `utf8::REPLACEMENT` and `utf8::Utf8` are the same declarations as before |
+| `import std::text::utf8;` | `import std::text::simdutf as utf8;` | `utf8::validate` and `utf8::count` run simdutf; `utf8::decode`, `utf8::encode`, `utf8::ENCODE_BUFFER_SIZE`, `utf8::REPLACEMENT` and `utf8::Utf8` are the same declarations as before |
 | `import std::text::utf8 { validate, Utf8 };` | `import std::text::simdutf { validate, Utf8 };` | `validate` runs simdutf; `Utf8` is the same type |
 
 `Utf8` is the same type, so a `Utf8` made by either module passes to the other.

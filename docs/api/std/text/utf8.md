@@ -71,7 +71,7 @@ Fields:
 
 Impls: [`impl AsStr for Utf8`](#impl-AsStr-for-Utf8), [`impl ops::Key<Str> for Utf8`](#impl-ops.Key-Str-for-Utf8).
 
-[lib/std/text/utf8.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L64)
+[lib/std/text/utf8.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L65)
 
 ### <a id="Utf8.bytes"></a>`Utf8.bytes`
 
@@ -81,11 +81,11 @@ compose Str bytes
 
 the text's bytes, valid UTF-8
 
-[lib/std/text/utf8.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L65)
+[lib/std/text/utf8.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L66)
 
 ## <a id="impl-AsStr-for-Utf8"></a>`impl AsStr for Utf8`
 
-[lib/std/text/utf8.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L68)
+[lib/std/text/utf8.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L69)
 
 ### <a id="Utf8.AsStr.as_str"></a>`Utf8::AsStr::as_str`
 
@@ -119,11 +119,11 @@ Str method, Str target, _ = text.cut(" ");
 assert(method == "GET" && target == "/index.html");
 ```
 
-[lib/std/text/utf8.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L69)
+[lib/std/text/utf8.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L70)
 
 ## <a id="impl-ops.Key-Str-for-Utf8"></a>`impl ops::Key<Str> for Utf8`
 
-[lib/std/text/utf8.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L74)
+[lib/std/text/utf8.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L75)
 
 ### <a id="Utf8.Key.key"></a>`Utf8::Key::key`
 
@@ -167,7 +167,7 @@ assert(form == "ada");
 assert(form.data == owner.data());    // no bytes are copied
 ```
 
-[lib/std/text/utf8.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L84)
+[lib/std/text/utf8.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L85)
 
 ### <a id="Utf8.Key.compare_key"></a>`Utf8::Key::compare_key`
 
@@ -210,7 +210,7 @@ Str wanted = "mango";
 assert(middle.compare_key(&wanted) < 0);    // the search goes on after "kiwi", and no String is made of `wanted`
 ```
 
-[lib/std/text/utf8.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L94)
+[lib/std/text/utf8.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L95)
 
 ## <a id="REPLACEMENT"></a>`REPLACEMENT`
 
@@ -220,7 +220,17 @@ REPLACEMENT = 0xFFFD
 
 U+FFFD REPLACEMENT CHARACTER, what [`decode`](#decode) gives for invalid bytes
 
-[lib/std/text/utf8.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L100)
+[lib/std/text/utf8.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L101)
+
+## <a id="ENCODE_BUFFER_SIZE"></a>`ENCODE_BUFFER_SIZE`
+
+```cove
+ENCODE_BUFFER_SIZE = 4
+```
+
+the bytes [`encode`](#encode) may write: the most a code point takes
+
+[lib/std/text/utf8.cove:105](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L105)
 
 ## <a id="decode"></a>`decode`
 
@@ -271,7 +281,7 @@ for (Str rest = text; rest.len > 0;) {
 assert(points == 3 && invalid == 1);
 ```
 
-[lib/std/text/utf8.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L144)
+[lib/std/text/utf8.cove:149](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L149)
 
 ## <a id="validate"></a>`validate`
 
@@ -313,7 +323,7 @@ assert(valid.len == 7);    // the offset to report
 assert(valid == "name=Zo");
 ```
 
-[lib/std/text/utf8.cove:221](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L221)
+[lib/std/text/utf8.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L226)
 
 ## <a id="count"></a>`count`
 
@@ -351,12 +361,12 @@ assert(name.len == 6);             // bytes
 assert(utf8::count(name) == 5);    // code points
 ```
 
-[lib/std/text/utf8.cove:273](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L273)
+[lib/std/text/utf8.cove:278](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L278)
 
 ## <a id="encode"></a>`encode`
 
 ```cove
-inline size_t encode(uint32_t c, char *out)
+inline size_t encode(uint32_t c, Slice<char> out)
 ```
 
 Writes a code point as UTF-8.
@@ -364,14 +374,15 @@ Writes a code point as UTF-8.
 Parameters:
 
 - `c`: the code point to write; a surrogate or a `c` above U+10FFFF writes U+FFFD.
-- `out`: where the bytes go; it has room for 4.
+- `out`: where the bytes go, at least [`ENCODE_BUFFER_SIZE`](#ENCODE_BUFFER_SIZE) bytes, also for a `c` that takes fewer; a shorter one
+prints the line of the call and aborts.
 
 Returns:
 
 - `size_t`: how many bytes it wrote, 1 to 4.
 
 Cost:  
-At most 4 stores.
+At most 4 stores, and a compare of the length of `out`, which clang removes for an array.
 
 Example:
 
@@ -382,11 +393,11 @@ import std::string { Str };
 import std::text::utf8;
 
 uint32_t point = 0x20AC;    // what "\u20ac" in a JSON text stands for
-char bytes[4];
+char bytes[utf8::ENCODE_BUFFER_SIZE];
 Str character = { bytes, utf8::encode(point, bytes) };
 
 assert(character == "€");
 assert(character.len == 3);
 ```
 
-[lib/std/text/utf8.cove:305](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L305)
+[lib/std/text/utf8.cove:311](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L311)

@@ -51,13 +51,29 @@ An `int` or `unsigned` argument converts to `int64_t` or `uint64_t` implicitly; 
 
 ## The buffer
 
-`out` must have room for `fmt::BUFFER_SIZE` bytes, 32, and nothing checks that it does. The text is at most 24 bytes,
-so with its null it ends by `out[24]`. The bytes after the null may change, since the float functions copy their
-digits in fixed-size blocks, which the C compiler turns into a few moves; those copies stay below `out[24]` today, and
-the contract keeps the bytes up to `out[31]` free for wider ones. Every value has a bounded text, so
-there is no capacity parameter: it would be a compare in every call for callers who already pass a `BUFFER_SIZE`
-array. The null lets the text go straight to `io::printf("%s")` or any C function, and the length to
-`io::write((io::Str){ text, len })`.
+`out` is a `Slice<char>` of at least `fmt::BUFFER_SIZE` bytes, 32, also for a number whose text is shorter. A `char`
+array converts to it and brings its length. A buffer that is too short prints the line of the call and aborts, in every
+build: `main.cove:9: the buffer has length 16 and needs at least 32`. For an array, clang removes the check from a
+release build. For a slice whose length it cannot see, the check costs 6 or 7 instructions.
+
+The text is at most 24 bytes, so with its null it ends by `out[24]`. The bytes after the null may change, since the
+float functions copy their digits in fixed-size blocks, which the C compiler turns into a few moves; those copies stay
+below `out[24]` today, and the contract keeps the bytes up to `out[31]` free for wider ones. The null lets the text go
+straight to `io::printf("%s")` or any C function, and the length to `io::write((io::Str){ text, len })`.
+
+`buffer[used:]` is the part of a buffer after `used` bytes, with `import std::slice;`, so several numbers can go into
+one buffer:
+
+```cove
+char line[2 * fmt::BUFFER_SIZE];
+size_t used = fmt::format_int(line, x);
+line[used] = ' ';
+used++;
+used += fmt::format_int(line[used:], y);
+```
+
+The part must hold `BUFFER_SIZE` bytes too. For a line of several parts, a [`Builder`](#builders-and-writers) is the
+better tool, since it fills a fixed buffer to its last byte.
 
 ## The text of a float
 

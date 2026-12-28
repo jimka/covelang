@@ -5,6 +5,7 @@
 // std::text::utf8 (docs/std/text.md): decoding, validating, counting and encoding; validate and count against the
 // references that decode and count one byte at a time, on random texts and at every edge of the validators' steps.
 import std::string { Str, String };
+import std::slice;
 import std::text::utf8;
 import std::text::utf8::scan;
 import std::text::utf8::scan::portable;
@@ -280,4 +281,16 @@ static void bench_validate(const char *name, texts::Script script) {
             bench::keep(&points);
         }
     }
+}
+
+[[test]] void encode_at_the_end_of_a_buffer() {
+    char out[8] = {};
+    test::equal<size_t>(utf8::encode('a', out[4:]), 1);
+    test::equal<char>(out[4], 'a');
+}
+
+[[test]] void encode_into_less_than_the_most_bytes_names_the_line() {
+    char out[8];
+    test::expect_abort("utf8_test.cove:295: the buffer has length 3 and needs at least 4");
+    (void)utf8::encode('a', out[5:]);
 }

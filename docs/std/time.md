@@ -100,9 +100,10 @@ The zero `DateTime`, `{}`, is no valid date, since its month and day are 0. Buil
 
 ## RFC 3339 text
 
-`d.format(text)` writes a `DateTime` as RFC 3339 text into a buffer of `time::BUFFER_SIZE` bytes, then a null byte, and
-returns the length. The fraction has the fewest digits that read back the same, and none for a zero nanosecond. The
-offset is `Z` for UTC, else `±hh:mm`:
+`d.format(text)` writes a `DateTime` as RFC 3339 text, then a null byte, and returns the length. `text` is a
+`Slice<char>` of at least `time::BUFFER_SIZE` bytes, to which a `char` array converts. A shorter buffer prints the line
+of the call and aborts, in every build. The fraction has the fewest digits that read back the same, and none for a zero
+nanosecond. The offset is `Z` for UTC, else `±hh:mm`:
 
 | `Time`, offset | Text |
 | --- | --- |

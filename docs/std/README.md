@@ -117,7 +117,8 @@ public declaration of each module, with its signature, its doc comment and its c
   `(Slice<T>){ p, n }`. `FileWriter::make`, which can also be given no buffer, takes a pointer and a size, and
   `FileWriter::over` the slice. Text is a `Str`, and so are bytes to write, send or hash, from `bytes_of` for an array.
   A buffer to read bytes into is a `Slice<char>`, from [`room_of`](../api/std/string.md#room_of) for an array of another
-  type.
+  type. A function that writes text into a buffer of a fixed least size takes a `Slice<char>` too. It names the size as
+  a constant, such as `fmt::BUFFER_SIZE`, and checks the slice's length in every build.
 - Empty views: a `Str` or `Utf8` of length 0 may have a null `data`, as a zero-initialized one (`{}`) has, and every
   std function that takes one accepts it ([std::string](string.md)).
 - Paths: a function that takes a path takes a `Str` and copies it with a null byte into an `io::PathBuffer` on its

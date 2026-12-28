@@ -58,6 +58,8 @@ std's functions take a typed array of the caller's as a slice: `sort::sort(value
 
 Bytes have two types of their own. Bytes to write, send or hash are a `Str`, and a buffer to read bytes into is a `Slice<char>`. For an array of any type, `bytes_of(numbers)` gives the `Str` and `room_of(numbers)` the slice, to which a `char` array also converts by itself. No slice converts to a slice of another element type by itself, since its length would change its meaning: 4 `int`s are 16 bytes. Where a function fills the whole array or fails, as `f.read_exact(numbers)` and `rng.fill(numbers)` do, it returns no count, so it takes a slice of any type.
 
+A function that writes text into a buffer of a fixed least size, such as `fmt::format_int`, `Address::format` or `utf8::encode`, takes a `Slice<char>` and checks its length in every build. A buffer that is too short is reported at the first call, whatever the value, and not overrun by the first long text.
+
 **Why.** A slice exists to prevent one mistake: an array's length written by hand beside it. Such a length is written as in `{ counts, sizeof(counts) / sizeof(counts[0]) }`, or kept as a count that drifts from the array. The compiler can count it where the slice is made. `*s.at(i)` was the checked form, and it was longer to write than the unchecked `s.data[i]`, so code took the unchecked one. `s[i]` makes the checked form the short one.
 
 Every language with built-in slices turns an array into a slice without its length written: Go, Rust, Zig, D, Odin and C3. Rust, Zig, D and C3 do it implicitly. All of them index a slice with `[]`.
