@@ -636,22 +636,6 @@ $ cove build main.cove
 main.cove:7:...: error: use of undeclared identifier 'glob_guard'
 [1]
 
-== argument-with-an-untold-type-below-a-pointer
--- half.h
-static _Float16 half;
-static _Float16 *place = &half;
-#define SAME(p) (p)
--- main.cove
-import c "half.h";
-
-int main() {
-    int *p = SAME(place);
-    return p == nullptr;
-}
-$ cove check main.cove
-$ cove build main.cove
-main.cove:4:...: warning: incompatible pointer types initializing 'int *' with an expression of type '_Float16 *' [-Wincompatible-pointer-types]
-
 == if-macro-before-an-else
 -- note.h
 #define NOTEIF(e) if (e) puts("noted")

@@ -51,19 +51,6 @@ int main() {
 $ cove check main.cove
 $ cove run main.cove
 
-== plain-pointer-for-atomic
--- main.cove
-import std::thread;
-
-int main() {
-    int x = 1;
-    return thread::fetch_add(&x, 1, thread::RELAXED) - 1;
-}
-$ cove check main.cove
-$ cove build main.cove
-main.cove:5:...: warning: incompatible pointer types passing 'int *' to parameter of type '_Atomic(int) *' [-Wincompatible-pointer-types]
-...std/thread.cove:...: note: passing argument to parameter 'object' here
-
 == atomic-without-libatomic
 -- main.cove
 import std::thread;

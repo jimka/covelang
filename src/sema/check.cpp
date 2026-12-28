@@ -131,7 +131,7 @@ void Checker::check_group(DeclGroup *group) {
 
         // A copy whose arguments break it is reported at the use (spec 8.4).
         if (_at.function != nullptr) {
-            _copy_needs[_at.function].push_back(CopyNeed{.loc = group->loc, .assertion = group});
+            add_copy_need({.loc = group->loc, .assertion = group});
         }
 
         return;
@@ -692,13 +692,13 @@ bool check_types(Program &program) {
     checker.check_captures();
     checker.decide_enums(true);
     program.types.decide_enum = nullptr;
+    close_written_names(program);  // which a copy's questions read (module_macros)
     checker.list_copies();
     checker.check_method_names();
     checker.check_other_tags();
     checker.check_inline_calls();
     order_definitions(program);
     checker.check_c_names();
-    close_written_names(program);
 
     return error_count() == errors_before;
 }

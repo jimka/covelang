@@ -1,0 +1,104 @@
+main.cove:27:12: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:31:12: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:39:13: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:40:19: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:41:14: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:42:7: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:43:17: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:44:28: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:45:21: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:46:10: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:47:5: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:52:16: error: cannot convert 'struct S *' to 'struct P *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(P *)s' (C23 6.5.17.2)
+main.cove:53:20: error: cannot convert 'int *' to 'int * *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int **)i' (C23 6.5.17.2)
+main.cove:53:20: note: the address of 'i' is '&i'
+main.cove:54:18: error: cannot convert 'int * *' to 'void * *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(void **)ii' (C23 6.5.17.2)
+main.cove:55:28: error: cannot convert 'char *' to 'unsigned char *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(unsigned char *)c' (C23 6.5.17.2)
+main.cove:56:22: error: cannot convert 'int *' to 'unsigned int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(unsigned int *)i' (C23 6.5.17.2)
+main.cove:57:30: error: cannot convert 'char *' to 'unsigned char *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(unsigned char *)(…)' (C23 6.5.17.2)
+main.cove:58:23: error: cannot convert 'long *' to 'long long *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(long long *)l' (C23 6.5.17.2)
+main.cove:59:33: error: cannot convert 'unsigned long *' to 'unsigned long long *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(unsigned long long *)u64' (C23 6.5.17.2)
+main.cove:60:7: error: cannot convert 'unsigned char *' to 'char *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(char *)uc' (C23 6.5.17.2)
+main.cove:61:7: error: cannot convert 'atomic int *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)ai' (C23 6.5.17.2)
+main.cove:62:8: error: cannot convert 'int *' to 'atomic int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(atomic int *)i' (C23 6.5.17.2)
+main.cove:70:14: error: cannot convert 'int[3] *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)grid' (C23 6.5.17.2)
+main.cove:71:19: error: cannot convert 'int *' to 'int[3] *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:71:19: note: the address of 'array' is '&array'
+main.cove:72:24: error: cannot convert 'int[3] *' to 'int[4] *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:73:14: error: cannot convert 'int[3] *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+main.cove:73:14: note: without the '&', the value has the type 'int *'
+main.cove:74:7: error: cannot convert 'int * *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+main.cove:74:7: note: without the '&', the value has the type 'int *'
+main.cove:75:24: error: cannot convert 'int * *' to 'const int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(const int *)(…)' (C23 6.5.17.2)
+main.cove:75:24: note: without the '&', the value has the type 'int *'
+main.cove:81:14: error: cannot convert 'const unsigned int *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:82:19: error: cannot convert 'const char *' to 'char * *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:83:21: error: cannot convert 'char *' to 'char * *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(char **)end' (C23 6.5.17.2)
+main.cove:83:21: note: the address of 'end' is '&end'
+main.cove:92:17: error: cannot convert 'void (void) *' to 'void (int) *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:93:7: error: cannot convert 'int (void) *' to 'void (int) *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:94:47: error: cannot convert 'int (const int *, const int *) *' to 'int (const void *, const void *) *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:95:36: error: cannot convert 'int (const int *, const int *) *' to 'int (const void *, const void *) *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:100:16: error: cannot convert 'float<4> *' to 'float *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(float *)(…)' (C23 6.5.17.2)
+main.cove:101:13: error: cannot convert 'int *' to 'struct fwd *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(struct fwd *)i' (C23 6.5.17.2)
+main.cove:107:10: error: cannot convert 'unsigned int *' to 'either': a transparent union parameter takes the union or a value that converts to one of its members' types, where a structure or union converts only to and from a compatible one, a pointer only to 'void *' or a pointer to a compatible type, a matrix only to and from its own type and a vector only to a vector of its lane count and type (C23 6.5.17.2, spec 7.1, 7.11, 7.17)
+main.cove:112:16: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)(…)' (C23 6.5.17.2)
+main.cove:113:16: error: cannot convert 'char *' to 'int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(int *)c' (C23 6.5.17.2)
+main.cove:114:16: error: cannot convert 'unsigned char *' to 'char *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(char *)u' (C23 6.5.17.2)
+main.cove:118:14: error: the branches of this '?:' point to the incompatible types 'int' and 'char' (C23 6.5.16)
+main.cove:120:16: error: cannot convert 'void (void) *' to 'void (int) *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:240:20: error: cannot convert 'struct Pool<T> *' to 'struct Pool<int> *': a pointer to an instance of a generic struct converts only to a pointer to that instance (spec 7.1)
+main.cove:293:16: error: cannot convert 'int *' to 'unsigned int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(unsigned int *)k' (C23 6.5.17.2)
+main.cove:294:16: error: cannot convert 'int *' to 'int': a pointer converts to no number but a 'bool' without a cast (C23 6.5.17.2)
+main.cove:295:16: error: '==' takes two numbers, two pointers to compatible types, or a pointer and a 'void *' or null pointer, not 'char *' and 'int *'; cast one first, as in '(char *)k' (C23 6.5.10)
+main.cove:296:16: error: cannot convert 'int *' to 'unsigned int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(unsigned int *)(…)' (C23 6.5.17.2)
+main.cove:297:24: error: '==' takes two numbers, two pointers to compatible types, or a pointer and a 'void *' or null pointer, not 'char *' and 'int *'; cast one first, as in '(char *)p' (C23 6.5.10)
+main.cove:297:45: error: '==' takes two numbers, two pointers to compatible types, or a pointer and a 'void *' or null pointer, not 'char *' and 'int *'; cast one first, as in '(char *)p' (C23 6.5.10)
+main.cove:248:5: error: 'main::body<char>' cannot be copied: it converts a 'char *' to a 'int *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:143:14: note: 'main::body<char>' converts here
+main.cove:249:5: error: 'main::deeper<int>' cannot be copied: it converts a 'int * *' to a 'void * *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:148:16: note: 'main::deeper<int>' converts here
+main.cove:251:5: error: 'main::held<char>' cannot be copied: it converts a 'int *' to a 'char *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:154:21: note: 'main::held<char>' converts here
+main.cove:253:5: error: 'main::to_param<char>' cannot be copied: it converts a 'int *' to a 'char *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:159:12: note: 'main::to_param<char>' converts here
+main.cove:256:5: error: 'main::in_a_macro<char>' cannot be copied: it converts a 'char *' to a 'int *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:164:16: note: 'main::in_a_macro<char>' converts here
+main.cove:260:5: error: 'main::to_type<char>' cannot be copied: it converts a 'int *' to a 'char *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:169:16: note: 'main::to_type<char>' converts here
+main.cove:261:5: error: 'main::to_lanes<float<3>>' cannot be copied: it converts a 'float<4> *' to a 'float<3> *', and a vector converts only to a vector of its lane count (spec 7.11)
+main.cove:173:16: note: 'main::to_lanes<float<3>>' converts here
+main.cove:262:5: error: 'main::to_value<const int>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:177:17: note: 'main::to_value<const int>' assigns here
+main.cove:263:11: error: 'main::beside<char>' cannot be copied: it converts a 'char *' to a 'int *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:181:22: note: 'main::beside<char>' converts here
+main.cove:264:11: error: 'main::beside_qualifier<const int>' cannot be copied: it converts a 'const int *' to a 'void *', which discards its qualifiers (spec 8.4)
+main.cove:185:22: note: 'main::beside_qualifier<const int>' converts here
+main.cove:265:11: error: 'main::compared<char>' cannot be copied: it applies '==' to 'int *' and 'char *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:189:21: note: 'main::compared<char>' applies '==' here
+main.cove:266:5: error: 'main::siblings<char>' cannot be copied: it converts a 'char *' to a 'int *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:194:21: note: 'main::siblings<char>' converts here
+main.cove:267:5: error: 'main::sibling_value<const int>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:198:22: note: 'main::sibling_value<const int>' assigns here
+main.cove:268:5: error: 'main::sibling_lanes<float<3>>' cannot be copied: it converts a 'float<4> *' to a 'float<3> *', and a vector converts only to a vector of its lane count (spec 7.11)
+main.cove:202:21: note: 'main::sibling_lanes<float<3>>' converts here
+main.cove:269:11: error: 'main::sibling_operand<char>' cannot be copied: it applies '==' to 'int *' and 'char *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:206:16: note: 'main::sibling_operand<char>' applies '==' here
+main.cove:270:5: error: 'main::branch<char>' cannot be copied: it converts a 'char *' to a 'int *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:210:21: note: 'main::branch<char>' converts here
+main.cove:271:5: error: 'main::loose<const int>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:214:23: note: 'main::loose<const int>' assigns here
+main.cove:273:11: error: 'main::member<struct S>' cannot be copied: it converts a 'struct Two *' to a 'struct S *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:219:21: note: 'main::member<struct S>' converts here
+main.cove:274:5: error: 'main::sized<char>' cannot be copied: it converts a 'char *' to a 'int *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+main.cove:226:21: note: 'main::sized<char>' converts here
+main.cove:277:11: error: 'elsewhere::compared<struct record>' cannot be copied: it applies '==' to 'int *' and 'struct record *', pointers to incompatible types; cast one first (spec 7.1)
+elsewhere.cove:5:17: note: 'elsewhere::compared<struct record>' applies '==' here
+main.cove:278:11: error: 'elsewhere::compared<struct Record>' cannot be copied: it applies '==' to 'int *' and 'struct Record *', pointers to incompatible types; cast one first (spec 7.1)
+elsewhere.cove:5:17: note: 'elsewhere::compared<struct Record>' applies '==' here
+main.cove:279:5: error: 'elsewhere::converted<struct record>' cannot be copied: it converts a 'struct record *' to a 'int *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+elsewhere.cove:10:16: note: 'elsewhere::converted<struct record>' converts here
+main.cove:280:5: error: 'elsewhere::converted<struct Record>' cannot be copied: it converts a 'struct Record *' to a 'int *', and a pointer converts only to 'void *' or a pointer to a compatible type without a cast (C23 6.5.17.2)
+elsewhere.cove:10:16: note: 'elsewhere::converted<struct Record>' converts here
+main.cove:281:5: error: 'elsewhere::by_macro<char>' cannot be copied: it applies '==' to 'int *' and 'char *', pointers to incompatible types; cast one first (spec 7.1)
+elsewhere.cove:15:17: note: 'elsewhere::by_macro<char>' applies '==' here

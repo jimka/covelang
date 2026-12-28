@@ -116,7 +116,7 @@ void receivers(const P c, P m, volatile P *vp) {
 /** One error where the instances differ too, the one that says more. */
 void instances(const Box<char> *c) { Box<int> *b = c; }
 
-/** No advice to cast where the types pointed to differ otherwise too: the missing `&` is the mistake. */
+/** The error for a pointer to another type alone, without advice to cast, where the types pointed to differ too. */
 void differing(const char *s, const unsigned int *u) {
     const char **p = s;
     int *i = u;

@@ -9,7 +9,6 @@
 #include <climits>
 #include <filesystem>
 #include <fstream>
-#include <span>
 #include <sstream>
 
 namespace cove {
@@ -47,14 +46,11 @@ constexpr unsigned ROLE_VIEWS = 3;
  */
 constexpr std::array<const char *, 3> WARNING_FLAGS = {"-Wno-everything", "-Wreturn-type", "-Wenum-too-large"};
 
-/** How clang 20's warnings start that are errors in Cove, where a question asks for them (Checker::as_c_reads). */
-constexpr std::array<std::string_view, 5> STRICTER = {
-    "comparison between pointer and integer", "ordered comparison between pointer and integer",
-    "comparison of distinct pointer types", "pointer/integer type mismatch in conditional expression",
-    "pointer type mismatch"};
-
-/** The flags that give the warnings STRICTER lists, and make two vectors of different lane types an error (spec 7.11). */
-constexpr std::array<const char *, 2> STRICTER_FLAGS = {"-Weverything", "-fno-lax-vector-conversions"};
+/** clang 20's flags of the warnings that are errors in Cove, where a question asks for them (Checker::as_c_reads). */
+constexpr std::array<std::string_view, 9> STRICTER = {
+    "-Wincompatible-pointer-types", "-Wincompatible-pointer-types-discards-qualifiers",
+    "-Wincompatible-function-pointer-types", "-Wpointer-sign", "-Wint-conversion", "-Wcompare-distinct-pointer-types",
+    "-Wpointer-integer-compare", "-Wpointer-type-mismatch", "-Wconditional-type-mismatch"};
 
 /** The text of clang 20's warning that control reaches the end of a function that returns a value (read_answer). */
 constexpr std::string_view FALLS_OFF = "non-void function does not return a value";
@@ -504,10 +500,10 @@ void read_use(CXCursor function, CQuestion::Kind kind, MacroAnswer &answer) {
 
 /** The digest of `question`, but its tags, which its text declares: a member it leaves out does not compile. */
 std::string question_digest(const CQuestion &question) {
-    const auto &[kind, text, tags, call, untold_lengths, warnings, lasting] = question;
+    const auto &[kind, text, macros, tags, call, untold_lengths, warnings, lasting] = question;
     std::ostringstream parts;
     parts << static_cast<int>(kind) << untold_lengths << static_cast<int>(warnings) << lasting << call.callee << '\n'
-          << text;  // which has the call's pieces
+          << macros << text;  // which has the call's pieces
 
     return text_digest(parts.str());
 }
@@ -518,18 +514,17 @@ std::string question_digest(const CQuestion &question) {
  * The parse of a question's C, `source`, for the C file of `key`: that in `kept` again when it was of that C file and
  * `warnings`, else a new one, which takes its place; null when libclang cannot parse it. With `preamble`, the first
  * parse builds a precompiled preamble of its headers, which memory keeps for the next, while the in-memory C file
- * exists on disk (ask). WARNING_FLAGS, or STRICTER_FLAGS, take the place of the `-w` the constructor
- * appends last, by `warnings`.
+ * exists on disk (ask). By `warnings`, other flags take the place of the `-w` the constructor appends last.
  */
 CXTranslationUnit HeaderReader::question_unit(QuestionUnit &kept, const std::string &key, const std::string &source,
                                               CWarnings warnings, bool preamble) {
     std::vector<const char *> args = _args;
 
-    if (warnings != CWarnings::None) {
-        std::span<const char *const> flags = STRICTER_FLAGS;
-        flags = warnings == CWarnings::Some ? WARNING_FLAGS : flags;
+    if (warnings == CWarnings::Some) {
         args.pop_back();
-        args.insert(args.end(), flags.begin(), flags.end());
+        args.insert(args.end(), WARNING_FLAGS.begin(), WARNING_FLAGS.end());
+    } else if (warnings == CWarnings::Stricter) {
+        args.back() = "-fno-lax-vector-conversions";  // an error for two vectors of unlike lanes (spec 7.11)
     }
 
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
@@ -618,8 +613,8 @@ void UnitReader::read_declares(CXCursor block, bool untyped, MacroAnswer &answer
  * Read the errors of the question's parse: libclang's first error in the question, or a fatal error in any file, after
  * which clang reads no more, as in a header the question includes (CReader::name_question), and the first note libclang
  * attaches to that error (MacroAnswer::note). The warning FALLS_OFF, matched by its fixed text as read_roles matches
- * libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE and STRICTER, matched alike, are
- * problems as an error is.
+ * libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, and
+ * STRICTER, by clang's flags, are problems as an error is.
  */
 void UnitReader::read_errors(MacroAnswer &answer) {
     // clang_getNumDiagnostics builds the diagnostics again on each call when they hold notes, so it is called once.
@@ -643,8 +638,11 @@ void UnitReader::read_errors(MacroAnswer &answer) {
         CXDiagnosticSeverity severity = clang_getDiagnosticSeverity(diagnostic);
         bool fatal = severity == CXDiagnostic_Fatal;  // clang reads no more, also in a header the question includes
 
-        bool wanted = text == ENUM_TOO_LARGE ||
-                      std::ranges::any_of(STRICTER, [&](std::string_view start) { return text.starts_with(start); });
+        // clang has no flag for `p < 3`, and one flag for a qualifier lost at any level, below the first left to clang.
+        std::string flag = take(clang_getDiagnosticOption(diagnostic, nullptr));
+        bool wanted = text == ENUM_TOO_LARGE || text.starts_with("ordered comparison between pointer and integer") ||
+                      (std::ranges::find(STRICTER, flag) != STRICTER.end() &&
+                       !text.ends_with("discards qualifiers in nested pointer types"));
 
         if ((own || fatal) && ((severity >= CXDiagnostic_Error && text != FALLS_OFF) || wanted)) {
             CXDiagnosticSet notes = clang_getChildDiagnostics(diagnostic);  // clang's notes on the error
@@ -655,7 +653,7 @@ void UnitReader::read_errors(MacroAnswer &answer) {
 
             if (own) {
                 _error_lines.insert(line);
-                answer.errors.push_back({line + token - call, column, text});
+                answer.errors.push_back({line + token - call, column, text, severity < CXDiagnostic_Error});
             }
         }
 
@@ -863,8 +861,17 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const CQuestion &ques
     }
 
     // The prelude ends the precompiled preamble, when there is one, which every question of the context reuses.
-    std::string source = context_source(lines) + c_prelude() + "\n#line 1 \"" +
-                         std::string(QUESTION_FILE) + "\"\n" + question.text;
+    std::string source = context_source(lines) + c_prelude() + "\n" + question.macros;
+
+    // After the headers, so that no flag of the build and no pragma of a header decides; the strict one hides another.
+    if (question.warnings == CWarnings::Stricter) {
+        source += "#pragma clang diagnostic ignored \"-Wincompatible-function-pointer-types-strict\"\n";
+        std::ranges::for_each(STRICTER, [&](std::string_view flag) {
+            source += "#pragma clang diagnostic warning \"" + std::string(flag) + "\"\n";
+        });
+    }
+
+    source += "#line 1 \"" + std::string(QUESTION_FILE) + "\"\n" + question.text;
 
     // A preamble names the files it read by their absolute paths without `.` parts or repeated `/` (clang 20's
     // ASTWriter), so it is kept only where the C file's parse names each file so; else a question would name others.

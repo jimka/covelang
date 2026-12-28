@@ -290,12 +290,12 @@ Some places cannot be updated, and some deserve a look. When there is any, a dia
 | Place | Line in the dialog |
 |---|---|
 | the function's name in a preprocessor line, or on a line an `#if` makes the build skip, which cove does not read | `source/main.cove:4:17: a preprocessor line, which cove does not read` |
-| a use that is not a call, such as `int (*fp)(int) = dbl;` or a mock | `source/main.cove:13:22: a use that is not a call, such as a function pointer or a mock` |
+| a use that is not a call, such as `(void *)dbl` or a mock | `source/main.cove:13:22: a use that is not a call, such as a function pointer or a mock` |
 | a removed argument that may have side effects: a call, an operator that calls a trait's function, as `a + b` of two structs, `va_arg` and an atomic operation too, `++`, `--`, an assignment such as `n <<= 1`, or a read of a `volatile` object, also in a macro's expansion as libclang reads it; not `sizeof(n)`, `(int)n`, `NULL` or `#define SEVEN 7` | `source/main.cove:14:74: removes the argument 'next(&n)', which may have side effects` |
 | a removed argument that holds a macro whose expansion C cannot read where cove asks, as `BAD(n)` with `#define BAD(x) (x)->nope` | `source/main.cove:13:99: removes the argument 'BAD(n)', which holds a macro whose effects cove cannot tell, so it may have side effects` |
 | a declaration with `[[export]]`, in any attribute list, as `[[nodiscard, export("area")]]`, whose C callers keep the old parameters | `source/geo.cove:22:5: exported to C with [[export]], so C callers keep the old parameters` |
 
-Before it edits anything, the extension checks the changed text with `cove check --unsaved` in each build, as for renaming, and refuses the change with cove's first new error, such as a syntax error in a new parameter's value at the calls it was inserted in, or an impl that no longer matches its trait. When `cove` cannot check the text, every edit opens in the refactor preview, labelled `Not checked by cove`. It also refuses, saying why:
+Before it edits anything, the extension checks the changed text with `cove check --unsaved` in each build, as for renaming, and refuses the change with cove's first new error, such as a syntax error in a new parameter's value at the calls it was inserted in, or an impl that no longer matches its trait. A function pointer of the old type, `int (*fp)(int) = dbl;`, refuses the change too, since the changed function no longer converts to it ([spec 7.1](../spec/7-1-supported-c.md)). When `cove` cannot check the text, every edit opens in the refactor preview, labelled `Not checked by cove`. It also refuses, saying why:
 
 | Refused | Message |
 |---|---|

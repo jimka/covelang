@@ -4372,7 +4372,8 @@ early.then(async () => {
         'int commented(int /* default=8 */ w) {', '    return w;', '}', '', 'int trailed(int w /* default=8 */) {',
         '    return w;', '}', '', 'int lined(int a, // one', '          int b) {', '    return a + b;', '}', '',
         'impl Point {', '    bool same(const Self *other, int k) const {', '        return self.x == other->x + k;', '    }',
-        '}', '', 'bool uses_same(Point a, Point b) {', '    return a.same(&b, 2);', '}', ''];
+        '}', '', 'bool uses_same(Point a, Point b) {', '    return a.same(&b, 2);', '}', '',
+        'int pointed(int v) {', '    return v;', '}', '', 'bool has_pointed() {', '    return (void *)pointed != nullptr;', '}', ''];
     // `mix` has the C name it is spelled with, so the expansion of mix.h's MIX1 reaches it (spec 2.4); the word in the
     // `#ifdef mix` line, which cove does not read, is noted.
     fs.writeFileSync(`${sig}/source/mix.h`, '#define MIX1(x) mix(x, 0, 0)\n');
@@ -4447,8 +4448,8 @@ early.then(async () => {
                 `main 14 ${tLine.replace('mix(1, mix(2, 3, 4), next(&n))', 'mix(1, mix(2, 3, 4, 0), next(&n), 0)')}`],
             ['source/main.cove:4:8: a preprocessor line, which cove does not read\n' +
                 'source/geo.cove:22:23: exported to C with [[export]], so C callers keep the old parameters']],
-        [['main', 14, 13], 'int v', 'int v, int k = 1', ['geo 18 int twice(int v, int k) {', `main 14 ${tLine.replace('dbl(1)', 'dbl(1, 1)')}`],
-            ['source/main.cove:13:22: a use that is not a call, such as a function pointer or a mock']],
+        [['geo', 101, 5], 'int v', 'int v, int k = 1', ['geo 101 int pointed(int v, int k) {'],
+            ['source/geo.cove:106:20: a use that is not a call, such as a function pointer or a mock']],
         [['geo', 2, 9], 'int scale', 'int scale, int bias = 0', areaLines, []],
         [['geo', 11, 9], 'int scale', 'int scale, int bias = 0', areaLines, []],
         [['main', 15, 15], 'int scale', 'int scale, int bias = 0', areaLines, []],
@@ -4518,6 +4519,8 @@ early.then(async () => {
         [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
         [['geo', 74, 5], 'int a', "'defaulted' has default arguments; change its signature by hand."],
         [['geo', 86, 5], 'int b, int a', 'The list at source/geo.cove:86:5 holds a // comment; change it by hand.'],
+        // `int (*fp)(int) = dbl;` keeps the old type, which the function no longer converts to (spec 7.1).
+        [['main', 14, 13], 'int v, int k = 1', /source\/main\.cove:13: cannot convert/],
         [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:[67]):/],
     ]) {
         const result = await changed(...at, box);

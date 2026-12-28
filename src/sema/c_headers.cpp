@@ -140,8 +140,13 @@ HeaderReader::HeaderReader(Program &program, const std::vector<std::string> &cfl
         if (is_macro_flag(cflags[i])) {
             i += cflags[i].size() == 2 ? 1 : 0;  // a value of its own: `-D X=1`
         } else if (!cflags[i].starts_with("-g") && !cflags[i].starts_with("-Werror") && cflags[i] != "-w" &&
-                   cflags[i] != "-pedantic-errors") {
+                   cflags[i] != "--no-warnings" && cflags[i] != "-pedantic-errors") {
             _args.push_back(cflags[i].c_str());
+            continue;
+        }
+
+        if (!_args.empty() && std::string_view(_args.back()).starts_with("-X")) {
+            _args.pop_back();  // `-Xclang` or `-Xpreprocessor`, which passed on the flag left out
         }
     }
 

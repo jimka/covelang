@@ -1,17 +1,86 @@
 The known gaps of .agents/ssot/conversions.md (tests/CLAUDE.md, Known gaps). The operand errors that its entry lists for
 tests/project/test_operand_rules.sh are tested there.
 
-== pointer-to-another-type
+== pointer-type-in-a-macro
+-- set.h
+static inline void take(int *p) { (void)p; }
+#define SET(a, b) a = b
+#define TAKE(p) take(p)
 -- main.cove
+import c "set.h";
+
 int main() {
     char c = 'c';
-    char *p = &c;
-    int *q = p;
-    return q == nullptr;
+    int *p = nullptr;
+    SET(p, &c);
+    TAKE(&c);
+    return p == nullptr;
 }
 $ cove check main.cove
 $ cove build main.cove
-main.cove:4:...: warning: incompatible pointer types initializing 'int *' with an expression of type 'char *' [-Wincompatible-pointer-types]
+main.cove:6:...: warning: incompatible pointer types assigning to 'int *' from 'char *' [-Wincompatible-pointer-types]
+./set.h:2:...: note: expanded from macro 'SET'
+main.cove:7:...: warning: incompatible pointer types passing 'char *' to parameter of type 'int *' [-Wincompatible-pointer-types]
+./set.h:3:...: note: expanded from macro 'TAKE'
+./set.h:1:...: note: passing argument to parameter 'p' here
+
+== pointer-error-under-a-pragma
+-- quiet.h
+#define ID(x) (x)
+#define QUIET(x) _Pragma("clang diagnostic ignored \"-Wincompatible-pointer-types\"") (x)
+#pragma clang diagnostic ignored "-Weverything"
+-- main.cove
+import c "quiet.h";
+
+int main() {
+    char c = 'c';
+    int *p = nullptr;
+    (void)ID(p < 3);
+    QUIET(p = &c);
+    return p == nullptr;
+}
+$ cove check main.cove
+
+== pointer-error-under-a-passed-on-flag
+-- id.h
+#define ID(x) (x)
+-- main.cove
+import c "id.h";
+
+int main() {
+    char c = 'c';
+    int *p = nullptr;
+    (void)ID(p = &c);
+    return p == nullptr;
+}
+$ cove check --cflag -Wp,-w main.cove
+
+== pointer-type-of-untold-pointee
+-- main.cove
+int main() {
+    auto n = __builtin_strlen("a");
+    int *p = &n;
+    return p == nullptr;
+}
+$ cove check main.cove
+$ cove build main.cove
+main.cove:3:...: warning: incompatible pointer types initializing 'int *' with an expression of type 'unsigned long *' [-Wincompatible-pointer-types]
+
+== auto-of-an-atomic
+-- main.cove
+int main() {
+    atomic int n = 1;
+    auto copy = n;
+    int *p = &copy;
+    atomic int *q = &copy;
+    return p == nullptr || q == nullptr;
+}
+$ cove check main.cove
+main.cove:5:21: error: cannot convert 'int *' to 'atomic int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(atomic int *)(…)' (C23 6.5.17.2)
+[1]
+$ cove build main.cove
+main.cove:5:...: error: cannot convert 'int *' to 'atomic int *': a pointer converts only to 'void *' or a pointer to a compatible type without a cast, as in '(atomic int *)(…)' (C23 6.5.17.2)
+[1]
 
 == number-for-transparent-union
 -- either.h
@@ -155,20 +224,6 @@ $ cove check main.cove
 $ cove build main.cove
 main.cove:5:...: error: passing 'const int *' to parameter of incompatible type 'union either'
 ./either.h:2:...: note: passing argument to parameter 'e' here
-[1]
-
-== const-and-another-type
--- main.cove
-int main() {
-    const char *s = "abc";
-    const char **p = s;
-    char **q = s;
-    return p == q;
-}
-$ cove check main.cove
-main.cove:3:22: error: cannot convert 'const char *' to 'const char * *': the conversion discards a qualifier of the type pointed to (spec 7.1)
-main.cove:4:16: error: cannot convert 'const char *' to 'char * *': the conversion discards a qualifier of the type pointed to (spec 7.1)
-main.cove:5:14: error: '==' takes two numbers, two pointers to compatible types, or a pointer and a 'void *' or null pointer, not 'const char * *' and 'char * *'; cast one first, as in '(const char **)q' (C23 6.5.10)
 [1]
 
 == untold-structure-as-condition
@@ -335,4 +390,21 @@ int main() {
 }
 $ cove check main.cove
 main.cove:11:61: error: cannot infer type parameter 'T' of 'same': argument 1 gives '<unknown>', which cannot be a type argument: Cove cannot tell it: libclang reports "use of undeclared identifier 'PAR'" for this call of 'ID' with stand-ins for its arguments; write the type arguments after its name, as in 'same<int>(…)' (spec 8.3)
+[1]
+
+== lost-qualifier-in-a-macro-that-regroups
+-- nil.h
+#define OR_NIL(x) (x ? nullptr : nullptr)
+-- main.cove
+import c "nil.h";
+
+int main() {
+    const int n = 1;
+    const int *c = &n;
+    int *p = nullptr;
+    (void)OR_NIL(p = c);
+    return p != nullptr;
+}
+$ cove check main.cove
+main.cove:7:20: error: cannot convert 'const int *' to 'int *': the conversion discards a qualifier of the type pointed to, which only a cast may do (spec 7.1)
 [1]

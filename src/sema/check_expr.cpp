@@ -464,7 +464,7 @@ bool Checker::check_type_parameter_conversion(const SemType *target, const SemTy
                          from->base->kind == SemKind::Param && to->base->kind != SemKind::Param;
 
     if (param_pointer && (from->base->quals & ~to->base->quals) == 0) {
-        note_copy_need(*from->base->param, to, loc);
+        add_copy_need({.param = from->base->param, .target = to, .loc = loc});
     }
 
     if (rule == ShapeRule::Vector) {
@@ -545,13 +545,13 @@ bool other_instance_pointers(const SemType *to, const SemType *from) {
  * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec 8.4's and
  * 7.11's rules, spec 7.17's matrix rule (shape_rule), leaving a conversion a type parameter decides to each copy (spec
  * 8.4), a pointer to an instance of a generic struct only to one to that instance (spec 7.1), and any pointer only to
- * one whose pointee has the qualifiers of its own, `atomic` aside (spec 7.1), a pointer and a number not to each other,
- * but a null pointer constant (`written`, the value's expression, null for none) to a pointer and a pointer to a
- * `bool`, then C23 6.5.17.2's, where a structure or union converts only to and from a compatible one, with a note
- * naming `to_str()` for a C string and `as_str()` for a string type meeting `Str`, and for an argument (`argument`) at
- * a header's transparent union, also a value that converts to one of its members' types (spec 7.1); a type Cove cannot
- * tell gives the value's reason, and a `void` target is the C compiler's. True if it reported spec 8.4's error or C23
- * 6.5.17.2's, which spells an array as itself for a slice target, since an array to a slice does not decay.
+ * one of a compatible type (pointers_convert) whose pointee has the qualifiers of its own, `atomic` aside (spec 7.1), a
+ * pointer and a number not to each other, but a null pointer constant (`written`, the value's expression, null for
+ * none) to a pointer and a pointer to a `bool`, then C23 6.5.17.2's, where a structure or union converts only to and
+ * from a compatible one, with a note naming `to_str()` for a C string and `as_str()` for a string type meeting `Str`,
+ * and for an argument (`argument`) at a header's transparent union, also a value that converts to one of its members'
+ * types (spec 7.1); a type Cove cannot tell gives the value's reason, but a pointee and a `void` target are the C
+ * compiler's. True if it reported spec 8.4's error or C23 6.5.17.2's, which spells an array as itself for a slice.
  */
 bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument,
                                const Expr *written) {
@@ -569,36 +569,37 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
         return true;
     }
 
-    bool judged = (is_record(to) || is_record(from)) && !param && !is_void(to) && !unknown_element;
+    bool pointers = is_pointer(to) && is_pointer(from);
+    bool judged = (is_record(to) || is_record(from) || pointers) && !param && !is_void(to) && !unknown_element;
     // An argument for a header's transparent union parameter may also have a member's type (spec 7.1).
     bool transparent = argument && is_record(to) && to->tag->transparent;
     bool undecided = rule == ShapeRule::Undecided;
     Compatibility compatibility = judged ? judge_conversion(target, value, transparent, undecided) : Compatibility::Yes;
+    bool instances = other_instance_pointers(to, from);
 
-    // A type parameter behind a pointer decides the shape rules, so each copy judges them again (spec 8.4).
-    if (undecided) {
-        _copy_needs[_at.function].push_back(
-            CopyNeed{.target = target, .loc = loc, .value = value, .members = transparent});
+    // A type parameter behind a pointer decides how it converts, so each copy judges it again (spec 8.4).
+    if (undecided && !instances) {
+        add_copy_need({.target = target, .loc = loc, .value = value, .members = transparent});
     }
 
+    // `const int *` to `int *`, where neither a function nor a type Cove cannot tell loses a qualifier (with_quals).
+    bool dropped = pointers && to->base->kind != SemKind::Function &&
+                   _types.with_quals(to->base, from->base->quals & ~QUAL_ATOMIC) != to->base;
+    bool wrong = pointers && !instances && compatibility == Compatibility::No && rule == ShapeRule::None;
+
     // `Pool<int> *` to `Pool<int, uint64_t> *`, which the C compiler only warns about (spec 8.2).
-    if (other_instance_pointers(to, from)) {
+    if (instances) {
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': a pointer to " +
                        "an instance of a generic struct converts only to a pointer to that instance (spec 7.1)");
-    } else if (is_pointer(to) && is_pointer(from) && to->base->kind != SemKind::Function &&
-               _types.with_quals(to->base, from->base->quals & ~QUAL_ATOMIC) != to->base) {
-        // `const int *` to `int *`, which the C compiler only warns about. A function takes no qualifier, and
-        // with_quals leaves a type Cove cannot tell as it is, so neither loses one. A cast is no advice where the types
-        // differ otherwise too, as it would hide that.
-        bool only_quals = is_void(to->base) || is_void(from->base) ||
-                          compatible(_types.without_quals(to->base), _types.without_quals(from->base)) ==
-                              Compatibility::Yes;
+    } else if (dropped && !wrong) {
+        // A cast is no advice where the types may differ otherwise too, as it would hide that.
+        bool only_quals = compatibility == Compatibility::Yes && !undecided;
         error(loc, "cannot convert '" + describe_type(from) + "' to '" + describe_type(target) +
                        "': the conversion discards a qualifier of the type pointed to" +
                        (only_quals ? ", which only a cast may do" : "") + " (spec 7.1)");
     }
 
-    if (compatibility == Compatibility::Unknown) {
+    if (compatibility == Compatibility::Unknown && !pointers) {
         note_unknown(value, "only the C compiler checks its conversion to '" + describe_type(target) + "'", loc);
     }
 
@@ -610,25 +611,31 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     auto address = [](const SemType *type) { return is_pointer(type) || type->kind == SemKind::Nullptr; };
     bool to_bool = to->kind == SemKind::Builtin && to->builtin == BuiltinKind::Bool;
     bool null = address(to) && is_integer(from) && written != nullptr && null_pointer_constant(written) != false;
-    bool apart = !param && ((address(to) && is_arithmetic(from) && !null) ||
-                            (address(from) && is_arithmetic(to) && !to_bool));
+    bool apart = wrong || (!param && ((address(to) && is_arithmetic(from) && !null) ||
+                                      (address(from) && is_arithmetic(to) && !to_bool)));
 
-    if ((!apart && compatibility != Compatibility::No) || (assigned && as_c_reads() != nullptr)) {
+    if ((!apart && (pointers || compatibility != Compatibility::No)) ||
+        (assigned && as_c_reads(nullptr, apart ? "pointers" : "") != nullptr)) {
         return refused;
     }
 
     if (apart) {
-        bool cast = is_pointer(to) && is_integer(from) && written != nullptr;
+        bool cast = is_pointer(to) && (is_integer(from) || (wrong && !dropped)) && written != nullptr;
         error(loc, "cannot convert '" + describe_type(from) + "' to '" + describe_type(target) + "': " +
-                       (address(to) ? "only a pointer or a null pointer constant converts to a pointer without a cast"
-                                    : "a pointer converts to no number but a 'bool' without a cast") +
+                       (wrong         ? POINTER_CONVERSION_RULE
+                        : address(to) ? "only a pointer or a null pointer constant converts to a pointer without a cast"
+                                      : "a pointer converts to no number but a 'bool' without a cast") +
                        (cast ? cast_example(written, source_type(_program, *_at.module, to)) : "") + " (C23 6.5.17.2)");
-        const Expr *bare = cast ? strip_parens(written) : nullptr;
+        bool plain = is_pointer(to) && written != nullptr && !uses_macro(written);
+        const Expr *bare = plain ? strip_parens(written) : nullptr;
+        bool address_of = plain && bare->kind == ExprKind::Unary && bare->op == "&";
+        const SemType *meant = address_of ? _types.decayed(bare->lhs->sem) : from;
 
-        // `f(n)` for an `int *` parameter usually means `&n`, which a cast of the value is not.
-        if (bare != nullptr && bare->kind == ExprKind::Name && !uses_macro(bare) && !is_value(bare) &&
-            _types.with_quals(bare->sem, to->base->quals & ~QUAL_ATOMIC) == to->base) {
+        // `f(n)` for an `int *` parameter usually means `&n`, and `f(&array)` means `array`, which a cast is not.
+        if (plain && bare->kind == ExprKind::Name && !is_value(bare) && adds_qualifiers(bare->sem, to->base)) {
             note(loc, "the address of '" + bare->name.spelling() + "' is '&" + bare->name.spelling() + "'");
+        } else if (address_of && is_pointer(meant) && adds_qualifiers(meant->base, to->base)) {
+            note(loc, "without the '&', the value has the type '" + describe_type(_types.without_quals(meant)) + "'");
         }
 
         return true;
@@ -3326,11 +3333,36 @@ Compatibility Checker::union_member(const SemType *to, const SemType *from) {
 }
 
 /**
+ * How the pointer `from` converts to the pointer `to` (C23 6.5.17.2), qualifiers but `atomic` aside behind the pointers
+ * and arrays both have: one lost at the first level is check_conversion's to report, one below it the C compiler's.
+ */
+Compatibility Checker::pointers_convert(const SemType *to, const SemType *from) {
+    if (is_void(to->base) || is_void(from->base)) {
+        return Compatibility::Yes;
+    }
+
+    while (to->kind == from->kind && (is_pointer(to) || to->kind == SemKind::Array)) {
+        if ((to->length && from->length && to->length != from->length) ||
+            ((to->base->quals ^ from->base->quals) & QUAL_ATOMIC) != 0) {
+            return Compatibility::No;
+        }
+
+        to = _types.without_quals(to->base);
+        from = _types.without_quals(from->base);
+    }
+
+    // Two vectors convert by their lanes' values, at any level (spec 7.11).
+    bool vectors = to->kind == SemKind::Vector && from->kind == SemKind::Vector && to->lanes == from->lanes;
+
+    return vectors && same_lanes(to->base, from->base) ? Compatibility::Yes : compatible(to, from);
+}
+
+/**
  * How `value` converts to `target` as if by assignment by the rules Cove judges, reporting nothing: No where it breaks
- * spec 7.17's or 7.11's shape rule (shape_rule), by `compatible` where either is a structure or union, else Yes, the
- * rest being the C compiler's, unless Cove cannot tell `value`. With `members`, for an argument at a header's
- * transparent union `target`, also by the best of its own members' types (spec 7.1). Sets `undecided` where a type
- * parameter behind a pointer decides a shape rule, which each copy judges again (spec 8.4).
+ * spec 7.17's or 7.11's shape rule (shape_rule), by `compatible` where either is a structure or union, by
+ * pointers_convert for two pointers, else Yes, the rest being the C compiler's, unless Cove cannot tell `value`. With
+ * `members`, for an argument at a header's transparent union `target`, also by the best of its own members' types (spec
+ * 7.1). Sets `undecided` where a type parameter behind a pointer decides, which each copy judges again (spec 8.4).
  */
 Compatibility Checker::judge_conversion(const SemType *target, const SemType *value, bool members, bool &undecided) {
     const SemType *to = _types.without_quals(target);
@@ -3338,10 +3370,18 @@ Compatibility Checker::judge_conversion(const SemType *target, const SemType *va
     ShapeRule rule = shape_rule(target, value);
     bool untold = is_unknown(from) && from->spelling.empty();  // a spelled C type, as _Float16, is the C compiler's
     undecided = undecided || rule == ShapeRule::Undecided;
-    Compatibility found = rule != ShapeRule::None && rule != ShapeRule::Undecided ? Compatibility::No
+    Compatibility found = rule == ShapeRule::Undecided                             ? Compatibility::Yes
+                          : rule != ShapeRule::None                                ? Compatibility::No
                           : is_record(to) || is_record(from)                       ? compatible(to, from)
+                          : is_pointer(to) && is_pointer(from)                     ? pointers_convert(to, from)
                           : untold                                                 ? Compatibility::Unknown
                                                                                    : Compatibility::Yes;
+
+    if (rule == ShapeRule::None && found != Compatibility::Yes && is_pointer(to) && is_pointer(from) &&
+        (holds_param(to) || holds_param(from))) {
+        undecided = true;
+        found = Compatibility::Yes;
+    }
 
     if (!members) {
         return found;

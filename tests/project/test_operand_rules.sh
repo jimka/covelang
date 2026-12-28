@@ -267,3 +267,89 @@ sys.exit(wrong != 0)
 PY
 (cd operands && python3 -B table.py "$clang" "$COVE") | tail -40 >report || { cat report >&2; exit 1; }
 grep -q ', 0 judged differently$' report || { cat report >&2; exit 1; }
+
+# No flag of the C compiler's and no pragma of a header turns off the errors that rest on its warnings, or adds one:
+# C reads 'ANY_OF(h = p)' as '(h = p ? any : any)' and 'COLOR_OF(e = p)' as '(e = p ? by_unsigned : by_unsigned)', of
+# which clang warns only with -Wpedantic and -Wincompatible-function-pointer-types-strict.
+cat >id.h <<'C'
+#define ID(x) (x)
+#define ANY_OF(x) (x ? any : any)
+#define COLOR_OF(x) (x ? by_unsigned : by_unsigned)
+enum color { RED };
+typedef void (*by_color)(enum color);
+C
+cat >flags.cove <<'COVE'
+import c "id.h";
+
+int same<T>(int *p, T *t) {
+    return ID(p == t);
+}
+
+int main() {
+    int n = 1;
+    char c = 0;
+    int *p = nullptr;
+    unsigned *u = nullptr;
+    void (*h)(int) = nullptr;
+    void *any = nullptr;
+    by_color e = nullptr;
+    void (*by_unsigned)(unsigned) = nullptr;
+    (void)ID(p = &c);
+    (void)ID(u = p);
+    (void)ID(p == &c);
+    (void)ID(p = n);
+    (void)ANY_OF(h = p);
+    (void)COLOR_OF(e = p);
+    return same(&n, &c) + (any == nullptr) + (by_unsigned == nullptr);
+}
+COVE
+
+report_errors() {
+    reported=$("$COVE" build "$@" flags.cove 2>&1 | grep -c '^flags.cove.*: error: ')
+
+    if [ "$reported" != 5 ]; then
+        echo "with ${*:-the pragmas of id.h}, $reported of the 5 errors about pointers are reported" >&2
+        exit 1
+    fi
+}
+
+for flag in -w --no-warnings -Wno-everything -Wp,-Wno-everything -Wno-incompatible-pointer-types -Wno-pointer-sign \
+    -Wno-compare-distinct-pointer-types -Wno-int-conversion -Wno-error=int-conversion -Wall -Wextra -Werror -Wpedantic \
+    -Wincompatible-function-pointer-types-strict -Weverything; do
+    report_errors --cflag "$flag"
+done
+
+report_errors --cflag -Xclang --cflag -Werror
+report_errors --cflag -Xclang --cflag -w
+report_errors --cflag -Xpreprocessor --cflag -Werror
+
+cp id.h plain.h
+printf '#pragma GCC diagnostic ignored "%s"\n' -Weverything | cat - plain.h >id.h
+echo '#pragma GCC diagnostic push' >>id.h
+report_errors
+(echo '#pragma GCC diagnostic pop' && cat id.h) >popped.h
+mv popped.h id.h
+report_errors
+
+# What they allow stays allowed: C that clang 20 rejects by default, in a header's functions and in a macro's call.
+cat >old.h <<'C'
+struct node { int value; };
+typedef int (*compare)(const void *, const void *);
+static inline int by_value(const int *a, const int *b) { return *a - *b; }
+static inline compare comparison(void) { return by_value; }
+#define NODE(at) ({ struct node *node_ = (at); node_; })
+C
+cat >old.cove <<'COVE'
+import c "old.h";
+
+int main() {
+    struct node a = {3};
+    long at = (long)&a;
+    return comparison() == nullptr || NODE(at).value != 3;
+}
+COVE
+"$COVE" build --cflag -Wno-incompatible-function-pointer-types --cflag -Wno-int-conversion old.cove 2>report ||
+    { cat report >&2; exit 1; }
+(printf '#pragma clang diagnostic ignored "%s"\n' -Wincompatible-function-pointer-types -Wint-conversion && cat old.h) >new.h
+mv new.h old.h
+"$COVE" build old.cove 2>report || { cat report >&2; exit 1; }

@@ -402,9 +402,10 @@ void report_operands(const OperatorRules &rules, const std::string &op, const Se
  * cannot tell it. libclang is asked about the smallest expression that no macro and no operator around it takes apart:
  * out from the operator, up to what encloses it, as parentheses do, and on through each macro call that has it in an
  * argument. The test of a statement or a destructuring's target, in no expression, is `operand`, which `op` names.
- * `op` is "branches" for the types of the branches of a `?:` and "lanes" for two vectors' lane types, on which Cove is
- * stricter than clang, as on a comparison. With `told`, which gets the answer where the type is C's, no operand is in
- * question, but the type of the expression, which what encloses it does not change.
+ * `op` is "branches" for the types of the branches of a `?:`, "lanes" for two vectors' lane types and "pointers" for a
+ * pointer from another type or a number, on which Cove is stricter than clang, as on a comparison. With `told`, which
+ * gets the answer where the type is C's, no operand is in question, but the type of the expression, which what encloses
+ * it does not change. In a copy being judged (Place::copy_args), the question has the copy's types and C file.
  */
 const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, const MacroAnswer **told) {
     const Expr *whole = _at.checking != nullptr ? _at.checking->expr : operand;
@@ -460,11 +461,11 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, c
                                                        question_parameters())
                                 : value_question(text, question, question_parameters());
 
-    // clang only warns about a pointer beside a number or a pointer to another type, and takes two vectors of different
-    // lanes, which are errors in Cove.
-    bool stricter = op == "branches" || op == "lanes" || std::ranges::any_of(OPERATORS, [&](const OperatorRules &entry) {
+    // Errors in Cove: a pointer and a number or another pointer type, of which clang warns, and two unlike lane types.
+    bool compares = std::ranges::any_of(OPERATORS, [&](const OperatorRules &entry) {
         return entry.op == op && entry.rules[0].result == Compared;
     });
+    bool stricter = compares || op == "branches" || op == "lanes" || op == "pointers";
     asked.warnings = stricter ? CWarnings::Stricter : CWarnings::None;
 
     size_t start = asked.text.find(OPERATOR_MARK);  // which every step out to `whole` writes
@@ -473,16 +474,19 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, c
     size_t line_start = asked.text.rfind('\n', start) + 1;
     auto line = std::count(asked.text.begin(), asked.text.begin() + static_cast<ptrdiff_t>(start), '\n') + 1;
 
-    const MacroAnswer &answer = _program.c_reader->ask(*_at.module, asked);
+    // A copy's C has the headers of the module it goes into and the macros of its generic's (spec 8.5).
+    const Module &reader = _at.copied_into != nullptr ? *_at.copied_into : *_at.module;
+    asked.macros = module_macros(_program, *_at.module, {&reader}).save;
+    const MacroAnswer &answer = _program.c_reader->ask(reader, asked);
     const SemType *untold = _types.untold("a macro decides which operands C gives this operator");
     bool sound = true;
 
     for (const MacroAnswer::Error &error : answer.errors) {
         size_t at = line_start + error.column - 1;
 
-        // One before the operator's line is of what the question declares, so C cannot judge the operator there. One in
+        // An error before the operator's line is of what the question declares, so C cannot judge the operator. One in
         // what an operand encloses, as a call's argument, is of another operator, which C judges first.
-        if (error.line < line) {
+        if (error.line < line && !error.warning) {
             return untold;
         }
 
@@ -491,7 +495,7 @@ const SemType *Checker::as_c_reads(const Expr *operand, const std::string &op, c
             return nullptr;
         }
 
-        sound = sound && error.line > line;
+        sound = sound && (error.warning || error.line > line);
     }
 
     // The later lines of a value's question ask only whether it has an address and is a null pointer.
@@ -515,17 +519,6 @@ bool Checker::pointers_apart(const std::string &op, const SemType *a, const SemT
 
     return ((a->base->quals ^ b->base->quals) & QUAL_ATOMIC) != 0 ||
            compatible(_types.without_quals(a->base), _types.without_quals(b->base)) == Compatibility::No;
-}
-
-/** Leave `op` on the pointers `a` and `b`, whose pointees hold a type parameter, to each copy (spec 8.4). */
-void Checker::note_pointers(const std::string &op, const SemType *a, const SemType *b, const Loc &loc) {
-    CopyNeed need{.target = a, .loc = loc, .value = b, .op = op};
-
-    for (const Checking *in = _at.checking; in != nullptr; in = in->outer) {
-        need.around.push_back(in->expr);
-    }
-
-    _copy_needs[_at.function].push_back(need);
 }
 
 /**
@@ -585,7 +578,7 @@ const SemType *Checker::operands_type(OperatorForm form, const std::string &op, 
     bool apart = pointers && !by_copy && pointers_apart(op, a, b);
 
     if (by_copy) {
-        note_pointers(op, a, b, loc);
+        add_copy_need({.target = a, .loc = loc, .value = b, .op = op});
     }
 
     if (taken == nullptr || apart || no_null) {

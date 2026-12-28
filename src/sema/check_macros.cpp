@@ -195,7 +195,7 @@ std::string Checker::written_members(const TagDecl &def, const Substitution &arg
             text += std::string(tag_keyword(inner.kind)) + " " + written_attributes(inner.attrs, inner.loc, question) +
                     "{\n" + written_members(inner, arguments, question) + "}";
         } else if (decl != nullptr) {
-            const SemType *type = _types.substitute(decl->sem, arguments);
+            const SemType *type = in_copy(_types.substitute(decl->sem, arguments));
             question.exact &= type_param_in(type) == nullptr;  // that of the generic function `def` stands in
             add_cove_tags(type, true, question);
             std::string name = decl->name.name + " " + written_attributes(decl->attrs, group->loc, question);
@@ -528,9 +528,9 @@ const SemType *Checker::macro_type(Type *type) {
 
 /** The type of `local`, which a macro's expansion names; null for a block-scope enumerator. */
 const SemType *Checker::local_type(const Binding &local) {
-    return local.decl() != nullptr         ? decl_type(local.decl())
+    return local.decl() != nullptr         ? in_copy(decl_type(local.decl()))
            : local.tag() != nullptr        ? lower_tag(local.tag())
-           : local.param() != nullptr      ? param_type(*local.param())
+           : local.param() != nullptr      ? in_copy(param_type(*local.param()))
            : local.c_name() != nullptr     ? local.c_name()->type
            : local.type_param() != nullptr ? _types.type_param(*local.type_param())
                                            : nullptr;

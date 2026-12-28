@@ -98,35 +98,6 @@ std::vector<const Module *> header_readers(const Program &program, const Module 
 }
 
 /**
- * The lines that give each name of `piece`'s written_names that a macro of some C file defines the macro its C file
- * has (c_meaning, spec 8.5), around text it prints and `readers`, each a module whose C file reads the text: where a
- * reader's macro is another definition, `#undef` it, then `#define` it again with the piece's definition, if it has
- * one; push each first, and pop each in the result's `restore`. A name whose definition is a predefined macro, the
- * same in every translation unit, is left alone.
- */
-MacroGuard module_macros(const Program &program, const Module &piece, const std::vector<const Module *> &readers) {
-    MacroGuard guard;
-
-    for (const std::string &name : piece.written_names) {
-        const CName *macro = program.c_macros.contains(name) ? c_meaning(piece, name).macro.name : nullptr;
-        auto predefined = program.predefined_macros.macros.find(name);
-        auto agrees = [&](const Module *reader) { return same_definition(macro, c_meaning(*reader, name).macro.name); };
-        bool left = !program.c_macros.contains(name) || std::ranges::all_of(readers, agrees) ||
-                    (predefined != program.predefined_macros.macros.end() && macro == &predefined->second);
-
-        if (left) {
-            continue;
-        }
-
-        guard.save += "#pragma push_macro(\"" + name + "\")\n#undef " + name + "\n" +
-                      (macro != nullptr ? "#define " + macro->definition + "\n" : "");
-        guard.restore += "#pragma pop_macro(\"" + name + "\")\n";
-    }
-
-    return guard;
-}
-
-/**
  * An `#undef` of each name `module` spells that another C file defines as a macro and its headers do not, which its
  * `.c` prints after its includes (spec 2.4): the headers of the modules a copy needs
  * (copy_includes) may define more than its own.

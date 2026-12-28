@@ -396,11 +396,16 @@ std::string incomplete_c_tag_message(const TagInfo &tag);
 /** The reason spec 7.17 gives where a matrix meets another type in a conversion, ending a message. */
 inline constexpr const char *MATRIX_CONVERSION_RULE = "a matrix converts only to and from its own type (spec 7.17)";
 
+/** The reason a pointer to another type is refused (C23 6.5.17.2), ending a message. */
+inline constexpr const char *POINTER_CONVERSION_RULE =
+    "a pointer converts only to 'void *' or a pointer to a compatible type without a cast";
+
 /** The reason a header's transparent union parameter refuses an argument (spec 7.1), ending a message. */
 inline constexpr const char *TRANSPARENT_UNION_RULE =
     "a transparent union parameter takes the union or a value that converts to one of its members' types, where a "
-    "structure or union converts only to and from a compatible one, a matrix only to and from its own type and a "
-    "vector only to a vector of its lane count and type (C23 6.5.17.2, spec 7.1, 7.11, 7.17)";
+    "structure or union converts only to and from a compatible one, a pointer only to 'void *' or a pointer to a "
+    "compatible type, a matrix only to and from its own type and a vector only to a vector of its lane count and type "
+    "(C23 6.5.17.2, spec 7.1, 7.11, 7.17)";
 
 /** The shape rule a conversion breaks: none, one a type parameter decides (spec 8.4), spec 7.17's or spec 7.11's two. */
 enum class ShapeRule : uint8_t { None, Undecided, Matrix, Vector, Lanes };
@@ -417,11 +422,12 @@ struct InlineCall {
  * assigns to a value holding it; else no qualifier the pointee of `target`, the pointer type a `T *` converts to,
  * lacks; with `trait`, whose `method` takes it as `target`, a `Self *` or `const Self *`, only where the copy calls an
  * impl's function (bound_callee). With `value`, and no `param`, that converting `value` to `target` as if by
- * assignment keeps spec 7.11's and 7.17's rules, with `members` for an argument at a header's transparent union
- * `target` by one of its members' types (Checker::judge_conversion). With `assertion`, and no `param`, that this
- * `static_assert` holds in the copy, as far as Cove can value its condition. With `op`, a comparison or `-`, that the
- * pointers `target` and `value` are ones it takes together (pointers_apart); `around` is its expression and those that
- * hold it, innermost first, by which a macro may drop it or take it apart.
+ * assignment keeps spec 7.11's and 7.17's rules and C's for pointers, with `members` for an argument at a header's
+ * transparent union `target` by one of its members' types (Checker::judge_conversion). With `assertion`, and no
+ * `param`, that this `static_assert` holds in the copy, as far as Cove can value its condition. With `op`, a comparison
+ * or `-`, that the pointers `target` and `value` are ones it takes together (pointers_apart). For an `op` or an
+ * assignment, `around` is its expression and those that hold it, innermost first, all in `statement`: where C may group
+ * it otherwise or drop it, which as_c_reads tells for the copy.
  */
 struct CopyNeed {
     const TypeParam *param = nullptr;
@@ -433,7 +439,8 @@ struct CopyNeed {
     bool members = false;
     const DeclGroup *assertion = nullptr;
     std::string op{};
-    std::vector<const Expr *> around{};
+    const Checking *around = nullptr;
+    Stmt *statement = nullptr;
 };
 
 /** A scope that jumps leave (spec 7.12): a block with the `defer`s passed so far, a loop, a switch or a deferred statement. */
@@ -540,8 +547,9 @@ private:
         const Expr *called_by = nullptr;
         /** The array whose length is judged or computed, by macros that must mean the same to it (called_constant). */
         const Type *length_of = nullptr;
-        /** The type arguments of the copy whose `static_assert` broken_need judges. */
+        /** The type arguments of the copy whose needs list_copies judges, and the module whose C file has it. */
         const Substitution *copy_args = nullptr;
+        const Module *copied_into = nullptr;
         /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
         int misplaced_calls = 0;
         /** The `?:`s that wait for a target: with a string literal beside a `Str`, or a slice (settle_conditionals). */
@@ -618,7 +626,6 @@ private:
     const SemType *operands_type(OperatorForm form, const std::string &op, const Expr *left, const Expr *right,
                                  const Loc &loc);
     bool pointers_apart(const std::string &op, const SemType *a, const SemType *b);
-    void note_pointers(const std::string &op, const SemType *a, const SemType *b, const Loc &loc);
     bool check_written(const Expr *target, const std::string &op, const std::string &clause, const Loc &loc);
     void check_scalar_cast(const Expr *cast, const SemType *operand, const SemType *type);
     bool reject_unaddressable(const Expr *operand, const std::string &op, const Loc &loc);
@@ -741,6 +748,7 @@ private:
     bool reject_vector_cast(const Expr *cast, const SemType *operand, const SemType *type);
     void check_record_cast(const Expr *cast, const SemType *operand, const SemType *type);
     Compatibility union_member(const SemType *to, const SemType *from);
+    Compatibility pointers_convert(const SemType *to, const SemType *from);
     Compatibility judge_conversion(const SemType *target, const SemType *value, bool members, bool &undecided);
     const SemType *operand_type(Expr *expr);
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
@@ -956,8 +964,9 @@ private:
     static void check_generic_function(const Decl &function);
 
     // check_copies.cpp: what generic bodies need of their type arguments (spec 8.4)
+    void add_copy_need(CopyNeed need);
+    const SemType *in_copy(const SemType *type);
     void note_assigned(const SemType *target, const Loc &loc);
-    void note_copy_need(const TypeParam &param, const SemType *target, const Loc &loc);
     void note_self_pointers(const Expr *call, const Decl &declared, const SemType *bound_type, const Symbol &trait);
     std::string broken_need(const CopyNeed &need, const Substitution &substitution);
     bool has_size_zero(const SemType *type, size_t depth = 0);
@@ -1001,6 +1010,7 @@ private:
 
     /** What each function body, by its declaration, needs of its copies' arguments (spec 8.4). */
     std::unordered_map<const Decl *, std::vector<CopyNeed>> _copy_needs;
+    std::deque<Checking> _kept_checking;  // CopyNeed::around's, as Place::checking is on the stack
 
     /** The calls of `[[inline]]` statements that name what they call, in the order checked. */
     std::vector<InlineCall> _inline_calls;

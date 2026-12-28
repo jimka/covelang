@@ -1,0 +1,13 @@
+void 7 7 7 1 1 1
+types 3 4 1 1
+arrays 1 6 3 2
+vectors 0 0 2
+untold 1
+functions 1 1
+macros 0 0 7
+copies 9 1 1 1
+elsewhere 1 1 1
+heap 3
+libc 12 x 1
+posix 1 1 7
+sockets 0

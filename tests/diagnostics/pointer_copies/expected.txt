@@ -17,6 +17,8 @@ main.cove:44:11: error: 'main::ordered<long>' cannot be copied: it applies '<' t
 main.cove:17:43: note: 'main::ordered<long>' applies '<' here
 main.cove:46:11: error: 'main::kept<long>' cannot be copied: it applies '==' to 'long *' and 'int *', pointers to incompatible types; cast one first (spec 7.1)
 main.cove:18:44: note: 'main::kept<long>' applies '==' here
+main.cove:47:11: error: 'main::grouped<long>' cannot be copied: it applies '==' to 'long *' and 'int *', pointers to incompatible types; cast one first (spec 7.1)
+main.cove:19:48: note: 'main::grouped<long>' applies '==' here
 main.cove:49:11: error: 'main::outer<long>' cannot be copied: it applies '==' to 'long *' and 'int *', pointers to incompatible types; cast one first (spec 7.1)
 main.cove:22:38: note: through 'main::eq<long>', used here
 main.cove:8:37: note: 'main::eq<long>' applies '==' here

@@ -11,17 +11,32 @@
 
 namespace cove {
 
+/** Record `need` of the function being checked, with where it is if C may group it otherwise there (as_c_reads). */
+void Checker::add_copy_need(CopyNeed need) {
+    bool grouped = !need.op.empty() || (_at.checking != nullptr && _at.checking->expr->kind == ExprKind::Assign);
+    const Checking **around = &need.around;
+
+    for (const Checking *in = grouped ? _at.checking : nullptr; in != nullptr; in = in->outer) {
+        *around = &_kept_checking.emplace_back(*in);
+        around = &_kept_checking.back().outer;
+    }
+
+    need.statement = _at.statement;
+    _copy_needs[_at.function].push_back(std::move(need));
+}
+
+/** `type` in the copy being judged (Place::copy_args), else as it is. */
+const SemType *Checker::in_copy(const SemType *type) {
+    return _at.copy_args != nullptr && type != nullptr ? _types.substitute(type, *_at.copy_args) : type;
+}
+
 /** Record that the body assigns to `target`: each type parameter it holds by value needs a modifiable argument. */
 void Checker::note_assigned(const SemType *target, const Loc &loc) {
     for (const SemType *held : held_types(target)) {
         if (held->kind == SemKind::Param && (held->quals & QUAL_CONST) == 0) {
-            note_copy_need(*held->param, nullptr, loc);
+            add_copy_need({.param = held->param, .loc = loc});
         }
     }
-}
-
-void Checker::note_copy_need(const TypeParam &param, const SemType *target, const Loc &loc) {
-    _copy_needs[_at.function].push_back(CopyNeed{.param = &param, .target = target, .loc = loc});
 }
 
 /**
@@ -42,36 +57,28 @@ void Checker::note_self_pointers(const Expr *call, const Decl &declared, const S
 
         if (to_self && param_pointer && (given->base->quals & ~params[i]->base->quals & QUAL_CONST) == 0) {
             const Loc &loc = i == 0 ? call->lhs->access->member.loc : call->args[i - 1]->loc;
-            _copy_needs[_at.function].push_back(CopyNeed{given->base->param, params[i], &trait, &declared, loc});
+            add_copy_need({given->base->param, params[i], &trait, &declared, loc});
         }
     }
-}
-
-/**
- * True if C evaluates the operator `around` starts with as Cove groups it, for each macro call that has it in an
- * argument: the expansion uses the argument, and nothing takes it apart.
- */
-static bool stands_in_expansions(const std::vector<const Expr *> &around) {
-    for (size_t i = 1; i < around.size(); i++) {
-        const Expr *call = around[i];
-        auto at = static_cast<size_t>(std::ranges::find(call->args, around[i - 1]) - call->args.begin());
-        const MacroAnswer *answer = call->rare->macro_answer;
-
-        if (call->kind == ExprKind::Call && at < call->args.size() && is_expansion_call(*call) &&
-            (answer == nullptr || at >= answer->accesses.size() || answer->accesses[at] == '?')) {
-            return false;
-        }
-    }
-
-    return std::ranges::none_of(around, taken_apart);
 }
 
 void Checker::list_copies() {
-    find_copies(_program, [this](const Symbol &function, const Substitution &args) -> std::optional<BrokenNeed> {
-        for (const CopyNeed &need : _copy_needs[function.definition]) {
-            Enter body(*this, {.module = spelling_module(need.loc)});
+    find_copies(_program, [this](const Symbol &function, const Substitution &args,
+                                 const Loc &use) -> std::optional<BrokenNeed> {
+        _copy_object_values.clear();
 
-            if (std::string broken = broken_need(need, args); !broken.empty()) {
+        for (const CopyNeed &need : _copy_needs[function.definition]) {
+            Enter copy(*this, {.module = spelling_module(need.loc), .function = function.definition,
+                               .statement = need.statement, .checking = need.around,
+                               .copy_args = &args, .copied_into = spelling_module(use)});
+
+            // C has one type for `float<3>` and `float<4>`, so it cannot tell where their pointers meet (spec 7.11).
+            bool lanes = need.value != nullptr &&
+                         shape_rule(in_copy(need.target), in_copy(need.value)) == ShapeRule::Vector;
+
+            if (std::string broken = broken_need(need, args);
+                !broken.empty() && (need.around == nullptr || lanes ||
+                                    as_c_reads(nullptr, need.op.empty() ? "pointers" : need.op) == nullptr)) {
                 std::string does = need.assertion != nullptr ? "asserts"
                                    : need.target == nullptr  ? "assigns"
                                    : need.op.empty()         ? "converts"
@@ -92,8 +99,6 @@ void Checker::list_copies() {
 std::string Checker::broken_need(const CopyNeed &need, const Substitution &substitution) {
     if (need.assertion != nullptr) {
         const Expr *message = need.assertion->assert_message;
-        Enter copy(*this, {.module = spelling_module(need.loc), .copy_args = &substitution});
-        _copy_object_values.clear();
         ConstantValue value = constant_value(need.assertion->assert_cond);
 
         return value.state != ConstantValue::State::Known || value.value != 0
@@ -106,7 +111,7 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
         const SemType *left = _types.substitute(need.target, substitution);
         const SemType *right = _types.substitute(need.value, substitution);
 
-        return !pointers_apart(need.op, left, right) || !stands_in_expansions(need.around)
+        return !pointers_apart(need.op, left, right)
                    ? ""
                    : "applies '" + need.op + "' to '" + describe_type(left) + "' and '" + describe_type(right) +
                          "', pointers to incompatible types; cast one first (spec 7.1)";
@@ -123,6 +128,7 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
                : rule == ShapeRule::Matrix ? types + MATRIX_CONVERSION_RULE
                : rule == ShapeRule::Vector ? types + "a vector converts only to a vector of its lane count (spec 7.11)"
                : rule == ShapeRule::Lanes  ? types + "a vector converts only to a vector of its lane type (spec 7.11)"
+               : is_pointer(target)        ? types + POINTER_CONVERSION_RULE + " (C23 6.5.17.2)"
                                            : types + TRANSPARENT_UNION_RULE;
     }
 
