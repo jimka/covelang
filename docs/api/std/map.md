@@ -680,7 +680,7 @@ for (const Entry<int, bool> *r = walk.next(); r != nullptr; r = walk.next()) {
     assert(!pushed.failed());
 }
 
-years.as_slice_mut().sort();
+sort::sort(years.as_slice_mut());
 assert(years[0] == 1972 && years[1] == 1995);
 ```
 

@@ -74,7 +74,7 @@ Fields:
 - [`T *data`](#Slice.data): the first element; may be null when [`len`](#Slice.len) is 0
 - [`size_t len`](#Slice.len): the number of elements at [`data`](#Slice.data)
 
-Impls: [`impl<T> Slice<T>`](#impl-T-Slice-T), [`impl<T: ops::Ord> Slice<T>`](sort.md#impl-T-ops.Ord-Slice-T), [`impl<T> Slice<T>`](sort.md#impl-T-Slice-T).
+Impls: [`impl<T> Slice<T>`](#impl-T-Slice-T).
 
 [lib/std/slice.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L64)
 

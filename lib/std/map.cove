@@ -1031,7 +1031,7 @@ impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V
      *     assert(!pushed.failed());
      * }
      *
-     * years.as_slice_mut().sort();
+     * sort::sort(years.as_slice_mut());
      * assert(years[0] == 1972 && years[1] == 1995);
      * ```
      */

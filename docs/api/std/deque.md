@@ -879,7 +879,7 @@ deque::Error e3 = scores.push_front(90);
 assert(!e.failed() && !e2.failed() && !e3.failed());
 
 Slice<int> all = scores.make_contiguous();    // a sort needs one run
-all.sort();
+sort::sort(all);
 assert(scores[0] == 50 && scores[2] == 90);
 ```
 
