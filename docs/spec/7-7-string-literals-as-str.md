@@ -45,7 +45,7 @@ int main() {
     | `Str s = { "abc", 2 };` | C's meaning: `data` is `"abc"`, `len` is 2 |
     | `Str s = { "abc" };` | C's meaning: `data` is `"abc"`, `len` is 0 |
 
-- Everywhere else a literal is C's `char` array: `printf("hi")`, `const char *p = "hi";`. A literal never converts to a `std::text::utf8::Utf8` (section 9). A value that is not a literal converts to a `Str` only as a view (above); a `char *` never does: it is the conversion error of 7.1, with a note that a C string becomes a `Str` with its method `to_str()`, which also names `std::string` where the file does not import it (3.5).
+- Everywhere else a literal is C's `char` array: `printf("hi")`, `const char *p = "hi";`. A literal never converts to a `std::text::utf8::Utf8` (section 9). A value that is not a literal converts to a `Str` only as a view (above); a `char *` never does: it is the conversion error of 7.1, with a note that a C string becomes a `Str` with its method `to_str()`, which also names `std::string` where the file does not import it (3.5). Nor does a `Str` or a `String` convert to a `const char *`: the error's note says that a `String` gives one with `data()`, and that a `Str`, which may lack the closing zero byte, is copied into a `String` first.
 
 When the literal itself, not in parentheses, is the whole initializer of an object or of a brace list item, outside a macro's argument (7.4), it lowers to a brace list of `Str`'s two fields; everywhere else, to a compound literal of `Str`'s struct type holding that list. In module `m`:
 
