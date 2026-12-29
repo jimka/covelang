@@ -82,3 +82,11 @@ The grid; `make test ONLY='run/* errors/* diagnostics/* gaps/* project/* std* do
 [^ask]: clang folds more than C's constant expressions, such as a `const` variable's initializer or a `strlen("abc")`, so
     a rule of Cove's own for what is a constant would refuse programs that clang compiles. The question is only asked
     where the types alone lose values, which is rare in valid code.
+
+---
+
+## Implementation Notes
+
+- **Stricter than clang in one case.** The plan called for clang's verdict, no more and no less. With clang's default lax vector conversions, a number as wide as the whole vector, a `double` or `0.1` beside a `float<2>` or a `long` beside an `int<2>`, compiles without a warning, and clang reads its bytes as lanes: `(float<2>){ 1, 2 } * 0.1` prints garbage. Cove refuses it, as spec 7.11 converts a number without loss and the user's decision of 2026-12-26 reads bits as another type only through a cast. One term, `|| question.folds` in `as_c_reads`, decides it. The grid's reference is therefore clang's errors with those conversions off.
+- **The question got a file's and a function's `const` objects.** clang folds their initializers, so a question that only declared them would have refused `v * half` with `const double half = 0.5;`. Only a `const` number, or an array of them, is written so. The first review found that any other object's C differs from its source (a `Str`, a slice, a pointer to a `static`, a matrix), which made errors of valid programs; these are left to the C compiler and are known gaps. The second found the same for a part of an initializer whose type Cove cannot tell, `__builtin_inf()`, which now blocks the question too.
+- **Only GNU ld's words** give the note of a library that is not linked; the size budget left out lld's.
