@@ -105,3 +105,37 @@ $ cove check main.cove
 $ cove build main.cove
 main.cove:4:...: error: 1st argument must be a vector of integers (was 'double')
 [1]
+
+== compared-text-hidden
+-- names.h
+#define NAME "abc"
+-- main.cove
+import std::ops;
+import c "names.h";
+
+bool same<T: ops::Eq>(T a, T b) {
+    return a == b;
+}
+
+int main() {
+    const void *any = nullptr;
+    bool c = any == nullptr;
+    return same(NAME, NAME) && same(any, "abc") && same(c ? L"a" : L"b", c ? L"b" : L"a");
+}
+$ cove check main.cove
+
+== compared-text-nearer-str
+-- main.cove
+import std::ops;
+
+int order<Str>(Str s) {
+    (void)s;
+    return ops::compare("b", "a");
+}
+
+int main() {
+    return order(1);
+}
+$ cove check main.cove
+main.cove:5:25: error: argument 1 of 'compare' passes a text in quotes, but 'T' is 'char *', which 'Ord' compares by address; to compare texts, write 'ops::compare<Str>("b", "a")' (spec 8.3)
+[1]
