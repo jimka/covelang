@@ -66,3 +66,12 @@ It is recorded only where replacing `_ =` by `(void)` is valid and drops somethi
 
 - A hash for floating-point types.
 - `_ = f();` as a way to drop a result.
+
+---
+
+## Implementation Notes
+
+- A double's `x.hash(seed)` gives the reason also where `std::hash` is somewhere in the program but not in scope, where the plan left it as before: importing it would not help, and the reason says so.
+- A complex type gets no reason, since what the message suggests, an integer or `std::ordered`, does not fit it.
+- `_ = f?.m();` and `_ = (int)f();` keep the plain error; the plan did not name them.
+- The fix's test is in `tests/project/test_index_imports.sh`, beside the one of "Cast to (void)".
