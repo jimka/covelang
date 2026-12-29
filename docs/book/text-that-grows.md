@@ -30,7 +30,7 @@ int main() {
         Error e = add_name(&line, names[i]);
 
         if (e.failed()) {
-            stderr.printf("Cannot add: %s\n", error::message(e));
+            stderr.printf("Cannot add: %s\n", e.message());
 
             return 1;
         }

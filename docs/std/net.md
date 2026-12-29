@@ -17,7 +17,6 @@ values, then an `Error` from [std::error](error.md), which the caller must use.
 // echo.cove
 import std::net;
 import std::io;
-import std::error;
 import std::types { size_t };
 
 /**
@@ -102,7 +101,7 @@ int main() {
     net::Error e = run();
 
     if (e.failed()) {
-        stderr.printf("echo: %s\n", error::message(e));
+        stderr.printf("echo: %s\n", e.message());
 
         return 1;
     }
@@ -174,7 +173,7 @@ before it returns. The C library may read `/etc/hosts` and ask a name server ove
 until the name server answers or the C library's timeout passes.
 
 A failure of `getaddrinfo` is an `Error` in the domain `error::RESOLVE`, whose code is its `EAI_` value, such as
-`EAI_NONAME` for a name that does not exist. `error::message` gives `gai_strerror`'s text for it. `EAI_SYSTEM` comes
+`EAI_NONAME` for a name that does not exist. `Error::message` gives `gai_strerror`'s text for it. `EAI_SYSTEM` comes
 back as errno's `Error`. The host is copied with a null byte into a buffer of `NI_MAXHOST` bytes on `resolve`'s stack,
 so a host of 1,025 bytes or more fails with `error::INVALID_ADDRESS`, and one that holds a null byte with
 `error::NULL_BYTE`.

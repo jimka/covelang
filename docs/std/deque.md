@@ -80,7 +80,7 @@ int main() {
     int n, Error e = shortest();
 
     if (e.failed()) {
-        io::printf("%s\n", error::message(e));
+        io::printf("%s\n", e.message());
 
         return 1;
     }

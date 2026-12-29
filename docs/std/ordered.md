@@ -28,7 +28,7 @@ int main() {
         Error e = scores.put(names[i], points[i]);
 
         if (e.failed()) {
-            io::printf("%s\n", error::message(e));
+            io::printf("%s\n", e.message());
             scores.free();
 
             return 1;
@@ -171,7 +171,7 @@ int main() {
         _, Error e = words.insert((ByLength){ all[i] });
 
         if (e.failed()) {
-            io::printf("%s\n", error::message(e));
+            io::printf("%s\n", e.message());
             words.free();
 
             return 1;

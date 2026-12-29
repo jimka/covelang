@@ -18,7 +18,7 @@ int main() {
     Str line, Error read_error = stdin.read_line(buffer);
 
     if (read_error.failed()) {
-        stderr.printf("Cannot read: %s\n", error::message(read_error));
+        stderr.printf("Cannot read: %s\n", read_error.message());
 
         return 1;
     }
@@ -26,7 +26,7 @@ int main() {
     int64_t age, Error age_error = fmt::parse_int(ascii::trim(line));
 
     if (age_error.failed()) {
-        io::printf("That is not a whole number: %s\n", error::message(age_error));
+        io::printf("That is not a whole number: %s\n", age_error.message());
 
         return 1;
     }
@@ -54,7 +54,7 @@ That is not a whole number: invalid number
 
 `echo 41 |` types the answer for you, so that you can try the program again quickly. Run `cove run birthday.cove` on its own as well, and type an answer.
 
-Two things about the imports. After `import std::text::ascii;` you write only the last name, as in `ascii::trim`. And `import std::error { Error };` gives you both `Error` as it is and the module's other names, such as `error::message`.
+Two things about the imports. After `import std::text::ascii;` you write only the last name, as in `ascii::trim`. And `import std::error { Error };` lets you write `Error` as it is. The module's other names keep its name in front, as in `error::OUT_OF_RANGE`.
 
 ## Reading a line
 
@@ -70,7 +70,7 @@ Reading can fail, so `read_line` has two results: the line, and an `Error` that 
 Str line, Error read_error = stdin.read_line(buffer);
 ```
 
-`read_error.failed()` is true when something went wrong, and `error::message(read_error)` is a text that says what. That text is of the older kind, so `%s` prints it.
+`read_error.failed()` is true when something went wrong, and `read_error.message()` is a text that says what. That text is of the older kind, so `%s` prints it.
 
 A failure is an ordinary value. Cove has no exceptions: nothing jumps out of the function, and you decide what happens next. This program says what is wrong and ends with `return 1;`. A result other than 0 tells the system that it did not work.
 

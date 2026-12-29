@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
         Error e = add_line("diary.txt", arg.text);
 
         if (e.failed()) {
-            stderr.printf("Cannot write diary.txt: %s\n", error::message(e));
+            stderr.printf("Cannot write diary.txt: %s\n", e.message());
 
             return 1;
         }

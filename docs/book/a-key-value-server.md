@@ -346,7 +346,7 @@ impl thread::Task for Worker {
             }
 
             if (e.failed()) {
-                stderr.printf("A client was lost: %s\n", error::message(e));
+                stderr.printf("A client was lost: %s\n", e.message());
             }
         }
     }
@@ -377,7 +377,7 @@ Error serve(Str text) {
         _, e = thread::spawn(&worker);
 
         if (e.failed()) {
-            stderr.printf("One worker less: %s\n", error::message(e));
+            stderr.printf("One worker less: %s\n", e.message());
         }
     }
 
@@ -399,7 +399,7 @@ int main(int argc, char **argv) {
     Error e = serve(arg.text);
 
     if (e.failed()) {
-        stderr.printf("kv: %s\n", error::message(e));
+        stderr.printf("kv: %s\n", e.message());
 
         return 1;
     }

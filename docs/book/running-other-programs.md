@@ -27,7 +27,7 @@ int main() {
     defer text.free();
 
     if (e.failed()) {
-        stderr.printf("Cannot run diff: %s\n", error::message(e));
+        stderr.printf("Cannot run diff: %s\n", e.message());
 
         return 1;
     }

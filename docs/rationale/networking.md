@@ -20,7 +20,7 @@
 - **`resolve` into the caller's array.** `getaddrinfo`'s list is copied into the caller's array and freed before
   `resolve` returns, so std allocates nothing and the caller owns no list. Its count may exceed the array, as
   `snprintf`'s length may exceed its buffer.
-- **`getaddrinfo`'s codes as a domain.** Its `EAI_` codes go in `error::RESOLVE` as they are, and `error::message`
+- **`getaddrinfo`'s codes as a domain.** Its `EAI_` codes go in `error::RESOLVE` as they are, and `Error::message`
   takes their text from `gai_strerror`. `std::error` declares `gai_strerror` itself, so no program includes
   `netdb.h` for it.
 - **`MSG_NOSIGNAL` on stream writes.** A `write` to a connection the peer closed raises `SIGPIPE` and ends the

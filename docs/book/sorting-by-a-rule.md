@@ -63,7 +63,7 @@ int main() {
     defer entries.free();
 
     if (e.failed()) {
-        stderr.printf("Cannot count: %s\n", error::message(e));
+        stderr.printf("Cannot count: %s\n", e.message());
 
         return 1;
     }

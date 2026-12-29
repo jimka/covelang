@@ -50,7 +50,7 @@ int main() {
         int port, Error e = parse_port(inputs[i]);
 
         if (e.failed()) {
-            io::printf("%s: %s\n", inputs[i], error::message(e));
+            io::printf("%s: %s\n", inputs[i], e.message());
             continue;
         }
 
@@ -85,8 +85,8 @@ http: Invalid argument
   the failure once, from `b.error()`, `b.finish()` or `fw.flush()`, which writes a file writer's waiting bytes first.
 - A std module whose functions return an `Error` passes it on with `import std::error { Error };` and
   `export { Error };`, so its importers write `m::Error` and call `e.failed()` with no other import: an impl passes on
-  with its module even through an export list (spec 2.2, 3.5). The codes and `message` are not passed on; a caller
-  who names them imports `std::error`.
+  with its module even through an export list (spec 2.2, 3.5). The codes are not passed on; a caller who names
+  one imports `std::error`.
 
 | Situation | Result |
 | --- | --- |
@@ -107,7 +107,8 @@ std reserves domains 0 to 255: 0 is used only by the success value, 1 is `ERRNO`
 `getaddrinfo`'s `EAI_` codes, which [std::net](net.md) gives and `message` turns into `gai_strerror`'s text, and 4 to
 255 are unassigned. A library picks any other 32-bit value, at random, for instance from `od -An -tu4 -N4 /dev/urandom`. Two
 libraries may pick the same value, which makes their messages and `is` ambiguous; nothing is registered and nothing runs
-at startup. A library writes its own message function for its codes and hands any other domain to std's:
+at startup. A library writes its own message function for its codes and hands any other domain to std's. It is a
+function and not a method, since `Error` already has a method `message`:
 
 ```cove
 enum : uint32_t {
@@ -129,7 +130,7 @@ enum : int32_t {
  */
 const char *message(Error e) {
     if (e.domain != DOMAIN || e.code != DEGENERATE) {
-        return error::message(e);
+        return e.message();
     }
 
     return "degenerate triangle";

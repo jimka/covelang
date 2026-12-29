@@ -17,7 +17,6 @@ four signals a program most often sends or tests for: `os::SIGABRT`, `os::SIGINT
 // parallel.cove
 import std::os;
 import std::io;
-import std::error;
 import std::string { Str };
 import std::types { size_t };
 
@@ -79,7 +78,7 @@ int main() {
     os::Error e = run_all(&failed);
 
     if (e.failed()) {
-        stderr.printf("parallel: %s\n", error::message(e));
+        stderr.printf("parallel: %s\n", e.message());
 
         return 1;
     }
@@ -153,7 +152,6 @@ every byte, null bytes too:
 // revision.cove
 import std::os;
 import std::io;
-import std::error;
 import std::string { Str, String };
 
 int main() {
@@ -162,7 +160,7 @@ int main() {
     defer text.free();
 
     if (e.failed()) {
-        stderr.printf("Cannot run git: %s\n", error::message(e));
+        stderr.printf("Cannot run git: %s\n", e.message());
 
         return 1;
     }
@@ -234,7 +232,6 @@ is the caller's choice, so `std::os` has no function for it; `try_wait` and [std
 import std::os;
 import std::time;
 import std::io;
-import std::error;
 import std::string { Str };
 
 /** How long a child gets to end after `SIGTERM`, before `SIGKILL`. */
@@ -283,7 +280,7 @@ int main() {
     os::Child child, os::Error e = os::spawn(args);
 
     if (e.failed()) {
-        stderr.printf("stop: %s\n", error::message(e));
+        stderr.printf("stop: %s\n", e.message());
 
         return 1;
     }
@@ -291,7 +288,7 @@ int main() {
     os::Status status, os::Error stopped = stop(child);
 
     if (stopped.failed()) {
-        stderr.printf("stop: %s\n", error::message(stopped));
+        stderr.printf("stop: %s\n", stopped.message());
 
         return 1;
     }

@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
     }
 
     if (e.failed()) {
-        stderr.printf("squeeze: %s\n", error::message(e));
+        stderr.printf("squeeze: %s\n", e.message());
 
         return 1;
     }

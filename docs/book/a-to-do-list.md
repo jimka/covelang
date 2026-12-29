@@ -138,7 +138,7 @@ int main() {
             Error e = todo.add(rest);
 
             if (e.failed()) {
-                stderr.printf("Cannot add: %s\n", error::message(e));
+                stderr.printf("Cannot add: %s\n", e.message());
 
                 return 1;
             }

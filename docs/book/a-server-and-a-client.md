@@ -74,7 +74,7 @@ int main() {
     Error e = serve();
 
     if (e.failed()) {
-        stderr.printf("greeter: %s\n", error::message(e));
+        stderr.printf("greeter: %s\n", e.message());
 
         return 1;
     }
@@ -133,7 +133,7 @@ int main() {
     }
 
     if (e.failed()) {
-        stderr.printf("visitor: %s\n", error::message(e));
+        stderr.printf("visitor: %s\n", e.message());
 
         return 1;
     }
