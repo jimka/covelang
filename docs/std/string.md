@@ -180,6 +180,9 @@ literal or a `String`, and `String`'s `compare_key` orders against a `Str` by wo
   identifiers of 3 to 14 bytes, `Map<String, V>::get(name)` took 10.5 ns instead of 14.6 (`map_test`'s
   `looks_up_10000_identifiers_by_string`, 2026-12-23, Ryzen 9 7900, plan `string-words`).
 
+`import std::fmt;` adds `append_int`, `append_uint`, `append_double` and `append_float` to `String`, which append a
+number as text ([std::fmt](fmt.md#builders-and-writers)).
+
 ## Builder
 
 A `Builder` builds text in a block that grows, and keeps its first failure: once an append fails, every later one does

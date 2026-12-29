@@ -6,8 +6,8 @@
 and removing and renaming. A path is a `Str`, passed to C as [std::io's Paths](io.md#paths) describes: copied with a
 null byte into a buffer on the function's stack, refused with `ENAMETOOLONG` at 4,096 bytes or more and with
 `error::INVALID_PATH` when it holds a null byte. A path `std::fs` gives back is a `String` from the allocator the caller
-passes, null meaning the heap, or a view whose lifetime the function states. Every function returns its values, then an
-`Error` from [std::error](error.md), which the caller must use.
+passes, null meaning the heap, or a view whose lifetime the function states. Every function but `exists` returns its
+values, then an `Error` from [std::error](error.md), which the caller must use.
 
 `import std::fs;` gives the functions and types as `fs::name`, and passes on `Error`, `Str`, `String` and `io::Fd`, the
 types they take and return, as `fs::Error`, `fs::Str`, `fs::String` and `fs::Fd`. [std::path](path.md) splits and joins
@@ -124,9 +124,8 @@ twin.
 ## Metadata
 
 `fs::metadata(path)` reads a file's `size`, `device`, `inode` and `kind`, following symbolic links. `a.is_same_file(&b)`
-compares the device and the inode, so a hard link and its file are the same file. There is no `exists`: a missing file
-is the `Error` `ENOENT`, which a caller tests with `e.is_not_found()`, and the kind tells a file from a directory. A
-`Kind`'s values are `dirent.h`'s, so a directory entry's kind is the system's own:
+compares the device and the inode, so a hard link and its file are the same file. The kind tells a file from a
+directory. A `Kind`'s values are `dirent.h`'s, so a directory entry's kind is the system's own:
 
 | `Kind` | `dirent.h` | The file |
 | --- | --- | --- |
@@ -137,6 +136,12 @@ is the `Error` `ENOENT`, which a caller tests with `e.is_not_found()`, and the k
 | `fs::CHAR_DEVICE` | `DT_CHR` | a character device, such as a terminal |
 | `fs::BLOCK_DEVICE` | `DT_BLK` | a block device, such as a disk |
 | `fs::SOCKET` | `DT_SOCK` | a socket |
+
+`fs::exists(path)` answers only whether something is there, as a `bool`, following links too. It is also false when it
+cannot find out, as in a directory that the process may not enter. `fs::metadata` gives the reason, as its `Error`.
+A missing file is `ENOENT`, which `e.is_not_found()` tests. A path that goes through a file is `ENOTDIR`, and a
+directory that the process may not enter gives `EACCES`. The file can come or go right after the answer, so open a file
+and handle the `Error` rather than ask first.
 
 ## Directories
 

@@ -439,14 +439,14 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
 [[test]] void appends_to_a_string() {
     String s = {};
 
-    test::succeeded(fmt::append_int(&s, -42));
-    test::succeeded(fmt::append_uint(&s, 7));
-    test::succeeded(fmt::append_double(&s, 0.5));
-    test::succeeded(fmt::append_float(&s, 0.25f));
+    test::succeeded(s.append_int(-42));
+    test::succeeded(s.append_uint(7));
+    test::succeeded(s.append_double(0.5));
+    test::succeeded(s.append_float(0.25f));
     test::equal_c_text(s.data(), "-4270.50.25");
 
     // 31 bytes, past the 22 a String keeps inline: it moves to the heap with every byte.
-    test::succeeded(fmt::append_uint(&s, UINT64_MAX));
+    test::succeeded(s.append_uint(UINT64_MAX));
     test::equal_c_text(s.data(), "-4270.50.2518446744073709551615");
     test::check(s.capacity() > INLINE_CAPACITY);
     s.free();
@@ -459,7 +459,7 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
     test::succeeded(t.append((Str){ full, sizeof(full) }));
 
     fmt::Error errors[4] = {
-        fmt::append_int(&t, -1), fmt::append_uint(&t, 1), fmt::append_double(&t, 1.0), fmt::append_float(&t, 1.0f),
+        t.append_int(-1), t.append_uint(1), t.append_double(1.0), t.append_float(1.0f),
     };
 
     for (int i = 0; i < 4; i++) {

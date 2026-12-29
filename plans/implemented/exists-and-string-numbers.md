@@ -282,3 +282,14 @@ Steps 6 to 10 list every page. No module is added, so `mkdocs.yml` and the index
     So `faccessat` saves about 200 ns where the file exists, and costs the same as `fstatat` where it does not. `access` is as fast, but checks with the real user, so in a set-user-ID program it could deny a file that the program can open. Calling `metadata` and dropping its result would be the shortest code, but slower. On the 13 paths tried, all three gave the same answers.
 
 [^same-code]: Compiled on 2026-12-29 with a `[[gnu::noinline]]` caller of each of the four, once with the methods and once with the free functions. The disassembly of the callers was the same line for line, both for a single file with default flags and for a project with `--release`.
+
+---
+
+## Implementation Notes
+
+- **Size:** `lib/` grew by 7 lines of code and 31 lines in all.
+- **The module doc comment of `std::fmt`** says "`append_` and `write_` methods" where it said "functions", since no such free function is left. The plan did not list that line.
+- **`docs/std/fs.md`:** the text on `fs::exists` is a paragraph of its own after the table of kinds, rather than a sentence before it, so that the table still follows the sentence that introduces it.
+- **`docs/std/fmt.md`:** the link to the reference now names the impls of `String`, `Builder` and `Writer`, where it named only `Builder`'s.
+- **Checked by hand,** as an ordinary user: `fs::exists` is false for `/root/.bashrc`, true for `/root` and for `/etc/shadow`, which that user may not read. A path of 4,095 slashes is true, and one of 4,096 is false.
+- **What a false answer means:** the plan's doc comment said that `is_not_found()` of `metadata`'s `Error` tells "does not exist" from "cannot find out". It does not: a path through a file, `f/x`, does not exist either, but fails with `ENOTDIR`, and one with a null byte with `INVALID_PATH`. The doc comment and `docs/std/fs.md` now say that `metadata` gives the reason, and the guide names the codes. The review found it.
