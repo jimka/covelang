@@ -1366,6 +1366,20 @@ These are left. No program of this plan needs them:
 2. **`std::fs` has no `exists`.** `await.cove` asks `fs::metadata`, and `is_not_found` says whether the file is missing.
 3. **`time::sleep(250)` sleeps for 250 ns,** without a warning. Measuring time says so.
 
+## Implementation Notes
+
+- **The branch was rebased on `run-tsan-and-messages`,** and every message that the book quotes, in all parts, compared with what its compiler prints for the mistake. They match.
+- **The server's workers share one task, and the main thread is one of them.** The plan's `serve` joined its threads, so an error of `thread::spawn` was returned only after threads that never end. Now a failed start is printed, and the server goes on with fewer workers. The array of tasks, the array of threads and the joins are gone. Tried with a limit on the number of threads.
+- **`run_command` tests the whole form of a command in one place,** and answers every wrong one with the three right forms. The plan's program took `SET ada` and `GET ada bo`. Three reviews found a wrong or a missing reason, as a separate message for each mistake depended on the order of the tests. The table of expected behaviour above shows the old messages.
+- **The greeter checks both of its writes,** where the plan dropped the result of the first.
+- **`await.cove` tests `e.failed()`,** not `is_not_found()`. With the latter, a file that may not be looked at counted as there.
+- **`DateTime::parse` itself refuses February 30,** where the plan has `Time::from` do so. The page says that both can fail.
+- **The test over a connection reads its answers with an `io::LineReader`** and closes the server's side first. The first reader was stopped by `read_bytes`, `(Str){ answers, len }` and the second `shutdown`, none of which the book had shown. Each error is now tested before the value beside it is used.
+- **The wrong address on the server's page is `4000`,** a port alone, since `localhost` would need an explanation.
+- **Exercises:** Threads asks to move the border between the halves, as giving each thread every other number leaves one with nothing but even ones. `COUNT` names `fmt::append_uint`. The exercise with New Year names the fields it needs.
+- **The sample chapter changed in four sentences:** which visitors are children, that `T1` is the helper, that a struct with a mutex is passed by pointer, and that an optimized build may hide the race.
+- **Several pages say why something is safe,** since both readers asked: why no order is lost between the look and the sleep, that a `defer` runs after the value of the `return` is ready, that a copy of a stream is the same connection, and that `io::printf` and `accept` may be called by several threads.
+
 ## Notes
 
 [^lines]: Before `io::LineReader` was in `std`, a page of its own showed how to write one, in 55 lines. The user's decision named nine chapters, with that page still among them.

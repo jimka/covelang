@@ -449,4 +449,6 @@ The log is read into memory once. Each page and each visitor is a view of it, so
 
 [std::ordered](../std/ordered.md), [std::set](../std/set.md) and [std::sort](../std/sort.md) list what else the library's parts can do, and [Generics](../spec/8-generics.md) has the exact rules.
 
-That is the end of Part 4. Part 5, which is not written yet, is about programs that work with the system: processes, time, threads and the network. In Part 6, you will come back to this log analyser and make it faster.
+That is the end of Part 4. Part 5 is about programs that work with the system: time, other programs, threads and the network. In Part 6, you will come back to this log analyser and make it faster.
+
+Next: [Dates and times](dates-and-times.md)
