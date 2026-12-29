@@ -77,7 +77,7 @@ Collection gives every constant its group as `Symbol::type_group`; once the chec
 
 Findings go to `Module::name_findings`; an unplaced one leaves the name unbound, so the checker gives it the unknown type; `resolve_names` still means that resolution reported no error, so type checking and the index run while a name is unknown. `c_name_answer` (`src/sema/names.cpp`) asks libclang about an Unknown name where its answer is needed, by its name after the module's C file (`CReader::name_question`, [stage 6](6-c-headers.md)), so that type checking gives a name C knows, or of which it cannot tell, its reason (`Checker::c_name_type`); the names a destructuring assignment discards are asked too.
 
-After type checking, which drops the finding of such a `_` (`check_destructuring_assignment`), `report_names` (`src/sema/names.cpp`) reports every finding:
+After type checking, which drops the finding of such a `_` (`check_destructuring_assignment`), `report_names` (`src/sema/names.cpp`) reports every finding. A `_` whose statement is `_ = f();`, where `(void)f();` does what it means, has that assignment on its finding (`NameFinding::discards`, set by `Checker::note_discard`, which has the statement and the call's type), so `report_unknown` can say so and offer the replacement:
 
 - WrongKind, NotInCFile and MacroReplacesName (`macro_collision_message`) as errors,
 - NotVisible and Replaced as warnings (`report_replaced`, and first `report_passed_other`, where the module that passes the name on reads another record; a Replaced one of a `printing_settles` name waits for `settle_expansion`, as only the printing tells whether C expands it),

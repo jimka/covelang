@@ -10,6 +10,8 @@ Multiple return values (spec 6.2–6.4): each function with a return type list r
 
 Plan choices, not the user's and open to change (plan `typed-discard-destructuring`): a typed discard lowers to a `[[maybe_unused]]` variable `cove_r<line>_<col>_<i>__`, after the destructuring's temporary and the value's index.
 
+Plan choices, not the user's and open to change (plan `beginner-error-notes-2`, 2026-12-29; the user asked for the clearer message): `_ = f();` stays an error where nothing declares `_`, and says to write `(void)f();`, with a fix, for a call of several values too. It says so only where the statement is that assignment and its value is a call, parentheses aside, of a function not known to return nothing. A function-like macro's call gets no such advice, since the cast could split its expansion (`#define HALF(x) (x) / 2`), and neither does a cast call or one after `?.`, which keeps the plain error.
+
 ## Known gaps
 
 - The lowering of multiple return values needs a C compiler with C23 `auto` (clang 20) (`gap:needs-c23-auto`).
