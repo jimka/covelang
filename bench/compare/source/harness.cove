@@ -265,7 +265,7 @@ static void make_numbers() {
         integer_lengths[i] = fmt::format_int(integer_texts[i], integers[i]);
         double_lengths[i] = fmt::format_double(double_texts[i], doubles[i]);
         times[i] = (int64_t)(random_bits(i + 2 * NUMBER_COUNT) % TIME_SPAN) | 1;    // past most of the doubles' indexes
-        time_lengths[i] = time::DateTime::from(time::Time::from_unix(times[i])).format(time_texts[i]);
+        time_lengths[i] = time::DateTime::from(time::Time::from_unix(times[i])).format(time_texts[i]).len;
     }
 }
 

@@ -45,9 +45,10 @@ static net::Address address_of(Str text) {
  */
 static void formats_as(net::Address a, Str expected) {
     char text[net::ADDRESS_BUFFER_SIZE];
-    size_t len = a.format(text);
+    Str got = a.format(text);
 
-    test::equal_text((Str){ text, len }, expected);
+    test::equal_text(got, expected);
+    test::check(got.data == text && text[got.len] == '\0');    // a view of the buffer, before a null byte
 }
 
 /**
@@ -218,8 +219,7 @@ static bool closes_on_exec(net::Fd fd) {
 
     for (size_t i = 0; i < local && i < 4; i++) {
         char text[net::ADDRESS_BUFFER_SIZE];
-        size_t len = out[i].format(text);
-        Str got = { text, len };
+        Str got = out[i].format(text);
         test::check(got == "127.0.0.1:9" || got == "[::1]:9");
     }
 }
@@ -264,8 +264,7 @@ static bool closes_on_exec(net::Fd fd) {
     test::check(peer.family() == net::IPV4);
 
     char text[net::ADDRESS_BUFFER_SIZE];
-    size_t len = peer.format(text);
-    test::check(((Str){ text, len }).starts_with("127.0.0.1:"));
+    test::check(peer.format(text).starts_with("127.0.0.1:"));
 }
 
 [[test]] void bytes_cross_a_connection_both_ways() {
@@ -420,8 +419,7 @@ static bool closes_on_exec(net::Fd fd) {
     test::check(local.family() == net::IPV6);
 
     char text[net::ADDRESS_BUFFER_SIZE];
-    size_t len = local.format(text);
-    test::check(((Str){ text, len }).starts_with("[::1]:"));
+    test::check(local.format(text).starts_with("[::1]:"));
 
     net::TcpStream client, net::TcpStream server = connect_to(listener);
     test::succeeded(client.close());
@@ -452,8 +450,7 @@ static bool closes_on_exec(net::Fd fd) {
     test::equal_text((Str){ buffer, n }, "hello");
 
     char expected[net::ADDRESS_BUFFER_SIZE];
-    size_t len = a_address.format(expected);
-    formats_as(from, (Str){ expected, len });
+    formats_as(from, a_address.format(expected));
 }
 
 [[test]] void a_datagram_longer_than_the_buffer_is_emsgsize() {
@@ -833,6 +830,6 @@ static void drain([[maybe_unused]] int signal_number) {
 [[test]] void format_into_a_buffer_one_byte_short_names_the_line() {
     net::Address a = address_of("127.0.0.1:80");
     char text[net::ADDRESS_BUFFER_SIZE - 1];
-    test::expect_abort("net_test.cove:837: the buffer has length 64 and needs at least 65");
+    test::expect_abort("net_test.cove:834: the buffer has length 64 and needs at least 65");
     (void)a.format(text);
 }

@@ -210,7 +210,6 @@ inline socklen_t _family_size(sa_family_t family) {
  * ```cove
  * import std::libc::assert;
  * import std::net;
- * import std::types { size_t };
  *
  * net::Address server, net::Error e = net::Address::parse("192.0.2.7:443");
  * assert(!e.failed());
@@ -218,8 +217,8 @@ inline socklen_t _family_size(sa_family_t family) {
  *
  * net::Address previous = server;    // a value: a copy needs no cleanup
  * char text[net::ADDRESS_BUFFER_SIZE];
- * size_t n = previous.format(text);
- * assert(n == 13);
+ * net::Str shown = previous.format(text);
+ * assert(shown == "192.0.2.7:443");
  *
  * net::Address none = {};
  * assert(none.family() == net::UNSPECIFIED);    // no address yet
@@ -382,7 +381,7 @@ impl Address {
      * - `out`: where the text goes, at least `ADDRESS_BUFFER_SIZE` bytes; fewer print the line of the call and abort.
      *
      * Returns:
-     * - `size_t`: the length of the text, without the null byte.
+     * - `Str`: the text, a view of `out` without the null byte.
      *
      * Cost:
      * `inet_ntop`, whose cost the C library decides, a `strlen`, and one `fmt::format_uint` for the port and one for
@@ -392,20 +391,18 @@ impl Address {
      * ```cove
      * import std::libc::assert;
      * import std::net;
-     * import std::types { size_t };
      *
      * net::Address peer, net::Error e = net::Address::parse("[2001:DB8:0:0::1]:443");
      * assert(!e.failed());
      *
      * char text[net::ADDRESS_BUFFER_SIZE];    // room for any address
-     * size_t n = peer.format(text);
-     * net::Str shown = { text, n };
-     * assert(shown == "[2001:db8::1]:443");    // for a log line
+     * net::Str shown = peer.format(text);     // a view of text
+     * assert(shown == "[2001:db8::1]:443");
      * ```
      *
      * The family must be `IPV4` or `IPV6`, which debug builds assert; without asserts, `{}` writes `0.0.0.0:0`.
      */
-    size_t format(Slice<char> out) const {
+    Str format(Slice<char> out) const {
         return self._format(out, "", 0);
     }
 
@@ -418,12 +415,12 @@ impl Address {
      * - `line`: the line of the call.
      *
      * Returns:
-     * - `size_t`: the length of the text, without the null byte.
+     * - `Str`: the text, a view of `out` without the null byte.
      *
      * Cost:
      * What `format` costs; a shorter `out` adds what `slice::_short_failed` costs.
      */
-    size_t _format(Slice<char> out, const char *file, int line) const {
+    Str _format(Slice<char> out, const char *file, int line) const {
         assert(self._family == AF_INET || self._family == AF_INET6);
 
         if (out.len < ADDRESS_BUFFER_SIZE) {
@@ -451,7 +448,7 @@ impl Address {
         *at++ = ':';
         at = write_number(at, self.port());
 
-        return (size_t)(at - out.data);
+        return (Str){ out.data, (size_t)(at - out.data) };
     }
 
     /**

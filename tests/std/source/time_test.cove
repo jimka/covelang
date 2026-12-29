@@ -253,19 +253,18 @@ static const FormatRow FORMAT_ROWS[] = {
     for (size_t i = 0; i < sizeof(FORMAT_ROWS) / sizeof(FORMAT_ROWS[0]); i++) {
         const FormatRow *row = &FORMAT_ROWS[i];
         char text[time::BUFFER_SIZE];
-        size_t len = time::DateTime::from(at(row.unix), row.offset).format(text);
+        Str got = time::DateTime::from(at(row.unix), row.offset).format(text);
 
-        test::equal_text((Str){ text, len }, row.text);
-        test::equal<char>(text[len], '\0');
+        test::equal_text(got, row.text);
+        test::check(got.data == text && text[got.len] == '\0');    // a view of the buffer, before a null byte
     }
 }
 
 [[test]] void format_writes_a_leap_second() {
     char text[time::BUFFER_SIZE];
-    size_t len = (time::DateTime){ 2016, 12, 31, 23, 59, 60, 0, 0 }.format(text);
+    Str got = (time::DateTime){ 2016, 12, 31, 23, 59, 60, 0, 0 }.format(text);
 
-    test::equal_text((Str){ text, len }, "2016-12-31T23:59:60Z");
-    test::equal<char>(text[len], '\0');
+    test::equal_text(got, "2016-12-31T23:59:60Z");
 }
 
 /** A text, the std code `parse` must give, 0 for success, and the fields on success. */
@@ -336,12 +335,12 @@ static uint64_t random_bits(uint64_t i) {
         for (size_t j = 0; j < sizeof(offsets) / sizeof(offsets[0]); j++) {
             time::DateTime d = time::DateTime::from(t, offsets[j]);
             char text[time::BUFFER_SIZE];
-            size_t len = d.format(text);
-            time::DateTime read, time::Error parsed = time::DateTime::parse((Str){ text, len });
+            Str written = d.format(text);
+            time::DateTime read, time::Error parsed = time::DateTime::parse(written);
             time::Time back, time::Error converted = time::Time::from(read);
 
             if (parsed.failed() || converted.failed() || back.unix() != t.unix()) {
-                test::checkf(false, "%.*s: codes %d and %d, %lld for %lld", (int)len, text, (int)parsed.code,
+                test::checkf(false, "%.*s: codes %d and %d, %lld for %lld", (int)written.len, text, (int)parsed.code,
                              (int)converted.code, (long long)back.unix(), (long long)t.unix());
 
                 return;
@@ -389,15 +388,15 @@ static uint64_t random_bits(uint64_t i) {
     tzset();
     time::Time t = at(1798020000 * time::SECOND);
     char text[time::BUFFER_SIZE];
-    size_t len = time::DateTime::from(t, t.local_offset()).format(text);
+    Str got = time::DateTime::from(t, t.local_offset()).format(text);
 
     test::equal<int32_t>(t.local_offset(), -2670);
-    test::equal_text((Str){ text, len }, "2026-12-23T09:15:30-00:44:30");
+    test::equal_text(got, "2026-12-23T09:15:30-00:44:30");
 }
 
 [[test]] void format_into_a_buffer_one_byte_short_names_the_line() {
     time::DateTime day = { .year = 2024, .month = 2, .day = 29 };
     char text[time::BUFFER_SIZE - 1];
-    test::expect_abort("time_test.cove:402: the buffer has length 39 and needs at least 40");
+    test::expect_abort("time_test.cove:401: the buffer has length 39 and needs at least 40");
     (void)day.format(text);
 }
