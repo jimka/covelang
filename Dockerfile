@@ -57,11 +57,12 @@ FROM runtime AS test
 # The cross linkers, C libraries and libgcc of AArch64 and RISC-V 64, so that tests/run.sh runs std's tests for them,
 # the host's architecture apart, under QEMU's user mode. That needs QEMU registered with binfmt_misc's fix-binary
 # flag on the host, as CI's docker/setup-qemu-action does; elsewhere tests/run.sh prints a SKIP line per run of each
-# target.
+# target. And zlib, which a page of The Book of Cove uses.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         binutils-aarch64-linux-gnu binutils-riscv64-linux-gnu \
         libc6-dev-arm64-cross libc6-dev-riscv64-cross libgcc-13-dev-arm64-cross libgcc-13-dev-riscv64-cross \
+        zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # python3, from the runtime image, runs the profile converter's test, the check of std::fmt's generated table, the prose

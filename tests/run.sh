@@ -56,7 +56,10 @@
 #                          its docstrings' examples (python3 -m doctest)
 #   tools/tests/cache_audit.py  with python3, must pass its docstrings' examples (python3 -m doctest)
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
-#   docs/book/*.md  also followed as a reader would: its files saved, its ```console commands run, their output compared
+#   docs/book/*.md  also followed as a reader would: its files saved, its ```console commands run, their output compared;
+#                   a SKIP line instead for the page on C libraries where pkg-config finds no zlib, which it uses
+#   docs/book/logstats  with python3, the log analyser of the book's Part 4, changed as the pages of Part 6 say, must
+#                       build, pass its tests and print the same report after each step (tests/book_logstats.py)
 #   mkdocs.yml   `mkdocs build --strict` must succeed, a SKIP line instead without MKDOCS (make test sets it once
 #                `make docs` has run)
 #
@@ -789,6 +792,15 @@ check_transcript() {
     fi
 }
 
+# The log analyser of the book, changed as its later pages say (tests/book_logstats.py), keeps working.
+check_book_logstats() {
+    if python3 tests/book_logstats.py "$COVE" "$work" -Werror "${STRICT_C[@]}" >"$work/stderr" 2>&1; then
+        report_pass "$check"
+    else
+        report_failure "$check"
+    fi
+}
+
 # The profile converter (docs/profiling.md) on a recorded `perf script` text, so it needs no perf; started with python3
 # only, as the converter is Python. The recorded executable's path becomes $work/bin/hello, beside which its names file
 # is. Then std::fmt's table of powers of ten, also written by Python, the documents' prose checker on its fixtures,
@@ -1355,11 +1367,22 @@ for doc in README.md docs/*.md docs/*/*.md; do
     class=light
     [[ $doc == docs/std/* ]] && class=wide
     base=
+
+    if [[ $doc == docs/book/a-c-library.md ]] && ! pkg-config --exists zlib; then
+        for name in "$doc" "$doc:console"; do
+            start_check light "$name" "$doc" report_skip "$name" "pkg-config finds no zlib; its package is zlib1g-dev"
+        done
+        continue
+    fi
+
     # The tour's pages build one program, whose geo.cove the page Modules shows.
     [[ $doc == docs/tour/* && $doc != docs/tour/modules.md ]] && base=docs/tour/modules.md
     start_check "$class" "$doc" "$doc $base lib" check_doc "$doc" $base
     [[ $doc != docs/book/* ]] || start_check light "$doc:console" "$doc lib" check_transcript "$doc"
 done
+
+command -v python3 >/dev/null && start_check light docs/book/logstats "tests/book_logstats.py docs/book/a-log-analyser.md \
+    docs/book/finding-the-slow-part.md docs/book/a-faster-log-analyser.md lib" check_book_logstats
 
 # gen_api.py's doctests look up the guide pages in docs/, and prose_check.py's documents are README.md and docs/.
 command -v python3 >/dev/null && start_check light tools "tests/profile tests/docs tests/style tools lib docs README.md" \
